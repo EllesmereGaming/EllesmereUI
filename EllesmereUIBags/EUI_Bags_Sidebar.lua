@@ -11,44 +11,34 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
+local W, EUI_Bags, _slotCategories, _sidebarBtns
+I.windowSetters[#I.windowSetters + 1] = function(v)
+    W, EUI_Bags, _slotCategories, _sidebarBtns = v, v.frame, v.pools.slotCategories, v.pools.sidebar
+end
 
 local GetItemInfo = C_Item.GetItemInfo
 local EUI = EllesmereUI
 
-local BP, GetAccentRGB, GetDefaultBagType = I.BP, I.GetAccentRGB, I.GetDefaultBagType
+local BP, GetAccentRGB = I.BP, I.GetAccentRGB
 local GetFont, IsItemPinned, NormalizePinKey = I.GetFont, I.IsItemPinned, I.NormalizePinKey
 local SetBagFont, ClearGroupOrder = I.SetBagFont, I.ClearGroupOrder
 local ResortAfterGroupChange, SIDEBAR_BTN_H = I.ResortAfterGroupChange, I.SIDEBAR_BTN_H
 local SIDEBAR_ICON_SIZE, SIDEBAR_INDENT = I.SIDEBAR_ICON_SIZE, I.SIDEBAR_INDENT
 local SIDEBAR_PAD, SIDEBAR_W_COLLAPSED = I.SIDEBAR_PAD, I.SIDEBAR_W_COLLAPSED
 local SIDEBAR_W_EXPANDED, PinnedItems = I.SIDEBAR_W_EXPANDED, I.PinnedItems
-local SetSelectedCategoryIndex = I.SetSelectedCategoryIndex
-local SetSelectedGroupName = I.SetSelectedGroupName
 local BAG_VIEWS, BAG_VIEW_INDEX, BagViewShown = I.BAG_VIEWS, I.BAG_VIEW_INDEX, I.BagViewShown
-local BagViewIndexShown, _slotCategories = I.BagViewIndexShown, I._slotCategories
+local BagViewIndexShown = I.BagViewIndexShown
 
--- Shared state: one copy per file. A write goes through the Set<Name>
--- function of ns._bagsInternals, which hands the value to every copy.
-local selectedCategoryIndex = I.selectedCategoryIndex
-I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCategoryIndex = v end
-local selectedGroupName
-I.groupNameSetters[#I.groupNameSetters + 1] = function(v) selectedGroupName = v end
 
 -------------------------------------------------------------------------------
 --  Sidebar
 -------------------------------------------------------------------------------
-local _sidebarBtns = {}  -- array of sidebar button frames
-
 -- 0 while collapsed under Hide Sidebar Icons When Collapsed (default off): the
 -- sidebar hides and its expand arrow sits left of the window title.
--- fixed views up top: all items, onebag and multibag while their rows show
--- (the views menu hides them), plus bank when offline bank is on
-local function OfflineBankOn()
-    return (ns.Offline and ns.Offline.Enabled()) and true or false
-end
--- ...and one entry per virtual view another addon registered (none: no cost)
+-- fixed views up top: All Items and All Bags while their rows show
+-- (the views menu hides them), and one entry per virtual view another addon registered
 local function FixedViewCount()
-    local n = OfflineBankOn() and 1 or 0
+    local n = 0
     for i = 1, #BAG_VIEWS do
         if BagViewShown(BAG_VIEWS[i]) then n = n + 1 end
     end
@@ -57,9 +47,8 @@ local function FixedViewCount()
 end
 
 local function GetSidebarWidth()
-    local p = BP()
-    if not p.bagSidebarCollapsed then return SIDEBAR_W_EXPANDED end
-    return p.bagHideSidebarIconsCollapsed == true and 0 or SIDEBAR_W_COLLAPSED
+    if not W:State("sidebarCollapsed") then return SIDEBAR_W_EXPANDED end
+    return W:Cfg("bagHideSidebarIconsCollapsed") == true and 0 or SIDEBAR_W_COLLAPSED
 end
 
 -- The item grid starts after the full width, including the window rim.
@@ -85,7 +74,7 @@ local _dragInsertGroup    -- group name when insert position is inside a group
 
 local function EnsureDragGhost()
     if _dragGhost then return _dragGhost end
-    local g = CreateFrame("Frame", nil, UIParent)
+    local g = ns.CreateFrame("Frame", nil, UIParent)
     g:SetFrameStrata("TOOLTIP")
     g:SetSize(SIDEBAR_W_EXPANDED, SIDEBAR_BTN_H)
     g:SetAlpha(0.7)
@@ -126,7 +115,7 @@ local function EnsureGroupHighlight()
     local sidebar = EUI_Bags._sidebar
     if not sidebar then return nil end
     local eg = EUI.ELLESMERE_GREEN or { r = 0.047, g = 0.824, b = 0.616 }
-    local hl = CreateFrame("Frame", nil, sidebar)
+    local hl = ns.CreateFrame("Frame", nil, sidebar)
     hl:SetFrameLevel(sidebar:GetFrameLevel() + 10)
     hl.bg = hl:CreateTexture(nil, "OVERLAY", nil, 6)
     hl.bg:SetAllPoints()
@@ -266,11 +255,11 @@ end
 
 local StartSidebarDrag  -- forward declaration (defined below)
 
--- Shared drag-detect frame for sidebar buttons (hidden when not dragging)
-local _sidebarDragDetect = CreateFrame("Frame")
+-- Shared drag-detect frame for sidebar buttons (hidden when not dragging); _win: the dragging window
+local _sidebarDragDetect = ns.CreateFrame("Frame")
 _sidebarDragDetect:Hide()
 _sidebarDragDetect._btn = nil
-_sidebarDragDetect:SetScript("OnUpdate", function(self)
+_sidebarDragDetect:SetScript("OnUpdate", ns.WinScript(function(self)
     local btn = self._btn
     if not btn or not btn._dragPending then self:Hide(); return end
     local _, cy = GetCursorPosition()
@@ -280,11 +269,11 @@ _sidebarDragDetect:SetScript("OnUpdate", function(self)
         self:Hide()
         StartSidebarDrag(btn, btn._catIdx, btn._catName, btn._catIcon, btn._catIsAtlas)
     end
-end)
+end))
 
-local _dragUpdateFrame = CreateFrame("Frame")
+local _dragUpdateFrame = ns.CreateFrame("Frame")
 _dragUpdateFrame:Hide()
-_dragUpdateFrame:SetScript("OnUpdate", function()
+_dragUpdateFrame:SetScript("OnUpdate", ns.WinScript(function()
     if not _dragFromCatIdx then _dragUpdateFrame:Hide(); return end
 
     local ghost = _dragGhost
@@ -356,16 +345,6 @@ _dragUpdateFrame:SetScript("OnUpdate", function()
                 end
             end
 
-            -- Set children are a contiguous runtime block re-anchored on rebuild:
-            -- an insert between them would not actually land there, so suppress
-            -- the line instead of promising a position the drop can't keep.
-            if targetBtn and targetBtn._isEquipSet then
-                if line then line:Hide() end
-                _dragDropTarget = nil
-                _dragInsertGroup = nil
-                return
-            end
-
             -- Determine if insert position is inside a group
             local insideGroup = nil
             local fromNoGroup = cats[_dragFromCatIdx] and cats[_dragFromCatIdx].noGroup
@@ -421,7 +400,7 @@ _dragUpdateFrame:SetScript("OnUpdate", function()
             end
         end
     end
-end)
+end))
 
 StartSidebarDrag = function(btnSelf, catIdx, catName, catIcon, catIsAtlas)
     _dragFromCatIdx = catIdx
@@ -442,7 +421,7 @@ StartSidebarDrag = function(btnSelf, catIdx, catName, catIcon, catIsAtlas)
         ghost.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     end
     ghost.label:SetText(catName or "?")
-    local collapsed = BP().bagSidebarCollapsed
+    local collapsed = W:State("sidebarCollapsed")
     ns.AnchorBagSidebarIcon(ghost.icon, collapsed and ns.BagsForever(), 8)
     if collapsed then ghost.label:Hide() else ghost.label:Show() end
     ghost:Show()
@@ -451,6 +430,7 @@ StartSidebarDrag = function(btnSelf, catIdx, catName, catIcon, catIsAtlas)
     btnSelf:SetAlpha(0.3)
 
     EnsureInsertLine()
+    _dragUpdateFrame._win = W
     _dragUpdateFrame:Show()
 end
 
@@ -461,8 +441,8 @@ local function StopSidebarDrag()
 
     -- Capture selected category by reference so we can re-find its index after reorder
     local cats = EUI_CategoryManager:GetCategories()
-    local selectedCatRef = (selectedCategoryIndex > 0) and cats[selectedCategoryIndex] or nil
-    local savedGroupName = selectedGroupName
+    local selectedCatRef = (W.sel > 0) and cats[W.sel] or nil
+    local savedGroupName = W.group
 
     local fromCat = cats[_dragFromCatIdx]
     local fromGroup = fromCat and fromCat.groupName
@@ -681,10 +661,10 @@ local function StopSidebarDrag()
     -- Restore selection by reference (index may have shifted during reorder)
     if selectedCatRef then
         for i, cat in ipairs(cats) do
-            if cat == selectedCatRef then SetSelectedCategoryIndex(i); break end
+            if cat == selectedCatRef then W.sel = i; break end
         end
     end
-    SetSelectedGroupName(savedGroupName)
+    W.group = savedGroupName
 
     _dragFromCatIdx = nil
     _dragSourceBtn = nil
@@ -708,7 +688,7 @@ local function CreateSidebar()
 
     local forever = ns.BagsForever()
     local inset = forever and ns.ForeverBagSidebarInset(EUI_Bags) or 0
-    local sidebar = CreateFrame("Frame", nil, EUI_Bags)
+    local sidebar = ns.CreateFrame("Frame", nil, EUI_Bags)
     sidebar._leftInset = inset
     local width = GetSidebarContentWidth(sidebar)
     sidebar:SetPoint("TOPLEFT", EUI_Bags, "TOPLEFT", inset, -EUI_Bags.Header:GetHeight())
@@ -728,7 +708,7 @@ local function CreateSidebar()
     sidebar.sep:SetColorTexture(0.15, 0.15, 0.15, 1)
 
     -- Sidebar header: "Categories" label + collapse arrow
-    local sidebarHdr, collapseBtn, UpdateCollapseArrow = ns.CreateSidebarHeader(sidebar, EllesmereUI.L("Categories"), "bagSidebarCollapsed")
+    local sidebarHdr, collapseBtn, UpdateCollapseArrow = ns.CreateSidebarHeader(sidebar, W.spec.sidebarTitle(), W.spec.stateKeys.sidebarCollapsed)
 
     -- The expand arrow left of the window title, shown while a collapsed
     -- sidebar hides (Hide Sidebar Icons When Collapsed; BuildSidebarButtons)
@@ -756,7 +736,7 @@ local function CreateSidebar()
             end
         end
 
-        BP().bagSidebarCollapsed = not BP().bagSidebarCollapsed
+        W:SetState("sidebarCollapsed", not W:State("sidebarCollapsed"))
         UpdateCollapseArrow()
         sidebar:SetWidth(GetSidebarContentWidth(sidebar))
         EUI_Bags:RefreshInventory()
@@ -765,32 +745,32 @@ local function CreateSidebar()
             local left = oldRight - EUI_Bags:GetWidth()
             EUI_Bags:ClearAllPoints()
             EUI_Bags:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, oldTop)
-            BP().bagsPosition = { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = left, y = oldTop }
+            W:SetState("position", { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = left, y = oldTop })
         end
     end
-    collapseBtn:SetScript("OnClick", ToggleSidebar)
-    titleArrow:SetScript("OnClick", function()
+    collapseBtn:SetScript("OnClick", ns.WinScript(ToggleSidebar))
+    titleArrow:SetScript("OnClick", ns.WinScript(function()
         EUI.HideWidgetTooltip()
         ToggleSidebar()
-    end)
+    end))
 
     -- Sidebar scroll frame (below header, above footer)
-    local sidebarSF = CreateFrame("ScrollFrame", nil, sidebar)
+    local sidebarSF = ns.CreateFrame("ScrollFrame", nil, sidebar)
     sidebarSF:SetPoint("TOPLEFT", sidebarHdr, "BOTTOMLEFT", 0, 0)
     sidebarSF:SetPoint("BOTTOMRIGHT", sidebar, "BOTTOMRIGHT", 0, 0)
     sidebarSF:EnableMouseWheel(true)
-    local sidebarChild = CreateFrame("Frame", nil, sidebarSF)
+    local sidebarChild = ns.CreateFrame("Frame", nil, sidebarSF)
     sidebarChild:SetWidth(width)
     sidebarSF:SetScrollChild(sidebarChild)
 
     local SIDEBAR_SCROLL_STEP = 28
-    sidebarSF:SetScript("OnMouseWheel", function(self, delta)
+    sidebarSF:SetScript("OnMouseWheel", ns.WinScript(function(self, delta)
         local maxScroll = sidebarChild:GetHeight() - self:GetHeight()
         if maxScroll <= 0 then return end
         local cur = self:GetVerticalScroll()
         local newVal = math.max(0, math.min(maxScroll, cur - delta * SIDEBAR_SCROLL_STEP))
         self:SetVerticalScroll(newVal)
-    end)
+    end))
 
     EUI_Bags._sidebar = sidebar
     EUI_Bags._sidebarHdr = sidebarHdr
@@ -845,9 +825,9 @@ function ns.ShowCategoryTip()
     if InCombatLockdown() and not (tip and tip:IsShown()) then return end
     if not EUI_Bags._catTipScrollHooked then
         EUI_Bags._catTipScrollHooked = true
-        sf:HookScript("OnVerticalScroll", function()
+        sf:HookScript("OnVerticalScroll", ns.WinScript(function()
             if not EllesmereUIDB.bagCategoryTipSeen then ns.ShowCategoryTip() end
-        end)
+        end))
     end
     local target
     for i = 1, #_sidebarBtns do
@@ -860,7 +840,7 @@ function ns.ShowCategoryTip()
     if not (cy and top and bottom) then
         if not _catTipRetry then
             _catTipRetry = true
-            C_Timer.After(0, RetryCategoryTip)
+            C_Timer.After(0, ns.WinLater(RetryCategoryTip))
         end
         return
     end
@@ -876,7 +856,7 @@ function ns.ShowCategoryTip()
             strata = false, level = EUI_Bags:GetFrameLevel() + 60,
             font = EUI.GetFontPath("bags"), fontSize = 12, spacing = 4,
             textTop = 15, gap = 12, btnBottom = 12,
-            onOkay = function() EllesmereUIDB.bagCategoryTipSeen = true end,
+            onOkay = ns.WinLater(function() EllesmereUIDB.bagCategoryTipSeen = true end),
         })
         EUI_Bags._catTip = tip
     end
@@ -898,16 +878,8 @@ function ns.ShowCategoryTip()
     end
 end
 
--------------------------------------------------------------------------------
---  The views menu: a right click on the All Items, OneBag, MultiBag, Pinned
---  Items or Recent Items row lists those five, each ticked while its row
---  shows. Pinned Items and Recent Items are their Show switches
---  (bagShowPinnedItems / bagShowRecentItems, as in the options); the three
---  views hide from the sidebar alone (bagHiddenViews), and the last of them
---  that shows cannot be unticked. On the Pinned Items and Recent Items rows
---  the category's own entries follow (ShowCategoryContextMenu).
--------------------------------------------------------------------------------
-local VIEW_ICONS = { all = 133633, onebag = 133634, multibag = 133635 }
+-- The views menu: the last shown of All Items and All Bags cannot be unticked.
+local VIEW_ICONS = { all = 133633, multibag = 133635 }
 -- The two categories' Show switches, each with the flag its category carries
 local SHOW_SWITCHES = {
     { key = "bagShowPinnedItems", flag = "isPinned", label = "Pinned Items" },
@@ -916,8 +888,7 @@ local SHOW_SWITCHES = {
 
 -- A view's name, translated where it is drawn
 local function ViewLabel(key)
-    if key == "onebag" then return EllesmereUI.L("OneBag") end
-    if key == "multibag" then return EllesmereUI.L("MultiBag") end
+    if key == "multibag" then return EllesmereUI.L("All Bags") end
     return EllesmereUI.L("All Items")
 end
 
@@ -926,7 +897,7 @@ local function ViewEntry(key, count)
     return { catIdx = BAG_VIEW_INDEX[key], name = ViewLabel(key), icon = VIEW_ICONS[key], count = count }
 end
 
--- A view's box can change while it is hidden or another of the three shows
+-- A view's box can change while it is hidden or the other view shows
 local function ViewBoxEnabled(key)
     if not BagViewShown(key) then return true end
     for i = 1, #BAG_VIEWS do
@@ -936,10 +907,40 @@ local function ViewBoxEnabled(key)
     return false
 end
 
--- The open row was just hidden: the bags show the view they open on
+-- The open row was just hidden: the window shows the view it opens on
 local function LeaveOpenRow()
-    SetSelectedCategoryIndex(ns.OpenBagViewIndex())
+    if W.spec.openView then W.spec.openView(W) else W.sel = ns.OpenBagViewIndex() end
     if EUI_Bags._scrollFrame then EUI_Bags._scrollFrame:SetVerticalScroll(0) end
+end
+
+function ns.UsedSlots(src, ids)
+    local used = 0
+    for _, bag in ipairs(ids) do
+        for slot = 1, src:NumSlots(bag) do
+            if src:Info(bag, slot) then used = used + 1 end
+        end
+    end
+    return used
+end
+
+-- One row per container of a source with tabs (bank tabs, equipped bags); a click shows that container alone (src.only)
+function ns.SourceTabRows(src, prefix, fallbackIcon, list)
+    for _, t in ipairs(src:Tabs()) do
+        list[#list + 1] = {
+            catIdx = -2, view = prefix .. "tab:" .. t.bagID, tabBag = t.bagID, name = t.name,
+            icon = t.icon or fallbackIcon, count = ns.UsedSlots(src, { t.bagID }),
+        }
+    end
+end
+
+-- The views menu's box for the container rows (spec.hideRows: { key, label }): ticked shows them
+local function RowsHidden() return W:Cfg(W.spec.hideRows.key) == true end
+local function RowsShown() return not RowsHidden() end
+local function ToggleHideRows()
+    local hide = not RowsHidden()
+    W:SetCfg(W.spec.hideRows.key, hide)
+    if hide and W.view and ns.BankViewTab(W.view) then LeaveOpenRow() end
+    ns.RefreshWindows()
 end
 
 local function ToggleViewBox(key)
@@ -958,18 +959,17 @@ local function ToggleViewBox(key)
         if next(hidden) == nil then p.bagHiddenViews = nil end
     end
     -- the open view lost its row (All Items too, when it showed only because
-    -- all three were marked and another view is shown now)
-    if not selectedGroupName and not BagViewIndexShown(selectedCategoryIndex) then LeaveOpenRow() end
+    -- both were marked and the other view is shown now)
+    if not W.group and not BagViewIndexShown(W.sel) then LeaveOpenRow() end
     EUI_Bags:RefreshInventory()
 end
 
-local function ShowSwitchOn(switch) return BP()[switch.key] ~= false end
+local function ShowSwitchOn(switch) return W:Cfg(switch.key) ~= false end
 local function ToggleShowSwitch(switch)
-    local p = BP()
-    local on = p[switch.key] == false
-    p[switch.key] = on
-    if not on and not selectedGroupName then
-        local open = EUI_CategoryManager:GetCategories()[selectedCategoryIndex]
+    local on = W:Cfg(switch.key) == false
+    W:SetCfg(switch.key, on)
+    if not on and not W.group then
+        local open = EUI_CategoryManager:GetCategories()[W.sel]
         if open and open[switch.flag] then LeaveOpenRow() end
     end
     EUI_Bags:RefreshInventory()
@@ -977,22 +977,31 @@ local function ToggleShowSwitch(switch)
     EllesmereUI:RefreshPage()
 end
 
--- The five boxes, into a menu (a click keeps the menu open and re-reads them)
+-- The window's view and Show boxes, into a menu (a click keeps the menu open and re-reads them)
 local function AddViewBoxes(root)
-    for i = 1, #BAG_VIEWS do
-        local key = BAG_VIEWS[i]
-        local box = root:CreateCheckbox(ViewLabel(key), BagViewShown, ToggleViewBox, key)
-        box:SetEnabled(function() return ViewBoxEnabled(key) end)
+    local bagsWin = W.key == "bags"
+    if not W.spec.sidebarViews then
+        for i = 1, #BAG_VIEWS do
+            local key = BAG_VIEWS[i]
+            local box = root:CreateCheckbox(ViewLabel(key), ns.WinLater(BagViewShown), ns.WinLater(ToggleViewBox), key)
+            box:SetEnabled(ns.WinLater(function() return ViewBoxEnabled(key) end))
+        end
     end
-    -- the two categories under the names their rows show
+    -- the categories under the names their rows show
     local cats = EUI_CategoryManager:GetCategories()
     for i = 1, #SHOW_SWITCHES do
         local switch = SHOW_SWITCHES[i]
-        local name
-        for c = 1, #cats do
-            if cats[c][switch.flag] then name = cats[c].name; break end
+        if bagsWin or not ns.BAGS_ONLY_KEYS[switch.key] then
+            local name
+            for c = 1, #cats do
+                if cats[c][switch.flag] then name = cats[c].name; break end
+            end
+            root:CreateCheckbox(name or EllesmereUI.L(switch.label), ns.WinLater(ShowSwitchOn), ns.WinLater(ToggleShowSwitch), switch)
         end
-        root:CreateCheckbox(name or EllesmereUI.L(switch.label), ShowSwitchOn, ToggleShowSwitch, switch)
+    end
+    if W.spec.hideRows then
+        root:CreateDivider()
+        root:CreateCheckbox(W.spec.hideRows.label(), ns.WinLater(RowsShown), ns.WinLater(ToggleHideRows))
     end
 end
 local function ViewsMenu(_, root) AddViewBoxes(root) end
@@ -1008,10 +1017,10 @@ local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroup
     if cat.isPinned then
         local pinned = PinnedItems()
         local seen
-        for bag = 0, 5 do
-            for slot = 1, (pinned and C_Container.GetContainerNumSlots(bag) or 0) do
-                local info = C_Container.GetContainerItemInfo(bag, slot)
-                local link = info and info.itemID and C_Container.GetContainerItemLink(bag, slot)
+        for _, bag in ipairs(W.source:Containers()) do
+            for slot = 1, (pinned and W.source:NumSlots(bag) or 0) do
+                local info = W.source:Info(bag, slot)
+                local link = info and info.itemID and W.source:Link(bag, slot)
                 if info and info.itemID and IsItemPinned(pinned, link, info.itemID) then
                     local key = NormalizePinKey(link, info.itemID)
                     seen = seen or {}
@@ -1058,25 +1067,21 @@ local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroup
     if me and not cat.noMove and not btn._noMove and not cat.isJunk then
         local group = cat.groupName
         if isGroupMember and group then
-            -- Within its own group only (set children are skipped).
-            local j = me - 1
-            while Row(j) and Row(j)._isEquipSet do j = j - 1 end
-            local q = Row(j)
+            -- Within its own group only
+            local q = Row(me - 1)
             if q and q._isGroupMember and q._groupName == group then upTarget = q._catIdx end
-            j = me + 1
-            while Row(j) and Row(j)._isEquipSet do j = j + 1 end
-            q = Row(j)
+            q = Row(me + 1)
             if q and q._isGroupMember and q._groupName == group then downTarget = q._catIdx + 1 end
             moveGroup = group
         else
             -- A plain category, or a group header moving its whole block past
             -- the neighbouring entry (a whole group counts as one entry).
             local j = me - 1
-            while Row(j) and (Row(j)._isEquipSet or Row(j)._isGroupMember) do j = j - 1 end
+            while Row(j) and Row(j)._isGroupMember do j = j - 1 end
             local q = Row(j)
             if q and q._catIdx > 0 and not q._noMove then upTarget = q._catIdx end
             j = me + 1
-            while Row(j) and (Row(j)._isEquipSet or (isGroupHeader and Row(j)._isGroupMember and Row(j)._groupName == group)) do
+            while Row(j) and isGroupHeader and Row(j)._isGroupMember and Row(j)._groupName == group do
                 j = j + 1
             end
             q = Row(j)
@@ -1109,13 +1114,13 @@ local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroup
 
     if #rows == 0 and not upTarget and not downTarget then return end
     root:CreateDivider()
-    if upTarget then root:CreateButton(EllesmereUI.L("Move Up"), function() Move(upTarget) end) end
-    if downTarget then root:CreateButton(EllesmereUI.L("Move Down"), function() Move(downTarget) end) end
+    if upTarget then root:CreateButton(EllesmereUI.L("Move Up"), ns.WinLater(function() Move(upTarget) end)) end
+    if downTarget then root:CreateButton(EllesmereUI.L("Move Down"), ns.WinLater(function() Move(downTarget) end)) end
     if #rows > 0 then
         local sub = root:CreateButton(rows.title)
         -- A long list scrolls inside the menu instead of running off screen.
         if #rows > 20 then sub:SetScrollMode(20 * 20) end
-        for _, r in ipairs(rows) do sub:CreateButton(r.text, r.fn) end
+        for _, r in ipairs(rows) do sub:CreateButton(r.text, ns.WinLater(r.fn)) end
     end
 end
 
@@ -1144,19 +1149,16 @@ function ns.AskRenameCategory(key)
         placeholder = name,
         confirmText = "Rename",
         cancelText = "Cancel",
-        onConfirm = function(newName)
+        onConfirm = ns.WinLater(function(newName)
             newName = newName and strtrim(newName) or ""
             local i, list = CategoryIndex(key)
             if not i or newName == "" or newName == list[i].name then return end
             -- A group named after its members takes the new name: an open one follows it
-            local group = list[i].groupName
+            local keys = ns.SelectionKeys()
             EUI_CategoryManager:RenameCategory(i, newName)
-            if group and selectedGroupName == group and list[i].groupName ~= group then
-                SetSelectedGroupName(list[i].groupName)
-            end
-            EUI_Bags:RefreshInventory()
-            ns.RefreshOpenBank()
-        end,
+            ns.RestoreSelections(keys)
+            ns.RefreshWindows()
+        end),
     })
 end
 
@@ -1170,14 +1172,14 @@ local function AddItemIcons(lead, seen, idx, cat)
     local recent = cat.isRecent and EUI_Bags._recentItems
     local withSets = cat.isSetGear and not cat.isEquipSet
     local cats = EUI_CategoryManager:GetCategories()
-    for bag = 0, 5 do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
+    for _, bag in ipairs(W.source:Containers()) do
+        for slot = 1, W.source:NumSlots(bag) or 0 do
+            local info = W.source:Info(bag, slot)
             local icon = info and info.iconFileID
             if icon and not seen[icon] then
                 local held
                 if cat.isPinned then
-                    held = pinned and IsItemPinned(pinned, C_Container.GetContainerItemLink(bag, slot), info.itemID)
+                    held = pinned and IsItemPinned(pinned, W.source:Link(bag, slot), info.itemID)
                 elseif cat.isRecent then
                     held = recent and EUI_Bags.IsRecentEntry({ bag = bag, slot = slot, info = info })
                 elseif cat.isReagentBag then
@@ -1228,7 +1230,7 @@ function ns.AskCategoryIcon(key)
         lead = lead,
         atlas = atlas,
         customID = true,  -- any file id, as the New Category popup takes
-        onPick = function(icon)
+        onPick = ns.WinLater(function(icon)
             local i = CategoryIndex(key)
             if not i then return end
             -- A bare texture name from the game's list is a file under Interface\Icons
@@ -1236,77 +1238,61 @@ function ns.AskCategoryIcon(key)
                 icon = "Interface\\Icons\\" .. icon
             end
             if EUI_CategoryManager:SetCategoryIcon(i, icon) then
-                EUI_Bags:RefreshInventory()
-                ns.RefreshOpenBank()
+                ns.RefreshWindows()
             end
-        end,
+        end),
     })
 end
 
--- Delete takes the categories the Enabled Categories list offers
--- (CanDisableCategory): one the user made is removed, a default one is
--- turned off and comes back under Enabled Categories.
+local function ShowableIndex(key)
+    local i, cats = CategoryIndex(key)
+    if i and EUI_CategoryManager:CanHideCategory(cats[i]) then return i, cats end
+end
+
+-- Delete: a user category is removed, a default one hidden
 local function DeletableIndex(key)
     local i, cats = CategoryIndex(key)
-    if i and EUI_CategoryManager:CanDisableCategory(cats[i]) then return i, cats end
+    if i and EUI_CategoryManager:CanDeleteCategory(cats[i]) then return i, cats end
 end
 
 local function RemoveUserCategory(key)
     local idx, cats = DeletableIndex(key)
     if not idx or not cats[idx].isUserCreated then return end
-    -- What is open now, by reference: the indexes shift with the removal
-    local selected = selectedCategoryIndex > 0 and cats[selectedCategoryIndex] or nil
-    local groupMate
-    if selectedGroupName then
-        for i = 1, #cats do
-            if i ~= idx and cats[i].groupName == selectedGroupName then groupMate = cats[i]; break end
-        end
-    end
+    local keys = ns.SelectionKeys()
     -- Out of its group first: a group left with one member disbands
-    local gone, group = cats[idx], cats[idx].groupName
+    local group = cats[idx].groupName
     if group then
         ClearGroupOrder(group)
         EUI_CategoryManager:UngroupCategory(idx)
     end
     if not EUI_CategoryManager:RemoveCustomCategory(idx) then return end
-    if selectedGroupName then
-        -- The open group under the name it has now; once it is gone, the view
-        -- the bags open on
-        local name = groupMate and groupMate.groupName or nil
-        if name ~= selectedGroupName then
-            SetSelectedGroupName(name)
-            if not name then LeaveOpenRow() end
-        end
-    elseif selected == gone then
-        LeaveOpenRow()
-    elseif selected then
-        for i = 1, #cats do
-            if cats[i] == selected then
-                if i ~= selectedCategoryIndex then SetSelectedCategoryIndex(i) end
-                break
-            end
-        end
-    end
-    EUI_Bags:RefreshInventory()
-    ns.RefreshOpenBank()
+    ns.RestoreSelections(keys)
+    ns.RefreshWindows()
 end
 
--- Its saved group and order stay, so turning it back on puts it where it was.
--- An open category or group that goes leaves for the view the bags open on
--- (RefreshInventory); an open options page shows it unticked.
-local function TurnOffCategory(key)
-    local idx, cats = DeletableIndex(key)
-    if not idx or cats[idx].isUserCreated then return end
-    local p = BP()
-    local dc = p.bagDisabledCategories
-    if type(dc) ~= "table" then
-        dc = {}
-        p.bagDisabledCategories = dc
-    end
-    dc[key] = true
-    EUI_Bags:RefreshInventory()
-    ns.RefreshOpenBank()
-    EllesmereUI:RefreshPage()
+-- Its saved group and order stay, so showing it again puts it where it was.
+local function SetShow(key, value)
+    local idx, cats = ShowableIndex(key)
+    if not idx then return end
+    ns.SetCategoryShow(cats[idx], value)
+    ns.RefreshWindows()
+end
+
+-- This window's group-by of cat, or with groupName of a group; "Default" follows the group, then the window
+local function AddGroupBy(root, cat, groupName)
+    local mgr = EUI_CategoryManager
+    local sub = root:CreateButton(EllesmereUI.L("Group By"))
+    local IsMode = ns.WinLater(function(mode)
+        return mgr:OwnGroupBy(W, cat, groupName) == (mode ~= "default" and mode or nil)
+    end)
+    local pick = ns.WinLater(function(mode)
+        if not mgr:SetGroupBy(W, cat, groupName, mode ~= "default" and mode or nil) then return end
+        ns.Hold.Release("bags")
+        ns.Hold.Release("bank")
+        ns.RefreshWindows()
+    end)
+    sub:CreateRadio(ns.GroupBy.Label(nil), IsMode, pick, "default")
+    for _, m in ipairs(ns.GroupBy.Modes()) do sub:CreateRadio(ns.GroupBy.Label(m), IsMode, pick, m) end
 end
 
 function ns.AskDeleteCategory(key)
@@ -1319,18 +1305,17 @@ function ns.AskDeleteCategory(key)
             message = EllesmereUI.Lf("Are you sure you want to delete \"%1$s\"? All item assignments will be removed.", cat.name),
             confirmText = "Delete",
             cancelText = "Cancel",
-            onConfirm = function() RemoveUserCategory(key) end,
+            onConfirm = ns.WinLater(function() RemoveUserCategory(key) end),
         })
         return
     end
-    local catchAll = EUI_CategoryManager:GetCatchAll()
     EUI:ShowConfirmPopup({
         title = "Delete Category",
-        message = EllesmereUI.Lf("Are you sure you want to delete \"%1$s\"? Its items move to \"%2$s\". You can turn it back on under Enabled Categories in the Bags options.",
-            cat.name, catchAll and catchAll.name or EllesmereUI.L("Miscellaneous")),
+        message = EllesmereUI.Lf("Are you sure you want to delete \"%1$s\" from both windows? Its items go to the next matching category. You can show it again under Visible Categories on the Bags and Bank options pages.",
+            cat.name),
         confirmText = "Delete",
         cancelText = "Cancel",
-        onConfirm = function() TurnOffCategory(key) end,
+        onConfirm = ns.WinLater(function() SetShow(key, "none") end),
     })
 end
 
@@ -1342,7 +1327,7 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
     -- Set children and virtual categories have no menu actions (rename/group/hide all N/A): no empty menu
     if cat.isEquipSet or cat.isVirtual then return end
 
-    MenuUtil.CreateContextMenu(btn, function(_, rootDescription)
+    MenuUtil.CreateContextMenu(btn, ns.WinLater(function(_, rootDescription)
         -- Pinned Items and Recent Items: the views menu's boxes come first
         if cat.isPinned or cat.isRecent then
             AddViewBoxes(rootDescription)
@@ -1354,92 +1339,92 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
         local hiddenSet = BP().bagHiddenInAllItems
 
         if isGroupHeader and myGroup then
-            rootDescription:CreateButton(EllesmereUI.L("Rename"), function()
+            rootDescription:CreateButton(EllesmereUI.L("Rename"), ns.WinLater(function()
                 EUI:ShowInputPopup({
                     title = "Rename Group",
                     message = EllesmereUI.L("Enter a new name for this group:"),
                     placeholder = EUI_CategoryManager:GroupDisplayName(myGroup),
                     confirmText = "Rename",
                     cancelText = "Cancel",
-                    onConfirm = function(newName)
+                    onConfirm = ns.WinLater(function(newName)
                         newName = newName and strtrim(newName) or ""
                         if newName == "" or newName == myGroup then return end
+                        local keys = ns.SelectionKeys()
                         EUI_CategoryManager:RenameGroup(myGroup, newName)
                         EUI_CategoryManager:SetGroupNameCustom(newName, true)
-                        if selectedGroupName == myGroup then SetSelectedGroupName(newName) end
-                        EUI_Bags:RefreshInventory()
-                    end,
+                        ns.RestoreSelections(keys)
+                        ns.RefreshWindows()
+                    end),
                 })
-            end)
-            rootDescription:CreateButton(EllesmereUI.L("Disband Group"), function()
+            end))
+            rootDescription:CreateButton(EllesmereUI.L("Disband Group"), ns.WinLater(function()
+                local keys = ns.SelectionKeys()
                 ClearGroupOrder(myGroup)
                 EUI_CategoryManager:DisbandGroup(myGroup)
-                if selectedGroupName == myGroup then SetSelectedGroupName(nil); LeaveOpenRow() end
-                EUI_Bags:RefreshInventory()
-            end)
+                ns.RestoreSelections(keys)
+                ns.RefreshWindows()
+            end))
             local groupHidden = hiddenSet[myGroup]
-            rootDescription:CreateButton(groupHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
+            rootDescription:CreateButton(groupHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), ns.WinLater(function()
                 hiddenSet[myGroup] = not groupHidden or nil
                 EUI_Bags:RefreshInventory()
-            end)
+            end))
+            AddGroupBy(rootDescription, nil, myGroup)
         elseif isGroupMember and myGroup then
-            rootDescription:CreateButton(EllesmereUI.L("Rename"), function()
+            rootDescription:CreateButton(EllesmereUI.L("Rename"), ns.WinLater(function()
                 ns.AskRenameCategory(cat._defaultName)
-            end)
-            rootDescription:CreateButton(EllesmereUI.L("Change Icon"), function()
+            end))
+            rootDescription:CreateButton(EllesmereUI.L("Change Icon"), ns.WinLater(function()
                 ns.AskCategoryIcon(cat._defaultName)
-            end)
-            rootDescription:CreateButton(EllesmereUI.Lf("Ungroup %1$s", cat.name), function()
+            end))
+            rootDescription:CreateButton(EllesmereUI.Lf("Ungroup %1$s", cat.name), ns.WinLater(function()
                 ClearGroupOrder(myGroup)
                 EUI_CategoryManager:UngroupCategory(catIdx)
                 EUI_Bags:RefreshInventory()
-            end)
+            end))
         else
-            rootDescription:CreateButton(EllesmereUI.L("Rename"), function()
+            rootDescription:CreateButton(EllesmereUI.L("Rename"), ns.WinLater(function()
                 ns.AskRenameCategory(cat._defaultName)
-            end)
-            rootDescription:CreateButton(EllesmereUI.L("Change Icon"), function()
+            end))
+            rootDescription:CreateButton(EllesmereUI.L("Change Icon"), ns.WinLater(function()
                 ns.AskCategoryIcon(cat._defaultName)
-            end)
+            end))
 
             if not cat.noGroup then
-                -- A turned-off category shows nowhere, a group whose members are
-                -- all off neither; each list shows only when it has an entry
-                local dc = BP().bagDisabledCategories
+                -- Only categories and groups shown in this window; each list shows only when it has an entry
+                local winKey = W.key
                 local groupSub
                 for ci, other in ipairs(cats) do
                     if ci ~= catIdx and not other.groupName and not other.noGroup
-                        and not EUI_CategoryManager:IsCategoryOff(other, dc) then
+                        and not EUI_CategoryManager:IsCategoryOff(other, winKey) then
                         groupSub = groupSub or rootDescription:CreateButton(EllesmereUI.L("Create Group With"))
-                        groupSub:CreateButton(other.name, function()
+                        groupSub:CreateButton(other.name, ns.WinLater(function()
                             EUI_CategoryManager:GroupCategories({ catIdx, ci })
                             EUI_Bags:RefreshInventory()
-                        end)
+                        end))
                     end
                 end
 
                 local addSub
                 for _, gn in ipairs(EUI_CategoryManager:GetGroupNames()) do
-                    if EUI_CategoryManager:FirstOnMember(gn, dc) then
+                    if EUI_CategoryManager:FirstOnMember(gn, winKey) then
                         addSub = addSub or rootDescription:CreateButton(EllesmereUI.L("Add to Group"))
-                        addSub:CreateButton(EUI_CategoryManager:GroupDisplayName(gn), function()
+                        addSub:CreateButton(EUI_CategoryManager:GroupDisplayName(gn), ns.WinLater(function()
                             EUI_CategoryManager:AddToGroup(catIdx, gn)
                             EUI_Bags:RefreshInventory()
-                        end)
+                        end))
                     end
                 end
             end
 
-            -- Equip-set children fold into their anchor in All Items. With
-            -- categorized reagents, the bag's items use their item sections.
-            if not cat.noMove and not cat.isEquipSet
-                and not (cat.isReagentBag and BP().bagCategorizeReagents == true) then
+            -- Equip-set children fold into their anchor in All Items
+            if not cat.noMove and not cat.isEquipSet then
                 local catKey = cat._defaultName
                 local catHidden = hiddenSet[catKey]
-                rootDescription:CreateButton(catHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
+                rootDescription:CreateButton(catHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), ns.WinLater(function()
                     hiddenSet[catKey] = not catHidden or nil
                     EUI_Bags:RefreshInventory()
-                end)
+                end))
             end
         end
 
@@ -1448,32 +1433,46 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
             and cat._defaultName ~= EUI_CategoryManager.JUNK_KEY then
             local catKey = cat._defaultName
             local perChar = EUI_CategoryManager:IsCategoryPerCharacter(catKey)
-            rootDescription:CreateButton(perChar and EllesmereUI.L("Share Gear Across Characters") or EllesmereUI.L("Keep Gear per Character"), function()
+            rootDescription:CreateButton(perChar and EllesmereUI.L("Share Gear Across Characters") or EllesmereUI.L("Keep Gear per Character"), ns.WinLater(function()
                 EUI_CategoryManager:SetCategoryPerCharacter(catKey, not perChar)
-                EUI_Bags:RefreshInventory()
-                ns.RefreshOpenBank()
-            end)
+                ns.RefreshWindows()
+            end))
         end
 
-        -- Delete: one the user made is removed, a default one turned off (never
-        -- from a group's header row, which stands for the whole group)
-        if not isGroupHeader and EUI_CategoryManager:CanDisableCategory(cat) then
-            rootDescription:CreateButton(EllesmereUI.L("Delete"), function()
+        if not isGroupHeader and EUI_CategoryManager:CanSetGroupBy(cat) then AddGroupBy(rootDescription, cat) end
+
+        -- Never from a group's header row, which stands for the whole group
+        if not isGroupHeader and EUI_CategoryManager:CanHideCategory(cat, W.key) then
+            rootDescription:CreateButton(EllesmereUI.L("Hide in This Window"), ns.WinLater(function()
+                ns.SetCategoryShownIn(cat, W.key, false)
+                ns.RefreshWindows()
+            end))
+        end
+        if not isGroupHeader and EUI_CategoryManager:CanDeleteCategory(cat) then
+            rootDescription:CreateButton(EllesmereUI.L("Delete"), ns.WinLater(function()
                 ns.AskDeleteCategory(cat._defaultName)
-            end)
+            end))
         end
 
         -- Controller cursor: unpin / remove / move entries (no middle click or drag on a pad).
         if EUI.PadInUse() then
             PadCategoryEntries(rootDescription, btn, cat, catIdx, isGroupHeader, isGroupMember)
         end
-    end)
+    end))
+end
+
+local function RowSelected(btn)
+    if btn._isGroupHeader then return btn._groupName == W.group end
+    if W.group then return false end
+    if btn._view then return W.sel <= 0 and btn._view == W.view end
+    if W.view and btn._catIdx <= 0 then return false end
+    return btn._catIdx == W.sel
 end
 
 local function BuildSidebarButtons(categoryCounts, totalCount)
     local sidebar = EUI_Bags._sidebar
     if not sidebar then return end
-    local collapsed = BP().bagSidebarCollapsed
+    local collapsed = W:State("sidebarCollapsed")
     local sidebarW = GetSidebarContentWidth(sidebar)
     sidebar:SetWidth(sidebarW)
     -- A collapsed sidebar with no icon strip hides; its expand arrow sits left
@@ -1502,61 +1501,35 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
 
     -- Build display list: { catIdx, name, icon, count, isGroupHeader, groupName, indent }
     local displayList = {}
-    -- The three views whose rows show (the views menu hides a row): the one
-    -- the bags open on first, then the others in their order.
-    local openView = GetDefaultBagType()
-    displayList[1] = ViewEntry(openView, totalCount)
-    local anyHidden = BP().bagHiddenViews ~= nil
-    for i = 1, #BAG_VIEWS do
-        local key = BAG_VIEWS[i]
-        if key ~= openView and (not anyHidden or BagViewShown(key)) then
-            displayList[#displayList + 1] = ViewEntry(key, totalCount)
+    -- The views whose rows show (the views menu hides a row), in their order
+    local bagsWin = W.key == "bags"
+    if W.spec.sidebarViews then
+        W.spec.sidebarViews(W, displayList)
+    else
+        for i = 1, #BAG_VIEWS do
+            local key = BAG_VIEWS[i]
+            if BagViewShown(key) then displayList[#displayList + 1] = ViewEntry(key, totalCount) end
         end
     end
-    -- virtual views (EUI_CategoryManager:RegisterVirtualView), after the three
-    local views = EUI_CategoryManager:GetViews()
+    -- virtual views (EUI_CategoryManager:RegisterVirtualView), after the fixed ones
+    local views = bagsWin and EUI_CategoryManager:GetViews()
     if views then
         for _, v in ipairs(views) do
             displayList[#displayList + 1] = { catIdx = v.idx, name = v.name, icon = v.icon, isAtlas = v.isAtlas, count = totalCount }
         end
     end
-    -- bank: the offline bank view
-    if OfflineBankOn() then
-        displayList[#displayList + 1] = { catIdx = -3, name = EllesmereUI.L("Bank"), icon = 133784 }
-    end
 
-    -- Split-mode set children: rendered nested under the "Item Set Gear" anchor
-    -- wherever it sits (plain or inside a group), skipped by the main loop.
-    -- Scan gated on split mode: zero extra work while it's off.
-    local setChildren, setChildTotal = nil, 0
-    -- Separated: the set rows sit at the anchor's own level, like categories
-    local setsApart = BP().bagSplitSetGearBySet and not EUI_CategoryManager:FoldSetChildren()
-    if BP().bagSplitSetGearBySet then
+    -- The per-set categories have no row: the "Item Set Gear" row counts their items
+    local setChildTotal = 0
+    if W:Cfg("bagSplitSetGearBySet") then
         for i, c in ipairs(cats) do
-            if c.isEquipSet then
-                setChildren = setChildren or {}
-                setChildren[#setChildren + 1] = i
-                setChildTotal = setChildTotal + (categoryCounts and categoryCounts[i] or 0)
-            end
-        end
-    end
-    local function EmitSetChildren(level)
-        if setsApart then level = level - 1 end
-        if not setChildren or (collapsed and level > 0) then return end
-        for _, sci in ipairs(setChildren) do
-            local sc = cats[sci]
-            displayList[#displayList + 1] = {
-                catIdx = sci, name = sc.name, icon = sc.icon or 134400,
-                count = categoryCounts and categoryCounts[sci] or 0,
-                indent = level > 0 and level or nil, isEquipSet = true,
-            }
+            if c.isEquipSet then setChildTotal = setChildTotal + (categoryCounts and categoryCounts[i] or 0) end
         end
     end
     local function IsSetAnchor(c) return c and c.isSetGear and not c.isEquipSet end
 
-    -- A turned-off category (Enabled Categories, or Delete on a default one)
-    -- shows no row, and a group whose members are all off no header
-    local dc = BP().bagDisabledCategories
+    -- A category not shown in this window has no row, a group with no member shown no header
+    local winKey = W.key
     local renderedGroups = {}
     for ci, cat in ipairs(cats) do
         if cat.groupName then
@@ -1571,7 +1544,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                 local groupHasUserCreated = false
                 for _, mi in ipairs(members) do
                     local mc = cats[mi]
-                    if not EUI_CategoryManager:IsCategoryOff(mc, dc) then
+                    if not EUI_CategoryManager:IsCategoryOff(mc, winKey) then
                         groupCount = groupCount + (categoryCounts and categoryCounts[mi] or 0)
                         if IsSetAnchor(mc) then groupCount = groupCount + setChildTotal end
                         firstCat = firstCat or mc
@@ -1589,50 +1562,44 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     if not collapsed then
                         for _, mi in ipairs(members) do
                             local mc = cats[mi]
-                            if not EUI_CategoryManager:IsCategoryOff(mc, dc) then
-                                local anchor = IsSetAnchor(mc)
-                                local folded = anchor and not setsApart
+                            if not EUI_CategoryManager:IsCategoryOff(mc, winKey) then
                                 displayList[#displayList + 1] = {
                                     catIdx = mi, name = mc.name, icon = mc.icon or 134400, isAtlas = mc.isAtlas,
-                                    count = (categoryCounts and categoryCounts[mi] or 0) + (folded and setChildTotal or 0),
+                                    count = (categoryCounts and categoryCounts[mi] or 0) + (IsSetAnchor(mc) and setChildTotal or 0),
                                     indent = true, groupName = cat.groupName, isGroupMember = true,
                                     isUserCreated = mc.isUserCreated,
                                 }
-                                -- Set children: third level under a grouped anchor
-                                if anchor then EmitSetChildren(2) end
                             end
                         end
                     end
                 end
             end
         elseif cat.isEquipSet then
-            -- Emitted by EmitSetChildren under the anchor
-        elseif EUI_CategoryManager:IsCategoryOff(cat, dc) then
+            -- No row of its own
+        elseif EUI_CategoryManager:IsCategoryOff(cat, winKey) then
             -- Turned off: no row
         else
-            local anchor = IsSetAnchor(cat)
-            local count = (categoryCounts and categoryCounts[ci] or 0) + (anchor and not setsApart and setChildTotal or 0)
+            local count = (categoryCounts and categoryCounts[ci] or 0) + (IsSetAnchor(cat) and setChildTotal or 0)
             local isUserCreated = not cat.isCatchAll and (not cat.types or #cat.types == 0)
             -- Skip Pinned/Recent Items if disabled
-            if cat.isPinned and BP().bagShowPinnedItems == false then
+            if cat.isPinned and W:Cfg("bagShowPinnedItems") == false then
                 -- skip
-            elseif cat.isRecent and BP().bagShowRecentItems == false then
+            elseif cat.isRecent and (BP().bagShowRecentItems == false or not bagsWin) then
                 -- skip
             else
                 displayList[#displayList + 1] = { catIdx = ci, name = cat.name, icon = cat.icon or 134400, isAtlas = cat.isAtlas, count = count, noMove = cat.noMove, isPinned = cat.isPinned, isRecent = cat.isRecent, isUserCreated = cat.isUserCreated, isVirtual = cat.isVirtual }
-                if anchor then EmitSetChildren(1) end
             end
         end
     end
 
-    -- Hide empty categories (sidebar-only visual, does not affect grouping)
-    local hideEmpty = BP().bagHideEmptyCategories ~= false
+    -- Hide Empty Categories' Hide in Sidebar (visual only, does not affect grouping)
+    local hideEmpty = ns.HideEmptyInSidebar(W)
     if hideEmpty then
         local filtered = {}
         for _, entry in ipairs(displayList) do
             local keep = true
             if entry.count == 0 then
-                -- Always keep: All Items, OneBag, noMove (Pinned/Recent), user-created
+                -- Always keep: All Items, All Bags, noMove (Pinned/Recent), user-created
                 -- (virtual categories are noMove too, but hide when empty)
                 if entry.catIdx >= 1 and (not entry.noMove or entry.isVirtual) and not entry.isUserCreated then
                     if entry.isGroupHeader then
@@ -1649,10 +1616,11 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         end
         displayList = filtered
     end
+    if W.spec.sidebarExtras then W.spec.sidebarExtras(W, displayList) end
 
     for i = 1, #displayList do
         if not _sidebarBtns[i] then
-            local btn = CreateFrame("Button", nil, EUI_Bags._sidebarChild or sidebar)
+            local btn = ns.CreateFrame("Button", nil, EUI_Bags._sidebarChild or sidebar)
             btn:SetHeight(SIDEBAR_BTN_H)
             btn._indicator = btn:CreateTexture(nil, "OVERLAY")
             local PP = EUI and EUI.PP
@@ -1678,30 +1646,33 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             btn._count:SetTextColor(0.5, 0.5, 0.5)
             btn._count:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
 
-            btn:SetScript("OnEnter", function(self)
+            btn:SetScript("OnEnter", ns.WinScript(function(self)
                 if _dragFromCatIdx then return end
-                local isSel = (self._isGroupHeader and self._groupName == selectedGroupName)
-                    or (not self._isGroupHeader and self._catIdx == selectedCategoryIndex and not selectedGroupName)
+                local isSel = RowSelected(self)
                 if not isSel then self._bg:SetColorTexture(1, 1, 1, 0.06) end
-                if (BP().bagSidebarCollapsed) and EUI.ShowWidgetTooltip then
+                if W:State("sidebarCollapsed") and EUI.ShowWidgetTooltip then
                     EUI.ShowWidgetTooltip(self, (self._catName or "?") .. (self._catCount and (" (" .. self._catCount .. ")") or ""))
                 end
-            end)
-            btn:SetScript("OnLeave", function(self)
-                local isSel = (self._isGroupHeader and self._groupName == selectedGroupName)
-                    or (not self._isGroupHeader and self._catIdx == selectedCategoryIndex and not selectedGroupName)
+            end))
+            btn:SetScript("OnLeave", ns.WinScript(function(self)
+                local isSel = RowSelected(self)
                 if not isSel then self._bg:SetColorTexture(1, 1, 1, 0) end
                 EUI.HideWidgetTooltip()
-            end)
+            end))
             btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-            btn:SetScript("OnClick", function(self, button)
+            btn:SetScript("OnClick", ns.WinScript(function(self, button)
+                if self._purchase then return end
                 if button == "RightButton" then
                     local idx = self._catIdx
-                    if idx > 0 then
+                    if self._tabBag and W.spec.tabMenu then
+                        W.spec.tabMenu(W, self._tabBag)
+                    elseif self._view then
+                        MenuUtil.CreateContextMenu(self, ns.WinLater(ViewsMenu))
+                    elseif idx > 0 then
                         ShowCategoryContextMenu(self, idx, self._isGroupHeader, self._isGroupMember)
                     elseif idx >= -2 then
-                        -- All Items, OneBag, MultiBag (not the offline Bank or another addon's view)
-                        MenuUtil.CreateContextMenu(self, ViewsMenu)
+                        -- All Items, All Bags (not another addon's view)
+                        MenuUtil.CreateContextMenu(self, ns.WinLater(ViewsMenu))
                     end
                     return
                 end
@@ -1716,7 +1687,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     if cursorType == "item" and cursorItemID then
                         local target = self._catIdx
                         if self._isGroupHeader and self._groupName then
-                            target = EUI_CategoryManager:FirstOnMember(self._groupName, BP().bagDisabledCategories)
+                            target = EUI_CategoryManager:FirstOnMember(self._groupName, W.key)
                         end
                         if target and EUI_CategoryManager:CanAssignToCategory(target) then
                             local cats = EUI_CategoryManager:GetCategories()
@@ -1731,38 +1702,45 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     end
                 end
                 if self._didDrag then self._didDrag = false; return end
+                if self._view then
+                    W.spec.selectView(W, self._view)
+                    if EUI_Bags._scrollFrame then EUI_Bags._scrollFrame:SetVerticalScroll(0) end
+                    EUI_Bags:RefreshInventory()
+                    return
+                end
+                if W.spec.leaveView then W.spec.leaveView(W) end
                 if self._isGroupHeader and self._groupName then
-                    SetSelectedGroupName(self._groupName)
-                    SetSelectedCategoryIndex(0)
+                    W.group = self._groupName
+                    W.sel = 0
                 elseif self._isGroupMember and self._groupName then
-                    SetSelectedGroupName(nil)
-                    SetSelectedCategoryIndex(self._catIdx)
+                    W.group = nil
+                    W.sel = self._catIdx
                 else
-                    SetSelectedGroupName(nil)
-                    SetSelectedCategoryIndex(self._catIdx)
+                    W.group = nil
+                    W.sel = self._catIdx
                 end
                 if EUI_Bags._scrollFrame then EUI_Bags._scrollFrame:SetVerticalScroll(0) end
                 EUI_Bags:RefreshInventory()
-            end)
-            btn:SetScript("OnMouseDown", function(self, button)
+            end))
+            btn:SetScript("OnMouseDown", ns.WinScript(function(self, button)
                 if button ~= "LeftButton" then return end
-                -- Equip-set cats and Junk: ReorderCategory rejects them; don't start the drag either
-                if self._catIdx <= 0 or self._noMove or self._isEquipSet then return end
+                -- Junk: ReorderCategory rejects it; don't start the drag either
+                if self._catIdx <= 0 or self._noMove then return end
                 local dragCat = EUI_CategoryManager:GetCategories()[self._catIdx]
                 if dragCat and dragCat.isJunk then return end
                 self._didDrag = false
                 local _, startY = GetCursorPosition()
                 self._dragStartY = startY
                 self._dragPending = true
-                _sidebarDragDetect._btn = self
+                _sidebarDragDetect._btn, _sidebarDragDetect._win = self, W
                 _sidebarDragDetect:Show()
-            end)
-            btn:SetScript("OnMouseUp", function(self, button)
+            end))
+            btn:SetScript("OnMouseUp", ns.WinScript(function(self, button)
                 if button ~= "LeftButton" then return end
                 self._dragPending = false
                 _sidebarDragDetect:Hide()
                 if self._didDrag then StopSidebarDrag() end
-            end)
+            end))
 
 
             _sidebarBtns[i] = btn
@@ -1773,7 +1751,6 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
 
     local sidebarChild = EUI_Bags._sidebarChild
 
-    -- Separator line between All Items/OneBag and categories
     if not sidebar._catDivider then
         local PP = EUI and EUI.PP
         local px = (PP and PP.mult) or 1
@@ -1793,11 +1770,14 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         local btn = _sidebarBtns[i]
         local isSelected
         if entry.isGroupHeader then
-            isSelected = (entry.groupName == selectedGroupName)
+            isSelected = (entry.groupName == W.group)
+        elseif entry.view then
+            isSelected = not W.group and W.sel <= 0 and entry.view == W.view
         else
-            isSelected = (not selectedGroupName and entry.catIdx == selectedCategoryIndex)
+            isSelected = not W.group and entry.catIdx == W.sel and not (W.view and entry.catIdx <= 0)
         end
 
+        btn._view, btn._tabBag, btn._purchase = entry.view, entry.tabBag, entry.purchase
         btn._catIdx = entry.catIdx
         btn._catName = entry.name
         btn._catIcon = entry.icon
@@ -1807,7 +1787,6 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         btn._isGroupMember = entry.isGroupMember or false
         btn._groupName = entry.groupName
         btn._noMove = entry.noMove or false
-        btn._isEquipSet = entry.isEquipSet or false
         btn._isPinned = entry.isPinned or false
 
         btn:SetParent(sidebarChild or sidebar)
@@ -1877,11 +1856,13 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         end
     end
 
+    if W.spec.sidebarPainted then W.spec.sidebarPainted(W, _sidebarBtns, #displayList) end
+
     -- "+Add Category" button at the bottom of the sidebar
-    local hideAddCat = BP().bagHideAddCategory
+    local hideAddCat = W:Cfg("bagHideAddCategory")
     if not collapsed and not hideAddCat then
         if not sidebar._addCatBtn then
-            local btn = CreateFrame("Button", nil, sidebarChild or sidebar)
+            local btn = ns.CreateFrame("Button", nil, sidebarChild or sidebar)
             btn:SetHeight(SIDEBAR_BTN_H)
             btn._bg = btn:CreateTexture(nil, "BACKGROUND", nil, 2)
             btn._bg:SetAllPoints()
@@ -1900,21 +1881,21 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             btn._label:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
             btn._label:SetText(EllesmereUI.L("Add Category"))
             btn._label:SetTextColor(1, 1, 1, 0.4)
-            btn:SetScript("OnEnter", function(self)
+            btn:SetScript("OnEnter", ns.WinScript(function(self)
                 self._bg:SetColorTexture(1, 1, 1, 0.06)
                 self._label:SetTextColor(1, 1, 1, 0.8)
                 self._icon:SetAlpha(0.8)
-            end)
-            btn:SetScript("OnLeave", function(self)
+            end))
+            btn:SetScript("OnLeave", ns.WinScript(function(self)
                 self._bg:SetColorTexture(1, 1, 1, 0)
                 self._label:SetTextColor(1, 1, 1, 0.4)
                 self._icon:SetAlpha(0.5)
-            end)
-            btn:SetScript("OnClick", function(self)
+            end))
+            btn:SetScript("OnClick", ns.WinScript(function(self)
                 local popup = EUI_Bags._newCatPopup
                 if popup and popup:IsShown() then popup:Hide(); return end
                 if not popup then
-                    popup = CreateFrame("Frame", nil, EUI_Bags)
+                    popup = ns.CreateFrame("Frame", nil, EUI_Bags)
                     popup:SetFrameStrata("DIALOG")
                     popup:SetSize(240, 230)
                     popup:EnableMouse(true)
@@ -1932,18 +1913,18 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
 
                     -- Close X (the look of the module's other dialogs): closes as
                     -- Escape and a second click on Add Category do.
-                    local close = CreateFrame("Button", nil, popup)
+                    local close = ns.CreateFrame("Button", nil, popup)
                     close:SetSize(12, 12)
                     close:SetPoint("TOPRIGHT", popup, "TOPRIGHT", -9, -9)
                     close.icon = close:CreateTexture(nil, "OVERLAY")
                     close.icon:SetAllPoints()
                     close.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
                     close.icon:SetAlpha(0.7)
-                    close:SetScript("OnEnter", function() close.icon:SetAlpha(0.9) end)
-                    close:SetScript("OnLeave", function() close.icon:SetAlpha(0.7) end)
-                    close:SetScript("OnClick", function() popup:Hide() end)
+                    close:SetScript("OnEnter", ns.WinScript(function() close.icon:SetAlpha(0.9) end))
+                    close:SetScript("OnLeave", ns.WinScript(function() close.icon:SetAlpha(0.7) end))
+                    close:SetScript("OnClick", ns.WinScript(function() popup:Hide() end))
 
-                    local eb = CreateFrame("EditBox", nil, popup)
+                    local eb = ns.CreateFrame("EditBox", nil, popup)
                     eb:SetSize(220, 22)
                     eb:SetPoint("TOPLEFT", popup, "TOPLEFT", 10, -30)
                     eb:SetAutoFocus(false)
@@ -1955,8 +1936,8 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     ebBg:SetAllPoints()
                     ebBg:SetColorTexture(0.1, 0.1, 0.1, 1)
                     if PP and PP.CreateBorder then PP.CreateBorder(eb, 0.15, 0.15, 0.15, 1) end
-                    eb:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
-                    eb:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+                    eb:SetScript("OnEscapePressed", ns.WinScript(function(s) s:ClearFocus() end))
+                    eb:SetScript("OnEnterPressed", ns.WinScript(function(s) s:ClearFocus() end))
                     popup._nameEB = eb
 
                     local iconLbl = popup:CreateFontString(nil, "OVERLAY")
@@ -2004,7 +1985,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     popup._updateSelection = UpdateSelection
 
                     for idx, iconID in ipairs(ICON_IDS) do
-                        local ib = CreateFrame("Button", nil, popup)
+                        local ib = ns.CreateFrame("Button", nil, popup)
                         ib:SetSize(ICON_SZ, ICON_SZ)
                         local col = (idx - 1) % ICONS_PER_ROW
                         local row = math.floor((idx - 1) / ICONS_PER_ROW)
@@ -2016,7 +1997,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                         ib._tex = tex
                         ib._iconID = iconID
                         -- Accent-colored 2px border for selection
-                        local border = CreateFrame("Frame", nil, ib)
+                        local border = ns.CreateFrame("Frame", nil, ib)
                         border:SetPoint("TOPLEFT", -bPx, bPx)
                         border:SetPoint("BOTTOMRIGHT", bPx, -bPx)
                         border:SetFrameLevel(ib:GetFrameLevel() + 2)
@@ -2030,14 +2011,14 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                         bRight:SetPoint("TOPRIGHT"); bRight:SetPoint("BOTTOMRIGHT"); bRight:SetWidth(bPx)
                         border:Hide()
                         ib._border = border
-                        ib:SetScript("OnClick", function(s)
+                        ib:SetScript("OnClick", ns.WinScript(function(s)
                             popup._selectedIcon = s._iconID
                             popup._customMode = false
                             popup._prevTex:SetTexture(s._iconID)
                             UpdateSelection()
-                        end)
-                        ib:SetScript("OnEnter", function(s) s._tex:SetAlpha(1) end)
-                        ib:SetScript("OnLeave", function(s) s._tex:SetAlpha(0.85) end)
+                        end))
+                        ib:SetScript("OnEnter", ns.WinScript(function(s) s._tex:SetAlpha(1) end))
+                        ib:SetScript("OnLeave", ns.WinScript(function(s) s._tex:SetAlpha(0.85) end))
                         ib._tex:SetAlpha(0.85)
                         iconBtns[idx] = ib
                     end
@@ -2051,7 +2032,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     customLbl:SetTextColor(0.7, 0.7, 0.7, 1)
                     customLbl:SetText(EllesmereUI.L("Custom Icon ID:"))
 
-                    local preview = CreateFrame("Frame", nil, popup)
+                    local preview = ns.CreateFrame("Frame", nil, popup)
                     preview:SetSize(22, 22)
                     preview:SetPoint("TOPLEFT", customLbl, "BOTTOMLEFT", 0, -4)
                     local prevTex = preview:CreateTexture(nil, "ARTWORK")
@@ -2060,7 +2041,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     prevTex:SetTexture(ICON_IDS[1])
                     popup._prevTex = prevTex
                     -- Accent border on the preview (for custom mode)
-                    local cBorder = CreateFrame("Frame", nil, preview)
+                    local cBorder = ns.CreateFrame("Frame", nil, preview)
                     cBorder:SetPoint("TOPLEFT", -bPx, bPx)
                     cBorder:SetPoint("BOTTOMRIGHT", bPx, -bPx)
                     cBorder:SetFrameLevel(preview:GetFrameLevel() + 2)
@@ -2075,7 +2056,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     cBorder:Hide()
                     popup._customBorder = cBorder
 
-                    local customEB = CreateFrame("EditBox", nil, popup)
+                    local customEB = ns.CreateFrame("EditBox", nil, popup)
                     customEB:SetSize(80, 22)
                     customEB:SetPoint("LEFT", preview, "RIGHT", 8, 0)
                     customEB:SetAutoFocus(false)
@@ -2087,9 +2068,9 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     cBg:SetAllPoints()
                     cBg:SetColorTexture(0.1, 0.1, 0.1, 1)
                     if PP and PP.CreateBorder then PP.CreateBorder(customEB, 0.15, 0.15, 0.15, 1) end
-                    customEB:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
-                    customEB:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
-                    customEB:SetScript("OnTextChanged", function(s)
+                    customEB:SetScript("OnEscapePressed", ns.WinScript(function(s) s:ClearFocus() end))
+                    customEB:SetScript("OnEnterPressed", ns.WinScript(function(s) s:ClearFocus() end))
+                    customEB:SetScript("OnTextChanged", ns.WinScript(function(s)
                         local txt = s:GetText()
                         local id = tonumber(txt)
                         if txt and txt ~= "" and id and id > 0 then
@@ -2100,10 +2081,10 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                             popup._customMode = false
                         end
                         UpdateSelection()
-                    end)
+                    end))
                     popup._customEB = customEB
 
-                    local createBtn = CreateFrame("Button", nil, popup)
+                    local createBtn = ns.CreateFrame("Button", nil, popup)
                     createBtn:SetSize(220, 26)
                     createBtn:SetPoint("BOTTOMLEFT", popup, "BOTTOMLEFT", 10, 10)
                     local cBtnBg = createBtn:CreateTexture(nil, "BACKGROUND")
@@ -2115,11 +2096,11 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     cBtnLbl:SetPoint("CENTER")
                     cBtnLbl:SetTextColor(1, 1, 1, 0.9)
                     cBtnLbl:SetText(EllesmereUI.L("Create"))
-                    createBtn:SetScript("OnEnter", function() cBtnBg:SetColorTexture(0.2, 0.2, 0.2, 1) end)
-                    createBtn:SetScript("OnLeave", function() cBtnBg:SetColorTexture(0.15, 0.15, 0.15, 1) end)
+                    createBtn:SetScript("OnEnter", ns.WinScript(function() cBtnBg:SetColorTexture(0.2, 0.2, 0.2, 1) end))
+                    createBtn:SetScript("OnLeave", ns.WinScript(function() cBtnBg:SetColorTexture(0.15, 0.15, 0.15, 1) end))
                     -- Red flash validation for empty fields
                     local function MakeFlashBorder(parent)
-                        local fb = CreateFrame("Frame", nil, parent)
+                        local fb = ns.CreateFrame("Frame", nil, parent)
                         fb:SetPoint("TOPLEFT", -1, 1)
                         fb:SetPoint("BOTTOMRIGHT", 1, -1)
                         fb:SetFrameLevel(parent:GetFrameLevel() + 5)
@@ -2141,7 +2122,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                         fb._edges = edges
                         fb._elapsed = 0
                         fb._active = false
-                        fb:SetScript("OnUpdate", function(self, dt)
+                        fb:SetScript("OnUpdate", ns.WinScript(function(self, dt)
                             if not self._active then self:Hide(); return end
                             self._elapsed = self._elapsed + dt
                             if self._elapsed >= 0.7 then
@@ -2153,7 +2134,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                             local t = self._elapsed / 0.7
                             local a = 0.7 * (1 - t)
                             for _, e in ipairs(self._edges) do e:SetColorTexture(0.9, 0.15, 0.15, a) end
-                        end)
+                        end))
                         fb:Hide()
                         fb.Flash = function(self)
                             self._elapsed = 0
@@ -2166,7 +2147,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     local nameFlash = MakeFlashBorder(eb)
                     popup._nameFlash = nameFlash
 
-                    createBtn:SetScript("OnClick", function()
+                    createBtn:SetScript("OnClick", ns.WinScript(function()
                         local name = popup._nameEB:GetText()
                         if not name or name == "" then
                             popup._nameFlash:Flash()
@@ -2185,16 +2166,16 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                         end
                         popup:Hide()
                         EUI_Bags:RefreshInventory()
-                    end)
+                    end))
 
                     -- EnableKeyboard and SetPropagateKeyboardInput are protected in
                     -- combat: the popup takes the keyboard as it shows out of combat
                     -- (below) and stands aside in it, keys reaching the game.
-                    popup:SetScript("OnKeyDown", function(s, key)
+                    popup:SetScript("OnKeyDown", ns.WinScript(function(s, key)
                         if InCombatLockdown() then return end
                         if key == "ESCAPE" then s:Hide(); s:SetPropagateKeyboardInput(false)
                         else s:SetPropagateKeyboardInput(true) end
-                    end)
+                    end))
                     -- Controller cursor: Cancel finds Add Category, which toggles the popup closed.
                     if EUI.PadCP() then popup.CloseButton = self end
 
@@ -2214,7 +2195,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                 end
                 popup:Show()
                 popup._nameEB:SetFocus()
-            end)
+            end))
             sidebar._addCatBtn = btn
         end
         local addBtn = sidebar._addCatBtn

@@ -40,7 +40,7 @@ function ns.SkinForeverBagWindow(owner, bg, overlay, hasTitle, hasPortrait)
     local cornerInfo = corner and corner.atlas and C_Texture.GetAtlasInfo(corner.atlas)
     local heavyOK = EUI.ForeverHeavyOK()
     if cornerInfo and heavyOK then
-        local border = CreateFrame("Frame", nil, owner)
+        local border = ns.CreateFrame("Frame", nil, owner)
         border:SetUsingParentLevel(true)
         border:SetScale(BAG_FRAME_SCALE)
         border.layoutType = "HeldBagLayout"
@@ -58,16 +58,16 @@ function ns.SkinForeverBagWindow(owner, bg, overlay, hasTitle, hasPortrait)
         end
         if nineSlice.UpdateCornerCropping then
             local panel = { NineSlice = border }
-            border:SetScript("OnSizeChanged", function(_, _, height)
+            border:SetScript("OnSizeChanged", ns.WinScript(function(_, _, height)
                 nineSlice.UpdateCornerCropping(panel, height)
-            end)
+            end))
         end
         -- Align the visible rim with the window; the native slices include a shadow.
         border:SetPoint("TOPLEFT", owner, "TOPLEFT", 1, -3)
         border:SetPoint("BOTTOMRIGHT", owner, "BOTTOMRIGHT", -1, -4.5)
         owner._foreverBagPortraitFrame = border
     elseif heavyOK then
-        local border = CreateFrame("Frame", nil, owner)
+        local border = ns.CreateFrame("Frame", nil, owner)
         border:SetUsingParentLevel(true)
         border:SetScale(BAG_FRAME_SCALE)
         border:SetAllPoints(owner)
@@ -87,14 +87,14 @@ function ns.SkinForeverBagWindow(owner, bg, overlay, hasTitle, hasPortrait)
     return true
 end
 
-function ns.LayoutForeverBagHeader(header, height)
+function ns.LayoutForeverBagHeader(header)
     local scale = header:GetParent()._foreverBagFrameScale or 1
     local trim = EUI.FOREVER_HEAVY.title.bottom * (1 - scale)
     -- The header starts one unit inside the window rim.
     header._foreverTitleY = 1 - 14 * scale
     header._foreverControlsY = 1 - 15 * scale
     header._foreverToolsY = -39 + trim
-    header:SetHeight((height or 54) - trim)
+    header:SetHeight(54 - trim)
 end
 
 function ns.SkinForeverBagTitle(title, count)
@@ -128,15 +128,9 @@ function ns.AnchorBagSidebarIcon(icon, collapsed, left)
     end
 end
 
-function ns.SetForeverBagSectionColors(label, line, depth)
-    local shade, alpha = 1, 0.5
-    if depth == 1 then
-        shade, alpha = 0.8, 0.25
-    elseif depth and depth >= 2 then
-        shade, alpha = 0.65, 0.15
-    end
-    label:SetTextColor(0.88 * shade, 0.77 * shade, 0.58 * shade)
-    line:SetColorTexture(0.56, 0.41, 0.26, alpha)
+function ns.SetForeverBagSectionColors(label, line)
+    label:SetTextColor(0.88, 0.77, 0.58)
+    line:SetColorTexture(0.56, 0.41, 0.26, 0.5)
 end
 
 function ns.AddForeverBagPortrait(header, texturePath)

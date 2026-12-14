@@ -2,8 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Bags_Footer.lua
 --
---  Gold tracking and its tooltip, the footer with the tracked currencies
---  and the reagent bag window.
+--  Gold tracking and its tooltip, and the footer with the tracked currencies.
 --  Reads the earlier Bags files through ns and ns._bagsInternals.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
@@ -11,6 +10,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
+local W, EUI_Bags
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
 
 local EUI = EllesmereUI
 
@@ -76,17 +77,30 @@ end
 
 -- event: the ledger's event when a money change repaints (nil for a refresh)
 local function UpdateBagMoneyDisplay(event)
-    if not EUI_Bags.Money then return end
-    MoneyFrame_UpdateMoney(EUI_Bags.Money)
+    local money = EUI_Bags.Money
+    if not money then return end
+    local offline = not W.source:Live()
+    if offline ~= (money._offline or false) then
+        money._offline = offline
+        MoneyFrame_SetType(money, offline and "STATIC" or "PLAYER")
+    end
+    local copper
+    if offline then
+        copper = W.source:Money() or 0
+        MoneyFrame_Update(money, copper)
+    else
+        copper = GoldLedger.Money() or 0
+        MoneyFrame_UpdateMoney(money)
+    end
     local goldBtn = _G["EUI_BagMoneyFrameGoldButton"]
     if goldBtn then
         local txt = goldBtn:GetFontString()
         if txt then
             local M = ns._motion
             if M then
-                PaintGold(M, txt, math.floor((GoldLedger.Money() or 0) / 10000), event == "PLAYER_MONEY")
+                PaintGold(M, txt, math.floor(copper / 10000), not offline and event == "PLAYER_MONEY")
             else
-                txt:SetText(FormatNumberWithCommas(math.floor((GoldLedger.Money() or 0) / 10000)))
+                txt:SetText(FormatNumberWithCommas(math.floor(copper / 10000)))
             end
         end
     end
@@ -128,7 +142,7 @@ local _coinW = { 0, 0, 0 }
 
 local function GetGoldTooltip()
     if _goldTT then return _goldTT end
-    local f = CreateFrame("Frame", nil, UIParent)
+    local f = ns.CreateFrame("Frame", nil, UIParent)
     f:SetFrameStrata("TOOLTIP")
     f:Hide()
     -- The tooltip look (the game tooltip's while Blizzard Skins+ reskins it);
@@ -320,29 +334,97 @@ local function PositionBagMoney(inset)
     end
 end
 
-function EUI_Bags:SetItemCount(text)
+local CAP_ENTRY, CAP_GAP = "|T%s:14:14:0:0:64:64:5:59:5:59|t %s", "   "
+function ns.CapacityCount(used, total, format)
+    if format == "free" then return tostring(total - used) end
+    if format == "free_total" then return (total - used) .. " / " .. total end
+    return used .. " / " .. total
+end
+
+local function CapOnEnter(hb)
+    local e = hb._entry
+    if not e or hb._fs:GetAlpha() == 0 then return end
+    EllesmereUI.ShowWidgetTooltip(hb, e.name .. "\n" .. EllesmereUI.Lf("%d / %d Slots", e.used, e.total)
+        .. "\n" .. EllesmereUI.Lf("%d Slots free", e.total - e.used))
+end
+local function CapOnLeave() EllesmereUI.HideWidgetTooltip() end
+
+-- one hover box over each entry's icon and count in fs
+local function SyncCapacityHits(self, fs, entries)
+    local hits = self._capHits
+    if not hits then hits = {}; self._capHits = hits end
+    local n = entries and #entries or 0
+    if n > 0 then
+        local m = self._capMeasure
+        if not m then m = self.Header:CreateFontString(nil, "OVERLAY"); m:Hide(); self._capMeasure = m end
+        local font, size, flags = fs:GetFont()
+        if font then m:SetFont(font, size, flags) end
+        local prefix = ""
+        for i = 1, n do
+            local e = entries[i]
+            local hb = hits[i]
+            if not hb then
+                hb = ns.CreateFrame("Frame", nil, fs:GetParent())
+                hb:EnableMouse(true)
+                hb:SetMouseClickEnabled(false)
+                hb:SetScript("OnEnter", CapOnEnter)
+                hb:SetScript("OnLeave", CapOnLeave)
+                hits[i] = hb
+            end
+            local lead = i > 1 and prefix .. CAP_GAP or ""
+            m:SetText(lead)
+            local x = i > 1 and m:GetUnboundedStringWidth() or 0
+            prefix = lead .. e.label
+            m:SetText(prefix)
+            hb._entry, hb._fs = e, fs
+            hb:SetParent(fs:GetParent())
+            hb:ClearAllPoints()
+            hb:SetPoint("LEFT", fs, "LEFT", x, 0)
+            hb:SetSize(math.max(1, m:GetUnboundedStringWidth() - x), 16)
+            hb:Show()
+        end
+    end
+    for i = n + 1, #hits do hits[i]:Hide(); hits[i]._entry = nil end
+end
+
+-- content: a text, or the capacity entries { icon, name, used, total }, one per kind of slot
+function EUI_Bags:SetItemCount(content)
     local header, footer = self.Header, self.Footer
-    if BP().bagSlotCountInFooter == true then
+    local text, entries = content, nil
+    if type(content) == "table" then
+        entries = content
+        local format, parts = self._win:Cfg("bagSlotCountFormat"), {}
+        for i, e in ipairs(entries) do
+            e.label = CAP_ENTRY:format(tostring(e.icon), ns.CapacityCount(e.used, e.total, format))
+            parts[i] = e.label
+        end
+        text = table.concat(parts, CAP_GAP)
+    end
+    local fs
+    if self._win:Cfg("bagSlotCountInFooter") == true then
         if not footer.itemCount then
             local count = footer:CreateFontString(nil, "OVERLAY")
             SetBagFont(count, 11)
             count:SetTextColor(header.itemCount:GetTextColor())
             count:SetJustifyH("LEFT")
-            count:SetWordWrap(true)
+            count:SetWordWrap(false)
             footer.itemCount = count
         end
         footer.itemCount:SetText(text)
         footer.itemCount:Show()
         header.itemCount:SetText("")
+        fs = footer.itemCount
     else
         if footer.itemCount then footer.itemCount:Hide() end
         header.itemCount:SetText(text)
+        fs = header.itemCount
     end
+    SyncCapacityHits(self, fs, entries)
 end
 
 local function CreateFooter()
     if EUI_Bags.Footer then return end
-    local footer = CreateFrame("Frame", nil, EUI_Bags)
+    local footer = ns.CreateFrame("Frame", nil, EUI_Bags)
     footer:SetPoint("BOTTOMLEFT", 0, 0)
     footer:SetPoint("BOTTOMRIGHT", 0, 0)
     footer:SetHeight(FOOTER_H)
@@ -351,11 +433,13 @@ local function CreateFooter()
     footer.bg:SetColorTexture(0, 0, 0, 0.35)
 
     -- Currency displays are created dynamically from Blizzard's tracked currencies
+    local money
+    if not W.spec.buildFooter then
     if not EUI_Bags._currencyPool then
         EUI_Bags._currencyPool = { displays = {}, hitboxes = {} }
     end
 
-    local money = CreateFrame("Frame", "EUI_BagMoneyFrame", footer, "SmallMoneyFrameTemplate")
+    money = ns.CreateFrame("Frame", "EUI_BagMoneyFrame", footer, "SmallMoneyFrameTemplate")
     MoneyFrame_SetType(money, "PLAYER")
 
     for _, suffix in ipairs({"GoldButton", "SilverButton", "CopperButton"}) do
@@ -370,20 +454,21 @@ local function CreateFooter()
     for _, child in pairs({ money:GetChildren() }) do
         child:EnableMouse(false)
     end
-    local moneyHitbox = CreateFrame("Frame", nil, footer)
+    local moneyHitbox = ns.CreateFrame("Frame", nil, footer)
     moneyHitbox:SetPoint("BOTTOMRIGHT", money, "BOTTOMRIGHT", 5, -5)
     moneyHitbox:SetPoint("TOPLEFT", money, "TOPLEFT", -5, 5)
     moneyHitbox:SetFrameLevel(money:GetFrameLevel() + 10)
     moneyHitbox:EnableMouse(true)
 
-    moneyHitbox:SetScript("OnEnter", function(self) ShowGoldTooltip(self) end)
-    moneyHitbox:SetScript("OnLeave", function() HideGoldTooltip() end)
-    moneyHitbox:SetScript("OnMouseDown", function(self, button)
+    moneyHitbox:SetScript("OnEnter", ns.WinScript(function(self) ShowGoldTooltip(self) end))
+    moneyHitbox:SetScript("OnLeave", ns.WinScript(function() HideGoldTooltip() end))
+    moneyHitbox:SetScript("OnMouseDown", ns.WinScript(function(self, button)
         if not GoldLedger.IsTracking() then return end
         if button == "RightButton" and IsControlKeyDown() then
             ResetAllGoldData(); HideGoldTooltip(); return
         end
-    end)
+    end))
+    end
 
     -- Top-edge separator (1px physical pixel)
     local PP = EUI and EUI.PP
@@ -393,13 +478,14 @@ local function CreateFooter()
     ftrSep:SetPoint("TOPLEFT", footer, "TOPLEFT", 0, 0)
     ftrSep:SetPoint("TOPRIGHT", footer, "TOPRIGHT", 0, 0)
     ftrSep:SetColorTexture(0.15, 0.15, 0.15, 1)
+    footer.separator = ftrSep
     if ns.BagsForever() then
         ns.SkinForeverBagFooter(footer, footer.bg, ftrSep)
-        money:SetHeight(16)
+        if money then money:SetHeight(16) end
     end
 
     EUI_Bags.Footer, EUI_Bags.Money = footer, money
-    PositionBagMoney(0)
+    if W.spec.buildFooter then W.spec.buildFooter(EUI_Bags, footer) else PositionBagMoney(0) end
 end
 
 -- Relaxed Animations: a tracked currency's amount counts up or down when it
@@ -459,7 +545,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     -- Build tracked list from internal order table (decoupled from Blizzard)
     local tracked = {}
     local orderDB = CurrencyOrder()
-    if orderDB and C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo then
+    if orderDB and C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and W.source:Live() then
         for cID, order in pairs(orderDB) do
             if type(order) == "number" then
                 tracked[#tracked + 1] = { currencyTypesID = cID, order = order }
@@ -474,18 +560,18 @@ local function UpdateCurrencyDisplays(footerWidth, live)
         display:SetTextColor(1, 1, 1)
         pool.displays[i] = display
 
-        local hb = CreateFrame("Frame", nil, footer)
+        local hb = ns.CreateFrame("Frame", nil, footer)
         hb:SetFrameLevel(footer:GetFrameLevel() + 5)
         hb:EnableMouse(true)
-        hb:SetScript("OnEnter", function(self)
+        hb:SetScript("OnEnter", ns.WinScript(function(self)
             if self._currencyID and GameTooltip.SetCurrencyByID then
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetCurrencyByID(self._currencyID)
             end
-        end)
-        hb:SetScript("OnLeave", function()
+        end))
+        hb:SetScript("OnLeave", ns.WinScript(function()
             GameTooltip:Hide()
-        end)
+        end))
         pool.hitboxes[i] = hb
     end
 
@@ -588,14 +674,14 @@ local function SyncBagFrameToFooter(live)
     if not EUI_Bags:IsVisible() then return end
     local delta = footerH - prev
     local autoSize = EUI_Bags.AutoSizeOn()
-    if autoSize or (EUI.IS_FOREVER and not BP().bagHeight) then
+    if autoSize or (EUI.IS_FOREVER and not W:State("height")) then
         local newH = EUI_Bags.AutoSizeNext(EUI_Bags:GetHeight() + delta, EUI_Bags._asMaxH or EUI_Bags:GetHeight())
         -- Auto-Size's Max Height holds here too (the content area absorbs the rest)
         local capH, userCap = EUI_Bags.AutoSizeMaxH(not autoSize)
         if userCap then newH = math.min(newH, capH) end
         EUI_Bags._asMaxH = newH
         EUI_Bags:SetHeight(newH)
-    elseif BP().bagHeight then
+    elseif W:State("height") then
         -- Grip-set height is the whole window; the content area absorbs it
         return
     else
@@ -603,51 +689,7 @@ local function SyncBagFrameToFooter(live)
     end
 end
 
--------------------------------------------------------------------------------
---  Reagent Bag UI
--------------------------------------------------------------------------------
-local function CreateReagentBagUI()
-    if EUI_BagsReagent.Header then return end
-    local header = CreateFrame("Frame", nil, EUI_BagsReagent)
-    header:SetPoint("TOPLEFT", 1, -1)
-    header:SetPoint("TOPRIGHT", -1, -1)
-    header:SetHeight(35)
-    header.bg = header:CreateTexture(nil, "BACKGROUND")
-    header.bg:SetAllPoints()
-    header.bg:SetColorTexture(0, 0, 0, 0.5)
-    header.title = header:CreateFontString(nil, "OVERLAY")
-    SetBagFont(header.title, 13)
-    header.title:SetPoint("LEFT", 15, 0)
-    header.title:SetText(EllesmereUI.L("REAGENTS"))
-    header.title:SetTextColor(1, 1, 1)
-    local close = CreateFrame("Button", nil, header)
-    close:SetSize(20, 20)
-    close:SetPoint("RIGHT", -5, 0)
-    close.icon = close:CreateTexture(nil, "OVERLAY")
-    close.icon:SetAllPoints()
-    close.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
-    close.icon:SetAlpha(0.7)
-    close:SetScript("OnEnter", function() close.icon:SetAlpha(0.9) end)
-    close:SetScript("OnLeave", function() close.icon:SetAlpha(0.7) end)
-    close:SetScript("OnClick", function() EUI_BagsReagent:Hide() end)
-    if ns.BagsForever() then
-        ns.LayoutForeverBagHeader(header, 35)
-        header.bg:Hide()
-        ns.AddForeverBagPortrait(header, EUI.ClientIcon(3622222))
-        ns.SkinForeverBagTitle(header.title)
-        ns.PositionForeverBagClose(close)
-    end
-    -- Controller cursor: Cancel finds the close button.
-    if EUI.PadCP() then EUI_BagsReagent.CloseButton = close end
-    EUI_BagsReagent.Header = header
-    local footer = CreateFrame("Frame", nil, EUI_BagsReagent)
-    footer:SetPoint("BOTTOMLEFT", 1, 1)
-    footer:SetPoint("BOTTOMRIGHT", -1, 1)
-    footer:SetHeight(FOOTER_H)
-    EUI_BagsReagent.Footer = footer
-end
-
-I.CreateFooter, I.CreateReagentBagUI = CreateFooter, CreateReagentBagUI
+I.CreateFooter = CreateFooter
 I.GoldLedger, I.OnGoldChanged = GoldLedger, OnGoldChanged
 I.SyncBagFrameToFooter, I.UpdateBagMoneyDisplay = SyncBagFrameToFooter, UpdateBagMoneyDisplay
 I.UpdateCurrencyDisplays = UpdateCurrencyDisplays

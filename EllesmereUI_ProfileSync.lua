@@ -564,11 +564,6 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIDataBars", {
     "bars.*.snapEdge",   -- mutated by the drag save itself
 })
 
--- Bags is the one auto-synced module: without this the bank position mirrors across profiles.
-EllesmereUI.RegisterSyncExclusions("EllesmereUIBags", {
-    "bankPosition",  -- bank window drag position
-})
-
 -------------------------------------------------------------------------------
 --  Sync Popup -- anchored flush to sidebar's right edge, centered on clicked sync icon,
 --  clamped to the EUI window bottom.

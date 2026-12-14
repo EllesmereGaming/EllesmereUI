@@ -14,9 +14,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  without taint: when its confirmation opens, the protected greys it would
 --  sell are named in the chat (EventRegistry, while something is protected).
 --  Protection goes by item ID (every copy), account-wide, in
---  EllesmereUIDB.bagProtectedItems. The Protect Icon (Bag Top Bar Icons, off
---  by default) switches the whole feature, as the Junk Icon does the Junk
---  Marker: off, the list is kept for later and nothing reads it. On, the icon
+--  EllesmereUIDB.bagProtectedItems. Protect Items (Extras, off by default)
+--  switches the whole feature, as Junk Items does the Junk Marker (off, the list is kept unread). On, the icon
 --  toggles a mode where a click protects or frees an item; Ctrl-right-click
 --  does the same outside the mode, freeing only once confirmed. A protected
 --  item carries a lock.
@@ -29,6 +28,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
+local W, EUI_Bags
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
 
 local EUI = EllesmereUI
 local _emptyP = {}
@@ -70,7 +71,7 @@ local marks  = setmetatable({}, { __mode = "k" })  -- slot button -> lock textur
 local hooked = setmetatable({}, { __mode = "k" })
 local SetActive, StopHover, Place, SyncPainter  -- defined below
 
--- The whole feature is on (the Protect entry of Top Bar Icons).
+-- The whole feature is on (the Protect Items toggle).
 local function On() return BP().bagShowProtectIcon == true end
 
 -- The list, while the feature is on.
@@ -162,7 +163,8 @@ local function OnSellAllJunkClicked()
 end
 
 local function Refresh()
-    if EUI_Bags:IsShown() then EUI_Bags:RefreshInventory() end
+    local bags = ns.Windows.bags.frame
+    if bags:IsShown() then bags:RefreshInventory() end
     ns.RefreshOpenBank()
     -- A protected grey is no longer junk: WoW Forever's Junk Items window too.
     EUI_CategoryManager:OnJunkChanged()
@@ -187,7 +189,7 @@ local function ConfirmFree(itemID, link)
         message     = EllesmereUI.Lf("Stop protecting %s? It can be sold or destroyed again.", link or ""),
         confirmText = "Stop Protecting",
         cancelText  = "Cancel",
-        onConfirm   = function() SetProtected(itemID, false) end,
+        onConfirm   = ns.WinLater(function() SetProtected(itemID, false) end),
     })
 end
 
@@ -282,16 +284,16 @@ local function CatcherOnClick(self, button)
 end
 
 local function BuildCatcher()
-    catcher = CreateFrame("Button", nil, UIParent)
+    catcher = ns.CreateFrame("Button", nil, UIParent)
     catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     -- Above the bag window: at the slot's own strata the slot keeps the mouse.
     catcher:SetFrameStrata("TOOLTIP")
     local hl = catcher:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(1, 1, 1, 0.15)
-    catcher:SetScript("OnEnter", CatcherOnEnter)
-    catcher:SetScript("OnLeave", CatcherOnLeave)
-    catcher:SetScript("OnClick", CatcherOnClick)
+    catcher:SetScript("OnEnter", ns.WinScript(CatcherOnEnter))
+    catcher:SetScript("OnLeave", ns.WinScript(CatcherOnLeave))
+    catcher:SetScript("OnClick", ns.WinScript(CatcherOnClick))
     catcher:Hide()
 end
 
@@ -342,8 +344,8 @@ end
 local function SyncEvents()
     if not events then
         if not (active or hovered) then return end
-        events = CreateFrame("Frame")
-        events:SetScript("OnEvent", OnEvent)
+        events = ns.CreateFrame("Frame")
+        events:SetScript("OnEvent", ns.WinScript(OnEvent))
     end
     if active or hovered then
         events:RegisterEvent("PLAYER_REGEN_DISABLED")
@@ -400,8 +402,8 @@ end
 local function SyncDeleteWatch()
     local want = List() ~= nil
     if want and not delWatch then
-        delWatch = CreateFrame("Frame")
-        delWatch:SetScript("OnEvent", OnDeleteConfirm)
+        delWatch = ns.CreateFrame("Frame")
+        delWatch:SetScript("OnEvent", ns.WinScript(OnDeleteConfirm))
     end
     if not delWatch then return end
     if want then
@@ -412,7 +414,7 @@ local function SyncDeleteWatch()
     if want == (junkWatch or false) then return end
     junkWatch = want or nil
     if want then
-        EventRegistry:RegisterCallback("MerchantFrame.SellAllJunkButtonClicked", OnSellAllJunkClicked, delWatch)
+        EventRegistry:RegisterCallback("MerchantFrame.SellAllJunkButtonClicked", ns.InBags(OnSellAllJunkClicked), delWatch)
     else
         EventRegistry:UnregisterCallback("MerchantFrame.SellAllJunkButtonClicked", delWatch)
     end
@@ -431,8 +433,8 @@ local function Paint(btn, data)
         slots[btn] = s
         if not hooked[btn] then
             hooked[btn] = true
-            btn:HookScript("OnEnter", OnSlotEnter)
-            btn:HookScript("OnLeave", OnSlotLeave)
+            btn:HookScript("OnEnter", ns.WinScript(OnSlotEnter))
+            btn:HookScript("OnLeave", ns.WinScript(OnSlotLeave))
         end
     else
         slots[btn] = nil
@@ -470,18 +472,18 @@ function SyncPainter()
     local want = enabled or List() ~= nil
     if want and not tipHooked then
         tipHooked = true
-        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, OnItemTooltip)
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, ns.InBags(OnItemTooltip))
     end
     if want == (painting or false) then return end
     painting = want or nil
     if want then
         if not hideHooked then
             hideHooked = true
-            EUI_Bags:HookScript("OnHide", function()
+            EUI_Bags:HookScript("OnHide", ns.WinScript(function()
                 SetActive(false)
                 HideCatcher()
                 StopHover()
-            end)
+            end))
         end
         EUI_Bags.RegisterItemOverlayIcon("EUI_ProtectedItems", Paint)
         if EUI_Bags:IsShown() then EUI_Bags:RefreshInventory() end
@@ -519,7 +521,7 @@ function SetActive(on)
 end
 
 local function BuildIcon()
-    local b = CreateFrame("Button", nil, EUI_Bags._bagsBtn:GetParent())
+    local b = ns.CreateFrame("Button", nil, EUI_Bags._bagsBtn:GetParent())
     b:SetSize(22, 22)
     b:SetAlpha(0.9)
     -- A round medallion like the coin and the brush beside it, built as the
@@ -543,16 +545,16 @@ local function BuildIcon()
     rim:SetAtlas("bag-border")
     rim:SetSize(24, 24)
     rim:SetPoint("CENTER")
-    b:SetScript("OnEnter", function(self)
+    b:SetScript("OnEnter", ns.WinScript(function(self)
         self:SetAlpha(1)
         EUI.ShowWidgetTooltip(self, active and EllesmereUI.L("Leave Protected Items.")
             or EllesmereUI.L("Protects items from being sold, destroyed, traded or mailed by mistake: click items while this mode is on, or Ctrl-right-click them."))
-    end)
-    b:SetScript("OnLeave", function(self)
+    end))
+    b:SetScript("OnLeave", ns.WinScript(function(self)
         self:SetAlpha(0.9)
         EUI.HideWidgetTooltip()
-    end)
-    b:SetScript("OnClick", function()
+    end))
+    b:SetScript("OnClick", ns.WinScript(function()
         EUI.HideWidgetTooltip()
         -- An item on the cursor: protect or free that one.
         local cursorType, itemID = GetCursorInfo()
@@ -562,9 +564,9 @@ local function BuildIcon()
             return
         end
         SetActive(not active)
-    end)
+    end))
     -- A double-click is one press.
-    b:SetScript("OnDoubleClick", function() end)
+    b:SetScript("OnDoubleClick", ns.WinScript(function() end))
     EUI_Bags._protectBtn = b
 end
 
