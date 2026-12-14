@@ -644,9 +644,9 @@ end
 
 -------------------------------------------------------------------------------
 --  The lists that open beside the window are switched from two text toggles
---  in the window's title row (the accent line under an open one): at its left
---  on WoW Forever, whose tabs stand at the side, and at its right on retail,
---  after the profession tabs. Nothing is put in the recipe list or in
+--  at the right of the window's title row (the accent line under an open
+--  one), before the window's own buttons; on retail the profession tabs leave
+--  them room. Nothing is put in the recipe list or in
 --  Blizzard's Filter menu: re-anchoring the list's scroll box for a row of
 --  filters, and adding entries to that menu, each tainted every recipe row on
 --  retail.
@@ -692,7 +692,8 @@ end
 local function BuildChips(f, rl)
     local function Add(text, get, set)
         local chip = CreateFrame("Button", nil, rl)
-        chip:SetFrameLevel(f:GetFrameLevel() + 20)
+        -- Over the crafting page's own art, which reaches up to the title row's edge.
+        chip:SetFrameLevel(max(f:GetFrameLevel(), rl:GetFrameLevel()) + 20)
         local d = GetFD(chip)
         d.get, d.set = get, set
         local ul = chip:CreateTexture(nil, "OVERLAY")
@@ -724,11 +725,11 @@ local function BuildChips(f, rl)
     PaintChips()
 end
 
--- In the title row's free span: from its start, or up to its end.
-local function PlaceChips(f, atRight)
+-- At the right end of the title row's free span, on both clients.
+local function PlaceChips(f)
     if #chips == 0 then return end
     local from, room = TitleSpan(f)
-    local x = atRight and (from + room - chipsWidth) or from
+    local x = from + room - chipsWidth
     for i, chip in ipairs(chips) do
         chip:ClearAllPoints()
         if i == 1 then
@@ -1540,7 +1541,7 @@ local function Setup()
     local layoutSoon = WSkin.Debounce(function()
         if not f:IsShown() then return end
         if forever then RestyleForever(f) else LayoutRetail(f, chipsWidth) end
-        PlaceChips(f, not forever)
+        PlaceChips(f)
         LayoutSide(f)
     end)
     local function relayout()
