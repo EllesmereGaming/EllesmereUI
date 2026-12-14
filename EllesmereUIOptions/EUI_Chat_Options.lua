@@ -581,6 +581,33 @@ initFrame:SetScript("OnEvent", function(self)
             y = y - h
         end
 
+        -- -- LOOT MESSAGES -----------------------------------------------------
+        _, h = W:SectionHeader(parent, "LOOT MESSAGES", y); y = y - h
+        local lootRow
+        lootRow, h = W:DualRow(parent, y,
+            { type="toggle", text="Only Show Roll Results",
+              tooltip="In dungeons and raids, hides the chat messages for every Need, Greed, Disenchant and Pass pick and every roll number. Only the result of each roll shows: who won, or that everyone passed. Roll windows are not affected.",
+              getValue=function() return Cfg("lootRollResultsOnly") == true end,
+              setValue=function(v)
+                  Set("lootRollResultsOnly", v)
+                  if ECHAT.ApplyLootFilter then ECHAT.ApplyLootFilter() end
+                  EllesmereUI:RefreshPage()
+              end },
+            EllesmereUI.BlankRowCfg())
+        -- Cog for Only Show Roll Results
+        EllesmereUI.BuildInlineCog(lootRow._leftRegion, {
+            disabled = function() return Cfg("lootRollResultsOnly") ~= true end,
+            disabledTooltip = "Only Show Roll Results",
+            title = "Roll Messages",
+            rows = {
+                { type="toggle", label="Show Dropped Items",
+                  tooltip="Also shows the [Loot] message that names each item when its roll starts, so you can see what dropped.",
+                  get=function() return Cfg("lootRollShowDrops") == true end,
+                  set=function(v) Set("lootRollShowDrops", v) end },
+            },
+        })
+        y = y - h
+
         -- -- IDLE FADE ---------------------------------------------------------
         _, h = W:SectionHeader(parent, "IDLE FADE", y); y = y - h
 
