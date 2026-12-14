@@ -789,6 +789,7 @@ Differs (template shows as %s)
 Differs from template
 Differs: %1$s
 Difficulty
+Difficulty color
 Disable
 Disable Snapping
 Disable and Reload
@@ -1288,6 +1289,7 @@ Less Than
 Less than.
 Let someone else take the wipes tonight.
 Level
+Level, difficulty color
 Leveling in: %s (%s XP/Hour)
 Libra
 Light (Strength)
