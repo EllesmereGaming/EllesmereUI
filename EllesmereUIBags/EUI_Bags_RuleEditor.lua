@@ -242,6 +242,9 @@ local function Validate()
         elseif Model.NamesItself(p) then
             E.errLine:SetText(EllesmereUI.L("A rule can't use its own category; that condition never matches."))
             E.errLine:SetTextColor(1, 0.82, 0.3, 1)
+        elseif Model.IsDefault(p) then
+            E.errLine:SetText(EllesmereUI.L("Default rule"))
+            E.errLine:SetTextColor(1, 1, 1, 0.4)
         elseif (tonumber(p.gv) or 0) > ns.Rules.GRAMMAR then
             E.errLine:SetText(EllesmereUI.L("Imported for a newer version; Save to activate it here."))
             E.errLine:SetTextColor(1, 1, 1, 0.4)
@@ -254,6 +257,7 @@ local function Validate()
         E.ruleBox._brd:SetColor(1, 1, 1, 0.12)
         E.underline:Hide()
     end
+    E.reset:SetShown(p.defaultRule ~= nil and not Model.IsDefault(p))
     SetSaveEnabled(not ruleErr and Trim(p.name) ~= "")
 end
 
@@ -332,7 +336,7 @@ local ApplySize
 local function RunPreview()
     E.queued = false
     local p, mgr = E.p, Mgr()
-    if not p or not p.user or not mgr or not E.dimmer:IsShown() then return end
+    if not p or not p.ruled or not mgr or not E.dimmer:IsShown() then return end
     local items = E.items
     EnsureItems(mgr)
     local n = Model.Match(items, E.rule, p.block, E.ctx)
@@ -653,7 +657,7 @@ function ApplySize()
     local visual = E.mode == "visual"
     local rows = math.min(E.rows or 1, visual and VISUAL_ROWS or PREVIEW_ROWS)
     local top = PREVIEW_TOP + (visual and VISUAL_EXTRA or 0)
-    EUI.PanelPP.Size(E.popup, EDIT_W, p and p.user and top + rows * CELL + 64 or H_BUILTIN)
+    EUI.PanelPP.Size(E.popup, EDIT_W, p and p.ruled and top + rows * CELL + 64 or H_BUILTIN)
 end
 
 local function ModeBlock(k)
@@ -713,6 +717,20 @@ local function SetMode(k)
     end
     E.builderBad = false
     ApplyMode()
+    SchedulePreview()
+end
+
+local function ResetRule()
+    local p = E.p
+    if not (p and p.defaultRule) then return end
+    E.sug.armed = false
+    HideSuggest()
+    E.ruleBox:SetText(Model.Escape(p.defaultRule))
+    p.rule = p.defaultRule
+    if E.mode == "visual" then
+        E.builderBad = not E.builder:SetAST(ns.Rules.Parse(p.rule))
+    end
+    Validate()
     SchedulePreview()
 end
 
@@ -810,6 +828,10 @@ local function Build()
     E.errLine:SetJustifyH("LEFT")
     E.errLine:SetWordWrap(false)
 
+    E.reset = UI.Button(ruleArea, EllesmereUI.L("Reset to Default"), false, "TOPLEFT", E.errLine, "BOTTOMLEFT", 0, -8)
+    E.reset:SetScript("OnClick", ResetRule)
+    E.reset:Hide()
+
     E.blockLbl = Label(ruleArea, EllesmereUI.L("Blacklist:"))
     E.blockLbl:SetPoint("TOPLEFT", ruleArea, "TOPLEFT", PAD, -116)
     E.blockMore = Label(ruleArea, "", 12)
@@ -850,7 +872,7 @@ local function Build()
     E.lists:SetScript("OnLeave", function() EUI.HideWidgetTooltip() end)
 
     local function OnDataChanged()
-        if E.dimmer:IsShown() and E.p and E.p.user then SchedulePreview(true) end
+        if E.dimmer:IsShown() and E.p and E.p.ruled then SchedulePreview(true) end
         if SuggestShown() then QueueSuggest() end
     end
     ns.Rules.OnChanged(OnDataChanged)
@@ -888,15 +910,22 @@ function ns.OpenRuleEditor(catKey, opts)
     E.groupByLbl:SetShown(p.gbOK)
     E.groupByDD:SetShown(p.gbOK)
     if E.groupByDD._refreshLabel then E.groupByDD._refreshLabel() end
-    E.ruleArea:SetShown(p.user)
-    E.builtinNote:SetShown(not p.user)
+    E.ruleArea:SetShown(p.ruled)
+    E.builtinNote:SetShown(not p.ruled)
+    E.blockLbl:SetShown(p.user)
+    E.drop:SetShown(p.user)
+    if not p.user then
+        E.blockMore:Hide()
+        for _, b in ipairs(E.blockCells) do b:Hide() end
+    end
     E.mode, E.builderBad = "text", false
     ApplyMode()
     E.save._resetAnim()
     E.cancel._resetAnim()
     E.export._resetAnim()
+    E.reset._resetAnim()
     E.export:SetShown(p.user and catKey ~= nil)
-    E.lists:SetShown(p.user)
+    E.lists:SetShown(p.ruled)
     E.lists:ClearAllPoints()
     if E.export:IsShown() then
         E.lists:SetPoint("LEFT", E.export, "RIGHT", 12, 0)
@@ -907,8 +936,8 @@ function ns.OpenRuleEditor(catKey, opts)
     E.dimmer:SetFrameLevel(100)
     E.dimmer:Show()
     Validate()
-    if p.user then
-        LayoutBlocked()
+    if p.ruled then
+        if p.user then LayoutBlocked() end
         E.countLbl:SetText("")
         SchedulePreview(true)
         if catKey then E.ruleBox:SetFocus() else E.nameBox:SetFocus() end

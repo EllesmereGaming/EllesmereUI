@@ -3,8 +3,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EllesmereUIBags_Categories.lua
 --  Category system based on Enum.ItemClass numeric IDs (locale-safe).
 --  Categories are hardcoded definitions. Users can rename, reorder, group,
---  turn off and change the icon of them via sidebar context menus. Type rules
---  are not customizable.
+--  turn off and change the icon of them via sidebar context menus. Those with
+--  a defaultRule take an edited rule in the rule editor.
 -------------------------------------------------------------------------------
 
 local CategoryManager = {}
@@ -43,19 +43,22 @@ local IC_HOUSING       = 20                  -- Enum.ItemClass.Housing (Midnight
 -- Hardcoded category definitions. Order here is the default order.
 -- types = list of Enum.ItemClass numeric IDs to match
 -- Empty types = catch-all (Uncategorized)
+-- defaultRule = the same test in the rule language, which the rule editor shows and edits
 local DEFAULT_CATEGORIES = {
     { name = "Pinned Items",       types = {}, isPinned = true, noGroup = true, noMove = true, icon = "friendslist-recentallies-Pin-yellow", isAtlas = true },
     { name = "Recent Items",       types = {}, isRecent = true, noGroup = true, noMove = true, icon = "auctionhouse-icon-clock", isAtlas = true },
     { name = "Reagent Bag",        types = {}, isReagentBag = true, noGroup = true, icon = 3622222 },
     { name = "Item Set Gear",      types = { IC_ARMOR, IC_WEAPON }, isSetGear = true, icon = 4871338 },
     { name = "Quest Items",        types = { IC_QUEST }, isQuest = true,     icon = "Crosshair_Quest_64", isAtlas = true },
-    { name = "Weapons / Trinkets", types = { IC_WEAPON }, equipSlots = { "INVTYPE_TRINKET" }, icon = 3751725 },
-    { name = "Armor",              types = { IC_ARMOR }, excludeEquipSlots = { "INVTYPE_TRINKET" }, icon = 4382688 },
-    { name = "Consumables",        types = { IC_CONSUMABLE },                icon = 7548911 },
-    { name = "Trade Goods",        types = { IC_TRADESKILL, IC_REAGENT },    icon = 132996 },
-    { name = "Gear Enhancements",  types = { IC_GEM, IC_ITEM_ENHANCE },     icon = 7549094 },
-    { name = "Professions",        types = { IC_PROFESSION, IC_RECIPE },     icon = 7548925 },
-    { name = "Housing",            types = { IC_HOUSING },                   icon = 7726459 },
+    { name = "Weapons / Trinkets", types = { IC_WEAPON }, equipSlots = { "INVTYPE_TRINKET" }, icon = 3751725,
+      defaultRule = "type:weapon or slot:trinket" },
+    { name = "Armor",              types = { IC_ARMOR }, excludeEquipSlots = { "INVTYPE_TRINKET" }, icon = 4382688,
+      defaultRule = "type:armor and not slot:trinket" },
+    { name = "Consumables",        types = { IC_CONSUMABLE },                icon = 7548911, defaultRule = "type:consumable" },
+    { name = "Trade Goods",        types = { IC_TRADESKILL, IC_REAGENT },    icon = 132996, defaultRule = "type:tradegoods,reagent" },
+    { name = "Gear Enhancements",  types = { IC_GEM, IC_ITEM_ENHANCE },     icon = 7549094, defaultRule = "type:gem,enhancement" },
+    { name = "Professions",        types = { IC_PROFESSION, IC_RECIPE },     icon = 7548925, defaultRule = "type:profession,recipe" },
+    { name = "Housing",            types = { IC_HOUSING },                   icon = 7726459, defaultRule = "type:housing" },
     { name = "Miscellaneous",      types = { IC_MISC, IC_CONTAINER }, isCatchAll = true, icon = 5524917 },
 }
 
@@ -294,6 +297,8 @@ function CategoryManager:InitCategories()
             if type(picked) == "number" or type(picked) == "string" then
                 icon, isAtlas = picked, IconIsAtlas(picked) or nil
             end
+            local rule = def.defaultRule and state and state.rule
+            if type(rule) ~= "string" or not rule:find("%S") or rule == def.defaultRule then rule = nil end
             cats[#cats + 1] = {
                 _defaultName      = def.name,
                 _order            = builtinOrder[def.name],
@@ -321,6 +326,9 @@ function CategoryManager:InitCategories()
                 groupNameCustom   = state and state.groupNameCustom,
                 defaultGroupName  = def.defaultGroupName,
                 prio              = state and self.SavedPrio(state.prio),
+                defaultRule       = def.defaultRule,
+                rule              = rule,
+                gv                = rule and tonumber(state.gv) or nil,
             }
             -- Split mode: one per set, runtime only (SaveState skips them)
             if def.isSetGear and AnyWindowSplits() then
@@ -423,7 +431,8 @@ function CategoryManager:BuildUserCat(uc, state)
     }
 end
 
-local MANAGED_STATE = { rename = true, groupName = true, groupNameCustom = true, icon = true, prio = true }
+local MANAGED_STATE = { rename = true, groupName = true, groupNameCustom = true, icon = true, prio = true,
+    rule = true, gv = true }
 local MANAGED_USER = { key = true, name = true, icon = true, rule = true, gv = true, prio = true }
 
 local function KeepUnmanaged(old, new, managed)
@@ -489,6 +498,9 @@ function CategoryManager:SaveState()
                 local RC = ns.RuleCats
                 if cat.prio ~= nil and cat.prio ~= RC.DefaultPrio(cat) then
                     entry.prio = cat.prio
+                end
+                if cat.defaultRule and cat.rule then
+                    entry.rule, entry.gv = cat.rule, cat.gv
                 end
             end
             KeepUnmanaged(oldState and oldState[cat._defaultName], entry, MANAGED_STATE)
@@ -797,6 +809,12 @@ do
         return r == true
     end
 
+    local function ItemCtx(it)
+        it.ctx = it.ctx or ns.Rules.Context(_ruleCtx, it.link, it.itemID, it.slot and it.bag or nil, it.slot,
+            it.quality, it.owner, it.info)
+        return it.ctx
+    end
+
     -- What the shown Junk category takes stays there, ahead of any rule or built-in raised above it.
     local function JunkTakes(self, it)
         local j = self._junkCatIdx
@@ -838,11 +856,7 @@ do
             return nil
         elseif cat.isUserCreated then
             local rule = it.hasRules and cat._rule
-            if rule and not JunkTakes(self, it) then
-                it.ctx = it.ctx or ns.Rules.Context(_ruleCtx, it.link, itemID, it.slot and it.bag or nil, it.slot,
-                    quality, it.owner, it.info)
-                if RuleHit(rule, it.ctx) then return e end
-            end
+            if rule and not JunkTakes(self, it) and RuleHit(rule, ItemCtx(it)) then return e end
         elseif cat.itemIDs then
             if itemID and cat.itemIDs[itemID] then return e end
         elseif cat.isJunk then
@@ -850,6 +864,8 @@ do
             if q == nil then q = select(3, C_Item.GetItemInfo(it.link)) end
             -- A protected grey is never sold, so it is not junk (EllesmereUIBags_Protect.lua).
             if q == 0 and not ns.IsItemProtected(itemID) then return e end
+        elseif cat._rule then
+            if not JunkTakes(self, it) and RuleHit(cat._rule, ItemCtx(it)) then return e end
         elseif TypeMatch(cat, it.classID, it.equipSlot) and not JunkTakes(self, it) then
             return e
         end
@@ -864,7 +880,7 @@ do
         local hasRules = false
         local cgen = Rules.CompileGen()
         for _, cat in ipairs(cats) do
-            if cat.isUserCreated then
+            if cat.isUserCreated or cat.defaultRule then
                 local rule
                 local src = cat.rule
                 if type(src) == "string" then
@@ -995,7 +1011,8 @@ do
     local function OwnTest(self, cats, idx, cat, it)
         local hit
         local oc = it.itemID and ITEM_TYPE_OVERRIDES[it.itemID]
-        local typed = not (cat.isUserCreated or cat.itemIDs or cat.isQuest or cat.isJunk or cat.isSetGear or cat.isVirtual)
+        local typed = not (cat.isUserCreated or cat._rule or cat.itemIDs or cat.isQuest or cat.isJunk or cat.isSetGear
+            or cat.isVirtual)
         if oc and typed then
             hit = FirstWithType(cats, oc, it.blk, it.itemID) == idx
         elseif cat.isVirtual then
@@ -1006,7 +1023,7 @@ do
             hit = h and (not cat.isEquipSet or h == idx)
         else
             hit = EntryHit(self, cats, idx, it) == idx
-                or (not oc and cat.types ~= nil and #cat.types > 0 and EntryHit(self, cats, -idx, it) == idx)
+                or (not (oc or cat._rule) and cat.types ~= nil and #cat.types > 0 and EntryHit(self, cats, -idx, it) == idx)
         end
         return hit
     end
@@ -2241,11 +2258,13 @@ do
         QueueRepaint()
     end
 
-    -- Empty text clears the rule. Returns ok, err (the compile error).
+    -- Empty text clears the rule; so does a built-in's default text. Returns ok, err (the compile error).
     function CategoryManager:SetCategoryRule(key, text)
         local _, cat = self:IndexOf(key)
-        if not cat or not cat.isUserCreated or (text ~= nil and type(text) ~= "string") then return false end
-        if text == nil or not text:find("%S") then
+        if not cat or not (cat.isUserCreated or cat.defaultRule) or (text ~= nil and type(text) ~= "string") then
+            return false
+        end
+        if text == nil or not text:find("%S") or text:match("^%s*(.-)%s*$") == cat.defaultRule then
             cat.rule, cat.gv, cat._rule = nil, nil, nil
         else
             local Rules = ns.Rules

@@ -55,14 +55,16 @@ function Model.Pending(mgr, key, seed, win)
     local p
     if key == nil then
         p = { name = seed and seed.name or "", icon = seed and seed.icon or DEFAULT_ICON, rule = "",
-              prio = NewPrio(), block = {}, user = true, prioOK = true, gbOK = win ~= nil }
+              prio = NewPrio(), block = {}, user = true, ruled = true, prioOK = true, gbOK = win ~= nil }
     else
         local idx, cat = mgr:IndexOf(key)
         if not idx then return nil end
-        p = { key = key, name = cat.name or "", icon = cat.icon, rule = ns.RuleCats.ShownText(mgr, cat.rule or ""),
+        p = { key = key, name = cat.name or "", icon = cat.icon,
+              rule = ns.RuleCats.ShownText(mgr, cat.rule or cat.defaultRule or ""),
               prio = mgr:GetPriority(idx) or NewPrio(), block = CopySet(mgr:BlockedSet(key)),
               user = cat.isUserCreated and true or false, prioOK = ns.RuleCats.CanSetPriority(cat),
-              gv = cat.gv, gbOK = win ~= nil and mgr:CanSetGroupBy(cat) }
+              gv = cat.gv, gbOK = win ~= nil and mgr:CanSetGroupBy(cat), defaultRule = cat.defaultRule }
+        p.ruled = p.user or p.defaultRule ~= nil
         if p.gbOK then p.groupBy = mgr:OwnGroupBy(win, cat) end
     end
     p.orig = { name = p.name, icon = p.icon, rule = p.rule, prio = p.prio, block = CopySet(p.block),
@@ -72,7 +74,11 @@ end
 
 -- err (a parse error table or a message) or nil, rule; positions count in the untrimmed text.
 function Model.RuleError(p)
-    if not p.user or Trim(p.rule) == "" then return nil, nil end
+    if not (p.user or p.defaultRule) then return nil, nil end
+    if Trim(p.rule) == "" then
+        if p.defaultRule then return EllesmereUI.L("Enter a rule, or reset it to the default.") end
+        return nil, nil
+    end
     local Rules = ns.Rules
     local ok, rule, err = pcall(Rules.Compile, p.rule, Rules.GRAMMAR)
     if not ok then return tostring(rule) end
@@ -93,6 +99,11 @@ local function CanonRule(text)
     return c or nil
 end
 
+-- Whether p is a built-in whose rule reads as its default.
+function Model.IsDefault(p)
+    return p.defaultRule ~= nil and Trim(p.rule) == p.defaultRule
+end
+
 -- Whether p's rule has a category: term naming p itself, by its pending name or its key.
 function Model.NamesItself(p)
     local name = type(p.name) == "string" and ns.Rules.Lower(Trim(p.name))
@@ -106,11 +117,12 @@ end
 
 -- The name of another category whose rule means the same as p's, or nil.
 function Model.SameRule(mgr, p)
-    if not mgr or not p.user then return nil end
+    if not mgr or not p.ruled then return nil end
     local mine = CanonRule(ns.RuleCats.StoredText(mgr, p.rule))
     if not mine then return nil end
     for _, cat in ipairs(mgr:GetCategories()) do
-        if cat.rule and cat._defaultName ~= p.key and CanonRule(cat.rule) == mine then return cat.name end
+        local rule = cat.rule or cat.defaultRule
+        if rule and cat._defaultName ~= p.key and CanonRule(rule) == mine then return cat.name end
     end
 end
 
@@ -140,7 +152,7 @@ function Model.Commit(mgr, p, win)
         return nil, EllesmereUI.L("This category no longer exists.")
     end
     -- The rule first: a rule the manager refuses leaves the category as it was
-    if p.user then
+    if p.ruled then
         local text = Trim(p.rule)
         if text ~= Trim(o.rule) or (tonumber(p.gv) or 0) > ns.Rules.GRAMMAR then
             local okR, e = mgr:SetCategoryRule(key, text)
