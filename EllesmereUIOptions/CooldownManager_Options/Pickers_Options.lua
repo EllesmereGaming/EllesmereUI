@@ -964,6 +964,12 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
             item:SetScript("OnLeave", nil)
             item:SetScript("OnClick", nil)
         end
+        -- Grayed and inert, but hover still says why it cannot be picked.
+        item._lock = function(tip)
+            item._grayOut()
+            item:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(item, tip) end)
+            item:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+        end
 
         mH = mH + ITEM_H
         return item
@@ -1093,10 +1099,26 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
         -- claim tells them apart.
         local sdRows = ns.GetBarSpellData(targetBarKey)
         local cdTracked = sdRows and ns.CollectCdClaimSet(sdRows)
+        -- Default buffs bar: shows live viewer buffs only, and a pick cannot take one
+        -- back from a custom buff bar, a CD/utility bar or a Replace with Buff.
+        local isDefaultBuffs = (targetBarKey == "buffs")
+        local blockerOf = isDefaultBuffs and ns.DefaultBuffBlockerLookup and ns.DefaultBuffBlockerLookup()
         for _, sp in ipairs(knownSpells) do
             local item = MakeSpellRow(sp)
+            local ownBd, rbFor
+            if blockerOf then ownBd, rbFor = blockerOf(sp.spellID, sp.cdID) end
             if cdTracked and sp.cdID and cdTracked[sp.cdID] then
                 if item._grayOut then item._grayOut() end
+            elseif isDefaultBuffs and sp.isKnown == false then
+                item._lock(EllesmereUI.L("Not currently talented"))
+            elseif ownBd then
+                local barName = EllesmereUI.L(ownBd.name or ownBd.key)
+                local rbName = rbFor and C_Spell.GetSpellName(rbFor)
+                if rbName then
+                    item._lock(EllesmereUI.Lf("Used by Replace with Buff on %s (%s)", rbName, barName))
+                else
+                    item._lock(EllesmereUI.Lf("Already on %s", barName))
+                end
             else
                 item:SetScript("OnClick", function()
                     -- cdID rides along so collided buffs can be claimed per
