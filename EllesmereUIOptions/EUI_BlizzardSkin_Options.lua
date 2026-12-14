@@ -2645,6 +2645,14 @@ initFrame:SetScript("OnEvent", function(self)
     local function BuildProfessionsContent(parent, y)
         local W = EllesmereUI.Widgets
         local _, h
+        -- Profession Tabs runs only while this card is skinned.
+        local function themedOff()
+            return EllesmereUIDB and EllesmereUIDB.reskinProfessions == false
+        end
+        local function tabsUnavailable()
+            if themedOff() then return "Profession Crafting" end
+            if EllesmereUI.PadGamepadUI() then return "This option does not work with the Gamepad interface style." end
+        end
         _, h = WSCardSection(parent, "PROFESSION CRAFTING OPTIONS", y);  y = y - h
         -- Unlearned Sort: the order of the Unlearned list, which only WoW
         -- Forever has (retail's own recipe list shows unlearned recipes).
@@ -2652,8 +2660,10 @@ initFrame:SetScript("OnEvent", function(self)
         if EllesmereUI.IS_FOREVER == true then
             unlearnedSort = { type="dropdown", text="Unlearned Sort",
               tooltip="The order of the Unlearned list beside the profession window.",
-              disabled=function() return not (EllesmereUIDB and EllesmereUIDB.professionTabs == true) end,
-              disabledTooltip="Profession Tabs",
+              disabled=function()
+                  return tabsUnavailable() ~= nil or not (EllesmereUIDB and EllesmereUIDB.professionTabs == true)
+              end,
+              disabledTooltip=function() return tabsUnavailable() or "Profession Tabs" end,
               values={ level="Skill Level", name="Name", category="Category" },
               order={ "level", "name", "category" },
               getValue=function() return (EllesmereUIDB and EllesmereUIDB.professionUnlearnedSort) or "level" end,
@@ -2665,9 +2675,9 @@ initFrame:SetScript("OnEvent", function(self)
         end
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Profession Tabs", undoReload=true,
-              tooltip="Restyles the profession window: profession tabs in the title row, recipe icons with quality colors and skill-up chance, filters, a skill-up and profit panel, and a dock for other addons' panels.",
-              disabled=function() return EllesmereUI.PadGamepadUI() end,
-              disabledTooltip="This option does not work with the Gamepad interface style.",
+              tooltip="Restyles the profession window: profession tabs, recipe icons with quality colors and skill-up chance, filters, and a skill-up panel under the recipe.",
+              disabled=function() return tabsUnavailable() ~= nil end,
+              disabledTooltip=tabsUnavailable,
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.professionTabs == true or false
               end,
@@ -3402,6 +3412,7 @@ initFrame:SetScript("OnEvent", function(self)
             title = "Profession Crafting",
             desc  = "The profession crafting window: recipe list, schematic, specializations, and crafting orders.",
             reloadMsg = "Changing the Profession Crafting reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
+            searchText = EllesmereUI.IS_FOREVER and { "Profession Tabs", "Unlearned Sort" } or { "Profession Tabs" },
             setEnabled = function(v)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.reskinProfessions = v
