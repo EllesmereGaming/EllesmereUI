@@ -106,6 +106,7 @@ win = ns.NewWindow({
     end,
     sidebarViews = Tabs.SidebarViews,
     sidebarExtras = Tabs.SidebarExtras,
+    hideRows = { key = "bankHideTabsInSidebar", label = function() return EllesmereUI.L("Bank Tabs") end },
     sidebarPainted = Tabs.SidebarPainted,
     selectView = SelectView,
     tabMenu = function(w, bagID) if w.source:Live() then Tabs.OpenSettings(w, bagID) end end,

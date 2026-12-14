@@ -163,7 +163,7 @@ local function StartAddon()
         -- The open view's sidebar row was hidden meanwhile (another profile):
         -- the bags show the view they open on (the refresh after the show paints it)
         if not W.group and BP().bagHiddenViews and not BagViewIndexShown(W.sel) then
-            W.sel = ns.OpenBagViewIndex()
+            W.spec.openView(W)
             if self._scrollFrame then self._scrollFrame:SetVerticalScroll(0) end
         end
         -- Repaint if the unmerge state changed while hidden: the flag-flip refresh is gated on
@@ -1067,7 +1067,7 @@ local function StartAddon()
     -- (merged-mode routing stays correct without it -- the lookup rebuilds per
     -- classify pass; the event only serves the split children and name labels).
     function EUI_Bags.UpdateSetEventRegistration()
-        if BP().bagSplitSetGearBySet or ns.AnyWindowCfg("bagShowSetGearName") == true then
+        if ns.AnyWindowCfg("bagSplitSetGearBySet") or ns.AnyWindowCfg("bagShowSetGearName") == true then
             EUI_Bags:RegisterEvent("EQUIPMENT_SETS_CHANGED")
         else
             EUI_Bags:UnregisterEvent("EQUIPMENT_SETS_CHANGED")

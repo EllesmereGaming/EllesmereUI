@@ -5,14 +5,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EllesmereUIOptions/EUI_ClickToEdit.lua). Only the def table is built at
 --  load; every function in it runs while the mode is on.
 --
---  The bag windows have no Unlock Mode element: the bag window, the bank
---  and (WoW Forever) the keyring popup are elements of
---  their own while they show, each opening the row that edits it (the UI
---  Builder's bag window opens the Bags page's Layout). On the bag window the
---  top bar's icons are parts of their own, each opening Top Bar Icons
---  (the list that turns them on and off). The item slots
---  are pooled per window (more of them than the engine reads per element),
---  so they stay the window's. Read only: no frame is written here.
+--  The bag window, the bank, the keyring popup and the top bar icons are elements; read only.
 -------------------------------------------------------------------------------
 local FOLDER = "EllesmereUIBags"
 if not EllesmereUI._ModuleNS[FOLDER] then return end   -- module not loaded
@@ -44,6 +37,7 @@ end
 
 local BAGS_NAV = { module = FOLDER, page = "Bags", section = "LAYOUT", highlight = "Bag Style" }
 local ICONS_NAV = { module = FOLDER, page = "Bags", section = "EXTRAS", highlight = "Top Bar Icons" }
+local function ExtrasNav(row) return { module = FOLDER, page = "Bags", section = "EXTRAS", highlight = row } end
 
 CTE.Register(FOLDER, {
     elements = {
@@ -59,11 +53,11 @@ CTE.Register(FOLDER, {
         { id = "bags.bagsIcon", label = "Bags Icon", element = "bags.main",
           find = HeaderIcon("_bagsBtn"), nav = ICONS_NAV },
         { id = "bags.quickIcon", label = "Quick Actions Icon", element = "bags.main",
-          find = HeaderIcon("_quickBtn"), nav = ICONS_NAV },
+          find = HeaderIcon("_quickBtn"), nav = ExtrasNav("Quick Actions") },
         { id = "bags.junkIcon", label = "Junk Icon", element = "bags.main",
-          find = HeaderIcon("_junkBtn"), nav = ICONS_NAV },
+          find = HeaderIcon("_junkBtn"), nav = ExtrasNav("Junk Items") },
         { id = "bags.protectIcon", label = "Protect Icon", element = "bags.main",
-          find = HeaderIcon("_protectBtn"), nav = ICONS_NAV },
+          find = HeaderIcon("_protectBtn"), nav = ExtrasNav("Protect Items") },
         { id = "bags.keyringIcon", label = "Keyring Icon", element = "bags.main",
           find = HeaderIcon("_keyringBtn"), nav = ICONS_NAV },
     },

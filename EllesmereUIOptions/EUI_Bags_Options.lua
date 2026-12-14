@@ -7,10 +7,6 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 
 if not EllesmereUI._ModuleNS["EllesmereUIBags"] then return end  -- module disabled: no options page
 
--- DB creation + login seeding live in EllesmereUIBags_DB.lua (resident; this
--- file is LoadOnDemand and only builds the options page).
-local db = EllesmereUI._bagsDB
-
 -- Page reuse: the frames this file builds go through the options frame pool
 -- (EllesmereUI_FramePool.lua, the options addon's first file), which hands a
 -- kept page its previous build's frames back reset to new; on any other
@@ -20,40 +16,22 @@ local CreateFrame = EllesmereUI._Pool.CreateFrame
 local BagsNS = EllesmereUI._ModuleNS["EllesmereUIBags"]
 local Sections = EllesmereUI._BagsSections
 
-local function RefreshBank()
-    local bank = _G.EUI_BankFrame
-    if bank and bank.RefreshBank then bank:RefreshBank() end
-end
-
-local function BagsCtx()
+local function Ctx(key, refresh)
+    local win = BagsNS.Windows[key]
+    local profile = setmetatable({}, {
+        __index = function(_, k) return win:Cfg(k) end,
+        __newindex = function(_, k, v) win:SetCfg(k, v) end,
+    })
     return {
-        win = "bags",
-        get = function(k) return db.profile[k] end,
-        set = function(k, v) db.profile[k] = v end,
-        refresh = function()
-            if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-        end,
-        profile = function() return db.profile end,
-        state = function(name) return BagsNS.Windows.bags:State(name) end,
-        setState = function(name, v) BagsNS.Windows.bags:SetState(name, v) end,
+        win = key,
+        get = function(k) return win:Cfg(k) end,
+        set = function(k, v) win:SetCfg(k, v) end,
+        refresh = refresh,
+        profile = function() return profile end,
     }
 end
 
-local bankProfile = setmetatable({}, {
-    __index = function(_, k) return BagsNS.BankGet(k) end,
-    __newindex = function(_, k, v) BagsNS.BankSet(k, v) end,
-})
-local function BankCtx()
-    return {
-        win = "bank",
-        get = function(k) return BagsNS.BankGet(k) end,
-        set = function(k, v) BagsNS.BankSet(k, v) end,
-        refresh = RefreshBank,
-        profile = function() return bankProfile end,
-        state = function(name) return BagsNS.Windows.bank:State(name) end,
-        setState = function(name, v) BagsNS.Windows.bank:SetState(name, v) end,
-    }
-end
+local function RefreshBags() BagsNS.RefreshWindows() end
 
 local SECTION_LABEL, SECTION_OF_HEADER = {}, {}
 for _, s in ipairs(BagsNS.SYNC_SECTIONS) do
@@ -71,7 +49,7 @@ local function ApplyBankWindow(oldScale)
         if bank.SyncHeaderIcons then bank:SyncHeaderIcons() end
     end
     BagsNS.WindowCornerChanged()
-    RefreshBank()
+    BagsNS.RefreshOpenBank()
 end
 
 local function SetBankSynced(section, on)
@@ -232,26 +210,13 @@ local function BuildBankPage(parent, yOffset)
         syncDD = cbDD
     end
 
-    local ctx = BankCtx()
+    local ctx = Ctx("bank", BagsNS.RefreshOpenBank)
     for _, s in ipairs(BagsNS.SYNC_SECTIONS) do
         local startY = y
         local topY
         y, topY = Sections.Build(s, parent, y, ctx)
         if y ~= startY then SyncOverlay(parent, s.key, topY, y) end
     end
-
-    _, h = W:SectionHeader(parent, "SIDEBAR", y); y = y - h
-
-    _, h = W:DualRow(parent, y,
-        { type="toggle", text="Hide Bank Tabs in Sidebar",
-          tooltip="Tabs can only be renamed or filtered by right-clicking their sidebar entry.",
-          getValue=function() return db.profile.bankHideTabsInSidebar == true end,
-          setValue=function(v)
-              db.profile.bankHideTabsInSidebar = v and true or false
-              RefreshBank()
-          end },
-        EllesmereUI.BlankRowCfg()
-    ); y = y - h
 
     -- Account-wide, so a shared profile never moves anyone's gold; no warband bank on WoW Forever
     local AutoGold = BagsNS and BagsNS.AutoGold
@@ -324,7 +289,7 @@ initFrame:SetScript("OnEvent", function(self)
             local W = EllesmereUI.Widgets
             local y = yOffset
             local h, _
-            local ctx = BagsCtx()
+            local ctx = Ctx("bags", RefreshBags)
             for _, s in ipairs(BagsNS.SYNC_SECTIONS) do
                 y = Sections.Build(s, parent, y, ctx)
             end

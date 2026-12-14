@@ -17,15 +17,7 @@ function Tabs.ViewSel(view)
     return VIEW_SEL[ns.BankViewLayout(view)]
 end
 
-local function Used(src, ids)
-    local used = 0
-    for _, bag in ipairs(ids) do
-        for slot = 1, src:NumSlots(bag) do
-            if src:Info(bag, slot) then used = used + 1 end
-        end
-    end
-    return used
-end
+local Used = ns.UsedSlots
 
 local function CanBuy(bankType)
     return C_Bank and C_Bank.CanPurchaseBankTab and C_Bank.HasMaxBankTabs and bankType
@@ -58,13 +50,7 @@ function Tabs.SidebarExtras(win, list)
     for _, kind in ipairs({ "char", "warband" }) do
         local src = win.sources[kind]
         if not (win.warbandOnly and kind == "char") then
-            local prefix = kind == "warband" and "w:" or ""
-            for _, t in ipairs(src:Tabs()) do
-                list[#list + 1] = {
-                    catIdx = -2, view = prefix .. "tab:" .. t.bagID, tabBag = t.bagID, name = t.name,
-                    icon = t.icon or (kind == "warband" and 1542854 or 133652), count = Used(src, { t.bagID }),
-                }
-            end
+            ns.SourceTabRows(src, kind == "warband" and "w:" or "", kind == "warband" and 1542854 or 133652, list)
             local bankType = ns.BankTypeOf(kind)
             if src:Live() and CanBuy(bankType) then
                 list[#list + 1] = {

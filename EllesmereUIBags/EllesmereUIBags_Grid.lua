@@ -1545,7 +1545,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         local hiddenSet = BP().bagHiddenInAllItems or {}
         -- A category not shown in this window has no section (its items are in the next matching category's)
         local winKey = W.key
-        -- Separated set categories (Split Set Gear by Set's Separate Sets in Bags) draw
+        -- Separated set categories (Item Set Gear: By Set, Separate) draw
         -- right after their Item Set Gear anchor's section, or the section of the group
         -- holding it: they move with it in the sidebar and hide with it (a set
         -- category's own index is fixed until the list is built again).

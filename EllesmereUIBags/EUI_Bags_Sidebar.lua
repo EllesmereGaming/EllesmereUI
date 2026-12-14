@@ -907,10 +907,40 @@ local function ViewBoxEnabled(key)
     return false
 end
 
--- The open row was just hidden: the bags show the view they open on
+-- The open row was just hidden: the window shows the view it opens on
 local function LeaveOpenRow()
-    W.sel = ns.OpenBagViewIndex()
+    if W.spec.openView then W.spec.openView(W) else W.sel = ns.OpenBagViewIndex() end
     if EUI_Bags._scrollFrame then EUI_Bags._scrollFrame:SetVerticalScroll(0) end
+end
+
+function ns.UsedSlots(src, ids)
+    local used = 0
+    for _, bag in ipairs(ids) do
+        for slot = 1, src:NumSlots(bag) do
+            if src:Info(bag, slot) then used = used + 1 end
+        end
+    end
+    return used
+end
+
+-- One row per container of a source with tabs (bank tabs, equipped bags); a click shows that container alone (src.only)
+function ns.SourceTabRows(src, prefix, fallbackIcon, list)
+    for _, t in ipairs(src:Tabs()) do
+        list[#list + 1] = {
+            catIdx = -2, view = prefix .. "tab:" .. t.bagID, tabBag = t.bagID, name = t.name,
+            icon = t.icon or fallbackIcon, count = ns.UsedSlots(src, { t.bagID }),
+        }
+    end
+end
+
+-- The views menu's box for the container rows (spec.hideRows: { key, label }): ticked shows them
+local function RowsHidden() return W:Cfg(W.spec.hideRows.key) == true end
+local function RowsShown() return not RowsHidden() end
+local function ToggleHideRows()
+    local hide = not RowsHidden()
+    W:SetCfg(W.spec.hideRows.key, hide)
+    if hide and W.view and ns.BankViewTab(W.view) then LeaveOpenRow() end
+    ns.RefreshWindows()
 end
 
 local function ToggleViewBox(key)
@@ -947,22 +977,31 @@ local function ToggleShowSwitch(switch)
     EllesmereUI:RefreshPage()
 end
 
--- The four boxes, into a menu (a click keeps the menu open and re-reads them)
+-- The window's view and Show boxes, into a menu (a click keeps the menu open and re-reads them)
 local function AddViewBoxes(root)
-    for i = 1, #BAG_VIEWS do
-        local key = BAG_VIEWS[i]
-        local box = root:CreateCheckbox(ViewLabel(key), ns.WinLater(BagViewShown), ns.WinLater(ToggleViewBox), key)
-        box:SetEnabled(ns.WinLater(function() return ViewBoxEnabled(key) end))
+    local bagsWin = W.key == "bags"
+    if not W.spec.sidebarViews then
+        for i = 1, #BAG_VIEWS do
+            local key = BAG_VIEWS[i]
+            local box = root:CreateCheckbox(ViewLabel(key), ns.WinLater(BagViewShown), ns.WinLater(ToggleViewBox), key)
+            box:SetEnabled(ns.WinLater(function() return ViewBoxEnabled(key) end))
+        end
     end
-    -- the two categories under the names their rows show
+    -- the categories under the names their rows show
     local cats = EUI_CategoryManager:GetCategories()
     for i = 1, #SHOW_SWITCHES do
         local switch = SHOW_SWITCHES[i]
-        local name
-        for c = 1, #cats do
-            if cats[c][switch.flag] then name = cats[c].name; break end
+        if bagsWin or not ns.BAGS_ONLY_KEYS[switch.key] then
+            local name
+            for c = 1, #cats do
+                if cats[c][switch.flag] then name = cats[c].name; break end
+            end
+            root:CreateCheckbox(name or EllesmereUI.L(switch.label), ns.WinLater(ShowSwitchOn), ns.WinLater(ToggleShowSwitch), switch)
         end
-        root:CreateCheckbox(name or EllesmereUI.L(switch.label), ns.WinLater(ShowSwitchOn), ns.WinLater(ToggleShowSwitch), switch)
+    end
+    if W.spec.hideRows then
+        root:CreateDivider()
+        root:CreateCheckbox(W.spec.hideRows.label(), ns.WinLater(RowsShown), ns.WinLater(ToggleHideRows))
     end
 end
 local function ViewsMenu(_, root) AddViewBoxes(root) end
@@ -1401,6 +1440,7 @@ local function RowSelected(btn)
     if btn._isGroupHeader then return btn._groupName == W.group end
     if W.group then return false end
     if btn._view then return W.sel <= 0 and btn._view == W.view end
+    if W.view and btn._catIdx <= 0 then return false end
     return btn._catIdx == W.sel
 end
 
@@ -1599,8 +1639,10 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                 if self._purchase then return end
                 if button == "RightButton" then
                     local idx = self._catIdx
-                    if self._view then
-                        if self._tabBag and W.spec.tabMenu then W.spec.tabMenu(W, self._tabBag) end
+                    if self._tabBag and W.spec.tabMenu then
+                        W.spec.tabMenu(W, self._tabBag)
+                    elseif self._view then
+                        MenuUtil.CreateContextMenu(self, ns.WinLater(ViewsMenu))
                     elseif idx > 0 then
                         ShowCategoryContextMenu(self, idx, self._isGroupHeader, self._isGroupMember)
                     elseif idx >= -2 then
@@ -1637,7 +1679,12 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                 if self._didDrag then self._didDrag = false; return end
                 if self._view then
                     W.spec.selectView(W, self._view)
-                elseif self._isGroupHeader and self._groupName then
+                    if EUI_Bags._scrollFrame then EUI_Bags._scrollFrame:SetVerticalScroll(0) end
+                    EUI_Bags:RefreshInventory()
+                    return
+                end
+                if W.spec.leaveView then W.spec.leaveView(W) end
+                if self._isGroupHeader and self._groupName then
                     W.group = self._groupName
                     W.sel = 0
                 elseif self._isGroupMember and self._groupName then
@@ -1702,7 +1749,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         elseif entry.view then
             isSelected = not W.group and W.sel <= 0 and entry.view == W.view
         else
-            isSelected = (not W.group and entry.catIdx == W.sel)
+            isSelected = not W.group and entry.catIdx == W.sel and not (W.view and entry.catIdx <= 0)
         end
 
         btn._view, btn._tabBag, btn._purchase = entry.view, entry.tabBag, entry.purchase

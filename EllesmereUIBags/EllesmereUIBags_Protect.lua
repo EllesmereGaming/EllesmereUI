@@ -14,9 +14,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  without taint: when its confirmation opens, the protected greys it would
 --  sell are named in the chat (EventRegistry, while something is protected).
 --  Protection goes by item ID (every copy), account-wide, in
---  EllesmereUIDB.bagProtectedItems. The Protect Icon (Bag Top Bar Icons, off
---  by default) switches the whole feature, as the Junk Icon does the Junk
---  Marker: off, the list is kept for later and nothing reads it. On, the icon
+--  EllesmereUIDB.bagProtectedItems. Protect Items (Extras, off by default)
+--  switches the whole feature, as Junk Items does the Junk Marker (off, the list is kept unread). On, the icon
 --  toggles a mode where a click protects or frees an item; Ctrl-right-click
 --  does the same outside the mode, freeing only once confirmed. A protected
 --  item carries a lock.
@@ -72,7 +71,7 @@ local marks  = setmetatable({}, { __mode = "k" })  -- slot button -> lock textur
 local hooked = setmetatable({}, { __mode = "k" })
 local SetActive, StopHover, Place, SyncPainter  -- defined below
 
--- The whole feature is on (the Protect entry of Top Bar Icons).
+-- The whole feature is on (the Protect Items toggle).
 local function On() return BP().bagShowProtectIcon == true end
 
 -- The list, while the feature is on.

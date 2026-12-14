@@ -16,16 +16,15 @@ ns.SYNC_SECTIONS = {
         "bagBgGradientEnabled", "bagBgGradientDir", "bagBgOpacity", "bagSlotBgColor", "bagAnchorCorner",
     } },
     { key = "categories", label = "Categories and Grouping", keys = {
-        "bagHideEmptyCategories", "bagHideEmptyInSidebar", "bagHideAddCategory", "bagSetSectionsSeparate",
-        "bagHideSidebarIconsCollapsed", "bagNestByExpansion", "bagHoldLayout",
+        "bagHideEmptyCategories", "bagHideEmptyInSidebar", "bagHideAddCategory", "bagSplitSetGearBySet",
+        "bagSetSectionsSeparate", "bagHideSidebarIconsCollapsed", "bagNestByExpansion", "bagHoldLayout",
     } },
     { key = "grid", label = "Display (Grid / Compact)", keys = {
-        "showItemlevelInBags", "itemlevelUseCustomColor", "itemlevelCustomColor", "itemlevelFontSize",
-        "bagShowTrackRank", "bagDisplayBindType", "bagBindTypeFontSize", "bagCountFontSize",
-        "bagShowSetGearName", "bagSetNameFontSize",
+        "showItemlevelInBags", "itemlevelUseCustomColor", "itemlevelCustomColor",
+        "bagShowTrackRank", "bagDisplayBindType", "bagShowSetGearName",
     } },
     { key = "list", label = "Display (List)", keys = {
-        "bagListGapL", "bagListGapR", "bagListRowHeight", "bagListFontSize", "bagListRoundIcons",
+        "bagListGapL", "bagListGapR", "bagListRowHeight", "bagListRoundIcons",
         "bagListSectionValue", "bagListHideStripes", "bagListSplitArmor", "bagListSplitWeapons",
         "bagListSplitProfessions",
     } },
@@ -47,24 +46,13 @@ function ns.HideEmptyInSidebar(win)
     return win:Cfg("bagHideEmptyCategories") ~= false and win:Cfg("bagHideEmptyInSidebar") == true
 end
 
-local function KeySet(keys)
-    local set = {}
-    for _, key in ipairs(keys) do set[key] = true end
-    return set
-end
-
-ns.BAGS_ONLY_KEYS = KeySet({
+ns.BAGS_ONLY_KEYS = {}
+for _, key in ipairs({
     "bagShowRecentItems", "bagRecentInOneBag", "bagShowRecentClear", "bagRecentNewOnly", "bagRecentShowGained",
     "bagCategorizeReagents", "bagReagentBadge", "bagReagentBadgeSize", "bagShowQuickIcon",
-    "bagGoldCoins", "bagStackSplitter",
+    "bagGoldCoins", "bagStackSplitter", "bagHideBagsInSidebar",
     "bagOpenWithCharacter", "bagAutoOpenWindows", "bagAutoCloseWindows",
-})
-ns.SHARED_KEYS = KeySet({
-    "bagShowJunkIcon", "bagSplitSetGearBySet", "bagShowProtectIcon", "bagSortToBottom", "bagCatTitleSize",
-})
-ns.BANK_ONLY_KEYS = KeySet({
-    "bankHideTabsInSidebar", "bagOfflineBank",
-})
+}) do ns.BAGS_ONLY_KEYS[key] = true end
 
 function ns.IsBankSynced(section)
     local ss = BP().bankSyncSections

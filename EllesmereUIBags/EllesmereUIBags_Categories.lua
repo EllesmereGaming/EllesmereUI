@@ -149,6 +149,13 @@ end
 --  Builds the runtime category list from hardcoded defaults + saved user state
 --  (renames, reorder, grouping). Saved state keyed by default name.
 -------------------------------------------------------------------------------
+
+-- Windows register after this file loads: until then the bags' profile decides
+local function AnyWindowSplits()
+    if ns.AnyWindowCfg and ns.Windows and next(ns.Windows) then return ns.AnyWindowCfg("bagSplitSetGearBySet") == true end
+    return BP().bagSplitSetGearBySet == true
+end
+
 function CategoryManager:InitCategories()
     -- The category list is a DERIVATION of db.profile, cached in _categories
     -- and read BACK by SaveState. In a standalone build every file executes
@@ -314,7 +321,7 @@ function CategoryManager:InitCategories()
                 defaultGroupName  = def.defaultGroupName,
             }
             -- Split mode: one per set, runtime only (SaveState skips them)
-            if def.isSetGear and BP().bagSplitSetGearBySet then
+            if def.isSetGear and AnyWindowSplits() then
                 local setIDs = C_EquipmentSet.GetEquipmentSetIDs()
                 if setIDs then
                     local sets = {}
@@ -789,7 +796,7 @@ function CategoryManager:ClassifyAll(items, separateReagentBag, src, win)
     -- Refill gated on split mode (no children exist when it's off).
     local setCatIdx = self._setCatIdxBySetID or {}
     wipe(setCatIdx)
-    _splitPass = BP().bagSplitSetGearBySet and true or false
+    if win then _splitPass = win:Cfg("bagSplitSetGearBySet") == true else _splitPass = BP().bagSplitSetGearBySet == true end
     if _splitPass then
         for i, cat in ipairs(cats) do
             if cat.equipSetID then setCatIdx[cat.equipSetID] = i end
@@ -1150,7 +1157,12 @@ end
 -- Not shown in window winKey: absent there, its items go to the next category that matches (ClassifyItem).
 function CategoryManager:IsCategoryOff(cat, winKey)
     if not cat then return false end
-    if cat.isEquipSet then return not ns.CategoryShownIn("Item Set Gear", winKey) end
+    if cat.isEquipSet then
+        -- the set categories exist while any window splits; a One Section window has none
+        local win = ns.Windows and ns.Windows[winKey or "bags"]
+        if win and win:Cfg("bagSplitSetGearBySet") ~= true then return true end
+        return not ns.CategoryShownIn("Item Set Gear", winKey)
+    end
     return self:CanDisableCategory(cat) and not ns.CategoryShownIn(cat, winKey)
 end
 
@@ -1493,7 +1505,7 @@ end
 -------------------------------------------------------------------------------
 CategoryManager.JUNK_KEY = "Junk"
 
--- The Junk entry of Top Bar Icons switches the whole Junk Marker
+-- Junk Items in Extras switches the whole Junk Marker
 function CategoryManager:IsJunkMarkerEnabled()
     return BP().bagShowJunkIcon ~= false
 end
@@ -1540,14 +1552,9 @@ function CategoryManager:OnEquipmentSetsChanged()
     self._setCatsRetried = nil
 end
 
--- Split mode: do the set categories fold into Item Set Gear's section? The bags
--- fold them unless separated (off by default), the bank keeps them apart unless
--- that is turned off (on by default, today's bank).
+-- Split mode: do the set categories fold into Item Set Gear's section in win (By Set, Nested)?
 function CategoryManager:FoldSetChildren(win)
-    local p = BP()
-    if not p.bagSplitSetGearBySet then return false end
-    if win then return win:Cfg("bagSetSectionsSeparate") ~= true end
-    return p.bagSetSectionsSeparate ~= true
+    return win:Cfg("bagSplitSetGearBySet") == true and win:Cfg("bagSetSectionsSeparate") ~= true
 end
 
 -------------------------------------------------------------------------------

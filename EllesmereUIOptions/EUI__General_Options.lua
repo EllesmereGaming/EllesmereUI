@@ -524,11 +524,11 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 desc   = "Each character can keep its own weapons and armor in a category, set from the category's right-click menu, while everything else stays shared",
             },
             {
-                -- The Protect entry of the Top Bar Icons row in EXTRAS on the Bags page (both clients; PR #3852).
+                -- The Protect Items row in EXTRAS on the Bags page (both clients; PR #3852).
                 module = "Bags",
                 title  = "Protected Items",
-                desc   = "Turn on Protect in Top Bar Icons to keep items from being sold, destroyed, traded or mailed by mistake: click them in its mode or Ctrl-right-click them",
-                nav    = { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Top Bar Icons" },
+                desc   = "Turn on Protect Items to keep items from being sold, destroyed, traded or mailed by mistake: click them in its mode or Ctrl-right-click them",
+                nav    = { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Protect Items" },
             },
             {
                 -- The Flight Map card on the Window Skins page (both clients; PR #3839).

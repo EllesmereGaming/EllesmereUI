@@ -658,7 +658,11 @@ end
 -- An open category or group not shown in this window leaves for the view it opens on.
 local function LeaveTurnedOff()
     local mgr = EUI_CategoryManager
-    if W.group then
+    if W.view and W.spec.viewGone and W.spec.viewGone(W) then
+        W.spec.openView(W)
+        if EUI_Bags._scrollFrame then EUI_Bags._scrollFrame:SetVerticalScroll(0) end
+        return
+    elseif W.group then
         if mgr:FirstOnMember(W.group, W.key) then return end
         W.group = nil
     elseif W.sel > 0 then
@@ -771,7 +775,12 @@ function EUI_Bags:RefreshInventory()
             cap = capacity[1]
         end
         if cap then cap.total = cap.total + numSlots end
-        for slot = 1, numSlots do
+        local viewSlots = numSlots
+        if src.only and bag ~= src.only then
+            if cap then cap.used = cap.used + ns.UsedSlots(src, { bag }) end
+            viewSlots = 0
+        end
+        for slot = 1, viewSlots do
             local info = src:Info(bag, slot)
             if info then
                 if cap then cap.used = cap.used + 1 end

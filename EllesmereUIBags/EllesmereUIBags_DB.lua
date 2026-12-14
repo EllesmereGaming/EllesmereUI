@@ -49,7 +49,7 @@ local BAGS_DEFAULTS = {
         bagShowRecentClear    = false,
         bagRecentNewOnly      = false,   -- Recent Items: only items not carried before (gear, mail, trade always)
         bagRecentShowGained   = false,   -- Recent Items: one entry per stackable with the amount picked up
-        -- Top Bar Icons: the header's Show Bags, Junk Marker, Quick Actions, Sort and Keyring icons
+        -- Header icons; Junk, Quick and Protect also switch their features (Extras)
         bagShowBagsIcon       = true,
         bagShowBankIcon       = true,
         bagShowJunkIcon       = true,    -- the Junk Marker: header coin, Junk category, Sell Junk at merchants
@@ -67,6 +67,7 @@ local BAGS_DEFAULTS = {
         bankDefaultView       = (EllesmereUI.IS_FOREVER == true) and "all" or "tabs",
         bagNestByExpansion    = false,
         bankHideTabsInSidebar = false,
+        bagHideBagsInSidebar  = true,
         bagArmoryGroupBySlot  = false,
         bagCompactArmorySlotGroups = false,
         bagHideAddCategory    = false,
