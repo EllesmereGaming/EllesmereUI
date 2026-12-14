@@ -24,7 +24,8 @@ local BARS = {
 local F = module.Feature("syncActionBars", { enabled = false })
 
 local events, flusher
-local booted
+local booted        -- the login apply has run
+local running       -- on at the last Apply; turning off from there clears every snapshot, stale while off
 local entered       -- the world is loaded: action slots and the active group are readable
 local started       -- the first check since login ran
 local declined      -- the baseline prompt was dismissed this session
@@ -38,12 +39,11 @@ local function Plain(v, kind)
 end
 
 local function HasDualSpec()
-    return (GetNumSpecGroups and GetNumSpecGroups() == 2) or false
+    return GetNumSpecGroups() == 2
 end
 
 local function ActiveGroup()
-    local get = C_SpecializationInfo and C_SpecializationInfo.GetActiveSpecGroup
-    return get and Plain(get()) or nil
+    return Plain(C_SpecializationInfo.GetActiveSpecGroup())
 end
 
 local function BarOn(key)
@@ -158,7 +158,8 @@ end
 local function Ask(onPick, onDismiss)
     EllesmereUI:ShowConfirmPopup({
         title       = "Sync Action Bars",
-        message     = "Which action bars to use as baseline?",
+        message     = "Both talent sets will share one set of action bars. Keep the bars you see now, or your other talent set's?",
+        disclaimer  = "The set you don't keep loses its bars for good: Current overwrites your other set at your next switch, Other overwrites these bars when you switch back.",
         confirmText = "Current",
         cancelText  = "Other",
         undoOwnStep = true,
@@ -173,7 +174,7 @@ local function AskBaseline()
     asking = true
     Ask(function(which)
         asking = false
-        SetBaseline(which)
+        if F.Enabled() then SetBaseline(which) end
     end, function()
         asking = false
         declined = true
@@ -262,10 +263,14 @@ local function Apply()
     wipe(dirty)
     asking = false
     if not F.Enabled() then
-        -- Every character's snapshot goes stale while off; a never-used setting reads no roster.
-        if F.Read().enabled ~= nil then EllesmereUI.ClearCharField(FIELD) end
+        if running then
+            running = false
+            EllesmereUI.ClearCharField(FIELD)
+        end
+        started, declined = false, false
         return
     end
+    running = true
     if not slotBar then
         slotBar = {}
         for _, bar in ipairs(BARS) do
@@ -279,14 +284,11 @@ local function Apply()
         events:SetScript("OnEvent", OnEvent)
     end
     events:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
-    if not (C_EventUtils and C_EventUtils.IsEventValid
-            and not C_EventUtils.IsEventValid("ACTIVE_TALENT_GROUP_CHANGED")) then
-        events:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
-    end
+    events:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
     if login then
         events:RegisterEvent("PLAYER_ENTERING_WORLD")
     else
-        -- A bar turned back on takes this group's bar as its baseline.
+        -- Bars turned (back) on take this group's bars as their baseline.
         entered, fullScan = true, true
         Queue()
     end
