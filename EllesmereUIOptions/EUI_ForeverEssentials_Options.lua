@@ -85,7 +85,6 @@ initFrame:SetScript("OnEvent", function(self)
                 -- option turned on again swaps only ranks learned since
                 EllesmereUIDB.spellUprank = nil
                 EllesmereUIDB.syncActionBars = nil
-                EllesmereUI.ClearCharField("syncActionBars")
                 EllesmereUIDB.lfgLanguages = nil
                 EllesmereUIDB.lfgZones = nil
                 EllesmereUIDB.lootSparkles = nil

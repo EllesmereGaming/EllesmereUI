@@ -25,7 +25,7 @@ local F = module.Feature("syncActionBars", { enabled = false })
 
 local events, flusher
 local booted        -- the login apply has run
-local running       -- on at the last Apply; turning off from there clears every snapshot, stale while off
+local running       -- on at the last Apply: turning it off clears every character's snapshot
 local entered       -- the world is loaded: action slots and the active group are readable
 local started       -- the first check since login ran
 local declined      -- the baseline prompt was dismissed this session
@@ -203,17 +203,7 @@ local function Check()
         return
     end
 
-    if state.group ~= group and not state.adopt then
-        wipe(dirty)
-        if GetCursorInfo() then
-            events:RegisterEvent("CURSOR_CHANGED")
-            return
-        end
-        events:UnregisterEvent("CURSOR_CHANGED")
-        state.group = group
-        ForEachSlot(PutSlot, state)
-        return
-    end
+    events:UnregisterEvent("CURSOR_CHANGED")
     if state.adopt then
         wipe(dirty)
         if state.group == group then return end
@@ -221,6 +211,15 @@ local function Check()
         wipe(state.slots)
         wipe(state.missing)
         fullScan = true
+    elseif state.group ~= group then
+        wipe(dirty)
+        if GetCursorInfo() then
+            events:RegisterEvent("CURSOR_CHANGED")
+            return
+        end
+        ForEachSlot(PutSlot, state)
+        state.group = group
+        return
     end
 
     if fullScan or dirty[0] then  -- slot 0: the game reports every slot changed
