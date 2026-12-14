@@ -510,7 +510,7 @@ function B.categories(parent, y, ctx, header)
 
     -- Hide Empty Categories (+ inline cog: Hide in Sidebar)
     Add({ type="toggle", text="Hide Empty Categories",
-      tooltip="Hides category sections with no items in the item grid, except Pinned Items and categories you created.",
+      tooltip="Hides category sections with no items in the item grid. While you hold an item, the empty ones it can go to show as drop targets.",
       getValue=function() return G("bagHideEmptyCategories") ~= false end,
       setValue=function(v)
           S("bagHideEmptyCategories", v)
