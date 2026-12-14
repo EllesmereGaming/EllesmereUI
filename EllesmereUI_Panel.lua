@@ -3758,6 +3758,11 @@ end
 
 function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
     moduleName, pageName = EllesmereUI._ResolveMovedPage(moduleName, pageName, sectionName)
+    -- A page showing one section at a time opens on the one named.
+    if not preSelectFn and type(sectionName) == "string" then
+        local cfg = modules[moduleName]
+        if cfg and cfg.selectSection then preSelectFn = cfg.selectSection(pageName, sectionName) end
+    end
     -- For split rows (DualRow etc.), narrow a deep-link highlight to the half/slot whose own
     -- label matches instead of pulsing the whole row; returns that child region, or nil to fall
     -- back to the full row. Inline, not a file-scope local: the main chunk is at the 200-local cap.
