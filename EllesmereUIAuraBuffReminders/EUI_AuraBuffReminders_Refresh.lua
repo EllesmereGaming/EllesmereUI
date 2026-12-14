@@ -1045,6 +1045,7 @@ local function FvLatestAuraExpiration(ids)
     end
     return latest
 end
+EABR.FvNeeds, EABR.FvLatestAuraExpiration = FvNeeds, FvLatestAuraExpiration
 
 local function FvWeaponEntry(missing, hand, label, dismissKey, buff, spellID, itemID, hideNoItem, left)
     if buff.spells and not spellID then return end
@@ -1899,8 +1900,14 @@ end
 -- buffs, Weapon Imbues for a class that has one, hunter Target Tracking,
 -- spell groups and custom spells, each entry marked fvSelf, which picks the
 -- Self Buffs sound in ResolveReminderSound) and Consumables (fo.whereToShow:
--- the rest, Weapon Stones and Oils included). Refresh then puts the fvSelf
--- entries first (EABR.FvSelfFirst).
+-- the rest, Weapon Stones and Oils included). Refresh then orders them like
+-- retail (EABR.FvOrder): self buffs, elixirs, stones and oils, flask, rest, food.
+-- Well Fed stays last: clicking anything after it would cancel eating.
+local FV_ELIXIR, FV_WEAPON, FV_FLASK, FV_REST, FV_FOOD = 1, 2, 3, 4, 5
+local fvSlot, fvSorted = {}, {}
+local function FvMark(missing, from, slot)
+    for i = from + 1, #missing do fvSlot[missing[i]] = slot end
+end
 function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     local fo = db.profile.forever
     local itemShows = fo and not InCombat() and EABR.SectionShows(fo.whereToShow, inInstance)
@@ -1996,10 +2003,21 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
         and EABR.FvCustomConditionNeedsRoster(weaponCond) then
         wantCustomRoster = true
     end
+    local flaskCond = fo and fo.flask == true and fo.flaskCondition
+    if not wantCustomRoster and itemShows and not inPvP and flaskCond
+        and EABR.FvCustomConditionNeedsRoster(flaskCond) then
+        wantCustomRoster = true
+    end
+    local flaskShow, flaskExpireAt, flaskRemaining = false, nil, nil
+    if itemShows and not inPvP and fo.flask == true and EABR.FvFlaskState
+        and EABR.FvFlaskChoice(fo, cls) ~= "off"
+        and EABR.FvCustomConditionMet(flaskCond, inInstance) then
+        flaskShow, flaskExpireAt, flaskRemaining = EABR.FvFlaskState(fo)
+    end
     EABR.FvSyncCustomRosterEvent(wantCustomRoster)
     -- A plain boolean: censer is the item ID, and the listener's sync compares by value.
     local bagListen = (wantImbue or wantTemp or sleepBag or (censer and true) or statConsumableNeeded
-        or statWaitsForItem or wantCustomBag) or false
+        or statWaitsForItem or wantCustomBag or flaskShow) or false
     EABR.FvSyncSleepBagWatch(wantBag and not sleepBag and not EABR._fvMaxLevel
         and not bagListen or false)
     EABR.FvSyncCenserWatch(censerMissing and not censer and not bagListen or false)
@@ -2028,6 +2046,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     local auraLock = EllesmereUI.AuraKit.AurasRestricted()
     local ids = EABR._foreverIDs
     if not ids then ids = {}; EABR._foreverIDs = ids end
+    local restFrom = #missing
     if itemShows and fo.camp ~= false and open then
         ids[1] = EABR.CAMP_BENEFITS
         if not PlayerHasAuraByID(ids) and not (auraLock and not EABR.FvRanksReadable(ids)) then
@@ -2043,6 +2062,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
         local e = CollectSleepingBag(fo.sleepingBagShowBelow or 0, false, auraLock)
         if e then missing[#missing+1] = e end
     end
+    FvMark(missing, restFrom, FV_REST)
     local watchLevel = false
     local beforeStatCount = #missing
     if statConsumableNeeded then
@@ -2058,6 +2078,11 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
         if missing[idx].cooldownItemID then watchCooldown = true; break end
     end
     EABR.FvSyncConsumableItemEvents(statConsumableNeeded, watchLevel, watchCooldown)
+    if flaskShow then
+        local from = #missing
+        EABR.CollectForeverFlask(missing, fo, cls, flaskExpireAt, flaskRemaining)
+        FvMark(missing, from, FV_FLASK)
+    end
     -- Arcane Censer: its buff missing and a censer in the bags (read above);
     -- the click uses the censer.
     if censer then
@@ -2142,6 +2167,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
                     end
                 end
                 missing[#missing+1] = e
+                fvSlot[e] = FV_FOOD
             end
         end
     else
@@ -2163,7 +2189,9 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
         coveredIDs, coveredNames = EABR.FvClassTracked(fo, GetPlayerClass())
         if coveredIDs then EABR.CollectClassBuffs(missing, fo, auraLock, ids, GetPlayerClass()) end
     end
+    local weaponFrom = #missing
     EABR.CollectForeverWeapons(missing, fo, GetPlayerClass(), wantImbue, wantTemp)
+    FvMark(missing, weaponFrom, FV_WEAPON)
     if itemShows and open then
         CollectForeverCustomConsumables(missing, fo, inInstance, auraLock, cls, ids)
     end
@@ -2212,24 +2240,17 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     end
 end
 
--- Self Buffs ahead of Consumables from missing[first] on, each keeping its own order.
-do
-    local items = {}
-    function EABR.FvSelfFirst(missing, first)
-        local w, n = first, 0
+-- Groups missing[first] on: fvSelf entries, then by fvSlot (unmarked: elixirs), each group in its own order.
+function EABR.FvOrder(missing, first)
+    local n = 0
+    for slot = 0, FV_FOOD do
         for i = first, #missing do
             local e = missing[i]
-            if e.fvSelf then
-                missing[w] = e; w = w + 1
-            else
-                n = n + 1; items[n] = e
-            end
-        end
-        for i = 1, n do
-            missing[w] = items[i]; w = w + 1
-            items[i] = nil
+            if (e.fvSelf and 0 or fvSlot[e] or FV_ELIXIR) == slot then n = n + 1; fvSorted[n] = e end
         end
     end
+    for i = 1, n do missing[first + i - 1] = fvSorted[i]; fvSorted[i] = nil end
+    wipe(fvSlot)
 end
 
 -------------------------------------------------------------------------------
@@ -2605,7 +2626,7 @@ local function Refresh()
             EABR.CollectForeverRaidBuffs(missing, playerClass, inInstance)
             local first = #missing + 1
             EABR.CollectForever(missing, inInstance, inPvP, playerClass)
-            EABR.FvSelfFirst(missing, first)
+            EABR.FvOrder(missing, first)
         else
             EABR.FvStandDown()
         end
