@@ -20,19 +20,23 @@ local CreateFrame = EllesmereUI._Pool.CreateFrame
 --  rows, and the samples (FriendlyPreview_Options.lua) ask through
 --  ns.NPO_AlliedPreviewOff from their first paint.
 -------------------------------------------------------------------------------
-local NAMEONLY_REQ = "Requires Friendly Nameplate Style set to Name Only, or Party & Raid Only with Everyone Else set to Name Only"
+local NAMEONLY_REQ = "Requires Friendly Nameplate Style set to Name Only"
+local PLAYER_NAMEONLY_REQ = "Requires Friendly Nameplate Style set to Name Only, or Party & Raid Only with Everyone Else set to Name Only"
 local PET_PLATES_REQ = "Requires Show Friendly Pet Nameplates to be enabled"
 -- The pet entries answer to their own nameplate toggle (a pet shows no plate
 -- without it).
 local PET_ENTRY = { PET_MINION_FRIENDLY = true }
 local function Val(key) return ns._NPO_OptEnv.DBVal(key) end
--- Whether the Nameplate style leaves players outside the group and friendly NPCs
--- on Name Only (Party & Raid Only, Everyone Else on Name Only): their rows apply.
-local function PartyFallback()
-    return Val("friendlyPlatePartyOnly") == true and Val("friendlyOthers") ~= "hidden"
-end
 local function NameOnlyOff()
-    return Val("showFriendlyPlayers") == false or (Val("friendlyNameOnly") == false and not PartyFallback())
+    return Val("showFriendlyPlayers") == false or Val("friendlyNameOnly") == false
+end
+-- Whether no player name is drawn in the Name Only look. The Nameplate style
+-- draws some under Party & Raid Only with Everyone Else on Name Only (the
+-- players outside the group), so the player name rows apply there too.
+local function PlayerNameOnlyOff()
+    if Val("showFriendlyPlayers") == false then return true end
+    if Val("friendlyNameOnly") ~= false then return false end
+    return not (Val("friendlyPlatePartyOnly") == true and Val("friendlyOthers") ~= "hidden")
 end
 -- Whether the pet nameplates this palette paints are off. Every pet row
 -- colors a plate EllesmereUI names itself, and those are friendly plates:
@@ -42,6 +46,7 @@ end
 local function PetPlatesOff() return Val("showFriendlyPets") ~= true end
 -- Why an entry cannot paint: the nameplates of the entity it colors are off.
 local function EntryDisabled(item)
+    if item.match then return PlayerNameOnlyOff() end
     if NameOnlyOff() then return true end
     if PET_ENTRY[item.key] then return PetPlatesOff() end
     if item.sec == 1 then return false end
@@ -50,6 +55,7 @@ local function EntryDisabled(item)
     return Val("showFriendlyNPCs") ~= true
 end
 local function EntryDisabledTip(item)
+    if item.match then return PLAYER_NAMEONLY_REQ end
     if NameOnlyOff() then return NAMEONLY_REQ end
     if PET_ENTRY[item.key] then return PET_PLATES_REQ end
     return "Requires Show Friendly NPC Nameplates to be enabled"
@@ -294,7 +300,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     local function partyOnlyOff() return DBVal("friendlyPlatePartyOnly") ~= true end
     local partyOnlyRow =
         { type="toggle", label="Party & Raid Only",
-          tooltip="Only your party and raid members get a plate: a health bar with the Nameplate style, a name with Name Only. Other players and friendly NPCs are Everyone Else. Does not apply inside instances.",
+          tooltip="Only your party and raid members get a plate: a health bar with the Nameplate style, a name with Name Only. Other players are Everyone Else. Does not apply inside instances.",
           disabled=friendlyPlayersOff, disabledTooltip=STYLE_REQ, rawTooltip=true,
           get=function() return DBVal("friendlyPlatePartyOnly") == true end,
           set=function(v)
@@ -304,7 +310,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           end }
     local othersRow =
         { type="dropdown", label="Everyone Else",
-          tooltip="What players outside your group and friendly NPCs show as: a plain name, or nothing. Pets are not affected.",
+          tooltip="What players outside your group show as: a plain name, or nothing.",
           values={ nameonly="Name Only", hidden="Hidden" },
           order={ "nameonly", "hidden" },
           disabled=function() return friendlyPlayersOff() or partyOnlyOff() or DBVal("friendlyNameOnly") ~= false end,
@@ -483,8 +489,8 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     do
         EllesmereUI.BuildInlineCog(friendlyRow._rightRegion, {
             chain = true,
-            disabled = nameOnlyOff,
-            disabledTooltip = NAMEONLY_REQ,
+            disabled = PlayerNameOnlyOff,
+            disabledTooltip = PLAYER_NAMEONLY_REQ,
             rawTooltip = true,
             tip = "Nameplate Highlights",
             title = "Nameplate Highlights",
@@ -1251,7 +1257,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     if not EllesmereUI._prebuilding then
         local optState = env.optState
         local rgn = npcTitlesRow._rightRegion
-        local function BarMode() return DBVal("friendlyNameOnly") == false and not PartyFallback() end
+        local function BarMode() return DBVal("friendlyNameOnly") == false end
         local function Off() return BarMode() or markerOff() or DBVal("showNPCRaidMarker") == false end
         local eyeBtn = CreateFrame("Button", nil, rgn)
         eyeBtn:SetSize(26, 26)

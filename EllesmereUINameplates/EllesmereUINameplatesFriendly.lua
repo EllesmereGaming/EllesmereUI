@@ -85,14 +85,14 @@ local function IsNameOnlyMode()
     return ns.FriendlyNameOnlyNow(fp)
 end
 
--- Plates drawn in the Name Only look: the Name Only style, and under Party & Raid
--- Only the Nameplate style's players outside the group and friendly NPCs
--- (Everyone Else on Name Only). The name and overlay paths ask this, not IsNameOnlyMode.
+-- Player names drawn in the Name Only look: the Name Only style, and under Party
+-- & Raid Only the Nameplate style's players outside the group (Everyone Else on
+-- Name Only). The player name paths ask this, not IsNameOnlyMode.
+-- ns._partyOnly / ns._partyOnlyHide: whether the limit applies and whether the
+-- rest are hidden, worked out once per ns.UpdateFriendlyNameplateSystem pass
+-- (every toggle, profile and zone change), so the plate paths only read a flag.
 local function NameOnlyLookNow()
-    if IsNameOnlyMode() then return true end
-    local fp = FP()
-    if not (fp and fp.friendlyPlatePartyOnly == true) or IsInFollowerDungeon() then return false end
-    return ns.FriendlyPartyOnlyNow(fp) and not ns.FriendlyOthersHiddenNow(fp)
+    return IsNameOnlyMode() or (ns._partyOnly == true and not ns._partyOnlyHide)
 end
 
 local function IsFriendlyNPCEnabled()
@@ -757,11 +757,7 @@ end
 -- marked NPC is named whatever that filter says.
 local function PlateNamed(unit)
     if IsPetUnit(unit) then return true end
-    if MarkedNPCShown(unit) then return true end
-    -- Party & Raid Only, Everyone Else Hidden: the plate stays parked and empty.
-    local fp = FP()
-    if fp and ns.FriendlyOthersHiddenNow(fp) then return false end
-    return IsFriendlyNPCShownForUnit(unit)
+    return IsFriendlyNPCShownForUnit(unit) or MarkedNPCShown(unit)
 end
 
 -- Whether a plate stays ours: a hostile plate we already parked keeps its name
@@ -780,7 +776,7 @@ end
 --   the enemy system's unless we already parked it.
 local function RefreshNPCOverlay(nameplate, unit)
     if not nameplate or not unit then return end
-    if not NameOnlyLookNow() or UnitIsPlayer(unit) then return end
+    if not IsNameOnlyMode() or UnitIsPlayer(unit) then return end
     -- "Ours" means the park is in place right now, not that we once parked this
     -- base: the driver hands a stale park back on the base's next add (see the
     -- OnNamePlateAdded hook), so a claim with no park behind it is dropped here,
@@ -898,7 +894,7 @@ end
 -- hold takes the new marker either way. RAID_TARGET_UPDATE is a user action, so
 -- this sweep costs nothing while markers are left alone.
 function ns.RefreshMarkedNPCOverlays()
-    if not NameOnlyLookNow() then return end
+    if not IsNameOnlyMode() then return end
     local plates = C_NamePlate.GetNamePlates()
     if not plates then return end
     local fp = FP()
@@ -919,7 +915,7 @@ end
 -- two nameplate toggles. Cheap enough for the hover and target paths to ask
 -- before walking anything.
 function ns.FriendlyOverlayActive()
-    if not NameOnlyLookNow() then return false end
+    if not IsNameOnlyMode() then return false end
     local fp = FP()
     return fp ~= nil and (fp.showFriendlyNPCs == true or fp.showFriendlyPets == true)
 end
@@ -1007,21 +1003,10 @@ end
 -- Party & Raid Only, for one player outside the group: hidden outright, or left
 -- on Blizzard's own plate in the Name Only look (Nameplate style, Name Only fallback).
 function ns.FriendlyOutsideGroupHidden(unit)
-    local fp = FP()
-    return fp ~= nil and fp.friendlyPlatePartyOnly == true and ns.FriendlyOthersHiddenNow(fp)
-        and UnitIsPlayer(unit) and not InMyGroup(unit)
-end
--- A friendly NPC (not a pet, which has its own toggle) under Party & Raid Only:
--- everyone else, like a player outside the group.
-function ns.FriendlyPartyOnlyNPC(unit)
-    local fp = FP()
-    return fp ~= nil and fp.friendlyPlatePartyOnly == true and fp.friendlyNameOnly == false
-        and ns.FriendlyPartyOnlyNow(fp) and not UnitIsPlayer(unit) and not IsPetUnit(unit)
+    return ns._partyOnlyHide == true and UnitIsPlayer(unit) and not InMyGroup(unit)
 end
 function ns.FriendlyFallbackName(unit)
-    local fp = FP()
-    return fp ~= nil and fp.friendlyPlatePartyOnly == true and ns.FriendlyPartyOnlyNow(fp)
-        and not ns.FriendlyOthersHiddenNow(fp) and UnitIsPlayer(unit) and not InMyGroup(unit)
+    return ns._partyOnly == true and not ns._partyOnlyHide and UnitIsPlayer(unit) and not InMyGroup(unit)
 end
 
 -------------------------------------------------------------------------------
@@ -2071,15 +2056,6 @@ hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
         -- NPCs. The custom plate itself is gated per-NPC in TryAddFriendlyPlate, so
         -- filtered NPCs end up suppressed with no plate = hidden.
         if not UnitIsPlayer(unit) and not IsFriendlyNPCEnabled() then return end
-        -- Party & Raid Only: a friendly NPC is everyone else too, so no health bar.
-        if ns.FriendlyPartyOnlyNPC(unit) then
-            if ns.FriendlyOthersHiddenNow(FP()) then
-                if nameplate then SuppressBlizzardUF(unit, nameplate) end
-            else
-                RefreshNPCOverlay(nameplate, unit)
-            end
-            return
-        end
         -- Party & Raid Only: everyone else keeps Blizzard's own plate, in the Name Only look.
         if ns.FriendlyFallbackName(unit) then
             SetupNameOnlyPlayer(nameplate, unit)
@@ -2094,7 +2070,7 @@ hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
     -- Name-only mode: hand every friendly non-player plate to RefreshNPCOverlay,
     -- which parks Blizzard's UnitFrame (keeping its interact icon) and draws
     -- our name, or leaves the plate to Blizzard when nothing here wants it.
-    if NameOnlyLookNow() and not UnitIsPlayer(unit) then
+    if IsNameOnlyMode() and not UnitIsPlayer(unit) then
         RefreshNPCOverlay(nameplate, unit)
     end
 
@@ -2708,11 +2684,8 @@ local function TryAddFriendlyPlate(unit)
     -- Skip non-player units unless friendly NPC plates are enabled (and the unit
     -- isn't filtered out by Blizzard's "NPC Names" setting).
     if not UnitIsPlayer(unit) and not IsFriendlyNPCShownForUnit(unit) then return end
-    if ns.FriendlyPartyOnlyNPC(unit) then return end
     -- Party & Raid Only: a player outside your group gets no health bar plate.
-    local fp = FP()
-    if fp and fp.friendlyPlatePartyOnly == true and ns.FriendlyPartyOnlyNow(fp)
-        and UnitIsPlayer(unit) and not InMyGroup(unit) then return end
+    if ns._partyOnly and UnitIsPlayer(unit) and not InMyGroup(unit) then return end
     local nameplate = C_NamePlate.GetNamePlateForUnit(unit)
     if not nameplate then return end
     if friendlyPlates[unit] then return end
@@ -3260,14 +3233,12 @@ end
 -- loses it, which hands Blizzard's name-only plate back, or hides it. Plates
 -- only, never a CVar, so it is safe in combat.
 function ns.NP_SweepPartyOnlyPlates()
-    local fp = FP()
-    if not fp then return end
-    local limited = ns.FriendlyPartyOnlyNow(fp)
-    local hide = ns.FriendlyOthersHiddenNow(fp)
+    local limited, hide = ns._partyOnly == true, ns._partyOnlyHide == true
     local bars = IsFriendlyEnabled()
     -- The friendly registry and the client's list together, as the enable sweep
     -- does: C_NamePlate.GetNamePlates can leave friendly player plates out.
-    local units = {}
+    local units = ns._partyOnlyUnits
+    if units then wipe(units) else units = {}; ns._partyOnlyUnits = units end
     if ns.pendingUnits then
         for unit, nameplate in pairs(ns.pendingUnits) do
             if UnitExists(unit) then units[unit] = nameplate end
@@ -3299,27 +3270,6 @@ function ns.NP_SweepPartyOnlyPlates()
                     SetupNameOnlyPlayer(nameplate, unit)
                 end
             end
-        elseif IsFriendlyNPCEnabled() and not UnitIsPlayer(unit) and not IsPetUnit(unit)
-            and not UnitCanAttack("player", unit) then
-            -- A friendly NPC is everyone else too (pets keep their own toggle).
-            if not bars then
-                RefreshNPCOverlay(nameplate, unit)
-            elseif limited then
-                if friendlyPlates[unit] then ns.RemoveFriendlyPlate(unit) end
-                if hide then
-                    HideNPCOverlay(nameplate)
-                    SuppressBlizzardUF(unit, nameplate)
-                else
-                    RefreshNPCOverlay(nameplate, unit)
-                end
-            else
-                if suppressedNPCPlates[nameplate] then
-                    ReleaseNPCOverlay(nameplate, unit)
-                elseif IsParked(nameplate.UnitFrame) and not friendlyPlates[unit] then
-                    RestoreBlizzardUF(unit, nameplate)
-                end
-                TryAddFriendlyPlate(unit)
-            end
         end
     end
     ScheduleNameSizeReapply(false)
@@ -3329,7 +3279,7 @@ end
 -- GROUP_ROSTER_UPDATE is registered only while Party & Raid Only is in effect.
 -- A roster burst (a raid forming) settles in one sweep on the next frame: the
 -- event only shows the frame, whose OnUpdate sweeps once and hides it again.
--- The roster frame and the last pass's state sit on ns (200-local pressure).
+-- The roster frame sits on ns (200-local pressure).
 function ns.NP_WatchPartyOnly(on)
     local ev = ns._partyOnlyEv
     if on then
@@ -3354,6 +3304,11 @@ function ns.UpdateFriendlyNameplateSystem()
     appliedSystemKey = FriendlySystemKey()
     local shouldEnable = IsFriendlyEnabled()       -- health-bar mode
     local nameOnly     = IsNameOnlyMode()           -- name-only mode
+    -- Party & Raid Only's two flags, before any plate path below reads them.
+    local fpo = FP()
+    local partyOnlyWas = ns._partyOnly == true
+    ns._partyOnly = fpo ~= nil and ns.FriendlyPartyOnlyNow(fpo)
+    ns._partyOnlyHide = ns._partyOnly and ns.FriendlyOthersHiddenNow(fpo)
 
     -- Re-derive the subtitle font (login profile load, profile switches,
     -- slug toggles). Value-memoized, near-free when unchanged.
@@ -3541,16 +3496,14 @@ function ns.UpdateFriendlyNameplateSystem()
     -- Party & Raid Only: watch the roster only while it applies, and settle the
     -- plates already up (a toggle, a zone change or a roster change since).
     -- Once more as it turns off, to hand back what it hid.
-    local fpo = FP()
-    local partyOnly = fpo ~= nil and ns.FriendlyPartyOnlyNow(fpo)
+    local partyOnly = ns._partyOnly
     ns.NP_WatchPartyOnly(partyOnly)
-    if partyOnly and not ns.FriendlyOthersHiddenNow(fpo) then
+    if partyOnly and not ns._partyOnlyHide then
         ApplyFriendlyFontOverride()
-    elseif ns._partyOnlyWas and shouldEnable then
+    elseif partyOnlyWas and shouldEnable then
         RestoreFriendlyFontOverride()
     end
-    if partyOnly or ns._partyOnlyWas then ns.NP_SweepPartyOnlyPlates() end
-    ns._partyOnlyWas = partyOnly
+    if partyOnly or partyOnlyWas then ns.NP_SweepPartyOnlyPlates() end
 
     -- Apply friendly click-through (independent of player/NPC plate mode).
     ApplyFriendlyClickThrough()
@@ -3654,7 +3607,7 @@ initFrame:SetScript("OnEvent", function(self, event, unit)
             -- Name-only NPC sweep: park the health bars and draw our names.
             -- Per-unit gate respects Blizzard's "NPC Names" filter (skip
             -- widgets-only NPCs); attackable plates are the enemy system's.
-            if NameOnlyLookNow() then
+            if IsNameOnlyMode() then
                 local allPlates = C_NamePlate.GetNamePlates()
                 if allPlates then
                     for _, nameplate in ipairs(allPlates) do
@@ -3678,7 +3631,7 @@ end)
 --  These wrap the new overlay system so the main file doesn't need to change.
 -------------------------------------------------------------------------------
 function ns.TryColorFriendlyNPCName(unit, nameplate)
-    if NameOnlyLookNow() and not UnitIsPlayer(unit) then
+    if IsNameOnlyMode() and not UnitIsPlayer(unit) then
         local overlay = npcOverlays[nameplate]
         if overlay and overlay.unit then
             ApplyOverlayStyle(overlay, overlay.unit)
@@ -3687,7 +3640,7 @@ function ns.TryColorFriendlyNPCName(unit, nameplate)
 end
 
 function ns.TrySuppressNPCHealthBar(unit, nameplate)
-    if nameplate and NameOnlyLookNow() and not UnitIsPlayer(unit) then
+    if nameplate and IsNameOnlyMode() and not UnitIsPlayer(unit) then
         RefreshNPCOverlay(nameplate, unit)
     end
 end
