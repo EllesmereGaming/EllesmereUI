@@ -1251,6 +1251,7 @@ function ns.NormalizeRacialAssignments()
                     ns._spellOrderDirty = true
                 else
                     -- Any further racial (foreign or duplicate) is removed.
+                    if ns.SetNativeRacial then ns.SetNativeRacial(sid, false) end
                     table.remove(list, i)
                     ns._spellOrderDirty = true
                 end
