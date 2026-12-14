@@ -314,6 +314,31 @@ end
 -------------------------------------------------------------------------------
 --  CATEGORIES
 -------------------------------------------------------------------------------
+-- Visible Categories: what a window can hide, ungrouped first, then each group's members under its name
+local function VisibleCategoryItems()
+    local items, groups, mgr = {}, {}, _G.EUI_CategoryManager
+    if not mgr then return items end
+    local cats, done = mgr:GetCategories(), {}
+    for _, cat in ipairs(cats) do
+        local g = cat.groupName
+        if g and not done[g] then
+            done[g] = true
+            local list = { { isHeader = true, label = mgr:GroupDisplayName(g) } }
+            for _, mi in ipairs(mgr:GetGroupMembers(g)) do
+                local mc = cats[mi]
+                if mgr:CanDisableCategory(mc) then list[#list + 1] = { key = mc._defaultName, label = mc.name } end
+            end
+            if #list > 1 then groups[#groups + 1] = list end
+        elseif not g and mgr:CanDisableCategory(cat) then
+            items[#items + 1] = { key = cat._defaultName, label = cat.name }
+        end
+    end
+    for _, list in ipairs(groups) do
+        for _, it in ipairs(list) do items[#items + 1] = it end
+    end
+    return items
+end
+
 function B.categories(parent, y, ctx)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
@@ -321,6 +346,28 @@ function B.categories(parent, y, ctx)
     local bank = ctx.win == "bank"
     local h, _
     _, h = W:SectionHeader(parent, Sections.HEADERS.categories, y); y = y - h
+
+    -- per window, never synced: above the bank's Synced with Bags overlay
+    local visRow
+    visRow, h = W:DualRow(parent, y, { type="label", text="Visible Categories" }, EllesmereUI.BlankRowCfg()); y = y - h
+    if not EllesmereUI._prebuilding then
+        local rgn = visRow._leftRegion
+        local function Changed()
+            ctx.refresh()
+            EllesmereUI:RefreshPage()
+        end
+        local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
+            rgn, 210, rgn:GetFrameLevel() + 2, VisibleCategoryItems,
+            function(key) return BagsNS.CategoryShownIn(key, ctx.win) end,
+            function(key, v)
+                BagsNS.SetCategoryShownIn(key, ctx.win, v)
+                Changed()
+            end, nil, 10, true, nil, nil, { undoDeep = true, undoAfter = Changed })
+        PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+        rgn._control = cbDD
+        rgn._lastInline = nil
+        EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+    end
     local top = y
 
     local cells = {}
@@ -427,59 +474,14 @@ function B.categories(parent, y, ctx)
         })
     end)
 
-    -- Enabled Categories | Hide Categories with 0 Items
-    Add({ type="label", text="Enabled Categories" }, "bags", function(leftRgn)
-        if EllesmereUI._prebuilding then return end
-        -- Function, not a static table: re-evaluated on every menu open, so the
-        -- list follows split-mode toggles and set changes without a page rebuild.
-        local function BuildCatItems()
-            local catItems = {}
-            local mgr = _G.EUI_CategoryManager
-            if mgr then
-                -- The categories that can be turned off (the sidebar's Delete
-                -- turns off the same default ones)
-                for _, cat in ipairs(mgr:GetCategories()) do
-                    if mgr:CanDisableCategory(cat) then
-                        catItems[#catItems + 1] = { key = cat._defaultName, label = cat.name }
-                    end
-                end
-            end
-            return catItems
-        end
-        if #BuildCatItems() == 0 then return end
-        local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-            leftRgn, 210, leftRgn:GetFrameLevel() + 2,
-            BuildCatItems,
-            function(defName)
-                local dc = G("bagDisabledCategories")
-                return not (dc and dc[defName])
-            end,
-            function(defName, v)
-                if not G("bagDisabledCategories") then S("bagDisabledCategories", {}) end
-                local dc = G("bagDisabledCategories")
-                if v then
-                    dc[defName] = nil
-                else
-                    dc[defName] = true
-                end
-                if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then
-                    C_Timer.After(0.1, function()
-                        if _G.EUI_Bags:IsVisible() then _G.EUI_Bags:RefreshInventory() end
-                    end)
-                end
-                EllesmereUI:RefreshPage()
-            end, nil, 10, true, nil, nil, { undo = true })
-        PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
-        leftRgn._control = cbDD
-        leftRgn._lastInline = nil
-        EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
-    end)
+    -- Hide Categories with 0 Items
     Add({ type="toggle", text="Hide Categories with 0 Items",
       getValue=function() return G("bagHideEmptyCategories") ~= false end,
       setValue=function(v)
           S("bagHideEmptyCategories", v)
           ctx.refresh()
       end })
+    cells[#cells + 1] = BLANK
 
     -- Hide 'Add Category' Tab | Split Set Gear by Set (+ inline cog: set sections)
     Add({ type="toggle", text="Hide 'Add Category' Tab",
@@ -990,9 +992,9 @@ function B.extras(parent, y, ctx)
           ctx.refresh()
       end })
     -- The cog is Grid display only, so not built for any other Bag Style.
+    local function ArmorHidden() return not BagsNS.CategoryShownIn("Armor", ctx.win) end
     local function SlotCogState()
-        local dc = G("bagDisabledCategories")
-        if dc and dc["Armor"] == true then return true, "Armor" end
+        if ArmorHidden() then return true, "Armor" end
         if G("bagArmoryGroupBySlot") ~= true then
             return true, "Group Gear by Slot"
         end
@@ -1000,10 +1002,7 @@ function B.extras(parent, y, ctx)
     end
     Add({ type="toggle", text="Group Gear by Slot",
       tooltip="Adds equip-slot sub-headers to The Armory, Weapons / Trinkets, Armor and Item Set Gear.",
-      disabled=function()
-          local dc = G("bagDisabledCategories")
-          return dc and dc["Armor"] == true
-      end,
+      disabled=ArmorHidden,
       disabledTooltip="Armor",
       getValue=function() return G("bagArmoryGroupBySlot") == true end,
       setValue=function(v)

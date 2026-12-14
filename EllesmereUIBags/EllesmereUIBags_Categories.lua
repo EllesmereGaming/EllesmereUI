@@ -313,10 +313,7 @@ function CategoryManager:InitCategories()
                 groupNameCustom   = state and state.groupNameCustom,
                 defaultGroupName  = def.defaultGroupName,
             }
-            -- Split mode: append one child category per equipment set right after
-            -- the "Item Set Gear" anchor. Runtime-only -- SaveState skips them, so
-            -- per-character set names never reach the shared profile; the sidebar
-            -- renders them nested one level under the anchor, wherever it sits.
+            -- Split mode: one per set, runtime only (SaveState skips them)
             if def.isSetGear and BP().bagSplitSetGearBySet then
                 local setIDs = C_EquipmentSet.GetEquipmentSetIDs()
                 if setIDs then
@@ -423,6 +420,7 @@ function CategoryManager:SaveState()
     local userState = {}
     local userOrder = {}
     local sawJunk = false
+    local oldState = BP().bagCategoryState
     for _, cat in ipairs(cats) do
         if cat.isJunk then sawJunk = true end
         if cat.isEquipSet or cat.isVirtual then
@@ -460,15 +458,19 @@ function CategoryManager:SaveState()
                 entry.icon = cat.icon
                 hasState = true
             end
+            local old = oldState and oldState[cat._defaultName]
+            if old and old.show ~= nil then
+                entry.show = old.show
+                hasState = true
+            end
             if hasState then
                 userState[cat._defaultName] = entry
             end
         end
     end
     -- Junk is out of the list while the Junk Marker is off: keep its saved rename
-    if not sawJunk then
-        local old = BP().bagCategoryState
-        if old and old[self.JUNK_KEY] then userState[self.JUNK_KEY] = old[self.JUNK_KEY] end
+    if not sawJunk and oldState and oldState[self.JUNK_KEY] then
+        userState[self.JUNK_KEY] = oldState[self.JUNK_KEY]
     end
     BP().bagCategoryState = userState
     BP().bagCategoryOrder = userOrder
@@ -584,6 +586,9 @@ local ITEM_TYPE_OVERRIDES = {
 
 -- WoW Forever's special bags (ns.SpecialBags) for the running ClassifyAll pass
 local _classifySpecial
+-- Index -> true for the categories hidden in the window of the running ClassifyAll pass
+local _hiddenIdx
+local function Hidden(i) return _hiddenIdx ~= nil and _hiddenIdx[i] == true end
 -- Split mode is on for the running ClassifyAll pass; the rebuild is defined below
 local _splitPass = false
 local QueueSetCategoryRebuild
@@ -609,13 +614,19 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
 
     if bag == 5 and (separateReagentBag or BP().bagCategorizeReagents ~= true) then
         for i, cat in ipairs(cats) do
-            if cat.isReagentBag then return i end
+            if cat.isReagentBag then
+                if not Hidden(i) then return i end
+                break
+            end
         end
     end
-    -- A WoW Forever special bag's items always go to Special Bags
+    -- A WoW Forever special bag's items go to Special Bags
     if _classifySpecial and _classifySpecial[bag] then
         for i, cat in ipairs(cats) do
-            if cat.isSpecialBag then return i end
+            if cat.isSpecialBag then
+                if not Hidden(i) then return i end
+                break
+            end
         end
     end
 
@@ -627,7 +638,10 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
         if assignedKey == self.JUNK_KEY and ns.IsItemProtected(itemID) then assignedKey = nil end
         if assignedKey then
             for i, cat in ipairs(cats) do
-                if cat._defaultName == assignedKey then return i end
+                if cat._defaultName == assignedKey then
+                    if not Hidden(i) then return i end
+                    break
+                end
             end
         end
     end
@@ -653,7 +667,7 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
     -- scan runs only while some category carries one (see InitCategories).
     if itemID and self._hasItemIDCats then
         for i, cat in ipairs(cats) do
-            if cat.itemIDs and cat.itemIDs[itemID] then return i end
+            if cat.itemIDs and cat.itemIDs[itemID] and not Hidden(i) then return i end
         end
     end
 
@@ -661,7 +675,7 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
     if itemID and ITEM_TYPE_OVERRIDES[itemID] then
         local overrideClassID = ITEM_TYPE_OVERRIDES[itemID]
         for i, cat in ipairs(cats) do
-            if cat.types then
+            if cat.types and not Hidden(i) then
                 for _, t in ipairs(cat.types) do
                     if t == overrideClassID then return i end
                 end
@@ -674,7 +688,7 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
         local questInfo = C_Container.GetContainerItemQuestInfo(bag, slot)
         if questInfo and (questInfo.isQuestItem or questInfo.questID) then
             for i, cat in ipairs(cats) do
-                if cat.types then
+                if cat.types and not Hidden(i) then
                     for _, t in ipairs(cat.types) do
                         if t == IC_QUEST then return i end
                     end
@@ -685,7 +699,7 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
 
     -- Grey items go to Junk (no index while the Junk Marker is off); explicit
     -- assignments and quest items are resolved above.
-    if self._junkCatIdx then
+    if self._junkCatIdx and not Hidden(self._junkCatIdx) then
         if quality == nil then quality = select(3, C_Item.GetItemInfo(itemLink)) end
         -- A protected grey is never sold, so it is not junk (EllesmereUIBags_Protect.lua).
         if quality == 0 and not ns.IsItemProtected(itemID) then return self._junkCatIdx end
@@ -709,19 +723,22 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
         if setID then
             local byID = self._setCatIdxBySetID
             local idx = byID and byID[setID]
-            if idx then return idx end
-            if _splitPass then QueueSetCategoryRebuild(self) end
+            if idx and not Hidden(idx) then return idx end
+            if not idx and _splitPass then QueueSetCategoryRebuild(self) end
             for i, cat in ipairs(cats) do
                 -- Anchor explicitly: children are isSetGear too, and cats order
                 -- can put them first after the anchor is drag-reordered
-                if cat.isSetGear and not cat.isEquipSet then return i end
+                if cat.isSetGear and not cat.isEquipSet then
+                    if not Hidden(i) then return i end
+                    break
+                end
             end
         end
     end
 
     -- Walk categories and check if item classID + equip slot matches
     for i, cat in ipairs(cats) do
-        if cat.types and #cat.types > 0 and not cat.isSetGear then
+        if cat.types and #cat.types > 0 and not cat.isSetGear and not Hidden(i) then
             local typeMatch = false
             for _, t in ipairs(cat.types) do
                 if t == classID then typeMatch = true; break end
@@ -758,7 +775,7 @@ end
 -- Physical sorting can keep the reagent bag in its own category.
 -- Reusable tables for ClassifyAll (wiped each call, avoids per-refresh allocation)
 local _claCounts = {}
-local _claDisabledIdxSet = {}
+local _claHidden = {}
 
 -- src: the window's source; an offline one files by its owner's assignments and reads no live slot.
 function CategoryManager:ClassifyAll(items, separateReagentBag, src, win)
@@ -790,25 +807,13 @@ function CategoryManager:ClassifyAll(items, separateReagentBag, src, win)
     local counts = _claCounts
     local total = 0
 
-    -- Disabled categories: items route to catch-all instead (keyed by _defaultName)
-    local disabledCats = BP().bagDisabledCategories
-    local catchAllIdx
-    wipe(_claDisabledIdxSet)
-    local disabledIdxSet
-    if disabledCats then
-        disabledIdxSet = _claDisabledIdxSet
-        for i, cat in ipairs(cats) do
-            if cat.isCatchAll then catchAllIdx = i end
-            if cat._defaultName and disabledCats[cat._defaultName] then
-                disabledIdxSet[i] = true
-            end
-            -- Disabling the "Item Set Gear" anchor disables its set children too,
-            -- or split mode would silently bypass the user's choice.
-            if cat.isEquipSet and disabledCats["Item Set Gear"] then
-                disabledIdxSet[i] = true
-            end
-        end
+    -- Categories not shown in this window match nothing there (ClassifyItem's Hidden)
+    local winKey = win and win.key or "bags"
+    wipe(_claHidden)
+    for i, cat in ipairs(cats) do
+        if self:IsCategoryOff(cat, winKey) then _claHidden[i] = true end
     end
+    _hiddenIdx = _claHidden
 
     -- On-item label stamping gated on its toggle (recycled tables are wiped on
     -- acquire, so no stale _setName survives while it's off)
@@ -824,10 +829,6 @@ function CategoryManager:ClassifyAll(items, separateReagentBag, src, win)
                 local sid = _setGearLookup[data.bag * 1000 + data.slot]
                 data._setName = sid and _setNames[sid] or nil
             end
-            -- Reroute disabled categories to catch-all
-            if disabledIdxSet and idx and disabledIdxSet[idx] and catchAllIdx then
-                idx = catchAllIdx
-            end
             data.categoryIndex = idx
             if idx then
                 counts[idx] = (counts[idx] or 0) + 1
@@ -837,6 +838,7 @@ function CategoryManager:ClassifyAll(items, separateReagentBag, src, win)
     end
 
     _splitPass = false  -- the pass is over: a ClassifyItem call outside one queues no rebuild
+    _hiddenIdx = nil
     return counts, total
 end
 
@@ -1141,41 +1143,26 @@ end
 -------------------------------------------------------------------------------
 --  Turning off, and icons
 -------------------------------------------------------------------------------
--- The categories the Enabled Categories list offers and Delete may turn off
--- or remove: every one but the catch-all, Pinned Items, Recent Items, the
--- Reagent Bag, Special Bags, the set children (the split toggle governs those)
--- and other addons' categories (their addon owns them). Delete removes a
--- user-created category and turns a default one off (bagDisabledCategories).
+-- The categories that take a Show In setting; Delete hides a default one and removes a user one.
 function CategoryManager:CanDisableCategory(cat)
     if not cat then return false end
     return not (cat.isCatchAll or cat.isPinned or cat.isRecent or cat.isReagentBag
         or cat.isSpecialBag or cat.isEquipSet or cat.isVirtual)
 end
 
--- A category that is turned off (dc: bagDisabledCategories, nil = none) shows
--- nowhere; its items go to the catch-all (ClassifyAll). The set children are
--- off with the Item Set Gear anchor.
-function CategoryManager:IsCategoryOff(cat, dc)
-    if not dc or not cat then return false end
-    if cat.isEquipSet then return dc["Item Set Gear"] and true or false end
-    return (dc[cat._defaultName] and self:CanDisableCategory(cat)) and true or false
+-- Not shown in window winKey: absent there, its items go to the next category that matches (ClassifyItem).
+function CategoryManager:IsCategoryOff(cat, winKey)
+    if not cat then return false end
+    if cat.isEquipSet then return not ns.CategoryShownIn("Item Set Gear", winKey) end
+    return self:CanDisableCategory(cat) and not ns.CategoryShownIn(cat, winKey)
 end
 
--- The first member of a group that is on (its index and category); nil when
--- every member is off, and a group like that shows nowhere either
-function CategoryManager:FirstOnMember(groupName, dc)
+-- The first member of a group shown in winKey; nil hides the whole group there.
+function CategoryManager:FirstOnMember(groupName, winKey)
     local cats = self:GetCategories()
     for i = 1, #cats do
         local c = cats[i]
-        if c.groupName == groupName and not self:IsCategoryOff(c, dc) then return i, c end
-    end
-end
-
--- The catch-all category (Miscellaneous), where a turned-off category's items go
-function CategoryManager:GetCatchAll()
-    local cats = self:GetCategories()
-    for i = 1, #cats do
-        if cats[i].isCatchAll then return cats[i], i end
+        if c.groupName == groupName and not self:IsCategoryOff(c, winKey) then return i, c end
     end
 end
 

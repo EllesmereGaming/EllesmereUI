@@ -387,8 +387,7 @@ end
 
 local function ArmorySlotGroupingEnabled()
     if not W:Cfg("bagArmoryGroupBySlot") then return false end
-    local dc = BP().bagDisabledCategories
-    return not (dc and dc["Armor"])
+    return ns.CategoryShownIn("Armor", W.key)
 end
 
 -------------------------------------------------------------------------------

@@ -1136,6 +1136,7 @@ Hide Item Text
 Hide Item Transforms
 Hide Owned
 Hide in All Items
+Hide in This Window
 Hide in preview
 Hide the element's overlay temporarily.
 Hide these instead of showing them
@@ -1380,7 +1381,6 @@ Min. Rating
 Mini Patch
 Minutes since the group was listed.
 Misc
-Miscellaneous
 Missing
 Missing Battle Res
 Missing Bloodlust
