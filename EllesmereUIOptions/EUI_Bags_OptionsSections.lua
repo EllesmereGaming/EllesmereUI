@@ -105,7 +105,7 @@ function B.views(parent, y, ctx, header)
       values = { all="All Items", multibag="All Bags" },
       order  = { "all", "multibag" },
       getValue=function()
-          return G("bagDefaultBagType") == "multibag" and "multibag" or "all" -- legacy until migration: "onebag" reads as All Items
+          return G("bagDefaultBagType") == "multibag" and "multibag" or "all"
       end,
       setValue=function(v)
           S("bagDefaultBagType", v)
@@ -523,11 +523,7 @@ function B.categories(parent, y, ctx, header)
                   tooltip="Also hides empty categories in the sidebar.",
                   disabled=function() return G("bagHideEmptyCategories") == false end,
                   disabledTooltip="Hide Empty Categories",
-                  get=function()
-                      local v = G("bagHideEmptyInSidebar")
-                      if v == nil then return G("bagHideEmptyCategories") ~= false end -- legacy until migration
-                      return v == true
-                  end,
+                  get=function() return G("bagHideEmptyInSidebar") == true end,
                   set=function(v)
                       S("bagHideEmptyInSidebar", v and true or false)
                       ctx.refresh()

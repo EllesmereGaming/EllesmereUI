@@ -454,18 +454,16 @@ local function BagViewIndexShown(idx)
 end
 
 -- The view the bags open on: the Default Selected Bag while its row shows, else the first view that shows
--- Exposed on EUI so the bank file matches.
 local function GetDefaultBagType(win)
     local p = BP()
     local v = (win or W):State("defaultView")
-    if v ~= "multibag" then v = "all" end -- legacy until migration: "onebag" opens All Items
+    if v ~= "multibag" then v = "all" end
     if p.bagHiddenViews == nil or BagViewShown(v) then return v end
     for i = 1, #BAG_VIEWS do
         if BagViewShown(BAG_VIEWS[i]) then return BAG_VIEWS[i] end
     end
     return "all"
 end
-EUI._GetBagDefaultType = GetDefaultBagType
 -- Its selection index: where the bags go when the open view or category goes
 function ns.OpenBagViewIndex() return BAG_VIEW_INDEX[GetDefaultBagType()] end
 

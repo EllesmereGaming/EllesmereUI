@@ -42,13 +42,9 @@ for _, s in ipairs(ns.SYNC_SECTIONS) do
     for _, key in ipairs(s.keys) do SYNC_KEY_SECTION[key] = s.key end
 end
 
--- Hide Empty Categories' Hide in Sidebar as it applies to win (win nil: the bags' profile)
+-- Hide Empty Categories' Hide in Sidebar as it applies to win
 function ns.HideEmptyInSidebar(win)
-    local function Get(k) if win then return win:Cfg(k) end return BP()[k] end
-    if Get("bagHideEmptyCategories") == false then return false end
-    local v = Get("bagHideEmptyInSidebar")
-    if v == nil then return true end -- legacy until migration: unset follows the row, as before
-    return v == true
+    return win:Cfg("bagHideEmptyCategories") ~= false and win:Cfg("bagHideEmptyInSidebar") == true
 end
 
 local function KeySet(keys)
@@ -67,24 +63,8 @@ ns.SHARED_KEYS = KeySet({
     "bagShowJunkIcon", "bagSplitSetGearBySet", "bagShowProtectIcon", "bagSortToBottom", "bagCatTitleSize",
 })
 ns.BANK_ONLY_KEYS = KeySet({
-    "bankCategorySidebar", "bankHideTabsInSidebar", "bankHideEmptyWhenNested",
-    "bagOfflineBank",
+    "bankHideTabsInSidebar", "bagOfflineBank",
 })
-
--- Older profiles keep the bank's own copy of these: while one is saved it rules the bank until the migration drops it.
-local LEGACY_BANK_KEYS = {
-    bagNestByExpansion = "bankNestByExpansion",
-    bagHoldLayout = "bankHoldLayout",
-    bagSetSectionsSeparate = "bankSetSectionsSeparate",
-}
-local function LegacyBankGet(p, key)
-    if key == "bagDisplayMode" and (p.bankListView ~= nil or p.bankCompactView ~= nil) then
-        return ns.BankDisplayMode(p)
-    end
-    local twin = LEGACY_BANK_KEYS[key]
-    if twin and p[twin] ~= nil then return p[twin] end
-    return p[key]
-end
 
 function ns.IsBankSynced(section)
     local ss = BP().bankSyncSections
@@ -102,7 +82,7 @@ function ns.BankGet(key)
     local p = BP()
     local _, v = Override(p, key)
     if v ~= nil then return v end
-    return LegacyBankGet(p, key)
+    return p[key]
 end
 
 function ns.BankSet(key, v)
@@ -119,28 +99,8 @@ function ns.BankSet(key, v)
     end
 end
 
--- A synced bank still reads a saved legacy bank key, so the Bank page writes that key while it is there.
-function ns.BankPageSet(key, v)
-    local p = BP()
-    if not Override(p, key) then
-        if key == "bagDisplayMode" and (p.bankListView ~= nil or p.bankCompactView ~= nil) then
-            p.bankListView = v == "list"
-            p.bankCompactView = v == "compact"
-            return
-        end
-        local twin = LEGACY_BANK_KEYS[key]
-        if twin and p[twin] ~= nil then
-            p[twin] = v
-            return
-        end
-    end
-    ns.BankSet(key, v)
-end
-
-function ns.BankDefaultViewAll()
-    local v = BP().bankDefaultView
-    if v == "all" or v == "one" then return true end -- legacy until migration: "one" opens All Items
-    if v == "tabs" then return false end
+function ns.BankDefaultsToAll()
+    return BP().bankDefaultView == "all"
 end
 
 function ns.BankDefaultViewGet()
@@ -190,8 +150,6 @@ function ns.CategoryShow(cat)
     local entry = p.bagCategoryState and p.bagCategoryState[name]
     local show = entry and entry.show
     if SHOW_IN[show] then return show end
-    local dc = p.bagDisabledCategories -- legacy until migration
-    if type(dc) == "table" and dc[name] then return "none" end
     return "both"
 end
 
@@ -221,8 +179,6 @@ function ns.SetCategoryShow(cat, value)
         end
         entry.show = value
     end
-    local dc = p.bagDisabledCategories
-    if type(dc) == "table" then dc[name] = nil end
 end
 
 -- Visible Categories: cat's value with it ticked or unticked in one window; the other window keeps its own

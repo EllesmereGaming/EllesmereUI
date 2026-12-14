@@ -54,7 +54,7 @@ function Tabs.SidebarViews(win, list)
 end
 
 function Tabs.SidebarExtras(win, list)
-    if win:Cfg("bankHideTabsInSidebar") == true and win:Cfg("bankCategorySidebar") == true then return end
+    if win:Cfg("bankHideTabsInSidebar") == true then return end
     for _, kind in ipairs({ "char", "warband" }) do
         local src = win.sources[kind]
         if not (win.warbandOnly and kind == "char") then

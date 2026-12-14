@@ -2498,6 +2498,160 @@ EllesmereUI.RegisterMigration({
 })
 end
 
+-- Bags and bank share one window; ApplyProfileData runs the same conversion on old imports.
+do
+    local LEGACY_KEYS = {
+        "bankListView", "bankCompactView", "bankNestByExpansion", "bankHoldLayout", "bankSetSectionsSeparate",
+        "bankGroupByCategory", "bankCategorySidebar", "bankHideEmptyWhenNested", "bankGroupBy", "bankSubGroupBy",
+        "showUpgradeIndicator", "bagDefaultOneBag", "bagSeparateReagentSlots", "bagSeparateFifthSlot",
+        "bagOfflineBankType", "bagOfflineBankShowEmpty", "detachReagentBag", "enhancedBags",
+    }
+    -- bag key, bank twin, twin's old default, true if an untouched twin follows the bags
+    local TWINS = {
+        { "bagNestByExpansion", "bankNestByExpansion", false },
+        { "bagHoldLayout", "bankHoldLayout", false },
+        { "bagSetSectionsSeparate", "bankSetSectionsSeparate", true, true },
+    }
+    local SHOW = { both = true, bags = true, bank = true, none = true }
+
+    local function ViewShown(hidden, key)
+        if type(hidden) ~= "table" or hidden[key] ~= true then return true end
+        return key == "all" and hidden.multibag == true
+    end
+
+    -- The bank view a profile with no bankDefaultView opened on: All Items while the bags opened on All Bags or OneBag
+    local function DerivedBankView(b)
+        local t = b.bagDefaultBagType
+        if t == nil then
+            if b.bagDefaultOneBag == true then return "all" end
+            t = EllesmereUI.IS_FOREVER == true and "multibag" or "all"
+        end
+        if t == "onebag" then return "all" end
+        t = t == "multibag" and "multibag" or "all"
+        local hidden = b.bagHiddenViews
+        if hidden ~= nil and not ViewShown(hidden, t) then
+            t = ViewShown(hidden, "all") and "all" or (ViewShown(hidden, "multibag") and "multibag" or "all")
+        end
+        return t == "all" and "tabs" or "all"
+    end
+
+    function EllesmereUI._BagsOneWindowPending(b)
+        if type(b) ~= "table" or b._oneWindow == true then return false end
+        if b.bagDisabledCategories ~= nil or b.bagDefaultBagType == "onebag" or b.bankDefaultView == "one" then
+            return true
+        end
+        if type(b.bagHiddenViews) == "table" and b.bagHiddenViews.onebag ~= nil then return true end
+        for i = 1, #LEGACY_KEYS do
+            if b[LEGACY_KEYS[i]] ~= nil then return true end
+        end
+        return false
+    end
+
+    function EllesmereUI._BagsOneWindowConvert(b)
+        if type(b) ~= "table" or b._oneWindow == true then return end
+        local ss = type(b.bankSyncSections) == "table" and b.bankSyncSections or nil
+        local ov = type(b.bankOverrides) == "table" and b.bankOverrides or nil
+        local function Unsynced(section) return ss ~= nil and ss[section] == false end
+        local function Unsync(section)
+            if not ss then ss = {}; b.bankSyncSections = ss end
+            if not ov then ov = {}; b.bankOverrides = ov end
+            ss[section] = false
+            return ov
+        end
+        -- The bank read bankV; without the twin it reads bagV unless an override is kept
+        local function Keep(key, section, bankV, bagV)
+            if Unsynced(section) and ov and ov[key] ~= nil then return end
+            if bankV == bagV then return end
+            Unsync(section)[key] = bankV
+        end
+        local function HideCategory(name)
+            local state = b.bagCategoryState
+            if type(state) ~= "table" then state = {}; b.bagCategoryState = state end
+            local e = state[name]
+            if type(e) ~= "table" then e = {}; state[name] = e end
+            if not SHOW[e.show] then e.show = "none" end
+        end
+
+        local mode = (b.bankListView == true and "list") or (b.bankCompactView == true and "compact") or "grid"
+        Keep("bagDisplayMode", "layout", mode, b.bagDisplayMode or "grid")
+        if b.bankGroupBy == "expansion" then b.bankNestByExpansion = true end
+        for i = 1, #TWINS do
+            local bagKey, bankKey = TWINS[i][1], TWINS[i][2]
+            local bankV, bagV = b[bankKey], b[bagKey]
+            if bagV == nil then bagV = false end
+            -- An unset twin, or one stored at its old default, follows the bags
+            if TWINS[i][4] and (bankV == nil or bankV == TWINS[i][3]) then bankV = bagV end
+            if bankV == nil then bankV = TWINS[i][3] end
+            Keep(bagKey, "categories", bankV, bagV)
+        end
+
+        if b.bagHideEmptyInSidebar == nil then
+            b.bagHideEmptyInSidebar = b.bagHideEmptyCategories ~= false
+            if Unsynced("categories") and ov and ov.bagHideEmptyInSidebar == nil and ov.bagHideEmptyCategories ~= nil then
+                ov.bagHideEmptyInSidebar = ov.bagHideEmptyCategories ~= false
+            end
+        end
+
+        local view = b.bankDefaultView
+        if view == "one" then
+            view = "all"
+        elseif view ~= "all" and view ~= "tabs" then
+            view = DerivedBankView(b)
+        end
+        b.bankDefaultView = view
+        local t = b.bagDefaultBagType
+        if t == "onebag" or (t == nil and b.bagDefaultOneBag == true) then b.bagDefaultBagType = "all" end
+        local hidden = b.bagHiddenViews
+        if type(hidden) == "table" and hidden.onebag ~= nil then
+            hidden.onebag = nil
+            if next(hidden) == nil then b.bagHiddenViews = nil end
+        end
+
+        -- Numeric keys stay for the Bags login handler, which knows the category list
+        local dc = b.bagDisabledCategories
+        local rest
+        if type(dc) == "table" then
+            for name, off in pairs(dc) do
+                if type(name) ~= "string" then
+                    rest = rest or {}
+                    rest[name] = off
+                elseif off then
+                    HideCategory(name)
+                end
+            end
+        end
+        b.bagDisabledCategories = rest
+
+        if b.bankHideTabsInSidebar ~= nil or b.bankCategorySidebar ~= nil then
+            b.bankHideTabsInSidebar = (b.bankHideTabsInSidebar == true and b.bankCategorySidebar == true) or nil
+        end
+        for i = 1, #LEGACY_KEYS do b[LEGACY_KEYS[i]] = nil end
+        b._oneWindow = true
+    end
+end
+
+EllesmereUI.RegisterMigration({
+    id          = "bags_one_window_v1",
+    scope       = "global",
+    description = "Move the bank's own copies of bag settings into bank overrides, freeze the default bank view, and drop retired Bags keys; every existing profile keeps its bags and bank look.",
+    body = function(ctx)
+        local db = ctx.db
+        if not db or not db.profiles then return end
+        for _, profData in pairs(db.profiles) do
+            if type(profData) == "table" and type(profData.addons) == "table"
+               and next(profData.addons) then
+                local bags = profData.addons.EllesmereUIBags
+                if type(bags) ~= "table" then
+                    bags = {}
+                    profData.addons.EllesmereUIBags = bags
+                end
+                EllesmereUI._BagsOneWindowConvert(bags)
+            end
+        end
+        db.bagSortWarningDismissed = nil
+    end,
+})
+
 -- Chat's sidebar icons: fresh installs and future profiles start with Friends,
 -- Copy Chat, M+ Portals (retail) or Durability (WoW Forever) and Chat Menu;
 -- every already-existing profile keeps Settings on and Chat Menu off, and on

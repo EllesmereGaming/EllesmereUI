@@ -26,10 +26,10 @@ local BAGS_DEFAULTS = {
         bagShowTrackRank      = false,
         itemlevelUseCustomColor = false,
         bagHideEmptyCategories = true,
+        bagHideEmptyInSidebar = false,
         bagCategorizeReagents = false,
         bagSplitSetGearBySet  = false,
-        bagSetSectionsSeparate = false,  -- bags: each set its own section
-        bankSetSectionsSeparate = true,  -- legacy bank twin of bagSetSectionsSeparate; a new profile saves false
+        bagSetSectionsSeparate = false,  -- each set its own section
         bagShowSetGearName    = false,
         bagSetNameFontSize    = 9,
         bagMergeDuplicates    = true,    -- every display
@@ -63,14 +63,10 @@ local BAGS_DEFAULTS = {
         bagGoldCoins          = (EllesmereUI.IS_FOREVER == true) and "silver" or "gold",
         -- "all" | "multibag"; All Bags on WoW Forever
         bagDefaultBagType     = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
+        -- "all" | "tabs"; All Items on WoW Forever
+        bankDefaultView       = (EllesmereUI.IS_FOREVER == true) and "all" or "tabs",
         bagNestByExpansion    = false,
-        bankNestByExpansion   = false,
-        bankCategorySidebar   = false,
         bankHideTabsInSidebar = false,
-        bankHideEmptyWhenNested = false,
-        bankHoldLayout        = false,
-        bankListView          = false,  -- reload to apply
-        bankCompactView       = false,  -- reload to apply; bankListView wins when both are set
         bagArmoryGroupBySlot  = false,
         bagCompactArmorySlotGroups = false,
         bagHideAddCategory    = false,
@@ -103,22 +99,8 @@ local BAGS_DEFAULTS = {
         bankOverrides         = {},      -- the bank's own values, keyed by bag key, for its unsynced sections
     },
 }
--- No bag settings saved in the active profile yet (unknown before SavedVariables load)
-local function ProfileUnsaved()
-    local root = EllesmereUIDB
-    local prof = root and root.profiles and root.profiles[root.activeProfile or "Default"]
-    local t = prof and prof.addons and prof.addons.EllesmereUIBags
-    return t == nil or next(t) == nil
-end
-local freshProfile = EllesmereUI.Lite.IsDBReady() and ProfileUnsaved()
 local db = EllesmereUI.Lite.NewDB("EllesmereUIBagsDB", BAGS_DEFAULTS)
 EllesmereUI._bagsDB = db
-
--- legacy until migration: values a new profile starts with where an older profile keeps a default
-function EllesmereUI._BagsSeedNewProfile(p)
-    if p.bagHideEmptyInSidebar == nil then p.bagHideEmptyInSidebar = false end
-    p.bankSetSectionsSeparate = false
-end
 
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
@@ -127,18 +109,6 @@ initFrame:SetScript("OnEvent", function(self)
 
     if not EllesmereUIDB then EllesmereUIDB = {} end
     local p = db.profile
-
-    -- The bank grouping dropdowns were replaced by two toggles. Convert the
-    -- short-lived string keys once, then drop them.
-    if p.bankGroupBy ~= nil then
-        if p.bankGroupBy == "expansion" then p.bankNestByExpansion = true end
-        p.bankGroupBy = nil
-        p.bankSubGroupBy = nil
-    end
-
-    if freshProfile and EllesmereUIDB.bagDefaultGroupsSeeded == nil then
-        EllesmereUI._BagsSeedNewProfile(p)
-    end
 
     -- Housing and Quest Items start hidden; seeded after the groups, which only seed an empty state
     local seedHidden = EllesmereUIDB.bagDisabledCategoriesSeeded == nil
@@ -185,20 +155,21 @@ initFrame:SetScript("OnEvent", function(self)
             state[name].show = "none"
         end
     end
-    -- Migrate old numeric-keyed disabled categories to name-keyed
-    if p.bagDisabledCategories and _G.EUI_CategoryManager then
-        local dc = p.bagDisabledCategories
+    -- Hidden categories saved by index, from before categories had names (bags_one_window_v1 left them)
+    local dc = p.bagDisabledCategories
+    if type(dc) == "table" and _G.EUI_CategoryManager then
         local cats = _G.EUI_CategoryManager:GetCategories()
-        local migrated = {}
-        local changed = false
-        for k, v in pairs(dc) do
-            if type(k) == "number" then
-                if cats[k] then migrated[cats[k]._defaultName] = v end
-                changed = true
-            else
-                migrated[k] = v
+        for k, off in pairs(dc) do
+            local cat = type(k) == "number" and cats[k]
+            local name = cat and cat._defaultName or (type(k) == "string" and k)
+            if off and name then
+                local state = p.bagCategoryState or {}
+                p.bagCategoryState = state
+                local e = state[name] or {}
+                state[name] = e
+                if e.show == nil then e.show = "none" end
             end
         end
-        if changed then p.bagDisabledCategories = migrated end
+        p.bagDisabledCategories = nil
     end
 end)

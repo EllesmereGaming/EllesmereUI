@@ -9,15 +9,6 @@ local EUI = EllesmereUI
 local ipairs, setmetatable, tonumber = ipairs, setmetatable, tonumber
 local GetNumSlots = C_Container.GetContainerNumSlots
 
-function ns.BankDefaultsToAll()
-    local all = ns.BankDefaultViewAll()
-    if all ~= nil then return all end
-    local bags = ns.Windows.bags
-    if bags:State("defaultView") == "onebag" then return true end -- legacy until migration: OneBag bags opened One Bank
-    if not EUI._GetBagDefaultType then return false end
-    return EUI._GetBagDefaultType(bags) ~= "all"
-end
-
 local FALLBACK_ICONS = {
     5524917, 133668, 4641307, 133659, 133656, 348524, 348520,
     133660, 4549238, 5931149, 4549226, 1379173, 348523, 2023244,

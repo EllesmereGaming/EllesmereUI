@@ -41,13 +41,13 @@ end
 
 local bankProfile = setmetatable({}, {
     __index = function(_, k) return BagsNS.BankGet(k) end,
-    __newindex = function(_, k, v) BagsNS.BankPageSet(k, v) end,
+    __newindex = function(_, k, v) BagsNS.BankSet(k, v) end,
 })
 local function BankCtx()
     return {
         win = "bank",
         get = function(k) return BagsNS.BankGet(k) end,
-        set = function(k, v) BagsNS.BankPageSet(k, v) end,
+        set = function(k, v) BagsNS.BankSet(k, v) end,
         refresh = RefreshBank,
         profile = function() return bankProfile end,
         state = function(name) return BagsNS.Windows.bank:State(name) end,
@@ -242,16 +242,12 @@ local function BuildBankPage(parent, yOffset)
 
     _, h = W:SectionHeader(parent, "SIDEBAR", y); y = y - h
 
-    -- legacy until migration: the hide works only with the retired Category Sidebar on, so on sets both
     _, h = W:DualRow(parent, y,
         { type="toggle", text="Hide Bank Tabs in Sidebar",
           tooltip="Tabs can only be renamed or filtered by right-clicking their sidebar entry.",
-          getValue=function()
-              return db.profile.bankHideTabsInSidebar == true and db.profile.bankCategorySidebar == true
-          end,
+          getValue=function() return db.profile.bankHideTabsInSidebar == true end,
           setValue=function(v)
               db.profile.bankHideTabsInSidebar = v and true or false
-              if v then db.profile.bankCategorySidebar = true end
               RefreshBank()
           end },
         EllesmereUI.BlankRowCfg()
@@ -347,7 +343,6 @@ initFrame:SetScript("OnEvent", function(self)
                 if bdb._profileDefaults then
                     EllesmereUI.Lite.DeepMergeDefaults(p, bdb._profileDefaults)
                 end
-                EllesmereUI._BagsSeedNewProfile(p)
             end
             if _G.EUI_Bags and _G.EUI_Bags.ApplyWindowLayering then
                 _G.EUI_Bags:ApplyWindowLayering()

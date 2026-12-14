@@ -1118,12 +1118,9 @@ function CategoryManager:RemoveCustomCategory(catIndex)
         for i = catIndex, count do order[i] = order[i + 1] end
     end
 
-    -- Remove from the disabled and the hidden list, and its List display
+    -- Remove from the hidden list, and its List display
     -- sections from the collapsed ones (its key comes back on the next new
     -- category)
-    if BP().bagDisabledCategories then
-        BP().bagDisabledCategories[key] = nil
-    end
     if BP().bagHiddenInAllItems then
         BP().bagHiddenInAllItems[key] = nil
     end
