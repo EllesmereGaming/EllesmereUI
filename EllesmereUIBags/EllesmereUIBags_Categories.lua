@@ -48,7 +48,7 @@ local DEFAULT_CATEGORIES = {
     { name = "Recent Items",       types = {}, isRecent = true, noGroup = true, noMove = true, icon = "auctionhouse-icon-clock", isAtlas = true },
     { name = "Reagent Bag",        types = {}, isReagentBag = true, noGroup = true, icon = 3622222 },
     { name = "Item Set Gear",      types = { IC_ARMOR, IC_WEAPON }, isSetGear = true, icon = 4871338 },
-    { name = "Quest Items",        types = { IC_QUEST },                     icon = "Crosshair_Quest_64", isAtlas = true },
+    { name = "Quest Items",        types = { IC_QUEST }, isQuest = true,     icon = "Crosshair_Quest_64", isAtlas = true },
     { name = "Weapons / Trinkets", types = { IC_WEAPON }, equipSlots = { "INVTYPE_TRINKET" }, icon = 3751725 },
     { name = "Armor",              types = { IC_ARMOR }, excludeEquipSlots = { "INVTYPE_TRINKET" }, icon = 4382688 },
     { name = "Consumables",        types = { IC_CONSUMABLE },                icon = 7548911 },
@@ -322,6 +322,7 @@ function CategoryManager:InitCategories()
                 excludeEquipSlots = def.excludeEquipSlots,
                 isCatchAll        = def.isCatchAll,
                 isSetGear         = def.isSetGear,
+                isQuest           = def.isQuest,
                 isReagentBag      = def.isReagentBag,
                 isSpecialBag      = def.isSpecialBag,
                 isKeyring         = def.isKeyring,
@@ -407,17 +408,12 @@ function CategoryManager:InitCategories()
 
     self._categories = cats
 
-    -- setID -> category index, for split-mode classification. The same pass
-    -- notes whether any category carries a fixed item list, so ClassifyItem
-    -- skips that scan entirely when none does (every retail category).
+    -- setID -> category index, for split-mode classification
     local setCatIdx = {}
-    local hasItemIDs = false
     for i, cat in ipairs(cats) do
         if cat.equipSetID then setCatIdx[cat.equipSetID] = i end
-        if cat.itemIDs then hasItemIDs = true end
     end
     self._setCatIdxBySetID = setCatIdx
-    self._hasItemIDCats = hasItemIDs
 
     -- Clean up legacy DB keys
     EllesmereUIDB.bagCategoryDefs = nil
@@ -440,6 +436,8 @@ end
 
 -- Save user state (renames, grouping) and order back to DB
 function CategoryManager:SaveState()
+    -- Every in-place change of the list saves through here; the walk holds its indexes
+    self._walk = nil
     -- Never write a snapshot built before the SavedVariables merged. This is
     -- the destructive half of the bug: the category list is cached and then
     -- written straight back, so a cache built from the pre-SavedVariables
@@ -693,72 +691,61 @@ local function RuleMatch(r, itemLink, bag, slot, quality)
     return true
 end
 
--- Classify a single item. Returns category index (1-based) or nil for empty slots.
--- bag/slot are needed for C_Container.GetContainerItemQuestInfo; quality is
--- optional (resolved from the link when nil); owner: the roster key whose
--- item assignments apply (nil: this character)
-function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, owner)
-    if not itemLink then return nil end
-
-    local cats = self:GetCategories()
-    local p = BP()
-    local blk = itemID and p.bagCategoryBlock
-
-    if bag == 5 then
+do
+    local function FirstWithType(cats, classID, blk, itemID)
         for i, cat in ipairs(cats) do
-            if cat.isReagentBag then
-                if not Hidden(i) then return i end
-                break
-            end
-        end
-    end
-    if bag == KEYRING then
-        for i, cat in ipairs(cats) do
-            if cat.isKeyring then return i end
-        end
-    end
-    -- A WoW Forever special bag's items always go to Special Bags
-    if _classifySpecial and _classifySpecial[bag] then
-        for i, cat in ipairs(cats) do
-            if cat.isSpecialBag then
-                if not Hidden(i) then return i end
-                break
-            end
-        end
-    end
-
-    -- User item assignments: itemID -> category _defaultName.
-    -- Checked before type matching so users can override auto-classification.
-    if itemID then
-        local assignedKey = self:GetAssignment(itemID, owner)
-        -- A protected item is never sold: its Junk mark files it as if unmarked.
-        if assignedKey == self.JUNK_KEY and ns.IsItemProtected(itemID) then assignedKey = nil end
-        if assignedKey then
-            for i, cat in ipairs(cats) do
-                if cat._defaultName == assignedKey then
-                    if not Hidden(i) then return i end
-                    break
+            if cat.types and not Hidden(i) and not (blk and Blocked(blk, cat, itemID)) then
+                for _, t in ipairs(cat.types) do
+                    if t == classID then return i end
                 end
             end
         end
     end
 
-    -- custom categories' rules, in list order (nothing to check without any)
-    local rules = p.bagCategoryRules
-    if rules and next(rules) then
-        for i, cat in ipairs(cats) do
-            local r = rules[cat._defaultName]
-            if r and next(r) and not Hidden(i) and not (blk and Blocked(blk, cat, itemID)) and RuleMatch(r, itemLink, bag, slot, quality) then
-                return i
+    local function TypeMatch(cat, classID, equipSlot)
+        if not (cat.types and #cat.types > 0) or cat.isSetGear then return false end
+        local typeMatch = false
+        for _, t in ipairs(cat.types) do
+            if t == classID then typeMatch = true; break end
+        end
+
+        -- equipSlots: match items of OTHER types that have these equip slots
+        -- (e.g. trinkets are classID Armor but equipSlot "INVTYPE_TRINKET")
+        if not typeMatch and cat.equipSlots and equipSlot then
+            for _, es in ipairs(cat.equipSlots) do
+                if es == equipSlot then typeMatch = true; break end
             end
         end
+
+        -- excludeEquipSlots: reject items that match the classID but have excluded equip slots
+        if typeMatch and cat.excludeEquipSlots and equipSlot then
+            for _, es in ipairs(cat.excludeEquipSlots) do
+                if es == equipSlot then typeMatch = false; break end
+            end
+        end
+        return typeMatch
     end
 
-    -- Virtual categories: the providers answer before the built-in rules (their
-    -- cats are the tail of the list). A provider error is reported, never stops
-    -- the pass, and counts as "no". Junk is not offered: what Sell Junk sells
-    -- stays in the Junk category.
-    if _virtual and not self:IsJunk(itemID, quality, owner) then
+    -- Equipment set gear check: if item is Armor/Weapon AND in an equipment set,
+    -- route to its own set's category (split mode; first set wins for items in
+    -- several) or the merged "Item Set Gear" category, before normal type matching
+    local function SetGearTarget(mgr, cats, bag, slot, classID, blk, itemID)
+        if classID ~= IC_ARMOR and classID ~= IC_WEAPON then return nil end
+        local setID
+        if bag and slot then setID = _setGearLookup[bag * 1000 + slot]
+        elseif _setByItem and itemID then setID = _setByItem[itemID] end
+        if not setID then return nil end
+        local byID = mgr._setCatIdxBySetID
+        local idx = byID and byID[setID]
+        if idx and not Hidden(idx) and not (blk and Blocked(blk, cats[idx], itemID)) then return idx end
+        if not idx and _splitPass then QueueSetCategoryRebuild(mgr) end
+        local i = SetGearAnchor(cats)
+        if i and not Hidden(i) and not (blk and Blocked(blk, cats[i], itemID)) then return i end
+        return nil
+    end
+
+    local function AskProviders(cats, itemLink, itemID, bag, slot, quality)
+        -- A provider error is reported, never stops the pass, and counts as "no".
         local base = #cats - #_virtual
         local claimed
         _asking = true
@@ -768,116 +755,113 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, owne
             if _virtualClaim then claimed = base + i; break end
         end
         _asking = false
-        if claimed then return claimed end
+        return claimed
     end
 
-    -- Fixed item lists (Forever camp items) win over item-class matching; the
-    -- scan runs only while some category carries one (see InitCategories).
-    if itemID and self._hasItemIDCats then
-        for i, cat in ipairs(cats) do
-            if cat.itemIDs and cat.itemIDs[itemID] and not Hidden(i) and not (blk and Blocked(blk, cat, itemID)) then return i end
+    function CategoryManager:BuildWalk()
+        local cats = self:GetCategories()
+        self._walk = ns.RuleCats.WalkOrder(cats)
+        self._walkFor = cats
+        return self._walk
+    end
+
+    -- Classify a single item. Returns category index (1-based) or nil for empty slots.
+    -- bag/slot are needed for C_Container.GetContainerItemQuestInfo; quality is
+    -- optional (resolved from the link when nil); owner: the roster key whose
+    -- item assignments apply (nil: this character)
+    function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, owner)
+        if not itemLink then return nil end
+
+        local cats = self:GetCategories()
+        local p = BP()
+        local blk = itemID and p.bagCategoryBlock
+
+        if bag == 5 then
+            local i = FirstShown(cats, "isReagentBag", true)
+            if i then return i end
         end
-    end
-
-    -- Check manual overrides first
-    if itemID and ITEM_TYPE_OVERRIDES[itemID] then
-        local overrideClassID = ITEM_TYPE_OVERRIDES[itemID]
-        for i, cat in ipairs(cats) do
-            if cat.types and not Hidden(i) and not (blk and Blocked(blk, cat, itemID)) then
-                for _, t in ipairs(cat.types) do
-                    if t == overrideClassID then return i end
-                end
-            end
-        end
-    end
-
-    -- Check quest status via dedicated API (catches "begins a quest" items too)
-    if bag and slot then
-        local questInfo = C_Container.GetContainerItemQuestInfo(bag, slot)
-        if questInfo and (questInfo.isQuestItem or questInfo.questID) then
+        if bag == KEYRING then
             for i, cat in ipairs(cats) do
-                if cat.types and not Hidden(i) and not (blk and Blocked(blk, cat, itemID)) then
-                    for _, t in ipairs(cat.types) do
-                        if t == IC_QUEST then return i end
-                    end
-                end
+                if cat.isKeyring then return i end
             end
         end
-    end
+        -- A WoW Forever special bag's items always go to Special Bags
+        if _classifySpecial and _classifySpecial[bag] then
+            local i = FirstShown(cats, "isSpecialBag", true)
+            if i then return i end
+        end
 
-    -- Grey items go to Junk (no index while the Junk Marker is off); explicit
-    -- assignments and quest items are resolved above.
-    if self._junkCatIdx and not Hidden(self._junkCatIdx) and not (blk and Blocked(blk, cats[self._junkCatIdx], itemID)) then
-        if quality == nil then quality = select(3, C_Item.GetItemInfo(itemLink)) end
-        -- A protected grey is never sold, so it is not junk (EllesmereUIBags_Protect.lua).
-        if quality == 0 and not ns.IsItemProtected(itemID) then return self._junkCatIdx end
-    end
+        -- User item assignments: itemID -> category _defaultName.
+        -- Checked before type matching so users can override auto-classification.
+        if itemID then
+            local assignedKey = self:GetAssignment(itemID, owner)
+            -- A protected item is never sold: its Junk mark files it as if unmarked.
+            if assignedKey == self.JUNK_KEY and ns.IsItemProtected(itemID) then assignedKey = nil end
+            if assignedKey then
+                local i = FirstShown(cats, "_defaultName", assignedKey)
+                if i then return i end
+            end
+        end
 
-    -- Get classID + equip slot via GetItemInfoInstant (locale-safe numeric IDs)
-    local _, _, _, equipSlot, _, classID = GetItemInfoInstant(itemLink)
-    if not classID then
-        -- Item data not available; classify as catch-all for now
+        local order = self._walk
+        if not order or self._walkFor ~= cats then order = self:BuildWalk() end
+        local rules = p.bagCategoryRules
+        if rules and next(rules) == nil then rules = nil end
+
+        -- Get classID + equip slot via GetItemInfoInstant (locale-safe numeric IDs)
+        local _, _, _, equipSlot, _, classID = GetItemInfoInstant(itemLink)
+        -- Junk stays in Junk so Sell Junk sells what it shows.
+        local junk
+        for n = 1, #order do
+            local e = order[n]
+            local hit
+            if e == "virtual" then
+                if _virtual then
+                    if junk == nil then junk = self:IsJunk(itemID, quality, owner) end
+                    if not junk then hit = AskProviders(cats, itemLink, itemID, bag, slot, quality) end
+                end
+            elseif e == "override" then
+                local oc = itemID and ITEM_TYPE_OVERRIDES[itemID]
+                if oc then hit = FirstWithType(cats, oc, blk, itemID) end
+            elseif e < 0 then
+                if not Hidden(-e) and not (blk and Blocked(blk, cats[-e], itemID)) and TypeMatch(cats[-e], classID, equipSlot) then hit = -e end
+            else
+                local cat = cats[e]
+                local r = rules and rules[cat._defaultName]
+                if r and next(r) and not Hidden(e) and not (blk and Blocked(blk, cat, itemID)) and RuleMatch(r, itemLink, bag, slot, quality) then
+                    hit = e
+                elseif cat.itemIDs then
+                    if itemID and cat.itemIDs[itemID] and not Hidden(e) and not (blk and Blocked(blk, cat, itemID)) then hit = e end
+                elseif cat.isQuest then
+                    -- quest status via dedicated API (catches "begins a quest" items too)
+                    if bag and slot then
+                        local questInfo = C_Container.GetContainerItemQuestInfo(bag, slot)
+                        if questInfo and (questInfo.isQuestItem or questInfo.questID) then
+                            hit = FirstWithType(cats, IC_QUEST, blk, itemID)
+                        end
+                    end
+                elseif cat.isJunk then
+                    if not Hidden(e) and not (blk and Blocked(blk, cat, itemID)) then
+                        local q = quality
+                        if q == nil then q = select(3, C_Item.GetItemInfo(itemLink)) end
+                        -- A protected grey is never sold, so it is not junk (EllesmereUIBags_Protect.lua).
+                        if q == 0 and not ns.IsItemProtected(itemID) then hit = e end
+                    end
+                elseif cat.isSetGear then
+                    if not cat.isEquipSet then hit = SetGearTarget(self, cats, bag, slot, classID, blk, itemID) end
+                elseif not Hidden(e) and not (blk and Blocked(blk, cat, itemID)) and TypeMatch(cat, classID, equipSlot) then
+                    hit = e
+                end
+            end
+            if hit then return hit end
+        end
+
+        -- No match: use catch-all category
         for i, cat in ipairs(cats) do
             if cat.isCatchAll then return i end
         end
         return #cats
     end
-
-    -- Equipment set gear check: if item is Armor/Weapon AND in an equipment set,
-    -- route to its own set's category (split mode; first set wins for items in
-    -- several) or the merged "Item Set Gear" category, before normal type matching
-    if classID == IC_ARMOR or classID == IC_WEAPON then
-        local setID
-        if bag and slot then setID = _setGearLookup[bag * 1000 + slot]
-        elseif _setByItem and itemID then setID = _setByItem[itemID] end
-        if setID then
-            local byID = self._setCatIdxBySetID
-            local idx = byID and byID[setID]
-            if idx and not Hidden(idx) and not (blk and Blocked(blk, cats[idx], itemID)) then return idx end
-            if not idx and _splitPass then QueueSetCategoryRebuild(self) end
-            for i, cat in ipairs(cats) do
-                -- Anchor explicitly: children are isSetGear too, and cats order
-                -- can put them first after the anchor is drag-reordered
-                if cat.isSetGear and not cat.isEquipSet then
-                    if not Hidden(i) and not (blk and Blocked(blk, cat, itemID)) then return i end
-                    break
-                end
-            end
-        end
-    end
-
-    -- Walk categories and check if item classID + equip slot matches
-    for i, cat in ipairs(cats) do
-        if cat.types and #cat.types > 0 and not cat.isSetGear and not Hidden(i) and not (blk and Blocked(blk, cat, itemID)) then
-            local typeMatch = false
-            for _, t in ipairs(cat.types) do
-                if t == classID then typeMatch = true; break end
-            end
-
-            -- equipSlots: match items of OTHER types that have these equip slots
-            -- (e.g. trinkets are classID Armor but equipSlot "INVTYPE_TRINKET")
-            if not typeMatch and cat.equipSlots and equipSlot then
-                for _, es in ipairs(cat.equipSlots) do
-                    if es == equipSlot then typeMatch = true; break end
-                end
-            end
-
-            -- excludeEquipSlots: reject items that match the classID but have excluded equip slots
-            if typeMatch and cat.excludeEquipSlots and equipSlot then
-                for _, es in ipairs(cat.excludeEquipSlots) do
-                    if es == equipSlot then typeMatch = false; break end
-                end
-            end
-
-            if typeMatch then return i end
-        end
-    end
-
-    -- No match: use catch-all category
-    for i, cat in ipairs(cats) do
-        if cat.isCatchAll then return i end
-    end
-    return #cats
 end
 
 -- Classify all items and return counts per category + total.
@@ -918,6 +902,7 @@ function CategoryManager:ClassifyAll(items, src, win)
     self._junkCatIdx = junkIdx
     local counts = _claCounts
     local total = 0
+    self:BuildWalk()
 
     -- Categories not shown in this window match nothing there (ClassifyItem's Hidden)
     local winKey = win and win.key or "bags"
