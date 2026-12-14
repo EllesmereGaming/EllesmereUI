@@ -567,6 +567,12 @@ local function GetSecondaryResource()
     local _, classFile = UnitClass("player")
     local spec = GetSpecialization()
     local form = GetShapeshiftFormID()
+    -- WoW Forever: a /cancelform + Cat Form macro leaves the form ID empty in Cat
+    -- Form; Energy is only ever a druid's power type in Cat, so trust it.
+    if EllesmereUI.IS_FOREVER == true and classFile == "DRUID" and form ~= 1
+       and UnitPowerType("player") == PT.ENERGY then
+        form = 1
+    end
     -- WoW Forever: combo points are the only class resource there (Rogue, and
     -- Druid in Cat Form); every other class has none.
     if EllesmereUI.IS_FOREVER == true and classFile ~= "ROGUE" and not (classFile == "DRUID" and form == 1) then return nil end

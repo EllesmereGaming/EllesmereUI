@@ -22,6 +22,8 @@ local _, playerClassFile = UnitClass("player")
 -- other form, or none, is "Caster" ("mana").
 local function FormBucket()
     local f = GetShapeshiftFormID()
+    -- WoW Forever: a /cancelform + Cat Form macro leaves the form ID empty in Cat.
+    if not f and EllesmereUI.IS_FOREVER == true and UnitPowerType("player") == Enum.PowerType.Energy then f = 1 end
     return (f == 1) and "energy" or (f == 5 or f == 8) and "rage" or (f == 31 or f == 35) and "moonkin" or "mana"
 end
 -- Druid "hide bar text per form", driven by cfg.textDisabledForms.
