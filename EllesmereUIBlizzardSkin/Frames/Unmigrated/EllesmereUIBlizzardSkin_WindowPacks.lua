@@ -6894,6 +6894,7 @@ local function LogFace(fs, path)
     if not fs or not fs.GetFont or (fs.IsForbidden and fs:IsForbidden()) then return end
     local cur, size = fs:GetFont()
     if not size or issecretvalue(size) or issecretvalue(cur) or cur == path then return end
+    if EllesmereUI.ScaleUIFontSize then size = EllesmereUI.ScaleUIFontSize(size, fs, true) end
     EllesmereUI.PrimeFontShadow(fs, Theme.fontShadow)
     fs:SetFont(path, size, Theme.fontFlag or "")
 end
@@ -8735,6 +8736,7 @@ function CoinFont(fo, size)
     coinFontCount = coinFontCount + 1
     ours = CreateFont("EUIMerchantCoinFont" .. coinFontCount)
     ours:CopyFontObject(fo)
+    if EllesmereUI.ScaleUIFontSize then size = EllesmereUI.ScaleUIFontSize(size, ours, true) end
     ours:SetFont(Theme.fontPath, size, Theme.fontFlag or "")
     -- The house shadow, as WSkin.Font primes it
     if Theme.fontShadow then
@@ -10824,7 +10826,7 @@ local function UpdateMerchantItemLevels()
                     end
                     local path = (EllesmereUI.GetFontPath()) or "Fonts\\FRIZQT__.TTF"
                     local flag = (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE"
-                    fs:SetFont(path, 12, flag)
+                    EllesmereUI.SetScaledFont(fs, path, 12, flag)
                     GetFFD(btn).merchantILvl = fs
                 end
                 fs:SetText("")
@@ -11192,6 +11194,7 @@ local function FooterFont(fo)
     size = math.floor(size + 0.5)
     footerFontCount = footerFontCount + 1
     ours = CreateFont("EUIDialogFooterFont" .. footerFontCount)
+    if EllesmereUI.ScaleUIFontSize then size = EllesmereUI.ScaleUIFontSize(size, ours, true) end
     local family = EllesmereUI.GetFontFamily(Theme.fontPath, size, Theme.fontFlag, Theme.fontShadow)
     if family then ours:SetFontObject(family) else ours:SetFont(Theme.fontPath, size, Theme.fontFlag or "") end
     ours:SetTextColor(fo:GetTextColor())
@@ -11558,6 +11561,7 @@ local function LayoutItemTextPage(frame, refreshScrollBar)
     html:SetWidth(width)
     for _, tag in ipairs(textTags) do
         local _, size = html:GetFont(tag)
+        if EllesmereUI.ScaleUIFontSize then size = EllesmereUI.ScaleUIFontSize(size, html, true) end
         local family = EllesmereUI.GetFontFamily(Theme.fontPath, size, Theme.fontFlag, Theme.fontShadow)
         if family then html:SetFontObject(tag, family)
         else html:SetFont(tag, Theme.fontPath, size, Theme.fontFlag) end
@@ -12353,7 +12357,7 @@ local function FontQuestInfo(child, detail)
         local _, size, flags = description:GetFont()
         if not issecretvalue(size) and size and not issecretvalue(flags) then
             RememberQuestRegion(description, "font")
-            description:SetFont(Theme.fontPath, DialogScaled(QUEST_TEXT_SIZE), flags or "")
+            EllesmereUI.SetScaledFont(description, Theme.fontPath, DialogScaled(QUEST_TEXT_SIZE), flags or "")
         end
     end
     QuestFont(QuestInfoObjectivesHeader, true, QUEST_SECTION_SIZE)
@@ -12524,7 +12528,7 @@ local function SkinEUIQuest(frame)
         if not CanSkinQuestFrame(description) or description:GetParent() ~= QuestDetailScrollChildFrame then return end
         local properties = questRegionRestores[description]
         if not properties or not properties.font then return end
-        description:SetFont(Theme.fontPath, DialogScaled(QUEST_TEXT_SIZE), outline)
+        EllesmereUI.SetScaledFont(description, Theme.fontPath, DialogScaled(QUEST_TEXT_SIZE), outline)
     end
     -- Blizzard enables Accept when the description reveal finishes.
     if CanSkinQuestFrame(QuestFrameAcceptButton) then
@@ -13362,7 +13366,9 @@ local function StyleGameMenuButton(btn, ownFont)
     -- wrapped or lost its last word (dev report 2026-11-30). The label keeps
     -- Blizzard's object and its drop shadow, as the parent's EllesmereUI and
     -- Unlock Mode buttons beside it do.
-    fs:SetFont(Theme.fontPath, size - 2, Theme.fontFlag or "")
+    local sz = size - 2
+    if EllesmereUI.ScaleUIFontSize then sz = EllesmereUI.ScaleUIFontSize(sz, fs, true) end
+    fs:SetFont(Theme.fontPath, sz, Theme.fontFlag or "")
 end
 
 -- Blizzard's buttons come from a pool on every open (InitButtons); each is

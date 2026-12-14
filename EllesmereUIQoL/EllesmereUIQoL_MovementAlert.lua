@@ -417,7 +417,7 @@ local movementCdFont = CreateFont("EUI_MovementAlertCdFont")
 -- A fresh font object has no font file; give it one immediately so text
 -- attached to it can render before the first StyleSlot pass re-points it
 -- at the user's font and size.
-movementCdFont:SetFont(FALLBACK_FONT, 24, "OUTLINE")
+EllesmereUI.SetScaledFont(movementCdFont, FALLBACK_FONT, 24, "OUTLINE")
 
 local displayPool = {}
 ns.MA_Slots = displayPool -- read only: Click to Edit Anything's slot elements
@@ -583,8 +583,8 @@ local function StyleSlot(slot)
     st.font, st.outline, st.size, st.r, st.g, st.b = fontPath, outline, fontSize, tR, tG, tB
     st.w, st.h, st.icon, st.tex, st.iconSz = frameW, frameH, showIcon, texPath, iconSz
 
-    if not slot.text:SetFont(fontPath, fontSize, outline) then
-        slot.text:SetFont(FALLBACK_FONT, fontSize, outline)
+    if not EllesmereUI.SetScaledFont(slot.text, fontPath, fontSize, outline) then
+        EllesmereUI.SetScaledFont(slot.text, FALLBACK_FONT, fontSize, outline)
     end
     slot.text:SetTextColor(tR, tG, tB)
     slot.icon.timeText:SetTextColor(tR, tG, tB)
@@ -597,11 +597,11 @@ local function StyleSlot(slot)
     -- and (via the named countdown font) the icon's countdown numbers.
     -- Font-object SetFont has no success return; reuse the fontstring's
     -- validation to pick the path that actually loaded.
-    if not slot.bar.text:SetFont(fontPath, fontSize, outline) then
-        slot.bar.text:SetFont(FALLBACK_FONT, fontSize, outline)
-        movementCdFont:SetFont(FALLBACK_FONT, fontSize, outline)
+    if not EllesmereUI.SetScaledFont(slot.bar.text, fontPath, fontSize, outline) then
+        EllesmereUI.SetScaledFont(slot.bar.text, FALLBACK_FONT, fontSize, outline)
+        EllesmereUI.SetScaledFont(movementCdFont, FALLBACK_FONT, fontSize, outline)
     else
-        movementCdFont:SetFont(fontPath, fontSize, outline)
+        EllesmereUI.SetScaledFont(movementCdFont, fontPath, fontSize, outline)
     end
     -- The engine draws its countdown numbers straight from this font object,
     -- so the color has to live here too or the prototype's number ignores the
@@ -1538,8 +1538,8 @@ local function BuffAlertApplyExtra(button, d, style)
     -- same font, outline and size as the other alerts
     local fp, outline = AlertFontPath(), AlertFontOutline()
     local size = math.max(8, math.min(72, ma.textSize or 24))
-    if not d.maText:SetFont(fp, size, outline) then
-        d.maText:SetFont(FALLBACK_FONT, size, outline)
+    if not EllesmereUI.SetScaledFont(d.maText, fp, size, outline) then
+        EllesmereUI.SetScaledFont(d.maText, FALLBACK_FONT, size, outline)
     end
     d.maText:SetTextColor(r, g, b)
     d.maText:ClearAllPoints()
@@ -2206,7 +2206,7 @@ local function ApplyTimeSpiralFrame()
     end
     local fontPath, outline = AlertFontPath(), AlertFontOutline()
     local fontSize = math.max(10, math.min(72, math.floor(timeSpiralFrame:GetHeight() * 0.55)))
-    if not timeSpiralText:SetFont(fontPath, fontSize, outline) then timeSpiralText:SetFont(FALLBACK_FONT, fontSize, outline) end
+    if not EllesmereUI.SetScaledFont(timeSpiralText, fontPath, fontSize, outline) then EllesmereUI.SetScaledFont(timeSpiralText, FALLBACK_FONT, fontSize, outline) end
     local r, g, b = ResolveAlertColor("tsColor", "tsColorUseClass")
     timeSpiralText:SetTextColor(r, g, b)
 end
@@ -2295,7 +2295,7 @@ local function ApplyGatewayFrame()
     end
     local fontPath, outline = AlertFontPath(), AlertFontOutline()
     local fontSize = math.max(10, math.min(72, math.floor(gatewayFrame:GetHeight() * 0.55)))
-    if not gatewayText:SetFont(fontPath, fontSize, outline) then gatewayText:SetFont(FALLBACK_FONT, fontSize, outline) end
+    if not EllesmereUI.SetScaledFont(gatewayText, fontPath, fontSize, outline) then EllesmereUI.SetScaledFont(gatewayText, FALLBACK_FONT, fontSize, outline) end
     local r, g, b = ResolveAlertColor("gwColor", "gwColorUseClass")
     gatewayText:SetTextColor(r, g, b)
     if not ma.gwEnabled then

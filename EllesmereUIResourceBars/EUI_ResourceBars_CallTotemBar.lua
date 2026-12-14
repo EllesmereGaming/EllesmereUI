@@ -78,7 +78,7 @@ local homeFont = setmetatable({}, { __mode = "k" })     -- cooldown -> its count
 
 -- Countdown numbers: a named font object the cooldowns render with.
 local cdFont = CreateFont(FONT_NAME)
-cdFont:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
+EllesmereUI.SetScaledFont(cdFont, "Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
 
 -------------------------------------------------------------------------------
 --  Settings access
@@ -378,7 +378,7 @@ local function SkinAll(c)
     local scale = (c.iconSize or 30) / BTN
     local size = math.max(6, math.floor((c.timerSize or 11) / scale + 0.5))
     local flags = ns.TotemTimerOutline(c.timerOutline)
-    cdFont:SetFont(ns.GetRBFont(), size, flags)
+    EllesmereUI.SetScaledFont(cdFont, ns.GetRBFont(), size, flags)
     if flags == "" then
         cdFont:SetShadowColor(0, 0, 0, 1)
         cdFont:SetShadowOffset(1, -1)

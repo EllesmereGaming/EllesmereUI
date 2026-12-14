@@ -266,7 +266,7 @@ local function SetABRFont(fs, font, size)
     if not (fs and fs.SetFont) then return end
     if not _cachedOutline then _cachedOutline = EllesmereUI.GetFontOutlineFlag("auraBuff") end
     EllesmereUI.PrimeFontShadow(fs, _cachedOutline == "" and EllesmereUI.GetFontUseShadow("auraBuff"))
-    fs:SetFont(font, size, _cachedOutline)
+    EllesmereUI.SetScaledFont(fs, font, size, _cachedOutline)
 end
 
 -------------------------------------------------------------------------------

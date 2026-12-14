@@ -152,7 +152,7 @@ local function PAB_ApplyExtraText(button, d, style)
             -- Prime the shadow FontObject before SetFont; Drop Shadow mode (empty
             -- flag) keeps the text legible instead of flat.
             EllesmereUI.PrimeFontShadow(d.duration, flag == "")
-            d.duration:SetFont(path, style.durationFontSize or 11, flag)
+            EllesmereUI.SetScaledFont(d.duration, path, style.durationFontSize or 11, flag)
         end
         local dp = style.durationPoint or "CENTER"
         local drp = style.durationRelPoint or "CENTER"
@@ -192,7 +192,7 @@ local function PAB_ApplyExtraText(button, d, style)
         if d.pabStackFont ~= fKey then
             d.pabStackFont = fKey
             EllesmereUI.PrimeFontShadow(d.stack, flag == "")
-            d.stack:SetFont(path, style.stackFontSize or 11, flag)
+            EllesmereUI.SetScaledFont(d.stack, path, style.stackFontSize or 11, flag)
         end
         local sp = style.stackPoint or "BOTTOMRIGHT"
         local sKey = sp .. "|" .. (style.stackX or 0) .. "|" .. (style.stackY or 0)

@@ -173,7 +173,7 @@ do
             -- The name a font family (other players' names), with no shadow as
             -- the value's plain font.
             EllesmereUI.SetFontFamily(nameFS, fontPath, size, outline, false)
-            valFS:SetFont(fontPath, size, outline)
+            EllesmereUI.SetScaledFont(valFS, fontPath, size, outline)
             -- Value color: mana's power color, or the custom color.
             if powerMode then
                 local pr, pg, pb

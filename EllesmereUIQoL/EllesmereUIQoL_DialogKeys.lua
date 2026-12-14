@@ -424,7 +424,7 @@ local function Label(btn, size)
     local flags = EUI.GetFontOutlineFlag("extras") or ""
     if fs.euiPath ~= path or fs.euiFlags ~= flags or fs.euiSize ~= size then
         EUI.PrimeFontShadow(fs, flags == "")
-        fs:SetFont(path, size, flags)
+        EllesmereUI.SetScaledFont(fs, path, size, flags)
         fs:SetTextColor(1, 1, 1)
         fs.euiPath, fs.euiFlags, fs.euiSize = path, flags, size
     end

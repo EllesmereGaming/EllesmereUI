@@ -397,7 +397,7 @@ function ns.SetFont(fs, size, barCfg, family)
     -- SetShadowOffset does not render on 12.x; shadows must ride a FontObject.
     -- Prime BEFORE SetFont -- the inherited shadow survives the typeface call.
     EllesmereUI.PrimeFontShadow(fs, useShadow and true or false)
-    fs:SetFont(path, sz, flags)
+    EllesmereUI.SetScaledFont(fs, path, sz, flags)
 end
 
 function ns.GetAccent()

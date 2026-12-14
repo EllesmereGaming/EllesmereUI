@@ -275,7 +275,7 @@ local function GetFTTMenu()
             m:Hide()
         end)
         local fs = b:CreateFontString(nil, "OVERLAY")
-        fs:SetFont(FTT_FONT(), 11, "")
+        EllesmereUI.SetScaledFont(fs, FTT_FONT(), 11, "")
         fs:SetJustifyH("LEFT")
         fs:SetPoint("LEFT", b, "LEFT", 6, 0)
         fs:SetText(text)
@@ -398,7 +398,7 @@ local function EnsureFTTRow(idx)
     nameFS:SetJustifyH("LEFT")
     nameFS:SetPoint("LEFT", btn, "TOPLEFT", 0, -FTT_ROW_H / 2)
     local zoneFS = btn:CreateFontString(nil, "OVERLAY")
-    zoneFS:SetFont(FTT_FONT(), 10, "")
+    EllesmereUI.SetScaledFont(zoneFS, FTT_FONT(), 10, "")
     zoneFS:SetJustifyH("RIGHT")
     zoneFS:SetPoint("RIGHT", btn, "TOPRIGHT", 0, -FTT_ROW_H / 2)
     -- Optional second line: guild/friend note, indented, truncated to the row width.
@@ -474,7 +474,7 @@ function ShowFriendsTooltip(anchor)
     local font = FTT_FONT()
     for i = 1, #_friendsTTRows do
         FTTNameFont(_friendsTTRows[i].name, 10)
-        _friendsTTRows[i].zone:SetFont(font, 10, "")
+        EllesmereUI.SetScaledFont(_friendsTTRows[i].zone, font, 10, "")
     end
     for i = 1, #_friendsTTHeaders do
         FTTNameFont(_friendsTTHeaders[i], 12)
@@ -564,7 +564,7 @@ function ShowFriendsTooltip(anchor)
             rowIdx = rowIdx + 1
             local row = EnsureFTTRow(rowIdx)
             FTTNameFont(row.name, 10)
-            row.zone:SetFont(font, 10, "")
+            EllesmereUI.SetScaledFont(row.zone, font, 10, "")
 
             -- The suite's class colors (a custom one included); a class the client
             -- does not know stays uncolored.
@@ -690,10 +690,10 @@ local function EnsureCalendarTTRow(idx)
     if _calendarTTRows[idx] then return _calendarTTRows[idx] end
     local tt = GetCalendarTT()
     local leftFS = tt:CreateFontString(nil, "OVERLAY")
-    leftFS:SetFont(FTT_FONT(), 10, "")
+    EllesmereUI.SetScaledFont(leftFS, FTT_FONT(), 10, "")
     leftFS:SetJustifyH("LEFT")
     local rightFS = tt:CreateFontString(nil, "OVERLAY")
-    rightFS:SetFont(FTT_FONT(), 10, "")
+    EllesmereUI.SetScaledFont(rightFS, FTT_FONT(), 10, "")
     rightFS:SetJustifyH("RIGHT")
     _calendarTTRows[idx] = { left = leftFS, right = rightFS }
     return _calendarTTRows[idx]
@@ -703,11 +703,11 @@ local function EnsureCalendarTTFooter(idx)
     if _calendarTTFooters[idx] then return _calendarTTFooters[idx] end
     local tt = GetCalendarTT()
     local leftFS = tt:CreateFontString(nil, "OVERLAY")
-    leftFS:SetFont(FTT_FONT(), 10, "")
+    EllesmereUI.SetScaledFont(leftFS, FTT_FONT(), 10, "")
     leftFS:SetJustifyH("LEFT")
     leftFS:SetTextColor(1, 1, 1, 0.65)
     local rightFS = tt:CreateFontString(nil, "OVERLAY")
-    rightFS:SetFont(FTT_FONT(), 10, "")
+    EllesmereUI.SetScaledFont(rightFS, FTT_FONT(), 10, "")
     rightFS:SetJustifyH("RIGHT")
     rightFS:SetTextColor(1, 1, 1, 0.80)
     _calendarTTFooters[idx] = { left = leftFS, right = rightFS }
@@ -718,7 +718,7 @@ local function EnsureCalendarTTTitle()
     if _calendarTTTitle then return _calendarTTTitle end
     local tt = GetCalendarTT()
     local fs = tt:CreateFontString(nil, "OVERLAY")
-    fs:SetFont(FTT_FONT(), 12, "")
+    EllesmereUI.SetScaledFont(fs, FTT_FONT(), 12, "")
     fs:SetJustifyH("CENTER")
     fs:SetTextColor(1, 1, 1, 0.90)
     _calendarTTTitle = fs
@@ -769,7 +769,7 @@ local function ShowCalendarTooltip(anchor, lockoutEntries)
     end
 
     local title = EnsureCalendarTTTitle()
-    title:SetFont(font, 12, "")
+    EllesmereUI.SetScaledFont(title, font, 12, "")
     title:SetText(EllesmereUI.L("Calendar"))
 
     local footerData = {
@@ -787,8 +787,8 @@ local function ShowCalendarTooltip(anchor, lockoutEntries)
 
     for i, entry in ipairs(lockoutEntries) do
         local row = EnsureCalendarTTRow(i)
-        row.left:SetFont(font, 10, "")
-        row.right:SetFont(font, 10, "")
+        EllesmereUI.SetScaledFont(row.left, font, 10, "")
+        EllesmereUI.SetScaledFont(row.right, font, 10, "")
         row.left:SetText(entry.left)
         row.right:SetText(entry.right or "")
         row.left:ClearAllPoints()
@@ -810,8 +810,8 @@ local function ShowCalendarTooltip(anchor, lockoutEntries)
 
     for i, fd in ipairs(footerData) do
         local footer = EnsureCalendarTTFooter(i)
-        footer.left:SetFont(font, 10, "")
-        footer.right:SetFont(font, 10, "")
+        EllesmereUI.SetScaledFont(footer.left, font, 10, "")
+        EllesmereUI.SetScaledFont(footer.right, font, 10, "")
         footer.left:SetText(fd.left)
         footer.right:SetText(fd.right)
         footer.left:ClearAllPoints()

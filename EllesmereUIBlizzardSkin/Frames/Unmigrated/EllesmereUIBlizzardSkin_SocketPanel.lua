@@ -354,7 +354,7 @@ local function PaintStatLetters(btn, gemLink)
     if not fs then
         local font = EllesmereUI.GetFontPath("blizzardSkin") or STANDARD_TEXT_FONT
         fs = btn:CreateFontString(nil, "OVERLAY", nil, 7)
-        fs:SetFont(font, 10, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
+        EllesmereUI.SetScaledFont(fs, font, 10, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
         fs:SetPoint("BOTTOM", btn, "BOTTOM", 0, 1)
         fs:SetTextColor(1, 1, 1, 1)
         btn.statLetters = fs
@@ -838,13 +838,13 @@ local function AcquireGemRow(i)
 
     local fontPath = (EllesmereUI.GetFontPath("blizzardSkin")) or STANDARD_TEXT_FONT
     local label = row:CreateFontString(nil, "OVERLAY")
-    label:SetFont(fontPath, 11, "")
+    EllesmereUI.SetScaledFont(label, fontPath, 11, "")
     label:SetPoint("LEFT", icon, "RIGHT", 5, 0)
     label:SetJustifyH("LEFT")
     row.label = label
 
     local count = row:CreateFontString(nil, "OVERLAY")
-    count:SetFont(fontPath, 11, "")
+    EllesmereUI.SetScaledFont(count, fontPath, 11, "")
     count:SetPoint("RIGHT", row, "RIGHT", -6, 0)
     count:SetJustifyH("RIGHT")
     count:SetTextColor(0.7, 0.7, 0.7)

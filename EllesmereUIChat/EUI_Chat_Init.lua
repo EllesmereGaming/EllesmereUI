@@ -192,7 +192,7 @@ initFrame:SetScript("OnEvent", function(self)
                     if ECHAT.EngineSetFrameFont then
                         ECHAT.EngineSetFrameFont(cf, cf:GetID(), wantFont, sz, wantOutline)
                     else
-                        cf:SetFont(wantFont, sz, wantOutline)
+                        EllesmereUI.SetScaledFont(cf, wantFont, sz, wantOutline)
                     end
                 end
                 -- Blizzard resets this alongside the font/dock passes above;

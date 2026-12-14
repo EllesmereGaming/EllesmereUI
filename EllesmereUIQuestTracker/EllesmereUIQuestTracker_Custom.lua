@@ -212,7 +212,7 @@ local function StyleText(fs, size)
     EllesmereUI.PrimeFontShadow(fs, EllesmereUI.GetFontUseShadow("questTracker") and true or false)
     local flag = EllesmereUI.GetFontOutlineFlag("questTracker")
     if not pcall(fs.SetFont, fs, EQT.GetFont(), size, flag) then
-        fs:SetFont("Fonts/FRIZQT__.TTF", size, flag)
+        EllesmereUI.SetScaledFont(fs, "Fonts/FRIZQT__.TTF", size, flag)
     end
 end
 

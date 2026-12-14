@@ -1783,14 +1783,19 @@ end
 function EllesmereUI.ProfileChangesFont(profileData)
     if not profileData or not profileData.fonts then return false end
     local cur = EllesmereUI.GetFontsDB()
-    local curFont    = cur.global      or "Expressway"
-    local curOutline = cur.outlineMode or "shadow"
-    local newFont    = profileData.fonts.global      or "Expressway"
-    local newOutline = profileData.fonts.outlineMode or "shadow"
+    local curFont    = cur.global        or "Expressway"
+    local curOutline = cur.outlineMode   or "shadow"
+    local curScale   = cur.uiFontScale   or 100
+    local curMinSize = cur.uiFontMinSize or 0
+    local newFont    = profileData.fonts.global        or "Expressway"
+    local newOutline = profileData.fonts.outlineMode   or "shadow"
+    local newScale   = profileData.fonts.uiFontScale   or 100
+    local newMinSize = profileData.fonts.uiFontMinSize or 0
     -- "none" and "shadow" are both drop-shadow (no outline) -- treat as identical
     if curOutline == "none" then curOutline = "shadow" end
     if newOutline == "none" then newOutline = "shadow" end
     return curFont ~= newFont or curOutline ~= newOutline
+        or curScale ~= newScale or curMinSize ~= newMinSize
 end
 
 --- Returns true if switching to profileData would cross the per-profile

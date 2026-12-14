@@ -206,7 +206,7 @@ local function StyleFontStringSized(fs, size)
         size = cur or 12
     end
     local ok = pcall(fs.SetFont, fs, GetFont(), size, EllesmereUI.GetFontOutlineFlag("questTracker"))
-    if not ok then fs:SetFont("Fonts/FRIZQT__.TTF", size, EllesmereUI.GetFontOutlineFlag("questTracker")) end
+    if not ok then EllesmereUI.SetScaledFont(fs, "Fonts/FRIZQT__.TTF", size, EllesmereUI.GetFontOutlineFlag("questTracker")) end
     ApplyShadow(fs)
     _eqtFontRegistry[fs] = true
 end

@@ -182,7 +182,7 @@ local function Layout()
     if lbl and lbl.GetFont then
         local lpath, lsize, lflags = lbl:GetFont()
         if not card.lblSize then card.lblSize = lsize end
-        if lpath then lbl:SetFont(lpath, TITLE_SIZE, lflags) end
+        if lpath then EllesmereUI.SetScaledFont(lbl, lpath, TITLE_SIZE, lflags) end
         local r, g, b = lbl:GetTextColor()
         if r then card.title:SetTextColor(r, g, b, 1) end
     end
@@ -332,7 +332,7 @@ local function Apply()
             -- Off: title back to its own size.
             local lbl = _G.LFGListFrame and _G.LFGListFrame.CategorySelection and _G.LFGListFrame.CategorySelection.Label
             local lpath, _, lflags = lbl and lbl:GetFont()
-            if lpath then lbl:SetFont(lpath, card.lblSize, lflags) end
+            if lpath then EllesmereUI.SetScaledFont(lbl, lpath, card.lblSize, lflags) end
         end
     end
     Refresh()

@@ -1556,8 +1556,8 @@ local function SetFS(fs, size, flags)
     if not fs then return end
     local p = SFont()
     flags = flags or SOutline()
-    fs:SetFont(p, size, flags)
-    if not fs:GetFont() then fs:SetFont(FALLBACK_FONT, size, flags) end
+    EllesmereUI.SetScaledFont(fs, p, size, flags)
+    if not fs:GetFont() then EllesmereUI.SetScaledFont(fs, FALLBACK_FONT, size, flags) end
 end
 -- Per-user font override for the TIMER clock text only (profile.timerFont, a
 -- dropdown key: "__global"/nil = follow the module font). SharedMedia keys
@@ -1575,8 +1575,8 @@ local function SetTimerFS(fs, size, flags)
     if not fs then return end
     local p = TimerFont()
     flags = flags or SOutline()
-    fs:SetFont(p, size, flags)
-    if not fs:GetFont() then fs:SetFont(FALLBACK_FONT, size, flags) end
+    EllesmereUI.SetScaledFont(fs, p, size, flags)
+    if not fs:GetFont() then EllesmereUI.SetScaledFont(fs, FALLBACK_FONT, size, flags) end
 end
 local function ApplyShadow(fs)
     if not fs then return end
@@ -1969,7 +1969,7 @@ local function CreateStandaloneFrame()
             EllesmereUI.SetFontFamily(nameFS, TT_FONT, 10, "", false)
             nameFS:SetJustifyH("LEFT")
             local countFS = deathTT:CreateFontString(nil, "OVERLAY")
-            countFS:SetFont(TT_FONT, 10, "")
+            EllesmereUI.SetScaledFont(countFS, TT_FONT, 10, "")
             countFS:SetJustifyH("RIGHT")
             deathTT._rows[i] = { name = nameFS, count = countFS }
         end

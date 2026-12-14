@@ -466,7 +466,7 @@ local function ApplyStyleToRegions(button, style)
     -- make zero button-involving calls so restyles stay live in-instance.
     if d.stack and not style.noDefaultFonts then
         local f = style.stackFont or STANDARD_TEXT_FONT
-        d.stack:SetFont(f, style.stackFontSize or 12, style.stackFontFlags or "OUTLINE")
+        EllesmereUI.SetScaledFont(d.stack, f, style.stackFontSize or 12, style.stackFontFlags or "OUTLINE")
         local sp = style.stackPoint or "BOTTOMRIGHT"
         local sKey = sp .. "|" .. (style.stackX or 2) .. "|" .. (style.stackY or -2)
         if d.akStackAnchor ~= sKey then
@@ -481,7 +481,7 @@ local function ApplyStyleToRegions(button, style)
     if d.duration then
         if not style.noDefaultFonts then
             local f = style.durationFont or STANDARD_TEXT_FONT
-            d.duration:SetFont(f, style.durationFontSize or 11, style.durationFontFlags or "OUTLINE")
+            EllesmereUI.SetScaledFont(d.duration, f, style.durationFontSize or 11, style.durationFontFlags or "OUTLINE")
             local dp = style.durationPoint or "TOP"
             local drp = style.durationRelPoint or "BOTTOM"
             local aKey = dp .. "|" .. drp .. "|" .. (style.durationX or 0) .. "|" .. (style.durationY or -2)

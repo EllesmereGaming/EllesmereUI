@@ -244,7 +244,7 @@ local function FitColumns(parent)
 
     local probe = parent:CreateFontString(nil, "ARTWORK")
     probe:SetFontObject(S.fontMicro)
-    if face then probe:SetFont(face, HEADER_SIZE, flags) end
+    if face then EllesmereUI.SetScaledFont(probe, face, HEADER_SIZE, flags) end
 
 
 
@@ -466,7 +466,7 @@ local function Build()
 
         local function Head(justify)
             local fs = S.Label(h, S.fontMicro, justify)
-            if face then fs:SetFont(face, headerSize, flags) end
+            if face then EllesmereUI.SetScaledFont(fs, face, headerSize, flags) end
             fs:SetTextColor(S.Unpack(S.color.textFaint))
             return fs
         end

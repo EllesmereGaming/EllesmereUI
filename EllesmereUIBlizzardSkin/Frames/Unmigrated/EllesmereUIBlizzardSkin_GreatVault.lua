@@ -125,7 +125,7 @@ local function ApplyFont(fontString, theme, size, r, g, b, a, flags)
     if not fontString then return end
 
     EllesmereUI.PrimeFontShadow(fontString, true)
-    fontString:SetFont((theme and theme.fontPath) or STANDARD_TEXT_FONT, size, flags or "")
+    EllesmereUI.SetScaledFont(fontString, (theme and theme.fontPath) or STANDARD_TEXT_FONT, size, flags or "")
     fontString:SetTextColor(r or 1, g or 1, b or 1, a or 1)
 end
 
@@ -827,7 +827,7 @@ RefreshGreatVaultFrame = function(frame)
                     hf.Text:ClearAllPoints()
                     hf.Text:SetPoint(point, rel, relPoint, x, (y or 0) + 30)
                 end
-                hf.Text:SetFont(theme.fontPath, STYLE.sizes.headerTitle, "")
+                EllesmereUI.SetScaledFont(hf.Text, theme.fontPath, STYLE.sizes.headerTitle, "")
             end
 
             if hf.HeaderDivider then

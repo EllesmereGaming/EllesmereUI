@@ -82,7 +82,7 @@ local function MakeLabel(parent, size, r, g, b, a)
     local fs = parent:CreateFontString(nil, "OVERLAY")
     local flags = ResolveOutline()
     EUI.PrimeFontShadow(fs, flags == "")
-    fs:SetFont(ResolveFont(), size, flags)
+    EllesmereUI.SetScaledFont(fs, ResolveFont(), size, flags)
     if r then fs:SetTextColor(r, g or 1, b or 1, a or 1) end
     return fs
 end

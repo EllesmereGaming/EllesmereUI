@@ -489,6 +489,7 @@ end
 -- through here so the two layouts cannot drift apart.
 function ECHAT.EngineSetFrameFont(frame, id, font, size, flags)
     flags = flags or ""
+    if EllesmereUI.ScaleUIFontSize then size = EllesmereUI.ScaleUIFontSize(size, frame) end
     local gap = LineSpacing(id)
     appliedGap[frame], appliedId[frame] = gap, id
     local fam = ECHAT.EngineFontFamily(id, font, size, flags)

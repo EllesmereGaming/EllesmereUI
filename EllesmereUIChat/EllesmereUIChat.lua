@@ -953,16 +953,16 @@ function ECHAT.ApplyFonts()
             if ECHAT.EngineSetFrameFont then
                 ECHAT.EngineSetFrameFont(cf, i, font, size, outline)
             else
-                cf:SetFont(font, size, outline)
+                EllesmereUI.SetScaledFont(cf, font, size, outline)
             end
         end
         local eb = _G["ChatFrame" .. i .. "EditBox"]
         if eb then
             local size = GetEditBoxFontSize(i)
-            eb:SetFont(editFont, size, outline)
+            EllesmereUI.SetScaledFont(eb, editFont, size, outline)
             if i <= 10 then
-                if eb.header then eb.header:SetFont(editFont, size, outline) end
-                if eb.headerSuffix then eb.headerSuffix:SetFont(editFont, size, outline) end
+                if eb.header then EllesmereUI.SetScaledFont(eb.header, editFont, size, outline) end
+                if eb.headerSuffix then EllesmereUI.SetScaledFont(eb.headerSuffix, editFont, size, outline) end
             end
         end
     end
@@ -992,7 +992,7 @@ function ECHAT.ApplyChatFontSize(size)
             local cf = _G[frames[i]]
             if cf and cf.isTemporary and cf.inUse and cf.SetFont then
                 local font, _, flags = cf:GetFont()
-                if font then cf:SetFont(font, size, flags or "") end
+                if font then EllesmereUI.SetScaledFont(cf, font, size, flags or "") end
             end
         end
     end

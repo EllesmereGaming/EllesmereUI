@@ -258,6 +258,7 @@ local function ApplyFriendlyFontOverride(force)
     SaveOriginalFonts()
     local font = GetFont()
     local size = GetFriendlyNameSize()
+    if EllesmereUI.ScaleUIFontSize then size = EllesmereUI.ScaleUIFontSize(size) end
     -- Blizzard never rewrites the shared font OBJECTS (its plate setup only
     -- SetFontObjects the name strings onto them), so once they carry our
     -- file + size they keep it: an unchanged pair means nothing to restore
@@ -377,7 +378,9 @@ local function ApplyNameTextHeight(nameFS)
     if not (nameFS and nameFS.SetTextHeight) then return end
     if not NameOnlyLookNow() then return end
     _nameHeightGuard = true
-    pcall(nameFS.SetTextHeight, nameFS, GetFriendlyNameSize())
+    local sz = GetFriendlyNameSize()
+    if EllesmereUI.ScaleUIFontSize then sz = EllesmereUI.ScaleUIFontSize(sz) end
+    pcall(nameFS.SetTextHeight, nameFS, sz)
     _nameHeightGuard = false
 end
 

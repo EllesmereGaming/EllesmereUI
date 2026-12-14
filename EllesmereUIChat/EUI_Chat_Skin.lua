@@ -349,7 +349,7 @@ local function SkinChatFrame(cf)
                 friendsCount = ECHAT.SB_MakeCount(friendsBtn, sidebar, "friends")
             else
             friendsCount = sidebar:CreateFontString(nil, "OVERLAY")
-            friendsCount:SetFont(GetFont(), 9, "")
+            EllesmereUI.SetScaledFont(friendsCount, GetFont(), 9, "")
             friendsCount:SetTextColor(1, 1, 1, 0.5)
             friendsCount:SetPoint("TOP", friendsBtn, "BOTTOM", 0, 7)
             end
@@ -412,7 +412,7 @@ local function SkinChatFrame(cf)
                 guildCount = ECHAT.SB_MakeCount(guildBtn, sidebar, "guild")
             else
             guildCount = sidebar:CreateFontString(nil, "OVERLAY")
-            guildCount:SetFont(GetFont(), 9, "")
+            EllesmereUI.SetScaledFont(guildCount, GetFont(), 9, "")
             guildCount:SetTextColor(1, 1, 1, 0.5)
             guildCount:SetPoint("TOP", guildBtn, "BOTTOM", 0, 7)
             end
@@ -465,7 +465,7 @@ local function SkinChatFrame(cf)
                 communitiesCount = ECHAT.SB_MakeCount(communitiesBtn, sidebar, "communities")
             else
             communitiesCount = sidebar:CreateFontString(nil, "OVERLAY")
-            communitiesCount:SetFont(GetFont(), 9, "")
+            EllesmereUI.SetScaledFont(communitiesCount, GetFont(), 9, "")
             communitiesCount:SetTextColor(1, 1, 1, 0.5)
             communitiesCount:SetPoint("TOP", communitiesBtn, "BOTTOM", 0, 7)
             end
@@ -563,7 +563,7 @@ local function SkinChatFrame(cf)
                 durabilityPct = ECHAT.SB_MakeCount(durabilityBtn, sidebar, "durability")
             else
             durabilityPct = sidebar:CreateFontString(nil, "OVERLAY")
-            durabilityPct:SetFont(GetFont(), 9, "")
+            EllesmereUI.SetScaledFont(durabilityPct, GetFont(), 9, "")
             durabilityPct:SetTextColor(1, 1, 1, 0.5)
             durabilityPct:SetPoint("TOP", durabilityBtn, "BOTTOM", 0, 0)
             end
@@ -829,7 +829,7 @@ local function SkinChatFrame(cf)
         if ECHAT.EngineSetFrameFont then
             ECHAT.EngineSetFrameFont(cf, cfId, GetFont(), GetFrameFontSize(cfId), GetOutlineFlag())
         else
-            cf:SetFont(GetFont(), GetFrameFontSize(cfId), GetOutlineFlag())
+            EllesmereUI.SetScaledFont(cf, GetFont(), GetFrameFontSize(cfId), GetOutlineFlag())
         end
     end
     if cf.SetShadowOffset then cf:SetShadowOffset(1, -1) end
@@ -1084,7 +1084,7 @@ local function SkinChatFrame(cf)
                         end
                         local fs = btn:GetFontString()
                         if fs then
-                            fs:SetFont(GetFont(), 12, "")
+                            EllesmereUI.SetScaledFont(fs, GetFont(), 12, "")
                         end
                         btn:HookScript("OnClick", UpdateCLFilterColors)
                     end

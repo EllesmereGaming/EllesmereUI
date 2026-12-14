@@ -86,7 +86,7 @@ local function ForeverLine(d, cacheKey, overlay, text, path, size, flags, shadow
     if text == "" then return nil end
     local fs = d[cacheKey] or overlay:CreateFontString(nil, "OVERLAY")
     EllesmereUI.PrimeFontShadow(fs, shadow)
-    fs:SetFont(path, size, flags)
+    EllesmereUI.SetScaledFont(fs, path, size, flags)
     fs:SetWordWrap(false)
     fs:SetWidth(0)
     fs:SetText(text)
@@ -119,7 +119,7 @@ local function ForeverSlotLabels(slot, slotName, slotID, unit, itemLink, overlay
         local layer = GetFFD(InspectFrame).ilvlOverlay or overlay
         ilvl = d.cachedILvlText or layer:CreateFontString(nil, "OVERLAY")
         EllesmereUI.PrimeFontShadow(ilvl, db.charSheetItemLevelShadow)
-        ilvl:SetFont(path, db.charSheetItemLevelSize or 11,
+        EllesmereUI.SetScaledFont(ilvl, path, db.charSheetItemLevelSize or 11,
             (iconPoint or db.charSheetItemLevelOutline) and EllesmereUI.SlugFlag("OUTLINE, SLUG") or "")
         ilvl:SetWordWrap(false)
         ilvl:SetText(level)
@@ -157,10 +157,10 @@ local function ForeverSlotLabels(slot, slotName, slotID, unit, itemLink, overlay
             ench = d.cachedEnchantText or overlay:CreateFontString(nil, "OVERLAY")
             local esize = db.inspectEnchantSize or db.charSheetEnchantSize or 9
             if db.inspectEnchantNames then
-                ench:SetFont(path, esize, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
+                EllesmereUI.SetScaledFont(ench, path, esize, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
                 ench:SetTextColor(c.r + (1 - c.r) * 0.5, c.g + (1 - c.g) * 0.5, c.b + (1 - c.b) * 0.5, 0.9)
             else
-                ench:SetFont(path, esize, "")
+                EllesmereUI.SetScaledFont(ench, path, esize, "")
                 ench:SetTextColor(1, 1, 1, 0.8)
             end
             local lr = _G.InspectHeadSlot and _G.InspectHeadSlot:GetRight()
@@ -316,7 +316,7 @@ local function EUI_UpdateSlotStyle(slotName, slotID, textOverlayFrame, isRightCo
         if ilvl and ilvl > 0 then
             local itemLevelSize = EllesmereUIDB and EllesmereUIDB.charSheetItemLevelSize or 11
             local ilvlText = GetFFD(slot).cachedILvlText or textOverlayFrame:CreateFontString(nil, "OVERLAY")
-            ilvlText:SetFont(fontPath, itemLevelSize, "")
+            EllesmereUI.SetScaledFont(ilvlText, fontPath, itemLevelSize, "")
             ilvlText:SetTextColor(1, 1, 1, 0.8)
             ilvlText:SetJustifyH("CENTER")
             ilvlText:ClearAllPoints()
@@ -375,12 +375,12 @@ local function EUI_UpdateSlotStyle(slotName, slotID, textOverlayFrame, isRightCo
             local enchantSize = (EllesmereUIDB and (EllesmereUIDB.inspectEnchantSize or EllesmereUIDB.charSheetEnchantSize)) or 9
             local enchantLabel = GetFFD(slot).cachedEnchantText or textOverlayFrame:CreateFontString(nil, "OVERLAY")
             if useName and styled then
-                enchantLabel:SetFont(fontPath, enchantSize, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
+                EllesmereUI.SetScaledFont(enchantLabel, fontPath, enchantSize, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
                 local _, _, quality = GetItemInfo(itemLink)
                 local c = EllesmereUI.GetItemLevelColor(itemLink, quality)
                 enchantLabel:SetTextColor(c.r + (1 - c.r) * 0.5, c.g + (1 - c.g) * 0.5, c.b + (1 - c.b) * 0.5, 0.9)
             else
-                enchantLabel:SetFont(fontPath, enchantSize, "")
+                EllesmereUI.SetScaledFont(enchantLabel, fontPath, enchantSize, "")
                 enchantLabel:SetTextColor(1, 1, 1, 0.8)
             end
             -- A name is capped at 45% of the gap between the two columns, so
@@ -459,7 +459,7 @@ local function EUI_UpdateSlotStyle(slotName, slotID, textOverlayFrame, isRightCo
         local upgradeText, upgradeColor = EllesmereUI.GetUpgradeTrack(itemLink)
         if upgradeText and upgradeText ~= "" then
             local upgradeLabel = GetFFD(slot).cachedUpgradeText or textOverlayFrame:CreateFontString(nil, "OVERLAY")
-            upgradeLabel:SetFont(fontPath, upgradeTrackSize, "")
+            EllesmereUI.SetScaledFont(upgradeLabel, fontPath, upgradeTrackSize, "")
             upgradeLabel:SetTextColor(upgradeColor.r, upgradeColor.g, upgradeColor.b, 0.8)
             upgradeLabel:SetJustifyH("CENTER")
             upgradeLabel:ClearAllPoints()
@@ -570,7 +570,7 @@ local function UpdateInspectHeader(frame)
 
     if not GetFFD(frame).avgIlvlText then
         local ilvlFS = txo:CreateFontString(nil, "OVERLAY")
-        ilvlFS:SetFont(fontPath, 16, "")
+        EllesmereUI.SetScaledFont(ilvlFS, fontPath, 16, "")
         ilvlFS:SetTextColor(0.6, 0.2, 1, 1)
         ilvlFS:SetJustifyH("CENTER")
         -- Under Blizzard's level line wherever the client draws it (WoW
@@ -592,7 +592,7 @@ local function UpdateInspectHeader(frame)
 
     if not GetFFD(frame).mPlusScoreText then
         local mpFS = txo:CreateFontString(nil, "OVERLAY")
-        mpFS:SetFont(fontPath, 12, "")
+        EllesmereUI.SetScaledFont(mpFS, fontPath, 12, "")
         mpFS:SetTextColor(0.8, 0.8, 0.8, 1)
         mpFS:SetJustifyH("CENTER")
         GetFFD(frame).mPlusScoreText = mpFS
@@ -1024,7 +1024,7 @@ local function SkinInspectSheet()
                 end
             end
             local label = btn:CreateFontString(nil, "OVERLAY")
-            label:SetFont(fontPath, 10, "")
+            EllesmereUI.SetScaledFont(label, fontPath, 10, "")
             label:SetPoint("CENTER", btn, "CENTER", 0, 0)
             label:SetJustifyH("CENTER")
             label:SetText(labelText)
@@ -1032,7 +1032,7 @@ local function SkinInspectSheet()
             local room = BTN_W - 6
             local textW = label:GetStringWidth()
             if textW and textW > room then
-                label:SetFont(fontPath, math.max(8, math.floor(10 * room / textW)), "")
+                EllesmereUI.SetScaledFont(label, fontPath, math.max(8, math.floor(10 * room / textW)), "")
             end
             label:SetWidth(room)
             label:SetWordWrap(false)
@@ -1320,7 +1320,7 @@ local function SkinInspectSheet()
 
             if not GetFFD(tab).label then
                 local label = tab:CreateFontString(nil, "OVERLAY")
-                label:SetFont(fontPath, 9, nil)
+                EllesmereUI.SetScaledFont(label, fontPath, 9, nil)
                 label:SetPoint("CENTER", tab, "CENTER", 0, 0)
                 label:SetJustifyH("CENTER")
                 label:SetText(labelText)
