@@ -11,16 +11,14 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
-local W, EUI_Bags
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
+local W, EUI_Bags, itemSlots
+I.windowSetters[#I.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame; itemSlots = v.pools.slots end
 
 local GetItemInfo = C_Item.GetItemInfo
 local EUI = EllesmereUI
 
-local _bankRouted, BP, GetFont, IsGearItem = I._bankRouted, I.BP, I.GetFont, I.IsGearItem
+local _bankRouted, GetFont, IsGearItem = I._bankRouted, I.GetFont, I.IsGearItem
 local NormalizePinKey, PinnedItems, bagSlots = I.NormalizePinKey, I.PinnedItems, I.bagSlots
-local itemSlots, reagentSlots = nil, I.reagentSlots
-I.windowSetters[#I.windowSetters + 1] = function(v) itemSlots = v.pools.slots end
 local CreateInsetBorder, SetInsetBorderColor = I.CreateInsetBorder, I.SetInsetBorderColor
 
 -------------------------------------------------------------------------------
@@ -204,103 +202,7 @@ function ns.NewDisplayButton(parent)
     return btn
 end
 
-local function GetOrCreateReagentSlot(idx)
-    if reagentSlots[idx] then return reagentSlots[idx] end
-    -- Never create a secure button during combat (taint). See GetOrCreateSlot.
-    if InCombatLockdown() then EUI_Bags._poolShort = true; return nil end
-
-    local slotParent = ns.CreateFrame("Frame", nil, EUI_BagsReagent)
-    ns.SizeSlot(slotParent)
-    local btn = ns.CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
-    ns.PinItemButton(btn, EUI_BagsReagent)
-    btn:SetAllPoints(slotParent)
-    btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    btn:RegisterForDrag("LeftButton")
-
-    -- Methods only: writing properties onto Blizzard template sub-objects taints
-    if btn.NewItemTexture then btn.NewItemTexture:Hide(); btn.NewItemTexture:SetAlpha(0) end
-    if btn.BattlepayItemTexture then btn.BattlepayItemTexture:Hide(); btn.BattlepayItemTexture:SetAlpha(0) end
-    if btn.flash then btn.flash:Hide(); btn.flash:SetAlpha(0) end
-    if btn.newitemglowAnim then btn.newitemglowAnim:Stop() end
-
-    ns.SizeSlot(btn)
-    if btn.icon then
-        local z = W:Cfg("bagItemIconZoom") or 0.08
-        btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
-        btn.icon:ClearAllPoints()
-        btn.icon:SetAllPoints(btn)
-    end
-
-    local ht = btn:GetHighlightTexture()
-    if ht then ht:ClearAllPoints(); ht:SetAllPoints(btn) end
-    local pt = btn:GetPushedTexture()
-    if pt then
-        pt:SetAtlas(nil)
-        pt:SetTexture("Interface\\AddOns\\EllesmereUIBags\\Media\\highlight-3.png")
-        pt:SetTexCoord(0, 1, 0, 1)
-        pt:ClearAllPoints(); pt:SetAllPoints(btn)
-        pt:SetVertexColor(0.973, 0.839, 0.604, 1)
-    end
-
-    if btn.NormalTexture then btn.NormalTexture:SetAlpha(0) end
-    if btn.IconBorder then btn.IconBorder:SetAlpha(0) end
-
-    if btn.icon and btn.IconMask then
-        btn.icon:RemoveMaskTexture(btn.IconMask)
-        btn.IconMask:Hide()
-        btn.IconMask:SetTexture(nil)
-        btn.IconMask:ClearAllPoints()
-        btn.IconMask:SetSize(0.001, 0.001)
-    end
-    ns.UnmaskItemButton(btn)
-
-    if btn.Cooldown then
-        local cdText = btn.Cooldown:GetRegions()
-        if cdText and cdText.SetFont then
-            EllesmereUI.ApplyIconTextFont(cdText, GetFont(), 11, "bags")
-        end
-    end
-
-    CreateInsetBorder(btn, true)
-    SetInsetBorderColor(btn, 0.25, 0.25, 0.25, 1)
-
-    -- Text overlay: above the cooldown swipe, so counts and item levels stay visible
-    local textOverlay = ns.CreateFrame("Frame", nil, btn)
-    textOverlay:SetAllPoints()
-    textOverlay:SetFrameLevel(btn:GetFrameLevel() + 3)
-    btn._textOverlay = textOverlay
-
-    local countFS = btn.Count
-    if countFS then
-        countFS:SetParent(textOverlay)
-        EllesmereUI.ApplyIconTextFont(countFS, GetFont(), W:Cfg("bagCountFontSize") or 11, "bags")
-        countFS:ClearAllPoints()
-        countFS:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
-    end
-
-    if not btn.ItemLevelText then
-        btn.ItemLevelText = textOverlay:CreateFontString(nil, "OVERLAY", nil, 7)
-        btn.ItemLevelText:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
-        btn.ItemLevelText:SetTextColor(1, 1, 1, 1)
-    end
-    local fontSize = W:Cfg("itemlevelFontSize") or 12
-    btn.ItemLevelText:SetFont(STANDARD_TEXT_FONT, fontSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
-    btn.ItemLevelText:SetText("")
-
-    btn:HookScript("PostClick", ns.WinScript(function(self)
-        EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(5), EUI_BagsReagent)
-    end))
-
-    reagentSlots[idx] = btn
-    return btn
-end
-
--- Builds the secure item-button pools up to the current bag sizes (main pool = bags 0-5,
--- reagent pool = bag 5), creating only the slots that do not exist yet and hiding only
--- those. Stops at the first slot the combat guard refuses, or once msBudget (ms, optional)
--- is spent; either way EUI_Bags._poolShort stays set so combat end tops the pool up.
--- Returns true when both pools are complete. Callers: the loading-screen pass on a
--- /reload in combat, StartAddon, and PLAYER_REGEN_ENABLED.
+-- Tops the slot pool up within msBudget ms; true once complete
 function EUI_Bags:WarmSlotPool(msBudget)
     if not W.source:Live() then return true end
     local t0 = msBudget and debugprofilestop()
@@ -331,17 +233,6 @@ function EUI_Bags:WarmSlotPool(msBudget)
                     EUI_Bags._poolShort = true
                     return false
                 end
-            end
-        end
-    end
-    for i = 1, (C_Container.GetContainerNumSlots(5) or 0) do
-        if not reagentSlots[i] then
-            local b = GetOrCreateReagentSlot(i)
-            if not b then EUI_Bags._poolShort = true; return false end
-            b:GetParent():Hide()
-            if t0 and debugprofilestop() - t0 > msBudget then
-                EUI_Bags._poolShort = true
-                return false
             end
         end
     end
@@ -428,10 +319,6 @@ local function RefreshTextSizes()
         if btn.BindTypeText then btn.BindTypeText:SetFont(fontPath, bindTypeSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
         if btn.SetNameText then btn.SetNameText:SetFont(fontPath, W:Cfg("bagSetNameFontSize") or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
     end
-    for _, btn in pairs(reagentSlots) do
-        if btn.Count then EllesmereUI.ApplyIconTextFont(btn.Count, fontPath, countSize, "bags") end
-        if btn.ItemLevelText then btn.ItemLevelText:SetFont(STANDARD_TEXT_FONT, ilvlSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-    end
 end
 EUI_Bags.RefreshTextSizes = RefreshTextSizes
 
@@ -441,9 +328,6 @@ EUI_Bags.RefreshTextSizes = RefreshTextSizes
 local function RefreshIconZoom()
     local z = W:Cfg("bagItemIconZoom") or 0.08
     for _, btn in pairs(itemSlots) do
-        if btn.icon then btn.icon:SetTexCoord(z, 1 - z, z, 1 - z) end
-    end
-    for _, btn in pairs(reagentSlots) do
         if btn.icon then btn.icon:SetTexCoord(z, 1 - z, z, 1 - z) end
     end
     for _, btn in pairs(bagSlots) do
@@ -685,7 +569,6 @@ do
             ns.Hold.Release("bank")
         end
         if EUI_Bags:IsVisible() then ns.Hold.events.bags = true; EUI_Bags:RefreshInventory() end
-        if BP().detachReagentBag and EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
         if bank and bank:IsVisible() then ns.Hold.events.bank = true end
         ns.RefreshOpenBank()
     end
@@ -785,7 +668,7 @@ end
 --  Third-party item overlay icons (opt-in extension point for compatibility bridges with addons like CanIMogIt)
 -------------------------------------------------------------------------------
 -- Public API (other addons call it): updateFn(btn, data) runs for every
--- painted slot in the bags, the reagent bag and the bank, grid slots and List
+-- painted slot in the bags and the bank, grid slots and List
 -- view rows alike. btn is our secure container item button: keep state off it
 -- (parent frames to btn._textOverlay, which covers the item icon, and track
 -- them in your own table), never touch it from a click handler.
@@ -813,5 +696,4 @@ function EUI_Bags.RunItemOverlays(btn, data)
 end
 
 I._itemDragFrame, I.GetOrCreateBagSlot = _itemDragFrame, GetOrCreateBagSlot
-I.GetOrCreateReagentSlot = GetOrCreateReagentSlot
 I.broken = false

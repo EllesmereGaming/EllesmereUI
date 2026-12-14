@@ -935,7 +935,6 @@ local function CreateHeader()
     close:SetScript("OnClick", ns.WinScript(function()
         if W.key ~= "bags" then EUI_Bags:Hide(); return end
         EUI_Bags:Hide()
-        EUI_BagsReagent:Hide()
         if not EllesmereUIDB then EllesmereUIDB = {} end
         EllesmereUIDB.bagsVisible = false
         -- Controller cursor: keep Blizzard's hidden bag frames closed too.

@@ -34,6 +34,8 @@ local function BagsCtx()
             if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
         end,
         profile = function() return db.profile end,
+        state = function(name) return BagsNS.Windows.bags:State(name) end,
+        setState = function(name, v) BagsNS.Windows.bags:SetState(name, v) end,
     }
 end
 
@@ -48,12 +50,16 @@ local function BankCtx()
         set = function(k, v) BagsNS.BankPageSet(k, v) end,
         refresh = RefreshBank,
         profile = function() return bankProfile end,
+        state = function(name) return BagsNS.Windows.bank:State(name) end,
+        setState = function(name, v) BagsNS.Windows.bank:SetState(name, v) end,
     }
 end
 
 local SECTION_LABEL, SECTION_OF_HEADER = {}, {}
-for _, s in ipairs(BagsNS.SYNC_SECTIONS) do SECTION_LABEL[s.key] = s.label end
-for key, name in pairs(Sections.HEADERS) do SECTION_OF_HEADER[name] = key end
+for _, s in ipairs(BagsNS.SYNC_SECTIONS) do
+    SECTION_LABEL[s.key] = s.label
+    SECTION_OF_HEADER[s.label:upper()] = s.key
+end
 
 local bankOverlays = {}
 
@@ -230,57 +236,23 @@ local function BuildBankPage(parent, yOffset)
     for _, s in ipairs(BagsNS.SYNC_SECTIONS) do
         local startY = y
         local topY
-        y, topY = Sections.Build(s.key, parent, y, ctx)
+        y, topY = Sections.Build(s, parent, y, ctx)
         if y ~= startY then SyncOverlay(parent, s.key, topY, y) end
     end
 
     _, h = W:SectionHeader(parent, "SIDEBAR", y); y = y - h
 
+    -- legacy until migration: the hide works only with the retired Category Sidebar on, so on sets both
     _, h = W:DualRow(parent, y,
-        { type="toggle", text="Category Sidebar",
-          tooltip="Lists categories like the bags sidebar, covering your bank and warband together.",
-          getValue=function() return db.profile.bankCategorySidebar == true end,
-          setValue=function(v)
-              db.profile.bankCategorySidebar = v and true or false
-              RefreshBank()
-              EllesmereUI:RefreshPage()
-          end },
         { type="toggle", text="Hide Bank Tabs in Sidebar",
           tooltip="Tabs can only be renamed or filtered by right-clicking their sidebar entry.",
-          disabled = function() return db.profile.bankCategorySidebar ~= true end,
-          disabledTooltip = "Turn on Category Sidebar first, or the sidebar would have nothing left to navigate with.",
-          getValue=function() return db.profile.bankHideTabsInSidebar == true end,
+          getValue=function()
+              return db.profile.bankHideTabsInSidebar == true and db.profile.bankCategorySidebar == true
+          end,
           setValue=function(v)
               db.profile.bankHideTabsInSidebar = v and true or false
+              if v then db.profile.bankCategorySidebar = true end
               RefreshBank()
-          end }
-    ); y = y - h
-
-    _, h = W:DualRow(parent, y,
-        { type="toggle", text="Hide Empty Slots When Grouped",
-          tooltip="Turn off to keep free slots visible for depositing.",
-          disabled = function() return BagsNS.BankGet("bagDisplayMode") == "list" end,
-          disabledTooltip = "The List View never shows empty slots.",
-          rawTooltip = true,
-          getValue=function() return db.profile.bankHideEmptyWhenNested == true end,
-          setValue=function(v)
-              db.profile.bankHideEmptyWhenNested = v and true or false
-              RefreshBank()
-          end },
-        EllesmereUI.BlankRowCfg()
-    ); y = y - h
-
-    _, h = W:SectionHeader(parent, "DEFAULT BANK VIEW", y); y = y - h
-
-    _, h = W:DualRow(parent, y,
-        { type="dropdown", text="Default Bank View",
-          values = { all="All Items", tabs="All Bank Tabs" },
-          order  = { "all", "tabs" },
-          getValue=function() return BagsNS.BankDefaultViewGet() end,
-          setValue=function(v)
-              BagsNS.BankDefaultViewSet(v)
-              RefreshBank()
-              EllesmereUI:RefreshPage()
           end },
         EllesmereUI.BlankRowCfg()
     ); y = y - h
@@ -358,7 +330,7 @@ initFrame:SetScript("OnEvent", function(self)
             local h, _
             local ctx = BagsCtx()
             for _, s in ipairs(BagsNS.SYNC_SECTIONS) do
-                y = Sections.Build(s.key, parent, y, ctx)
+                y = Sections.Build(s, parent, y, ctx)
             end
             _, h = W:Spacer(parent, y, 20); y = y - h
             return math.abs(y)
@@ -375,6 +347,7 @@ initFrame:SetScript("OnEvent", function(self)
                 if bdb._profileDefaults then
                     EllesmereUI.Lite.DeepMergeDefaults(p, bdb._profileDefaults)
                 end
+                EllesmereUI._BagsSeedNewProfile(p)
             end
             if _G.EUI_Bags and _G.EUI_Bags.ApplyWindowLayering then
                 _G.EUI_Bags:ApplyWindowLayering()

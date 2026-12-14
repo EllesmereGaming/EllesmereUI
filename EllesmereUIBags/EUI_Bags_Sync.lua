@@ -7,44 +7,39 @@ local pairs, ipairs, next, type = pairs, ipairs, next, type
 local function BP() return ns._bagsInternals.BP() end
 
 ns.SYNC_SECTIONS = {
-    { key = "layout", label = "Layout" },
-    { key = "categories", label = "Categories and Grouping" },
-    { key = "grid", label = "Display (Grid / Compact)" },
-    { key = "list", label = "Display (List)" },
-    { key = "extras", label = "Extras" },
-}
-
-local SECTION_KEYS = {
-    layout = {
+    { key = "views", label = "Views", keys = {
+        "bagShowPinnedItems", "bagPinnedInOneBag", "bagHidePinnedInCategories", "bagDimPinnedInOneBag",
+    } },
+    { key = "layout", label = "Layout", keys = {
         "bagDisplayMode", "bagScale", "bagSlotSize", "bagSlotSpacing", "bagAutoSize",
         "bagAutoSizeShrink", "bagAutoSizeMaxPct", "bagBgColor", "bagBgGradientColor",
         "bagBgGradientEnabled", "bagBgGradientDir", "bagBgOpacity", "bagSlotBgColor", "bagAnchorCorner",
-    },
-    categories = {
-        "bagShowPinnedItems", "bagPinnedInOneBag", "bagHidePinnedInCategories", "bagDimPinnedInOneBag",
+    } },
+    { key = "categories", label = "Categories and Grouping", keys = {
         "bagHideEmptyCategories", "bagHideEmptyInSidebar", "bagHideAddCategory", "bagSetSectionsSeparate",
-        "bagCatTitleSize", "bagHideSidebarIconsCollapsed", "bagNestByExpansion", "bagHoldLayout",
-    },
-    grid = {
+        "bagHideSidebarIconsCollapsed", "bagNestByExpansion", "bagHoldLayout",
+    } },
+    { key = "grid", label = "Display (Grid / Compact)", keys = {
         "showItemlevelInBags", "itemlevelUseCustomColor", "itemlevelCustomColor", "itemlevelFontSize",
         "bagShowTrackRank", "bagDisplayBindType", "bagBindTypeFontSize", "bagCountFontSize",
         "bagShowSetGearName", "bagSetNameFontSize",
-    },
-    list = {
+    } },
+    { key = "list", label = "Display (List)", keys = {
         "bagListGapL", "bagListGapR", "bagListRowHeight", "bagListFontSize", "bagListRoundIcons",
         "bagListSectionValue", "bagListHideStripes", "bagListSplitArmor", "bagListSplitWeapons",
         "bagListSplitProfessions",
-    },
-    extras = {
+    } },
+    { key = "extras", label = "Extras", keys = {
         "bagMergeDuplicates", "bagArmoryGroupBySlot", "bagCompactArmorySlotGroups", "bagQualityBorder",
         "bagDesaturateJunkItems", "bagShowJunkCoin", "bagShowBagsIcon", "bagShowBankIcon",
         "bagShowSortIcon", "bagShowKeyringIcon", "bagItemIconZoom", "bagSlotCountFormat", "bagSlotCountInFooter",
-    },
+    } },
 }
 
-local SYNC_KEY_SECTION = {}
-for section, keys in pairs(SECTION_KEYS) do
-    for _, key in ipairs(keys) do SYNC_KEY_SECTION[key] = section end
+local SECTION_KEYS, SYNC_KEY_SECTION = {}, {}
+for _, s in ipairs(ns.SYNC_SECTIONS) do
+    SECTION_KEYS[s.key] = s.keys
+    for _, key in ipairs(s.keys) do SYNC_KEY_SECTION[key] = s.key end
 end
 
 -- Hide Empty Categories' Hide in Sidebar as it applies to win (win nil: the bags' profile)
@@ -68,7 +63,9 @@ ns.BAGS_ONLY_KEYS = KeySet({
     "bagGoldCoins", "bagStackSplitter",
     "bagOpenWithCharacter", "bagAutoOpenWindows", "bagAutoCloseWindows",
 })
-ns.SHARED_KEYS = KeySet({ "bagShowJunkIcon", "bagSplitSetGearBySet", "bagShowProtectIcon", "bagSortToBottom" })
+ns.SHARED_KEYS = KeySet({
+    "bagShowJunkIcon", "bagSplitSetGearBySet", "bagShowProtectIcon", "bagSortToBottom", "bagCatTitleSize",
+})
 ns.BANK_ONLY_KEYS = KeySet({
     "bankCategorySidebar", "bankHideTabsInSidebar", "bankHideEmptyWhenNested",
     "bagOfflineBank",
@@ -164,9 +161,7 @@ function ns.SetBankSynced(section, on)
     if p.bankSyncSections then p.bankSyncSections[section] = nil end
     local o = p.bankOverrides
     if not o then return end
-    for key in pairs(SYNC_KEY_SECTION) do
-        if SYNC_KEY_SECTION[key] == section then o[key] = nil end
-    end
+    for _, key in ipairs(SECTION_KEYS[section] or {}) do o[key] = nil end
 end
 
 function ns.BankOverridesInSection(section)

@@ -9,14 +9,6 @@ local BagsNS = EllesmereUI._ModuleNS["EllesmereUIBags"]
 local Sections = {}
 EllesmereUI._BagsSections = Sections
 
-Sections.HEADERS = {
-    layout = "LAYOUT",
-    categories = "CATEGORIES",
-    grid = "DISPLAY (GRID / COMPACT)",
-    list = "DISPLAY (LIST)",
-    extras = "EXTRAS",
-}
-
 local function ResetAndRefreshBagLayout()
     local bags = _G.EUI_Bags
     if not bags then return end
@@ -80,14 +72,184 @@ end
 local B = {}
 
 -------------------------------------------------------------------------------
---  LAYOUT
+--  VIEWS
 -------------------------------------------------------------------------------
-function B.layout(parent, y, ctx)
+function B.views(parent, y, ctx, header)
     local W = EllesmereUI.Widgets
     local G, S = ctx.get, ctx.set
     local bank = ctx.win == "bank"
     local h, _
-    _, h = W:SectionHeader(parent, Sections.HEADERS.layout, y); y = y - h
+    _, h = W:SectionHeader(parent, header, y); y = y - h
+
+    -- per window: above the bank's Synced with Bags overlay
+    if bank then
+        _, h = W:DualRow(parent, y,
+            { type="dropdown", text="Default Bank View",
+              values = { all="All Items", tabs="All Bank Tabs" },
+              order  = { "all", "tabs" },
+              getValue=function() return BagsNS.BankDefaultViewGet() end,
+              setValue=function(v)
+                  BagsNS.BankDefaultViewSet(v)
+                  BagsNS.RefreshOpenBank()
+                  -- Keep Layout greys by it on both pages
+                  EllesmereUI:InvalidateModulePageCache("EllesmereUIBags")
+                  EllesmereUI:RefreshPage(true)
+              end },
+            EllesmereUI.BlankRowCfg()); y = y - h
+    end
+    local top = y
+
+    local cells = {}
+    local function Add(cfg, only, post) cells[#cells + 1] = Cell(cfg, only, post) end
+    Add({ type="dropdown", text="Default Selected Bag",
+      values = { all="All Items", multibag="All Bags" },
+      order  = { "all", "multibag" },
+      getValue=function()
+          return G("bagDefaultBagType") == "multibag" and "multibag" or "all" -- legacy until migration: "onebag" reads as All Items
+      end,
+      setValue=function(v)
+          S("bagDefaultBagType", v)
+          if _G.EUI_Bags and _G.EUI_Bags:IsVisible() and _G.EUI_Bags.RefreshInventory then
+              _G.EUI_Bags:RefreshInventory()
+          end
+          EllesmereUI:RefreshPage()
+      end }, "bags")
+    cells[#cells + 1] = BLANK
+
+    -- Show Pinned Items | Show Recent Items (each with inline cog)
+    local pinRows = {
+        { type="toggle", label=bank and "Show in All Bank Tabs" or "Show in All Bags",
+          get=function() return G("bagPinnedInOneBag") ~= false end,
+          set=function(v)
+              S("bagPinnedInOneBag", v)
+              ctx.refresh()
+          end },
+        { type="toggle", label="Hide Items in Their Categories",
+          tooltip="Pinned items also leave Recent Items.",
+          get=function() return G("bagHidePinnedInCategories") == true end,
+          set=function(v)
+              S("bagHidePinnedInCategories", v)
+              ctx.refresh()
+          end },
+        { type="toggle", label=bank and "Dim Items in All Bank Tabs" or "Dim Items in All Bags",
+          disabled=function() return G("bagPinnedInOneBag") == false end,
+          disabledTooltip=bank and "Show in All Bank Tabs" or "Show in All Bags",
+          get=function() return G("bagDimPinnedInOneBag") == true end,
+          set=function(v)
+              S("bagDimPinnedInOneBag", v)
+              ctx.refresh()
+          end },
+    }
+    -- Account-wide, on unless turned off: only the off state is stored.
+    if not bank then
+        pinRows[#pinRows + 1] = { type="toggle", label="Pins per Character",
+          tooltip="Each character keeps its own pinned items.",
+          get=function() return not (EllesmereUIDB and EllesmereUIDB.bagPinsPerCharacter == false) end,
+          set=function(v)
+              if not EllesmereUIDB then return end
+              if v then
+                  EllesmereUIDB.bagPinsPerCharacter = nil
+              else
+                  EllesmereUIDB.bagPinsPerCharacter = false
+              end
+              ctx.refresh()
+          end }
+    end
+    Add({ type="toggle", text="Show Pinned Items",
+      getValue=function() return G("bagShowPinnedItems") ~= false end,
+      setValue=function(v)
+          S("bagShowPinnedItems", v)
+          ctx.refresh()
+          EllesmereUI:RefreshPage()
+      end }, nil, function(rgn)
+        EllesmereUI.BuildInlineCog(rgn, {
+            chain = false,
+            disabled = function() return G("bagShowPinnedItems") == false end,
+            disabledTooltip = "Show Pinned Items",
+            title = "Pinned Items Options",
+            rows = pinRows,
+        })
+    end)
+    Add({ type="toggle", text="Show Recent Items",
+      getValue=function() return G("bagShowRecentItems") ~= false end,
+      setValue=function(v)
+          S("bagShowRecentItems", v)
+          ctx.refresh()
+          EllesmereUI:RefreshPage()
+      end }, "bags", function(rgn)
+        EllesmereUI.BuildInlineCog(rgn, {
+            chain = false,
+            disabled = function() return G("bagShowRecentItems") == false end,
+            disabledTooltip = "Show Recent Items",
+            title = "Recent Items Options",
+            rows = {
+                { type="toggle", label="Show in All Bags",
+                  get=function() return G("bagRecentInOneBag") == true end,
+                  set=function(v)
+                      S("bagRecentInOneBag", v)
+                      ctx.refresh()
+                  end },
+                { type="toggle", label="Show Clear Button",
+                  get=function() return G("bagShowRecentClear") == true end,
+                  set=function(v)
+                      S("bagShowRecentClear", v)
+                      ctx.refresh()
+                  end },
+                { type="toggle", label="New Items Only",
+                  tooltip="Skips items you already carried, except gear, mail and trades.",
+                  get=function() return G("bagRecentNewOnly") == true end,
+                  set=function(v)
+                      S("bagRecentNewOnly", v)
+                      if v and _G.EUI_Bags and _G.EUI_Bags.SeedRecentCopies then _G.EUI_Bags.SeedRecentCopies() end
+                      ctx.refresh()
+                  end },
+                { type="toggle", label="Show Picked-Up Amount",
+                  tooltip="Shows one entry per item with the amount picked up.",
+                  get=function() return G("bagRecentShowGained") == true end,
+                  set=function(v)
+                      S("bagRecentShowGained", v)
+                      -- Sums stop while off: drop them, so a later switch-on starts clean
+                      if not v and _G.EUI_Bags and _G.EUI_Bags._recentGained then wipe(_G.EUI_Bags._recentGained) end
+                      if v and _G.EUI_Bags and _G.EUI_Bags.SeedRecentCopies then _G.EUI_Bags.SeedRecentCopies() end
+                      ctx.refresh()
+                  end },
+            },
+        })
+    end)
+    return Flow(parent, y, ctx, cells), top
+end
+
+-------------------------------------------------------------------------------
+--  LAYOUT
+-------------------------------------------------------------------------------
+function B.layout(parent, y, ctx, header)
+    local W = EllesmereUI.Widgets
+    local G, S = ctx.get, ctx.set
+    local bank = ctx.win == "bank"
+    local h, _
+    _, h = W:SectionHeader(parent, header, y); y = y - h
+
+    -- per window and never synced: above the bank's Synced with Bags overlay
+    local lockCfg = { type="toggle", text="Lock Window Position",
+        tooltip="Stops moving and resizing the window, like the lock in its corner.",
+        getValue=function() return ctx.state("locked") == true end,
+        setValue=function(v)
+            ctx.setState("locked", v and true or false)
+            ctx.refresh()
+        end }
+    -- Unset reads the retired Allow Windows Over Bags (BagFrameStrata)
+    local strataCfg = not bank and { type="dropdown", text="Frame Strata",
+        tooltip="Higher strata draw above other windows.",
+        values = EllesmereUI.FRAME_STRATA_LABELS,
+        order = EllesmereUI.FRAME_STRATA_ORDER_BASE,
+        getValue=function() return BagsNS.BagFrameStrata() end,
+        setValue=function(v)
+            S("bagFrameStrata", v)
+            if _G.EUI_Bags and _G.EUI_Bags.ApplyWindowLayering then
+                _G.EUI_Bags:ApplyWindowLayering()
+            end
+        end } or EllesmereUI.BlankRowCfg()
+    _, h = W:DualRow(parent, y, lockCfg, strataCfg); y = y - h
     local top = y
 
     local isList = DisplayValue(ctx) == "list"
@@ -120,19 +282,6 @@ function B.layout(parent, y, ctx)
                   reload      = true,
               })
           end }),
-        Cell({ type="dropdown", text="Default Selected Bag",
-          values = { all="All Items", multibag="All Bags" },
-          order  = { "all", "multibag" },
-          getValue=function()
-              return G("bagDefaultBagType") == "multibag" and "multibag" or "all" -- legacy until migration: "onebag" reads as All Items
-          end,
-          setValue=function(v)
-              S("bagDefaultBagType", v)
-              if _G.EUI_Bags and _G.EUI_Bags:IsVisible() and _G.EUI_Bags.RefreshInventory then
-                  _G.EUI_Bags:RefreshInventory()
-              end
-              EllesmereUI:RefreshPage()
-          end }, "bags"),
         Cell({ type="slider", text="Window Scale", min=50, max=150, step=5,
           getValue=function() return math.floor((G("bagScale") or 1) * 100 + 0.5) end,
           setValue=function(v)
@@ -154,18 +303,6 @@ function B.layout(parent, y, ctx)
                 },
             })
         end),
-        -- Unset reads the retired Allow Windows Over Bags (BagFrameStrata)
-        Cell({ type="dropdown", text="Frame Strata",
-          tooltip="Higher strata draw above other windows.",
-          values = EllesmereUI.FRAME_STRATA_LABELS,
-          order = EllesmereUI.FRAME_STRATA_ORDER_BASE,
-          getValue=function() return BagsNS.BagFrameStrata() end,
-          setValue=function(v)
-              S("bagFrameStrata", v)
-              if _G.EUI_Bags and _G.EUI_Bags.ApplyWindowLayering then
-                  _G.EUI_Bags:ApplyWindowLayering()
-              end
-          end }, "bags"),
         Cell({ type="slider", text="Slot Size", min=24, max=56, step=1,
           disabled=NoSlotGrid, disabledTooltip=NO_SLOT_GRID,
           getValue=function() return G("bagSlotSize") or 34 end,
@@ -183,7 +320,7 @@ function B.layout(parent, y, ctx)
     }
     -- The List display has no Auto-Size to Fit (its rows take the grip-set width)
     if not isList then
-        local closeText = bank and "Resets when you close the bank." or "Resets when you close the bags."
+        local closeText = "Resets when you close the window."
         cells[#cells + 1] = Cell({ type="toggle", text="Auto-Size to Fit",
           -- WoW Forever and the Compact display fit the content, with no normal-size floor
           tooltip=(EllesmereUI.IS_FOREVER or G("bagDisplayMode") == "compact")
@@ -337,13 +474,13 @@ local function VisibleCategoryItems()
     return items
 end
 
-function B.categories(parent, y, ctx)
+function B.categories(parent, y, ctx, header)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local G, S = ctx.get, ctx.set
     local bank = ctx.win == "bank"
     local h, _
-    _, h = W:SectionHeader(parent, Sections.HEADERS.categories, y); y = y - h
+    _, h = W:SectionHeader(parent, header, y); y = y - h
 
     -- per window, never synced: above the bank's Synced with Bags overlay
     local visRow
@@ -371,110 +508,9 @@ function B.categories(parent, y, ctx)
     local cells = {}
     local function Add(cfg, only, post) cells[#cells + 1] = Cell(cfg, only, post) end
 
-    -- Show Pinned Items | Show Recent Items (each with inline cog for All Bags)
-    local pinRows = {
-        { type="toggle", label="Show in All Bags",
-          get=function() return G("bagPinnedInOneBag") ~= false end,
-          set=function(v)
-              S("bagPinnedInOneBag", v)
-              ctx.refresh()
-          end },
-        { type="toggle", label="Hide Items in Their Categories",
-          tooltip="Pinned items also leave Recent Items.",
-          get=function() return G("bagHidePinnedInCategories") == true end,
-          set=function(v)
-              S("bagHidePinnedInCategories", v)
-              ctx.refresh()
-          end },
-        { type="toggle", label="Dim Items in All Bags",
-          disabled=function() return G("bagPinnedInOneBag") == false end,
-          disabledTooltip="Show in All Bags",
-          get=function() return G("bagDimPinnedInOneBag") == true end,
-          set=function(v)
-              S("bagDimPinnedInOneBag", v)
-              ctx.refresh()
-          end },
-    }
-    -- Account-wide, on unless turned off: only the off state is stored.
-    if not bank then
-        pinRows[#pinRows + 1] = { type="toggle", label="Pins per Character",
-          tooltip="Each character keeps its own pinned items.",
-          get=function() return not (EllesmereUIDB and EllesmereUIDB.bagPinsPerCharacter == false) end,
-          set=function(v)
-              if not EllesmereUIDB then return end
-              if v then
-                  EllesmereUIDB.bagPinsPerCharacter = nil
-              else
-                  EllesmereUIDB.bagPinsPerCharacter = false
-              end
-              ctx.refresh()
-          end }
-    end
-    Add({ type="toggle", text="Show Pinned Items",
-      getValue=function() return G("bagShowPinnedItems") ~= false end,
-      setValue=function(v)
-          S("bagShowPinnedItems", v)
-          ctx.refresh()
-          EllesmereUI:RefreshPage()
-      end }, nil, function(rgn)
-        EllesmereUI.BuildInlineCog(rgn, {
-            chain = false,
-            disabled = function() return G("bagShowPinnedItems") == false end,
-            disabledTooltip = "Show Pinned Items",
-            title = "Pinned Items Options",
-            rows = pinRows,
-        })
-    end)
-    Add({ type="toggle", text="Show Recent Items",
-      getValue=function() return G("bagShowRecentItems") ~= false end,
-      setValue=function(v)
-          S("bagShowRecentItems", v)
-          ctx.refresh()
-          EllesmereUI:RefreshPage()
-      end }, "bags", function(rgn)
-        EllesmereUI.BuildInlineCog(rgn, {
-            chain = false,
-            disabled = function() return G("bagShowRecentItems") == false end,
-            disabledTooltip = "Show Recent Items",
-            title = "Recent Items Options",
-            rows = {
-                { type="toggle", label="Show in All Bags",
-                  get=function() return G("bagRecentInOneBag") == true end,
-                  set=function(v)
-                      S("bagRecentInOneBag", v)
-                      ctx.refresh()
-                  end },
-                { type="toggle", label="Show Clear Button",
-                  get=function() return G("bagShowRecentClear") == true end,
-                  set=function(v)
-                      S("bagShowRecentClear", v)
-                      ctx.refresh()
-                  end },
-                { type="toggle", label="New Items Only",
-                  tooltip="Skips items you already carried, except gear, mail and trades.",
-                  get=function() return G("bagRecentNewOnly") == true end,
-                  set=function(v)
-                      S("bagRecentNewOnly", v)
-                      if v and _G.EUI_Bags and _G.EUI_Bags.SeedRecentCopies then _G.EUI_Bags.SeedRecentCopies() end
-                      ctx.refresh()
-                  end },
-                { type="toggle", label="Show Picked-Up Amount",
-                  tooltip="Shows one entry per item with the amount picked up.",
-                  get=function() return G("bagRecentShowGained") == true end,
-                  set=function(v)
-                      S("bagRecentShowGained", v)
-                      -- Sums stop while off: drop them, so a later switch-on starts clean
-                      if not v and _G.EUI_Bags and _G.EUI_Bags._recentGained then wipe(_G.EUI_Bags._recentGained) end
-                      if v and _G.EUI_Bags and _G.EUI_Bags.SeedRecentCopies then _G.EUI_Bags.SeedRecentCopies() end
-                      ctx.refresh()
-                  end },
-            },
-        })
-    end)
-
     -- Hide Empty Categories (+ inline cog: Hide in Sidebar)
     Add({ type="toggle", text="Hide Empty Categories",
-      tooltip="Hides category sections with no items in the item grid.",
+      tooltip="Hides category sections with no items in the item grid, except Pinned Items and categories you created.",
       getValue=function() return G("bagHideEmptyCategories") ~= false end,
       setValue=function(v)
           S("bagHideEmptyCategories", v)
@@ -499,9 +535,6 @@ function B.categories(parent, y, ctx)
             },
         })
     end)
-    cells[#cells + 1] = BLANK
-
-    -- Hide 'Add Category' Tab | Split Set Gear by Set (+ inline cog: set sections)
     Add({ type="toggle", text="Hide 'Add Category' Tab",
       getValue=function() return G("bagHideAddCategory") or false end,
       setValue=function(v)
@@ -523,48 +556,34 @@ function B.categories(parent, y, ctx)
           ctx.refresh()
           EllesmereUI:RefreshPage()  -- the Set Sections cog follows it
       end }, "bags", function(rgn)
-        -- each set as its own section, per window
         EllesmereUI.BuildInlineCog(rgn, {
             chain = false,
             disabled = function() return G("bagSplitSetGearBySet") ~= true end,
             disabledTooltip = "Split Set Gear by Set",
             title = "Set Sections",
             rows = {
-                { type="toggle", label="Separate Sets in Bags",
+                { type="toggle", label="Separate Sets",
+                  tooltip="Off nests the sets under Item Set Gear.",
                   get=function() return G("bagSetSectionsSeparate") == true end,
                   set=function(v)
                       S("bagSetSectionsSeparate", v and true or false)
                       ctx.refresh()
-                  end },
-                -- On by default (today's bank); off nests the sets under Item Set Gear
-                { type="toggle", label=EllesmereUI.IS_FOREVER and "Separate Sets in Bank" or "Separate Sets in Bank & Warbank",
-                  get=function() return BagsNS.BankGet("bagSetSectionsSeparate") ~= false end,
-                  set=function(v)
-                      BagsNS.BankPageSet("bagSetSectionsSeparate", v and true or false)
                       BagsNS.RefreshOpenBank()
                   end },
             },
         })
     end)
-    Add({ type="toggle", text=EllesmereUI.IS_FOREVER and "Separate Sets in Bank" or "Separate Sets in Bank & Warbank",
+    Add({ type="toggle", text="Separate Sets",
       tooltip="Off nests the sets under Item Set Gear.",
       disabled=function() return G("bagSplitSetGearBySet") ~= true end,
       disabledTooltip="Split Set Gear by Set",
-      getValue=function() return G("bagSetSectionsSeparate") ~= false end,
+      getValue=function() return G("bagSetSectionsSeparate") == true end,
       setValue=function(v)
           S("bagSetSectionsSeparate", v and true or false)
           ctx.refresh()
       end }, "bank")
-
-    -- Category Title Size (also on the Fonts page) | Hide Sidebar Icons When Collapsed
-    Add({ type="slider", text="Category Title Size", min=8, max=16, step=1,
-      getValue=function() return G("bagCatTitleSize") or 11 end,
-      setValue=function(v)
-          S("bagCatTitleSize", v)
-          ctx.refresh()
-      end })
     Add({ type="toggle", text="Hide Sidebar Icons When Collapsed",
-      tooltip="Expand the collapsed sidebar from the Inventory title.",
+      tooltip="Expand the collapsed sidebar from the window title.",
       getValue=function() return G("bagHideSidebarIconsCollapsed") == true end,
       setValue=function(v)
           S("bagHideSidebarIconsCollapsed", v and true or false)
@@ -622,18 +641,24 @@ function B.categories(parent, y, ctx)
     -- Nest by Expansion | Keep Layout While Taking Items Out (the List display
     -- keeps no category places to hold)
     if DisplayValue(ctx) ~= "list" then
+        -- Keep Layout holds All Items: greyed unless a window it drives opens there
+        local function NoAllItems()
+            if bank then return BagsNS.BankDefaultViewGet() ~= "all" end
+            if G("bagDefaultBagType") ~= "multibag" then return false end
+            return not (BagsNS.IsBankSynced("categories") and BagsNS.BankDefaultViewGet() == "all")
+        end
         Add({ type="toggle", text="Nest by Expansion",
-          tooltip=bank and "Only in the All Items bank views." or "Only in the All Items bag view.",
+          tooltip="Only in the All Items view.",
           getValue=function() return G("bagNestByExpansion") == true end,
           setValue=function(v)
               S("bagNestByExpansion", v and true or false)
               ctx.refresh()
-              -- Keep Layout greys by it
-              if bank then EllesmereUI:RefreshPage() end
           end })
         Add({ type="toggle", text="Keep Layout While Taking Items Out",
-          tooltip=bank and "Freed slots stay empty until you close the bank, sort or change the view."
-              or "Freed slots stay empty until you close the bags, sort or change the view.",
+          tooltip="Freed slots stay empty until you close the window, sort or change the view.",
+          disabled=NoAllItems,
+          disabledTooltip=bank and "This option requires All Items as the Default Bank View"
+              or "This option requires All Items as the default view of the bags or the bank",
           getValue=function() return G("bagHoldLayout") == true end,
           setValue=function(v)
               S("bagHoldLayout", v and true or false)
@@ -646,12 +671,12 @@ end
 -------------------------------------------------------------------------------
 --  DISPLAY (GRID / COMPACT)
 -------------------------------------------------------------------------------
-function B.grid(parent, y, ctx)
+function B.grid(parent, y, ctx, header)
     if DisplayValue(ctx) == "list" then return y end
     local W = EllesmereUI.Widgets
     local G, S = ctx.get, ctx.set
     local h, _
-    _, h = W:SectionHeader(parent, Sections.HEADERS.grid, y); y = y - h
+    _, h = W:SectionHeader(parent, header, y); y = y - h
     local top = y
 
     -- Show Item Level: Never / Default Colors / Custom Colored (+ the Gear
@@ -804,13 +829,13 @@ end
 -------------------------------------------------------------------------------
 --  DISPLAY (LIST)
 -------------------------------------------------------------------------------
-function B.list(parent, y, ctx)
+function B.list(parent, y, ctx, header)
     if DisplayValue(ctx) ~= "list" then return y end
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local G, S = ctx.get, ctx.set
     local h, _
-    _, h = W:SectionHeader(parent, Sections.HEADERS.list, y); y = y - h
+    _, h = W:SectionHeader(parent, header, y); y = y - h
     local top = y
 
     local function RefreshBoth()
@@ -982,13 +1007,13 @@ local function CurrencyItems()
     return currencyItems
 end
 
-function B.extras(parent, y, ctx)
+function B.extras(parent, y, ctx, header)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local G, S = ctx.get, ctx.set
     local bank = ctx.win == "bank"
     local h, _
-    _, h = W:SectionHeader(parent, Sections.HEADERS.extras, y); y = y - h
+    _, h = W:SectionHeader(parent, header, y); y = y - h
     local top = y
     local isList = DisplayValue(ctx) == "list"
 
@@ -997,7 +1022,7 @@ function B.extras(parent, y, ctx)
 
     -- Merge Duplicate Items | Group Gear by Slot (+ inline cog: Compact Slot Groups)
     Add({ type="toggle", text="Merge Duplicate Items",
-      tooltip="Shows copies of an item as one icon. Never merges gear or All Bags slots.",
+      tooltip="Shows copies of an item as one icon. Never merges gear, or slots in All Bags or All Bank Tabs.",
       getValue=function() return G("bagMergeDuplicates") ~= false end,
       setValue=function(v)
           S("bagMergeDuplicates", v and true or false)
@@ -1067,7 +1092,6 @@ function B.extras(parent, y, ctx)
       setValue=function(v)
           S("bagQualityBorder", v and true or false)
           if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-          if _G.EUI_BagsReagent and _G.EUI_BagsReagent.RefreshInventory then _G.EUI_BagsReagent:RefreshInventory() end
           if _G.EUI_BagsWindow and _G.EUI_BagsWindow.RefreshBags then _G.EUI_BagsWindow:RefreshBags() end
           BagsNS.RefreshOpenBank()
       end })
@@ -1303,5 +1327,5 @@ end
 
 -- Returns the new y and the y below the section header (none when the window's display skips the section).
 function Sections.Build(section, parent, y, ctx)
-    return B[section](parent, y, ctx)
+    return B[section.key](parent, y, ctx, section.label:upper())
 end

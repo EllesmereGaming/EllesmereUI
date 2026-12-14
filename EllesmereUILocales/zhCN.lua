@@ -5319,7 +5319,6 @@ L["Icon Zoom only applies to the Spec and Blizzard icon styles."] = "图标缩�
 
 -- == 背包 (Bags) ============================================================
 --标题
-L["REAGENTS"] = "材料"
 
 --主要
 L[" Items"] = " 物品"

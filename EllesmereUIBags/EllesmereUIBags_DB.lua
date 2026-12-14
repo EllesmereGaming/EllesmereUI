@@ -23,14 +23,13 @@ local BAGS_DEFAULTS = {
         bagSlotCountInFooter  = false,
         itemlevelFontSize     = 12,
         showItemlevelInBags   = true,
-        showUpgradeIndicator  = true,
         bagShowTrackRank      = false,
         itemlevelUseCustomColor = false,
         bagHideEmptyCategories = true,
         bagCategorizeReagents = false,
         bagSplitSetGearBySet  = false,
         bagSetSectionsSeparate = false,  -- bags: each set its own section
-        bankSetSectionsSeparate = true,  -- bank: each set its own section (false = under Item Set Gear)
+        bankSetSectionsSeparate = true,  -- legacy bank twin of bagSetSectionsSeparate; a new profile saves false
         bagShowSetGearName    = false,
         bagSetNameFontSize    = 9,
         bagMergeDuplicates    = true,    -- every display
@@ -82,8 +81,6 @@ local BAGS_DEFAULTS = {
         -- bagFrameStrata has no default: unset reads the retired
         -- bagAllowWindowsOverBags (ns.BagFrameStrata)
         bagStackSplitter      = false,
-        detachReagentBag      = false,
-        enhancedBags          = true,
         bagDesaturateJunkItems = false,  -- Junk Item Visuals: grey items and Junk Marker junk, every display
         bagShowJunkCoin       = false,   -- Junk Item Visuals: the coin badge on junk (Grid and Compact)
         bagReagentBadge       = "none",  -- Reagent Bag Icon: badge style key on reagent bag items (Grid, Compact and List), see BAG_REAGENT_BADGES
@@ -117,6 +114,12 @@ local freshProfile = EllesmereUI.Lite.IsDBReady() and ProfileUnsaved()
 local db = EllesmereUI.Lite.NewDB("EllesmereUIBagsDB", BAGS_DEFAULTS)
 EllesmereUI._bagsDB = db
 
+-- legacy until migration: values a new profile starts with where an older profile keeps a default
+function EllesmereUI._BagsSeedNewProfile(p)
+    if p.bagHideEmptyInSidebar == nil then p.bagHideEmptyInSidebar = false end
+    p.bankSetSectionsSeparate = false
+end
+
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
 initFrame:SetScript("OnEvent", function(self)
@@ -133,9 +136,8 @@ initFrame:SetScript("OnEvent", function(self)
         p.bankSubGroupBy = nil
     end
 
-    -- legacy until migration: Hide in Sidebar starts off on a fresh install only; unset, it follows Hide Empty Categories
-    if freshProfile and EllesmereUIDB.bagDefaultGroupsSeeded == nil and p.bagHideEmptyInSidebar == nil then
-        p.bagHideEmptyInSidebar = false
+    if freshProfile and EllesmereUIDB.bagDefaultGroupsSeeded == nil then
+        EllesmereUI._BagsSeedNewProfile(p)
     end
 
     -- Housing and Quest Items start hidden; seeded after the groups, which only seed an empty state

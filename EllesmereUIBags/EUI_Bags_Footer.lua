@@ -2,8 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Bags_Footer.lua
 --
---  Gold tracking and its tooltip, the footer with the tracked currencies
---  and the reagent bag window.
+--  Gold tracking and its tooltip, and the footer with the tracked currencies.
 --  Reads the earlier Bags files through ns and ns._bagsInternals.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
@@ -690,51 +689,7 @@ local function SyncBagFrameToFooter(live)
     end
 end
 
--------------------------------------------------------------------------------
---  Reagent Bag UI
--------------------------------------------------------------------------------
-local function CreateReagentBagUI()
-    if EUI_BagsReagent.Header then return end
-    local header = ns.CreateFrame("Frame", nil, EUI_BagsReagent)
-    header:SetPoint("TOPLEFT", 1, -1)
-    header:SetPoint("TOPRIGHT", -1, -1)
-    header:SetHeight(35)
-    header.bg = header:CreateTexture(nil, "BACKGROUND")
-    header.bg:SetAllPoints()
-    header.bg:SetColorTexture(0, 0, 0, 0.5)
-    header.title = header:CreateFontString(nil, "OVERLAY")
-    SetBagFont(header.title, 13)
-    header.title:SetPoint("LEFT", 15, 0)
-    header.title:SetText(EllesmereUI.L("REAGENTS"))
-    header.title:SetTextColor(1, 1, 1)
-    local close = ns.CreateFrame("Button", nil, header)
-    close:SetSize(20, 20)
-    close:SetPoint("RIGHT", -5, 0)
-    close.icon = close:CreateTexture(nil, "OVERLAY")
-    close.icon:SetAllPoints()
-    close.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
-    close.icon:SetAlpha(0.7)
-    close:SetScript("OnEnter", ns.WinScript(function() close.icon:SetAlpha(0.9) end))
-    close:SetScript("OnLeave", ns.WinScript(function() close.icon:SetAlpha(0.7) end))
-    close:SetScript("OnClick", ns.WinScript(function() EUI_BagsReagent:Hide() end))
-    if ns.BagsForever() then
-        ns.LayoutForeverBagHeader(header, 35)
-        header.bg:Hide()
-        ns.AddForeverBagPortrait(header, EUI.ClientIcon(3622222))
-        ns.SkinForeverBagTitle(header.title)
-        ns.PositionForeverBagClose(close)
-    end
-    -- Controller cursor: Cancel finds the close button.
-    if EUI.PadCP() then EUI_BagsReagent.CloseButton = close end
-    EUI_BagsReagent.Header = header
-    local footer = ns.CreateFrame("Frame", nil, EUI_BagsReagent)
-    footer:SetPoint("BOTTOMLEFT", 1, 1)
-    footer:SetPoint("BOTTOMRIGHT", -1, 1)
-    footer:SetHeight(FOOTER_H)
-    EUI_BagsReagent.Footer = footer
-end
-
-I.CreateFooter, I.CreateReagentBagUI = CreateFooter, CreateReagentBagUI
+I.CreateFooter = CreateFooter
 I.GoldLedger, I.OnGoldChanged = GoldLedger, OnGoldChanged
 I.SyncBagFrameToFooter, I.UpdateBagMoneyDisplay = SyncBagFrameToFooter, UpdateBagMoneyDisplay
 I.UpdateCurrencyDisplays = UpdateCurrencyDisplays

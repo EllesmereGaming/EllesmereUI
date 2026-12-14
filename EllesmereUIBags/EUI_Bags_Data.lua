@@ -710,8 +710,7 @@ end
 -------------------------------------------------------------------------------
 --  Slot pools
 -------------------------------------------------------------------------------
-local reagentSlots = {}
-local bagSlots     = {}
+local bagSlots = {}
 
 -------------------------------------------------------------------------------
 --  Pawn bag upgrade advisor integration
@@ -769,11 +768,10 @@ local function RefreshPawnArrows()
         if ns.Hold then ns.Hold.events.bags = true end
         EUI_Bags:RefreshInventory()
     end
-    if EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
 end
 
 local function RegisterPawnIntegration()
-    if pawnRegistered or BP().enhancedBags == false then return end
+    if pawnRegistered then return end
     if type(PawnRegisterThirdPartyBag) ~= "function"
         or type(PawnShouldItemLinkHaveUpgradeArrow) ~= "function" then return end
 
@@ -793,7 +791,7 @@ I.GetArmorySlotBucket, I.HEADER_H = GetArmorySlotBucket, HEADER_H
 I.GetItemMergeKey = GetItemMergeKey
 I.IsArmoryGearCategory, I.IsGearOnlyGroup = IsArmoryGearCategory, IsGearOnlyGroup
 I.MergeDuplicates = MergeDuplicates
-I.PreCacheSortFields, I.reagentSlots = PreCacheSortFields, reagentSlots
+I.PreCacheSortFields = PreCacheSortFields
 I.RecentGainedItems = RecentGainedItems
 I.RegisterPawnIntegration = RegisterPawnIntegration
 I.ReleaseAllSlotTables, I.ResortAfterGroupChange = ReleaseAllSlotTables, ResortAfterGroupChange

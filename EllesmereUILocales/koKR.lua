@@ -1127,7 +1127,6 @@ L["Accent Inner Border Color"] = "강조 안쪽 테두리 색상"
 L["BAR TEXT"] = "막대 글자"
 L["Fade-Out Time"] = "사라짐 시간"
 -- add Bags (가방)
-L["REAGENTS"] = "재료"
 
 -- == Module names (추가기능 이름) ==============================================
 -- icon glyph outline dropdown items, General > Fonts & Colors (아이콘 글자 외곽선 드롭다운 항목, 전체 설정 > 글꼴 및 색상)

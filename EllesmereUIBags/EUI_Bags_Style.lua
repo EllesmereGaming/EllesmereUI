@@ -87,14 +87,14 @@ function ns.SkinForeverBagWindow(owner, bg, overlay, hasTitle, hasPortrait)
     return true
 end
 
-function ns.LayoutForeverBagHeader(header, height)
+function ns.LayoutForeverBagHeader(header)
     local scale = header:GetParent()._foreverBagFrameScale or 1
     local trim = EUI.FOREVER_HEAVY.title.bottom * (1 - scale)
     -- The header starts one unit inside the window rim.
     header._foreverTitleY = 1 - 14 * scale
     header._foreverControlsY = 1 - 15 * scale
     header._foreverToolsY = -39 + trim
-    header:SetHeight((height or 54) - trim)
+    header:SetHeight(54 - trim)
 end
 
 function ns.SkinForeverBagTitle(title, count)

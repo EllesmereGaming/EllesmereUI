@@ -5,8 +5,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EllesmereUIOptions/EUI_ClickToEdit.lua). Only the def table is built at
 --  load; every function in it runs while the mode is on.
 --
---  The bag windows have no Unlock Mode element: the bag window, the reagent
---  bag window, the bank and (WoW Forever) the keyring popup are elements of
+--  The bag windows have no Unlock Mode element: the bag window, the bank
+--  and (WoW Forever) the keyring popup are elements of
 --  their own while they show, each opening the row that edits it (the UI
 --  Builder's bag window opens the Bags page's Layout). On the bag window the
 --  top bar's icons are parts of their own, each opening Top Bar Icons
@@ -48,8 +48,6 @@ local ICONS_NAV = { module = FOLDER, page = "Bags", section = "EXTRAS", highligh
 CTE.Register(FOLDER, {
     elements = {
         { id = "bags.main", label = "Bags", frames = Window("EUI_MainBagFrame"), nav = BAGS_NAV },
-        { id = "bags.reagent", label = "Reagent Bag", frames = Window("EUI_ReagentBagFrame"),
-          nav = { module = FOLDER, page = "Bags", section = "LAYOUT", highlight = "Slot Size" } },
         { id = "bags.keyring", label = "Keyring", frames = Window("EUI_BagsKeyringFrame"),
           nav = ICONS_NAV },
         { id = "bags.bank", label = "Bank", frames = Window("EUI_BankFrame"),

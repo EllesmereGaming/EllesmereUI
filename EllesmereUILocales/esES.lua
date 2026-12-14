@@ -1013,7 +1013,6 @@ L["Active Border Color"] = "Color del borde activo"
 L["Inner Border Color"] = "Color del borde interior"
 L["Accent Inner Border Color"] = "Color de acento del borde interior"
 L["BAR TEXT"] = "TEXTO DE LAS BARRAS"
-L["REAGENTS"] = "COMPONENTES"
 
 -- == Bloque 3: núcleo de EllesmereUI (alvaro1929) ==========================
 L["Include Global Settings"] = "Incluir ajustes globales"

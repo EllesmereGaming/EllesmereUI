@@ -3161,7 +3161,6 @@ L["Quickbind"]                  = "Raccourci rapide"
 L["Quickbind: hover a spell, press a key"] = "Raccourci rapide : survolez un sort, appuyez sur une touche"
 L["RAID BUFFS"]                 = "AMÉLIORATIONS DE RAID"
 L["RAID SYNC AND SOLO"]         = "SYNCHRONISATION DE RAID ET SOLO"
-L["REAGENTS"]                   = "COMPOSANTS"
 L["REMAINING"]                  = "RESTANT"
 L["REMAINING_TOTAL"]            = true   -- jeton interne
 L["REPUTATION BAR"]             = "BARRE DE RÉPUTATION"

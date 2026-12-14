@@ -26,9 +26,6 @@ EUI_Bags:HookScript("OnHide", InBags(function(self)
     self._compactCols, self._compactW = nil, nil
 end))
 
-EUI_BagsReagent = CreateFrame("Frame", "EUI_ReagentBagFrame", UIParent)
-EUI_BagsReagent:Hide()
-
 EUI_BagsWindow = CreateFrame("Frame", "EUI_BagsWindowFrame", UIParent)
 EUI_BagsWindow:Hide()
 
@@ -355,7 +352,6 @@ function EUI_Bags:ApplyWindowLayering()
     -- off state did; every other layer starts at its bottom
     self:SetFrameLevel(strata == "HIGH" and 100 or 1)
     EUI_BagsWindow:SetFrameStrata(strata)
-    EUI_BagsReagent:SetFrameStrata(strata)
     local sf = self._scrollFrame
     if sf and not self._assignSelectMode and not self._pinSelectMode then
         sf:SetFrameStrata(strata)
@@ -371,9 +367,7 @@ end
 -- can move a window's level, the layering above and every Raise. The category tip
 -- goes back above the window with them (one nil test while it was never built).
 function EUI_Bags:RepinIconLevels()
-    local I = ns._bagsInternals
     ns.PinItemPool(W.pools.slots, self, "_slotPinLevel")
-    if W == ns.Windows.bags then ns.PinItemPool(I.reagentSlots, EUI_BagsReagent, "_slotPinLevel") end
     ns.ResyncListRowLevels()
     if ns.RelevelCategoryTip then ns.RelevelCategoryTip() end
 end
@@ -521,7 +515,6 @@ local function ApplyBagScale()
     local s = (bags and bags:Cfg("bagScale") or BP().bagScale) or 1
     local EUI_Bags = _G.EUI_Bags
     if EUI_Bags then EUI_Bags:SetScale(s) end
-    if EUI_BagsReagent then EUI_BagsReagent:SetScale(s) end
     if EUI_BagsWindow then EUI_BagsWindow:SetScale(s) end
     -- WoW Forever's keyring popup, once it has been opened (EUI_Bags_Keyring.lua)
     local keyring = EUI_Bags and EUI_Bags._keyringWin

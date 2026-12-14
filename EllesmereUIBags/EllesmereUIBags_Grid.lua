@@ -1034,7 +1034,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 end
             end
         end
-        if showPinnedOneBag and not (hideEmpty and #pinItems == 0) then
+        if showPinnedOneBag then
             if #pinItems > 0 then pinItems = MergeDuplicates(pinItems) end
             if compactOn then
                 ns.CompactBagsSection(EllesmereUI.L("Pinned Items"), pinItems, "pinned")
@@ -1257,7 +1257,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
         local function RenderSection(sectionName, sectionItems, isUserCreated, showPinAdd, alwaysShow, assignCatIdx, nestByExpansion, reagentSection)
             local itemCount = #sectionItems
-            local drop = itemCount == 0 and (hideEmpty or not isUserCreated and not showPinAdd and not alwaysShow)
+            local drop = itemCount == 0 and not isUserCreated and not showPinAdd and (hideEmpty or not alwaysShow)
             if drop and not holdOn then return end
 
             local useSlotNest = armorySlotGrouping
@@ -1567,7 +1567,15 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         -- whose members are all off has no section
                         local firstOn = EUI_CategoryManager:FirstOnMember(cat.groupName, winKey)
                         if firstOn then
-                            RenderSection(cat.groupName, merged, false, nil, nil, firstOn, true)
+                            local groupUser = false
+                            for _, mi in ipairs(members) do
+                                local mc = cats[mi]
+                                if mc and mc.isUserCreated and not EUI_CategoryManager:IsCategoryOff(mc, winKey) then
+                                    groupUser = true
+                                    break
+                                end
+                            end
+                            RenderSection(cat.groupName, merged, groupUser, nil, nil, firstOn, true)
                             for _, mi in ipairs(members) do
                                 local mc = cats[mi]
                                 if mc and mc.isSetGear and not mc.isEquipSet then
@@ -1644,7 +1652,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     table.sort(sItems, VisualSortCompare)
                     sItems = MergeDuplicates(sItems)
                 end
-            elseif (not kind or hideEmpty) and not (holdKey and ns.Hold.Cells(W.key, holdKey, 0) > 0) then
+            elseif (not kind or hideEmpty and kind ~= "pinned") and not (holdKey and ns.Hold.Cells(W.key, holdKey, 0) > 0) then
                 return
             end
             local n = #sItems
@@ -1781,7 +1789,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             for _, mi in ipairs(members) do
                 local memberCat = cats[mi]
                 local memberItems = itemsByMember[mi] or {}
-                local drop = hideEmpty and #memberItems == 0
+                local drop = hideEmpty and #memberItems == 0 and not (memberCat and memberCat.isUserCreated)
                 local memberNest = useSlotNest and #memberItems > 0
                 -- held: showing and nesting as at the hold's start
                 local holdKey

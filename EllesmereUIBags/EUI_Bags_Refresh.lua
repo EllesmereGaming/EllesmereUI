@@ -25,13 +25,13 @@ local IsItemPinned, SetBagFont = I.IsItemPinned, I.SetBagFont
 local _slotCategories
 local AcquireSlotTable, bagSlots = I.AcquireSlotTable, I.bagSlots
 local DetectAndApplySwaps, FOOTER_H = I.DetectAndApplySwaps, I.FOOTER_H
-local PreCacheSortFields, reagentSlots = I.PreCacheSortFields, I.reagentSlots
+local PreCacheSortFields = I.PreCacheSortFields
 local ReleaseAllSlotTables, SaveCategoryOrder = I.ReleaseAllSlotTables, I.SaveCategoryOrder
 local TakeBagSnapshot, UpdatePawnArrow = I.TakeBagSnapshot, I.UpdatePawnArrow
 local VisualSortCompare, UpdateBagMoneyDisplay = I.VisualSortCompare, I.UpdateBagMoneyDisplay
 local UpdateCurrencyDisplays, SCROLLBAR_HIT_W = I.UpdateCurrencyDisplays, I.SCROLLBAR_HIT_W
 local SetInsetBorderColor, GetOrCreateBagSlot = I.SetInsetBorderColor, I.GetOrCreateBagSlot
-local GetOrCreateReagentSlot, PinnedItems = I.GetOrCreateReagentSlot, I.PinnedItems
+local PinnedItems = I.PinnedItems
 local BuildSidebarButtons, GetSidebarWidth = I.BuildSidebarButtons, I.GetSidebarWidth
 
 
@@ -444,8 +444,7 @@ local function NewGripCfgs(win)
     }, { __index = grid })
     win.gripCfg, win.listGripCfg = grid, list
 end
--- a new slot size: grow-only widths start over, and the bags' detached reagent
--- window and bag bar lay out again (the main refresh does the rest)
+-- A new slot size: grow-only widths start over and the bag bar lays out again
 function ns.WindowSlotMetrics(size, gap)
     if not W.gripCfg then NewGripCfgs(W) end
     W.gripCfg.step = size + gap
@@ -514,8 +513,7 @@ do
             if b then Add(b:GetParent()) end
         end
     end
-    -- win: EUI_Bags (its scroll frame is the view) or EUI_BagsReagent
-    function WaveSlots(win)
+    function WaveSlots()
         local M = ns._motion
         if not M or InCombatLockdown() then return end
         -- Hidden at once and shown again while its own arrival still plays (the
@@ -523,30 +521,26 @@ do
         -- a slot that already faded never starts over at the window's alpha.
         -- Every layout of the showing frame still waves.
         local now = GetTime()
-        local last = win._waveLast
+        local last = EUI_Bags._waveLast
         if last and last ~= now and now - last < WAVE_AGAIN then return end
         -- A window whose own arrival goes on from an earlier show stands at a
         -- partial alpha: its slots would show at their own alpha under it for a
         -- frame before the wave's hold takes them (a blink), so it keeps its
         -- fade alone. A fresh arrival reads 0 (written before it plays), or 1
         -- when this layout runs before the arrival starts.
-        local wa = win:GetAlpha()
+        local wa = EUI_Bags:GetAlpha()
         if type(wa) == "number" and wa > 0 and wa < 1 then return end
-        win._waveLast = now
+        EUI_Bags._waveLast = now
         frames, delays = W.pools.waveFrames, W.pools.waveDelays
         n, vTop, vBottom, waveNow = 0, nil, nil, now
-        if win == EUI_Bags then
-            local sf = EUI_Bags._scrollFrame
-            if not sf then return end
-            vTop, vBottom = sf:GetTop(), sf:GetBottom()
-            if not (vTop and vBottom) then return end
-            AddHolders(W.pools.slots)
-            AddHolders(W.pools.rows)
-            local pads = W.pools.emptyPads
-            for i = 1, #pads do Add(pads[i]) end
-        else
-            AddHolders(reagentSlots)
-        end
+        local sf = EUI_Bags._scrollFrame
+        if not sf then return end
+        vTop, vBottom = sf:GetTop(), sf:GetBottom()
+        if not (vTop and vBottom) then return end
+        AddHolders(W.pools.slots)
+        AddHolders(W.pools.rows)
+        local pads = W.pools.emptyPads
+        for i = 1, #pads do Add(pads[i]) end
         if n == 0 then return end
         -- distance to delay: one step per slot pitch, the spread kept to WAVE_SPREAD
         local lo, hi = delays[1], delays[1]
@@ -658,7 +652,7 @@ local function FinishRefresh(curY, gridContentW, sidebarW, capacity, totalCount)
     ns.UpdateResizeGrip(EUI_Bags, EUI_Bags.IsListMode() and W.listGripCfg or W.gripCfg)
     if ns.SyncOfflineHeader then ns.SyncOfflineHeader(W) end
     -- Relaxed Animations: the window just showed, so its slots wave in
-    if ns._motion and EUI_Bags._waveAt == GetTime() then WaveSlots(EUI_Bags) end
+    if ns._motion and EUI_Bags._waveAt == GetTime() then WaveSlots() end
 end
 
 -- An open category or group not shown in this window leaves for the view it opens on.
@@ -1207,105 +1201,6 @@ function EUI_Bags:RefreshInventory()
 
     -- A held group outgrew its cells: lay out once more without the hold
     if held and ns.Hold.ReleaseOutgrown(W.key) then EUI_Bags:RefreshInventory() end
-end
-
--------------------------------------------------------------------------------
---  Reagent Bag Refresh
--------------------------------------------------------------------------------
-function EUI_BagsReagent:RefreshInventory()
-    if not EUI_BagsReagent:IsVisible() then return end
-    -- Same secure-button rule as EUI_Bags:RefreshInventory: viewing in combat is fine, creating is not (GetOrCreateReagentSlot refuses); mark pending so combat-end tops up.
-    if InCombatLockdown() then EUI_Bags._refreshPendingCombat = true end
-    local tempItems = {}
-    local numSlots = C_Container.GetContainerNumSlots(5)
-    if numSlots > 0 then
-        for slot = 1, numSlots do
-            local info = C_Container.GetContainerItemInfo(5, slot)
-            tempItems[#tempItems + 1] = { bag = 5, slot = slot, info = info }
-        end
-    end
-
-    for _, btn in pairs(reagentSlots) do btn:GetParent():Hide() end
-
-    local startX, startY = 15, -45
-    local REAGENT_COLUMNS = 4
-    for i, data in ipairs(tempItems) do
-        local btn = GetOrCreateReagentSlot(i)
-        if btn then  -- nil during combat (avoids minting tainted secure buttons)
-        local parent = btn:GetParent()
-        parent:ClearAllPoints()
-        parent:Show()
-        btn:Show()
-        btn:SetID(data.slot)
-        parent:SetID(data.bag)
-        local itemLink = data.info and C_Container.GetContainerItemLink(data.bag, data.slot)
-
-        if not data.info then
-            btn:SetItemButtonTexture(nil)
-            btn:SetItemButtonCount(0)
-            SetItemButtonDesaturated(btn, false)
-            if btn.icon then btn.icon:Hide() end
-            if btn.ItemLevelText then btn.ItemLevelText:SetText("") end
-            SetInsetBorderColor(btn, 0.25, 0.25, 0.25, 1)
-            if btn._fvSlotBorder then ns.SetForeverSlotQuestBorder(btn, false) end
-        else
-            if btn.icon then btn.icon:Show() end
-            ns.SetSlotIcon(btn, data.info.iconFileID)
-            btn:SetItemButtonCount(data.info.stackCount)
-            SetItemButtonDesaturated(btn, data.info.isLocked)
-            local filtered = data.info.isFiltered
-            btn:SetAlpha(filtered and 0.2 or 1)
-            if btn._textOverlay then btn._textOverlay:SetAlpha(filtered and 0.2 or 1) end
-
-            if btn.ItemLevelText and data.info.itemID then
-                local showItemlevel = W:Cfg("showItemlevelInBags") ~= false
-                if showItemlevel then
-                    if itemLink then
-                        local _, _, quality = GetItemInfo(itemLink)
-                        if IsGearItem(itemLink) then
-                            local loc = ItemLocation:CreateFromBagAndSlot(data.bag, data.slot)
-                            local level = GetItemLevelAtLocation(loc, itemLink)
-                            local fs = W:Cfg("itemlevelFontSize") or 12
-                            btn.ItemLevelText:SetFont(STANDARD_TEXT_FONT, fs, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
-                            btn.ItemLevelText:SetText(level or "")
-                            local r, g, b
-                            if W:Cfg("itemlevelUseCustomColor") and W:Cfg("itemlevelCustomColor") then
-                                r, g, b = W:Cfg("itemlevelCustomColor").r, W:Cfg("itemlevelCustomColor").g, W:Cfg("itemlevelCustomColor").b
-                            else
-                                r, g, b = GetItemQualityColor(quality or 1)
-                            end
-                            btn.ItemLevelText:SetTextColor(r, g, b, 1)
-                        else btn.ItemLevelText:SetText("") end
-                    else btn.ItemLevelText:SetText("") end
-                else btn.ItemLevelText:SetText("") end
-            end
-
-            local r, g, b = ns.QualityBorderColor(data.info.quality or 1)
-            SetInsetBorderColor(btn, r, g, b, 1)
-            if btn._fvSlotBorder then
-                ns.SetForeverSlotQuestBorder(btn, ns.GetSlotQuestFlags(data.bag, data.slot))
-            end
-        end
-        UpdatePawnArrow(btn, itemLink)
-        if next(EUI_Bags.itemOverlayIcons) ~= nil then
-            data.itemLink = itemLink
-            EUI_Bags.RunItemOverlays(btn, data)
-        end
-        -- Tooltip requery after the slot re-assignment (see RenderButton).
-        if GameTooltip:IsOwned(btn) then
-            if data.info and btn.UpdateTooltip then btn:UpdateTooltip() else GameTooltip:Hide() end
-        end
-
-        local col = (i - 1) % REAGENT_COLUMNS
-        local row = math.floor((i - 1) / REAGENT_COLUMNS)
-        parent:SetPoint("TOPLEFT", startX + (col * (W.slotSize + W.spacing)), startY - (row * (W.slotSize + W.spacing)))
-        end
-    end
-
-    EUI_BagsReagent:SetWidth((REAGENT_COLUMNS * (W.slotSize + W.spacing)) + 30)
-    EUI_BagsReagent:SetHeight(math.abs(startY) + (math.ceil(#tempItems / REAGENT_COLUMNS) * (W.slotSize + W.spacing)) + 40)
-    -- Relaxed Animations: the reagent bag just showed, so its slots wave in
-    if ns._motion and EUI_BagsReagent._waveAt == GetTime() then WaveSlots(EUI_BagsReagent) end
 end
 
 function EUI_BagsWindow:RefreshBags()
