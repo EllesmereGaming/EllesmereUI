@@ -6891,8 +6891,8 @@ end
 -- The tracker's title color: focused, ready to turn in, its difficulty (with
 -- Title Difficulty Colors on), else its Title Color.
 local function LogTitleRGB(eqt, questID)
-    if questID == C_SuperTrack.GetSuperTrackedQuestID() then return eqt.GetFocusRGB() end
-    if C_QuestLog.IsComplete(questID) then return eqt.GetCompletedRGB() end
+    if eqt.FocusColorOn() and questID == C_SuperTrack.GetSuperTrackedQuestID() then return eqt.GetFocusRGB() end
+    if eqt.CompletedColorOn() and C_QuestLog.IsComplete(questID) then return eqt.GetCompletedRGB() end
     if eqt.TitleDifficultyOn() then
         local r, g, b = eqt.QuestDifficultyRGB(questID)
         if r then return r, g, b end
@@ -6905,7 +6905,7 @@ end
 -- objective whose text it shows, else the tracker's normal objective color.
 local LOG_OBJ_RGB = OBJECTIVE_TRACKER_COLOR and OBJECTIVE_TRACKER_COLOR.Normal or { r = 0.8, g = 0.8, b = 0.8 }
 local function LogObjectiveRGBA(eqt, questID, text, objs)
-    if C_QuestLog.IsComplete(questID) then
+    if eqt.CompletedColorOn() and C_QuestLog.IsComplete(questID) then
         local r, g, b = eqt.GetCompletedRGB()
         return r, g, b, 1
     end

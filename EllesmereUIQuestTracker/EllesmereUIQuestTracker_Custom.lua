@@ -406,8 +406,8 @@ local OBJ_RGB = OBJECTIVE_TRACKER_COLOR and OBJECTIVE_TRACKER_COLOR.Normal or { 
 local DONE_RGB = OBJECTIVE_TRACKER_COLOR and OBJECTIVE_TRACKER_COLOR.Complete or { r = 0.6, g = 0.6, b = 0.6 }
 
 local function TitleRGB(questID, complete)
-    if questID == C_SuperTrack.GetSuperTrackedQuestID() then return EQT.GetFocusRGB() end
-    if complete then return EQT.GetCompletedRGB() end
+    if EQT.FocusColorOn() and questID == C_SuperTrack.GetSuperTrackedQuestID() then return EQT.GetFocusRGB() end
+    if complete and EQT.CompletedColorOn() then return EQT.GetCompletedRGB() end
     -- Title Difficulty Colors: the game's own option (EQT.TitleDifficultyOn)
     if EQT.TitleDifficultyOn() then
         local r, g, b = EQT.QuestDifficultyRGB(questID)
@@ -843,7 +843,8 @@ local function AddObjectives(questID, y, width, x)
         local text = logIndex and GetQuestLogCompletionText(logIndex)
             or C_QuestLog.GetNextWaypointText(questID) or QUEST_WATCH_QUEST_READY
         l, h = AcquireLine("obj", questID, "- " .. text, x, y, LineW(y, w))
-        local r, g, b = EQT.GetCompletedRGB()
+        local r, g, b = OBJ_RGB.r, OBJ_RGB.g, OBJ_RGB.b
+        if EQT.CompletedColorOn() then r, g, b = EQT.GetCompletedRGB() end
         l.text:SetTextColor(r, g, b, 1)
         return y + h + gap
     end
