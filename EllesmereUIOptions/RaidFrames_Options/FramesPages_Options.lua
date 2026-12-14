@@ -1068,8 +1068,25 @@ local function BuildMainPage(pageName, parent, yOffset)
               end,
               disabled=CompactBlocked, disabledTooltip=COMPACT_TIP },
         } })
+        -- Extra Row Spacing: only the grid flows have rows of groups, on the
+        -- base growth or on any size tier's. Merged mode renders them as Right.
+        local function RowSpacingBlocked()
+            local p = db.profile
+            if p.mergeGroups or ns.RF_GridOn(p) then return true end
+            if ns._RFIsGridFlow(p.groupGrowth) then return false end
+            for _, ov in pairs(p.raidSizeOverrides or {}) do
+                if type(ov) == "table" and ns._RFIsGridFlow(ov.groupGrowth) then return false end
+            end
+            return true
+        end
         EllesmereUI.BuildInlineCog(spacingRow._rightRegion, { title = "Group Spacing",
-            disabled = GridBlocked, disabledTooltip = "Compact Mode", rows = {
+            rows = {
+            { type="slider", pixel=true, label="Extra Row Spacing", min=0, max=50, step=1,
+              tooltip="Adds vertical space between rows of groups only.",
+              get=function() return db.profile.groupRowSpacing or 0 end,
+              set=function(v) SSet("groupRowSpacing", v) end,
+              disabled=RowSpacingBlocked, rawTooltip=true,
+              disabledTooltip="This option needs the Down and then Right or Right and then Down group growth, with Merge Groups and Grid Mode off." },
             { type="toggle", label="Grid Mode",
               tooltip="Joins the raid groups into one grid.",
               get=function() return db.profile.raidGridMode == true end,

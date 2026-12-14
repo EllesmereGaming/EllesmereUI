@@ -343,6 +343,7 @@ local defaults = {
         frameHeight      = 60,
         cellSpacing      = -1,
         groupSpacing     = -1,
+        groupRowSpacing  = 0,        -- grid flows: extra vertical space between rows of groups, on top of groupSpacing
         raidCompactMode  = false,
         raidGridMode     = false,
         partyCompactMode = false,
