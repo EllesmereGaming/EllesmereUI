@@ -153,6 +153,7 @@ end
 -- from the atlas info, never from a texture's current size (a failed SetAtlas
 -- leaves that size as it was).
 ns._pingKitArt = {}
+ns._pingMarkerKits = { Attack = true, Warning = true, Assist = true, OnMyWay = true, NonThreat = true }
 ns._PingKitArt = function(kit)
     local art = ns._pingKitArt[kit]
     if art == nil then
@@ -162,6 +163,15 @@ ns._PingKitArt = function(kit)
             bg = bg, bgW = bgInfo.width, bgH = bgInfo.height,
             icon = icon, iconW = iconInfo.width, iconH = iconInfo.height,
         } or false
+        -- Forever lacks the frame art: use the world marker icon, fit to 30.
+        if not art and ns._pingMarkerKits[kit] then
+            local mk = "Ping_Marker_Icon_" .. kit
+            local mkInfo = C_Texture.GetAtlasInfo(mk)
+            if mkInfo and mkInfo.width > 0 and mkInfo.height > 0 then
+                local k = 30 / math.max(mkInfo.width, mkInfo.height)
+                art = { icon = mk, iconW = mkInfo.width * k, iconH = mkInfo.height * k }
+            end
+        end
         ns._pingKitArt[kit] = art
     end
     return art
@@ -177,8 +187,13 @@ ns._RFPingLight = function(button, kit)
     if s.showPingMarker == false then return end
     local pf = ns._RFPingOverlay(button, d)
     local factor = pf._factor or 1
-    pf.bg:SetAtlas(art.bg)
-    pf.bg:SetSize(art.bgW * factor, art.bgH * factor)
+    if art.bg then
+        pf.bg:SetAtlas(art.bg)
+        pf.bg:SetSize(art.bgW * factor, art.bgH * factor)
+        pf.bg:Show()
+    else
+        pf.bg:Hide()
+    end
     pf.icon:SetAtlas(art.icon)
     pf.icon:SetSize(art.iconW * factor, art.iconH * factor)
     pf:Show()
