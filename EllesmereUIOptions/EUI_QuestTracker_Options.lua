@@ -598,7 +598,10 @@ initFrame:SetScript("OnEvent", function(self)
             -- Font | Quest Status Colors (Completed and Focused, both always
             -- live: formerly Completed Color and Focused Color)
             local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
-            _, h = W:DualRow(parent, y,
+            local function FocusColorOff() return Cfg("hideFocusColor") == true end
+            local function DoneColorOff() return Cfg("hideCompletedColor") == true end
+            local colorRow
+            colorRow, h = W:DualRow(parent, y,
                 { type="dropdown", text="Font", undoDeep=true,
                   values=fontValues, order=fontOrder,
                   getValue=function() return Cfg("font") or "__global" end,
@@ -617,10 +620,29 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="multiSwatch", text="Quest Status Colors",
                   swatches = {
                     { tooltip = "Completed", hasAlpha = false,
+                      disabled = DoneColorOff, disabledTooltip = "Disable Completed Color",
+                      requireState = "disabled",
                       getValue = ColorGetter(DONE_KEYS, DONE_DEFAULT), setValue = ColorSetter(DONE_KEYS) },
                     { tooltip = "Focused", hasAlpha = false,
+                      disabled = FocusColorOff, disabledTooltip = "Disable Focused Color",
+                      requireState = "disabled",
                       getValue = ColorGetter(FOCUS_KEYS, FOCUS_DEFAULT), setValue = ColorSetter(FOCUS_KEYS) },
                   } })
+            EllesmereUI.BuildInlineCog(colorRow._rightRegion, {
+                title = "Quest Status Colors",
+                rows = {
+                    { type="toggle", label="Disable Completed Color",
+                      get=DoneColorOff,
+                      set=function(v)
+                          Set("hideCompletedColor", v); RefreshAll(); EllesmereUI:RefreshPage()
+                      end },
+                    { type="toggle", label="Disable Focused Color",
+                      get=FocusColorOff,
+                      set=function(v)
+                          Set("hideFocusColor", v); RefreshAll(); EllesmereUI:RefreshPage()
+                      end },
+                },
+            })
             y = y - h
 
             local titleSizeCfg = { type="slider", text="Title Text Size",
@@ -895,7 +917,7 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- Quest Icons (owner 2026-11-29; its own key, not Blizzard's
             -- tracker's Show Quest Icons): None / Blizzard (the default) /
-            -- Dynamic (the progress ring) | Quest Click Behavior (owner
+            -- Map Style / Dynamic (the progress ring) | Quest Click Behavior (owner
             -- 2026-12-01; its own key, customQuestClick, so a saved choice of
             -- the removed Quest Click is never read): Open Quest Details /
             -- Open Quest Log (the default; through Blizzard's header, out of
@@ -904,8 +926,8 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="dropdown", text="Quest Icons",
                   tooltip="Dynamic fills each quest's ring with its progress.",
                   disabled=Off, disabledTooltip=OFF_TIP,
-                  values={ none = "None", blizzard = "Blizzard", dynamic = "Dynamic" },
-                  order={ "none", "blizzard", "dynamic" },
+                  values={ none = "None", blizzard = "Blizzard", map = "Map Style", dynamic = "Dynamic" },
+                  order={ "none", "blizzard", "map", "dynamic" },
                   getValue=function() return Cfg("customQuestIcons") or "blizzard" end,
                   setValue=function(v) Set("customQuestIcons", v); RefreshAll() end },
                 { type="dropdown", text="Quest Click Behavior",

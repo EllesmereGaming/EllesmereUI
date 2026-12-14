@@ -52,7 +52,7 @@ end
 -- swap never leaks into the preview.
 local function PvSettings()
     return (ns._partyPvActive and ns._scaledPartyProxy)
-        or ns._pvOverlayProxy or db.profile
+        or ns._pvTierSettings or ns._pvOverlayProxy or db.profile
 end
 -- Class tokens for icon selection: ApplyPartyPreviewData hands the party tokens
 -- to ApplyPreviewData only, so the ticker must resolve them itself.
@@ -575,7 +575,7 @@ local function PvAuraTick()
     -- Party is a single group of 5, so it gets a higher per-group defensive
     -- count (3) to read as a populated showcase; raid keeps 1 per group.
     local defTarget = ns._partyPvActive and 3 or 1
-    for group = 1, 4 do
+    for group = 1, ns.PvRaidCount() / 5 do
         while wantDef and PvAuraCountInGroup(group, "def") < defTarget do
             local fi = PvAuraPickFrame(group, "def")
             if not fi then break end

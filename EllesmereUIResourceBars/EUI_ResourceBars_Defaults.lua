@@ -22,6 +22,8 @@ local _, playerClassFile = UnitClass("player")
 -- other form, or none, is "Caster" ("mana").
 local function FormBucket()
     local f = GetShapeshiftFormID()
+    -- WoW Forever: a /cancelform + Cat Form macro leaves the form ID empty in Cat.
+    if not f and EllesmereUI.IS_FOREVER == true and UnitPowerType("player") == Enum.PowerType.Energy then f = 1 end
     return (f == 1) and "energy" or (f == 5 or f == 8) and "rage" or (f == 31 or f == 35) and "moonkin" or "mana"
 end
 -- Druid "hide bar text per form", driven by cfg.textDisabledForms.
@@ -281,6 +283,14 @@ local DEFAULTS = {
             bandReverse = false,
             bands = {},
             staggerCeilingPercent = 100,   -- % required for bar to fill up
+            -- Brewmaster Extended Stagger (opt-in): the bar spans Scale steps of 100% max
+            -- health, one fill color and divider per step. Off: nothing below is read.
+            brewExtendedStaggerBar = false,
+            brewExtendedStaggerScale = 4,        -- 2-6
+            brewExtendedStaggerColors = {},      -- per-step {r,g,b}; missing steps use ns.EXT_STAGGER_COLORS
+            brewExtendedStaggerDividers = true,
+            brewExtendedStaggerDividerWidth = 1,
+            brewExtendedStaggerDividerR = 0, brewExtendedStaggerDividerG = 0, brewExtendedStaggerDividerB = 0, brewExtendedStaggerDividerA = 1,
             guardianIronfurBar = true,     -- Guardian Druid: Ironfur duration bar (moving hash lines). New-user default; existing profiles pinned off by migration "resourcebars_guardian_ironfur_existing_off_v1".
             guardianShowHashLines = true,  -- Guardian Ironfur: draw the moving per-cast hash lines
             protIgnorePainBar = true,      -- Prot Warrior: Ignore Pain bar (absorbs vs the IP cap = 30% max health; aura stacks are secret). New-user default; existing profiles pinned off by migration "resourcebars_protwar_ignorepain_existing_off_v1".

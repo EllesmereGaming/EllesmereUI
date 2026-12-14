@@ -995,6 +995,7 @@ do
         ["target:first"] = TargetShaped("first"), ["target:last"] = TargetShaped("last"),
         ["target:abbr"] = TargetShaped("abbr"),
         ["level"] = function(u) return ns.GetUnitLevelText(u) end,
+        ["level:diff"] = function(u) return ns.GetUnitLevelText(u, "diff") end,
     }
     local CAT = TT.Bind(TT.UNIT, P)
     ns.NP_TextTags = CAT

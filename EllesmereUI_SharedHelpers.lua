@@ -1742,10 +1742,10 @@ do
     -- A dual spec group's talents: the trees of that group's own build in their
     -- order, each { name, spent } (the points spent in it), and lead, the index
     -- of the tree with the most points (the leftmost on a tie, nil with none
-    -- spent). nil while the group has no readable build; a read the game
-    -- refuses counts as none. Readers: the Data Bars Dual Spec block and the
-    -- Loadout Manager's spec group names (both list it in their stale-parent
-    -- guards).
+    -- spent), and tied when another tree has as many. nil while the group has no
+    -- readable build; a read the game refuses counts as none. Readers: the Data
+    -- Bars Dual Spec block, the Loadout Manager's spec group names (both list it
+    -- in their stale-parent guards) and AuraBuff Reminders' class buff tree filter.
     local NO_GROUPS = {}
     local function ReadSpecGroup(group)
         local configID = C_SpecializationInfo.GetCombatConfigIDForSpecGroup(group)
@@ -1759,13 +1759,14 @@ do
             local c = g.currencyInfos and g.currencyInfos[1]
             if c then spent[g.traitNodeGroupID] = c.spent end
         end
-        local trees, lead, best = {}, nil, 0
+        local trees, lead, best, tied = {}, nil, 0, false
         for i = 1, #list do
             local n = spent[list[i].groupID] or 0
             trees[i] = { name = list[i].name, spent = n }
-            if n > best then lead, best = i, n end
+            if n > best then lead, best, tied = i, n, false
+            elseif n == best and n > 0 then tied = true end
         end
-        return { trees = trees, lead = lead }
+        return { trees = trees, lead = lead, tied = tied }
     end
     function EllesmereUI.ForeverSpecGroupTalents(group)
         local ok, build = pcall(ReadSpecGroup, group)

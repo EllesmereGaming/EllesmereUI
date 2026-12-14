@@ -13,6 +13,7 @@ if not I or I.broken then return end
 I.broken = true
 
 local max          = math.max
+local min          = math.min
 local abs          = math.abs
 local ipairs       = ipairs
 local tostring     = tostring
@@ -87,14 +88,19 @@ local function RefreshPreview()
     BuildPreviewRoles()
 
     local s = ns._pvOverlayProxy or db.profile
-    local groupGrowth = s.groupGrowth or "RIGHT"
-    local unitGrowth  = s.unitGrowth or "DOWN"
+    -- Preview Size: the picked raid size takes its size tier, as live does.
+    local count = ns.PvRaidCount()
+    local numGroups = count / 5
+    local _, ov = ns._RFResolveTierOverride(count)
+    ns._pvTierSettings = ov and ns.PvTierProxy(s, ov) or nil
+    local groupGrowth = (ov and ov.groupGrowth) or s.groupGrowth or "RIGHT"
+    local unitGrowth  = (ov and ov.unitGrowth) or s.unitGrowth or "DOWN"
     -- The same self-heal the live layout runs, so the preview cannot render a
     -- grid where merged mode lays out a row (Blizzard's flat header has one
     -- column axis and cannot wrap into one).
     unitGrowth, groupGrowth = ns._RFEffectiveGrowth(unitGrowth, groupGrowth, s.mergeGroups)
-    local bw = PixelSnap(s.frameWidth or 72)
-    local bh = PixelSnap(s.frameHeight or 46)
+    local bw = PixelSnap((ov and ov.width) or s.frameWidth or 72)
+    local bh = PixelSnap((ov and ov.height) or s.frameHeight or 46)
     local cs = ns.RF_CellSpacing(s)
     local gs = ns.RF_GroupSpacing(s)
 
@@ -111,8 +117,15 @@ local function RefreshPreview()
     -- Group slot origins along the growth flow (plain direction = one run,
     -- grid flow = wraps every ns._RFGridSize groups), same helper the live
     -- layout places real groups through.
-    local gridN = ns._RFGridSize(nil, s)
-    local gSlots, minGX, maxGY = ns._RFGroupFlow(groupGrowth, groupW, groupH, gs, 4, nil, gridN)
+    local gridN = ns._RFGridSize(ov, s)
+    local gSlots, minGX, maxGY = ns._RFGroupFlow(groupGrowth, groupW, groupH, gs,
+        max(numGroups, MOVER_GROUPS), nil, gridN)
+    -- Center Groups: the shown groups centered in the mover box, as live.
+    local centered = ns._RFGroupCentered(ov, groupGrowth)
+    if centered then
+        local shiftX, shiftY = ns._RFCenterShift(gSlots, numGroups)
+        minGX, maxGY = minGX - shiftX, maxGY - shiftY
+    end
 
     -- Unit step within a group
     local uStepX, uStepY = 0, 0
@@ -157,24 +170,32 @@ local function RefreshPreview()
     -- Pets (Show Pets on the Raid tab) go before the first or after the last group. The overlay
     -- grows to hold them; at the real position the groups stay put and the pets hang off them.
     local petSpec = ns.PF_PreviewSpec(false, s, bw, bh, cs, groupW, groupH)
-    local petX, petY, padL, padT, padR, padB = 0, 0, 0, 0, 0, 0
+    -- The bounds of the groups drawn (and the pets): past or under four groups
+    -- they differ from the mover box, and the overlay frames what it shows.
+    local left, top, right, bottom
+    for g = 0, numGroups - 1 do
+        local x, y = gSlots[g][1] - minGX, gSlots[g][2] - maxGY
+        left, top = min(left or x, x), max(top or y, y)
+        right, bottom = max(right or (x + groupW), x + groupW), min(bottom or (y - groupH), y - groupH)
+    end
+    local petX, petY = 0, 0
     if petSpec then
-        local slot = petSpec.before and 0 or (MOVER_GROUPS - 1)
+        local slot = petSpec.before and 0 or (numGroups - 1)
         petX = gSlots[slot][1] - minGX + petSpec.ox
         petY = gSlots[slot][2] - maxGY + petSpec.oy
-        if isOverlay then
-            padL = max(0, -petX)
-            padT = max(0, petY)
-            padR = max(0, petX + petSpec.bw - totalW)
-            padB = max(0, petSpec.bh - petY - totalH)
-        end
+        left, top = min(left, petX), max(top, petY)
+        right, bottom = max(right, petX + petSpec.bw), min(bottom, petY - petSpec.bh)
+    end
+    local offX, offY = 0, 0
+    if isOverlay then
+        offX, offY = anchorPad - left, -anchorPad - topExtra - top
     end
 
     -- Hide all preview frames first
     for _, f in ipairs(previewFrames) do f:Hide() end
 
-    -- The 20-player preview keeps subgroup identities while moving each
-    -- group's five frames to its visual slot.
+    -- The preview keeps subgroup identities while moving each group's five
+    -- frames to its visual slot.
     local groupOrder = s.customGroupOrder and not s.mergeGroups
         and ns._RFValidatedGroupOrder(s.groupOrder)
     local previewSlotByGroup
@@ -182,16 +203,16 @@ local function RefreshPreview()
         previewSlotByGroup = {}
         local previewSlot = 0
         for _, group in ipairs(groupOrder) do
-            if group <= 4 then
+            if group <= numGroups then
                 previewSlotByGroup[group] = previewSlot
                 previewSlot = previewSlot + 1
             end
         end
     end
 
-    -- Place 20 preview frames: 4 groups x 5 units
+    -- Place the preview frames: 5 units per group
     local frameIdx = 0
-    for g = 0, 3 do
+    for g = 0, numGroups - 1 do
         local displaySlot = previewSlotByGroup and previewSlotByGroup[g + 1] or g
         local gx = gSlots[displaySlot][1] - minGX
         local gy = gSlots[displaySlot][2] - maxGY
@@ -202,7 +223,7 @@ local function RefreshPreview()
             f:ClearAllPoints()
             local fx = gx + (rawUX[u] - minUX)
             local fy = gy + (rawUY[u] - maxUY)
-            f:SetPoint("TOPLEFT", anchor, "TOPLEFT", fx + anchorPad + padL, fy - anchorPad - topExtra - padT)
+            f:SetPoint("TOPLEFT", anchor, "TOPLEFT", fx + offX, fy + offY)
             ApplyPreviewData(f, frameIdx)
 
             if f._health and previewHealthValues[frameIdx] then
@@ -247,6 +268,7 @@ local function RefreshPreview()
         end
         lbl:Show()
     end
+    for i = numGroups + 1, #previewGroupLabels do previewGroupLabels[i]:Hide() end
 
     -- Reparent after all frames are created (first load creates them in the loop above)
     local reparentTo = isOverlay and overlayContainer or (previewContainer or containerFrame)
@@ -263,8 +285,7 @@ local function RefreshPreview()
     ns._previewGroupNumberOverlay:Show()
     for _, lbl in ipairs(previewGroupLabels) do lbl:SetParent(ns._previewGroupNumberOverlay) end
     if petSpec then
-        ns.PF_ShowPreview(petSpec, s, reparentTo, anchor,
-            petX + anchorPad + padL, petY - anchorPad - topExtra - padT)
+        ns.PF_ShowPreview(petSpec, s, reparentTo, anchor, petX + offX, petY + offY)
     else
         ns.PF_HidePreview()
     end
@@ -280,6 +301,10 @@ local function RefreshPreview()
         -- exactly like the real container's _ApplyTierOffset scheme.
         local se = ns._PvSessionElem and ns._PvSessionElem("RF_RaidFrames")
         local bl, bt = ns._RFBaseTopLeft()
+        if bl and ov then
+            bl, bt = ns._RFTierTopLeft(totalW, totalH, unitGrowth, groupGrowth,
+                ov.offsetX or 0, ov.offsetY or 0, centered)
+        end
         previewContainer:ClearAllPoints()
         if se and se.point then
             -- Editing an override with a custom unlock mode: place the
@@ -306,8 +331,8 @@ local function RefreshPreview()
 
     -- Size and position overlay container
     if isOverlay and overlayContainer then
-        overlayContainer:SetSize(totalW + padL + padR + anchorPad * 2,
-            totalH + padT + padB + anchorPad * 2 + topExtra)
+        overlayContainer:SetSize(right - left + anchorPad * 2,
+            top - bottom + anchorPad * 2 + topExtra)
         if overlayContainer._title then
             ApplyFont(overlayContainer._title, 13)
             overlayContainer._title:SetText(EllesmereUI.L("Overlay Preview"))
@@ -485,6 +510,7 @@ local function HidePreview(skipRestore)
     if not previewActive then return end
     ns.RF_PreviewCompact(nil, nil, false)
     SetPreviewActive(false)
+    ns._pvTierSettings = nil
     ns._previewInitialized = false
     previewRoles._randomized = nil  -- re-randomize on next preview open
     previewRoles._hpalPick = nil    -- re-roll the hpal Legends next open
@@ -544,6 +570,24 @@ local function ApplyPreviewMode()
 end
 
 ns.ApplyPreviewMode = ApplyPreviewMode
+
+-- Preview Size. A preview that is up starts over, so the sample values and
+-- roles cover every frame of the new size.
+ns.PvSetRaidSize = function(n)
+    ns._previewRaidSize = n
+    if not previewActive then return end
+    HidePreview()
+    ShowPreview()
+    -- Running animations hold the frames they started with.
+    if ns._healthAnimActive and ns._startHealthAnim then
+        ns._stopHealthAnim()
+        ns._startHealthAnim()
+    end
+    if ns._powerAnimActive and ns._startPowerAnim then
+        ns._stopPowerAnim()
+        ns._startPowerAnim()
+    end
+end
 
 -- Expose for options panel
 ns.ShowPreview = ShowPreview

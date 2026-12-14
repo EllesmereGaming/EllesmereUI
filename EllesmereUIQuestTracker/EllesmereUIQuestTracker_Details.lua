@@ -249,7 +249,7 @@ end
 -- turn in, else its difficulty color as the tracker's titles take it (the
 -- game's content difficulty for the player), else from its level; nil for none.
 local function DifficultyRGB(id)
-    if C_QuestLog.IsComplete(id) then return EQT.GetCompletedRGB() end
+    if EQT.CompletedColorOn() and C_QuestLog.IsComplete(id) then return EQT.GetCompletedRGB() end
     local r, g, b = EQT.QuestDifficultyRGB(id)
     if r then return r, g, b end
     local level = C_QuestLog.GetQuestDifficultyLevel(id)

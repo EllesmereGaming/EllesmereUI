@@ -581,6 +581,33 @@ initFrame:SetScript("OnEvent", function(self)
             y = y - h
         end
 
+        -- -- LOOT MESSAGES -----------------------------------------------------
+        _, h = W:SectionHeader(parent, "LOOT MESSAGES", y); y = y - h
+        local lootRow
+        lootRow, h = W:DualRow(parent, y,
+            { type="toggle", text="Only Show Roll Results",
+              tooltip="In dungeons and raids, only shows the result of each loot roll in chat.",
+              getValue=function() return Cfg("lootRollResultsOnly") == true end,
+              setValue=function(v)
+                  Set("lootRollResultsOnly", v)
+                  if ECHAT.ApplyLootFilter then ECHAT.ApplyLootFilter() end
+                  EllesmereUI:RefreshPage()
+              end },
+            EllesmereUI.BlankRowCfg())
+        -- Cog for Only Show Roll Results
+        EllesmereUI.BuildInlineCog(lootRow._leftRegion, {
+            disabled = function() return Cfg("lootRollResultsOnly") ~= true end,
+            disabledTooltip = "Only Show Roll Results",
+            title = "Roll Messages",
+            rows = {
+                { type="toggle", label="Show Dropped Items",
+                  tooltip="Also shows each item as its roll starts.",
+                  get=function() return Cfg("lootRollShowDrops") == true end,
+                  set=function(v) Set("lootRollShowDrops", v) end },
+            },
+        })
+        y = y - h
+
         -- -- IDLE FADE ---------------------------------------------------------
         _, h = W:SectionHeader(parent, "IDLE FADE", y); y = y - h
 
@@ -1807,6 +1834,31 @@ initFrame:SetScript("OnEvent", function(self)
                 requireState = "disabled",
             })
         end
+        -- Cog on Whisper Sound: the on-screen alert, a sight for a sound.
+        -- Turning it on shows a sample alert with the player's own name.
+        EllesmereUI.BuildInlineCog(extrasBorderRow._rightRegion, {
+            title = "Whisper Alert",
+            rows = {
+                { type="toggle", label="Show Alert on Screen",
+                  tooltip="Shows New Whisper, the sender and the message on screen, for whispers and Battle.net messages. Move it in Unlock Mode.",
+                  get=function() return Cfg("whisperAlert") == true end,
+                  set=function(v)
+                      Set("whisperAlert", v)
+                      if v and ECHAT.ShowWhisperAlert then
+                          ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"), "This is how a whisper looks.", UnitGUID("player"))
+                      end
+                  end },
+                { type="toggle", label="Show Message",
+                  tooltip="Shows the message under the sender's name, up to two lines.",
+                  get=function() return Cfg("whisperAlertMessage") ~= false end,
+                  set=function(v)
+                      Set("whisperAlertMessage", v)
+                      if Cfg("whisperAlert") and ECHAT.ShowWhisperAlert then
+                          ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"), "This is how a whisper looks.", UnitGUID("player"))
+                      end
+                  end },
+            },
+        })
         y = y - h
 
         -- Row 3: Timestamp All Messages | Timestamps

@@ -17,6 +17,7 @@ EUI_Chat_Position.lua
 EUI_Chat_Sidebar.lua
 EUI_Chat_Visibility.lua
 EUI_Chat_Links.lua
+EUI_Chat_LootFilter.lua
 EUI_Chat_EditBox.lua
 EUI_Chat_Skin.lua
 EUI_Chat_Init.lua

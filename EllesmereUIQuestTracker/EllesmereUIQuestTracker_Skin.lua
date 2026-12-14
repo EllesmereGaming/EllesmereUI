@@ -55,6 +55,14 @@ local function GetFocusRGB()
     local c = EQT.DB()
     return c.focusR or 0.871, c.focusG or 0.251, c.focusB or 1.0
 end
+-- False under Disable Focused Color: the focused quest colors like any other.
+function EQT.FocusColorOn()
+    return EQT.DB().hideFocusColor ~= true
+end
+-- False under Disable Completed Color, likewise for a quest ready to turn in.
+function EQT.CompletedColorOn()
+    return EQT.DB().hideCompletedColor ~= true
+end
 local SUB_TRACKERS = {
     "ScenarioObjectiveTracker",
     "UIWidgetObjectiveTracker",
@@ -834,7 +842,7 @@ local function ApplyFocusHighlight(block)
     local fs = GetBlockTitleFS(block)
     if not fs then return end
     local qID     = (type(block.id) == "number") and block.id or nil
-    local isFocus = qID and (qID == GetSuperTrackedIDCached())
+    local isFocus = qID and EQT.FocusColorOn() and (qID == GetSuperTrackedIDCached())
     local isDone  = qID and C_QuestLog and C_QuestLog.IsComplete
                     and C_QuestLog.IsComplete(qID)
     -- With Title Difficulty Colors off, a code Blizzard wrote while it was on
@@ -844,7 +852,7 @@ local function ApplyFocusHighlight(block)
     local r, g, b
     if isFocus then
         r, g, b = GetFocusRGB()
-    elseif isDone then
+    elseif isDone and EQT.CompletedColorOn() then
         r, g, b = GetCompletedRGB()
     else
         -- On: the quest's difficulty color, for a title Blizzard has not set

@@ -86,6 +86,7 @@ function ns.PAB_SetEnabled(v)
     -- an open unlock session drops every PAB mover immediately.
     RegisterPABUnlock()
     RegisterPABCustomUnlock()
+    if ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
 end
 
 -- Stock styles (Global Settings > Style) for the aura bars: "eui",
