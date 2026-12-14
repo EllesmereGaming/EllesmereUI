@@ -445,6 +445,23 @@ end
 local qualityCache = {}   -- recipeID -> quality of the item it makes
 local itemsAsked = {}     -- itemID -> true while its data is on the way
 
+-- Item data is asked of the game directly and heard on this file's own frame.
+-- Blizzard's shared item listener (Item:ContinueOnItemLoad) keeps every
+-- caller's callbacks in one table per item: an addon's entry there taints
+-- what Blizzard's own code runs next for the same item, the recipe list with it.
+local itemWaits, itemWaiting = {}, 0   -- itemID -> 1 row colors, 2 unlearned list, 3 both
+local function AskItem(itemID, what)
+    local w = itemWaits[itemID]
+    if not w then
+        if itemWaiting == 0 then events:RegisterEvent("ITEM_DATA_LOAD_RESULT") end
+        itemWaiting = itemWaiting + 1
+        itemWaits[itemID] = what
+        C_Item.RequestLoadItemDataByID(itemID)
+    elseif w ~= what and w ~= 3 then
+        itemWaits[itemID] = 3
+    end
+end
+
 local function RecipeQuality(recipeID)
     local q = qualityCache[recipeID]
     if q then return q end
@@ -458,14 +475,10 @@ local function RecipeQuality(recipeID)
     end
     -- Not cached yet: repaint the list once the item arrives. Asked once: the
     -- callback runs for a failed load too, and that one is not asked again.
-    if not itemsAsked[itemID] and Item and Item.CreateFromItemID
+    if not itemsAsked[itemID] and C_Item.RequestLoadItemDataByID
         and (not C_Item.DoesItemExistByID or C_Item.DoesItemExistByID(itemID)) then
         itemsAsked[itemID] = true
-        Item:CreateFromItemID(itemID):ContinueOnItemLoad(function(_, ok)
-            if not ok then return end
-            itemsAsked[itemID] = nil
-            repaintSoon()
-        end)
+        AskItem(itemID, 1)
     end
     return nil
 end
@@ -1267,14 +1280,9 @@ local function ItemMissing(info)
     -- No such item at all: asking for its data raises an error.
     if C_Item.DoesItemExistByID and not C_Item.DoesItemExistByID(itemID) then return true end
     if C_Item.GetItemQualityByID(itemID) then return false end
-    if not missingAsked[itemID] and Item and Item.CreateFromItemID then
+    if not missingAsked[itemID] and C_Item.RequestLoadItemDataByID then
         missingAsked[itemID] = true
-        -- Called for a failed load too: only data that arrived refills the list.
-        Item:CreateFromItemID(itemID):ContinueOnItemLoad(function(_, ok)
-            if not ok then return end
-            unlearnedDirty = true
-            refillUnlearnedSoon()
-        end)
+        AskItem(itemID, 2)
     end
     return true
 end
@@ -1584,6 +1592,35 @@ local function Listen(on)
     for i = 1, #LIST_EVENTS do
         if on then events:RegisterEvent(LIST_EVENTS[i]) else events:UnregisterEvent(LIST_EVENTS[i]) end
     end
+    -- Item data still on the way when the window closes is asked for again
+    -- by the next open that needs it.
+    if not on and itemWaiting > 0 then
+        events:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
+        for itemID in pairs(itemWaits) do
+            itemsAsked[itemID] = nil
+            missingAsked[itemID] = nil
+        end
+        wipe(itemWaits)
+        itemWaiting = 0
+    end
+end
+
+-- Reported for a failed load too: only data that arrived repaints or refills.
+local function OnItemData(itemID, ok)
+    local w = itemWaits[itemID]
+    if not w then return end
+    itemWaits[itemID] = nil
+    itemWaiting = itemWaiting - 1
+    if itemWaiting == 0 then events:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
+    if not ok then return end
+    if w ~= 2 then
+        itemsAsked[itemID] = nil
+        repaintSoon()
+    end
+    if w ~= 1 then
+        unlearnedDirty = true
+        refillUnlearnedSoon()
+    end
 end
 local dropSoon   -- set at install
 
@@ -1688,8 +1725,10 @@ local function Setup()
     if f:IsShown() then Opened() end
 end
 
-events:SetScript("OnEvent", function(self, event, arg1)
-    if event == "ADDON_LOADED" then
+events:SetScript("OnEvent", function(self, event, arg1, arg2)
+    if event == "ITEM_DATA_LOAD_RESULT" then
+        OnItemData(arg1, arg2)
+    elseif event == "ADDON_LOADED" then
         if arg1 == "Blizzard_Professions" then
             self:UnregisterEvent("ADDON_LOADED")
             Setup()
