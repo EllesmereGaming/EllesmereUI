@@ -1654,6 +1654,8 @@ local function CollectAndReanchor()
                                 -- reanchor sweep hides the then-stale injected frame.
                                 if not isRacial and not isCustomSpell then
                                     -- Unknown spell, skip
+                                elseif isRacial and ns.IsNativeRacial and ns.IsNativeRacial(sid) then
+                                    -- Blizzard's slot: with its frame gone it shows nothing, never ours.
                                 else
                                     local fkey = barKey .. ":" .. (isRacial and "racial" or "custom") .. ":" .. sid
                                     local f = _presetFrames[fkey]
@@ -2541,7 +2543,8 @@ local function CollectAndReanchor()
             local reseedKey = specKey .. "|" .. tostring(layoutID or "?")
             if not ns._reseededSpecsSession[reseedKey] then
                 ns._reseededSpecsSession[reseedKey] = true
-                ns.ReseedAssignedSpellsFromLiveIcons(true)
+                -- No racial marks in a spec swap: the viewers can still serve the outgoing spec.
+                ns.ReseedAssignedSpellsFromLiveIcons(true, ns._cdmSpecRebuildStale)
                 -- NO drop pass here, EVER (field data loss, 8.8.7 -> fixed
                 -- 8.8.8): this tail runs synchronously inside the spec-swap
                 -- rebuild with the store key already flipped to the incoming
