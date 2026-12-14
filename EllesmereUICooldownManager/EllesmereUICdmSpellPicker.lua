@@ -1438,20 +1438,12 @@ local function BuffOrderKeyMatchesEntry(key, sid, cdID, frame)
     return false
 end
 
---- Enumerate default-buffs-bar entries (viewer pool + this bar's customs/items),
---- minus spells diverted to other buff-family or hosted CD/utility bars.
-function ns.CollectDefaultBuffTrackEntries()
-    -- Variant-aware (base/override family), not a plain sid set: a claimed
-    -- buff's stored id and the id this same viewer slot enumerates as later
-    -- can legitimately differ (a talent-override swap, or a fresh clean-cache
-    -- forcing GetCanonicalSpellIDForFrame down its cooldownInfo fallback --
-    -- see the comment there). An exact-number set misses that drift and the
-    -- claimed buff reappears here as a phantom duplicate of the other bar's
-    -- entry. StoreVariantValue/ResolveVariantValue are the same mechanism
-    -- RebuildSpellRouteMap and ns.GetCDMSpellsForBar already use to answer
-    -- "is this the same buff" everywhere else in this file.
+-- Claims that hide a viewer buff from the default buffs bar, each mapped to
+-- the bar holding it; rbSid/rbCd map Replace with Buff ones to their cooldown.
+local function CollectBuffDiversions()
     local diverted = {}
     local divertedCd = {}  -- cooldownID-level diversions (collided-buff slots)
+    local rbSid, rbCd = {}, {}  -- the Replace with Buff subset
     local p = ECME and ECME.db and ECME.db.profile
     if p and p.cdmBars and p.cdmBars.bars then
         for _, otherBd in ipairs(p.cdmBars.bars) do
@@ -1461,26 +1453,26 @@ function ns.CollectDefaultBuffTrackEntries()
                     if otherSd and otherSd.assignedSpells then
                         for _, sid in ipairs(otherSd.assignedSpells) do
                             if type(sid) == "number" and sid > 0 then
-                                StoreVariantValue(diverted, sid, true, false)
+                                StoreVariantValue(diverted, sid, otherBd, false)
                             end
                         end
                     end
                     local otherClaims = otherSd and ns.CollectCdClaimSet(otherSd)
                     if otherClaims then
-                        for cdID in pairs(otherClaims) do divertedCd[cdID] = true end
+                        for cdID in pairs(otherClaims) do divertedCd[cdID] = otherBd end
                     end
                 elseif otherSd then
                     if otherSd.hostedBuffSpellIDs then
                         for sid in pairs(otherSd.hostedBuffSpellIDs) do
                             if type(sid) == "number" and sid > 0 then
-                                StoreVariantValue(diverted, sid, true, false)
+                                StoreVariantValue(diverted, sid, otherBd, false)
                             end
                         end
                         -- A cd-claimed hosted buff is listed by its marker alone
                         -- (the hosted set stays empty for it).
                         local hostedClaims = ns.CollectCdClaimSet(otherSd)
                         if hostedClaims then
-                            for cdID in pairs(hostedClaims) do divertedCd[cdID] = true end
+                            for cdID in pairs(hostedClaims) do divertedCd[cdID] = otherBd end
                         end
                     end
                     -- A Replace with Buff target stands in for its cooldown on
@@ -1494,9 +1486,10 @@ function ns.CollectDefaultBuffTrackEntries()
                                 local rc = rawget(ss, "replaceBuffCdID")
                                 local rb = rawget(ss, "replaceBuffID")
                                 if type(rc) == "number" and rc > 0 then
-                                    divertedCd[rc] = true
+                                    divertedCd[rc] = otherBd; rbCd[rc] = sid
                                 elseif type(rb) == "number" and rb > 0 then
-                                    StoreVariantValue(diverted, rb, true, false)
+                                    StoreVariantValue(diverted, rb, otherBd, false)
+                                    StoreVariantValue(rbSid, rb, sid, false)
                                 end
                             end
                         end
@@ -1505,6 +1498,39 @@ function ns.CollectDefaultBuffTrackEntries()
             end
         end
     end
+    return diverted, divertedCd, rbSid, rbCd
+end
+
+--- Default buffs bar picker: the bar holding a viewer buff that a pick there
+--- cannot take back (it releases plain buff bars only). Returns bar data and,
+--- for a Replace with Buff, the cooldown spellID using it.
+function ns.DefaultBuffBlockerLookup()
+    local diverted, divertedCd, rbSid, rbCd = CollectBuffDiversions()
+    return function(sid, cdID)
+        local bd = cdID and divertedCd[cdID]
+        local rbFor = bd and rbCd[cdID]
+        if not bd and sid then
+            bd = ResolveVariantValue(diverted, sid)
+            rbFor = bd and ResolveVariantValue(rbSid, sid)
+        end
+        if not bd or bd.barType == "buffs" then return nil end
+        return bd, rbFor or nil
+    end
+end
+
+--- Enumerate default-buffs-bar entries (viewer pool + this bar's customs/items),
+--- minus spells diverted to other buff-family or hosted CD/utility bars.
+function ns.CollectDefaultBuffTrackEntries()
+    -- Variant-aware (base/override family), not a plain sid set: a claimed
+    -- buff's stored id and the id this same viewer slot enumerates as later
+    -- can legitimately differ (a talent-override swap, or a fresh clean-cache
+    -- forcing GetCanonicalSpellIDForFrame down its cooldownInfo fallback --
+    -- see the comment there). An exact-number set misses that drift and the
+    -- claimed buff reappears here as a phantom duplicate of the other bar's
+    -- entry. StoreVariantValue/ResolveVariantValue are the same mechanism
+    -- RebuildSpellRouteMap and ns.GetCDMSpellsForBar already use to answer
+    -- "is this the same buff" everywhere else in this file.
+    local diverted, divertedCd = CollectBuffDiversions()
 
     if ns.PruneEquipmentBuffRows then ns.PruneEquipmentBuffRows() end
     local out = {}
