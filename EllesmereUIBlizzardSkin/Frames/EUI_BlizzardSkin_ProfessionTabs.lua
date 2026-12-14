@@ -9,13 +9,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --   * Recipe rows: icon, name in the crafted item's quality color, a
 --     difficulty dot and the chance of a skill point. Category headers in the
 --     house look.
---   * Filter tabs under the search box (text, the accent line under an
---     active one) for Blizzard's own "has skill up" and "have materials"
---     filters; where a price addon is loaded, a "Most profitable" list of the
---     ten best crafts in the list, beside the window; and on WoW Forever,
---     whose own list never shows them, an "Unlearned" list of the recipes yet
---     to learn (EllesmereUIDB.professionUnlearnedSort orders it: by skill
---     level, by name, or under the game's categories).
+--   * Two lists beside the window, switched from Blizzard's Filter menu:
+--     where a price addon is loaded, "Most profitable", the ten best crafts
+--     in the list; and on WoW Forever, whose own list never shows them,
+--     "Unlearned", the recipes yet to learn
+--     (EllesmereUIDB.professionUnlearnedSort orders it: by skill level, by
+--     name, or under the game's categories).
 --   * A panel under the recipe: chance of a skill point with the orange /
 --     yellow / green / grey breakpoints. Where the recipe leaves it no room it
 --     shrinks to one line, or steps aside: it never covers the recipe's own
@@ -37,8 +36,7 @@ local WSkin = ns.WSkin
 local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, math.abs
 
 if not (WSkin and WSkin.Tab and WSkin.SetTabSelection and WSkin.SetIconCrop and WSkin.Debounce
-        and WSkin.AccentBarColor and WSkin.AccentBarShown and WSkin.AddBorder and WSkin.Font
-        and WSkin.RegisterAccentUnderline and WSkin.OnLooksChanged and WSkin.Shell and WSkin.GetFFD
+        and WSkin.AddBorder and WSkin.Font and WSkin.Shell and WSkin.GetFFD
         and WSkin.IsForeignFrame and WSkin.ResolveTheme) then return end
 
 local _, GetFD = EllesmereUI.NewFrameData()
@@ -642,24 +640,14 @@ local function OnListReassigned()
 end
 
 -------------------------------------------------------------------------------
---  Filter tabs: Blizzard's own filters, one click each, and the lists that
---  open beside the window. Text alone, no background and no border, the
---  accent line under an active one (owner 2026-12-13). They stand on the
---  search box's line, over the recipe: the row above the recipe's icon is
---  free on both clients. The recipe list itself is never moved: re-anchoring
---  its scroll box from here tainted every row on retail.
+--  The lists that open beside the window are switched from Blizzard's own
+--  Filter menu: a checkbox each under its filters, added through the menu
+--  system's hook for addons. Nothing of ours stands in the window for them,
+--  and the recipe list is never moved (re-anchoring its scroll box to make
+--  room for a row of filters tainted every recipe row on retail).
 -------------------------------------------------------------------------------
-local chips = {}
-local chipPane   -- the recipe pane the tabs stand on
 local profitOpen, unlearnedOpen = false, false
 local SetProfitOpen, SetUnlearnedOpen   -- the lists beside the window, below
-
--- Blizzard's own list filter, as a tab.
-local function FilterChip(text, getName, setName)
-    local get, set = C_TradeSkillUI[getName], C_TradeSkillUI[setName]
-    if not (text and get and set) then return end
-    return { text = text, get = get, set = set }
-end
 
 -- The price addon's API, where it is loaded.
 local function PriceAPI()
@@ -676,137 +664,21 @@ local function CanListUnlearned()
         and ScrollBoxConstants and ScrollUtil.InitScrollBoxListWithScrollBar and true or false
 end
 
-local CHIP_H = 22
-local CHIP_X, CHIP_Y = 16, 5   -- in from the recipe pane's top left corner
-local CHIP_PAD = 4       -- either side of a label: the accent line runs that far past the text
-local CHIP_GAP = 16      -- between two tabs where the row has the room,
-local CHIP_GAP_MIN = 4   -- and at the least
-
--- Each tab is as wide as its label, from the recipe pane's left, the pane's
--- width at most. Labels too long for that (another font, another language)
--- close up first, then step the text down a size; past the smallest size the
--- row is shared by label length and a cut label shows whole in a tooltip.
-local function LayoutChips()
-    local n = #chips
-    if n == 0 or not recipeList then return end
-    local pane = chipPane or recipeList
-    local paneW = pane:GetWidth()
-    if not paneW or paneW <= 0 then paneW = 400 end
-    local room = floor(paneW) - CHIP_X - 40
-    local least = CHIP_GAP_MIN * (n - 1)
-    local need, widths
-    for size = 10, 8, -1 do
-        need, widths = 0, {}
-        for i, chip in ipairs(chips) do
-            local label = GetFD(chip).label
-            Font(label, size)
-            widths[i] = TextWidth(label) + CHIP_PAD * 2
-            need = need + widths[i]
-        end
-        if need + least <= room then break end
+local function AddFilterEntries(owner, root)
+    if not recipeList or owner ~= recipeList.FilterDropdown then return end
+    local profit, unlearned = PriceAPI() and true or false, CanListUnlearned()
+    if not (profit or unlearned) then return end
+    root:CreateDivider()
+    if profit then
+        root:CreateCheckbox(EllesmereUI.L("Most profitable"),
+            function() return profitOpen end,
+            function() SetProfitOpen(not profitOpen) end)
     end
-    local gap = CHIP_GAP_MIN
-    if need + least <= room then
-        if n > 1 then gap = min(CHIP_GAP, floor((room - need) / (n - 1))) end
-    else
-        local share = room - least
-        for i = 1, n do widths[i] = max(1, floor(share * widths[i] / need)) end
+    if unlearned then
+        root:CreateCheckbox(EllesmereUI.L("Unlearned"),
+            function() return unlearnedOpen end,
+            function() SetUnlearnedOpen(not unlearnedOpen) end)
     end
-    for i, chip in ipairs(chips) do
-        chip:SetWidth(widths[i])
-        chip:ClearAllPoints()
-        if i == 1 then
-            if chipPane then
-                chip:SetPoint("TOPLEFT", chipPane, "TOPLEFT", CHIP_X, -CHIP_Y)
-            else
-                chip:SetPoint("TOPLEFT", recipeList, "TOPRIGHT", CHIP_X, -CHIP_Y)
-            end
-        else
-            chip:SetPoint("LEFT", chips[i - 1], "RIGHT", gap, 0)
-        end
-    end
-end
-
-local function ChipEnter(chip)
-    local label = GetFD(chip).label
-    if label:IsTruncated() then EllesmereUI.ShowWidgetTooltip(chip, label:GetText()) end
-end
-
-local function ChipLeave()
-    EllesmereUI.HideWidgetTooltip()
-end
-
--- On: the accent underline, as on the house tabs, and the label at full
--- white. Off: the label alone, muted.
-local function PaintChips()
-    local bar = WSkin.AccentBarShown()
-    for _, chip in ipairs(chips) do
-        local d = GetFD(chip)
-        local on = d.def.get() and true or false
-        d.underline:SetShown(on and bar)
-        if on then d.label:SetTextColor(1, 1, 1) else d.label:SetTextColor(MUTED[1], MUTED[2], MUTED[3]) end
-    end
-end
-
-local function ChipClick(chip)
-    local def = GetFD(chip).def
-    def.set(not def.get())
-    PaintChips()
-end
-
-local function BuildChips(rl, form)
-    if not (rl.SearchBox and rl.ScrollBox) then return end
-    chipPane = form
-    local defs = {}
-    local function Add(def)
-        if def then defs[#defs + 1] = def end
-    end
-    Add(FilterChip(_G.TRADESKILL_FILTER_HAS_SKILL_UP, "GetOnlyShowSkillUpRecipes", "SetOnlyShowSkillUpRecipes"))
-    Add(FilterChip(_G.CRAFT_IS_MAKEABLE, "GetOnlyShowMakeableRecipes", "SetOnlyShowMakeableRecipes"))
-    if PriceAPI() then
-        Add({
-            text = EllesmereUI.L("Most profitable"),
-            get = function() return profitOpen end,
-            set = function(v) SetProfitOpen(v) end,
-        })
-    end
-    if CanListUnlearned() then
-        Add({
-            text = EllesmereUI.L("Unlearned"),
-            get = function() return unlearnedOpen end,
-            set = function(v) SetUnlearnedOpen(v) end,
-        })
-    end
-    for _, def in ipairs(defs) do
-        -- The list's children (they leave with it), drawn over the recipe pane.
-        local chip = CreateFrame("Button", nil, rl)
-        chip:SetHeight(CHIP_H)
-        if form then chip:SetFrameLevel(form:GetFrameLevel() + 20) end
-        local d = GetFD(chip)
-        d.def = def
-        local ul = chip:CreateTexture(nil, "OVERLAY")
-        ul:SetPoint("BOTTOMLEFT", chip, "BOTTOMLEFT", 0, 0)
-        ul:SetPoint("BOTTOMRIGHT", chip, "BOTTOMRIGHT", 0, 0)
-        ul:SetHeight(2)
-        ul:SetColorTexture(WSkin.AccentBarColor())
-        WSkin.RegisterAccentUnderline(ul)
-        d.underline = ul
-        local label = chip:CreateFontString(nil, "OVERLAY")
-        Font(label, 10)
-        label:SetPoint("LEFT", chip, "LEFT", CHIP_PAD - 1, 0)
-        label:SetPoint("RIGHT", chip, "RIGHT", 1 - CHIP_PAD, 0)
-        label:SetWordWrap(false)
-        label:SetText(def.text)
-        d.label = label
-        chip:SetScript("OnClick", ChipClick)
-        chip:SetScript("OnEnter", ChipEnter)
-        chip:SetScript("OnLeave", ChipLeave)
-        chips[#chips + 1] = chip
-    end
-    if #chips == 0 then return end
-    LayoutChips()
-    WSkin.OnLooksChanged(PaintChips)
-    PaintChips()
 end
 
 -------------------------------------------------------------------------------
@@ -1590,7 +1462,6 @@ local dropSoon   -- set at install
 -- Rebuilt rows are dressed as the list hands them out: nothing to repaint here.
 local function OnListChanged()
     skillNow = nil
-    PaintChips()
     if shownInfo and fitForm then ShowPanel(fitForm, shownInfo) end
     if profitOpen then refillSoon() end
     if unlearnedOpen then refillUnlearnedSoon() end
@@ -1625,7 +1496,6 @@ local function Setup()
         skillNow = nil
         wipe(nets)
         layoutSoon()
-        LayoutChips()   -- the font or the list's width may have changed since
         Listen(true)
     end
     f:HookScript("OnShow", Opened)
@@ -1645,7 +1515,7 @@ local function Setup()
     if rl and rl.ScrollBox and ScrollUtil and ScrollUtil.AddInitializedFrameCallback then
         listBox = rl.ScrollBox
         ScrollUtil.AddInitializedFrameCallback(listBox, OnRowInit, nil, false)
-        BuildChips(rl, cp.SchematicForm)
+        if Menu and Menu.ModifyMenu then Menu.ModifyMenu("MENU_PROFESSIONS_FILTER", AddFilterEntries) end
         -- Told of each rebuilt list before the scroll box lays it out.
         local reassigned = ScrollBoxListMixin and ScrollBoxListMixin.Event
             and ScrollBoxListMixin.Event.OnDataProviderReassigned
