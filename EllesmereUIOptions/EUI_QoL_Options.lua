@@ -894,13 +894,72 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="label", text="Dialog Key" }
             );  y = y - h
 
-            -- Cog on Dialog Keys (left slot): Number Keys (on by default) and
-            -- Confirm Popups (off by default). Key picker in the label's slot:
+            -- Cog on Dialog Keys (left slot): Number Keys (on by default),
+            -- Confirm Popups checklist, Death & Resurrect Popups, and Profession
+            -- Crafting (all off by default). Key picker in the label's slot:
             -- never set = Space; right-click unbinds it (false), leaving only
             -- the number keys. The cog is built in the search pre-build too, so
             -- Global Search finds its rows; the key picker is not.
             local function dialogKeysOff()
                 return not (EllesmereUIDB and EllesmereUIDB.dialogKeys)
+            end
+            local ALL_DIALOG_POPUPS_KEY = "_all"
+            local DIALOG_POPUP_ENTRIES = {
+                { key = "abandonQuest",   label = "Abandon Quest" },
+                { key = "bindOnPickup",   label = "Bind on Pickup" },
+                { key = "bindOnEquip",    label = "Bind on Equip" },
+                { key = "boundTradeable", label = "End Trade Timer" },
+                { key = "replaceEnchant", label = "Replace Enchant" },
+            }
+            local function GetDialogPopupOpt(key)
+                if not EllesmereUIDB then return false end
+                if key == "abandonQuest" then
+                    return EllesmereUIDB.dialogKeysPopups == true
+                end
+                local t = EllesmereUIDB.dialogKeysPopupTypes
+                return t ~= nil and t[key] == true
+            end
+            local function AllDialogPopupsOn()
+                for i = 1, #DIALOG_POPUP_ENTRIES do
+                    if not GetDialogPopupOpt(DIALOG_POPUP_ENTRIES[i].key) then
+                        return false
+                    end
+                end
+                return true
+            end
+            local function ApplyDialogKeysPopups()
+                if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+            end
+            local function SetDialogPopupOpt(key, v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                if key == ALL_DIALOG_POPUPS_KEY then
+                    local target = not AllDialogPopupsOn()
+                    for i = 1, #DIALOG_POPUP_ENTRIES do
+                        SetDialogPopupOpt(DIALOG_POPUP_ENTRIES[i].key, target)
+                    end
+                    ApplyDialogKeysPopups()
+                    return
+                end
+                if key == "abandonQuest" then
+                    EllesmereUIDB.dialogKeysPopups = v and true or false
+                else
+                    if not EllesmereUIDB.dialogKeysPopupTypes then
+                        EllesmereUIDB.dialogKeysPopupTypes = {}
+                    end
+                    EllesmereUIDB.dialogKeysPopupTypes[key] = v and true or nil
+                end
+            end
+            local DIALOG_POPUP_ITEMS = {
+                {
+                    key = ALL_DIALOG_POPUPS_KEY,
+                    label = "Check All",
+                    isAction = true,
+                    labelFn = function() return AllDialogPopupsOn() and "Uncheck All" or "Check All" end,
+                    excludeFromSummaryFn = function() return true end,
+                },
+            }
+            for i = 1, #DIALOG_POPUP_ENTRIES do
+                DIALOG_POPUP_ITEMS[#DIALOG_POPUP_ITEMS + 1] = DIALOG_POPUP_ENTRIES[i]
             end
             EllesmereUI.BuildInlineCog(dialogKeysRow._leftRegion, {
                 title = "Dialog Keys Settings",
@@ -915,14 +974,30 @@ initFrame:SetScript("OnEvent", function(self)
                           EllesmereUIDB.dialogKeysNumbers = v
                           if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
                       end },
-                    { type="toggle", label="Confirm Popups",
-                      tooltip="Lets the Dialog Key press Yes on Abandon Quest.",
+                    { type="checkdropdown", label="Confirm Popups", ddWidth=150, undo=true,
+                      tooltip="Choose which confirmation popups the Dialog Key may accept.",
+                      items=DIALOG_POPUP_ITEMS,
+                      get=GetDialogPopupOpt,
+                      set=SetDialogPopupOpt,
+                      onChanged=ApplyDialogKeysPopups },
+                    { type="toggle", label="Death & Resurrect Popups",
+                      tooltip="Lets the Dialog Key accept Resurrect, Recover Corpse, Spirit Healer, and self-resurrect (Soulstone or Reincarnation) popups. Never releases spirit.",
                       get=function()
-                          return EllesmereUIDB and EllesmereUIDB.dialogKeysPopups == true
+                          return EllesmereUIDB and EllesmereUIDB.dialogKeysDeathPopups == true
                       end,
                       set=function(v)
                           if not EllesmereUIDB then EllesmereUIDB = {} end
-                          EllesmereUIDB.dialogKeysPopups = v
+                          EllesmereUIDB.dialogKeysDeathPopups = v
+                          if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+                      end },
+                    { type="toggle", label="Profession Crafting",
+                      tooltip="Lets the Dialog Key press the Craft or Enchant button while a profession window is open.",
+                      get=function()
+                          return EllesmereUIDB and EllesmereUIDB.dialogKeysCraft == true
+                      end,
+                      set=function(v)
+                          if not EllesmereUIDB then EllesmereUIDB = {} end
+                          EllesmereUIDB.dialogKeysCraft = v
                           if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
                       end },
                 },
@@ -2649,6 +2724,9 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.dialogKeysKey = nil
                 EllesmereUIDB.dialogKeysNumbers = nil
                 EllesmereUIDB.dialogKeysPopups = nil
+                EllesmereUIDB.dialogKeysPopupTypes = nil
+                EllesmereUIDB.dialogKeysDeathPopups = nil
+                EllesmereUIDB.dialogKeysCraft = nil
                 EllesmereUIDB.skipCinematics = false
                 EllesmereUIDB.skipCinematicsAuto = false
                 EllesmereUIDB.autoFillDelete = false
