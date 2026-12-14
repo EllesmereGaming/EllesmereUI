@@ -113,6 +113,25 @@ function UI.ItemCell(parent, size, hint, onRemove, onDrop)
     return c
 end
 
+-- Drag by the top 44 px, above the first row of controls
+function UI.Movable(popup)
+    popup:SetMovable(true)
+    popup:SetClampedToScreen(true)
+    local drag = CreateFrame("Frame", nil, popup)
+    drag:SetPoint("TOPLEFT")
+    drag:SetPoint("TOPRIGHT")
+    drag:SetHeight(44)
+    drag:EnableMouse(true)
+    drag:RegisterForDrag("LeftButton")
+    drag:SetScript("OnDragStart", function() popup:StartMoving() end)
+    drag:SetScript("OnDragStop", function()
+        popup:StopMovingOrSizing()
+        -- Keeps the named frame out of Blizzard's layout cache, so each session opens centered.
+        popup:SetUserPlaced(false)
+    end)
+    return drag
+end
+
 -- A popup the mouse clicks through, so an item can be picked up from the bags and dropped on it
 function UI.Shell(name, w, h, dimAlpha, onEscape)
     local dimmer, popup = EUI.BuildPopupShell(name, {
@@ -702,20 +721,7 @@ local function Build()
     dimmer, popup, E.title = UI.Shell("EUIBagsRuleEditor", EDIT_W, EDIT_H, 0.2, Close)
     E.dimmer, E.popup = dimmer, popup
 
-    popup:SetMovable(true)
-    popup:SetClampedToScreen(true)
-    local drag = CreateFrame("Frame", nil, popup)
-    drag:SetPoint("TOPLEFT")
-    drag:SetPoint("TOPRIGHT")
-    drag:SetHeight(44)
-    drag:EnableMouse(true)
-    drag:RegisterForDrag("LeftButton")
-    drag:SetScript("OnDragStart", function() popup:StartMoving() end)
-    drag:SetScript("OnDragStop", function()
-        popup:StopMovingOrSizing()
-        -- Keeps the named frame out of Blizzard's layout cache, so each session opens centered.
-        popup:SetUserPlaced(false)
-    end)
+    UI.Movable(popup)
 
     local iconBtn = CreateFrame("Button", nil, popup)
     iconBtn:SetSize(30, 30)
@@ -829,6 +835,19 @@ local function Build()
         local key = E.p and E.p.key
         if key then ns.ShowRuleCatExport({ key }, E.win) end
     end)
+    E.lists = UI.Button(popup, EllesmereUI.L("Lists..."), false, "BOTTOMLEFT", popup, "BOTTOMLEFT", PAD, 18)
+    E.lists:SetScript("OnClick", function()
+        ns.ShowItemLists(E.popup, E.dimmer, function()
+            if not (E.dimmer:IsShown() and E.p) then return end
+            if E.mode == "visual" and E.builder then E.builder:Layout() end
+            Validate()
+            SchedulePreview()
+        end)
+    end)
+    E.lists:SetScript("OnEnter", function(self)
+        EUI.ShowWidgetTooltip(self, EllesmereUI.L("Named item lists that rules can test with the list field."))
+    end)
+    E.lists:SetScript("OnLeave", function() EUI.HideWidgetTooltip() end)
 
     local function OnDataChanged()
         if E.dimmer:IsShown() and E.p and E.p.user then SchedulePreview(true) end
@@ -877,6 +896,13 @@ function ns.OpenRuleEditor(catKey, opts)
     E.cancel._resetAnim()
     E.export._resetAnim()
     E.export:SetShown(p.user and catKey ~= nil)
+    E.lists:SetShown(p.user)
+    E.lists:ClearAllPoints()
+    if E.export:IsShown() then
+        E.lists:SetPoint("LEFT", E.export, "RIGHT", 12, 0)
+    else
+        E.lists:SetPoint("BOTTOMLEFT", E.popup, "BOTTOMLEFT", PAD, 18)
+    end
     E.ruleBox:SetText(Model.Escape(p.rule))
     E.dimmer:SetFrameLevel(100)
     E.dimmer:Show()

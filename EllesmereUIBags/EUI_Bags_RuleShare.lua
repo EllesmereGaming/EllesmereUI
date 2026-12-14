@@ -1,9 +1,9 @@
 if EUI_CLIENT_BLOCKED then return end
 local ns = select(2, ...)
 
--- An import reads at most STRING_MAX characters, MAX categories and IDS_MAX item IDs in all.
+-- An import reads at most STRING_MAX characters, MAX categories, LISTS_MAX lists and IDS_MAX item IDs in all.
 local Share = { TAG = "BagCat", MAX = 50, NAME_MAX = 30, ICON_MAX = 200, RAW_NAME_MAX = 256, GV_MAX = 1000,
-                ITEMS_MAX = 1000, STRING_MAX = 200000, IDS_MAX = 10000 }
+                ITEMS_MAX = 1000, STRING_MAX = 200000, LISTS_MAX = 20, IDS_MAX = 10000 }
 
 local Utf8Cut, Trim = ns.RuleEditorModel.Utf8Cut, ns.RuleEditorModel.Trim
 
@@ -87,7 +87,8 @@ function Share.Export(keys, win)
         end
     end
     if #cats == 0 then return nil end
-    local gv, out = Rules.GRAMMAR, {}
+    local gv, out, lists, listSeen = Rules.GRAMMAR, {}, {}, {}
+    local IL = ns.ItemLists
     local function CustomName(word)
         local _, c = mgr:RuleCategory(word)
         return c and c.isUserCreated and c.name or nil
@@ -101,8 +102,17 @@ function Share.Export(keys, win)
         out[i] = { name = cat.name, icon = Share.CleanIcon(cat.icon), rule = rule,
                    prio = cat.prio, groupBy = win and mgr:OwnGroupBy(win, cat) or nil,
                    items = SortedIDs(mgr:AssignedItems(cat._defaultName)), ignore = SortedIDs(ignore) }
+        for _, lname in ipairs(rule and IL.NamesIn(rule) or {}) do
+            local l = IL.Find(lname)
+            if l and not listSeen[l] then
+                listSeen[l] = true
+                local ids = {}
+                for id in pairs(type(l.items) == "table" and l.items or {}) do ids[#ids + 1] = id end
+                lists[#lists + 1] = { name = l.name, items = SortedIDs(ids) }
+            end
+        end
     end
-    return EllesmereUI.EncodeShareString(Share.TAG, { gv = gv, categories = out })
+    return EllesmereUI.EncodeShareString(Share.TAG, { gv = gv, categories = out, lists = lists[1] and lists or nil })
 end
 
 local function Decode(str)
@@ -111,7 +121,7 @@ local function Decode(str)
     if not ok or type(data) ~= "table" or type(data.categories) ~= "table" then return nil end
     local gv = data.gv
     if type(gv) ~= "number" or gv < 1 or gv > Share.GV_MAX or gv ~= math.floor(gv) then return nil end
-    return data.categories, gv
+    return data.categories, gv, type(data.lists) == "table" and data.lists or nil
 end
 
 -- byName: lowercased shared name -> key of the category this import made from it
@@ -143,12 +153,19 @@ end
 function Share.Import(str, win)
     local mgr = _G.EUI_CategoryManager
     local added, problems, renamed = {}, {}, {}
-    local list, gv = Decode(str)
+    local list, gv, itemLists = Decode(str)
     if not list or not mgr then
         problems[1] = { code = "bad_string" }
         return added, problems, renamed
     end
-    local budget = { left = Share.IDS_MAX }
+    local IL = ns.ItemLists
+    local budget, merge = { left = Share.IDS_MAX }, {}
+    for i, e in ipairs(itemLists or {}) do
+        if i > Share.LISTS_MAX then break end
+        local name = type(e) == "table" and IL.CleanName(e.name)
+        if name then merge[#merge + 1] = { name = name, ids = CleanIDs(e.items, budget) } end
+    end
+    IL.Merge(merge)
     local SavedPrio = mgr.SavedPrio
     local taken, made, byName = {}, {}, {}
     for _, c in ipairs(mgr:GetCategories()) do
