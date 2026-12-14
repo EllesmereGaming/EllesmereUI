@@ -183,7 +183,8 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     --  its cog: Skinning), then Auto Summon Pet | Favorites per
     --  Character, then Show Player Zones in LFG
     --  (EllesmereUIForeverEssentials_LFGZones.lua) | Quest Item Sparkles
-    --  (EllesmereUIForeverEssentials_LootSparkles.lua). Every control reads and
+    --  (EllesmereUIForeverEssentials_LootSparkles.lua), then Sync Action Bars
+    --  (EllesmereUIForeverEssentials_SyncActionBars.lua). Every control reads and
     --  writes its feature's own key and runs that feature's own apply.
     ---------------------------------------------------------------------------
     local QR, GS = EllesmereUI._QuestRewards, EllesmereUI._GatherSkill
@@ -328,6 +329,49 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
               LS.Apply()
           end }
     );  y = y - h
+
+    local SAB = EllesmereUI._SyncActionBars
+    local syncRow
+    syncRow, h = W:DualRow(parent, y,
+        { type = "toggle", text = "Sync Action Bars",
+          tooltip = "Both talent sets keep the same action bars.",
+          getValue = function() return SAB.Get("enabled") end,
+          setValue = function(v)
+              if v and SAB.HasDualSpec() then
+                  SAB.Ask(function(which)
+                      SAB.SetBaseline(which)
+                      EllesmereUI._UndoDo(syncRow._leftRegion, nil, nil, SAB.Cfg, SAB.Apply, function()
+                          SAB.Cfg().enabled = true
+                          SAB.Apply()
+                      end)
+                      EllesmereUI:RefreshPage()
+                  end, function() EllesmereUI:RefreshPage() end)
+                  return
+              end
+              SAB.Cfg().enabled = v
+              SAB.Apply()
+              EllesmereUI:RefreshPage()  -- the cog's disabled state
+          end },
+        BLANK()
+    );  y = y - h
+    local syncBarRows = {}
+    for _, bar in ipairs(SAB.BARS) do
+        local key = bar.key
+        syncBarRows[#syncBarRows + 1] = { type = "toggle", label = bar.label,
+            get = function() return SAB.BarOn(key) end,
+            set = function(v)
+                local c = SAB.Cfg()
+                c.off = c.off or {}
+                c.off[key] = (not v) or nil
+                SAB.Apply()
+            end }
+    end
+    EllesmereUI.BuildInlineCog(syncRow._leftRegion, {
+        title = "Sync Action Bars",
+        rows = syncBarRows,
+        disabled = function() return not SAB.Get("enabled") end,
+        disabledTooltip = "Sync Action Bars",
+    })
 
     ---------------------------------------------------------------------------
     --  NAME FORMAT (while a module with a Name Format is on)
