@@ -334,7 +334,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     local syncRow
     syncRow, h = W:DualRow(parent, y,
         { type = "toggle", text = "Sync Action Bars",
-          tooltip = "Both talent sets keep the same action bars.",
+          tooltip = "Both talent sets keep the same action bars. Changes reach the other set only when you switch sets while this is on.",
           getValue = function() return SAB.Get("enabled") end,
           setValue = function(v)
               if v and SAB.HasDualSpec() then
