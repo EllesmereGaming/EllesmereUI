@@ -9,16 +9,15 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  choices (gossip rows, greeting quests, quest rewards), and each of those
 --  shows its number, in gold on a quest ready to turn in. The number keys
 --  can be turned off on their own.
---  Confirm Popups (off by default) lets the dialog key press Yes on safe
---  confirmations of something the player just asked for (SAFE_POPUPS). Optional
---  toggles (all off by default) extend it to Death & Resurrect popups (preferring
---  Soulstone / Reincarnation on button2 when available), Invites / Summons /
---  Votes, and the Craft / Enchant button of open profession windows.
---  Retail and WoW Forever alike: Forever runs the same gossip, quest and
---  popup windows and uses TradeSkillFrame; retail uses ProfessionsFrame. There
---  the quest text can fade in first, with Accept disabled until it has; the
---  dialog key presses Accept as the mouse does, so a press during the fade does
---  nothing.
+--  Confirm Popups (all entries off by default) lets the dialog key press Yes
+--  on selected player-triggered confirmations (POPUP_CATEGORY). Optional
+--  toggles (off by default) extend it to Death & Resurrect popups (never
+--  releasing spirit; DEATH only binds button2 when a self-resurrect option is
+--  usable) and the Craft / Enchant button of ProfessionsFrame.
+--  Retail and WoW Forever alike: Forever runs the same gossip, quest, popup
+--  and ProfessionsFrame windows. There the quest text can fade in first, with
+--  Accept disabled until it has; the dialog key presses Accept as the mouse
+--  does, so a press during the fade does nothing.
 --
 --  Taint (read before editing): every press is a real click on Blizzard's own
 --  button, made by the secure "click" action of a SecureActionButtonTemplate
@@ -56,27 +55,26 @@ local NUM_KEYS = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" }  -- slot n
 local NUMPAD_KEYS = { "NUMPAD1", "NUMPAD2", "NUMPAD3", "NUMPAD4", "NUMPAD5",
                       "NUMPAD6", "NUMPAD7", "NUMPAD8", "NUMPAD9", "NUMPAD0" }  -- the same choices on the numpad
 local MAX_SLOT = #NUM_KEYS                                              -- slot 0 is the dialog key
--- Popups the dialog key may press Yes on under Confirm Popups: only safe,
--- non-destructive confirmations of something the player just asked for.
-local SAFE_POPUPS = {
-    ABANDON_QUEST                         = true,
-    ABANDON_QUEST_WITH_ITEMS              = true,
-    LOOT_BIND                             = true,
-    LOOT_BIND_CONFIRM                     = true,
-    CONFIRM_LOOT_ROLL                     = true,
-    EQUIP_BIND                            = true,
-    EQUIP_BIND_TRADEABLE                  = true,
-    END_BOUND_TRADEABLE                   = true,
-    USE_BIND                              = true,
-    BIND_ENCHANT                          = true,
-    REPLACE_ENCHANT                       = true,
-    TRADE_REPLACE_ENCHANT                 = true,
-    CONFIRM_MERCHANT_TRADE_TIMER_REMOVAL  = true,
+-- Popups the dialog key may press Yes on under Confirm Popups, grouped by
+-- dropdown entry key. Never popups another player or the game sends (summons,
+-- invites, duels, votes): the dialog key is usually jump.
+local POPUP_CATEGORY = {
+    ABANDON_QUEST                        = "abandonQuest",
+    ABANDON_QUEST_WITH_ITEMS             = "abandonQuest",
+    LOOT_BIND                            = "bindOnPickup",
+    CONFIRM_LOOT_ROLL                    = "bindOnPickup",
+    EQUIP_BIND                           = "bindOnEquip",
+    USE_BIND                             = "bindOnEquip",
+    EQUIP_BIND_TRADEABLE                 = "boundTradeable",
+    END_BOUND_TRADEABLE                  = "boundTradeable",
+    CONFIRM_MERCHANT_TRADE_TIMER_REMOVAL = "boundTradeable",
+    BIND_ENCHANT                         = "replaceEnchant",
+    REPLACE_ENCHANT                      = "replaceEnchant",
+    TRADE_REPLACE_ENCHANT                = "replaceEnchant",
 }
--- Optional opt-in popup groups (each off by default).
+-- Optional opt-in Death & Resurrect popups (off by default).
 local DEATH_POPUPS = {
     DEATH                 = true,
-    DEATH_RELEASE         = true,
     RESURRECT             = true,
     RESURRECT_NO_SICKNESS = true,
     RESURRECT_NO_TIMER    = true,
@@ -84,25 +82,13 @@ local DEATH_POPUPS = {
     AREA_SPIRIT_HEAL      = true,
     XP_LOSS               = true,
 }
-local GROUP_POPUPS = {
-    PARTY_INVITE                 = true,
-    PARTY_INVITE_XREALM          = true,
-    GROUP_INVITE_CONFIRMATION    = true,
-    CONFIRM_SUMMON               = true,
-    CONFIRM_SUMMON_SCENARIO      = true,
-    CONFIRM_SUMMON_STARTING_AREA = true,
-    INSTANCE_LOCK                = true,
-    VOTE_ABANDON_INSTANCE_VOTE   = true,
-    VOTE_ABANDON_INSTANCE_WAIT   = true,
-    VOTE_BOOT_PLAYER             = true,
-}
 local EVENTS = {
     "GOSSIP_SHOW", "GOSSIP_CLOSED",
     "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_FINISHED",
     "PLAYER_REGEN_DISABLED",
 }
 local CRAFT_EVENTS = {
-    "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_UPDATE",
+    "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
 }
 
 local enabled, built, craftEventsOn = false, false, false
@@ -141,9 +127,28 @@ local function NumbersOn()
     return not (EllesmereUIDB and EllesmereUIDB.dialogKeysNumbers == false)
 end
 
--- Confirm Popups (safe player-triggered confirmations): off by default.
-local function PopupsOn()
-    return EllesmereUIDB and EllesmereUIDB.dialogKeysPopups == true
+-- Confirm Popups per category: Abandon Quest keeps reading dialogKeysPopups so
+-- existing users keep their exact setting; new categories live under
+-- dialogKeysPopupTypes and default off.
+local function PopupCategoryOn(cat)
+    if not EllesmereUIDB then return false end
+    if cat == "abandonQuest" then
+        return EllesmereUIDB.dialogKeysPopups == true
+    end
+    local t = EllesmereUIDB.dialogKeysPopupTypes
+    return t ~= nil and t[cat] == true
+end
+
+local function AnyConfirmPopupsOn()
+    if not EllesmereUIDB then return false end
+    if EllesmereUIDB.dialogKeysPopups == true then return true end
+    local t = EllesmereUIDB.dialogKeysPopupTypes
+    if t then
+        for _, v in pairs(t) do
+            if v == true then return true end
+        end
+    end
+    return false
 end
 
 -- Death & Resurrect popups: off by default.
@@ -151,13 +156,8 @@ local function DeathPopupsOn()
     return EllesmereUIDB and EllesmereUIDB.dialogKeysDeathPopups == true
 end
 
--- Party Invites, Summons & Votes popups: off by default.
-local function GroupPopupsOn()
-    return EllesmereUIDB and EllesmereUIDB.dialogKeysGroupPopups == true
-end
-
 local function AnyPopupsOn()
-    return PopupsOn() or DeathPopupsOn() or GroupPopupsOn()
+    return AnyConfirmPopupsOn() or DeathPopupsOn()
 end
 
 -- Profession Crafting (Craft / Enchant button): off by default.
@@ -238,19 +238,13 @@ end
 -------------------------------------------------------------------------------
 --  What each window's keys press (reads only)
 -------------------------------------------------------------------------------
-local function PopupAllowed(d)
-    local which = d and d.which
-    if type(which) ~= "string" or which == "" then return false end
-    local allowed = (PopupsOn() and SAFE_POPUPS[which])
-        or (DeathPopupsOn() and DEATH_POPUPS[which])
-        or (GroupPopupsOn() and GROUP_POPUPS[which])
-    if not allowed then return false end
-    -- Never bind popups carrying an active or configured text input box.
-    local eb = d.editBox or d.EditBox or (d.GetEditBox and d:GetEditBox())
-    if eb and eb:IsVisible() then return false end
-    local info = StaticPopupDialogs and StaticPopupDialogs[which]
-    if info and (info.hasEditBox or info.hasConfirmationEditBox) then return false end
-    return true
+local function HasUsableSelfRes()
+    local opts = C_DeathInfo and C_DeathInfo.GetSelfResurrectOptions and C_DeathInfo.GetSelfResurrectOptions()
+    if not opts then return false end
+    for i = 1, #opts do
+        if opts[i] and opts[i].canUse then return true end
+    end
+    return false
 end
 
 local function PopupButton(d)
@@ -258,24 +252,39 @@ local function PopupButton(d)
     local which = d.which
     local b1 = d.button1 or (d.GetButton1 and d:GetButton1())
     local b2 = d.button2 or (d.GetButton2 and d:GetButton2())
-    -- On death dialogs, prefer Soulstone / Reincarnation (button2) when shown
-    -- and usable so the player never accidentally releases spirit.
-    if (which == "DEATH" or which == "DEATH_RELEASE")
-        and b2 and b2:IsVisible() and (not b2.IsEnabled or b2:IsEnabled()) then
-        return b2
+    -- Never bind Release Spirit on DEATH: only aim at button2 when a usable
+    -- self-resurrect option (Soulstone, Reincarnation, etc.) is available.
+    if which == "DEATH" then
+        if HasUsableSelfRes() and b2 and b2:IsShown() then
+            return b2
+        end
+        return nil
+    end
+    -- AREA_SPIRIT_HEAL can hide button1; do not take the key when hidden.
+    if which == "AREA_SPIRIT_HEAL" then
+        if b1 and b1:IsShown() then return b1 end
+        return nil
     end
     return b1
 end
 
+local function PopupAllowed(d)
+    local which = d and d.which
+    if type(which) ~= "string" or which == "" then return false end
+    local cat = POPUP_CATEGORY[which]
+    local allowed = (cat and PopupCategoryOn(cat))
+        or (DeathPopupsOn() and DEATH_POPUPS[which])
+    if not allowed then return false end
+    -- Never bind popups carrying an active or configured text input box.
+    local eb = d.editBox or d.EditBox or (d.GetEditBox and d:GetEditBox())
+    if eb and eb:IsVisible() then return false end
+    local info = StaticPopupDialogs and StaticPopupDialogs[which]
+    if info and (info.hasEditBox or info.hasConfirmationEditBox) then return false end
+    return PopupButton(d) ~= nil
+end
+
 local function CraftButton()
     if not CraftOn() then return nil end
-    local ts = _G.TradeSkillFrame
-    if ts and ts:IsVisible() then
-        local ench = _G.TradeSkillFrameEnchantButton
-        if ench and ench:IsVisible() then return ench end
-        local create = _G.TradeSkillCreateButton
-        if create and create:IsVisible() then return create end
-    end
     local prof = _G.ProfessionsFrame
     if prof and prof:IsVisible() then
         local page = prof.CraftingPage
@@ -613,8 +622,7 @@ local function InstallPopupHooks()
 end
 
 -- Installed once, on the first apply with Profession Crafting on; hooks return
--- immediately while off. Covers both LoadOnDemand UIs (retail ProfessionsFrame
--- and WoW Forever TradeSkillFrame).
+-- immediately while off. Both retail and WoW Forever use ProfessionsFrame.
 local craftHooksInstalled = false
 local function HookCraftFrame(f)
     if not f then return end
@@ -629,14 +637,6 @@ end
 local function InstallCraftHooks()
     if craftHooksInstalled then return end
     craftHooksInstalled = true
-    if _G.TradeSkillFrame then
-        HookCraftFrame(_G.TradeSkillFrame)
-    elseif EventUtil and EventUtil.ContinueOnAddOnLoaded then
-        EventUtil.ContinueOnAddOnLoaded("Blizzard_TradeSkillUI", function()
-            HookCraftFrame(_G.TradeSkillFrame)
-            OnCraftChange()
-        end)
-    end
     if _G.ProfessionsFrame then
         HookCraftFrame(_G.ProfessionsFrame)
     elseif EventUtil and EventUtil.ContinueOnAddOnLoaded then
@@ -655,6 +655,13 @@ local function SyncCraftEvents(wantCraft)
             owner:RegisterEvent(CRAFT_EVENTS[i])
         else
             owner:UnregisterEvent(CRAFT_EVENTS[i])
+        end
+    end
+    if EventRegistry then
+        if wantCraft and EventRegistry.RegisterCallback then
+            EventRegistry:RegisterCallback("ProfessionsRecipeListMixin.Event.OnRecipeSelected", OnCraftChange, owner)
+        elseif not wantCraft and EventRegistry.UnregisterCallback then
+            EventRegistry:UnregisterCallback("ProfessionsRecipeListMixin.Event.OnRecipeSelected", owner)
         end
     end
 end
