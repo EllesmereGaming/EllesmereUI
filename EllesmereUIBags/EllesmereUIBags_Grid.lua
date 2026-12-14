@@ -605,6 +605,31 @@ local function GetHeaderHideButton(hdr)
     return hb
 end
 
+-- The links at the right end of a Pinned / Recent header: "Hide", which turns
+-- dbKey off (the section's cog can take the link away), and left of it Recent
+-- Items' opt-in "Clear", only when there is something to clear. The line ends
+-- at them; with neither it keeps the header reset's full width.
+local function ShowHeaderLinks(hdr, pinned, dbKey)
+    local p = BP()
+    local link
+    if p[pinned and "bagHidePinnedHideLink" or "bagHideRecentHideLink"] ~= true then
+        link = GetHeaderHideButton(hdr)
+        link._dbKey = dbKey
+        link._tooltip = pinned and "Hides Pinned Items. Re-show in settings." or "Hides Recent Items. Re-show in settings."
+        link:ClearAllPoints()
+        link:SetPoint("RIGHT", hdr, "RIGHT", 0, 0)
+        link:Show()
+    end
+    if not pinned and p.bagShowRecentClear == true
+       and EUI_Bags._recentItems and next(EUI_Bags._recentItems) then
+        link = ShowRecentClearButton(hdr, link)
+    end
+    if not link then return end
+    hdr._line:ClearAllPoints()
+    hdr._line:SetPoint("LEFT", hdr._hint, "RIGHT", 6, 0)
+    hdr._line:SetPoint("RIGHT", link, "LEFT", -6, 0)
+end
+
 -- The category view's "Rename | Change Icon | Delete" links, built once (one
 -- frame, kept on the first header). A click asks about the open category
 -- through the sidebar menu's own asks.
@@ -1057,15 +1082,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             pinHdr:SetWidth(columns * (SLOT_SIZE + SPACING))
             pinHdr._label:SetText(EllesmereUI.L("Pinned Items"))
             ns.SetHeaderHint(pinHdr, EllesmereUI.L("Middle Click to Add or Remove"))
-            local pinHide = GetHeaderHideButton(pinHdr)
-            pinHide._dbKey = "bagPinnedInOneBag"
-            pinHide._tooltip = "Hides Pinned Items. Re-show in settings."
-            pinHdr._hideBtn:ClearAllPoints()
-            pinHdr._hideBtn:SetPoint("RIGHT", pinHdr, "RIGHT", 0, 0)
-            pinHdr._hideBtn:Show()
-            pinHdr._line:ClearAllPoints()
-            pinHdr._line:SetPoint("LEFT", pinHdr._hint, "RIGHT", 6, 0)
-            pinHdr._line:SetPoint("RIGHT", pinHdr._hideBtn, "LEFT", -6, 0)
+            ShowHeaderLinks(pinHdr, true, "bagPinnedInOneBag")
             pinHdr:Show()
             curY = curY - 22
 
@@ -1139,20 +1156,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             recHdr:SetWidth(columns * (SLOT_SIZE + SPACING))
             recHdr._label:SetText(EllesmereUI.L("Recent Items"))
             ns.SetHeaderHint(recHdr, EllesmereUI.L("Extra quickview display, your items are also in their category"))
-            local recHide = GetHeaderHideButton(recHdr)
-            recHide._dbKey = "bagRecentInOneBag"
-            recHide._tooltip = "Hides Recent Items. Re-show in settings."
-            recHdr._hideBtn:ClearAllPoints()
-            recHdr._hideBtn:SetPoint("RIGHT", recHdr, "RIGHT", 0, 0)
-            recHdr._hideBtn:Show()
-            local recLineAnchor = recHdr._hideBtn
-            if BP().bagShowRecentClear == true
-               and EUI_Bags._recentItems and next(EUI_Bags._recentItems) then
-                recLineAnchor = ShowRecentClearButton(recHdr, recHdr._hideBtn)
-            end
-            recHdr._line:ClearAllPoints()
-            recHdr._line:SetPoint("LEFT", recHdr._hint, "RIGHT", 6, 0)
-            recHdr._line:SetPoint("RIGHT", recLineAnchor, "LEFT", -6, 0)
+            ShowHeaderLinks(recHdr, false, "bagRecentInOneBag")
             recHdr:Show()
             curY = curY - 22
 
@@ -1349,25 +1353,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             elseif alwaysShow then
                 ns.SetHeaderHint(hdr, EllesmereUI.L("Extra quickview display, your items are also in their category"))
             end
-            -- Hide button for Pinned / Recent sections
             if showPinAdd or alwaysShow then
-                GetHeaderHideButton(hdr)
-                hdr._hideBtn._dbKey = showPinAdd and "bagShowPinnedItems" or "bagShowRecentItems"
-                hdr._hideBtn._tooltip = showPinAdd and "Hides Pinned Items. Re-show in settings." or "Hides Recent Items. Re-show in settings."
-                hdr._hideBtn:ClearAllPoints()
-                hdr._hideBtn:SetPoint("RIGHT", hdr, "RIGHT", 0, 0)
-                hdr._hideBtn:Show()
-                -- Recent Items only, opt-in: "Clear" left of "Hide", and only when
-                -- there is something to clear.
-                local lineAnchor = hdr._hideBtn
-                if alwaysShow and not showPinAdd
-                   and BP().bagShowRecentClear == true
-                   and EUI_Bags._recentItems and next(EUI_Bags._recentItems) then
-                    lineAnchor = ShowRecentClearButton(hdr, hdr._hideBtn)
-                end
-                hdr._line:ClearAllPoints()
-                hdr._line:SetPoint("LEFT", hdr._hint, "RIGHT", 6, 0)
-                hdr._line:SetPoint("RIGHT", lineAnchor, "LEFT", -6, 0)
+                ShowHeaderLinks(hdr, showPinAdd, showPinAdd and "bagShowPinnedItems" or "bagShowRecentItems")
             end
             hdr:Show()
             curY = curY - 22
@@ -1691,21 +1678,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             hdr._label:SetText(label .. " (" .. n .. ")")
             if kind then
                 ns.SetHeaderHint(hdr, hint)
-                GetHeaderHideButton(hdr)
-                hdr._hideBtn._dbKey = kind == "pinned" and "bagShowPinnedItems" or "bagShowRecentItems"
-                hdr._hideBtn._tooltip = kind == "pinned" and "Hides Pinned Items. Re-show in settings."
-                    or "Hides Recent Items. Re-show in settings."
-                hdr._hideBtn:ClearAllPoints()
-                hdr._hideBtn:SetPoint("RIGHT", hdr, "RIGHT", 0, 0)
-                hdr._hideBtn:Show()
-                local lineAnchor = hdr._hideBtn
-                if kind == "recent" and BP().bagShowRecentClear == true
-                   and EUI_Bags._recentItems and next(EUI_Bags._recentItems) then
-                    lineAnchor = ShowRecentClearButton(hdr, hdr._hideBtn)
-                end
-                hdr._line:ClearAllPoints()
-                hdr._line:SetPoint("LEFT", hdr._hint, "RIGHT", 6, 0)
-                hdr._line:SetPoint("RIGHT", lineAnchor, "LEFT", -6, 0)
+                ShowHeaderLinks(hdr, kind == "pinned", kind == "pinned" and "bagShowPinnedItems" or "bagShowRecentItems")
             end
             hdr:Show()
             curY = curY - 22

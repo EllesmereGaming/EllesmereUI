@@ -606,6 +606,13 @@ initFrame:SetScript("OnEvent", function(self)
                               db.profile.bagDimPinnedInOneBag = v
                               if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                           end },
+                        { type="toggle", label="Hide 'Hide' Button",
+                          tooltip="Removes the Hide button from this section's header. Grid display only.",
+                          get=function() return db.profile.bagHidePinnedHideLink == true end,
+                          set=function(v)
+                              db.profile.bagHidePinnedHideLink = v
+                              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                          end },
                         -- Account-wide, on unless turned off: only the off state is stored.
                         { type="toggle", label="Pins per Character",
                           tooltip="Each character keeps its own pinned items.",
@@ -635,6 +642,13 @@ initFrame:SetScript("OnEvent", function(self)
                           get=function() return db.profile.bagRecentInOneBag == true end,
                           set=function(v)
                               db.profile.bagRecentInOneBag = v
+                              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                          end },
+                        { type="toggle", label="Hide 'Hide' Button",
+                          tooltip="Removes the Hide button from this section's header. Grid display only.",
+                          get=function() return db.profile.bagHideRecentHideLink == true end,
+                          set=function(v)
+                              db.profile.bagHideRecentHideLink = v
                               if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                           end },
                         { type="toggle", label="Show Clear Button",
