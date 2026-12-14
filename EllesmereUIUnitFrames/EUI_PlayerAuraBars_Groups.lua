@@ -22,7 +22,6 @@ local PabShapedSize, PabSnap = I.PabShapedSize, I.PabSnap
 local VisibleCandidateClasses = I.VisibleCandidateClasses
 local VisibleTokenClasses, DebuffCatchAllOn = I.VisibleTokenClasses, I.DebuffCatchAllOn
 local ResolveSortDirection, ResolveSortMethod = I.ResolveSortDirection, I.ResolveSortMethod
-local ApplyDurationFilter, EMPTY_CAND = I.ApplyDurationFilter, I.EMPTY_CAND
 
 local AK -- EllesmereUI.AuraKit, resolved at first use (see SetAK)
 I.AKSetters[#I.AKSetters + 1] = function(v) AK = v end
@@ -457,61 +456,58 @@ local function ApplyGroupConfig(container, chain, declaredSet, styleKey, effecti
         end
         candidateFilters = MergeCandidateFilters(candidateFilters, link.excludeCand)
         candidateFilters = MergeCandidateFilters(candidateFilters, extraCand)
-        candidateFilters = ApplyDurationFilter(link.tokens and link.tokens[1] == "HELPFUL", cfg, candidateFilters)
-        if candidateFilters ~= EMPTY_CAND then
-            -- Candidate payloads are declaration-fixed (see CandFP): when a link's payload
-            -- changes on a live container (catch-all subtracts, buff filter subtract sets,
-            -- Has Duration, duration range) its fingerprint picks the group variant. A fresh
-            -- fingerprint declares a fresh variant and the stale one parks at 0 in the
-            -- active-set sweep below, like any disabled class group. Fingerprints REUSE their
-            -- variant, so toggling a subtract off and back on reuses the same engine groups
-            -- rather than minting a new 10-button batch per flip.
-            local fp = CandFP(candidateFilters)
-            local meta = declaredSet["__cand|" .. effKey]
-            if not meta then
-                meta = { n = 0, map = {} }
-                declaredSet["__cand|" .. effKey] = meta
-            end
-            local variant = meta.map[fp]
-            if not variant then
-                variant = meta.n
-                meta.map[fp] = variant
-                meta.n = meta.n + 1
-            end
-            if variant > 0 then effKey = effKey .. "#" .. variant end
-            active[effKey] = true
-            if not declaredSet[effKey] then
-                local catKey = link.cats or link.key
-                AK.AddGroupToContainer(container, {
-                    key = effKey,
-                    filter = link.tokens,
-                    style = linkStyleKey,
-                    maxFrameCount = 0, -- real count applied right below, matches the sibling module's declare-then-set order
-                    candidateFilters = candidateFilters,
-                    sortMethod = sortMethod,
-                    sortDirection = sortDirection,
-                    layout = layout,
-                    -- Icon Effects Per-Filter: stamps this button's category (matched
-                    -- against fxList blocks by PAB_ApplyDmFx) and arms the glow/border
-                    -- overlay inside the one legal creation window. style.applyExtra runs
-                    -- BEFORE extraInit at creation (EllesmereUI_AuraKit.lua's
-                    -- MakeInitializer), so the first applyExtra pass sees d.dmCat == nil
-                    -- harmlessly and this re-arms it right after.
-                    extraInit = function(button, d, style)
-                        d.dmCat = catKey
-                        PAB_ApplyDmFx(button, d, style, true)
-                    end,
-                })
-                declaredSet[effKey] = true
-            end
-            -- Hidden links (subtracted classes) stay declared so their chain negations
-            -- keep excluding them from the catch-all, but render nothing themselves.
-            EllesmereUI.AuraKit.SetGroupCap(container, effKey, link.hidden and 0 or effectiveMax)
-            container:SetAuraGroupLayout(effKey, layout)
-            container:SetAuraGroupCandidateFilters(effKey, candidateFilters)
-            if sortMethod ~= nil and sortDirection ~= nil then
-                container:SetAuraGroupSortMethod(effKey, sortMethod, sortDirection)
-            end
+        -- Candidate payloads are declaration-fixed (see CandFP): when a link's payload
+        -- changes on a live container (catch-all subtracts, buff filter subtract sets,
+        -- Has Duration) its fingerprint picks the group variant. A fresh fingerprint
+        -- declares a fresh variant and the stale one parks at 0 in the active-set sweep
+        -- below, like any disabled class group. Fingerprints REUSE their variant, so
+        -- toggling a subtract off and back on reuses the same engine groups rather than
+        -- minting a new 10-button batch per flip.
+        local fp = CandFP(candidateFilters)
+        local meta = declaredSet["__cand|" .. effKey]
+        if not meta then
+            meta = { n = 0, map = {} }
+            declaredSet["__cand|" .. effKey] = meta
+        end
+        local variant = meta.map[fp]
+        if not variant then
+            variant = meta.n
+            meta.map[fp] = variant
+            meta.n = meta.n + 1
+        end
+        if variant > 0 then effKey = effKey .. "#" .. variant end
+        active[effKey] = true
+        if not declaredSet[effKey] then
+            local catKey = link.cats or link.key
+            AK.AddGroupToContainer(container, {
+                key = effKey,
+                filter = link.tokens,
+                style = linkStyleKey,
+                maxFrameCount = 0, -- real count applied right below, matches the sibling module's declare-then-set order
+                candidateFilters = candidateFilters,
+                sortMethod = sortMethod,
+                sortDirection = sortDirection,
+                layout = layout,
+                -- Icon Effects Per-Filter: stamps this button's category (matched
+                -- against fxList blocks by PAB_ApplyDmFx) and arms the glow/border
+                -- overlay inside the one legal creation window. style.applyExtra runs
+                -- BEFORE extraInit at creation (EllesmereUI_AuraKit.lua's
+                -- MakeInitializer), so the first applyExtra pass sees d.dmCat == nil
+                -- harmlessly and this re-arms it right after.
+                extraInit = function(button, d, style)
+                    d.dmCat = catKey
+                    PAB_ApplyDmFx(button, d, style, true)
+                end,
+            })
+            declaredSet[effKey] = true
+        end
+        -- Hidden links (subtracted classes) stay declared so their chain negations
+        -- keep excluding them from the catch-all, but render nothing themselves.
+        EllesmereUI.AuraKit.SetGroupCap(container, effKey, link.hidden and 0 or effectiveMax)
+        container:SetAuraGroupLayout(effKey, layout)
+        container:SetAuraGroupCandidateFilters(effKey, candidateFilters)
+        if sortMethod ~= nil and sortDirection ~= nil then
+            container:SetAuraGroupSortMethod(effKey, sortMethod, sortDirection)
         end
     end
 
@@ -547,7 +543,6 @@ local function RetireContainer(container, declaredSet)
 end
 
 I.ApplyGroupConfig, I.BuildGroupLayout = ApplyGroupConfig, BuildGroupLayout
-I.CandFP = CandFP
 I.DebuffChainFor, I.MergeCandidateFilters = DebuffChainFor, MergeCandidateFilters
 I.RetireContainer = RetireContainer
 I.broken = false

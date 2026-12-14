@@ -37,6 +37,10 @@ local BARS = {
     { key = "debuffs", isBuff = false },
 }
 local hovered, hoverArmed, proxies, drivers, driverParents = {}, {}, {}, {}, {}
+-- Rebuilt once in SyncVisibility (settings/profile/spec changes) and reused
+-- by UpdateAll on every visibility event with zero allocations.
+local customBars, barsByKey, activeKeys = {}, {}, {}
+for i = 1, #BARS do barsByKey[BARS[i].key] = BARS[i] end
 -- Shows the parent in combat and does nothing out of it: the state driver acts
 -- only on "show" and "hide", and this string parses to neither out of combat.
 local COMBAT_ESCAPE = "[combat] show"
@@ -122,14 +126,13 @@ local function SetGate(bar, parent, gate, str)
 end
 
 -- Hands the bar back: no dim, gate, driver or mouseover target.
-local function Release(bar, parent)
-    local key = bar.key
+local function Release(key, bar, parent)
     hoverArmed[key], hovered[key] = nil, nil
     if proxies[key] then
         EllesmereUI.UnregisterMouseoverTarget(proxies[key])
         proxies[key] = nil
     end
-    if parent then
+    if parent and bar then
         SetParentDim(parent, nil)
         SetGate(bar, parent, nil, nil)
     elseif drivers[key] then
@@ -148,31 +151,43 @@ end
 local function ApplyBar(bar)
     local parent = ParentOf(bar)
     if not parent then return false end
+    local key = bar.key
     local cfg = CfgOf(bar)
     if not cfg or not Configured(cfg) then
-        Release(bar, parent)
+        Release(key, bar, parent)
         return false
     end
-    local key = bar.key
 
     local verdict = EllesmereUI.EvalVisibility(cfg)
     hoverArmed[key] = verdict == "mouseover" or nil
     if not hoverArmed[key] then hovered[key] = nil end
 
     if hoverArmed[key] and not proxies[key] then
+        -- Look up the bar by key on each callback so a profile swap reusing
+        -- the same bar id never reads a stale profile's table or opacity.
         local proxy = {}
         proxy.GetRect = function()
-            local p = ParentOf(bar)
+            local cur = barsByKey[key]
+            local p = cur and ParentOf(cur)
             if p then return p:GetRect() end
         end
         proxy.GetEffectiveScale = function()
-            local p = ParentOf(bar)
+            local cur = barsByKey[key]
+            local p = cur and ParentOf(cur)
             return p and p:GetEffectiveScale() or 1
         end
         proxy.SetAlpha = function() end
         proxy.EnableMouse = function() end
-        proxy.Show = function() hovered[key] = true; ApplyBar(bar) end
-        proxy.Hide = function() hovered[key] = nil; ApplyBar(bar) end
+        proxy.Show = function()
+            hovered[key] = true
+            local cur = barsByKey[key]
+            if cur then ApplyBar(cur) end
+        end
+        proxy.Hide = function()
+            hovered[key] = nil
+            local cur = barsByKey[key]
+            if cur then ApplyBar(cur) end
+        end
         proxies[key] = proxy
         EllesmereUI.RegisterMouseoverTarget(proxy, function() return hoverArmed[key] == true end)
     end
@@ -211,62 +226,69 @@ local function ApplyBar(bar)
     return true
 end
 
-local function CollectCustomBars(s)
-    local out = {}
-    if not s then return out end
-    local seen = {}
-    local function AddList(list, isBuff, bucketKey)
-        if type(list) ~= "table" then return end
-        for i = 1, #list do
-            local b = list[i]
-            if type(b) == "table" and b.id and not seen[b.id] then
-                seen[b.id] = true
-                out[#out + 1] = {
-                    key = (isBuff and "cb_" or "cd_") .. b.id,
+local function AddCustomList(list, isBuff, bucketKey)
+    if type(list) ~= "table" then return end
+    local prefix = isBuff and "cb_" or "cd_"
+    for i = 1, #list do
+        local b = list[i]
+        if type(b) == "table" and b.id then
+            local key = prefix .. b.id
+            if not barsByKey[key] then
+                local entry = {
+                    key = key,
                     barId = b.id,
                     isBuff = isBuff,
                     bucketKey = bucketKey,
                     cfg = b,
                 }
+                customBars[#customBars + 1] = entry
+                barsByKey[key] = entry
             end
         end
     end
-    AddList(s.customBuffBars, true, nil)
-    AddList(s.customDebuffBars, false, nil)
+end
+
+local function RebuildCustomBars(s)
+    wipe(customBars)
+    wipe(barsByKey)
+    for i = 1, #BARS do barsByKey[BARS[i].key] = BARS[i] end
+    if not s then return end
+    AddCustomList(s.customBuffBars, true, nil)
+    AddCustomList(s.customDebuffBars, false, nil)
     if type(s.pabSpecBars) == "table" then
         for bk, bucket in pairs(s.pabSpecBars) do
             if type(bucket) == "table" then
-                AddList(bucket.buffBars, true, bk)
-                AddList(bucket.debuffBars, false, bk)
+                AddCustomList(bucket.buffBars, true, bk)
+                AddCustomList(bucket.debuffBars, false, bk)
             end
         end
     end
-    return out
 end
 
 local function UpdateAll()
-    SyncVisibility()
+    for i = 1, #BARS do ApplyBar(BARS[i]) end
+    for i = 1, #customBars do ApplyBar(customBars[i]) end
 end
 
 -- Registers the shared dispatcher's updater only while a bar needs it.
 function SyncVisibility()
+    RebuildCustomBars(PAB())
     local any = false
-    local activeKeys = {}
+    wipe(activeKeys)
     for i = 1, #BARS do
         activeKeys[BARS[i].key] = true
         if ApplyBar(BARS[i]) then any = true end
     end
-    local custom = CollectCustomBars(PAB())
-    for i = 1, #custom do
-        activeKeys[custom[i].key] = true
-        if ApplyBar(custom[i]) then any = true end
+    for i = 1, #customBars do
+        activeKeys[customBars[i].key] = true
+        if ApplyBar(customBars[i]) then any = true end
     end
     -- Clean up state for deleted custom bars or bars dropped by a profile swap.
     for key in pairs(proxies) do
-        if not activeKeys[key] then Release({ key = key }, nil) end
+        if not activeKeys[key] then Release(key, nil, nil) end
     end
     for key in pairs(drivers) do
-        if not activeKeys[key] then Release({ key = key }, nil) end
+        if not activeKeys[key] then Release(key, nil, nil) end
     end
     if any and not updaterOn then
         updaterOn = true

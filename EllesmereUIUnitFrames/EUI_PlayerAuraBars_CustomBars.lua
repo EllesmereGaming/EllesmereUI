@@ -17,7 +17,6 @@ local BuffBarChain, PAB, BuffCandidateExtras = I.BuffBarChain, I.PAB, I.BuffCand
 local BuildStyle, DebuffCandidateExtras = I.BuildStyle, I.DebuffCandidateExtras
 local ResolveSortDirection, ResolveSortMethod = I.ResolveSortDirection, I.ResolveSortMethod
 local ApplyGroupConfig, BuildGroupLayout = I.ApplyGroupConfig, I.BuildGroupLayout
-local ApplyDurationFilter, CandFP, EMPTY_CAND = I.ApplyDurationFilter, I.CandFP, I.EMPTY_CAND
 local DebuffChainFor, MergeCandidateFilters = I.DebuffChainFor, I.MergeCandidateFilters
 local RetireContainer, ComputeGrid = I.RetireContainer, I.ComputeGrid
 local ApplyContainerAnchorAndGrowth = I.ApplyContainerAnchorAndGrowth
@@ -103,19 +102,8 @@ local function ApplyCustomBarPosition(parent, bar, barId, isBuff, grid)
     if anchored and EllesmereUI.ReapplyOwnAnchor then EllesmereUI.ReapplyOwnAnchor(unlockKey) end
 end
 
-local function BuildCustomSpellsCand(bar, spells)
-    local includeMap = {}
-    for i = 1, #spells do includeMap[spells[i]] = true end
-    return ApplyDurationFilter(true, bar, MergeCandidateFilters({ includeSpellIDs = includeMap }, BuffCandidateExtras(bar)))
-end
-
-local function CustomBuffSpellSignature(bar, spells)
-    local sig = table.concat(spells, ",")
-    if #spells > 0 and bar and (bar.durMode == "permanent" or bar.durMode == "range") then
-        local cand = BuildCustomSpellsCand(bar, spells)
-        sig = sig .. "|d:" .. (cand == EMPTY_CAND and "empty" or CandFP(cand))
-    end
-    return sig
+local function CustomBuffSpellSignature(spells)
+    return table.concat(spells, ",")
 end
 
 -- Unlock-mode registration for custom bars: per-element schema from
@@ -349,7 +337,7 @@ local function ReloadCustomBuffBarImpl(barId)
     end
 
     local spells = ns.PAB_ResolveSpells(bar)
-    local sig = CustomBuffSpellSignature(bar, spells)
+    local sig = CustomBuffSpellSignature(spells)
     -- Show All Buffs works on custom buff bars too: mirrors the default Buffs bar's
     -- catch-all group (BuildChain zero-classes, "all" key) via the same
     -- ApplyGroupConfig path custom debuff bars use for their category chain --
@@ -370,18 +358,16 @@ local function ReloadCustomBuffBarImpl(barId)
             -- catch-all chain (ApplyGroupConfig is idempotent and self-zeroes it
             -- when Show All Buffs is off).
             if #spells > 0 then
-                local spellsCand = BuildCustomSpellsCand(bar, spells)
-                if spellsCand == EMPTY_CAND then
-                    EllesmereUI.AuraKit.SetGroupCap(container, "spells", 0)
-                else
-                    local livePad = bar.padding or 5
-                    EllesmereUI.AuraKit.SetGroupCap(container, "spells", grid.effectiveMax)
-                    container:SetAuraGroupLayout("spells", BuildGroupLayout(bar, livePad, grid.rowGap))
-                    container:SetAuraGroupCandidateFilters("spells", spellsCand)
-                    local sortMethod, sortDirection = ResolveSortMethod(bar), ResolveSortDirection(bar)
-                    if sortMethod ~= nil and sortDirection ~= nil then
-                        container:SetAuraGroupSortMethod("spells", sortMethod, sortDirection)
-                    end
+                local livePad = bar.padding or 5
+                EllesmereUI.AuraKit.SetGroupCap(container, "spells", grid.effectiveMax)
+                container:SetAuraGroupLayout("spells", BuildGroupLayout(bar, livePad, grid.rowGap))
+                local liveIncludeMap = {}
+                for i = 1, #spells do liveIncludeMap[spells[i]] = true end
+                container:SetAuraGroupCandidateFilters("spells",
+                    MergeCandidateFilters({ includeSpellIDs = liveIncludeMap }, BuffCandidateExtras(bar)))
+                local sortMethod, sortDirection = ResolveSortMethod(bar), ResolveSortDirection(bar)
+                if sortMethod ~= nil and sortDirection ~= nil then
+                    container:SetAuraGroupSortMethod("spells", sortMethod, sortDirection)
                 end
             end
             customBuffDeclared[barId] = customBuffDeclared[barId] or {}
@@ -401,28 +387,28 @@ local function ReloadCustomBuffBarImpl(barId)
         customBuffDeclared[barId] = {}
         ApplyGroupConfig(container, allChain, customBuffDeclared[barId], styleKey, grid.effectiveMax, pad, grid.rowGap, bar, BuffCandidateExtras(bar))
         if #spells > 0 then
-            local spellsCand = BuildCustomSpellsCand(bar, spells)
-            if spellsCand ~= EMPTY_CAND then
-                AK.AddGroupToContainer(container, {
-                    key = "spells",
-                    filter = { "HELPFUL" },
-                    style = styleKey,
-                    maxFrameCount = grid.effectiveMax,
-                    candidateFilters = spellsCand,
-                    sortMethod = ResolveSortMethod(bar),
-                    sortDirection = ResolveSortDirection(bar),
-                    layout = BuildGroupLayout(bar, pad, grid.rowGap),
-                })
-            end
+            local includeMap = {}
+            for i = 1, #spells do includeMap[spells[i]] = true end
+            AK.AddGroupToContainer(container, {
+                key = "spells",
+                filter = { "HELPFUL" },
+                style = styleKey,
+                maxFrameCount = grid.effectiveMax,
+                candidateFilters = MergeCandidateFilters({ includeSpellIDs = includeMap }, BuffCandidateExtras(bar)),
+                sortMethod = ResolveSortMethod(bar),
+                sortDirection = ResolveSortDirection(bar),
+                layout = BuildGroupLayout(bar, pad, grid.rowGap),
+            })
         end
     end)
 end
 
+local reloadingAll = false
+
 function ns.PAB_ReloadCustomBuffBar(barId)
     ReloadCustomBuffBarImpl(barId)
     RegisterPABCustomUnlock()
-    if ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
-    if ns.PAB_SyncDurationWatcher then ns.PAB_SyncDurationWatcher() end
+    if not reloadingAll and ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
     if PAB_MaybeRefreshPreview then PAB_MaybeRefreshPreview("buff", barId) end
 end
 
@@ -499,8 +485,7 @@ end
 function ns.PAB_ReloadCustomDebuffBar(barId)
     ReloadCustomDebuffBarImpl(barId)
     RegisterPABCustomUnlock()
-    if ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
-    if ns.PAB_SyncDurationWatcher then ns.PAB_SyncDurationWatcher() end
+    if not reloadingAll and ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
     if PAB_MaybeRefreshPreview then PAB_MaybeRefreshPreview("debuff", barId) end
 end
 
@@ -511,6 +496,7 @@ end
 -- resolves its own effective verdict, so bars from now-inactive buckets park their
 -- frames exactly like disabled ones.
 local function ReloadAllCustomBarsImpl()
+    reloadingAll = true
     local presentBuff, presentDebuff = {}, {}
     local buffList = ns.PAB_CustomBuffBars()
     if buffList then
@@ -559,6 +545,8 @@ local function ReloadAllCustomBarsImpl()
     for barId in pairs(customDebuffParents) do
         if not presentDebuff[barId] then ns.PAB_ReloadCustomDebuffBar(barId) end
     end
+    reloadingAll = false
+    if ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
 end
 ReloadAllCustomBars = ReloadAllCustomBarsImpl
 SetReloadAllCustomBars(ReloadAllCustomBars)

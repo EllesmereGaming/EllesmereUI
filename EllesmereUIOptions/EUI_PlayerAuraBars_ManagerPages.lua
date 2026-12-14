@@ -1796,153 +1796,6 @@ local function BuildVisibilityFields(frame, fontPath, sy, cfg)
     return sy
 end
 
--- Duration range filter (all Player Aura Bars). Default is All Durations (off).
-local function BuildDurationFilterFields(frame, fontPath, sy, cfg, apply, isBuff)
-    local W = EllesmereUI.Widgets
-    local modeValues = {
-        all       = "All Durations",
-        permanent = "Permanent Only (0s)",
-        range     = "Duration Range (Min - Max)",
-    }
-    local modeOrder = { "all", "permanent", "range" }
-    local presetValues = {
-        all       = "Unlimited (All Auras)",
-        permanent = "Permanent Only (0s)",
-        short_30  = "Short Procs (<= 30s)",
-        short_60  = "Short Combat (<= 60s)",
-        mid_300   = "Medium (60s - 5m)",
-        long_60   = "Long (>= 60s, Timed)",
-        long_300  = "Very Long (>= 5m, Timed)",
-        custom    = "Custom Range",
-    }
-    local presetOrder = {
-        "all", "permanent", "short_30", "short_60", "mid_300", "long_60", "long_300", "custom",
-    }
-
-    local function ResolvePreset()
-        local mode = cfg.durMode or "all"
-        if mode == "all" then return "all" end
-        if mode == "permanent" then return "permanent" end
-        if cfg.durCustomPreset then return "custom" end
-        local mn = tonumber(cfg.durMinSec) or 0
-        local mx = tonumber(cfg.durMaxSec) or 0
-        if mn == 0 and mx == 30 then return "short_30" end
-        if mn == 0 and mx == 60 then return "short_60" end
-        if mn == 60 and mx == 300 then return "mid_300" end
-        if mn == 60 and mx == 0 then return "long_60" end
-        if mn == 300 and mx == 0 then return "long_300" end
-        return "custom"
-    end
-
-    local function EnsureBroadSource()
-        if not isBuff then return end
-        if cfg.durMode == "permanent" or cfg.durMode == "range" then
-            local hasFilters = type(cfg.filters) == "table" and next(cfg.filters) ~= nil
-            local hasSpells  = type(cfg.spells) == "table" and #cfg.spells > 0
-            if cfg.showAllBuffs == false and cfg.hasDuration ~= true and not hasFilters and not hasSpells then
-                cfg.showAllBuffs = nil
-            end
-        end
-    end
-
-    local function ApplyDur()
-        if ns.PAB_ScanPlayerAuras then ns.PAB_ScanPlayerAuras() end
-        if apply then apply() end
-    end
-
-    local _, hh = W:SectionHeader(frame, "DURATION FILTER", sy); sy = sy - hh
-    _, hh = W:DualRow(frame, sy,
-        {
-            type = "dropdown", text = "Duration Mode", undoDeep = true,
-            values = modeValues, order = modeOrder,
-            getValue = function() return cfg.durMode or "all" end,
-            setValue = function(v)
-                cfg.durCustomPreset = nil
-                if v == "all" then
-                    cfg.durMode, cfg.durMinSec, cfg.durMaxSec = nil, nil, nil
-                else
-                    cfg.durMode = v
-                    if v == "range" then
-                        cfg.durMinSec = tonumber(cfg.durMinSec) or 0
-                        cfg.durMaxSec = tonumber(cfg.durMaxSec) or 0
-                    else
-                        cfg.durMinSec, cfg.durMaxSec = nil, nil
-                    end
-                    EnsureBroadSource()
-                end
-                ApplyDur()
-                EllesmereUI:RefreshPage(true)
-            end,
-        },
-        {
-            type = "dropdown", text = "Quick Preset", undoDeep = true,
-            values = presetValues, order = presetOrder,
-            getValue = ResolvePreset,
-            setValue = function(v)
-                cfg.durCustomPreset = nil
-                if v == "all" then
-                    cfg.durMode, cfg.durMinSec, cfg.durMaxSec = nil, nil, nil
-                elseif v == "permanent" then
-                    cfg.durMode, cfg.durMinSec, cfg.durMaxSec = "permanent", nil, nil
-                elseif v == "short_30" then
-                    cfg.durMode, cfg.durMinSec, cfg.durMaxSec = "range", 0, 30
-                elseif v == "short_60" then
-                    cfg.durMode, cfg.durMinSec, cfg.durMaxSec = "range", 0, 60
-                elseif v == "mid_300" then
-                    cfg.durMode, cfg.durMinSec, cfg.durMaxSec = "range", 60, 300
-                elseif v == "long_60" then
-                    cfg.durMode, cfg.durMinSec, cfg.durMaxSec = "range", 60, 0
-                elseif v == "long_300" then
-                    cfg.durMode, cfg.durMinSec, cfg.durMaxSec = "range", 300, 0
-                else
-                    cfg.durMode = "range"
-                    cfg.durCustomPreset = true
-                    cfg.durMinSec = tonumber(cfg.durMinSec) or 0
-                    cfg.durMaxSec = tonumber(cfg.durMaxSec) or 60
-                end
-                EnsureBroadSource()
-                ApplyDur()
-                EllesmereUI:RefreshPage(true)
-            end,
-        }
-    ); sy = sy - hh
-
-    if cfg.durMode == "range" then
-        local function SnapDuration(v)
-            local num = tonumber(v) or 0
-            if num < 0 then num = 0 elseif num > 3600 then num = 3600 end
-            if EllesmereUI._sliderDragging then
-                return math.floor(num / 5 + 0.5) * 5
-            end
-            return math.floor(num + 0.5)
-        end
-        _, hh = W:DualRow(frame, sy,
-            {
-                type = "slider", text = "Min Duration (s)", min = 0, max = 3600, step = 1,
-                trackWidth = 80, valueSnap = SnapDuration,
-                tooltip = "Show only timed auras whose full duration is at least this many seconds (0 = no lower limit, excludes permanent auras).",
-                getValue = function() return tonumber(cfg.durMinSec) or 0 end,
-                setValue = function(v)
-                    cfg.durMinSec = math.max(0, math.floor((tonumber(v) or 0) + 0.5))
-                    ApplyDur()
-                end,
-            },
-            {
-                type = "slider", text = "Max Duration (s)", min = 0, max = 3600, step = 1,
-                trackWidth = 80, valueSnap = SnapDuration,
-                tooltip = "Show only timed auras whose full duration is at most this many seconds (0 = no upper limit).",
-                getValue = function() return tonumber(cfg.durMaxSec) or 0 end,
-                setValue = function(v)
-                    cfg.durMaxSec = math.max(0, math.floor((tonumber(v) or 0) + 0.5))
-                    ApplyDur()
-                end,
-            }
-        ); sy = sy - hh
-    end
-
-    return sy
-end
-
 -- Debuff-category bars only (default debuffs + custom debuff bars).
 local DISPEL_ICON_POS_VALUES = {
     none        = "None",
@@ -2345,7 +2198,6 @@ local function BuildDefaultBarDetail(frame, fontPath, isBuff)
     sy = BuildCoreFields(body, fontPath, sy, cfg, ApplyBar, isBuff)
     sy = BuildDisplayFields(body, fontPath, sy, cfg, ApplyBar, isBuff)
     sy = BuildVisibilityFields(body, fontPath, sy, cfg)
-    sy = BuildDurationFilterFields(body, fontPath, sy, cfg, ApplyBar, isBuff)
     if not isBuff then
         sy = BuildDispelColorFields(body, fontPath, sy, cfg, ApplyBar)
         sy = BuildFxEffects(body, sy, cfg, ApplyBar)
@@ -2447,7 +2299,6 @@ local function BuildBuffBarDetail(frame, fontPath, bar)
     by = BuildCoreFields(body, fontPath, by, bar, ApplyBar, true)
     by = BuildDisplayFields(body, fontPath, by, bar, ApplyBar, true)
     by = BuildVisibilityFields(body, fontPath, by, bar)
-    by = BuildDurationFilterFields(body, fontPath, by, bar, ApplyBar, true)
     FinalizeCompensatedBody(body, by)
 end
 
@@ -2476,7 +2327,6 @@ local function BuildDebuffBarDetail(frame, fontPath, bar)
     by = BuildCoreFields(body, fontPath, by, bar, ApplyBar, false)
     by = BuildDisplayFields(body, fontPath, by, bar, ApplyBar, false)
     by = BuildVisibilityFields(body, fontPath, by, bar)
-    by = BuildDurationFilterFields(body, fontPath, by, bar, ApplyBar, false)
     by = BuildDispelColorFields(body, fontPath, by, bar, ApplyBar)
     by = BuildFxEffects(body, by, bar, ApplyBar)
     FinalizeCompensatedBody(body, by)
