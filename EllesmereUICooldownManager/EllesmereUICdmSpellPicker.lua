@@ -774,6 +774,8 @@ function ns.RemoveSpellFromBar(barKey, spellID)
     if sd.customSpellDurations then sd.customSpellDurations[removed] = nil end
     if sd.spellDurations       then sd.spellDurations[removed]       = nil end
     if sd.customSpellIDs       then sd.customSpellIDs[removed]       = nil end
+    -- A racial leaving a bar is no longer Blizzard's placement.
+    if ns.SetNativeRacial then ns.SetNativeRacial(removed, false) end
     if sd.customSpellGroups then
         for variantID, primaryID in pairs(sd.customSpellGroups) do
             if primaryID == removed then sd.customSpellGroups[variantID] = nil end
@@ -2258,6 +2260,8 @@ function ns.AddTrackedSpell(barKey, id)
     ns._spellOrderDirty = true
 
     if sd.removedSpells then sd.removedSpells[id] = nil end
+    -- A racial added here is ours; the drop pass marks it again if Blizzard shows it.
+    if ns.SetNativeRacial then ns.SetNativeRacial(id, false) end
     -- Picked from the picker: the entry is the preset's own (an entry the reseed
     -- listed for Blizzard's row of this item stood for that row alone).
     if sd.nativeItems then sd.nativeItems[id] = nil end

@@ -5175,6 +5175,11 @@ initFrame:SetScript("OnEvent", function(self, event)
                         local short = string.format("%s %d", ITEM_LEVEL_ABBR or "iLvl", ilvl) .. suffix
                         local cur = right:IsShown() and right:GetText() or nil
                         if cur and _isSecret and _isSecret(cur) then cur = "?" end
+                        -- Chat link tooltips: blank spacer keeps the text left of the close button.
+                        local close = tooltip.CloseButton
+                        if close and close:IsShown() then
+                            short = short .. "|TInterface\\Common\\spacer:1:16|t"
+                        end
                         if not cur or cur == "" or cur == short then
                             right:SetText(short)
                             right:SetTextColor(r, g, b)
