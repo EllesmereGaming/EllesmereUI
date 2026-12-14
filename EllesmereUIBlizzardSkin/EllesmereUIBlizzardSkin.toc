@@ -51,7 +51,7 @@ Frames\Unmigrated\EllesmereUIBlizzardSkin_KeyringForever.lua
 Frames\EUI_BlizzardSkin_ShardTransfer.lua
 # Both clients: the flight master maps (TaxiFrame, FlightMapFrame)
 Frames\EUI_BlizzardSkin_FlightMap.lua
-# Both clients: Profession Tabs (profession tabs, recipe rows, filters, Most profitable and Unlearned lists, skill-up panel) and its per-client breakpoint data
+# Both clients: Profession Tabs (profession tabs, recipe rows, Most profitable and Unlearned lists, skill-up panel) and its per-client breakpoint data
 Frames\EUI_BlizzardSkin_ProfessionTabsDataForever.lua [AllowLoadGameType camelot]
 Frames\EUI_BlizzardSkin_ProfessionTabsDataRetail.lua [AllowLoadGameType standard]
 Frames\EUI_BlizzardSkin_ProfessionTabs.lua

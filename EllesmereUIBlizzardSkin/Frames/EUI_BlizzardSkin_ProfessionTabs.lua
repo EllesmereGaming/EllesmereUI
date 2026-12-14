@@ -24,12 +24,14 @@ local EllesmereUI = _G.EllesmereUI
 if not EllesmereUI then return end
 
 -- Read at file scope (the toggle reloads): nothing is created or registered
--- while the option is off, the card is at Blizz Default, or under the Gamepad
--- interface style.
+-- while the option is off, the card is at Blizz Default, window skins are
+-- disabled, or under the Gamepad interface style.
 do
     local db = EllesmereUIDB
     if not (db and db.professionTabs == true and db.reskinProfessions ~= false) then return end
     if EllesmereUI.PadGamepadUI and EllesmereUI.PadGamepadUI() then return end
+    -- Window Skins off altogether: the window stays stock, and so does this.
+    if EllesmereUI.BlizzWindowSkinsKilled and EllesmereUI.BlizzWindowSkinsKilled() then return end
 end
 
 local WSkin = ns.WSkin
@@ -38,7 +40,7 @@ local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, ma
 if not (WSkin and WSkin.Tab and WSkin.SetTabSelection and WSkin.SetIconCrop and WSkin.Debounce
         and WSkin.AddBorder and WSkin.Font and WSkin.Shell and WSkin.GetFFD
         and WSkin.AccentBarColor and WSkin.AccentBarShown and WSkin.RegisterAccentUnderline and WSkin.OnLooksChanged
-        and WSkin.IsForeignFrame and WSkin.ResolveTheme) then return end
+        and WSkin.ResolveTheme) then return end
 
 local _, GetFD = EllesmereUI.NewFrameData()
 local events = CreateFrame("Frame")
@@ -228,26 +230,56 @@ local function Rect(region, es)
     return l * s, r * s, b * s, t * s
 end
 
--- How far past the window's right edge something already stands: Blizzard's
--- side tabs on WoW Forever, and the tabs and windows other addons keep there.
-local function RightEdge(f)
-    local right, top, bottom, es = f:GetRight(), f:GetTop(), f:GetBottom(), f:GetEffectiveScale()
-    if not (right and top and bottom and es and es > 0) then return 0 end
-    local far = right
-    local kids = { f:GetChildren() }
-    for i = 1, #kids do
-        local k = kids[i]
-        if not mine[k] and not k:IsForbidden() and k:IsShown() then
-            local l, r, b, t = Rect(k, es)
-            if l and l >= right - 4 and l <= right + 60 and b < top and t > bottom and r > far then far = r end
+-- Blizzard's own children of a frame leave a secure reference behind: a
+-- secure name, or a secure key on their parent. Every other child that is not
+-- ours is treated as another addon's (theirs often have neither a name nor a
+-- key). issecurevariable reads taint without spreading it.
+local ownKeyed = {}
+local function OwnChildren(parent)
+    wipe(ownKeyed)
+    for key, v in pairs(parent) do
+        if type(key) == "string" and not issecretvalue(v) and type(v) == "table"
+            and issecurevariable(parent, key) then
+            ownKeyed[v] = true
         end
     end
+    return ownKeyed
+end
+local function IsOthers(k, own)
+    if mine[k] or own[k] then return false end
+    local name = k:GetName()
+    if name and _G[name] == k and issecurevariable(name) then return false end
+    return true
+end
+
+-- How far past the window's right edge something already stands: Blizzard's
+-- side tabs on WoW Forever, and the tabs and windows other addons keep there.
+-- Whatever reaches past the edge counts, and so does what a frame standing at
+-- the edge holds (addons share a thin side bar there for their tabs, and move
+-- Blizzard's own into it).
+local function RightEdge(f)
+    local left, right, top, bottom = f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom()
+    local es = f:GetEffectiveScale()
+    if not (left and right and top and bottom and es and es > 0) then return 0 end
+    local mid, far = (left + right) / 2, right
+    local function Reach(k, depth)
+        if mine[k] or k:IsForbidden() or not k:IsShown() then return end
+        local l, r, b, t = Rect(k, es)
+        if not l or l < mid or b >= top or t <= bottom then return end
+        if r > far then far = r end
+        if depth < 3 and l >= right - 8 then
+            local kids = { k:GetChildren() }
+            for i = 1, #kids do Reach(kids[i], depth + 1) end
+        end
+    end
+    local kids = { f:GetChildren() }
+    for i = 1, #kids do Reach(kids[i], 1) end
     return far - right
 end
 
 -- The title row's free span, from the window's left edge: where it starts and
--- how wide it is. Other addons' frames in the row are kept clear of (one at
--- its left moves the start, one at its right the end), and so are the
+-- how wide it is. Whatever another addon shows in the row is kept clear of
+-- (at its left it moves the start, at its right the end), and so are the
 -- window's own buttons at its right.
 local function TitleSpan(f)
     local left, right, top, es = f:GetLeft(), f:GetRight(), f:GetTop(), f:GetEffectiveScale()
@@ -266,10 +298,11 @@ local function TitleSpan(f)
     end
     Edge(f.CloseButton)
     Edge(f.MaximizeMinimize)
+    local own = OwnChildren(f)
     local kids = { f:GetChildren() }
     for i = 1, #kids do
         local k = kids[i]
-        if not k:IsForbidden() and WSkin.IsForeignFrame(k, f) then Edge(k) end
+        if not k:IsForbidden() and IsOthers(k, own) then Edge(k) end
     end
     return from - left, to - from
 end
@@ -459,7 +492,8 @@ local function ListHasChance(list)
         local data = node.GetData and node:GetData()
         local info = data and data.recipeInfo
         -- The cheap tests first: the highest-rank lookup allocates.
-        if info and not (info.supportsQualities or info.supportsCraftingStats)
+        if info and info.learned and info.canSkillUp
+            and not (info.supportsQualities or info.supportsCraftingStats)
             and Chance(Professions.GetHighestLearnedRecipe(info) or info) then
             found = true
         end
@@ -875,12 +909,17 @@ local function ContentBottom(form)
     local left, right = form:GetLeft(), form:GetRight()
     if not (es and es > 0 and base and left and right) then return end
     local edge = base + PANEL_Y
+    local fl0, fr0 = left, right
     left, right = left + PANEL_X, right - PANEL_X
     local low
-    local function Take(region)
+    local fl, fr, ft = fl0, fr0, form:GetTop()
+    local function Take(region, frame)
         if region == panel or region == strip or region:IsForbidden() or not region:IsVisible() then return end
         local l, r, b, t = Rect(region, es)
         if not l or t <= edge or r <= left or l >= right then return end
+        -- A frame the whole pane fits in is a holder or a backdrop, not content:
+        -- what it holds is looked at instead.
+        if frame and l <= fl and r >= fr and b <= base and ft and t >= ft then return end
         if not low or b < low then low = b end
     end
     local function Texts(frame)
@@ -889,13 +928,14 @@ local function ContentBottom(form)
             local fs = regions[i]
             if fs.GetText and not fs:IsForbidden() then
                 local text = fs:GetText()
-                if text and text ~= "" then Take(fs) end
+                -- A secret text cannot be compared: it counts as shown.
+                if text and (issecretvalue(text) or text ~= "") then Take(fs) end
             end
         end
     end
     local function Foreign(frame, depth)
         if frame:IsForbidden() or not frame:IsShown() then return end
-        Take(frame)
+        Take(frame, true)
         Texts(frame)
         if depth >= 3 then return end
         local kids = { frame:GetChildren() }
@@ -903,10 +943,11 @@ local function ContentBottom(form)
     end
     local function Others(parent)
         if not parent then return end
+        local own = OwnChildren(parent)
         local kids = { parent:GetChildren() }
         for i = 1, #kids do
             local k = kids[i]
-            if not mine[k] and not k:IsForbidden() and WSkin.IsForeignFrame(k, parent) then Foreign(k, 1) end
+            if not k:IsForbidden() and IsOthers(k, own) then Foreign(k, 1) end
         end
     end
     Texts(form)
@@ -943,20 +984,25 @@ local fitSoon = WSkin.Debounce(Fit)
 
 -- Blizzard runs the form's Init on every list update: the panel is redone
 -- only for another recipe, or the same one at another skill.
-local shownInfo, shownRecipe, shownSkill, shownLearned
+local shownInfo, shownRecipe, shownSkill, shownLearned, shownCan, shownWidth
 local function ShowPanel(form, recipeInfo)
+    local p, st = EnsurePanel(form), EnsureStrip(form)
     local id = recipeInfo and recipeInfo.recipeID
     local skill = CurrentSkill()
     local learned = recipeInfo and recipeInfo.learned
-    if panel and form == fitForm and id == shownRecipe and skill == shownSkill and learned == shownLearned then return end
-    shownInfo, shownRecipe, shownSkill, shownLearned = recipeInfo, id, skill, learned
-    local p, st = EnsurePanel(form), EnsureStrip(form)
+    local can = recipeInfo and recipeInfo.canSkillUp
+    local w = p:GetWidth()
+    shownInfo = recipeInfo
+    if form == fitForm and id == shownRecipe and skill == shownSkill and learned == shownLearned
+        and can == shownCan and w == shownWidth then
+        return
+    end
+    shownRecipe, shownSkill, shownLearned, shownCan, shownWidth = id, skill, learned, can, w
     fitForm, fitWanted = form, false
     p:Hide()
     st:Hide()
     local pct, yellow, grey = Chance(recipeInfo)
     if not pct then return end
-    local w = p:GetWidth()
     if not w or w <= 0 then
         shownRecipe = nil
         return
@@ -1063,31 +1109,54 @@ local function Net(info)
     return v or nil
 end
 
-local function TopProfits()
-    local dp = listBox and listBox:GetDataProvider()
-    if not dp then return {} end
-    local seen, out = {}, {}
-    dp:ForEach(function(node)
-        local data = node:GetData()
-        local info = data and data.recipeInfo
-        if info and info.learned and not info.favoritesInstance and not seen[info.recipeID] then
-            seen[info.recipeID] = true
-            local net = Net(info)
-            if net then out[#out + 1] = { info = info, net = net } end
+-- Reused on every fill: the result, its entries and the seen set.
+local topOut, topPool, topSeen, topN = {}, {}, {}, 0
+local function TopVisit(node)
+    local data = node:GetData()
+    local info = data and data.recipeInfo
+    if info and info.learned and not info.favoritesInstance and not topSeen[info.recipeID] then
+        topSeen[info.recipeID] = true
+        local net = Net(info)
+        if net then
+            topN = topN + 1
+            local e = topPool[topN]
+            if not e then
+                e = {}
+                topPool[topN] = e
+            end
+            e.info, e.net = info, net
+            topOut[topN] = e
         end
-    end, false)
-    table.sort(out, function(a, b) return a.net > b.net end)
-    for i = #out, PROFIT_TOP + 1, -1 do out[i] = nil end
-    return out
+    end
+end
+local function TopOrder(a, b) return a.net > b.net end
+local function TopProfits()
+    wipe(topOut)
+    wipe(topSeen)
+    topN = 0
+    local dp = listBox and listBox:GetDataProvider()
+    if not dp then return topOut end
+    dp:ForEach(TopVisit, false)
+    table.sort(topOut, TopOrder)
+    for i = #topOut, PROFIT_TOP + 1, -1 do topOut[i] = nil end
+    return topOut
 end
 
+-- The game's own open-recipe request: Blizzard's code selects the recipe,
+-- also one in a collapsed category, and nothing of ours touches its list.
 local function PickProfitRow(row)
     local info = GetFD(row).info
-    if info and recipeList then recipeList:SelectRecipe(info, true) end
+    if not info then return end
+    if C_TradeSkillUI.OpenRecipe then
+        C_TradeSkillUI.OpenRecipe(info.recipeID)
+    elseif recipeList then
+        recipeList:SelectRecipe(info, true)
+    end
 end
 
 local function FillProfitList()
-    if not (profitList and profitList:IsShown()) then return end
+    -- IsShown stays true while the window is closed: IsVisible does not.
+    if not (profitList and profitList:IsVisible()) then return end
     local top = TopProfits()
     for i = 1, PROFIT_TOP do
         local row, e = profitRows[i], top[i]
@@ -1469,7 +1538,7 @@ end
 
 local function FillUnlearnedList()
     local win = unlearnedList
-    if not (win and win:IsShown()) then return end
+    if not (win and win:IsVisible()) then return end
     -- Between two professions the game has neither's recipes: the list waits
     -- for the update that follows, as Blizzard's does.
     if C_TradeSkillUI.IsDataSourceChanging and C_TradeSkillUI.IsDataSourceChanging() then return end
@@ -1555,12 +1624,26 @@ local function Setup()
     local function Opened()
         skillNow = nil
         wipe(nets)
+        unlearnedDirty = true   -- a recipe may have been learned while it was closed
         layoutSoon()
+        if profitOpen then refillSoon() end
+        if unlearnedOpen then refillUnlearnedSoon() end
         Listen(true)
     end
     f:HookScript("OnShow", Opened)
     f:HookScript("OnHide", function() Listen(false) end)
-    if not forever then hooksecurefunc(f, "Refresh", relayout) end
+    -- Retail's Refresh runs on every list update (each craft, filter, search):
+    -- the tabs only change with the profession.
+    if not forever then
+        local lastLine
+        hooksecurefunc(f, "Refresh", function()
+            local info = f.professionInfo
+            local line = info and info.profession
+            if line == lastLine then return end
+            lastLine = line
+            relayout()
+        end)
+    end
     -- Blizzard refills names and icons on every refresh (opening, learning).
     if f.RefreshRightTabs then hooksecurefunc(f, "RefreshRightTabs", relayout) end
     local function resized()
@@ -1594,10 +1677,7 @@ local function Setup()
     -- Kept profits go when the prices do.
     local api = PriceAPI()
     if api and api.RegisterForDBUpdate then
-        pcall(api.RegisterForDBUpdate, "EllesmereUI", function()
-            wipe(nets)
-            if profitOpen then refillSoon() end
-        end)
+        pcall(api.RegisterForDBUpdate, "EllesmereUI", function() wipe(nets) end)
     end
 
     -- The options page's Unlearned Sort: the open list takes the new order at once.
