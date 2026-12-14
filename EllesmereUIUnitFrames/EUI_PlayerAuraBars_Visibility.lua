@@ -37,9 +37,11 @@ local BARS = {
     { key = "debuffs", isBuff = false },
 }
 local hovered, hoverArmed, proxies, drivers, driverParents = {}, {}, {}, {}, {}
--- Rebuilt once in SyncVisibility (settings/profile/spec changes) and reused
--- by UpdateAll on every visibility event with zero allocations.
+-- One pooled entry per custom bar id, refreshed in place by RebuildCustomBars
+-- so SyncVisibility and UpdateAll allocate nothing after a bar is first seen.
 local customBars, barsByKey, activeKeys = {}, {}, {}
+local buffEntries, debuffEntries = {}, {}
+local rebuildGen = 0
 for i = 1, #BARS do barsByKey[BARS[i].key] = BARS[i] end
 -- Shows the parent in combat and does nothing out of it: the state driver acts
 -- only on "show" and "hide", and this string parses to neither out of combat.
@@ -56,40 +58,41 @@ local function ParentOf(bar)
     return debuffsParent
 end
 
--- The bar's config, or nil while the bar is switched off.
+local function Configured(cfg)
+    local v = cfg.visibility
+    if v ~= nil and v ~= "always" then return true end
+    return EllesmereUI.GetActiveVisibilityModes(cfg, "visibility") ~= nil
+        or EllesmereUI.VisHasAnyOption(cfg)
+end
+
+-- The bar's config while enabled and configured with a condition, or nil.
+-- Checks Configured(b) before PAB_BarActive so unconfigured custom bars skip
+-- spec-bucket lookups on every visibility pass.
 local function CfgOf(bar)
     local s = PAB()
     if not s or s.enabled ~= true then return nil end
     if bar.barId then
         local b = bar.cfg
-        if b and (not ns.PAB_BarActive or ns.PAB_BarActive(b, bar.bucketKey)) then
+        if b and Configured(b) and (not ns.PAB_BarActive or ns.PAB_BarActive(b, bar.bucketKey)) then
             return b
         end
         return nil
     end
     local cfg
     if bar.isBuff then cfg = DefaultBuffsCfg(s) else cfg = DefaultDebuffsCfg(s) end
-    if cfg.enabled ~= false and s.useBlizzardBuffs ~= true then
+    if cfg.enabled ~= false and s.useBlizzardBuffs ~= true and Configured(cfg) then
         return cfg
     end
 end
 
 local function ApplyBarShown(bar, parent)
     if bar.barId then
-        local active = ns.PAB_Enabled()
-            and (not ns.PAB_BarActive or ns.PAB_BarActive(bar.cfg, bar.bucketKey))
+        local active = not ns.PAB_BarActive or ns.PAB_BarActive(bar.cfg, bar.bucketKey)
         local safeKey = (bar.isBuff and "custom-buff-" or "custom-debuff-") .. bar.barId
         SetParentShownSafe(safeKey, parent, active, SyncVisibility)
         return
     end
     I.ApplyDefaultBarShown(bar.isBuff)
-end
-
-local function Configured(cfg)
-    local v = cfg.visibility
-    if v ~= nil and v ~= "always" then return true end
-    return EllesmereUI.GetActiveVisibilityModes(cfg, "visibility") ~= nil
-        or EllesmereUI.VisHasAnyOption(cfg)
 end
 
 -- Macro-conditional string for a combat-dependent selection, or nil.
@@ -153,7 +156,7 @@ local function ApplyBar(bar)
     if not parent then return false end
     local key = bar.key
     local cfg = CfgOf(bar)
-    if not cfg or not Configured(cfg) then
+    if not cfg then
         Release(key, bar, parent)
         return false
     end
@@ -228,21 +231,27 @@ end
 
 local function AddCustomList(list, isBuff, bucketKey)
     if type(list) ~= "table" then return end
-    local prefix = isBuff and "cb_" or "cd_"
+    local pool = isBuff and buffEntries or debuffEntries
     for i = 1, #list do
         local b = list[i]
-        if type(b) == "table" and b.id then
-            local key = prefix .. b.id
-            if not barsByKey[key] then
-                local entry = {
+        local id = type(b) == "table" and b.id
+        if id then
+            local entry = pool[id]
+            if not entry then
+                local key = (isBuff and "cb_" or "cd_") .. id
+                entry = {
                     key = key,
-                    barId = b.id,
+                    barId = id,
                     isBuff = isBuff,
-                    bucketKey = bucketKey,
-                    cfg = b,
                 }
-                customBars[#customBars + 1] = entry
+                pool[id] = entry
                 barsByKey[key] = entry
+            end
+            if entry._gen ~= rebuildGen then
+                entry._gen = rebuildGen
+                entry.bucketKey = bucketKey
+                entry.cfg = b
+                customBars[#customBars + 1] = entry
             end
         end
     end
@@ -250,9 +259,8 @@ end
 
 local function RebuildCustomBars(s)
     wipe(customBars)
-    wipe(barsByKey)
-    for i = 1, #BARS do barsByKey[BARS[i].key] = BARS[i] end
     if not s then return end
+    rebuildGen = rebuildGen + 1
     AddCustomList(s.customBuffBars, true, nil)
     AddCustomList(s.customDebuffBars, false, nil)
     if type(s.pabSpecBars) == "table" then
@@ -283,7 +291,13 @@ function SyncVisibility()
         activeKeys[customBars[i].key] = true
         if ApplyBar(customBars[i]) then any = true end
     end
-    -- Clean up state for deleted custom bars or bars dropped by a profile swap.
+    -- Drop stale table references on inactive pooled entries and clean up
+    -- proxies/drivers for deleted custom bars or bars dropped by a profile swap.
+    for key, entry in pairs(barsByKey) do
+        if entry.barId and not activeKeys[key] then
+            entry.cfg, entry.bucketKey = nil, nil
+        end
+    end
     for key in pairs(proxies) do
         if not activeKeys[key] then Release(key, nil, nil) end
     end
