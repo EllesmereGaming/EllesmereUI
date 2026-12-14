@@ -372,6 +372,8 @@ end
 do
     local BIND_KEYWORDS = { bop = true, boe = true, wue = true, boa = true, soulbound = true,
                            warbound = true }
+    local Rules = ns.Rules
+    local searchRule, searchRuleFor, searchCtx = nil, false, {}
 
     -- Bind expressions: terms joined with and / or / not (also & | !) and
     -- parentheses, not > and > or; terms side by side mean and. A term is a
@@ -579,11 +581,48 @@ do
         ns.RefreshOpenBank()
     end
 
+    -- Plain searches stay the game's: only field syntax, once a rule category exists
+    local function CompileSearch(text)
+        local CM = _G.EUI_CategoryManager
+        if not (CM and CM._hasRuleCats and text and text:find("[:<>]")) then return nil end
+        local ok, rule = pcall(Rules.Compile, text)
+        return ok and rule or nil
+    end
+
+    local repaintQueued = false
+    local function QueueSearchRepaint()
+        if repaintQueued then return end
+        repaintQueued = true
+        C_Timer.After(0, function()
+            repaintQueued = false
+            if searchWatch then OnSearchUpdate(searchWatch) end
+        end)
+    end
+
+    -- Recompiled when the first rule category appears or the last one goes
+    local function CurrentSearchRule()
+        local CM = _G.EUI_CategoryManager
+        local has = CM ~= nil and CM._hasRuleCats == true
+        if has ~= searchRuleFor then
+            searchRuleFor = has
+            local before = searchRule
+            searchRule = not EUI_Bags._bindKeyword and CompileSearch(EUI_Bags._appliedSearch) or nil
+            if searchRule ~= before then
+                holdSearch = nil
+                QueueSearchRepaint()
+            end
+        end
+        return searchRule
+    end
+
     -- The game's item search is client-wide and has no getter, so this is its
     -- one writer and keeps the text it last applied: a search box asking for
     -- that same text has nothing to change or repaint.
     function EUI_Bags.SetSearchText(text)
         EUI_Bags._bindKeyword = ParseBindQuery(text)
+        local CM = _G.EUI_CategoryManager
+        searchRuleFor = CM ~= nil and CM._hasRuleCats == true
+        searchRule = not EUI_Bags._bindKeyword and CompileSearch(text) or nil
         EUI_Bags._appliedSearch = text
         if not searchWatch then
             searchWatch = ns.CreateFrame("Frame")
@@ -594,6 +633,19 @@ do
         searchWatch:RegisterEvent("INVENTORY_SEARCH_UPDATE")
         C_Container.SetItemSearch(text)
     end
+
+    -- The rule a search box text compiles to, when it is not a bind expression
+    ns.SearchRule = CurrentSearchRule
+    ns.OnRuleCatsToggled = CurrentSearchRule
+
+    Rules.OnChanged(function(reason)
+        if not (CurrentSearchRule() and ns.RulesRepaintWanted(reason)) then return end
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer("bagsSearchRepaint", QueueSearchRepaint)
+        else
+            QueueSearchRepaint()
+        end
+    end)
 
     -- Text changes of a search box (the bags and the bank each have one):
     -- typing applies SEARCH_DEBOUNCE seconds after the last keystroke, so a
@@ -639,7 +691,15 @@ do
     function EUI_Bags.ApplyBindKeyword(info, bag, slot)
         local q = W.spec.bindKeyword
         if q then q = q() else q = EUI_Bags._bindKeyword end
-        if not q or not info then return end
+        if not info then return end
+        if not q then
+            local rule = info.isFiltered and CurrentSearchRule()
+            if rule then
+                Rules.Context(searchCtx, info.hyperlink, info.itemID, bag, slot, info.quality, nil, info)
+                info.isFiltered = Rules.SearchFiltered(rule, searchCtx, true)
+            end
+            return
+        end
         local match = false
         loc:SetBagAndSlot(bag, slot)
         if C_Item.DoesItemExist(loc) then

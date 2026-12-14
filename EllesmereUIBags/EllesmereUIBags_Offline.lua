@@ -454,6 +454,7 @@ function Source:NumSlots(bag)
     return c and c.size or 0
 end
 function Source:SetQuery(text) self.query = (text or ""):lower() end
+local searchCtx = {}
 function Source:Info(bag, slot)
     local c = self:Container(bag)
     local s = c and c.items[slot]
@@ -461,11 +462,17 @@ function Source:Info(bag, slot)
     local id = ItemID(s)
     local name, q, icon = ItemData(s, id)
     local query = self.query
-    return {
+    local info = {
         itemName = name, iconFileID = icon, stackCount = (c.counts and c.counts[slot]) or 1, quality = q, itemID = id,
         hyperlink = s, isLocked = false, isBound = true, hasNoValue = false,
         isFiltered = query ~= nil and query ~= "" and not (name or ""):lower():find(query, 1, true) or false,
     }
+    local rule = info.isFiltered and ns.SearchRule and ns.SearchRule()
+    if rule then
+        ns.Rules.Context(searchCtx, s, id, nil, nil, q, self:Owner(), info)
+        info.isFiltered = ns.Rules.SearchFiltered(rule, searchCtx, true)
+    end
+    return info
 end
 function Source:Link(bag, slot)
     local c = self:Container(bag)

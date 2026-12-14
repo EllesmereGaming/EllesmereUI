@@ -883,7 +883,9 @@ do
         self._walk = ns.RuleCats.WalkOrder(cats, hasRules)
         cats._rank = ns.RuleCats.RankOrder(cats)
         self._walkFor = cats
+        local toggled = (self._hasRuleCats == true) ~= hasRules
         self._hasRuleCats = hasRules
+        if toggled and ns.OnRuleCatsToggled then ns.OnRuleCatsToggled() end
         if hasRules and not self._rulesHooked then
             self._rulesHooked = true
             Rules.OnChanged(function(reason) self:OnRulesChanged(reason) end)
