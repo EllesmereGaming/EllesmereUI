@@ -155,6 +155,8 @@ local CHAT_DEFAULTS = {
             abbreviateChannels = true,  -- same key as live: saved settings carry over
             abbreviateChannelLetters = false,  -- world channels as letters (Ge, T, LD, WD, LFG) instead of their numbers
             classColorNames = true,
+            lootRollResultsOnly = false,  -- in dungeons/raids, hide every loot roll line but the result
+            lootRollShowDrops = false,  -- with it on, keep the "[Loot]: [item]" line that opens a roll
             classColorChatter = true,  -- the sender's name keeps the game's class colors (read ~= false)
             hideSidebarBg = false,
             sidebarIconScale = 1.0,

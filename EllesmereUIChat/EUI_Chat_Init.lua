@@ -142,6 +142,7 @@ initFrame:SetScript("OnEvent", function(self)
         if issecretvalue and issecretvalue(msg) then return false end
         return msg == ""
     end)
+    ECHAT.ApplyLootFilter()
 
     ---------------------------------------------------------------------------
     --  3. Temporary window (whisper) detection.
@@ -1090,6 +1091,7 @@ initFrame:SetScript("OnEvent", function(self)
             if ECHAT.EngineQueueRebuildAll then ECHAT.EngineQueueRebuildAll() end
         end
         ECHAT.ApplyChatterClassColor()
+        ECHAT.ApplyLootFilter()
     end
 
     ---------------------------------------------------------------------------
