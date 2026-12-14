@@ -642,11 +642,15 @@ local function OnListReassigned()
 end
 
 -------------------------------------------------------------------------------
---  Filter tabs under the search box: Blizzard's own filters, one click each,
---  and the lists that open beside the window. Text alone, no background and
---  no border, the accent line under an active one (owner 2026-12-13).
+--  Filter tabs: Blizzard's own filters, one click each, and the lists that
+--  open beside the window. Text alone, no background and no border, the
+--  accent line under an active one (owner 2026-12-13). They stand on the
+--  search box's line, over the recipe: the row above the recipe's icon is
+--  free on both clients. The recipe list itself is never moved: re-anchoring
+--  its scroll box from here tainted every row on retail.
 -------------------------------------------------------------------------------
 local chips = {}
+local chipPane   -- the recipe pane the tabs stand on
 local profitOpen, unlearnedOpen = false, false
 local SetProfitOpen, SetUnlearnedOpen   -- the lists beside the window, below
 
@@ -672,24 +676,23 @@ local function CanListUnlearned()
         and ScrollBoxConstants and ScrollUtil.InitScrollBoxListWithScrollBar and true or false
 end
 
--- The tab row takes CHIP_ROW of the list's height: the tabs, and the same
--- room over them (under the search box) as under them.
-local CHIP_H, CHIP_ROW, CHIP_Y = 22, 33, 37
-local CHIP_X = 13        -- the row's start: the first label stands over the category names
+local CHIP_H = 22
+local CHIP_X, CHIP_Y = 16, 5   -- in from the recipe pane's top left corner
 local CHIP_PAD = 4       -- either side of a label: the accent line runs that far past the text
 local CHIP_GAP = 16      -- between two tabs where the row has the room,
 local CHIP_GAP_MIN = 4   -- and at the least
 
--- Each tab is as wide as its label, from the list's left, the search row's
+-- Each tab is as wide as its label, from the recipe pane's left, the pane's
 -- width at most. Labels too long for that (another font, another language)
 -- close up first, then step the text down a size; past the smallest size the
 -- row is shared by label length and a cut label shows whole in a tooltip.
 local function LayoutChips()
     local n = #chips
     if n == 0 or not recipeList then return end
-    local listW = recipeList:GetWidth()
-    if not listW or listW <= 0 then listW = 274 end
-    local room = floor(listW) - CHIP_X - 8
+    local pane = chipPane or recipeList
+    local paneW = pane:GetWidth()
+    if not paneW or paneW <= 0 then paneW = 400 end
+    local room = floor(paneW) - CHIP_X - 40
     local least = CHIP_GAP_MIN * (n - 1)
     local need, widths
     for size = 10, 8, -1 do
@@ -713,7 +716,11 @@ local function LayoutChips()
         chip:SetWidth(widths[i])
         chip:ClearAllPoints()
         if i == 1 then
-            chip:SetPoint("TOPLEFT", recipeList, "TOPLEFT", CHIP_X, -CHIP_Y)
+            if chipPane then
+                chip:SetPoint("TOPLEFT", chipPane, "TOPLEFT", CHIP_X, -CHIP_Y)
+            else
+                chip:SetPoint("TOPLEFT", recipeList, "TOPRIGHT", CHIP_X, -CHIP_Y)
+            end
         else
             chip:SetPoint("LEFT", chips[i - 1], "RIGHT", gap, 0)
         end
@@ -747,8 +754,9 @@ local function ChipClick(chip)
     PaintChips()
 end
 
-local function BuildChips(rl)
+local function BuildChips(rl, form)
     if not (rl.SearchBox and rl.ScrollBox) then return end
+    chipPane = form
     local defs = {}
     local function Add(def)
         if def then defs[#defs + 1] = def end
@@ -770,8 +778,10 @@ local function BuildChips(rl)
         })
     end
     for _, def in ipairs(defs) do
+        -- The list's children (they leave with it), drawn over the recipe pane.
         local chip = CreateFrame("Button", nil, rl)
         chip:SetHeight(CHIP_H)
+        if form then chip:SetFrameLevel(form:GetFrameLevel() + 20) end
         local d = GetFD(chip)
         d.def = def
         local ul = chip:CreateTexture(nil, "OVERLAY")
@@ -796,20 +806,6 @@ local function BuildChips(rl)
     if #chips == 0 then return end
     LayoutChips()
     WSkin.OnLooksChanged(PaintChips)
-    -- Room for the tabs: the list starts one tab row lower (all points kept).
-    local box = rl.ScrollBox
-    local pts = {}
-    for i = 1, box:GetNumPoints() do
-        local p, rel, rp, x, y = box:GetPoint(i)
-        if not p then return end
-        if p == "TOPLEFT" or p == "TOP" or p == "TOPRIGHT" then y = (y or 0) - CHIP_ROW end
-        pts[i] = { p, rel, rp, x or 0, y or 0 }
-    end
-    box:ClearAllPoints()
-    for i = 1, #pts do
-        local t = pts[i]
-        box:SetPoint(t[1], t[2], t[3], t[4], t[5])
-    end
     PaintChips()
 end
 
@@ -1649,7 +1645,7 @@ local function Setup()
     if rl and rl.ScrollBox and ScrollUtil and ScrollUtil.AddInitializedFrameCallback then
         listBox = rl.ScrollBox
         ScrollUtil.AddInitializedFrameCallback(listBox, OnRowInit, nil, false)
-        BuildChips(rl)
+        BuildChips(rl, cp.SchematicForm)
         -- Told of each rebuilt list before the scroll box lays it out.
         local reassigned = ScrollBoxListMixin and ScrollBoxListMixin.Event
             and ScrollBoxListMixin.Event.OnDataProviderReassigned
