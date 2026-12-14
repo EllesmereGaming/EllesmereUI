@@ -46,7 +46,7 @@ do
     -- Blizzard's tracker shows them (owner 2026-12-09); off on WoW Forever.
     qt.customItemButtons       = EllesmereUI.IS_FOREVER ~= true
     qt.customFlashUpdates      = false     -- flash objectives that just changed
-    qt.customQuestIcons        = "blizzard" -- none / blizzard / dynamic (the progress ring)
+    qt.customQuestIcons        = "blizzard" -- none / blizzard / map / dynamic (the progress ring)
     -- Quest Click Behavior (owner 2026-12-01; a key of its own: the removed
     -- Quest Click's customClickAction is never read): details / log. Open
     -- Quest Log by default (owner the same day; every profile put on it once,
@@ -550,15 +550,36 @@ end
 -- (owner 2026-11-29); the tooltip says which it is. Quest Icons
 -- (customQuestIcons, owner 2026-11-29): Blizzard (the default) draws these
 -- images and nothing else, the focused quest its own pair (owner 2026-11-29;
--- the same canvas as the plain pair); Dynamic draws the progress ring below
--- (Ring) and its own question mark; None shows no button. One table: the main
--- chunk is at Lua's 200-local cap.
+-- the same canvas as the plain pair); Map Style draws Blizzard's map button, a
+-- filled disc under its mark; Dynamic draws the progress ring below (Ring) and
+-- its own question mark; None shows no button. One table: the main chunk is at
+-- Lua's 200-local cap.
 local ART = {
     progress = "Interface\\AddOns\\EllesmereUIQuestTracker\\media\\quest-progress.png",
     complete = "Interface\\AddOns\\EllesmereUIQuestTracker\\media\\quest-complete.png",
     progressFocused = "Interface\\AddOns\\EllesmereUIQuestTracker\\media\\quest-progress_focused.png",
     completeFocused = "Interface\\AddOns\\EllesmereUIQuestTracker\\media\\quest-complete_focused.png",
 }
+-- An atlas at Blizzard's proportions to its 20 px map button.
+function ART.Atlas(tex, atlas, size)
+    local info = C_Texture.GetAtlasInfo(atlas)
+    tex:SetAtlas(atlas)
+    if info then tex:SetSize(info.width * size / 20, info.height * size / 20) end
+end
+
+-- Map Style's two layers, made the first time a button draws it.
+function ART.Map(b, complete, focused, size)
+    if not b.disc then
+        b.disc = b:CreateTexture(nil, "BACKGROUND")
+        b.disc:SetPoint("CENTER")
+        b.mark = b:CreateTexture(nil, "ARTWORK")
+        b.mark:SetPoint("CENTER")
+    end
+    ART.Atlas(b.disc, focused and "UI-QuestPoi-QuestNumber-SuperTracked" or "UI-QuestPoi-QuestNumber", size)
+    ART.Atlas(b.mark, complete and "UI-QuestIcon-TurnIn-Normal"
+        or (focused and "Quest-In-Progress-Icon-Brown" or "Quest-In-Progress-Icon-yellow"), size)
+end
+
 local function FocusOnEnter(self)
     EllesmereUI.ShowWidgetTooltip(self, self.id == C_SuperTrack.GetSuperTrackedQuestID()
         and STOP_SUPER_TRACK_QUEST or SUPER_TRACK_QUEST)
@@ -748,16 +769,17 @@ end
 
 local function ShowFocusButton(line, questID, complete, size)
     local b = FocusButton(line)
-    local dynamic = Cfg("customQuestIcons") == "dynamic"
-    -- Blizzard's images only: the focused quest takes its own pair (a focus
-    -- change renders the list, SUPER_TRACKING_CHANGED).
+    local style = Cfg("customQuestIcons")
+    local dynamic, map = style == "dynamic", style == "map"
+    -- Not Dynamic: the focused quest takes its own art (a focus change renders
+    -- the list, SUPER_TRACKING_CHANGED).
     local focused = not dynamic and questID == C_SuperTrack.GetSuperTrackedQuestID()
     -- The same quest painted again on a button on screen: its ring may sweep.
     local again = b.id == questID and b:IsVisible()
     b.id = questID
     b:Show()
-    if b.lastSize ~= size or b.lastComplete ~= complete or b.lastDynamic ~= dynamic or b.lastFocused ~= focused then
-        b.lastSize, b.lastComplete, b.lastDynamic, b.lastFocused = size, complete, dynamic, focused
+    if b.lastSize ~= size or b.lastComplete ~= complete or b.lastStyle ~= style or b.lastFocused ~= focused then
+        b.lastSize, b.lastComplete, b.lastStyle, b.lastFocused = size, complete, style, focused
         b:SetSize(size, size)
         local art = size * 1.6
         b.hl:SetSize(art, art)
@@ -776,7 +798,15 @@ local function ShowFocusButton(line, questID, complete, size)
             end
             b.ringMode = nil
         end
-        if complete then
+        -- Map Style has its own textures, so the image ones keep their coords.
+        b.ring:SetShown(not map)
+        if b.disc then
+            b.disc:SetShown(map)
+            b.mark:SetShown(map)
+        end
+        if map then
+            ART.Map(b, complete, focused, size)
+        elseif complete then
             b.ring:SetTexture(dynamic and Ring.COMPLETE or (focused and ART.completeFocused or ART.complete),
                 nil, nil, "TRILINEAR")
             b.ring:SetSize(size * 0.9 - 2, size * 0.9 - 2)
