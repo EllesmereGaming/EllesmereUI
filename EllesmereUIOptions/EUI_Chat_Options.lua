@@ -586,7 +586,7 @@ initFrame:SetScript("OnEvent", function(self)
         local lootRow
         lootRow, h = W:DualRow(parent, y,
             { type="toggle", text="Only Show Roll Results",
-              tooltip="In dungeons and raids, hides the chat messages for every Need, Greed, Disenchant and Pass pick and every roll number. Only the result of each roll shows: who won, or that everyone passed. Roll windows are not affected.",
+              tooltip="In dungeons and raids, only shows the result of each loot roll in chat.",
               getValue=function() return Cfg("lootRollResultsOnly") == true end,
               setValue=function(v)
                   Set("lootRollResultsOnly", v)
@@ -601,7 +601,7 @@ initFrame:SetScript("OnEvent", function(self)
             title = "Roll Messages",
             rows = {
                 { type="toggle", label="Show Dropped Items",
-                  tooltip="Also shows the [Loot] message that names each item when its roll starts, so you can see what dropped.",
+                  tooltip="Also shows each item as its roll starts.",
                   get=function() return Cfg("lootRollShowDrops") == true end,
                   set=function(v) Set("lootRollShowDrops", v) end },
             },
