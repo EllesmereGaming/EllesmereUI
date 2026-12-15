@@ -789,8 +789,10 @@ function EllesmereUI._SetXPBarStyle(style)
         reload = ns.SetUseBlizzardDataBars(wantBlizz)
     end
     if not wantBlizz and dataBarFrames.XPBar then ApplyDataBarLayout("XPBar") end
-    -- The Reputation Bar may wear the XP bar's style (ns.RepBarArt).
-    if not wantBlizz and dataBarFrames.RepBar then ApplyDataBarLayout("RepBar") end
+    -- The Reputation Bar may wear the XP bar's style (ns.RepBarArt, WoW Forever).
+    if EllesmereUI.IS_FOREVER == true and not wantBlizz and dataBarFrames.RepBar then
+        ApplyDataBarLayout("RepBar")
+    end
     return reload or (not wantBlizz and not dataBarFrames.XPBar)
 end
 
@@ -983,8 +985,27 @@ local function FmtPct(v)
     return format("%.1f%%", t / 10)
 end
 
--- The Reputation Bar's Bar Text writes its numbers the same way.
-ns.DataBarFmtNum, ns.DataBarFmtPct = FmtNum, FmtPct
+-- The value items the XP and Reputation bars share; nil for any other id.
+local function ValueText(id, cur, mx)
+    if id == "pct" then
+        return FmtPct(cur / mx * 100)
+    elseif id == "cur" then
+        return FmtNum(cur)
+    elseif id == "curMax" then
+        return FmtNum(cur) .. " / " .. FmtNum(mx)
+    elseif id == "curMaxRem" then
+        return format("%s / %s (%s)", FmtNum(cur), FmtNum(mx), format(EllesmereUI.L("Remaining: %s"), FmtNum(mx - cur)))
+    end
+end
+ns.DataBarValueText = ValueText
+-- Their ids and option labels, in list order: the XP Bar's text items and the
+-- Reputation Bar's Bar Text list both offer them.
+ns.DATA_VALUE_ITEMS = {
+    { key = "pct",       label = "Current %" },
+    { key = "cur",       label = "Current" },
+    { key = "curMax",    label = "Current / Max" },
+    { key = "curMaxRem", label = "Current / Max (Remaining)" },
+}
 
 -- A duration: 3d 4h, 1h 24m, 22m.
 local FmtDur = EllesmereUI.FormatDuration
@@ -1068,20 +1089,13 @@ end
 -- One item's string; rest: the rested XP after it (Show Rested, while there
 -- is some). Rested and remaining XP always carry their label.
 local function XPItemText(frame, id, cur, mx, rested, level, now, rest)
-    if id == "pct" then
-        local t = FmtPct(cur / mx * 100)
-        if rest then t = t .. format(EllesmereUI.L(" (Rested: %s)"), FmtPct(rested / mx * 100)) end
+    local t = ValueText(id, cur, mx)
+    if t then
+        if rest then
+            t = t .. format(EllesmereUI.L(" (Rested: %s)"),
+                id == "pct" and FmtPct(rested / mx * 100) or FmtNum(rested))
+        end
         return t
-    elseif id == "cur" then
-        local t = FmtNum(cur)
-        if rest then t = t .. format(EllesmereUI.L(" (Rested: %s)"), FmtNum(rested)) end
-        return t
-    elseif id == "curMax" then
-        local t = FmtNum(cur) .. " / " .. FmtNum(mx)
-        if rest then t = t .. format(EllesmereUI.L(" (Rested: %s)"), FmtNum(rested)) end
-        return t
-    elseif id == "curMaxRem" then
-        return format("%s / %s (%s)", FmtNum(cur), FmtNum(mx), format(EllesmereUI.L("Remaining: %s"), FmtNum(mx - cur)))
     elseif id == "restVal" then
         return format(EllesmereUI.L("Rested: %s"), FmtNum(rested))
     elseif id == "restPct" then

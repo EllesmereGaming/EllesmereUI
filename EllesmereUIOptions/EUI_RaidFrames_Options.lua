@@ -671,9 +671,6 @@ initFrame:SetScript("OnEvent", function(self)
         if ns.previewActive and ns.previewActive() and ns.ShowPreview then
             ns.ShowPreview()
         end
-        if ns._sizePreviewTier and ns._ShowSizePreview then
-            ns._ShowSizePreview(ns._sizePreviewTier)
-        end
         if ns.RefreshPvAuraVisuals then ns.RefreshPvAuraVisuals() end
         -- Party frames share all settings except width/height.
         if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
@@ -1070,6 +1067,8 @@ initFrame:SetScript("OnEvent", function(self)
                   [25] = "25 Man", [30] = "30 Man", [40] = "40 Man" },
                 { 10, 15, 20, 25, 30, 40 },
                 ns.PvRaidCount, ns.PvSetRaidSize)
+            -- A session pick of what the preview shows: no undo step.
+            sizeCtrl._undoView = true
             sizeCtrl:SetPoint("TOP", sizeLabel, "BOTTOM", 0, -9)
         end
 
@@ -1890,13 +1889,11 @@ initFrame:SetScript("OnEvent", function(self)
             db:ResetProfile()
             -- No reload here: the Reset Settings tab reloads after this returns.
         end,
-        -- Tears down all 6 Raid Frames preview mechanisms on cross-module
-        -- switch (Real/Party/Size/HealthAnim/PowerAnim/HM previews).
+        -- Tears down all 5 Raid Frames preview mechanisms on cross-module
+        -- switch (Real/Party/HealthAnim/PowerAnim/HM previews).
         onModuleLeave = function()
             if ns.HidePreview then ns.HidePreview() end
             if ns.HidePartyPreview then ns.HidePartyPreview() end
-            ns._sizePreviewTier = nil
-            if ns._HideSizePreview then ns._HideSizePreview() end
             if ns._healthAnimActive and ns.StopHealthAnim then ns.StopHealthAnim() end
             if ns._powerAnimActive and ns.StopPowerAnim then ns.StopPowerAnim() end
             if ns._hmPreview and ns.HM_SetPreview then ns.HM_SetPreview(false) end
@@ -1949,10 +1946,6 @@ initFrame:SetScript("OnEvent", function(self)
             -- HARD INVARIANT against "frames vanish after closing options": both real containers get reparented to UIParent and their visibility recomputed even if a skip-restore tab swap or a post-close deferred ShowPreview orphaned one under the hidden preview parent.
             -- Self-defers to PLAYER_REGEN_ENABLED in combat.
             if ns.EnsureRealFramesRestored then ns.EnsureRealFramesRestored() end
-            if ns._sizePreviewTier then
-                ns._sizePreviewTier = nil
-                if ns._HideSizePreview then ns._HideSizePreview() end
-            end
             -- BM root + Add New popup: the popup is DIALOG strata and otherwise persists after close.
             DropManagerRoots(nil, true, true)
         end)

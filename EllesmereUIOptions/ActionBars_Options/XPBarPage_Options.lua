@@ -42,12 +42,11 @@ local FLIP_CANDS = {
 
 -- What a text can show (the bar reads a text's value through ns.XPTextItems):
 -- the top items combine, " - " between them in the order dragged; a bottom
--- item shows on its own.
+-- item shows on its own. The first four are the value items the Reputation
+-- Bar shares (ns.DATA_VALUE_ITEMS).
+local VALUE_ITEMS = ns.DATA_VALUE_ITEMS
 local TOP_ITEMS = {
-    { key = "pct",       label = "Current %" },
-    { key = "cur",       label = "Current" },
-    { key = "curMax",    label = "Current / Max" },
-    { key = "curMaxRem", label = "Current / Max (Remaining)" },
+    VALUE_ITEMS[1], VALUE_ITEMS[2], VALUE_ITEMS[3], VALUE_ITEMS[4],
     { key = "restVal",   label = "Rested" },
     { key = "restPct",   label = "Rested %" },
     { key = "questVal",  label = "Completed Quests" },

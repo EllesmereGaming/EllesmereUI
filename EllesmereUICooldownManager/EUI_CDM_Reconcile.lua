@@ -680,8 +680,9 @@ function ns.ReconcileAssignedSpellDrops(barKey)
     for readIdx = 1, #sd.assignedSpells do
         local id = sd.assignedSpells[readIdx]
         local keep = true
-        -- Blizzard shows this racial: it is Blizzard's, however it reached this bar.
-        local isRacial = racials and racials[id]
+        -- Blizzard shows this racial: it is Blizzard's, however it reached this bar
+        -- (one typed as a Custom Spell ID stays the player's).
+        local isRacial = racials and racials[id] and not (custom and custom[id])
         if isRacial and displayed[id] then ns.SetNativeRacial(id, true) end
         -- A HOSTED buff is a real buff (never in the Essential/Utility
         -- viewer), so the "owned but not displayed -> drop" test below
@@ -779,7 +780,7 @@ function ns.ReconcileAssignedSpellDrops(barKey)
         end
     end
     for i = writeIdx, #sd.assignedSpells do sd.assignedSpells[i] = nil end
-    -- Our frame stood in for the racial: rebuild so it leaves now, not at reload.
+    -- A dropped racial leaves the bars now, not at reload.
     if droppedRacial then
         ns._spellOrderDirty = true
         if ns.RebuildSpellRouteMap then ns.RebuildSpellRouteMap() end

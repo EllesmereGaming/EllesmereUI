@@ -1810,7 +1810,9 @@ local function QueueDragFinish(fn)
 end
 
 -- Slider core (track + fill + thumb + input + drag logic). Returns: trackFrame, valBox, RefreshSlider, thumb
-local function BuildSliderCore(parent, trackW, trackH, thumbSz, inputW, inputH, inputFontSz, inputAlpha, minVal, maxVal, step, getValue, setValue, isMultiWidget, snapPoints, valueSnap)
+-- noPageRefresh: the caller repaints the slider itself (RefreshSlider), so it stays out of the
+-- page's refresh pass (a window of its own over the panel, built once and kept).
+local function BuildSliderCore(parent, trackW, trackH, thumbSz, inputW, inputH, inputFontSz, inputAlpha, minVal, maxVal, step, getValue, setValue, isMultiWidget, snapPoints, valueSnap, noPageRefresh)
     -- Spec Overrides auto-capture: see BuildToggleControl (slot read before the setter runs).
     do
         local _s = setValue
@@ -2194,7 +2196,7 @@ local function BuildSliderCore(parent, trackW, trackH, thumbSz, inputW, inputH, 
         fillPill:SetVertexColor(ELLESMERE_GREEN.r, ELLESMERE_GREEN.g, ELLESMERE_GREEN.b, SL.FILL_A)
         thumbTex:SetVertexColor(ELLESMERE_GREEN.r, ELLESMERE_GREEN.g, ELLESMERE_GREEN.b, 1)
     end
-    RegisterWidgetRefresh(RefreshSlider)
+    if not noPageRefresh then RegisterWidgetRefresh(RefreshSlider) end
 
     return trackFrame, valBox, RefreshSlider, thumb
 end

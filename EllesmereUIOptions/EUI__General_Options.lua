@@ -212,18 +212,12 @@ end
 --  The block between the GENERATED DONORS markers is written by the
 --  update-donors.ps1 dev tool from the internal donor list: change the list
 --  and rerun the tool instead of editing the block by hand.
---    season      : "spring" / "summer" / "fall" / "winter" (page accents)
---    seasonYear  : the season's year
---    topSeasonal : rank-ordered top three donors this season (1st, 2nd, 3rd)
 --    donors      : the all-time donor wall, numbered in this order
 --  The staff table below the block is edited by hand:
 --    staff       : grouped team sections ({ group, members } tables)
 -------------------------------------------------------------------------------
 -- BEGIN GENERATED DONORS
 EllesmereUI._LEGENDS = {
-    season      = "winter",
-    seasonYear  = "2026",
-    topSeasonal = { "Khardi", "ThatFireBoi" },
     donors = {
         "Thias", "StickyMittens", "Xeno", "Delasteve",
         "Toxik", "Lily", "Pelleas", "Khardi",
@@ -260,7 +254,7 @@ EllesmereUI._LEGENDS.staff = {
         "grant-shoemaker", "mariusch", "Nialoshaar", "lkshrk", "PeluxGit",
         "tekert", "friberg1991", "steakbbq", "suhteevah", "kk-on-gh",
         "marco-bic", "nizar-zouaoui", "tester617", "Zac", "Delwing",
-        "galaxai",
+        "galaxai", "derpyburp", "Omar-Kurdi",
     } },
     { group = "Multi-language Support Contributors", members = {
         "LoChinAn", "Crazyyoungs", "Barbiero", "Dlarge", "labrie75",
@@ -268,27 +262,13 @@ EllesmereUI._LEGENDS.staff = {
     } },
 }
 
--- Seasonal accents: a palette (first entry leads, coloring the Seasonal Legend
--- spotlight) and the drift of the small particles in its column. dir -1 falls,
--- dir 1 rises; size/dur are {min, max} ranges; spin is total degrees.
-EllesmereUI._LEGENDS_SEASONS = {
-    spring = { name = "Spring", dir = -1, size = { 4, 7 }, dur = { 11, 15 }, spin = 200, alpha = 0.50,
-        colors = { { 1.00, 0.70, 0.82 }, { 0.98, 0.86, 0.91 }, { 0.66, 0.88, 0.55 } } },
-    summer = { name = "Summer", dir = 1, size = { 3, 4 }, dur = { 8, 11 }, spin = 45, alpha = 0.60,
-        colors = { { 1.00, 0.84, 0.34 }, { 1.00, 0.64, 0.40 }, { 1.00, 0.93, 0.62 } } },
-    fall   = { name = "Fall", dir = -1, size = { 5, 8 }, dur = { 10, 14 }, spin = 320, alpha = 0.55,
-        colors = { { 0.96, 0.58, 0.20 }, { 0.84, 0.34, 0.15 }, { 0.98, 0.78, 0.30 }, { 0.70, 0.42, 0.18 } } },
-    winter = { name = "Winter", dir = -1, size = { 3, 5 }, dur = { 12, 17 }, spin = 90, alpha = 0.60,
-        colors = { { 0.72, 0.86, 1.00 }, { 0.90, 0.95, 1.00 }, { 0.62, 0.74, 0.95 } } },
-}
-
--- Weighted pick for the options header's thanks line, in percent: the
--- Seasonal Legend and the All-Time Legend 25 each, the two #2s 10 each, the
--- two #3s 5 each, and every other all-time donor an even share of the last
--- 20. A name holding two spots adds both up; a spot nobody holds drops out and
--- the others scale up to fill it.
+-- Weighted pick for the options header's thanks line, among the all-time
+-- donors, in percent: #1 50, #2 20, #3 10, and every other donor an even
+-- share of the last 20. A rank nobody holds drops out and the others scale up
+-- to fill it.
 local _thanksNames, _thanksWeights, _thanksIndex = {}, {}, {}
--- Adds w to a name's chance, listing the name the first time.
+-- Adds w to a name's chance, listing the name the first time (a name listed
+-- twice on the wall adds both up).
 local function AddThanks(who, w)
     if not who or who == "" then return end
     local i = _thanksIndex[who]
@@ -304,13 +284,13 @@ function EllesmereUI._PickLegendsThanks()
     if not data then return nil end
     local names, weights, index = _thanksNames, _thanksWeights, _thanksIndex
     wipe(names); wipe(weights); wipe(index)
-    local top, donors = data.topSeasonal or {}, data.donors or {}
-    AddThanks(top[1], 25); AddThanks(donors[1], 25)
-    AddThanks(top[2], 10); AddThanks(donors[2], 10)
-    AddThanks(top[3], 5);  AddThanks(donors[3], 5)
-    -- Every other all-time donor (one holding none of the spots above) shares
-    -- the last 20 evenly: count them first (false marks one counted but not
-    -- listed yet), then list each once.
+    local donors = data.donors or {}
+    AddThanks(donors[1], 50)
+    AddThanks(donors[2], 20)
+    AddThanks(donors[3], 10)
+    -- Every other donor (one holding none of the ranks above) shares the last
+    -- 20 evenly: count them first (false marks one counted but not listed
+    -- yet), then list each once.
     local rest = 0
     for i = 1, #donors do
         local who = donors[i]
@@ -344,6 +324,205 @@ end
 --  deep-links via NavigateToElementSettings(module, page, section, preSelect, highlight).
 -------------------------------------------------------------------------------
 EllesmereUI._WHATSNEW_PATCHES = {
+    {
+        version = "10.1.4",
+        thanks = true,
+        heroes = {
+            {
+                -- The Enable EUI Quest Tracker row in DISPLAY on the EUI Quest Tracker page (new on retail;
+                -- WoW Forever has had this tracker since its launch).
+                module = "Quest Tracker",
+                retail = true,
+                title  = "EUI Quest Tracker",
+                desc   = "EllesmereUI's own quest tracker replaces Blizzard's list: zone groups, sorting and filters, a quest details window and hover cards, quest item buttons, and your own width, height and position, with world quests, achievements and recipes in the same look.",
+                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIQuestTracker", page = "EUI Quest Tracker", section = "DISPLAY", highlight = "Enable EUI Quest Tracker" } or nil,
+            },
+            {
+                -- The Element Positions dropdown in CORE POSITIONS on the Display page (both clients; PR #3837).
+                module = "Nameplates",
+                title  = "Nameplate Element Editor",
+                desc   = "Element Positions on Core Positions adds Independent, which places each nameplate element on its own in the new Nameplate Element Editor: drag elements, snap them and anchor them to each other.",
+                nav    = { module = "EllesmereUINameplates", page = "Display", section = "CORE POSITIONS", highlight = "Element Positions" },
+            },
+            {
+                -- The Dialog Keys row in GENERAL on the QoL page; the new options sit in its cog (both clients; PR #3931).
+                module = "Quality of Life",
+                title  = "More Dialog Keys",
+                desc   = "Dialog Keys can confirm the popups you pick (binding an item, ending an item's trade window, replacing an enchant), accept resurrects without ever releasing your spirit, and press Create in the profession window, each from the Dialog Keys cog.",
+                nav    = { module = "EllesmereUIQoL", page = "QoL", section = "GENERAL", highlight = "Dialog Keys" },
+            },
+            {
+                -- Preview Size sits in the raid tab's preview header, not on a row: the link opens the tab (both clients; PR #3946).
+                module = "Raid & Party Frames",
+                title  = "Preview Size",
+                desc   = "Preview Size on the raid tab shows your raid frames at 10 to 40 players in their full look, each custom raid size included, instead of gray boxes.",
+                nav    = { module = "EllesmereUIRaidFrames", page = "Frames" },
+            },
+        },
+        features = {
+            {
+                -- The Follow Last Gained Rep row in REPUTATION BAR on the Menu, Bags & Rep Bars page (WoW Forever only; PR #3952).
+                module  = "Action Bars",
+                forever = true,
+                title   = "Reputation Bar Options",
+                desc    = "The Reputation Bar can follow the reputation you last gained, fade while it stays unchanged, show the texts you pick and wear the XP bar's styles, and its tooltip names your next standing",
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIActionBars", page = "Menu, Bags & Rep Bars", section = "REPUTATION BAR", highlight = "Follow Last Gained Rep" } or nil,
+            },
+            {
+                -- The Flask row of CONSUMABLES on the reminders page (WoW Forever only; PR #3715).
+                module  = "AuraBuff Reminders",
+                forever = true,
+                title   = "Flask",
+                desc    = "A Flask reminder beside Elixirs, and the icons now follow retail's order with Well Fed last",
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIAuraBuffReminders", page = "Auras, Buffs & Consumables", section = "CONSUMABLES", highlight = "Flask" } or nil,
+            },
+            {
+                -- The Class Buffs row's cog in SELF BUFFS on the reminders page (WoW Forever only; PR #3935).
+                module  = "AuraBuff Reminders",
+                forever = true,
+                title   = "Class Buff Conditions",
+                desc    = "Limit each class buff reminder to the talent trees you tick",
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIAuraBuffReminders", page = "Auras, Buffs & Consumables", section = "SELF BUFFS", highlight = "Class Buffs" } or nil,
+            },
+            {
+                -- The Offline (Alt) Bags & Bank row, last in LAYOUT on the Bags page (both clients; PR #3928).
+                module = "Bags",
+                title  = "Offline Compact Display",
+                desc   = "An alt's bags and the offline bank lay out in Compact blocks like the live windows",
+                nav    = { module = "EllesmereUIBags", page = "Bags", section = "LAYOUT", highlight = "Offline (Alt) Bags & Bank" },
+            },
+            {
+                -- The Bags Corner / Bank Corner rows in the Window Scale cog of LAYOUT on the Bags page (both clients; PR #3961).
+                module = "Bags",
+                title  = "Bags and Bank Corner",
+                desc   = "Pick the screen corner the bag and bank windows each grow and shrink toward, wherever they stand",
+                nav    = { module = "EllesmereUIBags", page = "Bags", section = "LAYOUT", highlight = "Window Scale" },
+            },
+            -- HELD BACK from the 10.1.4 release with Profession Tabs: restore this entry when it ships.
+            -- {
+            --     -- The Profession Tabs row on the Profession Crafting card of Window Skins (both clients; PR #3934).
+            --     module = "Blizzard Skins+",
+            --     title  = "Profession Tabs",
+            --     desc   = "Profession tabs, quality-colored recipes with skill-up chances, and a Most profitable list",
+            --     nav    = { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" },
+            -- },
+            {
+                -- The Whisper Sound row's cog in EXTRAS on the Chat page (both clients; PR #3926).
+                module = "Chat",
+                title  = "Whisper Alert",
+                desc   = "Shows each whisper on screen with the sender and message, movable in Unlock Mode",
+                nav    = { module = "EllesmereUIChat", page = "Chat", section = "EXTRAS", highlight = "Whisper Sound" },
+            },
+            {
+                -- The Only Show Roll Results row of LOOT MESSAGES on the Chat page (both clients; PR #3949).
+                module = "Chat",
+                title  = "Only Show Roll Results",
+                desc   = "Keeps only who won each loot roll in dungeons and raids, the dropped items optional",
+                nav    = { module = "EllesmereUIChat", page = "Chat", section = "LOOT MESSAGES", highlight = "Only Show Roll Results" },
+            },
+            {
+                -- The Show Map Markers row of WORLD MAP on the General page (WoW Forever only; PR #3957).
+                module  = "Forever Essentials",
+                forever = true,
+                title   = "Map Markers Ctrl+Click",
+                desc    = "Ctrl+click on a Map Markers pin on a zone map places the game's map pin there",
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIForeverEssentials", page = "General", section = "WORLD MAP", highlight = "Show Map Markers" } or nil,
+            },
+            {
+                -- The Sync Action Bars row of GENERAL on the General page (WoW Forever only; PR #3948).
+                module  = "Forever Essentials",
+                forever = true,
+                title   = "Sync Action Bars",
+                desc    = "Keeps both talent sets on the same action bars, with a cog to leave bars out",
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIForeverEssentials", page = "General", section = "GENERAL", highlight = "Sync Action Bars" } or nil,
+            },
+            {
+                -- The Restock at Vendors row of RESTOCK AT VENDORS on the General page (WoW Forever only; PR #3879).
+                module  = "Forever Essentials",
+                forever = true,
+                title   = "Restock at Vendors",
+                desc    = "Opening a vendor buys your class reagents, water and ammo back up to the amounts you set",
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIForeverEssentials", page = "General", section = "RESTOCK AT VENDORS", highlight = "Restock at Vendors" } or nil,
+            },
+            {
+                -- No row of its own: a Custom Text tag, picked from a slot in CORE TEXT POSITIONS on the Display page (both clients; PR #3942).
+                module = "Nameplates",
+                title  = "Level Difficulty Tag",
+                desc   = "Custom Text's new [level:diff] tag colors just the level by difficulty",
+                nav    = { module = "EllesmereUINameplates", page = "Display", section = "CORE TEXT POSITIONS" },
+            },
+            {
+                -- The Quest Icons row of QUEST LIST on the EUI Quest Tracker page (both clients; PR #3943).
+                module = "Quest Tracker",
+                title  = "Map Style Quest Icons",
+                desc   = "Quest Icons can draw the world map's quest buttons",
+                nav    = { module = "EllesmereUIQuestTracker", page = "EUI Quest Tracker", section = "QUEST LIST", highlight = "Quest Icons" },
+            },
+            {
+                -- The Quest Status Colors row's cog in QUEST TEXT: the EUI Quest Tracker page on WoW Forever,
+                -- Blizzard's tracker page on retail (PR #3944).
+                module = "Quest Tracker",
+                title  = "Status Color Toggles",
+                desc   = "Turn off the Completed or Focused color so those quests keep their normal title color",
+                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIQuestTracker", page = "EUI Quest Tracker", section = "QUEST TEXT", highlight = "Quest Status Colors" }
+                         or { module = "EllesmereUIQuestTracker", page = "Quest Tracker", section = "QUEST TEXT", highlight = "Quest Status Colors" },
+            },
+            {
+                -- The Group Spacing row's cog in FRAME DISPLAY on the raid tab (both clients; PR #3945).
+                module = "Raid & Party Frames",
+                title  = "Extra Row Spacing",
+                desc   = "Space between rows of groups for the Down and then Right and Right and then Down growths",
+                nav    = { module = "EllesmereUIRaidFrames", page = "Frames", section = "FRAME DISPLAY", highlight = "Group Spacing" },
+            },
+            {
+                -- The Brewmaster Monk Extended Stagger Bar row in CLASS RESOURCE BAR, shown to Brewmasters
+                -- (retail only: WoW Forever has no monks; PR #3872).
+                module = "Resource Bars",
+                retail = true,
+                title  = "Extended Stagger Bar",
+                desc   = "The Brewmaster stagger bar can run past 100% of your max health, with a color per step",
+                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIResourceBars", page = "Class, Power and Health Bars", section = "CLASS RESOURCE BAR", highlight = "Brewmaster Monk Extended Stagger Bar" } or nil,
+            },
+            {
+                -- No row of its own: a checkbox in every Tracked Auras popup (target, focus and boss frames,
+                -- nameplates), each reached through its own unit's filter dropdown (both clients).
+                module = "Unit Frames",
+                title  = "One Icon per Spell",
+                desc   = "Tracked Auras on unit frames and nameplates show a spell from any caster once",
+            },
+            {
+                -- The Player Aura Bars page: Visibility and Hidden Opacity show once a custom bar is picked
+                -- in its list (both clients; PR #3933).
+                module = "Unit Frames",
+                title  = "Custom Aura Bar Visibility",
+                desc   = "Custom Player Aura Bars have the Visibility and Hidden Opacity options of the default bars",
+                nav    = { module = "EllesmereUIUnitFrames", page = "Player Aura Bars" },
+            },
+        },
+        fixes = {
+            { module = "Action Bars", forever = true, text = "Priests can page their action bars in Shadowform (Behavior & Paging > Shadowform)." },
+            { module = "Bags", text = "The offline bank's bar no longer repeats your own gold, which the footer already shows." },
+            { module = "Blizzard Skins+", forever = true, text = "Show Item Level for Items set to Next to Name no longer puts the item level under the close button of an item link's tooltip." },
+            { module = "Cooldown Manager", text = "A racial you untrack in Blizzard's Cooldown Manager now leaves your cooldown bars too." },
+            { module = "Cooldown Manager", text = "The Buffs bar's add list now greys out the buffs it cannot show (not talented, on a Cooldowns or Utility bar, or used by Replace with Buff) and says why on hover." },
+            { module = "Cooldown Manager", text = "Stack Based Bars that track a debuff on your target, such as Shatter, no longer stay empty in dungeons and raids, and their tick marks stay above the fill." },
+            { module = "Cooldown Manager", retail = true, ptr = true, text = "Buff Stacks on cooldown icons no longer cause errors after a reload in combat on the 12.2 PTR." },
+            { module = "Cooldown Manager", retail = true, ptr = true, text = "Cooldown icons whose active time comes from a hidden buff on you (such as Dark Transformation) show it again in combat on the 12.2 PTR." },
+            { module = "Forever Essentials", forever = true, text = "Toggle Fishing Mode is optional: with only the Fishing Keybind set, it fishes anywhere as before, and Fishing Mode now says on screen when it turns on or off." },
+            { module = "General", forever = true, text = "A druid's combo points no longer disappear after a /cancelform + Cat Form macro." },
+            { module = "General", text = "EUI Legends now shows the full donor and team lists down the whole page, and the name at the top right of the options window is always one of the all-time donors." },
+            { module = "General", retail = true, ptr = true, text = "Aura icons no longer show a stack count of 1 on the 12.2 PTR." },
+            { module = "Group Finder", forever = true, text = "Ticking Show All Level Ranges updates the dungeon list at once." },
+            { module = "Nameplates", text = "Fixed a thin line sticking out past the health bar around the target, hover, Execute Pulse and near aggro glows when Health Bar Height is below 12." },
+            { module = "Nameplates", text = "A raid marker on a friendly health bar plate now shows when Raid Marker is in the Bottom slot." },
+            { module = "Quest Tracker", text = "Undo after picking a Border Style now also puts the background's Border Size back." },
+            { module = "Raid & Party Frames", forever = true, text = "Pings on a group member now show on their raid and party frames." },
+            { module = "Resource Bars", retail = true, ptr = true, text = "A class resource bar with Buff Colors keeps updating on the 12.2 PTR instead of freezing with an error." },
+            { module = "Unit Frames", text = "A detached power bar's X and Y Offset now reach up to 1000 in either direction." },
+            { module = "Unit Frames", text = "Player Aura Bars turned off with Disable All no longer reappear in combat before the reload." },
+            { module = "Localization", text = "Spanish, Traditional Chinese, Korean and Brazilian Portuguese translations updated." },
+        },
+    },
     {
         -- A mini patch: no hero cards and no thank-you line.
         version = "10.1.3",
@@ -806,60 +985,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Player Aura Bars", text = "Hovering a dimmed Show box in a Buffs bar's Filters list now tells you to uncheck All Buffs or Has Duration to show only specific filters." },
             { module = "Player Aura Bars", text = "The bar preview in the options shows only the icons the bar can actually show, instead of filling the rest of the bar with red X's." },
             { module = "Player Aura Bars", forever = true, text = "The Buffs bar's preview shows real buff icons instead of question marks." },
-        },
-    },
-    {
-        -- A mini patch: no hero cards and no thank-you line.
-        version = "10.0.4",
-        features = {
-            {
-                -- The Blizzard Quest Styling row of the Quest card on the Window Skins page (both clients).
-                module = "Blizzard Skins+",
-                title  = "Blizzard Quest Styling",
-                desc   = "The quest window's look from before 10.0 is back as an option on the Quest card. Off by default",
-                nav    = { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" },
-            },
-            {
-                -- The Rounded Buttons row of BLIZZARD POPUPS & MENUS on the Tooltips, Menus & Popups page (both clients).
-                module = "Blizzard Skins+",
-                title  = "Rounded Buttons",
-                desc   = "Turn off the rounded corners of the buttons in skinned windows and Blizzard popups",
-                nav    = { module = "EllesmereUIBlizzardSkin", page = "Tooltips, Menus & Popups", section = "BLIZZARD POPUPS & MENUS", highlight = "Rounded Buttons" },
-            },
-            {
-                -- The Frigid Power Glow and Frigid Power Audio rows of the Ice Barrier icon's menu (WoW Forever Mages).
-                module  = "Cooldown Manager",
-                forever = true,
-                title   = "Frigid Power Glow",
-                desc    = "Mages: the Ice Barrier icon can glow while Frigid Power is down, always, in dungeons and raids or in combat, with a sound as it runs out. Set it in the icon's menu, off by default",
-                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUICooldownManager", page = "CDM Bars" } or nil,
-            },
-            {
-                -- No setting: the roll buttons' tooltips on the Loot Roll Frame (both clients).
-                module = "Quality of Life",
-                title  = "Rolls on the Roll Buttons",
-                desc   = "The Need, Greed and Transmog tooltips on the Loot Roll Frame show each player's roll beside their name",
-                nav    = { module = "EllesmereUIQoL", page = "Loot", section = "ROLL RESULTS" },
-            },
-        },
-        fixes = {
-            { module = "Bags", text = "Opening the bags with Relaxed Animations on no longer stutters." },
-            { module = "Blizzard Skins+", text = "Items you cannot use are tinted red again in the merchant window, with their quality border, as before 10.0." },
-            { module = "Blizzard Skins+", text = "The quest and gossip windows' buttons are the standard skinned window buttons again, a little larger and in your font." },
-            { module = "Blizzard Skins+", text = "Popup buttons now take the Element & Text Color every time a popup shows." },
-            { module = "Blizzard Skins+", text = "Fixed quest windows from objects on the ground sometimes showing dark, overlapping text." },
-            { module = "Blizzard Skins+", text = "Button borders in skinned windows and popups no longer look slightly blurry at some UI scales." },
-            { module = "Blizzard Skins+", text = "The popup preview on the Tooltips & Menus page no longer draws its borders slightly blurry." },
-            { module = "Blizzard Skins+", forever = true, text = "Fixed a Lua error from the quest window skin with the Gamepad interface style." },
-            { module = "Blizzard Skins+", forever = true, text = "Fixed a Lua error when opening the character window in combat." },
-            { module = "Blizzard Skins+", forever = true, text = "The Collections window's tabs stay in their side strip, and the accent underline shows on the open tab." },
-            { module = "Chat", text = "Tabs of chat windows you create now sit level with the General and Combat Log tabs." },
-            { module = "Quality of Life", text = "Loot Roll Frame: holding Shift over an item's icon now compares it with your equipped gear." },
-            { module = "Quality of Life", forever = true, text = "Loot Roll Frame: two items rolling at once no longer show each other's picks." },
-            { module = "Quest Tracker", forever = true, text = "Collapsing and expanding zones and quests no longer stutters with Relaxed Animations." },
-            { module = "Raid & Party Frames", text = "Square buff indicators now follow Corner Radius, and buff, debuff and dispel colors stay inside a rounded frame's corners." },
-            { module = "Raid & Party Frames", text = "The threat border now follows a rounded frame's corners." },
-            { module = "Raid & Party Frames", text = "A debuffed pet's frame now shows its health instead of a full bar in the debuff's color." },
         },
     },
 }

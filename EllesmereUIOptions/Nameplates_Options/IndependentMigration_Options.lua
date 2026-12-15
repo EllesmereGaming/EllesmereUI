@@ -115,20 +115,15 @@ local function Equal(a, b)
 end
 
 local function IsContextBlocked()
-    if EllesmereUI then
-        if EllesmereUI.SpecOverrides_EditSessionActive and EllesmereUI.SpecOverrides_EditSessionActive() then
-            return true, "edit_as"
-        end
+    if EllesmereUI.SpecOverrides_EditSessionActive() then
+        return true, "edit_as"
     end
     return false
 end
 M.IsContextBlocked = IsContextBlocked
 
 function M.ContextToken()
-    return (EllesmereUI.GetActiveProfileName and EllesmereUI.GetActiveProfileName()
-            or (EllesmereUIDB and EllesmereUIDB.activeProfile)),
-        EllesmereUI._specID,
-        EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid()
+    return EllesmereUI.GetActiveProfileName(), EllesmereUI._specID, EllesmereUI.Conditions_AppliedGid()
 end
 
 function M.ValidatePositions(positions)
@@ -230,11 +225,15 @@ function M.Commit(tx)
 end
 
 -- Lite merges defaults into both old and new profiles. Only native deviations need migration.
-function M.InitializeFresh(db)
-    if InCombatLockdown() or IsContextBlocked() or type(db) ~= "table" or ns.NP_GetProfile() ~= db
+function M.CanInitializeFresh(db)
+    return not (InCombatLockdown() or IsContextBlocked() or type(db) ~= "table" or ns.NP_GetProfile() ~= db
         or db.auraPositionSchema ~= nil or db.independentAuraPositions == true
         or db.auraPositionOffsets ~= nil
-        or M.HasNativePositions(db) then return false end
+        or M.HasNativePositions(db))
+end
+
+function M.InitializeFresh(db)
+    if not M.CanInitializeFresh(db) then return false end
     local tx = M.Stage(db)
     return tx ~= nil and M.Commit(tx)
 end

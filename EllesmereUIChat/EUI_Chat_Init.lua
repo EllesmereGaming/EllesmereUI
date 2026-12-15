@@ -49,6 +49,20 @@ local function UpdateTabColors()
     if ECHAT.TabsRefresh then ECHAT.TabsRefresh() end
 end
 
+-- A frame of the chat's at its saved unlock spot ({ point, relPoint, x, y }),
+-- on whole pixels: the Whisper Alert and the Battle.net toast.
+function ECHAT.PlaceSaved(frame, pos)
+    local px, py = pos.x or 0, pos.y or 0
+    local PPa = EUI.PP
+    if PPa and PPa.SnapForES then
+        local es = frame:GetEffectiveScale()
+        px = PPa.SnapForES(px, es)
+        py = PPa.SnapForES(py, es)
+    end
+    frame:ClearAllPoints()
+    frame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, px, py)
+end
+
 -------------------------------------------------------------------------------
 --  Initialization (PLAYER_LOGIN)
 -------------------------------------------------------------------------------
@@ -663,24 +677,26 @@ initFrame:SetScript("OnEvent", function(self)
             -- are secret values, which SetText takes but nothing may join.
             local ALERT_W, ALERT_H = 400, 100
             local alertFrame, alertTitle, alertName, alertMsg, alertAnim, alertFade
+            local IsSecret = EUI.IsSecret
 
             local function ApplyAlertPosition()
                 if not alertFrame then return end
                 local cfg = ECHAT.DB()
                 local pos = cfg and cfg.whisperAlertPosition
-                alertFrame:ClearAllPoints()
                 if not (pos and pos.point) then
+                    alertFrame:ClearAllPoints()
                     alertFrame:SetPoint("TOP", UIParent, "TOP", 0, -180)
                     return
                 end
-                local px, py = pos.x or 0, pos.y or 0
-                local PPa = EUI and EUI.PP
-                if PPa and PPa.SnapForES then
-                    local es = alertFrame:GetEffectiveScale()
-                    px = PPa.SnapForES(px, es)
-                    py = PPa.SnapForES(py, es)
-                end
-                alertFrame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, px, py)
+                ECHAT.PlaceSaved(alertFrame, pos)
+            end
+
+            -- Blizzard's Streamer Mode masking, where the client has it, as
+            -- its chat applies it to a whisper: the text, and a Battle.net
+            -- name (a protected name takes Blizzard's whole-name mask).
+            local function Masked(cvar)
+                local util = ChatFrameUtil
+                return (util and util.IsMaskingEnabled and util.IsMaskingEnabled(cvar)) == true
             end
 
             local function BuildAlert()
@@ -719,10 +735,11 @@ initFrame:SetScript("OnEvent", function(self)
                     if c then return c.r, c.g, c.b end
                     return 0.51, 0.773, 1
                 end
-                if guid and GetPlayerInfoByGUID and not (issecretvalue and issecretvalue(guid)) then
+                if not IsSecret(guid) and guid and GetPlayerInfoByGUID then
                     local _, classFile = GetPlayerInfoByGUID(guid)
-                    if classFile and not (issecretvalue and issecretvalue(classFile)) then
-                        local c = EUI.GetClassColor and EUI.GetClassColor(classFile)
+                    if not IsSecret(classFile) and classFile then
+                        -- A name is an accent: the raw class color, as the chat's.
+                        local c = EUI.GetRawClassColor(classFile)
                         if c then return c.r, c.g, c.b end
                     end
                 end
@@ -734,28 +751,35 @@ initFrame:SetScript("OnEvent", function(self)
                 if BuildAlert() and not EUI._unlockActive then ApplyAlertPosition() end
                 local font, flag = GetFont(), GetOutlineFlag()
                 -- The sender leads; the whisper kind is a small tag above it.
-                alertTitle:SetFont(font, 13, flag)
-                alertName:SetFont(font, 22, flag)
-                alertMsg:SetFont(font, 16, flag)
+                -- Other players' names and writing: a font family, so letters
+                -- the chat font lacks draw in Blizzard's faces.
+                EUI.ApplyModuleFontFamily(alertTitle, font, 13, "chat", flag)
+                EUI.ApplyModuleFontFamily(alertName, font, 22, "chat", flag)
+                EUI.ApplyModuleFontFamily(alertMsg, font, 16, "chat", flag)
                 local isBN = event == "CHAT_MSG_BN_WHISPER"
                 local info = ChatTypeInfo and ChatTypeInfo[isBN and "BN_WHISPER" or "WHISPER"]
                 local r, g, b = info and info.r or 1, info and info.g or 0.5, info and info.b or 1
                 alertTitle:SetTextColor(r, g, b, 0.85)
-                alertTitle:SetText(isBN and "BATTLE.NET WHISPER" or "WHISPER")
+                alertTitle:SetText(isBN and EllesmereUI.L("BATTLE.NET WHISPER") or EllesmereUI.L("WHISPER"))
                 alertName:SetTextColor(AlertNameColor(isBN, guid))
-                alertName:SetText(sender)
+                if isBN and (Masked("battleTagNameMasking") or Masked("realIDNameMasking")) then
+                    alertName:SetText("*****")
+                else
+                    alertName:SetText(sender)
+                end
                 local cfg = ECHAT.DB()
-                if cfg and cfg.whisperAlertMessage == false then
+                if (cfg and cfg.whisperAlertMessage == false) or Masked("whisperMessageMasking") then
                     alertMsg:SetText("")
                 else
                     -- Whisper color eased toward white, to read over the world.
                     alertMsg:SetTextColor(r + (1 - r) * 0.4, g + (1 - g) * 0.4, b + (1 - b) * 0.4)
                     alertMsg:SetText(text)
                 end
-                -- Seconds on screen before the 1s fade (cfg.whisperAlertDuration, 5).
+                alertAnim:Stop()
+                -- Seconds on screen before the 1 s fade (whisperAlertDuration, 5), set
+                -- on the stopped group.
                 local hold = cfg and tonumber(cfg.whisperAlertDuration) or 5
                 alertFade:SetStartDelay(hold > 0 and hold or 5)
-                alertAnim:Stop()
                 alertFrame:SetAlpha(1)
                 alertFrame:Show()
                 alertAnim:Play()
@@ -1119,18 +1143,9 @@ initFrame:SetScript("OnEvent", function(self)
             -- Apply saved position or default to bottom-right of chat bg
             local function ApplyToastPosition()
                 local cfg = ECHAT.DB()
-                if not cfg or not cfg.toastPosition then return end
-                local pos = cfg.toastPosition
-                if not pos.point then return end
-                local px, py = pos.x or 0, pos.y or 0
-                local PPa = EUI and EUI.PP
-                if PPa and PPa.SnapForES then
-                    local es = toast:GetEffectiveScale()
-                    px = PPa.SnapForES(px, es)
-                    py = PPa.SnapForES(py, es)
-                end
-                toast:ClearAllPoints()
-                toast:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, px, py)
+                local pos = cfg and cfg.toastPosition
+                if not (pos and pos.point) then return end
+                ECHAT.PlaceSaved(toast, pos)
             end
 
             -- Enforce saved position when Blizzard tries to reposition; skip

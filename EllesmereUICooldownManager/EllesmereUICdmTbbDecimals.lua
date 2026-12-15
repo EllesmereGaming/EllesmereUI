@@ -77,7 +77,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  refuses the gate's formatter, keeps the plain read); the bar's own overlays
 --  are fed 0 meanwhile. The gate (GateFormatter, BuildGate, PlaceGate), the
 --  count-hide edge (ns.CdmHideWatch) and the id expansion are shared with the
---  Glow at Stacks twins (EUI_CDM_StackGlowTwin.lua).
+--  Glow at Stacks twins (EUI_CDM_StackGlowTwin.lua). Blizzard's bar reads the
+--  player, then the target: a stack twin whose entry can sit on another unit
+--  (ns.EntryOnOtherUnit: Shatter's harmful linked Freezing) gets a second slot
+--  set on the target, HARMFUL|PLAYER, on the same proxy (want.alt, "|a" in its
+--  signature); a plain player-buff stack bar gets none, and no target watcher.
 --  Contract: bar._tbbStackTwin (set and cleared ONLY here) while the fill is
 --  bound; the tick then holds the bar's own fill empty, hides its spark and
 --  stack text, and calls ns.TBBTwin_Set(bar, on); a stack bar the last sync
@@ -246,19 +250,9 @@ local function AddCooldownInfoIDs(include, cfg)
     -- guardian's timer does not; nil while that cannot be read).
     local hasAura = info.hasAura
     if issecretvalue and issecretvalue(hasAura) then hasAura = nil end
-    -- Third return: the aura can sit on another unit (Shatter's Freezing on the target).
-    local other = selfAura == false
-    local harmful = C_Spell and C_Spell.IsSpellHarmful
-    local linked = info.linkedSpellIDs
-    if not other and harmful and linked then
-        for k = 1, #linked do
-            local id = linked[k]
-            if id and not (issecretvalue and issecretvalue(id)) and harmful(id) then
-                other = true
-                break
-            end
-        end
-    end
+    -- Third return: the aura can sit on another unit (Shatter's Freezing on the
+    -- target), the Bar Glows test (EllesmereUICdmBarGlows.lua, loaded first).
+    local other = ns.EntryOnOtherUnit(info, C_Spell and C_Spell.IsSpellHarmful)
     return selfAura, hasAura, other
 end
 
@@ -1258,7 +1252,9 @@ local function InitTwin(rec, button, cfg, bar)
             rec.bound = true
         end
     end
-    pcall(button.SetApplicationCount, button, rec.stacksFS, {})
+    -- 12.2 CHANGE [aura application count] (AK.SetApplicationCountSafe)
+    if EllesmereUI.IS_122 == true then pcall(AK.SetApplicationCountSafe, button, rec.stacksFS)
+    else pcall(button.SetApplicationCount, button, rec.stacksFS, {}) end
     rec.button = button
     if rec.partial and twinOf[bar] == rec then
         if rec.bound then bar._tbbEngineFS = rec.timerFS end
@@ -1590,7 +1586,8 @@ local function ReleaseTwin(rec)
 end
 
 -- Twins reading the target (a stack twin's alt, a target time twin) re-parse on a
--- new target; registered only while one exists.
+-- new target: a container follows UNIT_AURA for its own unit alone, so it would
+-- keep the old target's auras. Registered only while one exists.
 local function TargetContainers(rec)
     local alt = rec.alt and rec.alt.container
     local own = rec.unit == "target" and rec.container

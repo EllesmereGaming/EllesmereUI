@@ -590,7 +590,7 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() return Cfg("lootRollResultsOnly") == true end,
               setValue=function(v)
                   Set("lootRollResultsOnly", v)
-                  if ECHAT.ApplyLootFilter then ECHAT.ApplyLootFilter() end
+                  ECHAT.ApplyLootFilter()
                   EllesmereUI:RefreshPage()
               end },
             EllesmereUI.BlankRowCfg())
@@ -1834,8 +1834,14 @@ initFrame:SetScript("OnEvent", function(self)
                 requireState = "disabled",
             })
         end
-        -- Cog on Whisper Sound: the on-screen alert, a sight for a sound.
-        -- Turning it on shows a sample alert with the player's own name.
+        -- Cog on Whisper Sound: the on-screen alert. A change while it is on
+        -- shows a sample alert with the player's own name.
+        local function WhisperAlertSample()
+            if Cfg("whisperAlert") == true and ECHAT.ShowWhisperAlert then
+                ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"),
+                    EllesmereUI.L("This is how a whisper looks."), UnitGUID("player"))
+            end
+        end
         EllesmereUI.BuildInlineCog(extrasBorderRow._rightRegion, {
             title = "Whisper Alert",
             rows = {
@@ -1844,9 +1850,7 @@ initFrame:SetScript("OnEvent", function(self)
                   get=function() return Cfg("whisperAlert") == true end,
                   set=function(v)
                       Set("whisperAlert", v)
-                      if v and ECHAT.ShowWhisperAlert then
-                          ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"), "This is how a whisper looks.", UnitGUID("player"))
-                      end
+                      WhisperAlertSample()
                   end },
                 { type="toggle", label="Show Message",
                   disabled=function() return Cfg("whisperAlert") ~= true end,
@@ -1855,9 +1859,7 @@ initFrame:SetScript("OnEvent", function(self)
                   get=function() return Cfg("whisperAlertMessage") ~= false end,
                   set=function(v)
                       Set("whisperAlertMessage", v)
-                      if Cfg("whisperAlert") and ECHAT.ShowWhisperAlert then
-                          ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"), "This is how a whisper looks.", UnitGUID("player"))
-                      end
+                      WhisperAlertSample()
                   end },
                 { type="slider", label="Duration", min=1, max=30, step=1,
                   disabled=function() return Cfg("whisperAlert") ~= true end,

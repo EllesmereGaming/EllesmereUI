@@ -2535,7 +2535,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local treeItems = {}
                 for i, tree in ipairs(trees or {}) do
                     treeItems[i] = { key = i, label = tree.name, fixed = true,
-                        tooltip = "Reminds only while the tree with the most points is ticked. No points spent or a tie: always reminds." }
+                        tooltip = "Hides the reminder while an unticked tree has the most points." }
                 end
                 for _, b in ipairs(classBuffs) do
                     local text, tip

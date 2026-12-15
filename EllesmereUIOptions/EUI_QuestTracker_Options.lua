@@ -116,7 +116,7 @@ initFrame:SetScript("OnEvent", function(self)
         local FOREVER = EllesmereUI.IS_FOREVER
         -- The EUI Quest Tracker page; any other build of this function is
         -- Blizzard's tracker's page.
-        local EUI_TAB = (FOREVER == true or ns.TRACKER_DEV == true) and pageName == PAGE_EUI   -- RETAIL TRACKER GATE
+        local EUI_TAB = pageName == PAGE_EUI
         -- The EUI tracker's own rows grey out while it is not the one in use.
         local function Off() return not CUSTOM end
         local OFF_TIP = "Enable EUI Quest Tracker"
@@ -403,7 +403,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local texValues, texOrder = EllesmereUI.GetBorderTextureDropdown()
                 local borderRow
                 borderRow, h = W:DualRow(parent, y,
-                    { type="dropdown", text="Border Style",
+                    { type="dropdown", text="Border Style", undoDeep=true,
                       values=texValues, order=texOrder,
                       getValue=function() return Cfg("bgBorderTexture") or "solid" end,
                       setValue=function(v)
@@ -595,8 +595,9 @@ initFrame:SetScript("OnEvent", function(self)
         local function BuildQuestText()
             _, h = W:SectionHeader(parent, "QUEST TEXT", y); y = y - h
 
-            -- Font | Quest Status Colors (Completed and Focused, both always
-            -- live: formerly Completed Color and Focused Color)
+            -- Font | Quest Status Colors (Completed and Focused: formerly
+            -- Completed Color and Focused Color; its cog turns either off, which
+            -- greys that swatch)
             local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
             local function FocusColorOff() return Cfg("hideFocusColor") == true end
             local function DoneColorOff() return Cfg("hideCompletedColor") == true end
@@ -1268,21 +1269,17 @@ initFrame:SetScript("OnEvent", function(self)
 
     _G._EBS_BuildQuestTrackerPage = BuildPage
 
-    -- RETAIL TRACKER GATE: the EUI tracker's page where that tracker exists
-    -- (WoW Forever; retail behind the dev switch). Elsewhere the one page,
-    -- for Blizzard's tracker.
-    local OWN = EllesmereUI.IS_FOREVER == true or ns.TRACKER_DEV == true
     EllesmereUI:RegisterModule("EllesmereUIQuestTracker", {
         title       = "Quest Tracker",
         description = "Blizzard tracker skin, visibility rules, auto-accept/turn-in, quest-item hotkey.",
         -- The EUI tracker's page first, then Blizzard's (the one-page
         -- layout's identity, relabelled).
-        pages       = OWN and { PAGE_EUI, PAGE_BLIZZ } or { PAGE_BLIZZ },
-        tabLabels   = OWN and { [PAGE_BLIZZ] = "Blizzard Quest Tracker" } or nil,
+        pages       = { PAGE_EUI, PAGE_BLIZZ },
+        tabLabels   = { [PAGE_BLIZZ] = "Blizzard Quest Tracker" },
         -- A Spec or Conditional Override entry saved under the old one-page
         -- layout's CUSTOM TRACKER section is listed, and opened by Go to
         -- Setting, on the EUI page that holds its row (EUI_NS.EntryPage).
-        movedSections = OWN and { [PAGE_BLIZZ] = { ["CUSTOM TRACKER"] = PAGE_EUI } } or nil,
+        movedSections = { [PAGE_BLIZZ] = { ["CUSTOM TRACKER"] = PAGE_EUI } },
         buildPage   = function(pageName, p, yOffset) return BuildPage(pageName, p, yOffset) end,
         onReset = function()
             local d = _G._EQT_DB

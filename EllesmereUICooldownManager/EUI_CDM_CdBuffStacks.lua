@@ -297,7 +297,10 @@ function ns.CDM_CdBuffStacksPlaced()
         if pool and pool.EnumerateActive then
             for buff in pool:EnumerateActive() do
                 local a, b = SpellsOf(buff.cooldownID)
-                if (a or b) and Wanted(a, b) then
+                -- 12.2 ACCESS [CooldownViewer items]: an item that refuses our
+                -- calls cannot take HookScript (a /reload inside a restriction);
+                -- it is hooked by the lift's reanchor, which Push waits for too.
+                if (a or b) and Wanted(a, b) and not (IS_122 and ns.CdmSkip(buff)) then
                     Hook(buff)
                     Push(buff)
                 end

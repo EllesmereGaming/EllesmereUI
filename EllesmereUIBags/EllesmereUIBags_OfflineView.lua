@@ -369,8 +369,9 @@ local function Build(v)
     end
     for _, c in pairs({ money:GetChildren() }) do c:EnableMouse(false) end
     v.money, v.moneyName = money, name
-    -- hover says whose gold it is
+    -- hover says whose gold it is; shown only with the gold (PaintGold)
     local moneyHit = CreateFrame("Frame", nil, bar)
+    v.moneyHit = moneyHit
     moneyHit:SetPoint("TOPLEFT", money, "TOPLEFT", -5, 5)
     moneyHit:SetPoint("BOTTOMRIGHT", money, "BOTTOMRIGHT", 5, -5)
     moneyHit:SetFrameLevel(money:GetFrameLevel() + 10)
@@ -781,27 +782,28 @@ local function PaintGold(v, gold)
         local txt = goldBtn and goldBtn:GetFontString()
         if txt and gold >= 10000 then txt:SetText(BreakUpLargeNumbers(math.floor(gold / 10000))) end
         money:Show()
+        v.moneyHit:Show()
     else
         money:Hide()
+        v.moneyHit:Hide()
     end
 end
 
--- the gold for whoever's showing: live for this character and the warbank,
--- Syndicator's for an alt
+-- the gold for whoever's showing: none for this character (the window's footer
+-- shows it), live for the warbank, Syndicator's for an alt
 local function Gold(v)
     local GL = EUI.GetGoldLedger()
     if v.mode == "bank" and TabKind(v) == "warband" then return GL.WarbandMoney() end
     local key = ShownKey(v)
-    -- the window's footer already shows this character's gold
     if key == Offline.CurrentKey() then return nil end
     local c = Offline.Char(key)
     return c and c.money
 end
 
--- The bags window follows the bags' Compact display; the bank window, the bank's.
+-- The bags window follows the bags' Compact display; the bank window, the bank's
+-- (each window's per-session latch, so an offline view never runs ahead of a reload).
 local function CompactOn(v)
-    if v == bagsView then return EUI_Bags.IsCompactMode() == true end
-    return ns.BankDisplayMode(BP()) == "compact"
+    return v.win.IsCompactMode() == true
 end
 
 -- The groups as the Compact display (EllesmereUIBags_Compact.lua): each a

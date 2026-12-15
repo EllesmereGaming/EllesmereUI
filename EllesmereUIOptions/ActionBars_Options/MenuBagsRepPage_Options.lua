@@ -36,11 +36,8 @@ local FADE_DELAYS = { [10] = "10 s", [15] = "15 s", [30] = "30 s", [45] = "45 s"
 local REP_TEXT_ITEMS = {
     { key = "name",      label = "Name" },
     { key = "standing",  label = "Standing" },
-    { key = "pct",       label = "Current %" },
-    { key = "cur",       label = "Current" },
-    { key = "curMax",    label = "Current / Max" },
-    { key = "curMaxRem", label = "Current / Max (Remaining)" },
 }
+for _, it in ipairs(ns.DATA_VALUE_ITEMS) do REP_TEXT_ITEMS[#REP_TEXT_ITEMS + 1] = it end
 -- Representative colors for the "Reactive (Default)" swatch.
 local REACTIVE_PREVIEW = {
     XPBar    = { 0.60, 0.40, 0.85 },
@@ -890,6 +887,9 @@ local function DataBarKit(parent)
             if barKey == "XPBar" and ns.XPArtFit(s) then
                 return "This option requires the EllesmereUI XP Bar Style."
             end
+            if barKey == "RepBar" and ns.XPArtFit(s, ns.RepBarArt(s) or false) then
+                return "This option requires the EllesmereUI Rep Bar Style."
+            end
         end
         EllesmereUI.BuildInlineCog(region, {
             title = "Corner Radius", tip = "Corner Radius",
@@ -1253,7 +1253,7 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
         -- Combat Gains Only: one setting, in the Follow and the Fade cogs.
         local function CombatOnlyRow()
             return { type="toggle", label="Combat Gains Only",
-                tooltip="Follow Last Gained Rep and Fade When Unchanged react only to reputation gained in combat (mob kills), not to quests.",
+                tooltip="Follow Last Gained Rep and Fade When Unchanged count only reputation gained in combat, not from quests.",
                 get=function() return S().combatGainsOnly or false end,
                 set=function(v)
                     S().combatGainsOnly = v or nil
@@ -1282,7 +1282,7 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
                       Apply()
                   end },
                 { type="toggle", text="Follow Last Gained Rep",
-                  tooltip="Switches the watched reputation to the one you last gained (the biggest gain when several go up at once).",
+                  tooltip="Switches your watched reputation to the one you last gained.",
                   getValue=function() return S().watchLastGained or false end,
                   setValue=function(v)
                       S().watchLastGained = v and true or false
@@ -1371,7 +1371,7 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
               end,
               summaryLabel=function() return ValueLabel(S().textItems) end },
             { type="toggle", text="Fade When Unchanged",
-              tooltip="Shows the bar when a reputation goes up, then fades it out after the set time without a gain.",
+              tooltip="Shows the bar when your watched reputation goes up and fades it out after the set time without a gain.",
               disabled=K.BlizzDis, disabledTooltip=K.BLIZZ_DIS_TIP, rawTooltip=true,
               getValue=function() return S().fadeIdle or false end,
               setValue=function(v)

@@ -6,21 +6,25 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- its zone widgets and its auto quest pop-ups stay Blizzard's own and stay
 -- visible over the muted tracker (EQT.SetKept in the skin file); this file
 -- decides when, keeps the scenario block readable (the muted tracker's line
--- font is 1 px only outside a scenario), moves our list out from under those
--- frames, switches the mouse of Blizzard's bonus objective and world quest
--- blocks off again after each of their layout passes, hides our list where
--- Blizzard's own tracker is hidden by rules our frame cannot join, and holds
--- the test of a header our secure overlay may click.
+-- font is 1 px only outside a scenario), makes them one panel with our list
+-- as they are one tracker under the skin (the headers' look, the list under
+-- them, one background, Blizzard's tracker docked on the list), switches the
+-- mouse of Blizzard's bonus objective and world quest blocks off again after
+-- each of their layout passes, hides our list where Blizzard's own tracker
+-- is hidden by rules our frame cannot join, and holds the test of a header
+-- our secure overlay may click.
 --
 -- Nothing here calls Blizzard's tracker code, writes a field on one of its
 -- tables or sets a script on one of its frames: it reads rects and shown
--- states, anchors frames of ours to Blizzard's modules to hear their size
--- change, and calls native alpha and mouse methods through the skin file.
--- Nothing runs until EQT.InitCustom has built our tracker (EQT.InitRetail).
+-- states and anchors frames of ours to Blizzard's modules to hear their size
+-- change. What it asks of Blizzard's frames goes through the files that do
+-- the same for the skinned tracker: native alpha and mouse calls and the
+-- header look through the skin file, the tracker's spot through the position
+-- file. Nothing runs until EQT.InitCustom has built our tracker
+-- (EQT.InitRetail).
 -------------------------------------------------------------------------------
 local _, ns = ...
 if EllesmereUI.IS_FOREVER == true then return end
-if ns.TRACKER_DEV ~= true then return end   -- RETAIL TRACKER GATE
 local EQT = ns.EQT
 local IsSecret = EllesmereUI.IsSecret
 
@@ -160,15 +164,28 @@ function EQT.KeptVisible(shown)
 end
 
 -------------------------------------------------------------------------------
--- Make room. The kept frames stand at the top of Blizzard's tracker, which is
--- where our list starts until the player moves it. Whenever they change, a
--- frame later, the list's area is tested against their rects: while it grows
--- down and they reach into it, it starts under them and loses that much of
--- its height (frame.keptPush, read by Place and the height formula in the
--- tracker's file). A list parked elsewhere, growing up, or placed by an
--- Unlock Mode link is left alone.
+-- One panel. On Blizzard's skinned tracker the scenario block is the first
+-- section of the tracker: its header in the skin's look with a divider under
+-- it, the tracker's background behind it, Blizzard's own art inside it. Under
+-- our own tracker it is handled the same way:
+--   - the kept modules' headers take the skin's header look (the skin file's
+--     own code, EQT.SkinKeptHeaders), their dividers on a frame of ours;
+--   - Blizzard's muted tracker stands where the kept frames open our list's
+--     area (the dock: EQT.DockBlizzardTracker in the position file, the route
+--     the skinned tracker's Unlock Mode mover takes), and follows a list the
+--     player moves;
+--   - the list starts under them (frame.keptPush, read by Place and the
+--     height formula in the tracker's file) and its background reaches up
+--     over them, so both are one panel. Kept frames that do not stand on the
+--     list (it is empty and hidden, grows up, or Blizzard still places its
+--     tracker itself) get the same background on a frame of their own.
+-- In a Mythic+ key the skinned tracker draws no background, so none is drawn
+-- behind the kept frames here either. A list an Unlock Mode link places is
+-- left where the link puts it, whole, and nothing is docked to it.
 -------------------------------------------------------------------------------
-local GAP = 8
+local GAP = 10                  -- Blizzard's own spacing between two modules
+local PAD_L, PAD_R = 6, 11      -- the skin's background around Blizzard's tracker
+local PAD_B = 15                -- and under its last module
 local POPUP_TEMPLATE = "AutoQuestPopUpBlockTemplate"
 
 -- left, right, top, bottom in UIParent units; nothing for a frame that is not
@@ -181,7 +198,7 @@ local function Rect(f)
     return l * s, r * s, t * s, b * s
 end
 
-local uL, uR, uT, uB    -- the union being built
+local uL, uR, uT, uB    -- the union of the kept frames on screen (uL nil: none)
 local function Join(f)
     local l, r, t, b = Rect(f)
     if not l or t - b < 2 then return end
@@ -204,24 +221,209 @@ local function JoinPopups(module)
     end
 end
 
--- How far the kept frames reach into the list's area, 0 while they do not.
-local function Push(frame)
-    if EllesmereUI._unlockActive or EQT.Cfg("customGrowUp") == true then return 0 end
+local function Measure()
     uL = nil
     Join(_G.ScenarioObjectiveTracker)
     Join(_G.UIWidgetObjectiveTracker)
     JoinPopups(_G.CampaignQuestObjectiveTracker)
     JoinPopups(_G.QuestObjectiveTracker)
-    if not uL then return 0 end
-    local l, r, t = frame:GetLeft(), frame:GetRight(), frame:GetTop()
-    if not (l and r and t) then return 0 end
+end
+
+-- Where the list's area starts: its left edge, and the top edge of the box it
+-- fills (growing down that is its own top without the push; growing up, its
+-- bottom edge plus the area's height).
+local function AreaStart(frame)
+    local l, t, b = frame:GetLeft(), frame:GetTop(), frame:GetBottom()
+    if not (l and t and b) then return end
+    local s = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    if EQT.Cfg("customGrowUp") == true then
+        return l * s, b * s + (EQT.Cfg("customMaxHeight") or 450)
+    end
+    return l * s, t * s + frame.keptPush
+end
+
+-- Blizzard's tracker's left, right and top, and where its first module
+-- starts: under its master header, which never shows over a muted tracker.
+local function BlizzardBox()
+    local otf = _G.ObjectiveTrackerFrame
+    local l, r, t = Rect(otf)
+    if not l then return end
+    local first = t
+    local _, _, _, hb = Rect(otf.HeaderMenu or otf.Header)
+    if hb and hb < t then first = hb end
+    return l, r, t, first
+end
+
+-- The dock. Blizzard's tracker stands right when its first module starts on
+-- the area's top edge, PAD_L in from its left edge (the skin's own inset).
+-- A list the player never moved keeps the place it took from Blizzard's
+-- tracker, whose insets differ a little by style and option, so standing
+-- near counts as docked; once the player has moved the list in Unlock Mode
+-- (customDock, saved with the profile) it is followed exactly. A tracker
+-- Blizzard's own container still places cannot be moved: for a moved list
+-- its spot is saved into the Edit Mode layout, which frees it at the next
+-- reload (the position file offers one for a move made this session).
+local userMove = false  -- an Unlock Mode session just saved another spot for the list
+-- The spot last asked for while the tracker could not take it, and where the
+-- tracker stood then.
+local heldX, heldY, heldL, heldT
+
+local function Dock(frame)
+    if EllesmereUI._unlockActive or EllesmereUI.EditModeOpen() then return false end
+    if EllesmereUI.IsUnlockAnchored("EQT_Tracker") then
+        userMove = false
+        return false
+    end
+    local aL, aT = AreaStart(frame)
+    local oL, _, oT, first = BlizzardBox()
+    -- Not measurable yet (Blizzard's tracker shows nothing): a move still
+    -- owed stays owed.
+    if not (aL and oL) then return false end
+    local prompt = userMove
+    local moved = EQT.Cfg("customDock") == true
+    local inset, drop = oL - aL, aT - first
+    if math.abs(inset - PAD_L) < 1.5 and math.abs(drop) < 1.5 then
+        userMove = false
+        return false
+    end
+    if not moved and inset > -1.5 and inset < 24 and drop > -2 and drop < 60 then return false end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("EQT_KeptDock", MarkDirty)
+        return false
+    end
+    userMove = false
+    local x, y = aL + PAD_L, aT + (oT - first)
+    -- Asked before and not taken (Blizzard's container holds the tracker, or
+    -- its layout is a preset): not asked again for the same spot while the
+    -- tracker stands where it stood.
+    if not prompt and heldX and math.abs(heldX - x) < 0.5 and math.abs(heldY - y) < 0.5
+        and math.abs(heldL - oL) < 0.5 and math.abs(heldT - oT) < 0.5 then
+        return false
+    end
+    if EQT.DockBlizzardTracker(x, y, moved, prompt) == "held" then
+        heldX, heldY, heldL, heldT = x, y, oL, oT
+        return false
+    end
+    heldX = nil
+    return true
+end
+
+-- How far the kept frames reach into the list's area from its top edge, 0
+-- while they do not (or in Unlock Mode, which shows the whole area).
+local function Push(frame)
+    if EllesmereUI._unlockActive or not uL then return 0 end
+    local l, r = frame:GetLeft(), frame:GetRight()
+    local _, top = AreaStart(frame)
+    if not (l and r and top) then return 0 end
     local s = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
     l, r = l * s, r * s
     local area = EQT.Cfg("customMaxHeight") or 450
-    -- The list's own top edge, without what it was already moved down by.
-    local top = t * s + frame.keptPush
     if uL >= r or uR <= l or uB >= top or uT <= top - area then return 0 end
     return math.max(0, math.min(math.floor(top - uB + GAP + 0.5), area))
+end
+
+-------------------------------------------------------------------------------
+-- The background. Standing on the list, the kept frames take the list's own
+-- background: its holder reaches up over them (and right, past a list
+-- narrower than Blizzard's tracker). Elsewhere a frame of ours carries the
+-- same paint behind them, sized as the skin sizes its background.
+-------------------------------------------------------------------------------
+local layer             -- the dividers' host, shown with the kept frames
+local panel             -- the kept frames' own background
+local lookDirty = true  -- the headers' look and the panel's paint are owed
+
+local function Extend(frame, up, right)
+    if frame.keptUp == up and frame.keptRight == right then return end
+    frame.keptUp, frame.keptRight = up, right
+    local holder = frame.bgHolder
+    holder:ClearAllPoints()
+    if up == 0 and right == 0 then
+        holder:SetAllPoints(frame)
+    else
+        holder:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, up)
+        holder:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", right, 0)
+    end
+    EQT.RefitChrome(holder)
+end
+
+local function PaintPanel()
+    local c = EQT.DB()
+    local a, gc = c.bgAlpha or 0.5, c.bgGradientColor
+    EllesmereUI.Gradient.Solid(panel.bg,
+        c.bgGradientEnabled and (c.bgGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL") or nil,
+        c.bgR or 0, c.bgG or 0, c.bgB or 0, a, gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, a)
+    local lr, lg, lb = EQT.GetLineRGB()
+    panel.line:SetColorTexture(lr, lg, lb, EQT.GetLineAlpha())
+    -- Below Header is a line under our own header: this panel has none.
+    panel.line:SetShown(c.showTopLine ~= false and c.topLinePos ~= "below")
+    EQT.ApplyChrome(panel, panel.bg, panel.line)
+end
+
+local function ShowPanel(l, r, t, b)
+    if not panel then
+        -- Under Blizzard's modules and under the dividers' host.
+        panel = CreateFrame("Frame", nil, UIParent)
+        panel:SetFrameStrata("LOW")
+        panel:SetFrameLevel(math.max(0, layer:GetFrameLevel() - 2))
+        panel.bg = panel:CreateTexture(nil, "BACKGROUND")
+        panel.bg:SetAllPoints()
+        panel.line = panel:CreateTexture(nil, "BORDER")
+        panel.line:SetPoint("TOPLEFT")
+        panel.line:SetPoint("TOPRIGHT")
+        panel.line:SetHeight(1)
+        panel.painted = false
+    end
+    if panel.l ~= l or panel.r ~= r or panel.t ~= t or panel.b ~= b then
+        panel.l, panel.r, panel.t, panel.b = l, r, t, b
+        panel:ClearAllPoints()
+        panel:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t)
+        panel:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMLEFT", r, b)
+    end
+    panel:Show()
+    if not panel.painted then
+        panel.painted = true
+        PaintPanel()
+    else
+        EQT.RefitChrome(panel)
+    end
+end
+
+local function Panels(frame)
+    local oL, oR, _, first = BlizzardBox()
+    local kept = keptShown and uL ~= nil and oL ~= nil
+    layer:SetShown(keptShown and true or false)
+    -- A key: bare, as under the skinned tracker.
+    if kept and C_ChallengeMode.IsChallengeModeActive() then kept = false end
+    local merged = false
+    if kept and frame:IsShown() and frame.keptPush > 0 and EQT.Cfg("customGrowUp") ~= true then
+        local fl, fr = frame:GetLeft(), frame:GetRight()
+        if fl and fr then
+            local s = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            local inset = oL - fl * s
+            if inset > -1.5 and inset < 24 then
+                merged = true
+                Extend(frame, frame.keptPush, math.max(0, math.floor(oR + PAD_R - fr * s + 0.5)))
+            end
+        end
+    end
+    if not merged then Extend(frame, 0, 0) end
+    -- On a frame of their own: never under Background on Hover, which shows
+    -- the list's background only while the list is hovered.
+    if kept and not merged and not EQT.Cfg("customBgHover") then
+        -- From where Blizzard's first module starts, as the skin's does; kept
+        -- frames that start lower (a pop-up among muted quests, no scenario)
+        -- are covered from just above their own top.
+        ShowPanel(oL - PAD_L, oR + PAD_R, math.min(first, uT + 4), uB - PAD_B)
+    elseif panel then
+        panel:Hide()
+    end
+end
+
+-- The headers' look or the background's paint changed (the tracker's own
+-- ApplyBackground and RefreshFonts): applied again at the next flush.
+function EQT.KeptLook()
+    lookDirty = true
+    MarkDirty()
 end
 
 local popupEvents = false
@@ -246,6 +448,19 @@ local function Flush()
     end
     -- Kept frames that came up while hidden are muted with the rest.
     if keptShown == false then EQT.SetKept(false, true) end
+    -- The kept headers in the skin's look; between changes of it, only their
+    -- dividers (shown, placed and colored for the layout as it stands).
+    if lookDirty then
+        lookDirty = false
+        if panel then panel.painted = false end
+        EQT.SkinKeptHeaders()
+    else
+        EQT.SkinKeptHeaders(true)
+    end
+    Measure()
+    -- Blizzard's tracker onto the list's area; moved, the kept frames are
+    -- measured where they stand now.
+    if Dock(frame) then Measure() end
     -- A list an Unlock Mode link places stands where the link puts it: its
     -- spot is not ours to change, so it stays whole.
     local anchored = EllesmereUI.IsUnlockAnchored("EQT_Tracker")
@@ -266,6 +481,7 @@ local function Flush()
             EQT.SyncPosition()
         end
     end
+    Panels(frame)
     -- A pop-up leaves with its quest: those events only while one is up.
     local popups = GetNumAutoQuestPopUps() > 0
     if popups ~= popupEvents then
@@ -310,6 +526,14 @@ local function Watch(module)
     s:SetScript("OnSizeChanged", MarkDirty)
 end
 
+-- The list's saved spot and box, as one comparable value (session edges only).
+local function SpotKey()
+    local p = EQT.Cfg("customPos")
+    return (p and (tostring(p.point) .. ":" .. tostring(p.relPoint) .. ":" .. tostring(p.x) .. ":" .. tostring(p.y)) or "-")
+        .. ":" .. tostring(EQT.Cfg("customWidth")) .. ":" .. tostring(EQT.Cfg("customMaxHeight"))
+        .. ":" .. tostring(EQT.Cfg("customGrowUp"))
+end
+
 evt:SetScript("OnEvent", function(_, event)
     if event == "PET_BATTLE_OPENING_START" or event == "PET_BATTLE_CLOSE" then
         local now = C_PetBattles.IsInBattle() and true or false
@@ -328,6 +552,9 @@ evt:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_ENTERING_WORLD" or event == "SCENARIO_UPDATE" or event == "SCENARIO_COMPLETED" then
         -- In the event itself: Blizzard lays the scenario out a frame later.
         ApplyLineFont()
+    elseif event == "EDIT_MODE_LAYOUTS_UPDATED" then
+        -- Another layout may take the spot the last one refused.
+        heldX = nil
     end
     MarkDirty()
 end)
@@ -335,7 +562,7 @@ end)
 function EQT.InitRetail()
     petBattle = C_PetBattles.IsInBattle() and true or false
     for _, e in ipairs({ "PET_BATTLE_OPENING_START", "PET_BATTLE_CLOSE", "PLAYER_ENTERING_WORLD", "SCENARIO_UPDATE",
-        "SCENARIO_COMPLETED", "EDIT_MODE_LAYOUTS_UPDATED", "UI_SCALE_CHANGED" }) do
+        "SCENARIO_COMPLETED", "EDIT_MODE_LAYOUTS_UPDATED", "UI_SCALE_CHANGED", "CHALLENGE_MODE_START" }) do
         evt:RegisterEvent(e)
     end
     -- 12.2 CHANGE [training room]: hidden there, as Blizzard's own tracker is.
@@ -345,6 +572,15 @@ function EQT.InitRetail()
         evt:RegisterEvent("ENTERED_TRAINING_ROOM")
         evt:RegisterEvent("EXITED_TRAINING_ROOM")
     end
+    -- The kept headers' dividers draw on this frame, at the level of
+    -- Blizzard's modules (the tracker itself is alpha 0): over our own
+    -- backgrounds, under Blizzard's blocks. It shows with the kept frames.
+    layer = CreateFrame("Frame", nil, UIParent)
+    layer:SetFrameStrata("LOW")
+    local otf = _G.ObjectiveTrackerFrame
+    layer:SetFrameLevel((otf and otf:GetFrameLevel() or 1) + 1)
+    layer:Hide()
+    EQT.dividerHost = layer
     Watch(_G.ScenarioObjectiveTracker)
     Watch(_G.UIWidgetObjectiveTracker)
     Watch(_G.BonusObjectiveTracker)
@@ -352,9 +588,18 @@ function EQT.InitRetail()
     -- Unlock Mode shows the list's whole area where the player put it (the
     -- tracker's own listener puts a list moved down back on its spot as the
     -- session opens). A session's end may have moved or linked it, so the
-    -- test runs afresh.
-    EllesmereUI:RegisterUnlockModeListener("EllesmereUIQuestTrackerKept", function(active)
-        if not active then MarkDirty() end
+    -- test runs afresh, and Blizzard's tracker follows a spot that was saved.
+    local spotAtOpen
+    EllesmereUI:RegisterUnlockModeListener("EllesmereUIQuestTrackerKept", function(active, closeAction)
+        if active then
+            spotAtOpen = SpotKey()
+        elseif closeAction == "save" and spotAtOpen and SpotKey() ~= spotAtOpen then
+            -- The player placed the list: from now on Blizzard's tracker
+            -- follows it (saved with the profile).
+            if EQT.Cfg("customDock") ~= true then EQT.Set("customDock", true) end
+            userMove = true
+        end
+        MarkDirty()
     end)
     for _, init in ipairs(EQT.retailInits) do init() end
     MarkDirty()

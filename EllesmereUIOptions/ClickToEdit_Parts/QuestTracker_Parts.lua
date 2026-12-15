@@ -356,7 +356,6 @@ end
 -- The custom tracker's parts find nothing while Blizzard's tracker is the one
 -- in use.
 local function CustomPart(id, label, find, nav, detached)
-    if EllesmereUI.IS_FOREVER ~= true and ns.TRACKER_DEV ~= true then return end   -- RETAIL TRACKER GATE
     Add({ id = id, label = label, element = "EQT_Tracker",
           find = function(frame)
               if not Custom() then return nil end

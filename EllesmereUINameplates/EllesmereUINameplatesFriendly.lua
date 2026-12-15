@@ -2152,8 +2152,8 @@ local friendlyFrameCache = CreateFramePool("Frame", UIParent, nil, nil, false, f
 
     local GLOW_TEX = "Interface\\AddOns\\EllesmereUINameplates\\Media\\background.png"
     local GLOW_MARGIN = 0.48
-    local GLOW_CORNER = 12
-    local GLOW_EXTEND = 6
+    local GLOW_CORNER = ns.NP_GLOW_CORNER
+    local GLOW_EXTEND = ns.NP_GLOW_EXTEND
     plate.glowFrame = CreateFrame("Frame", nil, plate)
     plate.glowFrame:SetFrameStrata("BACKGROUND")
     plate.glowFrame:SetFrameLevel(1)
@@ -2777,6 +2777,7 @@ function ns.RefreshFriendlyPlateSize()
     local forever = ns.NP_Forever()
     for _, plate in pairs(friendlyPlates) do
         plate.health:SetSize(w, h)
+        ns.NP_FitPlateGlows(plate, h)
         if classic then
             ns.NP_ApplyClassicHealthArt(plate, h)
             -- A side raid marker gaps off the border, which moved with it.

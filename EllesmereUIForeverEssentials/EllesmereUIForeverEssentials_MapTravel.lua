@@ -61,6 +61,7 @@ local pins, used = {}, 0
 module.MT_Pins = pins -- read only: Click to Edit Anything finds the map marker pins here
 local shownKey  -- what the pins show (map and toggles); nil when cleared
 local shownMap  -- the map the pins are on
+local canPin = false  -- the shown map takes the game's map pin (zones; never the world or a continent)
 
 local function AnyOn()
     for i = 1, #KINDS do
@@ -111,8 +112,9 @@ local function PinOnEnter(self)
         end
     end
     if C_Map.CanSetUserWaypointOnMap(self.linkMap) then
-        tip = tip .. "\n\n" .. EllesmereUI.COLOR_CODES.DIM .. EllesmereUI.L("Click to link it in chat.") .. "\n"
-            .. EllesmereUI.L("Ctrl+click to place the map pin here.") .. "|r"
+        tip = tip .. "\n\n" .. EllesmereUI.COLOR_CODES.DIM .. EllesmereUI.L("Click to link it in chat.")
+        if canPin then tip = tip .. "\n" .. EllesmereUI.L("Ctrl+click to place the map pin here.") end
+        tip = tip .. "|r"
     end
     EllesmereUI.ShowWidgetTooltip(self, tip)
 end
@@ -180,23 +182,28 @@ local function PassRightClicks()
 end
 
 -- Ctrl+click goes on to the map, whose own handler places the game's map pin
--- under the cursor: while Ctrl is held on the shown map, our pins take no
--- clicks (hover still names them). MODIFIER_STATE_CHANGED is registered only
--- while the map shows with Map Markers on.
-local ctrlWatch = CreateFrame("Frame")
+-- under the cursor: while Ctrl is held on a shown map that takes a pin, our
+-- pins take no clicks (hover still names them); on the world and continent
+-- maps a Ctrl+click links in chat as a plain click does. The watcher is made
+-- at the first need; MODIFIER_STATE_CHANGED is registered only while the map
+-- shows with Map Markers on.
+local ctrlWatch
 local clicksOff = false
 local function SyncCtrl()
-    local off = IsControlKeyDown()
+    local off = canPin and IsControlKeyDown() or false
     if off == clicksOff then return end
     clicksOff = off
     for i = 1, #pins do pins[i]:SetMouseClickEnabled(not off) end
 end
-ctrlWatch:SetScript("OnEvent", SyncCtrl)
 local function WatchCtrl(on)
     if on then
+        if not ctrlWatch then
+            ctrlWatch = CreateFrame("Frame")
+            ctrlWatch:SetScript("OnEvent", SyncCtrl)
+        end
         ctrlWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
         SyncCtrl()
-    else
+    elseif ctrlWatch then
         ctrlWatch:UnregisterEvent("MODIFIER_STATE_CHANGED")
     end
 end
@@ -476,6 +483,8 @@ local function Refresh(force)
     Clear()
     shownKey = key
     shownMap = mapID
+    canPin = mapID ~= nil and C_Map.CanSetUserWaypointOnMap(mapID) or false
+    SyncCtrl()
     local info = mapID and C_Map.GetMapInfo(mapID)
     if not info then return end
     -- The world shows the transports; a continent adds the instance entrances;

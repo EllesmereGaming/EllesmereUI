@@ -9,6 +9,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local _, ns = ...
 local ECHAT = ns.ECHAT
 if not ECHAT then return end
+local IsSecret = EllesmereUI.IsSecret
 
 -- Lines are matched against the client's own format strings, so this works in
 -- every client language. Results are tested first, since the pattern of a line
@@ -37,11 +38,11 @@ local KEYS = {
 
 local patterns -- KEYS compiled, built the first time the filter is turned on
 
--- A format string as an anchored Lua pattern, item standing in for each %s / %d.
-local function Compile(fmt, item)
+-- A format string as an anchored Lua pattern, any text standing in for each %s / %d.
+local function Compile(fmt)
     local pat = fmt:gsub("%%%d?%$?[sd]", "\1")
         :gsub("[%^%$%(%)%.%[%]%*%+%-%?%%]", "%%%0")
-        :gsub("\1", item or ".-")
+        :gsub("\1", ".-")
     return "^" .. pat .. "$"
 end
 
@@ -81,7 +82,7 @@ local function LootFilter(_, _, msg)
     if cfg.lootRollResultsOnly ~= true then return false end
     local _, instanceType = IsInInstance()
     if instanceType ~= "party" and instanceType ~= "raid" then return false end
-    if issecretvalue(msg) or not msg then return false end
+    if not msg or IsSecret(msg) then return false end
     if MatchesAny(msg, patterns.result) then return false end
     return MatchesAny(msg, patterns.step)
         or (cfg.lootRollShowDrops ~= true and MatchesAny(msg, patterns.start))

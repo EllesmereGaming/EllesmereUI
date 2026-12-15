@@ -58,7 +58,6 @@ EllesmereUI.VIS_ORDER_CDM = { "never", "always", "in_combat", "out_of_combat", "
 -- gives it a bonus bar: on WoW Forever Berserker Stance has one (3) and
 -- Moonkin Form none, on retail the other way round. Tree of Life has none on
 -- either client, so it is not listed.
--- Forever Shadowform has no bonus bar: it is matched by form, picked page only.
 EllesmereUI.CLASS_PAGING_STATES = {
     DRUID = {
         { id = "prowl",   macro = "[bonusbar:1,stealth]", label = "Prowl" },
@@ -83,6 +82,8 @@ if EllesmereUI.IS_FOREVER == true then
     for i = #states.DRUID, 1, -1 do
         if states.DRUID[i].id == "moonkin" then table.remove(states.DRUID, i) end
     end
+    -- Shadowform has no bonus bar here, so it is matched by form (its only stance
+    -- bar slot) and pages only on a picked page: no default page is added.
     states.PRIEST = {
         { id = "shadowform", macro = "[form:1]", label = "Shadowform" },
     }

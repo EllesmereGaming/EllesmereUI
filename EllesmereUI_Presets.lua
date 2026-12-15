@@ -289,6 +289,17 @@ do
         return not C_SpellBook.IsSpellKnown(768)
     end
 
+    --- The player's shapeshift form ID (GetShapeshiftFormID). WoW Forever: a
+    --- /cancelform + Cat Form macro leaves the form ID empty while the druid is
+    --- back in Cat with Energy, so an empty form with Energy reads as Cat there
+    --- (the test Blizzard's own combo bar uses); a form ID the game gives wins.
+    function EllesmereUI.ShapeshiftFormID()
+        local f = GetShapeshiftFormID()
+        if f or EllesmereUI.IS_FOREVER ~= true or PlayerClass() ~= "DRUID" then return f end
+        if UnitPowerType("player") == Enum.PowerType.Energy then return DRUID_CAT_FORM or 1 end
+        return nil
+    end
+
     --- Forever only (callers gate): class tokens in SPEC_DATA order; a Forever
     --- class's retail spec IDs in class order (shared tables, read only); the
     --- class owning a retail spec ID of ANY class or a Forever spec ID; the

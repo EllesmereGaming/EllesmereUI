@@ -296,11 +296,20 @@ ns.UF_DebuffHasIncludes = HasActiveIncludes
 -- (target/focus/boss, the boss any-caster opt-out) and the Buff Tracked Auras
 -- lists (target/focus only: MINE opt-in, no boss map). The group keys are
 -- "<prefix>|" and "<prefix>mine|" ("inc" / "binc").
+-- One Icon per Spell (the popup's switch, s[spec.one], unset = on): every
+-- spell shown from any caster gets a link of its own, "<prefix>1|<id>", flagged
+-- `one` and capped at one icon (the engine keeps its top sorted candidate), so
+-- several casters' copies show once. allAny: the caller's catch-all shows the
+-- tracked spells from any caster (Show All, a show-all buff row), so every
+-- entry counts as any caster whatever its MINE tag.
 local INC_DEBUFF = { list = "debuffInclude", mine = "debuffIncludeMine",
-    anyCaster = "debuffIncludeAnyCaster", token = "HARMFUL", prefix = "inc" }
+    anyCaster = "debuffIncludeAnyCaster", one = "debuffIncludeOneIcon", token = "HARMFUL", prefix = "inc" }
 local INC_BUFF = { list = "buffInclude", mine = "buffIncludeMine",
-    token = "HELPFUL", prefix = "binc" }
-local function AppendIncludeLinks(chain, s, unit, spec)
+    one = "buffIncludeOneIcon", token = "HELPFUL", prefix = "binc" }
+local function OneIconOn(s, spec)
+    return s[spec.one] ~= false
+end
+local function AppendIncludeLinks(chain, s, unit, spec, allAny)
     local inc = s[spec.list]
     if not inc then return end
     local isBoss = spec.anyCaster ~= nil and unit:match("^boss") ~= nil
@@ -310,7 +319,9 @@ local function AppendIncludeLinks(chain, s, unit, spec)
     for id, v in pairs(inc) do
         if v then
             local mine
-            if isBoss then
+            if allAny then
+                mine = false
+            elseif isBoss then
                 mine = not (anym and anym[id])
             else
                 mine = minem ~= nil and minem[id] == true
@@ -322,7 +333,16 @@ local function AppendIncludeLinks(chain, s, unit, spec)
             end
         end
     end
-    if m then
+    if m and OneIconOn(s, spec) then
+        local ids = {}
+        for id in pairs(m) do ids[#ids + 1] = id end
+        table.sort(ids)
+        for i = 1, #ids do
+            local id = ids[i]
+            chain[#chain + 1] = { key = spec.prefix .. "1|" .. id, tokens = { spec.token },
+                cand = { includeSpellIDs = { [id] = true }, excludeSpellIDs = {} }, inc = true, one = true }
+        end
+    elseif m then
         chain[#chain + 1] = { key = spec.prefix .. "|" .. CandFP({ includeSpellIDs = m }),
             tokens = { spec.token },
             cand = { includeSpellIDs = m, excludeSpellIDs = {} }, inc = true }
@@ -346,12 +366,15 @@ end
 -- that) and your own with Max Count.
 -- Show All emits no include links: the catch-all already shows the tracked
 -- spells, and ApplyGroupConfig leaves them un-excluded when no link renders
--- them. Only Tracked Auras with an empty list = an empty chain = nothing.
+-- them. With One Icon per Spell on, the tracked spells leave the catch-all for
+-- their own one-icon links (from any caster, as the catch-all showed them).
+-- Only Tracked Auras with an empty list = an empty chain = nothing.
 local function NonPlayerDebuffChain(s, unit)
     local mode = DebuffFilterMode(s)
     local chain = {}
     if mode == "all" then
         chain[1] = { key = "all", tokens = { "HARMFUL" } }
+        if OneIconOn(s, INC_DEBUFF) then AppendIncludeLinks(chain, s, unit, INC_DEBUFF, true) end
         return chain
     end
     if mode == "own" then
@@ -1194,10 +1217,17 @@ end
 
 -- Buff Tracked Auras on a friendly unit: the tracked buffs show on top of the
 -- Buff Filter. An empty (show-all) chain already shows them; a narrowed one
--- gets the include links, at any duration.
+-- gets the include links, at any duration. With One Icon per Spell on, a
+-- show-all row becomes its explicit catch-all plus one-icon links (from any
+-- caster, as the catch-all showed them).
 local function BuffTrackAdd(chain, isBuff, unit, s)
-    if isBuff and #chain > 0 and BuffTrack.Active(unit, s) then
-        AppendIncludeLinks(chain, s, unit, INC_BUFF)
+    if isBuff and BuffTrack.Active(unit, s) then
+        if #chain > 0 then
+            AppendIncludeLinks(chain, s, unit, INC_BUFF)
+        elseif OneIconOn(s, INC_BUFF) and AnyActive(s.buffInclude) then
+            chain[1] = { key = "all", tokens = { "HELPFUL" } }
+            AppendIncludeLinks(chain, s, unit, INC_BUFF, true)
+        end
     end
     return chain
 end
@@ -1242,8 +1272,10 @@ local function ChainFor(unit, base, s)
     end
     -- Show All's catch-all is what shows the Tracked Auras there (no include
     -- links); narrowed, they get one include link of their own, from any
-    -- caster as the catch-all showed them, at any duration.
-    if not isBuff and unit ~= "player" and DebuffFilterMode(s) == "all" and HasActiveIncludes(s) then
+    -- caster as the catch-all showed them, at any duration. One Icon per Spell
+    -- already gave them their own links (NonPlayerDebuffChain).
+    if not isBuff and unit ~= "player" and DebuffFilterMode(s) == "all" and HasActiveIncludes(s)
+        and not OneIconOn(s, INC_DEBUFF) then
         local m = {}
         for id, v in pairs(s.debuffInclude) do
             if v then m[id] = true end
@@ -2413,6 +2445,46 @@ function IncGate.Sync()
     end
 end
 
+-- Only Tracked Auras on an assistable unit (the chain is nothing but include
+-- links): the links narrow instead of parking, through per-pass overrides of
+-- their tokens and candidates in ApplyGroupConfig's active / tokensOf, which
+-- the next pass after the unit turns hostile restores from the chain. Returns
+-- false when the chain holds any other link (the include links park), else
+-- true, the any-caster link that stands for every any-caster spell, and the
+-- set of One Icon per Spell links that park: the spell check does not run on
+-- this unit, so one link per spell would show the same debuffs once per spell.
+-- The standing link keeps Max Count.
+function IncGate.Narrow(chain, active, tokensOf)
+    local anyC, mineC, anyIds, spare
+    for i = 1, #chain do
+        local c = chain[i]
+        if not c.inc then return false end
+        if c.mine then
+            mineC = c
+        else
+            if anyC then
+                spare = spare or {}
+                spare[c.key] = true
+            else
+                anyC = c
+            end
+            anyIds = anyIds or {}
+            for id in pairs(c.cand.includeSpellIDs) do anyIds[id] = true end
+        end
+    end
+    if anyC then
+        active[anyC.key] = { isFromPlayerOrPlayerPet = true, includeSpellIDs = anyIds, excludeSpellIDs = {} }
+        if mineC then tokensOf[anyC.key] = { "HARMFUL", "!PLAYER" } end
+    end
+    if anyC and mineC then
+        local ids = {}
+        for id in pairs(anyIds) do ids[id] = true end
+        for id in pairs(mineC.cand.includeSpellIDs) do ids[id] = true end
+        active[mineC.key] = { includeSpellIDs = ids, excludeSpellIDs = {} }
+    end
+    return true, anyC and anyC.key, spare
+end
+
 -- ApplyGroupConfig (debuff element): record the unit's active include keys and
 -- their live count; returns whether they park right now.
 function IncGate.Store(unit, keys, num)
@@ -2697,7 +2769,7 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
     -- or each chain link. Every other declared group -- disabled classes and
     -- retired variants -- parks at count 0 (declared sets only ever grow;
     -- setters run per declared key only).
-    local active, hiddenKeys, tokensOf, incKeys, impKeys = {}, nil, {}, nil, nil
+    local active, hiddenKeys, tokensOf, incKeys, impKeys, oneKeys = {}, nil, {}, nil, nil, nil
     -- Purgeable Buff Glow groups lay out FIRST whatever their declaration
     -- order (layoutIndex beats every other group's registration index).
     local glowKeys, glowLayout
@@ -2726,6 +2798,10 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
                     impKeys = impKeys or {}
                     impKeys[c.key] = true
                 end
+                if c.one then
+                    oneKeys = oneKeys or {}
+                    oneKeys[c.key] = true
+                end
             end
         elseif isBuff and unit ~= "player" and not chain.none then
             -- Non-player buffs keep the legacy show-all fallback (no classes =
@@ -2742,37 +2818,21 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
     local incPark = false
     if not isBuff then incPark = IncGate.Store(unit, incKeys, num) end
     -- Only Tracked Auras (the chain is nothing but include links) narrows
-    -- instead of parking, see IncGate above: per-pass overrides of the links'
-    -- own tokens and candidates, which the next pass after the unit turns
-    -- hostile restores from the chain.
+    -- instead of parking (IncGate.Narrow). One Icon per Spell links cap at one
+    -- icon, except the link that stands for them all while narrowed.
+    local narrowKey, narrowSpare
     if incPark then
-        local anyC, mineC, onlyInc = nil, nil, true
-        for i = 1, #chain do
-            local c = chain[i]
-            if not c.inc then onlyInc = false break end
-            if c.mine then mineC = c else anyC = c end
-        end
-        if onlyInc then
-            incPark = false
-            if anyC then
-                local cd = { isFromPlayerOrPlayerPet = true }
-                for k, v in pairs(anyC.cand) do cd[k] = v end
-                active[anyC.key] = cd
-                if mineC then tokensOf[anyC.key] = { "HARMFUL", "!PLAYER" } end
-            end
-            if anyC and mineC then
-                local ids = {}
-                for id in pairs(anyC.cand.includeSpellIDs) do ids[id] = true end
-                for id in pairs(mineC.cand.includeSpellIDs) do ids[id] = true end
-                active[mineC.key] = { includeSpellIDs = ids, excludeSpellIDs = {} }
-            end
-        end
+        local onlyInc
+        onlyInc, narrowKey, narrowSpare = IncGate.Narrow(chain, active, tokensOf)
+        if onlyInc then incPark = false end
     end
     for eff, info in pairs(declared) do
         if active[eff] ~= nil then
             local n = num
             if impKeys and impKeys[eff] then n = s.maxImportantDebuffs or num end
-            if (hiddenKeys and hiddenKeys[eff]) or (incPark and incKeys[eff]) then n = 0 end
+            if oneKeys and oneKeys[eff] and eff ~= narrowKey then n = 1 end
+            if (hiddenKeys and hiddenKeys[eff]) or (incPark and incKeys[eff])
+                or (narrowSpare and narrowSpare[eff]) then n = 0 end
             EllesmereUI.AuraKit.SetGroupCap(container, eff, n)
             -- Filter strings follow the CURRENT chain too: a plain key's tokens
             -- depend on which earlier token classes are enabled, so a group first
@@ -2890,6 +2950,9 @@ local function CfgFP(unit, base, s, frame)
     -- Max Important (Important or Own) caps the important-from-others links in
     -- ApplyGroupConfig. Marked only while set, so a default fingerprint stays.
     if not isBuff and s.maxImportantDebuffs then fp = fp .. "|mi" .. s.maxImportantDebuffs end
+    -- One Icon per Spell (Tracked Auras; unset = on) splits the any-caster
+    -- include link. Marked only while off, so a default fingerprint stays.
+    if not isBuff and s.debuffIncludeOneIcon == false then fp = fp .. "|o1" end
     -- Buff Tracked Auras: ApplyGroupConfig reads the lists, the mode and the
     -- friendly answer, and toggling an entry moves no chain key. Marked only
     -- while the unit has lists, so a default fingerprint stays.
@@ -2898,6 +2961,7 @@ local function CfgFP(unit, base, s, frame)
             .. (s.buffTrackedOnly == true and "o" or "")
             .. TriListFP(s.buffExclude) .. "/" .. TriListFP(s.buffInclude)
             .. "/" .. TriListFP(s.buffIncludeMine)
+            .. (s.buffIncludeOneIcon == false and "/o1" or "")
     end
     -- Weapon enchant cells widen the player buff row (ApplyGroupConfig).
     -- Marked only while some show, so a default fingerprint stays.

@@ -1654,8 +1654,10 @@ local function CollectAndReanchor()
                                 -- reanchor sweep hides the then-stale injected frame.
                                 if not isRacial and not isCustomSpell then
                                     -- Unknown spell, skip
-                                elseif isRacial and ns.IsNativeRacial and ns.IsNativeRacial(sid) then
+                                elseif isRacial and not (sd and sd.customSpellIDs and sd.customSpellIDs[sid])
+                                    and ns.IsNativeRacial and ns.IsNativeRacial(sid) then
                                     -- Blizzard's slot: with its frame gone it shows nothing, never ours.
+                                    -- A racial typed as a Custom Spell ID stays ours.
                                 else
                                     local fkey = barKey .. ":" .. (isRacial and "racial" or "custom") .. ":" .. sid
                                     local f = _presetFrames[fkey]

@@ -1172,9 +1172,10 @@ end
 -- Sidebar header: "Tabs" label + collapse arrow
 local sidebarHdr, collapseBtn, UpdateBankCollapseArrow = ns.CreateSidebarHeader(sidebar, EllesmereUI.L("Tabs"), "bankSidebarCollapsed")
 
--- With Anchor to Corner a window parked on the right keeps its right
--- edge by its anchor. Without it, a window right of the screen's middle is
--- shifted by what its right edge moved (nothing when its own anchor held it).
+-- With Anchor to Corner a window keeps the edges of the corner it holds by
+-- its anchor (a right corner: its right edge). Without it, a window right of
+-- the screen's middle is shifted by what its right edge moved (nothing when
+-- its own anchor held it).
 collapseBtn:SetScript("OnClick", function()
     local oldRight
     if not ns.WindowCornerOn() then

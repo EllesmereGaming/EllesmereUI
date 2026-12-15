@@ -2642,6 +2642,8 @@ initFrame:SetScript("OnEvent", function(self)
         return y
     end
 
+    -- HELD BACK from the 10.1.4 release with Profession Tabs: the Profession
+    -- Crafting card's searchText and buildContent lines are commented out.
     local function BuildProfessionsContent(parent, y)
         local W = EllesmereUI.Widgets
         local _, h
@@ -2661,7 +2663,7 @@ initFrame:SetScript("OnEvent", function(self)
             unlearnedSort = { type="dropdown", text="Unlearned Sort",
               tooltip="The order of the Unlearned list beside the profession window.",
               disabled=function()
-                  return tabsUnavailable() ~= nil or not (EllesmereUIDB and EllesmereUIDB.professionTabs == true)
+                  return tabsUnavailable() ~= nil or (EllesmereUIDB and EllesmereUIDB.professionTabs == false) or false
               end,
               disabledTooltip=function() return tabsUnavailable() or "Profession Tabs" end,
               values={ level="Skill Level", name="Name", category="Category" },
@@ -2679,7 +2681,7 @@ initFrame:SetScript("OnEvent", function(self)
               disabled=function() return tabsUnavailable() ~= nil end,
               disabledTooltip=tabsUnavailable,
               getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.professionTabs == true or false
+                  return not (EllesmereUIDB and EllesmereUIDB.professionTabs == false)
               end,
               setValue=function(v)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -3412,12 +3414,13 @@ initFrame:SetScript("OnEvent", function(self)
             title = "Profession Crafting",
             desc  = "The profession crafting window: recipe list, schematic, specializations, and crafting orders.",
             reloadMsg = "Changing the Profession Crafting reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
-            searchText = EllesmereUI.IS_FOREVER and { "Profession Tabs", "Unlearned Sort" } or { "Profession Tabs" },
+            -- HELD BACK from the 10.1.4 release (Profession Tabs): restore this line and buildContent below to ship it.
+            -- searchText = EllesmereUI.IS_FOREVER and { "Profession Tabs", "Unlearned Sort" } or { "Profession Tabs" },
             setEnabled = function(v)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.reskinProfessions = v
             end,
-            buildContent = BuildProfessionsContent,
+            -- buildContent = BuildProfessionsContent,
         },
         {
             key   = "worldmap",

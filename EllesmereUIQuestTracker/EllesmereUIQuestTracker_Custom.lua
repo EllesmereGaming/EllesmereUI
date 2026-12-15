@@ -10,7 +10,6 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- in our own list (the Forever file's quest tools, read-only).
 -------------------------------------------------------------------------------
 local _, ns = ...
-if EllesmereUI.IS_FOREVER ~= true and ns.TRACKER_DEV ~= true then return end   -- RETAIL TRACKER GATE
 local EQT = ns.EQT
 local IsSecret = EllesmereUI.IsSecret
 local function Cfg(k) return EQT.Cfg(k) end
@@ -856,7 +855,9 @@ local function AddObjectives(questID, y, width, x)
     for i, obj in ipairs(objectives) do
         local text = obj.text
         if text and text ~= "" then
-            if obj.type == "progressbar" then
+            -- A progress objective names its percent; many of the game's
+            -- texts carry it already.
+            if obj.type == "progressbar" and not text:find("%", 1, true) then
                 text = text .. " (" .. math.floor(GetQuestProgressBarPercent(questID) or 0) .. "%)"
             end
             l, h = AcquireLine("obj", questID, "- " .. text, x, y, LineW(y, w), questID * 100 + i)
@@ -1606,6 +1607,15 @@ local function Render()
         local doneOpen = CharDB().ctDoneOpen
         local lastZone
         local zr, zg, zb = ZoneRGB()
+        -- Retail's world quests lead the list, above every quest group
+        -- whatever the sorting and grouping (no section on WoW Forever).
+        y = EQT.AddSections(y, width, titleX, objX, collapsed, "top", focusRise)
+        -- Under them, quests no zone groups take a header of their own, folded
+        -- as a zone is; with no world quest listed the list has none.
+        local plainShut
+        if y > 0 and not group and order[1] then
+            y, plainShut = EQT.CustomRows.Header("@quests", TRACKER_HEADER_QUESTS, y, width, collapsed)
+        end
         for _, questID in ipairs(order) do
             local zone = zoneOf[questID] or OTHER or "Other"
             if group and zone ~= lastZone then
@@ -1621,7 +1631,7 @@ local function Render()
                 -- as every quest after it does (a folded zone lists none).
                 y = y + h + 3 + (collapsed["z:" .. zone] and 0 or (Cfg("customQuestSpacing") or 4))
             end
-            if not (group and collapsed["z:" .. zone]) then
+            if not plainShut and not (group and collapsed["z:" .. zone]) then
                 local complete = C_QuestLog.IsComplete(questID) == true
                 local item
                 if itemSize then
@@ -1678,7 +1688,8 @@ local function Render()
             end
         end
         -- Retail's other sections (none on WoW Forever), in Blizzard's order:
-        -- the tracked kinds before the recipes, the area's tasks after them.
+        -- the tracked kinds before the recipes, the area's bonus objectives
+        -- after them.
         y = EQT.AddSections(y, width, titleX, objX, collapsed, false, focusRise)
         y = AddRecipes(y, width, titleX, objX, collapsed, zr, zg, zb)
         y = EQT.AddSections(y, width, titleX, objX, collapsed, true, focusRise)
@@ -2248,9 +2259,13 @@ local function ApplyBackground()
     if frame.topLineBelow ~= below or frame.hdrX ~= extra then
         frame.topLineBelow = below
         local ly = below and 1 - HEADER_H - extra or 0
+        -- Below Header hangs from the tracker itself, the line along the top
+        -- edge from the background, which on retail may reach higher (over
+        -- Blizzard's kept frames).
+        local on = below and frame or frame.bgHolder
         frame.topLine:ClearAllPoints()
-        frame.topLine:SetPoint("TOPLEFT", 0, ly)
-        frame.topLine:SetPoint("TOPRIGHT", 0, ly)
+        frame.topLine:SetPoint("TOPLEFT", on, "TOPLEFT", 0, ly)
+        frame.topLine:SetPoint("TOPRIGHT", on, "TOPRIGHT", 0, ly)
         if frame.hdrX ~= extra then
             frame.hdrX = extra
             header:SetHeight(HEADER_H + extra)
@@ -2266,6 +2281,7 @@ local function ApplyBackground()
     header.text:SetTextColor(hr, hg, hb)
     header.toggle:SetTextColor(hr, hg, hb)
     TintFilterToggle()
+    EQT.KeptLook()
 end
 
 -- The minimize sign keeps one box for "-" and "+" (the wider), centred on
@@ -2296,6 +2312,7 @@ local function RefreshFonts()
     header.text:SetText(TRACKER_HEADER_QUESTS)
     header.toggleFit = nil
     FitToggle()
+    EQT.KeptLook()
     Queue()
 end
 
@@ -2733,7 +2750,7 @@ end
 -- kinds). These defaults do nothing, so WoW Forever runs as before; the retail
 -- files replace them. All fields: the main chunk is at its local cap.
 -------------------------------------------------------------------------------
-function EQT.AddSections(y) return y end      -- (y, width, titleX, objX, collapsed, afterRecipes, rise): the next y
+function EQT.AddSections(y) return y end      -- (y, width, titleX, objX, collapsed, where, rise): the next y
 function EQT.SectionsAny() return false end   -- (folded): a section has a row to list
 function EQT.KindHeader() end                 -- (kind, id): Blizzard's block header button for a row
 function EQT.HeaderOpen() return true end     -- (header): the game lets a secure click reach it
@@ -2741,6 +2758,7 @@ function EQT.RetailBlocked() return false end -- hidden by a rule Blizzard's own
 function EQT.KeptVisible() end                -- (shown): the kept frames follow the tracker
 function EQT.KeptDirty() end                  -- the kept frames or the list's area changed: measured again
 function EQT.KeptSweep() end                  -- (module): a muted module of Blizzard's placed a block
+function EQT.KeptLook() end                   -- the header look or the background's paint changed
 function EQT.InitRetail() end                 -- the end of InitCustom
 function EQT.QuestGroup() end                 -- (questID): a group of its own under Group Quests by Zone
 EQT.cardKinds = { quest = true }              -- row kinds whose hover shows the quest card

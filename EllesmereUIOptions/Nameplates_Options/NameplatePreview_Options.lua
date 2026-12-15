@@ -530,8 +530,8 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
     do
         local GLOW_TEX = "Interface\\AddOns\\EllesmereUINameplates\\Media\\background.png"
         local GM = 0.48  -- margin
-        local GC = 12    -- corner size
-        previewGlow.extend = 6
+        local GC = ns.NP_GLOW_CORNER
+        previewGlow.extend = ns.NP_GLOW_EXTEND
         local gf = CreateFrame("Frame", nil, pf)
         gf:SetFrameLevel(pf:GetFrameLevel() + 1)
         previewGlow.frame = gf
@@ -1430,7 +1430,10 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                 pgf:ClearAllPoints()
                 PP.Point(pgf, "TOPLEFT", healthWrapper, "TOPLEFT", -ge, ge)
                 PP.Point(pgf, "BOTTOMRIGHT", healthWrapper, "BOTTOMRIGHT", ge, -ge)
-                ns.NP_FitGlow(previewGlow, ns.GetHealthBarHeight())
+                -- Fitted to what this preview draws: its own profile's height, snapped as
+                -- the bar is, and the pieces' snapped corner and reach
+                ns.NP_FitGlow(previewGlow, Snap(DBVal("healthBarHeight")),
+                    PP.Scale(ns.NP_GLOW_CORNER), PP.Scale(ge))
                 local gc, ga = ns["Get" .. P .. "GlowColor"](), ns["Get" .. P .. "GlowAlpha"]()
                 for _, t in ipairs(previewGlow.texs) do t:SetVertexColor(gc.r, gc.g, gc.b, ga) end
                 pgf:Show()
@@ -3546,6 +3549,14 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
 
         -- Standalone previews render the same plate without owning an options header.
         if not standalone and self:IsVisible() then
+            -- Independent positions move elements after totalH came from the slot
+            -- layout: the plate grows to its lowest shown element, with the same
+            -- 15 px pad under it, so the header keeps it in view.
+            local depth = ns.NP_ElementPositions and ns.NP_ElementPositions.PreviewDepth(self, DB())
+            if depth and depth + 15 > totalH then
+                totalH = Snap(depth + 15)
+                self:SetSize(localParentW, totalH)
+            end
             local base = totalH * previewScale + (pf._headerExtra or 0)
             local hintH = ns._NPO_OptEnv.Nav.HintH(self._mode and ns._NPO_OptEnv.PAGE_TFH or ns._NPO_OptEnv.PAGE_DISPLAY,
                 self._mode and base or nil)
@@ -3605,6 +3616,16 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
             end
             local sz, col = previewGlow.fxBorder(pf._mode)
             return sz ~= nil or col ~= nil
+        end
+    end
+
+    -- A preview drawn from a profile of its own (the Nameplate Element Editor's draft):
+    -- the runtime helpers its Update calls (Show Level Box, slot colors, sizes) read
+    -- that profile too, not the saved one.
+    if profileSource then
+        local update = pf.Update
+        pf.Update = function(self)
+            return ns.NP_WithProfile(DB(), update, self)
         end
     end
 

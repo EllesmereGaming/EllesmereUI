@@ -549,8 +549,9 @@ do
 
     -- A frame after the first FACTION_STANDING_CHANGED of a frame (a quest's
     -- gains all come in one): switches to the faction with the biggest gain;
-    -- on a tie the watched one stays. A faction not seen yet counts as a gain
-    -- of 0.
+    -- on a tie the watched one stays. A faction not seen yet (under a collapsed
+    -- header, inactive, newly met) is recorded but not followed: its first
+    -- change has nothing to compare with, so a loss could pass for a gain.
     local function Flush()
         if not armed then
             wipe(pending)
@@ -568,13 +569,16 @@ do
                 local last = seen[id]
                 seen[id] = now
                 local gain = last and now - last or 0
-                if counts and (not last or gain > 0) and (gain > bestGain or (gain == bestGain and id == watched)) then
+                if counts and last and gain > 0 and (gain > bestGain or (gain == bestGain and id == watched)) then
                     best, bestGain = id, gain
                 end
             end
         end
         wipe(pending)
         if best and best ~= watched then
+            -- Fade When Unchanged: the switched-to faction's first look is a
+            -- gain, not the login look.
+            Rep.woke = true
             C_Reputation.SetWatchedFactionByID(best)
         end
     end
@@ -716,11 +720,14 @@ do
     -- Bar Text ------------------------------------------------------------
     local ITEMS = { name = true, standing = true, pct = true, cur = true, curMax = true, curMaxRem = true }
     local items, parts = {}, {}
+    local itemsOf  -- the string items was parsed from
 
     -- The picked items, in order; nil for the default text.
     function Rep.Items(s)
         local v = REP_ON and s.textItems
         if type(v) ~= "string" then return nil end
+        if v == itemsOf then return items end
+        itemsOf = v
         wipe(items)
         for id in v:gmatch("[^,]+") do
             if ITEMS[id] then
@@ -736,7 +743,7 @@ do
     ns.RepBarTextItems = Rep.Items
 
     function Rep.Text(list, noName, name, standing, current, maximum)
-        local FmtNum, FmtPct = ns.DataBarFmtNum, ns.DataBarFmtPct
+        local Value = ns.DataBarValueText
         local n = 0
         for i = 1, #list do
             local id, t = list[i], nil
@@ -744,15 +751,8 @@ do
                 if not noName then t = name end
             elseif id == "standing" then
                 t = standing
-            elseif id == "pct" then
-                t = FmtPct(current / maximum * 100)
-            elseif id == "cur" then
-                t = FmtNum(current)
-            elseif id == "curMax" then
-                t = FmtNum(current) .. " / " .. FmtNum(maximum)
-            elseif id == "curMaxRem" then
-                t = format("%s / %s (%s)", FmtNum(current), FmtNum(maximum),
-                    format(EllesmereUI.L("Remaining: %s"), FmtNum(maximum - current)))
+            else
+                t = Value(id, current, maximum)
             end
             if t and t ~= "" then
                 n = n + 1

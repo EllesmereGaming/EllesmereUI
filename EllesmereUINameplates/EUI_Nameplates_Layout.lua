@@ -2010,6 +2010,17 @@ end
 -- 12.1 aura containers read layout inputs through these.
 ns.GetAuraSlotOffsets = GetAuraSlotOffsets
 function ns.NP_GetProfile() return p end
+-- Runs fn(...) with every file's profile alias on db, then puts the alias back (also
+-- when fn raises): an options preview drawn from a profile of its own, the Nameplate
+-- Element Editor's draft, reads that profile through every runtime helper too.
+function ns.NP_WithProfile(db, fn, ...)
+    local prev = p
+    I.SetProfile(db)
+    local ok, a, b = pcall(fn, ...)
+    I.SetProfile(prev)
+    if not ok then error(a, 0) end
+    return a, b
+end
 function ns.NP_GetDefaults() return defaults end
 function ns.NP_ClassPowerTopPush(plate)
     if GetClassPowerTopPush then return GetClassPowerTopPush(plate) or 0 end
@@ -2164,27 +2175,11 @@ local function PlaceArrow(plate, arrow, side, extent, aw, ah)
     PP.Width(arrow, aw)
 end
 
-local ArrowPositions = { off = PlaceArrow }
-function ns.NP_PrepareArrowPosition(enabled, dx, dy)
-    dx, dy = dx or 0, dy or 0
-    if enabled and (not ArrowPositions.on or ArrowPositions.x ~= dx or ArrowPositions.y ~= dy) then
-        ArrowPositions.x, ArrowPositions.y = dx, dy
-        ArrowPositions.on = (function()
-            local offsetY = dy
-            return function(plate, arrow, side, extent, aw, ah)
-                local barH = GetHealthBarHeight()
-                local x = 8 + aw / 2 + ns.NP_SideIconPush(plate, side, offsetY, ah)
-                local vdy = (ah - barH) / 2
-                local edge = side == "left" and "LEFT" or "RIGHT"
-                if side == "left" then x = -x end
-                arrow:ClearAllPoints()
-                arrow:SetPoint("TOP", plate.health, "TOP" .. edge, PP.Scale(x) + dx, PP.Scale(vdy) + offsetY)
-                arrow:SetPoint("BOTTOM", plate.health, "BOTTOM" .. edge, PP.Scale(x) + dx, PP.Scale(-vdy) + offsetY)
-                PP.Width(arrow, aw)
-            end
-        end)()
-    end
-    return enabled and ArrowPositions.on or ArrowPositions.off
+-- The native (Slot Based) arrow placer. Independent Element Positions builds its own
+-- (E.PrepareArrowPosition) and publishes whichever the mode wants below.
+local NativePlaceArrow = PlaceArrow
+function ns.NP_PrepareArrowPosition()
+    return NativePlaceArrow
 end
 
 function ns.NP_PublishArrowPosition(ref)

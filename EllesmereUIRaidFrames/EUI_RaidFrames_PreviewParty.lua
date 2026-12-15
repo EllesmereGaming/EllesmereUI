@@ -565,11 +565,6 @@ local function ShowPartyPreview()
     -- are out of combat. Guards against deferred post-close ShowPartyPreview.
     if not ns._testMode and not (EllesmereUI:IsShown()) then return end
     if InCombatLockdown() then return end
-    -- Kill any active size preview
-    if ns._sizePreviewTier then
-        ns._sizePreviewTier = nil
-        if ns._HideSizePreview then ns._HideSizePreview() end
-    end
     if ns._partyPvActive then
         RefreshPartyPreview()
         return

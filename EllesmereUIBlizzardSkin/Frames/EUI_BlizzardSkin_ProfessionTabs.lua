@@ -28,10 +28,10 @@ if not EllesmereUI then return end
 -- disabled, or under the Gamepad interface style.
 do
     local db = EllesmereUIDB
-    if not (db and db.professionTabs == true and db.reskinProfessions ~= false) then return end
-    if EllesmereUI.PadGamepadUI and EllesmereUI.PadGamepadUI() then return end
+    if not (db and db.professionTabs ~= false and db.reskinProfessions ~= false) then return end
+    if EllesmereUI.PadGamepadUI() then return end
     -- Window Skins off altogether: the window stays stock, and so does this.
-    if EllesmereUI.BlizzWindowSkinsKilled and EllesmereUI.BlizzWindowSkinsKilled() then return end
+    if EllesmereUI.BlizzWindowSkinsKilled() then return end
 end
 
 local WSkin = ns.WSkin
@@ -43,6 +43,7 @@ if not (WSkin and WSkin.Tab and WSkin.SetTabSelection and WSkin.SetIconCrop and 
         and WSkin.ResolveTheme) then return end
 
 local _, GetFD = EllesmereUI.NewFrameData()
+local IsSecret = EllesmereUI.IsSecret
 local events = CreateFrame("Frame")
 
 local ROW_ICON = 14
@@ -238,7 +239,7 @@ local ownKeyed = {}
 local function OwnChildren(parent)
     wipe(ownKeyed)
     for key, v in pairs(parent) do
-        if type(key) == "string" and not issecretvalue(v) and type(v) == "table"
+        if type(key) == "string" and not IsSecret(v) and type(v) == "table"
             and issecurevariable(parent, key) then
             ownKeyed[v] = true
         end
@@ -942,7 +943,7 @@ local function ContentBottom(form)
             if fs.GetText and not fs:IsForbidden() then
                 local text = fs:GetText()
                 -- A secret text cannot be compared: it counts as shown.
-                if text and (issecretvalue(text) or text ~= "") then Take(fs) end
+                if text and (IsSecret(text) or text ~= "") then Take(fs) end
             end
         end
     end
@@ -1391,7 +1392,7 @@ local function UnlearnedRecipes()
 end
 
 local function LevelText(c, level)
-    return ("|cff%02x%02x%02x%d|r"):format(floor(c[1] * 255 + 0.5), floor(c[2] * 255 + 0.5), floor(c[3] * 255 + 0.5), level)
+    return EllesmereUI.ColorText(level, c[1], c[2], c[3])
 end
 
 local function UnlearnedEnter(row)
@@ -1711,10 +1712,14 @@ local function Setup()
     local form = cp and cp.SchematicForm
     if form and form.Init then hooksecurefunc(form, "Init", ShowPanel) end
 
-    -- Kept profits go when the prices do.
+    -- Kept profits go when the prices do, and an open Most profitable list
+    -- takes the new prices.
     local api = PriceAPI()
     if api and api.RegisterForDBUpdate then
-        pcall(api.RegisterForDBUpdate, "EllesmereUI", function() wipe(nets) end)
+        pcall(api.RegisterForDBUpdate, "EllesmereUI", function()
+            wipe(nets)
+            if profitOpen then refillSoon() end
+        end)
     end
 
     -- The options page's Unlearned Sort: the open list takes the new order at once.

@@ -240,11 +240,11 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
         end
         if _IsBrewmasterMonk() then
             local ES_LABEL = "Brewmaster Monk Extended Stagger Bar"
-            local ES_MAX = ns.EXT_STAGGER_MAX_SCALE or 6
+            local ES_MAX = ns.EXT_STAGGER_MAX_SCALE
             local function esOff() local p = DB(); return not (p and p.secondary.brewExtendedStaggerBar) end
             local function esScale()
                 local p = DB(); if not p then return 4 end
-                return ns.ExtStaggerScale and ns.ExtStaggerScale(p.secondary) or (p.secondary.brewExtendedStaggerScale or 4)
+                return ns.ExtStaggerScale(p.secondary)
             end
             local esRow
             esRow, h = W:DualRow(parent, y,
@@ -256,7 +256,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                       p.secondary.brewExtendedStaggerBar = v; RefreshClass()
                       EllesmereUI:RefreshPage()
                   end },
-                { type = "slider", text = "Scale", min = ns.EXT_STAGGER_MIN_SCALE or 2, max = ES_MAX, step = 1,
+                { type = "slider", text = "Scale", min = ns.EXT_STAGGER_MIN_SCALE, max = ES_MAX, step = 1,
                   tooltip = "How many 100% stagger steps the bar spans. Scale 4 fills the bar at 400% and puts divider lines at 100%, 200% and 300%.",
                   disabled = esOff,
                   disabledTooltip = ES_LABEL,
@@ -330,9 +330,8 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                         local t = p and p.secondary.brewExtendedStaggerColors
                         local c = t and t[step]
                         if c then return c.r or 1, c.g or 1, c.b or 1 end
-                        local d = ns.EXT_STAGGER_COLORS and ns.EXT_STAGGER_COLORS[step]
-                        if d then return d[1], d[2], d[3] end
-                        return 1, 1, 1
+                        local d = ns.EXT_STAGGER_COLORS[step]
+                        return d[1], d[2], d[3]
                     end,
                     setValue = function(r, g, b)
                         local p = DB(); if not p then return end

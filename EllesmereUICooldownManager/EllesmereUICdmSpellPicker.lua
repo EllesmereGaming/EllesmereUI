@@ -1438,28 +1438,34 @@ local function BuffOrderKeyMatchesEntry(key, sid, cdID, frame)
     return false
 end
 
--- Claims that hide a viewer buff from the default buffs bar, each mapped to
--- the bar holding it; rbSid/rbCd map Replace with Buff ones to their cooldown.
-local function CollectBuffDiversions()
+-- Claims that hide a viewer buff from the default buffs bar. A claim of a
+-- regular buff bar reads true (a pick on the default bar takes it back); any
+-- other maps to the bar holding it and wins over a buff bar's. forLookup also
+-- returns rbSid / rbCd, the Replace with Buff targets mapped to their cooldown.
+local function CollectBuffDiversions(forLookup)
     local diverted = {}
     local divertedCd = {}  -- cooldownID-level diversions (collided-buff slots)
-    local rbSid, rbCd = {}, {}  -- the Replace with Buff subset
+    local rbSid = forLookup and {} or nil
+    local rbCd = forLookup and {} or nil
     local p = ECME and ECME.db and ECME.db.profile
     if p and p.cdmBars and p.cdmBars.bars then
         for _, otherBd in ipairs(p.cdmBars.bars) do
             if otherBd.enabled and otherBd.key ~= "buffs" then
                 local otherSd = ns.GetBarSpellData(otherBd.key)
                 if otherBd.barType == "buffs" or otherBd.barType == "custom_buff" then
+                    local held = otherBd.barType == "buffs" or otherBd
                     if otherSd and otherSd.assignedSpells then
                         for _, sid in ipairs(otherSd.assignedSpells) do
                             if type(sid) == "number" and sid > 0 then
-                                StoreVariantValue(diverted, sid, otherBd, false)
+                                StoreVariantValue(diverted, sid, held, held == true)
                             end
                         end
                     end
                     local otherClaims = otherSd and ns.CollectCdClaimSet(otherSd)
                     if otherClaims then
-                        for cdID in pairs(otherClaims) do divertedCd[cdID] = otherBd end
+                        for cdID in pairs(otherClaims) do
+                            if held ~= true or divertedCd[cdID] == nil then divertedCd[cdID] = held end
+                        end
                     end
                 elseif otherSd then
                     if otherSd.hostedBuffSpellIDs then
@@ -1486,10 +1492,11 @@ local function CollectBuffDiversions()
                                 local rc = rawget(ss, "replaceBuffCdID")
                                 local rb = rawget(ss, "replaceBuffID")
                                 if type(rc) == "number" and rc > 0 then
-                                    divertedCd[rc] = otherBd; rbCd[rc] = sid
+                                    divertedCd[rc] = otherBd
+                                    if rbCd then rbCd[rc] = sid end
                                 elseif type(rb) == "number" and rb > 0 then
                                     StoreVariantValue(diverted, rb, otherBd, false)
-                                    StoreVariantValue(rbSid, rb, sid, false)
+                                    if rbSid then StoreVariantValue(rbSid, rb, sid, false) end
                                 end
                             end
                         end
@@ -1503,18 +1510,20 @@ end
 
 --- Default buffs bar picker: the bar holding a viewer buff that a pick there
 --- cannot take back (it releases plain buff bars only). Returns bar data and,
---- for a Replace with Buff, the cooldown spellID using it.
+--- for a Replace with Buff, the cooldown spellID using it; nil, nil, true for a
+--- buff a regular buff bar holds (a pick moves it).
 function ns.DefaultBuffBlockerLookup()
-    local diverted, divertedCd, rbSid, rbCd = CollectBuffDiversions()
+    local diverted, divertedCd, rbSid, rbCd = CollectBuffDiversions(true)
     return function(sid, cdID)
-        local bd = cdID and divertedCd[cdID]
-        local rbFor = bd and rbCd[cdID]
-        if not bd and sid then
-            bd = ResolveVariantValue(diverted, sid)
-            rbFor = bd and ResolveVariantValue(rbSid, sid)
+        local held = cdID and divertedCd[cdID]
+        local rbFor = held and rbCd[cdID]
+        if not held and sid then
+            held = ResolveVariantValue(diverted, sid)
+            rbFor = held and ResolveVariantValue(rbSid, sid)
         end
-        if not bd or bd.barType == "buffs" then return nil end
-        return bd, rbFor or nil
+        if held == true then return nil, nil, true end
+        if not held then return nil end
+        return held, rbFor or nil
     end
 end
 
@@ -2485,6 +2494,8 @@ function ns.RemoveTrackedSpell(barKey, idx)
         end
         -- An Empty Slot's id is never reused (NewEmptySlotMarker), so its own
         -- settings entry (its Talent Conditions) goes with it.
+        -- A racial leaving the bar is no longer Blizzard's slot here.
+        if removedID and ns.SetNativeRacial then ns.SetNativeRacial(removedID, false) end
         if removedID and ns.IsEmptySlotMarker(removedID) then
             local store = ns.GetSpellSettingsStore(barKey)
             if store then store[removedID] = nil end

@@ -146,12 +146,14 @@ ns._RFPingHide = function(button)
     if d.pingFrame then d.pingFrame:Hide() end
 end
 
--- Frame art per texture kit, read once: both atlases with their native sizes,
--- or false when the kit has no frame art. Ability pings carry such kits
--- ("Available" / "Unavailable"): Blizzard's SetAtlas fails on them and its icon
--- keeps the art it last had, so they light nothing here. Sizes always come
--- from the atlas info, never from a texture's current size (a failed SetAtlas
--- leaves that size as it was).
+-- Frame art per texture kit, read once: both atlases with their native sizes.
+-- WoW Forever ships no frame art, so there the five standard kits fall back
+-- to their world marker icon alone, fit to 30, with no background. Any other
+-- kit without frame art is false. Ability pings carry such kits ("Available" /
+-- "Unavailable"): Blizzard's SetAtlas fails on them and its icon keeps the art
+-- it last had, so they light nothing here. Sizes always come from the atlas
+-- info, never from a texture's current size (a failed SetAtlas leaves that
+-- size as it was).
 ns._pingKitArt = {}
 ns._pingMarkerKits = { Attack = true, Warning = true, Assist = true, OnMyWay = true, NonThreat = true }
 ns._PingKitArt = function(kit)
@@ -178,7 +180,7 @@ ns._PingKitArt = function(kit)
 end
 
 -- Both atlases at their native size times the configured factor (each keeps
--- its own proportions).
+-- its own proportions); the background hides when the art has none.
 ns._RFPingLight = function(button, kit)
     local art = ns._PingKitArt(kit)
     if not art then return end

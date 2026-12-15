@@ -1940,7 +1940,8 @@ local function BmSquareInit(button, dd, style, ind, health)
 
     BmApplySquare(button, dd, style)
 
-    button:SetApplicationCount(dd.stack, {})
+    -- 12.2 CHANGE [aura application count] (AK.SetApplicationCountSafe)
+    if EllesmereUI.IS_122 == true then AK.SetApplicationCountSafe(button, dd.stack) else button:SetApplicationCount(dd.stack, {}) end
     local durationOpts = AK.BuildDurationTextOpts(AK.GetDurationFormatter(),
         style.durationColorCurve)
     local _, full = AK.SetDurationTextSafe(button, dd.duration, durationOpts)

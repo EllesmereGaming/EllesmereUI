@@ -184,11 +184,7 @@ local function OnEvent(self, event, arg1, ...)
         -- (SetAlpha on our own containers; Hide/SetParent on our own non-secure
         -- preview frames), so it can never be blocked or deferred. This forces
         -- the frames fully visible the instant combat begins, even if a preview
-        -- or size preview was still active, independent of the panel auto-close.
-        if ns._sizePreviewTier then
-            ns._sizePreviewTier = nil
-            if ns._HideSizePreview then ns._HideSizePreview() end
-        end
+        -- was still active, independent of the panel auto-close.
         if ns.EnsureRealFramesRestored then ns.EnsureRealFramesRestored() end
         -- Combat starting: hide role/leader icons on frames using the in-combat cogs.
         if ns._UpdateRoleIcons then ns._UpdateRoleIcons() end

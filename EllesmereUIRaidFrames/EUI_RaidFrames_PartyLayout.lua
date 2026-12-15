@@ -256,9 +256,9 @@ ns._UpdatePartyVisibility = function()
     if not ns._partyHeader then return end
     if InCombatLockdown() then return end
     if ns._partyPvActive or ns._raidPvActive then return end
-    -- Defensive: re-assert full opacity unless a size preview is dimming the
-    -- real frames (see UpdateVisibility). Out of combat only (bails above).
-    if not ns._sizePreviewTier and ns._partyContainerFrame then
+    -- Defensive: re-assert full opacity (see UpdateVisibility). Out of combat
+    -- only (bails above).
+    if ns._partyContainerFrame then
         local dimmed = ns._partyContainerFrame:GetAlpha() ~= 1
         ns._partyContainerFrame:SetAlpha(1)
         if ns._ptModelOn then ns.RF_PtContainerAlpha(1) end

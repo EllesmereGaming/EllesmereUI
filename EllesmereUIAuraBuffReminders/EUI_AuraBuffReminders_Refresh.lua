@@ -836,6 +836,22 @@ function EABR.FvClassBuffTreeOk(buff, fo)
     return not lead or skip[lead] ~= false
 end
 
+-- Whether a ticked class buff of this class has a tree unticked: only then is the
+-- leading tree read, so only then are the talent events worth hearing (a shared
+-- profile can hold other classes' entries, or an entry for an unticked buff).
+function EABR.FvTreeWatchWanted(fo, class)
+    local trees = fo.classBuffTrees
+    if not trees or next(trees) == nil then return false end
+    local list = EABR.FvClassBuffs()[class]
+    if not list then return false end
+    local picks = fo.classBuffPicks
+    for i = 1, #list do
+        local buff = list[i]
+        if trees[buff.key] and ClassBuffOn(buff, picks) then return true end
+    end
+    return false
+end
+
 -- The spells the ticked class buffs track, by ID and by name (every rank, the
 -- Greater Blessings and the up-only extras included). A custom spell, or a
 -- spell group made only of them, stands down while Class Buffs covers it and
@@ -2009,7 +2025,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
         wantCustomRoster = true
     end
     local flaskShow, flaskExpireAt, flaskRemaining = false, nil, nil
-    if itemShows and not inPvP and fo.flask == true and EABR.FvFlaskState
+    if itemShows and not inPvP and fo.flask == true
         and EABR.FvFlaskChoice(fo, cls) ~= "off"
         and EABR.FvCustomConditionMet(flaskCond, inInstance) then
         flaskShow, flaskExpireAt, flaskRemaining = EABR.FvFlaskState(fo)
@@ -2029,7 +2045,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     if watchSpellbook ~= (EABR._fvSpellbookEvents or false) then
         EABR.FvSyncSpellbookEvents(watchSpellbook)
     end
-    EABR.FvSyncTalentEvents(selfShows and fo.classBuffTrees ~= nil and next(fo.classBuffTrees) ~= nil or false)
+    EABR.FvSyncTalentEvents(selfShows and EABR.FvTreeWatchWanted(fo, GetPlayerClass()) or false)
     local wellFedAllowed = itemShows and not inPvP and fo.wellFed
         and EABR.FvCustomConditionMet(wellFedCond, inInstance) or false
     local watchFood = wellFedAllowed

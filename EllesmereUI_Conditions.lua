@@ -306,6 +306,18 @@ function EllesmereUI.Conditions_EstablishPending()
     return _establish
 end
 
+-- Told after each transition the applied conditional takes (a flip or an establish),
+-- with the new applied id. A listener registers only while its window shows.
+local _appliedListeners = {}
+
+--- Adds (on = true) or removes fn from the applied-conditional listeners.
+function EllesmereUI.Conditions_ListenApplied(fn, on)
+    for i = #_appliedListeners, 1, -1 do
+        if _appliedListeners[i] == fn then table.remove(_appliedListeners, i) end
+    end
+    if on then _appliedListeners[#_appliedListeners + 1] = fn end
+end
+
 function EllesmereUI.Conditions_Recheck()
     if InCombatLockdown() then
         _flipPending = true
@@ -382,6 +394,13 @@ function EllesmereUI.Conditions_Recheck()
     -- would bank them into the outgoing group's maps.
     if resumeView and not failed and EllesmereUI.SpecOverrides_ResumeDefaultView then
         EllesmereUI.SpecOverrides_ResumeDefaultView()
+    end
+    if ok then
+        -- Backwards: a listener may remove itself (its window closing).
+        for i = #_appliedListeners, 1, -1 do
+            local fn = _appliedListeners[i]
+            if fn then fn(gid) end
+        end
     end
 end
 

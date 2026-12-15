@@ -545,6 +545,7 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIChat", {
     "chat.chatWidth",      -- unlock resize-handle width
     "chat.chatHeight",     -- unlock resize-handle height
     "chat.toastPosition",  -- BNet toast unlock position
+    "chat.whisperAlertPosition",  -- Whisper Alert unlock position
     "chat.iconPositions",  -- per-sidebar-icon shift-drag offsets
 })
 

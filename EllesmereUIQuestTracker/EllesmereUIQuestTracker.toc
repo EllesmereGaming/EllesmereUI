@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: A clean, updated reskin of Blizzard's Quest Tracker.
 ## Author: Ellesmere
-## Version: 10.1.3
+## Version: 10.1.4
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIQuestTrackerDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -24,6 +24,5 @@ EllesmereUIQuestTracker_Sections.lua
 EllesmereUIQuestTracker_QuestAudio.lua
 EllesmereUIQuestTracker_Details.lua
 EllesmereUIQuestTracker_QuestLinks.lua
-EllesmereUIQuestTracker_Probe.lua
 
 # Options

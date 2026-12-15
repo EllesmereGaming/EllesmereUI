@@ -977,7 +977,7 @@ if EABR.FOREVER then
             mainFrame:UnregisterEvent("SPELLS_CHANGED")
         end
     end
-    -- The events a spec group switch or a talent edit fires (as the Loadout Manager and Dual Spec block watch).
+    -- The events a spec group switch, a respec or a talent point fires: each can move the leading tree.
     EABR.FV_TALENT_EVENT_SET = { PLAYER_TALENT_UPDATE = true, ACTIVE_COMBAT_CONFIG_CHANGED = true,
         CHARACTER_POINTS_CHANGED = true, TRAIT_CONFIG_UPDATED = true, TRAIT_TREE_CURRENCY_INFO_UPDATED = true,
         TRAIT_CONFIG_LIST_UPDATED = true }

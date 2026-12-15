@@ -369,17 +369,23 @@ end
 -- selfAura == false covers spells whose own aura lands elsewhere (Polymorph,
 -- Frost Nova, ...). A talent entry that tracks a debuff it applies still reads
 -- selfAura == true (Frost Mage's Shatter tracks its linked Freezing debuff on
--- the target), so a harmful linked spell counts as well.
+-- the target), so a harmful linked spell counts as well. A secret selfAura
+-- or linked id counts as not elsewhere. Shared with the stack twins
+-- (EllesmereUICdmTbbDecimals.lua), which build target slots from it.
 local function EntryOnOtherUnit(info, harmful)
-    if info.selfAura == false then return true end
+    local selfAura = info.selfAura
+    if issecretvalue and issecretvalue(selfAura) then return false end
+    if selfAura == false then return true end
     local linked = info.linkedSpellIDs
     if harmful and linked then
         for i = 1, #linked do
-            if linked[i] and harmful(linked[i]) then return true end
+            local id = linked[i]
+            if id and not (issecretvalue and issecretvalue(id)) and harmful(id) then return true end
         end
     end
     return false
 end
+ns.EntryOnOtherUnit = EntryOnOtherUnit
 
 -- Whether any of the glow spells (sids: set of spellIDs) is tracked on another
 -- unit (a target debuff such as Freezing). Only then does the buff ticker need

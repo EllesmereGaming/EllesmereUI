@@ -997,7 +997,9 @@ function ns.ApplyHoverExtras(plate)
     -- EUI Glow (shared self.glow visual).
     if ns.GetHoverGlowEllesmereUI() and not (isTarget and ns.GetTargetGlowEllesmereUI()) then
         EnsureGlow(plate)
-        ns.NP_FitGlow(plate, ns.GetHealthBarHeight())
+        -- Friendly plates take this path too: fit to the plate's own bar height
+        ns.NP_FitGlow(plate, plate.ApplyTarget == NameplateFrame.ApplyTarget
+            and ns.GetHealthBarHeight() or ns.GetFriendlyHealthBarHeight())
         if plate.glowTextures then
             local gc = ns.GetHoverGlowColor()
             local ga = ns.GetHoverGlowAlpha()

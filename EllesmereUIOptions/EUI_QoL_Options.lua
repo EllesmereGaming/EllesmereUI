@@ -907,9 +907,12 @@ initFrame:SetScript("OnEvent", function(self)
             local DIALOG_POPUP_ENTRIES = {
                 { key = "abandonQuest",   label = "Abandon Quest" },
                 { key = "bindOnPickup",   label = "Bind on Pickup" },
-                { key = "bindOnEquip",    label = "Bind on Equip" },
-                { key = "boundTradeable", label = "End Trade Timer" },
-                { key = "replaceEnchant", label = "Replace Enchant" },
+                { key = "bindOnEquip",    label = "Bind on Equip",
+                  tooltip = "Also items that bind to you when used." },
+                { key = "boundTradeable", label = "End Trade Timer",
+                  tooltip = "Equipping, changing or selling an item you can still trade." },
+                { key = "replaceEnchant", label = "Replace Enchant",
+                  tooltip = "Also enchanting an item that binds it to you." },
             }
             local function GetDialogPopupOpt(key)
                 if not EllesmereUIDB then return false end

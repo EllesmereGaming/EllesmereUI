@@ -23,6 +23,171 @@ local slotLabels = {
     textSlotTopLeft = "Top Left", textSlotTopRight = "Top Right",
 }
 
+-------------------------------------------------------------------------------
+--  The preview's anchor pass: the editor and the Display page's preview place
+--  anchored elements on the sample plate here (options-only; the live plates use
+--  the runtime's compiled anchors).
+-------------------------------------------------------------------------------
+do
+    local BuildOrder, ResolveAnchorTarget, SyncHiddenParentSize = A.BuildOrder, A.ResolveAnchorTarget, A.SyncHiddenParentSize
+    local POINT_U, POINT_V, SafeNumber, PlacePoint = A.POINT_U, A.POINT_V, A.SafeNumber, E.PlacePoint
+
+    function A.ResolvePreviewRegion(pv, kind)
+        if not pv then return nil end
+        if kind == "healthBar" then return pv._health
+        elseif kind == "nameText" then return pv._nameFS
+        elseif kind == "levelBox" then return pv._fvLevelBox
+        elseif kind == "castBar" then return pv._cast
+        elseif kind == "castIcon" then return pv._castIconFrame
+        elseif kind == "castText" then return pv._castNameFS
+        elseif kind == "castTime" then return pv._castTimerFS
+        elseif kind == "castTarget" then return pv._castTargetFS
+        elseif kind == "raidMarker" then return pv._raidFrame
+        elseif kind == "rareIndicator" then return pv._classIcon
+        elseif kind == "questIndicator" then return pv._questIcon
+        elseif kind == "questText" then return pv._questTextFrame
+        elseif kind == "factionIndicator" then return pv._factionIcon
+        end
+        return nil
+    end
+
+    local function EnsureHiddenRootParents(target, db, rootList, rootCount, isPreview)
+        if rootCount == 0 or not target then return end
+        local resolve = isPreview and A.ResolvePreviewRegion or A.ResolvePlateRegion
+        for i = 1, rootCount do
+            local pKind = rootList[i]
+            local pFrame = resolve(target, pKind)
+            if pFrame and pFrame.IsShown and not pFrame:IsShown() then
+                SyncHiddenParentSize(target, pKind, pFrame, db, isPreview)
+                if A._placeRootParent then
+                    A._placeRootParent(target, pKind, pFrame, db, isPreview)
+                end
+            end
+        end
+    end
+
+    local function ApplyArrowsToParent(target, leftArrow, rightArrow, entry, db, map, isPreview)
+        if not (leftArrow and rightArrow) then return false end
+        local lFrame, lRel, lx, ly = ResolveAnchorTarget(target, entry.parent, "LEFT", db, map, isPreview)
+        local rFrame, rRel, rx, ry = ResolveAnchorTarget(target, entry.parent, "RIGHT", db, map, isPreview)
+        if not (lFrame and rFrame) then return false end
+        local spacing = E.ArrowSpacing(db)
+        local ax = isPreview and entry.x or PP.Scale(entry.x)
+        local ay = isPreview and entry.y or PP.Scale(entry.y)
+        local sp = PP.Scale(8 + spacing)
+        leftArrow:ClearAllPoints()
+        leftArrow:SetPoint("RIGHT", lFrame, lRel, lx - sp + ax, ly + ay)
+        rightArrow:ClearAllPoints()
+        rightArrow:SetPoint("LEFT", rFrame, rRel, rx + sp + ax, ry + ay)
+        return true
+    end
+
+    local function ApplyPreviewClassPower(pv, anchorFrame, anchorRelPt, ex, ey, entry)
+        local bar, pips, energy = pv._cpBar, pv._cpPips, pv._cpEnergy
+        local x, y = ex + entry.x, ey + entry.y
+        if bar and bar:IsShown() then
+            PlacePoint(bar, entry.point, anchorFrame, anchorRelPt, x, y)
+            return
+        end
+        local first = pips and pips[1]
+        if not (first and first:IsShown()) then return end
+        local left, bottom = first:GetLeft(), first:GetBottom()
+        if not (left and bottom) then return end
+        local right = first:GetRight()
+        for i = 2, #pips do
+            if pips[i]:IsShown() then right = pips[i]:GetRight() or right end
+        end
+        local width, height = right - left, first:GetHeight()
+        x = x - (POINT_U[entry.point] + 0.5) * width
+        y = y - (POINT_V[entry.point] + 0.5) * height
+        -- Capture the other pip and energy offsets before moving the leading pip.
+        for i = 2, #pips do
+            local pip = pips[i]
+            if pip:IsShown() then
+                local px, py = pip:GetLeft(), pip:GetBottom()
+                if px and py then PlacePoint(pip, "BOTTOMLEFT", anchorFrame, anchorRelPt, x + px - left, y + py - bottom) end
+            end
+        end
+        if energy and energy:IsShown() then
+            local px, py = energy:GetLeft(), energy:GetBottom()
+            if px and py then PlacePoint(energy, "BOTTOMLEFT", anchorFrame, anchorRelPt, x + px - left, y + py - bottom) end
+        end
+        PlacePoint(first, "BOTTOMLEFT", anchorFrame, anchorRelPt, x, y)
+    end
+
+    local previewOrder, previewMap, previewParents, previewRootParents, PREVIEW_ROWS
+
+    function A.ApplyForPreview(pv, db)
+        if not (pv and db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return end
+        if type(db.elementAnchors) ~= "table" then return end
+        if not previewOrder then
+            previewOrder, previewMap, previewParents, previewRootParents = {}, {}, {}, {}
+            PREVIEW_ROWS = { debuffs = "_debuffs", buffs = "_buffs", cc = "_ccs" }
+        end
+        for k in pairs(previewMap) do previewMap[k] = nil end
+        for i = 1, #previewOrder do previewOrder[i] = nil end
+        for k in pairs(previewParents) do previewParents[k] = nil end
+        for i = 1, #previewRootParents do previewRootParents[i] = nil end
+        local count, rootCount = BuildOrder(db, previewOrder, previewMap, previewParents, previewRootParents)
+        if count == 0 then return end
+        EnsureHiddenRootParents(pv, db, previewRootParents, rootCount, true)
+        for i = 1, count do
+            local childKind = previewOrder[i]
+            local entry = previewMap[childKind]
+            if entry then
+                if PREVIEW_ROWS[childKind] then
+                    local anchorFrame, anchorRelPt, ex, ey = ResolveAnchorTarget(pv, entry.parent, entry.relPoint, db, previewMap, true)
+                    local icons = pv[PREVIEW_ROWS[childKind]]
+                    if anchorFrame and type(icons) == "table" and icons[1] and icons[1]:IsShown() then
+                        local first = icons[1]
+                        local fallbackSz = E.IndependentElementSize(childKind == "cc" and "ccs" or childKind, db)
+                        local w = (first.GetWidth and SafeNumber(first:GetWidth())) or fallbackSz
+                        local h = (first.GetHeight and SafeNumber(first:GetHeight())) or fallbackSz
+                        local gapKey = childKind == "cc" and "ccSpacing" or (childKind == "buffs" and "buffSpacing" or "debuffSpacing")
+                        local gap = Value(db, gapKey, 4)
+                        local growth = E.ElementGrowth(db, childKind)
+                        first:ClearAllPoints()
+                        first:SetPoint(entry.point, anchorFrame, anchorRelPt, ex + entry.x, ey + entry.y)
+                        for idx = 2, #icons do
+                            local ic = icons[idx]
+                            if ic and ic:IsShown() then
+                                local step = idx - 1
+                                ic:ClearAllPoints()
+                                if growth == "up" then
+                                    ic:SetPoint("BOTTOMLEFT", first, "BOTTOMLEFT", 0, step * (h + gap))
+                                elseif growth == "left" then
+                                    ic:SetPoint("BOTTOMRIGHT", first, "BOTTOMRIGHT", -step * (w + gap), 0)
+                                else
+                                    ic:SetPoint("BOTTOMLEFT", first, "BOTTOMLEFT", step * (w + gap), 0)
+                                end
+                            end
+                        end
+                    end
+                elseif childKind == "arrows" and pv._arrows then
+                    ApplyArrowsToParent(pv, pv._arrows.left, pv._arrows.right, entry, db, previewMap, true)
+                elseif childKind == "classPower" then
+                    local anchorFrame, anchorRelPt, ex, ey = ResolveAnchorTarget(pv, entry.parent, entry.relPoint, db, previewMap, true)
+                    if anchorFrame then
+                        ApplyPreviewClassPower(pv, anchorFrame, anchorRelPt, ex, ey, entry)
+                    end
+                else
+                    local childFrame = A.ResolvePreviewRegion(pv, childKind)
+                    local anchorFrame, anchorRelPt, ex, ey = ResolveAnchorTarget(pv, entry.parent, entry.relPoint, db, previewMap, true)
+                    if childFrame and anchorFrame and anchorFrame ~= childFrame then
+                        local isHiddenParent = childFrame.IsShown and not childFrame:IsShown() and previewParents[childKind] == true
+                        if not childFrame.IsShown or childFrame:IsShown() or isHiddenParent then
+                            if isHiddenParent then
+                                SyncHiddenParentSize(pv, childKind, childFrame, db, true)
+                            end
+                            PlacePoint(childFrame, entry.point, anchorFrame, anchorRelPt, ex + entry.x, ey + entry.y)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
 local function CopyColor(c)
     if type(c) ~= "table" then return nil end
     if c.a ~= nil then return { r = c.r, g = c.g, b = c.b, a = c.a } end
@@ -842,6 +1007,45 @@ function E.Preview(pv, db)
         end
     end
     E.Anchors.ApplyForPreview(pv, db)
+end
+
+-- How far below the preview's top its lowest shown element reaches, in the
+-- preview's own units; nil while Slot Based or with nothing to measure. The
+-- slot layout sizes the plate before E.Preview moves the elements, so the
+-- caller grows the plate to fit what now hangs lower. Only the plate's own
+-- elements count: a frame sized to the whole preview would grow it on every
+-- repaint.
+local DEPTH_FIELDS = { "_health", "_hpText", "_hpNumber", "_nameFS", "_fvLevelBox",
+    "_cast", "_castIconFrame", "_castNameFS", "_castTimerFS", "_castTargetFS",
+    "_raidFrame", "_classIcon", "_questIcon", "_questTextFrame", "_factionIcon",
+    "_cpBar", "_cpEnergy", "_kickFrame" }
+local DEPTH_LISTS = { "_debuffs", "_buffs", "_ccs", "_cpPips" }
+local depthTop, depthScale, depthMax
+local function MeasureDepth(r)
+    if not (r and r.IsVisible and r:IsVisible()) then return end
+    local bottom = r:GetBottom()
+    if not bottom then return end
+    local s = r.GetEffectiveScale and r:GetEffectiveScale() or depthScale
+    local d = depthTop - bottom * s / depthScale
+    if not depthMax or d > depthMax then depthMax = d end
+end
+function E.PreviewDepth(pv, db)
+    if not (pv and db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return nil end
+    local top = pv:GetTop()
+    if not top then return nil end
+    depthTop, depthScale, depthMax = top, pv:GetEffectiveScale(), nil
+    for i = 1, #DEPTH_FIELDS do MeasureDepth(pv[DEPTH_FIELDS[i]]) end
+    for i = 1, #DEPTH_LISTS do
+        local list = pv[DEPTH_LISTS[i]]
+        if type(list) == "table" then
+            for j = 1, #list do MeasureDepth(list[j]) end
+        end
+    end
+    if pv._arrows then MeasureDepth(pv._arrows.left); MeasureDepth(pv._arrows.right) end
+    if type(pv._customFS) == "table" then
+        for _, fs in pairs(pv._customFS) do MeasureDepth(fs) end
+    end
+    return depthMax
 end
 
 function E.WriteStrataOverride(db, kind, value)

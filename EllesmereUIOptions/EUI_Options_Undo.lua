@@ -96,8 +96,10 @@ local function SessionActive()
     return so and so() or false
 end
 
+-- An options editor window with its own history (the Nameplate Element Editor) is open:
+-- the panel's Undo and Redo stand down until it closes.
 local function EditorActive()
-    return EllesmereUI._npPositionEditorActive == true
+    return EllesmereUI._optionsEditorOpen == true
 end
 
 local function Recording()
@@ -1141,6 +1143,8 @@ end
 --- and global Undo step registration succeed or fail together.
 --- Returns: ok, status ("committed"|"noop"|"not_recording"|"write_error"|
 ---   "blocked"|"registration_failed"), stepOrErr
+--- opts: keep, validateSide(side, root) (false refuses that side's undo or redo),
+---   softRefresh (as _UndoDoBegin's).
 function EllesmereUI._UndoCommitTransaction(frame, label, tag, deep, after, writeFn, opts)
     if type(writeFn) ~= "function" then return false, "write_error", "missing writeFn" end
     local u = EllesmereUI._UndoDoBegin(frame, label, tag, deep, after, opts and opts.keep)
@@ -1151,8 +1155,6 @@ function EllesmereUI._UndoCommitTransaction(frame, label, tag, deep, after, writ
     if opts then
         u.validateSide = opts.validateSide
         u.softRefresh = opts.softRefresh
-        u.onApplyError = opts.onApplyError
-        u.rollbackOnError = opts.rollbackOnError
     end
     local root, snap, map = u.root, u.snap, u.map
     local prevLen = #list
@@ -1727,27 +1729,11 @@ local function Apply(e, side)
             if not Eq(e.root, target) then Settle(e.root, target, lit and e.fmt[lit]) end
         end
     elseif target then
-        if e.strictTx and not ok and e.rollbackOnError then
-            local opposite = side == "old" and "new" or "old"
-            WriteSide(e.diff, opposite)
-        else
-            SyncTo(e.root, target)
-        end
+        SyncTo(e.root, target)
     end
     applying = false
     EllesmereUI._settingsChanged = true
-    if not ok then
-        if e.strictTx then
-            EllesmereUI._npPendingRepaint = true
-            EllesmereUI._npLastRepaintError = err
-            if e.onApplyError then pcall(e.onApplyError, side, err, e.root) end
-        end
-        geterrorhandler()(err)
-        if e.strictTx and e.rollbackOnError then return false end
-    elseif e.strictTx then
-        EllesmereUI._npPendingRepaint = nil
-        EllesmereUI._npLastRepaintError = nil
-    end
+    if not ok then geterrorhandler()(err) end
     -- A deep step's setter may skip its own rebuild for a value it already
     -- holds: rebuild the page instead of only re-reading it.
     -- softRefresh: the step's own set redraws what it wrote (a module popup
@@ -1880,8 +1866,9 @@ function EllesmereUI.UndoLast()
         if e.strictTx and not (onPage and (viewOk or not e.get) and Current(e)) then
             BackToStart()
             UpdateButton()
+            -- The steps before it stay: the next click undoes them.
             ShowCard(EllesmereUI.Lf("%1$s was changed elsewhere since", RowName(e)),
-                EllesmereUI.L("Nothing left to undo"), false)
+                not list[1] and EllesmereUI.L("Nothing left to undo") or nil, false)
             return
         end
         if onPage and (viewOk or not e.get) and Current(e) then

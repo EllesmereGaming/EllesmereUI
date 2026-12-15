@@ -33,16 +33,27 @@ local GLOW_TEX = "Interface\\AddOns\\EllesmereUINameplates\\Media\\background.pn
 local GLOW_MARGIN = 0.48
 local GLOW_CORNER = 12
 local GLOW_EXTEND = 6
+-- Every copy of the glow layout builds from these (the friendly plates, the preview)
+ns.NP_GLOW_CORNER, ns.NP_GLOW_EXTEND = GLOW_CORNER, GLOW_EXTEND
 -- Glow pieces for a bar of height h: corners at most half the glow's height, or the
 -- side and center pieces go negative and draw a line past the bar (every glow copy).
-function ns.NP_FitGlow(g, h)
-    local c = math.min(GLOW_CORNER, (h + 2 * GLOW_EXTEND) / 2)
+-- corner / extend: the copy's own snapped sizes where it draws them snapped (the preview).
+function ns.NP_FitGlow(g, h, corner, extend)
+    local c = math.min(corner or GLOW_CORNER, (h + 2 * (extend or GLOW_EXTEND)) / 2)
     if g._glowC == c then return end
     g._glowC = c
     g.glowTL:SetSize(c, c); g.glowTR:SetSize(c, c)
     g.glowBL:SetSize(c, c); g.glowBR:SetSize(c, c)
     g.glowTop:SetHeight(c); g.glowBottom:SetHeight(c)
     g.glowLeft:SetWidth(c); g.glowRight:SetWidth(c)
+end
+
+-- A height setting changed: refit the glows this plate has built (one shown now keeps
+-- its fit until its next show otherwise).
+function ns.NP_FitPlateGlows(plate, h)
+    if plate.glowTL then ns.NP_FitGlow(plate, h) end
+    if plate.lowHpGlowFrame then ns.NP_FitGlow(plate.lowHpGlowFrame, h) end
+    if plate.naGlowFrame then ns.NP_FitGlow(plate.naGlowFrame, h) end
 end
 
 local function EnsureGlow(plate)

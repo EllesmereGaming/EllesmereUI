@@ -289,11 +289,11 @@ end
 
 ### `EllesmereUI.RegisterQuestTrackerRow(id, fn [, width])` -> `boolean`
 
-WoW Forever only. Adds your own icons or buttons to the quest rows of EUI's
-Custom Quest Tracker, the way addons decorate Blizzard's tracker. The custom
-tracker draws its own rows, so hooks on Blizzard's tracker never reach it;
-register here as well. Only quest rows take a hook: the tracker's other rows
-(a recipe) do not.
+Adds your own icons or buttons to the quest rows of EUI's Custom Quest
+Tracker, on retail and WoW Forever, the way addons decorate Blizzard's
+tracker. The custom tracker draws its own rows, so hooks on Blizzard's tracker
+never reach it; register here as well. Only quest rows take a hook: the
+tracker's other rows (a recipe, a world quest, an achievement) do not.
 
 - `id`: your addon's folder name. One registration per id.
 - `fn(slot, questID, title)`: runs for every quest title row each time the
@@ -319,11 +319,11 @@ error in `fn` goes to the error handler and does not stop the tracker. Keep
 The tracker redraws on quest log, watch and settings changes. When your own
 state changes, call `EllesmereUI.RefreshQuestTrackerRows()` to redraw it.
 
-Both functions exist only on WoW Forever with the Quest Tracker module
-loaded, so test for them first. Your addon can load before that module:
-register at `PLAYER_LOGIN`, or list `EllesmereUIQuestTracker` in your TOC's
-`## OptionalDeps`. Your callback only runs while the user has the Custom
-Quest Tracker on; Blizzard's tracker is used otherwise.
+Both functions exist only with the Quest Tracker module loaded (on retail
+from EllesmereUI 10.1.4), so test for them first. Your addon can load before
+that module: register at `PLAYER_LOGIN`, or list `EllesmereUIQuestTracker` in
+your TOC's `## OptionalDeps`. Your callback only runs while the user has the
+Custom Quest Tracker on; Blizzard's tracker is used otherwise.
 
 ```lua
 if EllesmereUI and EllesmereUI.RegisterQuestTrackerRow then
