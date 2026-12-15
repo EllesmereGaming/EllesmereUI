@@ -743,7 +743,7 @@ local function CreateSidebar()
     titleArrow._icon:SetRotation(math.pi)
     titleArrow:Hide()
 
-    -- With Anchor to Nearest Corner a window parked on the right keeps its right
+    -- With Anchor to Corner a window parked on the right keeps its right
     -- edge by its anchor. Without it, a window right of the screen's middle is
     -- moved to keep that edge and pinned there by its top-left corner.
     local function ToggleSidebar()

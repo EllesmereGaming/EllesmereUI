@@ -566,7 +566,8 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIDataBars", {
 
 -- Bags is the one auto-synced module: without this the bank position mirrors across profiles.
 EllesmereUI.RegisterSyncExclusions("EllesmereUIBags", {
-    "bankPosition",  -- bank window drag position
+    "bankPosition",     -- bank window drag position
+    "bankCornerPoint",  -- the corner named for that position (Bank Corner)
 })
 
 -------------------------------------------------------------------------------

@@ -258,7 +258,7 @@ local function GripStop(grip)
         grip._drag = nil
         grip:GetParent()._resizing = nil
         grip._cfg.finish()
-        -- Back to its nearest corner; without Anchor to Nearest Corner the pin
+        -- Back to its corner; without Anchor to Corner the pin
         -- saved as the drag began stands
         if ns.WindowCornerOn() then ns.SaveWindowCorner(grip:GetParent(), grip._cfg.posKey) end
     end
@@ -292,7 +292,7 @@ local function GripOnMouseDown(grip, button)
     local left, top, right, bottom = frame:GetLeft(), frame:GetTop(), frame:GetRight(), frame:GetBottom()
     if not left then return end
     -- Pin the top-left corner so only the right and bottom edges move. The pin
-    -- is the saved spot, unless Anchor to Nearest Corner takes the window back
+    -- is the saved spot, unless Anchor to Corner takes the window back
     -- to its corner on release (GripStop)
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)

@@ -508,18 +508,35 @@ initFrame:SetScript("OnEvent", function(self)
             end
 
             do
-                -- Inline cog on Window Scale: Anchor to Nearest Corner, for the bag
-                -- and bank windows in every display (on unless turned off).
+                -- Inline cog on Window Scale: Anchor to Corner, for the bag and bank
+                -- windows in every display (on unless turned off), and the corner
+                -- each window holds (unset = its nearest).
+                local function CornerRow(label, key)
+                    return { type="dropdown", label=label, ddWidth=150,
+                      tooltip="The corner this window grows and shrinks toward. Nearest picks the screen corner closest to it.",
+                      values={ nearest="Nearest", TOPLEFT="Top Left", TOPRIGHT="Top Right",
+                               BOTTOMLEFT="Bottom Left", BOTTOMRIGHT="Bottom Right" },
+                      order={ "nearest", "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" },
+                      disabled=function() return db.profile.bagAnchorCorner == false end,
+                      disabledTooltip="Anchor to Corner",
+                      get=function() return db.profile[key] or "nearest" end,
+                      set=function(v)
+                          db.profile[key] = v ~= "nearest" and v or nil
+                          BagsNS.WindowCornerChanged()
+                      end }
+                end
                 EllesmereUI.BuildInlineCog(slotRgn["Window Scale"], {
                     title = "Window Options",
                     rows = {
-                        { type="toggle", label="Anchor to Nearest Corner",
-                          tooltip="Windows grow and shrink toward their nearest screen corner.",
+                        { type="toggle", label="Anchor to Corner",
+                          tooltip="Windows grow and shrink toward a screen corner: their nearest, or the one set below.",
                           get=function() return db.profile.bagAnchorCorner ~= false end,
                           set=function(v)
                               db.profile.bagAnchorCorner = v and true or false
                               BagsNS.WindowCornerChanged()
                           end },
+                        CornerRow("Bags Corner", "bagCornerPoint"),
+                        CornerRow("Bank Corner", "bankCornerPoint"),
                     },
                 })
             end
