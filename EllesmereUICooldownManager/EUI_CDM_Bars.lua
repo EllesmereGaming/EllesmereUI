@@ -1641,6 +1641,16 @@ function ns.QueueShiftLayout(bk)
             elseif grow == "DOWN" then fixedEdge = frame:GetTop() end
         end
         LayoutCDMBar(bk)
+        -- The icon that joined or left the layout changes who may take the
+        -- mouse (see ApplyCDMTooltipState). Mouse calls on the viewer's frames
+        -- are blocked in combat, so a combat flip is applied when it ends.
+        if ns.ApplyCDMTooltipState then
+            if InCombatLockdown() then
+                ns.CombatQueue.Defer("CDMShiftTooltip_" .. bk, function() ns.ApplyCDMTooltipState(bk) end)
+            else
+                ns.ApplyCDMTooltipState(bk)
+            end
+        end
         if fixedEdge then
             local newEdge
             if grow == "LEFT" then newEdge = frame:GetRight()
@@ -1727,8 +1737,12 @@ local function ApplyCDMTooltipState(barKey)
                     -- here would only take mouseover away from whatever the bar
                     -- sits over.
                     local sfc = _ecmeFC[ic]
+                    -- A shift-hidden icon is dropped from the layout but keeps its
+                    -- last point at alpha 0, which is now the slot of the icon that
+                    -- closed the gap: left mouse-enabled it would show its own
+                    -- tooltip over the neighbour's.
                     ic:EnableMouseMotion(wantHover and not ic._isEmptySlotFrame
-                        and not (sfc and sfc._missingActiveHidden)
+                        and not (sfc and (sfc._missingActiveHidden or sfc._cdStateShiftHidden))
                         and not IsPlaceholderRenderHidden(ic, bd))
                 end
             end
