@@ -2831,6 +2831,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                 if EllesmereUI._prebuilding or (auraBorderTex ~= "solid" and auraBorderTex ~= "") then
                     EllesmereUI.BuildInlineCog(borderRow._leftRegion, { title="Border Options",
                         disabled=function() return EllesmereUI.BlizzStyle.Get("unitframes") end,
+                        disabledTooltip=EllesmereUI.BlizzStyle.Label("unitframes"), requireState="disabled",
                         rows={
                         { type="slider",label="Shift X",min=-10,max=10,step=1,
                           get=function() local v=B.auraBorderTextureShiftX;if v~=nil then return v end;local _,_,x=EllesmereUI.GetBorderDefaults("unitframes",B.auraBorderTexture or "solid",B.auraBorderSize or 1);return x end,
