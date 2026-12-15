@@ -662,7 +662,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Sender and message get a FontString each: in chat lockdown they
             -- are secret values, which SetText takes but nothing may join.
             local ALERT_W, ALERT_H = 400, 100
-            local alertFrame, alertTitle, alertName, alertMsg, alertAnim
+            local alertFrame, alertTitle, alertName, alertMsg, alertAnim, alertFade
 
             local function ApplyAlertPosition()
                 if not alertFrame then return end
@@ -700,11 +700,11 @@ initFrame:SetScript("OnEvent", function(self)
                 alertMsg:SetWordWrap(true)
                 if alertMsg.SetMaxLines then alertMsg:SetMaxLines(2) end
                 alertAnim = alertFrame:CreateAnimationGroup()
-                local fade = alertAnim:CreateAnimation("Alpha")
-                fade:SetFromAlpha(1)
-                fade:SetToAlpha(0)
-                fade:SetStartDelay(5)
-                fade:SetDuration(1)
+                alertFade = alertAnim:CreateAnimation("Alpha")
+                alertFade:SetFromAlpha(1)
+                alertFade:SetToAlpha(0)
+                alertFade:SetStartDelay(5)
+                alertFade:SetDuration(1)
                 alertAnim:SetScript("OnFinished", function() alertFrame:Hide() end)
                 ApplyAlertPosition()
                 return alertFrame
@@ -752,6 +752,9 @@ initFrame:SetScript("OnEvent", function(self)
                     alertMsg:SetTextColor(r + (1 - r) * 0.4, g + (1 - g) * 0.4, b + (1 - b) * 0.4)
                     alertMsg:SetText(text)
                 end
+                -- Seconds on screen before the 1s fade (cfg.whisperAlertDuration, 5).
+                local hold = cfg and tonumber(cfg.whisperAlertDuration) or 5
+                alertFade:SetStartDelay(hold > 0 and hold or 5)
                 alertAnim:Stop()
                 alertFrame:SetAlpha(1)
                 alertFrame:Show()
