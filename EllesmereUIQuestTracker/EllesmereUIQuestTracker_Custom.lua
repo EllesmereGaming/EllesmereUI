@@ -1104,6 +1104,47 @@ local function AddRecipeList(list, isRecraft, y, width, titleX, objX)
     return y
 end
 
+-- Frames other addons attach to Blizzard's (muted) Professions header: moved
+-- onto a holder at the right end of ours. Secure frames stay put.
+do
+    local dock, seen, drawn
+    function EQT.DockHeaderExtras(l)
+        local bh = _G.ProfessionsRecipeTracker and _G.ProfessionsRecipeTracker.Header
+        local n = bh and bh:GetNumChildren() or 0
+        if n ~= seen then
+            seen = n
+            if n > 1 then
+                if not dock then
+                    dock = CreateFrame("Frame", nil, child)
+                    dock:SetSize(1, 1)
+                    dock:SetFrameLevel(child:GetFrameLevel() + 10)
+                end
+                for _, f in ipairs({ bh:GetChildren() }) do
+                    if f ~= bh.MinimizeButton and not f:IsProtected() then
+                        f:SetParent(dock)
+                        f:SetFrameLevel(dock:GetFrameLevel() + 1)
+                    end
+                end
+                seen = bh:GetNumChildren()
+                -- The chain is laid again from the holder's own frames: one taken back is gone from it.
+                local kids = { dock:GetChildren() }
+                for _, f in ipairs(kids) do f:ClearAllPoints() end
+                for i, f in ipairs(kids) do
+                    if i == 1 then f:SetPoint("RIGHT", dock, "RIGHT") else f:SetPoint("RIGHT", kids[i - 1], "LEFT", -4, 0) end
+                end
+            end
+        end
+        drawn = true
+        if not dock then return end
+        dock:ClearAllPoints()
+        dock:SetPoint("RIGHT", l, "RIGHT", 0, 0)
+        dock:Show()
+    end
+    -- Render's start and end: the holder hides only when the header was not drawn.
+    function EQT.HeaderDockBegin() drawn = false end
+    function EQT.HeaderDockEnd() if dock and not drawn then dock:Hide() end end
+end
+
 -- The Professions section, after the quests. Its bag and currency events
 -- (reagent counts) are registered only while a recipe is tracked.
 local function AddRecipes(y, width, titleX, objX, collapsed, zr, zg, zb)
@@ -1127,6 +1168,7 @@ local function AddRecipes(y, width, titleX, objX, collapsed, zr, zg, zb)
         l.text:SetTextColor(zr, zg, zb, 1)
         l.sign:SetText(shut and "+" or "-")
         l.sign:SetTextColor(zr, zg, zb, 1)
+        EQT.DockHeaderExtras(l)
         -- The first recipe keeps Quest Spacing above it, as a zone's first quest does.
         y = y + h + 3 + (shut and 0 or (Cfg("customQuestSpacing") or 4))
         if not shut then
@@ -1795,6 +1837,7 @@ local function Render()
     local collapsed = CharDB().ctCollapsed
     local width = (Cfg("customWidth") or DEF_WIDTH) - PAD * 2 - BAR_GAP
     child:SetWidth(width)
+    EQT.HeaderDockBegin()
     used = 0
     headLine = nil
     local y = 0
@@ -1953,6 +1996,7 @@ local function Render()
         UpdateVisibility()
     end
     SyncQuestCard()
+    EQT.HeaderDockEnd()
 end
 
 -- A fold's end. A fold of the tracker (host) glided to the state its render
