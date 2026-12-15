@@ -1764,7 +1764,7 @@ local function ElementSize(unit, base, s)
     end
     -- Cropped Icons: (1 - 2 x Adjust Crop) of the width tall, in whole
     -- physical pixels (unset = 10%, the 80% tall icon).
-    local cropped = Pick(isBuff, s.buffCropIcons, s.debuffCropIcons)
+    llocal cropped = (not simpleOn) and Pick(isBuff, s.buffCropIcons, s.debuffCropIcons)
     local h = size
     if cropped then
         h = math.floor(size / m * EllesmereUI.CropFactor(Pick(isBuff, s.buffCropPercent, s.debuffCropPercent)) + 0.5) * m
