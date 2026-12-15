@@ -159,37 +159,57 @@ local function NoItemInData(id)
 end
 
 -- Effective skill, cached until the profession or the list changes.
-local skillNow
+local skillNow, skillBase
 local function CurrentSkill()
     if skillNow == nil then
         local info = Professions.GetProfessionInfo()
         local s = info and info.skillLevel
-        skillNow = (s and s > 0) and (s + (info.skillModifier or 0)) or false
+        skillBase = (s and s > 0) and s or nil
+        skillNow = skillBase and (s + (info.skillModifier or 0)) or false
     end
-    return skillNow or nil
+    return skillNow or nil, skillBase
 end
 
--- pct, yellow, grey, skill for a recipe that skills up by breakpoints.
--- Quality and crafting-stat recipes (Dragonflight on) skill up another way.
--- nil where the game says the recipe gives no point (a grey one, any recipe
--- at a rank cap).
+-- pct, yellow, grey, skill, points for a recipe that can still give a skill
+-- point. The game's own difficulty settles orange (always) and grey (never);
+-- the breakpoints place a yellow or green recipe between the two. A skill
+-- bonus counts against the breakpoints on some recipes and not on others, so
+-- the skill that puts the recipe where the game has it is the one used, and no
+-- chance shows for a yellow or green recipe that neither puts there.
+local function Fits(d, skill, yellow, grey)
+    if d == 0 then return skill < yellow end
+    if d == 3 then return skill >= grey end
+    if d == 1 or d == 2 then return skill >= yellow and skill < grey end
+    return true
+end
+
 local function Chance(recipeInfo)
     if not (recipeInfo and recipeInfo.learned and recipeInfo.canSkillUp) then return end
-    if recipeInfo.supportsQualities or recipeInfo.supportsCraftingStats then return end
     if not Professions.InLocalCraftingMode() then return end
     local yellow, grey = SkillUps(recipeInfo.skillLineAbilityID)
     if not grey or grey <= yellow then return end
-    local skill = CurrentSkill()
+    local skill, base = CurrentSkill()
     if not skill then return end
+    local d = recipeInfo.relativeDifficulty
+    if not Fits(d, skill, yellow, grey) then
+        if Fits(d, base, yellow, grey) then
+            skill = base
+        elseif d == 1 or d == 2 then
+            return
+        end
+    end
     local pct
-    if skill >= grey then
+    if d == 0 then
+        pct = 100
+    elseif d == 3 or skill >= grey then
         pct = 0
     elseif skill < yellow then
         pct = 100
     else
         pct = floor((grey - skill) / (grey - yellow) * 100 + 0.5)
     end
-    return pct, yellow, grey, skill
+    local points = recipeInfo.numSkillUps
+    return pct, yellow, grey, skill, (type(points) == "number" and points > 1) and points or nil
 end
 
 -------------------------------------------------------------------------------
@@ -299,6 +319,8 @@ local function TitleSpan(f)
     end
     Edge(f.CloseButton)
     Edge(f.MaximizeMinimize)
+    -- Blizzard's help button stands in the title row on some professions.
+    Edge(f.CraftingPage and f.CraftingPage.TutorialButton)
     local own = OwnChildren(f)
     local kids = { f:GetChildren() }
     for i = 1, #kids do
@@ -494,7 +516,7 @@ end
 local RIGHT_W = 50     -- dot and chance at the row's right end
 local RIGHT_DOT = 16   -- the dot alone
 -- Whether the list on show has a skill-up chance on any recipe. Where it has
--- none (retail's quality recipes, a linked profession) the rows keep no empty
+-- none (a capped profession, a linked one) the rows keep no empty
 -- column for it: the dot sits at the row's end.
 local pctColumn = true
 
@@ -507,7 +529,6 @@ local function ListHasChance(list)
         local info = data and data.recipeInfo
         -- The cheap tests first: the highest-rank lookup allocates.
         if info and info.learned and info.canSkillUp
-            and not (info.supportsQualities or info.supportsCraftingStats)
             and Chance(Professions.GetHighestLearnedRecipe(info) or info) then
             found = true
         end
@@ -857,10 +878,14 @@ local function EnsurePanel(form)
     return panel
 end
 
-local function SkillText(s, pct, yellow, grey, skill)
+local function SkillText(s, pct, yellow, grey, skill, points)
     local green = floor((yellow + grey) / 2)
     s.you:SetText(EllesmereUI.Lf("You: %d", skill))
-    s.chance:SetText(EllesmereUI.Lf("%d%% chance", pct))
+    if points then
+        s.chance:SetText(EllesmereUI.Lf("%1$d%% chance, %2$d points", pct, points))
+    else
+        s.chance:SetText(EllesmereUI.Lf("%d%% chance", pct))
+    end
     local c = pct >= 100 and SEG[1] or pct > 0 and (skill < green and SEG[2] or SEG[3]) or SEG[4]
     s.chance:SetTextColor(c[1], c[2], c[3], 1)
     return c
@@ -1015,13 +1040,14 @@ local function ShowPanel(form, recipeInfo)
     fitForm, fitWanted = form, false
     p:Hide()
     st:Hide()
-    local pct, yellow, grey = Chance(recipeInfo)
+    local pct, yellow, grey, used, points = Chance(recipeInfo)
     if not pct then return end
     if not w or w <= 0 then
         shownRecipe = nil
         return
     end
-    local c = SkillText(p.skill, pct, yellow, grey, skill)
+    skill = used
+    local c = SkillText(p.skill, pct, yellow, grey, skill, points)
     st.skill:SetText(p.skill.chance:GetText())
     st.skill:SetTextColor(c[1], c[2], c[3], 1)
     DrawSkill(p.skill, w - 24, yellow, grey, skill)
