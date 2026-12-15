@@ -31,6 +31,7 @@ Blocks\ItemLevel.lua
 Blocks\GreatVault.lua
 Blocks\MythicSummary.lua
 Blocks\TimePlayed.lua
+Blocks\LootMethod.lua
 Blocks\Audio.lua
 Blocks\LDB.lua
 Blocks\Spacer.lua

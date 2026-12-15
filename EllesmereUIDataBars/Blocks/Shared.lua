@@ -232,6 +232,7 @@ K.lastAvgIlvl = nil
 local ICON_DEFAULTS = {
     gold        = { 0.886, 0.675, 0.478 },  -- E2AC7A
     bags        = { 0.886, 0.675, 0.478 },  -- E2AC7A, same bag art as gold
+    lootmethod  = { 0.886, 0.675, 0.478 },  -- E2AC7A, same bag art as gold
     travel      = { 0.596, 0.804, 0.961 },  -- 98CDF5
     currency    = { 0.886, 0.675, 0.478 },  -- E2AC7A
     greatvault  = { 0.569, 0.502, 1 },  -- 9180FF
@@ -257,6 +258,7 @@ local ICON_ART = {
     audio      = { custom = MEDIA .. "audio.png",           wow = "Interface\\Common\\VoiceChat-Speaker" },
     bags       = { custom = MM .. "menu-bags.png",          wow = "Interface\\Buttons\\Button-Backpack-Up" },
     gold       = { custom = MM .. "menu-bags.png",          wow = "Interface\\MoneyFrame\\UI-GoldIcon" },
+    lootmethod = { custom = MM .. "menu-bags.png",          wow = "Interface\\GroupFrame\\UI-Group-MasterLooter" },
     ilvl       = { custom = MM .. "menu-character.png",     wow = "Interface\\Icons\\INV_Chest_Chain" },
     location   = { custom = MM .. "menu-map.png",           wow = "Interface\\Icons\\INV_Misc_Map09" },
     coords     = { custom = MEDIA .. "coordinates.png",     wow = "Interface\\Icons\\INV_Misc_Spyglass_02" },
