@@ -196,9 +196,14 @@ local function Chance(recipeInfo)
     end
     local skill, base = CurrentSkill()
     if not skill then return end
+    -- Retail reads its breakpoints against the plain skill (seen in game: a
+    -- recipe orange at 76 with a +40 bonus has its yellow at 80), so that one
+    -- is tried first there.
+    local other = base
+    if not EllesmereUI.IS_FOREVER then skill, other = base, skill end
     if not Fits(d, skill, yellow, grey) then
-        if Fits(d, base, yellow, grey) then
-            skill = base
+        if Fits(d, other, yellow, grey) then
+            skill = other
         elseif d == 1 or d == 2 then
             return
         end
