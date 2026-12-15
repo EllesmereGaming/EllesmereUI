@@ -1362,6 +1362,12 @@ function ns.UF_ApplyBlizzPortrait(frame, G)
     if repaint and pt.ForceUpdate then pt:ForceUpdate() end
     -- Rested Indicator on the portrait: follows the stock portrait's show and level.
     if frame._restFollowPortrait then frame._restFollowPortrait() end
+    -- Player Frame Dragon: the portrait just got its stock size and was forced
+    -- on whatever the profile's Portrait Mode says, so the dragon is laid out
+    -- here too (the settings pass can run before this one).
+    if (frame._euiBaseUnit or frame._euiUnit) == "player" then
+        ns.UF_ApplyPortraitDragon(frame, "player")
+    end
 end
 
 -- Text zones: the left zone (the name by default) moves onto the stock name
