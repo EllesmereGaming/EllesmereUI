@@ -989,7 +989,7 @@ local function ContentBottom(form, from, to, off)
             -- Among regions only a font string has a text; an empty one draws nothing.
             if region and k.GetText then
                 local text = k:GetText()
-                if not text or (not issecretvalue(text) and text == "") then return end
+                if not text or (not IsSecret(text) and text == "") then return end
             end
             local _, _, kb, kt = Rect(k, es)
             if kb and kt > kb and (not ink or kb < ink) then ink = kb end
