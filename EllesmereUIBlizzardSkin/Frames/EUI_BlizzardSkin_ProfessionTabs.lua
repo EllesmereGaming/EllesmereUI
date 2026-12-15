@@ -830,6 +830,7 @@ local PANEL_PAD = 10  -- above and below what the panel holds
 local PANEL_X = 28    -- in from the form's sides
 local COMPACT_H = 52  -- the panel without its heading: one line and the bar
 local STRIP_H = 24
+local STRIP_MIN = 20  -- the strip at its tightest
 local PANEL_GAP = 12  -- least room kept under what the recipe shows
 -- The panel's bottom edge above the form's: well clear of the checkboxes at
 -- the form's bottom (Track Recipe on WoW Forever, best quality on retail).
@@ -970,6 +971,32 @@ local function ContentBottom(form, from, to, off)
         if frame and l <= fl and r >= fr and b <= base and ft and t >= ft then return end
         if not low or b < low then low = b end
     end
+    -- The crafting details box by what it draws: minimized, its frame runs on
+    -- well under the quality bar it shows.
+    local function TakeInk(frame)
+        if frame:IsForbidden() or not frame:IsVisible() then return end
+        local l, r, b, t = Rect(frame, es)
+        if not l or t <= edge or r <= left or l >= right then return end
+        local ink
+        local function Seen(k, region)
+            if k:IsForbidden() or not k:IsShown() then return end
+            if k.GetAlpha and k:GetAlpha() <= 0 then return end
+            -- Among regions only a font string has a text; an empty one draws nothing.
+            if region and k.GetText then
+                local text = k:GetText()
+                if not text or (not issecretvalue(text) and text == "") then return end
+            end
+            local _, _, kb, kt = Rect(k, es)
+            if kb and kt > kb and (not ink or kb < ink) then ink = kb end
+        end
+        local regions = { frame:GetRegions() }
+        for i = 1, #regions do Seen(regions[i], true) end
+        local kids = { frame:GetChildren() }
+        for i = 1, #kids do Seen(kids[i]) end
+        if ink and ink > b then b = ink end
+        if b >= t then return end
+        if not low or b < low then low = b end
+    end
     local function Texts(frame)
         local regions = { frame:GetRegions() }
         for i = 1, #regions do
@@ -1002,7 +1029,7 @@ local function ContentBottom(form, from, to, off)
     if form.reagentSlotPool and form.reagentSlotPool.EnumerateActive then
         for slot in form.reagentSlotPool:EnumerateActive() do Take(slot) end
     end
-    if form.Details then Take(form.Details) end
+    if form.Details then TakeInk(form.Details) end
     if form.AllocateBestQualityCheckbox then Take(form.AllocateBestQualityCheckbox) end
     Others(form)
     local page = form:GetParent()
@@ -1016,7 +1043,7 @@ end
 -- (retail's current recipes) leaves none there: the panel then goes under the
 -- crafting details box, at that box's width. Failing all of that the strip,
 -- and nothing where there is no room for that either.
-local SIDE_GAP, SIDE_Y = 4, 4
+local SIDE_GAP, SIDE_Y = 2, 4   -- the panel keeps twice the gap
 local fitForm, fitWanted
 local drawYellow, drawGrey, drawSkill
 
@@ -1039,10 +1066,10 @@ local function Place(form, compact, x, y, w)
     panel:Show()
 end
 
-local function PlaceStrip(form, x, y, w)
+local function PlaceStrip(form, x, y, w, h)
     strip:ClearAllPoints()
     strip:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", x, y)
-    strip:SetSize(w, STRIP_H)
+    strip:SetSize(w, h or STRIP_H)
     strip:Show()
 end
 
@@ -1067,12 +1094,12 @@ local function Fit()
         if l and fl and r - l >= 160 then
             local lowD, edgeD = ContentBottom(form, l, r, SIDE_Y)
             local roomD = lowD and (lowD - SIDE_GAP - edgeD) or 0
-            if roomD >= COMPACT_H then
-                Place(form, roomD < PANEL_H, l - fl, SIDE_Y, r - l)
+            if roomD - SIDE_GAP >= COMPACT_H then
+                Place(form, roomD - SIDE_GAP < PANEL_H, l - fl, SIDE_Y, r - l)
                 return
             end
-            if room < STRIP_H and roomD >= STRIP_H then
-                PlaceStrip(form, l - fl, SIDE_Y, r - l)
+            if room < STRIP_H and roomD >= STRIP_MIN then
+                PlaceStrip(form, l - fl, SIDE_Y, r - l, min(STRIP_H, floor(roomD)))
                 return
             end
         end
