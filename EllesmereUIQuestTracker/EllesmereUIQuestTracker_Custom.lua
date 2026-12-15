@@ -1195,14 +1195,150 @@ local function ItemButton(i)
     return b
 end
 
--- Shows a button for each wanted item whose title row is fully in view.
+-- Right-edge buttons: a quest's find-group button (Blizzard's rule), then its
+-- item button. One table: the main chunk is at Lua's 200-local cap.
+local EDGE = { pool = {}, can = {}, modules = { "QuestObjectiveTracker",
+    "CampaignQuestObjectiveTracker", "WorldQuestObjectiveTracker", "BonusObjectiveTracker" } }
+
+-- Cached as Blizzard caches it: fixed until the quest is done.
+function EDGE.Can(questID)
+    local can = EDGE.can[questID]
+    if can == nil then
+        can = C_LFGList.CanCreateQuestGroup(questID) and true or false
+        EDGE.can[questID] = can
+    end
+    return can
+end
+
+-- Blizzard's own find-group button in its muted tracker, under the module's own key.
+function EDGE.Blizzard(questID)
+    for _, name in ipairs(EDGE.modules) do
+        local m = _G[name]
+        local used, key = m and m.usedRightEdgeFrames, m and m.findGroupButtonSettings
+        local btn = used and key and used[tostring(key) .. questID]
+        if btn and btn:GetAttribute("questID") == questID then return btn end
+    end
+end
+
+-- The click goes to Blizzard's button, so the group finder opens untainted.
+function EDGE.Arm(b)
+    local target = EDGE.Blizzard(b.questID)
+    if target ~= b.target then
+        b.target = target
+        b:SetAttribute("clickbutton1", target)
+    end
+end
+
+function EDGE.Button(i)
+    local b = EDGE.pool[i]
+    if b then return b end
+    b = CreateFrame("Button", nil, itemLayer, "SecureActionButtonTemplate")
+    b:SetFrameLevel(itemLayer:GetFrameLevel() + 2)  -- above the quest overlay
+    b:RegisterForClicks("LeftButtonUp")
+    b:SetAttribute("type1", "click")
+    b:SetAttribute("useOnKeyDown", false)
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0, 0, 0, 1)
+    local fill = b:CreateTexture(nil, "BORDER")
+    fill:SetPoint("TOPLEFT", 1, -1)
+    fill:SetPoint("BOTTOMRIGHT", -1, 1)
+    fill:SetColorTexture(0.12, 0.12, 0.12, 1)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetPoint("CENTER")
+    b.icon:SetAtlas("socialqueuing-icon-eye")
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b.questItem = true  -- OnLineEnter shows no quest card over it
+    -- Blizzard pools its blocks: the target is read again at the click.
+    b:SetScript("PreClick", function(self) if not InCombatLockdown() then EDGE.Arm(self) end end)
+    b:SetScript("OnEnter", function(self)
+        UpdateHover()
+        EQT.HideQuestCard(true)
+        EllesmereUI.ShowWidgetTooltip(self, TOOLTIP_TRACKER_FIND_GROUP_BUTTON)
+    end)
+    b:SetScript("OnLeave", function() UpdateHover(); EllesmereUI.HideWidgetTooltip() end)
+    EDGE.pool[i] = b
+    return b
+end
+
+function EDGE.Push(questID, size, offset, group)
+    itemN = itemN + 1
+    local w = itemWant[itemN]
+    if not w then w = {}; itemWant[itemN] = w end
+    w.questID, w.size, w.offset, w.group = questID, size, offset, group
+    return w
+end
+
+-- Wants a quest's right-edge buttons: the first want's index (nil for none)
+-- and the room they take beside the title.
+function EDGE.Want(questID, complete, size)
+    local first, room = itemN + 1, 0
+    -- Only while Blizzard's muted tracker has its button: the click goes there.
+    if EDGE.Can(questID) then
+        EDGE.Hook()
+        local has = EDGE.Blizzard(questID) ~= nil
+        EDGE.drawn[questID] = has
+        if has then
+            EDGE.Push(questID, size, room, true)
+            room = room + size + 4
+        end
+    end
+    if Cfg("customItemButtons") then
+        local logIndex = C_QuestLog.GetLogIndexForQuestID(questID)
+        local link, tex, charges, showDone
+        if logIndex then link, tex, charges, showDone = GetQuestLogSpecialItemInfo(logIndex) end
+        local itemID = link and tonumber(link:match("item:(%d+)"))
+        if itemID and (not complete or showDone) then
+            local w = EDGE.Push(questID, size, room, false)
+            w.itemID, w.tex, w.charges = itemID, tex, charges
+            room = room + size + 4
+        end
+    end
+    if room == 0 then return nil, 0 end
+    return first, room + 4
+end
+
+-- True while a quest item button (not a find-group one) is wanted.
+function EDGE.AnyItem()
+    for i = 1, itemN do
+        if not itemWant[i].group then return true end
+    end
+    return false
+end
+
+-- Blizzard lays its tracker out a frame after the event (dirtiable): after each
+-- layout, a listed quest whose button came or went renders the list again.
+EDGE.drawn = {}  -- questID -> whether Blizzard's button was found at the last render
+function EDGE.Begin() wipe(EDGE.drawn) end
+
+function EDGE.Check()
+    for questID, had in pairs(EDGE.drawn) do
+        if (EDGE.Blizzard(questID) ~= nil) ~= had then Queue(); return end
+    end
+end
+
+-- Hooked once, the first time a listed quest can have a find-group button.
+function EDGE.Hook()
+    if EDGE.hooked then return end
+    EDGE.hooked = true
+    for _, name in ipairs(EDGE.modules) do
+        local m = _G[name]
+        if m and m.EndLayout then hooksecurefunc(m, "EndLayout", EDGE.Check) end
+    end
+end
+
+function EDGE.SetLine(first, l)
+    if first then for i = first, itemN do itemWant[i].line = l end end
+end
+
+-- Shows each wanted button whose title row is fully in view.
 function SyncItems()
-    if not itemLayer or (#items == 0 and itemN == 0) then return end
+    if not itemLayer or (#items == 0 and #EDGE.pool == 0 and itemN == 0) then return end
     if InCombatLockdown() then
         ns.CombatQueue.Defer("EQT_CustomItems", SyncItems)
         return
     end
-    local n = 0
+    local n, g = 0, 0
     local top, bottom = scroll:GetTop(), scroll:GetBottom()
     if frame:IsVisible() and top then
         for i = 1, itemN do
@@ -1210,28 +1346,40 @@ function SyncItems()
             local l = w.line
             local lt, lr = l:GetTop(), l:GetRight()
             if lt and lt <= top + 0.5 and lt - w.size >= bottom - 0.5 then
-                n = n + 1
-                local b = ItemButton(n)
+                local b
+                if w.group then
+                    g = g + 1
+                    b = EDGE.Button(g)
+                else
+                    n = n + 1
+                    b = ItemButton(n)
+                end
                 local s = l:GetEffectiveScale() / b:GetEffectiveScale()
-                local x, y, size = (lr + hookW + 4) * s, lt * s, w.size * s
+                local x, y, size = (lr + hookW + 4 + w.offset) * s, lt * s, w.size * s
                 if b.lastX ~= x or b.lastY ~= y or b.lastSize ~= size then
                     b.lastX, b.lastY, b.lastSize = x, y, size
                     b:SetSize(size, size)
                     b:ClearAllPoints()
                     b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
-                end
-                if b.itemID ~= w.itemID then
-                    b.itemID = w.itemID
-                    b:SetAttribute("item", "item:" .. w.itemID)
+                    if w.group then b.icon:SetSize(size * 0.55, size * 0.55) end
                 end
                 b.questID = w.questID
-                b.icon:SetTexture(w.tex)
-                b.count:SetText((w.charges and w.charges > 1) and w.charges or "")
-                UpdateItemCooldown(b)
+                if w.group then
+                    EDGE.Arm(b)
+                else
+                    if b.itemID ~= w.itemID then
+                        b.itemID = w.itemID
+                        b:SetAttribute("item", "item:" .. w.itemID)
+                    end
+                    b.icon:SetTexture(w.tex)
+                    b.count:SetText((w.charges and w.charges > 1) and w.charges or "")
+                    UpdateItemCooldown(b)
+                end
                 b:Show()
             end
         end
     end
+    for i = g + 1, #EDGE.pool do EDGE.pool[i]:Hide() end
     for i = n + 1, #items do items[i]:Hide() end
 end
 
@@ -1353,7 +1501,7 @@ end
 local function FoldHeight(h)
     -- held: a quest item button shows or is wanted (secure, placed by screen
     -- position): no glide starts, and one already gliding ends here.
-    local held = itemN > 0 or (items[1] and items[1]:IsShown())
+    local held = itemN > 0 or (items[1] and items[1]:IsShown()) or (EDGE.pool[1] and EDGE.pool[1]:IsShown())
     if not foldAsk and not held then return M.FoldTo(frame, h) end
     foldAsk = false
     local was = M.Folding(frame)
@@ -1403,7 +1551,7 @@ do
     -- Quest Item Buttons on, a button wanted or shown: no objective fold (the
     -- rows under a fold move, and the secure buttons cannot follow them).
     local function Held()
-        return Cfg("customItemButtons") or itemN > 0 or (items[1] and items[1]:IsShown()) and true or false
+        return Cfg("customItemButtons") or itemN > 0 or (items[1] and items[1]:IsShown()) or (EDGE.pool[1] and EDGE.pool[1]:IsShown()) and true or false
     end
 
     -- Every row back on the scroll child at its own spot; the clip frame hides.
@@ -1564,6 +1712,7 @@ local function Render()
     frame:SetMouseMotionEnabled(HoverWanted() and true or false)
     if not Cfg("customFlashUpdates") then wipe(prevObj) end
     itemN = 0
+    EDGE.Begin()
     wipe(timerEnd)
     timerN = 0
     local timers = C_QuestLog.GetQuestTimers()
@@ -1580,7 +1729,7 @@ local function Render()
     used = 0
     headLine = nil
     local y = 0
-    local itemSize = Cfg("customItemButtons") and (Cfg("titleFontSize") or 12) + 12
+    local itemSize = (Cfg("titleFontSize") or 12) + 12
     if not collapsed.all then
         local group = Cfg("customGroupByZone")
         -- Focus buttons take a column left of the titles (the Quest Focus choice
@@ -1633,26 +1782,12 @@ local function Render()
             end
             if not plainShut and not (group and collapsed["z:" .. zone]) then
                 local complete = C_QuestLog.IsComplete(questID) == true
-                local item
-                if itemSize then
-                    local logIndex = C_QuestLog.GetLogIndexForQuestID(questID)
-                    local link, tex, charges, showDone
-                    if logIndex then link, tex, charges, showDone = GetQuestLogSpecialItemInfo(logIndex) end
-                    local itemID = link and tonumber(link:match("item:(%d+)"))
-                    if itemID and (not complete or showDone) then
-                        itemN = itemN + 1
-                        item = itemWant[itemN]
-                        if not item then item = {}; itemWant[itemN] = item end
-                        item.itemID, item.tex, item.charges = itemID, tex, charges
-                        item.questID, item.size = questID, itemSize
-                    end
-                end
-                local itemW = item and itemSize + 8 or 0
+                local edge, edgeW = EDGE.Want(questID, complete, itemSize)
                 if y == 0 then y = focusRise end
                 local top = y
                 -- 18: the collapse arrow's column at the row's right end (ARROW_COL).
                 local l, h = AcquireLine("quest", questID, QuestTitle(questID), titleX, y,
-                    math.max(TITLE_MIN_W, width - titleX - itemW - hookW - 18))
+                    math.max(TITLE_MIN_W, width - titleX - edgeW - hookW - 18))
                 local first = used
                 -- Alpha given: a pooled row keeps the alpha it last had, such
                 -- as a finished objective's Dim Completed Objectives fade.
@@ -1664,7 +1799,7 @@ local function Render()
                 elseif l.focus then
                     l.focus:Hide()
                 end
-                if item then item.line = l end
+                EDGE.SetLine(edge, l)
                 y = y + h + 2
                 local shut
                 if complete and collapseDone then
@@ -1675,14 +1810,14 @@ local function Render()
                 l.shut = shut and true or false  -- the arrow's direction (QuestArrow)
                 -- The button sits right of the title, which the arrow's 18 has narrowed:
                 -- lines beside it stop that much shorter too.
-                itemBottom, itemCut = item and top + itemSize or 0, item and itemW + 18 or 0
+                itemBottom, itemCut = edge and top + itemSize or 0, edge and edgeW + 18 or 0
                 local u0, y0 = used, y
                 if not shut then y = AddObjectives(questID, y, width, objX) end
                 -- The objective block for Relaxed Animations' objective fold.
                 if M then l.objN, l.objD = used - u0, y - y0 end
                 y = AddTimer(questID, y, width, objX)
                 itemBottom = 0
-                if item then y = math.max(y, top + itemSize + 2) end
+                if edge then y = math.max(y, top + itemSize + 2) end
                 SpanRows(first, titleX, width, y)
                 y = y + (Cfg("customQuestSpacing") or 4)
             end
@@ -1731,7 +1866,7 @@ local function Render()
     end
     UpdateThumb()
     -- Item cooldowns are heard only while a quest item button is wanted.
-    if (itemN > 0) ~= cdRegistered then
+    if EDGE.AnyItem() ~= cdRegistered then
         cdRegistered = not cdRegistered
         if cdRegistered then evt:RegisterEvent("BAG_UPDATE_COOLDOWN") else evt:UnregisterEvent("BAG_UPDATE_COOLDOWN") end
     end
@@ -2668,6 +2803,7 @@ evt:SetScript("OnEvent", function(_, event, questID, added)
         if overlay then overlay:Hide() end
         if CanHideInCombat() then
             for _, b in ipairs(items) do b:Hide() end
+            for _, b in ipairs(EDGE.pool) do b:Hide() end
             ns.CombatQueue.Defer("EQT_CustomItems", SyncItems)
         end
         return
@@ -2796,24 +2932,11 @@ EQT.CustomRows = {
     -- Buttons, a task in the quest log with an item): the row, the next y,
     -- its index, the room the button takes and its bottom (0, 0 with none).
     TaskTitle = function(kind, id, text, x, y, width)
-        local size, item = 0, nil
-        if Cfg("customItemButtons") and id > 0 then
-            local logIndex = C_QuestLog.GetLogIndexForQuestID(id)
-            local link, tex, charges, showDone
-            if logIndex then link, tex, charges, showDone = GetQuestLogSpecialItemInfo(logIndex) end
-            local itemID = link and tonumber(link:match("item:(%d+)"))
-            if itemID and (showDone or C_QuestLog.IsComplete(id) ~= true) then
-                size = (Cfg("titleFontSize") or 12) + 12
-                itemN = itemN + 1
-                item = itemWant[itemN]
-                if not item then item = {}; itemWant[itemN] = item end
-                item.itemID, item.tex, item.charges, item.questID, item.size = itemID, tex, charges, id, size
-            end
-        end
-        local room = item and size + 8 or 0
-        local l, h = AcquireLine(kind, id, text, x, y, math.max(TITLE_MIN_W, width - x - (item and room + hookW or 0)))
-        if item then item.line = l end
-        return l, y + h + 2, used, room, item and y + size or 0
+        local size, edge, room = (Cfg("titleFontSize") or 12) + 12, nil, 0
+        if id > 0 then edge, room = EDGE.Want(id, C_QuestLog.IsComplete(id) == true, size) end
+        local l, h = AcquireLine(kind, id, text, x, y, math.max(TITLE_MIN_W, width - x - (edge and room + hookW or 0)))
+        EDGE.SetLine(edge, l)
+        return l, y + h + 2, used, room, edge and y + size or 0
     end,
     -- A bar under a row (a task's progress, a timed step's time left), filled
     -- from 0 to 1 in the given color: the next y.
