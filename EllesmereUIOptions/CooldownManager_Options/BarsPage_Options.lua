@@ -1618,7 +1618,10 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         setValue=function(v)
             local bd = BD()
             bd.verticalOrientation = v
-            bd.growDirection = v and "DOWN" or "RIGHT"
+            -- Centered grows both ways on either axis, so it survives the flip.
+            if (bd.growDirection or "CENTER") ~= "CENTER" then
+                bd.growDirection = v and "DOWN" or "RIGHT"
+            end
             -- Orientation flip invalidates the row growth direction too (UP/DOWN are
             -- horizontal-bar values, LEFT/RIGHT vertical).
             bd.rowGrowDirection = nil
