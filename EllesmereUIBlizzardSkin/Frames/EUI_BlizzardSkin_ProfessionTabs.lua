@@ -159,37 +159,67 @@ local function NoItemInData(id)
 end
 
 -- Effective skill, cached until the profession or the list changes.
-local skillNow
+local skillNow, skillBase
 local function CurrentSkill()
     if skillNow == nil then
         local info = Professions.GetProfessionInfo()
         local s = info and info.skillLevel
-        skillNow = (s and s > 0) and (s + (info.skillModifier or 0)) or false
+        skillBase = (s and s > 0) and s or nil
+        skillNow = skillBase and (s + (info.skillModifier or 0)) or false
     end
-    return skillNow or nil
+    return skillNow or nil, skillBase
 end
 
--- pct, yellow, grey, skill for a recipe that skills up by breakpoints.
--- Quality and crafting-stat recipes (Dragonflight on) skill up another way.
--- nil where the game says the recipe gives no point (a grey one, any recipe
--- at a rank cap).
+-- pct, yellow, grey, skill, points for a recipe that can still give a skill
+-- point. The game's own difficulty settles orange (always) and grey (never);
+-- the breakpoints place a yellow or green recipe between the two. A skill
+-- bonus counts against the breakpoints on some recipes and not on others, so
+-- the skill that puts the recipe where the game has it is the one used, and no
+-- chance shows for a yellow or green recipe that neither puts there.
+local function Fits(d, skill, yellow, grey)
+    if d == 0 then return skill < yellow end
+    if d == 3 then return skill >= grey end
+    if d == 1 or d == 2 then return skill >= yellow and skill < grey end
+    return true
+end
+
 local function Chance(recipeInfo)
     if not (recipeInfo and recipeInfo.learned and recipeInfo.canSkillUp) then return end
-    if recipeInfo.supportsQualities or recipeInfo.supportsCraftingStats then return end
     if not Professions.InLocalCraftingMode() then return end
+    local d = recipeInfo.relativeDifficulty
     local yellow, grey = SkillUps(recipeInfo.skillLineAbilityID)
-    if not grey or grey <= yellow then return end
-    local skill = CurrentSkill()
+    if not grey or grey <= yellow then
+        -- No levels to draw (a recipe that turns grey straight from orange):
+        -- orange by the game is still a certain point, for the row.
+        if d == 0 then return 100 end
+        return
+    end
+    local skill, base = CurrentSkill()
     if not skill then return end
+    -- Retail reads its breakpoints against the plain skill (seen in game: a
+    -- recipe orange at 76 with a +40 bonus has its yellow at 80), so that one
+    -- is tried first there.
+    local other = base
+    if not EllesmereUI.IS_FOREVER then skill, other = base, skill end
+    if not Fits(d, skill, yellow, grey) then
+        if Fits(d, other, yellow, grey) then
+            skill = other
+        elseif d == 1 or d == 2 then
+            return
+        end
+    end
     local pct
-    if skill >= grey then
+    if d == 0 then
+        pct = 100
+    elseif d == 3 or skill >= grey then
         pct = 0
     elseif skill < yellow then
         pct = 100
     else
         pct = floor((grey - skill) / (grey - yellow) * 100 + 0.5)
     end
-    return pct, yellow, grey, skill
+    local points = recipeInfo.numSkillUps
+    return pct, yellow, grey, skill, (type(points) == "number" and points > 1) and points or nil
 end
 
 -------------------------------------------------------------------------------
@@ -299,6 +329,8 @@ local function TitleSpan(f)
     end
     Edge(f.CloseButton)
     Edge(f.MaximizeMinimize)
+    -- Blizzard's help button stands in the title row on some professions.
+    Edge(f.CraftingPage and f.CraftingPage.TutorialButton)
     local own = OwnChildren(f)
     local kids = { f:GetChildren() }
     for i = 1, #kids do
@@ -494,7 +526,7 @@ end
 local RIGHT_W = 50     -- dot and chance at the row's right end
 local RIGHT_DOT = 16   -- the dot alone
 -- Whether the list on show has a skill-up chance on any recipe. Where it has
--- none (retail's quality recipes, a linked profession) the rows keep no empty
+-- none (a capped profession, a linked one) the rows keep no empty
 -- column for it: the dot sits at the row's end.
 local pctColumn = true
 
@@ -507,7 +539,6 @@ local function ListHasChance(list)
         local info = data and data.recipeInfo
         -- The cheap tests first: the highest-rank lookup allocates.
         if info and info.learned and info.canSkillUp
-            and not (info.supportsQualities or info.supportsCraftingStats)
             and Chance(Professions.GetHighestLearnedRecipe(info) or info) then
             found = true
         end
@@ -802,7 +833,9 @@ local SEG = {
 local PANEL_H = 96
 local PANEL_PAD = 10  -- above and below what the panel holds
 local PANEL_X = 28    -- in from the form's sides
+local COMPACT_H = 52  -- the panel without its heading: one line and the bar
 local STRIP_H = 24
+local STRIP_MIN = 18  -- the strip at its tightest: retail minimized leaves it 19
 local PANEL_GAP = 12  -- least room kept under what the recipe shows
 -- The panel's bottom edge above the form's: well clear of the checkboxes at
 -- the form's bottom (Track Recipe on WoW Forever, best quality on retail).
@@ -811,9 +844,9 @@ local PANEL_Y = 52
 local function EnsurePanel(form)
     if panel then return panel end
     panel = CreateFrame("Frame", nil, form)
+    -- Placed and sized by Fit, where the recipe leaves it room.
     panel:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", PANEL_X, PANEL_Y)
-    panel:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -PANEL_X, PANEL_Y)
-    panel:SetHeight(PANEL_H)
+    panel:SetSize(200, PANEL_H)
     mine[panel] = true
     Box(panel)
 
@@ -825,9 +858,10 @@ local function EnsurePanel(form)
     Font(head, 10, MUTED[1], MUTED[2], MUTED[3])
     head:SetPoint("TOPLEFT", skill, "TOPLEFT", 0, 0)
     head:SetText(EllesmereUI.L("SKILL UP"))
+    skill.head = head
     local you = skill:CreateFontString(nil, "OVERLAY")
     Font(you, 11, 1, 1, 1)
-    you:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -8)
+    you:SetPoint("TOPLEFT", skill, "TOPLEFT", 0, -18)
     skill.you = you
     local chance = skill:CreateFontString(nil, "OVERLAY")
     Font(chance, 11)
@@ -857,10 +891,14 @@ local function EnsurePanel(form)
     return panel
 end
 
-local function SkillText(s, pct, yellow, grey, skill)
+local function SkillText(s, pct, yellow, grey, skill, points)
     local green = floor((yellow + grey) / 2)
     s.you:SetText(EllesmereUI.Lf("You: %d", skill))
-    s.chance:SetText(EllesmereUI.Lf("%d%% chance", pct))
+    if points then
+        s.chance:SetText(EllesmereUI.Lf("%1$d%% chance, %2$d points", pct, points))
+    else
+        s.chance:SetText(EllesmereUI.Lf("%d%% chance", pct))
+    end
     local c = pct >= 100 and SEG[1] or pct > 0 and (skill < green and SEG[2] or SEG[3]) or SEG[4]
     s.chance:SetTextColor(c[1], c[2], c[3], 1)
     return c
@@ -895,9 +933,9 @@ end
 local function EnsureStrip(form)
     if strip then return strip end
     strip = CreateFrame("Frame", nil, form)
+    -- Placed and sized by Fit.
     strip:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", PANEL_X, PANEL_Y)
-    strip:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -PANEL_X, PANEL_Y)
-    strip:SetHeight(STRIP_H)
+    strip:SetSize(200, STRIP_H)
     mine[strip] = true
     Box(strip)
     local sh = strip:CreateFontString(nil, "OVERLAY")
@@ -918,13 +956,15 @@ end
 -- checkbox, and every frame and text another addon shows there (on the form,
 -- on the crafting page or on the window, their own children included, since
 -- a text can run past the frame that holds it).
-local function ContentBottom(form)
+-- Over the panel's own span, or over the span from..to (screen x) with its
+-- bottom edge off above the form's.
+local function ContentBottom(form, from, to, off)
     local es, base = form:GetEffectiveScale(), form:GetBottom()
     local left, right = form:GetLeft(), form:GetRight()
     if not (es and es > 0 and base and left and right) then return end
-    local edge = base + PANEL_Y
+    local edge = base + (off or PANEL_Y)
     local fl0, fr0 = left, right
-    left, right = left + PANEL_X, right - PANEL_X
+    left, right = from or (left + PANEL_X), to or (right - PANEL_X)
     local low
     local fl, fr, ft = fl0, fr0, form:GetTop()
     local function Take(region, frame)
@@ -934,6 +974,32 @@ local function ContentBottom(form)
         -- A frame the whole pane fits in is a holder or a backdrop, not content:
         -- what it holds is looked at instead.
         if frame and l <= fl and r >= fr and b <= base and ft and t >= ft then return end
+        if not low or b < low then low = b end
+    end
+    -- The crafting details box by what it draws: minimized, its frame runs on
+    -- well under the quality bar it shows.
+    local function TakeInk(frame)
+        if frame:IsForbidden() or not frame:IsVisible() then return end
+        local l, r, b, t = Rect(frame, es)
+        if not l or t <= edge or r <= left or l >= right then return end
+        local ink
+        local function Seen(k, region)
+            if k:IsForbidden() or not k:IsShown() then return end
+            if k.GetAlpha and k:GetAlpha() <= 0 then return end
+            -- Among regions only a font string has a text; an empty one draws nothing.
+            if region and k.GetText then
+                local text = k:GetText()
+                if not text or (not IsSecret(text) and text == "") then return end
+            end
+            local _, _, kb, kt = Rect(k, es)
+            if kb and kt > kb and (not ink or kb < ink) then ink = kb end
+        end
+        local regions = { frame:GetRegions() }
+        for i = 1, #regions do Seen(regions[i], true) end
+        local kids = { frame:GetChildren() }
+        for i = 1, #kids do Seen(kids[i]) end
+        if ink and ink > b then b = ink end
+        if b >= t then return end
         if not low or b < low then low = b end
     end
     local function Texts(frame)
@@ -968,7 +1034,7 @@ local function ContentBottom(form)
     if form.reagentSlotPool and form.reagentSlotPool.EnumerateActive then
         for slot in form.reagentSlotPool:EnumerateActive() do Take(slot) end
     end
-    if form.Details then Take(form.Details) end
+    if form.Details then TakeInk(form.Details) end
     if form.AllocateBestQualityCheckbox then Take(form.AllocateBestQualityCheckbox) end
     Others(form)
     local page = form:GetParent()
@@ -977,21 +1043,73 @@ local function ContentBottom(form)
     return low, edge
 end
 
--- The panel where the recipe leaves it room, the strip where it leaves less,
--- neither where it leaves none.
+-- The panel where the recipe leaves it room: whole, or without its heading
+-- where there is less. A recipe that fills the pane down to its checkboxes
+-- (retail's current recipes) leaves none there: the panel then goes under the
+-- crafting details box, at that box's width. Failing all of that the strip,
+-- and nothing where there is no room for that either.
+local SIDE_GAP, SIDE_Y = 2, 4   -- the panel keeps twice the gap
 local fitForm, fitWanted
+local drawYellow, drawGrey, drawSkill
+
+local function Place(form, compact, x, y, w)
+    local s = panel.skill
+    panel:ClearAllPoints()
+    panel:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", x, y)
+    panel:SetSize(w, compact and COMPACT_H or PANEL_H)
+    s.head:SetShown(not compact)
+    local top = compact and 0 or -18
+    s.you:ClearAllPoints()
+    s.you:SetPoint("TOPLEFT", s, "TOPLEFT", 0, top)
+    s.chance:ClearAllPoints()
+    s.chance:SetPoint("TOPRIGHT", s, "TOPRIGHT", 0, top)
+    local by = compact and -17 or -40
+    s.bar:ClearAllPoints()
+    s.bar:SetPoint("TOPLEFT", s, "TOPLEFT", 0, by)
+    s.bar:SetPoint("TOPRIGHT", s, "TOPRIGHT", 0, by)
+    DrawSkill(s, w - 24, drawYellow, drawGrey, drawSkill)
+    panel:Show()
+end
+
+local function PlaceStrip(form, x, y, w, h)
+    strip:ClearAllPoints()
+    strip:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", x, y)
+    strip:SetSize(w, h or STRIP_H)
+    strip:Show()
+end
+
 local function Fit()
     if not (panel and strip) then return end
     panel:Hide()
     strip:Hide()
-    if not (fitForm and fitWanted) then return end
-    local low, edge = ContentBottom(fitForm)
+    local form = fitForm
+    if not (form and fitWanted and drawGrey) then return end
+    local fw = form:GetWidth()
+    if not fw or fw <= 0 then return end
+    local low, edge = ContentBottom(form)
     local room = low and (low - PANEL_GAP - edge) or PANEL_H
-    if room >= PANEL_H then
-        panel:Show()
-    elseif room >= STRIP_H then
-        strip:Show()
+    if room >= COMPACT_H then
+        Place(form, room < PANEL_H, PANEL_X, PANEL_Y, fw - PANEL_X * 2)
+        return
     end
+    local d = form.Details
+    if d and not d:IsForbidden() and d:IsVisible() then
+        local l, r = Rect(d, form:GetEffectiveScale())
+        local fl = form:GetLeft()
+        if l and fl and r - l >= 160 then
+            local lowD, edgeD = ContentBottom(form, l, r, SIDE_Y)
+            local roomD = lowD and (lowD - SIDE_GAP - edgeD) or 0
+            if roomD - SIDE_GAP >= COMPACT_H then
+                Place(form, roomD - SIDE_GAP < PANEL_H, l - fl, SIDE_Y, r - l)
+                return
+            end
+            if room < STRIP_H and roomD >= STRIP_MIN then
+                PlaceStrip(form, l - fl, SIDE_Y, r - l, min(STRIP_H, floor(roomD)))
+                return
+            end
+        end
+    end
+    if room >= STRIP_H then PlaceStrip(form, PANEL_X, PANEL_Y, fw - PANEL_X * 2) end
 end
 -- Again a frame later: other addons place their own lines after the recipe shows.
 local fitSoon = WSkin.Debounce(Fit)
@@ -1005,7 +1123,7 @@ local function ShowPanel(form, recipeInfo)
     local skill = CurrentSkill()
     local learned = recipeInfo and recipeInfo.learned
     local can = recipeInfo and recipeInfo.canSkillUp
-    local w = p:GetWidth()
+    local w = form:GetWidth()
     shownInfo = recipeInfo
     if form == fitForm and id == shownRecipe and skill == shownSkill and learned == shownLearned
         and can == shownCan and w == shownWidth then
@@ -1015,16 +1133,17 @@ local function ShowPanel(form, recipeInfo)
     fitForm, fitWanted = form, false
     p:Hide()
     st:Hide()
-    local pct, yellow, grey = Chance(recipeInfo)
-    if not pct then return end
+    local pct, yellow, grey, used, points = Chance(recipeInfo)
+    if not (pct and grey) then return end
     if not w or w <= 0 then
         shownRecipe = nil
         return
     end
-    local c = SkillText(p.skill, pct, yellow, grey, skill)
+    skill = used
+    local c = SkillText(p.skill, pct, yellow, grey, skill, points)
     st.skill:SetText(p.skill.chance:GetText())
     st.skill:SetTextColor(c[1], c[2], c[3], 1)
-    DrawSkill(p.skill, w - 24, yellow, grey, skill)
+    drawYellow, drawGrey, drawSkill = yellow, grey, skill
     fitWanted = true
     Fit()
     fitSoon()
@@ -1158,11 +1277,24 @@ end
 
 -- The game's own open-recipe request: Blizzard's code selects the recipe,
 -- also one in a collapsed category, and nothing of ours touches its list.
+-- WoW Forever's window sits on the profession itself, with no expansion line
+-- chosen (GetProfessionChildSkillLineID is 0). Blizzard takes an open-recipe
+-- answer for another line as another profession's and holds it until the next
+-- list update, which can be a minute away. Choosing the recipe's own line first,
+-- as Blizzard does when it gets round to the answer, lets it open at once.
+-- (Selecting the recipe in the list from here taints the list's rows.)
 local function PickProfitRow(row)
     local info = GetFD(row).info
     if not info then return end
     if C_TradeSkillUI.OpenRecipe then
-        C_TradeSkillUI.OpenRecipe(info.recipeID)
+        local api = C_TradeSkillUI
+        if api.GetProfessionChildSkillLineID and api.SetProfessionChildSkillLineID
+            and api.GetProfessionInfoByRecipeID and api.GetProfessionChildSkillLineID() == 0 then
+            local own = api.GetProfessionInfoByRecipeID(info.recipeID)
+            local line = own and own.parentProfessionID and own.professionID
+            if line and line ~= 0 then api.SetProfessionChildSkillLineID(line) end
+        end
+        api.OpenRecipe(info.recipeID)
     elseif recipeList then
         recipeList:SelectRecipe(info, true)
     end
