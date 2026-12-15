@@ -331,6 +331,7 @@ local function AcquireLine(kind, id, text, x, y, width, key)
         for _, s in ipairs(l.slots) do s:Hide() end
     end
     if l.bar then l.bar:Hide() end
+    if l.badge then l.badge:Hide() end
     -- Only a changed row is measured or moved.
     local wrap = Cfg(kind == "obj" and "customWrapObjectives" or "customWrapTitles") ~= false
     if l.lastText ~= text or l.lastWidth ~= width or l.lastWrap ~= wrap or l.lastNameW ~= nameW then
@@ -766,10 +767,11 @@ local function FocusButton(line)
     return b
 end
 
-local function ShowFocusButton(line, questID, complete, size)
+-- typeAtlas: a typed quest's art (EDGE.Type), drawn in place of the style's.
+local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeScale)
     local b = FocusButton(line)
     local style = Cfg("customQuestIcons")
-    local dynamic, map = style == "dynamic", style == "map"
+    local dynamic, map = style == "dynamic" and not typeAtlas, style == "map" and not typeAtlas
     -- Not Dynamic: the focused quest takes its own art (a focus change renders
     -- the list, SUPER_TRACKING_CHANGED).
     local focused = not dynamic and questID == C_SuperTrack.GetSuperTrackedQuestID()
@@ -777,8 +779,9 @@ local function ShowFocusButton(line, questID, complete, size)
     local again = b.id == questID and b:IsVisible()
     b.id = questID
     b:Show()
-    if b.lastSize ~= size or b.lastComplete ~= complete or b.lastStyle ~= style or b.lastFocused ~= focused then
-        b.lastSize, b.lastComplete, b.lastStyle, b.lastFocused = size, complete, style, focused
+    if b.lastSize ~= size or b.lastComplete ~= complete or b.lastStyle ~= style or b.lastFocused ~= focused
+        or b.lastType ~= typeAtlas then
+        b.lastSize, b.lastComplete, b.lastStyle, b.lastFocused, b.lastType = size, complete, style, focused, typeAtlas
         b:SetSize(size, size)
         local art = size * 1.6
         b.hl:SetSize(art, art)
@@ -803,7 +806,13 @@ local function ShowFocusButton(line, questID, complete, size)
             b.disc:SetShown(map)
             b.mark:SetShown(map)
         end
-        if map then
+        -- An atlas drawn before keeps its coords under SetTexture.
+        if not typeAtlas then b.ring:SetTexCoord(0, 1, 0, 1) end
+        if typeAtlas then
+            local d = (size - 2) * typeScale
+            b.ring:SetAtlas(typeAtlas, false, "TRILINEAR")
+            b.ring:SetSize(d, d)
+        elseif map then
             ART.Map(b, complete, focused, size)
         elseif complete then
             b.ring:SetTexture(dynamic and Ring.COMPLETE or (focused and ART.completeFocused or ART.complete),
@@ -1331,6 +1340,66 @@ function EDGE.SetLine(first, l)
     if first then for i = first, itemN do itemWant[i].line = l end end
 end
 
+-- Quest type art for the focus button (HD atlases): active, turn-in, and
+-- a size factor the skinned tracker uses for each type's padding.
+EDGE.ART = {
+    campaign  = { "Crosshair_campaignquest_128", "Crosshair_campaignquestturnin_128", 1 },
+    legendary = { "Crosshair_legendaryquest_128", "Crosshair_legendaryquestturnin_128", 1 },
+    important = { "Crosshair_important_128", "Crosshair_importantturnin_128", 22 / 16 },
+    recurring = { "Crosshair_Recurring_128", "Crosshair_Recurringturnin_128", 18 / 16 },
+    meta      = { "Crosshair_Wrapper_128", "Crosshair_Wrapperturnin_128", 1 },
+}
+EDGE.cls = {}  -- questID -> type key, false for none; fixed per quest
+
+function EDGE.Classify(questID)
+    local QC = Enum.QuestClassification
+    local c = C_QuestInfoSystem.GetQuestClassification(questID)
+    if c == nil then return nil end  -- not loaded yet: read again next render
+    if c == QC.Campaign then return "campaign" end
+    if c == QC.Important then return "important" end
+    if c == QC.Legendary then return "legendary" end
+    if c == QC.Meta then return "meta" end
+    if c == QC.Recurring then return "recurring" end
+    -- A daily or weekly the game still calls normal (Blizzard's own check).
+    local logIndex = C_QuestLog.GetLogIndexForQuestID(questID)
+    local info = logIndex and C_QuestLog.GetInfo(logIndex)
+    if info and info.frequency and info.frequency ~= Enum.QuestFrequency.Default then return "recurring" end
+    return false
+end
+
+-- The quest's type atlas and size factor, nil for a quest with no type.
+function EDGE.Type(questID, complete)
+    local key = EDGE.cls[questID]
+    if key == nil then
+        key = EDGE.Classify(questID)
+        if key == nil then return end
+        EDGE.cls[questID] = key
+    end
+    if not key then return end
+    local art = EDGE.ART[key]
+    return complete and art[2] or art[1], art[3]
+end
+
+-- A world quest's badge in the title's left icon column (none without one).
+function EDGE.Badge(l, kind, questID, x)
+    if kind ~= "wq" or x <= 0 then return end
+    local info = C_QuestLog.GetQuestTagInfo(questID)
+    if not info then return end
+    local atlas, w, h = QuestUtil.GetWorldQuestAtlasInfo(questID, info, false)
+    if not atlas then return end
+    local b = l.badge
+    if not b then b = l:CreateTexture(nil, "ARTWORK"); l.badge = b end
+    -- Centred where a quest's focus button is, scaled to fit its art's box.
+    local font = Cfg("titleFontSize") or 12
+    local box = (font + 6) * 1.3
+    local scale = box / math.max(w or box, h or box, 1)
+    b:SetAtlas(atlas)
+    b:SetSize((w or box) * scale, (h or box) * scale)
+    b:ClearAllPoints()
+    b:SetPoint("CENTER", l, "TOPLEFT", -FOCUS_GAP - (font + 6) / 2, -font / 2)
+    b:Show()
+end
+
 -- Shows each wanted button whose title row is fully in view.
 function SyncItems()
     if not itemLayer or (#items == 0 and #EDGE.pool == 0 and itemN == 0) then return end
@@ -1795,7 +1864,7 @@ local function Render()
                 l.text:SetTextColor(r, g, b, 1)
                 if rowHooks[1] then RunRowHooks(l, questID) end
                 if icons then
-                    ShowFocusButton(l, questID, complete, focusSize)
+                    ShowFocusButton(l, questID, complete, focusSize, EDGE.Type(questID, complete))
                 elseif l.focus then
                     l.focus:Hide()
                 end
@@ -2936,6 +3005,7 @@ EQT.CustomRows = {
         if id > 0 then edge, room = EDGE.Want(id, C_QuestLog.IsComplete(id) == true, size) end
         local l, h = AcquireLine(kind, id, text, x, y, math.max(TITLE_MIN_W, width - x - (edge and room + hookW or 0)))
         EDGE.SetLine(edge, l)
+        if id > 0 then EDGE.Badge(l, kind, id, x) end
         return l, y + h + 2, used, room, edge and y + size or 0
     end,
     -- A bar under a row (a task's progress, a timed step's time left), filled
