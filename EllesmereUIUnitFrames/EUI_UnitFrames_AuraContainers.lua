@@ -250,6 +250,50 @@ for i = 1, #CANDIDATE_CLASSES do
     end
 end
 
+-- Larger Own Debuffs (target/focus): the caster is secret in combat, so each
+-- content link splits on the PLAYER token into a large mine group, laid out
+-- first, and a !PLAYER group. Include links keep the regular size.
+local OwnBig = { SUFFIX = ":own", OTHER = ":oth" }
+
+function OwnBig.On(unit, s)
+    return (unit == "target" or unit == "focus") and s ~= nil and s.debuffOwnLarger == true
+end
+
+function OwnBig.Size(s)
+    return s.debuffOwnSize or ((s.debuffSize or 22) + 8)
+end
+
+function OwnBig.Split(chain, s, unit)
+    if not OwnBig.On(unit, s) then return chain end
+    local out = {}
+    for i = 1, #chain do
+        local c = chain[i]
+        local mine, other = false, false
+        if not (c.inc or c.hidden) then
+            for t = 1, #c.tokens do
+                if c.tokens[t] == "PLAYER" then mine = true end
+                if c.tokens[t] == "!PLAYER" then other = true end
+            end
+        end
+        if c.inc or c.hidden or other then
+            out[#out + 1] = c
+        elseif mine then
+            out[#out + 1] = { key = c.key .. OwnBig.SUFFIX, tokens = c.tokens, cand = c.cand,
+                important = c.important, own = true }
+        else
+            local mT, oT = {}, {}
+            for t = 1, #c.tokens do mT[t] = c.tokens[t]; oT[t] = c.tokens[t] end
+            mT[#mT + 1] = "PLAYER"
+            oT[#oT + 1] = "!PLAYER"
+            out[#out + 1] = { key = c.key .. OwnBig.SUFFIX, tokens = mT, cand = c.cand,
+                important = c.important, own = true }
+            out[#out + 1] = { key = c.key .. OwnBig.OTHER, tokens = oT, cand = c.cand,
+                important = c.important }
+        end
+    end
+    return out
+end
+
 -- Non-player DEBUFF filter (target/focus/boss): ONE single-select mode,
 -- a pure VIEW over the legacy keys -- nothing is rewritten on update.
 --   s.debuffFilterMode      explicit pick from the Debuff Filter dropdown
@@ -375,7 +419,7 @@ local function NonPlayerDebuffChain(s, unit)
     if mode == "all" then
         chain[1] = { key = "all", tokens = { "HARMFUL" } }
         if OneIconOn(s, INC_DEBUFF) then AppendIncludeLinks(chain, s, unit, INC_DEBUFF, true) end
-        return chain
+        return OwnBig.Split(chain, s, unit)
     end
     if mode == "own" then
         chain[1] = { key = "own", tokens = { "HARMFUL", "PLAYER" } }
@@ -391,7 +435,7 @@ local function NonPlayerDebuffChain(s, unit)
         chain[3] = { key = "prioritynpoth", tokens = { "HARMFUL", "!PLAYER" }, cand = PRIORITY_NONPLAYER_CAND, important = true }
     end
     AppendIncludeLinks(chain, s, unit, INC_DEBUFF)
-    return chain
+    return OwnBig.Split(chain, s, unit)
 end
 
 local function ClassEnabled(class, isBuff, s, unit)
@@ -1292,7 +1336,7 @@ local function ChainFor(unit, base, s)
                 if cand.maxDuration == nil then cand.maxDuration = math.huge end
             end
             chain[i] = { key = c.key .. "|dur", tokens = c.tokens, cand = cand, glow = c.glow, mine = c.mine,
-                important = c.important }
+                important = c.important, own = c.own }
         end
     end
     return BuffTrackAdd(chain, isBuff, unit, s)
@@ -1744,9 +1788,11 @@ function WeaponCells.Sync(want, n)
 end
 
 -- Element pixel size; boss simple mode matches the frame's bar-stack height.
-local function ElementSize(unit, base, s)
+-- own: the Larger Own Debuffs size (OwnBig) instead of Debuff Size.
+local function ElementSize(unit, base, s, own)
     local isBuff = (base == "HELPFUL")
     local size = Pick(isBuff, s.buffSize, s.debuffSize) or 22
+    if own then size = OwnBig.Size(s) end
     local simpleOn = BossSimple(unit, base, s)
     local PP = EllesmereUI.PP
     local m = PP.mult or 1
@@ -1777,9 +1823,9 @@ end
 -- it reads.
 local PlayerDispelPalette
 
-local function BuildStyle(unit, base, s, unitFrame)
+local function BuildStyle(unit, base, s, unitFrame, own)
     local isBuff = (base == "HELPFUL")
-    local size, h, cropped = ElementSize(unit, base, s)
+    local size, h, cropped = ElementSize(unit, base, s, own)
     local p = Pick(isBuff, "buff", "debuff")
 
     -- Boss simple side displays read their own cooldown-text keys; the duration
@@ -1968,6 +2014,25 @@ function PurgeGlow.Register(unit, s, frame, font)
     style.applyExtra = PurgeGlow.Extra
     local v = StyleTableFP(style, font) .. "|" .. FP(sp.style, sp.r, sp.g, sp.b, sp.lines,
         sp.thickness, sp.speed, sp.bg, sp.bgR, sp.bgG, sp.bgB)
+    local st = ufFP[key]
+    if not st then st = {}; ufFP[key] = st end
+    if st.style ~= v then
+        st.style = v
+        AK.styles[key] = style
+        AK.RestyleSoon(key)
+    end
+end
+
+-- Larger Own Debuffs style; registered before any own group is declared.
+function OwnBig.StyleKey(unit)
+    return StyleKey(unit, "HARMFUL") .. OwnBig.SUFFIX
+end
+
+function OwnBig.Register(unit, s, frame, font)
+    if not OwnBig.On(unit, s) then return end
+    local key = OwnBig.StyleKey(unit)
+    local style = BuildStyle(unit, "HARMFUL", s, frame, true)
+    local v = StyleTableFP(style, font)
     local st = ufFP[key]
     if not st then st = {}; ufFP[key] = st end
     if st.style ~= v then
@@ -2692,7 +2757,15 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
         end
         if groups <= 1 then cols = cols + cellN end
     end
-    AK.SetContainerRowWidth(container, cols * size + (cols - 1) * spX + 0.4)
+    local rowW = cols * size + (cols - 1) * spX + 0.4
+    -- Larger Own Debuffs: the row always fits one own icon.
+    local ownOn = (not isBuff) and OwnBig.On(unit, s)
+    local ownSize, ownH
+    if ownOn then
+        ownSize, ownH = ElementSize(unit, base, s, true)
+        if ownSize + 0.4 > rowW then rowW = ownSize + 0.4 end
+    end
+    AK.SetContainerRowWidth(container, rowW)
 
     -- Candidate filters: (debuffs) the always-hide and Hide Exhaustion
     -- excludes. Caster scope rides the chain links' own PLAYER tokens, never
@@ -2773,6 +2846,8 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
     -- Purgeable Buff Glow groups lay out FIRST whatever their declaration
     -- order (layoutIndex beats every other group's registration index).
     local glowKeys, glowLayout
+    -- Larger Own Debuffs groups: their own element size, laid out first.
+    local ownKeys, ownLayout
     if num > 0 then
         if anyClass then
             for i = 1, #chain do
@@ -2782,6 +2857,10 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
                 if c.glow then
                     glowKeys = glowKeys or {}
                     glowKeys[c.key] = true
+                end
+                if c.own and ownOn then
+                    ownKeys = ownKeys or {}
+                    ownKeys[c.key] = true
                 end
                 -- Subtracted classes (the player PAB model) stay declared
                 -- so their negations keep them out of the catch-all, but
@@ -2864,6 +2943,13 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
                     for k, v in pairs(layout) do glowLayout[k] = v end
                 end
                 container:SetAuraGroupLayout(eff, glowLayout)
+            elseif ownKeys and ownKeys[eff] then
+                if not ownLayout then
+                    ownLayout = { layoutIndex = 0 }
+                    for k, v in pairs(layout) do ownLayout[k] = v end
+                    ownLayout.elementWidth, ownLayout.elementHeight = ownSize, ownH
+                end
+                container:SetAuraGroupLayout(eff, ownLayout)
             else
                 container:SetAuraGroupLayout(eff, layout)
             end
@@ -2953,6 +3039,11 @@ local function CfgFP(unit, base, s, frame)
     -- One Icon per Spell (Tracked Auras; unset = on) splits the any-caster
     -- include link. Marked only while off, so a default fingerprint stays.
     if not isBuff and s.debuffIncludeOneIcon == false then fp = fp .. "|o1" end
+    -- Larger Own Debuffs size, marked only while on.
+    if not isBuff and OwnBig.On(unit, s) then
+        local oS, oH = ElementSize(unit, base, s, true)
+        fp = fp .. "|ob" .. FP(oS, oH)
+    end
     -- Buff Tracked Auras: ApplyGroupConfig reads the lists, the mode and the
     -- friendly answer, and toggling an entry moves no chain key. Marked only
     -- while the unit has lists, so a default fingerprint stays.
@@ -3691,6 +3782,7 @@ function ns.UF_ReloadAuraContainers(frame, unit)
             AK.styles[key] = style
             AK.RestyleSoon(key)
         end
+        if base == "HARMFUL" then OwnBig.Register(unit, s, entry.frame, font) end
         if base == "HELPFUL" and unit ~= "player" then
             PurgeGlow.Register(unit, s, entry.frame, font)
             PurgeGlow.SetWatch(unit, PurgeGlow.On(unit, s))
@@ -3738,6 +3830,7 @@ function ns.UF_ReloadAuraContainers(frame, unit)
                 if not declared[c.key] then
                     local sk = key
                     if c.glow then sk = PurgeGlow.StyleKey(unit) end
+                    if c.own then sk = OwnBig.StyleKey(unit) end
                     DeclareElementGroup(container, declared, sk, c.key, c.tokens, c.cand)
                 end
             end
@@ -4043,6 +4136,8 @@ local function BuildUnitContainers(frame, unit)
             ufFP[key] = { style = StyleTableFP(style, font) }
             if base == "HELPFUL" and unit ~= "player" then
                 PurgeGlow.Register(unit, s, frame, font)
+            else
+                OwnBig.Register(unit, s, frame, font)
             end
         end
 
@@ -4087,6 +4182,13 @@ local function BuildUnitContainers(frame, unit)
                         -- ready after stage 1): never declare against a missing style.
                         if not AK.styles[sk] then
                             PurgeGlow.Register(unit, s, frame,
+                                (EllesmereUI.GetFontPath and EllesmereUI.GetFontPath("unitFrames")) or "")
+                        end
+                    end
+                    if c.own then
+                        sk = OwnBig.StyleKey(unit)
+                        if not AK.styles[sk] then
+                            OwnBig.Register(unit, s, frame,
                                 (EllesmereUI.GetFontPath and EllesmereUI.GetFontPath("unitFrames")) or "")
                         end
                     end
