@@ -192,7 +192,7 @@ local function UpdateMinimapVisibility()
         -- screen until the first hover. Hide() is also exactly what the shared
         -- mouseover poll applies, so both ends of the mode agree. Shown (not hidden)
         -- while the cursor already sits on the map, so a re-apply mid-hover cannot blink.
-        if minimap:IsMouseOver() then minimap:Show() else minimap:Hide() end
+        if EBS._MapHovered(minimap) then minimap:Show() else minimap:Hide() end
     elseif vis then
         minimap:Show()
     else
@@ -515,7 +515,7 @@ function EBS:OnInitialize()
         end, function()
             -- A hover reveal shows the map at its Opacity, not full alpha.
             return EBS._MapAlpha(EBS.db and EBS.db.profile and EBS.db.profile.minimap)
-        end)
+        end, EBS._MapRowHover)
     end
 end
 
