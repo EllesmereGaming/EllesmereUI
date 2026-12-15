@@ -1277,11 +1277,24 @@ end
 
 -- The game's own open-recipe request: Blizzard's code selects the recipe,
 -- also one in a collapsed category, and nothing of ours touches its list.
+-- WoW Forever's window sits on the profession itself, with no expansion line
+-- chosen (GetProfessionChildSkillLineID is 0). Blizzard takes an open-recipe
+-- answer for another line as another profession's and holds it until the next
+-- list update, which can be a minute away. Choosing the recipe's own line first,
+-- as Blizzard does when it gets round to the answer, lets it open at once.
+-- (Selecting the recipe in the list from here taints the list's rows.)
 local function PickProfitRow(row)
     local info = GetFD(row).info
     if not info then return end
     if C_TradeSkillUI.OpenRecipe then
-        C_TradeSkillUI.OpenRecipe(info.recipeID)
+        local api = C_TradeSkillUI
+        if api.GetProfessionChildSkillLineID and api.SetProfessionChildSkillLineID
+            and api.GetProfessionInfoByRecipeID and api.GetProfessionChildSkillLineID() == 0 then
+            local own = api.GetProfessionInfoByRecipeID(info.recipeID)
+            local line = own and own.parentProfessionID and own.professionID
+            if line and line ~= 0 then api.SetProfessionChildSkillLineID(line) end
+        end
+        api.OpenRecipe(info.recipeID)
     elseif recipeList then
         recipeList:SelectRecipe(info, true)
     end
