@@ -314,7 +314,7 @@ do
                             e.texture = Tex(buff.castSpell)
                             if rb.requestOnClick then
                                 e.requestKey = buff.key
-                                e.requestName = sname
+                                e.requestName = C_Spell.GetSpellLink(e.spellID) or sname
                             end
                         else
                             e.mode = "spell"
