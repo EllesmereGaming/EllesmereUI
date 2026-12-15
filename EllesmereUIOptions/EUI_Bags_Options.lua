@@ -512,7 +512,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- windows in every display (on unless turned off), and the corner
                 -- each window holds (unset = its nearest).
                 local function CornerRow(label, key)
-                    return { type="dropdown", label=label,
+                    return { type="dropdown", label=label, ddWidth=150,
                       tooltip="The corner this window grows and shrinks toward. Nearest picks the screen corner closest to it.",
                       values={ nearest="Nearest", TOPLEFT="Top Left", TOPRIGHT="Top Right",
                                BOTTOMLEFT="Bottom Left", BOTTOMRIGHT="Bottom Right" },
