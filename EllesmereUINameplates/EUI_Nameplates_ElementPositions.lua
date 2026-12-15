@@ -820,7 +820,8 @@ function E.ArrowSidePush(db, plate, side, ay, ah, isPreview)
 end
 
 -- Automatic arrows clear what sits beside the bar on their side, as Slot Based arrows do
--- (owner 2026-12-15): a side aura row, hugged at its outer bottom corner (the engine sizes
+-- (owner 2026-12-15): the Kick Tracker's icons (a side guest), hugged at their outer edge;
+-- else a side aura row, hugged at its outer bottom corner (the engine sizes
 -- the row, so the arrow follows the shown icon count and an empty row brings it back), and
 -- the side icons (raid marker, Elite/Rare and Quest indicators, Quest Objective Text,
 -- faction badge). An element anchored to another element is not beside the bar, and one
@@ -916,9 +917,27 @@ function E.PrepareArrowPosition(active, db, dx, dy)
             local edge = side == "left" and "LEFT" or "RIGHT"
             local push = E.ArrowSidePush(d, plate, side, offsetY, ah, false)
             if mode == "auto" then
+                local a0, a1 = (barH - ah) / 2 + offsetY, (barH + ah) / 2 + offsetY
+                -- A side guest (the Kick Tracker's icons, ns.NP_SideGuests) comes first, as in
+                -- Slot Based (PlaceArrow): hugged at the middle of its outer edge, centered on
+                -- the bar (plus the arrows' own offsets). Its icons already step past a side row.
+                local guests = ns.NP_SideGuests
+                for i = 1, #guests do
+                    local guest, gy = guests[i](plate, side, a0, a1)
+                    if guest then
+                        local gx = 8 + aw / 2 + spacing
+                        if side == "left" then gx = -gx end
+                        gy = gy or 0
+                        arrow:ClearAllPoints()
+                        arrow:SetPoint("TOP", guest, edge, PP.Scale(gx) + offsetX, PP.Scale(ah / 2 - gy) + offsetY)
+                        arrow:SetPoint("BOTTOM", guest, edge, PP.Scale(gx) + offsetX, PP.Scale(-ah / 2 - gy) + offsetY)
+                        PP.Width(arrow, aw)
+                        return
+                    end
+                end
                 local row, ry
                 if ns.NPC_ArrowSideRow then
-                    row, ry = ns.NPC_ArrowSideRow(plate, side, (barH - ah) / 2 + offsetY, (barH + ah) / 2 + offsetY)
+                    row, ry = ns.NPC_ArrowSideRow(plate, side, a0, a1)
                 end
                 if row then
                     -- Off the row's outer corner by the arrow's 8 less the side aura gap, as

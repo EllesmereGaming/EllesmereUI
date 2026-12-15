@@ -1541,7 +1541,7 @@ local function BuildCDMLivePreview(parent, yOff)
         end
         local spacing  = bd.spacing or 2
         local zoom     = bd.iconZoom or 0.08
-        local grow     = bd.growDirection or "RIGHT"
+        local grow     = bd.growDirection or "CENTER"
         local numRows  = bd.numRows or 1
         if numRows < 1 then numRows = 1 end
 
@@ -1781,7 +1781,8 @@ local function BuildCDMLivePreview(parent, yOff)
         local pvReversed = ns.CDMRowsReversed and ns.CDMRowsReversed(bd) or false
 
         -- Total dimensions: spell grid + 1 extra slot for the "+" button
-        local isVert = (grow == "DOWN" or grow == "UP")
+        -- The runtime's axis rule: a Centered bar follows its Vertical Orientation.
+        local isVert = not (grow == "RIGHT" or grow == "LEFT" or (grow == "CENTER" and not bd.verticalOrientation))
         local totalW, totalH
         if isVert then
             local totalCols = numRows + 1

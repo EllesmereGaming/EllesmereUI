@@ -329,8 +329,10 @@ local function TitleSpan(f)
     end
     Edge(f.CloseButton)
     Edge(f.MaximizeMinimize)
-    -- Blizzard's help button stands in the title row on some professions.
-    Edge(f.CraftingPage and f.CraftingPage.TutorialButton)
+    -- Blizzard's help button stands in the title row on some professions. Hide
+    -- Tutorial Pop-ups (Quality of Life) leaves it shown at alpha 0: no gap then.
+    local help = f.CraftingPage and f.CraftingPage.TutorialButton
+    if help and help:GetAlpha() > 0 then Edge(help) end
     local own = OwnChildren(f)
     local kids = { f:GetChildren() }
     for i = 1, #kids do
@@ -956,7 +958,7 @@ end
 -- checkbox, and every frame and text another addon shows there (on the form,
 -- on the crafting page or on the window, their own children included, since
 -- a text can run past the frame that holds it).
--- Over the panel's own span, or over the span from..to (screen x) with its
+-- Over the panel's own span, or over the span from..to (the form's x) with its
 -- bottom edge off above the form's.
 local function ContentBottom(form, from, to, off)
     local es, base = form:GetEffectiveScale(), form:GetBottom()
@@ -1288,7 +1290,7 @@ local function PickProfitRow(row)
     if not info then return end
     if C_TradeSkillUI.OpenRecipe then
         local api = C_TradeSkillUI
-        if api.GetProfessionChildSkillLineID and api.SetProfessionChildSkillLineID
+        if EllesmereUI.IS_FOREVER == true and api.GetProfessionChildSkillLineID and api.SetProfessionChildSkillLineID
             and api.GetProfessionInfoByRecipeID and api.GetProfessionChildSkillLineID() == 0 then
             local own = api.GetProfessionInfoByRecipeID(info.recipeID)
             local line = own and own.parentProfessionID and own.professionID

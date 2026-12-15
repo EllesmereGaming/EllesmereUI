@@ -89,9 +89,12 @@ ns.UF_BLIZZ = {
         -- ring, and the name gives up that much width (nameTrim).
         level = { point = "TOPRIGHT", x = -91, y = -27, justify = "RIGHT", nameTrim = 26 },
         name = { point = "TOPLEFT", x = 30, y = -26, w = 120 },
+        -- pos: each dragon's top-right corner off the frame's top-right (the
+        -- target art, the options preview and the Player Frame Dragon read it).
         boss = { gold = "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold",
                  silver = "ui-hud-unitframe-target-portraiton-boss-rare-silver",
-                 winged = "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold-Winged" },
+                 winged = "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold-Winged",
+                 pos = { winged = { 8, -8 }, silver = { -11, -8 }, gold = { -11, -8 } } },
     },
     mini = {
         w = 120, h = 49, hit = { 0, 0, 0, 0 }, side = "left", small = true,
@@ -1289,20 +1292,18 @@ function ns.UF_RefreshBlizzTargetArt(frame)
     -- gold for elites, nothing else. WoW Forever puts the silver dragon on
     -- plain rares too and places each dragon its own way (the kit's `pos`).
     local B = G.boss
-    local dragon, dx, pos
+    local dragon, pos
     if boss then
-        dragon, dx, pos = B.winged, 8, B.pos and B.pos.winged
+        dragon, pos = B.winged, B.pos.winged
     elseif c == "rareelite" or (B.silverRare and c == "rare") then
-        dragon, dx, pos = B.silver, -11, B.pos and B.pos.silver
+        dragon, pos = B.silver, B.pos.silver
     elseif c == "elite" then
-        dragon, dx, pos = B.gold, -11, B.pos and B.pos.gold
+        dragon, pos = B.gold, B.pos.gold
     end
-    local dy = -8
-    if pos then dx, dy = pos[1], pos[2] end
     if dragon and ns.UF_AtlasOK(dragon) then
         ns.UF_StockAtlas(af._dragon, dragon, true)
         af._dragon:ClearAllPoints()
-        af._dragon:SetPoint("TOPRIGHT", frame, "TOPRIGHT", dx, dy)
+        af._dragon:SetPoint("TOPRIGHT", frame, "TOPRIGHT", pos[1], pos[2])
         af._dragon:Show()
     else
         af._dragon:Hide()

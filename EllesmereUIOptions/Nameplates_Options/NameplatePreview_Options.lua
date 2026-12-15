@@ -3480,15 +3480,6 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
         -- Absorb preview: update and toggle
         ToggleAbsorbPreview()
 
-        if DBVal("independentAuraPositions") and DBVal("auraPositionSchema") == 2 then
-            ns.NPO_IndependentPreviewArrows(health, arrows, arrowW, arrowH,
-                ns.NP_ClassicSide and ns.NP_ClassicSide("left") or 0,
-                ns.NP_ClassicSide and ns.NP_ClassicSide("right") or 0, DB(), self)
-        elseif DBVal("independentAuraPositions") then
-            ns.NPO_OffsetPreviewAuras(self, DB(), raidFrame, classIcon, pf._qi.icon,
-                pf._qt.frame, factionIcon, arrows.left, arrows.right)
-        end
-
         if standalone then
             local kdb = _G._EMT_AceDB
             local kcfg = kdb and kdb.profile and kdb.profile.kickTracker
@@ -3539,10 +3530,21 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                     second:SetPoint("RIGHT", first, "LEFT", -kGap, 0)
                     kf:SetPoint("RIGHT", health, "LEFT", kx, ky)
                 end
+                -- The side the arrows read (NPO_IndependentPreviewArrows, below: after the sample is placed).
+                kf._side = kSide
                 kf:Show()
             elseif pf._kickFrame then
                 pf._kickFrame:Hide()
             end
+        end
+
+        if DBVal("independentAuraPositions") and DBVal("auraPositionSchema") == 2 then
+            ns.NPO_IndependentPreviewArrows(health, arrows, arrowW, arrowH,
+                ns.NP_ClassicSide and ns.NP_ClassicSide("left") or 0,
+                ns.NP_ClassicSide and ns.NP_ClassicSide("right") or 0, DB(), self)
+        elseif DBVal("independentAuraPositions") then
+            ns.NPO_OffsetPreviewAuras(self, DB(), raidFrame, classIcon, pf._qi.icon,
+                pf._qt.frame, factionIcon, arrows.left, arrows.right)
         end
 
         if ns.NP_ElementPositions then ns.NP_ElementPositions.Preview(self, DB()) end

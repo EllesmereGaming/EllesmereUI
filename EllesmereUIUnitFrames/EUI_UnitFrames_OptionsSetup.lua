@@ -82,23 +82,25 @@ local function SetupOptionsPanel()
         end
         frames._toggleClassPower(wantCP)
     end
+    -- Pet/ToT/focus-target turned on after login (spec override, profile switch,
+    -- the Enable toggle): spawn them, then let movers, anchors and size matches
+    -- (run by _applySavedPositions) see them. Only a mini that was off at login
+    -- (ns.UF_MiniLateOK, set by InitializeFrames).
+    function ns.UF_EnsureMiniFrames()
+        local late = ns.UF_MiniLateOK
+        if InCombatLockdown() or not late then return end
+        local spawned = late.pet and ns.UF_SpawnMiniFrame("pet")
+        spawned = (late.targettarget and ns.UF_SpawnMiniFrame("targettarget")) or spawned
+        spawned = (late.focustarget and ns.UF_SpawnMiniFrame("focustarget")) or spawned
+        if not spawned then return end
+        if I.RegisterUFUnlockElements then I.RegisterUFUnlockElements() end
+        if EllesmereUI._applySavedPositions then EllesmereUI._applySavedPositions() end
+    end
     -- One reload pass. ReloadFrames returns under combat lockdown right after
     -- its tag-global refresh (every frame write it holds is protected), while
     -- the rest of this body runs as it always did; a pass that lands in combat
     -- therefore asks for a whole new pass at combat end (one per combat: the
     -- queue keys it), instead of dropping the frame work as it used to.
-    -- Pet/ToT/focus-target turned on after login (spec override, profile switch,
-    -- the Enable toggle): spawn them, then let movers, matches and anchors see them.
-    function ns.UF_EnsureMiniFrames()
-        if InCombatLockdown() or not ns.UF_SpawnMiniFrame then return end
-        local spawned = ns.UF_SpawnMiniFrame("pet")
-        spawned = ns.UF_SpawnMiniFrame("targettarget") or spawned
-        spawned = ns.UF_SpawnMiniFrame("focustarget") or spawned
-        if not spawned then return end
-        if I.RegisterUFUnlockElements then I.RegisterUFUnlockElements() end
-        if EllesmereUI.ApplyAllWidthHeightMatches then EllesmereUI.ApplyAllWidthHeightMatches() end
-        if EllesmereUI._applySavedPositions then EllesmereUI._applySavedPositions() end
-    end
     local function RunReload()
         ns.UF_EnsureMiniFrames()
         ReloadFrames()

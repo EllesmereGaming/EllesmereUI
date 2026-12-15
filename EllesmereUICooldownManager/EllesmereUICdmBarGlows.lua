@@ -554,6 +554,13 @@ local function SyncUsableEvents(on)
     end
 end
 
+-- A usability edge the game sends no event for (WoW Forever's Fire Nova as
+-- its Fire totem comes or goes, EUI_CDM_ForeverFireNova.lua): the pass a
+-- SPELL_UPDATE_USABLE queues, while a Glow When Usable entry is bound.
+function ns.BarGlowUsableEdge()
+    if usableEventsOn and usableFlush then usableFlush:Show() end
+end
+
 -- Power edge, registered only while a bound entry has Require Resource. Power
 -- changes every frame while it regenerates or drains, so the edge never runs
 -- the whole glow pass: on the next frame it asks only those glows whether

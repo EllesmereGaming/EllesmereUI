@@ -556,6 +556,9 @@ local function OnEvent(self, event, arg1, ...)
     elseif event == "UNIT_DISPLAYPOWER" then
         -- The displayed power type changed (forms, spec swaps, vehicles):
         -- re-derive type + color + bounds once (Power Text's color too), then push the value.
+        -- Healer Mana Display: a Druid leaving a form shows their mana again at once.
+        local hmRows = ns._hmUnitRows
+        if hmRows and hmRows[arg1] then ns._HMUpdateValue(arg1) end
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
         local d = btn and GetFFD(btn)
         if d and d.power then

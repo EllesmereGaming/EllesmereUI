@@ -1530,7 +1530,7 @@ local function DecorateFrame(frame, barData)
                                 else
                                     -- nil = API has no data for this spell -> treat as
                                     -- not usable; a later event re-evaluates.
-                                    isUsable = C_Spell.IsSpellUsable and C_Spell.IsSpellUsable(self.sid)
+                                    isUsable = ns.CdmIsSpellUsable(self.sid)
                                 end
                                 shouldGlow = (not pOnCD) and (isUsable == true)
                             end

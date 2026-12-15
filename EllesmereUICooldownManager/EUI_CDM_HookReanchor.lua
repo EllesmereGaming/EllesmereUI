@@ -2679,6 +2679,9 @@ local function CollectAndReanchor()
     if ns.CDM_SwingSweepSync then ns.CDM_SwingSweepSync() end
     -- WoW Forever Mages: the Frigid Power Glow follows the icons this pass placed.
     if ns.CDM_FrigidPowerSync then ns.CDM_FrigidPowerSync() end
+    -- WoW Forever Shamans: Fire Nova reads unusable with no Fire totem down
+    -- (EUI_CDM_ForeverFireNova.lua) on the icons this pass placed.
+    if ns.CDM_FireNovaSync then ns.CDM_FireNovaSync() end
     -- Tracking Bars: a spell change's owed re-sync, once Blizzard's viewers settled.
     if ns.TBBDecimals_PayOwed then ns.TBBDecimals_PayOwed() end
 end
@@ -2700,8 +2703,7 @@ function ns.MissingFlip(frame, fc, hide)
         local bd = barDataByKey[bk]
         if bd then BuffIconAlpha(frame, bd, cdmBarFrames[bk]) end
     end
-    ns.QueueShiftLayout(bk)
-    ns.ApplyCDMTooltipState(bk)
+    ns.QueueShiftLayout(bk)  -- also re-applies the bar's tooltip state
     ns._btDirty = true
     if ns.ArmBuffTicker then ns.ArmBuffTicker() end
 end

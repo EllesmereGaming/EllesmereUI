@@ -1820,9 +1820,9 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             end
             ns.UF_StockAtlas(d, dragon, true)
             d:ClearAllPoints()
-            -- The kit's own spot where it has one (WoW Forever).
-            local dp = G.boss.pos and G.boss.pos.winged
-            d:SetPoint("TOPRIGHT", barArea, "TOPRIGHT", dp and dp[1] or 8, dp and dp[2] or -8)
+            -- The kit's own spot (WoW Forever places it its own way).
+            local dp = G.boss.pos.winged
+            d:SetPoint("TOPRIGHT", barArea, "TOPRIGHT", dp[1], dp[2])
             d:Show()
         elseif af._dragon then
             af._dragon:Hide()
@@ -2073,6 +2073,10 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             -- look always shows its portrait); the dragon reaches past the
             -- frame. Target and focus keep the stock art's own dragon.
             local pvDragon = unitKey == "player" and ns.UF_DragonSettings(unitKey, s)
+            -- One more level to clear the art, as the live frame's dragon
+            -- (ns.UF_ApplyPortraitDragon): here too the art sits one level over
+            -- the portrait and the bars two.
+            if pvDragon and pvDragon.on then pvDragon.level = (pvDragon.level or 2) + 1 end
             local dt = pvDragon and pvDragon.on
                 and ns.UF_PortraitDragon(portraitFrame, pvDragon, ns.UF_DragonMirrored(unitKey, s, pvDragon.flip))
             if dt then

@@ -762,13 +762,15 @@ local function FocusButton(line)
     hl:SetBlendMode("ADD")
     b:SetScript("OnClick", function(self) ToggleFocus(self.id) end)
     b:SetScript("OnEnter", function(self) self.hl:Show(); UpdateHover(); FocusOnEnter(self) end)
-    b:SetScript("OnLeave", function(self) self.hl:Hide(); UpdateHover(); EllesmereUI.HideWidgetTooltip() end)
+    -- A focused typed quest keeps the glow (glowFocus, ShowFocusButton).
+    b:SetScript("OnLeave", function(self) self.hl:SetShown(self.glowFocus == true); UpdateHover(); EllesmereUI.HideWidgetTooltip() end)
     line.focus = b
     return b
 end
 
--- typeAtlas: a typed quest's art (EDGE.Type), drawn in place of the style's.
-local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeScale)
+-- typeAtlas: a typed quest's art (EDGE.Type), drawn in place of the style's;
+-- typeBox: the part of it to draw (EDGE.ART's fourth entry), nil = all of it.
+local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeScale, typeBox)
     local b = FocusButton(line)
     local style = Cfg("customQuestIcons")
     local dynamic, map = style == "dynamic" and not typeAtlas, style == "map" and not typeAtlas
@@ -808,10 +810,27 @@ local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeSca
         end
         -- An atlas drawn before keeps its coords under SetTexture.
         if not typeAtlas then b.ring:SetTexCoord(0, 1, 0, 1) end
+        -- Type art has no focused look of its own: the focused quest keeps the
+        -- inner glow (hover shows it too).
+        b.glowFocus = (typeAtlas and focused) and true or false
+        if b.glowFocus then b.hl:Show() elseif not b:IsMouseOver() then b.hl:Hide() end
         if typeAtlas then
             local d = (size - 2) * typeScale
-            b.ring:SetAtlas(typeAtlas, false, "TRILINEAR")
-            b.ring:SetSize(d, d)
+            local info = typeBox and C_Texture.GetAtlasInfo(typeAtlas)
+            local file = info and (info.file or info.filename)
+            if file and info.width > 0 and info.height > 0 then
+                -- The box is cut from the atlas's file with the file's own coords:
+                -- coords set after SetAtlas count inside the atlas's square, so
+                -- the crop never goes through SetAtlas.
+                local l, t = info.leftTexCoord, info.topTexCoord
+                local u, v = (info.rightTexCoord - l) / info.width, (info.bottomTexCoord - t) / info.height
+                b.ring:SetTexture(file, nil, nil, "TRILINEAR")
+                b.ring:SetTexCoord(l + u * typeBox[1], l + u * typeBox[3], t + v * typeBox[2], t + v * typeBox[4])
+                b.ring:SetSize(d * (typeBox[3] - typeBox[1]) / info.width, d * (typeBox[4] - typeBox[2]) / info.height)
+            else
+                b.ring:SetAtlas(typeAtlas, false, "TRILINEAR", true)
+                b.ring:SetSize(d, d)
+            end
         elseif map then
             ART.Map(b, complete, focused, size)
         elseif complete then
@@ -1105,9 +1124,21 @@ local function AddRecipeList(list, isRecraft, y, width, titleX, objX)
 end
 
 -- Frames other addons attach to Blizzard's (muted) Professions header: moved
--- onto a holder at the right end of ours. Secure frames stay put.
+-- onto a holder at the right end of ours. Secure frames stay put, and so does
+-- every frame Blizzard's own code keeps on the header under a key (its
+-- minimize button today, any button a later build adds).
 do
-    local dock, seen, drawn
+    local dock, seen, held, drawn
+    -- The chain is laid again from the holder's own frames, so a frame its
+    -- addon took back or elsewhere is gone from it and drags nothing along.
+    local function Chain()
+        local kids = { dock:GetChildren() }
+        for _, f in ipairs(kids) do f:ClearAllPoints() end
+        for i, f in ipairs(kids) do
+            if i == 1 then f:SetPoint("RIGHT", dock, "RIGHT") else f:SetPoint("RIGHT", kids[i - 1], "LEFT", -4, 0) end
+        end
+        held = #kids
+    end
     function EQT.DockHeaderExtras(l)
         local bh = _G.ProfessionsRecipeTracker and _G.ProfessionsRecipeTracker.Header
         local n = bh and bh:GetNumChildren() or 0
@@ -1119,21 +1150,21 @@ do
                     dock:SetSize(1, 1)
                     dock:SetFrameLevel(child:GetFrameLevel() + 10)
                 end
+                local own = {}
+                for k, v in pairs(bh) do
+                    if type(k) == "string" and type(v) == "table" and issecurevariable(bh, k) then own[v] = true end
+                end
                 for _, f in ipairs({ bh:GetChildren() }) do
-                    if f ~= bh.MinimizeButton and not f:IsProtected() then
+                    if not own[f] and not f:IsProtected() then
                         f:SetParent(dock)
                         f:SetFrameLevel(dock:GetFrameLevel() + 1)
                     end
                 end
                 seen = bh:GetNumChildren()
-                -- The chain is laid again from the holder's own frames: one taken back is gone from it.
-                local kids = { dock:GetChildren() }
-                for _, f in ipairs(kids) do f:ClearAllPoints() end
-                for i, f in ipairs(kids) do
-                    if i == 1 then f:SetPoint("RIGHT", dock, "RIGHT") else f:SetPoint("RIGHT", kids[i - 1], "LEFT", -4, 0) end
-                end
+                Chain()
             end
         end
+        if dock and dock:GetNumChildren() ~= held then Chain() end
         drawn = true
         if not dock then return end
         dock:ClearAllPoints()
@@ -1246,16 +1277,18 @@ local function ItemButton(i)
     return b
 end
 
--- Right-edge buttons: a quest's find-group button (Blizzard's rule), then its
--- item button. One table: the main chunk is at Lua's 200-local cap.
-local EDGE = { pool = {}, can = {}, modules = { "QuestObjectiveTracker",
+-- Right-edge buttons: a quest's item button, then its find-group button, which
+-- stands rightmost as on Blizzard's tracker. One table: the main chunk is at
+-- Lua's 200-local cap. gen counts Blizzard's layouts (an eye re-arms after one).
+local EDGE = { pool = {}, can = {}, gen = 0, modules = { "QuestObjectiveTracker",
     "CampaignQuestObjectiveTracker", "WorldQuestObjectiveTracker", "BonusObjectiveTracker" } }
 
--- Cached as Blizzard caches it: fixed until the quest is done.
+-- Cached as Blizzard caches it: fixed until the quest is done. WoW Forever has
+-- no premade group list (its group finder never loads), so no quest offers one.
 function EDGE.Can(questID)
     local can = EDGE.can[questID]
     if can == nil then
-        can = C_LFGList.CanCreateQuestGroup(questID) and true or false
+        can = EllesmereUI.IS_FOREVER ~= true and C_LFGList.CanCreateQuestGroup(questID) and true or false
         EDGE.can[questID] = can
     end
     return can
@@ -1272,7 +1305,9 @@ function EDGE.Blizzard(questID)
 end
 
 -- The click goes to Blizzard's button, so the group finder opens untainted.
+-- Stamped: SyncItems arms again only after a Blizzard layout or for another quest.
 function EDGE.Arm(b)
+    b.armGen, b.armQ = EDGE.gen, b.questID
     local target = EDGE.Blizzard(b.questID)
     if target ~= b.target then
         b.target = target
@@ -1324,16 +1359,6 @@ end
 -- and the room they take beside the title.
 function EDGE.Want(questID, complete, size)
     local first, room = itemN + 1, 0
-    -- Only while Blizzard's muted tracker has its button: the click goes there.
-    if EDGE.Can(questID) then
-        EDGE.Hook()
-        local has = EDGE.Blizzard(questID) ~= nil
-        EDGE.drawn[questID] = has
-        if has then
-            EDGE.Push(questID, size, room, true)
-            room = room + size + 4
-        end
-    end
     if Cfg("customItemButtons") then
         local logIndex = C_QuestLog.GetLogIndexForQuestID(questID)
         local link, tex, charges, showDone
@@ -1342,6 +1367,16 @@ function EDGE.Want(questID, complete, size)
         if itemID and (not complete or showDone) then
             local w = EDGE.Push(questID, size, room, false)
             w.itemID, w.tex, w.charges = itemID, tex, charges
+            room = room + size + 4
+        end
+    end
+    -- Only while Blizzard's muted tracker has its button: the click goes there.
+    if EDGE.Can(questID) then
+        EDGE.Hook()
+        local has = EDGE.Blizzard(questID) ~= nil
+        EDGE.drawn[questID] = has
+        if has then
+            EDGE.Push(questID, size, room, true)
             room = room + size + 4
         end
     end
@@ -1363,6 +1398,9 @@ EDGE.drawn = {}  -- questID -> whether Blizzard's button was found at the last r
 function EDGE.Begin() wipe(EDGE.drawn) end
 
 function EDGE.Check()
+    EDGE.gen = EDGE.gen + 1
+    -- A hidden list renders at its next show (stale): nothing to queue.
+    if stale then return end
     for questID, had in pairs(EDGE.drawn) do
         if (EDGE.Blizzard(questID) ~= nil) ~= had then Queue(); return end
     end
@@ -1383,13 +1421,20 @@ function EDGE.SetLine(first, l)
 end
 
 -- Quest type art for the focus button (HD atlases): active, turn-in, and
--- a size factor the skinned tracker uses for each type's padding.
+-- a size factor the skinned tracker uses for each type's padding. A fourth
+-- entry is the art's visible box in the atlas's own pixels (left, top, right,
+-- bottom): the campaign banner is tall and stands right of its square's
+-- center, so only that box is drawn, at the same scale, centered. The atlas
+-- files carry no mipmaps, so the banner's thin outline breaks up when the
+-- 128 px art is drawn near 16 px: campaign takes the 32 px art, 1.2 times the
+-- base size (owner 2026-12-15: slightly larger; its banner then stands as tall
+-- as the important triangle).
 EDGE.ART = {
-    campaign  = { "Crosshair_campaignquest_128", "Crosshair_campaignquestturnin_128", 1 },
+    campaign  = { "Crosshair_campaignquest_32", "Crosshair_campaignquestturnin_32", 1.2, { 10, 2, 31, 31 } },
     legendary = { "Crosshair_legendaryquest_128", "Crosshair_legendaryquestturnin_128", 1 },
     important = { "Crosshair_important_128", "Crosshair_importantturnin_128", 22 / 16 },
     recurring = { "Crosshair_Recurring_128", "Crosshair_Recurringturnin_128", 18 / 16 },
-    meta      = { "Crosshair_Wrapper_128", "Crosshair_Wrapperturnin_128", 1 },
+    meta      = { "Crosshair_Wrapper_128", "Crosshair_Wrapperturnin_128", 1.2 },  -- owner: as campaign
 }
 EDGE.cls = {}  -- questID -> type key, false for none; fixed per quest
 
@@ -1419,7 +1464,7 @@ function EDGE.Type(questID, complete)
     end
     if not key then return end
     local art = EDGE.ART[key]
-    return complete and art[2] or art[1], art[3]
+    return complete and art[2] or art[1], art[3], art[4]
 end
 
 -- A world quest's badge in the title's left icon column (none without one).
@@ -1431,14 +1476,18 @@ function EDGE.Badge(l, kind, questID, x)
     if not atlas then return end
     local b = l.badge
     if not b then b = l:CreateTexture(nil, "ARTWORK"); l.badge = b end
-    -- Centred where a quest's focus button is, scaled to fit its art's box.
+    -- Centred where a quest's focus button is, scaled to fit its art's box;
+    -- painted again only when the art or the title size changed.
     local font = Cfg("titleFontSize") or 12
-    local box = (font + 6) * 1.3
-    local scale = box / math.max(w or box, h or box, 1)
-    b:SetAtlas(atlas)
-    b:SetSize((w or box) * scale, (h or box) * scale)
-    b:ClearAllPoints()
-    b:SetPoint("CENTER", l, "TOPLEFT", -FOCUS_GAP - (font + 6) / 2, -font / 2)
+    if b.lastAtlas ~= atlas or b.lastFont ~= font then
+        b.lastAtlas, b.lastFont = atlas, font
+        local box = (font + 6) * 1.3
+        local scale = box / math.max(w or box, h or box, 1)
+        b:SetAtlas(atlas)
+        b:SetSize((w or box) * scale, (h or box) * scale)
+        b:ClearAllPoints()
+        b:SetPoint("CENTER", l, "TOPLEFT", -FOCUS_GAP - (font + 6) / 2, -font / 2)
+    end
     b:Show()
 end
 
@@ -1476,7 +1525,8 @@ function SyncItems()
                 end
                 b.questID = w.questID
                 if w.group then
-                    EDGE.Arm(b)
+                    -- Not on every scroll step: PreClick reads the target again anyway.
+                    if b.armGen ~= EDGE.gen or b.armQ ~= b.questID then EDGE.Arm(b) end
                 else
                     if b.itemID ~= w.itemID then
                         b.itemID = w.itemID

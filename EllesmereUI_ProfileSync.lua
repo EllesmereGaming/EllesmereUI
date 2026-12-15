@@ -467,6 +467,8 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUICooldownManager", {
     "cdmBars.bars.*.rowGrowDirection",
     "cdmBars.bars.*.spacing",
     "cdmBars.bars.*.verticalOrientation",
+    -- Grow direction pairs with the orientation (Down / Up lay a bar out as a column).
+    "cdmBars.bars.*.growDirection",
     "cdmBars.bars.*.anchorTo",
     "cdmBars.bars.*.anchorPosition",
     "cdmBars.bars.*.anchorOffsetX",

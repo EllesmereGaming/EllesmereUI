@@ -690,15 +690,16 @@ ns.UF_WINGLESS_ATLAS = {
     elite = ns.UF_WINGLESS_GOLD, worldboss = ns.UF_WINGLESS_GOLD,
     rare = ns.UF_WINGLESS_SILVER, rareelite = ns.UF_WINGLESS_SILVER,
 }
--- Atlas info per name, read once (false: not in this client).
+-- Atlas info per name, read once (false: not in this client). A stock style
+-- takes its kit's art (WoW Forever: the retail sheet under Blizzard Style and
+-- Classic WoW UI, the client's own art under the WoW Forever look), as its
+-- target frame's dragon does; the EllesmereUI style keeps the client's atlas.
+-- The style is latched for the session, so the cache holds.
 ns.UF_WinglessInfoCache = {}
 function ns.UF_WinglessInfo(atlas)
     local info = ns.UF_WinglessInfoCache[atlas]
     if info == nil then
-        -- The stock resolver first (WoW Forever ships these retail names as
-        -- sheet files, not atlases), then the client's own atlas.
-        info = (ns.UF_StockAtlasInfo and ns.UF_StockAtlasInfo(atlas))
-            or (EllesmereUI.StockAtlasInfo and EllesmereUI.StockAtlasInfo(atlas))
+        info = (ns.UF_Blizz() and ns.UF_StockAtlasInfo(atlas))
             or C_Texture.GetAtlasInfo(atlas) or false
         ns.UF_WinglessInfoCache[atlas] = info
     end
@@ -737,15 +738,13 @@ function ns.UF_PlaceWinglessDragon(tex, host, atlas, mirrored, classColor, scale
     -- sits differently from retail's), the portrait on the right. The
     -- offset from the portrait's centre is the same geometry in the portrait's
     -- terms; the art's own box and the kit's portrait size set the scale.
-    local G = ns.UF_Blizz() and ns.UF_BLIZZ and ns.UF_BLIZZ.target
+    local G = ns.UF_Blizz() and ns.UF_BLIZZ.target
     local P, B = G and G.portrait, G and G.boss
     if P and B and P.point == "TOPRIGHT" and P.size and P.size > 0 then
         k = h / P.size
-        local pos = B.pos and B.pos.gold
-        local dx, dy = -11, -8
-        if pos then dx, dy = pos[1], pos[2] end
-        cx = (dx - info.width / 2) - (P.x - P.size / 2)
-        cy = (dy - info.height / 2) - (P.y - P.size / 2)
+        local pos = B.pos.gold
+        cx = (pos[1] - info.width / 2) - (P.x - P.size / 2)
+        cy = (pos[2] - info.height / 2) - (P.y - P.size / 2)
         cx, cy = cx * k, cy * k
     end
     local w, th = info.width * k, info.height * k

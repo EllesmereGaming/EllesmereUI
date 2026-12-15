@@ -1861,6 +1861,11 @@ local function InitializeFrames()
     if ftFrameSource ~= "blizzard" and focusFrameSource == "blizzard" then
         SuppressBlizzardChildFrame(FocusFrame and FocusFrame.totFrame)
     end
+    -- The late spawn (ns.UF_EnsureMiniFrames) takes only a mini that was turned off
+    -- at login, whose Blizzard counterpart is down: one on Blizzard's frame then waits
+    -- for the reload its Frame Source change asks for, so the two never show together.
+    ns.UF_MiniLateOK = { pet = petFrameSource == "hidden", targettarget = totFrameSource == "hidden",
+        focustarget = ftFrameSource == "hidden" }
 
     local bossFrameSource = ns.GetUnitFrameSource("boss")
     if bossFrameSource == "eui" then
@@ -2402,7 +2407,11 @@ local function InitializeFrames()
                         end
                         mini:SetAlpha(1)
                     else
-                        if not isLocked and mini._euiVisDriver and mini._euiVisDriver ~= "hide" then
+                        -- A mini whose own Enable toggle is off is pinned too, unit
+                        -- watch or not; the owner-enabled block above unpins it.
+                        local miniOff = ns.VisUnitDisabled(db.profile, ns.UF_MINI_OF[unitKey])
+                        if not isLocked and (miniOff or mini._euiVisDriver) and mini._euiVisDriver ~= "hide" then
+                            if not mini._euiVisDriver then UnregisterUnitWatch(mini) end
                             RegisterAttributeDriver(mini, "state-visibility", "hide")
                             mini._euiVisDriver = "hide"
                         end

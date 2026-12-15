@@ -251,12 +251,14 @@ _CDMApplyVisibility = function()
                                 ic:EnableMouse(false)
                                 -- Same mouseover-stealing rule as the container above: icons may only
                                 -- capture mouse motion when this bar's tooltips are on, and never on cursor-tracked bars (those must stay fully click-AND-motion-through).
-                                -- An invisible placeholder never captures: there is nothing drawn to hover.
+                                -- An invisible placeholder, an Empty Slot and a Show When Missing icon
+                                -- hidden while active never capture: there is nothing drawn to hover.
                                 -- A shift-hidden icon never captures either: it sits at alpha 0 on the
                                 -- slot of the icon that closed the gap (see ApplyCDMTooltipState).
                                 if ic.EnableMouseMotion then
                                     ic:EnableMouseMotion((barData.showTooltip and not frame._mouseTrack and not phHidden
-                                        and not (icfc and icfc._cdStateShiftHidden)) and true or false)
+                                        and not ic._isEmptySlotFrame
+                                        and not (icfc and (icfc._missingActiveHidden or icfc._cdStateShiftHidden))) and true or false)
                                 end
                             end
                             if phHidden then

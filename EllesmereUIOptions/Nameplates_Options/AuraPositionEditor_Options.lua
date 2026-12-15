@@ -684,6 +684,23 @@ local function PreviewArrowRowReach(pv, db, health, side, a0, a1)
     end
 end
 
+-- The live Automatic arrow's side guest (the Kick Tracker's icons), on the editor preview's
+-- kick sample: on the arrow's side (the Kick Tracker's Anchor, LEFT unless RIGHT / TOP /
+-- BOTTOM) and meeting its span by the live provider's rule (centre over the bar's centre
+-- within half the two heights), how far its outer edge sits past the bar's edge.
+local function PreviewArrowKickReach(pv, health, side, ah)
+    local kf = pv and pv._kickFrame
+    if not (kf and kf:IsShown()) then return nil end
+    local ks = kf._side
+    if ks ~= "RIGHT" and ks ~= "TOP" and ks ~= "BOTTOM" then ks = "LEFT" end
+    if ks ~= (side == "left" and "LEFT" or "RIGHT") then return nil end
+    local hl, hr, hb, ht = health:GetLeft(), health:GetRight(), health:GetBottom(), health:GetTop()
+    local l, r, b, t = kf:GetLeft(), kf:GetRight(), kf:GetBottom(), kf:GetTop()
+    if not (hl and hr and hb and ht and l and r and b and t) then return nil end
+    if math.abs((b + t) / 2 - (hb + ht) / 2) >= ((t - b) + ah) / 2 then return nil end
+    return side == "left" and (hl - l) or (r - hr)
+end
+
 function ns.NPO_IndependentPreviewArrows(health, arrows, aw, ah, leftPush, rightPush, db, pv)
     local dx, offsetY = ns.NP_AuraPosition(db, "arrows")
     local auto = Elements and Elements.ArrowRowMeets and Elements.ArrowAnchorMode(db) == "auto"
@@ -693,6 +710,10 @@ function ns.NPO_IndependentPreviewArrows(health, arrows, aw, ah, leftPush, right
         local push
         if Elements and Elements.ArrowSidePush then
             push = Elements.ArrowSidePush(db, pv, side, offsetY, ah, true)
+            -- The Target, Focus & Hover plate (pv._mode) draws no cast bar, so no cast icon.
+            if pv and pv._mode then
+                push = push - Elements.CastIconArrowReserve(db, pv, side, offsetY, ah, true)
+            end
         else
             push = side == "left" and leftPush or rightPush
         end
@@ -705,6 +726,10 @@ function ns.NPO_IndependentPreviewArrows(health, arrows, aw, ah, leftPush, right
                 local reach = Elements.ArrowIconReach(db, side, offsetY, ah, PreviewArrowIconSize, pv)
                 if reach > push - spacing then x = 8 + aw / 2 + reach + spacing end
             end
+            -- The kick sample does not step past a side row as the live icons do, so the
+            -- arrow clears whichever reaches farther (live, the kick icons always do).
+            local kickReach = PreviewArrowKickReach(pv, health, side, ah)
+            if kickReach then x = math.max(x, 8 + aw / 2 + spacing + kickReach) end
         end
         if side == "left" then x = -x end
         local edge = side == "left" and "LEFT" or "RIGHT"
@@ -1310,12 +1335,13 @@ do
         if not ok then error(err, 0) end
     end
 
+    -- Every close hides the editor at once (owner 2026-12-15: no closing animation); in
+    -- place, its OnHide puts the options window back (Launch.Return).
     function EditorTx.Discard(e)
         if not e then return end
         e.dirty = false
         if e.applyButton then e.applyButton:SetEnabled(false) end
-        -- In place, the closing transition hides it at its end.
-        if e:IsShown() and not Launch.Leave(e) then e:Hide() end
+        if e:IsShown() then e:Hide() end
     end
 
     function EditorTx.Commit(e)
@@ -3772,11 +3798,11 @@ local function BuildEditor(profile, building)
     viewport:EnableMouseWheel(true)
     viewport:SetScript("OnMouseWheel", function() end)
     -- The editing area's own backdrop: the window's art and wash, cropped to
-    -- the area itself, lifted by a 2% white.
+    -- the area itself, lifted by a 3% white.
     viewport.shell = EUI.BuildWindowShell(viewport, { topBar = false, border = false })
     local field = viewport:CreateTexture(nil, "BACKGROUND")
     field:SetAllPoints()
-    field:SetColorTexture(1, 1, 1, 0.02)
+    field:SetColorTexture(1, 1, 1, 0.03)
 
     local canvas = CreateFrame("Frame", nil, viewport)
     e.canvas = canvas
@@ -4635,15 +4661,18 @@ local function OpenEditor(db, repaint)
 end
 
 -- Open Editor: the editor fades in over the options window as a wave of its art's
--- slices drops in and dissolves; closing plays the same back.
+-- slices drops in and dissolves between the two windows. Closing has no animation
+-- (owner 2026-12-15).
 do
     local COLS, ROWS = 12, 8
     -- A block: drops in (DROP, at PEAK alpha after SOLID), holds HOLD, dissolves over MELT.
-    local LEAD, STEP, DROP, SOLID, HOLD, MELT = 0.18, 0.053, 0.27, 0.08, 0.06, 0.25
-    local PEAK, LIFT, SHRUNK = 0.55, 0.3, 0.85
+    -- Owner 2026-12-15: twice the PR's pace (the crossfade about 0.7 s).
+    local LEAD, STEP, DROP, SOLID, HOLD, MELT = 0.09, 0.0265, 0.135, 0.04, 0.03, 0.125
+    -- Owner 2026-12-15: subtler than the PR's (0.55 alpha, 30% drop, from 85% size).
+    local PEAK, LIFT, SHRUNK = 0.35, 0.15, 0.92
     local LAST = COLS + ROWS - 2
     local SPAN = LEAD + LAST * STEP + DROP   -- the windows' crossfade
-    local stage, probe, blocks
+    local stage, shield, probe, blocks
     local glides = {}
 
     -- Editor rect in UIParent units: the options window's own rect.
@@ -4711,18 +4740,29 @@ do
     end
 
     local function Build()
+        -- The wave plays between the two windows (owner 2026-12-15): the stage is in their
+        -- strata, raised over the options window, and the editor is raised over the stage.
         stage = CreateFrame("Frame", nil, UIParent)
-        stage:SetFrameStrata("FULLSCREEN_DIALOG")
+        stage:SetFrameStrata("DIALOG")
         stage:Hide()
-        -- Swallows clicks and the wheel while the transition plays.
-        stage:EnableMouse(true)
-        stage:EnableMouseWheel(true)
-        stage:SetScript("OnMouseWheel", function() end)
+        -- Swallows clicks and the wheel over the window while the transition plays.
+        shield = CreateFrame("Frame", nil, UIParent)
+        shield:SetFrameStrata("FULLSCREEN_DIALOG")
+        shield:SetAllPoints(stage)
+        shield:EnableMouse(true)
+        shield:EnableMouseWheel(true)
+        shield:SetScript("OnMouseWheel", function() end)
+        shield:Hide()
         probe = stage:CreateTexture()
         probe:Hide()
+        -- The blocks start lifted over their places, so the top row would draw above the
+        -- window's top edge (owner 2026-12-15): they live on a child the stage clips.
+        stage:SetClipsChildren(true)
+        local field = CreateFrame("Frame", nil, stage)
+        field:SetAllPoints()
         blocks = {}
         for i = 1, COLS * ROWS do
-            local t = stage:CreateTexture(nil, "ARTWORK")
+            local t = field:CreateTexture(nil, "ARTWORK")
             local ag = t:CreateAnimationGroup()
             ag:SetToFinalAlpha(true)
             t.lift = Anim(ag, "Translation", 1, 0)
@@ -4748,11 +4788,12 @@ do
         if not stage then return end
         for _, t in ipairs(blocks) do t.ag:Stop() end
         stage:Hide()
+        shield:Hide()
     end
 
-    -- Plays the wave over the editor's rect, from top left (opening) or bottom
-    -- right (closing); each block carries its slice of the editor's art.
-    local function Wave(reverse)
+    -- Plays the wave over the editor's rect from its top left; each block carries its
+    -- slice of the editor's art.
+    local function Wave()
         if not stage then Build() end
         StopStage()
         local cx, cy, w, h = Launch.Target()
@@ -4760,7 +4801,8 @@ do
         stage:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx, cy)
         stage:SetSize(w, h)
         stage:SetAlpha(1)
-        stage:EnableMouse(true)
+        -- Over the options window; Launch.Open raises the editor over the stage after.
+        stage:Raise()
         EUI.PaintShellArt(probe, w, h)
         local l, t0, _, _, _, _, r, b = probe:GetTexCoord()
         local bw, bh = w / COLS, h / ROWS
@@ -4775,13 +4817,13 @@ do
                 t0 + (b - t0) * row / ROWS, t0 + (b - t0) * (row + 1) / ROWS)
             t:SetVertexColor(0.5, 0.5, 0.5, 1)
             t:SetAlpha(0)
-            local diag = reverse and LAST - (col + row) or col + row
             t.lift:SetOffset(0, bh * LIFT)
-            t.lift:SetStartDelay(LEAD + diag * STEP)
+            t.lift:SetStartDelay(LEAD + (col + row) * STEP)
             t.fall:SetOffset(0, -bh * LIFT)
             t.ag:Play()
         end
         stage:Show()
+        shield:Show()
     end
 
     function Launch.Open(db, repaint)
@@ -4795,8 +4837,9 @@ do
         -- The editor comes up over the window as the window goes; it keeps the Window Opacity.
         e:SetIgnoreParentAlpha(true)
         e:SetAlpha(0)
+        Wave()
+        -- Over the wave, which plays over the options window: nothing draws over the editor.
         e:Raise()
-        Wave(false)
         local main = EUI._mainFrame
         Glide(e, main and main:GetAlpha() or 1, SPAN)
         Content(e, Hide0)
@@ -4804,35 +4847,15 @@ do
         if EUI._panelBody then Glide(EUI._panelBody, 0, SPAN) end
     end
 
-    -- Close in place: the window comes back over the editor, which hides at the end.
-    -- False: hide now (combat, the window not shown).
-    function Launch.Leave(e)
-        if Launch.leaving then return not InCombatLockdown() end
-        local body = EUI._panelBody
-        if not (Launch.inPlace and body and body:IsVisible()) or InCombatLockdown() then return false end
-        Launch.leaving = true
-        Launch.gen = Launch.gen + 1
-        Wave(true)
-        Glide(body, 1, SPAN)
-        Glide(e, 0, SPAN)
-        Content(e, Glide, 0, SPAN * 0.4)
-        return true
-    end
-
     function Launch.Finish(gen)
         if gen ~= Launch.gen or not (stage and stage:IsShown()) then return end
-        stage:EnableMouse(false)
-        if Launch.leaving and editor then
-            Launch.quiet = true
-            editor:Hide()
-        end
+        shield:Hide()
         stage:Hide()
     end
 
-    -- Editor hidden: everything back as it was (quiet: the closing wave's own end).
+    -- Editor hidden: everything back as it was, at once (an opening wave still playing stops).
     function Launch.Return()
-        local quiet = Launch.quiet
-        Launch.quiet, Launch.inPlace, Launch.leaving = nil, false, false
+        Launch.inPlace = false
         local body, e = EUI._panelBody, editor
         StopGlide(body)
         StopGlide(e)
@@ -4844,7 +4867,6 @@ do
             e:ClearAllPoints()
             e:SetPoint("CENTER", UIParent)
         end
-        if quiet then return end
         Launch.gen = Launch.gen + 1
         StopStage()
     end
@@ -4989,7 +5011,7 @@ do
         end
         if not button then
             button = CreateFrame("Button", nil, host)
-            local _, _, lbl = EUI.MakeStyledButton(button, "Open Editor", 14, EUI.WB_COLOURS, function()
+            local _, _, lbl = EUI.MakeStyledButton(button, EllesmereUI.L("Open Editor"), 14, EUI.WB_COLOURS, function()
                 local d = ns.NP_GetProfile()
                 if d then Launch.Open(d, Launch.repaintFn) end
             end)

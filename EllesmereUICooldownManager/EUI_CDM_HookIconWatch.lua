@@ -774,8 +774,20 @@ end
 -- while rage / energy / mana is short, and power ticks never flip the answer.
 -- IsSpellUsable returns plain booleans on every client. requirePower (a Bar
 -- Glow's Require Resource) counts missing power as unavailable too.
+--
+-- ns.CdmIsSpellUsable is the game's answer, except for a spell the game reads
+-- usable while it can do nothing: WoW Forever's Fire Nova with no Fire totem
+-- down (EUI_CDM_ForeverFireNova.lua defines ns.CdmTotemBlocked; nil on every
+-- other client and class). The module's usability reads of a cooldown spell
+-- go through it.
+function ns.CdmIsSpellUsable(liveSid)
+    local blocked = ns.CdmTotemBlocked
+    if blocked and blocked(liveSid) then return false, false end
+    return C_Spell.IsSpellUsable(liveSid)
+end
+
 function ns.CdmSpellNotUsable(liveSid, requirePower)
-    local usable, noPower = C_Spell.IsSpellUsable(liveSid)
+    local usable, noPower = ns.CdmIsSpellUsable(liveSid)
     if requirePower then return not usable end
     return not (usable or noPower)
 end
@@ -1649,6 +1661,15 @@ do
     function ns.CdmFormWatchStale()
         for frame in pairs(watch) do watch[frame] = true end
     end
+
+    -- A usability edge the game sends no event for (WoW Forever's Fire Nova as
+    -- its Fire totem comes or goes, EUI_CDM_ForeverFireNova.lua): one full
+    -- pass, as SPELL_UPDATE_USABLE queues, while an icon runs a usable mode.
+    function ns.CdmUsableEdge()
+        if not (flushFrame and usableOn) then return end
+        flushFrame.full = true
+        flushFrame:Show()
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -1758,7 +1779,7 @@ local function ApplyResourceTint(frame, fd, fromBlizzard)
     if C_SpellBook and C_SpellBook.FindSpellOverrideByID then
         liveSid = C_SpellBook.FindSpellOverrideByID(sid) or sid
     end
-    local usable, noPower = C_Spell.IsSpellUsable(liveSid)
+    local usable, noPower = ns.CdmIsSpellUsable(liveSid)
     if issecretvalue and (issecretvalue(usable) or issecretvalue(noPower)) then return end
     if want then
         if noPower then
@@ -1777,6 +1798,69 @@ local function ApplyResourceTint(frame, fd, fromBlizzard)
     end
 end
 ns.CdmApplyResourceTint = ApplyResourceTint
+
+-------------------------------------------------------------------------------
+--  A spell the game reads usable while it can do nothing (ns.CdmTotemBlocked:
+--  WoW Forever's Fire Nova with no Fire totem down). Blizzard's tint
+--  (RefreshIconColor) asks the game alone and draws the icon ready, so the
+--  icon texture gets a post-hook (ns.CdmTotemTintHook, once per icon, from
+--  EUI_CDM_ForeverFireNova.lua's placement pass) that paints Blizzard's grey
+--  over every write while the spell is blocked, Blizzard's red still winning
+--  out of range. ns.CdmTotemTintPaint paints the icon again when the answer
+--  flips: grey, or Blizzard's own rule (then Ignore Resource Cost's). WoW
+--  Forever only, so never on 12.2's refusing items. Our own frames paint
+--  theirs (ns.PaintCustomSpellTint, through ns.CdmIsSpellUsable).
+-------------------------------------------------------------------------------
+local function TotemTintSid(frame)
+    local fc = _ecmeFC[frame]
+    local sid = fc and fc.spellID
+    if not sid then return nil end
+    if C_SpellBook and C_SpellBook.FindSpellOverrideByID then
+        sid = C_SpellBook.FindSpellOverrideByID(sid) or sid
+    end
+    return sid
+end
+
+local function PaintTotemTint(frame, fd, tex, base)
+    fd._totemTintBusy = true
+    PaintIconTint(frame, fd, tex, base)
+    fd._totemTintBusy = false
+end
+
+-- Returns true when this call installed the hook (the caller paints once).
+function ns.CdmTotemTintHook(frame)
+    local fd = hookFrameData[frame]
+    local tex = fd and fd.tex
+    if not tex or fd._totemTintHooked or fd._isBuffViewerFrame then return false end
+    fd._totemTintHooked = true
+    -- Pooled items move to other spells: the spell is read at every write.
+    hooksecurefunc(tex, "SetVertexColor", function()
+        if fd._totemTintBusy then return end
+        local blocked, sid = ns.CdmTotemBlocked, TotemTintSid(frame)
+        if blocked and sid and blocked(sid) then
+            local _, _, grey = ResColors()
+            PaintTotemTint(frame, fd, tex, grey)
+        end
+    end)
+    return true
+end
+
+-- ns.CdmTotemGated(spellID): the spell is one the rule can block (same file).
+function ns.CdmTotemTintPaint(frame)
+    local fd = hookFrameData[frame]
+    local tex = fd and fd.tex
+    local blocked, gated, sid = ns.CdmTotemBlocked, ns.CdmTotemGated, TotemTintSid(frame)
+    if not (tex and fd._totemTintHooked and blocked and gated and sid and gated(sid)) then return end
+    local _, power, grey = ResColors()
+    if blocked(sid) then
+        PaintTotemTint(frame, fd, tex, grey)
+        return
+    end
+    local usable, noPower = C_Spell.IsSpellUsable(sid)
+    if issecretvalue and (issecretvalue(usable) or issecretvalue(noPower)) then return end
+    PaintTotemTint(frame, fd, tex, usable and RES_WHITE or (noPower and power or grey))
+    ApplyResourceTint(frame, fd)
+end
 
 
 -------------------------------------------------------------------------------

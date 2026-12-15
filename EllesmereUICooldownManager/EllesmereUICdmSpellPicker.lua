@@ -884,6 +884,19 @@ end
 -- WoW Forever: Soulstone Resurrection ranks, whose cooldown is on the stone (the Soulstone item preset).
 local FOREVER_ITEM_CD_SPELLS = EllesmereUI.IS_FOREVER and { [20707] = true, [20762] = true, [20763] = true, [20764] = true, [20765] = true } or {}
 
+-- WoW Forever: spells Blizzard's Cooldown Manager has no entry for (they have
+-- no cooldown) that the cooldown spell picker offers by class. One is added as
+-- a custom spell under its first rank (a typed ID stands for every rank there,
+-- ns.CDMRankFamily). ranks: every rank of the spell; buff: the Tracked Buffs
+-- entry spell whose stack count its icon shows (EUI_CDM_CdBuffStacks.lua).
+-- Lightning Bolt: Maelstrom Weapon, whose five stacks make it instant.
+ns.FOREVER_PICKER_SPELLS = EllesmereUI.IS_FOREVER and {
+    SHAMAN = {
+        { spell = 403, buff = 408498,
+          ranks = { 403, 529, 548, 915, 943, 6041, 10391, 10392, 15207, 15208 } },
+    },
+} or {}
+
 -- True when the picker's spell list for a CD/utility bar holds spellID (or a
 -- variant of it): a cooldown in Blizzard's Essential/Utility viewers or its
 -- settings catalog, talented or not (GetCDMSpellsForBar's own sources). Added

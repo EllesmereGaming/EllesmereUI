@@ -1130,12 +1130,23 @@ do
         sentAt[key] = now
         local rb = db.profile.raidBuffs
         local custom = rb.requestCustom and CleanRequestText(rb.requestText or RequestExample())
+        local tokened = custom and HasRequestToken(custom)
         local msg
         -- Text without the token falls back to the default line.
-        if custom and HasRequestToken(custom) then
+        if tokened then
             msg = custom:gsub(TOKEN_PATTERN, (name:gsub("%%", "%%%%")))
         else
             msg = EllesmereUI.Lf("%1$s, please!", name)
+        end
+        -- A spell link's codes count toward the 255 bytes: a message that long
+        -- goes out with the plain name instead, so the cut never splits a link.
+        local plain = #msg > 255 and name:match("|h%[(.-)%]|h")
+        if plain then
+            if tokened then
+                msg = custom:gsub(TOKEN_PATTERN, (plain:gsub("%%", "%%%%")))
+            else
+                msg = EllesmereUI.Lf("%1$s, please!", plain)
+            end
         end
         C_ChatInfo.SendChatMessage(CutBytes(msg, 255), channel)
     end

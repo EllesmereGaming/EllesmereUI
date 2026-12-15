@@ -33,9 +33,15 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  by frame (no fields on Blizzard frames), styled with the bar's stack text
 --  settings (ns.StyleCustomChargeText).
 --
+--  WoW Forever: a custom spell icon of a spell the picker offers with a buff
+--  (ns.FOREVER_PICKER_SPELLS, any rank) shows that buff's count the same way:
+--  Lightning Bolt the Maelstrom Weapon stacks. Its row and default are the
+--  eligible spells' own.
+--
 --  Cost: the pass runs at the end of every reanchor. It allocates nothing
 --  (file-level scratch, wiped per pass) and returns at once while no eligible
---  spell exists, or none sits on a bar. Entry data is cached per cooldownID
+--  spell exists, or none sits on a bar. A WoW Forever class with a linked
+--  picker spell also walks the cooldown and utility bars' icons once a pass. Entry data is cached per cooldownID
 --  and dropped with the CDM spell caches (ns.MarkCDMSpellCacheDirty calls
 --  ns.CdBuffStacksInvalidate: data load, hotfix, talents, rebuilds). A talent
 --  change in combat can drop it there, and the next pass builds it again once.
@@ -73,6 +79,22 @@ local enN = 0
 -- Pass scratch: frames a shown buff item pushed this pass
 local pushed = {}
 local inPass = false
+
+-- WoW Forever: any rank of a picker spell with a buff -> that buff's entry
+-- spell, for the player's class (empty elsewhere).
+local linkOf = {}
+do
+    local all = ns.FOREVER_PICKER_SPELLS
+    if all and next(all) then
+        local _, cls = UnitClass("player")
+        for _, e in ipairs(all[cls] or {}) do
+            if e.buff then
+                for _, r in ipairs(e.ranks) do linkOf[r] = e.buff end
+            end
+        end
+    end
+end
+local anyLink = next(linkOf) ~= nil
 
 local function PlainID(v)
     if type(v) == "number" and not IsSecret(v) and v > 0 then return v end
@@ -155,7 +177,7 @@ function ns.CdBuffStacksEligible(key)
         local id = tonumber(key:sub(2))
         return id and eligibleCd[id] or false
     end
-    return (type(key) == "number" and eligibleSpell[key]) or false
+    return (type(key) == "number" and (eligibleSpell[key] or linkOf[key] ~= nil)) or false
 end
 
 local function TextFor(frame, barKey)
@@ -248,17 +270,46 @@ local function HideAll()
     for _, fs in pairs(texts) do fs:Hide() end
 end
 
+-- WoW Forever: enroll the custom spell icons of a picker spell with a buff
+-- (linkOf) on the cooldown and utility bars, paired with that buff's entry.
+local function EnrollLinked(fcs)
+    local bars = ns.barDataByKey
+    for barKey, list in pairs(ns.cdmBarIcons) do
+        local bd = bars[barKey]
+        if bd and not bd.isGhostBar and not ns.IsBarBuffFamily(bd) then
+            for i = 1, #list do
+                local frame = list[i]
+                local fc = frame and frame._isCustomSpellFrame and fcs[frame]
+                local buff = fc and linkOf[fc.spellID]
+                if buff and fc.barKey then
+                    local ss = ns._ResolveCdmSS(frame)
+                    if not (ss and ss.showBuffStacks == false) then
+                        local fs = TextFor(frame, fc.barKey)
+                        if fs then
+                            enN = enN + 1
+                            enFrame[enN] = frame
+                            enA[enN], enB[enN] = buff, nil
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
 -- After every reanchor: enroll the enabled cooldown icons, push the buff
 -- items of their spells, hide every copy nothing pushed.
 function ns.CDM_CdBuffStacksPlaced()
     EnsureBuilt()
-    if not next(eligibleCd) then
+    local anyEligible = next(eligibleCd) ~= nil
+    if not anyEligible and not anyLink then
         if enN > 0 then enN = 0; HideAll() end
         return
     end
     enN = 0
     local fcs = ns._ecmeFC
-    for vi = 1, 2 do
+    if anyLink then EnrollLinked(fcs) end
+    for vi = 1, anyEligible and 2 or 0 do
         local vf = GetViewerFrame(vi)
         local pool = vf and vf.itemFramePool
         if pool and pool.EnumerateActive then

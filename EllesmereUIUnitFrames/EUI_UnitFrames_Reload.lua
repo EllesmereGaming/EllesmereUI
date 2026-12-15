@@ -304,6 +304,10 @@ ReloadFramesBody = function()
                 -- events for hidden frames at dispatch, so nothing needs
                 -- re-enabling; one explicit pass covers the pre-show window.
                 ns.Engine.RepaintAll(frame, "ToggleFrame")
+            elseif ns.UF_MINI_OWNER[unit] and not frame:GetAttribute("unit") then
+                -- A mini (pet, ToT, focus target) on its unit watch turned back
+                -- on while its unit is out: the watch shows it once one appears.
+                frame:SetAttribute("unit", unit)
             end
         else
             if frame:IsShown() then
@@ -311,6 +315,10 @@ ReloadFramesBody = function()
                 -- events at dispatch and the poller skips them.
                 frame:SetAttribute("unit", nil)
                 frame:Hide()
+            elseif ns.UF_MINI_OWNER[unit] and frame:GetAttribute("unit") then
+                -- A mini turned off while its unit is out: clear the unit too,
+                -- or its unit watch shows it when one appears.
+                frame:SetAttribute("unit", nil)
             end
         end
     end

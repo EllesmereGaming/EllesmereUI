@@ -398,14 +398,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 desc   = "Pick the screen corner the bag and bank windows each grow and shrink toward, wherever they stand",
                 nav    = { module = "EllesmereUIBags", page = "Bags", section = "LAYOUT", highlight = "Window Scale" },
             },
-            -- HELD BACK from the 10.1.4 release with Profession Tabs: restore this entry when it ships.
-            -- {
-            --     -- The Profession Tabs row on the Profession Crafting card of Window Skins (both clients; PR #3934).
-            --     module = "Blizzard Skins+",
-            --     title  = "Profession Tabs",
-            --     desc   = "Profession tabs, quality-colored recipes with skill-up chances, and a Most profitable list",
-            --     nav    = { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" },
-            -- },
             {
                 -- The Whisper Sound row's cog in EXTRAS on the Chat page (both clients; PR #3926).
                 module = "Chat",

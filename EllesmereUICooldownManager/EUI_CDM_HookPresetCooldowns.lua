@@ -811,6 +811,16 @@ ns._MarkPresetCdDirty = function()
     if ns.ArmBuffTicker then ns.ArmBuffTicker() end
 end
 
+-- A usability edge the game sends no event for (WoW Forever's Fire Nova as
+-- its Fire totem comes or goes, EUI_CDM_ForeverFireNova.lua): the custom
+-- spell icons read their tint again on the next drain pass.
+ns.CdmCustomUsableEdge = function()
+    for f in pairs(_pcActive) do
+        if f._isCustomSpellFrame then f._cdEvalArm = true end
+    end
+    ns._MarkPresetCdDirty()
+end
+
 
 -- "Hide Items if Missing": detect when a tracked consumable's bag presence
 -- flips (acquired or fully used up) for any bar that opted in, and queue a

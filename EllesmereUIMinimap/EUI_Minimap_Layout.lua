@@ -508,7 +508,7 @@ local _moHooked  = {}      -- frames whose OnEnter/OnLeave we've already hooked
 local _moHideTimer = nil
 
 -- An open flyout or the friends tooltip (interactive whisper/invite rows) holds hover
--- state like the cursor would; each self-hides on a real exit.
+-- state like the cursor would: the flyouts close on a click away, the tooltip on leave.
 local function RowPopupOpen()
     if _portalFlyout and _portalFlyout:IsShown() then return true end
     if flyoutPanel and flyoutPanel:IsShown() then return true end
@@ -602,18 +602,30 @@ local function MO_Refresh(p)
     end
 end
 
--- Map visibility "mouseover": the cursor on a row button (they sit outside the map's
--- rect) or an open flyout keeps the shown map up, so the buttons stay clickable.
+-- Our indicator buttons that can sit outside the map's rect: the Element Row
+-- (tracking, calendar, mail, crafting; the stock styles hang them off the top bar)
+-- and Friends Online on the button row.
+EBS._MAP_ROW_INDICATORS = { "tracking", "calendar", "mail", "crafting", "friends" }
+
+-- Map visibility "mouseover": the cursor on a button outside the map's rect (the
+-- button row, the Element Row, a stock style's top bar) or an open flyout keeps the
+-- shown map up, so the buttons stay clickable.
 function EBS._MapRowHover()
     if RowPopupOpen() then return true end
     if flyoutToggle and flyoutToggle:IsVisible() and flyoutToggle:IsMouseOver() then return true end
     if _greatVaultBtn and _greatVaultBtn:IsVisible() and _greatVaultBtn:IsMouseOver() then return true end
     if _portalBtn and _portalBtn:IsVisible() and _portalBtn:IsMouseOver() then return true end
-    local fr = _customIndicators.friends
-    if fr and fr:IsVisible() and fr:IsMouseOver() then return true end
+    local keys = EBS._MAP_ROW_INDICATORS
+    for i = 1, #keys do
+        local b = _customIndicators[keys[i]]
+        if b and b:IsVisible() and b:IsMouseOver() then return true end
+    end
     for _, btn in ipairs(cachedAddonButtons) do
         if btn:IsVisible() and IsUngrouped(btn) and btn:IsMouseOver() then return true end
     end
+    -- A stock style's top bar sits above the map, between it and the buttons hung off it.
+    local hdr = Minimap and EBS._MinimapBlizz() and GetFFD(Minimap).blizzHeader
+    if hdr and hdr:IsVisible() and hdr:IsMouseOver() then return true end
     return false
 end
 
