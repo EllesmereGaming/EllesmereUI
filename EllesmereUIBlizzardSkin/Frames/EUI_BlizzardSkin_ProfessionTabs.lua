@@ -830,7 +830,7 @@ local PANEL_PAD = 10  -- above and below what the panel holds
 local PANEL_X = 28    -- in from the form's sides
 local COMPACT_H = 52  -- the panel without its heading: one line and the bar
 local STRIP_H = 24
-local STRIP_MIN = 20  -- the strip at its tightest
+local STRIP_MIN = 18  -- the strip at its tightest: retail minimized leaves it 19
 local PANEL_GAP = 12  -- least room kept under what the recipe shows
 -- The panel's bottom edge above the form's: well clear of the checkboxes at
 -- the form's bottom (Track Recipe on WoW Forever, best quality on retail).
