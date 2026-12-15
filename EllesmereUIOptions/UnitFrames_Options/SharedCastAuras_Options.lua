@@ -1709,6 +1709,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
             EllesmereUI.BuildInlineCog(auraBorderRow._leftRegion, {
                 title="Border Options",
                 disabled=function() return EllesmereUI.BlizzStyle.Get("unitframes") end,
+                disabledTooltip=EllesmereUI.BlizzStyle.Label("unitframes"), requireState="disabled",
                 rows={
                     { type="slider", label="Shift X", min=-10, max=10, step=1,
                       get=function()
