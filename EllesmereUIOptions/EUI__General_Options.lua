@@ -222,11 +222,11 @@ EllesmereUI._LEGENDS = {
         "Thias", "StickyMittens", "Xeno", "Delasteve",
         "Toxik", "Lily", "Pelleas", "Khardi",
         "Kulia", "GamingGrammers", "Cartridgebros", "Ani",
-        "Lurn", "fizzle_crunk", "Tzahal", "Venalis",
-        "Natasi", "Drekonus", "Quiim", "Ferniss",
-        "Keato03", "Capa", "e_luvin", "ccpoppin1",
-        "Arjax", "Excelvior", "Marple_V", "shy_x00",
-        "Vall", "Collie", "arxTank",
+        "Lurn", "fizzle_crunk", "Kalamazi", "Tzahal",
+        "Venalis", "Natasi", "Drekonus", "Quiim",
+        "Ferniss", "Keato03", "Capa", "e_luvin",
+        "ccpoppin1", "Arjax", "Excelvior", "Marple_V",
+        "shy_x00", "Vall", "Collie", "arxTank",
     },
 }
 -- END GENERATED DONORS
@@ -254,7 +254,7 @@ EllesmereUI._LEGENDS.staff = {
         "grant-shoemaker", "mariusch", "Nialoshaar", "lkshrk", "PeluxGit",
         "tekert", "friberg1991", "steakbbq", "suhteevah", "kk-on-gh",
         "marco-bic", "nizar-zouaoui", "tester617", "Zac", "Delwing",
-        "galaxai", "derpyburp", "Omar-Kurdi",
+        "galaxai", "derpyburp", "Omar-Kurdi", "manaste",
     } },
     { group = "Multi-language Support Contributors", members = {
         "LoChinAn", "Crazyyoungs", "Barbiero", "Dlarge", "labrie75",
@@ -324,6 +324,52 @@ end
 --  deep-links via NavigateToElementSettings(module, page, section, preSelect, highlight).
 -------------------------------------------------------------------------------
 EllesmereUI._WHATSNEW_PATCHES = {
+    {
+        version = "10.1.6",
+        thanks = true,
+        heroes = {
+            {
+                -- The Profession Crafting card on the Window Skins page (both clients; PR #3934, #3967).
+                module = "Blizzard Skins+",
+                title  = "Profession Tabs",
+                desc   = "Tabs for every profession sit in the profession window's title row, and recipes show their quality color and chance of a skill point. Skill-up and materials filters sit under the search, with a breakdown below the recipe.",
+                nav    = { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" },
+            },
+        },
+        features = {
+            {
+                -- The Quest Icons row of QUEST LIST on the EUI Quest Tracker page (owner 2026-12-15: retail; PR #3977).
+                module = "Quest Tracker",
+                retail = true,
+                title  = "Quest Type Icons",
+                desc   = "Quest icons show campaign, important, daily and other quest types, and world quest badges",
+                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIQuestTracker", page = "EUI Quest Tracker", section = "QUEST LIST", highlight = "Quest Icons" } or nil,
+            },
+            {
+                -- A cooldown bar's spell picker on the CDM Bars page (WoW Forever Shamans).
+                module = "Cooldown Manager",
+                forever = true,
+                title  = "Shaman Lightning Bolt",
+                desc   = "Add Lightning Bolt from the spell picker, its icon showing your Maelstrom Weapon stacks",
+                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUICooldownManager", page = "CDM Bars" } or nil,
+            },
+        },
+        fixes = {
+            { module = "AuraBuff Reminders", retail = true, text = "Click to Request Buff now names the buff as a spell link, so groupmates can read it in their own language." },
+            { module = "Cooldown Manager", text = "An icon hidden by a Shift Icons mode no longer shows its tooltip over the icon that took its place." },
+            { module = "Cooldown Manager", text = "Turning Vertical Orientation on or off keeps a centered bar centered and in place, instead of switching it to Grow Down or Grow Right." },
+            { module = "Cooldown Manager", forever = true, text = "A Shaman's Fire Nova no longer looks ready while no Fire totem is down." },
+            { module = "Damage Meters", text = "Undo after picking a window, bar or icon Border Style also restores the border's size, color and offsets." },
+            { module = "Minimap", text = "With Visibility set to Mouseover, the minimap no longer hides when the cursor moves onto its buttons, so they can be clicked." },
+            { module = "Nameplates", retail = true, text = "Automatic Target Arrows under Independent Element Positions now move out past the Kick Tracker's icons, as they do under Slot Based." },
+            { module = "Quest Tracker", retail = true, text = "The EUI Quest Tracker shows the group finder button on quests you can find a group for, as Blizzard's tracker does." },
+            { module = "Quest Tracker", text = "Buttons other addons add to the quest tracker's Professions header, such as an auction house search button, now show on the EUI Quest Tracker's Professions header." },
+            { module = "Raid & Party Frames", text = "The Healer Mana Display keeps a Druid's mana while they are in Cat or Bear Form instead of showing 0." },
+            { module = "Unit Frames", text = "The Player Frame Dragon now also shows under Blizzard Style, Classic WoW UI and WoW Forever Style." },
+            { module = "Unit Frames", text = "Target of Target, Focus Target and Pet frames now follow a Spec Override or profile that turns them on or off, without a /reload." },
+            { module = "Localization", text = "Brazilian Portuguese, Spanish and Traditional Chinese translations updated." },
+        },
+    },
     {
         version = "10.1.4",
         thanks = true,
@@ -945,38 +991,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Unit Frames", text = "A translucent health bar no longer turns nearly solid under a Health Bar Overlay portrait at low Overlay Opacity." },
             { module = "Localization", retail = true, text = "The options show the language picked in EUI Options Language again instead of English." },
             { module = "Localization", text = "Spanish, Korean and Traditional Chinese translations updated." },
-        },
-    },
-    {
-        -- A mini patch: no hero cards and no thank-you line.
-        version = "10.0.5",
-        features = {
-            {
-                -- The Portrait Mode row of PORTRAIT on the Main Frames page (both clients); the party frames'
-                -- Portrait Mode on Raid & Party Frames' Party page offers the same mode.
-                module = "Unit Frames",
-                title  = "Health Bar Overlay Portraits",
-                desc   = "A new Portrait Mode shows the 3D portrait inside the filled part of the health bar, on the player, target, focus, boss and party frames",
-                nav    = { module = "EllesmereUIUnitFrames", page = "Main Frames", section = "PORTRAIT", highlight = "Portrait Mode" },
-            },
-        },
-        fixes = {
-            { module = "Action Bars", text = "With Always Show Buttons off, empty slots now show while you drag a spell or item in combat, and what you place on one shows right away instead of looking empty until combat ends." },
-            { module = "Action Bars", text = "After a reload in combat, the action bars keep their look (borders, button style, icon crop) instead of showing Blizzard's default buttons until combat ends." },
-            { module = "Action Bars", forever = true, text = "While mind controlling with the Gnomish Mind Control Cap, the pet bar shows its command icons instead of blank buttons." },
-            { module = "Blizzard Skins+", text = "Merchant window: other addons' marks on vendor items (transmog icons, known-item tints, upgrade arrows) show at every vendor again; pages hold Blizzard's 10 items unless you search, sort or expand." },
-            { module = "Blizzard Skins+", text = "Merchant window: when another addon replaces the vendor's item grid, the reskin keeps only the window's look and leaves the layout to that addon." },
-            { module = "Blizzard Skins+", text = "Merchant window: a button another addon puts on Blizzard's Sell Junk button is no longer stretched across the footer." },
-            { module = "Blizzard Skins+", forever = true, text = "Character sheet: a wand's or other ranged weapon's item level no longer shows far to the right of the weapon slots on the first open." },
-            { module = "Cooldown Manager", text = "Keybinds on cooldown icons show the key for your current stance or form when a spell sits on several stance or form bars under different keys." },
-            { module = "General", text = "The setup wizard's layouts now place the Battle.net toast above the chat and, on WoW Forever, the world refresh timer above the toast." },
-            { module = "General", text = "A shortened setting name no longer shows in full over its controls when you hover the setting." },
-            { module = "Nameplates", text = "With Name | Level, a long name is shortened so the level always shows in full." },
-            { module = "Player Aura Bars", text = "Turning Use Blizzard Buffs back off now hides Blizzard's buff and debuff frames again right away." },
-            { module = "Player Aura Bars", text = "Filters you add in Edit Filters are turned on when you close the popup, and All Buffs or Has Duration is unchecked so they show." },
-            { module = "Player Aura Bars", text = "Hovering a dimmed Show box in a Buffs bar's Filters list now tells you to uncheck All Buffs or Has Duration to show only specific filters." },
-            { module = "Player Aura Bars", text = "The bar preview in the options shows only the icons the bar can actually show, instead of filling the rest of the bar with red X's." },
-            { module = "Player Aura Bars", forever = true, text = "The Buffs bar's preview shows real buff icons instead of question marks." },
         },
     },
 }
