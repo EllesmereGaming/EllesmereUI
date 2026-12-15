@@ -200,6 +200,9 @@ local OPTS = {
 }
 
 local editor
+-- Open Editor transition (filled in after OpenEditor). inPlace: the editor
+-- sits in the options window's place, over it.
+local Launch = { gen = 0 }
 local pendingMigration, migrationEvents
 
 local NATIVE = {
@@ -849,7 +852,7 @@ local function SelectIndependent(db, repaint)
         Notify(reason)
         return
     end
-    local text = EllesmereUI.L("Conversion is approximate. Groups may overlap. Use Edit Element Positions to adjust positions. Switch to Slot Based to use Core Positions again.")
+    local text = EllesmereUI.L("Conversion is approximate. Groups may overlap. Use Open Editor to adjust positions. Switch to Slot Based to use Core Positions again.")
     local request = {}
     pendingMigration = request
     if not migrationEvents then
@@ -1311,7 +1314,8 @@ do
         if not e then return end
         e.dirty = false
         if e.applyButton then e.applyButton:SetEnabled(false) end
-        if e:IsShown() then e:Hide() end
+        -- In place, the closing transition hides it at its end.
+        if e:IsShown() and not Launch.Leave(e) then e:Hide() end
     end
 
     function EditorTx.Commit(e)
@@ -2741,6 +2745,12 @@ local function PlaceControls(e)
     e:SetScale(UIParent:GetEffectiveScale())
     local w = math.max(1, math.min(1000, UIParent:GetWidth() - 28))
     local h = math.max(1, math.min(UI.WINDOW_H, UIParent:GetHeight() - 28))
+    if Launch.inPlace then
+        local cx, cy
+        cx, cy, w, h = Launch.Target()
+        e:ClearAllPoints()
+        e:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx, cy)
+    end
     e:SetSize(w, h)
     local x, row = 0, 0
     for _, group in ipairs(e.toolGroups) do
@@ -3691,7 +3701,8 @@ local function BuildEditor(profile, building)
     header:RegisterForDrag("LeftButton")
     header:SetScript("OnDragStart", function()
         FinishResize(e)
-        if e.gesture then return end
+        -- In place it covers the faded window; moving it would bare that window.
+        if e.gesture or Launch.inPlace then return end
         CloseEditorMenu(e)
         e.moving = true
         e:StartMoving()
@@ -3779,6 +3790,7 @@ local function BuildEditor(profile, building)
     -- the menus (window + 80 / + 90), taking no mouse. Its host is the window's
     -- child, so a pause, which dims the editing area, leaves its message whole.
     local hintHost = CreateFrame("Frame", nil, e)
+    e.hintHost = hintHost
     hintHost:SetAllPoints(viewport)
     hintHost:SetFrameLevel(preview:GetFrameLevel() + 75)
     hintHost:EnableMouse(false)
@@ -4485,6 +4497,7 @@ local function BuildEditor(profile, building)
         owner:Hide()
         owner:SetParent(UIParent)
         EUI.HideWidgetTooltip()
+        Launch.Return()
     end)
     e:SetScript("OnEvent", function(self, event, unit)
         if event == "PLAYER_SPECIALIZATION_CHANGED" then
@@ -4529,19 +4542,26 @@ local function BuildEditor(profile, building)
     return e
 end
 
-local function OpenEditor(db, repaint)
-    if InCombatLockdown() or not db then return end
-    if EUI._clickToEditActive or EUI._unlockModeSessionActive then return end
+-- True (after any notice) when the editor cannot open for db now.
+local function EditorBlocked(db)
+    if InCombatLockdown() or not db then return true end
+    if EUI._clickToEditActive or EUI._unlockModeSessionActive then return true end
     local M = ns.NPO_PositionMigration
     if M and M.IsContextBlocked and M.IsContextBlocked() then
         Notify(EllesmereUI.L("Finish editing the override before editing element positions."))
-        return
+        return true
     end
     local gid = EditorTx.AppliedCondition()
-    if gid then Notify(EditorTx.ConditionMessage(gid)); return end
-    if db.auraPositionSchema ~= 2 or db.independentAuraPositions ~= true then return end
+    if gid then Notify(EditorTx.ConditionMessage(gid)); return true end
+    if db.auraPositionSchema ~= 2 or db.independentAuraPositions ~= true then return true end
     local pv = ns._NPO_OptEnv.optState.activePreview
-    if not (pv and pv:IsVisible()) then return end
+    return not (pv and pv:IsVisible())
+end
+
+local function OpenEditor(db, repaint)
+    if EditorBlocked(db) then return end
+    local M = ns.NPO_PositionMigration
+    local pv = ns._NPO_OptEnv.optState.activePreview
     if editor and editor:IsShown() then
         ApplyCategoryTheme(editor)
         editor:Raise()
@@ -4614,6 +4634,384 @@ local function OpenEditor(db, repaint)
     RefreshEditor()
 end
 
+-- Open Editor: the editor fades in over the options window as a wave of its art's
+-- slices drops in and dissolves; closing plays the same back.
+do
+    local COLS, ROWS = 12, 8
+    -- A block: drops in (DROP, at PEAK alpha after SOLID), holds HOLD, dissolves over MELT.
+    local LEAD, STEP, DROP, SOLID, HOLD, MELT = 0.18, 0.053, 0.27, 0.08, 0.06, 0.25
+    local PEAK, LIFT, SHRUNK = 0.55, 0.3, 0.85
+    local LAST = COLS + ROWS - 2
+    local SPAN = LEAD + LAST * STEP + DROP   -- the windows' crossfade
+    local stage, probe, blocks
+    local glides = {}
+
+    -- Editor rect in UIParent units: the options window's own rect.
+    function Launch.Target()
+        local maxW, maxH = UIParent:GetWidth() - 28, UIParent:GetHeight() - 28
+        local w = math.max(1, math.min(1000, maxW))
+        local h = math.max(1, math.min(UI.WINDOW_H, maxH))
+        local win = EUI._clickArea
+        local cx, cy = UIParent:GetCenter()
+        if win and win:GetCenter() then
+            local s = win:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            cx, cy = win:GetCenter()
+            cx, cy = cx * s, cy * s
+            w = math.max(1, math.min(win:GetWidth() * s, maxW))
+            h = math.max(1, math.min(win:GetHeight() * s, maxH))
+        end
+        return cx, cy, w, h
+    end
+
+    local function Anim(ag, kind, order, dur, smooth)
+        local a = ag:CreateAnimation(kind)
+        a:SetOrder(order)
+        a:SetDuration(dur)
+        if smooth then a:SetSmoothing(smooth) end
+        return a
+    end
+
+    -- Fades frame f from its alpha now to `to` over dur (after delay), kept at the end.
+    local function Glide(f, to, dur, delay)
+        local g = glides[f]
+        if not g then
+            g = { ag = f:CreateAnimationGroup() }
+            g.ag:SetToFinalAlpha(true)
+            g.a = Anim(g.ag, "Alpha", 1, dur)
+            g.ag:SetScript("OnFinished", function() f:SetAlpha(g.a:GetToAlpha()) end)
+            glides[f] = g
+        end
+        g.ag:Stop()
+        g.a:SetFromAlpha(f:GetAlpha())
+        g.a:SetToAlpha(to)
+        g.a:SetDuration(dur)
+        g.a:SetStartDelay(delay or 0)
+        g.ag:Play()
+    end
+
+    local function StopGlide(f)
+        local g = f and glides[f]
+        if g then g.ag:Stop() end
+    end
+
+    -- The editor's bright parts (preview, toggles, tools, hint) would read before its
+    -- dark window art over the crossfade: they come in last and go first.
+    local function Content(e, fn, ...)
+        fn(e.canvas, ...)
+        fn(e.side, ...)
+        fn(e.hintHost, ...)
+        for _, group in ipairs(e.toolGroups) do fn(group, ...) end
+    end
+    local function Hide0(f) f:SetAlpha(0) end
+    local function Show1(f) StopGlide(f); f:SetAlpha(1) end
+
+    local function BlockDone()
+        Launch.pending = Launch.pending - 1
+        if Launch.pending == 0 then Launch.Finish(Launch.gen) end
+    end
+
+    local function Build()
+        stage = CreateFrame("Frame", nil, UIParent)
+        stage:SetFrameStrata("FULLSCREEN_DIALOG")
+        stage:Hide()
+        -- Swallows clicks and the wheel while the transition plays.
+        stage:EnableMouse(true)
+        stage:EnableMouseWheel(true)
+        stage:SetScript("OnMouseWheel", function() end)
+        probe = stage:CreateTexture()
+        probe:Hide()
+        blocks = {}
+        for i = 1, COLS * ROWS do
+            local t = stage:CreateTexture(nil, "ARTWORK")
+            local ag = t:CreateAnimationGroup()
+            ag:SetToFinalAlpha(true)
+            t.lift = Anim(ag, "Translation", 1, 0)
+            t.fall = Anim(ag, "Translation", 2, DROP, "OUT")
+            local show = Anim(ag, "Alpha", 2, SOLID)
+            show:SetFromAlpha(0)
+            show:SetToAlpha(PEAK)
+            local grow = Anim(ag, "Scale", 2, DROP, "OUT")
+            grow:SetScaleFrom(SHRUNK, SHRUNK)
+            grow:SetScaleTo(1, 1)
+            local melt = Anim(ag, "Alpha", 3, MELT)
+            melt:SetStartDelay(HOLD)
+            melt:SetFromAlpha(PEAK)
+            melt:SetToAlpha(0)
+            ag:SetScript("OnFinished", BlockDone)
+            t.ag = ag
+            blocks[i] = t
+        end
+
+    end
+
+    local function StopStage()
+        if not stage then return end
+        for _, t in ipairs(blocks) do t.ag:Stop() end
+        stage:Hide()
+    end
+
+    -- Plays the wave over the editor's rect, from top left (opening) or bottom
+    -- right (closing); each block carries its slice of the editor's art.
+    local function Wave(reverse)
+        if not stage then Build() end
+        StopStage()
+        local cx, cy, w, h = Launch.Target()
+        stage:ClearAllPoints()
+        stage:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx, cy)
+        stage:SetSize(w, h)
+        stage:SetAlpha(1)
+        stage:EnableMouse(true)
+        EUI.PaintShellArt(probe, w, h)
+        local l, t0, _, _, _, _, r, b = probe:GetTexCoord()
+        local bw, bh = w / COLS, h / ROWS
+        Launch.pending = #blocks
+        for i, t in ipairs(blocks) do
+            local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
+            t:ClearAllPoints()
+            t:SetPoint("TOPLEFT", stage, "TOPLEFT", col * bw, -row * bh)
+            t:SetSize(bw, bh)
+            EUI.PaintShellArt(t, w, h)
+            t:SetTexCoord(l + (r - l) * col / COLS, l + (r - l) * (col + 1) / COLS,
+                t0 + (b - t0) * row / ROWS, t0 + (b - t0) * (row + 1) / ROWS)
+            t:SetVertexColor(0.5, 0.5, 0.5, 1)
+            t:SetAlpha(0)
+            local diag = reverse and LAST - (col + row) or col + row
+            t.lift:SetOffset(0, bh * LIFT)
+            t.lift:SetStartDelay(LEAD + diag * STEP)
+            t.fall:SetOffset(0, -bh * LIFT)
+            t.ag:Play()
+        end
+        stage:Show()
+    end
+
+    function Launch.Open(db, repaint)
+        if editor and editor:IsShown() then OpenEditor(db, repaint); return end
+        if (stage and stage:IsShown()) or EditorBlocked(db) then return end
+        Launch.gen = Launch.gen + 1
+        Launch.inPlace = true
+        OpenEditor(db, repaint)
+        local e = editor
+        if not (e and e:IsShown()) then Launch.inPlace = false; return end
+        -- The editor comes up over the window as the window goes; it keeps the Window Opacity.
+        e:SetIgnoreParentAlpha(true)
+        e:SetAlpha(0)
+        e:Raise()
+        Wave(false)
+        local main = EUI._mainFrame
+        Glide(e, main and main:GetAlpha() or 1, SPAN)
+        Content(e, Hide0)
+        Content(e, Glide, 1, SPAN * 0.4, SPAN * 0.6)
+        if EUI._panelBody then Glide(EUI._panelBody, 0, SPAN) end
+    end
+
+    -- Close in place: the window comes back over the editor, which hides at the end.
+    -- False: hide now (combat, the window not shown).
+    function Launch.Leave(e)
+        if Launch.leaving then return not InCombatLockdown() end
+        local body = EUI._panelBody
+        if not (Launch.inPlace and body and body:IsVisible()) or InCombatLockdown() then return false end
+        Launch.leaving = true
+        Launch.gen = Launch.gen + 1
+        Wave(true)
+        Glide(body, 1, SPAN)
+        Glide(e, 0, SPAN)
+        Content(e, Glide, 0, SPAN * 0.4)
+        return true
+    end
+
+    function Launch.Finish(gen)
+        if gen ~= Launch.gen or not (stage and stage:IsShown()) then return end
+        stage:EnableMouse(false)
+        if Launch.leaving and editor then
+            Launch.quiet = true
+            editor:Hide()
+        end
+        stage:Hide()
+    end
+
+    -- Editor hidden: everything back as it was (quiet: the closing wave's own end).
+    function Launch.Return()
+        local quiet = Launch.quiet
+        Launch.quiet, Launch.inPlace, Launch.leaving = nil, false, false
+        local body, e = EUI._panelBody, editor
+        StopGlide(body)
+        StopGlide(e)
+        if body then body:SetAlpha(1) end
+        if e then
+            Content(e, Show1)
+            e:SetIgnoreParentAlpha(false)
+            e:SetAlpha(1)
+            e:ClearAllPoints()
+            e:SetPoint("CENTER", UIParent)
+        end
+        if quiet then return end
+        Launch.gen = Launch.gen + 1
+        StopStage()
+    end
+end
+
+-- Independent mode: the preview and an Open Editor button side by side, centred
+-- as a pair. Called by the header build and on page refresh.
+do
+    local HAMMER = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-hammer.png"
+    local BTN_W, BTN_H, GAP = 200, 38, 40
+    local host, hostTop, button, tip, veil, veilIn
+
+    -- What the preview draws left and right of its centre, in header units.
+    local function Extent(pv)
+        local k = pv:GetEffectiveScale() / host:GetEffectiveScale()
+        -- The preview frame itself spans the header: only its drawn elements count.
+        local cx = pv:GetCenter()
+        local left, right
+        if cx then
+            for _, kind in ipairs(KINDS) do
+                local l, r = RowBounds(pv, kind)
+                if l and r then
+                    left = math.max(left or 0, cx - l)
+                    right = math.max(right or 0, r - cx)
+                end
+            end
+        end
+        return (left or 150) * k, (right or 150) * k
+    end
+
+    -- While the tip shows: a dark veil over the options window (taking its clicks), the
+    -- button lifted above it but inert, so the tip's Okay is the one click there is.
+    local function Spotlight(on)
+        if on and not veil then
+            veil = CreateFrame("Frame", nil, EUI._panelBody)
+            veil:SetFrameStrata("FULLSCREEN_DIALOG")
+            veil:SetFrameLevel(100)
+            veil:SetAllPoints(EUI._clickArea)
+            veil:EnableMouse(true)
+            veil:EnableMouseWheel(true)
+            veil:SetScript("OnMouseWheel", function() end)
+            -- Modal: Escape and controller Back do nothing while it shows; Okay is the way out.
+            EUI.RegisterEscapeClose(veil, { modal = true, notOwned = true })
+            local shade = veil:CreateTexture(nil, "BACKGROUND")
+            shade:SetAllPoints()
+            shade:SetColorTexture(0, 0, 0, 0.65)
+            veilIn = veil:CreateAnimationGroup()
+            local a = veilIn:CreateAnimation("Alpha")
+            a:SetFromAlpha(0)
+            a:SetToAlpha(1)
+            a:SetDuration(0.3)
+            veil:Hide()
+        end
+        if not button then return end
+        button:EnableMouse(not on)
+        -- Lit: its hover look while spotlit, its rest look after.
+        button:GetScript(on and "OnEnter" or "OnLeave")(button)
+        if on then
+            button:SetFrameStrata("FULLSCREEN_DIALOG")
+            button:SetFrameLevel(veil:GetFrameLevel() + 50)
+            if not veil:IsShown() then
+                veil:Show()
+                veilIn:Play()
+            end
+        else
+            if veil then veil:Hide() end
+            if host then
+                button:SetFrameStrata(host:GetFrameStrata())
+                local pv = ns._NPO_OptEnv.optState.activePreview
+                if pv then button:SetFrameLevel(pv:GetFrameLevel() + 50) end
+            end
+        end
+    end
+
+    -- Until its Okay (an account-wide flag): a one-time tip points at the button, spotlit.
+    local Introduce
+    function Introduce(on)
+        local db = EllesmereUIDB
+        if not (on and not (db and db.npElementEditorTipSeen)) then
+            if tip then tip:Hide() end
+            Spotlight(false)
+            return
+        end
+        if not tip then
+            -- On the panel body: the header clips its children. It follows the button's visibility.
+            tip = EUI.BuildTipCallout(EUI._panelBody, {
+                width = 320, arrow = false,
+                text = EllesmereUI.L("This is the Nameplate Element Editor.\nOpen it to place each element on its own."),
+                onOkay = function()
+                    if EllesmereUIDB then EllesmereUIDB.npElementEditorTipSeen = true end
+                    Spotlight(false)
+                end,
+            })
+            tip:SetPoint("BOTTOM", button, "TOP", 0, 34)
+            -- An accent chevron bobbing between the tip and the button.
+            local cr, cg, cb = ActiveAccentColor()
+            local chevron = tip:CreateTexture(nil, "OVERLAY")
+            chevron:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-down3.png")
+            chevron:SetSize(22, 22)
+            chevron:SetVertexColor(cr, cg, cb, 1)
+            chevron:SetPoint("TOP", button, "TOP", 0, 26)
+            local bob = chevron:CreateAnimationGroup()
+            bob:SetLooping("BOUNCE")
+            local drop = bob:CreateAnimation("Translation")
+            drop:SetOffset(0, -5)
+            drop:SetDuration(0.5)
+            drop:SetSmoothing("IN_OUT")
+            tip:HookScript("OnShow", function() bob:Play() end)
+            tip:HookScript("OnHide", function() bob:Stop() end)
+            button:HookScript("OnHide", function()
+                tip:Hide()
+                Spotlight(false)
+            end)
+            button:HookScript("OnShow", function()
+                Introduce(true)
+            end)
+        end
+        Spotlight(true)
+        if not tip:IsShown() then EUI.ShowTipCallout(tip) end
+    end
+
+    function ns.NPO_PlaceEditorLaunch(headerParent, headerW, top)
+        if headerParent then host, hostTop = headerParent, top end
+        local pv = ns._NPO_OptEnv.optState.activePreview
+        if not (host and pv) then return end
+        local db = ns.NP_GetProfile()
+        local on = db and db.auraPositionSchema == 2 and db.independentAuraPositions == true
+        local correction = UIParent:GetEffectiveScale() / host:GetEffectiveScale()
+        local pvX, btnX = 0, 0
+        if on then
+            local left, right = Extent(pv)
+            local start = -(left + right + GAP + BTN_W) / 2
+            pvX = start + left
+            btnX = start + left + right + GAP + BTN_W / 2
+        end
+        pv:ClearAllPoints()
+        pv:SetPoint("TOP", host, "TOP", pvX / correction, -hostTop / correction)
+        if not on then
+            if button then button:Hide() end
+            Introduce(false)
+            return
+        end
+        if not button then
+            button = CreateFrame("Button", nil, host)
+            local _, _, lbl = EUI.MakeStyledButton(button, "Open Editor", 14, EUI.WB_COLOURS, function()
+                local d = ns.NP_GetProfile()
+                if d then Launch.Open(d, Launch.repaintFn) end
+            end)
+            lbl:ClearAllPoints()
+            lbl:SetPoint("CENTER", button, "CENTER", 11, 0)
+            local icon = button:CreateTexture(nil, "ARTWORK")
+            icon:SetTexture(HAMMER)
+            icon:SetSize(16, 16)
+            icon:SetPoint("RIGHT", lbl, "LEFT", -6, 0)
+            button.icon = icon
+        end
+        -- On the header (not the preview, which dims); set again each build, as the header is rebuilt.
+        button:SetParent(host)
+        button:SetFrameLevel(pv:GetFrameLevel() + 50)
+        EUI.PanelPP.Size(button, BTN_W, BTN_H)
+        button:ClearAllPoints()
+        button:SetPoint("CENTER", host, "CENTER", btnX, 0)
+        button:Show()
+        Introduce(true)
+    end
+end
+
 function ns.NPO_CancelAuraPositionEdit(force)
     CancelMigration()
     local e = editor
@@ -4655,29 +5053,12 @@ function ns.NPO_BuildAuraPositionControls(parent, y, W, DB, repaint)
               repaint()
               EUI:RefreshPage()
           end },
-        { type = "button", text = EllesmereUI.L("Edit Element Positions"),
-          disabled = function()
-              local db = DB()
-              return not db or db.auraPositionSchema ~= 2 or db.independentAuraPositions ~= true
-          end,
-          disabledTooltip = EllesmereUI.L("Independent Element Positions"),
-          onClick = function()
-              local db = DB()
-              if db then OpenEditor(db, repaint) end
-          end })
+        EllesmereUI.BlankRowCfg())
     if EUI._prebuilding then return y - h end
     EditorTx.undoAnchorFrame = row
     if editor then editor.undoAnchorFrame = row end
-    local left, right = row._leftRegion, row._rightRegion
-    local dropdown, button = left._control, right._control
-    local _, _, _, nativeInset = dropdown:GetPoint(1)
-    local width, height = dropdown:GetSize()
-    local controlStart = left:GetWidth() + nativeInset - width
-    local pp = EUI.PanelPP
-    dropdown:ClearAllPoints()
-    pp.Point(dropdown, "LEFT", left, "LEFT", controlStart, 0)
-    button:ClearAllPoints()
-    pp.Size(button, width, height)
-    pp.Point(button, "LEFT", right, "LEFT", controlStart, 0)
+    Launch.repaintFn = repaint
+    -- A mode change (or its Undo) moves the preview and shows or hides Open Editor.
+    EUI.RegisterWidgetRefresh(function() ns.NPO_PlaceEditorLaunch() end)
     return y - h
 end

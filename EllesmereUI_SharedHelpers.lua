@@ -1199,6 +1199,12 @@ function EllesmereUI.BuildWindowShell(frame, opts)
     return shell
 end
 
+-- Paints tex with the shell's art as a w x h window shows it (its TexCoord fitted).
+function EllesmereUI.PaintShellArt(tex, w, h)
+    tex:SetTexture(SHELL_ART)
+    FitShellArt(tex, w, h)
+end
+
 -------------------------------------------------------------------------------
 --  EllesmereUI.Gradient: the one painter of a two-color gradient on a texture
 --  of ours (a bar fill, a background), for every module.
