@@ -2230,10 +2230,14 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
     -- shape, on player, target and focus: the Player Frame Dragon always shows,
     -- the Elite Enemy Dragon marks elite/boss (gold) and rare (silver) enemies.
     -- HIDDEN while Portrait Mode is None (the mode dropdown rebuilds the page);
-    -- a stock style gates both slots, which drops the row. Values read through
-    -- ns.UF_DragonSettings (the "wingless" Elite/Rare style shows its own
-    -- values); every setter pins that view first (ns.UF_PinLegacyDragon).
-    if SVal("portraitStyle", "attached") ~= "none" and SVal("portraitStyle", "attached") ~= "barOverlay" then
+    -- a stock style always shows its portrait, so the Player Frame Dragon row
+    -- stays there (cosmetic); the Elite Enemy Dragon on target and focus is
+    -- gated by a stock style, whose own art already marks elite and rare
+    -- enemies. Values read through ns.UF_DragonSettings (the "wingless"
+    -- Elite/Rare style shows its own values); every setter pins that view
+    -- first (ns.UF_PinLegacyDragon).
+    if (EllesmereUI.BlizzStyle.Get("unitframes") and optState.selectedUnit == "player")
+        or (SVal("portraitStyle", "attached") ~= "none" and SVal("portraitStyle", "attached") ~= "barOverlay") then
         local playerDragon = optState.selectedUnit == "player"
         local dragonName = playerDragon and "Player Frame Dragon" or "Elite Enemy Dragon"
         local function DVal(k) return ns.UF_DragonSettings(optState.selectedUnit, SDB())[k] end
@@ -2242,16 +2246,22 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
             SSet(key, v)
         end
         local function dragonOff() return not DVal("on") end
+        -- The Player Frame Dragon works under every style; the enemy dragon
+        -- keeps the stock-style gate.
+        local function DGate(cfg)
+            if playerDragon then return cfg end
+            return EllesmereUI.BlizzStyle.Gate("unitframes", cfg)
+        end
         local dragonRow
         dragonRow, h = W:DualRow(parent, y,
-            EllesmereUI.BlizzStyle.Gate("unitframes", { type="toggle",
+            DGate({ type="toggle",
               text=playerDragon and "Enable Player Frame Dragon" or "Enable Elite Enemy Dragon",
               getValue=function() return DVal("on") end,
               setValue=function(v)
                   DSet("detachedPortraitWinglessDragon", v)
                   EllesmereUI:RefreshPage()
               end }),
-            EllesmereUI.BlizzStyle.Gate("unitframes", { type="slider", text="Dragon Size", min=50, max=200, step=1,
+            DGate({ type="slider", text="Dragon Size", min=50, max=200, step=1,
               disabled=dragonOff, disabledTooltip=dragonName,
               getValue=function() return DVal("scale") end,
               setValue=function(v) DSet("detachedPortraitWinglessDragonScale", v) end }));  y = y - h

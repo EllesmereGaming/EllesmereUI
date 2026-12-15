@@ -1848,6 +1848,21 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             ns.UF_SetArt(lb, B.atlas)
             af._levelBadge = lb
         end
+        -- The level number and badge sit on a frame above the Player Frame
+        -- Dragon, as live (its level pass has its own host above the bars), so
+        -- the dragon never covers them.
+        if lf or lb then
+            local lh = pf._levelHost
+            if not lh then
+                lh = CreateFrame("Frame", nil, pf)
+                lh:SetAllPoints(barArea)
+                lh:EnableMouse(false)
+                pf._levelHost = lh
+            end
+            lh:SetFrameLevel(lvl + 6)
+            if lf then lf:SetParent(lh) end
+            if lb then lb:SetParent(lh) end
+        end
         local lvOn = Lv and s.blizzShowLevel ~= false
         if lb then lb:SetShown((lvOn and B) and true or false) end
         if lvOn then
@@ -2053,7 +2068,18 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 for _, t in ipairs(portraitFrame._sqBorderTexs) do t:Hide() end
             end
             ns.UF_PortraitExtras(portraitFrame, nil)
-            ns.UF_PortraitDragon(portraitFrame, nil)
+            -- Player Frame Dragon on the stock portrait: its own settings
+            -- apply here whatever the profile's Portrait Mode says (the stock
+            -- look always shows its portrait); the dragon reaches past the
+            -- frame. Target and focus keep the stock art's own dragon.
+            local pvDragon = unitKey == "player" and ns.UF_DragonSettings(unitKey, s)
+            local dt = pvDragon and pvDragon.on
+                and ns.UF_PortraitDragon(portraitFrame, pvDragon, ns.UF_DragonMirrored(unitKey, s, pvDragon.flip))
+            if dt then
+                dt:Show()
+            else
+                ns.UF_PortraitDragon(portraitFrame, nil)
+            end
             local tex = portraitFrame._previewTex
             if portraitFrame._shapeMask then
                 if tex then pcall(tex.RemoveMaskTexture, tex, portraitFrame._shapeMask) end
@@ -3036,20 +3062,21 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 end
                 ApplyPreviewPortraitShape(portraitFrame, s)
                 -- Portrait Dragon (player, target, focus; any shape, attached
-                -- or detached, never a stock style): the live helper at the
+                -- or detached, every style): the live helper at the
                 -- preview's strata, the enemy frames showing the gold sample.
                 -- It reaches past the frame, so the preview stops clipping.
+                -- (A stock style draws its own above, whatever the Portrait Mode.)
                 local pvDragon = not blizzG and not pvIsBarOverlay
                     and (unitKey == "player" or unitKey == "target" or unitKey == "focus")
                     and ns.UF_DragonSettings(unitKey, s)
                 if pvDragon and pvDragon.on then
                     local dt = ns.UF_PortraitDragon(portraitFrame, pvDragon,
-                        (unitKey == "player") ~= pvDragon.flip)
+                        ns.UF_DragonMirrored(unitKey, s, pvDragon.flip))
                     if dt then
                         dt:Show()
                         portraitFrame:SetClipsChildren(false)
                     end
-                else
+                elseif not blizzG then
                     ns.UF_PortraitDragon(portraitFrame, nil)
                 end
             else
