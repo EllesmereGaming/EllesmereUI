@@ -77,7 +77,7 @@ local function ResetAllNow()
         "autoRepairGuild", "hideScreenshotStatus", "autoUnwrapCollections",
         "trainAllButton", "ahCurrentExpansion", "quickLoot",
         "autoFillDelete", "skipCinematics", "skipCinematicsAuto",
-        "bonusRollConfirmation", "bonusRollOnly",
+        "bonusRollConfirmation", "bonusRollOnly", "tintKnownItems", "tintKnownItemsColor",
         "autoInsertKeystone", "quickSignup",
         "persistSignupNote", "signupNote", "hideBlizzardPartyFrame",
         "instanceResetAnnounce", "instanceResetAnnounceMsg",

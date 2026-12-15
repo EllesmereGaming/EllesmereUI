@@ -768,6 +768,9 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
             end
             if EUI._BagsItemUnusable(data.bag, data.slot, data.itemLink, info.itemID) then
                 icon:SetVertexColor(1, 0.1, 0.1)
+            elseif EUI.IsItemKnown and EUI.IsItemKnown(info.itemID, data.itemLink) then
+                local kc = EUI.KNOWN_ITEM_COLOR
+                icon:SetVertexColor(kc.r, kc.g, kc.b)
             else
                 icon:SetVertexColor(1, 1, 1)
             end
