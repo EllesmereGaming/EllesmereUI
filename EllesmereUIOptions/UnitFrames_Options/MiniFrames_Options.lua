@@ -1699,6 +1699,8 @@ function ns.UFO_BuildFoTToTOptions(W, parent, y, settingsTable, unitKey)
               getValue=function() return db.profile.enabledFrames[unitKey] ~= false end,
               setValue=function(v)
                 db.profile.enabledFrames[unitKey] = v
+                -- Spawn now so the reload prompt below only fires in combat.
+                if v and ns.UF_EnsureMiniFrames then ns.UF_EnsureMiniFrames() end
                 ReloadAndUpdate()
                 EllesmereUI:RefreshPage(true)
                 PromptReloadIfUnspawned({ unitKey })
@@ -1766,6 +1768,8 @@ function ns.UFO_BuildPetOptions(W, parent, y)
               getValue=function() return db.profile.enabledFrames.pet ~= false end,
               setValue=function(v)
                 db.profile.enabledFrames.pet = v
+                -- Spawn now so the reload prompt below only fires in combat.
+                if v and ns.UF_EnsureMiniFrames then ns.UF_EnsureMiniFrames() end
                 ReloadAndUpdate()
                 EllesmereUI:RefreshPage(true)
                 PromptReloadIfUnspawned({ "pet" })
