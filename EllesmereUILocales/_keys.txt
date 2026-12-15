@@ -656,7 +656,7 @@ Conditions on talents not shown above (they still apply):
 Conflicting Keybind
 Context Menu
 Continue
-Conversion is approximate. Groups may overlap. Use Edit Element Positions to adjust positions. Switch to Slot Based to use Core Positions again.
+Conversion is approximate. Groups may overlap. Use Open Editor to adjust positions. Switch to Slot Based to use Core Positions again.
 Convert to Party
 Convert to Raid
 Cooldown Manager
@@ -856,7 +856,6 @@ Echo Isles
 Edit
 Edit Anchor
 Edit Audio Effect
-Edit Element Positions
 Edit Filters
 Edit Group
 Edit Menu Entry
@@ -2244,6 +2243,7 @@ This feature optimizes your in-game graphics settings to give you the best combi
 This glow is locked on its settings page.
 This is how a whisper looks.
 This is not a Talent Reminders string. Make sure you copied the whole string.
+This is the Nameplate Element Editor.\nOpen it to place each element on its own.
 This is where you can control the settings of Unlock Mode.\n\nElements can be repositioned by dragging or arrow keys (+shift)\nAnchor, Height Match, or Width match any element.\nSnapping is based on closest element, but you can snap only to\n a specific element via right click or the settings icon.
 This macro changed outside the editor. Select it again.
 This module is for buff and consumable reminders out of combat. For in-combat aura and rotation reminders, use the Cooldown Manager.
