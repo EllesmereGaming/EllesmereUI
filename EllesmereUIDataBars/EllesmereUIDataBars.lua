@@ -322,6 +322,9 @@ if EllesmereUI.IS_FOREVER then
     local FOREVER_OFF = { greatvault = true, crests = true, spec = true, mplussummary = true }
     table.insert(ns.BLOCK_TYPES, #ns.BLOCK_TYPES, { key = "supplies", label = "Class Resources" })
     ns.BLOCK_DEFAULTS.supplies = { showIcon = true }
+    -- Group Role: retail takes the role from the spec, so only here.
+    table.insert(ns.BLOCK_TYPES, #ns.BLOCK_TYPES, { key = "role", label = "Group Role" })
+    ns.BLOCK_DEFAULTS.role = { showIcon = true, hideSolo = false }
     for i, t in ipairs(ns.BLOCK_TYPES) do
         if t.key == "xprep" then
             table.insert(ns.BLOCK_TYPES, i + 1, { key = "dualspec", label = "Dual Spec" })

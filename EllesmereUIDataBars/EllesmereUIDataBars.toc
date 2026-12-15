@@ -21,6 +21,7 @@ Blocks\XPRep.lua
 Blocks\Travel.lua
 Blocks\Spec.lua
 Blocks\DualSpec.lua
+Blocks\Role.lua
 Blocks\Profession.lua
 Blocks\MicroMenu.lua
 Blocks\Currency.lua
