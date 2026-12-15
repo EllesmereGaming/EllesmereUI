@@ -221,7 +221,7 @@ local function ApplyMinimap()
             minimap:Show()
         elseif vis == "mouseover" then
             -- Idle state is a real Hide(), not alpha 0 -- see UpdateMinimapVisibility.
-            if minimap:IsMouseOver() then minimap:Show() else minimap:Hide() end
+            if EBS._MapHovered(minimap) then minimap:Show() else minimap:Hide() end
         elseif vis then
             minimap:Show()
         else
