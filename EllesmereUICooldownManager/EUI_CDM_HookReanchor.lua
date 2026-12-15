@@ -2194,7 +2194,9 @@ local function CollectAndReanchor()
                         -- click-through set by SetFrameClickThrough.
                         local isCursorBar = container and container._mouseTrack
                         local bdHover = barDataByKey and barDataByKey[barKey]
-                        if bdHover and bdHover.showTooltip and not isCursorBar then
+                        local shiftHiddenFC = _ecmeFC[frame]
+                        if bdHover and bdHover.showTooltip and not isCursorBar
+                           and not (shiftHiddenFC and shiftHiddenFC._cdStateShiftHidden) then
                             frame:EnableMouse(true)
                             if frame.SetMouseClickEnabled then frame:SetMouseClickEnabled(false) end
                             if frame.EnableMouseMotion then frame:EnableMouseMotion(true) end
