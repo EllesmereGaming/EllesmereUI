@@ -2723,6 +2723,7 @@ local FULL_EXPORT_EXCLUDED = {
     chatClassColorWas     = true, -- the game's chatClassColorOverride before Chat's Name of Chatter hold
     lootSparklesWas       = true, -- the game's loot sparkle CVar before Sparkles' hold
     lootSparklesSoftWas   = true, -- the game's soft interact CVars before Sparkles' hold
+    lootSparklesSoftOff   = true, -- the soft interact CVars the player changed since Gathering Resources was turned on
     -- Opened inline cogs: their notification dots stay for the importer
     cogSeen               = true,
     -- The Quest Tracker's dev switch (/eqt dev) is this account's alone

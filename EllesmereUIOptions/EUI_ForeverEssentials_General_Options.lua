@@ -314,8 +314,9 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     end
 
     local LZ, LS = EllesmereUI._LFGZones, EllesmereUI._LootSparkles
-    local function SparkleKind(key, label, tooltip)
+    local function SparkleKind(key, label, tooltip, disabled, disabledTooltip)
         return { type = "toggle", label = label, tooltip = tooltip,
+            disabled = disabled, disabledTooltip = disabledTooltip,
             get = function() return LS.Get(key) end,
             set = function(v)
                 LS.Cfg()[key] = v
@@ -345,7 +346,10 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         rows = {
             SparkleKind("quest", "Quest Items", "Makes lootable quest objects sparkle, like in retail."),
             SparkleKind("gather", "Gathering Resources",
-                "Makes the herb or ore vein your Interact key would use sparkle, and turns the game's Interact key targeting on."),
+                "Makes the herb or ore vein your Interact key would use sparkle, and turns the game's Interact key targeting on.",
+                -- the game borrows the soft interact CVars under that style
+                function() return EllesmereUI.PadGamepadUI() end,
+                "This option does not work with the Gamepad interface style."),
         },
         disabled = function() return not LS.Get("enabled") end,
         disabledTooltip = "Sparkles",

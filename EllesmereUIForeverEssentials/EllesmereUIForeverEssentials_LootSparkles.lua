@@ -12,7 +12,12 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --      Mine).
 --  Account-wide soft interact CVars are held through HoldCVar while
 --  Gathering Resources is on (see SOFT_CVARS); EllesmereUIDB.lootSparklesSoftWas
---  (not exported) keeps the values put back.
+--  (not exported) keeps the values put back. The player's change wins: a soft
+--  interact CVar changed by anything but our own write is theirs from then on
+--  (EllesmereUIDB.lootSparklesSoftOff, not exported, until the box is toggled
+--  again). Under the Gamepad interface style Gathering Resources stands down:
+--  Blizzard_Gamepad sets temporary values on these CVars there, which a hold
+--  would keep as the "before" values and put back as the player's own.
 -------------------------------------------------------------------------------
 local _, module = ...
 
@@ -83,8 +88,8 @@ local SOFT_CVARS = {
     { "SoftTargetIconInteract", "1", target = true },
     { "SoftTargetNameplateInteract", "1", target = true },
 }
-local SOFT_WATCHED = {}  -- CVAR_UPDATE names, lower case
-for i = 1, #SOFT_CVARS do SOFT_WATCHED[SOFT_CVARS[i][1]:lower()] = true end
+local SOFT_NAME = {}  -- CVAR_UPDATE names, lower case = the name above
+for i = 1, #SOFT_CVARS do SOFT_NAME[SOFT_CVARS[i][1]:lower()] = SOFT_CVARS[i][1] end
 local SOFT_EVENTS = { "PLAYER_SOFT_INTERACT_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "CVAR_UPDATE" }
 
 -- The game's cursor name (the atlas cursor_<name>_<size>, lower case) = what
@@ -133,9 +138,18 @@ local iconWanted       -- the target last seen was a herb or an ore vein
 local host, paint      -- the marker's frame; its textures, colored by kind
 local plateShown, kindShown
 local HoldSoft
+local writing          -- one of our own CVar writes is running: its CVAR_UPDATE is ours
+local changed          -- soft interact CVars something else changed this frame, the verdict waiting: name = true
+
+-- What the cog asks for, and whether it runs: never under the Gamepad
+-- interface style (EllesmereUI.PadGamepadUI), where the game borrows the
+-- soft interact CVars itself.
+local function SoftWanted()
+    return F.Enabled() and F.Get("gather")
+end
 
 local function SoftOn()
-    return F.Enabled() and F.Get("gather")
+    return SoftWanted() and not EllesmereUI.PadGamepadUI()
 end
 
 -- The cursor name in an atlas ("cursor_unablemine_32"), a file path
@@ -315,9 +329,52 @@ local function Refresh()
     end
 end
 
+-- A write of ours: the CVAR_UPDATE it fires runs inside the call, so the flag
+-- tells it from the player's own change.
+local function Write(fn, ...)
+    writing = true
+    local ok, res = pcall(fn, ...)
+    writing = nil
+    if not ok then
+        geterrorhandler()(res)
+        return false
+    end
+    return res
+end
+
+-- The player changed this CVar while we held it, or before we could: it is
+-- theirs, and stays so until the box is toggled again. The hold ends with no
+-- write, and its saved value is forgotten.
+local function Yield(name)
+    local db = EllesmereUIDB
+    EllesmereUI.DropHold(name, OWNER)
+    local was = db.lootSparklesSoftWas
+    if was then
+        was[name] = nil
+        if next(was) == nil then db.lootSparklesSoftWas = nil end
+    end
+    local off = db.lootSparklesSoftOff
+    if not off then
+        off = {}
+        db.lootSparklesSoftOff = off
+    end
+    off[name] = true
+end
+
+-- One frame after the change: the Gamepad interface style reads right only
+-- then, and its own writes (Blizzard_Gamepad's temporary values) are not the
+-- player's.
+local function Verdict()
+    local names = changed
+    changed = nil
+    if not (names and EllesmereUIDB and SoftOn()) then return end
+    for name in pairs(names) do Yield(name) end
+    HoldSoft()
+end
+
 -- Holds the soft interact CVars wanted now, and puts back the others it
--- changed. A write's own CVAR_UPDATE runs this function again: the saved
--- table is read again after each write.
+-- changed. Neither a CVar the player changed nor one whose change awaits its
+-- verdict is touched. Our own writes' CVAR_UPDATE is ignored (writing).
 function HoldSoft()
     local db = EllesmereUIDB
     local on = SoftOn()
@@ -328,29 +385,32 @@ function HoldSoft()
     end
     for i = 1, #SOFT_CVARS do
         local name, want = SOFT_CVARS[i][1], SOFT_CVARS[i][2]
-        local cur = C_CVar.GetCVar(name)
-        local was = db.lootSparklesSoftWas
-        if SOFT_CVARS[i].target and not iconWanted then
-            want = was and was[SOFT_CVARS[1][1]] ~= nil and "0" or nil
-        end
-        if on and want then
-            -- a client without the CVar: nothing to write
-            if cur and cur ~= want and EllesmereUI.HoldCVar(name, want, OWNER) then
-                was = db.lootSparklesSoftWas
-                if not was then
-                    was = {}
-                    db.lootSparklesSoftWas = was
-                end
-                if was[name] == nil then was[name] = cur end
+        local off = db.lootSparklesSoftOff
+        if not ((off and off[name]) or (changed and changed[name])) then
+            local cur = C_CVar.GetCVar(name)
+            local was = db.lootSparklesSoftWas
+            if SOFT_CVARS[i].target and not iconWanted then
+                want = was and was[SOFT_CVARS[1][1]] ~= nil and "0" or nil
             end
-        elseif was and was[name] ~= nil then
-            local before = was[name]
-            was[name] = nil
-            if next(was) == nil then db.lootSparklesSoftWas = nil end
-            if cur ~= before then
-                EllesmereUI.ReleaseCVar(name, before, OWNER)
-            else
-                EllesmereUI.DropHold(name, OWNER)
+            if on and want then
+                -- a client without the CVar: nothing to write
+                if cur and cur ~= want and Write(EllesmereUI.HoldCVar, name, want, OWNER) then
+                    was = db.lootSparklesSoftWas
+                    if not was then
+                        was = {}
+                        db.lootSparklesSoftWas = was
+                    end
+                    if was[name] == nil then was[name] = cur end
+                end
+            elseif was and was[name] ~= nil then
+                local before = was[name]
+                was[name] = nil
+                if next(was) == nil then db.lootSparklesSoftWas = nil end
+                if cur ~= before then
+                    Write(EllesmereUI.ReleaseCVar, name, before, OWNER)
+                else
+                    EllesmereUI.DropHold(name, OWNER)
+                end
             end
         end
     end
@@ -358,7 +418,14 @@ end
 
 softEv:SetScript("OnEvent", function(_, event, arg)
     if event == "CVAR_UPDATE" then
-        if type(arg) == "string" and SOFT_WATCHED[arg:lower()] then HoldSoft() end
+        local name = type(arg) == "string" and SOFT_NAME[arg:lower()]
+        if name and not writing then
+            if not changed then
+                changed = {}
+                C_Timer.After(0, Verdict)
+            end
+            changed[name] = true
+        end
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         -- The nameplate is still its unit's during this event.
         if plateShown and C_NamePlate.GetNamePlateForUnit(arg) == plateShown then Stop() end
@@ -369,13 +436,23 @@ softEv:SetScript("OnEvent", function(_, event, arg)
 end)
 
 local function ApplySoft()
-    if not EllesmereUIDB then return end
+    local db = EllesmereUIDB
+    if not db then return end
     if SoftOn() then
         for i = 1, #SOFT_EVENTS do softEv:RegisterEvent(SOFT_EVENTS[i]) end
         Refresh()
     else
         softEv:UnregisterAllEvents()
+        changed = nil
         Stop()
+    end
+    if SoftWanted() then
+        -- the interface style changes: stand down, or start again
+        EllesmereUI.WatchPad(OWNER, ApplySoft)
+    else
+        EllesmereUI.UnwatchPad(OWNER)
+        -- Toggled off: what the player changed is no longer kept apart.
+        db.lootSparklesSoftOff = nil
     end
     HoldSoft()
 end
@@ -391,6 +468,7 @@ EllesmereUI.OnUninstall(function()
     if EllesmereUIDB then
         EllesmereUIDB.lootSparklesWas = nil
         EllesmereUIDB.lootSparklesSoftWas = nil
+        EllesmereUIDB.lootSparklesSoftOff = nil
     end
 end)
 
