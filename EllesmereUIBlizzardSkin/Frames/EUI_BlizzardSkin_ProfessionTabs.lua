@@ -828,7 +828,7 @@ local SEG = {
 local PANEL_H = 96
 local PANEL_PAD = 10  -- above and below what the panel holds
 local PANEL_X = 28    -- in from the form's sides
-local COMPACT_H = 60  -- the panel without its heading: one line and the bar
+local COMPACT_H = 52  -- the panel without its heading: one line and the bar
 local STRIP_H = 24
 local PANEL_GAP = 12  -- least room kept under what the recipe shows
 -- The panel's bottom edge above the form's: well clear of the checkboxes at
@@ -927,9 +927,9 @@ end
 local function EnsureStrip(form)
     if strip then return strip end
     strip = CreateFrame("Frame", nil, form)
+    -- Placed and sized by Fit.
     strip:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", PANEL_X, PANEL_Y)
-    strip:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -PANEL_X, PANEL_Y)
-    strip:SetHeight(STRIP_H)
+    strip:SetSize(200, STRIP_H)
     mine[strip] = true
     Box(strip)
     local sh = strip:CreateFontString(nil, "OVERLAY")
@@ -1016,7 +1016,7 @@ end
 -- (retail's current recipes) leaves none there: the panel then goes under the
 -- crafting details box, at that box's width. Failing all of that the strip,
 -- and nothing where there is no room for that either.
-local SIDE_GAP, SIDE_Y = 8, 6
+local SIDE_GAP, SIDE_Y = 4, 4
 local fitForm, fitWanted
 local drawYellow, drawGrey, drawSkill
 
@@ -1031,12 +1031,19 @@ local function Place(form, compact, x, y, w)
     s.you:SetPoint("TOPLEFT", s, "TOPLEFT", 0, top)
     s.chance:ClearAllPoints()
     s.chance:SetPoint("TOPRIGHT", s, "TOPRIGHT", 0, top)
-    local by = compact and -20 or -40
+    local by = compact and -17 or -40
     s.bar:ClearAllPoints()
     s.bar:SetPoint("TOPLEFT", s, "TOPLEFT", 0, by)
     s.bar:SetPoint("TOPRIGHT", s, "TOPRIGHT", 0, by)
     DrawSkill(s, w - 24, drawYellow, drawGrey, drawSkill)
     panel:Show()
+end
+
+local function PlaceStrip(form, x, y, w)
+    strip:ClearAllPoints()
+    strip:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", x, y)
+    strip:SetSize(w, STRIP_H)
+    strip:Show()
 end
 
 local function Fit()
@@ -1064,9 +1071,13 @@ local function Fit()
                 Place(form, roomD < PANEL_H, l - fl, SIDE_Y, r - l)
                 return
             end
+            if room < STRIP_H and roomD >= STRIP_H then
+                PlaceStrip(form, l - fl, SIDE_Y, r - l)
+                return
+            end
         end
     end
-    if room >= STRIP_H then strip:Show() end
+    if room >= STRIP_H then PlaceStrip(form, PANEL_X, PANEL_Y, fw - PANEL_X * 2) end
 end
 -- Again a frame later: other addons place their own lines after the recipe shows.
 local fitSoon = WSkin.Debounce(Fit)
