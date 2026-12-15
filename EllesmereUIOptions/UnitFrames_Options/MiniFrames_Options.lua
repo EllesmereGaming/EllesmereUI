@@ -2963,59 +2963,52 @@ function ns.UFO_BuildBossOptions(W, parent, y)
             end
         end
 
+-- Shared getter/setter for boss aura settings cogs
+        local function BossAuraGet(key, default)
+            local v = db.profile.boss[key]
+            if v == nil then return default end
+            return v
+        end
+        local function BossAuraSet(key, v)
+            db.profile.boss[key] = v
+            ReloadAndUpdate()
+            if ns.RefreshBossPreviewDebuffs then ns.RefreshBossPreviewDebuffs() end
+        end
+
         -- Cogwheel on Buffs Location (disabled while Simple Buff Display
         -- overrides placement, or when Buffs Location is None)
         do
             local leftRgn = bossAuraRow._leftRegion
+            local buffCogRows = ns.UFO_AuraSettingsRows("buff", BossAuraGet, BossAuraSet, 20, 4, nil,
+                ns.UFO_MAX_COUNT_TOOLTIP)
+            buffCogRows[#buffCogRows + 1] = { type="toggle", label="Dispel Type Borders",
+                disabled=function() return EllesmereUI.BlizzStyle.Get("unitframes") end,
+                disabledTooltip="This option requires Blizzard Style to be disabled",
+                get=function() return db.profile.boss.buffDispelBorder == true end,
+                set=function(v) db.profile.boss.buffDispelBorder = v; ReloadAndUpdate() end }
             EllesmereUI.BuildInlineCog(leftRgn, {
                 disabled = bossBuffSizeOff,
                 -- Both branches are whole sentences (raw), so translated clients wrap once.
                 disabledTooltip = function() return ns.GetBossSimpleBuffMode(db.profile.boss) ~= "none" and EllesmereUI.DisabledTooltip("Simple Buff Display", "disabled") or EllesmereUI.DisabledTooltip("Buffs Location") end,
                 rawTooltip = true,
                 title = "Buff Settings",
-                rows = {
-                    { type="dropdown", label="Growth Direction", values=buffGrowthValues, order=buffGrowthOrder,
-                      get=function() return db.profile.boss.buffGrowth or "auto" end,
-                      set=function(v) db.profile.boss.buffGrowth = v; ReloadAndUpdate() end },
-                    { type="slider", label="Max Count", min=1, max=20, step=1,
-                      tooltip=ns.UFO_MAX_COUNT_TOOLTIP,
-                      get=function() return db.profile.boss.maxBuffs or 4 end,
-                      set=function(v) db.profile.boss.maxBuffs = v; ReloadAndUpdate() end },
-                    { type="slider", label="Max Per Row", min=1, max=20, step=1,
-                      get=function() return db.profile.boss.buffMaxPerRow or db.profile.boss.maxBuffs or 4 end,
-                      set=function(v) db.profile.boss.buffMaxPerRow = v; ReloadAndUpdate() end },
-                    { type="toggle", label="Dispel Type Borders",
-                      disabled=function() return EllesmereUI.BlizzStyle.Get("unitframes") end,
-                      disabledTooltip="This option requires Blizzard Style to be disabled",
-                      get=function() return db.profile.boss.buffDispelBorder == true end,
-                      set=function(v) db.profile.boss.buffDispelBorder = v; ReloadAndUpdate() end },
-                },
+                rows = buffCogRows,
             })
         end
 
         -- Cogwheel on Debuffs Location (hidden when Simple Debuff Display overrides placement)
         do
             local rightRgn = bossAuraRow._rightRegion
+            local maxImpRow = ns.UFO_MaxImportantRow(function() return db.profile.boss end, ReloadAndUpdate, 20, 10)
+            local debuffCogRows = ns.UFO_AuraSettingsRows("debuff", BossAuraGet, BossAuraSet, 20, 10, maxImpRow,
+                ns.UFO_MAX_COUNT_TOOLTIP)
             EllesmereUI.BuildInlineCog(rightRgn, {
                 disabled = bossDebuffSizeOff,
                 disabledTooltip = function() return ns.GetBossSimpleDebuffMode(db.profile.boss) ~= "none" and EllesmereUI.DisabledTooltip("Simple Debuff Display", "disabled") or EllesmereUI.DisabledTooltip("Debuffs Location") end,
                 rawTooltip = true,
                 title = "Debuff Settings",
-                rows = {
-                    { type="dropdown", label="Growth Direction", values=buffGrowthValues, order=buffGrowthOrder,
-                      get=function() return db.profile.boss.debuffGrowth or "auto" end,
-                      set=function(v) db.profile.boss.debuffGrowth = v; ReloadAndUpdate() end },
-                    { type="slider", label="Max Count", min=1, max=20, step=1,
-                      tooltip=ns.UFO_MAX_COUNT_TOOLTIP,
-                      get=function() return db.profile.boss.maxDebuffs or 10 end,
-                      set=function(v) db.profile.boss.maxDebuffs = v; ReloadAndUpdate() end },
-                    ns.UFO_MaxImportantRow(function() return db.profile.boss end, ReloadAndUpdate, 20, 10),
-                    { type="slider", label="Max Per Row", min=1, max=20, step=1,
-                      get=function() return db.profile.boss.debuffMaxPerRow or db.profile.boss.maxDebuffs or 10 end,
-                      set=function(v) db.profile.boss.debuffMaxPerRow = v; ReloadAndUpdate() end },
-                },
+                rows = debuffCogRows,
             })
-
         end
 
         -- Buff/Debuff text colors now live as inline swatches on the Buff Text
