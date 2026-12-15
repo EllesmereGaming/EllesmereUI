@@ -1815,25 +1815,34 @@ local function InitializeFrames()
         _setupFactionIndicator(frames.target, db.profile.target)
     end
 
+    -- Pet/ToT/focus-target: spawned here when enabled, else by the reload pass once
+    -- a spec override or profile switch turns them on (ns.UF_SpawnMiniFrame).
+    local MINI_SPAWN = {
+        pet = { "EllesmereUIUnitFrames_Pet", false },
+        targettarget = { "EllesmereUIUnitFrames_TargetTarget", true },
+        focustarget = { "EllesmereUIUnitFrames_FocusTarget", true },
+    }
+    local function SpawnMiniFrame(unit)
+        if frames[unit] or ns.GetUnitFrameSource(unit) ~= "eui" then return false end
+        local spec = MINI_SPAWN[unit]
+        frames[unit] = ns.Engine.SpawnUnitFrame(unit, spec[1])
+        StyleSimpleFrame(frames[unit], unit)
+        ns.UF_AttachEngineFrame(frames[unit], unit, spec[2] or nil)
+        ApplyFramePosition(frames[unit], unit)
+        SetupUnitMenu(frames[unit], unit)
+        return true
+    end
+    ns.UF_SpawnMiniFrame = SpawnMiniFrame
+
     local petFrameSource = ns.GetUnitFrameSource("pet")
     if petFrameSource == "eui" then
-        frames.pet = ns.Engine.SpawnUnitFrame("pet", "EllesmereUIUnitFrames_Pet")
-        StyleSimpleFrame(frames.pet, "pet")
-        ns.UF_AttachEngineFrame(frames.pet, "pet")
-        ApplyFramePosition(frames.pet, "pet")
-        SetupUnitMenu(frames.pet, "pet")
+        SpawnMiniFrame("pet")
     elseif petFrameSource == "hidden" then
         ns.Engine.HideBlizzardUnitFrame("pet")
     end
 
     local totFrameSource = ns.GetUnitFrameSource("targettarget")
-    if totFrameSource == "eui" then
-        frames.targettarget = ns.Engine.SpawnUnitFrame("targettarget", "EllesmereUIUnitFrames_TargetTarget")
-        StyleSimpleFrame(frames.targettarget, "targettarget")
-        ns.UF_AttachEngineFrame(frames.targettarget, "targettarget", true)
-        ApplyFramePosition(frames.targettarget, "targettarget")
-        SetupUnitMenu(frames.targettarget, "targettarget")
-    end
+    SpawnMiniFrame("targettarget")
     -- Blizzard's target-of-target is a child of TargetFrame. When the target frame
     -- itself is EUI or hidden, TargetFrame is already disabled so the child is gone
     -- with it. Only needs suppressing when the target uses Blizzard's live frame but
@@ -1845,13 +1854,7 @@ local function InitializeFrames()
     end
 
     local ftFrameSource = ns.GetUnitFrameSource("focustarget")
-    if ftFrameSource == "eui" then
-        frames.focustarget = ns.Engine.SpawnUnitFrame("focustarget", "EllesmereUIUnitFrames_FocusTarget")
-        StyleSimpleFrame(frames.focustarget, "focustarget")
-        ns.UF_AttachEngineFrame(frames.focustarget, "focustarget", true)
-        ApplyFramePosition(frames.focustarget, "focustarget")
-        SetupUnitMenu(frames.focustarget, "focustarget")
-    end
+    SpawnMiniFrame("focustarget")
     -- Same as target-of-target: FocusFrame's native focus-target is a child of
     -- FocusFrame, so it only needs suppressing when focus uses Blizzard's live frame
     -- and the user does not want the native focus-target.
@@ -2328,8 +2331,12 @@ local function InitializeFrames()
                 -- (parent conditions + its own unit existence), so a
                 -- condition-hidden mini absorbs no clicks either.
                 if mini then
+                    local miniKey = ns.UF_MINI_OF[unitKey]
                     local miniWant
-                    if (not miniAlways) and visNever then
+                    if ns.VisUnitDisabled(db.profile, miniKey) then
+                        -- The mini's own Enable toggle off (even Always Show Pet): pin it hidden.
+                        miniWant = "hide"
+                    elseif (not miniAlways) and visNever then
                         -- The parent is hidden outright, so alpha 0 alone would leave
                         -- the mini an invisible click blocker; pin it like the
                         -- disabled-parent branch below does.
@@ -2338,6 +2345,10 @@ local function InitializeFrames()
                         miniWant = "[@" .. ns.UF_MINI_OF[unitKey] .. ",noexists] hide; " .. visTail
                     end
                     if mini._euiVisDriver ~= miniWant and not isLocked then
+                        -- A disable cleared the unit; put it back so the watch can show it.
+                        if miniWant ~= "hide" and not mini:GetAttribute("unit") then
+                            mini:SetAttribute("unit", miniKey)
+                        end
                         if miniWant then
                             UnregisterUnitWatch(mini)
                             RegisterAttributeDriver(mini, "state-visibility", miniWant)
@@ -2378,11 +2389,13 @@ local function InitializeFrames()
                 local mini = frames[ns.UF_MINI_OF[unitKey]]
                 if mini then
                     local miniAlways = (unitKey == "player") and ns.UF_PetAlwaysShown()
+                        and not ns.VisUnitDisabled(db.profile, "pet")
                     if miniAlways then
                         -- Always Show Pet Frame survives a disabled player
                         -- frame: unpin any driver so the pet's own unit
                         -- watch shows it whenever a pet exists.
                         if not isLocked and mini._euiVisDriver then
+                            if not mini:GetAttribute("unit") then mini:SetAttribute("unit", "pet") end
                             UnregisterAttributeDriver(mini, "state-visibility")
                             RegisterUnitWatch(mini)
                             mini._euiVisDriver = nil
