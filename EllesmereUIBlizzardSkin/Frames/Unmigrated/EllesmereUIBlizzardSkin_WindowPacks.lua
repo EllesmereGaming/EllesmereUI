@@ -9365,7 +9365,11 @@ end
 local function PaintMerchantListBuyback(button, art)
     local index = GetNumBuybackItems()
     local link = index > 0 and GetBuybackItemLink(index)
-    local texture = index > 0 and select(2, GetBuybackItemInfo(index))
+    local texture, usable
+    if index > 0 then
+        local _, icon, _, _, _, canUse = GetBuybackItemInfo(index)
+        texture, usable = icon, canUse
+    end
     local active = index > 0 and texture and texture ~= ""
     if not active then texture = nil end
     local itemChanged = art.index ~= index or art.link ~= link or art.texture ~= texture
@@ -9403,6 +9407,22 @@ local function PaintMerchantListBuyback(button, art)
         end
     end
     if art.border then art.border:SetShown(not not active) end
+
+    -- The footer draws its own icon over the hidden native buyback icon.
+    local knownItem = false
+    if active and EllesmereUI.IsKnownItemsTintEnabled and EllesmereUI.IsKnownItemsTintEnabled() then
+        local itemID = link and C_Item.GetItemInfoInstant(link)
+        knownItem = MerchantItemKnownTint(itemID, link, true, usable, false)
+        if itemID and not C_Item.IsItemDataCachedByID(itemID) and EllesmereUI._KnownItemsWatchMerchantID then
+            EllesmereUI._KnownItemsWatchMerchantID(itemID)
+        end
+    end
+    if knownItem then
+        local kc = EllesmereUI.KNOWN_ITEM_COLOR
+        art.icon:SetVertexColor(kc.r, kc.g, kc.b)
+    else
+        art.icon:SetVertexColor(1, 1, 1)
+    end
 end
 
 local function CreateMerchantListFooter(frame)
@@ -9579,6 +9599,11 @@ EllesmereUI._Merchant_ExpandActive = ExpandActive
 EllesmereUI._Merchant_ExpandPerPage = function() return ex.perPage end
 
 EllesmereUI._Merchant_CustomGridPerPage = function() return ex.active and ex.perPage or nil end
+EllesmereUI._Merchant_ListVisible = function()
+    local d = _G.MerchantFrame and FFD[_G.MerchantFrame]
+    return d and d.merchantList and d.merchantList:IsVisible() or false
+end
+EllesmereUI._Merchant_OwnedActive = function() return owned.on == true end
 
 local function EX_NumPages()
     return math.max(1, math.ceil(#ex.matches / math.max(1, ex.perPage)))
@@ -10118,11 +10143,6 @@ local function OwnedOn()
     return db and db.merchantMarkOwned == true and db.reskinMerchant ~= false or false
 end
 
--- The game's "Collected (%d/%d)" as a pattern: its numbers (%d or %1$d) match
--- any number, everything else literally.
-local PET_COLLECTED = ITEM_PET_KNOWN:gsub("%%%d?%$?d", "\001")
-PET_COLLECTED = "^" .. PET_COLLECTED:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("\001", "%%d+") .. "$"
-
 -- An item the player already has: its tooltip reads "Already known" (recipe,
 -- mount, toy...) or "Collected (x/y)" (a companion pet already in the journal).
 -- Cached by item ID, since the vendor's filter re-maps the indexes with no
@@ -10133,15 +10153,9 @@ local function MerchantItemKnown(index)
     local known = knownCache[id]
     if known ~= nil then return known end
     if not C_Item.IsItemDataCachedByID(id) then return false, id end
-    known = false
     local tip = C_TooltipInfo.GetMerchantItem(index)
-    for _, line in ipairs(tip and tip.lines or {}) do
-        local text = line.leftText
-        if text and (text == ITEM_SPELL_KNOWN or text:find(PET_COLLECTED)) then
-            known = true
-            break
-        end
-    end
+    if not (tip and tip.lines and EllesmereUI.IsKnownItemTooltip) then return false end
+    known = EllesmereUI.IsKnownItemTooltip(tip.lines)
     knownCache[id] = known
     return known
 end
@@ -10214,7 +10228,7 @@ end
 -- returns at once while the setting is off.
 local function MarkOwnedNative()
     if not owned.on then return end
-    if EllesmereUIDB.merchantShowAsList or GetFFD(MerchantFrame).merchantGrid then return end
+    if EllesmereUI._Merchant_ListVisible() or GetFFD(MerchantFrame).merchantGrid then return end
     local sell = (MerchantFrame.selectedTab or 1) == 1
     for i = 1, EX_NATIVE_PER_PAGE do
         local tile = _G["MerchantItem" .. i]
@@ -10266,6 +10280,9 @@ EllesmereUI._Merchant_RefreshKnown = WSkin.Debounce(function()
     local f = _G.MerchantFrame
     if not f or not f:IsShown() then return end
     local d = FFD[f]
+    if d and d.merchantListFooter then
+        RefreshMerchantBuybackQuality(d.merchantListFooter)
+    end
     if d and d.merchantList then
         UpdateCustomMerchantList(d.merchantList, d.merchantListChild)
     elseif d and d.merchantGrid then

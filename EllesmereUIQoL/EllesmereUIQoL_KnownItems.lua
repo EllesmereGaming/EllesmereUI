@@ -41,16 +41,14 @@ local vendorTinted, guildTinted, ahTinted, ahHighlighted
 local pendingVendorIDs, pendingGuildIDs, pendingAuctionIDs
 
 local function ownedMarkerOn()
-    local db = EllesmereUIDB
-    return db and db.merchantMarkOwned == true and db.reskinMerchant ~= false or false
+    return EUI._Merchant_OwnedActive and EUI._Merchant_OwnedActive() or false
 end
 
 local function nativeMerchantParked()
     if EUI._Merchant_CustomGridPerPage and EUI._Merchant_CustomGridPerPage() then
         return true
     end
-    local db = EllesmereUIDB
-    return db and db.merchantShowAsList == true and db.reskinMerchant ~= false or false
+    return EUI._Merchant_ListVisible and EUI._Merchant_ListVisible() or false
 end
 
 local function isKnownHeirloom(itemID)

@@ -43,7 +43,7 @@ local COLLECTION_EVENTS = {
     "COMPANION_UNLEARNED",
 }
 
--- Matches Blizzard's "Collected (%d/%d)" line literally (same pattern as Flag Owned Items).
+-- Match Blizzard's localized pet count literally except for the numbers.
 local PET_COLLECTED
 if type(_G.ITEM_PET_KNOWN) == "string" and _G.ITEM_PET_KNOWN ~= "" then
     PET_COLLECTED = _G.ITEM_PET_KNOWN:gsub("%%%d?%$?d", "\001")
@@ -156,14 +156,16 @@ local function parseLink(link)
     return kind, tonumber(id)
 end
 
-local function linesIndicateKnown(lines)
-    local knownText = _G.ITEM_SPELL_KNOWN
+-- Bags and Flag/Hide Owned already have a tooltip, even with tint disabled.
+local function IsKnownItemLine(text)
+    if not text then return false end
+    return text == ITEM_SPELL_KNOWN or (PET_COLLECTED and text:find(PET_COLLECTED) ~= nil) or false
+end
+EllesmereUI.IsKnownItemLine = IsKnownItemLine
+
+function EllesmereUI.IsKnownItemTooltip(lines)
     for i = 1, #lines do
-        local text = lines[i] and lines[i].leftText
-        if text then
-            if knownText and text == knownText then return true end
-            if PET_COLLECTED and text:find(PET_COLLECTED) then return true end
-        end
+        if IsKnownItemLine(lines[i] and lines[i].leftText) then return true end
     end
     return false
 end
@@ -217,7 +219,7 @@ function EllesmereUI.IsItemKnown(itemID, itemLink, guildBankSlot)
     local lines = tip and tip.lines
     if not lines then return false end
 
-    local known = linesIndicateKnown(lines)
+    local known = EllesmereUI.IsKnownItemTooltip(lines)
     if itemID ~= PET_CAGE_ITEM_ID then
         knownCache[itemID] = known
     end

@@ -81,12 +81,7 @@ end
 local function KnownTintOn()
     return EllesmereUI.IsKnownItemsTintEnabled and EllesmereUI.IsKnownItemsTintEnabled() or false
 end
-local function IsKnownLine(text)
-    if not text then return false end
-    if ITEM_SPELL_KNOWN and text == ITEM_SPELL_KNOWN then return true end
-    if COLLECTED and text:find(COLLECTED, 1, true) then return true end
-    return false
-end
+local IsKnownLine = EllesmereUI.IsKnownItemLine
 -- Re-read one watched item; true if its answer changed. A rescan re-watches its new
 -- dataInstanceID without extending the window.
 local function Recheck(id, w)
@@ -146,15 +141,8 @@ local function WatchTip(tip, item, bagID, slot, itemLink, itemID)
     if not _rescanning then _watchEnd = GetTime() + WATCH_SECONDS end
     if GetTime() > _watchEnd then return end
     if not next(_tipItem) then _tipWatch:RegisterEvent("TOOLTIP_DATA_UPDATE") end
-    local known = false
-    if KnownTintOn() and tip.lines then
-        for _, row in ipairs(tip.lines) do
-            if IsKnownLine(row.leftText) then
-                known = true
-                break
-            end
-        end
-    end
+    local known = KnownTintOn() and tip.lines and EllesmereUI.IsKnownItemTooltip
+        and EllesmereUI.IsKnownItemTooltip(tip.lines) or false
     _tipItem[id] = { item = item, bagID = bagID, slot = slot, link = itemLink, itemID = itemID, known = known }
     if not _watchTimer then
         _watchTimer = true
@@ -184,8 +172,8 @@ function BagsItemUnusable(bagID, slot, itemLink, itemID)
         local knownOn = KnownTintOn()
         for _, row in ipairs(tip.lines) do
             local text = row.leftText
-            if IsKnownLine(text) then
-                if not knownOn and text == ITEM_SPELL_KNOWN then
+            if IsKnownLine and IsKnownLine(text) then
+                if not knownOn then
                     red = true
                     break
                 end
@@ -221,7 +209,7 @@ function BagsItemUnusable(bagID, slot, itemLink, itemID)
             local knownOn = KnownTintOn()
             for _, row in ipairs(tip.lines) do
                 if IsRed(row.leftColor)
-                   and not (knownOn and IsKnownLine(row.leftText))
+                   and not (knownOn and IsKnownLine and IsKnownLine(row.leftText))
                    and row.leftText ~= ITEM_SCRAPABLE_NOT
                    and row.leftText ~= CANNOT_UNEQUIP_COMBAT
                    and row.leftText ~= ITEM_DISENCHANT_NOT_DISENCHANTABLE then
