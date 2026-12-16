@@ -2589,7 +2589,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local knownItemsCfg = {
             type="toggle", text="Tint Known Items",
-            tooltip="Tints already-known recipes, mounts, toys, cosmetics, and collected pets in bags, bank, vendors, guild bank, and the auction house.",
+            tooltip="Colors recipes, mounts, toys, cosmetics and pets you already know or own, in bags, banks, vendors and the auction house.",
             getValue=function()
                 return EllesmereUIDB and EllesmereUIDB.tintKnownItems == true
             end,
@@ -2604,14 +2604,7 @@ initFrame:SetScript("OnEvent", function(self)
             tooltip = "Known Item Tint Color",
             disabled = knownItemsOff,
             disabledTooltip = "Tint Known Items",
-            getValue = function()
-                if EllesmereUI.GetKnownItemsColor then
-                    return EllesmereUI.GetKnownItemsColor()
-                end
-                local c = EllesmereUIDB and EllesmereUIDB.tintKnownItemsColor
-                if c then return c.r, c.g, c.b end
-                return 0.05, 0.85, 0.65
-            end,
+            getValue = function() return EllesmereUI._GetKnownItemsColor() end,
             setValue = function(r, g, b)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.tintKnownItemsColor = { r = r, g = g, b = b }

@@ -557,6 +557,41 @@ function K.CountPaint(r, key, final, fmt)
     end
 end
 
+-- The context menu's side for a block on barCtx's bar (ShowContextMenu opts):
+-- below a bar in the top half of the screen, above one in the bottom half, at
+-- the cursor on a vertical bar.
+local MENU_BELOW, MENU_ABOVE = { below = true }, { above = true }
+function K.MenuOpts(barCtx)
+    if barCtx.IsVertical() then return nil end
+    return barCtx.IsBarAtTop() and MENU_BELOW or MENU_ABOVE
+end
+
+-- Hide When Solo (settings.hideSolo): outside a group the block's content
+-- hides, so GetAutoLength reports 0 and the solver drops the slot. Show and
+-- Hide wait out lockdown (refresh runs once combat ends). Returns collapsed
+-- (the caller stops painting: here the tooltip hides and the bar relays out)
+-- and hid (the content hid just now).
+function K.SoloCollapse(inst, s, deferKey, refresh, owner)
+    local content = inst.content
+    local collapsed = s.hideSolo == true and not IsInGroup()
+    local hid = false
+    if content:IsShown() == collapsed then
+        if InCombatLockdown() then
+            ns.DeferUntilOOC(deferKey, refresh)
+        elseif collapsed then
+            content:Hide()
+            hid = true
+        else
+            content:Show()
+        end
+    end
+    if collapsed then
+        ns.Tip_Hide(owner)
+        MaybeRelayout(inst)
+    end
+    return collapsed, hid
+end
+
 K.ICON_GAP             = ICON_GAP
 K.CONTENT_BASE         = CONTENT_BASE
 K.CRESTS               = CRESTS

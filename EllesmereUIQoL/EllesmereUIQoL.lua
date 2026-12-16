@@ -14,7 +14,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  shared with Cursor/BattleRes/Bloodlust: each NewDB merges its own defaults
 --  into the SAME profile table, repointed by the profile system on swap.
 -------------------------------------------------------------------------------
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI.RAID_PREP_IDS and EllesmereUI.SetFontFamily and EllesmereUI.CharData and EllesmereUI.IsZeroValue and EllesmereUI.PlainString and EllesmereUI.IsSecret and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.CropHeight and EllesmereUI.CropTexCoords and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedStyleOK and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.Motion.Toast and EllesmereUI.CloseWindow) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the Raid Tools tip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the Upgrade Calculator's close fades it out through CloseWindow, and its toggle and opens ask Motion whether it is fading out; the level-up toast animates through Motion.Toast):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Shifter's loot windows use the parent's frame placer; Raid Buff Check reads the parent's buff lists; the group death alert, /keys and Raid Buff Check names take the parent's font families; its per-character data is in the parent's roster: CharData; Self Combat Text's power gains read the parent's secret helpers: IsZeroValue, PlainString, IsSecret; the loot roll timer bar's fill and the Battle Res and Bloodlust shape outlines paint their Gradients through the parent's Gradient painter, their edge borders through its GetBorderGradientPainter, their End modes through its GradientEndColor; the Battle Res and Bloodlust icons take their Adjust Crop from its CropHeight and CropTexCoords and their Corner Radius from its RoundAuraCorners and TrackRoundedBorderColor; the loot roll bars round through its RoundCorners and RoundedStyleOK)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI.RAID_PREP_IDS and EllesmereUI.SetFontFamily and EllesmereUI.CharData and EllesmereUI.IsZeroValue and EllesmereUI.PlainString and EllesmereUI.IsSecret and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.CropHeight and EllesmereUI.CropTexCoords and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedStyleOK and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.Motion.Toast and EllesmereUI.CloseWindow and EllesmereUI._IsItemKnown and EllesmereUI._SetKnownItemsActive and EllesmereUI._RegisterKnownItemsChanged and EllesmereUI._NotifyKnownItemsColorChanged and EllesmereUI._SyncKnownItemsColor and EllesmereUI._KNOWN_ITEM_COLOR) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (Tint Known Items asks the parent's known-item lookup, EllesmereUI_KnownItems.lua: _IsItemKnown, its switch, listeners and color; the Raid Tools tip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the Upgrade Calculator's close fades it out through CloseWindow, and its toggle and opens ask Motion whether it is fading out; the level-up toast animates through Motion.Toast):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Shifter's loot windows use the parent's frame placer; Raid Buff Check reads the parent's buff lists; the group death alert, /keys and Raid Buff Check names take the parent's font families; its per-character data is in the parent's roster: CharData; Self Combat Text's power gains read the parent's secret helpers: IsZeroValue, PlainString, IsSecret; the loot roll timer bar's fill and the Battle Res and Bloodlust shape outlines paint their Gradients through the parent's Gradient painter, their edge borders through its GetBorderGradientPainter, their End modes through its GradientEndColor; the Battle Res and Bloodlust icons take their Adjust Crop from its CropHeight and CropTexCoords and their Corner Radius from its RoundAuraCorners and TrackRoundedBorderColor; the loot roll bars round through its RoundCorners and RoundedStyleOK)
 local ns = select(2, ...)
 EllesmereUI._ModuleNS["EllesmereUIQoL"] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
@@ -1704,15 +1704,27 @@ qolFrame:SetScript("OnEvent", function(self)
             return EllesmereUIDB and EllesmereUIDB.keystoneGroupButtons
         end
 
+        -- Both actions need the group's leader or an assistant (the server
+        -- refuses them otherwise, as Blizzard's raid manager gates them).
         local function RefreshButtons()
-            local on = IsInGroup()
+            local on = IsInGroup() and (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) or false
             holder.ready:SetEnabled(on)
             holder.countdown:SetEnabled(on)
         end
 
+        local function WatchGroup(self, on)
+            if on then
+                self:RegisterEvent("GROUP_ROSTER_UPDATE")
+                self:RegisterEvent("PARTY_LEADER_CHANGED")
+            else
+                self:UnregisterEvent("GROUP_ROSTER_UPDATE")
+                self:UnregisterEvent("PARTY_LEADER_CHANGED")
+            end
+        end
+
         local function MakeButton(kf, text, onClick)
             local b = CreateFrame("Button", nil, holder, "UIPanelButtonTemplate")
-            b:SetSize(100, kf.StartButton:GetHeight())
+            b:SetHeight(kf.StartButton:GetHeight())
             b:SetText(text)
             b:SetScript("OnClick", onClick)
             if EllesmereUI._SkinKeystoneButton then EllesmereUI._SkinKeystoneButton(b) end
@@ -1723,22 +1735,26 @@ qolFrame:SetScript("OnEvent", function(self)
             if holder or not (kf and kf.StartButton) then return end
             holder = CreateFrame("Frame", nil, kf)
             holder:SetAllPoints(kf)
-            holder.ready = MakeButton(kf, EllesmereUI.L("Ready Check"), function() DoReadyCheck() end)
+            holder.ready = MakeButton(kf, EllesmereUI.L("Ready Check"), function() C_PartyInfo.DoReadyCheck() end)
+            -- Raid Tools' pull: the boss mod's pull timer too, and in combat
+            -- (no chat countdown then) a line saying so.
             holder.countdown = MakeButton(kf, EllesmereUI.L("Countdown"), function()
-                C_PartyInfo.DoCountdown(KEYSTONE_COUNTDOWN)
+                ns.RT.StartPull(KEYSTONE_COUNTDOWN)
             end)
-            local gap = (kf:GetWidth() - kf.StartButton:GetWidth()) / 2 - 100 - 16
-            holder.countdown:SetPoint("BOTTOMLEFT", kf.StartButton, "BOTTOMRIGHT", gap, 0)
+            -- One width for both, wide enough for the longer label; stacked in
+            -- the window's bottom right corner, level with Activate.
+            local w = math.max(100, math.ceil(math.max(holder.ready:GetTextWidth(), holder.countdown:GetTextWidth())) + 24)
+            holder.ready:SetWidth(w)
+            holder.countdown:SetWidth(w)
+            holder.countdown:SetPoint("BOTTOMRIGHT", kf, "BOTTOMRIGHT", -16, 20)
             holder.ready:SetPoint("BOTTOM", holder.countdown, "TOP", 0, 4)
             holder:SetScript("OnShow", function(self)
-                self:RegisterEvent("GROUP_ROSTER_UPDATE")
+                WatchGroup(self, true)
                 RefreshButtons()
             end)
-            holder:SetScript("OnHide", function(self)
-                self:UnregisterEvent("GROUP_ROSTER_UPDATE")
-            end)
+            holder:SetScript("OnHide", function(self) WatchGroup(self, false) end)
             holder:SetScript("OnEvent", RefreshButtons)
-            if holder:IsVisible() then holder:RegisterEvent("GROUP_ROSTER_UPDATE") end
+            if holder:IsVisible() then WatchGroup(holder, true) end
             RefreshButtons()
         end
 

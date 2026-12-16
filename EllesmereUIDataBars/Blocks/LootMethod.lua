@@ -30,8 +30,6 @@ local function ThresholdName(quality)
     return _G["ITEM_QUALITY" .. quality .. "_DESC"] or tostring(quality)
 end
 
-local MENU_BELOW, MENU_ABOVE = { below = true }, { above = true }
-
 local function QualityColor(quality)
     if C_Item and C_Item.GetItemQualityColor then
         local r, g, b = C_Item.GetItemQualityColor(quality)
@@ -83,18 +81,18 @@ local function PlayerLeads()
     return IsInGroup() and UnitIsGroupLeader("player")
 end
 
--- Master Looter names the leader: the game's menu hands the loot to another
--- player from that player's own frame.
+-- Master Looter names the leader, as the game's own menu does: its loot
+-- entries sit only in the player's own menu. A refusal raises or answers false.
 local function SetMethod(m)
     local value = Enum.LootMethod[m.enum]
     if value == nil or not C_PartyInfo.SetLootMethod then return end
-    local ok
+    local ok, done
     if m.enum == "Masterlooter" then
-        ok = pcall(C_PartyInfo.SetLootMethod, value, GetUnitName("player", true))
+        ok, done = pcall(C_PartyInfo.SetLootMethod, value, GetUnitName("player", true))
     else
-        ok = pcall(C_PartyInfo.SetLootMethod, value)
+        ok, done = pcall(C_PartyInfo.SetLootMethod, value)
     end
-    if not ok then
+    if not ok or done == false then
         EllesmereUI.PrintError(EllesmereUI.L("Could not change the loot method."))
     end
 end
@@ -141,7 +139,8 @@ ns.BlockFactories.lootmethod = function(blockCfg, slot, content, barCtx)
             return
         end
         ns.Tip_AddDouble(EllesmereUI.L("Loot Method"), MethodName(current), 1, 1, 1, ar, ag, ab)
-        local who = looter and UnitExists(looter) and GetUnitName(looter, true)
+        -- The surname follows the game's own "My Surname" choice.
+        local who = looter and UnitExists(looter) and EllesmereUI.WithSurname(UnitName(looter))
         if who and not issecretvalue(who) then
             ns.Tip_AddDouble(MethodName(current), who, 1, 1, 1, 1, 1, 1)
         end
@@ -163,6 +162,11 @@ ns.BlockFactories.lootmethod = function(blockCfg, slot, content, barCtx)
     -- the thresholds as its submenu. It opens away from the screen edge the bar
     -- sits on.
     local function ToggleMenu()
+        -- A click on the open menu's own block closes it, whatever changed since.
+        if EllesmereUI.ContextMenuOwner() == button then
+            EllesmereUI.CloseContextMenu()
+            return
+        end
         local current = CurrentMethod()
         if not (current and PlayerLeads()) then return end
         local items = {}
@@ -188,46 +192,36 @@ ns.BlockFactories.lootmethod = function(blockCfg, slot, content, barCtx)
             items[#items + 1] = { text = EllesmereUI.L("Loot Threshold"), noLoc = true, children = values }
         end
         ns.Tip_Hide(button)
-        local opts = nil
-        if not barCtx.IsVertical() then
-            opts = barCtx.IsBarAtTop() and MENU_BELOW or MENU_ABOVE
-        end
-        EllesmereUI.ShowContextMenu(button, items, opts)
+        EllesmereUI.ShowContextMenu(button, items, K.MenuOpts(barCtx))
     end
+
+    local function Recolor()
+        if mouseOver then
+            label:SetTextColor(ns.GetAccent())
+        else
+            label:SetTextColor(K.BlockColorOf(blockCfg))
+        end
+    end
+
+    -- What the block last drew from the group; an event that changes neither
+    -- (roster churn) only redraws an open tooltip.
+    local lastMethod, lastGroup
 
     function inst:Refresh()
         if self._dead then return end
         local s = blockCfg.settings or {}
         local current = CurrentMethod()
-        -- Hide When Solo: outside a group the block collapses (GetAutoLength
-        -- reports 0, so the solver drops the slot). Show/Hide wait out lockdown.
-        local collapsed = s.hideSolo == true and not IsInGroup()
-        if content:IsShown() == collapsed then
-            if InCombatLockdown() then
-                ns.DeferUntilOOC(deferKey, RefreshIfAlive)
-            elseif collapsed then
-                content:Hide()
-                mouseOver = false
-            else
-                content:Show()
-            end
-        end
-        if collapsed then
-            ns.Tip_Hide(button)
-            K.MaybeRelayout(self)
-            return
-        end
+        lastMethod, lastGroup = current or false, IsInGroup()
+        local collapsed, hid = K.SoloCollapse(self, s, deferKey, RefreshIfAlive, button)
+        if hid then mouseOver = false end
+        if collapsed then return end
 
         local text = current and MethodName(current) or EllesmereUI.L("No Group")
         local fontSize = max(9, floor(K.CONTENT_BASE * 0.4333 + 0.5))
         local barH = barCtx.GetThickness()
 
         ns.SetFont(label, fontSize, barCtx.cfg)
-        if mouseOver then
-            label:SetTextColor(ns.GetAccent())
-        else
-            label:SetTextColor(K.BlockColorOf(blockCfg))
-        end
+        Recolor()
         K.SetBlockIcon(icon, blockCfg)
         icon:SetVertexColor(K.IconColorOf(blockCfg))
         -- +4: matches the bag icon of the gold and bags blocks.
@@ -274,15 +268,16 @@ ns.BlockFactories.lootmethod = function(blockCfg, slot, content, barCtx)
         K.MaybeRelayout(self)
     end
 
+    -- Hover only recolors the label.
     button:SetScript("OnEnter", function()
         mouseOver = true
-        inst:Refresh()
+        Recolor()
         ShowTooltip()
     end)
     button:SetScript("OnLeave", function()
         mouseOver = false
         ns.Tip_Hide(button)
-        inst:Refresh()
+        Recolor()
     end)
     button:SetScript("OnClick", function(_, mouseButton)
         if mouseButton == "LeftButton" then ToggleMenu() end
@@ -294,7 +289,7 @@ ns.BlockFactories.lootmethod = function(blockCfg, slot, content, barCtx)
     local function QueuedRefresh()
         queued = false
         if inst._dead then return end
-        inst:Refresh()
+        if (CurrentMethod() or false) ~= lastMethod or IsInGroup() ~= lastGroup then inst:Refresh() end
         if ns.Tip_IsOwned(button) then ShowTooltip() end
     end
     inst.eventFrame = K.MakeEventFrame(inst, function()

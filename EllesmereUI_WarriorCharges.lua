@@ -813,8 +813,11 @@ _G._EWC = {
     -- opts: { texPath, r,g,b,a, fillAlpha, ori ("HORIZONTAL"/"VERTICAL"/
     -- "VERTICAL_UP"), manualAttach, sep = { r,g,b,a, w, cellW, gap, pad,
     -- stretch, empty = {r,g,b,a}, emptyInset }, text = { fontFrom, r,g,b,
-    -- anchor, x, y, shown }, plus any legacy gap-color fields
-    -- (gapColorEnabled/darkTheme/barBg*/pipOrientation/pipSpacing).
+    -- anchor, x, y, shown, fmt (a count format, "%d/5") }, plus any legacy
+    -- gap-color fields (gapColorEnabled/darkTheme/barBg*/pipOrientation/
+    -- pipSpacing). Buff Stack Bar only: noTicks (one continuous cell), full =
+    -- { r,g,b,a } (the max-stack color overlay), dur = { shown, size, anchor,
+    -- x, y, r,g,b,a } (the duration text).
     Sync = function(hostKey, frame, powerKey, opts)
         HostSyncByKey(Host(hostKey), frame, powerKey, opts)
     end,

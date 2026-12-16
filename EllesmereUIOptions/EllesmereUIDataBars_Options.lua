@@ -145,7 +145,7 @@ initFrame:SetScript("OnEvent", function(self)
         profession = 120, travel = 40, micromenu = 340, currency = 90, spacer = 40,
         durability = 70, combat = 105, profession2 = 120, greatvault = 100,
         location = 140, coords = 70, crests = 160, ilvl = 70, supplies = 70,
-        bags = 50, mplussummary = 150, timeplayed = 60,
+        bags = 50, mplussummary = 150, timeplayed = 60, role = 80, lootmethod = 120,
     }
 
     ---------------------------------------------------------------------------

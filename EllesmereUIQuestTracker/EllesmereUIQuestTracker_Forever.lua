@@ -196,6 +196,7 @@ local function Snapshot()
     passInInstance = IsInInstance()
     passInstance = passInInstance and GetInstanceInfo() or nil
     local title
+    local listed = 0
     for i = 1, C_QuestLog.GetNumQuestLogEntries() do
         local info = C_QuestLog.GetInfo(i)
         if info then
@@ -206,9 +207,19 @@ local function Snapshot()
                 local questID = info.questID
                 logInfo[questID], logHeader[questID] = info, title
                 logIndex[questID] = i
+                -- Listed as retail's quest log lists it: never a task, a
+                -- hidden entry or a bounty still open.
+                if not info.isTask and not info.isHidden
+                    and (not info.isBounty or C_QuestLog.IsComplete(questID)) then
+                    listed = listed + 1
+                end
             end
         end
     end
+    -- The custom tracker's quest count on retail, whose log prints no count
+    -- and whose game count takes in the entries it never lists (web bug #784).
+    -- WoW Forever keeps the game's count: the number its own quest log prints.
+    EQT.logListed = EllesmereUI.IS_FOREVER ~= true and listed or nil
     -- The game sorts its quest log around the map it shows quest POIs for:
     -- Blizzard's quest log sets that to the World Map's map while the map
     -- shows (QuestLogMixin:Refresh: SetMapForQuestPOIs, then SortQuests) and

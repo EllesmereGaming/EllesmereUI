@@ -49,8 +49,8 @@ local GRADIENT_DIR_VALUES = {
 local GRADIENT_DIR_ORDER = { "HORIZONTAL", "HORIZONTAL_REV", "VERTICAL", "VERTICAL_REV" }
 
 -- WoW Forever has nine classes, four power types (hunter pets keep Focus) and
--- one class resource, Combo Points (Rogue, Druid in Cat Form): the palettes
--- and the preview show only those there.
+-- two class resources, Combo Points (Rogue, Druid in Cat Form) and the Buff
+-- Stack Bar's Buff Stacks: the palettes and the preview show only those there.
 local IS_FOREVER = EllesmereUI.IS_FOREVER == true
 local FOREVER_POWERS = { MANA = true, RAGE = true, FOCUS = true, ENERGY = true }
 local FOREVER_RESOURCES = { ComboPoints = true, BuffStacks = true }

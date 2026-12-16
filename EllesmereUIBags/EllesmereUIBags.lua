@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EllesmereUIBags.lua -- Enhanced Bags System for EllesmereUI (Midnight): sidebar category filter + flat item grid layout.
 -------------------------------------------------------------------------------
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.CreateQuantityDialog and EllesmereUI.ReleaseStaleHold and EllesmereUI.ForeverLookMajority and EllesmereUI.ForeverHeavyOK and EllesmereUI.ForeverHeavy and EllesmereUI.ForeverHeavySeat and EllesmereUI.ForeverHeavyTitle and EllesmereUI.ForeverBorder and EllesmereUI.ForeverBorderSeat and EllesmereUI.ForeverBorderPaint and EllesmereUI.CharData and EllesmereUI.CharGUID and EllesmereUI.Chars and EllesmereUI.CharFieldMap and EllesmereUI.ForgetCharField and EllesmereUI.ShowIconPicker and EllesmereUI.Gradient and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard:a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the stack splitter is the parent's quantity window; ReleaseStaleHold / DropHold, the sort's sound effects mute; the WoW Forever style draws the parent's Forever frames and follows its look majority; its per-character data is in the parent's roster: CharData, CharGUID, Chars, CharFieldMap and ForgetCharField; Change Icon opens the parent's icon picker: ShowIconPicker; the window background's Gradient paints through its Gradient; the gold summary takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the category tip asks Motion whether Relaxed Animations is on)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.CreateQuantityDialog and EllesmereUI.ReleaseStaleHold and EllesmereUI.ForeverLookMajority and EllesmereUI.ForeverHeavyOK and EllesmereUI.ForeverHeavy and EllesmereUI.ForeverHeavySeat and EllesmereUI.ForeverHeavyTitle and EllesmereUI.ForeverBorder and EllesmereUI.ForeverBorderSeat and EllesmereUI.ForeverBorderPaint and EllesmereUI.CharData and EllesmereUI.CharGUID and EllesmereUI.Chars and EllesmereUI.CharFieldMap and EllesmereUI.ForgetCharField and EllesmereUI.ShowIconPicker and EllesmereUI.Gradient and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI._IsItemKnown and EllesmereUI._IsKnownItemLine and EllesmereUI._IsKnownItemTooltip and EllesmereUI._IsKnownItemsTintEnabled and EllesmereUI._RegisterKnownItemsChanged and EllesmereUI._KNOWN_ITEM_COLOR) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the known-recipe check and Tint Known Items ask the parent's known-item lookup, EllesmereUI_KnownItems.lua):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the stack splitter is the parent's quantity window; ReleaseStaleHold / DropHold, the sort's sound effects mute; the WoW Forever style draws the parent's Forever frames and follows its look majority; its per-character data is in the parent's roster: CharData, CharGUID, Chars, CharFieldMap and ForgetCharField; Change Icon opens the parent's icon picker: ShowIconPicker; the window background's Gradient paints through its Gradient; the gold summary takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the category tip asks Motion whether Relaxed Animations is on)
 local ns = select(2, ...)
 EllesmereUI._ModuleNS["EllesmereUIBags"] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
@@ -79,9 +79,9 @@ local function WatchExpire()
     StopWatch()
 end
 local function KnownTintOn()
-    return EllesmereUI.IsKnownItemsTintEnabled and EllesmereUI.IsKnownItemsTintEnabled() or false
+    return EllesmereUI._IsKnownItemsTintEnabled() or false
 end
-local IsKnownLine = EllesmereUI.IsKnownItemLine
+local IsKnownLine = EllesmereUI._IsKnownItemLine
 -- Re-read one watched item; true if its answer changed. A rescan re-watches its new
 -- dataInstanceID without extending the window.
 local function Recheck(id, w)
@@ -95,8 +95,7 @@ local function Recheck(id, w)
     local new = BagsItemUnusable(w.bagID, w.slot, w.link, w.itemID)
     _rescanning = false
     if KnownTintOn() then
-        local newKnown = EllesmereUI.IsItemKnown
-            and EllesmereUI.IsItemKnown(w.itemID, w.link) or false
+        local newKnown = EllesmereUI._IsItemKnown(w.itemID, w.link) or false
         if newKnown ~= w.known then return true end
     end
     return new ~= old
@@ -141,8 +140,7 @@ local function WatchTip(tip, item, bagID, slot, itemLink, itemID)
     if not _rescanning then _watchEnd = GetTime() + WATCH_SECONDS end
     if GetTime() > _watchEnd then return end
     if not next(_tipItem) then _tipWatch:RegisterEvent("TOOLTIP_DATA_UPDATE") end
-    local known = KnownTintOn() and tip.lines and EllesmereUI.IsKnownItemTooltip
-        and EllesmereUI.IsKnownItemTooltip(tip.lines) or false
+    local known = KnownTintOn() and tip.lines and EllesmereUI._IsKnownItemTooltip(tip.lines) or false
     _tipItem[id] = { item = item, bagID = bagID, slot = slot, link = itemLink, itemID = itemID, known = known }
     if not _watchTimer then
         _watchTimer = true
@@ -172,11 +170,11 @@ function BagsItemUnusable(bagID, slot, itemLink, itemID)
         local knownOn = KnownTintOn()
         for _, row in ipairs(tip.lines) do
             local text = row.leftText
-            if IsKnownLine and IsKnownLine(text) then
-                if not knownOn then
-                    red = true
-                    break
-                end
+            if not knownOn and text == ITEM_SPELL_KNOWN then
+                red = true
+                break
+            elseif knownOn and IsKnownLine(text) then
+                -- known: the tint shows it, so the line is no reason for red
             elseif text and text:sub(1, #ITEM_SPELL_TRIGGER_ONUSE) == ITEM_SPELL_TRIGGER_ONUSE then
                 red = false
             elseif IsRed(row.leftColor) then
@@ -209,7 +207,7 @@ function BagsItemUnusable(bagID, slot, itemLink, itemID)
             local knownOn = KnownTintOn()
             for _, row in ipairs(tip.lines) do
                 if IsRed(row.leftColor)
-                   and not (knownOn and IsKnownLine and IsKnownLine(row.leftText))
+                   and not (knownOn and IsKnownLine(row.leftText))
                    and row.leftText ~= ITEM_SCRAPABLE_NOT
                    and row.leftText ~= CANNOT_UNEQUIP_COMBAT
                    and row.leftText ~= ITEM_DISENCHANT_NOT_DISENCHANTABLE then
@@ -252,16 +250,14 @@ do
         wipe(_canUseCache)
         StopWatch()
     end)
-    if EllesmereUI.RegisterKnownItemsChanged then
-        EllesmereUI.RegisterKnownItemsChanged(function(colorOnly)
-            if not colorOnly then
-                wipe(_canUseCache)
-                StopWatch()
-            end
-            if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-            if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
-        end)
-    end
+    EllesmereUI._RegisterKnownItemsChanged(function(colorOnly)
+        if not colorOnly then
+            wipe(_canUseCache)
+            StopWatch()
+        end
+        if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
+        if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+    end)
 end
 -- WoW Forever: the player's bags (1-4) that hold one kind of item only --
 -- quivers, ammo pouches, soul, herb and enchanting bags, by their non-zero bag

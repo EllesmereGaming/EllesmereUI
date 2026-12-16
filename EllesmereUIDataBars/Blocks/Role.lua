@@ -8,8 +8,8 @@ local L = ns.L
 local K = ns.BlockKit
 local max, min, floor = math.max, math.min, math.floor
 
--- The suite's role art ships with Raid Frames: loaded by path, no addon dependency.
-local ROLE_MEDIA = "Interface\\AddOns\\EllesmereUIRaidFrames\\Media\\"
+-- The suite's shared role art.
+local ROLE_MEDIA = "Interface\\AddOns\\EllesmereUI\\media\\icons\\roles\\"
 -- enum names a field of Enum.LFGRole; the last row clears the role.
 local ROLES = {
     { key = "TANK",    icon = "tank-modern.png",   enum = "Tank" },
@@ -59,7 +59,6 @@ local function AllowedRoles(out)
     return out
 end
 
-local MENU_BELOW, MENU_ABOVE = { below = true }, { above = true }
 local function Refused() return true end
 
 local function SetRole(role)
@@ -68,7 +67,9 @@ local function SetRole(role)
         value = Enum.LFGRole[role.enum]
         if value == nil then return end
     end
-    if not pcall(UnitSetRoleEnum, "player", value) then
+    -- A refusal raises or answers false.
+    local ok, done = pcall(UnitSetRoleEnum, "player", value)
+    if not ok or done == false then
         EllesmereUI.PrintError(EllesmereUI.L("Could not change role."))
     end
 end
@@ -116,6 +117,11 @@ ns.BlockFactories.role = function(blockCfg, slot, content, barCtx)
     -- The roles as the suite's menu: the current one lit, one the class cannot
     -- fill greyed out. It opens away from the screen edge the bar sits on.
     local function ToggleMenu()
+        -- A click on the open menu's own block closes it, whatever changed since.
+        if EllesmereUI.ContextMenuOwner() == button then
+            EllesmereUI.CloseContextMenu()
+            return
+        end
         if not CanSetRole() then return end
         local current = PlayerRole()
         AllowedRoles(allowed)
@@ -128,47 +134,37 @@ ns.BlockFactories.role = function(blockCfg, slot, content, barCtx)
                 end }
         end
         ns.Tip_Hide(button)
-        local opts = nil
-        if not barCtx.IsVertical() then
-            opts = barCtx.IsBarAtTop() and MENU_BELOW or MENU_ABOVE
-        end
-        EllesmereUI.ShowContextMenu(button, items, opts)
+        EllesmereUI.ShowContextMenu(button, items, K.MenuOpts(barCtx))
     end
+
+    local function Recolor()
+        if mouseOver then
+            label:SetTextColor(ns.GetAccent())
+        else
+            label:SetTextColor(K.BlockColorOf(blockCfg))
+        end
+    end
+
+    -- What the block last drew from the group; an event that changes neither
+    -- (roster churn) only redraws an open tooltip.
+    local lastRole, lastGroup
 
     function inst:Refresh()
         if self._dead then return end
         local s = blockCfg.settings or {}
-        -- Hide When Solo: outside a group the block collapses (GetAutoLength
-        -- reports 0, so the solver drops the slot). Show/Hide wait out lockdown.
-        local collapsed = s.hideSolo == true and not IsInGroup()
-        if content:IsShown() == collapsed then
-            if InCombatLockdown() then
-                ns.DeferUntilOOC(deferKey, RefreshIfAlive)
-            elseif collapsed then
-                content:Hide()
-                mouseOver = false
-            else
-                content:Show()
-            end
-        end
-        if collapsed then
-            ns.Tip_Hide(button)
-            K.MaybeRelayout(self)
-            return
-        end
+        lastRole, lastGroup = PlayerRole(), IsInGroup()
+        local collapsed, hid = K.SoloCollapse(self, s, deferKey, RefreshIfAlive, button)
+        if hid then mouseOver = false end
+        if collapsed then return end
 
-        local role = PlayerRole()
+        local role = lastRole
         local fontSize = max(9, floor(K.CONTENT_BASE * 0.4333 + 0.5))
         local iconSz = min(fontSize + 8, max(14, floor(K.CONTENT_BASE * 0.72 + 0.5)))
         local barH = barCtx.GetThickness()
 
         ns.SetFont(label, fontSize, barCtx.cfg)
         label:SetText(RoleName(role))
-        if mouseOver then
-            label:SetTextColor(ns.GetAccent())
-        else
-            label:SetTextColor(K.BlockColorOf(blockCfg))
-        end
+        Recolor()
         local file = ROLE_ICON[role]
         local showIcon = s.showIcon ~= false and file ~= nil
         -- _edbIconTex is the tag Click to Edit finds a block's icon by.
@@ -176,6 +172,9 @@ ns.BlockFactories.role = function(blockCfg, slot, content, barCtx)
             icon._edbIconTex = file
             icon:SetTexture(ROLE_MEDIA .. file)
         end
+        -- Our own texture, no secure child: its visibility follows the role in
+        -- lockdown too.
+        icon:SetShown(showIcon)
 
         -- A secure overlay elsewhere on the bar protects its geometry in
         -- lockdown: only the text and art update now, sizing waits for regen.
@@ -192,10 +191,7 @@ ns.BlockFactories.role = function(blockCfg, slot, content, barCtx)
             if showIcon then
                 icon:SetSize(iconSz, iconSz)
                 icon:SetPoint("TOP", button, "TOP", 0, -y)
-                icon:Show()
                 y = y + iconSz + 2
-            else
-                icon:Hide()
             end
             ns.SetWrappedText(label, max(24, width - 8), "CENTER")
             label:SetPoint("TOP", button, "TOP", 0, -y)
@@ -207,10 +203,7 @@ ns.BlockFactories.role = function(blockCfg, slot, content, barCtx)
             if showIcon then
                 icon:SetSize(iconSz, iconSz)
                 icon:SetPoint("LEFT", button, "LEFT", 0, 0)
-                icon:Show()
                 x = iconSz + K.ICON_GAP
-            else
-                icon:Hide()
             end
             label:SetPoint("LEFT", button, "LEFT", x, 0)
             content:SetSize(max(10, x + ns.SnapToPixelGrid(label:GetStringWidth()) + 4), barH)
@@ -218,15 +211,16 @@ ns.BlockFactories.role = function(blockCfg, slot, content, barCtx)
         K.MaybeRelayout(self)
     end
 
+    -- Hover only recolors the label.
     button:SetScript("OnEnter", function()
         mouseOver = true
-        inst:Refresh()
+        Recolor()
         ShowTooltip()
     end)
     button:SetScript("OnLeave", function()
         mouseOver = false
         ns.Tip_Hide(button)
-        inst:Refresh()
+        Recolor()
     end)
     button:SetScript("OnClick", function(_, mouseButton)
         if mouseButton == "LeftButton" then ToggleMenu() end
@@ -238,7 +232,7 @@ ns.BlockFactories.role = function(blockCfg, slot, content, barCtx)
     local function QueuedRefresh()
         queued = false
         if inst._dead then return end
-        inst:Refresh()
+        if PlayerRole() ~= lastRole or IsInGroup() ~= lastGroup then inst:Refresh() end
         if ns.Tip_IsOwned(button) then ShowTooltip() end
     end
     inst.eventFrame = K.MakeEventFrame(inst, function()

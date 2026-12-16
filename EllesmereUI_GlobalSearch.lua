@@ -541,6 +541,8 @@ local QUERY_SYNONYMS = {
     { "quest",           { "objective", "tracker" } },
     -- A choice inside a dropdown (dropdown values are not indexed): its row
     { "compact",         { "bag display", "bank display" } },
+    { "reticle",         { "extra visuals" } },
+    { "trail",           { "extra visuals" } },
 }
 -- WoW Forever's Name Format (first or last names; Forever Essentials > General).
 if EllesmereUI.IS_FOREVER then
