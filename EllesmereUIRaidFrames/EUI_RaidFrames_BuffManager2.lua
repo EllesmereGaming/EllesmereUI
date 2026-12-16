@@ -79,7 +79,7 @@ ns.BM2_OtherClientSpell = OtherClientSpell
 -- Primary -> alternates, built from the curated data at load. Resolution
 -- expands every primary so alternates follow their primary's checkbox state.
 local PRESET_ALTS = {}
-local PRESET_RANK_AURAS, PRESET_RANKS
+local PRESET_RANK_AURAS, PRESET_RANKS, PRESET_RANK_BOOK_NAMES
 -- Class tag per curated spell (alternates inherit the primary's); drives
 -- class-aware display picks like the sidebar tile icon.
 local SPELL_CLASS = {}
@@ -109,10 +109,11 @@ end
 
 local function InitRankData()
     if PRESET_RANKS then return end
-    PRESET_RANKS, PRESET_RANK_AURAS = {}, {}
+    PRESET_RANKS, PRESET_RANK_AURAS, PRESET_RANK_BOOK_NAMES = {}, {}, {}
     for _, spells in pairs(DEFAULT_FILTER_SPELLS) do
         for id, info in pairs(spells) do
             if info.rankAuras then PRESET_RANK_AURAS[id] = info.rankAuras end
+            if info.rankBookByName then PRESET_RANK_BOOK_NAMES[id] = true end
             if info.ranks then
                 for rank, ids in ipairs(info.ranks) do
                     for i = 1, #ids do PRESET_RANKS[ids[i]] = rank end
@@ -135,9 +136,59 @@ function ns.BM2_ForeverPrimary(id)
     return (ap and ap[id]) or id
 end
 
+local knownRanks, knownNames
+local knownRankWatch
+local knownRankFrame = EllesmereUI.IS_FOREVER and CreateFrame("Frame")
+local function RefreshKnownRanks()
+    if knownRankWatch and ns.RFC_ReloadAll then ns.RFC_ReloadAll() end
+end
+if knownRankFrame then
+    knownRankFrame:SetScript("OnEvent", function()
+        knownRanks, knownNames = nil, nil
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer("BM2KnownRanks", RefreshKnownRanks)
+        else
+            RefreshKnownRanks()
+        end
+    end)
+end
+local function WatchKnownRanks(active)
+    if not knownRankFrame or knownRankWatch == active then return end
+    knownRankWatch = active
+    if active then
+        knownRanks, knownNames = nil, nil
+        knownRankFrame:RegisterEvent("SPELLS_CHANGED")
+    else
+        knownRankFrame:UnregisterEvent("SPELLS_CHANGED")
+        knownRanks, knownNames = nil, nil
+    end
+end
+
+local function PlayerKnowsRank(id, rank, byName)
+    knownRanks = knownRanks or {}
+    if knownRanks[id] ~= nil then return knownRanks[id] end
+    local known = C_SpellBook.IsSpellKnown(id)
+    if not known and byName then
+        if not knownNames then
+            knownNames = {}
+            for _, spell in ipairs(ns.CC_GetClassSpells(false)) do
+                local ranks = knownNames[spell.name]
+                if not ranks then ranks = {}; knownNames[spell.name] = ranks end
+                ranks[spell.rankNum or 0] = true
+            end
+        end
+        local name = C_Spell.GetSpellName(id)
+        known = name and knownNames[name] and knownNames[name][rank or 0] or false
+    end
+    knownRanks[id] = known and true or false
+    return knownRanks[id]
+end
+
 -- A rank can have multiple aura ids; keep them together in one candidate slot.
-function ns.BM2_ForeverRankSpell(id, choice)
+function ns.BM2_ForeverRankSpell(id, choice, knownOnly)
     local primary = ns.BM2_ForeverPrimary(id)
+    InitRankData()
+    local byName = PRESET_RANK_BOOK_NAMES[primary]
     local alts = PRESET_ALTS[primary]
     local byRank, highest = {}, nil
     local function Add(sid)
@@ -146,14 +197,19 @@ function ns.BM2_ForeverRankSpell(id, choice)
             local ids = byRank[rank]
             if not ids then ids = {}; byRank[rank] = ids end
             ids[#ids + 1] = sid
-            if not highest or rank > highest then highest = rank end
+            if (not knownOnly or PlayerKnowsRank(sid, rank, byName)) and (not highest or rank > highest) then
+                highest = rank
+            end
         end
     end
     Add(primary)
     if alts then
         for i = 1, #alts do Add(alts[i]) end
     end
-    if not highest then return nil end
+    if not highest then
+        if knownOnly and PlayerKnowsRank(primary, nil, byName) then return primary, { [primary] = true } end
+        return nil
+    end
     local wanted = type(choice) == "number" and byRank[choice] and choice or highest
     local ids = byRank[wanted]
     local include = {}
@@ -170,35 +226,37 @@ end
 
 function ns.BM2_ForeverOrderSpell(ind, id)
     local choice = ind.foreverExtraRank
-    return (choice and choice ~= "all" and ns.BM2_ForeverRankSpell(id, choice))
+    return (choice and choice ~= "all"
+        and ns.BM2_ForeverRankSpell(id, choice, choice == "highest" and ind.ownOnly == true))
         or ns.BM2_ForeverPrimary(id)
 end
 
 function ns.BM2_ForeverRankChoices(ind)
-    local maxRank = 0
-    for _, spells in pairs(DEFAULT_FILTER_SPELLS) do
-        for id, info in pairs(spells) do
-            local rank = SpellRank(id)
-            if rank and rank > maxRank then maxRank = rank end
-            for i = 1, #(info.alts or {}) do
-                rank = SpellRank(info.alts[i])
-                if rank and rank > maxRank then maxRank = rank end
-            end
-        end
+    local available = {}
+    local function Add(id)
+        local rank = SpellRank(id)
+        if rank then available[rank] = true end
     end
     for _, id in ipairs(ind and ind.spells or {}) do
-        local rank = SpellRank(id)
-        if rank and rank > maxRank then maxRank = rank end
+        local primary = ns.BM2_ForeverPrimary(id)
+        Add(primary)
+        local alts = PRESET_ALTS[primary]
+        if alts then
+            for i = 1, #alts do Add(alts[i]) end
+        end
     end
     local selected = ind and ind.foreverExtraRank
-    if type(selected) == "number" and selected > maxRank then maxRank = selected end
+    if type(selected) == "number" then available[selected] = true end
     local values = { all = "All Ranks", highest = "Highest Available" }
     local order = { "all", "highest" }
     if ind and ns.BM2_ForeverRankChoice(ind) == "saved" then
         values.saved = "Saved Ranks"
         order[#order + 1] = "saved"
     end
-    for rank = 1, maxRank do
+    local ranks = {}
+    for rank in pairs(available) do ranks[#ranks + 1] = rank end
+    table.sort(ranks)
+    for _, rank in ipairs(ranks) do
         values[rank] = string.format(EllesmereUI.L("Rank %d"), rank)
         order[#order + 1] = rank
     end
@@ -664,7 +722,8 @@ function ns.BM2_SquareFilterColors(ind)
         if selectedRank then
             directTargets = {}
             for _, id in ipairs(ind.spells or {}) do
-                directTargets[id] = ns.BM2_ForeverRankSpell(id, ind.foreverExtraRank)
+                directTargets[id] = ns.BM2_ForeverRankSpell(id, ind.foreverExtraRank,
+                    ind.foreverExtraRank == "highest" and ind.ownOnly == true)
             end
         end
     end
@@ -1108,6 +1167,8 @@ function ns.BM2_ResolveSpellsOwn(ind)
     -- Unmarked WoW Forever alternates count as their family's primary.
     local ap = ns.BM2_ForeverAltPrimary
     local choice = ap and ind.foreverExtraRank
+    local knownOnly = choice == "highest" and ind.ownOnly == true
+    if knownOnly and not knownRankWatch then knownRanks, knownNames = nil, nil end
     local typed
     local rankIncludes
     local directExact = ns.BM2_DirectExact(ind)
@@ -1130,7 +1191,7 @@ function ns.BM2_ResolveSpellsOwn(ind)
             local isExact = directExact and directExact[id]
             local selected, includes
             if choice and choice ~= "all" then
-                selected, includes = ns.BM2_ForeverRankSpell(id, choice)
+                selected, includes = ns.BM2_ForeverRankSpell(id, choice, knownOnly)
             end
             if selected then
                 Add(selected, oe and oe[id])
@@ -1138,7 +1199,7 @@ function ns.BM2_ResolveSpellsOwn(ind)
                 typed[selected] = true
                 rankIncludes = rankIncludes or {}
                 rankIncludes[selected] = includes
-            else
+            elseif not knownOnly then
                 if choice == "all" then isExact = false end
                 Add((ap and not isExact and ap[id]) or id, oe and oe[id])
                 if isExact and choice then
@@ -1177,9 +1238,10 @@ function ns.BM2_ResolveSpellsOwn(ind)
             direct = {}
             for i = 1, #ind.spells do
                 local id = ind.spells[i]
-                local selected = choice and choice ~= "all" and ns.BM2_ForeverRankSpell(id, choice)
+                local selected = choice and choice ~= "all" and ns.BM2_ForeverRankSpell(id, choice, knownOnly)
                 local isExact = choice ~= "all" and directExact and directExact[id]
-                direct[selected or (ap and not isExact and ap[id]) or id] = true
+                local key = selected or (not knownOnly and ((ap and not isExact and ap[id]) or id))
+                if key then direct[key] = true end
             end
         end
         for fid in pairs(ind.negFilters) do
@@ -1345,7 +1407,10 @@ function ns.BM2_SpecIndicators(frameKind)
     allInds = ns.BM2_SpecInds("allspecs")
     local roleKey = specID and ns.BM_RoleBucketForSpecID and ns.BM_RoleBucketForSpecID(specID) or nil
     if roleKey then roleInds = ns.BM2_SpecInds(roleKey) end
-    if not inds and not ownInds and not allInds and not roleInds then return nil, specKey, "custom" end
+    if not inds and not ownInds and not allInds and not roleInds then
+        WatchKnownRanks(false)
+        return nil, specKey, "custom"
+    end
     -- Per-spec disables of group indicators live on the CONCRETE bucket:
     -- the healer spec key itself, or the non-healer spec's "spec<ID>".
     local concreteKey = tracked and specKey or (specID and ("spec" .. specID)) or nil
@@ -1353,6 +1418,7 @@ function ns.BM2_SpecIndicators(frameKind)
     local cSpec = bStore and bStore.specs[concreteKey]
     local inhDis = cSpec and cSpec.inhDis or nil
     local out = {}
+    local watchKnown = false
     -- idOffset disambiguates slot/chain/style keys across unioned buckets
     -- (every bucket allocates ids from the same 1000001 base) and shifts
     -- anchorTo identically so Anchor To links stay bucket-internal.
@@ -1365,6 +1431,11 @@ function ns.BM2_SpecIndicators(frameKind)
         for i = 1, #list do
             local ind = list[i]
             local drop = groupKey and inhDis and inhDis[groupKey .. ":" .. ind.id]
+            if not drop and ind.enabled and ind.type ~= "framealpha" and ind.ownOnly == true
+                and ind.foreverExtraRank == "highest"
+                and ind.spells and #ind.spells > 0 then
+                watchKnown = true
+            end
             if not drop and frameKind then
                 local showIn = ns.BM2_EffectiveShowIn(ind, list)
                 if showIn == "raid" then drop = frameKind == "party"
@@ -1412,6 +1483,7 @@ function ns.BM2_SpecIndicators(frameKind)
     Append(ownInds, 1000000, nil, specID and ("spec" .. specID))
     Append(allInds, 2000000, "allspecs", "allspecs")
     Append(roleInds, 3000000, roleKey, roleKey)
+    WatchKnownRanks(watchKnown)
     return out, specKey, "custom"
 end
 

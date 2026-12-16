@@ -3781,6 +3781,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             for i = 1, #rest do items[#items + 1] = rest[i] end
             return items
         end
+        local rankChoicesChanged = false
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
             ExtraItems,
@@ -3788,6 +3789,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             function(k, v)
                 ind.spells = ind.spells or {}
                 local hadSpells = #ind.spells > 0
+                local wasSelected = HasDirect(k)
                 if v then
                     if not HasDirect(k) then ind.spells[#ind.spells + 1] = k end
                 else
@@ -3800,11 +3802,21 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                     end
                 end
                 if ns.ReloadFrames then ns.ReloadFrames() end
-                if EllesmereUI.IS_FOREVER and hadSpells ~= (#ind.spells > 0) then
-                    C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
+                if EllesmereUI.IS_FOREVER and wasSelected ~= HasDirect(k) then
+                    if hadSpells ~= (#ind.spells > 0) then
+                        rankChoicesChanged = false
+                        C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
+                    else
+                        rankChoicesChanged = true
+                    end
                 end
             end,
-            nil, 10, true, nil, nil, { undoDeep = function() return ind end, undoAfter = function()
+            nil, 10, true, nil, function()
+                if rankChoicesChanged then
+                    rankChoicesChanged = false
+                    C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
+                end
+            end, { undoDeep = function() return ind end, undoAfter = function()
                 if ns.ReloadFrames then ns.ReloadFrames() end
                 if EllesmereUI.IS_FOREVER then EllesmereUI:RefreshPage(true) end
             end })
@@ -3818,7 +3830,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
     if EllesmereUI.IS_FOREVER and ind.spells and #ind.spells > 0 then
         local values, order = ns.BM2_ForeverRankChoices(ind)
         rankCfg = { type = "dropdown", text = "Extra Spells Rank", values = values, order = order,
-              tooltip = "Applies to Extra Spells only. If a rank is unavailable, the highest available rank is used.",
+              tooltip = "Applies to Extra Spells only. If a rank is unavailable, the highest available rank is used. With Own Only, Highest Available uses your highest learned rank.",
               getValue = function() return ns.BM2_ForeverRankChoice(ind) end,
               setValue = function(v)
                   if v == "saved" then return end

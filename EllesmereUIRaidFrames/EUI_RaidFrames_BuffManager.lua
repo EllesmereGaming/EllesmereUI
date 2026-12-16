@@ -2960,7 +2960,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 local exDDY = py
                 py = py - ROW_H - DD_GAP
 
-                local rankLbl, rankDD
+                local rankLbl, rankDD, rankValues, rankOrder
                 if EllesmereUI.IS_FOREVER then
                     rankLbl = popup:CreateFontString(nil, "OVERLAY")
                     rankLbl:SetFont(fontPath, 11, "")
@@ -2968,9 +2968,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     rankLbl:SetText(EllesmereUI.L("Extra Spells Rank"))
                     rankLbl:SetTextColor(1, 1, 1, 0.6)
                     py = py - LABEL_H - LBL_GAP
-                    local values, order = ns.BM2_ForeverRankChoices()
+                    rankValues, rankOrder = ns.BM2_ForeverRankChoices()
                     rankDD = EllesmereUI.BuildDropdownControl(popup, ddW, popup:GetFrameLevel() + 2,
-                        values, order, function() return popup._v2Rank end,
+                        rankValues, rankOrder, function() return popup._v2Rank end,
                         function(v) popup._v2Rank = v end)
                     rankDD._undoView = true
                     rankDD:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
@@ -3130,9 +3130,19 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     local rankHeight = LABEL_H + LBL_GAP + ROW_H + DD_GAP
                     popup._updateRankVisibility = function()
                         local hasSpells = next(popup._v2Extras) ~= nil
+                        local spells = {}
+                        for id in pairs(popup._v2Extras) do spells[#spells + 1] = id end
+                        local values, order = ns.BM2_ForeverRankChoices({
+                            spells = spells, foreverExtraRank = popup._v2Rank,
+                        })
+                        wipe(rankValues)
+                        wipe(rankOrder)
+                        for k, v in pairs(values) do rankValues[k] = v end
+                        for i, v in ipairs(order) do rankOrder[i] = v end
+                        if rankDD._ddMenu then rankDD._ddMenu:Hide() end
+                        rankDD._invalidateMenu()
                         rankLbl:SetShown(hasSpells)
                         rankDD:SetShown(hasSpells)
-                        if not hasSpells and rankDD._ddMenu then rankDD._ddMenu:Hide() end
                         popup:SetHeight(fullHeight - (hasSpells and 0 or rankHeight))
                         cBtn:ClearAllPoints()
                         cBtn:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD,

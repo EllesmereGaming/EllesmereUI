@@ -23,7 +23,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- and rank 1 an alt, so the two clients never share one stored checkbox
 -- with different defaults. Active Mitigation, Lesser Healing Buffs and
 -- Support are not offered on this client. Optional ranks lists spell ids by
--- rank, and rankAuras maps cast ids to their corresponding aura ids.
+-- rank, rankAuras maps cast ids to their corresponding aura ids, and
+-- rankBookByName identifies aura-only families by their spellbook name.
 -- Every eating aura a WoW Forever food casts (each food rank is its own id):
 -- the Food preset below and Forever Essentials' fishing key read it.
 local FOREVER_FOOD_AURAS = { 433, 434, 435, 1127, 1129, 1131, 2639, 5004, 5006, 5007, 6410, 7737,
@@ -124,7 +125,7 @@ local function ForeverCatalogue()
                     ranks = { { 408521 }, { 1239242 }, { 1239243 } } },
                 -- Light's Vigil (the cast is a dummy; the buff lands as 1310909 /
                 -- 1311593 / 1311597 for ranks 1 to 3)
-                [1310909] = { class = "PALADIN", alts = { 1311593, 1311597 },
+                [1310909] = { class = "PALADIN", alts = { 1311593, 1311597 }, rankBookByName = true,
                     ranks = { { 1310909 }, { 1311593 }, { 1311597 } } },
                 [1328548] = { class = "PALADIN" },  -- Oath of Light
             },
