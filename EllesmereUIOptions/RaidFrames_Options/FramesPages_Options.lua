@@ -1013,7 +1013,7 @@ local function BuildMainPage(pageName, parent, yOffset)
                 { key = "indicators",   label = "Indicators & Auras" },
                 { key = "trackedBuffs", label = "Tracked Buffs" },
             }
-            local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rightRgn, 170, rightRgn:GetFrameLevel() + 2,
                 arItems,
                 function(k)
@@ -1024,6 +1024,8 @@ local function BuildMainPage(pageName, parent, yOffset)
                 function(k, v) SSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
             rightRgn._control = cbDD
+            -- the summary follows a write from outside the menu (undo, a Compare import)
+            if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
         end
     end
 
@@ -1257,7 +1259,8 @@ local function BuildMainPage(pageName, parent, yOffset)
                 { key = "target", label = "Target Border" },
             }
             local hbKeyMap = { hover = "hoverBorderEnabled", target = "targetBorderEnabled" }
-            cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+            local cbDDRefresh
+            cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rightRgn, 170, rightRgn:GetFrameLevel() + 2,
                 hbItems,
                 function(k) return SVal(hbKeyMap[k], true) end,
@@ -1268,6 +1271,8 @@ local function BuildMainPage(pageName, parent, yOffset)
             PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
             rightRgn._control = cbDD
             rightRgn._lastInline = nil
+            -- the summary follows a write from outside the menu (undo, a Compare import)
+            if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
         end
 
         -- Highlight thickness when borderless or compact; a drawn individual border is recolored.
@@ -2168,7 +2173,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
                 { key = "indicators",   label = "Indicators & Auras" },
                 { key = "trackedBuffs", label = "Tracked Buffs" },
             }
-            local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 leftRgn, 170, leftRgn:GetFrameLevel() + 2,
                 arItems,
                 function(k)
@@ -2181,6 +2186,8 @@ local function BuildPartyPage(pageName, parent, yOffset)
                 { undo = true, disabled = function() return db.profile.partyCustomIconScale == true end,
                   disabledTooltip = "Custom Icon Scale", requireState = "disabled" })
             PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
+            -- the summary follows a write from outside the menu (undo, a Compare import)
+            if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
             leftRgn._control = cbDD
         end
         local function PartyCustomScaleOff()

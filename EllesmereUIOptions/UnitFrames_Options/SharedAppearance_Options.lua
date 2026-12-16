@@ -1190,7 +1190,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
             }
         end
         local UpdateHBSwatchVis  -- forward declare; assigned after swatches
-        local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+        local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rightRgn, 170, rightRgn:GetFrameLevel() + 2,
             hbItems,
             function(k)
@@ -1213,6 +1213,8 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
         EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
         rightRgn._control = cbDD
         rightRgn._lastInline = nil
+        -- the summary follows a write from outside the menu (undo, a Compare import)
+        if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
 
         local lvl = decRow:GetFrameLevel() + 3
         -- Highlight swatch (per-unit), nearest the dropdown.

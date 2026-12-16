@@ -421,7 +421,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             return items
         end
         local roleKeyMap = { tank = "showRoleForTank", healer = "showRoleForHealer", dps = "showRoleForDPS" }
-        local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+        local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rightRgn, 170, rightRgn:GetFrameLevel() + 2,
             ShowRoleItems,
             function(k) return SVal(roleKeyMap[k], true) end,
@@ -429,6 +429,8 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 SSet(roleKeyMap[k], v)
             end, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
+        -- the summary follows a write from outside the menu (undo, a Compare import)
+        if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
         rightRgn._control = cbDD
         rightRgn._lastInline = nil
     end

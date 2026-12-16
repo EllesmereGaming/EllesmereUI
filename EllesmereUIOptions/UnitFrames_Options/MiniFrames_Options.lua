@@ -180,7 +180,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                 { key = "target", label = "Target Border" },
             }
             local UpdateHBSwatchVis  -- forward declare; assigned after swatches
-            local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rightRgn, 170, rightRgn:GetFrameLevel() + 2,
                 hbItems,
                 function(k) return settingsTable[hbKeyMap[k]] and true or false end,
@@ -190,6 +190,8 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                     if UpdateHBSwatchVis then UpdateHBSwatchVis() end
                 end, nil, nil, nil, nil, nil, { undo = true })
             EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
+            -- the summary follows a write from outside the menu (undo, a Compare import)
+            if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
             rightRgn._control = cbDD
             rightRgn._lastInline = nil
 

@@ -662,7 +662,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
     if not EllesmereUI._prebuilding then
         local rgn = healPredRow._leftRegion
         if rgn._control then rgn._control:Hide() end
-        local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+        local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2,
             { { key = "players", label = "Players" }, { key = "pets", label = "Pets" } },
             function(k)
@@ -684,7 +684,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
-        local swatch = EllesmereUI.BuildColorSwatch(
+        local swatch, swatchUpdate = EllesmereUI.BuildColorSwatch(
             rgn, healPredRow:GetFrameLevel() + 3,
             function()
                 local c = SGet("healPredColor")
@@ -697,7 +697,11 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
+        -- A write from outside the row (undo) shows on the next page refresh:
+        -- the dropdown's summary and the swatch's colour.
         local function UpdateHealPredSwatchVis()
+            if cbRefresh then cbRefresh() end
+            if swatchUpdate then swatchUpdate() end
             swatch:SetAlpha(HealPredAny() and 1 or 0.3)
         end
         EllesmereUI.RegisterWidgetRefresh(UpdateHealPredSwatchVis)
@@ -1490,7 +1494,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         if not EllesmereUI._prebuilding then
             local rgn = row._leftRegion
             if rgn._control then rgn._control:Hide() end
-            local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 170, rgn:GetFrameLevel() + 2,
                 showForItems,
                 function(k) return SVal(showForKeyMap[k], true) end,
@@ -1500,6 +1504,8 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                     EllesmereUI:RefreshPage()
                 end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+            -- the summary follows a write from outside the menu (undo, a Compare import)
+            if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
             rgn._control = cbDD
             rgn._lastInline = nil
         end
