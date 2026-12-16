@@ -334,6 +334,9 @@ if EllesmereUI.IS_FOREVER then
     end
     for key in pairs(FOREVER_OFF) do ns.BLOCK_DEFAULTS[key] = nil end
 end
+-- Group Role, on both clients, ahead of the spacer.
+table.insert(ns.BLOCK_TYPES, #ns.BLOCK_TYPES, { key = "role", label = "Group Role" })
+ns.BLOCK_DEFAULTS.role = { showIcon = true, hideSolo = false }
 
 local DeepCopy = EllesmereUI.Lite.DeepCopy
 

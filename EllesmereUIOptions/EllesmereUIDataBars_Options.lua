@@ -3555,6 +3555,11 @@ initFrame:SetScript("OnEvent", function(self)
                         "Shift + Right Click activates these talents. Empty uses the top tree's name."),
                     MkToggleOn("Show Icon", "showIcon"),
                 }
+            elseif b.type == "role" then
+                typeRows = {
+                    MkToggleOn("Show Icon", "showIcon"),
+                    MkToggle("Hide When Solo", "hideSolo", "Hides the block while you are not in a group."),
+                }
             elseif b.type == "ldb" then
                 -- Rebuilt on every page draw, never cached: plugins register on
                 -- their own schedule and some only appear once their addon has

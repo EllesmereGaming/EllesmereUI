@@ -42,7 +42,7 @@ local PAGE = "DataBars"
 local TYPES = {
     { "clock", "Clock" }, { "fps", "FPS" }, { "ms", "Latency" }, { "location", "Location" },
     { "coords", "Coordinates" }, { "gold", "Gold" }, { "bags", "Bags" }, { "durability", "Durability" },
-    { "combat", "Combat Status" }, { "xprep", "XP / Reputation Bar" }, { "dualspec", "Dual Spec" },
+    { "combat", "Combat Status" }, { "xprep", "XP / Reputation Bar" }, { "dualspec", "Dual Spec" }, { "role", "Group Role" },
     { "spec", "Spec & Loot Spec" }, { "profession", "Professions" },
     { "profession2", "Secondary Professions" }, { "travel", "Travel Cooldowns" },
     { "micromenu", "Micro Menu" }, { "currency", "Currency" }, { "crests", "Crests" },
@@ -61,7 +61,7 @@ local ICON_TOGGLE = {
     durability = { "showIcon", false, "Show Icon" }, ms = { "showIcon", false, "Show Icon" },
     gold = { "showIcons", false, "Show Icon" }, currency = { "showIcon", false, "Show Icon" },
     crests = { "showIcons", true, "Show Icons" }, dualspec = { "showIcon", true, "Show Icon" },
-    ldb = { "showIcon", true, "Show Icon" },
+    ldb = { "showIcon", true, "Show Icon" }, role = { "showIcon", true, "Show Icon" },
 }
 
 -------------------------------------------------------------------------------
