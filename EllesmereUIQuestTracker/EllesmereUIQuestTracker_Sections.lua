@@ -111,7 +111,7 @@ end
 -------------------------------------------------------------------------------
 -- Rows
 -------------------------------------------------------------------------------
-local anyRows = false       -- a section placed a row in this render
+local anyRows = false       -- a section placed a row in this render (or held its world quests back)
 local listed = {}           -- kind -> true while it has an entry (its update events)
 local state = {}            -- one line's progress, for the objective color
 local FAILED = OBJECTIVE_TRACKER_COLOR and OBJECTIVE_TRACKER_COLOR.Failed or DIM_RED_FONT_COLOR
@@ -573,9 +573,13 @@ local function ByArea(a, b)
 end
 
 -- The section's header before its first row: the next y, and whether folded.
+-- World quests count as quests (owner 2026-12-16): the tracker's header
+-- folded, they fold with the quests, no header shown, and still keep the
+-- tracker from counting as empty.
 local function WorldQuestHeader(y, width, collapsed)
     anyRows = true
     listed.wq = true
+    if collapsed.all then return y, true end
     return Header("@wq", TRACKER_HEADER_WORLD_QUESTS, y, width, collapsed)
 end
 
@@ -716,33 +720,10 @@ function EQT.AddSections(y, width, titleX, objX, collapsed, where, rise)
     return y
 end
 
--- Something a section would list, asked of the game: a list folded shut
--- renders no section, and must still not count as empty.
-local function Tracked()
-    local l = Lists()
-    if l.ach[1] or l.activity[1] or l.endeavor[1] or l.collect[1] then return true end
-    if C_QuestLog.GetNumWorldQuestWatches() > 0 then return true end
-    local tasks = GetTasksTable()
-    for i = 1, #tasks do
-        local inArea, _, numObjectives = GetTaskInfo(tasks[i])
-        if inArea and numObjectives then return true end
-    end
-    local steps = StepList()
-    if steps then
-        for i = 1, #steps do
-            local _, _, _, _, _, _, show = C_Scenario.GetStepInfo(steps[i])
-            if show and not stepHidden[steps[i]] then return true end
-        end
-    end
-    return false
-end
-
--- folded: the list is folded shut, so this render placed no section.
-function EQT.SectionsAny(folded)
-    if not folded then return anyRows end
-    local ok, any = pcall(Tracked)
-    return ok and any or false
-end
+-- Whether this render placed a section's row, or held back world quests
+-- under the tracker's folded header (it folds the quests and the world
+-- quests alone, web bug #785; every other section is placed).
+function EQT.SectionsAny() return anyRows end
 
 EQT.retailInits[#EQT.retailInits + 1] = function()
     for _, e in ipairs({ "CONTENT_TRACKING_UPDATE", "CONTENT_TRACKING_IS_ENABLED_UPDATE", "TRACKED_ACHIEVEMENT_LIST_CHANGED",

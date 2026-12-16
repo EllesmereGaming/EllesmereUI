@@ -325,6 +325,39 @@ end
 -------------------------------------------------------------------------------
 EllesmereUI._WHATSNEW_PATCHES = {
     {
+        version = "10.1.8",
+        heroes = {},
+        features = {
+            {
+                -- The Recipe Rows dropdown of the Profession Crafting card on the Window Skins page (both clients).
+                module = "Blizzard Skins+",
+                title  = "Recipe Rows",
+                desc   = "The profession window's recipe icons and skill-up chance can each be turned off, and the chance now shows in the recipe's difficulty color in place of the colored square",
+                nav    = { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" },
+            },
+            {
+                -- The Level Up Toast row in GENERAL on the QoL page (both clients).
+                module = "Quality of Life",
+                title  = "Level Up Toast",
+                desc   = "Leveling up shows a clean new toast with your level and what it gave you, and on WoW Forever the spells waiting at your trainer",
+                nav    = { module = "EllesmereUIQoL", page = "QoL", section = "GENERAL", highlight = "Level Up Toast" },
+            },
+            {
+                -- The Hide Unusable Item Tint row in UI on the QoL page (both clients).
+                module = "Quality of Life",
+                title  = "Hide Unusable Item Tint",
+                desc   = "Pick which of your characters show no red tint on items they cannot use in their bags and bank",
+                nav    = { module = "EllesmereUIQoL", page = "QoL", section = "UI", highlight = "Hide Unusable Item Tint" },
+            },
+        },
+        fixes = {
+            { module = "Quest Tracker", text = "Folding the EUI Quest Tracker's Quests header now folds only the quests and world quests, so Professions, achievements and the other sections stay listed under their own headers." },
+            { module = "Quest Tracker", text = "The EUI Quest Tracker's Quest Log Order no longer reshuffles your quests when you open the map; new quests join beside their zone's quests." },
+            { module = "Quest Tracker", retail = true, text = "The focused quest's campaign or other quest type icon in the EUI Quest Tracker no longer glows." },
+            { module = "Raid & Party Frames", text = "The 30 Man and 40 Man raid sizes can switch at any group of 21 or more, also without a 25 Man size, and the largest size whose Switch At the group reaches is the one used." },
+        },
+    },
+    {
         version = "10.1.7",
         thanks = true,
         heroes = {},
@@ -991,30 +1024,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Unit Frames", forever = true, text = "Spell Cost Prediction no longer leaves the mana cost stuck on the power bar after casting from Bear or Cat Form, and shows it once the bar switches to mana mid-cast (Resource Bars too)." },
             { module = "Localization", text = "Korean and Brazilian Portuguese translations updated." },
             { module = "Localization", text = "Undo, Restore and other shared words keep their usual translation while Simple Loot Council is loaded." },
-        },
-    },
-    {
-        -- A mini patch: no hero cards and no thank-you line.
-        version = "10.0.7",
-        mini = true,
-        features = {
-            {
-                -- The Fire Mage Fire Blast Bar row of CLASS RESOURCE BAR (retail Fire mages only; the
-                -- row is not built for other specs, so they land on the page without a highlight).
-                module = "Resource Bars",
-                retail = true,
-                title  = "Fire Mage Fire Blast Bar",
-                desc   = "Fire mages can show Fire Blast charges as class resource pips, with an optional recharge timer",
-                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIResourceBars", page = "Class, Power and Health Bars", section = "CLASS RESOURCE BAR", highlight = "Fire Mage Fire Blast Bar" } or nil,
-            },
-        },
-        fixes = {
-            { module = "Blizzard Skins+", text = "Opening a quest that rewards or requires money no longer causes a Lua error." },
-            { module = "Blizzard Skins+", retail = true, text = "World map quest log: campaign headers keep Blizzard's own look." },
-            { module = "Minimap", text = "A cropped minimap (Rectangular, or a WoW Forever square with its title bar) keeps the game's arrows for distant map and quest icons inside the map." },
-            { module = "Nameplates", text = "Name Only: the guild line under a friendly player's name no longer jitters while the nameplate moves." },
-            { module = "Quest Tracker", text = "Unlock Mode: the quest tracker's Width and Height are greyed out and point you to Blizzard's Edit Mode, which controls its size." },
-            { module = "Unit Frames", text = "With an EllesmereUI Player frame, a Pet frame set to Blizzard Default no longer disappears: it shows the EllesmereUI pet frame, since Blizzard's pet frame only exists alongside Blizzard's player frame." },
         },
     },
 }

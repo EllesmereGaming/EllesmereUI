@@ -7,6 +7,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  Zero cost while disabled: no events are registered and _IsItemKnown
 --  returns false on its first line until _SetKnownItemsActive(true) is called.
+--  Also the characters chosen in Hide Unusable Item Tint (end of the file).
 --  Every name here is internal (underscore): Quality of Life, Bags and Blizzard
 --  Skins+ list the ones they call in their stale-parent guards.
 -------------------------------------------------------------------------------
@@ -225,4 +226,70 @@ function EllesmereUI._IsItemKnown(itemID, itemLink, guildBankSlot)
         knownCache[itemID] = known
     end
     return known
+end
+
+-------------------------------------------------------------------------------
+--  Hide Unusable Item Tint (Quality of Life): the characters whose bags and
+--  bank show no red tint on items they cannot use. A roster field,
+--  hideUnusableTint = true on each chosen character's entry (EllesmereUI.Chars),
+--  set from any character. This character's answer is read once and kept;
+--  a write to it tells the listeners (Bags repaints).
+-------------------------------------------------------------------------------
+local TINT_FIELD = "hideUnusableTint"
+local hideTint            -- this character's answer; nil until read
+local tintListeners = {}
+
+-- Whether this character hides the red tint. Called per painted item, so the
+-- answer is kept once logged in (the roster can still move entries before).
+function EllesmereUI._HidesUnusableTint()
+    if hideTint ~= nil then return hideTint end
+    if not EllesmereUI.CharGUID() then return false end
+    local c = EllesmereUI.CharEntry()
+    local v = (c and c[TINT_FIELD] == true) or false
+    if IsLoggedIn() then hideTint = v end
+    return v
+end
+
+-- Whether a character (roster key) hides the red tint.
+function EllesmereUI._IsUnusableTintHidden(guid)
+    local chars = guid and EllesmereUI.Chars()
+    local c = chars and chars[guid]
+    return type(c) == "table" and c[TINT_FIELD] == true
+end
+
+function EllesmereUI._RegisterUnusableTintChanged(fn)
+    if type(fn) ~= "function" then return end
+    for i = 1, #tintListeners do
+        if tintListeners[i] == fn then return end
+    end
+    tintListeners[#tintListeners + 1] = fn
+end
+
+local function tintChanged(on)
+    on = on == true
+    if hideTint == on then return end
+    hideTint = on
+    for i = 1, #tintListeners do
+        local ok, err = pcall(tintListeners[i])
+        if not ok and geterrorhandler then geterrorhandler()(err) end
+    end
+end
+
+-- Hides the red tint for a character (on = true) or shows it again.
+function EllesmereUI._SetUnusableTintHidden(guid, on)
+    local chars = guid and EllesmereUI.Chars()
+    local c = chars and chars[guid]
+    if type(c) ~= "table" then return end
+    if on then
+        c[TINT_FIELD] = true
+    else
+        EllesmereUI.ForgetCharField(guid, TINT_FIELD)
+    end
+    if guid == EllesmereUI.CharGUID() then tintChanged(on) end
+end
+
+-- Every character shows the red tint again (the Quality of Life reset).
+function EllesmereUI._ClearUnusableTintHidden()
+    EllesmereUI.ClearCharField(TINT_FIELD)
+    tintChanged(false)
 end
