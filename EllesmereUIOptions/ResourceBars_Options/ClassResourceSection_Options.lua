@@ -81,7 +81,6 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
         ["Prot Warrior Ignore Pain Bar"] = true, ["Show Hash Line"] = true,
         ["Arms Warrior Sweeping Strikes Bar"] = true,
         ["Fire Mage Fire Blast Bar"] = true,
-        ["Buff Stack Bar"] = true, ["Buff Spell ID"] = true,
     }
     local artRegions = {}
     local W = setmetatable({
@@ -366,11 +365,24 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
     -- WoW Forever Buff Stack Bar: stacks of one buff in the slot of a class
     -- with no class resource (never over combo points), global storage.
     if EllesmereUI.IS_FOREVER and select(2, UnitClass("player")) ~= "ROGUE" then
-        local bsOff = function() local p = DB(); return not (p and p.secondary.buffStacksBar) end
+        -- The bar draws only while Show Class Resource is on (BuildBars), so its
+        -- rows grey while that is off; a druid without Cat Form gets Show Class
+        -- Resource only once this bar is set up, so the rows stay live while
+        -- that toggle is locked.
+        local function scrOff()
+            if CatLocked() then return false end
+            local c = cfg(); return not (c and c.enabled)
+        end
+        local bsOff = function() local p = DB(); return scrOff() or not (p and p.secondary.buffStacksBar) end
+        local function bsTip() return scrOff() and "Show Class Resource" or "Buff Stack Bar" end
         local bsRow
         bsRow, h = W:DualRow(parent, y,
             { type = "toggle", text = "Buff Stack Bar",
-              tooltip = "Shows the stacks of one buff on you, such as Maelstrom Weapon, as a class resource bar. Not shown in Cat Form, where combo points use the bar.",
+              tooltip = (select(2, UnitClass("player")) == "DRUID")
+                  and "Shows the stacks of one buff on you, such as Maelstrom Weapon, as a class resource bar. Not shown in Cat Form, where combo points use the bar."
+                  or "Shows the stacks of one buff on you, such as Maelstrom Weapon, as a class resource bar.",
+              disabled = scrOff,
+              disabledTooltip = "Show Class Resource",
               getValue = function() local p = DB(); return p and p.secondary.buffStacksBar end,
               setValue = function(v)
                   local p = DB(); if not p then return end
@@ -380,7 +392,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
             { type = "input", text = "Buff Spell ID", inputWidth = 64,
               tooltip = "The buff's spell ID. Unknown IDs are ignored.",
               disabled = bsOff,
-              disabledTooltip = "Buff Stack Bar",
+              disabledTooltip = bsTip,
               getValue = function()
                   local p = DB(); local id = p and p.secondary.buffStacksSpellID or 0
                   return id > 0 and tostring(id) or ""
@@ -414,36 +426,19 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                   end
               end }
         );  y = y - h
-        -- The buff's icon before the row label, as the Aura Buff Reminders
-        -- tracked-spell slots (DressTrackedSlot); repainted on RefreshPage.
-        local idRgn = bsRow._rightRegion
-        local idLbl = idRgn and idRgn._label
-        if idLbl and not EllesmereUI._prebuilding then
-            local PPx = EllesmereUI.PanelPP
-            local lp, lrel, lrp, lx, ly = idLbl:GetPoint(1)
-            local ico = idRgn:CreateTexture(nil, "ARTWORK")
-            ico:SetSize(22, 22)
-            ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-            PPx.Point(ico, "LEFT", idRgn, "LEFT", 20, 0)
+        -- The buff's icon before the row label; repainted on RefreshPage.
+        local setIcon = not EllesmereUI._prebuilding and EllesmereUI.RowLabelIcon(bsRow._rightRegion)
+        if setIcon then
             local function UpdateIcon()
                 local p = DB(); local id = p and p.secondary.buffStacksSpellID or 0
-                local tex = id > 0 and C_Spell.GetSpellTexture(id)
-                ico:SetTexture(tex or nil)
-                ico:SetShown(tex and true or false)
-                ico:SetAlpha(bsOff() and 0.3 or 1)
-                idLbl:ClearAllPoints()
-                if tex then
-                    PPx.Point(idLbl, "LEFT", ico, "RIGHT", 8, 0)
-                elseif lp then
-                    idLbl:SetPoint(lp, lrel, lrp, lx, ly)
-                end
+                setIcon(id > 0 and C_Spell.GetSpellTexture(id) or nil, bsOff() and 0.3 or 1)
             end
             UpdateIcon()
             EllesmereUI.RegisterWidgetRefresh(UpdateIcon)
         end
         EllesmereUI.BuildInlineCog(bsRow._leftRegion, {
             disabled = bsOff,
-            disabledTooltip = "Buff Stack Bar",
+            disabledTooltip = bsTip,
             title = "Buff Stack Bar",
             rows = {
                 { type = "slider", label = "Max Stacks", min = 2, max = 20, step = 1,
@@ -485,7 +480,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
             { type = "toggle", text = "Show Ticks",
               tooltip = "Off: one continuous bar, and the stack text reads as current/max.",
               disabled = bsOff,
-              disabledTooltip = "Buff Stack Bar",
+              disabledTooltip = bsTip,
               getValue = function() local p = DB(); return p and p.secondary.buffStacksTicks ~= false end,
               setValue = function(v)
                   local p = DB(); if not p then return end
@@ -494,7 +489,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
             { type = "toggle", text = "Duration Text",
               tooltip = "The buff's remaining time on the bar.",
               disabled = bsOff,
-              disabledTooltip = "Buff Stack Bar",
+              disabledTooltip = bsTip,
               getValue = function() local p = DB(); return p and p.secondary.buffStacksDurText end,
               setValue = function(v)
                   local p = DB(); if not p then return end
@@ -556,7 +551,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
     classEnableRow, h = W:DualRow(parent, y,
         { type = "toggle", text = "Show Class Resource",
           disabled = CatLocked,
-          disabledTooltip = "Learn Cat Form to use combo points.", rawTooltip = true,
+          disabledTooltip = "Learn Cat Form to use combo points, or set up the Buff Stack Bar.", rawTooltip = true,
           getValue = function() local c = cfg(); return not CatLocked() and c and c.enabled end,
           -- Rows below Row 1 are hidden while off, so the flip must force the full rebuild
           setValue = EllesmereUI.DependentSetValue(

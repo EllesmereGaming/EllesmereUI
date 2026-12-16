@@ -78,7 +78,7 @@ local function ResetAllNow()
         "trainAllButton", "ahCurrentExpansion", "quickLoot",
         "autoFillDelete", "skipCinematics", "skipCinematicsAuto",
         "bonusRollConfirmation", "bonusRollOnly", "tintKnownItems", "tintKnownItemsColor",
-        "autoInsertKeystone", "quickSignup",
+        "autoInsertKeystone", "keystoneGroupButtons", "quickSignup",
         "persistSignupNote", "signupNote", "hideBlizzardPartyFrame",
         "instanceResetAnnounce", "instanceResetAnnounceMsg",
         "macroFactory",

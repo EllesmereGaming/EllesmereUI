@@ -6415,6 +6415,16 @@ local function Skin_Professions()
         end
         if cp.MinimizedSearchBox then WSkin.EditBox(cp.MinimizedSearchBox) end
         ProfFlatBar(cp.RankBar)
+        -- WoW Forever: the crafting page's own background (a keyless texture,
+        -- atlas Profession-Background-Template2) showed as a textured band
+        -- around the skill bar, above our panes.
+        if EllesmereUI.IS_FOREVER == true then
+            for _, r in ipairs({ cp:GetRegions() }) do
+                if r:GetObjectType() == "Texture" and r:GetAtlas() == "Profession-Background-Template2" then
+                    r:SetAlpha(0)
+                end
+            end
+        end
         SkinSchematic(cp.SchematicForm)
         SkinOutputLog(cp.CraftingOutputLog)
         local rl = cp.RecipeList
@@ -8892,10 +8902,10 @@ end
 -- known heirloom is desaturated. When Tint Known Items is enabled, usable known
 -- items use the shared known-item tint color (dimmed when sold out).
 local function MerchantItemKnownTint(itemID, itemLink, isBuyback, isUsable, knownHeirloom)
-    if not (EllesmereUI.IsKnownItemsTintEnabled and EllesmereUI.IsKnownItemsTintEnabled()) then return false end
+    if not EllesmereUI._IsKnownItemsTintEnabled() then return false end
     if not isUsable or knownHeirloom then return false end
     if not isBuyback and owned.on then return false end
-    return EllesmereUI.IsItemKnown and EllesmereUI.IsItemKnown(itemID, itemLink) or false
+    return EllesmereUI._IsItemKnown(itemID, itemLink) or false
 end
 
 local function TintMerchantIcon(icon, restricted, dimmed, known, knownItem)
@@ -8903,7 +8913,7 @@ local function TintMerchantIcon(icon, restricted, dimmed, known, knownItem)
     if known then
         if restricted then icon:SetVertexColor(0.5, 0, 0) else icon:SetVertexColor(0.5, 0.5, 0.5) end
     elseif knownItem then
-        local kc = EllesmereUI.KNOWN_ITEM_COLOR
+        local kc = EllesmereUI._KNOWN_ITEM_COLOR
         if dimmed then
             icon:SetVertexColor(kc.dimR, kc.dimG, kc.dimB)
         else
@@ -9035,7 +9045,7 @@ local function UpdateCustomMerchantList(sf, child)
                 merchantItemID, isBuyback, isUsable, isPurchasable, numAvailable)
             local knownItem = MerchantItemKnownTint(merchantItemID, itemLink, isBuyback, isUsable, known)
             if not knownItem and merchantItemID
-                and EllesmereUI.IsKnownItemsTintEnabled and EllesmereUI.IsKnownItemsTintEnabled()
+                and EllesmereUI._IsKnownItemsTintEnabled()
                 and not C_Item.IsItemDataCachedByID(merchantItemID)
                 and EllesmereUI._KnownItemsWatchMerchantID then
                 EllesmereUI._KnownItemsWatchMerchantID(merchantItemID)
@@ -9439,7 +9449,7 @@ local function PaintMerchantListBuyback(button, art)
 
     -- The footer draws its own icon over the hidden native buyback icon.
     local knownItem = false
-    if active and EllesmereUI.IsKnownItemsTintEnabled and EllesmereUI.IsKnownItemsTintEnabled() then
+    if active and EllesmereUI._IsKnownItemsTintEnabled() then
         local itemID = link and C_Item.GetItemInfoInstant(link)
         knownItem = MerchantItemKnownTint(itemID, link, true, usable, false)
         if itemID and not C_Item.IsItemDataCachedByID(itemID) and EllesmereUI._KnownItemsWatchMerchantID then
@@ -9447,7 +9457,7 @@ local function PaintMerchantListBuyback(button, art)
         end
     end
     if knownItem then
-        local kc = EllesmereUI.KNOWN_ITEM_COLOR
+        local kc = EllesmereUI._KNOWN_ITEM_COLOR
         art.icon:SetVertexColor(kc.r, kc.g, kc.b)
     else
         art.icon:SetVertexColor(1, 1, 1)
@@ -9670,7 +9680,7 @@ local function ReadMerchantGridEntry(index, isBuyback)
     entry.listQuality = link and select(3, C_Item.GetItemInfo(link))
     entry.listRestricted, entry.dimmed, entry.known = MerchantItemRestrictions(itemID, isBuyback, usable, purchasable, stock)
     entry.knownItem = MerchantItemKnownTint(itemID, link, isBuyback, usable, entry.known)
-    local knownUncached = itemID and EllesmereUI.IsKnownItemsTintEnabled and EllesmereUI.IsKnownItemsTintEnabled()
+    local knownUncached = itemID and EllesmereUI._IsKnownItemsTintEnabled()
         and not C_Item.IsItemDataCachedByID(itemID)
     if itemID and (not name or not link or entry.listQuality == nil or knownUncached) then ex.pendingItems[itemID] = true end
     if name then return entry end
@@ -10183,8 +10193,8 @@ local function MerchantItemKnown(index)
     if known ~= nil then return known end
     if not C_Item.IsItemDataCachedByID(id) then return false, id end
     local tip = C_TooltipInfo.GetMerchantItem(index)
-    if not (tip and tip.lines and EllesmereUI.IsKnownItemTooltip) then return false end
-    known = EllesmereUI.IsKnownItemTooltip(tip.lines)
+    if not (tip and tip.lines) then return false end
+    known = EllesmereUI._IsKnownItemTooltip(tip.lines)
     knownCache[id] = known
     return known
 end

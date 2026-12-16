@@ -256,8 +256,8 @@ local MODERN_SPRITE = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\
 local MULTISPEC_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\\multispec.png"
 local CLASS_COORDS = EllesmereUI.CLASS_ICON_SPRITE_COORDS
 local CLASS_ORDER = EllesmereUI.CLASS_TOKEN_ORDER
--- Modern role icons (shipped with RaidFrames; loaded by path, no addon dep)
-local ROLE_MEDIA = "Interface\\AddOns\\EllesmereUIRaidFrames\\Media\\"
+-- Modern role icons (the suite's shared role art)
+local ROLE_MEDIA = "Interface\\AddOns\\EllesmereUI\\media\\icons\\roles\\"
 local ROLE_ICONS = {
     TANK    = ROLE_MEDIA .. "tank-modern.png",
     HEALER  = ROLE_MEDIA .. "healer-modern.png",

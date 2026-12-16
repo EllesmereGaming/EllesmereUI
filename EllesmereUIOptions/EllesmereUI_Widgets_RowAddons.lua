@@ -1518,4 +1518,33 @@ local function BuildCursorAnchorRow(opts)
 end
 EllesmereUI.BuildCursorAnchorRow = BuildCursorAnchorRow
 
+-------------------------------------------------------------------------------
+--  Row label icon: a spell or item icon before a row half's label (22 px,
+--  the game icon crop). set(texture, alpha) shows it and moves the label to
+--  its right; set(nil) hides it and puts the label back where the row put it.
+--  Returns set, or nil for a region with no label. One per region build.
+-------------------------------------------------------------------------------
+local function RowLabelIcon(rgn)
+    local lbl = rgn and rgn._label
+    if not lbl then return nil end
+    local PPx = EllesmereUI.PanelPP
+    local lp, lrel, lrp, lx, ly = lbl:GetPoint(1)
+    local ico = rgn:CreateTexture(nil, "ARTWORK")
+    ico:SetSize(22, 22)
+    ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    PPx.Point(ico, "LEFT", rgn, "LEFT", 20, 0)
+    return function(tex, alpha)
+        ico:SetTexture(tex or nil)
+        ico:SetShown(tex and true or false)
+        ico:SetAlpha(alpha or 1)
+        lbl:ClearAllPoints()
+        if tex then
+            PPx.Point(lbl, "LEFT", ico, "RIGHT", 8, 0)
+        elseif lp then
+            lbl:SetPoint(lp, lrel, lrp, lx, ly)
+        end
+    end
+end
+EllesmereUI.RowLabelIcon = RowLabelIcon
+
 end  -- end deferred init

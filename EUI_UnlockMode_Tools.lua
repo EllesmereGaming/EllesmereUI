@@ -1265,6 +1265,13 @@ local BLIZZ_OWNED_OVERLAY_DEFS = {
           if not (EllesmereUIDB and EllesmereUIDB.customTooltips == false) then return nil end
           return _G.GameTooltipDefaultContainer
       end, showAlways = true, fallbackW = 280, fallbackH = 165 },
+    -- The EUI Quest Tracker while a preset Edit Mode layout is active: it
+    -- stands where Blizzard's tracker is then (the Quest Tracker's kept frames
+    -- file), so its spot is Edit Mode's. nil otherwise, or with that module off.
+    { label = "Quest Tracker", frame = function()
+          local fn = EllesmereUI._QuestTrackerEditModeFrame
+          return fn and fn() or nil
+      end },
 }
 
 local function CreateBlizzOwnedOverlay(def, parent)
