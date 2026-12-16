@@ -143,6 +143,7 @@ local defaults = {
             enabled = false,
             iconSize = 32,
             showIn = "group",
+            countPos = "below",
             hideInCombat = false,
             hideComplete = false,
             showUnavailable = false,

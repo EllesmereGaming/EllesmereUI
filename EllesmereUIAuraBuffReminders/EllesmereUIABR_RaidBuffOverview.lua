@@ -258,8 +258,7 @@ local function MakeIcon(k)
     f._icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     f._icon:SetTexture(I.Tex(RAID_BUFFS[k].castSpell))
     b.icon = f
-    b.count = b:CreateFontString(nil, "OVERLAY")
-    b.count:SetPoint("TOP", f, "BOTTOM", 0, -2)
+    b.count = EABR.GetIconTextOverlay(f):CreateFontString(nil, "OVERLAY")
     b:SetScript("OnEnter", ShowTip)
     b:SetScript("OnLeave", HideTip)
     icons[k] = b
@@ -280,13 +279,18 @@ local function Metrics(p)
     local w = (p and p.iconSize) or 32
     local h = w
     if d and d.iconShape and d.iconShape ~= "none" then w, h = ns.IconDimensions(w, d) end
-    local fontSize = max(9, floor(w * 0.36 + 0.5))
+    local fontSize = (p and p.countSize) or max(9, floor(w * 0.36 + 0.5))
+    if p and p.countPos == "center" then return w, h, fontSize, w, h end
     return w, h, fontSize, w + 10, h + 2 + fontSize
 end
 
 local function Style()
     local d = D()
-    local w, h, fontSize, cellW, cellH = Metrics(P())
+    local p = P()
+    local w, h, fontSize, cellW, cellH = Metrics(p)
+    local centered = p and p.countPos == "center"
+    local font = I.ResolveFontPath(p and p.countFont)
+    local ox, oy = (p and p.countX) or 0, (p and p.countY) or 0
     local tips = not d or d.showTooltips ~= false
     for k = 1, #icons do
         local b = icons[k]
@@ -294,7 +298,13 @@ local function Style()
         b:EnableMouse(tips)
         b.icon:SetSize(w, h)
         EABR.ApplyIconBorder(b.icon, false)
-        I.SetABRFont(b.count, I.ResolveFontPath(d and d.countFont), fontSize)
+        I.SetABRFont(b.count, font, fontSize)
+        b.count:ClearAllPoints()
+        if centered then
+            b.count:SetPoint("CENTER", b.icon, "CENTER", ox, oy)
+        else
+            b.count:SetPoint("TOP", b.icon, "BOTTOM", ox, oy - 2)
+        end
     end
 end
 
@@ -448,14 +458,17 @@ local function Sync()
     if not on then return end
     local d = D()
     local shape, crop = d and d.iconShape, d and d.iconCropPercent
-    local font, tips = d and d.countFont, d and d.showTooltips
-    local restyle = applied.iconSize ~= p.iconSize or applied.shape ~= shape or applied.crop ~= crop
-        or applied.font ~= font or applied.tips ~= tips
+    local tips = d and d.showTooltips
+    local restyle = applied.iconSize ~= p.iconSize or applied.countPos ~= p.countPos
+        or applied.shape ~= shape or applied.crop ~= crop
+        or applied.font ~= p.countFont or applied.size ~= p.countSize
+        or applied.x ~= p.countX or applied.y ~= p.countY or applied.tips ~= tips
     local repaint = restyle or applied.showIn ~= p.showIn or applied.hideComplete ~= p.hideComplete
         or applied.showUnavailable ~= p.showUnavailable or applied.hideInCombat ~= p.hideInCombat
     applied.iconSize, applied.showIn, applied.hideComplete = p.iconSize, p.showIn, p.hideComplete
-    applied.showUnavailable, applied.hideInCombat = p.showUnavailable, p.hideInCombat
-    applied.shape, applied.crop, applied.font, applied.tips = shape, crop, font, tips
+    applied.showUnavailable, applied.hideInCombat, applied.countPos = p.showUnavailable, p.hideInCombat, p.countPos
+    applied.shape, applied.crop, applied.tips = shape, crop, tips
+    applied.font, applied.size, applied.x, applied.y = p.countFont, p.countSize, p.countX, p.countY
     local want = WantActive(p)
     if want ~= active then
         SetActive(want)

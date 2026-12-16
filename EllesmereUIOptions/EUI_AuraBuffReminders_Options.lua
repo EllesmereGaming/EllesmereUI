@@ -2403,6 +2403,41 @@ initFrame:SetScript("OnEvent", function(self)
                   getValue=function() local o = ODB(); return o and o.showUnavailable == true end,
                   setValue=function(v) local o = ODB(); if o then o.showUnavailable = v; RefreshAll() end end }
             );  y = y - h
+            local countRow
+            countRow, h = W:DualRow(parent, y,
+                { type="dropdown", text="Count Position",
+                  values={ below="Below Icon", center="Centered" }, order={ "below", "center" },
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.countPos or "below" end,
+                  setValue=function(v) local o = ODB(); if o then o.countPos = v; RefreshAll() end end },
+                EllesmereUI.BlankRowCfg()
+            );  y = y - h
+            do
+                local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
+                EllesmereUI.BuildInlineCog(countRow._leftRegion, {
+                    title = "Count Text Settings",
+                    disabled = OverviewOff,
+                    disabledTooltip = OVERVIEW_TIP,
+                    rows = {
+                        { type="dropdown", label="Font",
+                          values=fontValues, order=fontOrder,
+                          get=function() local o = ODB(); return (o and o.countFont) or "__global" end,
+                          set=function(v) local o = ODB(); if o then o.countFont = (v ~= "__global") and v or nil; RefreshAll() end end },
+                        { type="slider", label="Text Size", min=6, max=30, step=1,
+                          get=function()
+                              local o = ODB()
+                              return o and o.countSize or math.max(9, math.floor(((o and o.iconSize) or 32) * 0.36 + 0.5))
+                          end,
+                          set=function(v) local o = ODB(); if o then o.countSize = v; RefreshAll() end end },
+                        { type="slider", label="X Offset", min=-50, max=50, step=1,
+                          get=function() local o = ODB(); return o and o.countX or 0 end,
+                          set=function(v) local o = ODB(); if o then o.countX = v; RefreshAll() end end },
+                        { type="slider", label="Y Offset", min=-50, max=50, step=1,
+                          get=function() local o = ODB(); return o and o.countY or 0 end,
+                          set=function(v) local o = ODB(); if o then o.countY = v; RefreshAll() end end },
+                    },
+                })
+            end
             _, h = W:Spacer(parent, y, 20);  y = y - h
         end
 
