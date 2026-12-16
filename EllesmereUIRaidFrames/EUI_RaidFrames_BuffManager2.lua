@@ -277,10 +277,6 @@ function ns.BM2_ForeverRankChoices(ind)
         values[selected] = string.format(EllesmereUI.L("Rank %d"), selected)
     end
     local order = { "all", "highest" }
-    if ind and ns.BM2_ForeverRankChoice(ind) == "saved" then
-        values.saved = "Saved Ranks"
-        order[#order + 1] = "saved"
-    end
     local ranks = {}
     for rank in pairs(available) do ranks[#ranks + 1] = rank end
     table.sort(ranks)
@@ -289,22 +285,6 @@ function ns.BM2_ForeverRankChoices(ind)
         order[#order + 1] = rank
     end
     return values, order
-end
-
-function ns.BM2_ForeverRankChoice(ind)
-    if ind.foreverExtraRank then return ind.foreverExtraRank end
-    local exact = ind.foreverExactSpells
-    if exact then
-        local rank
-        for _, id in ipairs(ind.spells or {}) do
-            if not exact[id] then return "saved" end
-            local n = SpellRank(id)
-            if not n or (rank and rank ~= n) then return "saved" end
-            rank = n
-        end
-        if rank then return rank end
-    end
-    return "all"
 end
 
 local function SingleRank(id, includes)
@@ -333,7 +313,7 @@ function ns.BM2_RankLabel(id, name, includes)
 end
 
 function ns.BM2_DirectExact(ind)
-    if EllesmereUI.IS_FOREVER then return ind.foreverExactSpells end
+    if EllesmereUI.IS_FOREVER then return nil end
     return ind.exactSpells
 end
 
@@ -771,8 +751,7 @@ function ns.BM2_SquareFilterColors(ind, resolvedExact, resolvedTargets, hasResol
                             local knownOnly = choice == "highest" and ind.ownOnly == true
                             local selected = choice and choice ~= "all"
                                 and ns.BM2_ForeverRankSpell(id, choice, knownOnly)
-                            local allRanks = customRanks and f.foreverRanks and f.foreverRanks[id] == "all"
-                            local isExact = not allRanks and FilterExact(f, id)
+                            local isExact = FilterExact(f, id)
                             k = selected or (not knownOnly and ((ap and not isExact and ap[id]) or id))
                         end
                         if k then
@@ -788,14 +767,7 @@ function ns.BM2_SquareFilterColors(ind, resolvedExact, resolvedTargets, hasResol
     local directTargets
     if ap and sc then
         local selectedRank = choice and choice ~= "all"
-        local hasExact = selectedRank or (ind.foreverExactSpells and choice ~= "all")
-        if not hasExact and ind.filters then
-            for fid in pairs(ind.filters) do
-                local f = ns.BM2_GetFilter(fid)
-                if f and f.foreverExact then hasExact = true; break end
-            end
-        end
-        if hasExact and not targets and not hasResolution then exact = select(3, ns.BM2_ResolveSpellsOwn(ind)) end
+        if selectedRank and not targets and not hasResolution then exact = select(3, ns.BM2_ResolveSpellsOwn(ind)) end
         if selectedRank then
             directTargets = {}
             for _, id in ipairs(ind.spells or {}) do
@@ -886,11 +858,6 @@ function ns.BM2_SetSpellState(filterId, spellID, state)
             fx[spellID] = nil
             if next(fx) == nil then f.exact = nil end
         end
-        fx = f.foreverExact
-        if fx then
-            fx[spellID] = nil
-            if next(fx) == nil then f.foreverExact = nil end
-        end
         if f.foreverRanks then
             f.foreverRanks[spellID] = nil
             if not next(f.foreverRanks) then f.foreverRanks = nil end
@@ -901,31 +868,27 @@ function ns.BM2_SetSpellState(filterId, spellID, state)
     ns.BM2_Invalidate()
 end
 
--- Typed marks are client-specific so shared profiles retain their behavior.
+-- Typed ids match their families on WoW Forever.
 FilterExact = function(f, id)
-    local fx = EllesmereUI.IS_FOREVER and f.foreverExact or (not EllesmereUI.IS_FOREVER and f.exact)
+    if EllesmereUI.IS_FOREVER then return false end
+    local fx = f.exact
     if not (fx and fx[id]) then return false end
     local curated = f.preset and DEFAULT_FILTER_SPELLS[f.preset]
     return not (curated and curated[id])
 end
-ns.BM2_FilterExact = FilterExact
-
 -- An id kept only for the other client counts as absent: adding it makes it
 -- the user's own on both clients. typed (the Filter Editor's Add Spell ID,
--- never its Search Spells pick or a copy from another library): the id tracks
--- that aura alone from now on, and typing one the filter
--- already holds as the user's own narrows it the same way; ids saved before
--- carry no mark and keep their family.
+-- never its Search Spells pick or a copy from another library) tracks that
+-- aura alone on retail; on WoW Forever it keeps the family.
 function ns.BM2_AddCustomSpell(filterId, spellID, typed)
     local f = ns.BM2_GetFilter(filterId)
     if not (f and spellID and spellID > 0) then return false end
-    local mark = typed == true
-    local field = EllesmereUI.IS_FOREVER and "foreverExact" or "exact"
+    local mark = typed == true and not EllesmereUI.IS_FOREVER
     if f.spells[spellID] ~= nil and not OtherClientSpell(f, spellID) then
         -- Already present: only a typed id not yet marked, and not one the
         -- filter's preset curates, changes anything.
         local curated = f.preset and DEFAULT_FILTER_SPELLS[f.preset]
-        if not mark or (curated and curated[spellID]) or (f[field] and f[field][spellID]) then
+        if not mark or (curated and curated[spellID]) or (f.exact and f.exact[spellID]) then
             return false
         end
     else
@@ -938,8 +901,8 @@ function ns.BM2_AddCustomSpell(filterId, spellID, typed)
     end
 
     if mark then
-        f[field] = f[field] or {}
-        f[field][spellID] = true
+        f.exact = f.exact or {}
+        f.exact[spellID] = true
     end
     ns.BM2_Invalidate()
     return true
@@ -1213,7 +1176,7 @@ end
 -- Whether a source that keeps the curated family brings id into the
 -- indicator: a direct spell with no typed mark, or an assigned filter that
 -- holds it switched on without one. Asked only for the few ids a source typed.
-local function FamilySource(ind, id, rankIncludes, customRanks)
+local function FamilySource(ind, id, rankIncludes)
     local ap = ns.BM2_ForeverAltPrimary
     if rankIncludes and rankIncludes[id] then return false end
     local sp = ind.spells
@@ -1236,8 +1199,7 @@ local function FamilySource(ind, id, rankIncludes, customRanks)
                     end
                 else
                     for sid, on in pairs(f.spells) do
-                        local allRanks = customRanks and f.foreverRanks and f.foreverRanks[sid] == "all"
-                        if on and (allRanks or not FilterExact(f, sid)) and not OtherClientSpell(f, sid)
+                        if on and not FilterExact(f, sid) and not OtherClientSpell(f, sid)
                             and (ap[sid] or sid) == id then return true end
                     end
                 end
@@ -1250,44 +1212,28 @@ end
 -- Filter edits invalidate this independently of mutable indicator spell lists.
 local filterRankStates
 local function FilterRankState(f)
-    if not f.foreverRanks and not f.foreverExact then return false, false end
+    if not f.foreverRanks then return false end
     filterRankStates = filterRankStates or setmetatable({}, { __mode = "k" })
     local state = filterRankStates[f]
     if not state or state.gen ~= gen then
         state = { gen = gen }
-        if f.foreverRanks then
-            for id, rank in pairs(f.foreverRanks) do
-                if f.spells[id] and rank ~= "all" then state.specific = true; break end
-            end
-        end
-        if f.foreverExact then
-            for id in pairs(f.foreverExact) do
-                if f.spells[id] and not (f.foreverRanks and f.foreverRanks[id] == "all") then
-                    state.exact = true
-                    break
-                end
-            end
+        for id, rank in pairs(f.foreverRanks) do
+            if f.spells[id] and rank ~= "all" then state.specific = true; break end
         end
         filterRankStates[f] = state
     end
-    return state.specific, state.exact
+    return state.specific
 end
 
 local function NeedsCustomRankResolution(ind)
     if ind.foreverExtraRank and ind.foreverExtraRank ~= "all" then return true end
-    local hides = ind.negFilters and next(ind.negFilters)
-    local directExact = hides and ind.foreverExtraRank ~= "all" and ns.BM2_DirectExact(ind)
-    if directExact and next(directExact) then return true end
     for pass = 1, 2 do
         local lane
         if pass == 1 then lane = ind.filters else lane = ind.negFilters end
         if lane then
             for fid in pairs(lane) do
                 local f = ns.BM2_GetFilter(fid)
-                if f then
-                    local specific, exact = FilterRankState(f)
-                    if specific or (hides and exact) then return true end
-                end
+                if f and FilterRankState(f) then return true end
             end
         end
     end
@@ -1308,34 +1254,29 @@ end
 -- would serve stale unions after a spell edit.
 local function ResolveCustomFilterRanks(ind)
     local entries, direct, hidden, targets = {}, {}, {}, {}
-    local directExact = ns.BM2_DirectExact(ind)
     local choice = ind.foreverExtraRank
     local knownOnly = choice == "highest" and ind.ownOnly == true
     if knownOnly and not knownRankWatch then knownRanks, knownNames = nil, nil end
 
-    local function Source(id, rank, exact, known)
+    local function Source(id, rank, known)
         if rank and rank ~= "all" then
             local selected, includes = ns.BM2_ForeverRankSpell(id, rank, known)
             if selected then return selected, includes, false end
             if known then return nil end
-        elseif rank == "all" then
-            exact = false
         end
-        local key = exact and id or ns.BM2_ForeverPrimary(id)
+        local key = ns.BM2_ForeverPrimary(id)
         local includes = { [key] = true }
-        if not exact then
-            local alts = PRESET_ALTS[key]
-            if alts then for i = 1, #alts do includes[alts[i]] = true end end
-            if ns.BM_PrimaryByAlt then
-                for alt, primary in pairs(ns.BM_PrimaryByAlt) do
-                    if primary == key then includes[alt] = true end
-                end
+        local alts = PRESET_ALTS[key]
+        if alts then for i = 1, #alts do includes[alts[i]] = true end end
+        if ns.BM_PrimaryByAlt then
+            for alt, primary in pairs(ns.BM_PrimaryByAlt) do
+                if primary == key then includes[alt] = true end
             end
         end
-        return key, includes, not exact
+        return key, includes, true
     end
-    local function Add(id, rank, exact, known, own, fid)
-        local key, includes, wide = Source(id, rank, exact, known)
+    local function Add(id, rank, known, own, fid)
+        local key, includes, wide = Source(id, rank, known)
         if not key then return end
         local entry = entries[key]
         if not entry then
@@ -1355,14 +1296,14 @@ local function ResolveCustomFilterRanks(ind)
         end
     end
     for _, id in ipairs(ind.spells or {}) do
-        Add(id, choice, directExact and directExact[id], knownOnly, ind.ownExtras and ind.ownExtras[id])
+        Add(id, choice, knownOnly, ind.ownExtras and ind.ownExtras[id])
     end
     for fid in pairs(ind.filters or {}) do
         local f = ns.BM2_GetFilter(fid)
         if f then
             for id, on in pairs(f.spells) do
                 if on and not OtherClientSpell(f, id) then
-                    Add(id, f.foreverRanks and f.foreverRanks[id], FilterExact(f, id), false,
+                    Add(id, f.foreverRanks and f.foreverRanks[id], false,
                         ind.ownFilters and ind.ownFilters[fid], fid)
                 end
             end
@@ -1373,7 +1314,7 @@ local function ResolveCustomFilterRanks(ind)
         if f then
             for id, on in pairs(f.spells) do
                 if on and not OtherClientSpell(f, id) then
-                    local _, includes = Source(id, f.foreverRanks and f.foreverRanks[id], FilterExact(f, id), false)
+                    local _, includes = Source(id, f.foreverRanks and f.foreverRanks[id], false)
                     for sid in pairs(includes) do hidden[sid] = true end
                 end
             end
@@ -1473,8 +1414,7 @@ function ns.BM2_ResolveSpellsOwn(ind)
                 local fOwn = of and of[fid]
                 for id, on in pairs(f.spells) do
                     if on and not OtherClientSpell(f, id) then
-                        local allRanks = customRanks and f.foreverRanks and f.foreverRanks[id] == "all"
-                        local isExact = not allRanks and FilterExact(f, id)
+                        local isExact = FilterExact(f, id)
                         local selected, includes
                         if choice and choice ~= "all" then
                             selected, includes = ns.BM2_ForeverRankSpell(id, choice, knownOnly)
@@ -1519,8 +1459,7 @@ function ns.BM2_ResolveSpellsOwn(ind)
                 for id, on in pairs(f.spells) do
                     local selected = choice and choice ~= "all"
                         and ns.BM2_ForeverRankSpell(id, choice, knownOnly)
-                    local allRanks = customRanks and f.foreverRanks and f.foreverRanks[id] == "all"
-                    local isExact = not allRanks and FilterExact(f, id)
+                    local isExact = FilterExact(f, id)
                     local k = selected or (not knownOnly and ((ap and not isExact and ap[id]) or id))
                     if on and k and not (direct and direct[k])
                         and not OtherClientSpell(f, id) then set[k] = nil end
@@ -1536,7 +1475,7 @@ function ns.BM2_ResolveSpellsOwn(ind)
     local exact
     if typed then
         for id in pairs(typed) do
-            if set[id] ~= nil and not FamilySource(ind, id, rankIncludes, customRanks) then
+            if set[id] ~= nil and not FamilySource(ind, id, rankIncludes) then
                 exact = exact or {}
                 exact[id] = true
             end
@@ -1550,17 +1489,15 @@ function ns.BM2_ResolveSpells(ind)
     return out
 end
 
--- A spell ID typed through Custom Spell ID tracks that aura alone
--- (with a client-specific mark); a pick from the Presets list keeps the
--- other ids of its curated family.
+-- A typed spell ID matches its aura alone on retail, its family on Forever.
 function ns.BM2_SetSpellExact(ind, id, exact)
-    local field = EllesmereUI.IS_FOREVER and "foreverExactSpells" or "exactSpells"
+    if EllesmereUI.IS_FOREVER then return end
     if exact then
-        ind[field] = ind[field] or {}
-        ind[field][id] = true
-    elseif ind[field] then
-        ind[field][id] = nil
-        if next(ind[field]) == nil then ind[field] = nil end
+        ind.exactSpells = ind.exactSpells or {}
+        ind.exactSpells[id] = true
+    elseif ind.exactSpells then
+        ind.exactSpells[id] = nil
+        if next(ind.exactSpells) == nil then ind.exactSpells = nil end
     end
 end
 
@@ -1598,7 +1535,7 @@ function ns.BM2_PreferredSpell(ind, classOverride)
     if EllesmereUI.IS_FOREVER and ind.spells and #ind.spells > 0 then
         local direct = ns.BM2_ResolveSpells({
             spells = ind.spells, foreverExtraRank = not ns.BM2_HasDefaultFilter(ind) and ind.foreverExtraRank,
-            foreverExactSpells = ind.foreverExactSpells, ownOnly = ind.ownOnly,
+            ownOnly = ind.ownOnly,
         })
         local present = {}
         for i = 1, #resolved do present[resolved[i]] = true end
@@ -1788,7 +1725,7 @@ EllesmereUI._BM2FilterBridge = {
     AddCustomSpell = function(id, spellID) return ns.BM2_AddCustomSpell(id, spellID) end,
     -- True for an id typed into filter f: it tracks that aura alone here,
     -- so a copy does not fan it out to its alternates.
-    SpellExact     = function(f, id) return FilterExact(f, id) end,
+    SpellExact     = function(f, id) return EllesmereUI.IS_FOREVER ~= true and FilterExact(f, id) end,
     PresetAlts     = function() return ns.BM2_PresetAlts end,
     CuratedSpells  = function(presetKey) return presetKey and DEFAULT_FILTER_SPELLS[presetKey] or nil end,
     -- True for an id a preset filter keeps only for the other client.

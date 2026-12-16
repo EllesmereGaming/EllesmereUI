@@ -2865,11 +2865,10 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 popup:SetFrameLevel(200)
                 local LBL_GAP = 4   -- label to dropdown
                 local DD_GAP = 11  -- dropdown to next label/button
-                local pairCount = EllesmereUI.IS_FOREVER and 4 or 3
-                local fullHeight = POPUP_PAD
-                    + pairCount * (LABEL_H + LBL_GAP + ROW_H + DD_GAP)
-                    + ROW_H + POPUP_PAD
-                popup:SetSize(POPUP_W, fullHeight)
+                -- Three label+dropdown pairs: Indicator, Filters, Extra Spells.
+                popup:SetSize(POPUP_W, POPUP_PAD
+                    + 3 * (LABEL_H + LBL_GAP + ROW_H + DD_GAP)
+                    + ROW_H + POPUP_PAD)
                 popup:EnableMouse(true)
                 popup:SetClampedToScreen(true)
 
@@ -2888,8 +2887,6 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                             if fltDD2 and fltDD2._ddMenu and fltDD2._ddMenu:IsShown() and fltDD2._ddMenu:IsMouseOver() then return end
                             local exDD2 = m._exDD
                             if exDD2 and exDD2._ddMenu and exDD2._ddMenu:IsShown() and exDD2._ddMenu:IsMouseOver() then return end
-                            local rankDD = m._rankDD
-                            if rankDD and rankDD._ddMenu and rankDD._ddMenu:IsShown() and rankDD._ddMenu:IsMouseOver() then return end
                             -- Modal children own the mouse: the Custom Spell ID
                             -- input and the Filter Editor open from these.
                             local ip = _G.EUIInputPopup
@@ -2908,9 +2905,6 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     if p._v2NegFilters then wipe(p._v2NegFilters) end
                     if p._v2Extras then wipe(p._v2Extras) end
                     if p._v2Exact then wipe(p._v2Exact) end
-                    p._v2Rank = "all"
-                    if p._rankDD then p._rankDD._refreshLabel() end
-                    if p._updateRankVisibility then p._updateRankVisibility() end
                 end)
 
                 local py = -POPUP_PAD
@@ -2923,7 +2917,6 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 popup._v2Extras = {}
                 -- Extras typed through Custom Spell ID.
                 popup._v2Exact = {}
-                popup._v2Rank = "all"
 
                 local indLbl2 = popup:CreateFontString(nil, "OVERLAY")
                 indLbl2:SetFont(fontPath, 11, "")
@@ -2960,24 +2953,6 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 py = py - LABEL_H - LBL_GAP
                 local exDDY = py
                 py = py - ROW_H - DD_GAP
-
-                local rankLbl, rankDD, rankValues, rankOrder
-                if EllesmereUI.IS_FOREVER then
-                    rankLbl = popup:CreateFontString(nil, "OVERLAY")
-                    rankLbl:SetFont(fontPath, 11, "")
-                    rankLbl:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
-                    rankLbl:SetText(EllesmereUI.L("Extra Spells Rank"))
-                    rankLbl:SetTextColor(1, 1, 1, 0.6)
-                    py = py - LABEL_H - LBL_GAP
-                    rankValues, rankOrder = ns.BM2_ForeverRankChoices()
-                    rankDD = EllesmereUI.BuildDropdownControl(popup, ddW, popup:GetFrameLevel() + 2,
-                        rankValues, rankOrder, function() return popup._v2Rank end,
-                        function(v) popup._v2Rank = v end)
-                    rankDD._undoView = true
-                    rankDD:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
-                    popup._rankDD = rankDD
-                    py = py - ROW_H - DD_GAP
-                end
 
                 -- Built once: both menus re-read their items on every open, so a
                 -- reopen only relabels the two dropdowns (OnHide wiped the picks).
@@ -3019,7 +2994,6 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                                 popup._v2Filters[k] = v and true or nil
                                 if v then popup._v2NegFilters[k] = nil end
                             end
-                            if popup._updateRankVisibility then popup._updateRankVisibility() end
                         end,
                         nil, 12, nil, nil, nil, { undo = false })
                     fltDD:SetSize(ddW, ROW_H)
@@ -3045,7 +3019,6 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         popup._v2Extras[id] = true
                         popup._v2Exact[id] = true
                         popup._exRefresh(true)
-                        if popup._updateRankVisibility then popup._updateRankVisibility() end
                     end)
                     local function EItems()
                         -- WoW Forever: a rank alternate stands for its family's
@@ -3113,7 +3086,6 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                                     end
                                 end
                             end
-                            if popup._updateRankVisibility then popup._updateRankVisibility() end
                         end,
                         nil, 10, true, nil, nil, { undo = false })
                     exDD:SetSize(ddW, ROW_H)
@@ -3128,33 +3100,6 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 cBtn:SetSize(ddW, ROW_H)
                 cBtn:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
                 cBtn:SetFrameLevel(popup:GetFrameLevel() + 1)
-                if rankDD then
-                    local rankHeight = LABEL_H + LBL_GAP + ROW_H + DD_GAP
-                    popup._updateRankVisibility = function()
-                        local hasSpells = next(popup._v2Extras) ~= nil
-                        hasSpells = hasSpells and not ns.BM2_HasDefaultFilter({
-                            filters = popup._v2Filters, negFilters = popup._v2NegFilters,
-                        })
-                        local spells = {}
-                        for id in pairs(popup._v2Extras) do spells[#spells + 1] = id end
-                        local values, order = ns.BM2_ForeverRankChoices({
-                            spells = spells, filters = popup._v2Filters, foreverExtraRank = popup._v2Rank,
-                        })
-                        wipe(rankValues)
-                        wipe(rankOrder)
-                        for k, v in pairs(values) do rankValues[k] = v end
-                        for i, v in ipairs(order) do rankOrder[i] = v end
-                        if rankDD._ddMenu then rankDD._ddMenu:Hide() end
-                        rankDD._invalidateMenu()
-                        rankLbl:SetShown(hasSpells)
-                        rankDD:SetShown(hasSpells)
-                        popup:SetHeight(fullHeight - (hasSpells and 0 or rankHeight))
-                        cBtn:ClearAllPoints()
-                        cBtn:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD,
-                            py + (hasSpells and 0 or rankHeight))
-                    end
-                    popup._updateRankVisibility()
-                end
                 local cBg = cBtn:CreateTexture(nil, "BACKGROUND")
                 cBg:SetAllPoints()
                 cBg:SetColorTexture(accentColor.r, accentColor.g, accentColor.b, 0.8)
@@ -3173,7 +3118,6 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     -- then assign picked filters/extra spells as Assigned Buffs does (incl. presets' own-only default).
                     local newInd = ns.BM2_AddIndicator(selectedType, selectedSpecKey)
                     if newInd then
-                        if EllesmereUI.IS_FOREVER then newInd.foreverExtraRank = popup._v2Rank end
                         for fid in pairs(popup._v2Filters or {}) do
                             newInd.filters[fid] = true
                         end

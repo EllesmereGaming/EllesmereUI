@@ -3091,11 +3091,7 @@ function ns.BMP_ShowFilterEditor(show, hide)
     local function Apply()
         if ns.BM2_Invalidate then ns.BM2_Invalidate() end
         if ns.ReloadFrames then ns.ReloadFrames() end
-        if EllesmereUI.IS_FOREVER then
-            local popup = ns._addNewPopup
-            if popup and popup:IsShown() and popup._updateRankVisibility then popup._updateRankVisibility() end
-            EllesmereUI:RefreshPage()
-        end
+        if EllesmereUI.IS_FOREVER then EllesmereUI:RefreshPage() end
     end
     -- The standard input popup is a lazily-created singleton that predates
     -- this (later-created) editor, so at equal strata it renders BEHIND it.
@@ -3506,8 +3502,6 @@ function ns.BMP_ShowFilterEditor(show, hide)
             local rank = EllesmereUI.IS_FOREVER and not sel.preset and sel.foreverRanks and sel.foreverRanks[id]
             if type(rank) == "number" then
                 lbl:SetText(name .. " (" .. string.format(EllesmereUI.L("Rank %d"), rank) .. ")")
-            elseif ns.BM2_FilterExact(sel, id) and rank ~= "all" then
-                lbl:SetText(ns.BM2_RankLabel(id, name))
             else
                 lbl:SetText(name)
             end
@@ -3550,19 +3544,17 @@ function ns.BMP_ShowFilterEditor(show, hide)
             if button == "RightButton" and canChooseRank then
                 if rankMenu and rankMenu:IsShown() then rankMenu:Hide(); return end
                 if activeRankMenu then activeRankMenu:Hide() end
-                local rankSource = { spells = { id }, foreverExactSpells = sel.foreverExact }
-                local values, allOrder = ns.BM2_ForeverRankChoices(rankSource)
+                local values, allOrder = ns.BM2_ForeverRankChoices({ spells = { id } })
                 local order = { "all" }
                 for _, rank in ipairs(allOrder) do
-                    if type(rank) == "number" or rank == "saved" then order[#order + 1] = rank end
+                    if type(rank) == "number" then order[#order + 1] = rank end
                 end
                 values._menuOpts = { parent = popup, anchor = "RIGHT" }
                 rankMenu = EllesmereUI.BuildDropdownMenu(srow, 160, order, values,
                     function()
-                        return (sel.foreverRanks and sel.foreverRanks[id]) or ns.BM2_ForeverRankChoice(rankSource)
+                        return (sel.foreverRanks and sel.foreverRanks[id]) or "all"
                     end,
                     function(rank)
-                        if rank == "saved" then return end
                         ns.BM2_SetFilterSpellRank(sel.id, id, rank)
                         UpdateName()
                         Apply()
@@ -3796,9 +3788,6 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             return false
         end
         local idAction = ns.BM2_SpellIdAction(function(id)
-            if EllesmereUI.IS_FOREVER and not ind.foreverExtraRank and not ind.foreverExactSpells then
-                ind.foreverExtraRank = "all"
-            end
             local ex = ns.BM2_DirectExact(ind)
             local was = ex and ex[id]
             local added = true
@@ -3926,9 +3915,8 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
         rankValues, rankOrder = ns.BM2_ForeverRankChoices(ind)
         rankCfg = { type = "dropdown", text = "Extra Spells Rank", values = rankValues, order = rankOrder,
               tooltip = "Applies to Extra Spells. If a rank is unavailable, the highest available rank is used. With Own Only, Highest Available uses your highest learned rank.",
-              getValue = function() return ns.BM2_ForeverRankChoice(ind) end,
+              getValue = function() return ind.foreverExtraRank or "all" end,
               setValue = function(v)
-                  if v == "saved" then return end
                   ind.foreverExtraRank = v
                   if ns._bmReloadAndUpdate then ns._bmReloadAndUpdate()
                   elseif ns.ReloadFrames then ns.ReloadFrames() end
