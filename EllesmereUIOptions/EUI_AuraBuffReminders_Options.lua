@@ -2435,6 +2435,15 @@ initFrame:SetScript("OnEvent", function(self)
                         { type="slider", label="Y Offset", min=-50, max=50, step=1,
                           get=function() local o = ODB(); return o and o.countY or 0 end,
                           set=function(v) local o = ODB(); if o then o.countY = v; RefreshAll() end end },
+                        { type="colorpicker", label="Complete Color",
+                          get=function() local o = ODB(); local c = o and o.colorFull; if c then return c.r, c.g, c.b end; return 0.3, 1, 0.4 end,
+                          set=function(r, g, b) local o = ODB(); if o then o.colorFull = { r = r, g = g, b = b }; RefreshAll() end end },
+                        { type="colorpicker", label="Partial Color",
+                          get=function() local o = ODB(); local c = o and o.colorPart; if c then return c.r, c.g, c.b end; return 1, 0.82, 0.2 end,
+                          set=function(r, g, b) local o = ODB(); if o then o.colorPart = { r = r, g = g, b = b }; RefreshAll() end end },
+                        { type="colorpicker", label="Missing Color",
+                          get=function() local o = ODB(); local c = o and o.colorNone; if c then return c.r, c.g, c.b end; return 1, 0.3, 0.3 end,
+                          set=function(r, g, b) local o = ODB(); if o then o.colorNone = { r = r, g = g, b = b }; RefreshAll() end end },
                     },
                 })
             end

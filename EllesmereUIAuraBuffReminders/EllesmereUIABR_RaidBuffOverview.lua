@@ -308,6 +308,10 @@ local function Style()
     end
 end
 
+local COLOR_FULL = { r = 0.3, g = 1, b = 0.4 }
+local COLOR_PART = { r = 1, g = 0.82, b = 0.2 }
+local COLOR_NONE = { r = 1, g = 0.3, b = 0.3 }
+
 local function Render()
     local p = P()
     local _, _, _, cellW, cellH = Metrics(p)
@@ -328,13 +332,15 @@ local function Render()
             else
                 b.icon._icon:SetDesaturated(false)
                 b:SetAlpha(1)
+                local c
                 if s.have >= s.total then
-                    b.count:SetTextColor(0.3, 1, 0.4)
+                    c = p.colorFull or COLOR_FULL
                 elseif s.have == 0 then
-                    b.count:SetTextColor(1, 0.3, 0.3)
+                    c = p.colorNone or COLOR_NONE
                 else
-                    b.count:SetTextColor(1, 0.82, 0.2)
+                    c = p.colorPart or COLOR_PART
                 end
+                b.count:SetTextColor(c.r, c.g, c.b)
             end
             b:Show()
         else
@@ -465,10 +471,12 @@ local function Sync()
         or applied.x ~= p.countX or applied.y ~= p.countY or applied.tips ~= tips
     local repaint = restyle or applied.showIn ~= p.showIn or applied.hideComplete ~= p.hideComplete
         or applied.showUnavailable ~= p.showUnavailable or applied.hideInCombat ~= p.hideInCombat
+        or applied.full ~= p.colorFull or applied.part ~= p.colorPart or applied.none ~= p.colorNone
     applied.iconSize, applied.showIn, applied.hideComplete = p.iconSize, p.showIn, p.hideComplete
     applied.showUnavailable, applied.hideInCombat, applied.countPos = p.showUnavailable, p.hideInCombat, p.countPos
     applied.shape, applied.crop, applied.tips = shape, crop, tips
     applied.font, applied.size, applied.x, applied.y = p.countFont, p.countSize, p.countX, p.countY
+    applied.full, applied.part, applied.none = p.colorFull, p.colorPart, p.colorNone
     local want = WantActive(p)
     if want ~= active then
         SetActive(want)
