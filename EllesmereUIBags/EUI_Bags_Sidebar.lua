@@ -1029,6 +1029,26 @@ local function ToggleShowSwitch(switch)
     EllesmereUI:RefreshPage()
 end
 
+-- The five boxes, into a menu (a click keeps the menu open and re-reads them)
+local function AddViewBoxes(root)
+    for i = 1, #BAG_VIEWS do
+        local key = BAG_VIEWS[i]
+        local box = root:CreateCheckbox(ViewLabel(key), BagViewShown, ToggleViewBox, key)
+        box:SetEnabled(function() return ViewBoxEnabled(key) end)
+    end
+    -- the two categories under the names their rows show
+    local cats = EUI_CategoryManager:GetCategories()
+    for i = 1, #SHOW_SWITCHES do
+        local switch = SHOW_SWITCHES[i]
+        local name
+        for c = 1, #cats do
+            if cats[c][switch.flag] then name = cats[c].name; break end
+        end
+        root:CreateCheckbox(name or EllesmereUI.L(switch.label), ShowSwitchOn, ToggleShowSwitch, switch)
+    end
+end
+local function ViewsMenu(_, root) AddViewBoxes(root) end
+
 -- the bank row for the customization menu: shown, and a switch for it
 function ns.BankRowShown() return not BP().bagHideBankRow end
 function ns.ToggleBankRow()
@@ -1434,14 +1454,10 @@ function ns.SetCategoryEmptyRule(key, rule)
 end
 
 -- whether an empty category leaves the sidebar without a rule of its own:
--- not pinned / recent, nor user-made (a group member: made by the user; on
--- its own: no item types of its own)
+-- not pinned / recent, nor user-made
 function ns.HidesWhenEmpty(cat)
     if not cat or BP().bagHideEmptyCategories == false then return false end
-    local userMade
-    if cat.groupName then userMade = cat.isUserCreated
-    else userMade = not cat.isCatchAll and (not cat.types or #cat.types == 0) end
-    return (not cat.noMove or cat.isVirtual) and not userMade
+    return (not cat.noMove or cat.isVirtual) and not cat.isUserCreated
 end
 
 -- the same, with its rule
@@ -1633,12 +1649,16 @@ function ns.AddCategoryMenu(root, catIdx, isGroupHeader)
     AddCategoryEntries(root, catIdx, isGroupHeader, not isGroupHeader and cat.groupName ~= nil, false)
 end
 
--- a controller has no drag or visibility cog clicks to lean on: its right
--- click keeps the whole menu
+-- a sidebar row's right click: the whole menu
 local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember)
     local cat = EUI_CategoryManager:GetCategories()[catIdx]
     if not cat or cat.isEquipSet or cat.isVirtual then return end
     MenuUtil.CreateContextMenu(btn, function(_, root)
+        -- Pinned Items and Recent Items: the views menu's boxes come first
+        if cat.isPinned or cat.isRecent then
+            AddViewBoxes(root)
+            root:CreateDivider()
+        end
         AddCategoryEntries(root, catIdx, isGroupHeader, isGroupMember, true, btn)
     end)
 end
@@ -1885,10 +1905,13 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             end)
             btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             btn:SetScript("OnClick", function(self, button)
-                -- the menus live on the visibility menu's cogs now
                 if button == "RightButton" then
-                    if self._catIdx > 0 and EUI.PadInUse() then
-                        ShowCategoryContextMenu(self, self._catIdx, self._isGroupHeader, self._isGroupMember)
+                    local idx = self._catIdx
+                    if idx > 0 then
+                        ShowCategoryContextMenu(self, idx, self._isGroupHeader, self._isGroupMember)
+                    elseif idx >= -2 then
+                        -- All Items, OneBag, MultiBag (not the offline Bank or another addon's view)
+                        MenuUtil.CreateContextMenu(self, ViewsMenu)
                     end
                     return
                 end
@@ -2069,6 +2092,347 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             div:Show()
             y = y - (div:GetHeight() or 1) - 4  -- spacing below line
         end
+    end
+
+    -- "+Add Category" button at the bottom of the sidebar
+    local hideAddCat = BP().bagHideAddCategory
+    if not collapsed and not hideAddCat then
+        if not sidebar._addCatBtn then
+            local btn = CreateFrame("Button", nil, sidebarChild or sidebar)
+            btn:SetHeight(SIDEBAR_BTN_H)
+            btn._bg = btn:CreateTexture(nil, "BACKGROUND", nil, 2)
+            btn._bg:SetAllPoints()
+            btn._bg:SetColorTexture(1, 1, 1, 0)
+            btn._icon = btn:CreateTexture(nil, "ARTWORK")
+            btn._icon:SetSize(SIDEBAR_ICON_SIZE, SIDEBAR_ICON_SIZE)
+            btn._icon:SetPoint("LEFT", btn, "LEFT", 8, 0)
+            btn._icon:SetTexture(134400)
+            btn._icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            btn._icon:SetAlpha(0.5)
+            btn._label = btn:CreateFontString(nil, "OVERLAY")
+            SetBagFont(btn._label, 11)
+            btn._label:SetJustifyH("LEFT")
+            btn._label:SetWordWrap(false)
+            btn._label:SetPoint("LEFT", btn._icon, "RIGHT", 6, 0)
+            btn._label:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+            btn._label:SetText(EllesmereUI.L("Add Category"))
+            btn._label:SetTextColor(1, 1, 1, 0.4)
+            btn:SetScript("OnEnter", function(self)
+                self._bg:SetColorTexture(1, 1, 1, 0.06)
+                self._label:SetTextColor(1, 1, 1, 0.8)
+                self._icon:SetAlpha(0.8)
+            end)
+            btn:SetScript("OnLeave", function(self)
+                self._bg:SetColorTexture(1, 1, 1, 0)
+                self._label:SetTextColor(1, 1, 1, 0.4)
+                self._icon:SetAlpha(0.5)
+            end)
+            btn:SetScript("OnClick", function(self)
+                local popup = EUI_Bags._newCatPopup
+                if popup and popup:IsShown() then popup:Hide(); return end
+                if not popup then
+                    popup = CreateFrame("Frame", nil, EUI_Bags)
+                    popup:SetFrameStrata("DIALOG")
+                    popup:SetSize(240, 230)
+                    popup:EnableMouse(true)
+                    local bg = popup:CreateTexture(nil, "BACKGROUND")
+                    bg:SetAllPoints()
+                    bg:SetColorTexture(0.067, 0.067, 0.067, 0.95)
+                    local PP = EUI and EUI.PP
+                    if PP and PP.CreateBorder then PP.CreateBorder(popup, 0.2, 0.2, 0.2, 1) end
+
+                    local title = popup:CreateFontString(nil, "OVERLAY")
+                    SetBagFont(title, 13)
+                    title:SetPoint("TOPLEFT", popup, "TOPLEFT", 10, -10)
+                    title:SetTextColor(1, 1, 1, 0.9)
+                    title:SetText(EllesmereUI.L("New Custom Category"))
+
+                    -- Close X (the look of the module's other dialogs): closes as
+                    -- Escape and a second click on Add Category do.
+                    local close = CreateFrame("Button", nil, popup)
+                    close:SetSize(12, 12)
+                    close:SetPoint("TOPRIGHT", popup, "TOPRIGHT", -9, -9)
+                    close.icon = close:CreateTexture(nil, "OVERLAY")
+                    close.icon:SetAllPoints()
+                    close.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
+                    close.icon:SetAlpha(0.7)
+                    close:SetScript("OnEnter", function() close.icon:SetAlpha(0.9) end)
+                    close:SetScript("OnLeave", function() close.icon:SetAlpha(0.7) end)
+                    close:SetScript("OnClick", function() popup:Hide() end)
+
+                    local eb = CreateFrame("EditBox", nil, popup)
+                    eb:SetSize(220, 22)
+                    eb:SetPoint("TOPLEFT", popup, "TOPLEFT", 10, -30)
+                    eb:SetAutoFocus(false)
+                    eb:SetFont(GetFont(), 12, "")
+                    eb:SetTextColor(1, 1, 1, 1)
+                    eb:SetTextInsets(6, 6, 0, 0)
+                    eb:SetMaxLetters(30)
+                    local ebBg = eb:CreateTexture(nil, "BACKGROUND")
+                    ebBg:SetAllPoints()
+                    ebBg:SetColorTexture(0.1, 0.1, 0.1, 1)
+                    if PP and PP.CreateBorder then PP.CreateBorder(eb, 0.15, 0.15, 0.15, 1) end
+                    eb:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
+                    eb:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+                    popup._nameEB = eb
+
+                    local iconLbl = popup:CreateFontString(nil, "OVERLAY")
+                    SetBagFont(iconLbl, 11)
+                    iconLbl:SetPoint("TOPLEFT", eb, "BOTTOMLEFT", 0, -8)
+                    iconLbl:SetTextColor(0.7, 0.7, 0.7, 1)
+                    iconLbl:SetText(EllesmereUI.L("Icon:"))
+
+                    local ICON_IDS = ns.NEW_CATEGORY_ICONS
+                    popup._iconIDs = ICON_IDS
+                    local ICON_SZ = 28
+                    local ICON_PAD = 4
+                    local ICONS_PER_ROW = 7
+                    local iconBtns = {}
+                    popup._selectedIcon = ICON_IDS[1]
+                    popup._customMode = false
+
+                    local ar, ag, ab = GetAccentRGB()
+                    local bPx = (PP and PP.mult or 1) * 2
+
+                    -- Helper: update selection highlight across grid + custom
+                    local function UpdateSelection()
+                        for _, ob in ipairs(iconBtns) do ob._border:Hide() end
+                        if popup._customBorder then popup._customBorder:Hide() end
+                        if popup._customMode then
+                            if popup._customBorder then popup._customBorder:Show() end
+                        else
+                            for _, ob in ipairs(iconBtns) do
+                                if ob._iconID == popup._selectedIcon then
+                                    ob._border:Show(); break
+                                end
+                            end
+                        end
+                    end
+                    popup._updateSelection = UpdateSelection
+
+                    for idx, iconID in ipairs(ICON_IDS) do
+                        local ib = CreateFrame("Button", nil, popup)
+                        ib:SetSize(ICON_SZ, ICON_SZ)
+                        local col = (idx - 1) % ICONS_PER_ROW
+                        local row = math.floor((idx - 1) / ICONS_PER_ROW)
+                        ib:SetPoint("TOPLEFT", iconLbl, "BOTTOMLEFT", col * (ICON_SZ + ICON_PAD), -(4 + row * (ICON_SZ + ICON_PAD)))
+                        local tex = ib:CreateTexture(nil, "ARTWORK")
+                        tex:SetAllPoints()
+                        tex:SetTexture(iconID)
+                        tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                        ib._tex = tex
+                        ib._iconID = iconID
+                        -- Accent-colored 2px border for selection
+                        local border = CreateFrame("Frame", nil, ib)
+                        border:SetPoint("TOPLEFT", -bPx, bPx)
+                        border:SetPoint("BOTTOMRIGHT", bPx, -bPx)
+                        border:SetFrameLevel(ib:GetFrameLevel() + 2)
+                        local bTop = border:CreateTexture(nil, "OVERLAY"); bTop:SetColorTexture(ar, ag, ab, 1)
+                        bTop:SetPoint("TOPLEFT"); bTop:SetPoint("TOPRIGHT"); bTop:SetHeight(bPx)
+                        local bBot = border:CreateTexture(nil, "OVERLAY"); bBot:SetColorTexture(ar, ag, ab, 1)
+                        bBot:SetPoint("BOTTOMLEFT"); bBot:SetPoint("BOTTOMRIGHT"); bBot:SetHeight(bPx)
+                        local bLeft = border:CreateTexture(nil, "OVERLAY"); bLeft:SetColorTexture(ar, ag, ab, 1)
+                        bLeft:SetPoint("TOPLEFT"); bLeft:SetPoint("BOTTOMLEFT"); bLeft:SetWidth(bPx)
+                        local bRight = border:CreateTexture(nil, "OVERLAY"); bRight:SetColorTexture(ar, ag, ab, 1)
+                        bRight:SetPoint("TOPRIGHT"); bRight:SetPoint("BOTTOMRIGHT"); bRight:SetWidth(bPx)
+                        border:Hide()
+                        ib._border = border
+                        ib:SetScript("OnClick", function(s)
+                            popup._selectedIcon = s._iconID
+                            popup._customMode = false
+                            popup._prevTex:SetTexture(s._iconID)
+                            UpdateSelection()
+                        end)
+                        ib:SetScript("OnEnter", function(s) s._tex:SetAlpha(1) end)
+                        ib:SetScript("OnLeave", function(s) s._tex:SetAlpha(0.85) end)
+                        ib._tex:SetAlpha(0.85)
+                        iconBtns[idx] = ib
+                    end
+                    popup._iconBtns = iconBtns
+
+                    -- Custom icon ID label + preview + editbox
+                    local lastRow = math.ceil(#ICON_IDS / ICONS_PER_ROW)
+                    local customLbl = popup:CreateFontString(nil, "OVERLAY")
+                    SetBagFont(customLbl, 11)
+                    customLbl:SetPoint("TOPLEFT", iconLbl, "BOTTOMLEFT", 0, -(4 + lastRow * (ICON_SZ + ICON_PAD) + 6))
+                    customLbl:SetTextColor(0.7, 0.7, 0.7, 1)
+                    customLbl:SetText(EllesmereUI.L("Custom Icon ID:"))
+
+                    local preview = CreateFrame("Frame", nil, popup)
+                    preview:SetSize(22, 22)
+                    preview:SetPoint("TOPLEFT", customLbl, "BOTTOMLEFT", 0, -4)
+                    local prevTex = preview:CreateTexture(nil, "ARTWORK")
+                    prevTex:SetAllPoints()
+                    prevTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                    prevTex:SetTexture(ICON_IDS[1])
+                    popup._prevTex = prevTex
+                    -- Accent border on the preview (for custom mode)
+                    local cBorder = CreateFrame("Frame", nil, preview)
+                    cBorder:SetPoint("TOPLEFT", -bPx, bPx)
+                    cBorder:SetPoint("BOTTOMRIGHT", bPx, -bPx)
+                    cBorder:SetFrameLevel(preview:GetFrameLevel() + 2)
+                    local cbTop = cBorder:CreateTexture(nil, "OVERLAY"); cbTop:SetColorTexture(ar, ag, ab, 1)
+                    cbTop:SetPoint("TOPLEFT"); cbTop:SetPoint("TOPRIGHT"); cbTop:SetHeight(bPx)
+                    local cbBot = cBorder:CreateTexture(nil, "OVERLAY"); cbBot:SetColorTexture(ar, ag, ab, 1)
+                    cbBot:SetPoint("BOTTOMLEFT"); cbBot:SetPoint("BOTTOMRIGHT"); cbBot:SetHeight(bPx)
+                    local cbLeft = cBorder:CreateTexture(nil, "OVERLAY"); cbLeft:SetColorTexture(ar, ag, ab, 1)
+                    cbLeft:SetPoint("TOPLEFT"); cbLeft:SetPoint("BOTTOMLEFT"); cbLeft:SetWidth(bPx)
+                    local cbRight = cBorder:CreateTexture(nil, "OVERLAY"); cbRight:SetColorTexture(ar, ag, ab, 1)
+                    cbRight:SetPoint("TOPRIGHT"); cbRight:SetPoint("BOTTOMRIGHT"); cbRight:SetWidth(bPx)
+                    cBorder:Hide()
+                    popup._customBorder = cBorder
+
+                    local customEB = CreateFrame("EditBox", nil, popup)
+                    customEB:SetSize(80, 22)
+                    customEB:SetPoint("LEFT", preview, "RIGHT", 8, 0)
+                    customEB:SetAutoFocus(false)
+                    customEB:SetFont(GetFont(), 11, "")
+                    customEB:SetTextColor(1, 1, 1, 1)
+                    customEB:SetTextInsets(4, 4, 0, 0)
+                    customEB:SetNumeric(true)
+                    local cBg = customEB:CreateTexture(nil, "BACKGROUND")
+                    cBg:SetAllPoints()
+                    cBg:SetColorTexture(0.1, 0.1, 0.1, 1)
+                    if PP and PP.CreateBorder then PP.CreateBorder(customEB, 0.15, 0.15, 0.15, 1) end
+                    customEB:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
+                    customEB:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+                    customEB:SetScript("OnTextChanged", function(s)
+                        local txt = s:GetText()
+                        local id = tonumber(txt)
+                        if txt and txt ~= "" and id and id > 0 then
+                            popup._selectedIcon = id
+                            popup._customMode = true
+                            prevTex:SetTexture(id)
+                        else
+                            popup._customMode = false
+                        end
+                        UpdateSelection()
+                    end)
+                    popup._customEB = customEB
+
+                    local createBtn = CreateFrame("Button", nil, popup)
+                    createBtn:SetSize(220, 26)
+                    createBtn:SetPoint("BOTTOMLEFT", popup, "BOTTOMLEFT", 10, 10)
+                    local cBtnBg = createBtn:CreateTexture(nil, "BACKGROUND")
+                    cBtnBg:SetAllPoints()
+                    cBtnBg:SetColorTexture(0.15, 0.15, 0.15, 1)
+                    if PP and PP.CreateBorder then PP.CreateBorder(createBtn, 0.25, 0.25, 0.25, 1) end
+                    local cBtnLbl = createBtn:CreateFontString(nil, "OVERLAY")
+                    SetBagFont(cBtnLbl, 12)
+                    cBtnLbl:SetPoint("CENTER")
+                    cBtnLbl:SetTextColor(1, 1, 1, 0.9)
+                    cBtnLbl:SetText(EllesmereUI.L("Create"))
+                    createBtn:SetScript("OnEnter", function() cBtnBg:SetColorTexture(0.2, 0.2, 0.2, 1) end)
+                    createBtn:SetScript("OnLeave", function() cBtnBg:SetColorTexture(0.15, 0.15, 0.15, 1) end)
+                    -- Red flash validation for empty fields
+                    local function MakeFlashBorder(parent)
+                        local fb = CreateFrame("Frame", nil, parent)
+                        fb:SetPoint("TOPLEFT", -1, 1)
+                        fb:SetPoint("BOTTOMRIGHT", 1, -1)
+                        fb:SetFrameLevel(parent:GetFrameLevel() + 5)
+                        local edges = {}
+                        local function MakeEdge(p1, p2, isHoriz)
+                            local t = fb:CreateTexture(nil, "OVERLAY")
+                            t:SetColorTexture(0.9, 0.15, 0.15, 0)
+                            if isHoriz then
+                                t:SetPoint(p1); t:SetPoint(p2); t:SetHeight(1)
+                            else
+                                t:SetPoint(p1); t:SetPoint(p2); t:SetWidth(1)
+                            end
+                            edges[#edges + 1] = t
+                        end
+                        MakeEdge("TOPLEFT", "TOPRIGHT", true)
+                        MakeEdge("BOTTOMLEFT", "BOTTOMRIGHT", true)
+                        MakeEdge("TOPLEFT", "BOTTOMLEFT", false)
+                        MakeEdge("TOPRIGHT", "BOTTOMRIGHT", false)
+                        fb._edges = edges
+                        fb._elapsed = 0
+                        fb._active = false
+                        fb:SetScript("OnUpdate", function(self, dt)
+                            if not self._active then self:Hide(); return end
+                            self._elapsed = self._elapsed + dt
+                            if self._elapsed >= 0.7 then
+                                self._active = false
+                                for _, e in ipairs(self._edges) do e:SetColorTexture(0.9, 0.15, 0.15, 0) end
+                                self:Hide()
+                                return
+                            end
+                            local t = self._elapsed / 0.7
+                            local a = 0.7 * (1 - t)
+                            for _, e in ipairs(self._edges) do e:SetColorTexture(0.9, 0.15, 0.15, a) end
+                        end)
+                        fb:Hide()
+                        fb.Flash = function(self)
+                            self._elapsed = 0
+                            self._active = true
+                            for _, e in ipairs(self._edges) do e:SetColorTexture(0.9, 0.15, 0.15, 0.7) end
+                            self:Show()
+                        end
+                        return fb
+                    end
+                    local nameFlash = MakeFlashBorder(eb)
+                    popup._nameFlash = nameFlash
+
+                    createBtn:SetScript("OnClick", function()
+                        local name = popup._nameEB:GetText()
+                        if not name or name == "" then
+                            popup._nameFlash:Flash()
+                            popup._nameEB:SetFocus()
+                            return
+                        end
+                        local icon = popup._selectedIcon or 134400
+                        local idx = EUI_CategoryManager:AddCustomCategory(name)
+                        if idx then
+                            local cats = EUI_CategoryManager:GetCategories()
+                            if cats[idx] then
+                                cats[idx].icon = icon
+                                cats[idx].isAtlas = nil
+                            end
+                            EUI_CategoryManager:SaveState()
+                        end
+                        popup:Hide()
+                        EUI_Bags:RefreshInventory()
+                    end)
+
+                    -- EnableKeyboard and SetPropagateKeyboardInput are protected in
+                    -- combat: the popup takes the keyboard as it shows out of combat
+                    -- (below) and stands aside in it, keys reaching the game.
+                    popup:SetScript("OnKeyDown", function(s, key)
+                        if InCombatLockdown() then return end
+                        if key == "ESCAPE" then s:Hide(); s:SetPropagateKeyboardInput(false)
+                        else s:SetPropagateKeyboardInput(true) end
+                    end)
+                    -- Controller cursor: Cancel finds Add Category, which toggles the popup closed.
+                    if EUI.PadCP() then popup.CloseButton = self end
+
+                    EUI_Bags._newCatPopup = popup
+                end
+                popup._nameEB:SetText("")
+                popup._customEB:SetText("")
+                popup._selectedIcon = popup._iconIDs[1]
+                popup._customMode = false
+                popup._prevTex:SetTexture(popup._iconIDs[1])
+                popup._updateSelection()
+                popup:ClearAllPoints()
+                popup:SetPoint("BOTTOMLEFT", self, "BOTTOMRIGHT", 4, 0)
+                if not InCombatLockdown() then
+                    popup:EnableKeyboard(true)
+                    popup:SetPropagateKeyboardInput(true)
+                end
+                popup:Show()
+                popup._nameEB:SetFocus()
+            end)
+            sidebar._addCatBtn = btn
+        end
+        local addBtn = sidebar._addCatBtn
+        addBtn:SetParent(sidebarChild or sidebar)
+        addBtn:ClearAllPoints()
+        addBtn:SetPoint("TOPLEFT", sidebarChild or sidebar, "TOPLEFT", 0, y - 4)
+        addBtn:SetWidth(sidebarW)
+        addBtn:Show()
+        y = y - SIDEBAR_BTN_H - 4
+    elseif sidebar._addCatBtn then
+        sidebar._addCatBtn:Hide()
     end
 
     if sidebarChild then

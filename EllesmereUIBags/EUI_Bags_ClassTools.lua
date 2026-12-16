@@ -67,12 +67,12 @@ do
     REQ = "^" .. f .. "$"
 end
 
--- your rank in a skill by name; no skill list: level x 5, as lockpicking grows
+-- your rank in a skill by name; not in the skill list: level x 5, as lockpicking grows
 local function SkillRank(name)
-    if GetNumSkillLines and GetSkillLineInfo then
-        for i = 1, GetNumSkillLines() do
-            local n, header, _, rank = GetSkillLineInfo(i)
-            if not header and n == name then return rank end
+    if C_SkillInfo and C_SkillInfo.GetNumSkillLines then
+        for i = 1, C_SkillInfo.GetNumSkillLines() do
+            local info = C_SkillInfo.GetSkillLineInfo(i)
+            if info and info.name == name and info.rank then return info.rank end
         end
     end
     return UnitLevel("player") * 5

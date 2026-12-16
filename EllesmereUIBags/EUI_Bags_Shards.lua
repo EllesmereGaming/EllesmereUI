@@ -158,27 +158,19 @@ local function Build()
     btn = b
 end
 
-local hooked
-local function HookOpen(on)
-    -- the bags opening is a click or key press, unless a vendor, mailbox,
-    -- bank or trade window opened them
-    if on and not hooked then
-        hooked = true
-        EUI_Bags:HookScript("OnShow", function()
-            if not (Active() and BP().bagShardOnOpen == true) then return end
-            for _, name in ipairs({ "MerchantFrame", "MailFrame", "BankFrame", "TradeFrame", "AuctionFrame" }) do
-                local f = _G[name]
-                if f and f:IsShown() then return end
-            end
-            Shards.Trim()
-        end)
-    end
+-- the bags toggled open (EUI_Bags_Start.lua). only the player's own key or
+-- click may delete: a window opening the bags gets here too, through Blizzard's
+-- OpenAllBags or OpenBackpack, and the game blocks a delete there
+function Shards.OnToggleOpen()
+    if not (Active() and BP().bagShardOnOpen == true) then return end
+    local stack = debugstack(2)
+    if stack:find("OpenAllBags", 1, true) or stack:find("OpenBackpack", 1, true) then return end
+    Shards.Trim()
 end
 
 -- the header's icon, left of prev (SyncHeaderIcons); nil while off
 function ns.SyncShardIcon(prev)
     local on = Active()
-    HookOpen(on)
     if on and not btn then Build() end
     if not btn then return nil end
     btn:ClearAllPoints()
@@ -216,5 +208,5 @@ function Shards.AddMenu(root)
     root:CreateDivider()
     local open = root:CreateCheckbox(EllesmereUI.L("Delete When Bags Open"), function() return BP().bagShardOnOpen == true end,
         function() local p = BP(); p.bagShardOnOpen = not p.bagShardOnOpen or nil end)
-    open.tip = EllesmereUI.L("Opening your bags deletes one extra shard. Off: only the shard icon deletes them.")
+    open.tip = EllesmereUI.L("Opening your bags with a key or click deletes one extra shard. Off: only the shard icon deletes them.")
 end

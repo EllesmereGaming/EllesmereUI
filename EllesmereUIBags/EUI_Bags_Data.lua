@@ -128,6 +128,14 @@ do
         -- each item's category Sort By (bagCategorySort, by category key)
         local sortMap = BP().bagCategorySort
         local cats = sortMap and EUI_CategoryManager and EUI_CategoryManager:GetCategories()
+        -- _sortPos keeps the order strict while a Sort By is set: gear without
+        -- one shares the first gear category's place, the rest keep their own
+        local gearPos
+        if cats then
+            for i = 1, #cats do
+                if IsGearCategory(i) then gearPos = i; break end
+            end
+        end
         for _, d in ipairs(items) do
             local c = cats and d.categoryIndex and cats[d.categoryIndex]
             d._sortMode = c and sortMap[c._defaultName] or nil
@@ -163,6 +171,7 @@ do
                 d._sortGear = d.categoryIndex and IsGearCategory(d.categoryIndex) or false
                 if c.complete then d._sortCached = true end
             end
+            d._sortPos = cats and (d._sortGear and not d._sortMode and gearPos or d.categoryIndex or 9999) or nil
         end
     end
 end
@@ -170,9 +179,14 @@ end
 local function StackOf(d) return d._mergedCount or (d.info and d.info.stackCount) or 1 end
 
 local function VisualSortCompare(a, b)
-    -- a category's own Sort By comes first among its items
+    -- Sort By set somewhere: places first, then the category's own order
+    -- among its items (in a shared place the category with one goes first)
     local mode = a._sortMode
-    if mode and mode == b._sortMode and a.categoryIndex == b.categoryIndex then
+    if a._sortPos and b._sortPos then
+        if a._sortPos ~= b._sortPos then return a._sortPos < b._sortPos end
+        if (mode == nil) ~= (b._sortMode == nil) then return mode ~= nil end
+    end
+    if mode and a.categoryIndex == b.categoryIndex then
         if mode == "name" then
             if a._sortName ~= b._sortName then return a._sortName < b._sortName end
         elseif mode == "quality" then

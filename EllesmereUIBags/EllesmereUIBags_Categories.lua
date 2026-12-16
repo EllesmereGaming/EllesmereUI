@@ -1680,7 +1680,7 @@ function CategoryManager:IsJunkMarkerEnabled()
 end
 
 -- Marked, or grey and not filed in another category (a grey quest item files as
--- a quest item, so it is never junk unmarked). quality and owner are optional
+-- a quest item, so it is never junk unmarked), nor on Junk's Blacklist. quality and owner are optional
 -- (owner as in ClassifyItem).
 function CategoryManager:IsJunk(itemID, quality, owner)
     if not self:IsJunkMarkerEnabled() or not itemID then return false end
@@ -1688,6 +1688,9 @@ function CategoryManager:IsJunk(itemID, quality, owner)
     local assigned = self:GetAssignment(itemID, owner)
     if assigned == self.JUNK_KEY then return true end
     if assigned then return false end  -- filed into some other category
+    local blk = BP().bagCategoryBlock
+    blk = blk and blk[self.JUNK_KEY]
+    if blk and blk[itemID] then return false end
     if quality == nil then quality = select(3, C_Item.GetItemInfo(itemID)) end
     return quality == 0 and select(6, GetItemInfoInstant(itemID)) ~= IC_QUEST
 end

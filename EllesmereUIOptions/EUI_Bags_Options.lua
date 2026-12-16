@@ -575,8 +575,17 @@ initFrame:SetScript("OnEvent", function(self)
             ---------------------------------------------------------------------------
             _, h = W:SectionHeader(parent, "CATEGORIES", y); y = y - h
 
-            -- Enabled Categories, Hide Empty, split set gear by set and
-            -- the reagent bag's options: in the bags' visibility menu
+            -- Hide 'Add Category' Tab (Enabled Categories, Hide Empty, Split Set Gear
+            -- by Set and the reagent bag's options: in the bags' customization panel)
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Hide 'Add Category' Tab",
+                  getValue=function() return db.profile.bagHideAddCategory or false end,
+                  setValue=function(v)
+                      db.profile.bagHideAddCategory = v
+                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                  end },
+                EllesmereUI.BlankRowCfg()
+            ); y = y - h
 
             -- Category Title Size (also on the Fonts page) | Hide Sidebar Icons When Collapsed
             _, h = W:DualRow(parent, y,

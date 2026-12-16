@@ -1816,8 +1816,9 @@ local function SetTopIcon(key, v)
     local p = BP()
     p[key] = v and true or false
     if not EUI_Bags.SyncHeaderIcons then return end
-    if key == "bagShowJunkIcon" then
-        -- the junk category exists only while the junk marker is on
+    if key == "bagShowJunkIcon" or key == "bagShowProtectIcon" then
+        -- the junk category exists only while the junk marker is on, and a
+        -- protected grey leaves it only while protected items is on
         EUI_Bags.InvalidateSetCategories()
         EUI_Bags:SyncHeaderIcons()
         EUI_Bags:RefreshInventory()
@@ -1837,6 +1838,8 @@ function ns.TopBarRows()
           EllesmereUI.L("Opens the window of your equipped bags.") },
         { "bagShowJunkIcon", EllesmereUI.L("Junk Icon"), "Interface\\AddOns\\EllesmereUIBags\\Media\\gold.png", false,
           EllesmereUI.L("The Junk Marker: a coin to mark junk, a Junk category, and Sell Junk at merchants.") },
+        { "bagShowProtectIcon", EllesmereUI.L("Protected Items"), (ns.ProtectLock()), true,
+          EllesmereUI.L("Protects items from being sold, destroyed, traded or mailed by mistake.") },
         { "bagShowQuickIcon", EllesmereUI.L("Quick Actions Icon"), "cursor_cast_64", true,
           EllesmereUI.L("Dims every item but the ones a spell you know works on. A click casts it.") },
         { "bagShowSortIcon", EllesmereUI.L("Sort Icon"), "Interface\\AddOns\\EllesmereUIBags\\Media\\clean-up.png", false,
@@ -1849,9 +1852,9 @@ function ns.TopBarRows()
     local rows = {}
     for _, e in ipairs(list) do
         local key = e[1]
-        -- quick actions and the keyring are off unless set; the rest on unless set off
+        -- protect, quick actions and the keyring are off unless set; the rest on unless set off
         local on
-        if key == "bagShowQuickIcon" or key == "bagShowKeyringIcon" then on = p[key] == true else on = p[key] ~= false end
+        if key == "bagShowProtectIcon" or key == "bagShowQuickIcon" or key == "bagShowKeyringIcon" then on = p[key] == true else on = p[key] ~= false end
         -- the media icons are drawn whole, not cropped like item icons
         rows[#rows + 1] = { label = e[2], icon = e[3], atlas = e[4], on = on, tip = e[5], whole = e[3]:find("Media") ~= nil,
             key = key == "bagShowSortIcon" and "topbar:sort" or nil,
@@ -1991,8 +1994,9 @@ end
 local COIN_ICONS = { gold = "Interface\\MoneyFrame\\UI-GoldIcon", silver = "Interface\\MoneyFrame\\UI-SilverIcon",
     copper = "Interface\\MoneyFrame\\UI-CopperIcon" }
 
--- the currencies to list: the season's and any other enabled one (so it can
--- be turned off here too), under their currency tab headers in the tab's order
+-- the currencies to list: the season's, every one in the currency tab and any
+-- other enabled one (retired ones too, so they can be turned off here), under
+-- their currency tab headers in the tab's order
 local function CurrencyList()
     local co = CurrencyOrder() or {}
     local vo = type(BP().bagCurrencyMenuOrder) == "table" and BP().bagCurrencyMenuOrder or {}
@@ -2009,6 +2013,7 @@ local function CurrencyList()
             rank = vo[id] or math.huge }
     end
     for _, id in ipairs(CURRENCIES) do Add(id) end
+    for id in pairs(tabAt) do Add(id) end
     -- custom ones stay listed while off, until removed
     local custom = BP().bagCustomCurrencies
     if type(custom) == "table" then
@@ -2718,8 +2723,24 @@ local function Build()
         tabAt, tabOrder = TabHeaders()
         Paint()
     end)
-    -- a closed panel opens unfiltered
-    panel:SetScript("OnHide", function() search:SetText(""); search:ClearFocus() end)
+    -- a closed panel opens unfiltered. closed with the bags it hides too, or the
+    -- escape registry would count it as open and eat the next escape; it comes
+    -- back with them, unless it was sliding shut (alt-z leaves the bags shown)
+    panel:SetScript("OnHide", function(self)
+        search:SetText("")
+        search:ClearFocus()
+        if self:IsShown() and not EUI_Bags:IsShown() then
+            clip.reopen = slideTo == 0
+            clip:SetScript("OnUpdate", nil)
+            self:Hide()
+            Place(slideTo)
+        end
+    end)
+    clip:SetScript("OnShow", function(self)
+        if not self.reopen then return end
+        self.reopen = nil
+        panel:Show()
+    end)
     EllesmereUI.RegisterEscapeClose(panel)
 end
 
