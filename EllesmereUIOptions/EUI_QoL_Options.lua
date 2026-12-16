@@ -2439,6 +2439,20 @@ initFrame:SetScript("OnEvent", function(self)
         else
             _, h = W:DualRow(parent, y, autoKeyCfg, announceCfg);  y = y - h
             noteRow, h = W:DualRow(parent, y, quickCfg, persistCfg);  y = y - h
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Keystone Window Buttons",
+                  tooltip="Adds Ready Check and 10-second Countdown buttons to the keystone window.",
+                  getValue=function()
+                      return EllesmereUIDB and EllesmereUIDB.keystoneGroupButtons or false
+                  end,
+                  setValue=function(v)
+                      if not EllesmereUIDB then EllesmereUIDB = {} end
+                      EllesmereUIDB.keystoneGroupButtons = v
+                      if EllesmereUI._applyKeystoneGroupButtons then
+                          EllesmereUI._applyKeystoneGroupButtons()
+                      end
+                  end },
+                EllesmereUI.BlankRowCfg());  y = y - h
         end
 
         if noteRow then
@@ -2776,6 +2790,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.skipCinematicsAuto = false
                 EllesmereUIDB.autoFillDelete = false
                 EllesmereUIDB.autoInsertKeystone = false
+                EllesmereUIDB.keystoneGroupButtons = false
                 EllesmereUIDB.instanceResetAnnounce = false
                 EllesmereUIDB.instanceResetAnnounceMsg = ""
                 EllesmereUIDB.quickSignup = false
@@ -2933,6 +2948,7 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._applyAutoGossip then EllesmereUI._applyAutoGossip() end
             if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
             if EllesmereUI._applyInstanceResetAnnounce then EllesmereUI._applyInstanceResetAnnounce() end
+            if EllesmereUI._applyKeystoneGroupButtons then EllesmereUI._applyKeystoneGroupButtons() end
             if EllesmereUI._applyAutoOpenContainers then EllesmereUI._applyAutoOpenContainers() end
             if EllesmereUI._ShutdownShifter then EllesmereUI._ShutdownShifter() end
             if _G._EUI_AutoLogging_Check then _G._EUI_AutoLogging_Check() end

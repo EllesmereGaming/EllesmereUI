@@ -1693,6 +1693,80 @@ qolFrame:SetScript("OnEvent", function(self)
     end
 
     ---------------------------------------------------------------------------
+    --  Keystone Window Buttons: Ready Check and 10s Countdown (not on WoW Forever)
+    ---------------------------------------------------------------------------
+    if not EllesmereUI.IS_FOREVER then
+        local KEYSTONE_COUNTDOWN = 10
+        local holder
+        local ksWaiter
+
+        local function Wanted()
+            return EllesmereUIDB and EllesmereUIDB.keystoneGroupButtons
+        end
+
+        local function RefreshButtons()
+            local on = IsInGroup()
+            holder.ready:SetEnabled(on)
+            holder.countdown:SetEnabled(on)
+        end
+
+        local function MakeButton(kf, text, onClick)
+            local b = CreateFrame("Button", nil, holder, "UIPanelButtonTemplate")
+            b:SetSize(100, kf.StartButton:GetHeight())
+            b:SetText(text)
+            b:SetScript("OnClick", onClick)
+            if EllesmereUI._SkinKeystoneButton then EllesmereUI._SkinKeystoneButton(b) end
+            return b
+        end
+
+        local function Build(kf)
+            if holder or not (kf and kf.StartButton) then return end
+            holder = CreateFrame("Frame", nil, kf)
+            holder:SetAllPoints(kf)
+            holder.ready = MakeButton(kf, EllesmereUI.L("Ready Check"), function() DoReadyCheck() end)
+            holder.countdown = MakeButton(kf, EllesmereUI.L("Countdown"), function()
+                C_PartyInfo.DoCountdown(KEYSTONE_COUNTDOWN)
+            end)
+            local gap = (kf:GetWidth() - kf.StartButton:GetWidth()) / 2 - 100 - 16
+            holder.countdown:SetPoint("BOTTOMLEFT", kf.StartButton, "BOTTOMRIGHT", gap, 0)
+            holder.ready:SetPoint("BOTTOM", holder.countdown, "TOP", 0, 4)
+            holder:SetScript("OnShow", function(self)
+                self:RegisterEvent("GROUP_ROSTER_UPDATE")
+                RefreshButtons()
+            end)
+            holder:SetScript("OnHide", function(self)
+                self:UnregisterEvent("GROUP_ROSTER_UPDATE")
+            end)
+            holder:SetScript("OnEvent", RefreshButtons)
+            if holder:IsVisible() then holder:RegisterEvent("GROUP_ROSTER_UPDATE") end
+            RefreshButtons()
+        end
+
+        EllesmereUI._applyKeystoneGroupButtons = function()
+            if not Wanted() then
+                if holder then holder:Hide() end
+                return
+            end
+            local kf = _G.ChallengesKeystoneFrame
+            if kf then
+                Build(kf)
+                if holder then holder:Show() end
+                return
+            end
+            if ksWaiter then return end
+            ksWaiter = CreateFrame("Frame")
+            ksWaiter:RegisterEvent("ADDON_LOADED")
+            ksWaiter:SetScript("OnEvent", function(self, _, name)
+                if name ~= "Blizzard_ChallengesUI" then return end
+                self:UnregisterAllEvents()
+                if Wanted() then EllesmereUI._applyKeystoneGroupButtons() end
+            end)
+        end
+
+        if Wanted() then EllesmereUI._applyKeystoneGroupButtons() end
+    end
+
+    ---------------------------------------------------------------------------
     --  Quick Signup and Persistent Signup Note -- implemented in the parent
     --  (EllesmereUI_SignupHelpers.lua) so Group Finder shares them; the QoL
     --  toggles drive them via EllesmereUI._applyQuickSignup / _applyPersistSignupNote.
