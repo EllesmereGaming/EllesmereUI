@@ -3467,6 +3467,35 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         local indType = ind.type
         local typeInfo = INDICATOR_TYPE_MAP[indType]
 
+        if indType == "icon" or indType == "square" or indType == "bar" then
+            _, h = W:SectionHeader(leftFrame, "INDICATOR", sy); sy = sy - h
+            local function IndicatorList()
+                return GetSpecIndicators(db, selectedSpecKey) or {}
+            end
+            local function TypeDisabled(v)
+                if v ~= ind.type and (v == "bar" or ind.type == "bar")
+                    and ns.BM2_IndicatorHasLinks(ind, IndicatorList()) then
+                    return EllesmereUI.L("Remove Anchor To links before switching to or from a bar.")
+                end
+            end
+            _, h = W:DualRow(leftFrame, sy,
+                { type = "dropdown", text = "Indicator Type",
+                  values = { icon = "Icon", square = "Square", bar = "Bar" },
+                  order = { "icon", "square", "bar" },
+                  tooltip = "Switching between icons and squares detaches this indicator from its anchor chain.",
+                  disabledValues = TypeDisabled,
+                  getValue = function() return ind.type end,
+                  setValue = BmStep("Indicator Type", ind.name or "", function(v)
+                      if v == ind.type then return end
+                      local disabled = TypeDisabled(v)
+                      if disabled then EllesmereUI.Print(disabled); return end
+                      if ns.BM2_ChangeIndicatorType(ind, v, IndicatorList()) then
+                          ReloadAndRebuild()
+                      end
+                  end) },
+                EllesmereUI.BlankRowCfg()); sy = sy - h
+        end
+
         -- v2: Assigned Filters section leads the settings (built by the manager-pages
         -- file; returns the new y cursor); the rest of the legacy per-type settings apply to the same v2 indicator table.
         if ns.BMP_BuildAssignedFilters then

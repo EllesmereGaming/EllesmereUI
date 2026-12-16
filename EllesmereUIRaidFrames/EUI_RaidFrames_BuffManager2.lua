@@ -632,6 +632,61 @@ end
 -------------------------------------------------------------------------------
 -- Spec indicators (seeding + access)
 -------------------------------------------------------------------------------
+function ns.BM2_IndicatorHasLinks(ind, list)
+    if ind.anchorTo ~= nil then return true end
+    for i = 1, #(list or {}) do
+        if ind.id ~= nil and list[i] ~= ind and list[i].anchorTo == ind.id then return true end
+    end
+    return false
+end
+
+function ns.BM2_ChangeIndicatorType(ind, newType, list)
+    local oldType = ind.type or "icon"
+    if oldType == newType then return false end
+    if (oldType ~= "icon" and oldType ~= "square" and oldType ~= "bar")
+        or (newType ~= "icon" and newType ~= "square" and newType ~= "bar") then
+        return false
+    end
+    if (oldType == "bar" or newType == "bar") and ns.BM2_IndicatorHasLinks(ind, list) then
+        return false
+    end
+    if oldType ~= "bar" and newType ~= "bar" then
+        local parent
+        for i = 1, #(list or {}) do
+            local other = list[i]
+            if ind.anchorTo ~= nil and other.id == ind.anchorTo and (other.type or "icon") == oldType then
+                parent = other.id
+                break
+            end
+        end
+        if not parent and ind.anchorTo == nil and ind.id ~= nil then
+            for i = 1, #(list or {}) do
+                local other = list[i]
+                if other ~= ind and other.anchorTo == ind.id and (other.type or "icon") == oldType then
+                    -- Keep the remaining chain together at its former root's position.
+                    other.anchorTo = nil
+                    for _, key in ipairs({ "position", "growDirection", "offsetX", "offsetY",
+                        "spacing", "iconsPerRow", "wrapUp", "showIn" }) do
+                        other[key] = ind[key]
+                    end
+                    parent = other.id
+                    break
+                end
+            end
+        end
+        for i = 1, #(list or {}) do
+            local other = list[i]
+            if ind.id ~= nil and other ~= ind and other.anchorTo == ind.id then
+                other.anchorTo = parent
+            end
+        end
+        ind.anchorTo = nil
+    end
+    ind.type = newType
+    ns.BM2_Invalidate()
+    return true
+end
+
 -- WoW Forever: the Buff Manager spec a class acts as. While a spec override's
 -- Buff Manager fork is live (outside a conditional's editing session), the
 -- player's class acts as the spec that fork serves (published by Spec
