@@ -1432,7 +1432,7 @@ local function BmSegments(ind, spells)
         for k = 1, #so do
             local sid = so[k]
             if ap and not present[sid] then
-                sid = ns.BM2_ForeverOrderSpell(ind, sid)
+                sid = ns.BM2_ForeverOrderSpell(ind, sid, spells)
             end
             if present[sid] and not seen[sid] and #ordered < BM_ORDER_CAP then
                 seen[sid] = true

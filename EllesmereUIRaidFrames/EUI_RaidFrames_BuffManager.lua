@@ -1141,10 +1141,10 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                 or (showIn == "party" and pvKind ~= "party") then
                 return
             end
-            local resolved, exact
+            local resolved, exact, rankIncludes
             if ns.BM2_ResolveSpellsOwn then
                 local _
-                resolved, _, exact = ns.BM2_ResolveSpellsOwn(ind)
+                resolved, _, exact, rankIncludes = ns.BM2_ResolveSpellsOwn(ind)
             end
             if not (resolved and #resolved > 0) then return end
             -- Own-only is per-indicator: preview only spells the edited class could have cast.
@@ -1187,6 +1187,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
             end
             v.spells = kept
             v.exactSpells = #kept == #resolved and exact or nil
+            v.rankIncludes = #kept == #resolved and rankIncludes or nil
             if idOffset then
                 if type(v.id) == "number" then v.id = v.id + idOffset end
                 if type(v.anchorTo) == "number" then v.anchorTo = v.anchorTo + idOffset end
@@ -2647,10 +2648,10 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     -- spell > class-tagged > all-class). Returns face, subtitle.
     local function TileFaceSub(ind)
         local tileSpells = ind.spells
-        local exact
+        local exact, rankIncludes
         if ns.BM2_ResolveSpellsOwn then
             local _
-            tileSpells, _, exact = ns.BM2_ResolveSpellsOwn(ind)
+            tileSpells, _, exact, rankIncludes = ns.BM2_ResolveSpellsOwn(ind)
         end
         if not (tileSpells and #tileSpells > 0) then return 136243, EllesmereUI.L("(no spells)") end
         local names = {}
@@ -2658,7 +2659,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             local name = SPELL_NAME_BY_ID[sid]
                 or (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(sid))
                 or tostring(sid)
-            if exact and exact[sid] then name = ns.BM2_RankLabel(sid, name) end
+            if exact and exact[sid] then name = ns.BM2_RankLabel(sid, name, rankIncludes and rankIncludes[sid]) end
             names[#names + 1] = name
         end
         return GetSpellIcon((ns.BM2_PreferredSpell
@@ -2965,7 +2966,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     rankLbl = popup:CreateFontString(nil, "OVERLAY")
                     rankLbl:SetFont(fontPath, 11, "")
                     rankLbl:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
-                    rankLbl:SetText(EllesmereUI.L("Spell Rank"))
+                    rankLbl:SetText(EllesmereUI.L("Extra Spells Rank"))
                     rankLbl:SetTextColor(1, 1, 1, 0.6)
                     py = py - LABEL_H - LBL_GAP
                     rankValues, rankOrder = ns.BM2_ForeverRankChoices()
@@ -3130,7 +3131,10 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 if rankDD then
                     local rankHeight = LABEL_H + LBL_GAP + ROW_H + DD_GAP
                     popup._updateRankVisibility = function()
-                        local hasSpells = next(popup._v2Extras) ~= nil or next(popup._v2Filters) ~= nil
+                        local hasSpells = next(popup._v2Extras) ~= nil
+                        hasSpells = hasSpells and not ns.BM2_HasDefaultFilter({
+                            filters = popup._v2Filters, negFilters = popup._v2NegFilters,
+                        })
                         local spells = {}
                         for id in pairs(popup._v2Extras) do spells[#spells + 1] = id end
                         local values, order = ns.BM2_ForeverRankChoices({
@@ -3999,7 +4003,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             local extraRow
             if indType ~= "icon" or EllesmereUI.IS_FOREVER then
                 local rankCfg = EllesmereUI.BlankRowCfg()
-                if indType == "icon" and EllesmereUI.IS_FOREVER then
+                if indType == "icon" and EllesmereUI.IS_FOREVER and not ns.BM2_HasDefaultFilter(ind) then
                     rankCfg = { type="toggle", text="Show Spell Rank",
                         tooltip="Show the rank number when all tracked spells use the same specific rank.",
                         disabled=IconHidden, disabledTooltip="Hide Icons", requireState="disabled",

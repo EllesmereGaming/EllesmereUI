@@ -3458,6 +3458,7 @@ function ns.BMP_ShowFilterEditor(show, hide)
     table.sort(customList, ByName)
 
     local cy = 0
+    local activeRankMenu
     local function SpellRow(id, classColor)
         local srow = CreateFrame("Button", nil, child)
         srow:SetHeight(24)
@@ -3501,8 +3502,17 @@ function ns.BMP_ShowFilterEditor(show, hide)
         lbl:SetJustifyH("LEFT")
         lbl:SetWordWrap(false)
         name = name or ("Spell " .. tostring(id))
-        if ns.BM2_FilterExact(sel, id) then name = ns.BM2_RankLabel(id, name) end
-        lbl:SetText(name)
+        local function UpdateName()
+            local rank = EllesmereUI.IS_FOREVER and not sel.preset and sel.foreverRanks and sel.foreverRanks[id]
+            if type(rank) == "number" then
+                lbl:SetText(name .. " (" .. string.format(EllesmereUI.L("Rank %d"), rank) .. ")")
+            elseif ns.BM2_FilterExact(sel, id) and rank ~= "all" then
+                lbl:SetText(ns.BM2_RankLabel(id, name))
+            else
+                lbl:SetText(name)
+            end
+        end
+        UpdateName()
         -- Toggles update IN PLACE -- a rebuild here would reset the list
         -- scroll position out from under the cursor.
         local function UpdateRow()
@@ -3520,9 +3530,57 @@ function ns.BMP_ShowFilterEditor(show, hide)
             ico:SetDesaturated(not on)
         end
         UpdateRow()
-        srow:SetScript("OnEnter", function() hl:SetColorTexture(1, 1, 1, 0.04) end)
-        srow:SetScript("OnLeave", function() hl:SetColorTexture(1, 1, 1, 0) end)
-        srow:SetScript("OnClick", function()
+        local rankMenu, menuLabel
+        local canChooseRank = EllesmereUI.IS_FOREVER and not sel.preset
+        if canChooseRank then
+            srow:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            menuLabel = EllesmereUI.MakeFont(srow, 11, nil, 1, 1, 1)
+            menuLabel:Hide()
+            srow:HookScript("OnHide", function() if rankMenu then rankMenu:Hide() end end)
+        end
+        srow:SetScript("OnEnter", function()
+            hl:SetColorTexture(1, 1, 1, 0.04)
+            if canChooseRank then EllesmereUI.ShowWidgetTooltip(srow, EllesmereUI.L("Right-click to choose a spell rank.")) end
+        end)
+        srow:SetScript("OnLeave", function()
+            hl:SetColorTexture(1, 1, 1, 0)
+            if canChooseRank then EllesmereUI.HideWidgetTooltip() end
+        end)
+        srow:SetScript("OnClick", function(_, button)
+            if button == "RightButton" and canChooseRank then
+                if rankMenu and rankMenu:IsShown() then rankMenu:Hide(); return end
+                if activeRankMenu then activeRankMenu:Hide() end
+                local rankSource = { spells = { id }, foreverExactSpells = sel.foreverExact }
+                local values, allOrder = ns.BM2_ForeverRankChoices(rankSource)
+                local order = { "all" }
+                for _, rank in ipairs(allOrder) do
+                    if type(rank) == "number" or rank == "saved" then order[#order + 1] = rank end
+                end
+                values._menuOpts = { parent = popup, anchor = "RIGHT" }
+                rankMenu = EllesmereUI.BuildDropdownMenu(srow, 160, order, values,
+                    function()
+                        return (sel.foreverRanks and sel.foreverRanks[id]) or ns.BM2_ForeverRankChoice(rankSource)
+                    end,
+                    function(rank)
+                        if rank == "saved" then return end
+                        ns.BM2_SetFilterSpellRank(sel.id, id, rank)
+                        UpdateName()
+                        Apply()
+                    end, menuLabel, "regular")
+                rankMenu:SetFrameStrata(popup:GetFrameStrata())
+                rankMenu:SetFrameLevel(popup:GetFrameLevel() + 30)
+                activeRankMenu = rankMenu
+                local armed = false
+                rankMenu:SetScript("OnUpdate", function(self)
+                    if not IsMouseButtonDown("LeftButton") and not IsMouseButtonDown("RightButton") then
+                        armed = true
+                    elseif armed and not self:IsMouseOver() and not srow:IsMouseOver() then
+                        self:Hide()
+                    end
+                end)
+                rankMenu:Show()
+                return
+            end
             ns.BM2_SetSpellState(sel.id, id, not on)
             Apply()
             UpdateRow()
@@ -3620,7 +3678,8 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
 
     local rankRegion, rankValues, rankOrder
     local function HasRankSources()
-        return (ind.spells and #ind.spells > 0) or (ind.filters and next(ind.filters) ~= nil) or false
+        return not ns.BM2_HasDefaultFilter(ind)
+            and ind.spells and #ind.spells > 0 or false
     end
     local function UpdateRankChoices()
         if not rankRegion then return end
@@ -3674,6 +3733,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             end,
             function(k, v, neg)
                 local hadSources = HasRankSources()
+                local hadDefault = ns.BM2_HasDefaultFilter(ind)
                 -- Two-lane write: checking one lane clears the other.
                 if neg then
                     ind.negFilters = ind.negFilters or {}
@@ -3698,7 +3758,8 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                     ns.ReloadFrames()
                 end
                 EllesmereUI:RefreshPage()
-                if EllesmereUI.IS_FOREVER and hadSources ~= HasRankSources() then
+                if EllesmereUI.IS_FOREVER
+                    and (hadSources ~= HasRankSources() or hadDefault ~= ns.BM2_HasDefaultFilter(ind)) then
                     C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
                 end
             end,
@@ -3858,8 +3919,8 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
     local rankCfg
     if EllesmereUI.IS_FOREVER and HasRankSources() then
         rankValues, rankOrder = ns.BM2_ForeverRankChoices(ind)
-        rankCfg = { type = "dropdown", text = "Spell Rank", values = rankValues, order = rankOrder,
-              tooltip = "Applies to filters and Extra Spells. If a rank is unavailable, the highest available rank is used. With Own Only, Highest Available uses your highest learned rank.",
+        rankCfg = { type = "dropdown", text = "Extra Spells Rank", values = rankValues, order = rankOrder,
+              tooltip = "Applies to Extra Spells. If a rank is unavailable, the highest available rank is used. With Own Only, Highest Available uses your highest learned rank.",
               getValue = function() return ns.BM2_ForeverRankChoice(ind) end,
               setValue = function(v)
                   if v == "saved" then return end
@@ -3985,7 +4046,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                     for i = 1, #so do
                         local id = so[i]
                         if ap and not present[id] then
-                            id = ns.BM2_ForeverOrderSpell(ind, id)
+                            id = ns.BM2_ForeverOrderSpell(ind, id, resolved)
                         end
                         if present[id] and not seen[id] then
                             seen[id] = true
