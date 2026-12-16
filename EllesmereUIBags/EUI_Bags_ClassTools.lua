@@ -3,6 +3,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EUI_Bags_ClassTools.lua
 --  WoW Forever, off by default, only your class's act: Pet Food and Lockbox marks,
 --  and Old Conjured Items (marks, plus a header icon that deletes one stack a click).
+--  Also lists the panel's Class Tools rows, with the shards' (EUI_Bags_Shards.lua).
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
@@ -355,13 +356,19 @@ function ClassTools.Rows()
     for _, t in ipairs(TOOLS) do
         local l = LABELS[t.key]
         rows[#rows + 1] = { label = l[1], icon = SpellIcon(t.spell) or 134400, on = Setting(t),
-            key = nil, dim = t.class ~= MY_CLASS, tip = l[2],
+            dim = t.class ~= MY_CLASS, tip = l[2],
             toggle = function()
                 local p = BP()
                 p[t.field] = not p[t.field] or nil
                 if EUI_Bags.SyncHeaderIcons then EUI_Bags:SyncHeaderIcons() else Sync() end
                 Refresh()
             end }
+    end
+    local S = ns.Shards
+    if S then
+        rows[#rows + 1] = { label = EllesmereUI.L("Delete Extra Shards"), icon = C_Item.GetItemIconByID(6265) or 134075, on = S.On(),
+            key = "shards", dim = not S.Usable, toggle = S.Toggle,
+            tip = EllesmereUI.L("Warlocks: a header icon deletes soul shards over the amount you keep, one per click.") }
     end
     return rows
 end
@@ -370,6 +377,7 @@ end
 function ClassTools.Reset()
     local p = BP()
     for _, t in ipairs(TOOLS) do p[t.field] = nil end
+    p.bagShardTrim, p.bagShardKeep, p.bagShardOnOpen = nil, nil, nil
     if EUI_Bags.SyncHeaderIcons then EUI_Bags:SyncHeaderIcons() else Sync() end
     Refresh()
 end

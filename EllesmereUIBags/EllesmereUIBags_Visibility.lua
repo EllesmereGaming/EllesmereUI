@@ -1785,7 +1785,6 @@ end
 
 function RESETS.reagents(p)
     p.bagReagentKeep, p.bagReagentWarn, p.bagReagentWarnPct = nil, nil, nil
-    p.bagShardTrim, p.bagShardKeep, p.bagShardOnOpen = nil, nil, nil
     if EUI_Bags.SyncHeaderIcons then EUI_Bags:SyncHeaderIcons() end
 end
 
@@ -2460,25 +2459,23 @@ Paint = function()
         end
     end
 
-    -- wow forever: low warning, extra shards; dimmed on classes without a use (EUI_Bags_Reagents.lua)
+    -- wow forever: low reagent warning, dimmed on classes without a use (EUI_Bags_Reagents.lua)
     if ns.Reagents and Section("reagents", EllesmereUI.L("Reagents")) then
         for _, t in ipairs(ns.Reagents.Rows()) do
-            local was = nRow
             Put(t.label, t.icon, t.on, nil, function()
                 t.toggle()
                 Paint()
             end, nil, nil, false, nil, { menuKey = t.key, menuName = t.label, dim = t.dim, tip = t.tip })
-            if t.line then LineUnder(was) end
         end
     end
 
-    -- wow forever: pet food, lockboxes, old conjured items (EUI_Bags_ClassTools.lua)
+    -- wow forever: pet food, lockboxes, old conjured items, extra shards (EUI_Bags_ClassTools.lua)
     if ns.ClassTools and Section("classtools", EllesmereUI.L("Class Tools")) then
         for _, t in ipairs(ns.ClassTools.Rows()) do
             Put(t.label, t.icon, t.on, nil, function()
                 t.toggle()
                 Paint()
-            end, nil, nil, false, nil, { dim = t.dim, tip = t.tip })
+            end, nil, nil, false, nil, { menuKey = t.key, menuName = t.label, dim = t.dim, tip = t.tip })
         end
     end
 

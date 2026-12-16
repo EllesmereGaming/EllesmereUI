@@ -17,7 +17,7 @@ local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 local Shards = {}
 ns.Shards = Shards
 
--- settable on any class (the reagents panel dims it), acts on warlocks only
+-- settable on any class (the panel dims it), acts on warlocks only
 Shards.Usable = select(2, UnitClass("player")) == "WARLOCK"
 function Shards.On() return BP().bagShardTrim == true end
 local function Active() return Shards.Usable and Shards.On() end

@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Bags_Reagents.lua
 --  WoW Forever: the Low Reagent Warning header icon (off by default), your
---  class's reagents against their Keep amounts. Also lists the panel's Reagents rows.
+--  class's reagents against their Keep amounts, and the panel's Reagents row.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
@@ -176,25 +176,19 @@ local function Sync()
 end
 
 -------------------------------------------------------------------------------
---  the panel's Reagents rows (EllesmereUIBags_Visibility.lua)
+--  the panel's Reagents row (EllesmereUIBags_Visibility.lua)
 -------------------------------------------------------------------------------
 -- each row: label, icon, on, toggle, menu key, dim (no use on this class)
 function Reagents.Rows()
     local rows = {}
     local mine = REAGENTS[MY_CLASS] ~= nil
-    rows[1] = { label = EllesmereUI.L("Low Reagent Warning"), icon = C_Item.GetItemIconByID(17020) or 134400, on = WarnOn(), key = "reagent:warn", dim = not mine, line = true,
+    rows[1] = { label = EllesmereUI.L("Low Reagent Warning"), icon = C_Item.GetItemIconByID(17020) or 134400, on = WarnOn(), key = "reagent:warn", dim = not mine,
         tip = EllesmereUI.L("Shows a header icon with your lowest class reagent. It turns red when one runs low."),
         toggle = function()
             local p = BP()
             p.bagReagentWarn = not p.bagReagentWarn or nil
             Sync()
         end }
-    local S = ns.Shards
-    if S then
-        rows[2] = { label = EllesmereUI.L("Delete Extra Shards"), icon = C_Item.GetItemIconByID(6265) or 134075, on = S.On(),
-            key = "shards", dim = not S.Usable, toggle = S.Toggle,
-            tip = EllesmereUI.L("Warlocks: a header icon deletes soul shards over the amount you keep, one per click.") }
-    end
     return rows
 end
 
