@@ -12,9 +12,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --     own click opens that page).
 --   * EllesmereUI.ProfessionTabs: other addons' tabs among ours (public API,
 --     PLUGINS_API.md, API version 11).
---   * Recipe rows: icon, name in the crafted item's quality color, a
---     difficulty dot and the chance of a skill point. Category headers in the
---     house look.
+--   * Recipe rows: icon, name in the crafted item's quality color and the
+--     chance of a skill point in the recipe's difficulty color. Category
+--     headers in the house look. The options' Recipe Rows switch the icon and
+--     the chance, each shown unless false (EllesmereUIDB.professionRowIcons /
+--     professionRowChance), applied at once; the Unlearned list's icon
+--     follows the same switch.
 --   * Two lists beside the window, switched from text toggles in the title row:
 --     where a price addon is loaded, "Most profitable", the ten best crafts
 --     in the list; and on WoW Forever, whose own list never shows them,
@@ -126,6 +129,10 @@ local DIFF = {
     [2] = { 0.25, 0.75, 0.25 },
     [3] = { 0.50, 0.50, 0.50 },
 }
+
+-- Recipe Rows: the icon and the skill-up chance, each shown unless switched off.
+local function RowIcons() return EllesmereUIDB.professionRowIcons ~= false end
+local function RowChance() return EllesmereUIDB.professionRowChance ~= false end
 
 -- House font (theme face, outline and shadow), at a size.
 local function Font(fs, size, r, g, b)
@@ -651,7 +658,7 @@ local function LayoutTabs(f, reserve, forever)
 end
 
 -------------------------------------------------------------------------------
---  Recipe rows: icon, quality-colored name, difficulty dot, skill-up chance
+--  Recipe rows: icon, quality-colored name, skill-up chance
 -------------------------------------------------------------------------------
 local recipeList, listBox   -- Blizzard's recipe list and its scroll box, set at install
 local repaintSoon
@@ -729,63 +736,61 @@ local function PaintLabel(btn)
     btn.Label:SetVertexColor(c.r, c.g, c.b)
 end
 
-local RIGHT_W = 50     -- dot and chance at the row's right end
-local RIGHT_DOT = 16   -- the dot alone
--- Whether the list on show has a skill-up chance on any recipe. Where it has
--- none (a capped profession, a linked one) the rows keep no empty
--- column for it: the dot sits at the row's end.
-local pctColumn = true
-
-local function ListHasChance(list)
-    if not (list and list.ForEach) then return true end
-    local found = false
-    list:ForEach(function(node)
-        if found then return end
-        local data = node.GetData and node:GetData()
-        local info = data and data.recipeInfo
-        -- The cheap tests first: the highest-rank lookup allocates.
-        if info and info.learned and info.canSkillUp
-            and Chance(Professions.GetHighestLearnedRecipe(info) or info) then
-            found = true
-        end
-    end, false)
-    return found
-end
+-- The chance sits PCT_INSET in from the row's right end, PCT_GAP clear of the
+-- name. Blizzard's own sum for the name (FitRowLabel) already leaves BLIZZ_END
+-- free at the row's end (its skill-up art at -9 and 26 wide, the name 4 after
+-- it, its padding 10), so a row keeps only what its shown text needs past
+-- that, and a row with no chance keeps nothing.
+local PCT_INSET, PCT_GAP, BLIZZ_END = 4, 6, 15
 
 -- Blizzard sizes the name to the row, less its lock icon. The same room here,
 -- less what the row holds besides: the icon, the craftable count after the
 -- name (Blizzard leaves it out of its own sum, so a count ran on over the
--- dot) and the dot and chance at the row's end.
+-- chance) and the chance at the row's end.
 local function FitRowLabel(btn)
+    local d = GetFD(btn)
     local lock = btn.LockedIcon:IsShown() and btn.LockedIcon:GetWidth() or 0
     local count = btn.Count
     local counted = (count and count:IsShown()) and count:GetStringWidth() or 0
-    local room = btn:GetWidth() - (lock + 10 + btn.SkillUps:GetWidth() + ROW_ICON + 6 + counted + (GetFD(btn).ends or 0))
+    local icon = d.iconOn and (ROW_ICON + 6) or 0
+    local room = btn:GetWidth() - (lock + 10 + btn.SkillUps:GetWidth() + icon + counted + (d.ends or 0))
     btn.Label:SetWidth(btn:GetWidth())
     btn.Label:SetWidth(max(1, min(room, btn.Label:GetStringWidth())))
+end
+
+-- The name after the icon, or where Blizzard puts it while the icon is off.
+-- The anchors change only when the choice does.
+local function SetRowIcon(btn, d, on)
+    if d.iconOn == on then return end
+    d.iconOn = on
+    d.icon:SetShown(on)
+    btn.Label:ClearAllPoints()
+    if on then
+        btn.Label:SetPoint("LEFT", d.icon, "RIGHT", 4, 0)
+    else
+        local p = d.labelPt
+        btn.Label:SetPoint(p[1], p[2], p[3], p[4], p[5])
+    end
 end
 
 local function DecorateRow(btn, recipeInfo)
     if not (btn and btn.Label and btn.SkillUps) or btn:IsForbidden() then return end
     local d = GetFD(btn)
     if not d.icon then
+        -- Blizzard's own place for the name, read before anything moves it.
+        local p, rel, rp, x, y = btn.Label:GetPoint(1)
+        d.labelPt = { p or "LEFT", rel or btn.SkillUps, rp or "RIGHT", x or 0, y or 0 }
         local ic = btn:CreateTexture(nil, "OVERLAY")
         ic:SetSize(ROW_ICON, ROW_ICON)
         ic:SetPoint("LEFT", btn.SkillUps, "RIGHT", 2, 0)
         WSkin.SetIconCrop(ic, 0.08)
         d.icon = ic
-        btn.Label:ClearAllPoints()
-        btn.Label:SetPoint("LEFT", ic, "RIGHT", 4, 0)
         local pct = btn:CreateFontString(nil, "OVERLAY")
         Font(pct, 10, MUTED[1], MUTED[2], MUTED[3])
-        pct:SetPoint("RIGHT", btn, "RIGHT", -4, 0)
+        pct:SetPoint("RIGHT", btn, "RIGHT", -PCT_INSET, 0)
         pct:SetWidth(34)
         pct:SetJustifyH("RIGHT")
         d.pct = pct
-        local dot = btn:CreateTexture(nil, "OVERLAY")
-        dot:SetSize(6, 6)
-        dot:SetPoint("RIGHT", pct, "LEFT", -4, 0)
-        d.dot, d.dotAtEnd = dot, false
         -- Blizzard writes the count again as the bags change: the name makes room again.
         if btn.SetCraftableCount then hooksecurefunc(btn, "SetCraftableCount", FitRowLabel) end
         -- Blizzard repaints the label on Init, hover and leave: keep the quality color.
@@ -796,30 +801,23 @@ local function DecorateRow(btn, recipeInfo)
         end)
     end
     local shown = Professions.GetHighestLearnedRecipe(recipeInfo) or recipeInfo
-    d.icon:SetTexture(shown.icon or recipeInfo.icon)
+    SetRowIcon(btn, d, RowIcons())
+    if d.iconOn then d.icon:SetTexture(shown.icon or recipeInfo.icon) end
 
-    -- A recipe Blizzard locks has its lock icon at the row's end: no dot or chance there.
+    -- A recipe Blizzard locks has its lock icon at the row's end: no chance
+    -- there; none either while Recipe Rows leaves it off. The chance takes the
+    -- recipe's difficulty color.
     local locked = btn.LockedIcon:IsShown()
-    local c = (not locked) and shown.learned and DIFF[shown.relativeDifficulty]
-    if c then
-        d.dot:SetColorTexture(c[1], c[2], c[3], 1)
-        d.dot:Show()
+    local pct = (not locked) and RowChance() and Chance(shown)
+    if pct then
+        local c = (shown.learned and DIFF[shown.relativeDifficulty]) or MUTED
+        d.pct:SetTextColor(c[1], c[2], c[3])
+        d.pct:SetText(pct .. "%")
+        d.ends = max(0, ceil(d.pct:GetStringWidth() or 0) + PCT_INSET + PCT_GAP - BLIZZ_END)
     else
-        d.dot:Hide()
+        d.pct:SetText("")
+        d.ends = 0
     end
-    local pct = (not locked) and pctColumn and Chance(shown)
-    d.pct:SetText(pct and (pct .. "%") or "")
-    -- The dot left of the chance column, or at the row's end in a list without one.
-    if d.dotAtEnd == pctColumn then
-        d.dotAtEnd = not pctColumn
-        d.dot:ClearAllPoints()
-        if pctColumn then
-            d.dot:SetPoint("RIGHT", d.pct, "LEFT", -4, 0)
-        else
-            d.dot:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
-        end
-    end
-    d.ends = locked and 0 or (pctColumn and RIGHT_W or RIGHT_DOT)
     FitRowLabel(btn)
 
     local q = shown.learned and RecipeQuality(shown.recipeID)
@@ -917,14 +915,13 @@ repaintSoon = WSkin.Debounce(function()
     RepaintUnlearned()
 end)
 
--- Each rebuilt list: with a chance column or without.
+-- Each rebuilt list: the skill is read again for its rows.
 local lastList
 local function OnListReassigned()
     local list = listBox:GetDataProvider()
     if list == lastList then return end
     lastList = list
     skillNow = nil
-    pctColumn = ListHasChance(list)
 end
 
 -------------------------------------------------------------------------------
@@ -1593,19 +1590,11 @@ end
 --      lowest first, by the skill a recipe turns yellow at (the skill it is
 --      learned at is not in the game's data); "name"; or "category", under
 --      the game's categories in the game's own order.
---    * The dot is the color the recipe would have at the character's skill.
---      The tooltip is the recipe's own, with its skill-up levels. A modified
+--    * The tooltip is the recipe's own, with its skill-up levels. A modified
 --      click links the recipe, as in Blizzard's list.
 -------------------------------------------------------------------------------
 local refillUnlearnedSoon   -- set below
 local unlearnedDirty = true   -- the learned set or an item's data changed since the last fill
-
--- The difficulty a recipe would have at a skill, as a key of DIFF.
-local function WouldBe(yellow, grey, skill)
-    if skill < yellow then return 0 end
-    if skill >= grey then return 3 end
-    return skill < floor((yellow + grey) / 2) and 1 or 2
-end
 
 -- Whether a recipe makes an item the game has no data for. The data names
 -- the candidates as of its build; the game has the last word, asked once for
@@ -1686,7 +1675,6 @@ local function UnlearnedRecipes()
     local prof = Professions.GetProfessionInfo()
     local line = prof and prof.professionID
     if line == 0 then line = nil end
-    local skill = CurrentSkill()
     local mode = SortMode()
     local seen, cats = {}, {}
     for _, id in ipairs(ids) do
@@ -1698,14 +1686,11 @@ local function UnlearnedRecipes()
             if not info.learned and info.name
                 and (not line or C_TradeSkillUI.IsRecipeInSkillLine(recipeID, line))
                 and not ItemMissing(info) then
-                local e = { info = info, diff = info.relativeDifficulty }
+                local e = { info = info }
                 -- Its levels, where the data has them (grey may equal yellow:
                 -- a recipe that turns grey straight from orange).
                 local yellow, grey = SkillUps(info.skillLineAbilityID)
-                if grey then
-                    e.yellow, e.grey = yellow, grey
-                    if skill then e.diff = WouldBe(yellow, grey, skill) end
-                end
+                if grey then e.yellow, e.grey = yellow, grey end
                 if mode == "category" and info.categoryID then e.cat = Category(info.categoryID, cats) or nil end
                 out[#out + 1] = e
             end
@@ -1778,13 +1763,8 @@ local function InitUnlearnedRow(row, e)
         d.icon:SetSize(ROW_ICON, ROW_ICON)
         d.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
         WSkin.SetIconCrop(d.icon, 0.08)
-        d.dot = row:CreateTexture(nil, "OVERLAY")
-        d.dot:SetSize(6, 6)
-        d.dot:SetPoint("RIGHT", row, "RIGHT", -6, 0)
         d.name = row:CreateFontString(nil, "OVERLAY")
         Font(d.name, 11)
-        d.name:SetPoint("LEFT", d.icon, "RIGHT", 5, 0)
-        d.name:SetPoint("RIGHT", d.dot, "LEFT", -6, 0)
         d.name:SetJustifyH("LEFT")
         d.name:SetWordWrap(false)
         row:SetScript("OnEnter", UnlearnedEnter)
@@ -1793,15 +1773,26 @@ local function InitUnlearnedRow(row, e)
     end
     d.entry = e
     local info = e.info
-    d.icon:SetTexture(info.icon)
+    -- Recipe Rows: the name takes the icon's room while it is off (anchored
+    -- again only when the switch changed).
+    local iconOn = RowIcons()
+    if d.iconOn ~= iconOn then
+        d.iconOn = iconOn
+        d.icon:SetShown(iconOn)
+        d.name:ClearAllPoints()
+        if iconOn then
+            d.name:SetPoint("LEFT", d.icon, "RIGHT", 5, 0)
+        else
+            d.name:SetPoint("LEFT", row, "LEFT", 4, 0)
+        end
+        d.name:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+    end
+    if iconOn then d.icon:SetTexture(info.icon) end
     d.name:SetText(info.name)
     local r, g, b = 1, 1, 1
     local q = RecipeQuality(info.recipeID)
     if q and q > 1 then r, g, b = C_Item.GetItemQualityColor(q) end
     d.name:SetTextColor(r, g, b)
-    local c = DIFF[e.diff]
-    if c then d.dot:SetColorTexture(c[1], c[2], c[3], 1) end
-    d.dot:SetShown(c ~= nil)
     -- A row that changes under the mouse changes its tooltip with it.
     if GameTooltip:IsOwned(row) then UnlearnedEnter(row) end
 end
@@ -1890,14 +1881,14 @@ local function FillUnlearnedList()
     -- for the update that follows, as Blizzard's does.
     if C_TradeSkillUI.IsDataSourceChanging and C_TradeSkillUI.IsDataSourceChanging() then return end
     local d = GetFD(win)
-    -- The whole list is built again only for another profession, skill or
-    -- order, a recipe learned, or an item's data arriving.
+    -- The whole list is built again only for another profession or order, a
+    -- recipe learned, or an item's data arriving.
     local prof = Professions.GetProfessionInfo()
-    local line, mode, skill = prof and prof.professionID, SortMode(), CurrentSkill()
-    if not unlearnedDirty and line == d.line and mode == d.mode and skill == d.skill then return end
+    local line, mode = prof and prof.professionID, SortMode()
+    if not unlearnedDirty and line == d.line and mode == d.mode then return end
     unlearnedDirty = false
     local same = line == d.line and mode == d.mode
-    d.line, d.mode, d.skill = line, mode, skill
+    d.line, d.mode = line, mode
     local rows, n = UnlearnedRecipes()
     d.title:SetText(n > 0 and EllesmereUI.Lf("Unlearned (%d)", n) or EllesmereUI.L("Unlearned"))
     d.empty:SetShown(n == 0)
@@ -2046,7 +2037,6 @@ local function Setup()
             and ScrollBoxListMixin.Event.OnDataProviderReassigned
         if reassigned and listBox.RegisterCallback and listBox.GetDataProvider then
             lastList = listBox:GetDataProvider()
-            pctColumn = ListHasChance(lastList)
             listBox:RegisterCallback(reassigned, OnListReassigned, events)
         end
         -- Rows on show before this installed.
@@ -2070,6 +2060,8 @@ local function Setup()
     EllesmereUI._refreshProfessionUnlearned = function()
         if unlearnedOpen then refillUnlearnedSoon() end
     end
+    -- The options page's Recipe Rows: the rows on show take the new choice at once.
+    EllesmereUI._refreshProfessionRows = repaintSoon
 
     if f:IsShown() then Opened() end
 end
