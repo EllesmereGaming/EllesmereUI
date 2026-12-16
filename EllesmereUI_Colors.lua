@@ -58,6 +58,7 @@ EllesmereUI.DEFAULT_CLASS_RESOURCE_COLORS = {
     TipOfTheSpear   = { r = 0.6667, g = 0.8275, b = 0.4471 },
     WhirlwindStacks = { r = 0.7765, g = 0.6078, b = 0.4275 },
     SweepingStrikes = { r = 0.8510, g = 0.4157, b = 0.3373 },
+    BuffStacks      = { r = 0.30,   g = 0.80,   b = 0.65   }, -- WoW Forever Buff Stack Bar
 }
 
 -- Get a class-resource color (custom override or default), keyed by resource.

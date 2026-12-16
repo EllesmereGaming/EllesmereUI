@@ -2352,7 +2352,8 @@ local function UpdateSecondaryResource()
             if sp.enhanceFiveBar and maxC > 5 then maxC = 5 end
         elseif powerType == "TIP_OF_THE_SPEAR" and EllesmereUI and EllesmereUI.GetTipOfTheSpear then
             cur, maxC = EllesmereUI.GetTipOfTheSpear()
-        elseif powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES" then
+        elseif powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES"
+               or powerType == "BUFF_STACKS" then
             -- Engine slot owns the display (EllesmereUI_WarriorCharges): the
             -- true count fills the overlay bar C-side. Fall through the shared
             -- color chain below so the fill inherits the exact resolved color;
@@ -2422,7 +2423,8 @@ local function UpdateSecondaryResource()
         -- subtree. Engine-owned passes then park the legacy pips and legacy
         -- count text (the engine slot carries its own) and stop before any
         -- value read.
-        if ns.WC_Recolor and (powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES") then
+        if ns.WC_Recolor and (powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES"
+                              or powerType == "BUFF_STACKS") then
             ns.WC_Recolor(powerType, r, g, b, a)
             -- Threshold/band settings ride along raw (already resolved above
             -- at this pass's existing cost); the engine module change-gates

@@ -1579,12 +1579,27 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
             rows = debuffCogRows,
         })
     end
-    -- Directions cog on Debuff Icon Size (X/Y offsets, spacing)
+    -- Directions cog on Debuff Icon Size (X/Y offsets, spacing; target/focus:
+    -- Larger Own Debuffs)
     do
         local rightRgn = sharedAddRow3._rightRegion
+        local debuffPosRows = ns.UFO_AuraPositionRows("debuff", SValSupported, SSetSupported)
+        local unitKey = optState.selectedUnit
+        if unitKey == "target" or unitKey == "focus" then
+            local function OwnSizeDefault() return SValSupported("debuffSize", 22) + 8 end
+            debuffPosRows[#debuffPosRows + 1] = { type="toggle", label="Larger Own Debuffs",
+                tooltip="Shows debuffs cast by you larger than debuffs from others, ahead of them.",
+                get=function() return SValSupported("debuffOwnLarger", false) == true end,
+                set=function(v) SSetSupported("debuffOwnLarger", v or nil) end }
+            debuffPosRows[#debuffPosRows + 1] = { type="slider", label="Own Debuff Size", min=10, max=70, step=1,
+                disabled=function() return SValSupported("debuffOwnLarger", false) ~= true end,
+                disabledTooltip="Larger Own Debuffs",
+                get=function() return SValSupported("debuffOwnSize", OwnSizeDefault()) end,
+                set=function(v) SSetSupported("debuffOwnSize", v) end }
+        end
         EllesmereUI.BuildInlineCog(rightRgn, { disabled = DebuffDisabled, disabledTooltip = "Debuff Display",
             title = "Debuff Position",
-            rows = ns.UFO_AuraPositionRows("debuff", SValSupported, SSetSupported),
+            rows = debuffPosRows,
         })
     end
 
