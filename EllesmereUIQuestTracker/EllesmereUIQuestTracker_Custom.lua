@@ -305,6 +305,12 @@ local function AcquireLine(kind, id, text, x, y, width, key)
         l.dashW = nil  -- a timer bar's indent, measured in this font
         l.signW = nil  -- a zone header's sign box, measured in this font
     end
+    -- A retail pop-up row lets clicks through to Blizzard's block (Sections).
+    if l.noClick then
+        l.noClick = nil
+        l:SetMouseClickEnabled(true)
+        if l.popBand then l.popBand:Hide(); l.popIcon:Hide() end
+    end
     -- A zone header's sign after its name; the name wraps short of it.
     local nameW = width
     if kind == "zone" then
@@ -540,6 +546,8 @@ local function ScrollTo(v)
     HideOverlay()
     UpdateThumb()
     SyncItems()
+    -- Retail's pop-up rows: Blizzard's block over each is checked again (_Kept.lua).
+    if EQT.popupsListed then EQT.KeptDirty() end
 end
 
 -------------------------------------------------------------------------------
@@ -767,6 +775,27 @@ local function FocusButton(line)
     return b
 end
 
+-- A typed quest's art (EDGE.Type) on tex, for an icon of this size.
+function ART.Type(tex, typeAtlas, typeScale, typeBox, size)
+    local d = (size - 2) * typeScale
+    local info = typeBox and C_Texture.GetAtlasInfo(typeAtlas)
+    local file = info and (info.file or info.filename)
+    if file and info.width > 0 and info.height > 0 then
+        -- The box is cut from the atlas's file with the file's own coords:
+        -- coords set after SetAtlas count inside the atlas's square, so
+        -- the crop never goes through SetAtlas.
+        local l, t = info.leftTexCoord, info.topTexCoord
+        local u, v = (info.rightTexCoord - l) / info.width, (info.bottomTexCoord - t) / info.height
+        tex:SetTexture(file, nil, nil, "TRILINEAR")
+        tex:SetTexCoord(l + u * typeBox[1], l + u * typeBox[3], t + v * typeBox[2], t + v * typeBox[4])
+        tex:SetSize(d * (typeBox[3] - typeBox[1]) / info.width, d * (typeBox[4] - typeBox[2]) / info.height)
+    else
+        tex:SetTexCoord(0, 1, 0, 1)
+        tex:SetAtlas(typeAtlas, false, "TRILINEAR", true)
+        tex:SetSize(d, d)
+    end
+end
+
 -- typeAtlas: a typed quest's art (EDGE.Type), drawn in place of the style's;
 -- typeBox: the part of it to draw (EDGE.ART's fourth entry), nil = all of it.
 local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeScale, typeBox)
@@ -812,22 +841,7 @@ local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeSca
         -- Type art has no focused look (owner 2026-12-16: no focus glow on it);
         -- the inner glow is the hover's alone.
         if typeAtlas then
-            local d = (size - 2) * typeScale
-            local info = typeBox and C_Texture.GetAtlasInfo(typeAtlas)
-            local file = info and (info.file or info.filename)
-            if file and info.width > 0 and info.height > 0 then
-                -- The box is cut from the atlas's file with the file's own coords:
-                -- coords set after SetAtlas count inside the atlas's square, so
-                -- the crop never goes through SetAtlas.
-                local l, t = info.leftTexCoord, info.topTexCoord
-                local u, v = (info.rightTexCoord - l) / info.width, (info.bottomTexCoord - t) / info.height
-                b.ring:SetTexture(file, nil, nil, "TRILINEAR")
-                b.ring:SetTexCoord(l + u * typeBox[1], l + u * typeBox[3], t + v * typeBox[2], t + v * typeBox[4])
-                b.ring:SetSize(d * (typeBox[3] - typeBox[1]) / info.width, d * (typeBox[4] - typeBox[2]) / info.height)
-            else
-                b.ring:SetAtlas(typeAtlas, false, "TRILINEAR", true)
-                b.ring:SetSize(d, d)
-            end
+            ART.Type(b.ring, typeAtlas, typeScale, typeBox, size)
         elseif map then
             ART.Map(b, complete, focused, size)
         elseif complete then
@@ -3155,6 +3169,20 @@ EQT.CustomRows = {
     Span = function(first, x, width, y)
         SpanRows(first, x, width, y)
         return y + (Cfg("customQuestSpacing") or 4)
+    end,
+    -- A typed quest's art (EDGE.Type) on tex at a focus button's size; false for none.
+    TypeIcon = function(tex, questID, complete, size)
+        local atlas, scale, box = EDGE.Type(questID, complete)
+        if not atlas then return false end
+        ART.Type(tex, atlas, scale, box, size)
+        return true
+    end,
+    -- Whether a title row's whole click area (Span) shows inside the list's view.
+    InView = function(l)
+        if not (l.spanH and l:IsVisible()) then return false end
+        local top, st, sb = l:GetTop(), scroll:GetTop(), scroll:GetBottom()
+        if not (top and st and sb) then return false end
+        return top <= st + 0.5 and top - l.spanH >= sb - 0.5
     end,
 }
 
