@@ -2719,9 +2719,9 @@ function ns.CustomizeButton(header)
     return button
 end
 
--- every footer layout: the open panel follows its counts
+-- every footer layout: the open panel follows its counts (its OnShow catches up)
 function ns.SyncVisibilityButton()
-    if panel and panel:IsShown() then Paint() end
+    if panel and panel:IsVisible() then Paint() end
 end
 
 -- coins hidden in a saved profile stay hidden from the first paint

@@ -39,14 +39,16 @@ end
 
 -------------------------------------------------------------------------------
 --  pet food: C_PetInfo.CanPetEatItem, cached per item until the pet changes
+--  or the bags close
 -------------------------------------------------------------------------------
+local listening = false  -- the bags are open and the events are in
 local eats = {}
 local function PetEats(id)
     if not UnitExists("pet") then return false end
     local v = eats[id]
     if v == nil then
         v = C_PetInfo.CanPetEatItem(id) and true or false
-        eats[id] = v
+        if listening then eats[id] = v end
     end
     return v
 end
@@ -122,7 +124,9 @@ end
 
 local old = {}  -- itemID -> true for the current scan
 local stacks = {}
+local scanAt
 local function ScanConjured()
+    scanAt = GetTime()
     wipe(old)
     wipe(stacks)
     local best, found = {}, {}
@@ -142,6 +146,11 @@ local function ScanConjured()
             stacks[#stacks + 1] = f
         end
     end
+    return #stacks
+end
+-- one scan a frame, however many ask
+local function ConjuredCount()
+    if scanAt ~= GetTime() then ScanConjured() end
     return #stacks
 end
 
@@ -197,6 +206,7 @@ local function Paint(btn, data)
             end
         end
     end
+    if Active("conj") and not listening then ConjuredCount() end
     if Active("conj") and old[id] then return Mark(btn, "Interface\\Buttons\\UI-GroupLoot-Pass-Up") end
     Mark(btn)
 end
@@ -206,14 +216,14 @@ end
 -------------------------------------------------------------------------------
 local btn
 local function PaintIcon()
-    if not (btn and btn:IsShown()) then return end
-    local n = ScanConjured()
+    if not (btn and btn:IsVisible()) then return end
+    local n = ConjuredCount()
     btn.count:SetText(n > 0 and n or "")
     btn.icon:SetDesaturated(n == 0)
 end
 
 local function Tip(self)
-    local n = ScanConjured()
+    local n = ConjuredCount()
     local text = EllesmereUI.L("Old Conjured Items") .. "|cffb3b3b3"
     if n > 0 then
         for _, s in ipairs(stacks) do
@@ -270,7 +280,8 @@ local function Build()
 end
 
 -------------------------------------------------------------------------------
---  events and the painter, only while something is on
+--  the painter only while something is on, its events only while the bags are
+--  open too
 -------------------------------------------------------------------------------
 local events = CreateFrame("Frame")
 events:SetScript("OnEvent", function(_, event, unit)
@@ -287,28 +298,31 @@ events:SetScript("OnEvent", function(_, event, unit)
     end
 end)
 
-local hooked
-local function Sync()
-    local pet, lock, conj = Active("pet"), Active("lock"), Active("conj")
+local function Listen(open)
+    local pet, lock, conj = open and Active("pet"), open and Active("lock"), open and Active("conj")
+    -- a closed bag's pet changes go unheard
+    if not open then wipe(eats) end
+    listening = open
     if pet then events:RegisterEvent("UNIT_PET") else events:UnregisterEvent("UNIT_PET") end
     if lock then events:RegisterEvent("SKILL_LINES_CHANGED") else events:UnregisterEvent("SKILL_LINES_CHANGED") end
     if conj then events:RegisterEvent("BAG_UPDATE_DELAYED") else events:UnregisterEvent("BAG_UPDATE_DELAYED") end
-    -- the conjured marks read the last scan: one before the bags paint, and on
-    -- every open (the hook goes in on the first enable)
-    if conj then
-        ScanConjured()
+    if conj then ConjuredCount() end
+end
+
+local hooked
+local function Sync()
+    if Active("pet") or Active("lock") or Active("conj") then
         if not hooked then
             hooked = true
-            EUI_Bags:HookScript("OnShow", function() if Active("conj") then ScanConjured() end end)
+            EUI_Bags:HookScript("OnShow", function() Listen(true) end)
+            EUI_Bags:HookScript("OnHide", function() Listen(false) end)
         end
-    end
-    if pet or lock or conj then
         EUI_Bags.RegisterItemOverlayIcon("EUI_ClassTools", Paint)
     else
         EUI_Bags.UnregisterItemOverlayIcon("EUI_ClassTools")
     end
+    Listen(EUI_Bags:IsVisible())
 end
-
 
 -- the header's icon, left of prev (SyncHeaderIcons); nil while off
 function ns.SyncConjuredIcon(prev)

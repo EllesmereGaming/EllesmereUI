@@ -85,9 +85,9 @@ end
 
 local function Finish()
     queue = nil
-    events:UnregisterEvent("BAG_UPDATE_DELAYED")
     events:UnregisterEvent("UI_ERROR_MESSAGE")
     events:UnregisterEvent("MERCHANT_CLOSED")
+    Reagents.SyncEvents()
     -- what actually arrived, not what was asked for
     for _, q in ipairs(started or {}) do
         local got = q.id and (C_Item.GetItemCount(q.id) - q.base) or 0
@@ -164,7 +164,7 @@ local function Lowest()
 end
 
 local function PaintIcon()
-    if not (btn and btn:IsShown()) then return end
+    if not (btn and btn:IsVisible()) then return end
     local key, low = Lowest()
     if not key then return end
     btn.icon:SetTexture(Icon(key))
@@ -218,7 +218,8 @@ local function Build()
         self._tip = nil
         EUI.HideWidgetTooltip()
     end)
-    b:SetScript("OnShow", PaintIcon)
+    b:SetScript("OnShow", function() Reagents.SyncEvents(); PaintIcon() end)
+    b:SetScript("OnHide", function() Reagents.SyncEvents() end)
     btn = b
 end
 
@@ -236,26 +237,26 @@ end)
 
 local function IconShown() return WarnOn() and (Lowest()) ~= nil end
 
+-- the bag updates only while the icon is on screen or a restock runs
 function Reagents.SyncEvents()
     if RestockOn(MY_CLASS) then events:RegisterEvent("MERCHANT_SHOW") else events:UnregisterEvent("MERCHANT_SHOW") end
-    if IconShown() or queue then
+    if queue or (btn and btn:IsVisible()) then
         events:RegisterEvent("BAG_UPDATE_DELAYED")
     else
         events:UnregisterEvent("BAG_UPDATE_DELAYED")
     end
 end
 
--- the header's icon, left of prev (SyncHeaderIcons); nil while off or with
--- nothing to watch
--- run by SyncHeaderIcons, at login (header build) and on every change
+-- the header's icon, left of prev (SyncHeaderIcons, at login and on every
+-- change); nil while off or with nothing to watch
 function ns.SyncReagentIcon(prev)
     local on = IconShown()
-    Reagents.SyncEvents()
     if on and not btn then Build() end
+    if btn then btn:SetShown(on) end
+    Reagents.SyncEvents()
     if not btn then return nil end
     btn:ClearAllPoints()
     btn:SetPoint("RIGHT", prev, "LEFT", -6, 0)
-    btn:SetShown(on)
     if on then PaintIcon() end
     return on and btn or nil
 end

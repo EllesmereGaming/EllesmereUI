@@ -464,7 +464,6 @@ local function PaintCurrency(M, fs, icon, quantity, cID, live)
     return w
 end
 
--- live: a currency update (CURRENCY_DISPLAY_UPDATE), where a gain may count up
 -- the equipped bags by type: { key, label, icon, free, total }, normal bags
 -- first. key is the bag item's "class.subclass" ("1.0": normal, the backpack too)
 local GetInstant = C_Item.GetItemInfoInstant
@@ -501,6 +500,7 @@ function ns.FreeSlotTypes()
     return list
 end
 
+-- live: a currency update (CURRENCY_DISPLAY_UPDATE), where a gain may count up
 local function UpdateCurrencyDisplays(footerWidth, live)
     local pool = EUI_Bags._currencyPool
     if not pool or not EUI_Bags.Footer then return FOOTER_H end

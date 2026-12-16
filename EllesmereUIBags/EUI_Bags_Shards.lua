@@ -83,9 +83,10 @@ end
 -------------------------------------------------------------------------------
 --  header icon: the count, red while over the limit; a click deletes extras
 -------------------------------------------------------------------------------
-local btn, events
+local btn
+local events = CreateFrame("Frame")
 local function Paint()
-    if not (btn and btn:IsShown()) then return end
+    if not (btn and btn:IsVisible()) then return end
     local count, keep = Scan()
     btn.count:SetText(count)
     if keep and count > keep then
@@ -104,6 +105,15 @@ local function Tip(self)
     end
     self._tip = true
     EUI.ShowWidgetTooltip(self, text)
+end
+
+events:SetScript("OnEvent", function()
+    Paint()
+    if btn and btn._tip then Tip(btn) end
+end)
+-- bag updates only while the icon is on screen
+local function Listen()
+    if btn and btn:IsVisible() then events:RegisterEvent("BAG_UPDATE_DELAYED") else events:UnregisterAllEvents() end
 end
 
 local function Build()
@@ -143,22 +153,13 @@ local function Build()
         Shards.Trim()
         if self._tip then Tip(self) end
     end)
-    b:SetScript("OnShow", Paint)
+    b:SetScript("OnShow", function() Listen(); Paint() end)
+    b:SetScript("OnHide", Listen)
     btn = b
 end
 
 local hooked
-local function SyncEvents(on)
-    if on and not events then
-        events = CreateFrame("Frame")
-        events:SetScript("OnEvent", function()
-            Paint()
-            if btn and btn._tip then Tip(btn) end
-        end)
-    end
-    if events then
-        if on then events:RegisterEvent("BAG_UPDATE_DELAYED") else events:UnregisterAllEvents() end
-    end
+local function HookOpen(on)
     -- the bags opening is a click or key press, unless a vendor, mailbox,
     -- bank or trade window opened them
     if on and not hooked then
@@ -177,12 +178,13 @@ end
 -- the header's icon, left of prev (SyncHeaderIcons); nil while off
 function ns.SyncShardIcon(prev)
     local on = Active()
-    SyncEvents(on)
+    HookOpen(on)
     if on and not btn then Build() end
     if not btn then return nil end
     btn:ClearAllPoints()
     btn:SetPoint("RIGHT", prev, "LEFT", -6, 0)
     btn:SetShown(on)
+    Listen()
     if on then Paint() end
     return on and btn or nil
 end
