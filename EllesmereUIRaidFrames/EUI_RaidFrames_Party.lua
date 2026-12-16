@@ -344,6 +344,30 @@ ns._scaledProfile = setmetatable({}, { __index = function(_, key)
     return val
 end })
 
+-- Raid preview at another size (Preview Size): that size tier's frame size and,
+-- with Auto Resize Icons, its indicator scale, as the live frames take them.
+-- s: the settings the preview reads; ov: the size tier override.
+do
+    local src, w, h, scale
+    local proxy = setmetatable({}, { __index = function(_, key)
+        if key == "frameWidth" then return w end
+        if key == "frameHeight" then return h end
+        local val = src[key]
+        if INDICATOR_SCALE_KEYS[key] and type(val) == "number" and scale ~= 1 then
+            return val * scale
+        end
+        return val
+    end })
+    function ns.PvTierProxy(s, ov)
+        local baseW, baseH = s.frameWidth or 72, s.frameHeight or 46
+        src, w, h, scale = s, ov.width or baseW, ov.height or baseH, 1
+        if s.autoResizeIndicators then
+            scale = ns.RF_TierSizeScale(w, h, baseW, baseH)
+        end
+        return proxy
+    end
+end
+
 -- Extra Frames proxy: chains through ns._scaledProfile (so the raid tier
 -- indicator scale still applies) and multiplies the scale keys by the Extra
 -- Width/Height offset ratio on top. Selected wherever rendering picks a

@@ -832,8 +832,11 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
         C_Timer.After(2.1, RequestRefresh)
     end
 
-    -- Talent/spec changes affect group aura tracking and form availability.
-    if e == "PLAYER_TALENT_UPDATE" or e == "TRAIT_CONFIG_UPDATED"
+    -- WoW Forever: a talent change re-reads the class buff tree filter's leading tree (EABR.FvSyncTalentEvents).
+    -- Retail: talent/spec changes affect group aura tracking and form availability.
+    if EABR.FOREVER then
+        if EABR.FV_TALENT_EVENT_SET[e] then EABR._fvLeadTree = nil end
+    elseif e == "PLAYER_TALENT_UPDATE" or e == "TRAIT_CONFIG_UPDATED"
        or e == "PLAYER_SPECIALIZATION_CHANGED" then
         EABR.ReevaluateOwnOtherAuraTracking()
     end
@@ -972,6 +975,18 @@ if EABR.FOREVER then
             mainFrame:RegisterEvent("SPELLS_CHANGED")
         else
             mainFrame:UnregisterEvent("SPELLS_CHANGED")
+        end
+    end
+    -- The events a spec group switch, a respec or a talent point fires: each can move the leading tree.
+    EABR.FV_TALENT_EVENT_SET = { PLAYER_TALENT_UPDATE = true, ACTIVE_COMBAT_CONFIG_CHANGED = true,
+        CHARACTER_POINTS_CHANGED = true, TRAIT_CONFIG_UPDATED = true, TRAIT_TREE_CURRENCY_INFO_UPDATED = true,
+        TRAIT_CONFIG_LIST_UPDATED = true }
+    function EABR.FvSyncTalentEvents(want)
+        if want == (EABR._fvTalentEvents or false) then return end
+        EABR._fvTalentEvents = want
+        EABR._fvLeadTree = nil
+        for ev in pairs(EABR.FV_TALENT_EVENT_SET) do
+            if want then mainFrame:RegisterEvent(ev) else mainFrame:UnregisterEvent(ev) end
         end
     end
     function EABR.FvSyncWeaponEvents(want)

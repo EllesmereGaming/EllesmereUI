@@ -366,6 +366,10 @@ local function DecorateFrame(frame, barData)
             local bd = ffc and ffc.barKey and barDataByKey[ffc.barKey]
             if bd and not bd.showTooltip then
                 GameTooltip:Hide()
+            elseif ffc and ffc._cdStateShiftHidden then
+                -- Dropped from the layout: what sits here now is another icon
+                -- (the combat case, where the mouse state cannot change yet).
+                GameTooltip:Hide()
             end
         end)
     end
@@ -1526,7 +1530,7 @@ local function DecorateFrame(frame, barData)
                                 else
                                     -- nil = API has no data for this spell -> treat as
                                     -- not usable; a later event re-evaluates.
-                                    isUsable = C_Spell.IsSpellUsable and C_Spell.IsSpellUsable(self.sid)
+                                    isUsable = ns.CdmIsSpellUsable(self.sid)
                                 end
                                 shouldGlow = (not pOnCD) and (isUsable == true)
                             end

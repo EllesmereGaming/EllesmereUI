@@ -82,6 +82,11 @@ if EllesmereUI.IS_FOREVER == true then
     for i = #states.DRUID, 1, -1 do
         if states.DRUID[i].id == "moonkin" then table.remove(states.DRUID, i) end
     end
+    -- Shadowform has no bonus bar here, so it is matched by form (its only stance
+    -- bar slot) and pages only on a picked page: no default page is added.
+    states.PRIEST = {
+        { id = "shadowform", macro = "[form:1]", label = "Shadowform" },
+    }
 end
 
 -- Checkbox dropdown 2: Visibility Options (keys match DB fields). Every entry is

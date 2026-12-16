@@ -515,6 +515,7 @@ function NameplateFrame:UpdateHealthColor()
         self._naGlowOn = naGlow
         if naGlow then
             ns.EnsureNearAggroGlow(self)
+            ns.NP_FitGlow(self.naGlowFrame, ns.GetHealthBarHeight())
             self.naGlowFrame:Show()
         elseif self.naGlowFrame then
             self.naGlowFrame:Hide()

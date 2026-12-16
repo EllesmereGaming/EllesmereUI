@@ -2337,6 +2337,8 @@ do
         "merchantExpand", "merchantCols", "merchantRows",
         "merchantMarkOwned", "merchantHideKnown",
         "mailAltList", "mailAltListMax", "mailAltListMinLevel", "mailAltListSort",
+        -- Profession Crafting card
+        "professionTabs", "professionUnlearnedSort",
         -- Friends List card (WoW Forever: the friend tiles and auto-accept)
         "friendsListCard",
     })
@@ -2730,7 +2732,7 @@ local FULL_EXPORT_EXCLUDED = {
     lootSparklesWas       = true, -- the game's loot sparkle CVar before Quest Item Sparkles' hold
     -- Opened inline cogs: their notification dots stay for the importer
     cogSeen               = true,
-    -- The Quest Tracker's dev switch (/eqt dev) is this account's alone
+    -- A retired Quest Tracker development switch an account may still hold
     questTrackerDev       = true,
     -- Appearance opened once: the sidebar's NEW badge stays for the importer
     appearanceNewSeen     = true,

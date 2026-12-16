@@ -33,7 +33,8 @@ local function IsWheelKey(key)
 end
 
 -- Settings live in EllesmereUIDB.fishing; unset keys read these. key: the
--- mode's toggle key (nil: none); fishingKey: the cast key in the mode;
+-- mode's toggle key (nil: none); fishingKey: the cast key (in the mode while a
+-- toggle key is bound, everywhere while none is);
 -- held: [set] = { [cvar] = the value before }; pos: the Bobber Indicator's.
 local F = module.Feature("fishing", {
     reel = true, indicator = true, equip = true, combatWeapons = false,
@@ -83,11 +84,19 @@ local SOUND_OFF_CVARS = {
 local modeActive = false
 local paused = false  -- weapons on for a fight; the fishing key comes back after it
 local function LegacyKey() return F.Get("key") and not F.Get("fishingKey") and not F.Get("modeConfigured") end
-local function CastKey() return LegacyKey() and F.Get("key") or F.Get("fishingKey") end
-local function KeyOn() return LegacyKey() or (modeActive and not paused and F.Get("key") ~= nil and F.Get("fishingKey") ~= nil and F.Get("fishingKey") ~= F.Get("key")) end
-local function ReelOn() return KeyOn() and (not LegacyKey() or F.Get("reel")) end
-local function IndicatorOn() return (LegacyKey() and F.Get("reel") or (not LegacyKey() and F.Get("key") ~= nil and F.Get("fishingKey") ~= nil)) and F.Get("indicator") end
-local function AnyOn() return F.Get("key") ~= nil or F.Get("doubleClick") or F.Get("sound") end
+-- The one key that fishes everywhere, with Reel In and Equip Pole of its own:
+-- the key set before Fishing Mode, or the Fishing Keybind while no toggle key
+-- is bound (the mode is optional). nil while the mode owns the fishing key.
+local function SoloKey()
+    if LegacyKey() then return F.Get("key") end
+    if F.Get("key") == nil then return F.Get("fishingKey") end
+    return nil
+end
+local function CastKey() return SoloKey() or F.Get("fishingKey") end
+local function KeyOn() return SoloKey() ~= nil or (modeActive and not paused and F.Get("key") ~= nil and F.Get("fishingKey") ~= nil and F.Get("fishingKey") ~= F.Get("key")) end
+local function ReelOn() return KeyOn() and (SoloKey() == nil or F.Get("reel")) end
+local function IndicatorOn() return (SoloKey() and F.Get("reel") or (SoloKey() == nil and F.Get("key") ~= nil and F.Get("fishingKey") ~= nil)) and F.Get("indicator") end
+local function AnyOn() return F.Get("key") ~= nil or F.Get("fishingKey") ~= nil or F.Get("doubleClick") or F.Get("sound") end
 
 local ev = CreateFrame("Frame")
 local clickOwner = CreateFrame("Frame")  -- holds the double-click's binding
@@ -96,6 +105,14 @@ local BindCast, EndSession
 local gear = module.FishingGear
 local function GearState(create) return EllesmereUI.CharData("fishingGear", create) end
 local FishError = EllesmereUI.PrintError
+-- The game's own status line, in its info yellow.
+local function ModeNotice(on)
+    if not UIErrorsFrame then return end
+    local c = YELLOW_FONT_COLOR
+    local text = on and EllesmereUI.L("Fishing Mode on") or EllesmereUI.L("Fishing Mode off")
+    UIErrorsFrame:AddMessage(text, c.r, c.g, c.b, 1)
+end
+
 local function ReportRestore(report)
     if #report.missing > 0 then
         FishError(EllesmereUI.Lf("Not in your bags, not put back: %s", table.concat(report.missing, " ")))
@@ -302,7 +319,7 @@ local function UpdateCastButton(viaClick)
         EllesmereUI.CombatQueue.Defer("FishingButton", UpdateCastButton)
         return
     end
-    if LegacyKey() and not viaClick and not PoleInHand() then
+    if SoloKey() and not viaClick and not PoleInHand() then
         local pole = F.Get("equip") and PoleInBags()
         if pole then
             castButton:SetAttribute("type", "item")
@@ -518,6 +535,7 @@ local function BuildButton()
         if (onDown and down) or (not onDown and not down) then
             if not InCombatLockdown() then self:SetAttribute("type", nil) end
             modeActive = toggling
+            ModeNotice(modeActive)
             GearState(true).active = modeActive
             toggling = nil
             if not modeActive then EndSession() end
@@ -684,6 +702,7 @@ local function Apply()
         -- The toggle key was unbound mid-mode: nothing could end it any more.
         local state = GearState(true)
         modeActive, paused, state.active, state.paused = false, false, false, nil
+        ModeNotice(false)
         gear.Restore(state, IsFishingItem, ReportRestore)
     end
     EndSession()
@@ -721,6 +740,7 @@ EllesmereUI._Fishing = {
     Get = F.Get,
     Cfg = F.Cfg,
     Legacy = function() return LegacyKey() == true end,
+    Solo = function() return SoloKey() ~= nil end,
     IndicatorOn = IndicatorOn,
     GearState = GearState,
     Supplies = supplies,

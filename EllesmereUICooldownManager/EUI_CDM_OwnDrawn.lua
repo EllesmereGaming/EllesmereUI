@@ -1046,7 +1046,11 @@ local AURA_PROXY_LEVEL = 11
 -- The countdown's carrier over the swipe: under the glows, or over them with
 -- Duration Above Glows (the twin's own number then sits at +18).
 local AURA_TEXT_UNDER, AURA_TEXT_OVER = 1, 4
-local PLAYER_PART = { unit = "player", filters = { { "HELPFUL" } } }
+-- The player part includes the auras the game keeps off the buff frames
+-- (INCLUDE_NAME_PLATE_ONLY), as Blizzard's item scans the player: an entry can
+-- show such an aura of the player's while its visible buff sits on the pet
+-- (Dark Transformation, PTR 2026-12-14: the linked aura 1235391).
+local PLAYER_PART = { unit = "player", filters = { { "HELPFUL", "INCLUDE_NAME_PLATE_ONLY" } } }
 local TARGET_PART = { unit = "target", filters = { { "HARMFUL", "PLAYER" }, { "HELPFUL", "PLAYER" } } }
 
 local AK                       -- EllesmereUI.AuraKit, at the first build

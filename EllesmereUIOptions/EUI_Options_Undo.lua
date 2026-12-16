@@ -12,7 +12,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  which swatch of its group was lit (refreshAlpha 1) before and after, and
 --  undo clicks the one lit before, as a click on it by hand would.
 --  Undo for a new control (factory rows need nothing):
---    row whose setter writes more than its key  cfg.undoDeep = true (or fn -> root)
+--    row whose setter writes more than its key  cfg.undoDeep = true (or fn -> root); a setter
+--                                               that paints before the restore lands adds
+--                                               cfg.undoAfter (run after undo / redo restored)
 --    setter that writes, then a reload prompt   cfg.undoReload = true
 --    selector that only changes the view        frame._undoView = true
 --    hand-built write with no undo step         _NotifySettingWrite(frame, snap) after it (the barrier)
@@ -96,8 +98,10 @@ local function SessionActive()
     return so and so() or false
 end
 
+-- An options editor window with its own history (the Nameplate Element Editor) is open:
+-- the panel's Undo and Redo stand down until it closes.
 local function EditorActive()
-    return EllesmereUI._npPositionEditorActive == true
+    return EllesmereUI._optionsEditorOpen == true
 end
 
 local function Recording()
@@ -130,7 +134,7 @@ local pickOpenedAt   -- GetTime() of the last picker opening
 -- card: the _undoCard of the slot's frame chain (a Window Skins card's key),
 -- handed to the page's nav pre-hook by the undo jump.
 local function SlotOf(frame)
-    local label, section, inPanel, noUndo, deep, reload, shallowCog, bind, view, shallowColor, headerSlot, own, card
+    local label, section, inPanel, noUndo, deep, reload, shallowCog, bind, view, shallowColor, headerSlot, own, card, after
     local n, hops, viaCog = frame, 0, false
     while n and hops < 40 do
         if n._noUndo then noUndo = true end
@@ -150,6 +154,9 @@ local function SlotOf(frame)
             if own and own.noUndo then noUndo = true end
             if own then
                 deep, reload = own.undoDeep, own.undoReload
+                -- A deep row's repaint after the restore (its setter painted the
+                -- replay before the diff put the rest back).
+                after = not viaCog and type(own.undoAfter) == "function" and own.undoAfter or nil
                 shallowCog = viaCog and own.undoCogShallow and true or nil
                 shallowColor = own.undoColorShallow and true or nil
             end
@@ -176,7 +183,7 @@ local function SlotOf(frame)
         n = owner or (n.GetParent and n:GetParent()) or nil
         hops = hops + 1
     end
-    return label, section, inPanel, noUndo, deep, reload, shallowCog, bind, view, shallowColor, headerSlot, own, card
+    return label, section, inPanel, noUndo, deep, reload, shallowCog, bind, view, shallowColor, headerSlot, own, card, after
 end
 
 -- A step from a reused module popup still fits only while that popup was not
@@ -497,6 +504,7 @@ do
         previewHintDismissed = true, unlockTipSeen = true, sidebarUnlockTipSeen = true,
         rfEyeHintSeen = true, bmIconHintDismissed = true, cdmButtonTipSeen = true,
         bagCategoryTipSeen = true, inlineCogTipSeen = true, cogSeen = true, appearanceNewSeen = true,
+        npElementEditorTipSeen = true,
         sidebarCollapsed = true, searchPicks = true, patchDotPending = true,
         videoGuidesSeen = true, tutorialTipsSeen = true, profileOrder = true, specProfiles = true }
     local snap, snapGen, snapProfile, seen, watchFrame
@@ -727,7 +735,7 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallbac
         if not (diffOnly and cur.fresh) then return nil end
         host = cur
     end
-    local label, section, inPanel, noUndo, cfgDeep, reload, shallowCog, bind, view, shallowColor, headerSlot, own, card = SlotOf(frame)
+    local label, section, inPanel, noUndo, cfgDeep, reload, shallowCog, bind, view, shallowColor, headerSlot, own, card, rowAfter = SlotOf(frame)
     if noUndo or view or not inPanel then return nil end
     -- own: the slot records what its writes change itself (several modules
     -- at once, Appearance): own.new() -> rec, own.open(rec) before the write,
@@ -804,6 +812,8 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallbac
         end
         if deep then
             e.deep, e.root, e.diff = deep, root, {}
+            -- A diff step's own set already runs after the restore.
+            if not diffOnly then e.after = rowAfter end
             -- A module action's step (or an input commit asking for it)
             -- tells moved or replaced tables apart (CopyMapped); other diff
             -- steps keep comparing them by content. A picker opening's diff
@@ -1141,6 +1151,8 @@ end
 --- and global Undo step registration succeed or fail together.
 --- Returns: ok, status ("committed"|"noop"|"not_recording"|"write_error"|
 ---   "blocked"|"registration_failed"), stepOrErr
+--- opts: keep, validateSide(side, root) (false refuses that side's undo or redo),
+---   softRefresh (as _UndoDoBegin's).
 function EllesmereUI._UndoCommitTransaction(frame, label, tag, deep, after, writeFn, opts)
     if type(writeFn) ~= "function" then return false, "write_error", "missing writeFn" end
     local u = EllesmereUI._UndoDoBegin(frame, label, tag, deep, after, opts and opts.keep)
@@ -1151,8 +1163,6 @@ function EllesmereUI._UndoCommitTransaction(frame, label, tag, deep, after, writ
     if opts then
         u.validateSide = opts.validateSide
         u.softRefresh = opts.softRefresh
-        u.onApplyError = opts.onApplyError
-        u.rollbackOnError = opts.rollbackOnError
     end
     local root, snap, map = u.root, u.snap, u.map
     local prevLen = #list
@@ -1727,27 +1737,15 @@ local function Apply(e, side)
             if not Eq(e.root, target) then Settle(e.root, target, lit and e.fmt[lit]) end
         end
     elseif target then
-        if e.strictTx and not ok and e.rollbackOnError then
-            local opposite = side == "old" and "new" or "old"
-            WriteSide(e.diff, opposite)
-        else
-            SyncTo(e.root, target)
+        SyncTo(e.root, target)
+        if e.after then
+            local okA, errA = pcall(e.after)
+            if not okA then geterrorhandler()(errA) end
         end
     end
     applying = false
     EllesmereUI._settingsChanged = true
-    if not ok then
-        if e.strictTx then
-            EllesmereUI._npPendingRepaint = true
-            EllesmereUI._npLastRepaintError = err
-            if e.onApplyError then pcall(e.onApplyError, side, err, e.root) end
-        end
-        geterrorhandler()(err)
-        if e.strictTx and e.rollbackOnError then return false end
-    elseif e.strictTx then
-        EllesmereUI._npPendingRepaint = nil
-        EllesmereUI._npLastRepaintError = nil
-    end
+    if not ok then geterrorhandler()(err) end
     -- A deep step's setter may skip its own rebuild for a value it already
     -- holds: rebuild the page instead of only re-reading it.
     -- softRefresh: the step's own set redraws what it wrote (a module popup
@@ -1880,8 +1878,9 @@ function EllesmereUI.UndoLast()
         if e.strictTx and not (onPage and (viewOk or not e.get) and Current(e)) then
             BackToStart()
             UpdateButton()
+            -- The steps before it stay: the next click undoes them.
             ShowCard(EllesmereUI.Lf("%1$s was changed elsewhere since", RowName(e)),
-                EllesmereUI.L("Nothing left to undo"), false)
+                not list[1] and EllesmereUI.L("Nothing left to undo") or nil, false)
             return
         end
         if onPage and (viewOk or not e.get) and Current(e) then

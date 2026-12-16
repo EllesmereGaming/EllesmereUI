@@ -39,11 +39,7 @@ do
         -- profile, and _C() color lookups would read the old spec's stale data.
         SetProfile(ENP.db.profile)
         RefreshThreatCache()
-        if ns.RefreshAllSettings then
-            ns.RefreshAllSettings()
-        elseif ns.NP_ConfigureAuraProfile then
-            ns.NP_ConfigureAuraProfile()
-        end
+        if ns.RefreshAllSettings then ns.RefreshAllSettings() end
     end)
 
     _G._ENP_RefreshAllSettings = function() if ns.RefreshAllSettings then ns.RefreshAllSettings() end end

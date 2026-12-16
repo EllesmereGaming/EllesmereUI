@@ -3409,16 +3409,26 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
         sep:SetPoint("BOTTOMRIGHT", tile, "BOTTOMRIGHT", 0, 0)
         sep:SetColorTexture(1, 1, 1, 0.04)
 
+        -- WoW Forever: the Dispels key casts one cure (DispelPresetSpells), which
+        -- changes as the character learns a better one, so its tooltip names it.
+        local dispelTip = binding.type == "dispel" and EllesmereUI.IS_FOREVER
         tile:SetScript("OnClick", function() onSelect(side, idx) end)
         tile:SetScript("OnEnter", function(self)
             if not isSelected then tileBg:SetColorTexture(1, 1, 1, 0.04) end
             if untalented then
                 EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Not currently talented"), { width = 250 })
+            elseif dispelTip then
+                local sp = DispelPresetSpells(select(2, UnitClass("player")))[1]
+                local name = sp and (C_Spell.GetSpellName(sp.id) or sp.name)
+                if name then
+                    local tip = EllesmereUI.Lf("Casts %s only. Add your other cures as bindings of their own.", name)
+                    EllesmereUI.ShowWidgetTooltip(self, tip, { width = 250 })
+                end
             end
         end)
         tile:SetScript("OnLeave", function()
             if not isSelected then tileBg:SetColorTexture(1, 1, 1, 0) end
-            if untalented then EllesmereUI.HideWidgetTooltip() end
+            if untalented or dispelTip then EllesmereUI.HideWidgetTooltip() end
         end)
 
         return tile

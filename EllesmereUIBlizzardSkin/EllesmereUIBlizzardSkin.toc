@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: Clean and beautiful visual refreshes for Blizzard UI elements.
 ## Author: Ellesmere
-## Version: 10.1.3
+## Version: 10.1.6
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIBlizzardSkinDB, EllesmereUIDragonRidingDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -51,6 +51,10 @@ Frames\Unmigrated\EllesmereUIBlizzardSkin_KeyringForever.lua
 Frames\EUI_BlizzardSkin_ShardTransfer.lua
 # Both clients: the flight master maps (TaxiFrame, FlightMapFrame)
 Frames\EUI_BlizzardSkin_FlightMap.lua
+# Both clients: Profession Tabs (profession tabs, recipe rows, Most profitable and Unlearned lists, skill-up panel) and its per-client breakpoint data
+Frames\EUI_BlizzardSkin_ProfessionTabsDataForever.lua [AllowLoadGameType camelot]
+Frames\EUI_BlizzardSkin_ProfessionTabsDataRetail.lua [AllowLoadGameType standard]
+Frames\EUI_BlizzardSkin_ProfessionTabs.lua
 Core\EUI_BlizzardSkin_SkinAPI.lua
 
 # Options

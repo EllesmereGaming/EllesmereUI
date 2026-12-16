@@ -403,10 +403,15 @@ local function ReloadCustomBuffBarImpl(barId)
     end)
 end
 
-function ns.PAB_ReloadCustomBuffBar(barId)
+local function ReloadOneBuffNoVis(barId)
     ReloadCustomBuffBarImpl(barId)
     RegisterPABCustomUnlock()
     if PAB_MaybeRefreshPreview then PAB_MaybeRefreshPreview("buff", barId) end
+end
+
+function ns.PAB_ReloadCustomBuffBar(barId)
+    ReloadOneBuffNoVis(barId)
+    if ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
 end
 
 -- Public hook for the Options UI: (re)builds one custom debuff bar's engine state to
@@ -479,10 +484,15 @@ local function ReloadCustomDebuffBarImpl(barId)
     end
 end
 
-function ns.PAB_ReloadCustomDebuffBar(barId)
+local function ReloadOneDebuffNoVis(barId)
     ReloadCustomDebuffBarImpl(barId)
     RegisterPABCustomUnlock()
     if PAB_MaybeRefreshPreview then PAB_MaybeRefreshPreview("debuff", barId) end
+end
+
+function ns.PAB_ReloadCustomDebuffBar(barId)
+    ReloadOneDebuffNoVis(barId)
+    if ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
 end
 
 -- Rebuilds every persisted custom bar's engine state. Called once from CreateBars
@@ -497,14 +507,14 @@ local function ReloadAllCustomBarsImpl()
     if buffList then
         for i = 1, #buffList do
             presentBuff[buffList[i].id] = true
-            ns.PAB_ReloadCustomBuffBar(buffList[i].id)
+            ReloadOneBuffNoVis(buffList[i].id)
         end
     end
     local debuffList = ns.PAB_CustomDebuffBars()
     if debuffList then
         for i = 1, #debuffList do
             presentDebuff[debuffList[i].id] = true
-            ns.PAB_ReloadCustomDebuffBar(debuffList[i].id)
+            ReloadOneDebuffNoVis(debuffList[i].id)
         end
     end
     local s = PAB()
@@ -515,14 +525,14 @@ local function ReloadAllCustomBarsImpl()
             if bl then
                 for i = 1, #bl do
                     presentBuff[bl[i].id] = true
-                    ns.PAB_ReloadCustomBuffBar(bl[i].id)
+                    ReloadOneBuffNoVis(bl[i].id)
                 end
             end
             local dl = b.debuffBars
             if dl then
                 for i = 1, #dl do
                     presentDebuff[dl[i].id] = true
-                    ns.PAB_ReloadCustomDebuffBar(dl[i].id)
+                    ReloadOneDebuffNoVis(dl[i].id)
                 end
             end
         end
@@ -535,11 +545,12 @@ local function ReloadAllCustomBarsImpl()
     -- (Lua 5.1: clearing the CURRENT key during pairs() is legal; the
     -- deleted-bar branch nils exactly the iterated id.)
     for barId in pairs(customBuffParents) do
-        if not presentBuff[barId] then ns.PAB_ReloadCustomBuffBar(barId) end
+        if not presentBuff[barId] then ReloadOneBuffNoVis(barId) end
     end
     for barId in pairs(customDebuffParents) do
-        if not presentDebuff[barId] then ns.PAB_ReloadCustomDebuffBar(barId) end
+        if not presentDebuff[barId] then ReloadOneDebuffNoVis(barId) end
     end
+    if ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
 end
 ReloadAllCustomBars = ReloadAllCustomBarsImpl
 SetReloadAllCustomBars(ReloadAllCustomBars)

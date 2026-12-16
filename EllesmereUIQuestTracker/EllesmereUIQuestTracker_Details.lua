@@ -10,7 +10,6 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- Works in combat.
 -------------------------------------------------------------------------------
 local _, ns = ...
-if EllesmereUI.IS_FOREVER ~= true and ns.TRACKER_DEV ~= true then return end   -- RETAIL TRACKER GATE
 local EQT = ns.EQT
 
 -- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
@@ -249,7 +248,7 @@ end
 -- turn in, else its difficulty color as the tracker's titles take it (the
 -- game's content difficulty for the player), else from its level; nil for none.
 local function DifficultyRGB(id)
-    if C_QuestLog.IsComplete(id) then return EQT.GetCompletedRGB() end
+    if EQT.CompletedColorOn() and C_QuestLog.IsComplete(id) then return EQT.GetCompletedRGB() end
     local r, g, b = EQT.QuestDifficultyRGB(id)
     if r then return r, g, b end
     local level = C_QuestLog.GetQuestDifficultyLevel(id)

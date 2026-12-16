@@ -1098,6 +1098,114 @@ function EllesmereUI.PlainString(v)
 end
 
 -------------------------------------------------------------------------------
+--  EllesmereUI.BuildWindowShell(frame, opts): the EllesmereUI window look on a
+--  window of ours, as Blizzard Skins+' window shell draws a skinned window at
+--  its EllesmereUI style, whatever that module's settings say (it need not be
+--  loaded): the stone backdrop cover-fit under a 62% black wash, a black title
+--  bar at 50%, and the window border atlas over the content (a 1 px gray line
+--  on a client without the atlas). Build once per frame: the backdrop refits
+--  on the frame's own size changes.
+--    opts.topBar   the title bar's height (25), false for none
+--    opts.border   false for no edge (a backdrop alone, for an area inside a
+--                  window)
+--    opts.onClose  a close button in the bar's right end (the house close
+--                  glyph), calling onClose on a click
+--  Returns { bg, wash, topBar, border, close }; border is the frame over the
+--  content that carries the edge (frame level + 6, no mouse), nil with
+--  border = false.
+-------------------------------------------------------------------------------
+local SHELL_ART = "Interface\\AddOns\\EllesmereUI\\media\\modern_blizz.png"
+local SHELL_ASPECT = 561 / 433      -- the art's part the shell shows
+local SHELL_L, SHELL_R, SHELL_T, SHELL_B = 0.25, 1, 0, 0.75
+local SHELL_EDGE = "AdventureMap_TopBorder"
+local SHELL_CLOSE = "uitools-icon-close"
+
+local function AtlasExists(name)
+    return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) ~= nil
+end
+
+local function FitShellArt(tex, w, h)
+    if not (w and h) or issecretvalue(w) or issecretvalue(h) or w <= 0 or h <= 0 then return end
+    local l, r, t, b = SHELL_L, SHELL_R, SHELL_T, SHELL_B
+    local ratio = w / h
+    if ratio > SHELL_ASPECT then
+        local trim = (b - t) * (1 - SHELL_ASPECT / ratio) / 2
+        t, b = t + trim, b - trim
+    else
+        local trim = (r - l) * (1 - ratio / SHELL_ASPECT) / 2
+        l, r = l + trim, r - trim
+    end
+    tex:SetTexCoord(l, r, t, b)
+end
+
+function EllesmereUI.BuildWindowShell(frame, opts)
+    local shell = {}
+    local bg = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
+    bg:SetTexture(SHELL_ART)
+    bg:SetAllPoints(frame)
+    shell.bg = bg
+    local wash = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
+    wash:SetColorTexture(0, 0, 0, 0.62)
+    wash:SetAllPoints(frame)
+    shell.wash = wash
+    local barH = opts and opts.topBar
+    if barH ~= false then
+        barH = type(barH) == "number" and barH or 25
+        local bar = frame:CreateTexture(nil, "BACKGROUND", nil, -5)
+        bar:SetColorTexture(0, 0, 0, 0.5)
+        bar:SetPoint("TOPLEFT")
+        bar:SetPoint("TOPRIGHT")
+        bar:SetHeight(barH)
+        shell.topBar = bar
+    end
+
+    if not (opts and opts.border == false) then
+        local border = CreateFrame("Frame", nil, frame)
+        border:SetAllPoints(frame)
+        border:SetFrameLevel(frame:GetFrameLevel() + 6)
+        if AtlasExists(SHELL_EDGE) then
+            local edge = border:CreateTexture(nil, "OVERLAY", nil, 7)
+            edge:SetAtlas(SHELL_EDGE)
+            edge:SetAllPoints(border)
+        else
+            EllesmereUI.MakeBorder(border, 0.2, 0.2, 0.2, 1, EllesmereUI.PanelPP)
+        end
+        shell.border = border
+    end
+
+    local onClose = opts and opts.onClose
+    if onClose then
+        local h = shell.topBar and barH or 25
+        local close = CreateFrame("Button", nil, frame)
+        close:SetSize(h, h)
+        close:SetPoint("CENTER", frame, "TOPRIGHT", -13, -h / 2)
+        local glyph = close:CreateTexture(nil, "OVERLAY")
+        if AtlasExists(SHELL_CLOSE) then
+            glyph:SetAtlas(SHELL_CLOSE)
+        else
+            glyph:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
+        end
+        glyph:SetSize(14, 14)
+        glyph:SetPoint("CENTER")
+        glyph:SetVertexColor(1, 1, 1, 0.75)
+        close:SetScript("OnEnter", function() glyph:SetVertexColor(1, 1, 1, 1) end)
+        close:SetScript("OnLeave", function() glyph:SetVertexColor(1, 1, 1, 0.75) end)
+        close:SetScript("OnClick", function() onClose() end)
+        shell.close = close
+    end
+
+    frame:HookScript("OnSizeChanged", function(_, w, h) FitShellArt(bg, w, h) end)
+    FitShellArt(bg, frame:GetSize())
+    return shell
+end
+
+-- Paints tex with the shell's art as a w x h window shows it (its TexCoord fitted).
+function EllesmereUI.PaintShellArt(tex, w, h)
+    tex:SetTexture(SHELL_ART)
+    FitShellArt(tex, w, h)
+end
+
+-------------------------------------------------------------------------------
 --  EllesmereUI.Gradient: the one painter of a two-color gradient on a texture
 --  of ours (a bar fill, a background), for every module.
 --    Paint(tex, dir, sr, sg, sb, sa, er, eg, eb, ea, setVC) -> true when shown
@@ -1742,10 +1850,10 @@ do
     -- A dual spec group's talents: the trees of that group's own build in their
     -- order, each { name, spent } (the points spent in it), and lead, the index
     -- of the tree with the most points (the leftmost on a tie, nil with none
-    -- spent). nil while the group has no readable build; a read the game
-    -- refuses counts as none. Readers: the Data Bars Dual Spec block and the
-    -- Loadout Manager's spec group names (both list it in their stale-parent
-    -- guards).
+    -- spent), and tied when another tree has as many. nil while the group has no
+    -- readable build; a read the game refuses counts as none. Readers: the Data
+    -- Bars Dual Spec block, the Loadout Manager's spec group names (both list it
+    -- in their stale-parent guards) and AuraBuff Reminders' class buff tree filter.
     local NO_GROUPS = {}
     local function ReadSpecGroup(group)
         local configID = C_SpecializationInfo.GetCombatConfigIDForSpecGroup(group)
@@ -1759,13 +1867,14 @@ do
             local c = g.currencyInfos and g.currencyInfos[1]
             if c then spent[g.traitNodeGroupID] = c.spent end
         end
-        local trees, lead, best = {}, nil, 0
+        local trees, lead, best, tied = {}, nil, 0, false
         for i = 1, #list do
             local n = spent[list[i].groupID] or 0
             trees[i] = { name = list[i].name, spent = n }
-            if n > best then lead, best = i, n end
+            if n > best then lead, best, tied = i, n, false
+            elseif n == best and n > 0 then tied = true end
         end
-        return { trees = trees, lead = lead }
+        return { trees = trees, lead = lead, tied = tied }
     end
     function EllesmereUI.ForeverSpecGroupTalents(group)
         local ok, build = pcall(ReadSpecGroup, group)

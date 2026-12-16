@@ -14,8 +14,6 @@ if not ns then return end  -- module disabled: no options page
 -- CreateFrame.
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 local PoolKept = EllesmereUI._Pool.Kept
--- Deferred work on a pooled frame stops once the frame was dressed again.
-local PoolGen = EllesmereUI._Pool.Gen
 
 ---------------------------------------------------------------------------
 --  Shared "Sort By" control: Group/Role radio + drag-to-reorder role rows, installed into a DualRow half-region
@@ -647,9 +645,14 @@ local function BuildMainPage(pageName, parent, yOffset)
         local CUSTOM_TIERS = { 10, 15, 25, 30, 40 }
         local TIER_LABELS = { [10] = "10 Man", [15] = "15 Man", [25] = "25 Man", [30] = "30 Man", [40] = "40 Man" }
         local overrides = db.profile.raidSizeOverrides
-        local EYE_VISIBLE   = EllesmereUI.EYE_VISIBLE_ICON
-        local EYE_INVISIBLE = EllesmereUI.EYE_INVISIBLE_ICON
         local CLOSE_ICON    = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
+        -- The raid preview redraws while it draws this size (Preview Size).
+        local function RedrawTierPreview(tier)
+            local ovs = db.profile.raidSizeOverrides
+            if ovs and ns._pvTierOv and ns._pvTierOv == ovs[tier] and ns.previewActive() then
+                ns.ShowPreview()
+            end
+        end
 
         for _, tier in ipairs(CUSTOM_TIERS) do
             if overrides and overrides[tier] then
@@ -668,9 +671,8 @@ local function BuildMainPage(pageName, parent, yOffset)
                           else
                               ovs[tier].width = v
                           end
-                          if ns._sizePreviewTier == tier and ns._ShowSizePreview then
-                              ns._ShowSizePreview(tier)
-                          elseif ns._ResizeButtons then
+                          RedrawTierPreview(tier)
+                          if ns._ResizeButtons then
                               local num = GetNumGroupMembers()
                               if num > 0 then
                                   local w, h = ns._GetRaidSizeFrameDimensions(num)
@@ -694,9 +696,8 @@ local function BuildMainPage(pageName, parent, yOffset)
                           else
                               ovs[tier].height = v
                           end
-                          if ns._sizePreviewTier == tier and ns._ShowSizePreview then
-                              ns._ShowSizePreview(tier)
-                          elseif ns._ResizeButtons then
+                          RedrawTierPreview(tier)
+                          if ns._ResizeButtons then
                               local num = GetNumGroupMembers()
                               if num > 0 then
                                   local w, h = ns._GetRaidSizeFrameDimensions(num)
@@ -709,71 +710,11 @@ local function BuildMainPage(pageName, parent, yOffset)
                           end
                       end });  y = y - h
 
-                -- Eyeball (preview toggle), left of the row.
-                if not EllesmereUI._prebuilding then
-                    local eyeBtn = CreateFrame("Button", nil, sizeRow)
-                    eyeBtn:SetSize(24, 24)
-                    eyeBtn:SetPoint("RIGHT", sizeRow, "LEFT", -5, 0)
-                    eyeBtn:SetFrameLevel(sizeRow:GetFrameLevel() + 5)
-                    local eyeTex = eyeBtn:CreateTexture(nil, "OVERLAY")
-                    eyeTex:SetAllPoints()
-
-                    -- Kept on ns until this tier's next build, which may never come
-                    -- (the tier was removed): once a rebuild dresses this eye again,
-                    -- maybe as another row's, this refresher leaves it alone.
-                    local eyeGen = PoolGen(eyeBtn)
-                    local function RefreshSizeEye()
-                        if PoolGen(eyeBtn) ~= eyeGen then return end
-                        local active = ns._sizePreviewTier == tier
-                        eyeTex:SetTexture(active and EYE_INVISIBLE or EYE_VISIBLE)
-                        EllesmereUI.SetGlyphAlpha(eyeBtn, active and 0.6 or 0.4)
-                    end
-                    RefreshSizeEye()
-                    ns["_refreshSizeEye" .. tier] = RefreshSizeEye
-
-                    eyeBtn:SetScript("OnEnter", function(self)
-                        EllesmereUI.SetGlyphAlpha(self, 0.7)
-                        local active = ns._sizePreviewTier == tier
-                        EllesmereUI.ShowWidgetTooltip(self, active and "Hide " .. tierLabel .. " preview" or "Preview " .. tierLabel .. " frame size")
-                    end)
-                    eyeBtn:SetScript("OnLeave", function(self)
-                        RefreshSizeEye()
-                        EllesmereUI.HideWidgetTooltip()
-                    end)
-                    eyeBtn:SetScript("OnClick", function()
-                        if ns._sizePreviewTier == tier then
-                            -- Restore the regular preview if the mode allows.
-                            ns._sizePreviewTier = nil
-                            if ns._HideSizePreview then ns._HideSizePreview() end
-                            local mode = db.profile.previewMode or "overlay"
-                            if mode ~= "none" and ns.ShowPreview then
-                                ns.ShowPreview()
-                            end
-                        else
-                            if ns._sizePreviewTier then
-                                local oldRefresh = ns["_refreshSizeEye" .. ns._sizePreviewTier]
-                                ns._sizePreviewTier = nil
-                                if ns._HideSizePreview then ns._HideSizePreview() end
-                                if oldRefresh then oldRefresh() end
-                            end
-                            -- _ShowSizePreview hides the other previews.
-                            ns._sizePreviewTier = tier
-                            if ns._ShowSizePreview then ns._ShowSizePreview(tier) end
-                        end
-                        RefreshSizeEye()
-                        for _, t in ipairs(CUSTOM_TIERS) do
-                            if t ~= tier then
-                                local otherRefresh = ns["_refreshSizeEye" .. t]
-                                if otherRefresh then otherRefresh() end
-                            end
-                        end
-                    end)
-                end
-
                 if not EllesmereUI._prebuilding then
                     local closeBtn = CreateFrame("Button", nil, sizeRow)
                     closeBtn:SetSize(18, 18)
-                    closeBtn:SetPoint("LEFT", sizeRow, "RIGHT", 5, 0)
+                    -- Left of the row, centered where a 24 px glyph 5 px off its edge would be.
+                    closeBtn:SetPoint("CENTER", sizeRow, "LEFT", -17, 0)
                     closeBtn:SetFrameLevel(sizeRow:GetFrameLevel() + 5)
                     closeBtn:SetAlpha(0.45)
                     local closeTex = closeBtn:CreateTexture(nil, "OVERLAY")
@@ -788,10 +729,6 @@ local function BuildMainPage(pageName, parent, yOffset)
                         EllesmereUI.HideWidgetTooltip()
                     end)
                     closeBtn:SetScript("OnClick", function()
-                        if ns._sizePreviewTier == tier then
-                            ns._sizePreviewTier = nil
-                            if ns._HideSizePreview then ns._HideSizePreview() end
-                        end
                         local ovs = db.profile.raidSizeOverrides
                         if ovs then
                             ovs[tier] = nil
@@ -825,7 +762,7 @@ local function BuildMainPage(pageName, parent, yOffset)
                             or db.profile.groupGrowth or "RIGHT"
                     end
                     local function TierGrowthChanged()
-                        -- ReloadAndUpdate reloads the live frames (including the growth-corner anchor) AND re-shows the active size preview, so the two never diverge.
+                        -- ReloadAndUpdate reloads the live frames (including the growth-corner anchor) AND redraws the preview, so the two never diverge.
                         ReloadAndUpdate()
                     end
                     -- Custom switch boundary per tier (consumed by
@@ -929,11 +866,9 @@ local function BuildMainPage(pageName, parent, yOffset)
                               end,
                               set=function(v)
                                   EnsureTierOv().offsetX = v
-                                  -- Update BOTH: live frames (cheap per-tick corner re-anchor) and the size preview when it is showing this tier.
+                                  -- Update BOTH: live frames (cheap per-tick corner re-anchor) and the preview when it draws this size.
                                   if ns._ApplyTierOffset then ns._ApplyTierOffset() end
-                                  if ns._sizePreviewTier == tier and ns._ShowSizePreview then
-                                      ns._ShowSizePreview(tier)
-                                  end
+                                  RedrawTierPreview(tier)
                               end },
                             { type="slider", label="Y Offset", min=-1000, max=1000, step=1,
                               get=function()
@@ -942,11 +877,9 @@ local function BuildMainPage(pageName, parent, yOffset)
                               end,
                               set=function(v)
                                   EnsureTierOv().offsetY = v
-                                  -- Update BOTH: live frames (cheap per-tick corner re-anchor) and the size preview when it is showing this tier.
+                                  -- Update BOTH: live frames (cheap per-tick corner re-anchor) and the preview when it draws this size.
                                   if ns._ApplyTierOffset then ns._ApplyTierOffset() end
-                                  if ns._sizePreviewTier == tier and ns._ShowSizePreview then
-                                      ns._ShowSizePreview(tier)
-                                  end
+                                  RedrawTierPreview(tier)
                               end },
                         },
                     })
@@ -1068,8 +1001,34 @@ local function BuildMainPage(pageName, parent, yOffset)
               end,
               disabled=CompactBlocked, disabledTooltip=COMPACT_TIP },
         } })
+        -- Extra Row Spacing: only the grid flows have rows of groups, on the
+        -- base growth or on any size tier's (IsEffectiveGrid: Merge Groups
+        -- renders them as Right). Grid Mode joins the groups, so none there.
+        local function RowSpacingBlocked()
+            local p = db.profile
+            if ns.RF_GridOn(p) then return true end
+            if IsEffectiveGrid(p.groupGrowth) then return false end
+            local tiers = p.raidSizeOverrides
+            if tiers then
+                for _, ov in pairs(tiers) do
+                    if type(ov) == "table" and IsEffectiveGrid(ov.groupGrowth) then return false end
+                end
+            end
+            return true
+        end
+        -- The cog opens while either of its rows can be used.
+        local function SpacingCogBlocked() return GridBlocked() and RowSpacingBlocked() end
         EllesmereUI.BuildInlineCog(spacingRow._rightRegion, { title = "Group Spacing",
-            disabled = GridBlocked, disabledTooltip = "Compact Mode", rows = {
+            disabled = SpacingCogBlocked, rawTooltip = true,
+            disabledTooltip = "This option requires Compact Mode, or the Down and then Right or Right and then Down group growth.",
+            rows = {
+            { type="slider", pixel=true, label="Extra Row Spacing", min=0, max=50, step=1,
+              tooltip="Adds vertical space between rows of groups only.",
+              get=function() return db.profile.groupRowSpacing or 0 end,
+              set=function(v) SSet("groupRowSpacing", v) end,
+              disabled=RowSpacingBlocked, requireState="disabled",
+              disabledTooltip=function() return ns.RF_GridOn(db.profile) and "Grid Mode" or GRID_OFF_TIP end,
+              rawTooltip=function() return not ns.RF_GridOn(db.profile) end },
             { type="toggle", label="Grid Mode",
               tooltip="Joins the raid groups into one grid.",
               get=function() return db.profile.raidGridMode == true end,

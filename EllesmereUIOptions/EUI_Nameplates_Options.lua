@@ -575,6 +575,8 @@ initFrame:SetScript("OnEvent", function(self)
                 local correction = UIParent:GetEffectiveScale() / headerParent:GetEffectiveScale()
                 optState.activePreview:SetPoint("TOP", headerParent, "TOP", 0, -PREVIEW_TOP_PAD / correction)
                 optState.activePreview._headerExtra = PREVIEW_TOP_PAD + PREVIEW_BOTTOM_PAD
+                -- Independent mode: preview left, Open Editor right.
+                ns.NPO_PlaceEditorLaunch(headerParent, headerW, PREVIEW_TOP_PAD)
             end
 
             -- "Click elements" hint: parented to activePreview (not headerParent directly, which orphaned it via ClearContentHeaderInner on page switch) so the FontString travels through the content-header cache.

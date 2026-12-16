@@ -507,17 +507,21 @@ local _moButtons = {}      -- extra buttons under control this layout
 local _moHooked  = {}      -- frames whose OnEnter/OnLeave we've already hooked
 local _moHideTimer = nil
 
+-- An open flyout or the friends tooltip (interactive whisper/invite rows) holds hover
+-- state like the cursor would: the flyouts close on a click away, the tooltip on leave.
+local function RowPopupOpen()
+    if _portalFlyout and _portalFlyout:IsShown() then return true end
+    if flyoutPanel and flyoutPanel:IsShown() then return true end
+    local ftt = EBS._friendsTT
+    return ftt and ftt:IsShown() and true or false
+end
+
 local function MO_OverAny()
     if Minimap then
         local mapRegion = GetFFD(Minimap).pingBlocker or GetFFD(Minimap).layoutFrame or Minimap
         if mapRegion:IsMouseOver() then return true end
     end
-    if _portalFlyout and _portalFlyout:IsShown() then return true end
-    if flyoutPanel and flyoutPanel:IsShown() then return true end
-    -- The friends tooltip is interactive (whisper/invite rows), so it keeps the stack
-    -- shown like a flyout; it self-hides on a real exit and its OnHide re-evaluates.
-    local ftt = EBS._friendsTT
-    if ftt and ftt:IsShown() then return true end
+    if RowPopupOpen() then return true end
     for i = 1, #_moButtons do
         local b = _moButtons[i]
         if b:IsShown() and b:IsMouseOver() then return true end
@@ -596,6 +600,38 @@ local function MO_Refresh(p)
             if IsUngrouped(btn) then btn:SetAlpha(1) end
         end
     end
+end
+
+-- Our indicator buttons that can sit outside the map's rect: the Element Row
+-- (tracking, calendar, mail, crafting; the stock styles hang them off the top bar)
+-- and Friends Online on the button row.
+EBS._MAP_ROW_INDICATORS = { "tracking", "calendar", "mail", "crafting", "friends" }
+
+-- Map visibility "mouseover": the cursor on a button outside the map's rect (the
+-- button row, the Element Row, a stock style's top bar) or an open flyout keeps the
+-- shown map up, so the buttons stay clickable.
+function EBS._MapRowHover()
+    if RowPopupOpen() then return true end
+    if flyoutToggle and flyoutToggle:IsVisible() and flyoutToggle:IsMouseOver() then return true end
+    if _greatVaultBtn and _greatVaultBtn:IsVisible() and _greatVaultBtn:IsMouseOver() then return true end
+    if _portalBtn and _portalBtn:IsVisible() and _portalBtn:IsMouseOver() then return true end
+    local keys = EBS._MAP_ROW_INDICATORS
+    for i = 1, #keys do
+        local b = _customIndicators[keys[i]]
+        if b and b:IsVisible() and b:IsMouseOver() then return true end
+    end
+    for _, btn in ipairs(cachedAddonButtons) do
+        if btn:IsVisible() and IsUngrouped(btn) and btn:IsMouseOver() then return true end
+    end
+    -- A stock style's top bar sits above the map, between it and the buttons hung off it.
+    local hdr = Minimap and EBS._MinimapBlizz() and GetFFD(Minimap).blizzHeader
+    if hdr and hdr:IsVisible() and hdr:IsMouseOver() then return true end
+    return false
+end
+
+-- Mouseover-mode hover test for visibility passes (target change, combat end, rebuild).
+function EBS._MapHovered(minimap)
+    return minimap:IsMouseOver() or (minimap:IsShown() and EBS._MapRowHover())
 end
 
 local MAIL_CORNER_POINTS = { TOPLEFT = true, TOPRIGHT = true, BOTTOMLEFT = true, BOTTOMRIGHT = true }

@@ -82,12 +82,27 @@ local function SetupOptionsPanel()
         end
         frames._toggleClassPower(wantCP)
     end
+    -- Pet/ToT/focus-target turned on after login (spec override, profile switch,
+    -- the Enable toggle): spawn them, then let movers, anchors and size matches
+    -- (run by _applySavedPositions) see them. Only a mini that was off at login
+    -- (ns.UF_MiniLateOK, set by InitializeFrames).
+    function ns.UF_EnsureMiniFrames()
+        local late = ns.UF_MiniLateOK
+        if InCombatLockdown() or not late then return end
+        local spawned = late.pet and ns.UF_SpawnMiniFrame("pet")
+        spawned = (late.targettarget and ns.UF_SpawnMiniFrame("targettarget")) or spawned
+        spawned = (late.focustarget and ns.UF_SpawnMiniFrame("focustarget")) or spawned
+        if not spawned then return end
+        if I.RegisterUFUnlockElements then I.RegisterUFUnlockElements() end
+        if EllesmereUI._applySavedPositions then EllesmereUI._applySavedPositions() end
+    end
     -- One reload pass. ReloadFrames returns under combat lockdown right after
     -- its tag-global refresh (every frame write it holds is protected), while
     -- the rest of this body runs as it always did; a pass that lands in combat
     -- therefore asks for a whole new pass at combat end (one per combat: the
     -- queue keys it), instead of dropping the frame work as it used to.
     local function RunReload()
+        ns.UF_EnsureMiniFrames()
         ReloadFrames()
         if InCombatLockdown() then
             ns.CombatQueue.Defer("ReloadFrames", ns.ReloadFrames)
@@ -211,6 +226,8 @@ local function SetupOptionsPanel()
         else
             iconSize = settings.debuffSize or 22
         end
+        local cropped = (not simple) and (settings.debuffCropIcons == true) or false
+        local iconH = ns.GetAuraCropHeight(cropped, iconSize, settings.debuffCropPercent)
         local count = #FAKE_DEBUFF_SPELLS
         local gap = 1
         -- Inter-icon spacing from the configured slider (physical pixels). `gap`
@@ -221,7 +238,7 @@ local function SetupOptionsPanel()
             holder._icons = {}
             frame._previewDebuffs = holder
         end
-        holder:SetSize(iconSize * count + iconGap * (count - 1), iconSize)
+        holder:SetSize(iconSize * count + iconGap * (count - 1), iconH)
         -- Above the unified border so it sits BEHIND the preview debuffs, matching
         -- the live boss aura layering. The border FRAME is frame+10 but its solid
         -- PP border textures live on a sub-container at frame+11, so clear that
@@ -324,7 +341,7 @@ local function SetupOptionsPanel()
                 iconFrame._border = border
                 icons[idx] = iconFrame
             end
-            iconFrame:SetSize(iconSize, iconSize)
+            iconFrame:SetSize(iconSize, iconH)
             iconFrame:ClearAllPoints()
             if simpleMode == "right" then
                 iconFrame:SetPoint("LEFT", holder, "LEFT", (idx - 1) * (iconSize + iconGap), 0)
@@ -336,8 +353,7 @@ local function SetupOptionsPanel()
             local tex = GetSpellTexture and GetSpellTexture(spellID)
                      or (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spellID))
             icon:SetTexture(tex)
-            local z = settings.debuffIconZoom or 0.07
-            icon:SetTexCoord(z, 1 - z, z, 1 - z)
+            ns.SetAuraIconCrop(icon, cropped, iconSize, iconH, settings.debuffIconZoom or 0.07)
             -- Swipe sits above the border (border at +1, PP container at +2) so
             -- the layering matches the live boss aura buttons.
             local cd = iconFrame._cd
@@ -404,6 +420,8 @@ local function SetupOptionsPanel()
         else
             iconSize = settings.buffSize or 22
         end
+        local cropped = (not simple) and (settings.buffCropIcons == true) or false
+        local iconH = ns.GetAuraCropHeight(cropped, iconSize, settings.buffCropPercent)
         local count = #FAKE_BUFF_SPELLS
         local gap = 1
         -- Inter-icon spacing from the configured slider (physical pixels). `gap`
@@ -414,7 +432,7 @@ local function SetupOptionsPanel()
             holder._icons = {}
             frame._previewBuffs = holder
         end
-        holder:SetSize(iconSize * count + iconGap * (count - 1), iconSize)
+        holder:SetSize(iconSize * count + iconGap * (count - 1), iconH)
         -- Above the unified border so it sits BEHIND the preview buffs, matching
         -- the live boss aura layering. The border FRAME is frame+10 but its solid
         -- PP border textures live on a sub-container at frame+11, so clear that
@@ -458,7 +476,7 @@ local function SetupOptionsPanel()
                 iconFrame._border = border
                 icons[idx] = iconFrame
             end
-            iconFrame:SetSize(iconSize, iconSize)
+            iconFrame:SetSize(iconSize, iconH)
             iconFrame:ClearAllPoints()
             if simple and simpleMode == "left" then
                 -- Left mode grows leftward from the right edge of the holder.
@@ -471,8 +489,7 @@ local function SetupOptionsPanel()
             local tex = GetSpellTexture and GetSpellTexture(spellID)
                      or (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spellID))
             icon:SetTexture(tex)
-            local z = settings.buffIconZoom or 0.07
-            icon:SetTexCoord(z, 1 - z, z, 1 - z)
+            ns.SetAuraIconCrop(icon, cropped, iconSize, iconH, settings.buffIconZoom or 0.07)
             local border = iconFrame._border
             border:SetFrameLevel(iconFrame:GetFrameLevel() + 1)
             ns.BossPreviewAuraBorder(border, settings)

@@ -894,13 +894,75 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="label", text="Dialog Key" }
             );  y = y - h
 
-            -- Cog on Dialog Keys (left slot): Number Keys (on by default) and
-            -- Confirm Popups (off by default). Key picker in the label's slot:
+            -- Cog on Dialog Keys (left slot): Number Keys (on by default),
+            -- Confirm Popups checklist, Death & Resurrect Popups, and Profession
+            -- Crafting (all off by default). Key picker in the label's slot:
             -- never set = Space; right-click unbinds it (false), leaving only
             -- the number keys. The cog is built in the search pre-build too, so
             -- Global Search finds its rows; the key picker is not.
             local function dialogKeysOff()
                 return not (EllesmereUIDB and EllesmereUIDB.dialogKeys)
+            end
+            local ALL_DIALOG_POPUPS_KEY = "_all"
+            local DIALOG_POPUP_ENTRIES = {
+                { key = "abandonQuest",   label = "Abandon Quest" },
+                { key = "bindOnPickup",   label = "Bind on Pickup" },
+                { key = "bindOnEquip",    label = "Bind on Equip",
+                  tooltip = "Also items that bind to you when used." },
+                { key = "boundTradeable", label = "End Trade Timer",
+                  tooltip = "Equipping, changing or selling an item you can still trade." },
+                { key = "replaceEnchant", label = "Replace Enchant",
+                  tooltip = "Also enchanting an item that binds it to you." },
+            }
+            local function GetDialogPopupOpt(key)
+                if not EllesmereUIDB then return false end
+                if key == "abandonQuest" then
+                    return EllesmereUIDB.dialogKeysPopups == true
+                end
+                local t = EllesmereUIDB.dialogKeysPopupTypes
+                return t ~= nil and t[key] == true
+            end
+            local function AllDialogPopupsOn()
+                for i = 1, #DIALOG_POPUP_ENTRIES do
+                    if not GetDialogPopupOpt(DIALOG_POPUP_ENTRIES[i].key) then
+                        return false
+                    end
+                end
+                return true
+            end
+            local function ApplyDialogKeysPopups()
+                if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+            end
+            local function SetDialogPopupOpt(key, v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                if key == ALL_DIALOG_POPUPS_KEY then
+                    local target = not AllDialogPopupsOn()
+                    for i = 1, #DIALOG_POPUP_ENTRIES do
+                        SetDialogPopupOpt(DIALOG_POPUP_ENTRIES[i].key, target)
+                    end
+                    ApplyDialogKeysPopups()
+                    return
+                end
+                if key == "abandonQuest" then
+                    EllesmereUIDB.dialogKeysPopups = v and true or false
+                else
+                    if not EllesmereUIDB.dialogKeysPopupTypes then
+                        EllesmereUIDB.dialogKeysPopupTypes = {}
+                    end
+                    EllesmereUIDB.dialogKeysPopupTypes[key] = v and true or nil
+                end
+            end
+            local DIALOG_POPUP_ITEMS = {
+                {
+                    key = ALL_DIALOG_POPUPS_KEY,
+                    label = "Check All",
+                    isAction = true,
+                    labelFn = function() return AllDialogPopupsOn() and "Uncheck All" or "Check All" end,
+                    excludeFromSummaryFn = function() return true end,
+                },
+            }
+            for i = 1, #DIALOG_POPUP_ENTRIES do
+                DIALOG_POPUP_ITEMS[#DIALOG_POPUP_ITEMS + 1] = DIALOG_POPUP_ENTRIES[i]
             end
             EllesmereUI.BuildInlineCog(dialogKeysRow._leftRegion, {
                 title = "Dialog Keys Settings",
@@ -915,14 +977,30 @@ initFrame:SetScript("OnEvent", function(self)
                           EllesmereUIDB.dialogKeysNumbers = v
                           if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
                       end },
-                    { type="toggle", label="Confirm Popups",
-                      tooltip="Lets the Dialog Key press Yes on Abandon Quest.",
+                    { type="checkdropdown", label="Confirm Popups", ddWidth=150, undo=true,
+                      tooltip="Choose which confirmation popups the Dialog Key may accept.",
+                      items=DIALOG_POPUP_ITEMS,
+                      get=GetDialogPopupOpt,
+                      set=SetDialogPopupOpt,
+                      onChanged=ApplyDialogKeysPopups },
+                    { type="toggle", label="Death & Resurrect Popups",
+                      tooltip="Lets the Dialog Key accept Resurrect, Recover Corpse, Spirit Healer, and self-resurrect (Soulstone or Reincarnation) popups. Never releases spirit.",
                       get=function()
-                          return EllesmereUIDB and EllesmereUIDB.dialogKeysPopups == true
+                          return EllesmereUIDB and EllesmereUIDB.dialogKeysDeathPopups == true
                       end,
                       set=function(v)
                           if not EllesmereUIDB then EllesmereUIDB = {} end
-                          EllesmereUIDB.dialogKeysPopups = v
+                          EllesmereUIDB.dialogKeysDeathPopups = v
+                          if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+                      end },
+                    { type="toggle", label="Profession Crafting",
+                      tooltip="Lets the Dialog Key press the Craft or Enchant button while a profession window is open.",
+                      get=function()
+                          return EllesmereUIDB and EllesmereUIDB.dialogKeysCraft == true
+                      end,
+                      set=function(v)
+                          if not EllesmereUIDB then EllesmereUIDB = {} end
+                          EllesmereUIDB.dialogKeysCraft = v
                           if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
                       end },
                 },
@@ -2492,6 +2570,43 @@ initFrame:SetScript("OnEvent", function(self)
             })
         end
 
+        local function knownItemsOff()
+            return not (EllesmereUIDB and EllesmereUIDB.tintKnownItems == true)
+        end
+        local knownItemsCfg = {
+            type="toggle", text="Tint Known Items",
+            tooltip="Tints already-known recipes, mounts, toys, cosmetics, and collected pets in bags, bank, vendors, guild bank, and the auction house.",
+            getValue=function()
+                return EllesmereUIDB and EllesmereUIDB.tintKnownItems == true
+            end,
+            setValue=function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.tintKnownItems = v
+                if EllesmereUI._applyTintKnownItems then EllesmereUI._applyTintKnownItems() end
+                EllesmereUI:RefreshPage()
+            end,
+        }
+        local knownItemsSwatch = { {
+            tooltip = "Known Item Tint Color",
+            disabled = knownItemsOff,
+            disabledTooltip = "Tint Known Items",
+            getValue = function()
+                if EllesmereUI.GetKnownItemsColor then
+                    return EllesmereUI.GetKnownItemsColor()
+                end
+                local c = EllesmereUIDB and EllesmereUIDB.tintKnownItemsColor
+                if c then return c.r, c.g, c.b end
+                return 0.05, 0.85, 0.65
+            end,
+            setValue = function(r, g, b)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.tintKnownItemsColor = { r = r, g = g, b = b }
+                if EllesmereUI._applyTintKnownItemsColor then
+                    EllesmereUI._applyTintKnownItemsColor()
+                end
+            end,
+        } }
+
         -- Bonus Roll Confirmation. Not offered on WoW Forever: no bonus rolls
         -- there, so the row is not built and the runtime block does not exist.
         if not EllesmereUI.IS_FOREVER then
@@ -2514,7 +2629,7 @@ initFrame:SetScript("OnEvent", function(self)
                   if EllesmereUI._applyBonusRollConfirmation then EllesmereUI._applyBonusRollConfirmation() end
                   EllesmereUI:RefreshPage()
               end },
-            EllesmereUI.BlankRowCfg()
+            knownItemsCfg
         );  y = y - h
         do
             EllesmereUI.BuildInlineCog(bonusRollRow._leftRegion, {
@@ -2536,7 +2651,12 @@ initFrame:SetScript("OnEvent", function(self)
                 end,
                 disabledTooltip = EllesmereUI.L("Bonus Roll Confirmation"),
             })
+            EllesmereUI.BuildInlineSwatches(bonusRollRow._rightRegion, knownItemsSwatch)
         end
+        else
+            local knownItemsRow
+            knownItemsRow, h = W:DualRow(parent, y, knownItemsCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            EllesmereUI.BuildInlineSwatches(knownItemsRow._leftRegion, knownItemsSwatch)
         end -- not IS_FOREVER
 
         -- Keys, Logs & Brez sections live at the bottom of this page (the
@@ -2649,6 +2769,9 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.dialogKeysKey = nil
                 EllesmereUIDB.dialogKeysNumbers = nil
                 EllesmereUIDB.dialogKeysPopups = nil
+                EllesmereUIDB.dialogKeysPopupTypes = nil
+                EllesmereUIDB.dialogKeysDeathPopups = nil
+                EllesmereUIDB.dialogKeysCraft = nil
                 EllesmereUIDB.skipCinematics = false
                 EllesmereUIDB.skipCinematicsAuto = false
                 EllesmereUIDB.autoFillDelete = false
@@ -2667,6 +2790,8 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.autoOpenContainers = false
                 EllesmereUIDB.bonusRollConfirmation = false
                 EllesmereUIDB.bonusRollOnly = true
+                EllesmereUIDB.tintKnownItems = false
+                EllesmereUIDB.tintKnownItemsColor = nil
                 EllesmereUIDB.autoOpenContainersExcludeWarbound = true
                 EllesmereUIDB.autoOpenContainersHoldCappedArtisanPayouts = false
                 EllesmereUIDB.autoRepairGuild = false
@@ -2793,6 +2918,7 @@ initFrame:SetScript("OnEvent", function(self)
             if _G._EUI_LootRolls_Reset then _G._EUI_LootRolls_Reset() end
             EllesmereUI._applyHideBlizzardPartyFrame()
             if EllesmereUI._applyBonusRollConfirmation then EllesmereUI._applyBonusRollConfirmation() end
+            if EllesmereUI._applyTintKnownItems then EllesmereUI._applyTintKnownItems() end
             if EllesmereUI._applyHideErrorMessages then EllesmereUI._applyHideErrorMessages() end
             if EllesmereUI._applyAnnounceGroupDeaths then EllesmereUI._applyAnnounceGroupDeaths() end
             if EllesmereUI._applyCombatAlert then EllesmereUI._applyCombatAlert() end

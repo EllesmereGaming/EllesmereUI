@@ -13,6 +13,11 @@ local HEIGHT_MIN, HEIGHT_MAX, HEIGHT_STEP = 400, 1000, 10
 local emAnchor = { relativeTo = "UIParent" }
 local hooked, changed, reloadOffered, resetPending, syncQueued, standIn, standInPlaced, sessionHeight
 local selectionOff
+-- Our own tracker in use (retail): the spot is the one that keeps Blizzard's
+-- scenario block on top of our list (EQT.DockBlizzardTracker), and the two
+-- popups say so.
+local docked, presetWarned
+local SyncBlizzard
 
 -- Until its Edit Mode layout applies, the managed container places it.
 local function Held()
@@ -136,7 +141,8 @@ local function OfferReload()
     reloadOffered = true
     EllesmereUI:ShowConfirmPopup({
         title = "Reload to Move the Quest Tracker",
-        message = "The quest tracker's new position and height are saved to your Edit Mode layout. Blizzard applies them after a reload.",
+        message = docked and "Blizzard's scenario and delve objectives move with the quest tracker through your Edit Mode layout, which Blizzard applies after a reload."
+            or "The quest tracker's new position and height are saved to your Edit Mode layout. Blizzard applies them after a reload.",
         confirmText = "Reload",
         cancelText = "Not Now",
         reload = true,
@@ -144,15 +150,21 @@ local function OfferReload()
 end
 
 local function WarnPreset()
+    -- Our own tracker has moved all the same: told once a session.
+    if docked then
+        if presetWarned then return end
+        presetWarned = true
+    end
     EllesmereUI:ShowConfirmPopup({
         title = "Copy Your Edit Mode Layout",
-        message = "Your active Edit Mode layout is one of Blizzard's presets, which cannot be changed. Copy it in Edit Mode, then move the quest tracker again.",
+        message = docked and "Your active Edit Mode layout is one of Blizzard's presets, which cannot be changed, so Blizzard's scenario and delve objectives cannot follow the quest tracker. Copy the layout in Edit Mode, then move the quest tracker again."
+            or "Your active Edit Mode layout is one of Blizzard's presets, which cannot be changed. Copy it in Edit Mode, then move the quest tracker again.",
         confirmText = "Okay",
         hideCancel = true,
     })
 end
 
-function EQT.SyncPosition()
+function SyncBlizzard()
     syncQueued = nil
     local cfg = EQT.DB()
     if EllesmereUI._unlockActive then return end
@@ -162,7 +174,7 @@ function EQT.SyncPosition()
         return
     end
     if InCombatLockdown() then
-        ns.CombatQueue.Defer("QTPosition", EQT.SyncPosition)
+        ns.CombatQueue.Defer("QTPosition", SyncBlizzard)
         return
     end
     if not hooked then
@@ -172,7 +184,7 @@ function EQT.SyncPosition()
         hooksecurefunc(_G.ObjectiveTrackerFrame, "ApplySystemAnchor", function()
             if syncQueued or not EQT.DB().position then return end
             syncQueued = true
-            C_Timer.After(0, EQT.SyncPosition)
+            C_Timer.After(0, SyncBlizzard)
         end)
     end
     -- Leaving Edit Mode re-applies the layout, which syncs again.
@@ -186,16 +198,43 @@ function EQT.SyncPosition()
     local f = _G.ObjectiveTrackerFrame
     if not f:IsInitialized() then return end
     SetEditModeSelectable(false)
-    -- Edit Mode has not applied the written spot or height yet.
+    -- Edit Mode has not applied the written spot or height yet. Docked under
+    -- our own tracker, the reload is offered only for a move the player made.
     if f:IsInDefaultPosition() or (cfg.height and f.editModeHeight ~= cfg.height) then
-        OfferReload()
+        if userChange or not docked then OfferReload() end
         return
     end
     local pos = cfg.position
     EllesmereUI.ClearFramePoints(f)
     EllesmereUI.SetFramePoint(f, pos.point, UIParent, pos.relPoint or pos.point, pos.x, pos.y)
     -- The login anchor pass may have run while the tracker was still held.
-    EllesmereUI.ReapplyUnlockAnchor("EQT_Tracker")
+    if not docked then EllesmereUI.ReapplyUnlockAnchor("EQT_Tracker") end
+end
+-- Blizzard's tracker in use: the profile's spot (our own tracker takes this
+-- entry over for its list, EQT.InitCustom).
+EQT.SyncPosition = SyncBlizzard
+
+-- Our own tracker in use (retail): Blizzard's muted tracker is placed where
+-- its scenario block opens our list's panel, by the same route as above (the
+-- active Edit Mode layout, a reload while the managed container still holds
+-- it, the tracker's own anchor once it is out). x, y: its top left in
+-- UIParent units from the screen's bottom left. save: a tracker the
+-- container still holds has the spot saved into its layout (a list the
+-- player placed); without it such a tracker is left alone. prompt: the
+-- player moved the list just now, so the reload offer and the preset
+-- warning may show. Returns "held" while the tracker did not take the spot.
+function EQT.DockBlizzardTracker(x, y, save, prompt)
+    local f = _G.ObjectiveTrackerFrame
+    if not (f and f:IsInitialized()) then return "held" end
+    local held = f:IsInDefaultPosition()
+    if held and not save then return "held" end
+    local scale = f:GetScale()
+    if EllesmereUI.IsSecret(scale) or not scale or scale <= 0 then return "held" end
+    docked = true
+    EQT.Set("position", { point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = x / scale, y = y / scale })
+    if prompt then changed = true end
+    SyncBlizzard()
+    if held or f:IsInDefaultPosition() or InCombatLockdown() then return "held" end
 end
 
 local function ApplyReset()
@@ -234,7 +273,7 @@ function EQT.InitPosition()
                 h = math.max(HEIGHT_MIN, math.min(HEIGHT_MAX, h))
                 EQT.Set("height", h)
                 if standInPlaced then standIn:SetHeight(h) end
-                if EllesmereUI._unlockActive then changed = true else EQT.SyncPosition() end
+                if EllesmereUI._unlockActive then changed = true else SyncBlizzard() end
             end,
             -- Saved by its top edge: the tracker grows down, and a moved
             -- tracker takes its Height setting.
@@ -243,7 +282,7 @@ function EQT.InitPosition()
                     point, relPoint, y = "TOP", "CENTER", y + UnlockFrame():GetHeight() / 2
                 end
                 EQT.Set("position", { point = point, relPoint = relPoint or point, x = x, y = y })
-                if EllesmereUI._unlockActive then changed = true else EQT.SyncPosition() end
+                if EllesmereUI._unlockActive then changed = true else SyncBlizzard() end
             end,
             loadPos = function() return EQT.Cfg("position") end,
             clearPos = function()
@@ -255,7 +294,7 @@ function EQT.InitPosition()
                     ApplyReset()
                 end
             end,
-            applyPos = function() EQT.SyncPosition() end,
+            applyPos = function() SyncBlizzard() end,
         }),
     }, "EllesmereUIQuestTracker")
 
@@ -270,8 +309,8 @@ function EQT.InitPosition()
         if closeAction ~= "save" then EQT.Set("height", sessionHeight) end
         if closeAction ~= "save" or not EQT.DB().position then changed = nil end
         if resetPending then ApplyReset() end
-        EQT.SyncPosition()
+        SyncBlizzard()
     end)
 
-    EQT.SyncPosition()
+    SyncBlizzard()
 end

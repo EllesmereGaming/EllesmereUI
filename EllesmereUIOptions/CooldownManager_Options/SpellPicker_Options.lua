@@ -6012,6 +6012,79 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
             mH = mH + ITEM_H
         end
 
+        -- WoW Forever: the class's spells Blizzard's list has no entry for
+        -- (ns.FOREVER_PICKER_SPELLS, e.g. a Shaman's Lightning Bolt), added as a
+        -- custom spell under the first rank, as Custom Spell ID adds one.
+        local _, pickCls = UnitClass("player")
+        local pickList = ns.FOREVER_PICKER_SPELLS and ns.FOREVER_PICKER_SPELLS[pickCls]
+        for _, pe in ipairs(pickList or {}) do
+            local pSid = pe.spell
+            local pName = C_Spell.GetSpellName(pSid)
+            if pName then
+                local pTex = C_Spell.GetSpellTexture(pSid)
+                -- Any rank listed on this bar counts (rank-aware on WoW Forever);
+                -- other bars stay claimable (AddTrackedSpell moves it).
+                local pAdded = sdTrk and sdTrk.assignedSpells
+                    and ns.FindVariantIndexInList(sdTrk.assignedSpells, pSid) and true or false
+                local pi = CreateFrame("Button", nil, inner)
+                pi:SetHeight(ITEM_H)
+                pi:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH)
+                pi:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
+                pi:SetFrameLevel(menu:GetFrameLevel() + 2)
+                local piLbl = pi:CreateFontString(nil, "OVERLAY")
+                piLbl:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+                piLbl:SetPoint("LEFT", 10, 0)
+                piLbl:SetJustifyH("LEFT")
+                piLbl:SetText(pName)
+                if pTex then
+                    local piIco = pi:CreateTexture(nil, "ARTWORK")
+                    piIco:SetSize(ITEM_H - 2, ITEM_H - 2)
+                    piIco:SetPoint("RIGHT", pi, "RIGHT", -6, 0)
+                    piIco:SetTexture(pTex)
+                    piIco:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                    if pAdded then piIco:SetDesaturated(true); piIco:SetAlpha(0.4) end
+                end
+                local piHl = pi:CreateTexture(nil, "ARTWORK")
+                piHl:SetAllPoints(); piHl:SetColorTexture(1, 1, 1, 0); piHl:SetAlpha(0)
+                if pAdded then
+                    piLbl:SetTextColor(tDimR, tDimG, tDimB, tDimA * 0.4)
+                    local pBarName = bd and (bd.name or bd.key) or barKey
+                    pi:SetScript("OnEnter", function()
+                        EllesmereUI.ShowWidgetTooltip(pi, EllesmereUI.Lf("Already on %s", EllesmereUI.L(pBarName)))
+                    end)
+                    pi:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                else
+                    piLbl:SetTextColor(tDimR, tDimG, tDimB, tDimA)
+                    pi:SetScript("OnEnter", function()
+                        piLbl:SetTextColor(1, 1, 1, 1)
+                        piHl:SetColorTexture(1, 1, 1, hlA); piHl:SetAlpha(1)
+                    end)
+                    pi:SetScript("OnLeave", function()
+                        piLbl:SetTextColor(tDimR, tDimG, tDimB, tDimA)
+                        piHl:SetAlpha(0)
+                    end)
+                    pi:SetScript("OnClick", function()
+                        menu:Hide()
+                        local sdP = ns.GetBarSpellData(barKey)
+                        if sdP then
+                            if not sdP.customSpellIDs then sdP.customSpellIDs = {} end
+                            sdP.customSpellIDs[pSid] = true
+                        end
+                        if ns.UpdateCustomBuffAuraTracking then ns.UpdateCustomBuffAuraTracking() end
+                        if onSelect then
+                            onSelect(pSid, true)
+                        else
+                            EnsureAssignedSpells(barKey)
+                            ns.AddTrackedSpell(barKey, pSid)
+                            RefreshCDPreview()
+                        end
+                    end)
+                end
+                allItems[#allItems + 1] = pi
+                mH = mH + ITEM_H
+            end
+        end
+
         -- "Potions & Healthstone" flyout subnav
         local _potionsSub
         menu._potionsSub = nil  -- reference for OnUpdate close-check

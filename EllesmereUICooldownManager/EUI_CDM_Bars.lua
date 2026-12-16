@@ -1601,6 +1601,7 @@ end
 -- the Fake-Active poll, where LayoutCDMBar's SetSize/SetPoint could propagate taint (same pattern
 -- as the _visHidden relayout in _CDMApplyVisibility). Coalesced per bar; steady-state calls return immediately.
 ns._cdShiftLayoutPending = {}
+ns._cdShiftTooltipDefer = {}  -- bar key -> { key, fn }: the combat-end tooltip pass
 function ns.SetCdStateShiftHidden(fc, shiftHidden)
     shiftHidden = shiftHidden or false
     if (fc._cdStateShiftHidden or false) == shiftHidden then return end
@@ -1641,6 +1642,22 @@ function ns.QueueShiftLayout(bk)
             elseif grow == "DOWN" then fixedEdge = frame:GetTop() end
         end
         LayoutCDMBar(bk)
+        -- The icon that joined or left the layout changes who may take the
+        -- mouse on a bar whose tooltips are on (see ApplyCDMTooltipState).
+        -- Mouse calls on the viewer's frames are blocked in combat, so a
+        -- combat flip is applied when it ends (one key and function per bar).
+        if bd and bd.showTooltip then
+            if InCombatLockdown() then
+                local defer = ns._cdShiftTooltipDefer[bk]
+                if not defer then
+                    defer = { key = "CDMShiftTooltip_" .. bk, fn = function() ns.ApplyCDMTooltipState(bk) end }
+                    ns._cdShiftTooltipDefer[bk] = defer
+                end
+                ns.CombatQueue.Defer(defer.key, defer.fn)
+            else
+                ns.ApplyCDMTooltipState(bk)
+            end
+        end
         if fixedEdge then
             local newEdge
             if grow == "LEFT" then newEdge = frame:GetRight()
@@ -1727,8 +1744,12 @@ local function ApplyCDMTooltipState(barKey)
                     -- here would only take mouseover away from whatever the bar
                     -- sits over.
                     local sfc = _ecmeFC[ic]
+                    -- A shift-hidden icon is dropped from the layout but keeps its
+                    -- last point at alpha 0, which is now the slot of the icon that
+                    -- closed the gap: left mouse-enabled it would show its own
+                    -- tooltip over the neighbor's.
                     ic:EnableMouseMotion(wantHover and not ic._isEmptySlotFrame
-                        and not (sfc and sfc._missingActiveHidden)
+                        and not (sfc and (sfc._missingActiveHidden or sfc._cdStateShiftHidden))
                         and not IsPlaceholderRenderHidden(ic, bd))
                 end
             end

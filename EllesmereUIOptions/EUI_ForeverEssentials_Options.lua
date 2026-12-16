@@ -48,7 +48,7 @@ initFrame:SetScript("OnEvent", function(self)
         title       = "Forever Essentials",
         description = "Essential tools for WoW Forever.",
         pages       = { PAGE_GENERAL, PAGE_TRAVEL, PAGE_THREAT, PAGE_LOOT, PAGE_MACROS },
-        searchTerms = { "flight timer", "flight path", "threat", "threat meter", "aggro", "loot", "loot feed", "reputation", "currency", "uprank", "spell rank", "junk", "junk items", "macro", "macros", "macro manager", "simplified stats", "item stats", "stat colors", "tooltip stats", "world map", "map", "sidebar", "map background", "click through", "reveal", "unexplored", "fog of war", "fishing skill", "quest reward", "quest rewards", "sell value", "boat", "zeppelin", "zone exit", "dungeon entrance", "instance" },
+        searchTerms = { "flight timer", "flight path", "threat", "threat meter", "aggro", "loot", "loot feed", "reputation", "currency", "uprank", "spell rank", "junk", "junk items", "restock", "reagents", "water", "ammo", "vendor", "macro", "macros", "macro manager", "simplified stats", "item stats", "stat colors", "tooltip stats", "world map", "map", "sidebar", "map background", "click through", "reveal", "unexplored", "fog of war", "fishing skill", "quest reward", "quest rewards", "sell value", "boat", "zeppelin", "zone exit", "dungeon entrance", "instance" },
         buildPage   = function(pageName, parent, yOffset)
             if pageName == PAGE_GENERAL and _G._EUI_BuildForeverGeneralPage then
                 return _G._EUI_BuildForeverGeneralPage(pageName, parent, yOffset)
@@ -84,11 +84,13 @@ initFrame:SetScript("OnEvent", function(self)
                 -- the roster's spellUprank, the ranks each character has had, is not a setting: it stays, so the
                 -- option turned on again swaps only ranks learned since
                 EllesmereUIDB.spellUprank = nil
+                EllesmereUIDB.syncActionBars = nil
                 EllesmereUIDB.lfgLanguages = nil
                 EllesmereUIDB.lfgZones = nil
                 EllesmereUIDB.lootSparkles = nil
                 EllesmereUIDB.junkList = nil
                 EllesmereUIDB.junkListExcluded = nil
+                EllesmereUIDB.restock = nil
                 EllesmereUIDB.simplifiedStats = nil
                 EllesmereUIDB.activeForm = nil
                 EllesmereUIDB.classicSpellbook = nil
@@ -134,9 +136,11 @@ initFrame:SetScript("OnEvent", function(self)
                 LF.ApplyPosition()
             end
             if EllesmereUI._SpellUprank then EllesmereUI._SpellUprank.Apply() end
+            if EllesmereUI._SyncActionBars then EllesmereUI._SyncActionBars.Apply() end
             if EllesmereUI._LFGZones then EllesmereUI._LFGZones.Apply() end
             if EllesmereUI._LootSparkles then EllesmereUI._LootSparkles.Apply() end
             if EllesmereUI._JunkItems then EllesmereUI._JunkItems.Apply() end
+            if EllesmereUI._Restock then EllesmereUI._Restock.Apply() end
             if EllesmereUI._ActiveForm then EllesmereUI._ActiveForm.Apply() end
             if EllesmereUI._ClassicSpellbook then EllesmereUI._ClassicSpellbook.Apply() end
             if EllesmereUI._ClassicTalents then EllesmereUI._ClassicTalents.Apply() end

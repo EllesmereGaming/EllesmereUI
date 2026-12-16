@@ -204,7 +204,7 @@ do
         local wasTinted = f._rangeTinted
         if wasTinted then f._rangeTinted = nil end
         if not onRealCD then
-            local isUsable, notEnoughMana = C_Spell.IsSpellUsable(sid)
+            local isUsable, notEnoughMana = ns.CdmIsSpellUsable(sid)
             if notEnoughMana and ns.PresetIgnoresResourceTint(f) then
                 -- Short on power reads as usable; other reasons keep their grey.
                 isUsable, notEnoughMana = true, false

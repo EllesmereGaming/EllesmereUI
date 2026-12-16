@@ -49,7 +49,7 @@ local classPowerWatcher
 local classPowerWatcherFrame  -- created on first enable, reused after every disable
 local classPowerType     -- Enum.PowerType value for the player's class resource, or nil
 local classPowerMax = 0  -- max pips for the resource
-local classPowerFormReq  -- required GetShapeshiftFormID() value, or nil if no form check needed
+local classPowerFormReq  -- required form ID (EllesmereUI.ShapeshiftFormID), or nil if no form check needed
 local CP_PIP_W, CP_PIP_H, CP_PIP_GAP = 8, 3, 2  -- pip geometry
 
 -- Optional pip shapes. Rectangle (default) and square are plain boxes (no mask); the rest are
@@ -327,7 +327,7 @@ end
 local function UpdateClassPowerOnPlate(plate)
     if not plate or not plate._cpPips then return end
     if not classPowerType
-       or (classPowerFormReq and GetShapeshiftFormID() ~= classPowerFormReq) then
+       or (classPowerFormReq and EllesmereUI.ShapeshiftFormID() ~= classPowerFormReq) then
         for i = 1, #plate._cpPips do
             plate._cpPips[i]:Hide()
             if plate._cpPips[i]._bg then plate._cpPips[i]._bg:Hide() end
@@ -932,7 +932,7 @@ SetClassPowerTopPush(GetClassPowerTopPush)
 -- Find the target plate and update pips
 local function RefreshClassPower()
     -- Form check (e.g. Druid combo points only in cat form)
-    if classPowerFormReq and GetShapeshiftFormID() ~= classPowerFormReq then
+    if classPowerFormReq and EllesmereUI.ShapeshiftFormID() ~= classPowerFormReq then
         -- Only need to hide pips on the target plate (others never have them)
         if ns._cachedTargetPlate then HideClassPowerOnPlate(ns._cachedTargetPlate) end
         return
@@ -948,7 +948,7 @@ end
 -- Called on target change and settings change (not on every power tick).
 local function RefreshClassPowerFull()
     -- Form check (e.g. Druid combo points only in cat form)
-    local formHidden = classPowerFormReq and GetShapeshiftFormID() ~= classPowerFormReq
+    local formHidden = classPowerFormReq and EllesmereUI.ShapeshiftFormID() ~= classPowerFormReq
     -- PERF: only the target plate shows pips; only it needs reposition for cpPush
     local tp = ns._cachedTargetPlate
     if tp and tp.unit then

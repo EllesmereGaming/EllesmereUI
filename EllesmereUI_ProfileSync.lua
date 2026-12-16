@@ -467,6 +467,8 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUICooldownManager", {
     "cdmBars.bars.*.rowGrowDirection",
     "cdmBars.bars.*.spacing",
     "cdmBars.bars.*.verticalOrientation",
+    -- Grow direction pairs with the orientation (Down / Up lay a bar out as a column).
+    "cdmBars.bars.*.growDirection",
     "cdmBars.bars.*.anchorTo",
     "cdmBars.bars.*.anchorPosition",
     "cdmBars.bars.*.anchorOffsetX",
@@ -545,6 +547,7 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIChat", {
     "chat.chatWidth",      -- unlock resize-handle width
     "chat.chatHeight",     -- unlock resize-handle height
     "chat.toastPosition",  -- BNet toast unlock position
+    "chat.whisperAlertPosition",  -- Whisper Alert unlock position
     "chat.iconPositions",  -- per-sidebar-icon shift-drag offsets
 })
 
@@ -566,7 +569,8 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIDataBars", {
 
 -- Bags is the one auto-synced module: without this the bank position mirrors across profiles.
 EllesmereUI.RegisterSyncExclusions("EllesmereUIBags", {
-    "bankPosition",  -- bank window drag position
+    "bankPosition",     -- bank window drag position
+    "bankCornerPoint",  -- the corner named for that position (Bank Corner)
 })
 
 -------------------------------------------------------------------------------

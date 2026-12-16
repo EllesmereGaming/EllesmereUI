@@ -89,7 +89,13 @@ function ns.DMO_PickWindowBorderStyle(dm, v)
     dm.windowBorderTexture = v
     dm.windowBorderOffsetX = 0; dm.windowBorderOffsetY = 0
     local color, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-    dm.windowBorderColor = { r = color.r, g = color.g, b = color.b, a = 1 }
+    -- Into the table it holds: an undo step keeps the table it recorded.
+    local c = dm.windowBorderColor
+    if type(c) == "table" then
+        c.r, c.g, c.b, c.a = color.r, color.g, color.b, 1
+    else
+        dm.windowBorderColor = { r = color.r, g = color.g, b = color.b, a = 1 }
+    end
     dm.windowBorderBehind = behind
     local defaultSize = EllesmereUI.GetBorderDefaultSize("damagemeters", v)
     if defaultSize then dm.windowBorderSize = defaultSize end
@@ -311,7 +317,10 @@ initFrame:SetScript("OnEvent", function(self)
         local windowTexValues, windowTexOrder = EllesmereUI.GetBorderTextureDropdown()
         local windowBorderRow
         windowBorderRow, h = W:DualRow(parent, y,
-            EllesmereUI.BlizzStyle.Gate("damagemeters", { type="dropdown", text="Border Style",
+            -- undoAfter: the replayed pick painted the style's defaults before
+            -- undo put the rest back. undoCogShallow: the cog's sliders write one key.
+            EllesmereUI.BlizzStyle.Gate("damagemeters", { type="dropdown", text="Border Style", undoDeep=true,
+              undoAfter=ApplyWindowBrd, undoCogShallow=true,
               values=windowTexValues, order=windowTexOrder,
               getValue=function() return Cfg("windowBorderTexture") or "solid" end,
               setValue=function(v)
@@ -1007,7 +1016,8 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local bsRow
         bsRow, h = W:DualRow(parent, y,
-            EllesmereUI.BlizzStyle.Gate("damagemeters", { type="dropdown", text="Border Style",
+            EllesmereUI.BlizzStyle.Gate("damagemeters", { type="dropdown", text="Border Style", undoDeep=true,
+              undoAfter=ApplyBrd, undoCogShallow=true,
               values=texValues, order=texOrder,
               getValue=function() return Cfg("borderTexture") or "solid" end,
               setValue=function(v)
@@ -1151,7 +1161,8 @@ initFrame:SetScript("OnEvent", function(self)
         if Cfg("customIconBorder") then
         local ibsRow
         ibsRow, h = W:DualRow(parent, y,
-            { type="dropdown", text="Icon Border Style",
+            { type="dropdown", text="Icon Border Style", undoDeep=true,
+            undoAfter=ApplyIconBrd, undoCogShallow=true,
             values=texValues, order=texOrder,
             getValue=function() return Cfg("iconBorderTexture") or "solid" end,
             setValue=function(v)

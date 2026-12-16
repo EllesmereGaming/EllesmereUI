@@ -2642,6 +2642,62 @@ initFrame:SetScript("OnEvent", function(self)
         return y
     end
 
+    local function BuildProfessionsContent(parent, y)
+        local W = EllesmereUI.Widgets
+        local _, h
+        -- Profession Tabs runs only while this card is skinned.
+        local function themedOff()
+            return EllesmereUIDB and EllesmereUIDB.reskinProfessions == false
+        end
+        local function tabsUnavailable()
+            if themedOff() then return "Profession Crafting" end
+            if EllesmereUI.PadGamepadUI() then return "This option does not work with the Gamepad interface style." end
+        end
+        _, h = WSCardSection(parent, "PROFESSION CRAFTING OPTIONS", y);  y = y - h
+        -- Unlearned Sort: the order of the Unlearned list, which only WoW
+        -- Forever has (retail's own recipe list shows unlearned recipes).
+        local unlearnedSort = EllesmereUI.BlankRowCfg()
+        if EllesmereUI.IS_FOREVER == true then
+            unlearnedSort = { type="dropdown", text="Unlearned Sort",
+              tooltip="The order of the Unlearned list beside the profession window.",
+              disabled=function()
+                  return tabsUnavailable() ~= nil or (EllesmereUIDB and EllesmereUIDB.professionTabs == false) or false
+              end,
+              disabledTooltip=function() return tabsUnavailable() or "Profession Tabs" end,
+              values={ level="Skill Level", name="Name", category="Category" },
+              order={ "level", "name", "category" },
+              getValue=function() return (EllesmereUIDB and EllesmereUIDB.professionUnlearnedSort) or "level" end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.professionUnlearnedSort = v
+                  if EllesmereUI._refreshProfessionUnlearned then EllesmereUI._refreshProfessionUnlearned() end
+              end }
+        end
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Profession Tabs", undoReload=true,
+              tooltip="Restyles the profession window: profession tabs, recipe icons with quality colors and skill-up chance, a skill-up panel under the recipe, and Most profitable and Unlearned lists.",
+              disabled=function() return tabsUnavailable() ~= nil end,
+              disabledTooltip=tabsUnavailable,
+              getValue=function()
+                  return not (EllesmereUIDB and EllesmereUIDB.professionTabs == false)
+              end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.professionTabs = v
+                  EllesmereUI:RefreshPage()  -- Unlearned Sort's disabled state
+                  EllesmereUI:ShowConfirmPopup({
+                      title       = "Reload Required",
+                      message     = "Profession Tabs requires a UI reload to apply.",
+                      confirmText = "Reload Now",
+                      cancelText  = "Later",
+                      reload      = true,
+                  })
+              end },
+            unlearnedSort
+        ); y = y - h
+        return y
+    end
+
     local function BuildMerchantContent(parent, y)
         local W = EllesmereUI.Widgets
         local _, h
@@ -3356,10 +3412,12 @@ initFrame:SetScript("OnEvent", function(self)
             title = "Profession Crafting",
             desc  = "The profession crafting window: recipe list, schematic, specializations, and crafting orders.",
             reloadMsg = "Changing the Profession Crafting reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
+            searchText = EllesmereUI.IS_FOREVER and { "Profession Tabs", "Unlearned Sort" } or { "Profession Tabs" },
             setEnabled = function(v)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.reskinProfessions = v
             end,
+            buildContent = BuildProfessionsContent,
         },
         {
             key   = "worldmap",
@@ -5825,7 +5883,7 @@ initFrame:SetScript("OnEvent", function(self)
                     "charSheetEnchantSize", "charSheetForeverTabs", "inspectShowEnchants", "inspectShowItemLevel",
                     "inspectShowUpgradeTrack", "merchantShowAsList", "merchantListRowHeight", "merchantListSort",
                     "merchantShowItemLevel", "merchantBulkBuy", "merchantExpand", "merchantCols", "merchantRows",
-                    "merchantMarkOwned", "merchantHideKnown",
+                    "merchantMarkOwned", "merchantHideKnown", "professionTabs", "professionUnlearnedSort",
                     "tooltipItemLevel", "tooltipItemLevelItems", "tooltipItemLevelItemsModifier",
                     "tooltipItemLevelItemsColor", "tooltipItemLevelItemsCompare",
                     "tooltipItemLevelItemsBags", "tooltipItemLevelItemsPosition", "tooltipShowMode",

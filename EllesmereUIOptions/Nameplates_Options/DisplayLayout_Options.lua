@@ -1946,6 +1946,17 @@ local function BuildDisplayLayout(parent, y, ctx)
                 if am then am[id] = nil end
             end,
             onChanged = Reload,
+            -- One Icon per Spell, per list side (unset = on; off stores false).
+            -- Engine: ns.NPF_OneIcon / NPF_ApplyContainer.
+            oneIcon = {
+                get = function() return ns.NPF_OneIcon and ns.NPF_OneIcon(side) end,
+                set = function(v)
+                    local key = ns.NPF_OneIconKey and ns.NPF_OneIconKey(side)
+                    if not key then return end
+                    if v then root[key] = nil else root[key] = false end
+                    Reload()
+                end,
+            },
             showAll = (kind == "debuffs") and {
                 label = EllesmereUI.L("Show All Debuffs"),
                 get = function() return root.debuffs and root.debuffs.all end,

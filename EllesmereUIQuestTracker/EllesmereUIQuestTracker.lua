@@ -19,19 +19,6 @@ ns.EQT = EQT
 _G.EllesmereUIQuestTracker = EQT
 
 -------------------------------------------------------------------------------
--- RETAIL TRACKER GATE: our own tracker runs on WoW Forever. On retail it is
--- built and waits behind the dev switch (/eqt dev on | off: saved for the
--- account, read here once as the module loads, so a change takes a reload).
--- With the switch off retail runs Blizzard's tracker alone: the tracker's
--- files return at their gate line and the options offer nothing of it. Every
--- line tagged RETAIL TRACKER GATE goes when the retail tracker ships.
--------------------------------------------------------------------------------
-do
-    local db = EllesmereUIDB
-    ns.TRACKER_DEV = type(db) == "table" and db.questTrackerDev == true
-end
-
--------------------------------------------------------------------------------
 -- DB defaults. Legacy keys from the 3807-line custom tracker are intentionally
 -- omitted; the migration entry in EllesmereUI_Migration.lua archives any
 -- stored values into a _legacy subtable.
@@ -79,6 +66,8 @@ local QT_DEFAULTS = {
             titleR               = 1.000, titleG = 0.910, titleB = 0.471,  -- FFE878
             completedR           = 0.251, completedG = 1.000, completedB = 0.349,  -- 40FF59
             focusR               = 0.871, focusG = 0.251, focusB = 1.000,  -- DE40FF
+            hideFocusColor       = false,   -- Disable Focused Color
+            hideCompletedColor   = false,   -- Disable Completed Color
 
             -- QoL
             autoAccept           = false,
@@ -156,7 +145,6 @@ end
 -- everyone who had not turned it off, so a true in it never was one and is
 -- not read.
 function ns.CustomTrackerWanted(qt)
-    if EllesmereUI.IS_FOREVER ~= true and ns.TRACKER_DEV ~= true then return false end   -- RETAIL TRACKER GATE
     local pick = qt.customTrackerPick
     if pick == nil and qt.customTracker == false then pick = false end
     if pick ~= nil then return pick end
@@ -417,20 +405,6 @@ SlashCmdList.EQT = function(msg)
     elseif msg == "toggle" then
         EQT.Set("enabled", not EQT.Cfg("enabled"))
         if EQT.UpdateVisibility then EQT.UpdateVisibility() end
-    elseif msg:sub(1, 5) == "probe" and EQT.Probe then
-        -- Development probe (EllesmereUIQuestTracker_Probe.lua, loaded behind
-        -- the dev switch).
-        EQT.Probe(msg:sub(7))
-    elseif msg:sub(1, 3) == "dev" then
-        -- RETAIL TRACKER GATE: the dev switch. A change is saved and reloads.
-        local arg = msg:sub(5)
-        local db = EllesmereUIDB
-        if (arg == "on" or arg == "off") and type(db) == "table" and (arg == "on") ~= ns.TRACKER_DEV then
-            EllesmereUI.RequestReload(nil, nil, function() db.questTrackerDev = (arg == "on") or nil end)
-            return
-        end
-        print("|cff0cd29fEllesmereUI|r Quest Tracker dev switch: " .. (ns.TRACKER_DEV and "on" or "off")
-            .. " (/eqt dev on | off)")
     else
         if InCombatLockdown and InCombatLockdown() then return end
         EllesmereUI:ShowModule("EllesmereUIQuestTracker")

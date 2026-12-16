@@ -18,6 +18,40 @@ local GHOST_CD_BAR_KEY, MAIN_BAR_KEYS = I.GHOST_CD_BAR_KEY, I.MAIN_BAR_KEYS
 local SaveCurrentSpecProfile, barDataByKey = I.SaveCurrentSpecProfile, I.barDataByKey
 local CaptureCDMPositions = I.CaptureCDMPositions
 
+-- Racials Blizzard's CDM placed: per character and spec (Blizzard's layout is),
+-- in the roster's cdmNativeRacials[specKey][spellID], never in the profile.
+local function NativeRacialSet(create)
+    local sk = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+    if not sk or sk == "0" then return nil end
+    local all = EllesmereUI.CharData("cdmNativeRacials", create)
+    if not all then return nil end
+    local t = all[sk]
+    if type(t) ~= "table" then
+        if not create then return nil end
+        t = {}
+        all[sk] = t
+    end
+    return t, all, sk
+end
+function ns.IsNativeRacial(id)
+    local t = NativeRacialSet(false)
+    return t ~= nil and t[id] == true
+end
+-- Marks (on) or releases a racial; releasing makes the slot the player's.
+function ns.SetNativeRacial(id, on)
+    if type(id) ~= "number" or not ALL_RACIAL_SPELLS[id] then return end
+    local t, all, sk = NativeRacialSet(on)
+    if not t then return end
+    t[id] = on and true or nil
+    if not on and next(t) == nil then all[sk] = nil end
+end
+-- Releases every racial of the active spec.
+local function ClearNativeRacials()
+    local all = EllesmereUI.CharData("cdmNativeRacials")
+    local sk = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+    if all and sk then all[sk] = nil end
+end
+
 -------------------------------------------------------------------------------
 --  CDM Bar: First Login Capture
 -------------------------------------------------------------------------------
@@ -59,7 +93,7 @@ end
 
 --- Re-seed assignedSpells from live cdmBarIcons. Appends any positive spell IDs present on the
 --- live bars but missing from assignedSpells. Called after CollectAndReanchor so the preview stays in sync with what the player actually sees on their CDM bars.
-function ns.ReseedAssignedSpellsFromLiveIcons(cdUtilOnly)
+function ns.ReseedAssignedSpellsFromLiveIcons(cdUtilOnly, noMark)
     local p = ECME and ECME.db and ECME.db.profile
     if not p or not p.cdmBars then return end
 
@@ -110,6 +144,22 @@ function ns.ReseedAssignedSpellsFromLiveIcons(cdUtilOnly)
     local ghostSd = ns.GetBarSpellData and ns.GetBarSpellData(GHOST_CD_BAR_KEY)
     local ghostList = ghostSd and ghostSd.assignedSpells
     local FindVar = ns.FindVariantIndexInList
+
+    -- Racials Blizzard's viewers show, built on the first listed racial met.
+    -- Such a racial is Blizzard's (ns.IsNativeRacial); noMark: viewers may be stale.
+    local viewerRacials
+    local function MarkNativeRacial(id)
+        if noMark or type(id) ~= "number" or id <= 0 or not ALL_RACIAL_SPELLS[id] then return end
+        if viewerRacials == nil then
+            viewerRacials = {}
+            if ns.EnumerateCDMViewerSpells then
+                for _, e in ipairs(ns.EnumerateCDMViewerSpells(false)) do
+                    if ALL_RACIAL_SPELLS[e.sid] then viewerRacials[e.sid] = true end
+                end
+            end
+        end
+        if viewerRacials[id] then ns.SetNativeRacial(id, true) end
+    end
 
     -- A slot can show another spell than its own (the active seal in WoW
     -- Forever's Seals slot, Wither in an Immolate slot): it is placed when its
@@ -282,6 +332,7 @@ function ns.ReseedAssignedSpellsFromLiveIcons(cdUtilOnly)
                         if at then
                             -- Already has a slot (any variant form, or a custom trinket/item marker): advance the cursor so the next NEW spell lands after it, matching on-screen order.
                             insertPos = at
+                            MarkNativeRacial(sd.assignedSpells[at])
                         elseif ownPlaced then
                             -- The slot is listed under its own spell on another bar or hidden.
                         elseif sid > 0 then
@@ -312,6 +363,7 @@ function ns.ReseedAssignedSpellsFromLiveIcons(cdUtilOnly)
                                 table.insert(sd.assignedSpells, pos, nsid)
                                 insertPos = pos
                                 didInsert = true
+                                MarkNativeRacial(nsid)
                             end
                         elseif ns.IsItemPresetKey(sid) and not icon._isItemPresetFrame then
                             -- Blizzard's own potion / healthstone row, rendering under
@@ -595,6 +647,7 @@ function ns.ReconcileAssignedSpellDrops(barKey)
 
     local custom  = sd.customSpellIDs
     local racials = _myRacialsSet
+    local droppedRacial
     local cdurs   = sd.customSpellDurations
     local sdurs   = sd.spellDurations
     local groups  = sd.customSpellGroups
@@ -627,12 +680,16 @@ function ns.ReconcileAssignedSpellDrops(barKey)
     for readIdx = 1, #sd.assignedSpells do
         local id = sd.assignedSpells[readIdx]
         local keep = true
+        -- Blizzard shows this racial: it is Blizzard's, however it reached this bar
+        -- (one typed as a Custom Spell ID stays the player's).
+        local isRacial = racials and racials[id] and not (custom and custom[id])
+        if isRacial and displayed[id] then ns.SetNativeRacial(id, true) end
         -- A HOSTED buff is a real buff (never in the Essential/Utility
         -- viewer), so the "owned but not displayed -> drop" test below
         -- would wrongly delete it; always keep, like a custom spell ID/racial.
         if type(id) == "number" and id > 0
            and not (custom and custom[id])
-           and not (racials and racials[id])
+           and not (isRacial and not ns.IsNativeRacial(id))
            and not (cdurs and cdurs[id])
            and not (sdurs and sdurs[id])
            and not (groups and groups[id])
@@ -717,9 +774,18 @@ function ns.ReconcileAssignedSpellDrops(barKey)
         if keep then
             sd.assignedSpells[writeIdx] = id
             writeIdx = writeIdx + 1
+        elseif isRacial then
+            ns.SetNativeRacial(id, false)
+            droppedRacial = true
         end
     end
     for i = writeIdx, #sd.assignedSpells do sd.assignedSpells[i] = nil end
+    -- A dropped racial leaves the bars now, not at reload.
+    if droppedRacial then
+        ns._spellOrderDirty = true
+        if ns.RebuildSpellRouteMap then ns.RebuildSpellRouteMap() end
+        if ns.QueueReanchor then ns.QueueReanchor() end
+    end
 
     -- Normalize the hosted-buff representation: a hosted buff owns a MARKER
     -- entry; a plain entry of the same id means the COOLDOWN form. Resolve
@@ -1434,6 +1500,9 @@ function ns.RepopulateFromBlizzard(fromRequest)
         end
     end
 
+    -- A requested repopulate wiped the racial; the reseed marks it again.
+    if racialMoves then ClearNativeRacials() end
+
     -- Ghost bars hold Blizzard-owned spells the user explicitly hid. Filter the same way so user-added presets that may have been routed here (rare edge case) are preserved.
     local ghostSD = ns.GetBarSpellData(GHOST_CD_BAR_KEY)
     if ghostSD then
@@ -1480,6 +1549,7 @@ function ns.RepopulateFromBlizzard(fromRequest)
         end
         if not racialSD.assignedSpells then racialSD.assignedSpells = {} end
         racialSD.assignedSpells[#racialSD.assignedSpells + 1] = racialSid
+        ClearNativeRacials()
         ns._spellOrderDirty = true
         if ns.RebuildSpellRouteMap then ns.RebuildSpellRouteMap() end
         if ns.QueueReanchor then ns.QueueReanchor() end

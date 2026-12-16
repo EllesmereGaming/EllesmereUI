@@ -344,7 +344,6 @@ Register("questtracker", "EllesmereUIQuestTracker",    "Quest Tracker",
 -- the pick as it is.
 BY_KEY.questtracker.onSwitch = function(p, to)
     local n = NS("EllesmereUIQuestTracker")
-    if not IS_FOREVER and not (n and n.TRACKER_DEV == true) then return end   -- RETAIL TRACKER GATE
     if (to == "eui" or to == "forever") and n and n.SetCustomTrackerWanted then
         n.SetCustomTrackerWanted(p, true)
     end

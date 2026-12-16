@@ -42,12 +42,11 @@ local FLIP_CANDS = {
 
 -- What a text can show (the bar reads a text's value through ns.XPTextItems):
 -- the top items combine, " - " between them in the order dragged; a bottom
--- item shows on its own.
+-- item shows on its own. The first four are the value items the Reputation
+-- Bar shares (ns.DATA_VALUE_ITEMS).
+local VALUE_ITEMS = ns.DATA_VALUE_ITEMS
 local TOP_ITEMS = {
-    { key = "pct",       label = "Current %" },
-    { key = "cur",       label = "Current" },
-    { key = "curMax",    label = "Current / Max" },
-    { key = "curMaxRem", label = "Current / Max (Remaining)" },
+    VALUE_ITEMS[1], VALUE_ITEMS[2], VALUE_ITEMS[3], VALUE_ITEMS[4],
     { key = "restVal",   label = "Rested" },
     { key = "restPct",   label = "Rested %" },
     { key = "questVal",  label = "Completed Quests" },
@@ -91,6 +90,8 @@ local addedKey
 --  completed and 10% incomplete. Shown while the bar is ours and not Never;
 --  ns.ApplyDataBarLayout repaints it. Built once and hung into each new
 --  header (a header rebuild drops frames the page pool does not own).
+--  The same code draws the Reputation Bar's on WoW Forever's Menu, Bags &
+--  Rep Bars page (ns.ABO_DataBarPreview): each preview has its own pv.
 ---------------------------------------------------------------------------
 local PV_MAX = 125000
 local PV_CUR, PV_RESTED = PV_MAX * 0.62, PV_MAX * 0.2
@@ -99,16 +100,17 @@ local PV_PAD = 15     -- header margin above and below the drawn bar and texts
 local PV_BAR_H = 120  -- the tallest bar drawn (a vertical bar shrinks to it)
 local PV_MAX_H = 200  -- the tallest bar and texts drawn together
 -- frame, hdrW, h; pageWanted: the page on screen was built with a preview;
--- retry: a repaint queued for a rect not resolved yet
+-- retry: a repaint queued for a rect not resolved yet; key, top, create,
+-- paint, paintValue, retryFn: see ns.ABO_DataBarPreview
 local pv = {}
 local XPPreviewRepaint  -- forward: the queued retry calls it
 
 -- As the page's Never gating (K.BarIsNever, after GetVisibilityKey
 -- normalizes legacy settings) and the live bar's XPBarCanShow switches.
-local function XPPreviewWanted()
+local function XPPreviewWanted(key)
     local env = ns._ABO_OptEnv
     local p = env.EAB.db.profile
-    local s = p.bars[XP]
+    local s = p.bars[key or XP]
     if not s or p.useBlizzardDataBars or s.enabled == false then return false end
     return env.GetVisibilityKey(s) ~= "never" and not s.alwaysHidden
 end
@@ -147,9 +149,9 @@ end
 
 -- The queued measurement (pv.retry while queued). Its own paint does not
 -- queue again when the rect is still unresolved; every other paint may.
-local function XPPreviewRetry()
+local function XPPreviewRetry(pv)
     pv.retry = nil
-    XPPreviewRepaint(false, false, true)
+    XPPreviewRepaint(pv, false, false, true)
 end
 
 -- Scales the preview to UIParent's scale (shrunk so the bar and its texts
@@ -174,8 +176,8 @@ local function XPPreviewFit(availW, w, h, scale, oL, oR, oT, oB)
         PV_MAX_H / ((h + oT + oB) * scale))
 end
 
-local function XPPreviewPaint(noRetry)
-    local s = ns._ABO_OptEnv.EAB.db.profile.bars[XP]
+local function XPPreviewPaint(pv, noRetry)
+    local s = ns._ABO_OptEnv.EAB.db.profile.bars[pv.key]
     local f = pv.frame
     local parent = f:GetParent()
     local w, h = s.width or 400, s.height or 18
@@ -189,7 +191,7 @@ local function XPPreviewPaint(noRetry)
     -- lines snap to it (texts keep their frame-unit places across a rescale).
     local fit = XPPreviewFit(availW, w, h, scale, pv.oL or 0, pv.oR or 0, pv.oT or 0, pv.oB or 0)
     f:SetScale(scale * fit)
-    XPPreviewStyle(f, s)
+    pv.paint(f, s)
     local oL, oR, oT, oB = XPPreviewOverhang(f)
     if oL then
         pv.oL, pv.oR, pv.oT, pv.oB = oL, oR, oT, oB
@@ -197,17 +199,25 @@ local function XPPreviewPaint(noRetry)
         oL, oR, oT, oB = 0, 0, 0, 0
         if not (pv.retry or noRetry) then
             pv.retry = true
-            C_Timer.After(0, XPPreviewRetry)
+            C_Timer.After(0, pv.retryFn)
         end
     end
     local fit2 = XPPreviewFit(availW, w, h, scale, oL, oR, oT, oB)
     if math.abs(fit2 - fit) > 0.001 then
         fit = fit2
         f:SetScale(scale * fit)
-        XPPreviewStyle(f, s)
+        pv.paint(f, s)
     end
     local fullH = h + oT + oB
     f:ClearAllPoints()
+    if pv.top then
+        -- Centred below the header's top part (header units, over the
+        -- frame's own scale).
+        local pvH = math.floor(fullH * scale * fit + PV_PAD * 2 + 0.5)
+        ns._ABO_OptEnv.PP.Point(f, "CENTER", parent, "TOP", (oL - oR) / 2,
+            -(pv.top + pvH / 2) / (scale * fit) + (oB - oT) / 2)
+        return pv.top + pvH
+    end
     ns._ABO_OptEnv.PP.Point(f, "CENTER", parent, "CENTER", (oL - oR) / 2, (oB - oT) / 2)
     return math.floor(fullH * scale * fit + PV_PAD * 2 + 0.5)
 end
@@ -216,27 +226,27 @@ end
 -- fill changed (a color), so the layout and texts are left as they are.
 -- force: the header height is written even when unchanged (a restored
 -- header comes back at its cached height). noRetry: the queued measurement.
-XPPreviewRepaint = function(valueOnly, force, noRetry)
+XPPreviewRepaint = function(pv, valueOnly, force, noRetry)
     local f = pv.frame
     if not (f and f:IsVisible()) then return end
-    if valueOnly then
-        ns.PaintXPFill(f, ns._ABO_OptEnv.EAB.db.profile.bars[XP], PV_CUR, PV_MAX, PV_RESTED)
+    if valueOnly and pv.paintValue then
+        pv.paintValue(f, ns._ABO_OptEnv.EAB.db.profile.bars[pv.key])
         return
     end
-    local h = XPPreviewPaint(noRetry)
+    local h = XPPreviewPaint(pv, noRetry)
     if force or h ~= pv.h then
         pv.h = h
         EllesmereUI:SetContentHeaderHeightSilent(h)
     end
 end
 
-local function XPHeaderBuilder(hdr, hdrW)
+local function XPPreviewBuild(pv, hdr, hdrW)
     -- Every header root sits at the content header's own level
     -- (SetContentHeader), so the levels the frame set up when built (text
     -- host, border) hold in each header it moves into.
     local f = pv.frame
     if not f then
-        f = ns.CreateXPBarFrame(nil, hdr)
+        f = pv.create(hdr)
         pv.frame = f
     else
         f:SetParent(hdr)
@@ -245,8 +255,12 @@ local function XPHeaderBuilder(hdr, hdrW)
     ns._ABO_OptEnv.PP.Point(f, "CENTER", hdr, "CENTER", 0, 0)
     f:Show()
     pv.hdrW = hdrW
-    pv.h = XPPreviewPaint()
+    pv.h = XPPreviewPaint(pv)
     return pv.h
+end
+
+local function XPHeaderBuilder(hdr, hdrW)
+    return XPPreviewBuild(pv, hdr, hdrW)
 end
 
 -- The header for the XP Bar page (nil: none), also for getHeaderBuilder.
@@ -265,14 +279,33 @@ function ns.ABO_XPPreviewRefresh()
     if pv.pageWanted ~= nil and XPPreviewWanted() ~= pv.pageWanted then
         EllesmereUI:RefreshPage(true)
     else
-        XPPreviewRepaint(false, true)
+        XPPreviewRepaint(pv, false, true)
     end
 end
 
--- ns.RefreshDataBarPreview calls this after the live bar's layout or value
--- update (valueOnly).
-ns._dataBarPreview = ns._dataBarPreview or {}
-ns._dataBarPreview[XP] = XPPreviewRepaint
+-- A data bar's preview, into the pv given (a new one by default). o.key: the
+-- bar; o.create(hdr): its frame; o.paint(f, s): styles and paints it;
+-- o.paintValue(f, s): the fill alone (nil: a full paint); o.top: the
+-- header's height above it. Returns pv with Build(hdr, hdrW) (the header
+-- height), Repaint(force) and Hide(). ns.RefreshDataBarPreview repaints it
+-- after the live bar's layout or value update (valueOnly).
+function ns.ABO_DataBarPreview(o, pv)
+    pv = pv or {}
+    pv.key, pv.top, pv.create, pv.paint, pv.paintValue = o.key, o.top, o.create, o.paint, o.paintValue
+    pv.retryFn = function() XPPreviewRetry(pv) end
+    pv.Build = function(hdr, hdrW) return XPPreviewBuild(pv, hdr, hdrW) end
+    pv.Repaint = function(force) XPPreviewRepaint(pv, false, force) end
+    pv.Hide = function() if pv.frame then pv.frame:Hide() end end
+    ns._dataBarPreview = ns._dataBarPreview or {}
+    ns._dataBarPreview[o.key] = function(valueOnly) XPPreviewRepaint(pv, valueOnly) end
+    return pv
+end
+ns.ABO_DataBarPreviewWanted = XPPreviewWanted
+
+ns.ABO_DataBarPreview({ key = XP, paint = XPPreviewStyle,
+    create = function(hdr) return ns.CreateXPBarFrame(nil, hdr) end,
+    paintValue = function(f, s) ns.PaintXPFill(f, s, PV_CUR, PV_MAX, PV_RESTED) end,
+}, pv)
 
 local function BuildXPBarPage(pageName, parent, yOffset)
     local EAB = ns._ABO_OptEnv.EAB

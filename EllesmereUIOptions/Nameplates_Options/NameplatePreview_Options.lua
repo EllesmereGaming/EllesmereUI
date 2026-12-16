@@ -530,8 +530,8 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
     do
         local GLOW_TEX = "Interface\\AddOns\\EllesmereUINameplates\\Media\\background.png"
         local GM = 0.48  -- margin
-        local GC = 12    -- corner size
-        previewGlow.extend = 6
+        local GC = ns.NP_GLOW_CORNER
+        previewGlow.extend = ns.NP_GLOW_EXTEND
         local gf = CreateFrame("Frame", nil, pf)
         gf:SetFrameLevel(pf:GetFrameLevel() + 1)
         previewGlow.frame = gf
@@ -556,6 +556,9 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
         local bot = Mk({GM,1-GM,1-GM,1}); PP.Height(bot,GC); bot:SetPoint("BOTTOMLEFT",bl,"BOTTOMRIGHT"); bot:SetPoint("BOTTOMRIGHT",br,"BOTTOMLEFT")
         local lft = Mk({0,GM,GM,1-GM}); PP.Width(lft,GC); lft:SetPoint("TOPLEFT",tl,"BOTTOMLEFT"); lft:SetPoint("BOTTOMLEFT",bl,"TOPLEFT")
         local rgt = Mk({1-GM,1,GM,1-GM}); PP.Width(rgt,GC); rgt:SetPoint("TOPRIGHT",tr,"BOTTOMRIGHT"); rgt:SetPoint("BOTTOMRIGHT",br,"TOPRIGHT")
+        -- Same field names as the live plates, for ns.NP_FitGlow.
+        previewGlow.glowTL, previewGlow.glowTR, previewGlow.glowBL, previewGlow.glowBR = tl, tr, bl, br
+        previewGlow.glowTop, previewGlow.glowBottom, previewGlow.glowLeft, previewGlow.glowRight = top, bot, lft, rgt
         gf:Hide()
     end
 
@@ -1427,6 +1430,10 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                 pgf:ClearAllPoints()
                 PP.Point(pgf, "TOPLEFT", healthWrapper, "TOPLEFT", -ge, ge)
                 PP.Point(pgf, "BOTTOMRIGHT", healthWrapper, "BOTTOMRIGHT", ge, -ge)
+                -- Fitted to what this preview draws: its own profile's height, snapped as
+                -- the bar is, and the pieces' snapped corner and reach
+                ns.NP_FitGlow(previewGlow, Snap(DBVal("healthBarHeight")),
+                    PP.Scale(ns.NP_GLOW_CORNER), PP.Scale(ge))
                 local gc, ga = ns["Get" .. P .. "GlowColor"](), ns["Get" .. P .. "GlowAlpha"]()
                 for _, t in ipairs(previewGlow.texs) do t:SetVertexColor(gc.r, gc.g, gc.b, ga) end
                 pgf:Show()
@@ -3473,15 +3480,6 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
         -- Absorb preview: update and toggle
         ToggleAbsorbPreview()
 
-        if DBVal("independentAuraPositions") and DBVal("auraPositionSchema") == 2 then
-            ns.NPO_IndependentPreviewArrows(health, arrows, arrowW, arrowH,
-                ns.NP_ClassicSide and ns.NP_ClassicSide("left") or 0,
-                ns.NP_ClassicSide and ns.NP_ClassicSide("right") or 0, DB(), self)
-        elseif DBVal("independentAuraPositions") then
-            ns.NPO_OffsetPreviewAuras(self, DB(), raidFrame, classIcon, pf._qi.icon,
-                pf._qt.frame, factionIcon, arrows.left, arrows.right)
-        end
-
         if standalone then
             local kdb = _G._EMT_AceDB
             local kcfg = kdb and kdb.profile and kdb.profile.kickTracker
@@ -3532,16 +3530,35 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                     second:SetPoint("RIGHT", first, "LEFT", -kGap, 0)
                     kf:SetPoint("RIGHT", health, "LEFT", kx, ky)
                 end
+                -- The side the arrows read (NPO_IndependentPreviewArrows, below: after the sample is placed).
+                kf._side = kSide
                 kf:Show()
             elseif pf._kickFrame then
                 pf._kickFrame:Hide()
             end
         end
 
+        if DBVal("independentAuraPositions") and DBVal("auraPositionSchema") == 2 then
+            ns.NPO_IndependentPreviewArrows(health, arrows, arrowW, arrowH,
+                ns.NP_ClassicSide and ns.NP_ClassicSide("left") or 0,
+                ns.NP_ClassicSide and ns.NP_ClassicSide("right") or 0, DB(), self)
+        elseif DBVal("independentAuraPositions") then
+            ns.NPO_OffsetPreviewAuras(self, DB(), raidFrame, classIcon, pf._qi.icon,
+                pf._qt.frame, factionIcon, arrows.left, arrows.right)
+        end
+
         if ns.NP_ElementPositions then ns.NP_ElementPositions.Preview(self, DB()) end
 
         -- Standalone previews render the same plate without owning an options header.
         if not standalone and self:IsVisible() then
+            -- Independent positions move elements after totalH came from the slot
+            -- layout: the plate grows to its lowest shown element, with the same
+            -- 15 px pad under it, so the header keeps it in view.
+            local depth = ns.NP_ElementPositions and ns.NP_ElementPositions.PreviewDepth(self, DB())
+            if depth and depth + 15 > totalH then
+                totalH = Snap(depth + 15)
+                self:SetSize(localParentW, totalH)
+            end
             local base = totalH * previewScale + (pf._headerExtra or 0)
             local hintH = ns._NPO_OptEnv.Nav.HintH(self._mode and ns._NPO_OptEnv.PAGE_TFH or ns._NPO_OptEnv.PAGE_DISPLAY,
                 self._mode and base or nil)
@@ -3601,6 +3618,16 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
             end
             local sz, col = previewGlow.fxBorder(pf._mode)
             return sz ~= nil or col ~= nil
+        end
+    end
+
+    -- A preview drawn from a profile of its own (the Nameplate Element Editor's draft):
+    -- the runtime helpers its Update calls (Show Level Box, slot colors, sizes) read
+    -- that profile too, not the saved one.
+    if profileSource then
+        local update = pf.Update
+        pf.Update = function(self)
+            return ns.NP_WithProfile(DB(), update, self)
         end
     end
 

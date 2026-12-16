@@ -27,7 +27,7 @@ EllesmereUI.TextTags = TextTags
 --  Number Format type, else the full number with Thousands Separators).
 -------------------------------------------------------------------------------
 TextTags.UNIT = {
-    mods = { "max", "missing", "abr", "pct", "first", "last", "abbr" },  -- order of the modifiers inside a key
+    mods = { "max", "missing", "abr", "pct", "first", "last", "abbr", "diff" },  -- order of the modifiers inside a key
     modAliases = { percent = "pct" },
     tags = {  -- order of the help text
         { tag = "hp", aliases = { "health" }, keys = { "hp", "hp:abr", "hp:max", "hp:max:abr", "hp:missing", "hp:missing:abr", "hp:pct" } },
@@ -36,7 +36,7 @@ TextTags.UNIT = {
         { tag = "healabsorb", keys = { "healabsorb", "healabsorb:abr" } },
         { tag = "name", keys = { "name", "name:first", "name:last", "name:abbr" } },
         { tag = "target", keys = { "target", "target:first", "target:last", "target:abbr" } },
-        { tag = "level", keys = { "level" } },
+        { tag = "level", keys = { "level", "level:diff" } },
         { tag = "classification", keys = { "classification", "classification:abbr" } },
         { tag = "group", keys = { "group" } },
     },
@@ -66,6 +66,7 @@ TextTags.UNIT = {
         ["target:last"]    = { reads = "tgt", width = 72, sample = "Proudmoore" },
         ["target:abbr"]    = { reads = "tgt", width = 72, sample = "J. Proudmoore" },
         ["level"]          = { reads = "id", width = 24, sample = "80" },
+        ["level:diff"]     = { reads = "id", width = 24, sample = "80" },
         ["classification"] = { reads = "id", width = 58, sample = "Elite" },
         ["classification:abbr"] = { reads = "id", width = 18, sample = "+" },
         ["group"]          = { reads = "roster", width = 10, sample = "3" },
@@ -88,6 +89,7 @@ TextTags.UNIT = {
                 first = EllesmereUI.L("First word"),
                 last = EllesmereUI.L("Last word"),
                 abbr = EllesmereUI.L("Initials, last word whole (I. Stormrage)"),
+                diff = EllesmereUI.L("Difficulty color"),
             },
             -- Short, for the suggestion list.
             keys = {
@@ -106,7 +108,8 @@ TextTags.UNIT = {
                 ["target"] = EllesmereUI.L("Target's name"),
                 ["target:first"] = EllesmereUI.L("Target, first name"), ["target:last"] = EllesmereUI.L("Target, last name"),
                 ["target:abbr"] = EllesmereUI.L("Target, abbreviated"),
-                ["level"] = EllesmereUI.L("Unit level"), ["group"] = EllesmereUI.L("Raid group"),
+                ["level"] = EllesmereUI.L("Unit level"), ["level:diff"] = EllesmereUI.L("Level, difficulty color"),
+                ["group"] = EllesmereUI.L("Raid group"),
                 ["classification"] = EllesmereUI.L("Unit classification"),
                 ["classification:abbr"] = EllesmereUI.L("Unit classification, abbreviated"),
             },

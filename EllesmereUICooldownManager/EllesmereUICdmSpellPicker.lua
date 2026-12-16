@@ -774,6 +774,8 @@ function ns.RemoveSpellFromBar(barKey, spellID)
     if sd.customSpellDurations then sd.customSpellDurations[removed] = nil end
     if sd.spellDurations       then sd.spellDurations[removed]       = nil end
     if sd.customSpellIDs       then sd.customSpellIDs[removed]       = nil end
+    -- A racial leaving a bar is no longer Blizzard's placement.
+    if ns.SetNativeRacial then ns.SetNativeRacial(removed, false) end
     if sd.customSpellGroups then
         for variantID, primaryID in pairs(sd.customSpellGroups) do
             if primaryID == removed then sd.customSpellGroups[variantID] = nil end
@@ -881,6 +883,19 @@ end
 
 -- WoW Forever: Soulstone Resurrection ranks, whose cooldown is on the stone (the Soulstone item preset).
 local FOREVER_ITEM_CD_SPELLS = EllesmereUI.IS_FOREVER and { [20707] = true, [20762] = true, [20763] = true, [20764] = true, [20765] = true } or {}
+
+-- WoW Forever: spells Blizzard's Cooldown Manager has no entry for (they have
+-- no cooldown) that the cooldown spell picker offers by class. One is added as
+-- a custom spell under its first rank (a typed ID stands for every rank there,
+-- ns.CDMRankFamily). ranks: every rank of the spell; buff: the Tracked Buffs
+-- entry spell whose stack count its icon shows (EUI_CDM_CdBuffStacks.lua).
+-- Lightning Bolt: Maelstrom Weapon, whose five stacks make it instant.
+ns.FOREVER_PICKER_SPELLS = EllesmereUI.IS_FOREVER and {
+    SHAMAN = {
+        { spell = 403, buff = 408498,
+          ranks = { 403, 529, 548, 915, 943, 6041, 10391, 10392, 15207, 15208 } },
+    },
+} or {}
 
 -- True when the picker's spell list for a CD/utility bar holds spellID (or a
 -- variant of it): a cooldown in Blizzard's Essential/Utility viewers or its
@@ -1436,49 +1451,47 @@ local function BuffOrderKeyMatchesEntry(key, sid, cdID, frame)
     return false
 end
 
---- Enumerate default-buffs-bar entries (viewer pool + this bar's customs/items),
---- minus spells diverted to other buff-family or hosted CD/utility bars.
-function ns.CollectDefaultBuffTrackEntries()
-    -- Variant-aware (base/override family), not a plain sid set: a claimed
-    -- buff's stored id and the id this same viewer slot enumerates as later
-    -- can legitimately differ (a talent-override swap, or a fresh clean-cache
-    -- forcing GetCanonicalSpellIDForFrame down its cooldownInfo fallback --
-    -- see the comment there). An exact-number set misses that drift and the
-    -- claimed buff reappears here as a phantom duplicate of the other bar's
-    -- entry. StoreVariantValue/ResolveVariantValue are the same mechanism
-    -- RebuildSpellRouteMap and ns.GetCDMSpellsForBar already use to answer
-    -- "is this the same buff" everywhere else in this file.
+-- Claims that hide a viewer buff from the default buffs bar. A claim of a
+-- regular buff bar reads true (a pick on the default bar takes it back); any
+-- other maps to the bar holding it and wins over a buff bar's. forLookup also
+-- returns rbSid / rbCd, the Replace with Buff targets mapped to their cooldown.
+local function CollectBuffDiversions(forLookup)
     local diverted = {}
     local divertedCd = {}  -- cooldownID-level diversions (collided-buff slots)
+    local rbSid = forLookup and {} or nil
+    local rbCd = forLookup and {} or nil
     local p = ECME and ECME.db and ECME.db.profile
     if p and p.cdmBars and p.cdmBars.bars then
         for _, otherBd in ipairs(p.cdmBars.bars) do
             if otherBd.enabled and otherBd.key ~= "buffs" then
                 local otherSd = ns.GetBarSpellData(otherBd.key)
                 if otherBd.barType == "buffs" or otherBd.barType == "custom_buff" then
+                    local held = otherBd.barType == "buffs" or otherBd
                     if otherSd and otherSd.assignedSpells then
                         for _, sid in ipairs(otherSd.assignedSpells) do
                             if type(sid) == "number" and sid > 0 then
-                                StoreVariantValue(diverted, sid, true, false)
+                                StoreVariantValue(diverted, sid, held, held == true)
                             end
                         end
                     end
                     local otherClaims = otherSd and ns.CollectCdClaimSet(otherSd)
                     if otherClaims then
-                        for cdID in pairs(otherClaims) do divertedCd[cdID] = true end
+                        for cdID in pairs(otherClaims) do
+                            if held ~= true or divertedCd[cdID] == nil then divertedCd[cdID] = held end
+                        end
                     end
                 elseif otherSd then
                     if otherSd.hostedBuffSpellIDs then
                         for sid in pairs(otherSd.hostedBuffSpellIDs) do
                             if type(sid) == "number" and sid > 0 then
-                                StoreVariantValue(diverted, sid, true, false)
+                                StoreVariantValue(diverted, sid, otherBd, false)
                             end
                         end
                         -- A cd-claimed hosted buff is listed by its marker alone
                         -- (the hosted set stays empty for it).
                         local hostedClaims = ns.CollectCdClaimSet(otherSd)
                         if hostedClaims then
-                            for cdID in pairs(hostedClaims) do divertedCd[cdID] = true end
+                            for cdID in pairs(hostedClaims) do divertedCd[cdID] = otherBd end
                         end
                     end
                     -- A Replace with Buff target stands in for its cooldown on
@@ -1492,9 +1505,11 @@ function ns.CollectDefaultBuffTrackEntries()
                                 local rc = rawget(ss, "replaceBuffCdID")
                                 local rb = rawget(ss, "replaceBuffID")
                                 if type(rc) == "number" and rc > 0 then
-                                    divertedCd[rc] = true
+                                    divertedCd[rc] = otherBd
+                                    if rbCd then rbCd[rc] = sid end
                                 elseif type(rb) == "number" and rb > 0 then
-                                    StoreVariantValue(diverted, rb, true, false)
+                                    StoreVariantValue(diverted, rb, otherBd, false)
+                                    if rbSid then StoreVariantValue(rbSid, rb, sid, false) end
                                 end
                             end
                         end
@@ -1503,6 +1518,41 @@ function ns.CollectDefaultBuffTrackEntries()
             end
         end
     end
+    return diverted, divertedCd, rbSid, rbCd
+end
+
+--- Default buffs bar picker: the bar holding a viewer buff that a pick there
+--- cannot take back (it releases plain buff bars only). Returns bar data and,
+--- for a Replace with Buff, the cooldown spellID using it; nil, nil, true for a
+--- buff a regular buff bar holds (a pick moves it).
+function ns.DefaultBuffBlockerLookup()
+    local diverted, divertedCd, rbSid, rbCd = CollectBuffDiversions(true)
+    return function(sid, cdID)
+        local held = cdID and divertedCd[cdID]
+        local rbFor = held and rbCd[cdID]
+        if not held and sid then
+            held = ResolveVariantValue(diverted, sid)
+            rbFor = held and ResolveVariantValue(rbSid, sid)
+        end
+        if held == true then return nil, nil, true end
+        if not held then return nil end
+        return held, rbFor or nil
+    end
+end
+
+--- Enumerate default-buffs-bar entries (viewer pool + this bar's customs/items),
+--- minus spells diverted to other buff-family or hosted CD/utility bars.
+function ns.CollectDefaultBuffTrackEntries()
+    -- Variant-aware (base/override family), not a plain sid set: a claimed
+    -- buff's stored id and the id this same viewer slot enumerates as later
+    -- can legitimately differ (a talent-override swap, or a fresh clean-cache
+    -- forcing GetCanonicalSpellIDForFrame down its cooldownInfo fallback --
+    -- see the comment there). An exact-number set misses that drift and the
+    -- claimed buff reappears here as a phantom duplicate of the other bar's
+    -- entry. StoreVariantValue/ResolveVariantValue are the same mechanism
+    -- RebuildSpellRouteMap and ns.GetCDMSpellsForBar already use to answer
+    -- "is this the same buff" everywhere else in this file.
+    local diverted, divertedCd = CollectBuffDiversions()
 
     if ns.PruneEquipmentBuffRows then ns.PruneEquipmentBuffRows() end
     local out = {}
@@ -2232,6 +2282,8 @@ function ns.AddTrackedSpell(barKey, id)
     ns._spellOrderDirty = true
 
     if sd.removedSpells then sd.removedSpells[id] = nil end
+    -- A racial added here is ours; the drop pass marks it again if Blizzard shows it.
+    if ns.SetNativeRacial then ns.SetNativeRacial(id, false) end
     -- Picked from the picker: the entry is the preset's own (an entry the reseed
     -- listed for Blizzard's row of this item stood for that row alone).
     if sd.nativeItems then sd.nativeItems[id] = nil end
@@ -2455,6 +2507,8 @@ function ns.RemoveTrackedSpell(barKey, idx)
         end
         -- An Empty Slot's id is never reused (NewEmptySlotMarker), so its own
         -- settings entry (its Talent Conditions) goes with it.
+        -- A racial leaving the bar is no longer Blizzard's slot here.
+        if removedID and ns.SetNativeRacial then ns.SetNativeRacial(removedID, false) end
         if removedID and ns.IsEmptySlotMarker(removedID) then
             local store = ns.GetSpellSettingsStore(barKey)
             if store then store[removedID] = nil end

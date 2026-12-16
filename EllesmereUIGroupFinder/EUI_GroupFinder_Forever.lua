@@ -3459,6 +3459,13 @@ local function Build()
             if ns.ForeverSecret(id) then dirty[0] = true
             elseif type(id) == "number" then dirty[id] = true end
             flusher:Show()
+        elseif event == "CVAR_UPDATE" then
+            -- show all level ranges flipped: out of level dungeons open up (or close)
+            if id == "disableSuggestedLevelActivityFilter" then
+                ns.ForeverSquares()
+                Collect()
+                Paint()
+            end
         else
             SyncButtons()
         end
@@ -3488,6 +3495,7 @@ function ns.ForeverRefresh()
         if active then
             frame:RegisterEvent("LFG_LIST_SEARCH_RESULT_UPDATED")
             frame:RegisterEvent("GROUP_ROSTER_UPDATE")
+            frame:RegisterEvent("CVAR_UPDATE")
         else
             frame:UnregisterAllEvents()
             if BF.NoResultsFound then BF.NoResultsFound:SetAlpha(1) end

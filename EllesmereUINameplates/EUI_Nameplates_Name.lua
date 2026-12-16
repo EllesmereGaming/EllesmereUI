@@ -858,6 +858,7 @@ function NameplateFrame:ApplyTarget()
     -- target Glow Color/Opacity (re-applied on show so live edits update).
     if isTarget and ns.GetTargetGlowEllesmereUI() then
         EnsureGlow(self)
+        ns.NP_FitGlow(self, ns.GetHealthBarHeight())
         if self.glowTextures then
             local gc = ns.GetTargetGlowColor()
             local ga = ns.GetTargetGlowAlpha()
@@ -996,6 +997,9 @@ function ns.ApplyHoverExtras(plate)
     -- EUI Glow (shared self.glow visual).
     if ns.GetHoverGlowEllesmereUI() and not (isTarget and ns.GetTargetGlowEllesmereUI()) then
         EnsureGlow(plate)
+        -- Friendly plates take this path too: fit to the plate's own bar height
+        ns.NP_FitGlow(plate, plate.ApplyTarget == NameplateFrame.ApplyTarget
+            and ns.GetHealthBarHeight() or ns.GetFriendlyHealthBarHeight())
         if plate.glowTextures then
             local gc = ns.GetHoverGlowColor()
             local ga = ns.GetHoverGlowAlpha()

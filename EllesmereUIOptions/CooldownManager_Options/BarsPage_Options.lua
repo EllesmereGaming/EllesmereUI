@@ -1613,12 +1613,16 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     -- Moved down here, after Max Icons/Overflow To; shown for every non-focuskick bar
     -- regardless of overflow capability, same as before the move (this section's outer
     -- gate is `not isFocusKick`, not isOverflowBar).
-    local vertOrientCfg = { type="toggle", text="Vertical Orientation",
+    -- undoDeep: the flip also writes the grow, Row Growth and the saved position.
+    local vertOrientCfg = { type="toggle", text="Vertical Orientation", undoDeep=true,
         getValue=function() return BD().verticalOrientation end,
         setValue=function(v)
             local bd = BD()
             bd.verticalOrientation = v
-            bd.growDirection = v and "DOWN" or "RIGHT"
+            -- Centered grows both ways on either axis, so it survives the flip.
+            if (bd.growDirection or "CENTER") ~= "CENTER" then
+                bd.growDirection = v and "DOWN" or "RIGHT"
+            end
             -- Orientation flip invalidates the row growth direction too (UP/DOWN are
             -- horizontal-bar values, LEFT/RIGHT vertical).
             bd.rowGrowDirection = nil
@@ -1628,6 +1632,9 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             bd._matchStride = nil
             bd._matchExtraPixelsH = nil
             bd._matchStrideH = nil
+            -- Re-save the bar's spot at the anchor its new grow uses BEFORE rebuilding,
+            -- so it stays where it sits now (as the Row Growth setter does).
+            ns.RecaptureBarAnchor(bd.key)
             ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreviewAndResize()
         end }
 

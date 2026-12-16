@@ -168,38 +168,55 @@ end
 
 -------------------------------------------------------------------------------
 --  Window spot (bags and bank)
---  Anchor to Nearest Corner (the Window Scale cog; bagAnchorCorner, on unless
---  turned off): a window holds the screen corner nearest its center, so when
---  it grows or shrinks with its contents it keeps its margin to that corner's
---  two edges (a window parked bottom-right grows up and left). Such a spot is
---  saved as { point, relativePoint, x, y, corner = true }. Off: a drag or the
---  grip pins the window by its top-left corner.
+--  Anchor to Corner (the Window Scale cog; bagAnchorCorner, on unless turned
+--  off): a window holds a screen corner, so when it grows or shrinks with its
+--  contents it keeps its margin to that corner's two edges (a window parked
+--  bottom-right grows up and left). The corner is the one nearest the window's
+--  center, or the one Bags Corner / Bank Corner names for it wherever it stands
+--  (the same cog; bagCornerPoint / bankCornerPoint, unset = nearest). Such a
+--  spot is saved as { point, relativePoint, x, y, corner = true or the corner
+--  named }. Off: a drag or the grip pins the window by its top-left corner.
 -------------------------------------------------------------------------------
+local CORNER_KEY = { bagsPosition = "bagCornerPoint", bankPosition = "bankCornerPoint" }
+
 function ns.WindowCornerOn()
     return BP().bagAnchorCorner ~= false
 end
 
-function ns.AnchorWindowToCorner(frame)
+-- The corner mark a spot saved now for key's window carries (nil with the
+-- switch off)
+local function CornerMark(key)
+    if not ns.WindowCornerOn() then return nil end
+    return BP()[CORNER_KEY[key]] or true
+end
+
+-- corner: the corner to hold, nil for the nearest
+function ns.AnchorWindowToCorner(frame, corner)
     local left, right = frame:GetLeft(), frame:GetRight()
     local top, bottom = frame:GetTop(), frame:GetBottom()
     if not (left and right and top and bottom) then return nil end
     -- Offsets are in the window's own scale (the bag scale option)
     local ratio = UIParent:GetEffectiveScale() / frame:GetEffectiveScale()
     local screenW, screenH = UIParent:GetWidth() * ratio, UIParent:GetHeight() * ratio
-    local isRight = left + right > screenW
-    local isTop = top + bottom > screenH
+    local isRight, isTop
+    if corner then
+        isRight, isTop = corner:find("RIGHT", 1, true) ~= nil, corner:find("TOP", 1, true) ~= nil
+    else
+        isRight, isTop = left + right > screenW, top + bottom > screenH
+    end
     local PP = EUI.PP
     local x = PP.Snap(isRight and right - screenW or left)
     local y = PP.Snap(isTop and top - screenH or bottom)
     local point = (isTop and "TOP" or "BOTTOM") .. (isRight and "RIGHT" or "LEFT")
     frame:ClearAllPoints()
     frame:SetPoint(point, UIParent, point, x, y)
-    return { point = point, relativePoint = point, x = x, y = y, corner = true }
+    return { point = point, relativePoint = point, x = x, y = y, corner = corner or true }
 end
 
--- Anchor the window to its nearest corner and save that as BP()[key]
+-- Anchor the window to its corner (the one named for it, or the nearest) and
+-- save that as BP()[key]
 function ns.SaveWindowCorner(frame, key)
-    local pos = ns.AnchorWindowToCorner(frame)
+    local pos = ns.AnchorWindowToCorner(frame, BP()[CORNER_KEY[key]])
     if pos then BP()[key] = pos end
 end
 
@@ -223,20 +240,23 @@ function ns.SaveWindowPos(frame, key)
     end
 end
 
--- Call when the window shows: a spot saved in the other form (the switch was
--- flipped since) is saved again where the window stands, a frame later so the
--- open's refresh has sized it. Never in combat: a later open does it.
+-- Call when the window shows: a spot saved in another form (the switch was
+-- flipped or another corner named since) is saved again where the window
+-- stands, a frame later so the open's refresh has sized it. A default spot
+-- never saved stands until a corner is named. Never in combat: a later open
+-- does it.
 function ns.SettleWindowPos(frame, key)
     local pos = BP()[key]
-    if not pos or (pos.corner == true) == ns.WindowCornerOn() then return end
+    local mark = CornerMark(key)
+    if (pos and pos.corner or nil) == mark or (not pos and mark == true) then return end
     C_Timer.After(0, function()
         if BP()[key] ~= pos or not frame:IsShown() or InCombatLockdown() then return end
-        if (pos.corner == true) ~= ns.WindowCornerOn() then ns.SaveWindowPos(frame, key) end
+        if (pos and pos.corner or nil) ~= CornerMark(key) then ns.SaveWindowPos(frame, key) end
     end)
 end
 
--- The switch was flipped: an open window takes the new form on the next frame,
--- a closed one at its next open.
+-- The switch was flipped or another corner named: an open window takes the new
+-- form on the next frame, a closed one at its next open.
 function ns.WindowCornerChanged()
     local bank = _G.EUI_BankFrame
     if EUI_Bags:IsShown() then ns.SettleWindowPos(EUI_Bags, "bagsPosition") end

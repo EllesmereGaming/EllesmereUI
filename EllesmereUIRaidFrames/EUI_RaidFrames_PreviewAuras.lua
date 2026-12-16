@@ -46,13 +46,20 @@ end
 local function PvActive()
     return previewActive or ns._partyPvActive
 end
+-- How many of PvFrames() the preview shows: the party list whole, else the
+-- raid preview's Preview Size (its list keeps the frames a larger size made).
+local function PvCount()
+    local pf = PvFrames()
+    if pf ~= previewFrames then return #pf end
+    return math.min(#pf, ns.PvRaidCount())
+end
 -- Party preview reads party-scaled / party-prefixed settings so aura icons match
 -- the party frames (size, position, colors); raid preview reads the live profile
 -- through the real-preview effective overlay (below) so an open panel's view
 -- swap never leaks into the preview.
 local function PvSettings()
     return (ns._partyPvActive and ns._scaledPartyProxy)
-        or ns._pvOverlayProxy or db.profile
+        or ns._pvTierSettings or ns._pvOverlayProxy or db.profile
 end
 -- Class tokens for icon selection: ApplyPartyPreviewData hands the party tokens
 -- to ApplyPreviewData only, so the ticker must resolve them itself.
@@ -486,7 +493,7 @@ local function PvAuraTick()
             -- skip the player frame (index 1) -- it's a dedicated full showcase
             -- (filled below) so its slots stay put instead of pulsing.
             local pf = PvFrames()
-            for fi = (((s2.debuffPerRow or 1) > 1) and 2 or 1), #pf do
+            for fi = (((s2.debuffPerRow or 1) > 1) and 2 or 1), PvCount() do
                 local f = pf[fi]
                 if f and f._pvDebuffs and f._pvDebuffs[1] then
                     f._pvDebuffs[1]:Hide()
@@ -506,7 +513,7 @@ local function PvAuraTick()
             -- while wrapping is on; it owns its own debuff slots, filled below).
             local dur = 10
             local pf = PvFrames()
-            for fi = (((s2.debuffPerRow or 1) > 1) and 2 or 1), #pf do
+            for fi = (((s2.debuffPerRow or 1) > 1) and 2 or 1), PvCount() do
                 local key = fi .. ":db:1"
                 local f = pf[fi]
                 if f and f._pvDebuffs and f._pvDebuffs[1] and f._health then
@@ -575,7 +582,7 @@ local function PvAuraTick()
     -- Party is a single group of 5, so it gets a higher per-group defensive
     -- count (3) to read as a populated showcase; raid keeps 1 per group.
     local defTarget = ns._partyPvActive and 3 or 1
-    for group = 1, 4 do
+    for group = 1, math.ceil(PvCount() / 5) do
         while wantDef and PvAuraCountInGroup(group, "def") < defTarget do
             local fi = PvAuraPickFrame(group, "def")
             if not fi then break end
@@ -662,5 +669,5 @@ end
 
 I.PvActive, I.PvAuraReanchorFrame, I.PvFrames = PvActive, PvAuraReanchorFrame, PvFrames
 I.PvSettings, I.StartPvAuraTicker = PvSettings, StartPvAuraTicker
-I.StopPvAuraTicker = StopPvAuraTicker
+I.StopPvAuraTicker, I.PvCount = StopPvAuraTicker, PvCount
 I.broken = false

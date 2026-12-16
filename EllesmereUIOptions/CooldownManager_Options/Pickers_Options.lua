@@ -851,7 +851,8 @@ end
 ---------------------------------------------------------------------------
 --  Buff Bar Spell Picker
 --  Shows ONLY spells from CDM buff categories (2, 3).
---  None grayed out. Selecting moves the spell to the target bar.
+--  Selecting moves the spell to the target bar. The default Buffs bar's list
+--  greys the buffs it can never show (see ns.DefaultBuffBlockerLookup).
 ---------------------------------------------------------------------------
 local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
     local env = ns._CDMO_OptEnv
@@ -935,9 +936,10 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
         local hl = item:CreateTexture(nil, "ARTWORK")
         hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0)
 
-        -- Tracked-but-untalented buffs stay fully clickable but render
-        -- desaturated with a hint, matching the CD/utility picker, so bars
-        -- can be arranged without swapping talents.
+        -- Tracked-but-untalented buffs render desaturated with a hint and stay
+        -- clickable, matching the CD/utility picker, so bars can be arranged
+        -- without swapping talents (the default Buffs bar locks those it
+        -- cannot take: below).
         local notLearned = (sp.isKnown == false)
         if notLearned then iconTex:SetDesaturated(true); iconTex:SetAlpha(0.5) end
 
@@ -963,6 +965,12 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
             item:SetScript("OnEnter", nil)
             item:SetScript("OnLeave", nil)
             item:SetScript("OnClick", nil)
+        end
+        -- Grayed and inert, but hover still says why it cannot be picked.
+        item._lock = function(tip)
+            item._grayOut()
+            item:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(item, tip) end)
+            item:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         end
 
         mH = mH + ITEM_H
@@ -1093,10 +1101,28 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
         -- claim tells them apart.
         local sdRows = ns.GetBarSpellData(targetBarKey)
         local cdTracked = sdRows and ns.CollectCdClaimSet(sdRows)
+        -- Default buffs bar: shows live viewer buffs only, and a pick cannot take one
+        -- back from a Cooldowns / Utility bar, a Replace with Buff or a legacy
+        -- custom_buff bar. An untalented buff another regular buff bar holds stays
+        -- clickable: the pick moves it, and it shows here once talented.
+        local isDefaultBuffs = (targetBarKey == "buffs")
+        local blockerOf = isDefaultBuffs and ns.DefaultBuffBlockerLookup and ns.DefaultBuffBlockerLookup()
         for _, sp in ipairs(knownSpells) do
             local item = MakeSpellRow(sp)
+            local ownBd, rbFor, onBuffBar
+            if blockerOf then ownBd, rbFor, onBuffBar = blockerOf(sp.spellID, sp.cdID) end
             if cdTracked and sp.cdID and cdTracked[sp.cdID] then
                 if item._grayOut then item._grayOut() end
+            elseif isDefaultBuffs and sp.isKnown == false and not onBuffBar then
+                item._lock(EllesmereUI.L("Not currently talented"))
+            elseif ownBd then
+                local barName = EllesmereUI.L(ownBd.name or ownBd.key)
+                local rbName = rbFor and C_Spell.GetSpellName(rbFor)
+                if rbName then
+                    item._lock(EllesmereUI.Lf("Used by Replace with Buff on %s (%s)", rbName, barName))
+                else
+                    item._lock(EllesmereUI.Lf("Already on %s", barName))
+                end
             else
                 item:SetScript("OnClick", function()
                     -- cdID rides along so collided buffs can be claimed per

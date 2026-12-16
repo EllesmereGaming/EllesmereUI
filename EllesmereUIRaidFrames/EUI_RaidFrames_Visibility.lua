@@ -417,7 +417,7 @@ local function UpdateVisibility()
     -- above) and heals any case where alpha was left at 0 with the flags cleared.
     -- Gated on the party-preview flag too so a raid-visibility recompute never
     -- un-hides the raid container behind an active party preview.
-    if not ns._sizePreviewTier and not ns._partyPvActive then containerFrame:SetAlpha(1) end
+    if not ns._partyPvActive then containerFrame:SetAlpha(1) end
 
     local s = db.profile
     -- Arena and Small Raid mode hide the raid frames. The player is in a raid

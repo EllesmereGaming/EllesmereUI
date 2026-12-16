@@ -590,10 +590,14 @@ end
 
 -- fkey -> entry index over the conditional store (parallel to _fkeyIndex,
 -- never merged into it: EntryOwning stays spec-only by definition).
+-- Remembers the store it was built from: a profile swap hands out another one.
 Cond._fkeyIndex = nil
+Cond._fkeyIndexStore = nil
 function Cond.RebuildIndex()
     Cond._fkeyIndex = {}
-    for _, e in ipairs(Cond.GetStore() or {}) do
+    local store = Cond.GetStore()
+    Cond._fkeyIndexStore = store
+    for _, e in ipairs(store or {}) do
         if e.values and e.values.default then
             for fkey in pairs(e.values.default) do
                 Cond._fkeyIndex[fkey] = e
@@ -602,7 +606,7 @@ function Cond.RebuildIndex()
     end
 end
 function Cond.EntryOwning(fkey)
-    if not Cond._fkeyIndex then Cond.RebuildIndex() end
+    if not Cond._fkeyIndex or Cond.GetStore() ~= Cond._fkeyIndexStore then Cond.RebuildIndex() end
     return Cond._fkeyIndex[fkey]
 end
 
@@ -621,6 +625,29 @@ end
 -- slot tooltips name the spec group then.
 function Cond.SpecHoldsNow(fkey)
     return SpecHolds(fkey, _activeSpec or CurrentSpecID())
+end
+
+--- The applied conditional's id while it holds a value of its own for any setting of
+--- the given addon folder that the current spec's own override does not hold (the rows
+--- the options pages mark Override Active), else nil. Walks the conditional store: ask
+--- at a boundary (a window opening, a refresh, a conditional change), never per frame.
+function EllesmereUI.Conditions_AppliedHolding(folder)
+    local gid = EllesmereUI.Conditions_AppliedGid()
+    if not gid then return nil end
+    local prefix = folder .. "\31"
+    local n = #prefix
+    for _, e in ipairs(Cond.GetStore() or {}) do
+        local m = e.values and e.values[gid]
+        local d = e.values and e.values.default
+        if m and d then
+            for fkey in pairs(m) do
+                if fkey:sub(1, n) == prefix and d[fkey] ~= nil and not Cond.SpecHoldsNow(fkey) then
+                    return gid
+                end
+            end
+        end
+    end
+    return nil
 end
 
 -- A spec-tracked fkey's base: the spec store's shared default (what the spec

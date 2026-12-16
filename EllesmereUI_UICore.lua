@@ -153,7 +153,7 @@ EllesmereUI.RB_COLOURS       = RB_COLOURS
 -- button and btnBottom), text (already translated, so the call site keeps its
 -- literal key for the locale extractor),
 -- onOkay, arrow ("top", the default: the box sits below its target; "bottom":
--- the box sits above it; "left": the box sits right of it), arrowOffset (px
+-- the box sits above it; "left": the box sits right of it; false: no arrow), arrowOffset (px
 -- along that edge from its centre), pp (default PanelPP), strata (default FULLSCREEN_DIALOG; false
 -- keeps the parent's), level (default 200), font (a path; default the panel
 -- font), fontFlags (with font; default none), fontSize (12), textTop (17),
@@ -192,29 +192,31 @@ function EllesmereUI.BuildTipCallout(parent, opts)
     EllesmereUI.MakeRoundedBorder(tip, ar, ag, ab, 0.25, tipBg)
 
     -- The arrow: a rotated square whose inner half the box edge clips away
-    local off = opts.arrowOffset or 0
-    local clip = CreateFrame("Frame", nil, tip)
-    if strata then clip:SetFrameStrata(strata) end
-    clip:SetFrameLevel(tip:GetFrameLevel() + 10)
-    clip:SetClipsChildren(true)
-    local holder = CreateFrame("Frame", nil, clip)
-    holder:SetFrameLevel(clip:GetFrameLevel() + 1)
-    holder:SetSize(TIP_ARROW + 4, TIP_ARROW + 4)
-    if opts.arrow == "left" then
-        clip:SetSize(TIP_ARROW, TIP_ARROW * 2)
-        clip:SetPoint("RIGHT", tip, "LEFT", 1, off)
-        holder:SetPoint("CENTER", clip, "RIGHT", 0, 0)
-    elseif opts.arrow == "bottom" then
-        clip:SetSize(TIP_ARROW * 2, TIP_ARROW)
-        clip:SetPoint("TOP", tip, "BOTTOM", off, 1)
-        holder:SetPoint("CENTER", clip, "TOP", 0, 0)
-    else
-        clip:SetSize(TIP_ARROW * 2, TIP_ARROW)
-        clip:SetPoint("BOTTOM", tip, "TOP", off, -1)
-        holder:SetPoint("CENTER", clip, "BOTTOM", 0, 0)
+    if opts.arrow ~= false then
+        local off = opts.arrowOffset or 0
+        local clip = CreateFrame("Frame", nil, tip)
+        if strata then clip:SetFrameStrata(strata) end
+        clip:SetFrameLevel(tip:GetFrameLevel() + 10)
+        clip:SetClipsChildren(true)
+        local holder = CreateFrame("Frame", nil, clip)
+        holder:SetFrameLevel(clip:GetFrameLevel() + 1)
+        holder:SetSize(TIP_ARROW + 4, TIP_ARROW + 4)
+        if opts.arrow == "left" then
+            clip:SetSize(TIP_ARROW, TIP_ARROW * 2)
+            clip:SetPoint("RIGHT", tip, "LEFT", 1, off)
+            holder:SetPoint("CENTER", clip, "RIGHT", 0, 0)
+        elseif opts.arrow == "bottom" then
+            clip:SetSize(TIP_ARROW * 2, TIP_ARROW)
+            clip:SetPoint("TOP", tip, "BOTTOM", off, 1)
+            holder:SetPoint("CENTER", clip, "TOP", 0, 0)
+        else
+            clip:SetSize(TIP_ARROW * 2, TIP_ARROW)
+            clip:SetPoint("BOTTOM", tip, "TOP", off, -1)
+            holder:SetPoint("CENTER", clip, "BOTTOM", 0, 0)
+        end
+        TipArrowTex(holder, "ARTWORK", 7, TIP_ARROW + 2, ar, ag, ab, 0.18)
+        TipArrowTex(holder, "OVERLAY", 6, TIP_ARROW, TIP_BG_R, TIP_BG_G, TIP_BG_B, bgA)
     end
-    TipArrowTex(holder, "ARTWORK", 7, TIP_ARROW + 2, ar, ag, ab, 0.18)
-    TipArrowTex(holder, "OVERLAY", 6, TIP_ARROW, TIP_BG_R, TIP_BG_G, TIP_BG_B, bgA)
 
     local size = opts.fontSize or 12
     local msg
