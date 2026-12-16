@@ -2405,7 +2405,7 @@ initFrame:SetScript("OnEvent", function(self)
             );  y = y - h
             local countRow
             countRow, h = W:DualRow(parent, y,
-                { type="dropdown", text="Count Position",
+                { type="dropdown", text="Count Text",
                   values={ below="Below Icon", center="Centered" }, order={ "below", "center" },
                   disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
                   getValue=function() local o = ODB(); return o and o.countPos or "below" end,
