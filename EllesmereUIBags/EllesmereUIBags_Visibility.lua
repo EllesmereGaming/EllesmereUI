@@ -1040,8 +1040,8 @@ local function FillMenu(root, row)
         root:CreateButton(EllesmereUI.L("Remove"), function() ns.RemoveCustomCurrency(-cur) end)
         return
     end
-    if key:match("^reagent:") then
-        ns.Reagents.AddMenu(root, key)
+    if key == "reagent:warn" then
+        ns.Reagents.AddMenu(root)
         return
     end
     if key == "view:all" then
@@ -1768,7 +1768,7 @@ function RESETS.currencies(p)
 end
 
 function RESETS.reagents(p)
-    p.bagRestock, p.bagReagentKeep, p.bagReagentWarn, p.bagReagentWarnPct = nil, nil, nil, nil
+    p.bagReagentKeep, p.bagReagentWarn, p.bagReagentWarnPct = nil, nil, nil
     p.bagShardTrim, p.bagShardKeep, p.bagShardOnOpen = nil, nil, nil
     if EUI_Bags.SyncHeaderIcons then EUI_Bags:SyncHeaderIcons() end
 end
@@ -2444,7 +2444,7 @@ Paint = function()
         end
     end
 
-    -- wow forever: restock, low warning, extra shards; other classes' rows dim (EUI_Bags_Reagents.lua)
+    -- wow forever: low warning, extra shards; dimmed on classes without a use (EUI_Bags_Reagents.lua)
     if ns.Reagents and Section("reagents", EllesmereUI.L("Reagents")) then
         for _, t in ipairs(ns.Reagents.Rows()) do
             local was = nRow

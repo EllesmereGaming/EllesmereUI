@@ -63,7 +63,7 @@ local BAGS_DEFAULTS = {
         bagShardTrim          = false,   -- WoW Forever warlocks: Delete Extra Soul Shards (EUI_Bags_Shards.lua)
         bagShardKeep          = nil,     -- shards it keeps; nil = as many as the soul bags hold
         bagShardOnOpen        = false,   -- also delete one extra each time the bags open
-        -- WoW Forever Reagents (EUI_Bags_Reagents.lua): bagRestock[CLASS] = true, bagReagentKeep[itemID or "ammo"] = n
+        -- WoW Forever Reagents (EUI_Bags_Reagents.lua): bagReagentKeep[itemID or "ammo"] = n
         bagReagentWarn        = false,   -- Low Reagent Warning header icon
         -- WoW Forever Class Tools (EUI_Bags_ClassTools.lua)
         bagPetFoodMarks       = false,   -- hunters: mark the food the pet eats
