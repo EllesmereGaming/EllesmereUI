@@ -406,8 +406,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         local scale = EllesmereUIDB and EllesmereUIDB.tooltipFontScale or 1.0
         local titleSize = math.floor(13 * scale + 0.5)
         local bodySize  = math.floor(11 * scale + 0.5)
-        local objTitle  = EllesmereUI.ScaleUIFontSize and EllesmereUI.ScaleUIFontSize(titleSize) or titleSize
-        local objBody   = EllesmereUI.ScaleUIFontSize and EllesmereUI.ScaleUIFontSize(bodySize) or bodySize
+        local objTitle  = EllesmereUI.ScaleUIFontSize(titleSize)
+        local objBody   = EllesmereUI.ScaleUIFontSize(bodySize)
         local s = _ttObjSynced
         if s.fp ~= fp or s.ol ~= ol or s.title ~= objTitle or s.body ~= objBody then
             s.fp, s.ol, s.title, s.body = fp, ol, objTitle, objBody

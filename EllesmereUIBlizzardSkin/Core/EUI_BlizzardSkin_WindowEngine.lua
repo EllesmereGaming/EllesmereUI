@@ -1233,8 +1233,7 @@ function WSkin.Font(fs, r, g, b, size)
     -- 12.0.7: shadows only render from a FontObject, never from instance
     -- SetShadowOffset. Prime BEFORE SetFont (SetFont then restores the face).
     local isReadback = (size == nil)
-    local sz = size or cur or 12
-    if EUI.ScaleUIFontSize then sz = EUI.ScaleUIFontSize(sz, fs, isReadback) end
+    local sz = EUI.ScaleUIFontSize(size or cur or 12, fs, isReadback)
     EUI.PrimeFontShadow(fs, Theme.fontShadow)
     fs:SetFont(Theme.fontPath, sz, Theme.fontFlag or "")
     if r then fs:SetTextColor(r, g, b or r) end

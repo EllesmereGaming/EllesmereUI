@@ -2,6 +2,7 @@ if EUI_CLIENT_BLOCKED then return end
 
 
 local ADDON_NAME, ns = ...
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.SetScaledFont) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard
 
 
 

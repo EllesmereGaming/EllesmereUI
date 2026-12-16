@@ -101,9 +101,10 @@ local function Dim()
 end
 
 local function StyleText(fs, size)
+    size = EllesmereUI.ScaleUIFontSize(size, fs)
     local flag = EllesmereUI.GetFontOutlineFlag("questTracker")
     if not pcall(fs.SetFont, fs, EQT.GetFont(), size, flag) then
-        EllesmereUI.SetScaledFont(fs, "Fonts/FRIZQT__.TTF", size, flag)
+        fs:SetFont("Fonts/FRIZQT__.TTF", size, flag)
     end
 end
 

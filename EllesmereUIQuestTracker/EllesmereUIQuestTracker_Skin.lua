@@ -201,12 +201,19 @@ local _eqtFontRegistry = setmetatable({}, { __mode = "k" })
 -- If `size` is nil, preserves Blizzard's current size.
 local function StyleFontStringSized(fs, size)
     if STOCK or not fs or not fs.GetFont then return end
+    local isReadback = false
     if not size then
         local _, cur = fs:GetFont()
-        size = cur or 12
+        if cur then
+            size, isReadback = cur, true
+        else
+            size = 12
+        end
     end
-    local ok = pcall(fs.SetFont, fs, GetFont(), size, EllesmereUI.GetFontOutlineFlag("questTracker"))
-    if not ok then EllesmereUI.SetScaledFont(fs, "Fonts/FRIZQT__.TTF", size, EllesmereUI.GetFontOutlineFlag("questTracker")) end
+    size = EllesmereUI.ScaleUIFontSize(size, fs, isReadback)
+    local flag = EllesmereUI.GetFontOutlineFlag("questTracker")
+    local ok = pcall(fs.SetFont, fs, GetFont(), size, flag)
+    if not ok then fs:SetFont("Fonts/FRIZQT__.TTF", size, flag) end
     ApplyShadow(fs)
     _eqtFontRegistry[fs] = true
 end
@@ -232,11 +239,7 @@ end
 -- settings in options.
 function EQT.RefreshFonts()
     for fs in pairs(_eqtFontRegistry) do
-        if fs and fs.GetFont then
-            local _, size = fs:GetFont()
-            pcall(fs.SetFont, fs, GetFont(), size or 12, EllesmereUI.GetFontOutlineFlag("questTracker"))
-            ApplyShadow(fs)
-        end
+        StyleFontStringSized(fs, nil)
     end
 end
 

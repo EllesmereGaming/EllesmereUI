@@ -155,7 +155,7 @@ local function StyleDuration(st, opts)
         local _
         f, _, fl = lc:GetFont()
     end
-    fs:SetFont(f or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf",
+    EllesmereUI.SetScaledFont(fs, f or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf",
         d.size or 11, fl or "OUTLINE")
     fs:SetTextColor(d.r or 1, d.g or 1, d.b or 1, d.a or 1)
     local anchor = d.anchor or "RIGHT"

@@ -441,7 +441,7 @@ local function GetTooltipFrame(isPanel)
     local scale = EllesmereUI.TooltipFontScale()
     local size = math.floor(TIP_FONT_SIZE * scale + 0.5)
     local footSize = math.floor(TIP_FOOT_SIZE * scale + 0.5)
-    if not isPanel and EllesmereUI.ScaleUIFontSize then
+    if not isPanel then
         size = EllesmereUI.ScaleUIFontSize(size)
         footSize = EllesmereUI.ScaleUIFontSize(footSize)
     end
@@ -1314,8 +1314,8 @@ local function CtxLayout(panel, items, minW, fontKey)
     end
     local L, size = EllesmereUI.L, look.size
     local isPanelMenu = CtxRoot(panel)._isPanelMenu == true
-    local drawSize = (not isPanelMenu and EllesmereUI.ScaleUIFontSize) and EllesmereUI.ScaleUIFontSize(size) or size
-    local descSize = (not isPanelMenu and EllesmereUI.ScaleUIFontSize) and EllesmereUI.ScaleUIFontSize(size - 2) or (size - 2)
+    local drawSize = isPanelMenu and size or EllesmereUI.ScaleUIFontSize(size)
+    local descSize = isPanelMenu and (size - 2) or EllesmereUI.ScaleUIFontSize(size - 2)
     local fontPath, outline
     if fontKey then
         fontPath, outline = EllesmereUI.GetFontPath(fontKey), EllesmereUI.GetFontOutlineFlag(fontKey)

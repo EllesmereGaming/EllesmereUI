@@ -6894,7 +6894,7 @@ local function LogFace(fs, path)
     if not fs or not fs.GetFont or (fs.IsForbidden and fs:IsForbidden()) then return end
     local cur, size = fs:GetFont()
     if not size or issecretvalue(size) or issecretvalue(cur) or cur == path then return end
-    if EllesmereUI.ScaleUIFontSize then size = EllesmereUI.ScaleUIFontSize(size, fs, true) end
+    size = EllesmereUI.ScaleUIFontSize(size, fs, true)
     EllesmereUI.PrimeFontShadow(fs, Theme.fontShadow)
     fs:SetFont(path, size, Theme.fontFlag or "")
 end
@@ -8736,7 +8736,7 @@ function CoinFont(fo, size)
     coinFontCount = coinFontCount + 1
     ours = CreateFont("EUIMerchantCoinFont" .. coinFontCount)
     ours:CopyFontObject(fo)
-    if EllesmereUI.ScaleUIFontSize then size = EllesmereUI.ScaleUIFontSize(size, ours, true) end
+    size = EllesmereUI.ScaleUIFontSize(size, ours, true)
     ours:SetFont(Theme.fontPath, size, Theme.fontFlag or "")
     -- The house shadow, as WSkin.Font primes it
     if Theme.fontShadow then
@@ -11194,7 +11194,7 @@ local function FooterFont(fo)
     size = math.floor(size + 0.5)
     footerFontCount = footerFontCount + 1
     ours = CreateFont("EUIDialogFooterFont" .. footerFontCount)
-    if EllesmereUI.ScaleUIFontSize then size = EllesmereUI.ScaleUIFontSize(size, ours, true) end
+    size = EllesmereUI.ScaleUIFontSize(size, ours, true)
     local family = EllesmereUI.GetFontFamily(Theme.fontPath, size, Theme.fontFlag, Theme.fontShadow)
     if family then ours:SetFontObject(family) else ours:SetFont(Theme.fontPath, size, Theme.fontFlag or "") end
     ours:SetTextColor(fo:GetTextColor())
@@ -11561,7 +11561,7 @@ local function LayoutItemTextPage(frame, refreshScrollBar)
     html:SetWidth(width)
     for _, tag in ipairs(textTags) do
         local _, size = html:GetFont(tag)
-        if EllesmereUI.ScaleUIFontSize then size = EllesmereUI.ScaleUIFontSize(size, html, true) end
+        size = EllesmereUI.ScaleUIFontSize(size, html, true)
         local family = EllesmereUI.GetFontFamily(Theme.fontPath, size, Theme.fontFlag, Theme.fontShadow)
         if family then html:SetFontObject(tag, family)
         else html:SetFont(tag, Theme.fontPath, size, Theme.fontFlag) end
@@ -13366,8 +13366,7 @@ local function StyleGameMenuButton(btn, ownFont)
     -- wrapped or lost its last word (dev report 2026-11-30). The label keeps
     -- Blizzard's object and its drop shadow, as the parent's EllesmereUI and
     -- Unlock Mode buttons beside it do.
-    local sz = size - 2
-    if EllesmereUI.ScaleUIFontSize then sz = EllesmereUI.ScaleUIFontSize(sz, fs, true) end
+    local sz = EllesmereUI.ScaleUIFontSize(size - 2, fs, true)
     fs:SetFont(Theme.fontPath, sz, Theme.fontFlag or "")
 end
 

@@ -1062,6 +1062,12 @@ function EllesmereUI._FontObjectFaceInto(obj, path, size, flags, scale, done)
                 EllesmereUI._SetFontMemberFace(member, face, size, flags, scale, done)
             end
         end
+        if size == nil and scale and scale ~= 1 then
+            if not EllesmereUI._gameTextScaledObjs then
+                EllesmereUI._gameTextScaledObjs = setmetatable({}, { __mode = "k" })
+            end
+            EllesmereUI._gameTextScaledObjs[obj] = scale
+        end
         -- The family's own font as well (it changes no member): GetFont() reads it and
         -- copies take it (the guild chat copies the main chat window's font). Only
         -- where the client's own alphabet takes the face.
@@ -1185,6 +1191,13 @@ function EllesmereUI._KeepFontObjectFace(obj, scale, done)
     if sx then obj:SetShadowOffset(sx, sy) end
     local ours = EllesmereUI._fontFamilySet
     ours[fam], done[fam], done[obj] = true, true, true
+    if scale and scale ~= 1 then
+        if not EllesmereUI._gameTextScaledObjs then
+            EllesmereUI._gameTextScaledObjs = setmetatable({}, { __mode = "k" })
+        end
+        EllesmereUI._gameTextScaledObjs[obj] = scale
+        EllesmereUI._gameTextScaledObjs[fam] = scale
+    end
     for i = 1, #alphabets do
         local ok, member = pcall(fam.GetFontObjectForAlphabet, fam, alphabets[i])
         if ok and member then ours[member], done[member] = true, true end

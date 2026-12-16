@@ -76,7 +76,7 @@ local function UpdateRow(row)
         if row.Level then face, _, flags = row.Level:GetFont() end
         if face then
             local _, size = fs:GetFont()
-            if EllesmereUI.ScaleUIFontSize then size = EllesmereUI.ScaleUIFontSize(size, fs, true) end
+            size = EllesmereUI.ScaleUIFontSize(size, fs, true)
             fs:SetFont(face, size, flags)
         end
         zoneText[row] = fs
