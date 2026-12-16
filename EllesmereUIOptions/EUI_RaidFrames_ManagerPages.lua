@@ -3495,7 +3495,9 @@ function ns.BMP_ShowFilterEditor(show, hide)
         lbl:SetPoint("RIGHT", srow, "RIGHT", removable and -24 or -6, 0)
         lbl:SetJustifyH("LEFT")
         lbl:SetWordWrap(false)
-        lbl:SetText(name or ("Spell " .. tostring(id)))
+        name = name or ("Spell " .. tostring(id))
+        if ns.BM2_FilterExact(sel, id) then name = ns.BM2_RankLabel(id, name) end
+        lbl:SetText(name)
         -- Toggles update IN PLACE -- a rebuild here would reset the list
         -- scroll position out from under the cursor.
         local function UpdateRow()
@@ -3685,23 +3687,27 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
         local function HasDirect(id)
             local sp = ind.spells
             if not sp then return false end
-            for i = 1, #sp do if sp[i] == id then return true end end
+            local key = ns.BM2_ForeverPrimary(id)
+            for i = 1, #sp do
+                if ns.BM2_ForeverPrimary(sp[i]) == key then return true end
+            end
             return false
         end
         -- A typed ID tracks that aura alone, not the rest of its curated
-        -- family; typing one already picked from Presets narrows it the same
-        -- way. (WoW Forever writes no mark: a typed rank stands for every
-        -- rank, and one that came with a profile stays as it is.)
+        -- family; typing one already picked from Presets narrows it the same way.
         local idAction = ns.BM2_SpellIdAction(function(id)
-            local ex = ind.exactSpells
+            local ex = ns.BM2_DirectExact(ind)
             local was = ex and ex[id]
-            local added = not HasDirect(id)
+            local added = true
+            for _, sid in ipairs(ind.spells or {}) do
+                if sid == id then added = false; break end
+            end
             if added then
                 ind.spells = ind.spells or {}
                 ind.spells[#ind.spells + 1] = id
             end
             ns.BM2_SetSpellExact(ind, id, true)
-            ex = ind.exactSpells
+            ex = ns.BM2_DirectExact(ind)
             if added or (ex and ex[id]) ~= was then
                 if ns.ReloadFrames then ns.ReloadFrames() end
                 EllesmereUI:RefreshPage(true)
@@ -3716,10 +3722,11 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
         -- provided by the ASSIGNED FILTERS' enabled spells are excluded from Presets
         -- (adding them as extras would be redundant); direct picks always show under
         -- Selected so they can be unchecked.
-        local function SpellEntry(id)
+        local function SpellEntry(id, exact)
             local name = (ns.SPELL_NAME_BY_ID and ns.SPELL_NAME_BY_ID[id])
                 or (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id))
             local label = name or ("Spell " .. tostring(id))
+            if exact and ns.BM2_RankLabel then label = ns.BM2_RankLabel(id, label) end
             -- Truncated rows (long/duplicate names) still need to be told apart on hover.
             return { key = id, label = label, tooltip = label,
                 icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id) }
@@ -3751,7 +3758,12 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             for i = 1, #sp do
                 seen[sp[i]] = true
                 if ap and ap[sp[i]] then seen[ap[sp[i]]] = true end
-                selected[#selected + 1] = SpellEntry(sp[i])
+                local ex = ns.BM2_DirectExact(ind)
+                local key = ns.BM2_ForeverPrimary(sp[i])
+                if not seen["selected:" .. key] then
+                    seen["selected:" .. key] = true
+                    selected[#selected + 1] = SpellEntry(key, not EllesmereUI.IS_FOREVER and ex and ex[sp[i]])
+                end
             end
             for i = 1, #universe do
                 local id = universe[i]
@@ -3778,11 +3790,12 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                     if not HasDirect(k) then ind.spells[#ind.spells + 1] = k end
                 else
                     for i = #ind.spells, 1, -1 do
-                        if ind.spells[i] == k then table.remove(ind.spells, i) end
+                        local id = ind.spells[i]
+                        if ns.BM2_ForeverPrimary(id) == k then
+                            table.remove(ind.spells, i)
+                            ns.BM2_SetSpellExact(ind, id, false)
+                        end
                     end
-                    -- The typed mark leaves with the entry: a later pick from
-                    -- Presets keeps the curated family.
-                    ns.BM2_SetSpellExact(ind, k, false)
                 end
                 if ns.ReloadFrames then ns.ReloadFrames() end
             end,
@@ -3791,6 +3804,21 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
         rgn._control = cbDD
         rgn._lastInline = nil
         EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+    end
+
+    local rankCfg
+    if EllesmereUI.IS_FOREVER then
+        local values, order = ns.BM2_ForeverRankChoices(ind)
+        rankCfg = { type = "dropdown", text = "Extra Spells Rank", values = values, order = order,
+              tooltip = "Applies to Extra Spells only. If a rank is unavailable, the highest available rank is used.",
+              getValue = function() return ns.BM2_ForeverRankChoice(ind) end,
+              setValue = function(v)
+                  if v == "saved" then return end
+                  ind.foreverExtraRank = v
+                  if ns._bmReloadAndUpdate then ns._bmReloadAndUpdate()
+                  elseif ns.ReloadFrames then ns.ReloadFrames() end
+                  if ns._pvBuffTicker then ns.StopPvBuffTicker(); ns.StartPvBuffTicker() end
+              end }
     end
 
     -- SHOW IN (every type): which frames build the indicator. ind.showIn nil =
@@ -3863,9 +3891,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             for i = 1, #other do mine[#mine + 1] = other[i] end
             return mine
         end
-        local orow
-        orow, hh = W:DualRow(parent, sy, showInCfg,
-            { type = "toggle", text = "Custom Order",
+        local orderCfg = { type = "toggle", text = "Custom Order",
               tooltip = "Shows buffs in your arranged order. Only the first 10 are guaranteed.",
               getValue = function() return ind.customOrder == true end,
               setValue = function(v)
@@ -3878,9 +3904,16 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                       ind.spellOrder = PrioritizeResolved(r)
                   end
                   if ns.ReloadFrames then ns.ReloadFrames() end
-              end }); sy = sy - hh
+              end }
+        local orow
+        if rankCfg then
+            _r, hh = W:DualRow(parent, sy, showInCfg, rankCfg); sy = sy - hh
+            orow, hh = W:DualRow(parent, sy, orderCfg, EllesmereUI.BlankRowCfg()); sy = sy - hh
+        else
+            orow, hh = W:DualRow(parent, sy, showInCfg, orderCfg); sy = sy - hh
+        end
         do
-            local rgn = orow._rightRegion
+            local rgn = rankCfg and orow._leftRegion or orow._rightRegion
             -- Effective arrangement: stored order first (stale ids skipped),
             -- then any newly-resolved spells appended in prioritized order.
             -- The cog reads the items again each time its list opens.
@@ -3900,7 +3933,11 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                     local ap = ns.BM2_ForeverAltPrimary
                     for i = 1, #so do
                         local id = so[i]
-                        if ap then id = ap[id] or id end
+                        if ap and not present[id] then
+                            local choice = ind.foreverExtraRank
+                            local selected = choice and choice ~= "all" and ns.BM2_ForeverRankSpell(id, choice)
+                            id = selected or ap[id] or id
+                        end
                         if present[id] and not seen[id] then
                             seen[id] = true
                             Add(id)
@@ -3931,7 +3968,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             })
         end
     else
-        _r, hh = W:DualRow(parent, sy, showInCfg, { type = "label", text = "" }); sy = sy - hh
+        _r, hh = W:DualRow(parent, sy, showInCfg, rankCfg or EllesmereUI.BlankRowCfg()); sy = sy - hh
     end
 
     return sy

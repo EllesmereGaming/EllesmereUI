@@ -1141,9 +1141,10 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                 or (showIn == "party" and pvKind ~= "party") then
                 return
             end
-            local resolved
-            if ns.BM2_ResolveSpells then
-                resolved = ns.BM2_ResolveSpells(ind)
+            local resolved, exact
+            if ns.BM2_ResolveSpellsOwn then
+                local _
+                resolved, _, exact = ns.BM2_ResolveSpellsOwn(ind)
             end
             if not (resolved and #resolved > 0) then return end
             -- Own-only is per-indicator: preview only spells the edited class could have cast.
@@ -1185,6 +1186,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                 end
             end
             v.spells = kept
+            v.exactSpells = #kept == #resolved and exact or nil
             if idOffset then
                 if type(v.id) == "number" then v.id = v.id + idOffset end
                 if type(v.anchorTo) == "number" then v.anchorTo = v.anchorTo + idOffset end
@@ -1457,6 +1459,20 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                                         fr._tex:SetVertexColor(1, 1, 1, 1)
                                         fr._tex:SetColorTexture(c.r, c.g, c.b, 1)
                                         fr._tex:SetTexCoord(0, 1, 0, 1)
+                                    end
+                                    local rank = indType == "icon" and not pvHideIcon
+                                        and ns.BM2_IndicatorRank and ns.BM2_IndicatorRank(ind)
+                                    if rank then
+                                        if not fr._rank then
+                                            fr._rank = fr._textCarrier:CreateFontString(nil, "OVERLAY")
+                                            fr._rank:SetPoint("TOPLEFT", fr, "TOPLEFT", 1, -1)
+                                        end
+                                        local fp = EllesmereUI.GetFontPath("raidFrames") or "Fonts\\FRIZQT__.TTF"
+                                        EllesmereUI.ApplyIconTextFont(fr._rank, fp, (ind.stacksTextSize or 8) * iscale, "raidFrames")
+                                        fr._rank:SetText(rank)
+                                        fr._rank:Show()
+                                    elseif fr._rank then
+                                        fr._rank:Hide()
                                     end
                                     -- Fixed preview stacks: Blistering Scales 8, Lifebloom 2
                                     local previewStacks = (sid == 360827 and "8") or (sid == 33763 and "2")
@@ -2631,13 +2647,19 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     -- spell > class-tagged > all-class). Returns face, subtitle.
     local function TileFaceSub(ind)
         local tileSpells = ind.spells
-        if ns.BM2_ResolveSpells then tileSpells = ns.BM2_ResolveSpells(ind) end
+        local exact
+        if ns.BM2_ResolveSpellsOwn then
+            local _
+            tileSpells, _, exact = ns.BM2_ResolveSpellsOwn(ind)
+        end
         if not (tileSpells and #tileSpells > 0) then return 136243, EllesmereUI.L("(no spells)") end
         local names = {}
         for _, sid in ipairs(tileSpells) do
-            names[#names + 1] = SPELL_NAME_BY_ID[sid]
+            local name = SPELL_NAME_BY_ID[sid]
                 or (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(sid))
                 or tostring(sid)
+            if exact and exact[sid] then name = ns.BM2_RankLabel(sid, name) end
+            names[#names + 1] = name
         end
         return GetSpellIcon((ns.BM2_PreferredSpell
             and ns.BM2_PreferredSpell(ind, SelectedBucketClass())) or tileSpells[1]),
@@ -2842,9 +2864,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 popup:SetFrameLevel(200)
                 local LBL_GAP = 4   -- label to dropdown
                 local DD_GAP = 11  -- dropdown to next label/button
-                -- Three label+dropdown pairs: Indicator, Filters, Extra Spells.
+                local pairCount = EllesmereUI.IS_FOREVER and 4 or 3
                 popup:SetSize(POPUP_W, POPUP_PAD
-                    + 3 * (LABEL_H + LBL_GAP + ROW_H + DD_GAP)
+                    + pairCount * (LABEL_H + LBL_GAP + ROW_H + DD_GAP)
                     + ROW_H + POPUP_PAD)
                 popup:EnableMouse(true)
                 popup:SetClampedToScreen(true)
@@ -2864,6 +2886,8 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                             if fltDD2 and fltDD2._ddMenu and fltDD2._ddMenu:IsShown() and fltDD2._ddMenu:IsMouseOver() then return end
                             local exDD2 = m._exDD
                             if exDD2 and exDD2._ddMenu and exDD2._ddMenu:IsShown() and exDD2._ddMenu:IsMouseOver() then return end
+                            local rankDD = m._rankDD
+                            if rankDD and rankDD._ddMenu and rankDD._ddMenu:IsShown() and rankDD._ddMenu:IsMouseOver() then return end
                             -- Modal children own the mouse: the Custom Spell ID
                             -- input and the Filter Editor open from these.
                             local ip = _G.EUIInputPopup
@@ -2882,6 +2906,8 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     if p._v2NegFilters then wipe(p._v2NegFilters) end
                     if p._v2Extras then wipe(p._v2Extras) end
                     if p._v2Exact then wipe(p._v2Exact) end
+                    p._v2Rank = "all"
+                    if p._rankDD then p._rankDD._refreshLabel() end
                 end)
 
                 local py = -POPUP_PAD
@@ -2894,6 +2920,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 popup._v2Extras = {}
                 -- Extras typed through Custom Spell ID: tracked as that aura alone.
                 popup._v2Exact = {}
+                popup._v2Rank = "all"
 
                 local indLbl2 = popup:CreateFontString(nil, "OVERLAY")
                 indLbl2:SetFont(fontPath, 11, "")
@@ -2930,6 +2957,23 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 py = py - LABEL_H - LBL_GAP
                 local exDDY = py
                 py = py - ROW_H - DD_GAP
+
+                if EllesmereUI.IS_FOREVER then
+                    local rankLbl = popup:CreateFontString(nil, "OVERLAY")
+                    rankLbl:SetFont(fontPath, 11, "")
+                    rankLbl:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
+                    rankLbl:SetText(EllesmereUI.L("Extra Spells Rank"))
+                    rankLbl:SetTextColor(1, 1, 1, 0.6)
+                    py = py - LABEL_H - LBL_GAP
+                    local values, order = ns.BM2_ForeverRankChoices()
+                    local rankDD = EllesmereUI.BuildDropdownControl(popup, ddW, popup:GetFrameLevel() + 2,
+                        values, order, function() return popup._v2Rank end,
+                        function(v) popup._v2Rank = v end)
+                    rankDD._undoView = true
+                    rankDD:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
+                    popup._rankDD = rankDD
+                    py = py - ROW_H - DD_GAP
+                end
 
                 -- Built once: both menus re-read their items on every open, so a
                 -- reopen only relabels the two dropdowns (OnHide wiped the picks).
@@ -2977,13 +3021,14 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     fltDD:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, fltDDY)
                     popup._fltDD, popup._fltRefresh = fltDD, fltRefresh
 
-                    local function SpellEntry(id)
+                    local function SpellEntry(id, exact)
                         -- Curated name first (distinguishes variants the client
                         -- API can't, e.g. two spell IDs both named "Sense Power"
                         -- by Blizzard); SPELL_NAME_BY_ID already falls back to
                         -- the live API internally when no curated name exists.
                         local name = SPELL_NAME_BY_ID[id]
                         local label = name or ("Spell " .. tostring(id))
+                        if exact and ns.BM2_RankLabel then label = ns.BM2_RankLabel(id, label) end
                         -- Truncated rows still need to be told apart on hover.
                         return { key = id, label = label, tooltip = label,
                             icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id) }
@@ -3024,7 +3069,11 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         for id in pairs(popup._v2Extras) do
                             seen[id] = true
                             if ap and ap[id] then seen[ap[id]] = true end
-                            selList[#selList + 1] = SpellEntry(id)
+                            local key = ns.BM2_ForeverPrimary(id)
+                            if not seen["selected:" .. key] then
+                                seen["selected:" .. key] = true
+                                selList[#selList + 1] = SpellEntry(key, not EllesmereUI.IS_FOREVER and popup._v2Exact[id])
+                            end
                         end
                         for i = 1, #universe do
                             local id = universe[i]
@@ -3044,10 +3093,23 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     local exDD, exRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         popup, ddW, popup:GetFrameLevel() + 2,
                         EItems,
-                        function(k) return popup._v2Extras[k] and true or false end,
+                        function(k)
+                            for id in pairs(popup._v2Extras) do
+                                if ns.BM2_ForeverPrimary(id) == k then return true end
+                            end
+                            return false
+                        end,
                         function(k, v)
-                            popup._v2Extras[k] = v and true or nil
-                            if not v then popup._v2Exact[k] = nil end
+                            if v then
+                                popup._v2Extras[k] = true
+                            else
+                                for id in pairs(popup._v2Extras) do
+                                    if ns.BM2_ForeverPrimary(id) == k then
+                                        popup._v2Extras[id] = nil
+                                        popup._v2Exact[id] = nil
+                                    end
+                                end
+                            end
                         end,
                         nil, 10, true, nil, nil, { undo = false })
                     exDD:SetSize(ddW, ROW_H)
@@ -3080,6 +3142,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     -- then assign picked filters/extra spells as Assigned Buffs does (incl. presets' own-only default).
                     local newInd = ns.BM2_AddIndicator(selectedType, selectedSpecKey)
                     if newInd then
+                        if EllesmereUI.IS_FOREVER then newInd.foreverExtraRank = popup._v2Rank end
                         for fid in pairs(popup._v2Filters or {}) do
                             newInd.filters[fid] = true
                         end
@@ -3908,7 +3971,19 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                      setValue=function(v) ind.hideIcon = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end }
             local extraRow
             if indType ~= "icon" or EllesmereUI.IS_FOREVER then
-                extraRow = SettingsRow(extraCfg, EllesmereUI.BlankRowCfg())
+                local rankCfg = EllesmereUI.BlankRowCfg()
+                if indType == "icon" and EllesmereUI.IS_FOREVER then
+                    rankCfg = { type="toggle", text="Show Spell Rank",
+                        tooltip="Show the rank number when all tracked spells use the same specific rank.",
+                        disabled=IconHidden, disabledTooltip="Hide Icons", requireState="disabled",
+                        getValue=function() return ind.showRank == true end,
+                        setValue=function(v)
+                            ind.showRank = v and true or false
+                            ReloadAndUpdate()
+                            if ns._pvBuffTicker then ns.StopPvBuffTicker(); ns.StartPvBuffTicker() end
+                        end }
+                end
+                extraRow = SettingsRow(extraCfg, rankCfg)
             end
 
             -- Per-ability color swatches (square only), right-to-left like every inline
