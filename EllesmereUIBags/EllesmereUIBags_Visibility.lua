@@ -1845,7 +1845,7 @@ function ns.TopBarRows()
     return rows
 end
 
--- Hide Categories with 0 Items (on unless set false)
+-- Hide Empty (on unless set false)
 function ns.ToggleHideEmpty()
     local p = BP()
     p.bagHideEmptyCategories = p.bagHideEmptyCategories == false
@@ -1854,11 +1854,9 @@ end
 
 function ns.GoldTrackingRow()
     local L = EllesmereUI.GetGoldLedger()
-    local ok = L.Available()
-    return { label = EllesmereUI.L("Gold Tracking and History"), icon = 133784, on = ok and L.IsTracking(),
-        key = "money:goldtrack", locked = not ok, lockTip = EllesmereUI.L("Requires the Syndicator addon."),
-        tip = EllesmereUI.L("Shows the gold of all your characters on hover, from Syndicator."),
-        toggle = function() if ok then L.SetTracking(not L.IsTracking()) end end }
+    return { label = EllesmereUI.L("Alt Tracking"), icon = 133784, on = L.IsTracking(),
+        key = "money:goldtrack", tip = EllesmereUI.L("Shows gold from all your characters on hover."),
+        toggle = function() L.SetTracking(not L.IsTracking()) end }
 end
 
 -- Sort to Bottom: MultiBag and the bank sort through Blizzard, whose fill
@@ -2353,7 +2351,7 @@ Paint = function()
         catSlots = {}
         -- the switch every category's show / hide when empty overrides
         local was = nRow
-        Put(EllesmereUI.L("Hide Categories with 0 Items"), 133633, BP().bagHideEmptyCategories ~= false, nil,
+        Put(EllesmereUI.L("Hide Empty"), 133633, BP().bagHideEmptyCategories ~= false, nil,
             ns.ToggleHideEmpty, nil, nil, false, nil,
             { tip = EllesmereUI.L("Takes empty categories out of the sidebar. A category's own Show When Empty or Hide When Empty wins.") })
         LineUnder(was)
@@ -2434,7 +2432,7 @@ Paint = function()
             Put(t.label, t.icon, t.on, nil, function()
                 t.toggle()
                 Paint()
-            end, nil, nil, t.locked, nil, { menuKey = t.key, menuName = t.label, tip = t.tip, lockTip = t.lockTip })
+            end, nil, nil, false, nil, { menuKey = t.key, menuName = t.label, tip = t.tip })
         end
     end
 

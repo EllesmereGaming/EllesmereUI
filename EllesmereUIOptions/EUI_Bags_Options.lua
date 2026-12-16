@@ -558,7 +558,7 @@ initFrame:SetScript("OnEvent", function(self)
             ---------------------------------------------------------------------------
             _, h = W:SectionHeader(parent, "CATEGORIES", y); y = y - h
 
-            -- Enabled Categories, Hide Categories with 0 Items, split set gear by set and
+            -- Enabled Categories, Hide Empty, split set gear by set and
             -- the reagent bag's options: in the bags' visibility menu
 
             -- Category Title Size (also on the Fonts page) | Hide Sidebar Icons When Collapsed

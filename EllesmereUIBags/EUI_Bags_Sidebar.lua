@@ -1417,7 +1417,7 @@ function ns.SetCategorySort(key, mode)
 end
 
 -- a category's own rule for when it holds nothing: "show" or "hide", saved by
--- its key (bagEmptyRule). nil follows Hide Categories with 0 Items, which keeps
+-- its key (bagEmptyRule). nil follows Hide Empty, which keeps
 -- user-made categories anyway
 function ns.CategoryEmptyRule(key)
     local m = BP().bagEmptyRule
@@ -1816,7 +1816,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     end
 
     -- Hide empty categories (sidebar-only visual, does not affect grouping):
-    -- Hide Categories with 0 Items, or a category's own rule (its cog's
+    -- Hide Empty, or a category's own rule (its cog's
     -- Show / Hide When Empty). An empty group goes once all its members do.
     local hideEmpty = BP().bagHideEmptyCategories ~= false
     if hideEmpty or BP().bagEmptyRule then
