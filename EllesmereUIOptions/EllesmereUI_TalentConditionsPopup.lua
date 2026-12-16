@@ -5,7 +5,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Draws the current spec's class tree and spec tree side by side, laid out
 --  from the game's own node positions, and lets the user mark talents:
 --  click cycles Taken > Not Taken > cleared. A choice node is split in two
---  halves so either side can be picked. Hero trees are out of scope.
+--  halves so either side can be picked. Hero trees are out of scope here.
 --  WoW Forever: the class's three vanilla trees side by side instead, each on
 --  its talent grid (EllesmereUI.ForeverTalentTrees / TalentTreeGrid, the
 --  Classic Talents window's own layout); a talent with any rank is taken.
@@ -30,6 +30,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  onPick({ spellID, nodeID, entryID }) }, with texts = { hint, none } (none:
 --  the footer line) and no conds.
 --
+--  EllesmereUI.ShowTalentBuildPopup(opts) shows a Talent Builds string
+--  (opts.str, any class) with its hero tree in a third panel, and with
+--  opts.onSave edits it on the live tree (opts.str nil: from the current
+--  talents). Edits are staged only and rolled back on every close.
+--
 --  Frames are built on first open and reused; nothing exists until then.
 -------------------------------------------------------------------------------
 
@@ -52,7 +57,8 @@ local PANEL_W = (POPUP_W - SIDE_PAD * 2 - PANEL_GAP * (PANELS - 1)) / PANELS
 local PANEL_H = POPUP_H - HEADER_H - FOOTER_H
 local PANEL_LABEL_H = 24
 local AREA_PAD = 12
-local AREA_W = PANEL_W - AREA_PAD * 2
+-- Build mode adds the hero tree as a narrow panel on the right.
+local HERO_PANEL, HERO_W = PANELS + 1, 220
 local AREA_H = PANEL_H - PANEL_LABEL_H - AREA_PAD
 local NODE = EllesmereUI.IS_FOREVER and 32 or 26
 local BORDER_PX, MARK_PX = 1, 3
@@ -63,6 +69,8 @@ local BTN_W, BTN_GAP, BTN_BOTTOM, BTN_H, BTN_FONT = 110, 8, 9, 38, 15
 local OFF_PAD, OFF_LABEL_H = 10, 22
 local CHIP_COLS, CHIP_W, CHIP_H, CHIP_GAP_X, CHIP_GAP_Y = 4, 218, 26, 12, 6
 local CLOSE_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
+-- Gate separators: the glow's dash strip (half dash, half gap), one dash and gap per DASH_PX.
+local DASH_TEX, DASH_PX = "Interface\\AddOns\\EllesmereUI\\media\\glow-dash-h.tga", 10
 
 local CLASS_HALF, SPEC_HALF = 1, 2
 local EMPTY = {}
@@ -106,7 +114,27 @@ end
 --  Tree data (read fresh on every open; talents cannot change while it is up
 --  in any way that matters, and a stale read only costs a reopen)
 -------------------------------------------------------------------------------
-local function ReadNode(configID, nodeID, info)
+-- Build mode: what the config holds now, staged picks included.
+local function LiveTaken(info)
+    return (info.activeRank or 0) > 0 and ((info.activeEntry and info.activeEntry.entryID) or true)
+end
+
+-- Build mode: why a bought node is cut off from the tree, or false. Blizzard's
+-- own test (TalentButtonUtil.GetRefundInvalidInfo) is the links one; a gate
+-- left short is read from its condition, which also catches a saved build.
+local function Invalid(configID, info)
+    if (info.ranksPurchased or 0) == 0 then return false end
+    if not info.meetsEdgeRequirements then return EllesmereUI.L("A talent this one needs is not learned.") end
+    for _, condID in ipairs(info.conditionIDs or EMPTY) do
+        local cond = C_Traits.GetConditionInfo(configID, condID)
+        if cond and cond.isGate and not cond.isMet then
+            return EllesmereUI.L("Not enough points are spent in the rows above this one.")
+        end
+    end
+    return false
+end
+
+local function ReadNode(configID, nodeID, info, live)
     local entries = {}
     for _, entryID in ipairs(info.entryIDs or EMPTY) do
         local entry = C_Traits.GetEntryInfo(configID, entryID)
@@ -127,7 +155,9 @@ local function ReadNode(configID, nodeID, info)
     -- staged, so it counts as taken.
     local taken = false
     local committed = info.entryIDsWithCommittedRanks
-    if committed and #committed > 0 then
+    if live then
+        taken = LiveTaken(info)
+    elseif committed and #committed > 0 then
         taken = committed[1]
     elseif (info.activeRank or 0) > (info.ranksPurchased or 0) then
         taken = (info.activeEntry and info.activeEntry.entryID) or true
@@ -140,6 +170,9 @@ local function ReadNode(configID, nodeID, info)
         choice = (info.type == Enum.TraitNodeType.Selection) and #entries > 1,
         edges = info.visibleEdges,
         taken = taken,   -- current build: committed entryID, true, or false
+        invalid = live and Invalid(configID, info) or false,
+        rank = info.activeRank or 0,
+        maxRanks = info.maxRanks or 1,
     }
 end
 
@@ -153,11 +186,19 @@ end
 
 -- The active config's tree for the current spec, split into its class half and
 -- spec half: { [CLASS_HALF] = nodes, [SPEC_HALF] = nodes }, plus the spec name.
-local function ReadTree()
-    local configID = C_ClassTalents.GetActiveConfigID()
-    local specIndex = C_SpecializationInfo.GetSpecialization()
-    if not configID or not specIndex or specIndex == 0 then return nil end
-    local specID, specName = C_SpecializationInfo.GetSpecializationInfo(specIndex)
+-- Given a configID and specID (build mode), that config's tree read live, and
+-- the hero nodes of its picked hero tree and that tree's subTreeID in place of
+-- the spec name.
+local function ReadTree(configID, specID)
+    local live = configID ~= nil
+    local specName, heroSub
+    local hero = {}
+    if not live then
+        configID = C_ClassTalents.GetActiveConfigID()
+        local specIndex = C_SpecializationInfo.GetSpecialization()
+        if not configID or not specIndex or specIndex == 0 then return nil end
+        specID, specName = C_SpecializationInfo.GetSpecializationInfo(specIndex)
+    end
     local treeID = specID and C_ClassTalents.GetTraitTreeForSpec(specID)
     local nodeIDs = treeID and C_Traits.GetTreeNodes(treeID)
     if not nodeIDs then return nil end
@@ -172,9 +213,15 @@ local function ReadTree()
     local free = {}
     for _, nodeID in ipairs(nodeIDs) do
         local info = C_Traits.GetNodeInfo(configID, nodeID)
-        if info and info.isVisible and not info.subTreeID
+        if live and info and info.type == Enum.TraitNodeType.SubTreeSelection then
+            local entry = info.activeEntry and C_Traits.GetEntryInfo(configID, info.activeEntry.entryID)
+            heroSub = heroSub or (entry and entry.subTreeID)
+        elseif live and info and info.subTreeID then
+            local node = ReadNode(configID, nodeID, info, true)
+            if node then node.sub = info.subTreeID; hero[#hero + 1] = node end
+        elseif info and info.isVisible and not info.subTreeID
            and info.type ~= Enum.TraitNodeType.SubTreeSelection then
-            local node = ReadNode(configID, nodeID, info)
+            local node = ReadNode(configID, nodeID, info, live)
             if node then
                 local half
                 for _, cost in ipairs(C_Traits.GetNodeCost(configID, nodeID) or EMPTY) do
@@ -200,7 +247,17 @@ local function ReadTree()
         local h = halves[(s < c) and SPEC_HALF or CLASS_HALF]
         h[#h + 1] = node
     end
-    return halves, specName
+    if not live then return halves, specName end
+    -- A string can carry the hero choice as granted, with no pick: then the
+    -- hero tree is the one its taken hero talents sit in.
+    for _, n in ipairs(hero) do
+        if not heroSub and n.taken then heroSub = n.sub end
+    end
+    local heroNodes = {}
+    for _, n in ipairs(hero) do
+        if n.sub == heroSub then heroNodes[#heroNodes + 1] = n end
+    end
+    return halves, heroNodes, heroSub
 end
 
 -- WoW Forever: the class's vanilla trees in their order, { name, nodes }, each
@@ -233,7 +290,7 @@ end
 --  Popup state
 -------------------------------------------------------------------------------
 local dimmer, popup, titleFS, hintFS, statusFS, offFrame
--- [i] = { frame, label, area, empty, lines = {}, buttons = {}, used = 0 }, one per tree
+-- [i] = { frame, label, area, empty, lines = {}, buttons = {}, used = 0, gates = {} }, one per tree
 -- (CLASS_HALF / SPEC_HALF, or WoW Forever's trees in order). Each panel keeps its own
 -- button pool so a button never changes parent (its border's frame level is fixed
 -- when it is built).
@@ -245,8 +302,18 @@ local onConfirm
 local texts            -- the open's texts (opts.texts)
 local pick             -- opts.pick while a pick open is up
 local tipOwner         -- node button that set GameTooltip up (hidden only while it owns it)
+-- A build open: { tb, str, onSave, configID, specID, treeID, heroCur, editing }.
+local build
+local popupW = POPUP_W -- the popup's width this open (build mode: wider)
+local combatFrame      -- closes an edit when combat starts (registered only while editing)
 
-local RepaintAll, UpdateStatus, LayoutOffTree, Close
+-- The Talent Builds engine (AuraBuff Reminders), or nil (off, or WoW Forever).
+local function TB()
+    local abr = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS["EllesmereUIAuraBuffReminders"]
+    return abr and abr.TalentBuilds
+end
+
+local RepaintAll, UpdateStatus, LayoutOffTree, Close, StartEdit
 
 local function ConditionOn(btn)
     local c = pending[btn.node.nodeID]
@@ -265,6 +332,9 @@ local function PaintButton(btn)
             PP.SetBorderColor(btn, 0.35, 0.35, 0.35, 0.9)
             PP.SetBorderSize(btn, BORDER_PX)
         end
+    elseif build and btn.node.invalid then
+        PP.SetBorderColor(btn, NOT_TAKEN_R, NOT_TAKEN_G, NOT_TAKEN_B, 1)
+        PP.SetBorderSize(btn, MARK_PX)
     elseif c then
         if c.taken then
             local ar, ag, ab = EllesmereUI.GetAccentColor()
@@ -282,12 +352,21 @@ local function PaintButton(btn)
     local takenNow = t ~= false and (btn.entryID == nil or t == btn.entryID)
     btn.icon:SetDesaturated(not takenNow)
     btn.icon:SetAlpha(takenNow and 1 or 0.45)
+    local n = btn.node
+    btn.rank:SetText((build and not n.choice and n.maxRanks > 1) and (n.rank .. "/" .. n.maxRanks) or "")
 end
 
 local function ButtonOnEnter(btn)
     tipOwner = btn
     GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
     GameTooltip:SetSpellByID(btn.spellID)
+    if build then
+        if btn.node.invalid then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(btn.node.invalid, NOT_TAKEN_R, NOT_TAKEN_G, NOT_TAKEN_B, true)
+        end
+        return GameTooltip:Show()
+    end
     GameTooltip:AddLine(" ")
     local c = ConditionOn(btn)
     if pick then
@@ -318,7 +397,63 @@ end
 -- Taken > Not Taken > cleared. On a choice node the condition names one side,
 -- so clicking the other half moves it there (starting again at Taken). Only
 -- this node's buttons can change paint.
-local function ButtonOnClick(btn)
+-- Build edit: re-reads every drawn node from the config and repaints.
+local function Retake()
+    for _, panel in ipairs(panels) do
+        for i = 1, panel.used do
+            local n = panel.buttons[i].node
+            local info = C_Traits.GetNodeInfo(build.configID, n.nodeID)
+            if info then n.taken, n.rank, n.invalid = LiveTaken(info), info.activeRank or 0, Invalid(build.configID, info) end
+        end
+    end
+    RepaintAll()
+    UpdateStatus()
+end
+
+-- Build edit: true when the node's cost fits the points left (Blizzard's CanAfford).
+local function Affords(configID, nodeID)
+    local left = {}
+    for _, c in ipairs(C_Traits.GetTreeCurrencyInfo(configID, build.treeID, false) or EMPTY) do
+        left[c.traitCurrencyID] = c.quantity
+    end
+    for _, cost in ipairs(C_Traits.GetNodeCost(configID, nodeID) or EMPTY) do
+        if (left[cost.ID] or 0) < cost.amount then return false end
+    end
+    return true
+end
+
+-- Build edit: Blizzard's own calls, click convention (left learns, right
+-- unlearns, a choice half picks that side) and click tests (TalentButtonSpend,
+-- TalentButtonSelect, TalentSelectionChoice). Like Blizzard's, an unlearn may
+-- cut later talents off; those show red and block Save.
+local function EditClick(btn, mouse)
+    local configID, nodeID = build.configID, btn.node.nodeID
+    local info = C_Traits.GetNodeInfo(configID, nodeID)
+    if not info then return end
+    local open = info.meetsEdgeRequirements and Affords(configID, nodeID)
+    if mouse == "RightButton" then
+        if not info.canRefundRank or (info.ranksPurchased or 0) == 0 then return end
+        if btn.entryID then C_Traits.SetSelection(configID, nodeID, nil) else C_Traits.RefundRank(configID, nodeID) end
+    elseif btn.entryID and btn.node.taken ~= btn.entryID then
+        -- A picked node may switch sides; an unpicked one must be reachable.
+        local entry = C_Traits.GetEntryInfo(configID, btn.entryID)
+        if Invalid(configID, info) or not (entry and entry.isAvailable)
+           or not (info.activeEntry or (open and info.isAvailable)) then return end
+        C_Traits.SetSelection(configID, nodeID, btn.entryID)
+    else
+        if not (open and info.canPurchaseRank) then return end
+        C_Traits.PurchaseRank(configID, nodeID)
+    end
+    Retake()
+    ButtonOnEnter(btn)
+end
+
+local function ButtonOnClick(btn, mouse)
+    if build then
+        if build.editing then EditClick(btn, mouse) end
+        return
+    end
+    if mouse == "RightButton" then return end -- right clicks are for build edits
     local nodeID = btn.node.nodeID
     if pick then
         -- A pick open: this talent, and close. Closing clears pick (dimmer OnHide).
@@ -349,6 +484,10 @@ local function AcquireButton(panel)
         btn.icon = btn:CreateTexture(nil, "ARTWORK")
         btn.icon:SetAllPoints()
         PP.CreateBorder(btn, 0.35, 0.35, 0.35, 0.9, BORDER_PX)
+        btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        btn.rank = btn:CreateFontString(nil, "OVERLAY")
+        SetTCFont(btn.rank, 9)
+        btn.rank:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 1, -1)
         btn:SetScript("OnEnter", ButtonOnEnter)
         btn:SetScript("OnLeave", ButtonOnLeave)
         btn:SetScript("OnClick", ButtonOnClick)
@@ -369,13 +508,96 @@ local function IsDrawn(nodeID, entryID)
     return false
 end
 
+-- The drawn node with this nodeID and its panel, or nil.
+local function DrawnNode(nodeID)
+    for _, panel in ipairs(panels) do
+        for i = 1, panel.used do
+            local n = panel.buttons[i].node
+            if n.nodeID == nodeID then return panel, n end
+        end
+    end
+end
+
+-- Build mode: a dashed line just above each gate's first row (Blizzard's
+-- RefreshGates: gates[i].topLeftNodeID) and, while the gate is unmet, the
+-- points still to spend (TalentFrameGateMixin shows spentAmountRequired).
+local function DrawGates()
+    for _, panel in ipairs(panels) do
+        for _, g in ipairs(panel.gates) do g.line:Hide(); g.label:Hide(); g.lock:Hide() end
+        panel.usedGates = 0
+    end
+    local tree = build and C_Traits.GetTreeInfo(build.configID, build.treeID)
+    for _, gate in ipairs(tree and tree.gates or EMPTY) do
+        local panel, n = DrawnNode(gate.topLeftNodeID)
+        if panel then
+            panel.usedGates = panel.usedGates + 1
+            local g = panel.gates[panel.usedGates]
+            if not g then
+                g = { line = panel.area:CreateTexture(nil, "BACKGROUND"), label = panel.area:CreateFontString(nil, "OVERLAY"),
+                      lock = panel.area:CreateTexture(nil, "ARTWORK") }
+                g.line:SetTexture(DASH_TEX, "REPEAT", "REPEAT")
+                g.line:SetSize(panel.w, 1.5)
+                g.line:SetTexCoord(0, panel.w / DASH_PX, 0, 1)
+                g.line:SetVertexColor(0.45, 0.45, 0.45, 0.35)
+                -- Blizzard's gate: the points still needed, then its lock (at the atlas's
+                -- own proportions), at the line's left in its colour.
+                g.lock:SetAtlas("talents-gate")
+                local a = C_Texture.GetAtlasInfo("talents-gate")
+                g.lock:SetSize(a and a.height > 0 and 16 * a.width / a.height or 16, 16)
+                SetTCFont(g.label, 12)
+                g.label:SetPoint("BOTTOMLEFT", g.line, "TOPLEFT", 4, 2)
+                g.lock:SetPoint("LEFT", g.label, "RIGHT", 3, 0)
+                g.label:SetTextColor(1, 0.64, 0.56, 1)
+                panel.gates[panel.usedGates] = g
+            end
+            g.line:SetPoint("TOPLEFT", panel.area, "TOPLEFT", 0, -(n._cy - NODE / 2 - 6))
+            g.line:Show()
+            local cond = C_Traits.GetConditionInfo(build.configID, gate.conditionID)
+            local left = cond and not cond.isMet and cond.spentAmountRequired
+            if left then
+                g.label:SetText(left)
+                g.label:Show()
+                g.lock:Show()
+            end
+        end
+    end
+end
+
 RepaintAll = function()
     for _, panel in ipairs(panels) do
         for i = 1, panel.used do PaintButton(panel.buttons[i]) end
     end
+    DrawGates()
 end
 
+-- Spent / total of one tree currency, or a dash.
+local function Points(c) return c and (c.spent .. "/" .. (c.spent + c.quantity)) or "-" end
+
 UpdateStatus = function()
+    if build then
+        -- Blizzard's window will not apply a tree with a red talent either.
+        build.invalid = false
+        for _, panel in ipairs(panels) do
+            for i = 1, panel.used do
+                if panel.buttons[i].node.invalid then build.invalid = true end
+            end
+        end
+        popup._saveBtn:SetEnabled(not build.invalid)
+        popup._saveBtn:SetAlpha(build.invalid and 0.4 or 1)
+        if build.invalid then
+            statusFS:SetText(build.editing and EllesmereUI.L("Talents in red are cut off from the tree. Learn what they need or unlearn them to save.")
+                or EllesmereUI.L("Talents in red are cut off from the tree."))
+            statusFS:SetTextColor(NOT_TAKEN_R, NOT_TAKEN_G, NOT_TAKEN_B, 1)
+            return
+        end
+        local cur, hero = C_Traits.GetTreeCurrencyInfo(build.configID, build.treeID, false) or EMPTY, nil
+        for _, c in ipairs(cur) do
+            if c.traitCurrencyID == build.heroCur then hero = c end
+        end
+        statusFS:SetText(EllesmereUI.Lf("Points spent: class %s, spec %s, hero %s", Points(cur[1]), Points(cur[2]), Points(hero)))
+        statusFS:SetTextColor(0.7, 0.7, 0.7, 0.9)
+        return
+    end
     if pick then
         statusFS:SetText(texts.none or "")
         statusFS:SetTextColor(0.7, 0.7, 0.7, 0.9)
@@ -429,9 +651,10 @@ local function LayoutPanel(panel, nodes, span)
         end
         local spanX = math.max(maxX - minX, 1)
         local spanY = math.max(maxY - minY, 1)
-        local scale = math.min((AREA_W - NODE) / spanX, (AREA_H - NODE) / spanY)
-        local offX = (AREA_W - (spanX * scale + NODE)) / 2
-        local offY = (AREA_H - (spanY * scale + NODE)) / 2
+        local areaW, areaH = panel.w, panel.h
+        local scale = math.min((areaW - NODE) / spanX, (areaH - NODE) / spanY)
+        local offX = (areaW - (spanX * scale + NODE)) / 2
+        local offY = (areaH - (spanY * scale + NODE)) / 2
 
         for _, n in ipairs(nodes) do
             local left = offX + (n.x - minX) * scale
@@ -582,7 +805,7 @@ LayoutOffTree = function()
     for i = n + 1, #chips do chips[i]:Hide() end
     popup:SetHeight(h)
     popup:SetScale(EllesmereUI.PopupBump(POPUP_BUMP))
-    EllesmereUI.ClampPopupToScreen(popup, POPUP_W, h)
+    EllesmereUI.ClampPopupToScreen(popup, popupW, h)
     -- Also runs while shown (a chip removed, Clear All): refit the outline.
     popup._brd:Fit()
 end
@@ -590,9 +813,9 @@ end
 -------------------------------------------------------------------------------
 --  Frames (built once, on first open)
 -------------------------------------------------------------------------------
-local function MakePanel(index)
+local function MakePanel(index, w)
     local frame = CreateFrame("Frame", nil, popup)
-    frame:SetSize(PANEL_W, PANEL_H)
+    frame:SetSize(w, PANEL_H)
     frame:SetPoint("TOPLEFT", popup, "TOPLEFT",
         SIDE_PAD + (index - 1) * (PANEL_W + PANEL_GAP), -HEADER_H)
     local bg = frame:CreateTexture(nil, "BACKGROUND")
@@ -606,7 +829,7 @@ local function MakePanel(index)
     label:SetTextColor(0.85, 0.85, 0.85, 1)
 
     local area = CreateFrame("Frame", nil, frame)
-    area:SetSize(AREA_W, AREA_H)
+    area:SetSize(w - AREA_PAD * 2, AREA_H)
     area:SetPoint("TOPLEFT", frame, "TOPLEFT", AREA_PAD, -PANEL_LABEL_H)
 
     local empty = frame:CreateFontString(nil, "OVERLAY")
@@ -617,7 +840,18 @@ local function MakePanel(index)
     empty:Hide()
 
     panels[index] = { frame = frame, label = label, area = area, empty = empty,
-                      lines = {}, buttons = {}, used = 0 }
+                      lines = {}, buttons = {}, used = 0, gates = {}, usedGates = 0, w = w - AREA_PAD * 2, h = AREA_H }
+end
+
+-- Every close ends a build open; an edit is rolled back, so the applied
+-- talents never change.
+local function EndBuild()
+    local b = build
+    build = nil
+    if b and b.editing then
+        combatFrame:UnregisterEvent("PLAYER_REGEN_DISABLED")
+        b.tb.Rollback()
+    end
 end
 
 Close = function()
@@ -630,6 +864,14 @@ Close = function()
 end
 
 local function Commit()
+    if build then
+        if build.invalid then return end
+        -- Export before the close rolls the edit back.
+        local str, onSave = build.tb.ExportActive(), build.onSave
+        Close()
+        if str and onSave then onSave(str) end
+        return
+    end
     local out = {}
     for _, c in pairs(pending) do
         out[#out + 1] = { nodeID = c.nodeID, entryID = c.entryID, spellID = c.spellID, taken = c.taken }
@@ -640,6 +882,64 @@ local function Commit()
     local confirm = onConfirm
     Close()
     if confirm then confirm(#out > 0 and out or nil) end
+end
+
+-- Build mode widens the popup by the hero panel; other opens keep the base width.
+local function SetWide(wide)
+    local hero = panels[HERO_PANEL]
+    if not hero then return end
+    popupW = wide and (POPUP_W + PANEL_GAP + HERO_W) or POPUP_W
+    popup:SetWidth(popupW)
+    hero.frame:SetShown(wide)
+    if not wide then LayoutPanel(hero, nil) end
+end
+
+-- Reads the build's config into the three panels and sets the footer.
+local function ShowBuild()
+    local b = build
+    local halves, hero, heroSub = ReadTree(b.configID, b.specID)
+    local classID = C_SpecializationInfo.GetClassIDFromSpecID(b.specID)
+    local classInfo = classID and C_CreatureInfo.GetClassInfo(classID)
+    local sub = heroSub and C_Traits.GetSubTreeInfo(b.configID, heroSub)
+    b.heroCur = sub and sub.traitCurrencyID
+    panels[CLASS_HALF].label:SetText(classInfo and classInfo.className or "")
+    panels[SPEC_HALF].label:SetText(b.tb.SpecName(b.specID))
+    panels[HERO_PANEL].label:SetText(sub and sub.name or "")
+    LayoutPanel(panels[CLASS_HALF], halves and halves[CLASS_HALF])
+    LayoutPanel(panels[SPEC_HALF], halves and halves[SPEC_HALF])
+    LayoutPanel(panels[HERO_PANEL], hero)
+    local editing = b.editing
+    popup._saveBtn:SetShown(editing)
+    popup._editBtn:SetShown(not editing and b.onSave ~= nil and b.specID == b.tb.CurrentSpecID())
+    popup._cancelBtn._label:SetText(editing and EllesmereUI.L("Cancel") or EllesmereUI.L("Close"))
+    hintFS:SetText(editing and EllesmereUI.L("Left-click a talent to learn it, right-click to unlearn it. Your talents in game do not change.") or "")
+    RepaintAll()
+    UpdateStatus()
+end
+
+-- Staged picks on the live tree are dropped when the edit closes, so ask first.
+StartEdit = function(confirmed)
+    local b = build
+    if not b then return end
+    local active = C_ClassTalents.GetActiveConfigID()
+    if not confirmed and active and C_Traits.ConfigHasStagedChanges(active) then
+        return EllesmereUI:ShowConfirmPopup({
+            title = "Talent Builds",
+            message = EllesmereUI.L("Your unapplied talent changes will be lost."),
+            confirmText = "Edit",
+            onConfirm = function() if build == b then StartEdit(true) end end,
+        })
+    end
+    local configID, err = active, ERR_NOT_IN_COMBAT
+    if b.str then
+        configID, err = b.tb.Stage(b.str)
+    elseif InCombatLockdown() then
+        configID = nil
+    end
+    if not configID then return b.tb.Tell(false, err or LOADOUT_ERROR_IMPORT_FAILED) end
+    b.configID, b.editing = configID, true
+    combatFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
+    ShowBuild()
 end
 
 local function Build()
@@ -665,7 +965,8 @@ local function Build()
     hintFS:SetPoint("TOP", titleFS, "BOTTOM", 0, -6)
     hintFS:SetTextColor(0.7, 0.7, 0.7, 0.85)
 
-    for i = 1, PANELS do MakePanel(i) end
+    for i = 1, PANELS do MakePanel(i, PANEL_W) end
+    if not EllesmereUI.IS_FOREVER then MakePanel(HERO_PANEL, HERO_W) end
 
     offFrame = CreateFrame("Frame", nil, popup)
     offFrame:SetPoint("TOPLEFT", popup, "TOPLEFT", SIDE_PAD, -(HEADER_H + PANEL_H + OFF_PAD))
@@ -704,6 +1005,13 @@ local function Build()
     popup._clearBtn = clearBtn
     KeepButtonLabel(clearBtn)
 
+    local editBtn = EllesmereUI.MakeActionButton(popup, fontPath, EllesmereUI.L("Edit"), ar, ag, ab, { w = BTN_W })
+    editBtn:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT", -SIDE_PAD, BTN_BOTTOM)
+    editBtn:SetScript("OnClick", function() StartEdit() end)
+    editBtn:Hide()
+    popup._editBtn = editBtn
+    KeepButtonLabel(editBtn)
+
     -- Status line: left of the buttons, on their centre line.
     local statusY = BTN_BOTTOM + BTN_H / 2
     statusFS = popup:CreateFontString(nil, "OVERLAY")
@@ -715,13 +1023,19 @@ local function Build()
 
     -- Hooked, not set: hide hooks the popup shell or the controller cursor put
     -- on this dimmer must survive (with none, this is its only handler).
-    dimmer:HookScript("OnHide", function() onConfirm = nil; pick = nil end)
+    dimmer:HookScript("OnHide", function() onConfirm = nil; pick = nil; EndBuild() end)
+    combatFrame = CreateFrame("Frame")
+    combatFrame:SetScript("OnEvent", function() Close() end)
+    if EllesmereUI._mainFrame then
+        EllesmereUI._mainFrame:HookScript("OnHide", function() if build then Close() end end)
+    end
 end
 
 -------------------------------------------------------------------------------
 --  Entry point. opts: see the header.
 -------------------------------------------------------------------------------
 function EllesmereUI.ShowTalentConditionsPopup(opts)
+    EndBuild() -- a build open ends (and rolls back) first
     UseFont(opts.fontKey)
     Build()
 
@@ -732,7 +1046,12 @@ function EllesmereUI.ShowTalentConditionsPopup(opts)
     -- click outside close it too).
     pick = type(opts.pick) == "table" and opts.pick or nil
     popup._saveBtn:SetShown(not pick)
+    popup._saveBtn:SetEnabled(true) -- a build open may have left it off
+    popup._saveBtn:SetAlpha(1)
     popup._clearBtn:SetShown(not pick)
+    popup._editBtn:Hide()
+    popup._cancelBtn._label:SetText(EllesmereUI.L("Cancel"))
+    SetWide(false)
 
     if EllesmereUI.IS_FOREVER then
         local trees, span = ReadForeverTrees()
@@ -772,4 +1091,36 @@ function EllesmereUI.ShowTalentConditionsPopup(opts)
     UpdateStatus()
     EllesmereUI.PadPopupOpen(dimmer, popup, popup._cancelBtn, Close)  -- controller cursor
     dimmer:Show()
+end
+
+-------------------------------------------------------------------------------
+--  Build entry point. opts: title; str (a Talent Builds string, or nil: start
+--  editing the current talents); onSave(newStr) or nil (view only).
+-------------------------------------------------------------------------------
+function EllesmereUI.ShowTalentBuildPopup(opts)
+    local tb = not EllesmereUI.IS_FOREVER and TB()
+    if not tb then return end
+    if dimmer and dimmer:IsShown() then Close() end
+    local configID, specID
+    if opts.str then
+        configID, specID = tb.LoadView(opts.str)
+        if not configID then return tb.Tell(false, specID or LOADOUT_ERROR_IMPORT_FAILED) end
+    else
+        configID, specID = C_ClassTalents.GetActiveConfigID(), tb.CurrentSpecID()
+        if not (configID and specID) then return tb.Tell(false, LOADOUT_ERROR_IMPORT_FAILED) end
+    end
+    UseFont(opts.fontKey)
+    Build()
+    build = { tb = tb, str = opts.str, onSave = opts.onSave, configID = configID, specID = specID,
+              treeID = C_ClassTalents.GetTraitTreeForSpec(specID), editing = false }
+    titleFS:SetText(opts.title or "")
+    popup._clearBtn:Hide()
+    wipe(pending)
+    wipe(offTree)
+    SetWide(true)
+    LayoutOffTree()
+    ShowBuild()
+    EllesmereUI.PadPopupOpen(dimmer, popup, popup._cancelBtn, Close)  -- controller cursor
+    dimmer:Show()
+    if not opts.str then StartEdit() end
 end
