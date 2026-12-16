@@ -2832,7 +2832,7 @@ initFrame:SetScript("OnEvent", function(self)
                 profession = true, profession2 = true, currency = true,
                 greatvault = true, audio = true, location = true, coords = true,
                 ilvl = true, bags = true,
-                ldb = true, supplies = true,
+                ldb = true, supplies = true, lootmethod = true,
             }
             if ICON_COLOR_BLOCKS[b.type] then
                 local function IconFlagsOff()
@@ -2993,6 +2993,8 @@ initFrame:SetScript("OnEvent", function(self)
                 elseif b.type == "coords" then
                     iconRowRight = MkToggleOn("Show Icon", "showIcon")
                 elseif b.type == "bags" then
+                    iconRowRight = MkToggleOn("Show Icon", "showIcon")
+                elseif b.type == "lootmethod" then
                     iconRowRight = MkToggleOn("Show Icon", "showIcon")
                 end
                 if b.type == "durability" then
@@ -3511,6 +3513,10 @@ initFrame:SetScript("OnEvent", function(self)
                 typeRows = {
                     MkToggle("Always Show Total", "alwaysTotal",
                         "Shows total time played, not time at this level."),
+                }
+            elseif b.type == "lootmethod" then
+                typeRows = {
+                    MkToggle("Hide When Solo", "hideSolo", "Hides the block while you are not in a group."),
                 }
             elseif b.type == "ilvl" then
                 -- Prefix rides the Icon Color row's right slot above.
