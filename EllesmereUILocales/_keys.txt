@@ -920,7 +920,7 @@ Enter a new name for \
 Enter a new name for this group:
 Enter a new name for this indicator:
 Enter a number from %1$d to %2$d.
-Enter a spell ID. Extra Spells Rank controls which ranks are tracked.
+Enter a spell ID. Spell Rank controls which ranks are tracked.
 Enter a valid debuff spell ID.
 Enter a valid spell ID
 Enter an amount:
@@ -976,7 +976,6 @@ Expressions
 Externals
 Extra Height
 Extra Spells
-Extra Spells Rank
 Extra Width
 Extra quickview display, your items are also in their category
 FPS
@@ -2028,6 +2027,7 @@ Spell Name
 Spell Name Settings
 Spell Pen
 Spell Power
+Spell Rank
 Spell Target
 Spell Target Settings
 Spells shown from any caster show one icon instead of one per caster.

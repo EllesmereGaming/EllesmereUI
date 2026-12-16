@@ -3091,6 +3091,11 @@ function ns.BMP_ShowFilterEditor(show, hide)
     local function Apply()
         if ns.BM2_Invalidate then ns.BM2_Invalidate() end
         if ns.ReloadFrames then ns.ReloadFrames() end
+        if EllesmereUI.IS_FOREVER then
+            local popup = ns._addNewPopup
+            if popup and popup:IsShown() and popup._updateRankVisibility then popup._updateRankVisibility() end
+            EllesmereUI:RefreshPage()
+        end
     end
     -- The standard input popup is a lazily-created singleton that predates
     -- this (later-created) editor, so at equal strata it renders BEHIND it.
@@ -3613,6 +3618,27 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
           getValue = function() return "__placeholder" end,
           setValue = function() end }); sy = sy - hh
 
+    local rankRegion, rankValues, rankOrder
+    local function HasRankSources()
+        return (ind.spells and #ind.spells > 0) or (ind.filters and next(ind.filters) ~= nil) or false
+    end
+    local function UpdateRankChoices()
+        if not rankRegion then return end
+        rankRegion:SetShown(HasRankSources())
+        local values, order = ns.BM2_ForeverRankChoices(ind)
+        wipe(rankValues)
+        wipe(rankOrder)
+        for k, v in pairs(values) do rankValues[k] = v end
+        for i, v in ipairs(order) do rankOrder[i] = v end
+        local dd = rankRegion._control
+        if dd._ddMenu then dd._ddMenu:Hide() end
+        dd._invalidateMenu()
+    end
+    local function RefreshRankChoices()
+        local dd = rankRegion and rankRegion._control
+        if dd and not (dd._ddMenu and dd._ddMenu:IsShown()) then UpdateRankChoices() end
+    end
+
     -- LEFT: Filters checkbox dropdown; "Edit Filters" rides the menu as a
     -- pinned top action with a divider (the CDM spell-picker pattern).
     -- TWO-LANE rows: the left checkbox SHOWS a filter's spells (ind.filters,
@@ -3647,6 +3673,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                 return ind.filters and ind.filters[k] and true or false
             end,
             function(k, v, neg)
+                local hadSources = HasRankSources()
                 -- Two-lane write: checking one lane clears the other.
                 if neg then
                     ind.negFilters = ind.negFilters or {}
@@ -3661,6 +3688,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                         if not next(ind.negFilters) then ind.negFilters = nil end
                     end
                 end
+                UpdateRankChoices()
                 if ns.BM2_Invalidate then ns.BM2_Invalidate() end
                 -- Frames and preview now, then the selected tile's icon and
                 -- spell list (a widget refresh keeps this menu open).
@@ -3670,8 +3698,16 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                     ns.ReloadFrames()
                 end
                 EllesmereUI:RefreshPage()
+                if EllesmereUI.IS_FOREVER and hadSources ~= HasRankSources() then
+                    C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
+                end
             end,
-            nil, 12, nil, nil, nil, { undoDeep = function() return ind end, undoAfter = function() if ns.BM2_Invalidate then ns.BM2_Invalidate() end if ns._bmReloadAndUpdate then ns._bmReloadAndUpdate() elseif ns.ReloadFrames then ns.ReloadFrames() end end })
+            nil, 12, nil, nil, nil, { undoDeep = function() return ind end, undoAfter = function()
+                UpdateRankChoices()
+                if ns.BM2_Invalidate then ns.BM2_Invalidate() end
+                if ns._bmReloadAndUpdate then ns._bmReloadAndUpdate() elseif ns.ReloadFrames then ns.ReloadFrames() end
+                if EllesmereUI.IS_FOREVER then EllesmereUI:RefreshPage(true) end
+            end })
         EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -3781,14 +3817,13 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             for i = 1, #rest do items[#items + 1] = rest[i] end
             return items
         end
-        local rankChoicesChanged = false
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
             ExtraItems,
             HasDirect,
             function(k, v)
                 ind.spells = ind.spells or {}
-                local hadSpells = #ind.spells > 0
+                local hadSources = HasRankSources()
                 local wasSelected = HasDirect(k)
                 if v then
                     if not HasDirect(k) then ind.spells[#ind.spells + 1] = k end
@@ -3801,22 +3836,16 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                         end
                     end
                 end
+                UpdateRankChoices()
                 if ns.ReloadFrames then ns.ReloadFrames() end
                 if EllesmereUI.IS_FOREVER and wasSelected ~= HasDirect(k) then
-                    if hadSpells ~= (#ind.spells > 0) then
-                        rankChoicesChanged = false
+                    if hadSources ~= HasRankSources() then
                         C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
-                    else
-                        rankChoicesChanged = true
                     end
                 end
             end,
-            nil, 10, true, nil, function()
-                if rankChoicesChanged then
-                    rankChoicesChanged = false
-                    C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
-                end
-            end, { undoDeep = function() return ind end, undoAfter = function()
+            nil, 10, true, nil, nil, { undoDeep = function() return ind end, undoAfter = function()
+                UpdateRankChoices()
                 if ns.ReloadFrames then ns.ReloadFrames() end
                 if EllesmereUI.IS_FOREVER then EllesmereUI:RefreshPage(true) end
             end })
@@ -3827,10 +3856,10 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
     end
 
     local rankCfg
-    if EllesmereUI.IS_FOREVER and ind.spells and #ind.spells > 0 then
-        local values, order = ns.BM2_ForeverRankChoices(ind)
-        rankCfg = { type = "dropdown", text = "Extra Spells Rank", values = values, order = order,
-              tooltip = "Applies to Extra Spells only. If a rank is unavailable, the highest available rank is used. With Own Only, Highest Available uses your highest learned rank.",
+    if EllesmereUI.IS_FOREVER and HasRankSources() then
+        rankValues, rankOrder = ns.BM2_ForeverRankChoices(ind)
+        rankCfg = { type = "dropdown", text = "Spell Rank", values = rankValues, order = rankOrder,
+              tooltip = "Applies to filters and Extra Spells. If a rank is unavailable, the highest available rank is used. With Own Only, Highest Available uses your highest learned rank.",
               getValue = function() return ns.BM2_ForeverRankChoice(ind) end,
               setValue = function(v)
                   if v == "saved" then return end
@@ -3928,6 +3957,8 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
         local orow
         if rankCfg then
             _r, hh = W:DualRow(parent, sy, showInCfg, rankCfg); sy = sy - hh
+            rankRegion = _r._rightRegion
+            EllesmereUI.RegisterWidgetRefresh(RefreshRankChoices)
             orow, hh = W:DualRow(parent, sy, orderCfg, EllesmereUI.BlankRowCfg()); sy = sy - hh
         else
             orow, hh = W:DualRow(parent, sy, showInCfg, orderCfg); sy = sy - hh
@@ -3987,6 +4018,10 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
         end
     else
         _r, hh = W:DualRow(parent, sy, showInCfg, rankCfg or EllesmereUI.BlankRowCfg()); sy = sy - hh
+        if rankCfg then
+            rankRegion = _r._rightRegion
+            EllesmereUI.RegisterWidgetRefresh(RefreshRankChoices)
+        end
     end
 
     return sy

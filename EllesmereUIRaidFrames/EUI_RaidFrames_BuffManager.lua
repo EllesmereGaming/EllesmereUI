@@ -2965,7 +2965,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     rankLbl = popup:CreateFontString(nil, "OVERLAY")
                     rankLbl:SetFont(fontPath, 11, "")
                     rankLbl:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
-                    rankLbl:SetText(EllesmereUI.L("Extra Spells Rank"))
+                    rankLbl:SetText(EllesmereUI.L("Spell Rank"))
                     rankLbl:SetTextColor(1, 1, 1, 0.6)
                     py = py - LABEL_H - LBL_GAP
                     rankValues, rankOrder = ns.BM2_ForeverRankChoices()
@@ -3018,6 +3018,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                                 popup._v2Filters[k] = v and true or nil
                                 if v then popup._v2NegFilters[k] = nil end
                             end
+                            if popup._updateRankVisibility then popup._updateRankVisibility() end
                         end,
                         nil, 12, nil, nil, nil, { undo = false })
                     fltDD:SetSize(ddW, ROW_H)
@@ -3129,11 +3130,11 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 if rankDD then
                     local rankHeight = LABEL_H + LBL_GAP + ROW_H + DD_GAP
                     popup._updateRankVisibility = function()
-                        local hasSpells = next(popup._v2Extras) ~= nil
+                        local hasSpells = next(popup._v2Extras) ~= nil or next(popup._v2Filters) ~= nil
                         local spells = {}
                         for id in pairs(popup._v2Extras) do spells[#spells + 1] = id end
                         local values, order = ns.BM2_ForeverRankChoices({
-                            spells = spells, foreverExtraRank = popup._v2Rank,
+                            spells = spells, filters = popup._v2Filters, foreverExtraRank = popup._v2Rank,
                         })
                         wipe(rankValues)
                         wipe(rankOrder)
