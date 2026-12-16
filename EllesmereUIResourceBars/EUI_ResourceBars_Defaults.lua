@@ -296,6 +296,15 @@ local DEFAULTS = {
             armsSweepingStrikesBar = false, -- Arms Warrior: Sweeping Strikes charge pips on the resource bar (opt-in, default off). Unit Frames + personal Nameplate show them regardless.
             fireMageFireBlastBar = false,    -- Fire Mage: Fire Blast charge pips on the resource bar (opt-in, default off)
             fireMageFireBlastTimers = false, -- Fire Mage Fire Blast Bar: a countdown on the recharging pip
+            buffStacksBar = false,      -- WoW Forever: stacks of one player buff in the class resource slot, only for a class with no class resource (opt-in, default off)
+            buffStacksSpellID = 0,      -- Buff Stack Bar: the buff's spell ID (0 = none)
+            buffStacksMax = 5,          -- Buff Stack Bar: stacks at a full bar
+            buffStacksTicks = true,     -- Buff Stack Bar: segment ticks; off = one continuous bar, count text as cur/max
+            buffStacksFullColor = false, -- Buff Stack Bar: the whole bar takes its own color at max stacks
+            buffStacksFullR = 1, buffStacksFullG = 0.82, buffStacksFullB = 0, buffStacksFullA = 1,
+            buffStacksDurText = false,  -- Buff Stack Bar: the buff's remaining duration as text
+            buffStacksDurSize = 11, buffStacksDurAnchor = "RIGHT", buffStacksDurX = -4, buffStacksDurY = 0,
+            buffStacksDurR = 1, buffStacksDurG = 1, buffStacksDurB = 1, buffStacksDurA = 1,
             runesSimple = false,  -- DK: treat runes as flat pips (no recharge animation/timer)
             runesCustomRecharge = false,  -- DK: use a custom color for recharging runes instead of a dimmed version of the rune color
             runesRechargeR = 0.5, runesRechargeG = 0.5, runesRechargeB = 0.5, runesRechargeA = 1,

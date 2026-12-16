@@ -329,11 +329,17 @@ if EllesmereUI.IS_FOREVER then
         end
     end
     ns.BLOCK_DEFAULTS.dualspec = { showIcon = true }
+    -- Loot Method: retail fixes the method by content, so only here.
+    table.insert(ns.BLOCK_TYPES, #ns.BLOCK_TYPES, { key = "lootmethod", label = "Loot Method" })
+    ns.BLOCK_DEFAULTS.lootmethod = { showIcon = true, hideSolo = false }
     for i = #ns.BLOCK_TYPES, 1, -1 do
         if FOREVER_OFF[ns.BLOCK_TYPES[i].key] then table.remove(ns.BLOCK_TYPES, i) end
     end
     for key in pairs(FOREVER_OFF) do ns.BLOCK_DEFAULTS[key] = nil end
 end
+-- Group Role, on both clients, ahead of the spacer.
+table.insert(ns.BLOCK_TYPES, #ns.BLOCK_TYPES, { key = "role", label = "Group Role" })
+ns.BLOCK_DEFAULTS.role = { showIcon = true, hideSolo = false }
 
 local DeepCopy = EllesmereUI.Lite.DeepCopy
 

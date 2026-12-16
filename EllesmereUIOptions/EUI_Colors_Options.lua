@@ -53,7 +53,7 @@ local GRADIENT_DIR_ORDER = { "HORIZONTAL", "HORIZONTAL_REV", "VERTICAL", "VERTIC
 -- and the preview show only those there.
 local IS_FOREVER = EllesmereUI.IS_FOREVER == true
 local FOREVER_POWERS = { MANA = true, RAGE = true, FOCUS = true, ENERGY = true }
-local FOREVER_RESOURCES = { ComboPoints = true }
+local FOREVER_RESOURCES = { ComboPoints = true, BuffStacks = true }
 local function ClassShown(token)
     return not IS_FOREVER or EllesmereUI.FOREVER_CLASS_SPEC[token] ~= nil
 end
@@ -596,11 +596,12 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
             { key = "TipOfTheSpear",   label = "Tip of the Spear" },
             { key = "WhirlwindStacks", label = "Whirlwind Stacks" },
             { key = "SweepingStrikes", label = "Sweeping Strikes" },
+            { key = "BuffStacks",      label = "Buff Stacks", foreverOnly = true },
         }
         local resourceItems = {}
         local RES_DEFAULTS = EllesmereUI.DEFAULT_CLASS_RESOURCE_COLORS
         for _, it in ipairs(items) do
-          if not IS_FOREVER or FOREVER_RESOURCES[it.key] then
+          if (not IS_FOREVER and not it.foreverOnly) or (IS_FOREVER and FOREVER_RESOURCES[it.key]) then
             local key = it.key
             resourceItems[#resourceItems + 1] = {
                 label = EllesmereUI.L(it.label),
