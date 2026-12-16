@@ -3530,7 +3530,7 @@ function ns.BMP_ShowFilterEditor(show, hide)
             ico:SetDesaturated(not on)
         end
         UpdateRow()
-        local rankMenu, menuLabel
+        local rankMenu, menuLabel, clickOffFrame
         local canChooseRank = EllesmereUI.IS_FOREVER and not sel.preset
         if canChooseRank then
             srow:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -3570,15 +3570,20 @@ function ns.BMP_ShowFilterEditor(show, hide)
                 rankMenu:SetFrameStrata(popup:GetFrameStrata())
                 rankMenu:SetFrameLevel(popup:GetFrameLevel() + 30)
                 activeRankMenu = rankMenu
-                local armed = false
-                rankMenu:SetScript("OnUpdate", function(self)
-                    if not IsMouseButtonDown("LeftButton") and not IsMouseButtonDown("RightButton") then
-                        armed = true
-                    elseif armed and not self:IsMouseOver() and not srow:IsMouseOver() then
-                        self:Hide()
-                    end
+                if not clickOffFrame then
+                    clickOffFrame = CreateFrame("Frame")
+                    clickOffFrame:SetScript("OnEvent", function()
+                        if rankMenu and rankMenu:IsShown()
+                            and not rankMenu:IsMouseOver() and not srow:IsMouseOver() then
+                            rankMenu:Hide()
+                        end
+                    end)
+                end
+                rankMenu:HookScript("OnHide", function()
+                    clickOffFrame:UnregisterEvent("GLOBAL_MOUSE_DOWN")
                 end)
                 rankMenu:Show()
+                if rankMenu:IsShown() then clickOffFrame:RegisterEvent("GLOBAL_MOUSE_DOWN") end
                 return
             end
             ns.BM2_SetSpellState(sel.id, id, not on)

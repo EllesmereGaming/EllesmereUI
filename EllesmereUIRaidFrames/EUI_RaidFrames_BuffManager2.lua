@@ -137,6 +137,7 @@ function ns.BM2_ForeverPrimary(id)
 end
 
 local knownRanks, knownNames
+local rankSpellCache, knownRankSpellCache
 local knownRankWatch
 local knownRankFrame = EllesmereUI.IS_FOREVER and CreateFrame("Frame")
 local function RefreshKnownRanks()
@@ -145,6 +146,7 @@ end
 if knownRankFrame then
     knownRankFrame:SetScript("OnEvent", function()
         knownRanks, knownNames = nil, nil
+        knownRankSpellCache = nil
         if InCombatLockdown() then
             ns.CombatQueue.Defer("BM2KnownRanks", RefreshKnownRanks)
         else
@@ -155,6 +157,7 @@ end
 local function WatchKnownRanks(active)
     if not knownRankFrame or knownRankWatch == active then return end
     knownRankWatch = active
+    knownRankSpellCache = nil
     if active then
         knownRanks, knownNames = nil, nil
         knownRankFrame:RegisterEvent("SPELLS_CHANGED")
@@ -187,10 +190,15 @@ end
 -- A rank can have multiple aura ids; keep them together in one candidate slot.
 function ns.BM2_ForeverRankSpell(id, choice, knownOnly)
     local primary = ns.BM2_ForeverPrimary(id)
+    local cache
+    if knownOnly then cache = knownRankSpellCache else cache = rankSpellCache end
+    local cacheable = choice ~= nil and (not knownOnly or knownRankWatch)
+    local cached = cacheable and cache and cache[primary] and cache[primary][choice]
+    if cached then return cached.id, cached.includes end
     InitRankData()
     local byName = PRESET_RANK_BOOK_NAMES[primary]
     local alts = PRESET_ALTS[primary]
-    local byRank, highest = {}, nil
+    local byRank, highest, complete = {}, nil, true
     local function Add(sid)
         local rank = SpellRank(sid)
         if rank then
@@ -200,6 +208,8 @@ function ns.BM2_ForeverRankSpell(id, choice, knownOnly)
             if (not knownOnly or PlayerKnowsRank(sid, rank, byName)) and (not highest or rank > highest) then
                 highest = rank
             end
+        else
+            complete = false
         end
     end
     Add(primary)
@@ -220,6 +230,15 @@ function ns.BM2_ForeverRankSpell(id, choice, knownOnly)
         if auras then
             for j = 1, #auras do include[auras[j]] = true end
         end
+    end
+    -- Spell data may still be loading; don't cache a partially known family.
+    if cacheable and complete then
+        if not cache then
+            cache = {}
+            if knownOnly then knownRankSpellCache = cache else rankSpellCache = cache end
+        end
+        cache[primary] = cache[primary] or {}
+        cache[primary][choice] = { id = ids[1], includes = include }
     end
     return ids[1], include
 end
@@ -712,14 +731,16 @@ end
 -- only genuinely mixed colors force per-spell slots, same as mixed direct
 -- colors always did. Family colors use primary ids; exact ranks keep their ids.
 local FilterExact
-function ns.BM2_SquareFilterColors(ind)
+function ns.BM2_SquareFilterColors(ind, resolvedExact, resolvedTargets, hasResolution)
     local fc = ind.filterColors
     if ind.type ~= "square" then return nil end
+    if not (fc and next(fc)) and not (ind.spellColors and next(ind.spellColors)) then return nil end
     -- Unmarked WoW Forever alternates resolve to their family's primary.
     local ap = ns.BM2_ForeverAltPrimary
-    local choice = ap and not ns.BM2_HasDefaultFilter(ind) and ind.foreverExtraRank
-    local exact, targets
-    if ap and not ns.BM2_HasDefaultFilter(ind)
+    local customRanks = ap and not ns.BM2_HasDefaultFilter(ind)
+    local choice = customRanks and ind.foreverExtraRank
+    local exact, targets = resolvedExact, resolvedTargets
+    if not hasResolution and customRanks
         and ((ind.filters and next(ind.filters)) or (ind.negFilters and next(ind.negFilters))) then
         local _
         _, _, exact, _, targets = ns.BM2_ResolveSpellsOwn(ind)
@@ -750,7 +771,8 @@ function ns.BM2_SquareFilterColors(ind)
                             local knownOnly = choice == "highest" and ind.ownOnly == true
                             local selected = choice and choice ~= "all"
                                 and ns.BM2_ForeverRankSpell(id, choice, knownOnly)
-                            local isExact = choice ~= "all" and FilterExact(f, id)
+                            local allRanks = customRanks and f.foreverRanks and f.foreverRanks[id] == "all"
+                            local isExact = not allRanks and FilterExact(f, id)
                             k = selected or (not knownOnly and ((ap and not isExact and ap[id]) or id))
                         end
                         if k then
@@ -773,7 +795,7 @@ function ns.BM2_SquareFilterColors(ind)
                 if f and f.foreverExact then hasExact = true; break end
             end
         end
-        if hasExact and not targets then exact = select(3, ns.BM2_ResolveSpellsOwn(ind)) end
+        if hasExact and not targets and not hasResolution then exact = select(3, ns.BM2_ResolveSpellsOwn(ind)) end
         if selectedRank then
             directTargets = {}
             for _, id in ipairs(ind.spells or {}) do
@@ -915,19 +937,20 @@ function ns.BM2_AddCustomSpell(filterId, spellID, typed)
         end
     end
 
-    function ns.BM2_SetFilterSpellRank(filterId, spellID, rank)
-        local f = ns.BM2_GetFilter(filterId)
-        if not (EllesmereUI.IS_FOREVER and f and not f.preset and f.spells[spellID] ~= nil) then return end
-        f.foreverRanks = f.foreverRanks or {}
-        f.foreverRanks[spellID] = rank
-        ns.BM2_Invalidate()
-    end
     if mark then
         f[field] = f[field] or {}
         f[field][spellID] = true
     end
     ns.BM2_Invalidate()
     return true
+end
+
+function ns.BM2_SetFilterSpellRank(filterId, spellID, rank)
+    local f = ns.BM2_GetFilter(filterId)
+    if not (EllesmereUI.IS_FOREVER and f and not f.preset and f.spells[spellID] ~= nil) then return end
+    f.foreverRanks = f.foreverRanks or {}
+    f.foreverRanks[spellID] = rank
+    ns.BM2_Invalidate()
 end
 
 -------------------------------------------------------------------------------
@@ -1190,7 +1213,7 @@ end
 -- Whether a source that keeps the curated family brings id into the
 -- indicator: a direct spell with no typed mark, or an assigned filter that
 -- holds it switched on without one. Asked only for the few ids a source typed.
-local function FamilySource(ind, id, rankIncludes)
+local function FamilySource(ind, id, rankIncludes, customRanks)
     local ap = ns.BM2_ForeverAltPrimary
     if rankIncludes and rankIncludes[id] then return false end
     local sp = ind.spells
@@ -1213,9 +1236,57 @@ local function FamilySource(ind, id, rankIncludes)
                     end
                 else
                     for sid, on in pairs(f.spells) do
-                        if on and not FilterExact(f, sid) and not OtherClientSpell(f, sid)
+                        local allRanks = customRanks and f.foreverRanks and f.foreverRanks[sid] == "all"
+                        if on and (allRanks or not FilterExact(f, sid)) and not OtherClientSpell(f, sid)
                             and (ap[sid] or sid) == id then return true end
                     end
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- Filter edits invalidate this independently of mutable indicator spell lists.
+local filterRankStates
+local function FilterRankState(f)
+    if not f.foreverRanks and not f.foreverExact then return false, false end
+    filterRankStates = filterRankStates or setmetatable({}, { __mode = "k" })
+    local state = filterRankStates[f]
+    if not state or state.gen ~= gen then
+        state = { gen = gen }
+        if f.foreverRanks then
+            for id, rank in pairs(f.foreverRanks) do
+                if f.spells[id] and rank ~= "all" then state.specific = true; break end
+            end
+        end
+        if f.foreverExact then
+            for id in pairs(f.foreverExact) do
+                if f.spells[id] and not (f.foreverRanks and f.foreverRanks[id] == "all") then
+                    state.exact = true
+                    break
+                end
+            end
+        end
+        filterRankStates[f] = state
+    end
+    return state.specific, state.exact
+end
+
+local function NeedsCustomRankResolution(ind)
+    if ind.foreverExtraRank and ind.foreverExtraRank ~= "all" then return true end
+    local hides = ind.negFilters and next(ind.negFilters)
+    local directExact = hides and ind.foreverExtraRank ~= "all" and ns.BM2_DirectExact(ind)
+    if directExact and next(directExact) then return true end
+    for pass = 1, 2 do
+        local lane
+        if pass == 1 then lane = ind.filters else lane = ind.negFilters end
+        if lane then
+            for fid in pairs(lane) do
+                local f = ns.BM2_GetFilter(fid)
+                if f then
+                    local specific, exact = FilterRankState(f)
+                    if specific or (hides and exact) then return true end
                 end
             end
         end
@@ -1343,14 +1414,15 @@ local function ResolveCustomFilterRanks(ind)
 end
 
 function ns.BM2_ResolveSpellsOwn(ind)
-    if EllesmereUI.IS_FOREVER and not ns.BM2_HasDefaultFilter(ind)
-        and ((ind.filters and next(ind.filters)) or (ind.negFilters and next(ind.negFilters))) then
+    local customRanks = EllesmereUI.IS_FOREVER and not ns.BM2_HasDefaultFilter(ind)
+    if customRanks and ((ind.filters and next(ind.filters)) or (ind.negFilters and next(ind.negFilters)))
+        and NeedsCustomRankResolution(ind) then
         return ResolveCustomFilterRanks(ind)
     end
     local set = {} -- id -> own-only boolean
     -- Unmarked WoW Forever alternates count as their family's primary.
     local ap = ns.BM2_ForeverAltPrimary
-    local choice = ap and not ns.BM2_HasDefaultFilter(ind) and ind.foreverExtraRank
+    local choice = ap and customRanks and ind.foreverExtraRank
     local knownOnly = choice == "highest" and ind.ownOnly == true
     if knownOnly and not knownRankWatch then knownRanks, knownNames = nil, nil end
     local typed
@@ -1401,7 +1473,8 @@ function ns.BM2_ResolveSpellsOwn(ind)
                 local fOwn = of and of[fid]
                 for id, on in pairs(f.spells) do
                     if on and not OtherClientSpell(f, id) then
-                        local isExact = FilterExact(f, id)
+                        local allRanks = customRanks and f.foreverRanks and f.foreverRanks[id] == "all"
+                        local isExact = not allRanks and FilterExact(f, id)
                         local selected, includes
                         if choice and choice ~= "all" then
                             selected, includes = ns.BM2_ForeverRankSpell(id, choice, knownOnly)
@@ -1413,7 +1486,6 @@ function ns.BM2_ResolveSpellsOwn(ind)
                             rankIncludes = rankIncludes or {}
                             rankIncludes[selected] = includes
                         elseif not knownOnly then
-                            if choice == "all" then isExact = false end
                             Add((ap and not isExact and ap[id]) or id, fOwn)
                             if isExact then
                                 typed = typed or {}
@@ -1447,7 +1519,8 @@ function ns.BM2_ResolveSpellsOwn(ind)
                 for id, on in pairs(f.spells) do
                     local selected = choice and choice ~= "all"
                         and ns.BM2_ForeverRankSpell(id, choice, knownOnly)
-                    local isExact = choice ~= "all" and FilterExact(f, id)
+                    local allRanks = customRanks and f.foreverRanks and f.foreverRanks[id] == "all"
+                    local isExact = not allRanks and FilterExact(f, id)
                     local k = selected or (not knownOnly and ((ap and not isExact and ap[id]) or id))
                     if on and k and not (direct and direct[k])
                         and not OtherClientSpell(f, id) then set[k] = nil end
@@ -1463,7 +1536,7 @@ function ns.BM2_ResolveSpellsOwn(ind)
     local exact
     if typed then
         for id in pairs(typed) do
-            if set[id] ~= nil and not FamilySource(ind, id, rankIncludes) then
+            if set[id] ~= nil and not FamilySource(ind, id, rankIncludes, customRanks) then
                 exact = exact or {}
                 exact[id] = true
             end
@@ -1653,10 +1726,10 @@ function ns.BM2_SpecIndicators(frameKind)
                 if showIn == "raid" then drop = frameKind == "party"
                 elseif showIn == "party" then drop = frameKind ~= "party" end
             end
-            local resolved, exact, rankIncludes
+            local resolved, exact, rankIncludes, rankTargets
             if not drop then
                 local _
-                resolved, _, exact, rankIncludes = ns.BM2_ResolveSpellsOwn(ind)
+                resolved, _, exact, rankIncludes, rankTargets = ns.BM2_ResolveSpellsOwn(ind)
             end
             if resolved and #resolved > 0 then
                 if not views then
@@ -1676,7 +1749,7 @@ function ns.BM2_SpecIndicators(frameKind)
                 -- Per-filter square colors fan out into the view's spellColors
                 -- (fresh merged table; readers reach it through the stable
                 -- view, so the identity-stability contract holds).
-                v.spellColors = ns.BM2_SquareFilterColors(ind) or ind.spellColors
+                v.spellColors = ns.BM2_SquareFilterColors(ind, exact, rankTargets, true) or ind.spellColors
                 -- Always explicit: the legacy nil-default (own-only TRUE)
                 -- can't leak.
                 v.ownOnly = ind.ownOnly == true
