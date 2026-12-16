@@ -1146,11 +1146,27 @@ local function SlideMenu()
     panel.scroll:Clamp()
 end
 
+-- relaxed animations (EllesmereUI_Motion.lua): seconds a slide of this category
+-- takes at the picked animation speed, nil while it's off
+local SPEEDS = { slower = 1.5, faster = 0.65 }
+local function MotionTime(cat, seconds)
+    local Motion = EUI.Motion
+    if not Motion.IsOn(cat) then return nil end
+    return seconds * (SPEEDS[Motion.Speed()] or 1)
+end
+
 -- the slide; closed, it lets go of its row
 local animF = CreateFrame("Frame")
 local function AnimateMenu()
+    local time = MotionTime("folds", MENU_TIME)
+    if not time then
+        animF:SetScript("OnUpdate", nil)
+        menuShown = menuTarget
+        if menuTarget == 0 then menuOpen = nil end
+        return Paint()
+    end
     animF:SetScript("OnUpdate", function(self, elapsed)
-        local step = elapsed / MENU_TIME
+        local step = elapsed / time
         if menuShown < menuTarget then
             menuShown = math.min(menuTarget, menuShown + step)
         else
@@ -2535,16 +2551,18 @@ end
 
 -------------------------------------------------------------------------------
 --  slide: the panel's offset inside the clip frame, 0 = out, W + OUT = tucked
---  behind the bags. the OnUpdate only runs while it moves
+--  behind the bags. the OnUpdate only runs while it moves, and only with
+--  relaxed animations' windows on; off, it lands at once
 -------------------------------------------------------------------------------
-local slideFrom, slideTo, slideT = 0, 0, 0
+local slideFrom, slideTo, slideT, slideTime = 0, 0, 0, SLIDE
 local function Place(x)
+    x = EUI.PP.Snap(x)  -- whole pixels, or the text shakes as it moves
     panel:ClearAllPoints()
     panel:SetPoint("TOPLEFT", clip, "TOPLEFT", x, 0)
     panel:SetPoint("BOTTOMLEFT", clip, "BOTTOMLEFT", x, 0)
 end
 local function SlideStep(_, elapsed)
-    slideT = math.min(slideT + elapsed / SLIDE, 1)
+    slideT = math.min(slideT + elapsed / slideTime, 1)
     -- ease in and out: starts and lands gently
     local e = slideT < 0.5 and 4 * slideT ^ 3 or 1 - (-2 * slideT + 2) ^ 3 / 2
     Place(slideFrom + (slideTo - slideFrom) * e)
@@ -2569,7 +2587,14 @@ local function Slide(open)
         StopCurDrag(false)
     end
     slideFrom, slideTo, slideT = cur, open and 0 or (W + OUT), 0
-    clip:SetScript("OnUpdate", SlideStep)
+    slideTime = MotionTime("windows", SLIDE)
+    if slideTime then
+        clip:SetScript("OnUpdate", SlideStep)
+    else
+        clip:SetScript("OnUpdate", nil)
+        Place(slideTo)
+        if not open then panel:Hide() end
+    end
 end
 
 local function Build()
