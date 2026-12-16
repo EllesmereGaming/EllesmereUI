@@ -1,6 +1,5 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
-if not EllesmereUI.IS_FOREVER then return end -- retail takes the role from the spec, which the Spec block shows
--- Group Role block (WoW Forever): the role the player holds in the group.
+-- Group Role block: the role the player holds in the group.
 -- Left Click opens the roles as a menu, the current one lit, wherever the
 -- game's own Set Role menu would allow a change.
 
@@ -29,9 +28,11 @@ local function RoleName(key)
 end
 
 -- The player's assigned role, "NONE" outside a group or while the client
--- keeps the role secret.
+-- keeps the role secret. Read from the group, not EllesmereUI.UnitEffectiveRole:
+-- on retail that answers the spec's role, which a role set here never changes.
 local function PlayerRole()
-    local role = EllesmereUI.UnitEffectiveRole("player")
+    local role = UnitGroupRolesAssigned("player")
+    if issecretvalue(role) then return "NONE" end
     if role == "TANK" or role == "HEALER" or role == "DAMAGER" then return role end
     return "NONE"
 end
