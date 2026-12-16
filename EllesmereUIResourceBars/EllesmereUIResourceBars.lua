@@ -569,8 +569,15 @@ local function GetSecondaryResource()
     -- (WoW Forever: Cat Form also after a /cancelform + Cat Form macro)
     local form = EllesmereUI.ShapeshiftFormID()
     -- WoW Forever: combo points are the only class resource there (Rogue, and
-    -- Druid in Cat Form); every other class has none.
-    if EllesmereUI.IS_FOREVER == true and classFile ~= "ROGUE" and not (classFile == "DRUID" and form == 1) then return nil end
+    -- Druid in Cat Form); every other class has none, so the opt-in Buff Stack
+    -- Bar may take the empty slot (engine-fed, EllesmereUI_WarriorCharges.lua).
+    if EllesmereUI.IS_FOREVER == true and classFile ~= "ROGUE" and not (classFile == "DRUID" and form == 1) then
+        local bs = ERB.db and ERB.db.profile and ERB.db.profile.secondary
+        if bs and bs.buffStacksBar and (bs.buffStacksSpellID or 0) > 0 then
+            return { power = "BUFF_STACKS", max = bs.buffStacksMax or 5, type = "custom" }
+        end
+        return nil
+    end
 
     if classFile == "PALADIN" then
         local mx = UnitPowerMax("player", PT.HOLY_POWER)
