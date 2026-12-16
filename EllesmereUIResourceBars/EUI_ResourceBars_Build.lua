@@ -1488,6 +1488,7 @@ local function BuildBars()
             end
         end
         EllesmereUI.SetElementVisibility(secondaryFrame, false)
+        if ns.WC_Sync then ns.WC_Sync(secondaryFrame, sp, nil) end
         if ns.ERB_FireBlastSync then ns.ERB_FireBlastSync(secondaryFrame, sp, nil) end
     end
 

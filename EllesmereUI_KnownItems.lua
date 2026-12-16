@@ -5,11 +5,15 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Answers whether an item is already known or collected across bags, bank,
 --  vendors, guild bank and auction house on both Retail and WoW Forever.
 --
---  Zero cost while disabled: no events are registered and IsItemKnown
---  returns false on its first line until SetKnownItemsActive(true) is called.
+--  Zero cost while disabled: no events are registered and _IsItemKnown
+--  returns false on its first line until _SetKnownItemsActive(true) is called.
+--  Every name here is internal (underscore): Quality of Life, Bags and Blizzard
+--  Skins+ list the ones they call in their stale-parent guards.
 -------------------------------------------------------------------------------
 if not EllesmereUI then return end
-if EllesmereUI.IsItemKnown then return end
+if EllesmereUI._IsItemKnown then return end
+local wipe = wipe
+local IsEventValid = C_EventUtils and C_EventUtils.IsEventValid
 
 local getHyperlink = C_TooltipInfo and C_TooltipInfo.GetHyperlink
 local getGuildBankTip = C_TooltipInfo and C_TooltipInfo.GetGuildBankItem
@@ -35,8 +39,7 @@ local COLLECTION_EVENTS = {
     "TRANSMOG_COLLECTION_UPDATED",
     "TRANSMOG_COLLECTION_SOURCE_ADDED",
     "TRANSMOG_COLLECTION_SOURCE_REMOVED",
-    "PET_JOURNAL_LIST_UPDATE",
-    "PET_JOURNAL_PET_DELETED",
+    "PET_JOURNAL_PET_DELETED", -- also a caged pet (the journal's own pending cage clears on it)
     "PET_JOURNAL_PET_REVOKED",
     "PET_JOURNAL_PET_RESTORED",
     "COMPANION_LEARNED",
@@ -56,7 +59,7 @@ local color = {
     r = DEFAULT_R, g = DEFAULT_G, b = DEFAULT_B,
     dimR = DEFAULT_R * 0.5, dimG = DEFAULT_G * 0.5, dimB = DEFAULT_B * 0.5,
 }
-EllesmereUI.KNOWN_ITEM_COLOR = color
+EllesmereUI._KNOWN_ITEM_COLOR = color
 
 local active = false
 local eventFrame
@@ -65,7 +68,7 @@ local knownCache = {}    -- itemID -> true/false (wiped on collection/skill chan
 local nonKnowable = {}   -- itemID -> true (class/cosmetic never changes)
 local changeListeners = {}
 
-function EllesmereUI.GetKnownItemsColor()
+function EllesmereUI._GetKnownItemsColor()
     local c = EllesmereUIDB and EllesmereUIDB.tintKnownItemsColor
     if c and type(c.r) == "number" and type(c.g) == "number" and type(c.b) == "number" then
         return c.r, c.g, c.b
@@ -73,17 +76,17 @@ function EllesmereUI.GetKnownItemsColor()
     return DEFAULT_R, DEFAULT_G, DEFAULT_B
 end
 
-function EllesmereUI.SyncKnownItemsColor()
-    local r, g, b = EllesmereUI.GetKnownItemsColor()
+function EllesmereUI._SyncKnownItemsColor()
+    local r, g, b = EllesmereUI._GetKnownItemsColor()
     color.r, color.g, color.b = r, g, b
     color.dimR, color.dimG, color.dimB = r * 0.5, g * 0.5, b * 0.5
 end
 
-function EllesmereUI.IsKnownItemsTintEnabled()
+function EllesmereUI._IsKnownItemsTintEnabled()
     return active
 end
 
-function EllesmereUI.RegisterKnownItemsChanged(fn)
+function EllesmereUI._RegisterKnownItemsChanged(fn)
     if type(fn) ~= "function" then return end
     for i = 1, #changeListeners do
         if changeListeners[i] == fn then return end
@@ -98,8 +101,8 @@ local function notifyChanged(colorOnly)
     end
 end
 
-function EllesmereUI.NotifyKnownItemsColorChanged()
-    EllesmereUI.SyncKnownItemsColor()
+function EllesmereUI._NotifyKnownItemsColorChanged()
+    EllesmereUI._SyncKnownItemsColor()
     if active then notifyChanged(true) end
 end
 
@@ -118,9 +121,9 @@ local function onCollectionEvent(_, event)
     end
 end
 
-function EllesmereUI.SetKnownItemsActive(on)
+function EllesmereUI._SetKnownItemsActive(on)
     on = on == true
-    EllesmereUI.SyncKnownItemsColor()
+    EllesmereUI._SyncKnownItemsColor()
     if on == active then return end
     active = on
     pendingNotify = false
@@ -129,15 +132,13 @@ function EllesmereUI.SetKnownItemsActive(on)
             eventFrame = CreateFrame("Frame")
             eventFrame:SetScript("OnEvent", onCollectionEvent)
         end
+        -- Only the events this client has (WoW Forever lacks some of them).
         for i = 1, #COLLECTION_EVENTS do
-            pcall(eventFrame.RegisterEvent, eventFrame, COLLECTION_EVENTS[i])
+            local e = COLLECTION_EVENTS[i]
+            if IsEventValid and IsEventValid(e) then eventFrame:RegisterEvent(e) end
         end
     else
-        if eventFrame then
-            for i = 1, #COLLECTION_EVENTS do
-                pcall(eventFrame.UnregisterEvent, eventFrame, COLLECTION_EVENTS[i])
-            end
-        end
+        if eventFrame then eventFrame:UnregisterAllEvents() end
         wipe(knownCache)
     end
     notifyChanged(false)
@@ -161,9 +162,9 @@ local function IsKnownItemLine(text)
     if not text then return false end
     return text == ITEM_SPELL_KNOWN or (PET_COLLECTED and text:find(PET_COLLECTED) ~= nil) or false
 end
-EllesmereUI.IsKnownItemLine = IsKnownItemLine
+EllesmereUI._IsKnownItemLine = IsKnownItemLine
 
-function EllesmereUI.IsKnownItemTooltip(lines)
+function EllesmereUI._IsKnownItemTooltip(lines)
     for i = 1, #lines do
         if IsKnownItemLine(lines[i] and lines[i].leftText) then return true end
     end
@@ -172,7 +173,7 @@ end
 
 -- itemLink and guildBankSlot are optional. guildBankSlot resolves caged battle
 -- pets inside the guild bank via C_TooltipInfo.GetGuildBankItem.
-function EllesmereUI.IsItemKnown(itemID, itemLink, guildBankSlot)
+function EllesmereUI._IsItemKnown(itemID, itemLink, guildBankSlot)
     if not active then return false end
 
     local kind, linkID
@@ -219,7 +220,7 @@ function EllesmereUI.IsItemKnown(itemID, itemLink, guildBankSlot)
     local lines = tip and tip.lines
     if not lines then return false end
 
-    local known = EllesmereUI.IsKnownItemTooltip(lines)
+    local known = EllesmereUI._IsKnownItemTooltip(lines)
     if itemID ~= PET_CAGE_ITEM_ID then
         knownCache[itemID] = known
     end

@@ -6,6 +6,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- can ever hold the real count):
 --   Fury - Whirlwind stacks (85739, max 4)
 --   Arms - Sweeping Strikes charges (260708; 18 with Broad Strokes, else 12)
+-- plus the WoW Forever Buff Stack Bar (BUFF_STACKS, any class): one buff the
+-- user picks by spell ID, set through _EWC.SetBuffStacks.
 --
 -- This REPLACED the old cast-count simulator (UNIT_SPELLCAST_SUCCEEDED
 -- prediction plus range probes whose edges were unmeasurable). One-slot aura
@@ -143,11 +145,37 @@ end
 --  Container build (one slot per host+buff, engine-owned end to end)
 -------------------------------------------------------------------------------
 
+-- Duration text look: applied in the creation window, then again on every
+-- Sync (pcall'd there; a denied write re-applies at the restriction lift).
+local function StyleDuration(st, opts)
+    local d, fs = opts.dur, st.dfs
+    local lc = opts.text and opts.text.fontFrom
+    local f, fl
+    if lc and lc.GetFont then
+        local _
+        f, _, fl = lc:GetFont()
+    end
+    fs:SetFont(f or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf",
+        d.size or 11, fl or "OUTLINE")
+    fs:SetTextColor(d.r or 1, d.g or 1, d.b or 1, d.a or 1)
+    local anchor = d.anchor or "RIGHT"
+    fs:ClearAllPoints()
+    fs:SetPoint(anchor, st.dc, anchor, d.x or 0, d.y or 0)
+    st.dc:SetShown(d.shown and true or false)
+end
+
+-- The count formatter's one breakpoint: every value from 0 up in fmt.
+local function CountBreakpoints(fmt)
+    return { { threshold = 0, format = fmt or "%d", step = 1,
+               rounding = Enum.NumericRuleFormatRounding.Down } }
+end
+
 local function BuildHostPhase(H, powerKey, opts)
     local AK = EllesmereUI.AuraKit
     local cfg = PHASES[powerKey]
     local st = H.ph[powerKey]
     if st.container then return end
+    cfg.baked = true -- its spell filter is fixed from here on (SetBuffStacks)
 
     local styleKey = "war:" .. H.key .. ":" .. powerKey
     AK.styles[styleKey] = AK.styles[styleKey]
@@ -270,23 +298,127 @@ local function BuildHostPhase(H, powerKey, opts)
                     if C_StringUtil and C_StringUtil.CreateNumericRuleFormatter
                        and Enum.NumericRuleFormatRounding then
                         local nf = C_StringUtil.CreateNumericRuleFormatter()
-                        local okB = pcall(nf.SetBreakpoints, nf, {
-                            { threshold = 0, format = "%d", step = 1,
-                              rounding = Enum.NumericRuleFormatRounding.Down },
-                        })
+                        local okB = pcall(nf.SetBreakpoints, nf, CountBreakpoints(opts.text.fmt))
                         if okB then fmt = nf end
                     end
                     button:SetApplicationCount(fs, fmt and { formatter = fmt } or nil)
                     st.tc, st.fs = tc, fs
+                    -- Kept for a format change on Sync (Buff Stack Bar cur/max).
+                    st.cntBtn, st.cntFmt, st.cntFmtStr = button, fmt, opts.text.fmt or "%d"
                     tc:SetShown(opts.text.shown and true or false)
                 end)
                 if not okT then st.textErr = errT end
+            end
+
+            -- Duration text (opts.dur, Buff Stack Bar): engine-stamped
+            -- remaining time. Built hidden when off so turning it on later
+            -- needs no new slot; the font is set before registration.
+            if opts.dur then
+                local okD, errD = pcall(function()
+                    local dc = CreateFrame("Frame", nil, button)
+                    dc:SetAllPoints(button)
+                    dc:SetFrameLevel(button:GetFrameLevel() + 6)
+                    st.dc, st.dfs = dc, dc:CreateFontString(nil, "OVERLAY")
+                    StyleDuration(st, opts)
+                    AK.SetDurationTextSafe(button, st.dfs,
+                        AK.BuildDurationTextOpts(AK.GetDurationFormatter()))
+                end)
+                if not okD then st.durErr = errD end
             end
         end,
     })
     AK.FinishContainer(container, "player")
     st.container = container
     st.built = true
+end
+
+-- Max-stack color (opts.full, Buff Stack Bar): a second one-slot container
+-- whose bar spans applications max-1..max, so the ENGINE fills it only at max
+-- stacks and it then covers the whole row in the chosen color. A container of
+-- its own, so the slot never competes with the main one for the aura.
+local function FullBarOpts(maxApps)
+    local o = { minApplications = maxApps - 1, maxApplications = maxApps }
+    if Enum.StatusBarInterpolation then
+        o.interpolation = Enum.StatusBarInterpolation.Immediate
+    end
+    return o
+end
+
+local function BuildFullOverlay(H, powerKey, opts)
+    local AK = EllesmereUI.AuraKit
+    local cfg = PHASES[powerKey]
+    local st = H.ph[powerKey]
+    if st.fullCont or not H.proxy then return end
+    local styleKey = "war:" .. H.key .. ":" .. powerKey .. ":full"
+    AK.styles[styleKey] = AK.styles[styleKey]
+        or { noRegions = true, width = 1, height = 1 }
+    local maxApps = EffectiveMaxApps(powerKey, cfg)
+    local f = opts.full
+    local ori = opts.ori or "HORIZONTAL"
+    local container = AK.CreateContainerShell(H.proxy, { point = { "CENTER" } })
+    AK.AddSlotToContainer(container, {
+        key = powerKey .. ":full",
+        filter = { "HELPFUL" },
+        candidateFilters = { includeSpellIDs = cfg.include },
+        style = styleKey,
+        extraInit = function(button)
+            button:SetAllPoints(H.proxy)
+            if button.SetMouseClickEnabled then button:SetMouseClickEnabled(false) end
+            if button.SetMouseMotionEnabled then button:SetMouseMotionEnabled(false) end
+            local bar = CreateFrame("StatusBar", nil, button)
+            bar:SetAllPoints(button)
+            if ori == "HORIZONTAL" then
+                bar:SetOrientation("HORIZONTAL")
+            else
+                bar:SetOrientation("VERTICAL")
+                bar:SetReverseFill(ori ~= "VERTICAL_UP")
+            end
+            bar:SetStatusBarTexture(opts.texPath or "Interface\\Buttons\\WHITE8x8")
+            local tex = bar:GetStatusBarTexture()
+            if tex then tex:SetVertexColor(f.r or 1, f.g or 1, f.b or 1, f.a or 1) end
+            local ok, err = pcall(button.SetApplicationBar, button, bar, FullBarOpts(maxApps))
+            if not ok then st.fullErr = err; return end
+            st.fullBtn, st.fullBar, st.fullTex, st.fullMax = button, bar, tex, maxApps
+        end,
+    })
+    AK.FinishContainer(container, "player")
+    st.fullCont = container
+end
+
+local function SyncFullOverlay(H, st, powerKey, opts, lvl, wantMax)
+    if not opts.full then
+        if st.fullCont then st.fullCont:Hide() end
+        return
+    end
+    if not st.fullCont then
+        if st.fullQueued or st.fullErr then return end
+        local AK = EllesmereUI.AuraKit
+        st.fullQueued = true
+        AK.QueueBuildJob(function()
+            st.fullQueued = nil
+            local ok, err = pcall(BuildFullOverlay, H, powerKey, opts)
+            if not ok then st.fullErr = err; return end
+            if H.armed == powerKey and H.syncFrame then
+                HostSyncByKey(H, H.syncFrame, powerKey, H.syncOpts)
+            end
+        end, "war:" .. H.key .. ":" .. powerKey .. ":full")
+        return
+    end
+    st.fullCont:SetFrameLevel(lvl + 2)
+    local f = opts.full
+    local ok = true
+    if st.fullTex then
+        ok = pcall(st.fullTex.SetVertexColor, st.fullTex, f.r or 1, f.g or 1, f.b or 1, f.a or 1)
+    end
+    if ok and st.fullBtn and st.fullMax ~= wantMax then
+        ok = pcall(st.fullBtn.SetApplicationBar, st.fullBtn, st.fullBar, FullBarOpts(wantMax))
+        if ok then st.fullMax = wantMax end
+    end
+    if not ok then
+        H.dirty = true
+        EnsureLift()
+    end
+    st.fullCont:Show()
 end
 
 local function EnsureHostBuilt(H, powerKey, opts)
@@ -564,7 +696,7 @@ local function HostGate(H)
 end
 
 HostSyncByKey = function(H, frame, powerKey, opts)
-    if S.class ~= "WARRIOR" then return end
+    if S.class ~= "WARRIOR" and powerKey ~= "BUFF_STACKS" then return end
     local cfg = powerKey and PHASES[powerKey]
     if not (cfg and frame and opts) then
         HostGate(H)
@@ -617,7 +749,9 @@ HostSyncByKey = function(H, frame, powerKey, opts)
             EnsureLift()
         end
     end
-    StyleSeparators(H, opts.manualAttach and H.proxy or frame, opts, st.regMax or wantMax)
+    -- noTicks: one cell, so no boundaries (one continuous bar).
+    StyleSeparators(H, opts.manualAttach and H.proxy or frame, opts,
+        opts.noTicks and 1 or (st.regMax or wantMax))
     -- Stashed for mid-session threshold restyles (settings edit between
     -- Syncs); NOT a resize-heal mechanism.
     H.lastStyleFrame = opts.manualAttach and H.proxy or frame
@@ -627,7 +761,10 @@ HostSyncByKey = function(H, frame, powerKey, opts)
     -- +4, not +1..+3: the engine subtree stacks container(+1) -> slot button
     -- -> fill bar, so the fill paints around +2/+3 (its exact level cannot be
     -- read back; the Ebon Might driver clears it with the same margin).
-    H.sepHost:SetFrameLevel(lvl + 4)
+    -- The max-stack overlay container sits one above (+2), so its fill paints
+    -- around +3/+4 and the ticks move to +5 over it.
+    SyncFullOverlay(H, st, powerKey, opts, lvl, st.regMax or wantMax)
+    H.sepHost:SetFrameLevel(lvl + (opts.full and 5 or 4))
     -- Count text visibility rides every Sync (the carrier is ours to toggle;
     -- the fontstring itself is engine-fed). Denied writes defer to the lift.
     if st.tc and opts.text then
@@ -635,6 +772,23 @@ HostSyncByKey = function(H, frame, powerKey, opts)
             H.dirty = true
             EnsureLift()
         end
+    end
+    -- Count format (Buff Stack Bar: "%d" or cur/max) follows the settings:
+    -- the kept formatter takes the new breakpoint and is handed back.
+    local wantFmt = opts.text and (opts.text.fmt or "%d")
+    if st.cntFmt and wantFmt and st.cntFmtStr ~= wantFmt then
+        local ok = pcall(st.cntFmt.SetBreakpoints, st.cntFmt, CountBreakpoints(wantFmt))
+            and pcall(st.cntBtn.SetApplicationCount, st.cntBtn, st.fs, { formatter = st.cntFmt })
+        if ok then
+            st.cntFmtStr = wantFmt
+        else
+            H.dirty = true
+            EnsureLift()
+        end
+    end
+    if st.dfs and opts.dur and not pcall(StyleDuration, st, opts) then
+        H.dirty = true
+        EnsureLift()
     end
     H.proxy:Show()
     -- Only one phase is ever armed per host; park the others so a spec swap
@@ -659,8 +813,11 @@ _G._EWC = {
     -- opts: { texPath, r,g,b,a, fillAlpha, ori ("HORIZONTAL"/"VERTICAL"/
     -- "VERTICAL_UP"), manualAttach, sep = { r,g,b,a, w, cellW, gap, pad,
     -- stretch, empty = {r,g,b,a}, emptyInset }, text = { fontFrom, r,g,b,
-    -- anchor, x, y, shown }, plus any legacy gap-color fields
-    -- (gapColorEnabled/darkTheme/barBg*/pipOrientation/pipSpacing).
+    -- anchor, x, y, shown, fmt (a count format, "%d/5") }, plus any legacy
+    -- gap-color fields (gapColorEnabled/darkTheme/barBg*/pipOrientation/
+    -- pipSpacing). Buff Stack Bar only: noTicks (one continuous cell), full =
+    -- { r,g,b,a } (the max-stack color overlay), dur = { shown, size, anchor,
+    -- x, y, r,g,b,a } (the duration text).
     Sync = function(hostKey, frame, powerKey, opts)
         HostSyncByKey(Host(hostKey), frame, powerKey, opts)
     end,
@@ -688,6 +845,24 @@ _G._EWC = {
     MaxApps = function(powerKey)
         local cfg = PHASES[powerKey]
         return cfg and EffectiveMaxApps(powerKey, cfg) or 0
+    end,
+    -- Buff Stack Bar (WoW Forever, opt-in): the phase comes from the user's
+    -- spell and cap. The spell is baked into the slot filter at build, so
+    -- once built a new spell lands on the next /reload (BuffStacksPending);
+    -- the cap re-registers on Sync.
+    SetBuffStacks = function(spellID, maxApps)
+        local cfg = PHASES.BUFF_STACKS
+        if not cfg then
+            PHASES.BUFF_STACKS = { maxApps = maxApps, include = { [spellID] = true } }
+            return
+        end
+        cfg.maxApps = maxApps
+        if not cfg.baked then cfg.include = { [spellID] = true } end
+    end,
+    -- True when the built bar tracks another spell than spellID.
+    BuffStacksPending = function(spellID)
+        local cfg = PHASES.BUFF_STACKS
+        return (cfg and cfg.baked and not cfg.include[spellID]) and true or false
     end,
     -- Create-on-demand proxy handle for manualAttach hosts: they position and
     -- size it, then call Sync with the same frame and opts.manualAttach.

@@ -1814,7 +1814,7 @@ do
     -- shows the whole area the tracker may grow into, so its mover and Height
     -- row match what is being set.
     EQT.CustomListHeight = function(y)
-        local maxH = Cfg("customMaxHeight") or DEF_HEIGHT
+        local maxH = EQT.FollowMaxH() or Cfg("customMaxHeight") or DEF_HEIGHT
         local body = y > 0 and (y + PAD) or 0
         local x = frame.hdrX
         if EllesmereUI._unlockActive then return maxH end
@@ -2000,8 +2000,9 @@ local function Render()
         if not l.spanned then SetInsets(l, 0, 0, 0) end
     end
 
+    -- Retail: the quests its log lists, counted by the snapshot (EQT.logListed).
     local _, numQuests = C_QuestLog.GetNumQuestLogEntries()
-    header.count:SetText((numQuests or 0) .. "/" .. C_QuestLog.GetMaxNumQuestsCanAccept())
+    header.count:SetText((EQT.logListed or numQuests or 0) .. "/" .. C_QuestLog.GetMaxNumQuestsCanAccept())
     header.toggle:SetText(collapsed.all and "+" or "-")
     -- The sign's fixed box, once its font gives a width (FitToggle).
     if not header.toggleFit then header.fitToggle() end
@@ -2662,13 +2663,16 @@ end
 local function GrowSpot() return Anchored(SavedPos()) end
 
 local function Place()
-    local p = GrowSpot()
+    -- On a preset Edit Mode layout retail's list stands where Blizzard's
+    -- tracker is (_Kept.lua), its saved spot and link set aside.
+    local p = EQT.FollowSpot() or GrowSpot()
     frame:ClearAllPoints()
     -- keptPush: how far retail's kept Blizzard frames reach into the list's
     -- area (0 elsewhere); a tracker that grows down starts under them.
     frame:SetPoint(p.point, UIParent, p.relPoint or p.point, p.x or 0, (p.y or 0) - (GrowsUp() and 0 or frame.keptPush))
-    -- Linked to another element in Unlock Mode: back onto that link.
-    EllesmereUI.ReapplyOwnAnchor(UNLOCK_KEY)
+    -- Linked to another element in Unlock Mode: back onto that link (which
+    -- takes the move under retail's kept frames itself, _Kept.lua).
+    if not EQT.Following() then EllesmereUI.ReapplyOwnAnchor(UNLOCK_KEY) end
     SyncItems()
 end
 
@@ -2715,6 +2719,7 @@ local function BlizzardPanel()
     end
     return (left - padLeft) * s, panelTop * s, (w + padLeft + SKIN_RIGHT) * s, (h - (top - panelTop)) * s
 end
+EQT.BlizzardPanel = BlizzardPanel  -- the spot retail's list follows on a preset layout (_Kept.lua)
 
 -- Takes the spot from Blizzard's tracker, and its width and height while ours
 -- are still the ones a new profile starts on. False while it has no place.
@@ -2751,7 +2756,7 @@ local function ApplySpot()
     end
     frame:SetWidth(Cfg("customWidth") or DEF_WIDTH)
     if EllesmereUI._unlockActive then
-        frame:SetHeight(Cfg("customMaxHeight") or DEF_HEIGHT)
+        frame:SetHeight(EQT.FollowMaxH() or Cfg("customMaxHeight") or DEF_HEIGHT)
     else
         Place()
     end
@@ -3060,6 +3065,9 @@ function EQT.KeptSweep() end                  -- (module): a muted module of Bli
 function EQT.KeptLook() end                   -- the header look or the background's paint changed
 function EQT.InitRetail() end                 -- the end of InitCustom
 function EQT.QuestGroup() end                 -- (questID): a group of its own under Group Quests by Zone
+function EQT.Following() return false end     -- the list follows Blizzard's tracker (a preset layout)
+function EQT.FollowSpot() end                 -- the list's spot while it follows (a point), else nil
+function EQT.FollowMaxH() end                 -- its max height while it follows, else nil
 EQT.cardKinds = { quest = true }              -- row kinds whose hover shows the quest card
 
 -- The row pool for those files, laid out as the recipes are (AddRecipes).
@@ -3176,7 +3184,9 @@ function EQT.InitCustom()
         group    = "Quest Tracker",
         order    = 560,
         getFrame = function() return frame end,
-        isHidden = function() return not Cfg("enabled") end,
+        -- Following Blizzard's tracker (a preset layout, _Kept.lua) its spot is
+        -- Edit Mode's: Unlock Mode shows the Blizzard-owned overlay instead.
+        isHidden = function() return not Cfg("enabled") or EQT.Following() end,
         -- One spot for every spec, like Blizzard's tracker under this key.
         noSpecLayout = true,
         -- Width, and the height the tracker may grow to: in Unlock Mode the
@@ -3206,8 +3216,12 @@ function EQT.InitCustom()
         applyPos = Place,
         -- Moved down under retail's kept Blizzard frames (keptPush), the list
         -- does not stand on its saved spot: outside a session Unlock Mode's
-        -- position passes leave it to Place.
-        isPositionHeld = function() return frame.keptPush ~= 0 end,
+        -- position passes leave it to Place. A linked list is never held: its
+        -- link places it, the move folded in. Following Blizzard's tracker
+        -- it is always held, its link too.
+        isPositionHeld = function()
+            return EQT.Following() or (frame.keptPush ~= 0 and not EllesmereUI.IsUnlockAnchored(UNLOCK_KEY))
+        end,
     }) }, "EllesmereUIQuestTracker")
 
     -- Unlock Mode outlines the whole area the tracker may fill; a closed
@@ -3222,11 +3236,12 @@ function EQT.InitCustom()
             -- back onto its own spot: the mover follows the frame.
             if frame.keptPush ~= 0 then
                 frame.keptPush = 0
-                local p = GrowSpot()
+                local p = EQT.FollowSpot() or GrowSpot()
                 frame:ClearAllPoints()
                 frame:SetPoint(p.point, UIParent, p.relPoint or p.point, p.x or 0, p.y or 0)
+                if not EQT.Following() then EllesmereUI.ReapplyOwnAnchor(UNLOCK_KEY) end
             end
-            frame:SetHeight(Cfg("customMaxHeight") or DEF_HEIGHT)
+            frame:SetHeight(EQT.FollowMaxH() or Cfg("customMaxHeight") or DEF_HEIGHT)
         else
             Place()
         end

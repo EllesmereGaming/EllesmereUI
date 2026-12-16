@@ -259,8 +259,9 @@ function OwnBig.On(unit, s)
     return (unit == "target" or unit == "focus") and s ~= nil and s.debuffOwnLarger == true
 end
 
+-- Unset: Debuff Size + 8, held to the Own Debuff Size slider's top (70).
 function OwnBig.Size(s)
-    return s.debuffOwnSize or ((s.debuffSize or 22) + 8)
+    return s.debuffOwnSize or math.min(70, (s.debuffSize or 22) + 8)
 end
 
 function OwnBig.Split(chain, s, unit)

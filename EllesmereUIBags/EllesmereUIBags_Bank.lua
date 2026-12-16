@@ -2914,8 +2914,8 @@ function EUI_Bank:RefreshBank()
                     and EUI._BagsItemUnusable(bagID, slot, link, info.itemID)
                 if unusable then
                     btn.icon:SetVertexColor(1, 0.1, 0.1)
-                elseif EUI.IsItemKnown and EUI.IsItemKnown(info.itemID, link) then
-                    local kc = EUI.KNOWN_ITEM_COLOR
+                elseif EUI._IsItemKnown(info.itemID, link) then
+                    local kc = EUI._KNOWN_ITEM_COLOR
                     btn.icon:SetVertexColor(kc.r, kc.g, kc.b)
                 else
                     btn.icon:SetVertexColor(1, 1, 1)

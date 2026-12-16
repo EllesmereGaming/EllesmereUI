@@ -2695,6 +2695,43 @@ initFrame:SetScript("OnEvent", function(self)
               end },
             unlearnedSort
         ); y = y - h
+        -- Title Row Tabs (WoW Forever, opt-in): our tabs in the title row, as
+        -- on retail. Turning it on warns first and saves only on Reload Now.
+        if EllesmereUI.IS_FOREVER == true then
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Title Row Tabs",
+                  tooltip="Puts the profession tabs in the window's title row, as on retail. Other addons that add tabs or buttons to the profession window may not work with this.",
+                  disabled=function()
+                      return tabsUnavailable() ~= nil or (EllesmereUIDB and EllesmereUIDB.professionTabs == false) or false
+                  end,
+                  disabledTooltip=function() return tabsUnavailable() or "Profession Tabs" end,
+                  getValue=function() return EllesmereUIDB and EllesmereUIDB.professionTitleTabs == true or false end,
+                  setValue=function(v)
+                      if not EllesmereUIDB then EllesmereUIDB = {} end
+                      if not v then
+                          EllesmereUIDB.professionTitleTabs = nil
+                          EllesmereUI:ShowConfirmPopup({
+                              title       = "Reload Required",
+                              message     = "Title Row Tabs requires a UI reload to apply.",
+                              confirmText = "Reload Now",
+                              cancelText  = "Later",
+                              reload      = true,
+                          })
+                          return
+                      end
+                      EllesmereUI:ShowConfirmPopup({
+                          title       = "Title Row Tabs",
+                          message     = "Other addons that add tabs or buttons to the profession window may not work with Title Row Tabs. It requires a UI reload to apply.",
+                          confirmText = "Reload Now",
+                          cancelText  = "Cancel",
+                          reload      = true,
+                          onConfirm   = function() EllesmereUIDB.professionTitleTabs = true end,
+                          onCancel    = function() EllesmereUI:RefreshPage() end,
+                      })
+                  end },
+                EllesmereUI.BlankRowCfg()
+            ); y = y - h
+        end
         return y
     end
 
@@ -5883,7 +5920,7 @@ initFrame:SetScript("OnEvent", function(self)
                     "charSheetEnchantSize", "charSheetForeverTabs", "inspectShowEnchants", "inspectShowItemLevel",
                     "inspectShowUpgradeTrack", "merchantShowAsList", "merchantListRowHeight", "merchantListSort",
                     "merchantShowItemLevel", "merchantBulkBuy", "merchantExpand", "merchantCols", "merchantRows",
-                    "merchantMarkOwned", "merchantHideKnown", "professionTabs", "professionUnlearnedSort",
+                    "merchantMarkOwned", "merchantHideKnown", "professionTabs", "professionUnlearnedSort", "professionTitleTabs",
                     "tooltipItemLevel", "tooltipItemLevelItems", "tooltipItemLevelItemsModifier",
                     "tooltipItemLevelItemsColor", "tooltipItemLevelItemsCompare",
                     "tooltipItemLevelItemsBags", "tooltipItemLevelItemsPosition", "tooltipShowMode",

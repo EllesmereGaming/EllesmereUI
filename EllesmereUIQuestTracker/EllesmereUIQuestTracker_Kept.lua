@@ -262,25 +262,105 @@ end
 -- (customDock, saved with the profile) it is followed exactly. A tracker
 -- Blizzard's own container still places cannot be moved: for a moved list
 -- its spot is saved into the Edit Mode layout, which frees it at the next
--- reload (the position file offers one for a move made this session).
+-- reload (the position file offers one for a move made this session). A list
+-- an Unlock Mode link places counts as placed (the link is the player's move,
+-- though it saves no spot of the list's own) and is followed exactly where the
+-- link has it.
 local userMove = false  -- an Unlock Mode session just saved another spot for the list
 -- The spot last asked for while the tracker could not take it, and where the
 -- tracker stood then.
 local heldX, heldY, heldL, heldT
 
+-------------------------------------------------------------------------------
+-- On one of Blizzard's preset Edit Mode layouts Blizzard's tracker can never
+-- take the list's spot (a preset cannot be saved), so the list takes
+-- Blizzard's instead (owner pick 2026-12-16): placed by number where that
+-- tracker's panel stands (EQT.BlizzardPanel, read only), its max height that
+-- panel's, nothing docked or written; Unlock Mode shows the Blizzard-owned
+-- "Move via Blizz Edit Mode" overlay over it in place of its mover. Leaving
+-- the preset, a layout the player made while it was active (saved from Edit
+-- Mode, their move in it) keeps the list where it followed; an older layout
+-- sends it back to its own spot.
+-------------------------------------------------------------------------------
+local follow = {
+    on = false,     -- the list follows Blizzard's tracker
+    due = true,     -- the active layout is to be read again
+    known = nil,    -- the player's own layouts at the last read on a preset
+    scratch = {},
+    pt = {},        -- the spot handed to Place (reused)
+    owed = false,   -- a placement is owed (it waited for combat to end)
+}
+
+function EQT.Following() return follow.on end
+
+function EQT.FollowMaxH()
+    if not (follow.on and follow.h) then return nil end
+    return math.max(100, math.min(1200, math.floor(follow.h + 0.5)))
+end
+
+function EQT.FollowSpot()
+    if not follow.on then return nil end
+    local left, top, _, h = EQT.BlizzardPanel()
+    if not left then return nil end
+    follow.x, follow.y, follow.h = math.floor(left + 0.5), math.floor(top + 0.5), h
+    local p = follow.pt
+    if EQT.Cfg("customGrowUp") == true then
+        p.point, p.relPoint, p.x, p.y = "BOTTOMLEFT", "BOTTOMLEFT", follow.x, follow.y - EQT.FollowMaxH()
+    else
+        p.point, p.relPoint, p.x, p.y = "TOPLEFT", "BOTTOMLEFT", follow.x, follow.y
+    end
+    return p
+end
+
+-- The active layout read when due (a layout event), then the list placed
+-- again when Blizzard's panel moved (its column laid out anew).
+local function Follow()
+    if EllesmereUI._unlockActive or EllesmereUI.EditModeOpen() then return end
+    if follow.due then
+        local preset, key = EQT.EditModeLayoutState(follow.scratch)
+        if preset ~= nil then
+            follow.due = false
+            if preset ~= follow.on then
+                if not preset and key and follow.known and not follow.known[key] and follow.x then
+                    EQT.Set("customPos", { point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = follow.x, y = follow.y })
+                end
+                follow.on = preset
+                follow.owed = true
+            end
+            if preset then follow.known, follow.scratch = follow.scratch, follow.known or {} end
+        end
+    end
+    if not follow.owed then
+        if not follow.on then return end
+        local left, top, _, h = EQT.BlizzardPanel()
+        if not left or (follow.x and math.abs(math.floor(left + 0.5) - follow.x) < 1
+            and math.abs(math.floor(top + 0.5) - follow.y) < 1 and math.abs(h - follow.h) < 1) then
+            return
+        end
+    end
+    -- The list's quest item buttons are secure and cannot follow it in a
+    -- fight: with one up, the move waits for combat to end.
+    local _, items = EQT.CustomRows.Mark()
+    if items > 0 and InCombatLockdown() then
+        follow.owed = true
+        ns.CombatQueue.Defer("EQT_KeptFollow", MarkDirty)
+        return
+    end
+    follow.owed = false
+    EQT.SyncPosition()
+end
+
 local function Dock(frame)
     if EllesmereUI._unlockActive or EllesmereUI.EditModeOpen() then return false end
-    if EllesmereUI.IsUnlockAnchored("EQT_Tracker") then
-        userMove = false
-        return false
-    end
+    -- Following Blizzard's tracker: nothing to dock.
+    if follow.on then return false end
     local aL, aT = AreaStart(frame)
     local oL, _, oT, first = BlizzardBox()
     -- Not measurable yet (Blizzard's tracker shows nothing): a move still
     -- owed stays owed.
     if not (aL and oL) then return false end
     local prompt = userMove
-    local moved = EQT.Cfg("customDock") == true
+    local moved = EQT.Cfg("customDock") == true or EllesmereUI.IsUnlockAnchored("EQT_Tracker")
     local inset, drop = oL - aL, aT - first
     if math.abs(inset - PAD_L) < 1.5 and math.abs(drop) < 1.5 then
         userMove = false
@@ -300,7 +380,8 @@ local function Dock(frame)
         and math.abs(heldL - oL) < 0.5 and math.abs(heldT - oT) < 0.5 then
         return false
     end
-    if EQT.DockBlizzardTracker(x, y, moved, prompt) == "held" then
+    local res = EQT.DockBlizzardTracker(x, y, moved, prompt)
+    if res == "held" then
         heldX, heldY, heldL, heldT = x, y, oL, oT
         return false
     end
@@ -457,14 +538,15 @@ local function Flush()
     else
         EQT.SkinKeptHeaders(true)
     end
+    -- On a preset layout the list onto Blizzard's tracker instead (Follow).
+    Follow()
     Measure()
     -- Blizzard's tracker onto the list's area; moved, the kept frames are
     -- measured where they stand now.
     if Dock(frame) then Measure() end
-    -- A list an Unlock Mode link places stands where the link puts it: its
-    -- spot is not ours to change, so it stays whole.
-    local anchored = EllesmereUI.IsUnlockAnchored("EQT_Tracker")
-    local push = (keptShown and not anchored) and Push(frame) or 0
+    -- A list an Unlock Mode link places moves down through its link (the
+    -- extra offset InitRetail registers), never off it.
+    local push = keptShown and Push(frame) or 0
     if math.abs(push - frame.keptPush) >= 1 then
         -- The list's quest item buttons are secure and cannot follow it in a
         -- fight: with one up, the move waits for combat to end.
@@ -532,6 +614,8 @@ local function SpotKey()
     return (p and (tostring(p.point) .. ":" .. tostring(p.relPoint) .. ":" .. tostring(p.x) .. ":" .. tostring(p.y)) or "-")
         .. ":" .. tostring(EQT.Cfg("customWidth")) .. ":" .. tostring(EQT.Cfg("customMaxHeight"))
         .. ":" .. tostring(EQT.Cfg("customGrowUp"))
+        -- Linking or unlinking the list moves it too (the link is kept by Unlock Mode).
+        .. ":" .. tostring(EllesmereUI.IsUnlockAnchored("EQT_Tracker"))
 end
 
 evt:SetScript("OnEvent", function(_, event)
@@ -552,9 +636,12 @@ evt:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_ENTERING_WORLD" or event == "SCENARIO_UPDATE" or event == "SCENARIO_COMPLETED" then
         -- In the event itself: Blizzard lays the scenario out a frame later.
         ApplyLineFont()
+        if event == "PLAYER_ENTERING_WORLD" then follow.due = true end
     elseif event == "EDIT_MODE_LAYOUTS_UPDATED" then
-        -- Another layout may take the spot the last one refused.
+        -- Another layout may take the spot the last one refused, or be a
+        -- preset the list follows Blizzard's tracker on.
         heldX = nil
+        follow.due = true
     end
     MarkDirty()
 end)
@@ -564,6 +651,16 @@ function EQT.InitRetail()
     for _, e in ipairs({ "PET_BATTLE_OPENING_START", "PET_BATTLE_CLOSE", "PLAYER_ENTERING_WORLD", "SCENARIO_UPDATE",
         "SCENARIO_COMPLETED", "EDIT_MODE_LAYOUTS_UPDATED", "UI_SCALE_CHANGED", "CHALLENGE_MODE_START" }) do
         evt:RegisterEvent(e)
+    end
+    -- Blizzard's tracker laid out again: a list following it moves along, and
+    -- Edit Mode's close (which applies the layout) settles a layout read owed.
+    EQT.WatchBlizzardTracker(function()
+        if follow.on or follow.due then MarkDirty() end
+    end)
+    -- Unlock Mode's Blizzard-owned overlay stands over the list while it
+    -- follows Blizzard's tracker (EUI_UnlockMode_Tools.lua).
+    EllesmereUI._QuestTrackerEditModeFrame = function()
+        if follow.on and EQT.Cfg("enabled") then return _G.EUI_CustomQuestTracker end
     end
     -- 12.2 CHANGE [training room]: hidden there, as Blizzard's own tracker is.
     if EllesmereUI.IS_122 == true then
@@ -585,6 +682,19 @@ function EQT.InitRetail()
     Watch(_G.UIWidgetObjectiveTracker)
     Watch(_G.BonusObjectiveTracker)
     Watch(_G.WorldQuestObjectiveTracker)
+    -- A list linked to another element in Unlock Mode: the link owns its spot,
+    -- so the move under the kept frames is folded into the link's own
+    -- placement (before its settle check) instead of applied after it. Only
+    -- while linked: an unlinked list takes it in Place.
+    EllesmereUI._anchorExtraOffset = EllesmereUI._anchorExtraOffset or {}
+    EllesmereUI._anchorExtraOffset.EQT_Tracker = function()
+        local list = _G.EUI_CustomQuestTracker
+        if not list or EllesmereUI._unlockActive or EQT.Cfg("customGrowUp") == true
+            or not EllesmereUI.IsUnlockAnchored("EQT_Tracker") then
+            return 0, 0
+        end
+        return 0, -(list.keptPush or 0)
+    end
     -- Unlock Mode shows the list's whole area where the player put it (the
     -- tracker's own listener puts a list moved down back on its spot as the
     -- session opens). A session's end may have moved or linked it, so the

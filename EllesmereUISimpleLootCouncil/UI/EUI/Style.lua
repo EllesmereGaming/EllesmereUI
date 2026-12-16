@@ -174,9 +174,16 @@ ThemeChanged()
 
 
 
-
-for _, name in ipairs({ "_applyThemeBG", "_applyBgTint" }) do
-    if type(EUI[name]) == "function" then hooksecurefunc(EUI, name, ThemeChanged) end
+if type(EUI.SetActiveTheme) == "function" then hooksecurefunc(EUI, "SetActiveTheme", ThemeChanged) end
+local tintHooked = false
+local function HookTint()
+    if tintHooked or type(EUI._applyBgTint) ~= "function" then return end
+    tintHooked = true
+    hooksecurefunc(EUI, "_applyBgTint", ThemeChanged)
+end
+HookTint()
+for _, name in ipairs({ "Show", "Toggle", "ShowModule" }) do
+    if type(EUI[name]) == "function" then hooksecurefunc(EUI, name, HookTint) end
 end
 
 
@@ -260,9 +267,9 @@ end
 
 local fontDefinitions = setmetatable({}, { __mode = "k" })
 
-local function MakeFont(name, fontSize, fontColor)
+local function MakeFont(name, fontSize, fontColor, plain)
     local path = EUI.GetFontPath(FONT_KEY)
-    local flags = EUI.GetFontOutlineFlag(FONT_KEY) or ""
+    local flags = not plain and EUI.GetFontOutlineFlag(FONT_KEY) or ""
     local f
     if type(CreateFontFamily) == "function" then
         local ok, family = pcall(CreateFontFamily, name, FontMembers(path, fontSize, flags))
@@ -274,14 +281,14 @@ local function MakeFont(name, fontSize, fontColor)
     end
     f:SetTextColor(Unpack(fontColor))
 
-    if EUI.GetFontUseShadow(FONT_KEY) then
+    if not plain and EUI.GetFontUseShadow(FONT_KEY) then
         f:SetShadowColor(0, 0, 0, 1)
         f:SetShadowOffset(1, -1)
     else
         f:SetShadowColor(0, 0, 0, 0)
         f:SetShadowOffset(0, 0)
     end
-    fontDefinitions[f] = { name = name, color = fontColor }
+    fontDefinitions[f] = { name = name, color = fontColor, plain = plain }
     return f
 end
 
@@ -300,6 +307,8 @@ S.fontBadge         = MakeFont("EllesmereUISimpleLootCouncilFontBadge",         
 S.fontTag           = MakeFont("EllesmereUISimpleLootCouncilFontTag",           15,   color.textFaint)
 S.fontHint          = MakeFont("EllesmereUISimpleLootCouncilFontHint",          11,   color.textFaint)
 S.fontTab           = MakeFont("EllesmereUISimpleLootCouncilFontTab",           14,   color.textMuted)
+
+S.fontTabGlow       = MakeFont("EllesmereUISimpleLootCouncilFontTabGlow",       14,   color.textMuted, true)
 
 S.fontRaidTeamHeader = MakeFont("EllesmereUISimpleLootCouncilFontRaidTeamHeader",   14.25, color.textFaint)
 S.fontColumnHeader  = S.fontRaidTeamHeader
@@ -1099,7 +1108,7 @@ local function SizedFont(fontObject, pointSize)
     definition.sizes = definition.sizes or {}
     local sized = definition.sizes[pointSize]
     if not sized then
-        sized = MakeFont(definition.name .. "Size" .. tostring(pointSize), pointSize, definition.color)
+        sized = MakeFont(definition.name .. "Size" .. tostring(pointSize), pointSize, definition.color, definition.plain)
         definition.sizes[pointSize] = sized
     end
     return sized
@@ -1529,8 +1538,67 @@ end
 
 
 
-function S.TextTooltip(owner, text, under, force)
+
+
+
+local NOTE_TIP_W, NOTE_TIP_PAD, NOTE_TIP_TINT = 260, 8, 0.15
+local noteTip
+
+local function NoteTip()
+    if noteTip then return noteTip end
+    local tip = CreateFrame("Frame", nil, UIParent)
+    tip:SetFrameStrata("TOOLTIP")
+    tip:Hide()
+    S.Fill(tip, color.card)
+    tip.Tint = S.Fill(tip, color.accent, NOTE_TIP_TINT)
+    tip.Tint:SetDrawLayer("BACKGROUND", 1)
+    S.Border(tip, color.accent)
+    tip.Text = S.Label(tip, S.fontBody, "LEFT", "wrap")
+    P.Point(tip.Text, "TOPLEFT", tip, "TOPLEFT", NOTE_TIP_PAD, -NOTE_TIP_PAD)
+    noteTip = tip
+    return tip
+end
+
+local function ShowNoteTip(anchor, text, leftOf)
+    EUI.HideWidgetTooltip(true)
+    local tip = NoteTip()
+    tip.Tint:SetColorTexture(S.Unpack(color.accent, NOTE_TIP_TINT))
+    S.Border(tip, color.accent)
+    S.MatchScale(tip, anchor)
+    tip.Text:SetText(text)
+
+    local innerW = NOTE_TIP_W - 2 * NOTE_TIP_PAD
+    local textW = tip.Text:GetUnboundedStringWidth()
+    if type(textW) == "number" then innerW = math.min(innerW, math.ceil(textW) + 2) end
+    tip.Text:SetWidth(innerW)
+    local textH = tip.Text:GetStringHeight()
+    P.Size(tip, innerW + 2 * NOTE_TIP_PAD, math.ceil(type(textH) == "number" and textH or 14) + 2 * NOTE_TIP_PAD)
+    tip:ClearAllPoints()
+    tip:SetClampedToScreen(true)
+    if leftOf then
+        local inset = S.TextInset(leftOf) * leftOf:GetEffectiveScale() / tip:GetEffectiveScale()
+        tip:SetPoint("RIGHT", leftOf, "LEFT", inset - 2 * P.Hairline(tip), 0)
+    else
+        tip:SetPoint("TOPLEFT", anchor, "BOTTOMRIGHT", 2 * P.Hairline(tip), -2 * P.Hairline(tip))
+    end
+    tipOwner = anchor
+    tip:Show()
+end
+
+function S.TextTooltip(owner, text, under, force, leftOf, accent)
     local anchor = under or owner
+    if accent and under then
+        ShowNoteTip(anchor, text, leftOf)
+        return
+    end
+    if noteTip then noteTip:Hide() end
+    if leftOf then
+        local inset = S.TextInset(leftOf) * leftOf:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        tipOwner = anchor
+        EUI.ShowWidgetTooltip(leftOf, text, { anchorPoint = "RIGHT", anchorTo = "LEFT",
+            anchorX = inset - 2 * P.Hairline(), justify = "LEFT", force = force })
+        return
+    end
     local edge = S.WindowOf(anchor)
     local anchorRight, edgeRight = anchor:GetRight(), edge:GetRight()
     local opts
@@ -1556,6 +1624,7 @@ function S.TextTooltipOwner() return tipOwner end
 
 function S.HideTextTooltip()
     tipOwner = nil
+    if noteTip then noteTip:Hide() end
     EUI.HideWidgetTooltip()
 end
 
@@ -1792,7 +1861,7 @@ local WINDOW_ALPHA = EUI.RESKIN.CTX_ALPHA
 
 local TAB_GAP, TAB_PAD, TAB_LINE = 6, 30, 14
 local TAB_HOVER = { 1, 1, 1, 0.86 }
-local TAB_GLOW_RINGS = { { radius = 1, alpha = 1 }, { radius = 2, alpha = 0.8 }, { radius = 3, alpha = 0.4 } }
+local TAB_GLOW_RINGS = { { radius = 1, alpha = 0.9 }, { radius = 2, alpha = 0.45 } }
 
 
 local function PulseChime(tab)
@@ -1849,7 +1918,11 @@ function S.TabBar(window, anchor, height)
         tab:SetFrameLevel(bar:GetFrameLevel() + 2)
         tab.slcKey = key
 
-        local label = S.Label(tab, S.fontTab, "CENTER")
+
+        local front = CreateFrame("Frame", nil, tab)
+        front:SetFrameLevel(tab:GetFrameLevel() + 2)
+        front:SetAllPoints(tab)
+        local label = S.Label(front, S.fontTab, "CENTER")
         label:SetPoint("CENTER", 0, 0)
         label:SetText(text)
         tab.Label = label
@@ -1913,7 +1986,6 @@ function S.TabBar(window, anchor, height)
         if on and not tab.Glow then
 
 
-
             local glow = CreateFrame("Frame", nil, tab)
             glow:SetFrameLevel(tab:GetFrameLevel() + 1)
             glow:SetAllPoints(tab)
@@ -1923,27 +1995,21 @@ function S.TabBar(window, anchor, height)
                 for step = 0, 7 do
                     local angle = step * math.pi / 4
                     local copy = glow:CreateFontString(nil, "ARTWORK")
-                    copy:SetFontObject(S.fontTab)
+                    copy:SetFontObject(S.fontTabGlow)
                     copy:SetText(text)
                     copy:SetPoint("CENTER", tab.Label, "CENTER",
                         ring.radius * math.cos(angle), ring.radius * math.sin(angle))
                     tab.GlowCopies[#tab.GlowCopies + 1] = copy
                     OnAccent(copy, function()
-                        copy:SetTextColor(color.accentPale[1], color.accentPale[2], color.accentPale[3], ring.alpha)
+                        copy:SetTextColor(color.accent[1], color.accent[2], color.accent[3], ring.alpha)
                     end)
                     accentPainters[copy](copy)
                 end
             end
-            local top = glow:CreateFontString(nil, "OVERLAY")
-            top:SetFontObject(S.fontTab)
-            top:SetText(text)
-            top:SetPoint("CENTER", tab.Label, "CENTER", 0, 0)
-            top:SetTextColor(Unpack(color.text))
-            tab.GlowCopies[#tab.GlowCopies + 1] = top
             local group = glow:CreateAnimationGroup()
             group:SetLooping("BOUNCE")
             local fade = group:CreateAnimation("Alpha")
-            fade:SetFromAlpha(0.35)
+            fade:SetFromAlpha(0.15)
             fade:SetToAlpha(1)
             fade:SetDuration(0.7)
             tab.Glow, tab.GlowPulse = glow, group

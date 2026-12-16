@@ -391,6 +391,15 @@ function S.SideTooltip(owner, edge, bottom)
 end
 
 
+function S.TextInset(fs)
+    local w, textW = fs:GetWidth(), fs:GetUnboundedStringWidth()
+    if Secret(w) or Secret(textW) or type(w) ~= "number" or type(textW) ~= "number" then return 0 end
+    local spare, justify = math.max(0, w - textW), fs:GetJustifyH()
+    if justify == "CENTER" then return spare / 2 end
+    return justify == "RIGHT" and spare or 0
+end
+
+
 function S.AboveTooltip(owner)
     local tip = GameTooltip
     tip:SetOwner(owner, "ANCHOR_NONE")

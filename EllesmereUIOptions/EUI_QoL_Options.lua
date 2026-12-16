@@ -2439,6 +2439,20 @@ initFrame:SetScript("OnEvent", function(self)
         else
             _, h = W:DualRow(parent, y, autoKeyCfg, announceCfg);  y = y - h
             noteRow, h = W:DualRow(parent, y, quickCfg, persistCfg);  y = y - h
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Keystone Window Buttons",
+                  tooltip="Adds Ready Check and 10-second Countdown buttons to the keystone window.",
+                  getValue=function()
+                      return EllesmereUIDB and EllesmereUIDB.keystoneGroupButtons or false
+                  end,
+                  setValue=function(v)
+                      if not EllesmereUIDB then EllesmereUIDB = {} end
+                      EllesmereUIDB.keystoneGroupButtons = v
+                      if EllesmereUI._applyKeystoneGroupButtons then
+                          EllesmereUI._applyKeystoneGroupButtons()
+                      end
+                  end },
+                EllesmereUI.BlankRowCfg());  y = y - h
         end
 
         if noteRow then
@@ -2575,7 +2589,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local knownItemsCfg = {
             type="toggle", text="Tint Known Items",
-            tooltip="Tints already-known recipes, mounts, toys, cosmetics, and collected pets in bags, bank, vendors, guild bank, and the auction house.",
+            tooltip="Colors recipes, mounts, toys, cosmetics and pets you already know or own, in bags, banks, vendors and the auction house.",
             getValue=function()
                 return EllesmereUIDB and EllesmereUIDB.tintKnownItems == true
             end,
@@ -2590,14 +2604,7 @@ initFrame:SetScript("OnEvent", function(self)
             tooltip = "Known Item Tint Color",
             disabled = knownItemsOff,
             disabledTooltip = "Tint Known Items",
-            getValue = function()
-                if EllesmereUI.GetKnownItemsColor then
-                    return EllesmereUI.GetKnownItemsColor()
-                end
-                local c = EllesmereUIDB and EllesmereUIDB.tintKnownItemsColor
-                if c then return c.r, c.g, c.b end
-                return 0.05, 0.85, 0.65
-            end,
+            getValue = function() return EllesmereUI._GetKnownItemsColor() end,
             setValue = function(r, g, b)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.tintKnownItemsColor = { r = r, g = g, b = b }
@@ -2776,6 +2783,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.skipCinematicsAuto = false
                 EllesmereUIDB.autoFillDelete = false
                 EllesmereUIDB.autoInsertKeystone = false
+                EllesmereUIDB.keystoneGroupButtons = false
                 EllesmereUIDB.instanceResetAnnounce = false
                 EllesmereUIDB.instanceResetAnnounceMsg = ""
                 EllesmereUIDB.quickSignup = false
@@ -2933,6 +2941,7 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._applyAutoGossip then EllesmereUI._applyAutoGossip() end
             if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
             if EllesmereUI._applyInstanceResetAnnounce then EllesmereUI._applyInstanceResetAnnounce() end
+            if EllesmereUI._applyKeystoneGroupButtons then EllesmereUI._applyKeystoneGroupButtons() end
             if EllesmereUI._applyAutoOpenContainers then EllesmereUI._applyAutoOpenContainers() end
             if EllesmereUI._ShutdownShifter then EllesmereUI._ShutdownShifter() end
             if _G._EUI_AutoLogging_Check then _G._EUI_AutoLogging_Check() end

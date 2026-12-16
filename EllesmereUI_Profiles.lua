@@ -2338,7 +2338,7 @@ do
         "merchantMarkOwned", "merchantHideKnown",
         "mailAltList", "mailAltListMax", "mailAltListMinLevel", "mailAltListSort",
         -- Profession Crafting card
-        "professionTabs", "professionUnlearnedSort",
+        "professionTabs", "professionUnlearnedSort", "professionTitleTabs",
         -- Friends List card (WoW Forever: the friend tiles and auto-accept)
         "friendsListCard",
     })

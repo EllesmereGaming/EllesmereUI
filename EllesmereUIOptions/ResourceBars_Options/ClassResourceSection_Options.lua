@@ -11,6 +11,16 @@ if not ns then return end  -- module disabled: no options page
 -- elsewhere this is CreateFrame.
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
+-- Forever druid without Cat Form: no combo points yet, so the Class Resource
+-- options read off -- unless the Buff Stack Bar holds the slot (it shows
+-- there, GetSecondaryResource). Also read by BarDisplayPage_Options.lua.
+function ns.ERB_ForeverClassLocked()
+    if not EllesmereUI.ForeverDruidLacksCat() then return false end
+    local p = ns.ERB and ns.ERB.db and ns.ERB.db.profile
+    local sp = p and p.secondary
+    return not (sp and sp.buffStacksBar and (sp.buffStacksSpellID or 0) > 0)
+end
+
 -- Blizzard Class Resource Art stands in for the class resource bar: the CLASS
 -- RESOURCE BAR controls that only style our own bar (texture, colors, pips,
 -- text, borders) grey out and are blocked with a disabled tooltip while it
@@ -90,8 +100,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
 
     local _, h
     local function cfg() return ctx.cfg() end
-    -- Forever druid without Cat Form: no combo points yet, so the section reads off.
-    local CatLocked = EllesmereUI.ForeverDruidLacksCat
+    local CatLocked = ns.ERB_ForeverClassLocked
     local function classOff() local c = cfg(); return CatLocked() or not (c and c.enabled) end
 
     local hdr
@@ -353,12 +362,196 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
         end
     end
 
+    -- WoW Forever Buff Stack Bar: stacks of one buff in the slot of a class
+    -- with no class resource (never over combo points), global storage.
+    if EllesmereUI.IS_FOREVER and select(2, UnitClass("player")) ~= "ROGUE" then
+        -- The bar draws only while Show Class Resource is on (BuildBars), so its
+        -- rows grey while that is off; a druid without Cat Form gets Show Class
+        -- Resource only once this bar is set up, so the rows stay live while
+        -- that toggle is locked.
+        local function scrOff()
+            if CatLocked() then return false end
+            local c = cfg(); return not (c and c.enabled)
+        end
+        local bsOff = function() local p = DB(); return scrOff() or not (p and p.secondary.buffStacksBar) end
+        local function bsTip() return scrOff() and "Show Class Resource" or "Buff Stack Bar" end
+        local bsRow
+        bsRow, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Buff Stack Bar",
+              tooltip = (select(2, UnitClass("player")) == "DRUID")
+                  and "Shows the stacks of one buff on you, such as Maelstrom Weapon, as a class resource bar. Not shown in Cat Form, where combo points use the bar."
+                  or "Shows the stacks of one buff on you, such as Maelstrom Weapon, as a class resource bar.",
+              disabled = scrOff,
+              disabledTooltip = "Show Class Resource",
+              getValue = function() local p = DB(); return p and p.secondary.buffStacksBar end,
+              setValue = function(v)
+                  local p = DB(); if not p then return end
+                  p.secondary.buffStacksBar = v; RebuildClass()
+                  EllesmereUI:RefreshPage(EllesmereUI.ForeverDruidLacksCat())
+              end },
+            { type = "input", text = "Buff Spell ID", inputWidth = 64,
+              tooltip = "The buff's spell ID. Unknown IDs are ignored.",
+              disabled = bsOff,
+              disabledTooltip = bsTip,
+              getValue = function()
+                  local p = DB(); local id = p and p.secondary.buffStacksSpellID or 0
+                  return id > 0 and tostring(id) or ""
+              end,
+              -- As the Aura Buff Reminders spell ID inputs: digits only, a
+              -- spell the client knows (else ignored), blank clears.
+              setValue = function(text)
+                  local p = DB(); if not p then return end
+                  local trimmed = (text or ""):match("^%s*(.-)%s*$")
+                  local id = 0
+                  if trimmed ~= "" then
+                      id = tonumber(trimmed:match("^(%d+)$"))
+                      if not (id and C_Spell.GetSpellInfo(id)) then
+                          EllesmereUI:RefreshPage()
+                          return
+                      end
+                  end
+                  p.secondary.buffStacksSpellID = id
+                  RebuildClass()
+                  EllesmereUI:RefreshPage(EllesmereUI.ForeverDruidLacksCat())
+                  -- The built bar keeps its spell until a reload: say so.
+                  local ewc = _G._EWC
+                  if id > 0 and ewc and ewc.BuffStacksPending and ewc.BuffStacksPending(id) then
+                      EllesmereUI:ShowConfirmPopup({
+                          title = "Reload Required",
+                          message = "The Buff Stack Bar tracks the new buff after a UI reload.",
+                          confirmText = "Reload Now",
+                          cancelText = "Later",
+                          reload = true,
+                      })
+                  end
+              end }
+        );  y = y - h
+        -- The buff's icon before the row label; repainted on RefreshPage.
+        local setIcon = not EllesmereUI._prebuilding and EllesmereUI.RowLabelIcon(bsRow._rightRegion)
+        if setIcon then
+            local function UpdateIcon()
+                local p = DB(); local id = p and p.secondary.buffStacksSpellID or 0
+                setIcon(id > 0 and C_Spell.GetSpellTexture(id) or nil, bsOff() and 0.3 or 1)
+            end
+            UpdateIcon()
+            EllesmereUI.RegisterWidgetRefresh(UpdateIcon)
+        end
+        EllesmereUI.BuildInlineCog(bsRow._leftRegion, {
+            disabled = bsOff,
+            disabledTooltip = bsTip,
+            title = "Buff Stack Bar",
+            rows = {
+                { type = "slider", label = "Max Stacks", min = 2, max = 20, step = 1,
+                  get = function() local p = DB(); return p and p.secondary.buffStacksMax or 5 end,
+                  set = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.buffStacksMax = v; RebuildClass()
+                  end },
+                { type = "toggle", label = "Color at Max Stacks",
+                  tooltip = "The whole bar turns one color while the buff is at max stacks.",
+                  get = function() local p = DB(); return p and p.secondary.buffStacksFullColor or false end,
+                  set = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.buffStacksFullColor = v and true or false; RebuildClass()
+                  end },
+                { type = "colorpicker", label = "Max Stacks Color", hasAlpha = true,
+                  disabled = function() local p = DB(); return not (p and p.secondary.buffStacksFullColor) end,
+                  disabledTooltip = "Color at Max Stacks",
+                  get = function()
+                      local p = DB(); if not p then return 1, 0.82, 0, 1 end
+                      local c = p.secondary
+                      return c.buffStacksFullR or 1, c.buffStacksFullG or 0.82,
+                             c.buffStacksFullB or 0, c.buffStacksFullA or 1
+                  end,
+                  set = function(r, g, b, a)
+                      local p = DB(); if not p then return end
+                      local c = p.secondary
+                      c.buffStacksFullR, c.buffStacksFullG = r, g
+                      c.buffStacksFullB, c.buffStacksFullA = b, a
+                      RebuildClass()
+                  end },
+            },
+        })
+        local durOff = function()
+            local p = DB(); return bsOff() or not (p and p.secondary.buffStacksDurText)
+        end
+        local durRow
+        durRow, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Show Ticks",
+              tooltip = "Off: one continuous bar, and the stack text reads as current/max.",
+              disabled = bsOff,
+              disabledTooltip = bsTip,
+              getValue = function() local p = DB(); return p and p.secondary.buffStacksTicks ~= false end,
+              setValue = function(v)
+                  local p = DB(); if not p then return end
+                  p.secondary.buffStacksTicks = v and true or false; RebuildClass()
+              end },
+            { type = "toggle", text = "Duration Text",
+              tooltip = "The buff's remaining time on the bar.",
+              disabled = bsOff,
+              disabledTooltip = bsTip,
+              getValue = function() local p = DB(); return p and p.secondary.buffStacksDurText end,
+              setValue = function(v)
+                  local p = DB(); if not p then return end
+                  p.secondary.buffStacksDurText = v; RebuildClass()
+                  EllesmereUI:RefreshPage()
+              end }
+        );  y = y - h
+        EllesmereUI.BuildInlineCog(durRow._rightRegion, {
+            disabled = durOff,
+            disabledTooltip = "Duration Text",
+            title = "Duration Text",
+            rows = {
+                { type = "slider", label = "Size", min = 8, max = 64, step = 1,
+                  get = function() local p = DB(); return p and p.secondary.buffStacksDurSize or 11 end,
+                  set = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.buffStacksDurSize = v; RebuildClass()
+                  end },
+                { type = "dropdown", label = "Anchor",
+                  values = { LEFT = "Left", CENTER = "Center", RIGHT = "Right" },
+                  order = { "LEFT", "CENTER", "RIGHT" },
+                  get = function() local p = DB(); return p and p.secondary.buffStacksDurAnchor or "RIGHT" end,
+                  set = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.buffStacksDurAnchor = v; RebuildClass()
+                  end },
+                { type = "slider", label = "X Offset", min = -100, max = 100, step = 1,
+                  get = function() local p = DB(); return p and p.secondary.buffStacksDurX or -4 end,
+                  set = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.buffStacksDurX = v; RebuildClass()
+                  end },
+                { type = "slider", label = "Y Offset", min = -100, max = 100, step = 1,
+                  get = function() local p = DB(); return p and p.secondary.buffStacksDurY or 0 end,
+                  set = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.buffStacksDurY = v; RebuildClass()
+                  end },
+                { type = "colorpicker", label = "Color", hasAlpha = true,
+                  get = function()
+                      local p = DB(); if not p then return 1, 1, 1, 1 end
+                      local c = p.secondary
+                      return c.buffStacksDurR or 1, c.buffStacksDurG or 1,
+                             c.buffStacksDurB or 1, c.buffStacksDurA or 1
+                  end,
+                  set = function(r, g, b, a)
+                      local p = DB(); if not p then return end
+                      local c = p.secondary
+                      c.buffStacksDurR, c.buffStacksDurG = r, g
+                      c.buffStacksDurB, c.buffStacksDurA = b, a
+                      RebuildClass()
+                  end },
+            },
+        })
+    end
+
     -- Row 1: Show Class Resource | Orientation
     local classEnableRow
     classEnableRow, h = W:DualRow(parent, y,
         { type = "toggle", text = "Show Class Resource",
           disabled = CatLocked,
-          disabledTooltip = "Learn Cat Form to use combo points.", rawTooltip = true,
+          disabledTooltip = "Learn Cat Form to use combo points, or set up the Buff Stack Bar.", rawTooltip = true,
           getValue = function() local c = cfg(); return not CatLocked() and c and c.enabled end,
           -- Rows below Row 1 are hidden while off, so the flip must force the full rebuild
           setValue = EllesmereUI.DependentSetValue(

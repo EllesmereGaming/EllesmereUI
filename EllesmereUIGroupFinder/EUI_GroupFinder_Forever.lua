@@ -294,9 +294,9 @@ local ROLE_ATLAS = { TANK = "groupfinder-icon-role-micro-tank", HEALER = "groupf
     DAMAGER = "groupfinder-icon-role-micro-dps" }
 local LARGE_ATLAS = { TANK = "groupfinder-icon-role-large-tank", HEALER = "groupfinder-icon-role-large-heal",
     DAMAGER = "groupfinder-icon-role-large-dps" }
-local ELL_ROLE = { TANK = "Interface\\AddOns\\EllesmereUIRaidFrames\\media\\tank.png",
-    HEALER = "Interface\\AddOns\\EllesmereUIRaidFrames\\media\\healer.png",
-    DAMAGER = "Interface\\AddOns\\EllesmereUIRaidFrames\\media\\dps.png" }
+local ELL_ROLE = { TANK = "Interface\\AddOns\\EllesmereUI\\media\\icons\\roles\\tank.png",
+    HEALER = "Interface\\AddOns\\EllesmereUI\\media\\icons\\roles\\healer.png",
+    DAMAGER = "Interface\\AddOns\\EllesmereUI\\media\\icons\\roles\\dps.png" }
 local ROLE_RGB = { TANK = { 0.16, 0.38, 0.78 }, HEALER = { 0.16, 0.62, 0.24 }, DAMAGER = { 0.72, 0.16, 0.16 } }
 local ROLE_ORDER = { "TANK", "HEALER", "DAMAGER" }
 local CROWN = "groupfinder-icon-leader"

@@ -90,6 +90,8 @@ end
 --  Cursor visibility (forward declaration -- defined after trail/GCD/cast locals)
 -------------------------------------------------------------------------------
 local UpdateVisibility
+-- Frame Strata (forward declaration -- defined beside the trail container)
+local ApplyStrata
 
 local lastUseClassColor
 
@@ -152,6 +154,7 @@ local function Apply()
     -- refresh it (toggle, scale, and color all land here).
     if not r then r, g, b = ResolveColor(p) end
     ApplyReticle(p, size, r, g, b, a)
+    ApplyStrata()
 
     UpdateVisibility()
 end
@@ -173,11 +176,33 @@ local TRAIL_DOT_BASE_SIZE = 40
 
 local trailContainer  -- high-strata parent for trail dots
 
+-- Each circle draws on its section's Frame Strata (unset reads TOOLTIP,
+-- where every circle always stood): the cursor circle and its trail on the
+-- profile's `strata`, the GCD and Cast Bar circles on their own tables'.
+-- Written only when it differs; levels stay as built.
+local function StrataOf(t)
+    return t and t.strata or "TOOLTIP"
+end
+local function SetStrata(fr, s, level)
+    if fr and fr:GetFrameStrata() ~= s then
+        fr:SetFrameStrata(s)
+        fr:SetFrameLevel(level)
+    end
+end
+local function CursorStrata()
+    return StrataOf(ECL.db and ECL.db.profile)
+end
+ApplyStrata = function()
+    local s = CursorStrata()
+    SetStrata(f, s, 9999)
+    SetStrata(trailContainer, s, 9998)
+end
+
 local function InitTrailDotPool()
     if not trailContainer then
         trailContainer = CreateFrame("Frame", "ECL_TrailContainer", UIParent)
         trailContainer:SetAllPoints(UIParent)
-        trailContainer:SetFrameStrata("TOOLTIP")
+        trailContainer:SetFrameStrata(CursorStrata())
         trailContainer:SetFrameLevel(9998)
         trailContainer:EnableMouse(false)
     end
@@ -462,7 +487,7 @@ local function CreateGCDCircle()
 
     gcdRoot = CreateFrame("Frame", "ECL_GCDRoot", UIParent)
     gcdRoot:SetSize(radius * 2, radius * 2)
-    gcdRoot:SetFrameStrata("TOOLTIP")
+    gcdRoot:SetFrameStrata(StrataOf(g))
     gcdRoot:SetFrameLevel(9990)
     gcdRoot:EnableMouse(false)
     gcdRoot:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -518,6 +543,7 @@ local function ApplyGCDCircle()
         return
     end
     if not gcdRoot then CreateGCDCircle() end
+    SetStrata(gcdRoot, StrataOf(g), 9990)
     -- Re-register events in case they were unregistered when disabled
     gcdRoot:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
     gcdRoot:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
@@ -823,7 +849,7 @@ local function CreateCastCircle()
 
     castRoot = CreateFrame("Frame", "ECL_CastRoot", UIParent)
     castRoot:SetSize(radius * 2, radius * 2)
-    castRoot:SetFrameStrata("TOOLTIP")
+    castRoot:SetFrameStrata(StrataOf(c))
     castRoot:SetFrameLevel(9988)
     castRoot:EnableMouse(false)
     castRoot:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -971,6 +997,7 @@ local function ApplyCastCircle()
         return
     end
     if not castRoot then CreateCastCircle() end
+    SetStrata(castRoot, StrataOf(c), 9988)
     -- Re-register events in case they were unregistered when disabled
     castRoot:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
     castRoot:RegisterUnitEvent("UNIT_SPELLCAST_DELAYED", "player")
@@ -1393,12 +1420,13 @@ function ECL:OnInitialize()
     _G._ECL_RING_TEXTURES = RING_TEXTURES
     _G._ECL_ApplyTrail = ApplyTrail
     _G._ECL_ApplyOnlyWhenHidden = ApplyOnlyWhenHidden
+    _G._ECL_ApplyStrata = ApplyStrata
 end
 
 function ECL:OnEnable()
     if _G._EBS_TEMP_DISABLED and _G._EBS_TEMP_DISABLED.cursor then return end
     f = CreateFrame("Frame", "EllesmereUICursorFrame", UIParent)
-    f:SetFrameStrata("TOOLTIP")
+    f:SetFrameStrata(CursorStrata())
     f:SetFrameLevel(9999)
     f:SetClampedToScreen(true)
     f:EnableMouse(false)

@@ -14,10 +14,7 @@ local EUI = EllesmereUI
 if not EUI then return end
 
 local PET_CAGE_ITEM_ID = 82800
-local COLOR = EUI.KNOWN_ITEM_COLOR or {
-    r = 0.05, g = 0.85, b = 0.65,
-    dimR = 0.025, dimG = 0.425, dimB = 0.325,
-}
+local COLOR = EUI._KNOWN_ITEM_COLOR
 local AH_HIGHLIGHT_ALPHA = 0.25
 
 local WINDOW_EVENTS = {
@@ -102,7 +99,7 @@ local function paintVendorSell()
             local itemID = (GetMerchantItemID and GetMerchantItemID(index))
                 or (link and C_Item.GetItemInfoInstant(link))
             if usable and itemID and not isKnownHeirloom(itemID) then
-                if EUI.IsItemKnown(itemID, link) then
+                if EUI._IsItemKnown(itemID, link) then
                     vendorTinted[btn] = index
                     if available == 0 then
                         SetItemButtonTextureVertexColor(btn, COLOR.dimR, COLOR.dimG, COLOR.dimB)
@@ -138,7 +135,7 @@ local function paintVendorBuyback()
             if usable and link then
                 local itemID = C_Item.GetItemInfoInstant(link)
                 if not isKnownHeirloom(itemID) then
-                    if EUI.IsItemKnown(itemID, link) then
+                    if EUI._IsItemKnown(itemID, link) then
                         vendorTinted[btn] = -index
                         SetItemButtonTextureVertexColor(btn, COLOR.r, COLOR.g, COLOR.b)
                     else
@@ -225,7 +222,7 @@ local function paintGuildBank(self)
             local texture, _, locked = GetGuildBankItemInfo(tab, i)
             if texture and not locked then
                 local link = GetGuildBankItemLink(tab, i)
-                if link and EUI.IsItemKnown(nil, link, i) then
+                if link and EUI._IsItemKnown(nil, link, i) then
                     guildTinted[button] = true
                     SetItemButtonTextureVertexColor(button, COLOR.r, COLOR.g, COLOR.b)
                 else
@@ -299,9 +296,9 @@ local function paintAuctionRow(child)
 
     local known
     if key.itemID == PET_CAGE_ITEM_ID and key.battlePetSpeciesID then
-        known = EUI.IsItemKnown(nil, "battlepet:" .. key.battlePetSpeciesID)
+        known = EUI._IsItemKnown(nil, "battlepet:" .. key.battlePetSpeciesID)
     else
-        known = EUI.IsItemKnown(key.itemID)
+        known = EUI._IsItemKnown(key.itemID)
         if not known and not C_Item.IsItemDataCachedByID(key.itemID) then
             watchItem(pendingAuctionIDs, key.itemID)
         end
@@ -444,21 +441,17 @@ local function Build()
     eventsFrame = CreateFrame("Frame")
     eventsFrame:SetScript("OnEvent", onWindowEvent)
 
-    if EUI.RegisterKnownItemsChanged then
-        EUI.RegisterKnownItemsChanged(repaintAllVisible)
-    end
+    EUI._RegisterKnownItemsChanged(repaintAllVisible)
 end
 
 function EUI._applyTintKnownItemsColor()
-    if EUI.NotifyKnownItemsColorChanged then
-        EUI.NotifyKnownItemsColorChanged()
-    end
+    EUI._NotifyKnownItemsColorChanged()
 end
 
 -- Shared entry point for login (when saved on), the options toggle, and reset.
 function EUI._applyTintKnownItems()
     local on = (EllesmereUIDB and EllesmereUIDB.tintKnownItems) == true
-    if EUI.SyncKnownItemsColor then EUI.SyncKnownItemsColor() end
+    EUI._SyncKnownItemsColor()
     if on == enabled then
         if enabled then repaintAllVisible() end
         return
@@ -472,11 +465,7 @@ function EUI._applyTintKnownItems()
         ensureMerchantHooks()
         hookGuildBank()
         hookAuctionHouse()
-        if EUI.SetKnownItemsActive then
-            EUI.SetKnownItemsActive(true)
-        else
-            repaintAllVisible()
-        end
+        EUI._SetKnownItemsActive(true)
     else
         if eventsFrame then
             for i = 1, #WINDOW_EVENTS do
@@ -490,7 +479,7 @@ function EUI._applyTintKnownItems()
         if pendingVendorIDs then wipe(pendingVendorIDs) end
         if pendingGuildIDs then wipe(pendingGuildIDs) end
         if pendingAuctionIDs then wipe(pendingAuctionIDs) end
-        if EUI.SetKnownItemsActive then EUI.SetKnownItemsActive(false) end
+        EUI._SetKnownItemsActive(false)
         restoreVendor()
         restoreGuildBank()
         restoreAuctionHouse()

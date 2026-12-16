@@ -5,7 +5,13 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --     them and take the house rim. Retail has none: its tabs are ours, in the
 --     window's title row (a side column while the window is minimized or the
 --     row has no room), and open the profession through
---     C_TradeSkillUI.OpenTradeSkill, out of combat.
+--     C_TradeSkillUI.OpenTradeSkill, out of combat. WoW Forever's Title Row
+--     Tabs (EllesmereUIDB.professionTitleTabs, opt-in) draws ours there too;
+--     Blizzard's profession tabs stay at the side out of sight, and its
+--     overview tab sits invisible under our title-row tab for it (only its
+--     own click opens that page).
+--   * EllesmereUI.ProfessionTabs: other addons' tabs among ours (public API,
+--     PLUGINS_API.md, API version 11).
 --   * Recipe rows: icon, name in the crafted item's quality color, a
 --     difficulty dot and the chance of a skill point. Category headers in the
 --     house look.
@@ -23,6 +29,67 @@ local ADDON_NAME, ns = ...
 local EllesmereUI = _G.EllesmereUI
 if not EllesmereUI then return end
 
+-------------------------------------------------------------------------------
+--  Public API (PLUGINS_API.md, API version 11): another addon's tab among the
+--  profession tabs. Defined while Blizzard Skins+ loads, whatever the
+--  settings, so an addon may register at any time; its tab shows only while
+--  IsHosting() (the tabs are ours: retail, and WoW Forever's Title Row Tabs).
+--  Plain tables until a tab is drawn; every call into the addon is guarded.
+-------------------------------------------------------------------------------
+local addonSpecs, addonOrder, layoutCallbacks = {}, {}, {}
+local apiLayout          -- set at install: one layout on the next frame
+local hosting = false    -- the profession tabs are drawn by us
+local inTitleRow = false -- and stand in the title row (not the side column)
+
+local function Report(ok, err)
+    if not ok and geterrorhandler then geterrorhandler()(err) end
+    return ok
+end
+-- One answer from another addon's function; nil when it raised.
+local function CallSpec(fn)
+    local ok, v = pcall(fn)
+    if not ok then Report(ok, v) return nil end
+    return v
+end
+
+local PT = {}
+EllesmereUI.ProfessionTabs = PT
+-- key: a unique string. spec: text (a string, or a function returning one),
+-- onClick(key, mouseButton), and optionally isSelected() and isShown().
+function PT.RegisterTab(key, spec)
+    if type(key) ~= "string" or key == "" or addonSpecs[key] or type(spec) ~= "table" then return false end
+    local text = spec.text
+    if (type(text) ~= "string" and type(text) ~= "function") or type(spec.onClick) ~= "function" then return false end
+    if spec.isSelected ~= nil and type(spec.isSelected) ~= "function" then return false end
+    if spec.isShown ~= nil and type(spec.isShown) ~= "function" then return false end
+    addonSpecs[key] = { text = text, onClick = spec.onClick, isSelected = spec.isSelected, isShown = spec.isShown }
+    addonOrder[#addonOrder + 1] = key
+    if apiLayout then apiLayout() end
+    return true
+end
+function PT.UnregisterTab(key)
+    if not addonSpecs[key] then return false end
+    addonSpecs[key] = nil
+    for i = #addonOrder, 1, -1 do
+        if addonOrder[i] == key then table.remove(addonOrder, i) end
+    end
+    if apiLayout then apiLayout() end
+    return true
+end
+function PT.IsHosting() return hosting end
+function PT.IsInTitleRow() return hosting and inTitleRow end
+-- A registered tab's text, selection or shown state changed.
+function PT.Refresh() if apiLayout then apiLayout() end end
+-- fn(hosting, inTitleRow) after every layout of the tabs.
+function PT.RegisterLayoutCallback(fn)
+    if type(fn) ~= "function" then return false end
+    for i = 1, #layoutCallbacks do
+        if layoutCallbacks[i] == fn then return false end
+    end
+    layoutCallbacks[#layoutCallbacks + 1] = fn
+    return true
+end
+
 -- Read at file scope (the toggle reloads): nothing is created or registered
 -- while the option is off, the card is at Blizz Default, window skins are
 -- disabled, or under the Gamepad interface style.
@@ -33,6 +100,8 @@ do
     -- Window Skins off altogether: the window stays stock, and so does this.
     if EllesmereUI.BlizzWindowSkinsKilled() then return end
 end
+-- WoW Forever's Title Row Tabs (the toggle reloads).
+local TITLE_TABS = EllesmereUI.IS_FOREVER == true and EllesmereUIDB.professionTitleTabs == true
 
 local WSkin = ns.WSkin
 local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, math.abs
@@ -227,9 +296,12 @@ end
 --  Blizzard puts them (other addons anchor to them and add their own after
 --  them) and only take the house rim. Retail has none: its tabs are ours, in
 --  the title row, or in a side column while the window is minimized or the
---  row has no room for them.
+--  row has no room for them. WoW Forever's Title Row Tabs draws ours as well.
 -------------------------------------------------------------------------------
 local ownTabs, shownTabs = {}, {}
+local addonTabs = {}   -- key -> our tab for another addon's registration (kept once built)
+local bookTab          -- Title Row Tabs: our tab over Blizzard's overview tab
+local parked = {}      -- Title Row Tabs: Blizzard's own tabs, out of sight
 local mine = {}        -- our own frames among the window's children
 local profs = {}       -- GetProfessions' five slots, reused
 local sideWidth = 0    -- the side column's width, 0 without one
@@ -244,12 +316,33 @@ local function IsMinimized()
         and ProfessionsUtil.IsCraftingMinimized() and true or false
 end
 
+-- WoW Forever: Blizzard's side tabs take the house rim where Blizzard puts
+-- them. Under Title Row Tabs its profession tabs stay there too, at alpha 0
+-- with their mouse off (each tab alone, nothing under it is touched): other
+-- addons find them where they expect them, and ours stand in the title row.
+-- Its overview tab goes to alpha 0 too but keeps its mouse: it sits under our
+-- title-row tab for it (SeatBook).
 local function RestyleForever(f)
-    if not WSkin.SideTab then return end
+    local side = WSkin.SideTab
     local book = f.ProfessionsOverviewTab
-    if book and not book:IsForbidden() then WSkin.SideTab(book) end
+    if book and not book:IsForbidden() then
+        if TITLE_TABS then
+            parked[book] = true
+            if book:GetAlpha() ~= 0 then book:SetAlpha(0) end
+        elseif side then
+            side(book)
+        end
+    end
     for _, tab in ipairs(f.rightProfessionTabs) do
-        if tab and not tab:IsForbidden() then WSkin.SideTab(tab) end
+        if tab and not tab:IsForbidden() then
+            if TITLE_TABS then
+                parked[tab] = true
+                if tab:GetAlpha() ~= 0 then tab:SetAlpha(0) end
+                if tab:IsMouseEnabled() then tab:EnableMouse(false) end
+            elseif side then
+                side(tab)
+            end
+        end
     end
 end
 
@@ -294,7 +387,7 @@ local function RightEdge(f)
     if not (left and right and top and bottom and es and es > 0) then return 0 end
     local mid, far = (left + right) / 2, right
     local function Reach(k, depth)
-        if mine[k] or k:IsForbidden() or not k:IsShown() then return end
+        if mine[k] or parked[k] or k:IsForbidden() or not k:IsShown() then return end
         local l, r, b, t = Rect(k, es)
         if not l or l < mid or b >= top or t <= bottom then return end
         if r > far then far = r end
@@ -357,46 +450,154 @@ local function OpenProfession(tab)
     local id = GetFD(tab).skillLine
     if not id or InCombatLockdown() then return end
     local cur = C_TradeSkillUI.GetBaseProfessionInfo()
-    if cur and cur.professionID == id then return end
+    if cur and cur.professionID == id then
+        -- WoW Forever: the open profession behind the overview page is opened
+        -- again, which brings its recipes back (Blizzard's TRADE_SKILL_SHOW).
+        local f = _G.ProfessionsFrame
+        local onBook = f and f.BookPage
+        if not (onBook and onBook:IsShown()) then return end
+    end
     C_TradeSkillUI.OpenTradeSkill(id)
 end
 
--- Retail: one tab per profession with a crafting window. Archaeology (the
--- third slot) opens its own window, so it gets none.
-local function LayoutRetail(f, reserve)
-    local inLocal = Professions.InLocalCraftingMode()
-    local cur = C_TradeSkillUI.GetBaseProfessionInfo()
-    local curID = cur and cur.professionID
-    local n = 0
-    -- GetProfessions leaves nil holes (no archaeology, no second profession).
-    profs[1], profs[2], profs[3], profs[4], profs[5] = GetProfessions()
-    for i = 1, 5 do
-        local name, offset, skillLine
-        if inLocal and profs[i] and i ~= 3 then
-            local _
-            name, _, _, _, _, offset, skillLine = GetProfessionInfo(profs[i])
-        end
-        local item = offset and C_SpellBook.GetSpellBookItemInfo(offset + 1, Enum.SpellBookSpellBank.Player)
-        local spellID = item and item.spellID
-        if skillLine and spellID and C_TradeSkillUI.CanTradeSkillShowCraftingUI(spellID) then
+-- Another addon's tab: its click is the addon's.
+local function AddonTabClick(tab, button)
+    local key = GetFD(tab).key
+    local spec = key and addonSpecs[key]
+    if spec then Report(pcall(spec.onClick, key, button)) end
+    if apiLayout then apiLayout() end
+end
+
+local function ProfessionTab(f, n)
+    local tab = ownTabs[n]
+    if not tab then
+        tab = CreateFrame("Button", nil, f)
+        tab:RegisterForClicks("LeftButtonUp")
+        tab:SetScript("OnClick", OpenProfession)
+        ownTabs[n] = tab
+        mine[tab] = true
+    end
+    return tab
+end
+
+-- Our tab for Blizzard's overview tab. Its mouse is off: the click goes to
+-- Blizzard's own tab under it.
+local function BookTab(f)
+    if not bookTab then
+        bookTab = CreateFrame("Button", nil, f)
+        mine[bookTab] = true
+    end
+    return bookTab
+end
+
+-- Title Row Tabs: Blizzard's overview tab, invisible, takes our tab's rect, so
+-- a click on it stays Blizzard's own (from our code the overview page would
+-- run tainted, and its spell buttons are secure). Its first profession tab
+-- takes the overview tab's old spot: Blizzard's hidden column, and what other
+-- addons hang after it, stay at the side.
+local function SeatBook(f, over)
+    local book = f.ProfessionsOverviewTab
+    if not (over and book) or book:IsForbidden() then return end
+    book:ClearAllPoints()
+    book:SetAllPoints(over)
+    local first = f.rightProfessionTabs[1]
+    if first and not first:IsForbidden() then
+        first:ClearAllPoints()
+        first:SetPoint("TOPLEFT", f, "TOPRIGHT", 0, -60)
+    end
+end
+
+local function AddonTab(f, key)
+    local tab = addonTabs[key]
+    if not tab then
+        tab = CreateFrame("Button", nil, f)
+        tab:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        tab:SetScript("OnClick", AddonTabClick)
+        GetFD(tab).key = key
+        addonTabs[key] = tab
+        mine[tab] = true
+    end
+    return tab
+end
+
+-- Our tabs: one per profession with a crafting window, then each tab another
+-- addon registered. Retail reads the player's professions (Archaeology, the
+-- third slot, opens its own window and gets none); WoW Forever's Title Row
+-- Tabs follows Blizzard's own profession tabs, one for each it shows.
+local function LayoutTabs(f, reserve, forever)
+    local n, pn = 0, 0   -- all our tabs; the profession tabs among them
+    local over
+    if forever then
+        local eff = Professions.GetEffectiveSkillLineID and Professions.GetEffectiveSkillLineID()
+        local onBook = f.BookPage and f.BookPage:IsShown()
+        -- The overview first, as in Blizzard's column.
+        local book = f.ProfessionsOverviewTab
+        local bookText = book and book.tooltipText
+        if type(bookText) ~= "string" then bookText = _G.TRADE_SKILLS end
+        if book and not book:IsForbidden() and type(bookText) == "string" then
             n = n + 1
-            local tab = ownTabs[n]
-            if not tab then
-                tab = CreateFrame("Button", nil, f)
-                tab:RegisterForClicks("LeftButtonUp")
-                tab:SetScript("OnClick", OpenProfession)
-                ownTabs[n] = tab
-                mine[tab] = true
+            over = BookTab(f)
+            DressTab(over, bookText)
+            over:EnableMouse(false)
+            over:Show()
+            WSkin.SetTabSelection(over, onBook and true or false)
+            shownTabs[n] = over
+        end
+        for _, btab in ipairs(f.rightProfessionTabs) do
+            local line, name = btab.skillLine, btab.tooltipText
+            if btab:IsShown() and type(line) == "number" and not IsSecret(line) and type(name) == "string" then
+                n, pn = n + 1, pn + 1
+                local tab = ProfessionTab(f, pn)
+                GetFD(tab).skillLine = line
+                DressTab(tab, name)
+                tab:Show()
+                WSkin.SetTabSelection(tab, line == eff and not onBook)
+                shownTabs[n] = tab
             end
-            GetFD(tab).skillLine = skillLine
-            DressTab(tab, name)
+        end
+    else
+        local inLocal = Professions.InLocalCraftingMode()
+        local cur = C_TradeSkillUI.GetBaseProfessionInfo()
+        local curID = cur and cur.professionID
+        -- GetProfessions leaves nil holes (no archaeology, no second profession).
+        profs[1], profs[2], profs[3], profs[4], profs[5] = GetProfessions()
+        for i = 1, 5 do
+            local name, offset, skillLine
+            if inLocal and profs[i] and i ~= 3 then
+                local _
+                name, _, _, _, _, offset, skillLine = GetProfessionInfo(profs[i])
+            end
+            local item = offset and C_SpellBook.GetSpellBookItemInfo(offset + 1, Enum.SpellBookSpellBank.Player)
+            local spellID = item and item.spellID
+            if skillLine and spellID and C_TradeSkillUI.CanTradeSkillShowCraftingUI(spellID) then
+                n, pn = n + 1, pn + 1
+                local tab = ProfessionTab(f, pn)
+                GetFD(tab).skillLine = skillLine
+                DressTab(tab, name)
+                tab:Show()
+                WSkin.SetTabSelection(tab, skillLine == curID)
+                shownTabs[n] = tab
+            end
+        end
+    end
+    for i = pn + 1, #ownTabs do ownTabs[i]:Hide() end
+    -- Other addons' tabs (the public API), after the professions.
+    for _, tab in pairs(addonTabs) do tab:Hide() end
+    for i = 1, #addonOrder do
+        local key = addonOrder[i]
+        local spec = addonSpecs[key]
+        local text = spec.text
+        if type(text) == "function" then text = CallSpec(text) end
+        if type(text) == "string" and text ~= "" and (not spec.isShown or CallSpec(spec.isShown)) then
+            n = n + 1
+            local tab = AddonTab(f, key)
+            DressTab(tab, text)
             tab:Show()
-            WSkin.SetTabSelection(tab, skillLine == curID)
+            WSkin.SetTabSelection(tab, spec.isSelected ~= nil and CallSpec(spec.isSelected) == true)
             shownTabs[n] = tab
         end
     end
     for i = n + 1, #shownTabs do shownTabs[i] = nil end
-    for i = n + 1, #ownTabs do ownTabs[i]:Hide() end
 
     -- The title row where the tabs fit it (closer together before giving it
     -- up: long profession names), the side column otherwise.
@@ -444,6 +645,9 @@ local function LayoutRetail(f, reserve)
     local title = TitleText(f)
     if title then title:SetAlpha((n > 0 and not side) and 0 or 1) end
     sideWidth = (side and n > 0) and (widest + 2) or 0
+    if over then SeatBook(f, over) end
+    inTitleRow = n > 0 and not side
+    for i = 1, #layoutCallbacks do Report(pcall(layoutCallbacks[i], hosting, inTitleRow)) end
 end
 
 -------------------------------------------------------------------------------
@@ -1779,15 +1983,19 @@ local function Setup()
     -- One pass a frame, however many of Blizzard's refreshes ask for it, and
     -- none while the window is closed (Blizzard refreshes its tabs on every
     -- skill line change).
+    -- The tabs are ours on retail, and on WoW Forever under Title Row Tabs.
+    hosting = (not forever) or TITLE_TABS
     local layoutSoon = WSkin.Debounce(function()
         if not f:IsShown() then return end
-        if forever then RestyleForever(f) else LayoutRetail(f, chipsWidth) end
+        if forever then RestyleForever(f) end
+        if hosting then LayoutTabs(f, chipsWidth, forever) end
         PlaceChips(f)
         LayoutSide(f)
     end)
     local function relayout()
         if f:IsShown() then layoutSoon() end
     end
+    if hosting then apiLayout = relayout end
     -- Some addons clear the window's OnHide script, and this hook with it: the
     -- close event lets go of the list events as well.
     dropSoon = WSkin.Debounce(function()
@@ -1818,6 +2026,8 @@ local function Setup()
     end
     -- Blizzard refills names and icons on every refresh (opening, learning).
     if f.RefreshRightTabs then hooksecurefunc(f, "RefreshRightTabs", relayout) end
+    -- Title Row Tabs: the overview page and back move the selection.
+    if forever and TITLE_TABS and f.RightTabSelected then hooksecurefunc(f, "RightTabSelected", relayout) end
     local function resized()
         relayout()
         fitSoon()
