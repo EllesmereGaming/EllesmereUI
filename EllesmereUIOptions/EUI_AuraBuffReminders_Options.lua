@@ -2356,6 +2356,57 @@ initFrame:SetScript("OnEvent", function(self)
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
         -----------------------------------------------------------------------
+        --  RAID BUFF OVERVIEW section (retail)
+        -----------------------------------------------------------------------
+        if not FOREVER then
+            local function ODB() local p = DB(); return p and p.raidOverview end
+            local function OverviewOff() local o = ODB(); return not (o and o.enabled) end
+            local OVERVIEW_TIP = "Enable Raid Buff Overview"
+            _, h = W:SectionHeader(parent, "RAID BUFF OVERVIEW", y);  y = y - h
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Enable Raid Buff Overview",
+                  tooltip="Shows each raid buff with how many group members have it. Updates out of combat. Move it in Unlock Mode.",
+                  getValue=function() local o = ODB(); return o and o.enabled == true end,
+                  setValue=function(v)
+                      local o = ODB(); if not o then return end
+                      o.enabled = v
+                      RefreshAll()
+                      EllesmereUI:RefreshPage()
+                  end },
+                { type="dropdown", text="Show In",
+                  values={ raid="Raid Only", group="Party and Raid", always="Always" },
+                  order={ "raid", "group", "always" },
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.showIn or "group" end,
+                  setValue=function(v) local o = ODB(); if o then o.showIn = v; RefreshAll() end end }
+            );  y = y - h
+            _, h = W:DualRow(parent, y,
+                { type="slider", text="Icon Size", min=16, max=64, step=1,
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.iconSize or 32 end,
+                  setValue=function(v) local o = ODB(); if o then o.iconSize = v; RefreshAll() end end },
+                { type="toggle", text="Hide in Combat",
+                  tooltip="Off keeps the last counts on screen, dimmed.",
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.hideInCombat == true end,
+                  setValue=function(v) local o = ODB(); if o then o.hideInCombat = v; RefreshAll() end end }
+            );  y = y - h
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Hide Complete Buffs",
+                  tooltip="Hides a buff once everyone has it.",
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.hideComplete == true end,
+                  setValue=function(v) local o = ODB(); if o then o.hideComplete = v; RefreshAll() end end },
+                { type="toggle", text="Show Unavailable Buffs",
+                  tooltip="Also shows buffs no one in the group can cast, dimmed.",
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.showUnavailable == true end,
+                  setValue=function(v) local o = ODB(); if o then o.showUnavailable = v; RefreshAll() end end }
+            );  y = y - h
+            _, h = W:Spacer(parent, y, 20);  y = y - h
+        end
+
+        -----------------------------------------------------------------------
         --  WoW Forever sections: on that client the rest of the page.
         --  SELF BUFFS: Mage Armors or Class Buffs | Weapon Imbues, Gathering
         --  Tracking | Find Treasure, then the custom spells and spell groups.

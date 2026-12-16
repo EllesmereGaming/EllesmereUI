@@ -1,0 +1,558 @@
+if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
+if not EllesmereUI or EllesmereUI.IS_FOREVER then return end
+-------------------------------------------------------------------------------
+--  EllesmereUIABR_RaidBuffOverview.lua
+--  Raid Buff Overview (retail; RAID BUFF OVERVIEW, off by default): one icon
+--  per raid buff with how many group members carry it ("18/20"), and the
+--  members missing it on hover.
+--
+--  Counts are read out of combat only; in combat the row keeps its last counts
+--  dimmed (or hides). A buff that reads secret under the aura restriction is
+--  hidden until the restriction lifts. Offline, dead and out-of-range members
+--  are left out of the totals. The icons take the DISPLAY section's look.
+--  The buff the player can cast is cast by a click on its icon: a secure
+--  button of its own over the icon, placed out of combat and hidden in combat.
+--  Nothing listens while the option is off.
+-------------------------------------------------------------------------------
+local _, ns = ...
+local I = ns._abrInternals
+if not I or I.broken then return end
+
+local EABR, RAID_BUFFS, isSecret = I.EABR, I.RAID_BUFFS, I.isSecret
+local _unitInRange = I._unitInRange
+local floor, max = math.floor, math.max
+
+local GAP = 4
+local TIP_NAMES = 12
+local FROZEN_ALPHA = 0.45
+
+local ev = CreateFrame("Frame")
+local frame
+local icons = {}
+local stats = {}        -- [buffIndex] = { have, total, caster, missing = { unit, ... } }
+local unread = {}       -- [buffIndex] = true while the buff reads secret
+local state = {}        -- [unit] = { [buffIndex] = true / false }, nil = not counted
+local class = {}        -- [unit] = class token of a connected member
+local dirty = {}
+local units, slot = nil, {}
+local started, enabled, active, watching = false, false, false, false
+local flushPending, rosterDirty, frozen, combat = false, false, false, false
+local blocked, liftHooked = false, false
+local castBtn, castPending = nil, false
+local playerClass = select(2, UnitClass("player"))
+local applied = {}
+
+local function P()
+    local db = _G._EABR_AceDB
+    return db and db.profile and db.profile.raidOverview
+end
+
+local function D()
+    local db = _G._EABR_AceDB
+    return db and db.profile and db.profile.display
+end
+
+local function Tokens()
+    if units then return units end
+    units = { party = { "player" }, raid = {} }
+    for i = 1, 4 do units.party[i + 1] = "party" .. i end
+    for i = 1, 40 do units.raid[i] = "raid" .. i end
+    return units
+end
+
+local function ReadSecrecy()
+    blocked = false
+    local restricted = EllesmereUI.AuraKit.AurasRestricted()
+    for k = 1, #RAID_BUFFS do
+        local hidden = false
+        if restricted then
+            local ids = RAID_BUFFS[k].buffIDs
+            for i = 1, #ids do
+                if not EABR.IsRuntimeNonSecret(ids[i]) then hidden = true; break end
+            end
+        end
+        unread[k] = hidden or nil
+        if hidden then blocked = true end
+    end
+end
+
+local function HasAny(unit, ids)
+    for i = 1, #ids do
+        local ok, aura = pcall(C_UnitAuras.GetUnitAuraBySpellID, unit, ids[i])
+        if ok and aura ~= nil then return true end
+    end
+    return false
+end
+
+local function Counted(unit)
+    return not UnitIsDeadOrGhost(unit) and _unitInRange(unit)
+end
+
+local function ReadUnit(unit)
+    local st = state[unit]
+    if not (UnitExists(unit) and UnitIsConnected(unit)) then
+        class[unit] = nil
+        if st then wipe(st) end
+        return
+    end
+    local _, token = UnitClass(unit)
+    class[unit] = (token ~= nil and not isSecret(token)) and token or nil
+    if not st then st = {}; state[unit] = st end
+    wipe(st)
+    if not Counted(unit) then return end
+    for k = 1, #RAID_BUFFS do
+        local buff = RAID_BUFFS[k]
+        if not unread[k] and EABR.UnitBenefits(unit, buff.benefit) then
+            st[k] = HasAny(unit, buff.buffIDs)
+        end
+    end
+end
+
+local function CollectUnits()
+    wipe(slot)
+    local t = Tokens()
+    local list, n
+    if IsInRaid() then
+        list, n = t.raid, GetNumGroupMembers()
+    elseif IsInGroup() then
+        list, n = t.party, GetNumSubgroupMembers() + 1
+    else
+        list, n = t.party, 1
+    end
+    for i = 1, n do slot[list[i]] = true end
+    for unit in pairs(state) do
+        if not slot[unit] then wipe(state[unit]); class[unit] = nil end
+    end
+end
+
+local function Tally()
+    for k = 1, #RAID_BUFFS do
+        local s = stats[k]
+        if not s then s = { missing = {} }; stats[k] = s end
+        s.have, s.total, s.caster = 0, 0, false
+        wipe(s.missing)
+        local want = RAID_BUFFS[k].class
+        for unit in pairs(slot) do
+            if class[unit] == want then s.caster = true end
+            local v = state[unit] and state[unit][k]
+            if v ~= nil then
+                s.total = s.total + 1
+                if v then s.have = s.have + 1 else s.missing[#s.missing + 1] = unit end
+            end
+        end
+    end
+end
+
+local function ApplyPosition()
+    if not frame then return end
+    local p = P()
+    local pos = p and p.pos
+    local cx, cy = (pos and pos.centerX) or 0, (pos and pos.centerY) or 260
+    local PP = EllesmereUI.PP
+    if PP and PP.SnapCenterForDim then
+        cx = PP.SnapCenterForDim(cx, frame:GetWidth())
+        cy = PP.SnapCenterForDim(cy, frame:GetHeight())
+    end
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", UIParent, "CENTER", cx, cy)
+end
+
+local function ShowTip(self)
+    local s = stats[self.index]
+    if not s then return end
+    local buff = RAID_BUFFS[self.index]
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM", 0, -4)
+    GameTooltip:AddLine(_G._EABR_SpellName(buff.castSpell, buff.name), 1, 1, 1)
+    if not s.caster then
+        GameTooltip:AddLine(EllesmereUI.L("No one in the group can cast this."), 0.6, 0.6, 0.6)
+    elseif #s.missing == 0 then
+        GameTooltip:AddLine(EllesmereUI.L("Everyone has it."), 0.3, 1, 0.4)
+    else
+        GameTooltip:AddLine(EllesmereUI.L("Missing:"), 1, 0.82, 0.2)
+        local shown = 0
+        for i = 1, #s.missing do
+            if shown == TIP_NAMES then break end
+            local unit = s.missing[i]
+            local name = UnitName(unit)
+            if name ~= nil and not isSecret(name) then
+                local c = class[unit] and EllesmereUI.GetClassColor(class[unit])
+                GameTooltip:AddLine(name, c and c.r or 1, c and c.g or 1, c and c.b or 1)
+                shown = shown + 1
+            end
+        end
+        if #s.missing > shown then
+            GameTooltip:AddLine(EllesmereUI.Lf("+%d more", #s.missing - shown), 0.6, 0.6, 0.6)
+        end
+    end
+    if frozen then
+        GameTooltip:AddLine(EllesmereUI.L("Paused in combat."), 0.6, 0.6, 0.6)
+    end
+    if self == castBtn then
+        GameTooltip:AddLine(EllesmereUI.L("Click to cast."), 0.6, 0.6, 0.6)
+    end
+    GameTooltip:Show()
+end
+
+local function HideTip()
+    GameTooltip:Hide()
+end
+
+local function CastIndex()
+    for k = 1, #RAID_BUFFS do
+        local buff = RAID_BUFFS[k]
+        if buff.class == playerClass and I.Known(buff.castSpell) then return k end
+    end
+end
+
+local function BuildCast()
+    local holder = CreateFrame("Frame", nil, UIParent)
+    RegisterStateDriver(holder, "visibility", "[combat] hide; show")
+    castBtn = CreateFrame("Button", "EllesmereUIRaidBuffOverviewCast", holder, "SecureActionButtonTemplate")
+    castBtn:SetFrameStrata("MEDIUM")
+    castBtn:SetFrameLevel(20)
+    castBtn:RegisterForClicks("LeftButtonDown", "LeftButtonUp")
+    castBtn:SetAttribute("type1", "spell")
+    castBtn:SetAttribute("unit1", "player")
+    local hl = castBtn:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.12)
+    castBtn:SetScript("OnEnter", function(self)
+        local d = D()
+        if not d or d.showTooltips ~= false then ShowTip(self) end
+    end)
+    castBtn:SetScript("OnLeave", HideTip)
+end
+
+local function PlaceCast()
+    if InCombatLockdown() then
+        castPending = true
+        ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
+    castPending = false
+    local k = active and frame and frame:IsShown() and CastIndex()
+    local b = k and icons[k]
+    local x, y
+    if b and b:IsShown() then x, y = b.icon:GetCenter() end
+    if not x then
+        if castBtn then castBtn:Hide() end
+        return
+    end
+    if not castBtn then BuildCast() end
+    local s = b.icon:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    castBtn.index = k
+    castBtn:SetAttribute("spell1", RAID_BUFFS[k].castSpell)
+    castBtn:SetSize(b.icon:GetWidth() * s, b.icon:GetHeight() * s)
+    castBtn:ClearAllPoints()
+    castBtn:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x * s, y * s)
+    castBtn:Show()
+end
+
+local function MakeIcon(k)
+    local b = CreateFrame("Frame", nil, frame)
+    b.index = k
+    local f = CreateFrame("Frame", nil, b)
+    f:SetPoint("TOP", b, "TOP", 0, 0)
+    f._icon = f:CreateTexture(nil, "ARTWORK")
+    f._icon:SetAllPoints()
+    f._icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    f._icon:SetTexture(I.Tex(RAID_BUFFS[k].castSpell))
+    b.icon = f
+    b.count = b:CreateFontString(nil, "OVERLAY")
+    b.count:SetPoint("TOP", f, "BOTTOM", 0, -2)
+    b:SetScript("OnEnter", ShowTip)
+    b:SetScript("OnLeave", HideTip)
+    icons[k] = b
+    return b
+end
+
+local function Build()
+    if frame then return end
+    frame = CreateFrame("Frame", "EllesmereUIRaidBuffOverview", UIParent)
+    frame:SetFrameStrata("MEDIUM")
+    frame:Hide()
+    for k = 1, #RAID_BUFFS do MakeIcon(k) end
+    EABR._overviewIcons = icons
+end
+
+local function Metrics(p)
+    local d = D()
+    local w = (p and p.iconSize) or 32
+    local h = w
+    if d and d.iconShape and d.iconShape ~= "none" then w, h = ns.IconDimensions(w, d) end
+    local fontSize = max(9, floor(w * 0.36 + 0.5))
+    return w, h, fontSize, w + 10, h + 2 + fontSize
+end
+
+local function Style()
+    local d = D()
+    local w, h, fontSize, cellW, cellH = Metrics(P())
+    local tips = not d or d.showTooltips ~= false
+    for k = 1, #icons do
+        local b = icons[k]
+        b:SetSize(cellW, cellH)
+        b:EnableMouse(tips)
+        b.icon:SetSize(w, h)
+        EABR.ApplyIconBorder(b.icon, false)
+        I.SetABRFont(b.count, I.ResolveFontPath(d and d.countFont), fontSize)
+    end
+end
+
+local function Render()
+    local p = P()
+    local _, _, _, cellW, cellH = Metrics(p)
+    local n = 0
+    for k = 1, #icons do
+        local b, s = icons[k], stats[k]
+        local show = s and s.total > 0 and not unread[k] and (s.caster or p.showUnavailable)
+        if show and p.hideComplete and s.caster and s.have >= s.total then show = false end
+        if show then
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", frame, "TOPLEFT", n * (cellW + GAP), 0)
+            n = n + 1
+            b.count:SetText(s.have .. "/" .. s.total)
+            if not s.caster then
+                b.icon._icon:SetDesaturated(true)
+                b:SetAlpha(0.5)
+                b.count:SetTextColor(0.6, 0.6, 0.6)
+            else
+                b.icon._icon:SetDesaturated(false)
+                b:SetAlpha(1)
+                if s.have >= s.total then
+                    b.count:SetTextColor(0.3, 1, 0.4)
+                elseif s.have == 0 then
+                    b.count:SetTextColor(1, 0.3, 0.3)
+                else
+                    b.count:SetTextColor(1, 0.82, 0.2)
+                end
+            end
+            b:Show()
+        else
+            b:Hide()
+        end
+    end
+    frame:SetSize(max(1, n) * (cellW + GAP) - GAP, cellH)
+    ApplyPosition()
+    frame:SetAlpha(frozen and FROZEN_ALPHA or 1)
+    frame:SetShown(n > 0 and not (frozen and p.hideInCombat))
+    PlaceCast()
+end
+
+local function Flush()
+    flushPending = false
+    if not active then
+        wipe(dirty)
+        rosterDirty = false
+        return
+    end
+    local wasFrozen = frozen
+    frozen = combat
+    if frozen then
+        if not wasFrozen then Render() end
+        return
+    end
+    local wasBlocked = blocked
+    ReadSecrecy()
+    if rosterDirty or wasFrozen or blocked ~= wasBlocked then
+        rosterDirty = false
+        wipe(dirty)
+        CollectUnits()
+        for unit in pairs(slot) do ReadUnit(unit) end
+    else
+        for unit in pairs(dirty) do
+            if slot[unit] then ReadUnit(unit) end
+        end
+        wipe(dirty)
+    end
+    Tally()
+    Render()
+end
+
+local function Schedule()
+    if not flushPending then
+        flushPending = true
+        C_Timer.After(0.2, Flush)
+    end
+end
+
+local function OnLift()
+    if active and blocked then Schedule() end
+end
+
+local function Watch(on)
+    if on == watching then return end
+    watching = on
+    if on then
+        ev:RegisterEvent("UNIT_AURA")
+        ev:RegisterEvent("UNIT_CONNECTION")
+        ev:RegisterEvent("UNIT_IN_RANGE_UPDATE")
+        ev:RegisterEvent("UNIT_PHASE")
+    else
+        ev:UnregisterEvent("UNIT_AURA")
+        ev:UnregisterEvent("UNIT_CONNECTION")
+        ev:UnregisterEvent("UNIT_IN_RANGE_UPDATE")
+        ev:UnregisterEvent("UNIT_PHASE")
+    end
+end
+
+local function WantActive(p)
+    local showIn = p.showIn or "group"
+    if showIn == "always" then return true end
+    if showIn == "raid" then return IsInRaid() end
+    return IsInGroup()
+end
+
+local function SetActive(on)
+    if on == active then return end
+    active = on
+    if on then
+        Build()
+        Style()
+        if not liftHooked then
+            liftHooked = true
+            EllesmereUI.AuraKit.OnRestrictionLift(OnLift)
+        end
+        ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+        ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+        ev:RegisterEvent("READY_CHECK")
+        ev:RegisterEvent("CHALLENGE_MODE_START")
+        combat = InCombatLockdown()
+        Watch(not combat)
+        frozen = true
+        rosterDirty = true
+        Flush()
+    else
+        ev:UnregisterEvent("PLAYER_REGEN_DISABLED")
+        ev:UnregisterEvent("PLAYER_REGEN_ENABLED")
+        ev:UnregisterEvent("READY_CHECK")
+        ev:UnregisterEvent("CHALLENGE_MODE_START")
+        Watch(false)
+        if frame then frame:Hide() end
+        PlaceCast()
+    end
+end
+
+local function Sync()
+    local p = P()
+    local on = p and p.enabled == true or false
+    if on ~= enabled then
+        enabled = on
+        if on then
+            ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+        else
+            ev:UnregisterEvent("GROUP_ROSTER_UPDATE")
+            SetActive(false)
+            return
+        end
+    end
+    if not on then return end
+    local d = D()
+    local shape, crop = d and d.iconShape, d and d.iconCropPercent
+    local font, tips = d and d.countFont, d and d.showTooltips
+    local restyle = applied.iconSize ~= p.iconSize or applied.shape ~= shape or applied.crop ~= crop
+        or applied.font ~= font or applied.tips ~= tips
+    local repaint = restyle or applied.showIn ~= p.showIn or applied.hideComplete ~= p.hideComplete
+        or applied.showUnavailable ~= p.showUnavailable or applied.hideInCombat ~= p.hideInCombat
+    applied.iconSize, applied.showIn, applied.hideComplete = p.iconSize, p.showIn, p.hideComplete
+    applied.showUnavailable, applied.hideInCombat = p.showUnavailable, p.hideInCombat
+    applied.shape, applied.crop, applied.font, applied.tips = shape, crop, font, tips
+    local want = WantActive(p)
+    if want ~= active then
+        SetActive(want)
+    elseif active and repaint then
+        if restyle then Style() end
+        Render()
+    end
+end
+
+local function RegisterUnlock()
+    if not EllesmereUI.RegisterUnlockElements or not EllesmereUI.MakeUnlockElement then return end
+    EllesmereUI:RegisterUnlockElements({
+        EllesmereUI.MakeUnlockElement({
+            key = "EABR_RaidBuffOverview",
+            label = "Raid Buff Overview",
+            group = "AuraBuff Reminders",
+            order = 601,
+            noAnchorTarget = true,
+            noResize = true,
+            isHidden = function()
+                local p = P()
+                return not p or not p.enabled
+            end,
+            getFrame = function()
+                Build()
+                return frame
+            end,
+            getSize = function()
+                local w, h = frame and frame:GetWidth() or 0, frame and frame:GetHeight() or 0
+                if w > 1 and h > 1 then return w, h end
+                local _, _, _, cellW, cellH = Metrics(P())
+                return #RAID_BUFFS * (cellW + GAP) - GAP, cellH
+            end,
+            savePos = function(_, _, _, x, y)
+                local p = P(); if not p then return end
+                p.pos = { centerX = x, centerY = y }
+                if not EllesmereUI._unlockActive then ApplyPosition(); PlaceCast() end
+            end,
+            loadPos = function()
+                local p = P()
+                if p and p.pos then
+                    return { point = "CENTER", relPoint = "CENTER", x = p.pos.centerX, y = p.pos.centerY }
+                end
+            end,
+            clearPos = function()
+                local p = P(); if p then p.pos = nil end
+            end,
+            applyPos = function()
+                ApplyPosition()
+                PlaceCast()
+            end,
+        }),
+    })
+end
+
+ev:SetScript("OnEvent", function(_, event, unit)
+    if event == "UNIT_AURA" or event == "UNIT_IN_RANGE_UPDATE" then
+        if not slot[unit] then return end
+        dirty[unit] = true
+        Schedule()
+    elseif event == "UNIT_CONNECTION" then
+        if not slot[unit] then return end
+        rosterDirty = true
+        Schedule()
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        local p = P()
+        local want = p and WantActive(p) or false
+        if want ~= active then
+            SetActive(want)
+        elseif active then
+            rosterDirty = true
+            Schedule()
+        end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        combat = true
+        Watch(false)
+        Flush()
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        combat = false
+        if castPending then PlaceCast() end
+        if active then
+            Watch(true)
+            Schedule()
+        else
+            ev:UnregisterEvent("PLAYER_REGEN_ENABLED")
+        end
+    elseif event == "UNIT_PHASE" or event == "READY_CHECK" or event == "CHALLENGE_MODE_START" then
+        rosterDirty = true
+        Schedule()
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        if not started then
+            started = true
+            ev:UnregisterEvent("PLAYER_ENTERING_WORLD")
+            if _G._EABR_RequestRefresh then hooksecurefunc("_EABR_RequestRefresh", Sync) end
+            RegisterUnlock()
+            Sync()
+        end
+    end
+end)
+ev:RegisterEvent("PLAYER_ENTERING_WORLD")
