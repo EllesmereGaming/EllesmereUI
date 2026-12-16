@@ -4500,6 +4500,23 @@ do
     end
     EllesmereUI._applyHideTutorials = ApplyHideTutorials
 
+    -- Blizzard's Settings > Interface > Tutorials checkbox is the showTutorials
+    -- CVar. Following it keeps the two in step: ticking it shows tutorials
+    -- (this option off), unticking it hides them (this option on). EUI's own
+    -- writes land here too and return at the equality check. CVarCallbackRegistry
+    -- calls this for showTutorials alone, through securecallfunction.
+    local function OnShowTutorialsChanged(_, value)
+        if not EllesmereUIDB then return end
+        local hide = not (value == "1" or value == 1 or value == true)
+        if (EllesmereUIDB.hideTutorials and true or false) == hide then return end
+        EllesmereUIDB.hideTutorials = hide
+        ApplyHideTutorials()
+        if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
+    end
+    if CVarCallbackRegistry and CVarCallbackRegistry.RegisterCallback then
+        CVarCallbackRegistry:RegisterCallback("showTutorials", OnShowTutorialsChanged, "EllesmereUIQoL_HideTutorials")
+    end
+
     local f = CreateFrame("Frame")
     f:RegisterEvent("PLAYER_LOGIN")
     f:RegisterEvent("ADDON_LOADED")
