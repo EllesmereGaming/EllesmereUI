@@ -1460,7 +1460,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                                         fr._tex:SetColorTexture(c.r, c.g, c.b, 1)
                                         fr._tex:SetTexCoord(0, 1, 0, 1)
                                     end
-                                    local rank = indType == "icon" and not pvHideIcon
+                                    local rank = indType == "icon" and not pvHideIcon and ind.showRank == true
                                         and ns.BM2_IndicatorRank and ns.BM2_IndicatorRank(ind)
                                     if rank then
                                         if not fr._rank then
@@ -2865,9 +2865,10 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 local LBL_GAP = 4   -- label to dropdown
                 local DD_GAP = 11  -- dropdown to next label/button
                 local pairCount = EllesmereUI.IS_FOREVER and 4 or 3
-                popup:SetSize(POPUP_W, POPUP_PAD
+                local fullHeight = POPUP_PAD
                     + pairCount * (LABEL_H + LBL_GAP + ROW_H + DD_GAP)
-                    + ROW_H + POPUP_PAD)
+                    + ROW_H + POPUP_PAD
+                popup:SetSize(POPUP_W, fullHeight)
                 popup:EnableMouse(true)
                 popup:SetClampedToScreen(true)
 
@@ -2908,6 +2909,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     if p._v2Exact then wipe(p._v2Exact) end
                     p._v2Rank = "all"
                     if p._rankDD then p._rankDD._refreshLabel() end
+                    if p._updateRankVisibility then p._updateRankVisibility() end
                 end)
 
                 local py = -POPUP_PAD
@@ -2918,7 +2920,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 popup._v2Filters = {}
                 popup._v2NegFilters = {}
                 popup._v2Extras = {}
-                -- Extras typed through Custom Spell ID: tracked as that aura alone.
+                -- Extras typed through Custom Spell ID.
                 popup._v2Exact = {}
                 popup._v2Rank = "all"
 
@@ -2958,15 +2960,16 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 local exDDY = py
                 py = py - ROW_H - DD_GAP
 
+                local rankLbl, rankDD
                 if EllesmereUI.IS_FOREVER then
-                    local rankLbl = popup:CreateFontString(nil, "OVERLAY")
+                    rankLbl = popup:CreateFontString(nil, "OVERLAY")
                     rankLbl:SetFont(fontPath, 11, "")
                     rankLbl:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
                     rankLbl:SetText(EllesmereUI.L("Extra Spells Rank"))
                     rankLbl:SetTextColor(1, 1, 1, 0.6)
                     py = py - LABEL_H - LBL_GAP
                     local values, order = ns.BM2_ForeverRankChoices()
-                    local rankDD = EllesmereUI.BuildDropdownControl(popup, ddW, popup:GetFrameLevel() + 2,
+                    rankDD = EllesmereUI.BuildDropdownControl(popup, ddW, popup:GetFrameLevel() + 2,
                         values, order, function() return popup._v2Rank end,
                         function(v) popup._v2Rank = v end)
                     rankDD._undoView = true
@@ -3036,13 +3039,11 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     -- Dynamic items: fresh per menu open. Spells already supplied by
                     -- CHECKED filters are excluded from Presets (redundant as extras); picked extras always show under Selected.
                     local function ByLabel(a, b) return a.label < b.label end
-                    -- Custom Spell ID: a typed ID is tracked as that aura alone,
-                    -- one already picked from Presets included, and the closed
-                    -- dropdown names it at once.
                     local idAction = ns.BM2_SpellIdAction(function(id)
                         popup._v2Extras[id] = true
                         popup._v2Exact[id] = true
                         popup._exRefresh(true)
+                        if popup._updateRankVisibility then popup._updateRankVisibility() end
                     end)
                     local function EItems()
                         -- WoW Forever: a rank alternate stands for its family's
@@ -3110,6 +3111,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                                     end
                                 end
                             end
+                            if popup._updateRankVisibility then popup._updateRankVisibility() end
                         end,
                         nil, 10, true, nil, nil, { undo = false })
                     exDD:SetSize(ddW, ROW_H)
@@ -3124,6 +3126,20 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 cBtn:SetSize(ddW, ROW_H)
                 cBtn:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
                 cBtn:SetFrameLevel(popup:GetFrameLevel() + 1)
+                if rankDD then
+                    local rankHeight = LABEL_H + LBL_GAP + ROW_H + DD_GAP
+                    popup._updateRankVisibility = function()
+                        local hasSpells = next(popup._v2Extras) ~= nil
+                        rankLbl:SetShown(hasSpells)
+                        rankDD:SetShown(hasSpells)
+                        if not hasSpells and rankDD._ddMenu then rankDD._ddMenu:Hide() end
+                        popup:SetHeight(fullHeight - (hasSpells and 0 or rankHeight))
+                        cBtn:ClearAllPoints()
+                        cBtn:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD,
+                            py + (hasSpells and 0 or rankHeight))
+                    end
+                    popup._updateRankVisibility()
+                end
                 local cBg = cBtn:CreateTexture(nil, "BACKGROUND")
                 cBg:SetAllPoints()
                 cBg:SetColorTexture(accentColor.r, accentColor.g, accentColor.b, 0.8)

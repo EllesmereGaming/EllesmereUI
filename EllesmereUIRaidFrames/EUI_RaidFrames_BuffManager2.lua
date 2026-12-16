@@ -79,20 +79,13 @@ ns.BM2_OtherClientSpell = OtherClientSpell
 -- Primary -> alternates, built from the curated data at load. Resolution
 -- expands every primary so alternates follow their primary's checkbox state.
 local PRESET_ALTS = {}
-local PRESET_RANK_AURAS = {}
-local PRESET_RANKS = {}
+local PRESET_RANK_AURAS, PRESET_RANKS
 -- Class tag per curated spell (alternates inherit the primary's); drives
 -- class-aware display picks like the sidebar tile icon.
 local SPELL_CLASS = {}
 for _, spells in pairs(DEFAULT_FILTER_SPELLS) do
     for id, info in pairs(spells) do
         if info.alts then PRESET_ALTS[id] = info.alts end
-        if info.rankAuras then PRESET_RANK_AURAS[id] = info.rankAuras end
-        if info.ranks then
-            for rank, ids in ipairs(info.ranks) do
-                for i = 1, #ids do PRESET_RANKS[ids[i]] = rank end
-            end
-        end
         if info.class then
             SPELL_CLASS[id] = info.class
             if info.alts then
@@ -114,7 +107,23 @@ if EllesmereUI.IS_FOREVER == true then
     ns.BM2_ForeverAltPrimary = ap
 end
 
+local function InitRankData()
+    if PRESET_RANKS then return end
+    PRESET_RANKS, PRESET_RANK_AURAS = {}, {}
+    for _, spells in pairs(DEFAULT_FILTER_SPELLS) do
+        for id, info in pairs(spells) do
+            if info.rankAuras then PRESET_RANK_AURAS[id] = info.rankAuras end
+            if info.ranks then
+                for rank, ids in ipairs(info.ranks) do
+                    for i = 1, #ids do PRESET_RANKS[ids[i]] = rank end
+                end
+            end
+        end
+    end
+end
+
 local function SpellRank(id)
+    InitRankData()
     if PRESET_RANKS[id] then return PRESET_RANKS[id] end
     if not (C_Spell and C_Spell.GetSpellSubtext) then return nil end
     local text = C_Spell.GetSpellSubtext(id)
@@ -157,6 +166,12 @@ function ns.BM2_ForeverRankSpell(id, choice)
         end
     end
     return ids[1], include
+end
+
+function ns.BM2_ForeverOrderSpell(ind, id)
+    local choice = ind.foreverExtraRank
+    return (choice and choice ~= "all" and ns.BM2_ForeverRankSpell(id, choice))
+        or ns.BM2_ForeverPrimary(id)
 end
 
 function ns.BM2_ForeverRankChoices(ind)
@@ -207,11 +222,13 @@ function ns.BM2_ForeverRankChoice(ind)
 end
 
 function ns.BM2_RankLabel(id, name)
-    if EllesmereUI.IS_FOREVER and C_Spell and C_Spell.GetSpellSubtext then
+    if not EllesmereUI.IS_FOREVER then return name end
+    if C_Spell and C_Spell.GetSpellSubtext then
         local rank = C_Spell.GetSpellSubtext(id)
         if rank and rank ~= "" then return name .. " (" .. rank .. ")" end
     end
-    local rank = EllesmereUI.IS_FOREVER and PRESET_RANKS[id]
+    InitRankData()
+    local rank = PRESET_RANKS[id]
     if rank then return name .. " (" .. string.format(EllesmereUI.L("Rank %d"), rank) .. ")" end
     return name
 end
@@ -635,8 +652,16 @@ function ns.BM2_SquareFilterColors(ind)
     local exact
     local directTargets
     if ap and sc then
-        exact = select(3, ns.BM2_ResolveSpellsOwn(ind))
-        if ind.foreverExtraRank and ind.foreverExtraRank ~= "all" then
+        local selectedRank = ind.foreverExtraRank and ind.foreverExtraRank ~= "all"
+        local hasExact = selectedRank or (ind.foreverExactSpells and ind.foreverExtraRank ~= "all")
+        if not hasExact and ind.filters then
+            for fid in pairs(ind.filters) do
+                local f = ns.BM2_GetFilter(fid)
+                if f and f.foreverExact then hasExact = true; break end
+            end
+        end
+        if hasExact then exact = select(3, ns.BM2_ResolveSpellsOwn(ind)) end
+        if selectedRank then
             directTargets = {}
             for _, id in ipairs(ind.spells or {}) do
                 directTargets[id] = ns.BM2_ForeverRankSpell(id, ind.foreverExtraRank)
@@ -1050,9 +1075,15 @@ local function FamilySource(ind, id)
         for fid in pairs(ind.filters) do
             local f = ns.BM2_GetFilter(fid)
             if f then
-                for sid, on in pairs(f.spells) do
-                    if on and not FilterExact(f, sid) and not OtherClientSpell(f, sid)
-                        and ((ap and ap[sid]) or sid) == id then return true end
+                if not ap then
+                    if f.spells[id] and not FilterExact(f, id) and not OtherClientSpell(f, id) then
+                        return true
+                    end
+                else
+                    for sid, on in pairs(f.spells) do
+                        if on and not FilterExact(f, sid) and not OtherClientSpell(f, sid)
+                            and (ap[sid] or sid) == id then return true end
+                    end
                 end
             end
         end
@@ -1205,7 +1236,9 @@ function ns.BM2_SpellIdAction(onID)
     return { isTopAction = true, label = "Custom Spell ID", onClick = function()
         EllesmereUI:ShowInputPopup({
             title = EllesmereUI.L("Add Spell ID"),
-            message = EllesmereUI.L("Enter the spell ID to track on this indicator."),
+            message = EllesmereUI.IS_FOREVER
+                and EllesmereUI.L("Enter a spell ID. Extra Spells Rank controls which ranks are tracked.")
+                or EllesmereUI.L("Enter the spell ID to track on this indicator."),
             placeholder = EllesmereUI.L("Spell ID"),
             confirmText = EllesmereUI.L("Add"),
             cancelText = EllesmereUI.L("Cancel"),

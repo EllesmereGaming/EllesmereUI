@@ -3693,9 +3693,10 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             end
             return false
         end
-        -- A typed ID tracks that aura alone, not the rest of its curated
-        -- family; typing one already picked from Presets narrows it the same way.
         local idAction = ns.BM2_SpellIdAction(function(id)
+            if EllesmereUI.IS_FOREVER and not ind.foreverExtraRank and not ind.foreverExactSpells then
+                ind.foreverExtraRank = "all"
+            end
             local ex = ns.BM2_DirectExact(ind)
             local was = ex and ex[id]
             local added = true
@@ -3786,6 +3787,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             HasDirect,
             function(k, v)
                 ind.spells = ind.spells or {}
+                local hadSpells = #ind.spells > 0
                 if v then
                     if not HasDirect(k) then ind.spells[#ind.spells + 1] = k end
                 else
@@ -3798,8 +3800,14 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                     end
                 end
                 if ns.ReloadFrames then ns.ReloadFrames() end
+                if EllesmereUI.IS_FOREVER and hadSpells ~= (#ind.spells > 0) then
+                    C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
+                end
             end,
-            nil, 10, true, nil, nil, { undoDeep = function() return ind end, undoAfter = function() if ns.ReloadFrames then ns.ReloadFrames() end end })
+            nil, 10, true, nil, nil, { undoDeep = function() return ind end, undoAfter = function()
+                if ns.ReloadFrames then ns.ReloadFrames() end
+                if EllesmereUI.IS_FOREVER then EllesmereUI:RefreshPage(true) end
+            end })
         EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -3807,7 +3815,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
     end
 
     local rankCfg
-    if EllesmereUI.IS_FOREVER then
+    if EllesmereUI.IS_FOREVER and ind.spells and #ind.spells > 0 then
         local values, order = ns.BM2_ForeverRankChoices(ind)
         rankCfg = { type = "dropdown", text = "Extra Spells Rank", values = values, order = order,
               tooltip = "Applies to Extra Spells only. If a rank is unavailable, the highest available rank is used.",
@@ -3934,9 +3942,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                     for i = 1, #so do
                         local id = so[i]
                         if ap and not present[id] then
-                            local choice = ind.foreverExtraRank
-                            local selected = choice and choice ~= "all" and ns.BM2_ForeverRankSpell(id, choice)
-                            id = selected or ap[id] or id
+                            id = ns.BM2_ForeverOrderSpell(ind, id)
                         end
                         if present[id] and not seen[id] then
                             seen[id] = true

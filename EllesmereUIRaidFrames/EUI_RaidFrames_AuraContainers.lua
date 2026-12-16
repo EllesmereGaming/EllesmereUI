@@ -1432,9 +1432,7 @@ local function BmSegments(ind, spells)
         for k = 1, #so do
             local sid = so[k]
             if ap and not present[sid] then
-                local choice = ind.foreverExtraRank
-                local selected = choice and choice ~= "all" and ns.BM2_ForeverRankSpell(sid, choice)
-                sid = selected or ap[sid] or sid
+                sid = ns.BM2_ForeverOrderSpell(ind, sid)
             end
             if present[sid] and not seen[sid] and #ordered < BM_ORDER_CAP then
                 seen[sid] = true
@@ -1744,7 +1742,7 @@ local function BuildBmIconStyle(ind, iscale, size)
         stackColor = ind.stacksTextColor,
         stackOffX = ind.stacksOffsetX or -1,
         stackOffY = ind.stacksOffsetY or 2,
-        bmRank = not hideIcon and ns.BM2_IndicatorRank and ns.BM2_IndicatorRank(ind),
+        bmRank = not hideIcon and ind.showRank == true and ns.BM2_IndicatorRank and ns.BM2_IndicatorRank(ind),
         alpha = (ind.iconOpacity or 100) / 100,
         levelOffset = BM_FRAMELVL[ind.frameLevel or "medium"] or 13,
         noTooltips = BmTipsOff(),
@@ -2487,7 +2485,8 @@ local function BmVisualKey(kind, ind, size, font, spellID)
     if kind == "icon" then
         return FP(font, size, (ns.db and ns.db.profile and ns.db.profile.bmIconZoom) or 0.08, BmCropKey(),
             ind.iconOpacity, ind.hideIcon, ind.showRank,
-            ns.BM2_IndicatorRank and ns.BM2_IndicatorRank(ind), ind.indBorderSize, CK(ind.indBorderColor),
+            ind.showRank == true and ns.BM2_IndicatorRank and ns.BM2_IndicatorRank(ind),
+            ind.indBorderSize, CK(ind.indBorderColor),
             ns.RFC_AuraBorderFP(ind, "indBorder"),
             ind.pandemicBorderEnabled, CK(ind.pandemicBorderColor), ind.pandemicBorderWidth,
             ind.pandemicBorderTextured,

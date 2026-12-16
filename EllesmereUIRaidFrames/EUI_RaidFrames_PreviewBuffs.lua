@@ -117,7 +117,7 @@ ns.PvBuffApply = function(spellInfo, frameIndex, slot)
     end
 
     local ind = spellInfo.indicator
-    local rank = spellInfo.indType == "icon" and not ind.hideIcon
+    local rank = spellInfo.indType == "icon" and not ind.hideIcon and ind.showRank == true
         and ns.BM2_IndicatorRank and ns.BM2_IndicatorRank(ind)
     if rank then
         if not icon._rank then
