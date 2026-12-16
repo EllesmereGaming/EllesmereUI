@@ -305,14 +305,27 @@ end
 -- (profile and override swaps), OnEnable and the options setter. An unknown saved value
 -- reads as the default. Arms the Forever tank watcher with it, and the pet listener while
 -- a pet can still change the answer.
+-- Arenas, and battlegrounds without PvE boss/guard objectives (AV 30, IoC 628,
+-- Ashran 1191 keep threat displays for their NPCs).
+do
+    local PVP_THREAT_BGS = { [30] = true, [628] = true, [1191] = true }
+    function ns.NP_InPurePvP()
+        local _, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
+        if instanceType == "arena" then return true end
+        return instanceType == "pvp" and not PVP_THREAT_BGS[tonumber(instanceID) or 0]
+    end
+end
+
 ns._npThreatColorsOn = false
 function ns.NP_RefreshThreatColorFlag()
+    local purePvP = ns.NP_InPurePvP()
     local mode = p and p.threatColorMode
     if mode ~= "never" and mode ~= "instances" and mode ~= "always" and mode ~= "alwaysSolo" then
         mode = defaults.threatColorMode
     end
-    threatAll = mode == "alwaysSolo"
-    ns._npThreatColorsOn = (threatAll or mode == "always" or (mode == "instances" and _inThreatContent)) and true or false
+    threatAll = not purePvP and mode == "alwaysSolo"
+    ns._npThreatColorsOn = not purePvP
+        and (threatAll or mode == "always" or (mode == "instances" and _inThreatContent)) and true or false
     PetSync(ns._npThreatColorsOn and not threatAll)
     FvTankSync(ns._npThreatColorsOn)
 end
@@ -345,6 +358,7 @@ local function RefreshThreatCache()
     end
     _isTankRole = PlayerTankVerdict()
     ns.NP_RefreshThreatColorFlag()
+    ns.NP_RefreshThreatPctFlag()
 end
 
 -- Threat-content zone verdict (party/raid instances, delves). The classification icon's
@@ -875,7 +889,10 @@ end
 function ns.ResolveThreatColor(unit, status)
     ns._threatOkA = 1
     if not ns._npThreatColorsOn then return end
-    if type(status) == "nil" then status = UnitThreatSituation("player", unit) end
+    if type(status) == "nil" then
+        if UnitIsPlayer(unit) or UnitPlayerControlled(unit) then return end
+        status = UnitThreatSituation("player", unit)
+    end
     if not status then return end
     local db = p or defaults
     if not _isTankRole then
@@ -1002,8 +1019,14 @@ local function GetReactionColor(unit, castSeen)
     -- A non-tank's threat colors apply (in a group, or solo with a pet out: ThreatShared).
     local threatShared = false
     -- Show Threat Colors (Never / Instances / Always): one cached field read.
+    -- Players and player-controlled pets/vehicles never take PvE threat colors
+    -- (UnitThreatSituation returns 0 on engaged enemy players, which otherwise
+    -- hits tankNoAggro before step 6's class colors whenever _isTankRole is true).
     if ns._npThreatColorsOn then
-        local status = UnitThreatSituation("player", unit)
+        local status
+        if not UnitIsPlayer(unit) and not UnitPlayerControlled(unit) then
+            status = UnitThreatSituation("player", unit)
+        end
         ns._reactionThreatStatus = status or false
         if status then
             isThreatUnit = true
