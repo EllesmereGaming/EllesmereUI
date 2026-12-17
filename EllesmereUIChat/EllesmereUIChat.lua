@@ -1659,6 +1659,22 @@ function ECHAT.SyncChatFrameState()
         if cf then
             local shown = cf:IsShown()
             if shown then
+                -- A late window reset can resize Blizzard's invisible links
+                -- without resizing the visible copy, even with the same font.
+                local win = ns._chatWins and ns._chatWins[cf]
+                local view = win and win.smf
+                if view and view.GetFont and cf.GetFont and ECHAT.EngineSetFrameFont and ECHAT.EngineApplyFontTo then
+                    local file, height = cf:GetFont()
+                    local viewFile, viewHeight = view:GetFont()
+                    if not (issecretvalue and (issecretvalue(file) or issecretvalue(height)
+                        or issecretvalue(viewFile) or issecretvalue(viewHeight)))
+                        and file and viewFile and (height ~= viewHeight or file ~= viewFile) then
+                        -- The active alphabet's height is not a storage value.
+                        local id = cf:GetID()
+                        ECHAT.EngineSetFrameFont(cf, id, GetFont(), GetFrameFontSize(id), GetOutlineFlag())
+                        ECHAT.EngineApplyFontTo(cf)
+                    end
+                end
                 -- Docked only: undocked, Blizzard's own hover fade owns this
                 -- alpha (0.2 idle, 1 on hover), and re-asserting here would
                 -- fight it every pass -- the minimize button, its child, kept
