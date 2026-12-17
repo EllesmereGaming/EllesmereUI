@@ -228,6 +228,7 @@
 /slc bags add <n>  or  /slc bags add all
 /slc csv for the full log
 0 of 0
+A boss kill now starts a loot session automatically when you are the Loot Master. You can switch \"Automatically start session on boss kill\" off in Settings.
 A character name, for Player. Council and Raid need no name.
 A character name, then Enter.
 A player who picks this response gets a roll on the council table automatically.
@@ -493,6 +494,7 @@ Live
 Loading item...
 Log to chat
 Loot Awarded
+Loot History
 Loot Master
 Loot Master promotion cleared.
 Loot Master reset to the group leader: %s
@@ -572,6 +574,7 @@ Not detected
 Not looted yet
 Note
 Note: %s
+Nothing in this session is waiting for your answer.
 Nothing in your bags is inside its trade window.
 Nothing owed
 Nothing queued.\n\n|cff73716CShift-click items into /slc additem, or click something in the bags panel|r
@@ -592,6 +595,8 @@ Only the Loot Master can change the active state of SLC
 Only the Loot Master can queue
 Only the Loot Master queues items and starts sessions.
 Open Loot
+Open Loot Council
+Open Loot Response
 Open settings
 Open the council window.
 Outdated

@@ -76,6 +76,7 @@ color.railText     = color.textFaint
 color.card         = { EUI.BTN_BG_R, EUI.BTN_BG_G, EUI.BTN_BG_B }
 color.cardRaised   = { EUI.DD_BG_R, EUI.DD_BG_G, EUI.DD_BG_B }
 color.cardLift     = { 1, 1, 1, 0.03 }
+color.responseCard = { 0, 0, 0, 0.5 }
 
 
 color.rule         = { 1, 1, 1, 0.06 }
@@ -295,7 +296,7 @@ end
 
 
 
-S.fontTitle        = MakeFont("EllesmereUISimpleLootCouncilFontTitle",         20.6, color.text)
+S.fontTitle        = MakeFont("EllesmereUISimpleLootCouncilFontTitle",         17.6, color.text)
 S.fontHeading       = MakeFont("EllesmereUISimpleLootCouncilFontHeading",       11,   color.textFaint)
 S.fontMicro         = MakeFont("EllesmereUISimpleLootCouncilFontMicro",         10,   color.textFaint)
 S.fontBody          = MakeFont("EllesmereUISimpleLootCouncilFontBody",          12,   color.text)
@@ -331,6 +332,9 @@ local ART = "Interface\\AddOns\\EllesmereUISimpleLootCouncil\\art\\"
 S.LOGO = ART .. "logo"
 S.logo = { u = 396 / 512, v = 36 / 64, aspect = 396 / 36, height = 36 }
 S.LOGO_PRIDE = ART .. "logo-pride"
+
+local LOGO_MARK_U, LOGO_MARK_V0, LOGO_MARK_V1 = 34 / 512, 3 / 64, 27 / 64
+local LOGO_MARK_ASPECT, LOGO_MARK_H, LOGO_MARK_GAP = 34 / 24, 16, 8
 S.logoPride = { u = 398 / 512, v = 36 / 64, aspect = 398 / 36, height = 36 }
 do
     local scratch = CreateFrame("Frame")
@@ -440,9 +444,30 @@ local function IconGlyph(button, file, extent, spread)
         tex:SetTexture(ICONS .. file)
         texs[#texs + 1] = tex
     end
-    return { SetColor = function(_, c)
+    local skin, ink
+    local glyph = {}
+    function glyph:SetColor(c)
+        ink = c
         for i = 1, #texs do texs[i]:SetVertexColor(Unpack(c)) end
-    end }
+        if skin then skin:SetVertexColor(Unpack(c)) end
+    end
+
+    function glyph:SetAtlasSkin(atlas, extentSkin)
+        if atlas and not skin then
+            skin = button:CreateTexture(nil, "OVERLAY")
+            skin:SetPoint("CENTER")
+        end
+        if skin then
+            if atlas then
+                skin:SetAtlas(atlas)
+                P.Size(skin, extentSkin, extentSkin)
+                if ink then skin:SetVertexColor(Unpack(ink)) end
+            end
+            skin:SetShown(atlas ~= nil)
+        end
+        for i = 1, #texs do texs[i]:SetShown(atlas == nil) end
+    end
+    return glyph
 end
 
 
@@ -466,6 +491,9 @@ local TOGGLE_ENDS = { { 17, 20, 11, 13, -1, -1 }, { 18, 20, 5, 6, -1, 0 }, { 24,
 local TOGGLE_HEADS = { { 3.1, 0, 2.4, 8.6 }, { 0, 3.1, 8.6, 2.4 }, { 2.5, 2.5, 3.6, 3.6 } }
 local TOGGLE_SHAFT = { 16, 22 }
 local TOGGLE_STROKE = 0.6
+local ARROW_SKIN_COLLAPSE = "UI-QuestTrackerButton-Secondary-Collapse"
+local ARROW_SKIN_EXPAND = "UI-QuestTrackerButton-Secondary-Expand"
+local ARROW_SKIN_SIZE = 16
 
 local function ArrowGlyph(button)
     local cuts = {}
@@ -510,21 +538,41 @@ local function ArrowGlyph(button)
         cuts[name] = stamps
     end
 
+    local skin, skinOn, ink, isCompacted = nil, false, nil, false
     local function SetCompacted(_, compacted)
+        isCompacted = compacted and true or false
         for name, stamps in pairs(cuts) do
-            local shown = (name == "expand") == (compacted and true or false)
+            local shown = not skinOn and (name == "expand") == isCompacted
             for i = 1, #stamps do stamps[i]:SetShown(shown) end
+        end
+        if skin then
+            skin:SetAtlas(isCompacted and ARROW_SKIN_EXPAND or ARROW_SKIN_COLLAPSE)
+            skin:SetDesaturated(true)
         end
     end
     SetCompacted(nil, false)
 
     return {
         SetColor = function(_, c)
+            ink = c
             for _, stamps in pairs(cuts) do
                 for i = 1, #stamps do stamps[i]:SetVertexColor(Unpack(c)) end
             end
+            if skin then skin:SetVertexColor(Unpack(c)) end
         end,
         SetCompacted = SetCompacted,
+
+        SetAtlasSkin = function(_, on)
+            skinOn = on and true or false
+            if skinOn and not skin then
+                skin = button:CreateTexture(nil, "OVERLAY")
+                P.Size(skin, ARROW_SKIN_SIZE, ARROW_SKIN_SIZE)
+                skin:SetPoint("CENTER")
+                if ink then skin:SetVertexColor(Unpack(ink)) end
+            end
+            if skin then skin:SetShown(skinOn) end
+            SetCompacted(nil, isCompacted)
+        end,
     }
 end
 
@@ -976,7 +1024,7 @@ function S.Chip(parent, text, c, opts)
     local fill = chip:CreateTexture(nil, "BACKGROUND")
     fill:SetAllPoints(chip)
     P.Crisp(fill)
-    local border = S.Border(chip, c or color.textMuted, "BORDER")
+    local border = opts.borderless and { SetColor = function() end } or S.Border(chip, c or color.textMuted, "BORDER")
 
 
     local wash = chip:CreateTexture(nil, "BACKGROUND", nil, 1)
@@ -1202,6 +1250,167 @@ end
 
 
 
+
+
+
+
+
+local SKIN_BG, SKIN_DARKEN = "Interface\\AddOns\\EllesmereUI\\media\\modern_blizz.png", 0.38
+local SKIN_CLOSE, SKIN_CLOSE_SIZE = "uitools-icon-close", 14
+local SKIN_TOP_A, SKIN_FOOTER_A, SKIN_SIDEBAR_A = 0.5, 0.35, 0.25
+local SKIN_SEP = { 0.15, 0.15, 0.15, 1 }
+local skinWindows = setmetatable({}, { __mode = "k" })
+local skinHooked = false
+
+local function SkinEngine()
+    local bs = EUI._ModuleNS and EUI._ModuleNS.EllesmereUIBlizzardSkin
+    local ws = bs and bs.WSkin
+    if ws and ws.CoverFit and ws.GetModernBG and ws.OnStylesChanged and ws.AtlasBorder and ws.GetFFD
+        and type(EUI.CardlessWindowStyle) == "function" then return ws end
+end
+
+local function HasAtlas(name)
+    return C_Texture.GetAtlasInfo(name) ~= nil
+end
+
+
+local function Band(holder, key, parent, alpha)
+    local t = holder[key]
+    if not t then
+        t = parent:CreateTexture(nil, "BACKGROUND", nil, 1)
+        t:SetAllPoints(parent)
+        t:SetColorTexture(0, 0, 0, alpha)
+        holder[key] = t
+    end
+    return t
+end
+
+
+local function SkinBorder(f, sk, ws)
+    if sk.atlas == nil then
+        local host = CreateFrame("Frame", nil, f)
+        host:SetAllPoints(f)
+        host:SetFrameLevel(f:GetFrameLevel() + 4)
+        ws.AtlasBorder(host)
+        sk.atlas = ws.GetFFD(host).atlasBorderFrame or false
+    end
+    return sk.atlas
+end
+
+
+local function PaintSidebar(window, sb, on)
+    if on and not sb.band then
+        local panel = sb.panel
+        local band = panel:CreateTexture(nil, "BACKGROUND", nil, -8)
+        band:SetColorTexture(0, 0, 0, SKIN_SIDEBAR_A)
+        band:SetPoint("TOPLEFT", window, "TOPLEFT", 0, -(window.HeaderHeight or 0))
+        band:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 0, size.FOOTER_H)
+        band:SetWidth(size.PAD + sb.width + sb.gap / 2)
+        local sep = panel:CreateTexture(nil, "ARTWORK")
+        sep:SetColorTexture(Unpack(SKIN_SEP))
+        sep:SetPoint("TOPRIGHT", band, "TOPRIGHT")
+        sep:SetPoint("BOTTOMRIGHT", band, "BOTTOMRIGHT")
+        sep:SetWidth(P.Hairline(panel))
+        sb.band, sb.sep = band, sep
+    end
+    if sb.band then
+        sb.band:SetShown(on)
+        sb.sep:SetShown(on)
+    end
+    if sb.fill then sb.fill:SetAlpha(on and 0 or 1) end
+    if sb.border then sb.border:SetShown(not on) end
+end
+
+local function PaintWindowSkin(f)
+    local sk = skinWindows[f]
+    if not sk then return end
+    local ws = SkinEngine()
+    local style = ws and EUI.CardlessWindowStyle()
+    if style ~= "eui" and style ~= "modern" then style = nil end
+    local r, g, b, a
+    if style == "modern" then r, g, b, a = ws.GetModernBG() end
+    if sk.painted and sk.style == style and sk.r == r and sk.g == g and sk.b == b and sk.a == a then return end
+    sk.painted, sk.style, sk.r, sk.g, sk.b, sk.a = true, style, r, g, b, a
+    local on = style ~= nil
+    if on and not sk.bg then
+        sk.bg = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+        sk.bg:SetAllPoints(f)
+    end
+    local bg = sk.bg
+    if bg then
+        if style == "eui" then
+            bg:SetTexture(SKIN_BG)
+            bg:SetVertexColor(SKIN_DARKEN, SKIN_DARKEN, SKIN_DARKEN, 1)
+            ws.CoverFit(bg, f:GetSize())
+        elseif style == "modern" then
+            bg:SetTexCoord(0, 1, 0, 1)
+            bg:SetVertexColor(1, 1, 1, 1)
+            bg:SetColorTexture(r, g, b, a)
+        end
+        bg:SetShown(on)
+    end
+    sk.canvas:SetAlpha(on and 0 or 1)
+    sk.headerFill:SetAlpha(on and 0 or 1)
+    sk.headerRule:SetShown(not on)
+    if on or sk.topBar then Band(sk, "topBar", sk.header, SKIN_TOP_A):SetShown(on) end
+    f.Edge:SetShown(not on)
+    local atlas = (on or sk.atlas) and SkinBorder(f, sk, ws)
+    if atlas then atlas:SetShown(on) end
+    local ft = sk.footer
+    if ft then
+        ft.fill:SetAlpha(on and 0 or 1)
+        ft.rule:SetShown(not on)
+        if on or ft.band then Band(ft, "band", ft.bar, SKIN_FOOTER_A):SetShown(on) end
+    end
+    for i = 1, #sk.sidebars do PaintSidebar(f, sk.sidebars[i], on) end
+    f.Close.Glyph:SetAtlasSkin(on and HasAtlas(SKIN_CLOSE) and SKIN_CLOSE or nil, SKIN_CLOSE_SIZE)
+    if f.Toggle then
+        f.Toggle.Glyph:SetAtlasSkin(on and HasAtlas(ARROW_SKIN_COLLAPSE) and HasAtlas(ARROW_SKIN_EXPAND))
+    end
+end
+
+local function RepaintWindowSkins()
+    for f in pairs(skinWindows) do PaintWindowSkin(f) end
+end
+
+local function FollowWindowSkin(f, chrome)
+    chrome.sidebars = {}
+    skinWindows[f] = chrome
+    f:HookScript("OnSizeChanged", function(self, w, h)
+        local sk = skinWindows[self]
+        local ws = sk and sk.style == "eui" and SkinEngine()
+        if ws then ws.CoverFit(sk.bg, w, h) end
+    end)
+    f:HookScript("OnShow", PaintWindowSkin)
+    if not skinHooked then
+        local ws = SkinEngine()
+        if ws then
+            skinHooked = true
+            ws.OnStylesChanged(RepaintWindowSkins)
+        end
+    end
+    PaintWindowSkin(f)
+end
+
+
+local function RepaintWindowSkin(window)
+    local sk = skinWindows[window]
+    if not sk then return end
+    sk.painted = nil
+    PaintWindowSkin(window)
+end
+
+
+function S.SkinSidebar(window, panel, fill, border, gap)
+    local sk = skinWindows[window]
+    if not sk then return end
+    sk.sidebars[#sk.sidebars + 1] = { panel = panel, fill = fill, border = border,
+        width = panel.slcWidth or panel:GetWidth(), gap = gap or size.GAP }
+    RepaintWindowSkin(window)
+end
+
+
+
 function S.FooterBar(window)
     local bar = CreateFrame("Frame", nil, window)
     bar:SetFrameLevel(window:GetFrameLevel() + 2)
@@ -1209,10 +1418,15 @@ function S.FooterBar(window)
     P.Point(bar, "BOTTOMRIGHT", window, "BOTTOMRIGHT", 0, 0)
     P.Size(bar, nil, size.FOOTER_H)
 
-    S.Fill(bar, color.band)
+    local fill = S.Fill(bar, color.band)
     local rule = S.FadeRule(bar)
     rule:SetPoint("TOPLEFT")
     rule:SetPoint("TOPRIGHT")
+    local sk = skinWindows[window]
+    if sk then
+        sk.footer = { bar = bar, fill = fill, rule = rule }
+        RepaintWindowSkin(window)
+    end
 
     bar.slcLeft, bar.slcRight = size.PAD, size.PAD
     local leftRun, rightRun = {}, {}
@@ -1841,7 +2055,7 @@ end
 local TAG_H = size.CLOSE
 local TAG_SQUARE_H = 18
 local TAG_INSET = 5
-local TITLE_BAND_RATIO = 1.7
+local TITLE_BAND_RATIO, TITLE_BAND_FONT_H = 1.7, 20.6
 local TITLE_INSET = 10
 
 
@@ -1849,7 +2063,7 @@ function S.HeaderHeight(options)
     options = options or {}
     if options.headerHeight then return options.headerHeight end
     local tagH = options.squareTag and TAG_SQUARE_H or TAG_H
-    local _, titleFontH = S.fontTitle:GetFont()
+    local titleFontH = TITLE_BAND_FONT_H
     return math.max(size.HEADER_H,
                     math.ceil((titleFontH or 20.6) * TITLE_BAND_RATIO),
                     tagH + TAG_INSET * 2)
@@ -2063,7 +2277,7 @@ function S.Window(globalName, key, width, height, title, options)
     f:SetClampedToScreen(true)
     f:Hide()
 
-    S.CanvasFill(f, color.canvas, WINDOW_ALPHA)
+    local canvas = S.CanvasFill(f, color.canvas, WINDOW_ALPHA)
 
     local edge = CreateFrame("Frame", nil, f)
     edge:EnableMouse(false)
@@ -2086,7 +2300,7 @@ function S.Window(globalName, key, width, height, title, options)
     if tabH > 0 then f.Tabs = S.TabBar(f, header, tabH) end
     local strip = header
 
-    S.Fill(header, color.headerTop)
+    local headerFill = S.Fill(header, color.headerTop)
     local separator = S.FadeRule(header)
     separator:SetPoint("BOTTOMLEFT")
     separator:SetPoint("BOTTOMRIGHT")
@@ -2137,39 +2351,29 @@ function S.Window(globalName, key, width, height, title, options)
             tip = compacted and T["Expand"] or T["Compact"]
         end
         f.Toggle = toggle
+        RepaintWindowSkin(f)
         return toggle
     end
 
 
 
-    local logo
-    if options.logo and S.LogoLoaded() then
-        logo = header:CreateTexture(nil, "ARTWORK")
-        P.Point(logo, "LEFT", header, "LEFT", size.PAD, 0)
-        function f:ApplyLogo()
-            local path, info = S.ActiveLogo()
-            if not path then return end
-            self.Logo:SetTexture(path)
-            self.Logo:SetTexCoord(0, info.u, 0, info.v)
-            local h = info.height
-            if options.logoFit then h = math.min(h, math.floor(headerH - size.LOGO_FIT_PAD * 2)) end
-            P.Size(self.Logo, h * info.aspect, h)
-            P.Crisp(self.Logo)
-        end
-        f.Logo = logo
-        f:ApplyLogo()
-        S.logoWindows[#S.logoWindows + 1] = f
-    end
 
     local mark = header:CreateTexture(nil, "ARTWORK")
-    P.Size(mark, 1, 1)
-    mark:SetColorTexture(0, 0, 0, 0)
-    P.Point(mark, "LEFT", header, "LEFT", TITLE_INSET - 1, 0)
+    local markShown = S.LogoLoaded()
+    if markShown then
+        P.Size(mark, LOGO_MARK_H * LOGO_MARK_ASPECT, LOGO_MARK_H)
+        P.Point(mark, "LEFT", header, "LEFT", size.PAD, 0)
+        P.Crisp(mark)
+    else
+        P.Size(mark, 1, 1)
+        mark:SetColorTexture(0, 0, 0, 0)
+        P.Point(mark, "LEFT", header, "LEFT", TITLE_INSET - 1, 0)
+    end
     f.Tick = mark
 
-    local anchor = logo or mark
+    local anchor = mark
     local titleText = S.Label(header, S.fontTitle, "LEFT")
-    P.Point(titleText, "LEFT", anchor, "RIGHT", size.TITLE_GAP, 0)
+    P.Point(titleText, "LEFT", anchor, "RIGHT", markShown and LOGO_MARK_GAP or size.TITLE_GAP, 0)
     f.Title = titleText
 
     local tag
@@ -2189,11 +2393,20 @@ function S.Window(globalName, key, width, height, title, options)
     f.Tag = tag
 
 
-    local wordmark = options.logo and not logo and T["Simple Loot Council"] or nil
     S.InstallWindowTitle(f, key, titleText, anchor, badge, tag, options.squareTag,
-        logo and "" or wordmark or title)
-    if wordmark then
+        options.logo and T["Simple Loot Council"] or title)
+    local function PaintMark()
+        local path = markShown and S.ActiveLogo()
+        if path then
+            mark:SetTexture(path)
+            mark:SetTexCoord(0, LOGO_MARK_U, LOGO_MARK_V0, LOGO_MARK_V1)
+        end
+    end
+
+
+    if options.logo then
         function f:ApplyLogo()
+            PaintMark()
             local text = T["Simple Loot Council"]
             if S.PrideActive() and not text:find("[\128-\255]") then text = S.Rainbow(text) end
             self.Title:SetText(text)
@@ -2201,6 +2414,9 @@ function S.Window(globalName, key, width, height, title, options)
         end
         f:ApplyLogo()
         S.logoWindows[#S.logoWindows + 1] = f
+    else
+        PaintMark()
+        S.logoWindows[#S.logoWindows + 1] = { ApplyLogo = PaintMark }
     end
 
     local content = CreateFrame("Frame", nil, f)
@@ -2211,6 +2427,7 @@ function S.Window(globalName, key, width, height, title, options)
     f.Content = content
 
     S.InstallWindowGeometry(f, key, strip, close)
+    FollowWindowSkin(f, { canvas = canvas, header = header, headerFill = headerFill, headerRule = separator })
 
     if globalName then S.RegisterEscape(f) end
 

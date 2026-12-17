@@ -93,7 +93,7 @@ end
 local function Build()
     frame = S.Window("SimpleLootCouncilVersionFrame", "versions", 560, 548,
         T["Raid addon versions"])
-    frame:RestorePosition()
+    frame:PlaceCentred()
     frame.Badge:SetText(S.Colorize(S.color.textMuted,
         addon.Locale.Format(T["v%s"], tostring(addon.Version.OWN))))
 
@@ -165,7 +165,7 @@ function VersionFrame:Toggle()
         return
     end
     WhenBuilt(function()
-        frame:RestorePosition()
+        frame:PlaceCentred()
 
         addon.Version:Poll()
         VersionFrame:Refresh()
