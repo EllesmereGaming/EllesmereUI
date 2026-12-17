@@ -1837,7 +1837,8 @@ local function BuildSidebar()
                     self._tex:SetVertexColor(0.212, 0.824, 0.325, 1)
                 end
                 if EllesmereUI.ShowWidgetTooltip then
-                    EllesmereUI.ShowWidgetTooltip(self, enabled and "Disable " .. self._display or "Enable " .. self._display)
+                    EllesmereUI.ShowWidgetTooltip(self,
+                        EllesmereUI.Lf(enabled and "Disable %1$s" or "Enable %1$s", EllesmereUI.L(self._display)))
                 end
             end)
             pwrBtn:SetScript("OnLeave", function(self)
@@ -1935,7 +1936,8 @@ local function BuildSidebar()
                     self._tex:SetVertexColor(1, 1, 1, 1)
                 end
                 if EllesmereUI.ShowWidgetTooltip then
-                    local tip = activeSynced and "Profile Synced" or "Sync " .. self._display
+                    local tip = activeSynced and "Profile Synced"
+                        or EllesmereUI.Lf("Sync %1$s", EllesmereUI.L(self._display))
                     EllesmereUI.ShowWidgetTooltip(self, tip)
                 end
             end)
