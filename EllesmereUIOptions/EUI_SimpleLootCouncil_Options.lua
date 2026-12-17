@@ -626,18 +626,29 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
 
+
+
+    local function OnOurPage()
+        return not EllesmereUI.IsSearchPrebuild() and EllesmereUI:GetActiveModule() == ADDON_NAME
+    end
+
+
+
+
+    local function TitleText(pride, slc)
+        if not pride then return EllesmereUI.L(MODULE_TITLE) end
+        local text = EllesmereUI.L("Gay Loot Council")
+        if not text:find("[\128-\255]") then text = slc.Style.Rainbow(text) end
+        return text
+    end
+
     local function ApplyBanner(slc)
         local pride = slc and slc.Style.PrideActive() or false
         local logo = pride and LOGO_PRIDE or LOGO
         bannerTexture:SetTexture(logo.path)
         bannerTexture:SetTexCoord(0, MARK_U, MARK_V0, MARK_V1)
         EllesmereUI.PanelPP.Size(bannerTexture, MARK_W, MARK_H)
-    end
-
-
-
-    local function OnOurPage()
-        return not EllesmereUI.IsSearchPrebuild() and EllesmereUI:GetActiveModule() == ADDON_NAME
+        if bannerTitle and OnOurPage() then bannerTitle:SetText(TitleText(pride, slc)) end
     end
 
     local function ShowBanner()
@@ -691,6 +702,7 @@ initFrame:SetScript("OnEvent", function(self)
         if bannerTexture then bannerTexture:Hide() end
         if bannerVersion then bannerVersion:Hide() end
         if bannerDesc and bannerDescText then bannerDesc:SetText(bannerDescText) end
+        if bannerTitle then bannerTitle:SetText(TitleText(false)) end
         local a = bannerTitleAnchor
         if bannerTitle and a then
             bannerTitle:ClearAllPoints()

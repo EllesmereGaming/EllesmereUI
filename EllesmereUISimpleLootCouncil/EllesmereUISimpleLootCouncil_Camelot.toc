@@ -9,7 +9,7 @@
 ## DefaultState: disabled
 ## X-SLC-Version: 1.4.11
 ## X-SLC-Commit: be847aa40302
-## X-SLC-Port-Commit: 815496b1a9e9
+## X-SLC-Port-Commit: a09fc8b39323
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUISimpleLootCouncilDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
