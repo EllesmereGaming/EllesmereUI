@@ -2393,6 +2393,7 @@ function S.Window(globalName, key, width, height, title, options)
     f.Tag = tag
 
 
+
     S.InstallWindowTitle(f, key, titleText, anchor, badge, tag, options.squareTag,
         options.logo and T["Simple Loot Council"] or title)
     local function PaintMark()
@@ -2408,7 +2409,10 @@ function S.Window(globalName, key, width, height, title, options)
         function f:ApplyLogo()
             PaintMark()
             local text = T["Simple Loot Council"]
-            if S.PrideActive() and not text:find("[\128-\255]") then text = S.Rainbow(text) end
+            if S.PrideActive() then
+                text = T["Gay Loot Council"]
+                if not text:find("[\128-\255]") then text = S.Rainbow(text) end
+            end
             self.Title:SetText(text)
             if self.ClampTitle then P.AfterLayout(self.ClampTitle) end
         end

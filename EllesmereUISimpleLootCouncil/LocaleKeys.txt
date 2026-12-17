@@ -415,6 +415,7 @@ Fills the council's Wishlist and Sim columns from the addon chosen below.
 Forget the remembered Loot Master promotion
 Format: <item number or link> <keyword> <optional note> <optional equipped item links>
 Gay %s
+Gay Loot Council
 Generate roll for this player
 Generate rolls
 Generate rolls for this item
