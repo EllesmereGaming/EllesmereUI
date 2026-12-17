@@ -936,6 +936,15 @@ BuildIconStrip = function()
     while #_iconPool < ICON_POOL_SIZE do
         _iconPool[#_iconPool + 1] = MakeIcon(_iconStrip)
     end
+    -- The whole pool, not just the visible slots: icons that appear later
+    -- (more casts) are never re-laid out, so they'd stay unsized.
+    if layoutChanged then
+        for _, ic in ipairs(_iconPool) do
+            ic.frame:SetSize(iconSz, iconSz)
+            ic.frame:SetAlpha(iconAlpha)
+            ic._fading = nil
+        end
+    end
 
     local step = iconSz + gap
     local animType = sh.iconAnimation or "slide"
@@ -967,11 +976,6 @@ BuildIconStrip = function()
     for i = max(count, prevCount), 1, -1 do
         local ic = _iconPool[i]
         if i <= count then
-            if layoutChanged then
-                ic.frame:SetSize(iconSz, iconSz)
-                ic.frame:SetAlpha(iconAlpha)
-                ic._fading = nil
-            end
             if ic._cachedZoom ~= iconZoom then
                 ic._cachedZoom = iconZoom
                 ic.tex:SetTexCoord(iconZoom, 1 - iconZoom, iconZoom, 1 - iconZoom)
