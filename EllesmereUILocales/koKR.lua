@@ -14058,3 +14058,28 @@ L["Folding the EUI Quest Tracker's Quests header now folds only the quests and w
 L["The EUI Quest Tracker's Quest Log Order no longer reshuffles your quests when you open the map; new quests join beside their zone's quests."] = "지도를 열어도 EUI 퀘스트 추적기의 '퀘스트 목록 순서'가 퀘스트 순서를 다시 섞지 않으며, 새 퀘스트는 해당 지역 퀘스트 옆에 추가됩니다."
 L["The focused quest's campaign or other quest type icon in the EUI Quest Tracker no longer glows."] = "EUI 퀘스트 추적기에서 집중 추적 중인 퀘스트의 대장정 및 기타 퀘스트 유형 아이콘이 반짝이지 않도록 수정했습니다."
 L["The 30 Man and 40 Man raid sizes can switch at any group of 21 or more, also without a 25 Man size, and the largest size whose Switch At the group reaches is the one used."] = "30인 및 40인 공격대 규모가 25인 규모 없이도 21명 이상의 모든 인원에서 전환될 수 있으며, 현재 인원이 도달한 가장 큰 '전환 기준'의 규모가 적용됩니다."
+
+-- == 10.2: CDM Humanoid Form, Raid & Party Frames Cast By, Bags Open Customization ==
+L["Humanoid Form"] = "인간형"
+L["Cast By"] = "시전자"
+L["Anyone"] = "모두"
+L["Me"] = "나"
+L["Others"] = "다른 플레이어"
+L["Whose buffs this indicator shows. Others shows every caster's buffs except yours."] = "이 표시기가 누구의 강화 효과를 표시할지 정합니다. 다른 플레이어는 내 것을 제외한 모든 시전자의 강화 효과를 표시합니다."
+L["Open Customization"] = "사용자 설정 열기"
+
+-- == 10.2: Simple Loot Council announcement popup ==
+L["Blade of the Ninth Council"] = "아홉 번째 의회의 칼날"
+L["One-Hand Sword"] = "한손 도검"
+L["COUNCIL VOTES"] = "위원회 투표"
+L["CANDIDATE"] = "후보"
+L["EQUIPPED"] = "착용"
+L["VOTES"] = "득표"
+L["Loot council voting for your raid, now part of EllesmereUI. Raiders say what each drop means to them, and the council votes."] = "공격대를 위한 전리품 분배 위원회 투표가 이제 EllesmereUI에 포함됩니다. 공격대원은 각 전리품이 자신에게 어떤 의미인지 답하고, 위원회가 투표합니다."
+L["Sessions start from the boss's drops, or on their own when a boss dies"] = "세션은 우두머리의 전리품으로 시작하거나, 우두머리가 죽으면 자동으로 시작됩니다"
+L["Raiders answer Mainspec, Offspec or Transmog, with a note"] = "공격대원은 주 전문화, 보조 전문화, 형상변환 중 하나로 메모와 함께 응답합니다"
+L["The council compares equipped gear and past awards, then votes"] = "위원회는 착용 장비와 과거 지급 내역을 비교한 뒤 투표합니다"
+L["Votes, awards and loot history sync across the whole council"] = "투표, 지급 내역, 전리품 기록이 위원회 전체에 동기화됩니다"
+L["Made by Laxx. Works in raid groups. Find it under Simple Loot Council in /eui."] = "제작: Laxx. 공격대에서 작동합니다. /eui의 Simple Loot Council에서 찾을 수 있습니다."
+L["Cannot open options during combat. Simple Loot Council is in /eui."] = "전투 중에는 설정을 열 수 없습니다. Simple Loot Council은 /eui에 있습니다."
+L["EllesmereUI:|r Simple Loot Council announcement reset. It fires on your next /reload on a guild officer above level 10."] = "EllesmereUI:|r Simple Loot Council 안내가 초기화되었습니다. 다음 /reload 때 11레벨 이상의 길드 관리자 캐릭터에서 표시됩니다."

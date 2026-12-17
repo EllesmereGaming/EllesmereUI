@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EllesmereUIBags_Offline.lua
 --  syndicator compatibility: other characters' bags and banks, the warband
---  bank and their currencies, read from the Syndicator addon through its
+--  bank and their gold and currencies, read from the Syndicator addon through its
 --  public api (Syndicator.API). nothing is saved here: without Syndicator
 --  installed the option does nothing.
 --

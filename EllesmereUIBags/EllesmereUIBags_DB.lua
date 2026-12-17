@@ -7,6 +7,34 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  file-execution time: the suite-safe window (after the parent's SVs) and, in
 --  standalone builds, the pre-SV window the Lite re-root queue handles.
 -------------------------------------------------------------------------------
+local _, ns = ...
+
+-- The groups and order a fresh profile starts with: the one-time seed below,
+-- and the customization panel's Categories reset. Fresh tables each call.
+function ns.BagSeedCategories()
+    return {
+        ["Weapons / Trinkets"] = { groupName = "The Armory", groupNameCustom = true },
+        ["Armor"]              = { groupName = "The Armory", groupNameCustom = true },
+        ["Item Set Gear"]      = { groupName = "The Armory", groupNameCustom = true },
+        ["Consumables"]        = { groupName = "Adventure Prep", groupNameCustom = true },
+        ["Gear Enhancements"]  = { groupName = "Adventure Prep", groupNameCustom = true },
+    }, {
+        "Pinned Items",
+        "Recent Items",
+        "Weapons / Trinkets",
+        "Armor",
+        "Item Set Gear",
+        "Consumables",
+        "Gear Enhancements",
+        "Trade Goods",
+        "Professions",
+        "Reagent Bag",
+        "Miscellaneous",
+        "Quest Items",
+        "Housing",
+    }
+end
+
 local BAGS_DEFAULTS = {
     profile = {
         bagScale              = 1,
@@ -153,28 +181,7 @@ initFrame:SetScript("OnEvent", function(self)
         EllesmereUIDB.bagDefaultGroupsSeeded = true
         -- Only seed if user has no existing customization
         if not p.bagCategoryState and not p.bagCategoryOrder then
-            p.bagCategoryState = {
-                ["Weapons / Trinkets"] = { groupName = "The Armory", groupNameCustom = true },
-                ["Armor"]              = { groupName = "The Armory", groupNameCustom = true },
-                ["Item Set Gear"]      = { groupName = "The Armory", groupNameCustom = true },
-                ["Consumables"]        = { groupName = "Adventure Prep", groupNameCustom = true },
-                ["Gear Enhancements"]  = { groupName = "Adventure Prep", groupNameCustom = true },
-            }
-            p.bagCategoryOrder = {
-                "Pinned Items",
-                "Recent Items",
-                "Weapons / Trinkets",
-                "Armor",
-                "Item Set Gear",
-                "Consumables",
-                "Gear Enhancements",
-                "Trade Goods",
-                "Professions",
-                "Reagent Bag",
-                "Miscellaneous",
-                "Quest Items",
-                "Housing",
-            }
+            p.bagCategoryState, p.bagCategoryOrder = ns.BagSeedCategories()
             -- Re-init categories with the new state
             if _G.EUI_CategoryManager then
                 _G.EUI_CategoryManager:InitCategories()

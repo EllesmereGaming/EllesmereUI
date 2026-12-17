@@ -7,6 +7,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
 local EUI = EllesmereUI
+-- tooltip and menu greys and the warning red (the standard escapes; the soft grey made once)
+local SOFT, DIM, BAD = EUI.HexColor(0.7, 0.7, 0.7), EUI.COLOR_CODES.DIM, EUI.COLOR_CODES.BAD
 if not EUI.IS_FOREVER then return end
 
 local SHARD = 6265
@@ -32,10 +34,11 @@ end
 
 -- the shards carried, the limit, and their slots: outside soul bags first, so
 -- those go before the ones a soul bag holds
-local found = {}
+local found, soul, pool = {}, {}, {}  -- pool: the entries, reused every scan
 local function Scan()
     wipe(found)
-    local count, room, soul = 0, 0, {}
+    wipe(soul)
+    local count, room, used = 0, 0, 0
     for bag = 0, 5 do
         local n = C_Container.GetContainerNumSlots(bag) or 0
         local isSoul = n > 0 and IsSoulBag(bag)
@@ -43,7 +46,10 @@ local function Scan()
         for slot = n, 1, -1 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if info and info.itemID == SHARD then
-                local s = { bag = bag, slot = slot, n = info.stackCount or 1 }
+                used = used + 1
+                local s = pool[used]
+                if not s then s = {}; pool[used] = s end
+                s.bag, s.slot, s.n = bag, slot, info.stackCount or 1
                 count = count + s.n
                 if isSoul then soul[#soul + 1] = s else found[#found + 1] = s end
             end
@@ -61,9 +67,11 @@ function Shards.Count()
 end
 
 -- one shard per click or key press (the bags opening or the icon): the game
--- blocks a second DeleteCursorItem in the same press
+-- blocks a second DeleteCursorItem in the same press. never a protected item
+-- (Protected Items, by item ID), nor while a spell waits for an item target
 function Shards.Trim()
-    if not Active() or InCombatLockdown() or GetCursorInfo() then return end
+    if not Active() or InCombatLockdown() or GetCursorInfo() or SpellIsTargeting() then return end
+    if ns.IsItemProtected(SHARD) then return end
     local count, keep = Scan()
     if not keep then return end
     local extra = count - keep
@@ -98,10 +106,10 @@ end
 
 local function Tip(self)
     local count, keep = Scan()
-    local text = EllesmereUI.L("Soul Shards") .. "\n|cffb3b3b3" .. EllesmereUI.L("Carried") .. ": " .. count
+    local text = EllesmereUI.L("Soul Shards") .. "\n" .. SOFT .. EllesmereUI.L("Carried") .. ": " .. count
         .. "\n" .. EllesmereUI.L("Keep") .. ": " .. (keep or EllesmereUI.L("All")) .. "|r"
     if keep and count > keep then
-        text = text .. "\n|cffff4040" .. EllesmereUI.Lf("Click to delete one. %1$s extra.", count - keep) .. "|r"
+        text = text .. "\n" .. BAD .. EllesmereUI.Lf("Click to delete one. %1$s extra.", count - keep) .. "|r"
     end
     self._tip = true
     EUI.ShowWidgetTooltip(self, text)

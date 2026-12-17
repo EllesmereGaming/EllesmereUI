@@ -1440,7 +1440,7 @@ end
 do
     local watch = setmetatable({}, { __mode = "k" })  -- icon frame -> the spell ID it was watched with
     local eventFrame, flushFrame
-    local usableOn, formOn, auraOn, stanceOn, unitAuraOn = false, false, false, false, false
+    local usableOn, formOn, auraOn, stanceOn, unitAuraOn, shapeshiftOn = false, false, false, false, false, false
     -- Hidden Until Castable: icon frame -> its last "cannot cast" answer, and
     -- the icons whose answer flipped since the last pass.
     local powerWatch = setmetatable({}, { __mode = "k" })
@@ -1512,12 +1512,18 @@ do
             -- page; the form's own aura returning still fires UNIT_AURA. In an
             -- unchanged form only an exception aura counts, while auraOn.
             if form then
-                eventFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
                 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
             else
-                eventFrame:UnregisterEvent("UPDATE_SHAPESHIFT_FORM")
                 eventFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")
             end
+        end
+        -- A form change: Hidden Outside Form/Stance, and the stance bar (a
+        -- druid's Humanoid Form, and forms with no page, turn no page).
+        local shapeshift = form or stanceOn
+        if shapeshift ~= shapeshiftOn then
+            shapeshiftOn = shapeshift
+            if shapeshift then eventFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+            else eventFrame:UnregisterEvent("UPDATE_SHAPESHIFT_FORM") end
         end
         -- The stance bar too, for a WoW Forever druid (ns.CdmStanceBarFormAura).
         local unitAura = form or (stanceOn and ns.CdmStanceBarFormAura == true)

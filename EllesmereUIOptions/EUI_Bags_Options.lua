@@ -990,7 +990,25 @@ initFrame:SetScript("OnEvent", function(self)
             -- Bag Top Bar Icons (with Sort to Bottom) and Gold Tracking and History (with
             -- Show Coins): in the bags' visibility menu
 
-            -- Icon Zoom
+            -- Icon Zoom | Open Customization. The customization panel (the bag
+            -- window's brush) holds what left this page; search finds those
+            -- settings on this row by their names
+            if EllesmereUI._RegisterSearchEntry then
+                local L, words = EllesmereUI.L, {}
+                for _, s in ipairs({ "Customization", "Top Bar Icons", "Sort to Bottom", "Gold Tracking and History",
+                    "Show Coins", "Factions", "Enabled Currencies", "Enabled Categories", "Hide Categories with 0 Items",
+                    "Show Pinned Items", "Pins per Character", "Show Recent Items", "New Items Only",
+                    "Show Picked-Up Amount", "Split Set Gear by Set", "Separate Sets in Bags",
+                    "Categorize Reagent Bag Items", "Reagent Bag Icon", "Separate Reagent Slots",
+                    "Nest by Expansion", "Protect", "Keyring" }) do
+                    words[#words + 1] = s
+                    local loc = L(s)
+                    if loc ~= s then words[#words + 1] = loc end
+                end
+                local label, labelLoc = "Open Customization", L("Open Customization")
+                EllesmereUI._RegisterSearchEntry(label, labelLoc ~= label and labelLoc or nil, table.concat(words, " "),
+                    EllesmereUI._buildingModule, EllesmereUI._buildingPage, "EXTRAS")
+            end
             _, h = W:DualRow(parent, y,
                 { type="slider", text="Icon Zoom", min=0, max=0.20, step=0.01,
                   getValue=function() return db.profile.bagItemIconZoom or 0.08 end,
@@ -1000,7 +1018,17 @@ initFrame:SetScript("OnEvent", function(self)
                       local bank = _G.EUI_BankFrame
                       if bank and bank.RefreshIconZoom then bank:RefreshIconZoom() end
                   end },
-                EllesmereUI.BlankRowCfg()
+                { type="button", text="Open Customization",
+                  disabled=function()
+                      local ns = EllesmereUI._ModuleNS["EllesmereUIBags"]
+                      return not (ns and ns.OpenCustomization) or db.profile.enhancedBags == false
+                          or (ns.PadUIStandDown and ns.PadUIStandDown()) or false
+                  end,
+                  disabledTooltip="EllesmereUI's bags",
+                  onClick=function()
+                      local ns = EllesmereUI._ModuleNS["EllesmereUIBags"]
+                      if ns and ns.OpenCustomization then ns.OpenCustomization() end
+                  end }
             ); y = y - h
 
             -- Stack Splitter
@@ -1107,6 +1135,9 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.bagJunkPrev = nil
                 EllesmereUIDB.bagCategoriesPerCharacter = nil
                 EllesmereUI.ClearCharField("bagItemAssign")
+                EllesmereUI.ClearCharField("bagCatHidden")  -- Hide on This Character
+                local CMgr = _G.EUI_CategoryManager
+                if CMgr and CMgr.FilingChanged then CMgr:FilingChanged() end
                 -- Legacy gold stores: they stay on disk until a gold module loads and absorbs them.
                 EllesmereUIDB.characterGold = nil
                 EllesmereUIDB.dataBarsGold = nil

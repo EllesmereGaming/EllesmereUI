@@ -20,7 +20,7 @@ local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 
 -- Enum.ItemClass numeric IDs (locale-independent)
 local IC = Enum.ItemClass
-local KEYRING = Enum.BagIndex and Enum.BagIndex.Keyring  -- wow forever only
+local KEYRING = Enum.BagIndex and Enum.BagIndex.Keyring  -- -1 on both clients; only wow forever has keys in it
 local IC_CONSUMABLE    = IC.Consumable       -- 0
 local IC_CONTAINER     = IC.Container        -- 1
 local IC_WEAPON        = IC.Weapon           -- 2
@@ -680,9 +680,10 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
     if not itemLink then return nil end
 
     local cats = self:GetCategories()
-    local blk = itemID and BP().bagCategoryBlock
+    local p = BP()
+    local blk = itemID and p.bagCategoryBlock
 
-    if bag == 5 and (separateReagentBag or BP().bagCategorizeReagents ~= true) then
+    if bag == 5 and (separateReagentBag or p.bagCategorizeReagents ~= true) then
         for i, cat in ipairs(cats) do
             if cat.isReagentBag then return i end
         end
@@ -713,7 +714,7 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
     end
 
     -- custom categories' rules, in list order (nothing to check without any)
-    local rules = BP().bagCategoryRules
+    local rules = p.bagCategoryRules
     if rules and next(rules) then
         for i, cat in ipairs(cats) do
             local r = rules[cat._defaultName]
@@ -1198,6 +1199,7 @@ function CategoryManager:DuplicateCustomCategory(catIndex)
             m[to] = type(v) == "table" and CopyTable(v) or v
         end
     end
+    self:FilingChanged()
     self:SaveState()
     return idx
 end
@@ -1254,8 +1256,8 @@ function CategoryManager:RemoveCustomCategory(catIndex)
     if BP().bagHiddenInAllItems then
         BP().bagHiddenInAllItems[key] = nil
     end
-    -- this character's Hide on This Character
-    self:SetHiddenOnCharacter(key, false)
+    -- every character's Hide on This Character
+    self:ForgetHiddenOnCharacters(key)
     local collapsed = BP().bagListCollapsed
     if collapsed then
         collapsed[key] = nil
@@ -1296,24 +1298,49 @@ function CategoryManager:IsCategoryOff(cat, dc)
 end
 
 -- Hide on This Character (the category's cog): off on this character only.
--- kept in the profile by character GUID (bagCatHidden), as its Custom_N keys are
+-- Kept in the roster, never in a profile or an export: bagCatHidden =
+-- { [profile name] = { [category key] = true } }, by profile because a
+-- Custom_N key names another category in another profile. A character that
+-- never hid one has no field: the read stops there.
 function CategoryManager:CharHiddenList(create)
-    local guid = EllesmereUI.CharGUID()
-    if not guid then return nil end
-    local p = BP()
-    local all = p.bagCatHidden
-    if type(all) ~= "table" then
-        if not create then return nil end
-        all = {}
-        p.bagCatHidden = all
+    local root
+    if create then
+        root = EllesmereUI.CharData("bagCatHidden", true)
+    elseif self._hidRev == self.filingRev then
+        -- asked by every IsCategoryOff of a pass: the roster read is kept until
+        -- the next filing change (a mark, a forget, the module reset), and only
+        -- once the character is known (an unread entry asks again)
+        root = self._hidRoot or nil
+    else
+        local entry = EllesmereUI.CharEntry()
+        root = entry and entry.bagCatHidden
+        if type(root) ~= "table" then root = nil end
+        if entry then self._hidRev, self._hidRoot = self.filingRev, root or false end
     end
-    local t = all[guid]
+    if not root then return nil end
+    local prof = EllesmereUI.GetActiveProfileName()
+    local t = root[prof]
     if type(t) ~= "table" then
         if not create then return nil end
         t = {}
-        all[guid] = t
+        root[prof] = t
     end
     return t
+end
+
+-- Every character's list for the active profile: key = one category's mark
+-- (a removed category: its key comes back on the next new one), nil = all of
+-- them (the Categories reset, the module reset)
+function CategoryManager:ForgetHiddenOnCharacters(key)
+    local prof = EllesmereUI.GetActiveProfileName()
+    for _, root in pairs(EllesmereUI.CharFieldMap("bagCatHidden")) do
+        local t = type(root) == "table" and root[prof]
+        if type(t) == "table" then
+            if key ~= nil then t[key] = nil end
+            if key == nil or next(t) == nil then root[prof] = nil end
+        end
+    end
+    self:FilingChanged()
 end
 
 function CategoryManager:IsHiddenOnCharacter(key)
@@ -1324,6 +1351,7 @@ end
 function CategoryManager:SetHiddenOnCharacter(key, hidden)
     local t = self:CharHiddenList(hidden)
     if t then t[key] = hidden or nil end
+    self:FilingChanged()
 end
 
 -- The first member of a group that is on (its index and category); nil when
@@ -1682,15 +1710,28 @@ end
 -- Marked, or grey and not filed in another category (a grey quest item files as
 -- a quest item, so it is never junk unmarked), nor on Junk's Blacklist. quality and owner are optional
 -- (owner as in ClassifyItem).
+-- Bumped by every write of a filing input no other CategoryManager method
+-- sees (the customization panel's rules and blacklists, Hide on This
+-- Character, a duplicated or removed category's copies): the offline views'
+-- classify memo keys on it (DisabledKey, EllesmereUIBags_OfflineView.lua)
+CategoryManager.filingRev = 0
+function CategoryManager:FilingChanged() self.filingRev = self.filingRev + 1 end
+
+-- On Junk's Blacklist (the customization panel): never junk unmarked, and the
+-- greys seller (Auto Sell Junk with the Junk Marker off) skips it too
+function CategoryManager:IsJunkBlocked(itemID)
+    local blk = BP().bagCategoryBlock
+    blk = blk and blk[self.JUNK_KEY]
+    return blk ~= nil and blk[itemID] == true
+end
+
 function CategoryManager:IsJunk(itemID, quality, owner)
     if not self:IsJunkMarkerEnabled() or not itemID then return false end
     if ns.IsItemProtected(itemID) then return false end  -- never sold (EllesmereUIBags_Protect.lua)
     local assigned = self:GetAssignment(itemID, owner)
     if assigned == self.JUNK_KEY then return true end
     if assigned then return false end  -- filed into some other category
-    local blk = BP().bagCategoryBlock
-    blk = blk and blk[self.JUNK_KEY]
-    if blk and blk[itemID] then return false end
+    if self:IsJunkBlocked(itemID) then return false end
     if quality == nil then quality = select(3, C_Item.GetItemInfo(itemID)) end
     return quality == 0 and select(6, GetItemInfoInstant(itemID)) ~= IC_QUEST
 end

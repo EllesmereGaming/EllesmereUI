@@ -17,6 +17,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  and the window's search filters it too.
 -------------------------------------------------------------------------------
 local EUI = EllesmereUI
+-- the dim grey of an alt's "(Alt)" title mark, made once
+local ALT_GREY = EUI.HexColor(0.6, 0.6, 0.6)
 local ns = select(2, ...)
 local Offline = ns.Offline
 local I = ns._bagsInternals
@@ -267,7 +269,10 @@ local function SyncTitle(v, title, count)
     -- the bags' customization cog leads, the alt button after it
     local hdr = title:GetParent()
     local cog = v == bagsView and ns.CustomizeButton and ns.CustomizeButton(hdr)
-    local lead = {}
+    -- runs on every refresh: one kept list per view, never a new table
+    local lead = v.lead
+    if not lead then lead = {}; v.lead = lead end
+    lead[1], lead[2] = nil, nil
     if cog then lead[1] = cog end
     if on then lead[#lead + 1] = p.btn end
     if on then
@@ -277,7 +282,7 @@ local function SyncTitle(v, title, count)
         local class = (c and c.class) or select(2, UnitClass("player"))
         local text = v.word(Hex(class) .. name .. "|r")
         -- an alt gets a dim "(Alt)" in front, the grey of the slot count
-        if AltKey(v) then text = "|cff999999" .. EllesmereUI.L("(Alt)") .. "|r " .. text end
+        if AltKey(v) then text = ALT_GREY .. EllesmereUI.L("(Alt)") .. "|r " .. text end
         title:SetText(text)
     else
         title:SetText(v.plain())
@@ -563,11 +568,13 @@ local function WatchCategories()
     end
 end
 
--- the settings classifying reads (disabled categories, split set gear) as one
--- string, for the memo and the signature
+-- the settings classifying reads (disabled categories, split set gear, and
+-- the filing inputs the category manager counts: rules, blacklists, Hide on
+-- This Character) as one string, for the memo and the signature
 local function DisabledKey()
     local p = BP()
-    local dis = p.bagSplitSetGearBySet and "split|" or ""
+    local CM = _G.EUI_CategoryManager
+    local dis = (p.bagSplitSetGearBySet and "split|" or "") .. (CM and CM.filingRev or 0) .. "|"
     for k in pairs(p.bagDisabledCategories or _emptyP) do dis = dis .. k .. "," end
     return dis
 end

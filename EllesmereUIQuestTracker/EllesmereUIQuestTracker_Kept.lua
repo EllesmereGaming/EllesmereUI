@@ -221,28 +221,54 @@ end
 
 -- Blizzard's invisible pop-up blocks over our rows for them, mouse on, so a click
 -- runs Blizzard's code; mouse off while the row is hidden, scrolled out or gone.
+-- Whether the block already stands where it goes (Blizzard re-anchors it at
+-- each of its layouts, so its own anchor and size are read, never a memo).
+local function PlacedAt(block, row, x, w, h)
+    if block:GetNumPoints() ~= 1 then return false end
+    local p, rel, rp, px, py = block:GetPoint(1)
+    local bw, bh = block:GetSize()
+    if IsSecret(px) or IsSecret(py) or IsSecret(bw) or IsSecret(bh) then return false end
+    return p == "TOPLEFT" and rel == row and rp == "TOPLEFT" and math.abs(px - x) < 0.01 and py == 0
+        and math.abs(bw - w) < 0.01 and math.abs(bh - h) < 0.01
+end
+
 local function PlacePopups(module, shown)
     local used = module and module.usedBlocks
     local blocks = type(used) == "table" and used[POPUP_TEMPLATE]
     if type(blocks) ~= "table" then return end
     for _, block in pairs(blocks) do
-        -- Blizzard anchors its next block (a secure item button on it) to this
-        -- one: protected by that, it is moved after combat.
-        if type(block) == "table" and block.SetPoint and InCombatLockdown() and block:IsProtected() then
-            ns.CombatQueue.Defer("EQT_KeptPopups", MarkDirty)
+        if type(block) == "table" and block.SetPoint and block:IsProtected() then
+            -- A protected block is never moved from addon code: it keeps
+            -- Blizzard's spot with its mouse off (that only out of combat).
+            if InCombatLockdown() then
+                ns.CombatQueue.Defer("EQT_KeptPopups", MarkDirty)
+            else
+                EQT.KeptMouse(block, false)
+            end
         elseif type(block) == "table" and block.SetPoint then
             local row = shown and block.questID and EQT.PopupRow(block.questID)
             if row and EQT.CustomRows.InView(row) then
                 local s = row:GetEffectiveScale() / block:GetEffectiveScale()
-                block:ClearAllPoints()
-                block:SetPoint("TOPLEFT", row, "TOPLEFT", -(row.popX or 0) * s, 0)
-                block:SetSize((row.spanW + (row.popX or 0)) * s, row.spanH * s)
+                local x, w, h = -(row.popX or 0) * s, (row.spanW + (row.popX or 0)) * s, row.spanH * s
+                if not PlacedAt(block, row, x, w, h) then
+                    block:ClearAllPoints()
+                    block:SetPoint("TOPLEFT", row, "TOPLEFT", x, 0)
+                    block:SetSize(w, h)
+                end
                 EQT.KeptMouse(block, true)
             else
                 EQT.KeptMouse(block, false)
             end
         end
     end
+end
+
+local function PlaceAllPopups()
+    local frame = _G.EUI_CustomQuestTracker
+    if not frame then return end
+    local shown = keptShown and frame:IsVisible()
+    PlacePopups(_G.QuestObjectiveTracker, shown)
+    PlacePopups(_G.CampaignQuestObjectiveTracker, shown)
 end
 
 -- Where the list's area starts: its left edge, and the top edge of the box it
@@ -578,21 +604,31 @@ local function Flush()
         end
     end
     Panels(frame)
-    local shown = keptShown and frame:IsVisible()
-    PlacePopups(_G.QuestObjectiveTracker, shown)
-    PlacePopups(_G.CampaignQuestObjectiveTracker, shown)
+    PlaceAllPopups()
 end
 
--- One flush on the next frame, after Blizzard's own layout of that frame.
+-- One flush on the next frame, after Blizzard's own layout of that frame; a
+-- frame that only asked for the pop-up blocks (a scroll) runs only that part.
+local full = false
 flush:SetScript("OnUpdate", function(self)
     self:Hide()
-    Flush()
+    if full then
+        full = false
+        Flush()
+    else
+        PlaceAllPopups()
+    end
 end)
 
 function MarkDirty()
+    full = true
     flush:Show()
 end
 EQT.KeptDirty = MarkDirty
+
+function EQT.KeptPopupsDirty()
+    flush:Show()
+end
 
 -- A muted module placed a block (the skin's AddBlock hook): it is muted once
 -- more a frame later, after Blizzard has finished that block.

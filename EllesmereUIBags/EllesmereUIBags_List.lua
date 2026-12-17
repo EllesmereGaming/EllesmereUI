@@ -1033,7 +1033,9 @@ function ns.RenderListView(items, opts)
                     Add(opts.reagentView, d._lvSub, d)
                 end
             elseif slotView then
-                Add(BagKey(d.bag), "", d)
+                -- the keyring (bag -1, WoW Forever's Keyring category) is no bag of
+                -- OneBag or MultiBag
+                if (d.bag or 0) >= 0 then Add(BagKey(d.bag), "", d) end
             elseif view then
                 -- a virtual view: the group's position, "Other" (0) after the groups, and
                 -- our own Junk section for what the provider is never offered. As in All

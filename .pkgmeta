@@ -26,6 +26,7 @@ move-folders:
   EllesmereUI/EllesmereUIQuestTracker: EllesmereUIQuestTracker
   EllesmereUI/EllesmereUIRaidFrames: EllesmereUIRaidFrames
   EllesmereUI/EllesmereUIResourceBars: EllesmereUIResourceBars
+  EllesmereUI/EllesmereUISimpleLootCouncil: EllesmereUISimpleLootCouncil
   EllesmereUI/EllesmereUIUnitFrames: EllesmereUIUnitFrames
 
 externals:
@@ -63,5 +64,4 @@ ignore:
   - README.md
   - CHANGELOG.md
   - AGENTS.md
-  - EllesmereUISimpleLootCouncil
   - EllesmereUISimpleLootCouncil/LocaleKeys.txt
