@@ -3,14 +3,16 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EllesmereUIQoL_LevelUp.lua
 --  Level Up Toast (Quality of Life > General; account-wide
 --  EllesmereUIDB.levelUpToast, on by default: only Off is saved, as false).
---  When the player levels up, a quiet toast near the top of the screen: a
---  small, widely spaced LEVEL label in the accent color, the new level in a
---  large light face, a short accent line, and a line of what the level gave
---  (health, mana, the main stat; owner 2026-11-29: never the talent point,
---  the same one every level, nor stamina, which the health gain already says,
---  nor the other stats), read from the level-up event itself, and on WoW
---  Forever a line under it with the spells this level opens at a trainer,
---  only when it opens any. Nothing to set but the switch.
+--  When the player levels up, a quiet toast near the top of the screen, with
+--  no panel or backdrop (owner pick 2026-12-16, option G of the restyle): the
+--  new level on the left, a solid hairline in the accent color, then
+--  "Level Up" in the accent over a line of what the level
+--  gave (health, mana, the main stat; owner 2026-11-29: never the talent
+--  point, the same one every level, nor stamina, which the health gain
+--  already says, nor the other stats), read from the level-up event itself,
+--  and on WoW Forever a line under it with the spells this level opens at a
+--  trainer, only when it opens any. All of it on the toast's middle line.
+--  Nothing to set but the switch.
 --
 --  It takes the place of Blizzard's own level-up toast: the event toast whose
 --  eventType is LevelUp is ended as it comes up, through the ending Hide Top
@@ -19,8 +21,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  do, behind this one where the two meet.
 --
 --  Its motion is the feature's own (owner 2026-12-01), whatever the Relaxed
---  Animations picks: it fades in, its line draws out from its centre and its
---  numbers count up, and after its hold it fades out slowly, through the
+--  Animations picks: it fades in, its hairline draws out from its middle and
+--  its numbers count up, and after its hold it fades out slowly, through the
 --  motion engine's toast path (EllesmereUI.Motion.Toast, taken at the first
 --  show).
 --
@@ -31,25 +33,26 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local ns = select(2, ...)
 local EllesmereUI = EllesmereUI
 
-local floor = math.floor
+local floor, max = math.floor, math.max
 local IsSecret = EllesmereUI.IsSecret
 
 local FONT_DIR = EllesmereUI.MEDIA_PATH .. "fonts\\"
-local NUMBER_FONT = FONT_DIR .. "FiraSans Light.ttf"
+local NUMBER_FONT = FONT_DIR .. "Barlow Condensed.ttf"
 local TEXT_FONT = FONT_DIR .. "FiraSans Medium.ttf"
 
--- The layout, in UI units from the toast's top: the label's caps sit about 19
--- above the number's, the line 6 under the number's baseline, the gains'
--- caps 13 under the line (FiraSans: ascender 0.935 em, caps 0.69 em).
+-- The layout, in UI units around the toast's centre: the number, GAP, the
+-- hairline, GAP, the words; the whole centred, the words' block centred on
+-- the middle line, one line of words STEP below the last.
 local WIDTH = 640
-local LABEL_SIZE = 12
 local NUMBER_SIZE = 64
+local LABEL_SIZE = 13
 local GAIN_SIZE = 13
-local NUMBER_Y = -15
-local LINE_Y = -81
-local LINE_W = 120
-local GAINS_Y = -91
-local GAIN_STEP = 18       -- the trainer line under the gains
+local GAP = 16             -- the number to the hairline, the hairline to the words
+local LINE_H = 52          -- the hairline's height
+local NUMBER_H = 52        -- the number's height on the middle line
+local TEXT_H = 15          -- one line of words
+local STEP = 19            -- one line of words to the next, top to top
+local GAIN_GAP = 14        -- between two gains
 local HOLD = 5             -- seconds from the show to the leave
 -- The toast's bottom edge below UIParent's top. It reaches into Blizzard's
 -- event toast area (from -190 down, HIGH strata), so a toast Blizzard shows
@@ -71,10 +74,8 @@ local STAT_C   = {
     [4] = { 1.00, 0.84, 0.40 },   -- Agility
     [6] = { 0.75, 0.62, 1.00 },   -- Intellect
 }
-local DOT_R, DOT_G, DOT_B = 0.431, 0.455, 0.471       -- the dot between two gains
 local NUMBER_R, NUMBER_G, NUMBER_B = 0.965, 0.969, 0.973
 local LINE_ALPHA = 0.9
-local SEP = "  \194\183  "                            -- the dot between two gains
 
 -- The payload's gains, kept per kind: health, power (mana: Blizzard's own
 -- level-up lines call it that; a class whose power has a fixed top gains none),
@@ -101,12 +102,6 @@ local function SpecStatKind()
     return STAT_KIND[stat]
 end
 
--- The label's text: ASCII letters in capitals (other scripts keep their own),
--- one space after every character but the last, for its wide spacing.
-local function Tracked(s)
-    return (s:upper():gsub("([%z\1-\127\194-\244][\128-\191]*)", "%1 "):gsub(" $", ""))
-end
-
 local enabled = false
 local toast, label, number, line, holdGroup, trainer
 local T                           -- the motion engine's toast path, taken by Build
@@ -128,16 +123,44 @@ local function MainStatKind()
     return best
 end
 
--- The gains line (built with the toast): per gain a number string (its kind's color) and
--- a name string (grey), a dot string between two gains, pooled by position and
--- kept. It is laid out from its FINAL numbers' widths, so a count changes the
--- digits alone: the names and dots never move (owner 2026-11-29: the numbers'
--- space is held, as the Mythic+ timer holds its clock's). vals: each gain's
--- total, fin: its final text, n: the gains shown.
+-- The gains line (built with the toast): per gain a number string (its kind's
+-- color) and a name string (grey), GAIN_GAP between two gains, pooled by
+-- position and kept. It is laid out from its FINAL numbers' widths, so a
+-- count changes the digits alone: the names never move (owner 2026-11-29:
+-- the numbers' space is held, as the Mythic+ timer holds its clock's). vals:
+-- each gain's total, fin: its final text, n: the gains shown.
 local row
 local progress = 1                -- where the count stands (0 .. 1)
 local relaid = false              -- the one next-frame layout of this show is asked for
+local laidLines = 0               -- the lines of words under the label, at the last layout
 local Leave
+
+-- The hairline: where its grow stands (0 .. 1), its left (UI units), its top
+-- below the toast's and its whole height (whole pixels), the cut last written.
+local lineP = 1
+local lineX, lineTop, lineFull, lineCut = 0, 0, 0, -1
+
+-- The hairline at point p of its grow (0 = none, 1 = whole), cut by whole
+-- pixels at both ends: it grows from its middle with its ends always on the
+-- pixel grid. (Drawn by a Scale animation, the whole line blinked as the
+-- scale settled; its alpha read clean throughout, owner's trace 2026-12-16.)
+-- Writes only when the cut changes.
+local function WriteLine(_, p)
+    lineP = p
+    local cut = floor((1 - p) * lineFull / 2 + 0.5)
+    if cut == lineCut then return end
+    lineCut = cut
+    local h = lineFull - 2 * cut
+    if h <= 0 then
+        line:Hide()
+        return
+    end
+    local m = EllesmereUI.PP.mult
+    line:ClearAllPoints()
+    line:SetPoint("TOPLEFT", toast, "TOP", lineX, -(lineTop + cut) * m)
+    line:SetSize(m, h * m)
+    line:Show()
+end
 
 -- Writes every gain at point p of the count (0 = all zero, 1 = the totals):
 -- the count's write, and the toast's own write when nothing counts.
@@ -158,51 +181,91 @@ local function Seg(list, k, cr, cg, cb)
     return fs
 end
 
--- Places one line's strings side by side, centred on the toast, from the
--- final texts (each number written at its total to be measured; the caller
--- writes the count's value after). Returns 1 for a line that shows, 0 else,
--- and whether a string read no width (its font not loaded yet).
-local function LayRow(r)
-    local n, nums, names, dots, fin = r.n, r.nums, r.names, r.dots, r.fin
+-- Writes each gain's final text (the caller writes the count's value after)
+-- and returns the line's width, and whether a string read no width (its font
+-- not loaded yet).
+local function MeasureRow(r)
+    local nums, names, fin = r.nums, r.names, r.fin
     local total, blank = 0, false
-    for k = 1, n do
+    for k = 1, r.n do
         nums[k]:SetText(fin[k])
         local w = nums[k]:GetStringWidth() or 0
         local wn = names[k]:GetStringWidth() or 0
         if w <= 0 or wn <= 0 then blank = true end
-        total = total + w + wn
-        if k > 1 then total = total + (dots[k - 1]:GetStringWidth() or 0) end
+        total = total + w + wn + (k > 1 and GAIN_GAP or 0)
     end
-    local x = -total / 2
-    for k = 1, n do
-        if k > 1 then
-            local d = dots[k - 1]
-            d:ClearAllPoints()
-            d:SetPoint("TOPLEFT", toast, "TOP", x, r.y)
-            d:Show()
-            x = x + (d:GetStringWidth() or 0)
-        end
+    return total, blank
+end
+
+-- Places the line's strings side by side from x, their tops at y (both from
+-- the toast's centre), at the final texts' widths; hides the unused ones.
+local function PlaceRow(r, x, y)
+    local nums, names = r.nums, r.names
+    for k = 1, r.n do
+        if k > 1 then x = x + GAIN_GAP end
         local num, name = nums[k], names[k]
         num:ClearAllPoints()
-        num:SetPoint("TOPLEFT", toast, "TOP", x, r.y)
+        num:SetPoint("TOPLEFT", toast, "CENTER", x, y)
         num:Show()
         x = x + (num:GetStringWidth() or 0)
         name:ClearAllPoints()
-        name:SetPoint("TOPLEFT", toast, "TOP", x, r.y)
+        name:SetPoint("TOPLEFT", toast, "CENTER", x, y)
         name:Show()
         x = x + (name:GetStringWidth() or 0)
     end
-    for k = n + 1, #nums do nums[k]:Hide() end
-    for k = n + 1, #names do names[k]:Hide() end
-    for k = math.max(n, 1), #dots do dots[k]:Hide() end
-    return n > 0 and 1 or 0, blank
+    for k = r.n + 1, #nums do nums[k]:Hide() end
+    for k = r.n + 1, #names do names[k]:Hide() end
+end
+
+-- The tallest of the number, the hairline and the words' block, a little room.
+local function Height(lines)
+    return max(NUMBER_H, LINE_H, TEXT_H + lines * STEP) + 4
+end
+
+-- Lays the toast out from its final texts: the number, the hairline, then the
+-- label over the gains and the trainer line (lines: how many of those two
+-- show), the whole centred on the toast and the words' block on its middle
+-- line. Returns whether a string read no width.
+local function Layout(lines)
+    local PP = EllesmereUI.PP
+    laidLines = lines
+    local gainsW, blank = MeasureRow(row)
+    local numW = number:GetStringWidth() or 0
+    local labelW = label:GetStringWidth() or 0
+    local trainerW = trainer:IsShown() and (trainer:GetStringWidth() or 0) or 0
+    if numW <= 0 or labelW <= 0 then blank = true end
+    local x = -floor((numW + 2 * GAP + max(labelW, gainsW, trainerW)) / 2 + 0.5)
+    number:ClearAllPoints()
+    number:SetPoint("LEFT", toast, "CENTER", x, 0)
+    x = x + numW + GAP
+    -- The hairline: on whole pixels, hung from the toast's top (centred, odd
+    -- and even pixel heights would put its ends on half pixels), written at
+    -- where its grow stands.
+    local m = PP.mult
+    lineX = PP.Scale(floor(x + 0.5))
+    lineTop = floor(PP.Scale(floor((Height(lines) - LINE_H) / 2)) / m + 0.5)
+    lineFull = floor(PP.Scale(LINE_H) / m + 0.5)
+    lineCut = -1
+    WriteLine(nil, lineP)
+    x = x + GAP
+    local y = floor((TEXT_H + lines * STEP) / 2 + 0.5)
+    label:ClearAllPoints()
+    label:SetPoint("TOPLEFT", toast, "CENTER", x, y)
+    y = y - STEP
+    PlaceRow(row, x, y)
+    if row.n > 0 then y = y - STEP end
+    if trainer:IsShown() then
+        trainer:ClearAllPoints()
+        trainer:SetPoint("TOPLEFT", toast, "CENTER", x, y)
+    end
+    return blank
 end
 
 -- The layout once more on the next frame, when a string read no width as
 -- the toast showed (its font file loading): the count's value written back.
 local function Relay()
     if not (toast and toast:IsShown()) then return end
-    LayRow(row)
+    Layout(laidLines)
     WriteGains(nil, progress)
 end
 
@@ -242,41 +305,33 @@ local function AddGain(r, i)
     local c = (i == 1 and HEALTH_C) or (i == 2 and MANA_C) or STAT_C[i]
     Seg(r.nums, k, 1, 1, 1):SetTextColor(c[1], c[2], c[3])
     Seg(r.names, k, NAME_R, NAME_G, NAME_B):SetText(" " .. KindName(i))
-    if k > 1 then Seg(r.dots, k - 1, DOT_R, DOT_G, DOT_B):SetText(SEP) end
 end
 
--- Lays the toast's lines out: the gains (health, mana, the main stat), then
--- the trainer line under them while the levels opened a spell there. Returns
--- the number of lines.
+-- Fills the toast's words and lays it out: the gains (health, mana, the main
+-- stat), then the trainer line under them while the levels opened a spell
+-- there. Returns how many of those two lines show.
 local function Compose()
     local r = row
     r.n = 0
     AddGain(r, 1)
     AddGain(r, 2)
     AddGain(r, MainStatKind())
-    local lines, blank = LayRow(r)
-    if blank and not relaid then
-        relaid = true
-        C_Timer.After(0, Relay)
-    end
+    local lines = r.n > 0 and 1 or 0
     if trainerN > 0 then
         local accent = EllesmereUI.ELLESMERE_GREEN
         local n = EllesmereUI.HexColor(accent.r, accent.g, accent.b) .. trainerN .. "|r"
         trainer:SetText(trainerN == 1 and EllesmereUI.Lf("%1$s new spell to learn at your trainer", n)
             or EllesmereUI.Lf("%1$s new spells to learn at your trainer", n))
-        trainer:ClearAllPoints()
-        trainer:SetPoint("TOP", toast, "TOP", 0, GAINS_Y - lines * GAIN_STEP)
         trainer:Show()
         lines = lines + 1
     else
         trainer:Hide()
     end
+    if Layout(lines) and not relaid then
+        relaid = true
+        C_Timer.After(0, Relay)
+    end
     return lines
-end
-
-local function Height(lines)
-    if lines == 0 then return -LINE_Y + 4 end
-    return -GAINS_Y + GAIN_SIZE + 4 + (lines - 1) * GAIN_STEP
 end
 
 local function Build()
@@ -288,21 +343,20 @@ local function Build()
     toast:EnableMouse(false)
     toast:Hide()
 
+    -- Placed by Layout, as are the number, the hairline and the gains.
     label = toast:CreateFontString(nil, "OVERLAY")
     EllesmereUI.SetFontFamily(label, TEXT_FONT, LABEL_SIZE, "", true)
-    label:SetPoint("TOP", toast, "TOP", 0, 0)
-    label:SetText(Tracked(LEVEL or "Level"))
+    label:SetText(EllesmereUI.L("Level Up"))
 
     number = toast:CreateFontString(nil, "OVERLAY")
     number:SetFont(NUMBER_FONT, NUMBER_SIZE, "")
     number:SetShadowColor(0, 0, 0, 0.85)
     number:SetShadowOffset(1, -1)
     number:SetTextColor(NUMBER_R, NUMBER_G, NUMBER_B)
-    number:SetPoint("TOP", toast, "TOP", 0, NUMBER_Y)
 
     line = toast:CreateTexture(nil, "ARTWORK")
 
-    row = { y = GAINS_Y, n = 0, nums = {}, names = {}, dots = {}, vals = {}, fin = {} }
+    row = { n = 0, nums = {}, names = {}, vals = {}, fin = {} }
 
     -- The trainer line (WoW Forever): one string, the count in the accent.
     trainer = toast:CreateFontString(nil, "OVERLAY")
@@ -335,6 +389,17 @@ local function StartCount()
     WriteGains(toast, 1)
 end
 
+-- The hairline grows from nothing over the count's second, with the show: a
+-- second count of the engine's, on the line (started while it shows, then
+-- cut to nothing); refused, it stands whole at once.
+local function GrowLine()
+    if T.Count(line, 0, 1, WriteLine, true) then
+        WriteLine(line, 0)
+        return
+    end
+    WriteLine(line, 1)
+end
+
 -- Shows the toast for level with the totals. fresh: the totals start over
 -- (else they were added to the ones on screen, which keep their count).
 local function Present(level, fresh)
@@ -348,9 +413,6 @@ local function Present(level, fresh)
     toast:ClearAllPoints()
     toast:SetPoint("BOTTOM", UIParent, "TOP", 0, PP.Scale(BOTTOM_Y))
     toast:SetHeight(PP.Scale(Height(lines)))
-    line:ClearAllPoints()
-    line:SetPoint("TOP", toast, "TOP", 0, PP.Scale(LINE_Y))
-    line:SetSize(PP.Scale(LINE_W), PP.mult)
     holdGroup:Stop()
     if toast:IsShown() then
         -- Up already (another level within the hold, or one that came while
@@ -361,7 +423,7 @@ local function Present(level, fresh)
         toast:SetAlpha(1)
         toast:Show()
         T.Arrive(toast, "toast")
-        T.Draw(line)
+        GrowLine()
         StartCount()
     end
     holdGroup:Play()

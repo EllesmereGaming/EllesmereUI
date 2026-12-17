@@ -13,7 +13,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  Only a plain "no totem" blocks: while the game hides the slot (restricted
 --  combat) and its timer does not say either, the spell reads as the game
---  reads it (the icon looks ready, as without this file).
+--  reads it (the icon looks ready, as without this file). GetTotemInfo's first
+--  return can read true with nothing standing: like Blizzard's totem button, a
+--  slot counts as filled only while its duration is above 0.
 --
 --  Cost: PLAYER_TOTEM_UPDATE is heard only while a Fire Nova icon sits on a
 --  cooldown or utility bar (the placement pass at the end of every reanchor).
@@ -46,8 +48,12 @@ local function TimerIsZero(timer) return timer:IsZero() end
 -- True only when the game says plainly that no Fire totem stands. Each value
 -- is probed for secrecy before any test.
 local function SlotEmpty()
-    local ok, have = pcall(GetTotemInfo, FIRE_SLOT)
-    if ok and not IsSecret(have) and have ~= nil then return have ~= true end
+    local ok, have, _, _, dur = pcall(GetTotemInfo, FIRE_SLOT)
+    if ok and not IsSecret(have) and have ~= nil then
+        if have ~= true then return true end
+        -- Had with a plain duration: empty unless the duration runs.
+        if not IsSecret(dur) and type(dur) == "number" then return dur <= 0 end
+    end
     -- Hidden (or nothing returned): the slot's timer, none or zero when empty.
     local okT, timer = pcall(GetTotemDuration, FIRE_SLOT)
     if not okT or IsSecret(timer) then return false end

@@ -1355,15 +1355,8 @@ initFrame:SetScript("OnEvent", function(self)
     local function DressTrackedSlot(rgn, key, texture, classKey, onRemove)
         local PPx = EllesmereUI.PanelPP
         local lbl = rgn._label
-        if lbl then
-            local ico = rgn:CreateTexture(nil, "ARTWORK")
-            ico:SetSize(22, 22)
-            ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-            ico:SetTexture(texture)
-            PPx.Point(ico, "LEFT", rgn, "LEFT", 20, 0)
-            lbl:ClearAllPoints()
-            PPx.Point(lbl, "LEFT", ico, "RIGHT", 8, 0)
-        end
+        local setIcon = EllesmereUI.RowLabelIcon(rgn)
+        if setIcon then setIcon(texture) end
         local items = { { key = "_remove", label = "Remove", isTopAction = true, undo = true,
             onClick = function() onRemove(key) end } }
         local classes = EllesmereUI.ForeverClasses()

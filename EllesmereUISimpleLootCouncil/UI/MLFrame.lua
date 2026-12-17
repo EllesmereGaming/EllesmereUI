@@ -723,6 +723,15 @@ local function CellMouseUp(self, button)
 end
 
 
+local function CellLeave(self)
+    if self.slcTip then
+        self.slcTip = nil
+        S.HideTextTooltip()
+    end
+    Tbl.LeaveRow(self:GetParent())
+end
+
+
 
 
 
@@ -1042,12 +1051,10 @@ local function BuildColumns(forCompact)
                             lines[#lines + 1] = addon.Locale.SectionTitle(T["  Pieces equipped"])
                                 .. " " .. tostring(data.setCount)
                         end
+                        self.slcTip = true
                         S.TextTooltip(self, table.concat(lines, "\n"), self:GetParent(), true)
                     end)
-                    cell:SetScript("OnLeave", function(self)
-                        S.HideTextTooltip()
-                        Tbl.LeaveRow(self:GetParent())
-                    end)
+                    cell:SetScript("OnLeave", CellLeave)
 
                     cell:SetScript("OnMouseUp", CellMouseUp)
                 end
@@ -1092,12 +1099,11 @@ local function BuildColumns(forCompact)
                             lines[#lines + 1] = r and S.Colorize({ r, g, b }, Ambiguate(name, "short"))
                                 or Ambiguate(name, "short")
                         end
-                        S.TextTooltip(self, table.concat(lines, "\n"), self:GetParent(), true)
+                        self.slcTip = true
+
+                        S.TextTooltip(self, table.concat(lines, "\n"), self:GetParent(), true, self.Text, true)
                     end)
-                    cell:SetScript("OnLeave", function(self)
-                        S.HideTextTooltip()
-                        Tbl.LeaveRow(self:GetParent())
-                    end)
+                    cell:SetScript("OnLeave", CellLeave)
 
                     cell:SetScript("OnMouseUp", CellMouseUp)
                 end
@@ -1173,15 +1179,13 @@ local function BuildColumns(forCompact)
                         local text = self.note and addon.Autopass
                             and addon.Autopass.NoteText(self.note) or self.note
                         if not text then return end
+                        self.slcTip = true
                         S.TextTooltip(self, S.Colorize(S.color.accent,
                             addon.Locale.SectionTitle(T["Note"])) .. "\n"
                             .. table.concat(addon.Locale.Wrap(text, NOTE_TOOLTIP_LETTERS), "\n"),
-                            self:GetParent(), true)
+                            self:GetParent(), true, self.Text, true)
                     end)
-                    cell:SetScript("OnLeave", function(self)
-                        S.HideTextTooltip()
-                        Tbl.LeaveRow(self:GetParent())
-                    end)
+                    cell:SetScript("OnLeave", CellLeave)
 
                     cell:SetScript("OnMouseUp", CellMouseUp)
                 end

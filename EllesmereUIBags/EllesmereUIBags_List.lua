@@ -768,8 +768,8 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
             end
             if EUI._BagsItemUnusable(data.bag, data.slot, data.itemLink, info.itemID) then
                 icon:SetVertexColor(1, 0.1, 0.1)
-            elseif EUI.IsItemKnown and EUI.IsItemKnown(info.itemID, data.itemLink) then
-                local kc = EUI.KNOWN_ITEM_COLOR
+            elseif EUI._IsItemKnown(info.itemID, data.itemLink) then
+                local kc = EUI._KNOWN_ITEM_COLOR
                 icon:SetVertexColor(kc.r, kc.g, kc.b)
             else
                 icon:SetVertexColor(1, 1, 1)
@@ -1125,7 +1125,7 @@ function ns.RenderListView(items, opts)
         elseif slotView then
             label, secKey = ns.BagDisplayName(b.key), "bag" .. b.key
             count = "(" .. b.n .. " / " .. C_Container.GetContainerNumSlots(b.key) .. ")"
-        else label, secKey = cats[b.key].name, cats[b.key]._defaultName end
+        else label, secKey = ns.TintText(cats[b.key].name, cats[b.key]._defaultName), cats[b.key]._defaultName end
         count = count or ("(" .. b.n .. ")")
         if showValue and b.sell > 0 then count = count .. "  " .. C_CurrencyInfo.GetCoinTextureString(b.sell) end
         local h, collapsed = PlaceSection(secKey, label, count, x, y, rowW, false)

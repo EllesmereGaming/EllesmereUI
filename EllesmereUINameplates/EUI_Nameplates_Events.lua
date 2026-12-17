@@ -406,10 +406,12 @@ ns.FRIENDLY_Y_BASE = 26
 function ns.RefreshFriendlyNameOnlyOffset()
     local db = p or defaults
     local nameOnly = ns.FriendlyNameOnlyNow(db)
-    local yOff = nameOnly and ((db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE) or 0
+    local nameOnlyYOff = (db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE
     for unit, nameplate in pairs(pendingUnits) do
         if nameplate.UnitFrame then
             local uf = nameplate.UnitFrame
+            -- Party & Raid Only's Name Only fallback takes the offset per player.
+            local yOff = (nameOnly or ns.FriendlyFallbackName(unit)) and nameOnlyYOff or 0
             if yOff ~= 0 then
                 uf:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, yOff)
                 uf:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, yOff)
@@ -448,7 +450,8 @@ manager:SetScript("OnEvent", function(self, event, unit)
             -- pooled; children an earlier enemy parked already came back in the
             -- OnNamePlateAdded hook (ns.NP_ReclaimBlizzardFrame). Friendly NPCs and pets stay suppressed.
             local db = p or defaults
-            if ns.FriendlyNameOnlyNow(db) and UnitIsPlayer(unit) then
+            if (ns.FriendlyNameOnlyNow(db) or ns.FriendlyFallbackName(unit)) and UnitIsPlayer(unit)
+                and not ns.FriendlyOutsideGroupHidden(unit) then
                 local uf = nameplate.UnitFrame
                 if uf then
                     -- Restore alpha in case the recycled UF was suppressed

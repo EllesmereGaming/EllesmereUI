@@ -2963,7 +2963,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
             end
         end
 
--- Shared getter/setter for boss aura settings cogs
+        -- Shared getter/setter for boss aura settings cogs
         local function BossAuraGet(key, default)
             local v = db.profile.boss[key]
             if v == nil then return default end

@@ -1586,9 +1586,10 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         local debuffPosRows = ns.UFO_AuraPositionRows("debuff", SValSupported, SSetSupported)
         local unitKey = optState.selectedUnit
         if unitKey == "target" or unitKey == "focus" then
-            local function OwnSizeDefault() return SValSupported("debuffSize", 22) + 8 end
+            -- Unset: Debuff Size + 8, held to the slider's top (the runtime's OwnBig.Size).
+            local function OwnSizeDefault() return math.min(70, SValSupported("debuffSize", 22) + 8) end
             debuffPosRows[#debuffPosRows + 1] = { type="toggle", label="Larger Own Debuffs",
-                tooltip="Shows debuffs cast by you larger than debuffs from others, ahead of them.",
+                tooltip="Shows your own debuffs larger and first.",
                 get=function() return SValSupported("debuffOwnLarger", false) == true end,
                 set=function(v) SSetSupported("debuffOwnLarger", v or nil) end }
             debuffPosRows[#debuffPosRows + 1] = { type="slider", label="Own Debuff Size", min=10, max=70, step=1,

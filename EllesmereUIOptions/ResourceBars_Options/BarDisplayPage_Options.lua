@@ -939,7 +939,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
               EllesmereUI:RefreshPage()
           end },
         { type = "toggle", text = "Hide Power Bar if Resource",
-          disabled = function() local p = DB(); return EllesmereUI.ForeverDruidLacksCat() or not (p and p.secondary.enabled) end,
+          disabled = function() local p = DB(); return ns.ERB_ForeverClassLocked() or not (p and p.secondary.enabled) end,
           disabledTooltip = "Class Resource",
           getValue = function() local p = DB(); return (p and p.secondary.hidePowerIfResource) and true or false end,
           setValue = function(v)
@@ -981,7 +981,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
     AddPreviewEye(classSection, "CLASS RESOURCE BAR", "classResource", classJump)
 
     -- Row: Anchor to Cursor | Cursor Position (cog: X + Y). Appended outside the shared section builder, so it carries its own hidden-while-disabled gate (the builder's toggle rebuilds on flips)
-    if DB().secondary.enabled and not EllesmereUI.ForeverDruidLacksCat() then
+    if DB().secondary.enabled and not ns.ERB_ForeverClassLocked() then
         local _, cursorH = EllesmereUI.BuildCursorAnchorRow({
             W = W, parent = parent, y = y,
             getData = function() local p = DB(); return p and p.secondary or {} end,

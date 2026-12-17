@@ -237,6 +237,39 @@ function EQT.DockBlizzardTracker(x, y, save, prompt)
     if held or f:IsInDefaultPosition() or InCombatLockdown() then return "held" end
 end
 
+-- The active Edit Mode layout, for our own tracker's list (retail,
+-- _Kept.lua): whether it is one of Blizzard's presets, and its key
+-- ("type:name"). into, when given, is emptied and filled with the keys of the
+-- player's own layouts. nil while Edit Mode is open or its layouts cannot be
+-- read.
+local function LayoutKey(e)
+    return type(e) == "table" and (tostring(e.layoutType) .. ":" .. tostring(e.layoutName)) or nil
+end
+function EQT.EditModeLayoutState(into)
+    if EllesmereUI.EditModeOpen() then return nil end
+    local blob, numPresets = EllesmereUI.EditModeLayoutsForSave()
+    if not blob or type(blob.activeLayout) ~= "number" then return nil end
+    if into then
+        for k in pairs(into) do into[k] = nil end
+        for i = numPresets + 1, #blob.layouts do
+            local key = LayoutKey(blob.layouts[i])
+            if key then into[key] = true end
+        end
+    end
+    return blob.activeLayout <= numPresets, LayoutKey(blob.layouts[blob.activeLayout])
+end
+
+-- fn runs after each height pass of Blizzard's tracker: its right-side column
+-- laid out again (where its spot and height come from while that column holds
+-- it), a layout applied, Edit Mode closed. A post-hook, installed once.
+local trackerWatch
+function EQT.WatchBlizzardTracker(fn)
+    local f = _G.ObjectiveTrackerFrame
+    if trackerWatch or not (f and f.UpdateHeight) then return end
+    trackerWatch = fn
+    hooksecurefunc(f, "UpdateHeight", function() trackerWatch() end)
+end
+
 local function ApplyReset()
     resetPending = nil
     if InCombatLockdown() then

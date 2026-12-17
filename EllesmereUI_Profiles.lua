@@ -2338,7 +2338,8 @@ do
         "merchantMarkOwned", "merchantHideKnown",
         "mailAltList", "mailAltListMax", "mailAltListMinLevel", "mailAltListSort",
         -- Profession Crafting card
-        "professionTabs", "professionUnlearnedSort",
+        "professionTabs", "professionUnlearnedSort", "professionTitleTabs",
+        "professionRowIcons", "professionRowChance",
         -- Friends List card (WoW Forever: the friend tiles and auto-accept)
         "friendsListCard",
     })
@@ -2479,6 +2480,12 @@ function EllesmereUI.ExportProfile(profileName, includedFolders, includeLayout, 
         profileData.unlockLayout = SnapshotUnlockLayout()
     end
     local exportData = StripProfileExportCopy(DeepCopy(profileData), profileData, includedFolders)
+    -- bags' hide on this character is keyed by the exporter's character guids:
+    -- useless to anyone else, so only the player's own backups keep it
+    if not exportFreshCopyOnly then
+        local bags = exportData.addons and exportData.addons.EllesmereUIBags
+        if type(bags) == "table" then bags.bagCatHidden = nil end
+    end
     if freshen and exportFreshCopyOnly then
         exportData.fonts = DeepCopy(EllesmereUI.GetFontsDB())
         exportData.customColors = DeepCopy(EllesmereUI.GetCustomColorsDB())

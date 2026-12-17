@@ -296,6 +296,19 @@ local DEFAULTS = {
             armsSweepingStrikesBar = false, -- Arms Warrior: Sweeping Strikes charge pips on the resource bar (opt-in, default off). Unit Frames + personal Nameplate show them regardless.
             fireMageFireBlastBar = false,    -- Fire Mage: Fire Blast charge pips on the resource bar (opt-in, default off)
             fireMageFireBlastTimers = false, -- Fire Mage Fire Blast Bar: a countdown on the recharging pip
+            -- WoW Forever Buff Stack Bar: stacks of one player buff in the class
+            -- resource slot, only for a class with no class resource. Forever-only
+            -- defaults (nil elsewhere, where nothing reads them); the switches that
+            -- default off are left unset (nil = off).
+            buffStacksSpellID = (EllesmereUI.IS_FOREVER == true) and 0 or nil,      -- the buff's spell ID (0 = none)
+            buffStacksMax = (EllesmereUI.IS_FOREVER == true) and 5 or nil,          -- stacks at a full bar
+            buffStacksTicks = (EllesmereUI.IS_FOREVER == true) or nil,              -- segment ticks; off = one continuous bar, count text as cur/max
+            buffStacksFullR = (EllesmereUI.IS_FOREVER == true) and 1 or nil, buffStacksFullG = (EllesmereUI.IS_FOREVER == true) and 0.82 or nil,
+            buffStacksFullB = (EllesmereUI.IS_FOREVER == true) and 0 or nil, buffStacksFullA = (EllesmereUI.IS_FOREVER == true) and 1 or nil,
+            buffStacksDurSize = (EllesmereUI.IS_FOREVER == true) and 11 or nil, buffStacksDurAnchor = (EllesmereUI.IS_FOREVER == true) and "RIGHT" or nil,
+            buffStacksDurX = (EllesmereUI.IS_FOREVER == true) and -4 or nil, buffStacksDurY = (EllesmereUI.IS_FOREVER == true) and 0 or nil,
+            buffStacksDurR = (EllesmereUI.IS_FOREVER == true) and 1 or nil, buffStacksDurG = (EllesmereUI.IS_FOREVER == true) and 1 or nil,
+            buffStacksDurB = (EllesmereUI.IS_FOREVER == true) and 1 or nil, buffStacksDurA = (EllesmereUI.IS_FOREVER == true) and 1 or nil,
             runesSimple = false,  -- DK: treat runes as flat pips (no recharge animation/timer)
             runesCustomRecharge = false,  -- DK: use a custom color for recharging runes instead of a dimmed version of the rune color
             runesRechargeR = 0.5, runesRechargeG = 0.5, runesRechargeB = 0.5, runesRechargeA = 1,

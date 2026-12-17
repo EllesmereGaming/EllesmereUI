@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: Information bar for EllesmereUI - clock, gold, reputation and more
 ## Author: Ellesmere
-## Version: 10.1.6
+## Version: 10.1.8
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIDataBarsDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -21,6 +21,7 @@ Blocks\XPRep.lua
 Blocks\Travel.lua
 Blocks\Spec.lua
 Blocks\DualSpec.lua
+Blocks\Role.lua
 Blocks\Profession.lua
 Blocks\MicroMenu.lua
 Blocks\Currency.lua
@@ -30,6 +31,7 @@ Blocks\ItemLevel.lua
 Blocks\GreatVault.lua
 Blocks\MythicSummary.lua
 Blocks\TimePlayed.lua
+Blocks\LootMethod.lua
 Blocks\Audio.lua
 Blocks\LDB.lua
 Blocks\Spacer.lua

@@ -321,6 +321,29 @@ function ns.FriendlyNameOnlyNow(db)
     return db.friendlyNameOnlyInInstances == true and ns.InFriendlyInstance()
 end
 
+-- Whether friendly player plates are limited to your party and raid right now:
+-- the option is on, and you are out of instances (Blizzard draws the friendly
+-- plates there, and those players are nearly all your group already).
+function ns.FriendlyPartyOnlyNow(db)
+    return db.showFriendlyPlayers ~= false and db.friendlyPlatePartyOnly == true
+        and not ns.InFriendlyInstance()
+end
+
+-- Whether players outside your group are hidden entirely under that limit: always
+-- in Name Only, and in the Nameplate style when Everyone Else is set to Hidden.
+-- Otherwise they keep Blizzard's own name-only plate.
+function ns.FriendlyOthersHiddenNow(db)
+    return ns.FriendlyPartyOnlyNow(db)
+        and (db.friendlyNameOnly ~= false or db.friendlyOthers == "hidden")
+end
+
+-- Value (1/0) of nameplateShowOnlyNameForFriendlyPlayerUnits outside instances:
+-- Name Only, or the Nameplate style limited to the group (the plates the client
+-- draws itself are then the name-only ones).
+function ns.FriendlyNameOnlyCVarNow(db)
+    return (ns.FriendlyNameOnlyNow(db) or ns.FriendlyPartyOnlyNow(db)) and 1 or 0
+end
+
 -- Value (1/0) of the class-color CVar for the friendly player names Blizzard draws
 -- (Name Only's names, and the protected instance plates of the health bar style):
 -- the Name Color pick. While that is unset: on with Class Colored Health Bar, and in
@@ -333,8 +356,11 @@ function ns.FriendlyNameClassCVar(db)
     else
         -- The saved style, not ns.FriendlyNameOnlyNow: under Name Only in
         -- Instances the Nameplate style's names keep their own color rule.
-        on = db.classColorFriendly ~= false
-            or (db.friendlyNameOnly == false and db.friendlyNameClassColor == true)
+        -- Party & Raid Only's Name Only fallback is the one Blizzard-drawn name of
+        -- the Nameplate style: it takes Name Only's rule.
+        local plateNames = db.friendlyNameOnly == false and db.friendlyNameClassColor == true
+            and not (ns.FriendlyPartyOnlyNow(db) and db.friendlyOthers ~= "hidden")
+        on = db.classColorFriendly ~= false or plateNames
     end
     return on and 1 or 0
 end
@@ -377,7 +403,7 @@ local function SetupAuraCVars()
         -- under the Blizzard Default Friendly Nameplate Style we relinquish them entirely to
         -- Blizzard's own settings. Friendly NPC and enemy pet CVars are always managed.
         if showPlayers then
-            EllesmereUI.SetCVar("nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
+            EllesmereUI.SetCVar("nameplateShowOnlyNameForFriendlyPlayerUnits", ns.FriendlyNameOnlyCVarNow(db), "EllesmereUINameplates")
             -- Blizzard-drawn friendly names (Name Only, and the Nameplate style's
             -- plates inside instances) need this only while names are not
             -- force-shown; otherwise it is Blizzard's world-name checkbox and
