@@ -122,8 +122,12 @@ initFrame:SetScript("OnEvent", function(self)
             if event:find("^%u[%u_]*$") then
                 gameEvents[#gameEvents + 1] = event
             elseif event == "SessionChanged" then
-                slc.Callbacks:Register(event, function(_, kind)
-                    if kind == nil or Schema.SESSION_KINDS[kind] then Invalidate() end
+
+                slc.Callbacks:Register(event, function(_, kind, name)
+                    if kind == nil or Schema.SESSION_KINDS[kind] or kind == "roll" or kind == "status"
+                        or kind == "response" and name == slc.Player:GetFullName("player") then
+                        Invalidate()
+                    end
                 end)
             else
                 slc.Callbacks:Register(event, function() Heard(event) end)
@@ -540,12 +544,14 @@ initFrame:SetScript("OnEvent", function(self)
 
 
     local ART = "Interface\\AddOns\\" .. ADDON_NAME .. "\\art\\"
-    local LOGO = { path = ART .. "logo", u = 396 / 512, w = 396 }
-    local LOGO_PRIDE = { path = ART .. "logo-pride", u = 398 / 512, w = 398 }
-    local LOGO_H, LOGO_V = 36, 36 / 64
+    local LOGO = { path = ART .. "logo" }
+    local LOGO_PRIDE = { path = ART .. "logo-pride" }
+
+    local MARK_U, MARK_V0, MARK_V1 = 34 / 512, 3 / 64, 27 / 64
+    local MARK_W, MARK_H, MARK_GAP = 40, 28, 11
 
 
-    local LOGO_RULE_X = 51
+    local TITLE_SHIFT = MARK_W + MARK_GAP
     local MODULE_TITLE = "Simple Loot Council"
 
 
@@ -576,7 +582,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
 
-    local bannerTitle, bannerTexture, bannerVersion, bannerDesc, bannerDescText, bannerDescAnchor
+    local bannerTitle, bannerTexture, bannerVersion, bannerDesc, bannerDescText, bannerTitleAnchor
     local function AccentWord(slc, word) return slc.Style.Colorize(slc.Style.color.accent, word) end
 
 
@@ -624,8 +630,8 @@ initFrame:SetScript("OnEvent", function(self)
         local pride = slc and slc.Style.PrideActive() or false
         local logo = pride and LOGO_PRIDE or LOGO
         bannerTexture:SetTexture(logo.path)
-        bannerTexture:SetTexCoord(0, logo.u, 0, LOGO_V)
-        EllesmereUI.PanelPP.Size(bannerTexture, logo.w, LOGO_H)
+        bannerTexture:SetTexCoord(0, MARK_U, MARK_V0, MARK_V1)
+        EllesmereUI.PanelPP.Size(bannerTexture, MARK_W, MARK_H)
     end
 
 
@@ -643,9 +649,14 @@ initFrame:SetScript("OnEvent", function(self)
             bannerTitle = FindTitle(main, 6, EllesmereUI.L(MODULE_TITLE))
         end
         if not bannerTitle then return end
+        if not bannerTitleAnchor then
+            local point, rel, relPoint, x, y = bannerTitle:GetPoint(1)
+            if not point then return end
+            bannerTitleAnchor = { point, rel, relPoint, x or 0, y or 0 }
+        end
         if not bannerTexture then
             bannerTexture = bannerTitle:GetParent():CreateTexture(nil, "ARTWORK")
-            bannerTexture:SetPoint("TOPLEFT", bannerTitle, "TOPLEFT", 0, 0)
+            bannerTexture:SetPoint("RIGHT", bannerTitle, "LEFT", -MARK_GAP, 0)
 
             local slot = { ApplyLogo = function() ApplyBanner(SLC()) end }
             slc.Style.logoWindows[#slc.Style.logoWindows + 1] = slot
@@ -655,7 +666,7 @@ initFrame:SetScript("OnEvent", function(self)
             bannerVersion = bannerTitle:GetParent():CreateFontString(nil, "OVERLAY")
             bannerVersion:SetFontObject(slc.Style.fontBadge)
             bannerVersion:SetJustifyH("LEFT")
-            bannerVersion:SetPoint("BOTTOMLEFT", bannerTexture, "BOTTOMRIGHT", 12, 4)
+            bannerVersion:SetPoint("BOTTOMLEFT", bannerTitle, "BOTTOMRIGHT", 12, 4)
         end
         bannerVersion:SetText("v" .. tostring(slc.VERSION))
 
@@ -663,35 +674,28 @@ initFrame:SetScript("OnEvent", function(self)
         if not bannerDesc then
             bannerDesc = FindText(main, 6, EllesmereUI.L(MODULE_DESC))
             bannerDescText = bannerDesc and bannerDesc:GetText()
-            if bannerDesc and bannerDesc.GetPoint then
-                local point, rel, relPoint, x, y = bannerDesc:GetPoint(1)
-                if point then bannerDescAnchor = { point, rel, relPoint, x or 0, y or 0 } end
-            end
         end
         if bannerDesc then
-            local a = bannerDescAnchor
-            if a then
-                bannerDesc:ClearAllPoints()
-                bannerDesc:SetPoint(a[1], a[2], a[3], a[4] + LOGO_RULE_X, a[5])
-            end
             bannerDesc:SetText(EllesmereUI.L("Developed in partnership with ") .. AccentWord(slc, "Laxx"))
         end
+
+        local a = bannerTitleAnchor
+        bannerTitle:ClearAllPoints()
+        bannerTitle:SetPoint(a[1], a[2], a[3], a[4] + TITLE_SHIFT, a[5])
         ApplyBanner(slc)
         bannerTexture:Show()
         bannerVersion:Show()
-        bannerTitle:SetAlpha(0)
     end
 
     local function HideBanner()
         if bannerTexture then bannerTexture:Hide() end
         if bannerVersion then bannerVersion:Hide() end
         if bannerDesc and bannerDescText then bannerDesc:SetText(bannerDescText) end
-        local a = bannerDescAnchor
-        if bannerDesc and a then
-            bannerDesc:ClearAllPoints()
-            bannerDesc:SetPoint(a[1], a[2], a[3], a[4], a[5])
+        local a = bannerTitleAnchor
+        if bannerTitle and a then
+            bannerTitle:ClearAllPoints()
+            bannerTitle:SetPoint(a[1], a[2], a[3], a[4], a[5])
         end
-        if bannerTitle then bannerTitle:SetAlpha(1) end
     end
 
 
@@ -710,7 +714,7 @@ initFrame:SetScript("OnEvent", function(self)
 
 
     local ICONS = "Interface\\AddOns\\EllesmereUI\\media\\icons\\"
-    local ICON_OPEN, ICON_HISTORY = ICONS .. "play.png", ICONS .. "undo.png"
+    local ICON_OPEN, ICON_HISTORY, ICON_COUNCIL = ICONS .. "play.png", ICONS .. "undo.png", ICONS .. "raid-tools.png"
 
 
 
@@ -907,6 +911,8 @@ initFrame:SetScript("OnEvent", function(self)
 
         local lootMaster = Schema.Row("lootMaster")
         local inForce, main = Schema.Row("councilInForce"), Schema.Row("mainButtons")
+        local responseText, councilText = T["Open Loot Response"], T["Open Loot Council"]
+        local historyText = T["Loot History"]
         local actions = Schema.Actions()
 
         local withStatus = pageName == PAGE_LOOT
@@ -933,26 +939,45 @@ initFrame:SetScript("OnEvent", function(self)
         if not withStatus then
 
         elseif prebuild then
-            _, h = W:WideDualButton(parent, main.openText, main.historyText, y);  y = y - h
+            _, h = W:WideTripleButton(parent, responseText, councilText, historyText, y);  y = y - h
             y = y - 32
         else
             _, h = W:Spacer(parent, y, 10);  y = y - h
             local cards
             y, cards = EllesmereUI.BuildActionCardRow(parent, y, {
-                { icon = ICON_OPEN, title = main.openText, desc = main.openDesc(), pulse = true,
+
+                { icon = ICON_OPEN, title = responseText, desc = main.responseDesc(), pulse = true,
+                  disabled = function() return main.responseDisabled() ~= nil end,
+                  disabledTooltip = main.responseDisabled, rawTooltip = true,
                   onClick = function()
-                      if main.openLoot() then EllesmereUI:Hide() end
+                      if main.responseDisabled() then return end
+                      EllesmereUI:Hide()
+                      local slash = _G.SlashCmdList and _G.SlashCmdList.SIMPLELOOTCOUNCIL
+                      if slash then slash("r") end
                   end },
-                { icon = ICON_HISTORY, title = main.historyText, desc = main.historyDesc,
+                { icon = ICON_COUNCIL, title = councilText, desc = main.councilDesc(), pulse = true,
+                  disabled = function() return main.councilDisabled() ~= nil end,
+                  disabledTooltip = main.councilDisabled, rawTooltip = true,
+                  onClick = function()
+                      if main.councilDisabled() then return end
+                      EllesmereUI:Hide()
+                      main.openCouncil()
+                  end },
+                { icon = ICON_HISTORY, title = historyText, desc = main.historyDesc,
                   onClick = function()
                       EllesmereUI:Hide()
                       main.openHistory()
                   end },
             })
             OnRefresh(function()
-                cards[1]:SetCardContent(ICON_OPEN, main.openText, main.openDesc())
+                cards[1]:SetCardContent(ICON_OPEN, responseText, main.responseDesc())
+                cards[2]:SetCardContent(ICON_COUNCIL, councilText, main.councilDesc())
 
-                if cards[1].SetPulse then cards[1]:SetPulse(main.live()) end
+                if cards[1].RefreshDisabled then cards[1]:RefreshDisabled(); cards[2]:RefreshDisabled() end
+                if cards[1].SetPulse then
+                    cards[1]:SetPulse(main.responsePulse())
+                    cards[2]:SetPulse(main.councilPulse())
+                end
             end)
 
             _, h = W:Spacer(parent, y, 14);  y = y - h

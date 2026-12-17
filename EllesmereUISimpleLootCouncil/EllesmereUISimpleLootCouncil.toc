@@ -6,9 +6,10 @@
 ## Author: Laxx
 ## X-License: All Rights Reserved
 ## Version: 10.1.8
-## X-SLC-Version: 1.4.8
-## X-SLC-Commit: 26faaf3a8023
-## X-SLC-Port-Commit: a60b288d69d9
+## DefaultState: disabled
+## X-SLC-Version: 1.4.9
+## X-SLC-Commit: 124e1656cf4b
+## X-SLC-Port-Commit: c1ab31aaffdf
 ## Dependencies: EllesmereUI
 # Held back (EllesmereUI.HELD_BACK_ADDONS): load on demand, and nothing loads
 # it, so it never loads and its saved data stays untouched. Drop this to ship.

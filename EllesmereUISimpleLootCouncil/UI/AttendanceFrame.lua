@@ -810,7 +810,7 @@ function AttendanceFrame:ToggleClear()
         clearFrame:Hide()
         return
     end
-    clearFrame:RestorePosition()
+    clearFrame:PlaceCentred()
     clearFrame:Show()
 end
 
@@ -822,7 +822,7 @@ end
 local function Build()
     frame = S.Window("SimpleLootCouncilAttendanceFrame", "attendance", 490, 560,
         T["Attendance"])
-    frame:RestorePosition()
+    frame:PlaceCentred()
 
     local cursor = L.Cursor(frame.Content)
     table_ = cursor:Add(function(parent, x, _, y)
@@ -852,7 +852,7 @@ local function Build()
     summaryText = footer:AddText(S.fontSmall)
     local export = S.Button(footer, T["Export CSV"], { labelPad = S.size.BTN_PAD_FOOTER })
     footer:Add(export, true)
-    export:SetScript("OnClick", function() addon.ShowAttendanceCSV() end)
+    export:SetScript("OnClick", function(self) addon.ShowAttendanceCSV(self) end)
     local clear = S.Button(footer, T["Clear attendance"], { labelPad = S.size.BTN_PAD_FOOTER })
     footer:Add(clear, true)
     clear:SetScript("OnClick", function() AttendanceFrame:ToggleClear() end)
@@ -902,7 +902,7 @@ function AttendanceFrame:Toggle()
         return
     end
     WhenBuilt(function()
-        frame:RestorePosition()
+        frame:PlaceCentred()
         AttendanceFrame:Refresh()
         frame:Show()
     end)
