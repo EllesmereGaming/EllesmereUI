@@ -247,6 +247,7 @@ L["/slc bags add <n>  or  /slc bags add all"] = "/slc bags add <n>  또는  /slc
 L["/slc csv for the full log"] = "전체 기록: /slc csv"
 L["0 of 0"] = "0 / 0"
 L["A character name, for Player. Council and Raid need no name."] = "'플레이어'로 보낼 캐릭터 이름입니다. 위원회와 공격대에는 이름이 필요 없습니다."
+L["A boss kill now starts a loot session automatically when you are the Loot Master. You can switch \"Automatically start session on boss kill\" off in Settings."] = "이제 분배 담당자일 때 우두머리를 처치하면 전리품 세션이 자동으로 시작됩니다. 설정에서 \"우두머리 처치 시 세션 자동 시작\"을 끌 수 있습니다."
 L["A character name, then Enter."] = "캐릭터 이름을 입력하고 Enter를 누르십시오."
 L["a session is active - /slc end ends it for everyone first."] = "전리품 세션이 진행 중입니다 - 먼저 /slc end로 모두의 전리품 세션을 종료하십시오."
 L["a session is active - only the Loot Master can end it."] = "전리품 세션이 진행 중입니다 - 분배 담당자만 종료할 수 있습니다."
