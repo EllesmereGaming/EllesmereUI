@@ -2512,11 +2512,19 @@ function EABR.FvStandDown(keepSleepProgress)
     end
 end
 
+-- On a taxi: takeoff's mark (Lifecycle), or UnitOnTaxi after a login mid-flight;
+-- marking it here lets landing's PLAYER_CONTROL_GAINED refresh either way.
+local function OnTaxi()
+    if UnitOnTaxi("player") then EABR._onTaxi = true end
+    return EABR._onTaxi
+end
+
 local function SyncSleepProgress()
     local fo = db.profile.forever
     local want = fo and fo.sleepingBag == true and fo.sleepingBagShowProgress ~= false
         and db.profile.display.remindersEnabled ~= false and not InCombat() and not UnitIsDeadOrGhost("player")
         and not UnitInVehicle("player") and not (IsMounted() and IsFlying())
+        and not OnTaxi()
     if want then
         CacheInstanceInfo()
         want = not InPvPInstance() and EABR.SectionShows(fo.whereToShow, InRealInstancedContent())
@@ -2586,8 +2594,8 @@ local function Refresh()
         return
     end
 
-    -- Hides all reminders while skyriding (mounted+flying) or in a vehicle; IsMounted/IsFlying/UnitInVehicle are combat-safe (no taint).
-    if UnitInVehicle("player") or (IsMounted() and IsFlying()) then
+    -- Hides all reminders while skyriding (mounted+flying), on a taxi or in a vehicle; all combat-safe reads (no taint).
+    if UnitInVehicle("player") or (IsMounted() and IsFlying()) or OnTaxi() then
         HideCombatIcons(); HideCursorIcons()
         if InCombat() then
             FadeOutSecureIcons()
@@ -3121,4 +3129,5 @@ function EABR.ArmSoulstoneCooldownRefresh(remaining)
 end
 
 I.RequestRefresh = RequestRefresh
+I.OnTaxi = OnTaxi
 I.broken = false
