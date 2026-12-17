@@ -743,12 +743,13 @@ end
 
 -- Alpha and scale tween only when a start value is given, so the fade clock
 -- keeps owning alpha otherwise.
-local function AnimateIcon(ic, sx, sy, tx, ty, fromAlpha, toAlpha, fromScale, onDone)
+local function AnimateIcon(ic, sx, sy, tx, ty, fromAlpha, toAlpha, fromScale, toScale, onDone)
     local f = ic.frame
     -- A restart mid-tween (rapid casts) picks the alpha and scale up where
     -- they are instead of freezing them half-done.
     if not fromAlpha and ic.alphaTo then fromAlpha, toAlpha = f:GetAlpha(), ic.alphaTo end
     if not fromScale and f:GetScale() ~= 1 then fromScale = f:GetScale() end
+    toScale = toScale or 1
     ic.alphaTo = fromAlpha and toAlpha or nil
     ic.tx, ic.ty = tx, ty
     f:SetScale(fromScale or 1)
@@ -760,7 +761,7 @@ local function AnimateIcon(ic, sx, sy, tx, ty, fromAlpha, toAlpha, fromScale, on
         local t = min(elapsed / ANIM_DUR, 1)
         local inv = 1 - t
         local ease = 1 - inv * inv * inv
-        if fromScale then self:SetScale(fromScale + (1 - fromScale) * ease) end
+        if fromScale then self:SetScale(fromScale + (toScale - fromScale) * ease) end
         if fromAlpha then self:SetAlpha(fromAlpha + (toAlpha - fromAlpha) * ease) end
         MoveIcon(ic, sx + (tx - sx) * ease, sy + (ty - sy) * ease)
         if t >= 1 then
@@ -968,7 +969,8 @@ BuildIconStrip = function()
         g.tex:SetAlpha(last.tex:GetAlpha())
         g.frame:Show()
         local gx, gy = SlotOffset(prevCount + 1, count, dir, step)
-        AnimateIcon(g, last.x, last.y, gx, gy, last.frame:GetAlpha(), 0, nil, HideIcon)
+        AnimateIcon(g, last.x, last.y, gx, gy, last.frame:GetAlpha(), 0, 1,
+            animType == "fly" and 1.35 or 1, HideIcon)
     end
 
     -- Walk the row from the end: a shifted icon starts where its entry sat
