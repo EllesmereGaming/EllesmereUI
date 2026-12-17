@@ -1475,6 +1475,18 @@ local function ResolveLayout(anchor, growth)
     return ia, fp[1], fp[2], fp[3], g[1], g[2]
 end
 
+-- Anchor Buffs with Debuffs, rows growing away from the frame: buff cells carry
+-- the debuff gap + the engine's 1-unit empty floor, so no buffs = no gap. 0 = off.
+local function MergeSlack(unit, s)
+    if s.debuffAnchorBuffs ~= true or unit:match("^boss") then return 0 end
+    local a = s.debuffAnchor or "none"
+    local gY = select(6, ResolveLayout(a, s.debuffGrowth))
+    local top = (a == "topleft" or a == "topright")
+    local bottom = (a == "bottomleft" or a == "bottomright")
+    if not ((top and gY == "UP") or (bottom and gY == "DOWN")) then return 0 end
+    return EllesmereUI.PP.FromPixels(s.debuffSpacingY or 1) + 1
+end
+
 -- Column cap from the growth SETTING string: a per-row cap below maxCount
 -- wins; explicit vertical growth = one column; anything else = Max Per Row,
 -- or maxCount while it is unset (what its slider shows). Never unlimited:
@@ -2345,6 +2357,8 @@ local function AnchorContainer(container, frame, unit, base, s, buffContainer, r
             vert, relVert, gapSign = "TOP", "BOTTOM", -1
         end
         local gap = PP.FromPixels(s.debuffSpacingY or 1)
+        -- MergeSlack: the buff rows already carry the gap; cancel the empty floor.
+        if MergeSlack(unit, s) > 0 then gap = -1 end
         container:SetPoint(vert .. horiz, buffContainer, relVert .. horiz, 0, gap * gapSign)
         AK.SetContainerAnchor(container, vert .. horiz)
         PointBlizzAuraBlock(frame, unit, s, isBuff, container, ia, ox + offX, merged, gY)
@@ -2402,6 +2416,7 @@ local function AnchorContainer(container, frame, unit, base, s, buffContainer, r
             local w, h = ElementSize(unit, base, s)
             local gap = PP.FromPixels(s.buffSpacingX or 1)
             local lineGap = PP.FromPixels(s.buffSpacingY or 1)
+            local slack = MergeSlack(unit, s)
             local placement = CustomAuraContainerItemEnchantmentPlacement
             local sortMethods = AuraContainerItemEnchantmentSortMethod
             local sortDirs = AuraContainerSortDirection
@@ -2418,11 +2433,11 @@ local function AnchorContainer(container, frame, unit, base, s, buffContainer, r
                 sortDirection = sortDirs and sortDirs.Reverse,
                 layout = {
                     elementWidth = w,
-                    elementHeight = h,
+                    elementHeight = h + slack,
                     elementSpacing = gap,
-                    lineSpacing = lineGap,
+                    lineSpacing = lineGap - slack,
                     -- No groupSpacing, see the aura groups' layout below.
-                    groupLineSpacing = lineGap,
+                    groupLineSpacing = lineGap - slack,
                     placement = placement and placement.BeforeAuraGroups,
                 },
             })
@@ -2838,6 +2853,11 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
     -- between the weapon-enchant cells and the first aura -- already sits one
     -- spX away, and groupSpacing would double it.
     local layout = { elementWidth = size, elementHeight = h, elementSpacing = spX, lineSpacing = spY }
+    -- Merged buffs: each row carries the debuff gap (see MergeSlack).
+    if isBuff then
+        local slack = MergeSlack(unit, s)
+        layout.elementHeight, layout.lineSpacing = h + slack, spY - slack
+    end
 
     -- Active set = "all" (a non-player BUFF element with no classes enabled)
     -- or each chain link. Every other declared group -- disabled classes and
