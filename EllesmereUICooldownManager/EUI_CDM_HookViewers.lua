@@ -302,19 +302,28 @@ function ns.SetupViewerHooks()
             -- until the first buff change.
             if v.OnAcquireItemFrame then
                 hooksecurefunc(v, "OnAcquireItemFrame", function(_, itemFrame)
+                    -- Edit Mode can rescale a claimed icon without changing the
+                    -- pool order. Both its size and offsets depend on that scale.
+                    local fd = hookFrameData[itemFrame]
+                    local anchor = fd and fd._cdmAnchor
+                    if anchor and (not IS_122 or not ns.CdmSkip(itemFrame)) then
+                        local scale = itemFrame:GetScale() or 1
+                        if scale < 0.01 then scale = 1 end
+                        if fd._cdmIconScale ~= scale then
+                            -- Hidden icons can skip layout. Invalidate once per change.
+                            fd._cdmIconScale = scale
+                            anchor[2]._prevIconRefs = nil
+                            if not isBuff then QueueReanchor() end
+                        end
+                    end
+                    -- Never blank CD/utility icons: same-scale pool churn has no reanchor.
+                    if not isBuff then return end
                     if not ns._initialReanchorDone then return end
                     -- Skip blanking bar viewer children when user wants Blizzard tracked bars
                     if isBarViewer then
                         local pp = ECME.db and ECME.db.profile
                         if pp and pp.cdmBars and pp.cdmBars.useBlizzardBuffBars then return end
                     end
-                    -- CD/utility viewers: spell set is static (rebuilt only by
-                    -- FullCDMRebuild on spec/talent/equip). Pool churn from spell
-                    -- transforms (e.g. Monk Empty Barrel -> Keg Smash) re-acquires
-                    -- frames but does NOT queue a reanchor, so blanking here leaves
-                    -- icons invisible with nothing to restore them. The SetPoint hook
-                    -- already handles repositioning for these viewers.
-                    if not isBuff then return end
                     -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
                     if itemFrame and (not IS_122 or not ns.CdmSkip(itemFrame)) then
                         -- Only blank frames we haven't seen before. During
@@ -324,7 +333,6 @@ function ns.SetupViewerHooks()
                         -- the entire bar to flicker alpha 0 -> barOpacity
                         -- every cycle. Previously-decorated frames keep their
                         -- current alpha; our SetPoint hook handles positioning.
-                        local fd = hookFrameData[itemFrame]
                         if fd and fd.decorated then
                             -- Recycled frame: briefly hide at Blizzard's position
                             -- until CollectAndReanchor repositions it into our bar.
