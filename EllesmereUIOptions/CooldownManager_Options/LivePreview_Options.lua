@@ -1711,7 +1711,10 @@ local function BuildCDMLivePreview(parent, yOff)
                     local base, live = NormalizeToBase(id), ResolveToLive(id)
                     if not (known(id) or known(base) or known(live)) then
                         if listedFv == nil then listedFv = ns.CDMForeverListedSet() or false end
-                        unseen = listedFv and not (listedFv[id] or listedFv[base] or listedFv[live]) or false
+                        -- By rank name too: the live bar draws a stored variant id that way.
+                        local rnFv = ns.CDMRankName and ns.CDMRankName(id)
+                        unseen = listedFv and not (listedFv[id] or listedFv[base] or listedFv[live]
+                            or (rnFv and listedFv[rnFv])) or false
                     end
                 end
                 if unseen then

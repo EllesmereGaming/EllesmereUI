@@ -12248,3 +12248,23 @@ L["Could not change the loot threshold."] = "Não foi possível mudar o limite d
 L["Keystone Window Buttons"] = "Botões da janela de pedra-chave"
 L["Adds Ready Check and 10-second Countdown buttons to the keystone window."] = "Adiciona botões de Confirm. de Pronto e de contagem regressiva de 10 segundos à janela de pedra-chave."
 L["Countdown"] = "Contagem regressiva"
+
+-- == Macro Factory ===========================================================
+L["Enriched Manna Biscuit"] = "Biscoito de Maná Enriquecido"
+
+-- == Profession Recipe Rows / Unusable Item Tint / Search Terms ==============
+L["Bar Separators"] = "Separadores de Barra"
+L["Characters whose bags and bank show no red tint on items they cannot use."] = "Personagens cujas bolsas e banco não tingem de vermelho os itens que eles não podem usar."
+L["Hide Unusable Item Tint"] = "Ocultar Tingimento de Itens Inutilizáveis"
+L["Recipe Icon"] = "Ícone da Receita"
+L["Recipe Rows"] = "Linhas de Receita"
+L["Skill-Up Chance"] = "Chance de Ganho de Perícia"
+L["The chance of a skill point from one craft, in the recipe's difficulty color."] = "A chance de ganhar um ponto de perícia com uma criação, na cor de dificuldade da receita."
+L["What each recipe in the profession window's lists shows."] = "O que cada receita nas listas da janela de profissão exibe."
+L["ammo"] = "munição"
+L["reagents"] = "reagentes"
+L["red tint"] = "tingimento vermelho"
+L["restock"] = "reabastecer"
+L["unusable"] = "inutilizável"
+L["vendor"] = "vendedor"
+L["water"] = "água"

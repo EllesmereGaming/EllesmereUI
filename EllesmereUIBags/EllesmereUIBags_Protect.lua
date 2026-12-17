@@ -55,6 +55,7 @@ local function Lock()
     end
     return lockAtlas, lockCrop
 end
+ns.ProtectLock = Lock  -- the customization panel's row
 
 local enabled     -- the Protect Icon is on (true or nil)
 local active      -- the mode is on (true or nil)
