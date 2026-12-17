@@ -2938,28 +2938,35 @@ end
 -- repaints the names whose bracket changed and the bars whose tint changed, and
 -- leaves every other plate alone. The event is registered only while one of them
 -- can show: `armed` is 1 for the brackets plus 2 for the tint, plus 4 while a
--- Nameplate Highlight colors the health bar plates' names (a member joining or
--- leaving moves Party & Raid Members and Recently Played With), plus 8 while one
--- of those highlights follows the PvP flag.
+-- Nameplate Highlight that follows the roster colors the health bar plates' names
+-- (Party & Raid Members, Recently Played With), plus 8 while one that follows the
+-- PvP flag does.
 -- The tint also follows the member's PvP flag (lighter blue off, lighter green on),
 -- and the flag moves without a roster change: while the tint can show, UNIT_FACTION
--- marks the tinted plate it names (under 8, any full plate), and the same
+-- marks the tinted plate it names (under 8, any player's full plate), and the same
 -- next-frame pass repaints it. A pass with only such marks repaints the marked
 -- plates alone; the whole roster is read again only after a roster event.
 do
     local groupEv, armed
     local rosterDirty = false
     local factionDirty = {}
+    -- sub: a highlight may have moved, and under Match Player Name Color the
+    -- guild line follows the name.
+    local function Repaint(plate, unit, fp, sub)
+        PaintFriendlyColors(plate, unit, fp)
+        if sub and UnitIsPlayer(unit) then plate.subText1:SetTextColor(GetSubTextColor(unit)) end
+    end
     local function Flush(self)
         self:Hide()
         local brackets, tint = armed % 2 == 1, armed % 4 >= 2
         local names, flags = armed % 8 >= 4, armed >= 8
-        local fp = (tint or names) and FP()
+        local fp = armed >= 2 and FP()
+        local sub = armed >= 4 and fp and fp.friendlyBelowNameMatchNameColor == true
         if not rosterDirty then
             if tint or flags then
                 for unit in pairs(factionDirty) do
                     local plate = friendlyPlates[unit]
-                    if plate then PaintFriendlyColors(plate, unit, fp) end
+                    if plate then Repaint(plate, unit, fp, sub) end
                 end
             end
             wipe(factionDirty)
@@ -2971,8 +2978,8 @@ do
                 local kind = UnitIsPlayer(unit) and GetUnitGroupBracketKind(unit) or nil
                 if kind ~= plate._grpKind then plate:UpdateName() end
             end
-            if names and UnitIsPlayer(unit) then
-                PaintFriendlyColors(plate, unit, fp)
+            if (names and UnitIsPlayer(unit)) or (flags and factionDirty[unit]) then
+                Repaint(plate, unit, fp, sub)
             elseif tint and (factionDirty[unit]
                 or ((UnitIsPlayer(unit) and InMyGroup(unit)) and true or false) ~= (plate._grpTint == true)) then
                 PaintFriendlyColors(plate, unit, fp)
@@ -2997,8 +3004,9 @@ do
         local want = ShowFriendlyGroupBrackets() and 1 or 0
         local fp = FP()
         if fp and fp.classColorFriendly == false and ns.NP_Forever() then want = want + 2 end
-        if fp and IsFriendlyEnabled() and ns.Allied.HasPlayerOverride(fp) then
-            want = want + (ns.Allied.PlayerOverrideFollowsFlag(fp) and 12 or 4)
+        if fp and IsFriendlyEnabled() then
+            if ns.Allied.PlayerOverrideFollowsRoster(fp) then want = want + 4 end
+            if ns.Allied.PlayerOverrideFollowsFlag(fp) then want = want + 8 end
         end
         local was = armed or 0
         if want == was then return end
@@ -3015,9 +3023,9 @@ do
             groupEv:Hide()
             groupEv:SetScript("OnEvent", function(self, event, unit)
                 if event == "UNIT_FACTION" then
-                    -- only a tinted full plate can go stale, or a name a PvP highlight colors
+                    -- only a tinted full plate can go stale, or a player's name a PvP highlight colors
                     local plate = unit and friendlyPlates[unit]
-                    if not (plate and (plate._grpTint or armed >= 8)) then return end
+                    if not (plate and (plate._grpTint or (armed >= 8 and UnitIsPlayer(unit)))) then return end
                     factionDirty[unit] = true
                 else
                     rosterDirty = true
@@ -3036,9 +3044,17 @@ do
                 wipe(factionDirty)
             end
         end
-        -- already listening: a pass that is waiting for its frame runs with the new set
-        if was ~= 0 then return end
-        groupEv:RegisterEvent("GROUP_ROSTER_UPDATE")
+        -- the roster event follows the brackets, the tint and the roster highlights;
+        -- a pass that is waiting for its frame runs with the new set
+        local rosterWant = want % 8 ~= 0
+        if rosterWant ~= (was % 8 ~= 0) then
+            if rosterWant then
+                groupEv:RegisterEvent("GROUP_ROSTER_UPDATE")
+            else
+                groupEv:UnregisterEvent("GROUP_ROSTER_UPDATE")
+                rosterDirty = false
+            end
+        end
     end
 end
 

@@ -380,8 +380,13 @@ function Allied.HasPlayerOverride(fp)
     return false
 end
 
--- Whether an enabled player override follows the PvP flag, which moves without a
--- roster change: the health bar plate's name listens for it (ns.NP_FriendlyGroupWatch).
+-- Whether an enabled player override can change on a plate that is already up:
+-- with the roster (a member joining or leaving), or with the PvP flag, which moves
+-- without a roster change. The health bar plate's name listens only for the ones
+-- that are on (ns.NP_FriendlyGroupWatch); friends and guild are read once per plate.
+function Allied.PlayerOverrideFollowsRoster(fp)
+    return On(fp, CATALOG_BY_KEY.FRIENDLY_PARTY_RAID) or On(fp, CATALOG_BY_KEY.FRIENDLY_PLAYER_RECENT)
+end
 function Allied.PlayerOverrideFollowsFlag(fp)
     return On(fp, CATALOG_BY_KEY.FRIENDLY_PLAYER_PVP) or On(fp, CATALOG_BY_KEY.FRIENDLY_PLAYER_UNFLAGGED)
 end

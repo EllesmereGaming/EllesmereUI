@@ -21,6 +21,7 @@ local CreateFrame = EllesmereUI._Pool.CreateFrame
 --  ns.NPO_AlliedPreviewOff from their first paint.
 -------------------------------------------------------------------------------
 local NAMEONLY_REQ = "Requires Friendly Nameplate Style set to Name Only"
+local STYLE_REQ = "Requires Friendly Nameplate Style set to Name Only or Nameplate"
 local PET_PLATES_REQ = "Requires Show Friendly Pet Nameplates to be enabled"
 -- The pet entries answer to their own nameplate toggle (a pet shows no plate
 -- without it).
@@ -48,7 +49,7 @@ local function EntryDisabled(item)
     return Val("showFriendlyNPCs") ~= true
 end
 local function EntryDisabledTip(item)
-    if item.match then return "Requires Friendly Nameplate Style set to Name Only or Nameplate" end
+    if item.match then return STYLE_REQ end
     if NameOnlyOff() then return NAMEONLY_REQ end
     if PET_ENTRY[item.key] then return PET_PLATES_REQ end
     return "Requires Show Friendly NPC Nameplates to be enabled"
@@ -105,7 +106,6 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     end
     -- Why a row is greyed under a Friendly Nameplate Style, shown as written: the
     -- rows of both EUI styles, of the health bar plate and of Name Only.
-    local STYLE_REQ = "Requires Friendly Nameplate Style set to Name Only or Nameplate"
     local PLATE_TIP = "Requires Friendly Nameplate Style set to Nameplate"
     -- Why a control of the guild line is greyed (its row and its cog).
     local function guildOffTip()
