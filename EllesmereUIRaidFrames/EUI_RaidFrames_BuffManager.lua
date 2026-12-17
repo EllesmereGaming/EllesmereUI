@@ -3304,14 +3304,14 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             local rankRow = CreateFrame("Frame", nil, leftFixed)
             rankRow:SetSize(specDDW, 22)
             rankRow:SetPoint("TOP", specDD, "BOTTOM", 0, -8)
-            rankRow._undoSlot = { text = "Enable Spell Rank Selection" }
+            rankRow._undoSlot = { text = "Spell Ranks Enabled" }
             local rankLabel = rankRow:CreateFontString(nil, "OVERLAY")
             rankLabel:SetFont(fontPath, 11, "")
             rankLabel:SetPoint("LEFT", rankRow, "LEFT")
             rankLabel:SetPoint("RIGHT", rankRow, "RIGHT", -44, 0)
             rankLabel:SetJustifyH("LEFT")
             rankLabel:SetWordWrap(false)
-            rankLabel:SetText(EllesmereUI.L("Enable Spell Rank Selection"))
+            rankLabel:SetText(EllesmereUI.L("Spell Ranks Enabled"))
             rankLabel:SetTextColor(1, 1, 1, 0.75)
             local rankToggle = EllesmereUI.BuildToggleControl(rankRow, rankRow:GetFrameLevel() + 2,
                 ns.BM2_RanksEnabled, function(v)

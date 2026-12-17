@@ -938,7 +938,6 @@ Enable %1$s to edit its texture settings.
 Enable %1$s to edit these settings.
 Enable Shifter
 Enable Snapping
-Enable Spell Rank Selection
 Enable hash lines first
 Enable rank selection and rank labels for party and raid buff indicators in this profile.
 Enable the threat meter first.
@@ -2162,6 +2161,7 @@ Spell Name
 Spell Name Settings
 Spell Pen
 Spell Power
+Spell Ranks Enabled
 Spell Target
 Spell Target Settings
 Spells shown from any caster show one icon instead of one per caster.
