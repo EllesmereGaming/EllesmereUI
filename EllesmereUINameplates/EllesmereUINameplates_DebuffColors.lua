@@ -891,7 +891,7 @@ local function MirrorName(plate, shownOnly)
         if fam then
             if fs:GetFontObject() ~= fam then fs:SetFontObject(fam) end
         elseif font then
-            EllesmereUI.SetScaledFont(fs, font, size, flags or "")
+            fs:SetFont(font, size, flags or "")
         end
         fs:SetShadowColor(sr, sg, sb, sa)
         fs:SetShadowOffset(sx, sy)

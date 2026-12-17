@@ -157,7 +157,7 @@ local function Build()
                     -- Font BEFORE registration (the engine SetText()s every
                     -- registered string; an unfonted FS hard-errors).
                     if tFont then
-                        EllesmereUI.SetScaledFont(fs, tFont, tSize, tFlags)
+                        fs:SetFont(tFont, tSize, tFlags)
                     else
                         EllesmereUI.SetScaledFont(fs, "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf", 12, "OUTLINE")
                     end

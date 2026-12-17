@@ -496,7 +496,7 @@ local function Slot(v, i)
     b.Level:SetPoint("TOPLEFT", 1, -1)
     -- fonts up front: an empty slot clears these before any item has set them
     EUI.ApplyIconTextFont(b.Count, GetFont(), BP().bagCountFontSize or 11, "bags")
-    b.Level:SetFont(GetFont(), BP().itemlevelFontSize or 12, EUI.SlugFlag("OUTLINE, SLUG"))
+    EUI.SetScaledFont(b.Level, GetFont(), BP().itemlevelFontSize or 12, EUI.SlugFlag("OUTLINE, SLUG"))
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(1, 1, 1, 0.08)

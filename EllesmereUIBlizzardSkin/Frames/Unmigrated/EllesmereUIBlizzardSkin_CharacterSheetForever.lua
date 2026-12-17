@@ -3243,10 +3243,12 @@ local function HookEquipmentSkin(WSkin, sheet)
             stockFonts[state] = original
         end
         local _, size = label:GetFont()
+        local sourceFO = size and (label.GetFontObject and label:GetFontObject() or stockFonts.Normal) or nil
         size = size or 12
         surface.font = function()
             local theme = WSkin.Theme
-            local family = active and EllesmereUI.GetFontFamily(theme.fontPath, size, theme.fontFlag, theme.fontShadow)
+            local scaled = active and EllesmereUI.ScaleUIFontSize(size, nil, true, sourceFO) or size
+            local family = active and EllesmereUI.GetFontFamily(theme.fontPath, scaled, theme.fontFlag, theme.fontShadow)
             for _, state in ipairs(states) do
                 local font = stockFonts[state]
                 if active then
@@ -3258,7 +3260,7 @@ local function HookEquipmentSkin(WSkin, sheet)
                         font:SetFontObject(family)
                     else
                         EllesmereUI.PrimeFontShadow(font, theme.fontShadow)
-                        EllesmereUI.SetScaledFont(font, theme.fontPath, size, theme.fontFlag or "")
+                        font:SetFont(theme.fontPath, scaled, theme.fontFlag or "")
                     end
                     if state ~= "Disabled" then
                         font:SetTextColor(1, 1, 1)

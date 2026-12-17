@@ -915,7 +915,7 @@ function EllesmereUI.MarkExcludedUIFontRegion(region)
     end
 end
 
-function EllesmereUI.ScaleUIFontSize(size, region, isReadback)
+function EllesmereUI._UIFontScaleConfig()
     local c = EllesmereUI._FontCacheReady()
     local pct, minSz = c.uiScale, c.uiMinSize
     if pct == nil then
@@ -927,6 +927,36 @@ function EllesmereUI.ScaleUIFontSize(size, region, isReadback)
         minSz = math.floor(minSz + 0.5)
         c.uiScale, c.uiMinSize = pct, minSz
     end
+    return pct, minSz
+end
+
+function EllesmereUI.IsUIFontScaleActive()
+    local pct, minSz = EllesmereUI._UIFontScaleConfig()
+    return pct ~= 100 or minSz > 0
+end
+
+-- Strips Game Text Scale from a size read off a Blizzard FontObject (or a
+-- FontString/region whose FontObject was scaled by ApplyGlobalFontToGameText)
+-- while UI Font Scale is active, so the two scales do not multiply together.
+function EllesmereUI.StripGameTextScale(size, source)
+    if type(size) ~= "number" or (issecretvalue and issecretvalue(size)) or not source then
+        return size
+    end
+    local gso = EllesmereUI._gameTextScaledObjs
+    if not gso then return size end
+    local pct = EllesmereUI._UIFontScaleConfig()
+    if pct == 100 then return size end
+    local gs = gso[source]
+    if not (gs and gs ~= 1) and source.GetFontObject then
+        local ok, fo = pcall(source.GetFontObject, source)
+        gs = ok and fo and gso[fo]
+    end
+    if gs and gs ~= 1 then return size / gs end
+    return size
+end
+
+function EllesmereUI.ScaleUIFontSize(size, region, isReadback, source)
+    local pct, minSz = EllesmereUI._UIFontScaleConfig()
     if pct == 100 and minSz == 0 then return size end
     if type(size) ~= "number" or (issecretvalue and issecretvalue(size)) or size <= 0 then
         return size
@@ -940,18 +970,8 @@ function EllesmereUI.ScaleUIFontSize(size, region, isReadback)
     if isReadback then
         if rec and rec.applied and math.abs(size - rec.applied) < 0.05 then
             base = rec.base
-        elseif pct ~= 100 and region and region.GetFontObject then
-            -- First readback of a Blizzard FontString whose FontObject was already
-            -- multiplied by Game Text Scale: strip Game Text Scale so only UI Font
-            -- Scale applies instead of multiplying the two scales together.
-            local gso = EllesmereUI._gameTextScaledObjs
-            if gso then
-                local ok, fo = pcall(region.GetFontObject, region)
-                local gs = ok and fo and gso[fo]
-                if gs and gs ~= 1 then
-                    base = size / gs
-                end
-            end
+        elseif pct ~= 100 then
+            base = EllesmereUI.StripGameTextScale(size, source or region)
         end
     end
     local out = base

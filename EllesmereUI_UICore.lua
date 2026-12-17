@@ -419,7 +419,8 @@ local function GetTooltipFrame(isPanel)
         tooltipFrame.text = tooltipFrame:CreateFontString(nil, "OVERLAY")
         if EllesmereUI.MarkExcludedUIFontRegion then EllesmereUI.MarkExcludedUIFontRegion(tooltipFrame.text) end
         EllesmereUI.SetFontFamily(tooltipFrame.text, EllesmereUI.EXPRESSWAY, TIP_FONT_SIZE, "", false)
-        tooltipFrame._fontKey = nil
+        tooltipFrame._fontSize = TIP_FONT_SIZE
+        tooltipFrame._footSize = TIP_FOOT_SIZE
         tooltipFrame.text:SetTextColor(1, 1, 1, 0.80)
         tooltipFrame.text:SetPoint("TOPLEFT", 8, -8)
         tooltipFrame.text:SetPoint("TOPRIGHT", -8, -8)
@@ -445,9 +446,8 @@ local function GetTooltipFrame(isPanel)
         size = EllesmereUI.ScaleUIFontSize(size)
         footSize = EllesmereUI.ScaleUIFontSize(footSize)
     end
-    local fKey = size .. "|" .. footSize
-    if tooltipFrame._fontKey ~= fKey then
-        tooltipFrame._fontKey = fKey
+    if tooltipFrame._fontSize ~= size or tooltipFrame._footSize ~= footSize then
+        tooltipFrame._fontSize, tooltipFrame._footSize = size, footSize
         EllesmereUI.SetFontFamily(tooltipFrame.text, EllesmereUI.EXPRESSWAY, size, "", false)
         EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY, footSize, "", false)
     end
@@ -484,7 +484,9 @@ local function ShowWidgetTooltip(label, text, opts)
     end
     -- text may be a function for dynamic text; resolved after suppression checks so it isn't called when nothing will show.
     if type(text) == "function" then text = text() end
-    local isPanel = label and label.GetParent and IsPanelFamilyAnchor(label) or false
+    local us = EllesmereUIDB and EllesmereUIDB.panelScale
+    local needPanelCheck = (not (opts and opts.scale) and us and us ~= 1) or EllesmereUI.IsUIFontScaleActive()
+    local isPanel = needPanelCheck and label and label.GetParent and IsPanelFamilyAnchor(label) or false
     local tt = GetTooltipFrame(isPanel)
     tooltipOwner[1] = label
     local MAX_W = 250
@@ -516,7 +518,6 @@ local function ShowWidgetTooltip(label, text, opts)
     local ttScaleMult = opts and opts.scale
     if not ttScaleMult then
         ttScaleMult = 1
-        local us = EllesmereUIDB and EllesmereUIDB.panelScale
         if us and us ~= 1 and isPanel then
             ttScaleMult = us
         end
@@ -1358,7 +1359,8 @@ local function CtxLayout(panel, items, minW, fontKey)
     local pad = look.pad
     local width = math.max(minW or look.minW, widest + look.textPad + iconW)
     local y = pad
-    local baseRowH = math.max(look.rowH, math.ceil(drawSize + 8))
+    local baseRowH = (drawSize > size) and math.max(look.rowH, math.ceil(drawSize + 8)) or look.rowH
+    local descExtra = (descSize > size - 2) and math.max(10, math.ceil(descSize + 2)) or 10
     for i, item in ipairs(items) do
         local row = CtxRow(panel, i)
         -- Relaxed Animations: a hover ease still running on the row stops before
@@ -1393,7 +1395,7 @@ local function CtxLayout(panel, items, minW, fontKey)
         local hasIcon = checkbox or (type(item) == "table" and item.icon)
         lbl:SetPoint("LEFT", row, "LEFT", look.left + (hasIcon and 22 or 0), desc and 6 or 0)
         lbl:SetPoint("RIGHT", row, "RIGHT", look.right, desc and 6 or 0)
-        local h = desc and (baseRowH + math.max(10, math.ceil(descSize + 2))) or baseRowH
+        local h = desc and (baseRowH + descExtra) or baseRowH
         if item == "---" then
             h = look.sepH
             row._item, row._disabled = nil, true
@@ -1506,7 +1508,8 @@ local function ShowContextMenu(anchor, items, opts)
     if _ctxOpen and _ctxOpen ~= panel then _ctxOpen:Hide() end
     if panel._sub then panel._sub:Hide() end
     panel._owner = anchor
-    panel._isPanelMenu = anchor and anchor.GetParent and IsPanelFamilyAnchor(anchor) or false
+    panel._isPanelMenu = EllesmereUI.IsUIFontScaleActive()
+        and anchor and anchor.GetParent and IsPanelFamilyAnchor(anchor) or false
     panel._fontKey = opts and opts.fontKey
     panel._pickOnDown = opts and opts.pickOnDown
     -- The menu takes the anchor's effective scale (scaleToAnchor) or scale 1,

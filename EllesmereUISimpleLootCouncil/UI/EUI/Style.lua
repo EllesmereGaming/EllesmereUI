@@ -278,7 +278,7 @@ local function MakeFont(name, fontSize, fontColor, plain)
     end
     if not f then
         f = CreateFont(name)
-        EllesmereUI.SetScaledFont(f, path, fontSize, flags)
+        f:SetFont(path, fontSize, flags)
     end
     f:SetTextColor(Unpack(fontColor))
 
@@ -1195,7 +1195,7 @@ function S.Heading(parent, x, width, y, text, opts)
     local fs = S.Label(f, fontObject, "LEFT")
     if opts.fontSize and face then
         local sized = SizedFont(fontObject, opts.fontSize)
-        if sized then fs:SetFontObject(sized) else EllesmereUI.SetScaledFont(fs, face, opts.fontSize, flags) end
+        if sized then fs:SetFontObject(sized) else fs:SetFont(face, opts.fontSize, flags) end
     end
     if opts.color then
         fs:SetTextColor(Unpack(opts.color))

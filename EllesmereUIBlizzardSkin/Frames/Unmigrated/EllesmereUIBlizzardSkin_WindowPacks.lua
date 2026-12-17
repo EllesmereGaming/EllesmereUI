@@ -5774,7 +5774,13 @@ local function PaintForeverWeaponSkillRows(detail, topDivider)
                 d.skillDivider:SetWidth(dividerWidth)
                 d.skillDivider:SetPoint("TOP", label, "BOTTOM", 0, dividerOffset)
             end
-            WSkin.Font(label, 1, 1, 1, titleSize)
+            if titleSize and not issecretvalue(titleSize) then
+                EllesmereUI.PrimeFontShadow(label, Theme.fontShadow)
+                label:SetFont(Theme.fontPath, titleSize, Theme.fontFlag or "")
+                label:SetTextColor(1, 1, 1)
+            else
+                WSkin.Font(label, 1, 1, 1)
+            end
         end
     end
     for row in pools:EnumerateActiveByTemplate("CharacterFrameSidePaneWrappedRowTemplate") do
@@ -8736,7 +8742,6 @@ function CoinFont(fo, size)
     coinFontCount = coinFontCount + 1
     ours = CreateFont("EUIMerchantCoinFont" .. coinFontCount)
     ours:CopyFontObject(fo)
-    size = EllesmereUI.ScaleUIFontSize(size, ours, true)
     ours:SetFont(Theme.fontPath, size, Theme.fontFlag or "")
     -- The house shadow, as WSkin.Font primes it
     if Theme.fontShadow then
@@ -8783,6 +8788,7 @@ end
 -- own coins, flush right (no empty column kept for a coin it lacks).
 local function UpdateMerchantMoney(moneyFrame, price, canAfford, maxWidth, fontSize, wide, forceShow, native)
     local name = moneyFrame:GetName()
+    fontSize = EllesmereUI.ScaleUIFontSize(fontSize)
     -- Blizzard's color setter assigns its font objects (the color): ours at our
     -- size go on after it, before the price is measured.
     SetMoneyFrameColor(name, canAfford == false and "gray" or nil)
@@ -11191,10 +11197,10 @@ local function FooterFont(fo)
     if ours then return ours end
     local _, size = fo:GetFont()
     if not size or size <= 0 then return nil end
-    size = math.floor(size + 0.5)
     footerFontCount = footerFontCount + 1
     ours = CreateFont("EUIDialogFooterFont" .. footerFontCount)
-    size = EllesmereUI.ScaleUIFontSize(size, ours, true)
+    local scaled = EllesmereUI.ScaleUIFontSize(size, ours, true, fo)
+    size = (scaled == size) and math.floor(size + 0.5) or scaled
     local family = EllesmereUI.GetFontFamily(Theme.fontPath, size, Theme.fontFlag, Theme.fontShadow)
     if family then ours:SetFontObject(family) else ours:SetFont(Theme.fontPath, size, Theme.fontFlag or "") end
     ours:SetTextColor(fo:GetTextColor())
@@ -11282,8 +11288,9 @@ local function GossipFont(label, r, g, b)
             return false
         end
         d.gossipSize = size
+        d.gossipSource = label.GetFontObject and label:GetFontObject() or nil
     end
-    local size = DialogScaled(d.gossipSize)
+    local size = DialogScaled(EllesmereUI.StripGameTextScale(d.gossipSize, d.gossipSource))
     local changed = d.gossipApplied == nil or size ~= d.gossipApplied
     d.gossipApplied = size
     WSkin.Font(label, r, g, b, size)
@@ -11559,9 +11566,15 @@ local function LayoutItemTextPage(frame, refreshScrollBar)
     html:SetPoint("TOPLEFT", child)
     local width = scroll:GetWidth()
     html:SetWidth(width)
+    local hd = GetFFD(html)
+    local tagKeys = hd.itemTextTagKeys
+    if not tagKeys then tagKeys = {}; hd.itemTextTagKeys = tagKeys end
     for _, tag in ipairs(textTags) do
         local _, size = html:GetFont(tag)
-        size = EllesmereUI.ScaleUIFontSize(size, html, true)
+        local key = tagKeys[tag]
+        if not key then key = {}; tagKeys[tag] = key end
+        local fo = html.GetFontObject and html:GetFontObject(tag)
+        size = EllesmereUI.ScaleUIFontSize(size, key, true, fo)
         local family = EllesmereUI.GetFontFamily(Theme.fontPath, size, Theme.fontFlag, Theme.fontShadow)
         if family then html:SetFontObject(tag, family)
         else html:SetFont(tag, Theme.fontPath, size, Theme.fontFlag) end
@@ -13366,7 +13379,7 @@ local function StyleGameMenuButton(btn, ownFont)
     -- wrapped or lost its last word (dev report 2026-11-30). The label keeps
     -- Blizzard's object and its drop shadow, as the parent's EllesmereUI and
     -- Unlock Mode buttons beside it do.
-    local sz = EllesmereUI.ScaleUIFontSize(size - 2, fs, true)
+    local sz = EllesmereUI.ScaleUIFontSize(EllesmereUI.StripGameTextScale(size, fs) - 2, fs)
     fs:SetFont(Theme.fontPath, sz, Theme.fontFlag or "")
 end
 
@@ -18464,7 +18477,13 @@ function ns.PaintMerchantPurchaseTitle(title)
     local source = (merchant.TitleContainer and merchant.TitleContainer.TitleText) or _G.MerchantNameText
     local _, size
     if source then _, size = source:GetFont() end
-    WSkin.Font(title, 1, 1, 1, size)
+    if size and not issecretvalue(size) then
+        EllesmereUI.PrimeFontShadow(title, Theme.fontShadow)
+        title:SetFont(Theme.fontPath, size, Theme.fontFlag or "")
+        title:SetTextColor(1, 1, 1)
+    else
+        WSkin.Font(title, 1, 1, 1)
+    end
 end
 
 function ns.DockMerchantPurchase(frame)

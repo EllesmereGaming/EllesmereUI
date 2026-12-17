@@ -817,14 +817,15 @@ local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeSca
     local again = b.id == questID and b:IsVisible()
     b.id = questID
     b:Show()
-    if b.lastSize ~= size or b.lastComplete ~= complete or b.lastStyle ~= style or b.lastFocused ~= focused
+    local titleSize = EllesmereUI.ScaleUIFontSize(Cfg("titleFontSize") or 12)
+    if b.lastSize ~= size or b.lastTitleSize ~= titleSize or b.lastComplete ~= complete or b.lastStyle ~= style or b.lastFocused ~= focused
         or b.lastType ~= typeAtlas then
-        b.lastSize, b.lastComplete, b.lastStyle, b.lastFocused, b.lastType = size, complete, style, focused, typeAtlas
+        b.lastSize, b.lastTitleSize, b.lastComplete, b.lastStyle, b.lastFocused, b.lastType = size, titleSize, complete, style, focused, typeAtlas
         b:SetSize(size, size)
         local art = size * 1.6
         b.hl:SetSize(art, art)
         b:ClearAllPoints()
-        b:SetPoint("TOPRIGHT", line, "TOPLEFT", -FOCUS_GAP, (size - (Cfg("titleFontSize") or 12)) / 2)
+        b:SetPoint("TOPRIGHT", line, "TOPLEFT", -FOCUS_GAP, (size - titleSize) / 2)
         -- The art 2 px inside the button, the question mark a little smaller
         -- (owner 2026-11-27: both 2 px smaller than first drawn); the button and
         -- the title column keep their sizes. Trilinear: the art is drawn
@@ -1499,7 +1500,7 @@ function EDGE.Badge(l, kind, questID, x)
     if not b then b = l:CreateTexture(nil, "ARTWORK"); l.badge = b end
     -- Centred where a quest's focus button is, scaled to fit its art's box;
     -- painted again only when the art or the title size changed.
-    local font = Cfg("titleFontSize") or 12
+    local font = EllesmereUI.ScaleUIFontSize(Cfg("titleFontSize") or 12)
     if b.lastAtlas ~= atlas or b.lastFont ~= font then
         b.lastAtlas, b.lastFont = atlas, font
         local box = (font + 6) * 1.3
@@ -1915,7 +1916,8 @@ local function Render()
     used = 0
     headLine = nil
     local y = 0
-    local itemSize = (Cfg("titleFontSize") or 12) + 12
+    local titleSize = EllesmereUI.ScaleUIFontSize(Cfg("titleFontSize") or 12)
+    local itemSize = titleSize + 12
     -- The tracker's header folds the quests and the world quests (web bug
     -- #785; world quests owner 2026-12-16, in the sections file): the other
     -- sections and the recipes keep their own headers and folds.
@@ -1924,7 +1926,6 @@ local function Render()
         -- Focus buttons take a column left of the titles (the Quest Focus choice
         -- is gone and a saved one is never read), unless Quest Icons is None
         -- (owner 2026-11-29): no button, the titles at the list's left edge.
-        local titleSize = Cfg("titleFontSize") or 12
         local focusSize = titleSize + 6
         local icons = Cfg("customQuestIcons") ~= "none"
         -- The art overhangs the button by 0.3x each side; keep it off the clip edge, less 2
@@ -2324,7 +2325,7 @@ function QuestArrow(l, x)
         l.arrow = a
     end
     -- Centred on the title's first line.
-    local size = Cfg("titleFontSize") or 12
+    local size = EllesmereUI.ScaleUIFontSize(Cfg("titleFontSize") or 12)
     if a.lastX ~= x or a.lastSize ~= size then
         a.lastX, a.lastSize = x, size
         a:ClearAllPoints()
@@ -3135,7 +3136,7 @@ EQT.CustomRows = {
     -- Buttons, a task in the quest log with an item): the row, the next y,
     -- its index, the room the button takes and its bottom (0, 0 with none).
     TaskTitle = function(kind, id, text, x, y, width)
-        local size, edge, room = (Cfg("titleFontSize") or 12) + 12, nil, 0
+        local size, edge, room = EllesmereUI.ScaleUIFontSize(Cfg("titleFontSize") or 12) + 12, nil, 0
         if id > 0 then edge, room = EDGE.Want(id, C_QuestLog.IsComplete(id) == true, size) end
         local l, h = AcquireLine(kind, id, text, x, y, math.max(TITLE_MIN_W, width - x - (edge and room + hookW or 0)))
         EDGE.SetLine(edge, l)

@@ -332,7 +332,7 @@ local function Apply()
             -- Off: title back to its own size.
             local lbl = _G.LFGListFrame and _G.LFGListFrame.CategorySelection and _G.LFGListFrame.CategorySelection.Label
             local lpath, _, lflags = lbl and lbl:GetFont()
-            if lpath then EllesmereUI.SetScaledFont(lbl, lpath, card.lblSize, lflags) end
+            if lpath then lbl:SetFont(lpath, card.lblSize, lflags) end
         end
     end
     Refresh()
