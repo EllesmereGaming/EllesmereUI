@@ -353,6 +353,9 @@ function EABR.ApplyAllIconBorders()
     if _B.icons then
         for _, f in pairs(_B.icons) do EABR.ApplyIconBorder(f, false) end
     end
+    if EABR._overviewIcons then
+        for _, b in pairs(EABR._overviewIcons) do EABR.ApplyIconBorder(b.icon, false) end
+    end
 end
 
 function EABR.GetIconTextOverlay(f)
