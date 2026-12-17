@@ -940,6 +940,7 @@ Enable %1$s to edit these settings.
 Enable Shifter
 Enable Snapping
 Enable hash lines first
+Enable rank selection and rank labels for party and raid buff indicators in this profile.
 Enable the threat meter first.
 Enable/Disable Bar per Form
 Enable/Disable per Form
@@ -957,6 +958,7 @@ Enter a new name for this group:
 Enter a new name for this indicator:
 Enter a number
 Enter a number from %1$d to %2$d.
+Enter a spell ID. Extra Spells Rank controls which ranks are tracked.
 Enter a valid debuff spell ID.
 Enter a valid spell ID
 Enter an amount:
@@ -1856,6 +1858,8 @@ Raids
 Raise Ally (Death Knight)
 Raise Strata
 Ranged
+Rank %d
+Ranks %s
 Re-sync %1$s?
 Reading the meters mid-fight
 Ready
@@ -1951,6 +1955,7 @@ Right Click
 Right-Click to set custom alert text.
 Right-click a bar to set its sounds
 Right-click a tab in the bank sidebar to rename it or set its deposit filters.
+Right-click to choose a spell rank.
 Right-click to edit visible items.
 Right-click to reset this section to default.
 Right-click: favorite
@@ -2162,6 +2167,7 @@ Spell Name
 Spell Name Settings
 Spell Pen
 Spell Power
+Spell Ranks Enabled
 Spell Target
 Spell Target Settings
 Spells shown from any caster show one icon instead of one per caster.
