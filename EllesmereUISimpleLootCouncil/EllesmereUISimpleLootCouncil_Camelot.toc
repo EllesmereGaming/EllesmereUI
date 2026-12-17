@@ -7,9 +7,9 @@
 ## X-License: All Rights Reserved
 ## Version: 10.1.8
 ## DefaultState: disabled
-## X-SLC-Version: 1.4.9
-## X-SLC-Commit: 124e1656cf4b
-## X-SLC-Port-Commit: c1ab31aaffdf
+## X-SLC-Version: 1.4.10
+## X-SLC-Commit: cc44a5ab7110
+## X-SLC-Port-Commit: 4d5e6f933b86
 ## Dependencies: EllesmereUI
 # Held back (EllesmereUI.HELD_BACK_ADDONS): load on demand, and nothing loads
 # it, so it never loads and its saved data stays untouched. Drop this to ship.
