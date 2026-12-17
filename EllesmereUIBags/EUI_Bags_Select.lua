@@ -685,6 +685,15 @@ function EUI_Bags:SyncHeaderIcons()
         if keyOn then edge = self._keyringBtn end
     end
     if not keyOn and self._keyringWin then self._keyringWin:Hide() end
+    -- Delete Extra Soul Shards (WoW Forever warlocks), off by default
+    local shard = ns.SyncShardIcon and ns.SyncShardIcon(edge)
+    if shard then edge = shard end
+    -- Low Reagent Warning (WoW Forever), off by default
+    local reagent = ns.SyncReagentIcon and ns.SyncReagentIcon(edge)
+    if reagent then edge = reagent end
+    -- Old Conjured Items (WoW Forever mages), off by default
+    local conj = ns.SyncConjuredIcon and ns.SyncConjuredIcon(edge)
+    if conj then edge = conj end
     -- The leftmost shown icon bounds the search on Forever and the title on EUI.
     if forever then
         local search, header = self._searchBox, bags:GetParent()

@@ -1089,7 +1089,8 @@ end
 -- any category, shown or Not Displayed, with base and live forms. A stored id
 -- outside it is a spell this client cannot see (a retail-only spell a retail
 -- layout carried in): the drop passes keep it and the options preview gives
--- it no slot. nil off Forever or while the catalogue is not readable (callers
+-- it no slot. Also keyed by rank name (ns.CDMRankName), which the preview
+-- reads. nil off Forever or while the catalogue is not readable (callers
 -- then keep everything). Read-only, drop-pass and options time only.
 function ns.CDMForeverListedSet()
     if not EllesmereUI.IS_FOREVER then return nil end
@@ -1100,13 +1101,16 @@ function ns.CDMForeverListedSet()
     local ordered = ns.CDMGetProviderDisplayData(provider)
     local gci = C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCooldownInfo
     if not (ordered and gci) then return nil end
-    local NormalizeToBase, ResolveToLive = ns.NormalizeToBase, ns.ResolveToLive
+    local NormalizeToBase, ResolveToLive, RankName = ns.NormalizeToBase, ns.ResolveToLive, ns.CDMRankName
     local set = {}
     local function Add(v)
         if _IsUsableSID(v) then
             set[v] = true
             set[NormalizeToBase(v)] = true
             set[ResolveToLive(v)] = true
+            -- Rank name keys (strings) too, for the options preview.
+            local rn = RankName and RankName(v)
+            if rn then set[rn] = true end
         end
     end
     for _, cdID in ipairs(ordered) do

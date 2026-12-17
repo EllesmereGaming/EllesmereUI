@@ -575,16 +575,22 @@ function ART.Atlas(tex, atlas, size)
     if info then tex:SetSize(info.width * size / 20, info.height * size / 20) end
 end
 
+-- Blizzard's map pin per quest type (POIButton): the atlas name part.
+ART.POI = { campaign = "Campaign", legendary = "Legendary", important = "Important",
+    meta = "Wrapper", recurring = "Recurring" }
+
 -- Map Style's two layers, made the first time a button draws it.
-function ART.Map(b, complete, focused, size)
+-- kind: the quest's type key (EDGE.Type), nil for a plain quest.
+function ART.Map(b, complete, focused, size, kind)
     if not b.disc then
         b.disc = b:CreateTexture(nil, "BACKGROUND")
         b.disc:SetPoint("CENTER")
         b.mark = b:CreateTexture(nil, "ARTWORK")
         b.mark:SetPoint("CENTER")
     end
-    ART.Atlas(b.disc, focused and "UI-QuestPoi-QuestNumber-SuperTracked" or "UI-QuestPoi-QuestNumber", size)
-    ART.Atlas(b.mark, complete and "UI-QuestIcon-TurnIn-Normal"
+    local poi = "UI-QuestPoi" .. (ART.POI[kind] or "")
+    ART.Atlas(b.disc, poi .. (focused and "-QuestNumber-SuperTracked" or "-QuestNumber"), size)
+    ART.Atlas(b.mark, complete and (kind and poi .. "-QuestBangTurnIn" or "UI-QuestIcon-TurnIn-Normal")
         or (focused and "Quest-In-Progress-Icon-Brown" or "Quest-In-Progress-Icon-yellow"), size)
 end
 
@@ -798,10 +804,11 @@ end
 
 -- typeAtlas: a typed quest's art (EDGE.Type), drawn in place of the style's;
 -- typeBox: the part of it to draw (EDGE.ART's fourth entry), nil = all of it.
-local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeScale, typeBox)
+-- typeKey: the type's key; Map Style draws that type's map pin instead.
+local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeScale, typeBox, typeKey)
     local b = FocusButton(line)
     local style = Cfg("customQuestIcons")
-    local dynamic, map = style == "dynamic" and not typeAtlas, style == "map" and not typeAtlas
+    local dynamic, map = style == "dynamic" and not typeAtlas, style == "map"
     -- Not Dynamic: the focused quest takes its own art (a focus change renders
     -- the list, SUPER_TRACKING_CHANGED).
     local focused = not dynamic and questID == C_SuperTrack.GetSuperTrackedQuestID()
@@ -840,10 +847,10 @@ local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeSca
         if not typeAtlas then b.ring:SetTexCoord(0, 1, 0, 1) end
         -- Type art has no focused look (owner 2026-12-16: no focus glow on it);
         -- the inner glow is the hover's alone.
-        if typeAtlas then
+        if typeAtlas and not map then
             ART.Type(b.ring, typeAtlas, typeScale, typeBox, size)
         elseif map then
-            ART.Map(b, complete, focused, size)
+            ART.Map(b, complete, focused, size, typeKey)
         elseif complete then
             b.ring:SetTexture(dynamic and Ring.COMPLETE or (focused and ART.completeFocused or ART.complete),
                 nil, nil, "TRILINEAR")
@@ -1477,7 +1484,7 @@ function EDGE.Type(questID, complete)
     end
     if not key then return end
     local art = EDGE.ART[key]
-    return complete and art[2] or art[1], art[3], art[4]
+    return complete and art[2] or art[1], art[3], art[4], key
 end
 
 -- A world quest's badge in the title's left icon column (none without one).
