@@ -139,23 +139,25 @@ end
 local knownRanks, knownNames
 local rankSpellCache, knownRankSpellCache
 local knownRankWatch
-local knownRankFrame = EllesmereUI.IS_FOREVER and CreateFrame("Frame")
+local knownRankFrame
 local function RefreshKnownRanks()
     if knownRankWatch and ns.RFC_ReloadAll then ns.RFC_ReloadAll() end
 end
-if knownRankFrame then
-    knownRankFrame:SetScript("OnEvent", function()
-        knownRanks, knownNames = nil, nil
-        knownRankSpellCache = nil
-        if InCombatLockdown() then
-            ns.CombatQueue.Defer("BM2KnownRanks", RefreshKnownRanks)
-        else
-            RefreshKnownRanks()
-        end
-    end)
-end
 local function WatchKnownRanks(active)
-    if not knownRankFrame or knownRankWatch == active then return end
+    if not EllesmereUI.IS_FOREVER or knownRankWatch == active then return end
+    if not knownRankFrame then
+        if not active then return end
+        knownRankFrame = CreateFrame("Frame")
+        knownRankFrame:SetScript("OnEvent", function()
+            knownRanks, knownNames = nil, nil
+            knownRankSpellCache = nil
+            if InCombatLockdown() then
+                ns.CombatQueue.Defer("BM2KnownRanks", RefreshKnownRanks)
+            else
+                RefreshKnownRanks()
+            end
+        end)
+    end
     knownRankWatch = active
     knownRankSpellCache = nil
     if active then
@@ -244,6 +246,7 @@ function ns.BM2_ForeverRankSpell(id, choice, knownOnly)
 end
 
 function ns.BM2_ForeverOrderSpell(ind, id, resolved)
+    if not ns.BM2_RanksEnabled() then return ns.BM2_ForeverPrimary(id) end
     if resolved and not ns.BM2_HasDefaultFilter(ind) then
         local primary = ns.BM2_ForeverPrimary(id)
         for i = 1, #resolved do
@@ -318,7 +321,7 @@ function ns.BM2_DirectExact(ind)
 end
 
 function ns.BM2_IndicatorRank(ind)
-    if not (EllesmereUI.IS_FOREVER and ind.showRank == true)
+    if not (ns.BM2_RanksEnabled() and ind.showRank == true)
         or ns.BM2_HasDefaultFilter(ind) then return nil end
     local spells = ind.spells
     if not (spells and #spells > 0 and ind.exactSpells) then return nil end
@@ -350,6 +353,23 @@ end
 -------------------------------------------------------------------------------
 local function P()
     return ns.db and ns.db.profile
+end
+
+function ns.BM2_RanksEnabled()
+    local p = P()
+    return EllesmereUI.IS_FOREVER and p and p.bmSpellRanksEnabled == true or false
+end
+
+function ns.BM2_SyncRankProfile()
+    if not ns.BM2_RanksEnabled() then WatchKnownRanks(false) end
+end
+
+function ns.BM2_SetRanksEnabled(enabled)
+    local p = P()
+    if not p then return end
+    p.bmSpellRanksEnabled = enabled and true or nil
+    if not enabled then WatchKnownRanks(false) end
+    ns.BM2_Invalidate()
 end
 
 -------------------------------------------------------------------------------
@@ -711,7 +731,62 @@ end
 -- only genuinely mixed colors force per-spell slots, same as mixed direct
 -- colors always did. Family colors use primary ids; exact ranks keep their ids.
 local FilterExact
+local function SquareFilterColorsWithoutRanks(ind)
+    local fc = ind.filterColors
+    if ind.type ~= "square" then return nil end
+    local ap = ns.BM2_ForeverAltPrimary
+    local fids
+    if fc and ind.filters then
+        for fid in pairs(ind.filters) do
+            if fc[fid] then
+                fids = fids or {}
+                fids[#fids + 1] = fid
+            end
+        end
+    end
+    local merged
+    if fids then
+        table.sort(fids)
+        for i = 1, #fids do
+            local c = fc[fids[i]]
+            local f = ns.BM2_GetFilter(fids[i])
+            if f and f.spells then
+                for id, on in pairs(f.spells) do
+                    if on and not OtherClientSpell(f, id) then
+                        local k = (ap and ap[id]) or id
+                        merged = merged or {}
+                        if merged[k] == nil then merged[k] = c end
+                    end
+                end
+            end
+        end
+    end
+    local sc = ind.spellColors
+    if not merged then
+        if not (ap and sc) then return nil end
+        for id in pairs(sc) do
+            if ap[id] then merged = {}; break end
+        end
+        if not merged then return nil end
+    end
+    if sc then
+        local won
+        for id, c in pairs(sc) do
+            local k = ap and ap[id]
+            if not k then
+                merged[id] = c
+            elseif sc[k] == nil and not (won and won[k] and won[k] < id) then
+                merged[k] = c
+                won = won or {}
+                won[k] = id
+            end
+        end
+    end
+    return merged
+end
+
 function ns.BM2_SquareFilterColors(ind, resolvedExact, resolvedTargets, hasResolution)
+    if not ns.BM2_RanksEnabled() then return SquareFilterColorsWithoutRanks(ind) end
     local fc = ind.filterColors
     if ind.type ~= "square" then return nil end
     if not (fc and next(fc)) and not (ind.spellColors and next(ind.spellColors)) then return nil end
@@ -894,7 +969,7 @@ function ns.BM2_AddCustomSpell(filterId, spellID, typed)
     else
         f.custom[spellID] = true
         f.spells[spellID] = true
-        if EllesmereUI.IS_FOREVER and not f.preset then
+        if ns.BM2_RanksEnabled() and not f.preset then
             f.foreverRanks = f.foreverRanks or {}
             f.foreverRanks[spellID] = "all"
         end
@@ -1259,6 +1334,18 @@ local function ResolveCustomFilterRanks(ind)
     if knownOnly and not knownRankWatch then knownRanks, knownNames = nil, nil end
 
     local function Source(id, rank, known)
+        if type(rank) == "string" and rank ~= "all" and rank ~= "highest" then
+            local key, includes = nil, {}
+            for value in rank:gmatch("%d+") do
+                local wanted = tonumber(value)
+                local selected, aliases = ns.BM2_ForeverRankSpell(id, wanted, false)
+                if selected and SpellRank(selected) == wanted then
+                    key = key or selected
+                    for sid in pairs(aliases) do includes[sid] = true end
+                end
+            end
+            return key, includes, false
+        end
         if rank and rank ~= "all" then
             local selected, includes = ns.BM2_ForeverRankSpell(id, rank, known)
             if selected then return selected, includes, false end
@@ -1354,7 +1441,105 @@ local function ResolveCustomFilterRanks(ind)
     return out, set, next(exact) and exact or nil, next(rankIncludes) and rankIncludes or nil, targets
 end
 
+local function ResolveSpellsWithoutRanks(ind)
+    local set = {}
+    local ap = ns.BM2_ForeverAltPrimary
+    local typed
+    if not ap and ind.exactSpells then
+        typed = {}
+        for id in pairs(ind.exactSpells) do typed[id] = true end
+    end
+    local function Add(id, own)
+        local cur = set[id]
+        if cur == nil then
+            set[id] = own and true or false
+        elseif cur and not own then
+            set[id] = false
+        end
+    end
+    if ind.spells then
+        local oe = ind.ownExtras
+        for i = 1, #ind.spells do
+            local id = ind.spells[i]
+            Add((ap and ap[id]) or id, oe and oe[id])
+        end
+    end
+    if ind.filters then
+        local of = ind.ownFilters
+        for fid in pairs(ind.filters) do
+            local f = ns.BM2_GetFilter(fid)
+            if f then
+                local fOwn = of and of[fid]
+                local fx = (not ap) and f.exact or nil
+                for id, on in pairs(f.spells) do
+                    if on and not OtherClientSpell(f, id) then
+                        Add((ap and ap[id]) or id, fOwn)
+                        if fx and fx[id] then
+                            typed = typed or {}
+                            typed[id] = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if ind.negFilters then
+        local direct
+        if ind.spells then
+            direct = {}
+            for i = 1, #ind.spells do
+                local id = ind.spells[i]
+                direct[(ap and ap[id]) or id] = true
+            end
+        end
+        for fid in pairs(ind.negFilters) do
+            local f = ns.BM2_GetFilter(fid)
+            if f then
+                for id, on in pairs(f.spells) do
+                    local k = (ap and ap[id]) or id
+                    if on and not (direct and direct[k])
+                        and not OtherClientSpell(f, id) then set[k] = nil end
+                end
+            end
+        end
+    end
+    local out = {}
+    for id in pairs(set) do out[#out + 1] = id end
+    table.sort(out)
+    local exact
+    if typed then
+        for id in pairs(typed) do
+            if set[id] ~= nil then
+                local family
+                if ind.spells then
+                    local ex = ind.exactSpells
+                    if not (ex and ex[id]) then
+                        for i = 1, #ind.spells do
+                            if ind.spells[i] == id then family = true; break end
+                        end
+                    end
+                end
+                if not family and ind.filters then
+                    for fid in pairs(ind.filters) do
+                        local f = ns.BM2_GetFilter(fid)
+                        if f and f.spells[id] and not FilterExact(f, id) and not OtherClientSpell(f, id) then
+                            family = true
+                            break
+                        end
+                    end
+                end
+                if not family then
+                    exact = exact or {}
+                    exact[id] = true
+                end
+            end
+        end
+    end
+    return out, set, exact
+end
+
 function ns.BM2_ResolveSpellsOwn(ind)
+    if not ns.BM2_RanksEnabled() then return ResolveSpellsWithoutRanks(ind) end
     local customRanks = EllesmereUI.IS_FOREVER and not ns.BM2_HasDefaultFilter(ind)
     if customRanks and ((ind.filters and next(ind.filters)) or (ind.negFilters and next(ind.negFilters)))
         and NeedsCustomRankResolution(ind) then
@@ -1508,7 +1693,7 @@ function ns.BM2_SpellIdAction(onID)
     return { isTopAction = true, label = "Custom Spell ID", onClick = function()
         EllesmereUI:ShowInputPopup({
             title = EllesmereUI.L("Add Spell ID"),
-            message = EllesmereUI.IS_FOREVER
+            message = ns.BM2_RanksEnabled()
                 and EllesmereUI.L("Enter a spell ID. Extra Spells Rank controls which ranks are tracked.")
                 or EllesmereUI.L("Enter the spell ID to track on this indicator."),
             placeholder = EllesmereUI.L("Spell ID"),
@@ -1532,7 +1717,7 @@ end
 function ns.BM2_PreferredSpell(ind, classOverride)
     local resolved = ns.BM2_ResolveSpells(ind)
     if #resolved == 0 then return nil end
-    if EllesmereUI.IS_FOREVER and ind.spells and #ind.spells > 0 then
+    if ns.BM2_RanksEnabled() and ind.spells and #ind.spells > 0 then
         local direct = ns.BM2_ResolveSpells({
             spells = ind.spells, foreverExtraRank = not ns.BM2_HasDefaultFilter(ind) and ind.foreverExtraRank,
             ownOnly = ind.ownOnly,
@@ -1606,6 +1791,7 @@ end
 -- frameKind ("raid" | "party", nil = every indicator): the frames asking.
 -- Indicators whose Show In names the other kind are left out.
 function ns.BM2_SpecIndicators(frameKind)
+    local ranksEnabled = ns.BM2_RanksEnabled()
     local inds, specKey = ns.BM2_SpecInds()
     -- Additive union buckets: "allspecs" renders for EVERY spec, the role
     -- group ("tanks"/"dps"/"healers") for specs of that role, and a spec
@@ -1652,7 +1838,7 @@ function ns.BM2_SpecIndicators(frameKind)
         for i = 1, #list do
             local ind = list[i]
             local drop = groupKey and inhDis and inhDis[groupKey .. ":" .. ind.id]
-            if not drop and ind.enabled and ind.type ~= "framealpha" and ind.ownOnly == true
+            if ranksEnabled and not drop and ind.enabled and ind.type ~= "framealpha" and ind.ownOnly == true
                 and ind.foreverExtraRank == "highest"
                 and not ns.BM2_HasDefaultFilter(ind)
                 and ind.spells and #ind.spells > 0 then
@@ -1678,6 +1864,7 @@ function ns.BM2_SpecIndicators(frameKind)
                 if not v then v = {}; views[viewKey] = v end
                 for k in pairs(v) do v[k] = nil end
                 for k, val in pairs(ind) do v[k] = val end
+                if not ranksEnabled then v.showRank = nil end
                 v.spells = resolved
                 -- Exact ids, which match their own aura alone (nil = every id
                 -- keeps its curated family; BmIncludeMap reads it).

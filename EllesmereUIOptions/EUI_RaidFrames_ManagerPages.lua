@@ -3499,9 +3499,11 @@ function ns.BMP_ShowFilterEditor(show, hide)
         lbl:SetWordWrap(false)
         name = name or ("Spell " .. tostring(id))
         local function UpdateName()
-            local rank = EllesmereUI.IS_FOREVER and not sel.preset and sel.foreverRanks and sel.foreverRanks[id]
+            local rank = ns.BM2_RanksEnabled() and not sel.preset and sel.foreverRanks and sel.foreverRanks[id]
             if type(rank) == "number" then
                 lbl:SetText(name .. " (" .. string.format(EllesmereUI.L("Rank %d"), rank) .. ")")
+            elseif type(rank) == "string" and rank ~= "all" then
+                lbl:SetText(name .. " (" .. string.format(EllesmereUI.L("Ranks %s"), rank) .. ")")
             else
                 lbl:SetText(name)
             end
@@ -3525,12 +3527,28 @@ function ns.BMP_ShowFilterEditor(show, hide)
         end
         UpdateRow()
         local rankMenu, menuLabel, clickOffFrame
-        local canChooseRank = EllesmereUI.IS_FOREVER and not sel.preset
+        local canChooseRank = ns.BM2_RanksEnabled() and not sel.preset
+        local GetRank
         if canChooseRank then
+            GetRank = function()
+                local f = ns.BM2_GetFilter(sel.id)
+                if f and not f.preset and f.spells[id] ~= nil then
+                    return (f.foreverRanks and f.foreverRanks[id]) or "all"
+                end
+            end
             srow:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             menuLabel = EllesmereUI.MakeFont(srow, 11, nil, 1, 1, 1)
             menuLabel:Hide()
             srow:HookScript("OnHide", function() if rankMenu then rankMenu:Hide() end end)
+            srow._undoSlot = { text = name }
+            srow._undoOwner = _G.EllesmereUIFrame
+            srow._undoResolve = function()
+                return GetRank, function(rank)
+                    ns.BM2_SetFilterSpellRank(sel.id, id, rank)
+                    Apply()
+                    if ns._bm2FilterEditor and ns._bm2FilterEditor:IsShown() then Rebuild() end
+                end
+            end
         end
         srow:SetScript("OnEnter", function()
             hl:SetColorTexture(1, 1, 1, 0.04)
@@ -3545,20 +3563,96 @@ function ns.BMP_ShowFilterEditor(show, hide)
                 if rankMenu and rankMenu:IsShown() then rankMenu:Hide(); return end
                 if activeRankMenu then activeRankMenu:Hide() end
                 local values, allOrder = ns.BM2_ForeverRankChoices({ spells = { id } })
-                local order = { "all" }
+                local ranks, seen = {}, {}
                 for _, rank in ipairs(allOrder) do
-                    if type(rank) == "number" then order[#order + 1] = rank end
+                    if type(rank) == "number" then ranks[#ranks + 1] = rank; seen[rank] = true end
                 end
+                local current = GetRank()
+                if type(current) == "number" then current = tostring(current) end
+                if current and current ~= "all" then
+                    for value in current:gmatch("%d+") do
+                        local rank = tonumber(value)
+                        if not seen[rank] then
+                            ranks[#ranks + 1] = rank
+                            values[rank] = string.format(EllesmereUI.L("Rank %d"), rank)
+                        end
+                    end
+                end
+                table.sort(ranks)
+                local order = { "all" }
+                for _, rank in ipairs(ranks) do order[#order + 1] = rank end
                 values._menuOpts = { parent = popup, anchor = "RIGHT" }
-                rankMenu = EllesmereUI.BuildDropdownMenu(srow, 160, order, values,
-                    function()
-                        return (sel.foreverRanks and sel.foreverRanks[id]) or "all"
-                    end,
-                    function(rank)
-                        ns.BM2_SetFilterSpellRank(sel.id, id, rank)
-                        UpdateName()
-                        Apply()
-                    end, menuLabel, "regular")
+                local function SetRank(rank)
+                    ns.BM2_SetFilterSpellRank(sel.id, id, rank)
+                    UpdateName()
+                    Apply()
+                end
+                local items
+                rankMenu, items = EllesmereUI.BuildDropdownMenu(srow, 160, order, values,
+                    GetRank, SetRank, menuLabel, "regular")
+                local checks = {}
+                local function Selected(rank, choice)
+                    if choice == "all" then return true end
+                    if type(choice) == "number" then return choice == rank end
+                    if type(choice) == "string" then
+                        for value in choice:gmatch("%d+") do
+                            if tonumber(value) == rank then return true end
+                        end
+                    end
+                    return false
+                end
+                local function UpdateChecks()
+                    local choice = GetRank()
+                    for _, item in ipairs(items) do
+                        checks[item._key]:SetShown(item._key == "all" and choice == "all"
+                            or type(item._key) == "number" and Selected(item._key, choice))
+                    end
+                end
+                for _, item in ipairs(items) do
+                    local key = item._key
+                    local box = CreateFrame("Frame", nil, item)
+                    box:SetSize(16, 16)
+                    box:SetPoint("LEFT", item, "LEFT", 10, 0)
+                    local bg = box:CreateTexture(nil, "BACKGROUND")
+                    bg:SetAllPoints()
+                    bg:SetColorTexture(0.114, 0.106, 0.099, 1)
+                    EllesmereUI.MakeRoundedBorder(box, 0.4, 0.4, 0.4, 0.6, bg)
+                    local check = box:CreateTexture(nil, "ARTWORK")
+                    check:SetPoint("TOPLEFT", box, "TOPLEFT", 2, -2)
+                    check:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -2, 2)
+                    check:SetColorTexture(eg.r, eg.g, eg.b, 1)
+                    EllesmereUI.RoundBody(box, check, 2)
+                    checks[key] = check
+                    item._label:ClearAllPoints()
+                    item._label:SetPoint("LEFT", box, "RIGHT", 8, 0)
+                    item._label:SetPoint("RIGHT", item, "RIGHT", -10, 0)
+                    item:SetScript("OnClick", function()
+                        local choice = GetRank()
+                        if not choice then return end
+                        local nextRank = "all"
+                        if key ~= "all" then
+                            local selected = {}
+                            for _, rank in ipairs(ranks) do
+                                if Selected(rank, choice) ~= (rank == key) then
+                                    selected[#selected + 1] = rank
+                                end
+                            end
+                            if #selected == 0 then return end
+                            if #selected == 1 then nextRank = selected[1]
+                            elseif #selected < #ranks then nextRank = table.concat(selected, ",") end
+                        end
+                        if nextRank == choice then return end
+                        local u = EllesmereUI._UndoBegin(srow, GetRank, SetRank, "dropdown", values)
+                        local snap = EllesmereUI._SOAttribution(srow)
+                        EllesmereUI._SyncPickNotice(srow)
+                        SetRank(nextRank)
+                        EllesmereUI._settingsChanged = true
+                        EllesmereUI._NotifySettingWrite(srow, snap)
+                        if u then EllesmereUI._UndoEnd(u) end
+                        UpdateChecks()
+                    end)
+                end
+                UpdateChecks()
                 rankMenu:SetFrameStrata(popup:GetFrameStrata())
                 rankMenu:SetFrameLevel(popup:GetFrameLevel() + 30)
                 activeRankMenu = rankMenu
@@ -3675,7 +3769,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
 
     local rankRegion, rankValues, rankOrder
     local function HasRankSources()
-        return not ns.BM2_HasDefaultFilter(ind)
+        return ns.BM2_RanksEnabled() and not ns.BM2_HasDefaultFilter(ind)
             and ind.spells and #ind.spells > 0 or false
     end
     local function UpdateRankChoices()
@@ -3730,7 +3824,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             end,
             function(k, v, neg)
                 local hadSources = HasRankSources()
-                local hadDefault = ns.BM2_HasDefaultFilter(ind)
+                local hadDefault = ns.BM2_RanksEnabled() and ns.BM2_HasDefaultFilter(ind)
                 -- Two-lane write: checking one lane clears the other.
                 if neg then
                     ind.negFilters = ind.negFilters or {}
@@ -3755,7 +3849,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                     ns.ReloadFrames()
                 end
                 EllesmereUI:RefreshPage()
-                if EllesmereUI.IS_FOREVER
+                if ns.BM2_RanksEnabled()
                     and (hadSources ~= HasRankSources() or hadDefault ~= ns.BM2_HasDefaultFilter(ind)) then
                     C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
                 end
@@ -3764,7 +3858,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                 UpdateRankChoices()
                 if ns.BM2_Invalidate then ns.BM2_Invalidate() end
                 if ns._bmReloadAndUpdate then ns._bmReloadAndUpdate() elseif ns.ReloadFrames then ns.ReloadFrames() end
-                if EllesmereUI.IS_FOREVER then EllesmereUI:RefreshPage(true) end
+                if ns.BM2_RanksEnabled() then EllesmereUI:RefreshPage(true) end
             end })
         EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD

@@ -1241,7 +1241,7 @@ local function BmIncludeMap(spellID, exact, rankIncludes)
     if exact and rankIncludes and rankIncludes[spellID] then
         for id in pairs(rankIncludes[spellID]) do map[id] = true end
     end
-    if ns.BM_PrimaryByAlt and (not EllesmereUI.IS_FOREVER or not exact) then
+    if ns.BM_PrimaryByAlt and (not EllesmereUI.IS_FOREVER or not exact or not ns.BM2_RanksEnabled()) then
         for alt, prim in pairs(ns.BM_PrimaryByAlt) do
             if prim == spellID then map[alt] = true end
         end
@@ -1429,10 +1429,11 @@ local function BmSegments(ind, spells)
         -- WoW Forever: an entry saved under a rank alternate orders its
         -- family's primary (the id the resolved list holds). nil elsewhere.
         local ap = ns.BM2_ForeverAltPrimary
+        local rankOrder = ap and ns.BM2_RanksEnabled()
         for k = 1, #so do
             local sid = so[k]
-            if ap and not present[sid] then
-                sid = ns.BM2_ForeverOrderSpell(ind, sid, spells)
+            if ap and (not rankOrder or not present[sid]) then
+                sid = rankOrder and ns.BM2_ForeverOrderSpell(ind, sid, spells) or ap[sid] or sid
             end
             if present[sid] and not seen[sid] and #ordered < BM_ORDER_CAP then
                 seen[sid] = true

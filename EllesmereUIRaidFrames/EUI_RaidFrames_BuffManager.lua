@@ -3258,7 +3258,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         end
 
         -- Label + dropdown vertically centered: 14 + 7 gap + 30 = 51 tall.
-        local groupH = 14 + 7 + 30
+        local groupH = 14 + 7 + 30 + (EllesmereUI.IS_FOREVER and 30 or 0)
         local groupTopY = ly - (sectionH - groupH) / 2
 
         local specLabel = leftFixed:CreateFontString(nil, "OVERLAY")
@@ -3299,6 +3299,31 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         -- Switches the view only: no undo step (a step keeps its own view).
         specDD._undoView = true
         specDD:SetPoint("TOP", specLabel, "BOTTOM", 0, -7)
+
+        if EllesmereUI.IS_FOREVER then
+            local rankRow = CreateFrame("Frame", nil, leftFixed)
+            rankRow:SetSize(specDDW, 22)
+            rankRow:SetPoint("TOP", specDD, "BOTTOM", 0, -8)
+            rankRow._undoSlot = { text = "Enable Spell Rank Selection" }
+            local rankLabel = rankRow:CreateFontString(nil, "OVERLAY")
+            rankLabel:SetFont(fontPath, 11, "")
+            rankLabel:SetPoint("LEFT", rankRow, "LEFT")
+            rankLabel:SetPoint("RIGHT", rankRow, "RIGHT", -44, 0)
+            rankLabel:SetJustifyH("LEFT")
+            rankLabel:SetWordWrap(false)
+            rankLabel:SetText(EllesmereUI.L("Enable Spell Rank Selection"))
+            rankLabel:SetTextColor(1, 1, 1, 0.75)
+            local rankToggle = EllesmereUI.BuildToggleControl(rankRow, rankRow:GetFrameLevel() + 2,
+                ns.BM2_RanksEnabled, function(v)
+                    ns.BM2_SetRanksEnabled(v)
+                    ReloadAndRebuild()
+                end)
+            rankToggle:SetPoint("RIGHT", rankRow, "RIGHT")
+            rankToggle:HookScript("OnEnter", function(self)
+                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Enable rank selection and rank labels for party and raid buff indicators in this profile."))
+            end)
+            rankToggle:HookScript("OnLeave", EllesmereUI.HideWidgetTooltip)
+        end
 
         -- Buff manager indicators on the preview
         if ns.BM_CreatePreviewIndicators then
@@ -3947,7 +3972,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             local extraRow
             if indType ~= "icon" or EllesmereUI.IS_FOREVER then
                 local rankCfg = EllesmereUI.BlankRowCfg()
-                if indType == "icon" and EllesmereUI.IS_FOREVER and not ns.BM2_HasDefaultFilter(ind) then
+                if indType == "icon" and ns.BM2_RanksEnabled() and not ns.BM2_HasDefaultFilter(ind) then
                     rankCfg = { type="toggle", text="Show Spell Rank",
                         tooltip="Show the rank number when all tracked spells use the same specific rank.",
                         disabled=IconHidden, disabledTooltip="Hide Icons", requireState="disabled",
