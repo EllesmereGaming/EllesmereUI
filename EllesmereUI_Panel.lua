@@ -36,6 +36,31 @@ local modules             = EUI_NS.modules
 local _widgetRefreshList  = EllesmereUI._widgetRefreshList
 local IsAddonLoaded       = C_AddOns.IsAddOnLoaded
 
+-- The sidebar power button's confirm: switch a module on or off, reloading from
+-- the click. Also a What's New card that offers to switch on a module that is
+-- off (entry.enable, EUI_WhatsNew_Options.lua).
+function EllesmereUI.ConfirmModuleToggle(folder, display)
+    local enabled = IsAddonLoaded(folder)
+    local action = enabled and "disable" or "enable"
+    EllesmereUI:ShowConfirmPopup({
+        title       = EllesmereUI.Lf("%1$s Module", enabled and EllesmereUI.L("Disable") or EllesmereUI.L("Enable")),
+        message     = EllesmereUI.Lf("Are you sure you want to %1$s %2$s?", EllesmereUI.L(action), EllesmereUI.L(display)),
+        confirmText = enabled and "Disable & Reload" or "Enable & Reload",
+        cancelText  = "Cancel",
+        reload      = true,
+        onConfirm   = function()
+            if folder == "EllesmereUIBags" and EllesmereUIDB then
+                EllesmereUIDB.bagsUserChosen = true
+            end
+            if enabled then
+                C_AddOns.DisableAddOn(folder)
+            else
+                C_AddOns.EnableAddOn(folder)
+            end
+        end,
+    })
+end
+
 -- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off. The
 -- setter also puts it on the namespace for the popups (EllesmereUI_Popups.lua).
 local M
@@ -1821,26 +1846,7 @@ local function BuildSidebar()
                 if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
             end)
             pwrBtn:SetScript("OnClick", function(self)
-                local enabled = IsAddonLoaded(self._folder)
-                local action = enabled and "disable" or "enable"
-                local folder = self._folder
-                EllesmereUI:ShowConfirmPopup({
-                    title       = EllesmereUI.Lf("%1$s Module", enabled and EllesmereUI.L("Disable") or EllesmereUI.L("Enable")),
-                    message     = EllesmereUI.Lf("Are you sure you want to %1$s %2$s?", EllesmereUI.L(action), EllesmereUI.L(self._display)),
-                    confirmText = enabled and "Disable & Reload" or "Enable & Reload",
-                    cancelText  = "Cancel",
-                    reload      = true,
-                    onConfirm   = function()
-                        if folder == "EllesmereUIBags" and EllesmereUIDB then
-                            EllesmereUIDB.bagsUserChosen = true
-                        end
-                        if enabled then
-                            C_AddOns.DisableAddOn(folder)
-                        else
-                            C_AddOns.EnableAddOn(folder)
-                        end
-                    end,
-                })
+                EllesmereUI.ConfirmModuleToggle(self._folder, self._display)
             end)
             btn._pwrBtn = pwrBtn
         end

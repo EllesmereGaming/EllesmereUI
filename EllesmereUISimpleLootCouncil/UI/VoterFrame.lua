@@ -150,7 +150,7 @@ local function CreateEntry(parent, index)
     L.Above(e, parent)
     P.Size(e, nil, ENTRY_HEIGHT)
 
-    S.RoundFill(e, S.color.card, S.radius.CTRL, "BACKGROUND")
+    S.RoundFill(e, S.color.responseCard, S.radius.CTRL, "BACKGROUND")
     e.border = S.RoundBorder(e, S.color.edge, "BORDER", S.radius.CTRL)
 
     e.icon = S.ItemIcon(e, S.size.ICON)
@@ -1356,4 +1356,9 @@ function VoterFrame:Open()
     if not (frame and frame:IsShown()) then return false end
     frame:Raise()
     return true
+end
+
+
+function VoterFrame:HasQuestions()
+    return addon.Session:IsRunning() and AskingCount(GroupItems()) > 0
 end

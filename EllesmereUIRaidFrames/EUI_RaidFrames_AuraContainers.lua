@@ -1263,6 +1263,14 @@ local function BmEffOwnOnly(ind)
     return true
 end
 
+-- Cast By, a view over ownOnly + othersOnly: "o" = yours (own-only wins),
+-- "n" = every caster but you, "a" = anyone.
+local function BmCaster(ind)
+    if BmEffOwnOnly(ind) then return "o" end
+    if ind.othersOnly == true then return "n" end
+    return "a"
+end
+
 -- Square per-spell color: options swatches write ind.spellColors[spellID] (legacy
 -- ind.color is only a fallback). With nil spellID (shared chain-group style), colors
 -- are uniform by construction (BmChainMode forces per-spell slots when they differ),
@@ -1308,10 +1316,10 @@ end
 -- (The Party Frames kit's Buff Manager view picks its runs with it.)
 ns.RFC_BmChainMode = BmChainMode
 
--- Own-only state feeds slot filter strings and the chain group's filter,
+-- Cast By feeds slot filter strings and the chain group's filter,
 -- so it is part of the swap signature.
 local function BmOwnSig(ind)
-    return tostring(ind.ownOnly ~= false)
+    return BmCaster(ind)
 end
 
 -- Pandemic Border is retail only: WoW Forever's buffs may have no refresh window,
@@ -1338,7 +1346,7 @@ local function BmSignature(inds, specKey, mode)
             local cmode = BmChainMode(ind) -- group<->slots transition is structural
             local ownTag = ""
             if cmode == "g" then
-                ownTag = BmEffOwnOnly(ind) and ":o" or ":a"
+                ownTag = ":" .. BmCaster(ind)
             end
             -- Exact ids narrow the include maps, which slots take at
             -- creation, so they are structural too.
@@ -1390,10 +1398,14 @@ local function BuildBmCand(ind, spells, spellID)
 end
 
 -- Filter tokens for one slot/chain group: PLAYER (strictly the local
--- player's casts) when the indicator is own-only.
+-- player's casts) for Cast By Me, !PLAYER (every caster but the local
+-- player) for Cast By Others.
 local function BuildBmFilter(ind)
-    if BmEffOwnOnly(ind) then
+    local c = BmCaster(ind)
+    if c == "o" then
         return { "HELPFUL", "PLAYER" }
+    elseif c == "n" then
+        return { "HELPFUL", "!PLAYER" }
     end
     return { "HELPFUL" }
 end
@@ -2585,7 +2597,7 @@ local function BmAcquireChain(button, d, health, ch, iscale, counters)
     end
     local ownPat = {}
     for j = 1, #members do
-        ownPat[j] = BmEffOwnOnly(members[j].ind) and "o" or "a"
+        ownPat[j] = BmCaster(members[j].ind)
     end
     -- Custom Order: per-member segmentation (nil = single union group).
     local segsBy, anySegs = {}, false
@@ -2653,8 +2665,7 @@ local function BmAcquireChain(button, d, health, ch, iscale, counters)
     local function DeclareGroups(cc)
         local g = 0
         for j = 1, #members do
-            local filter
-            if ownPat[j] == "o" then filter = { "HELPFUL", "PLAYER" } else filter = { "HELPFUL" } end
+            local filter = BuildBmFilter(members[j].ind)
             for _ = 1, (segsBy[j] and #segsBy[j] or 1) do
                 g = g + 1
                 AK.AddGroupToContainer(cc, {

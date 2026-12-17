@@ -666,23 +666,35 @@ local function Mark(l, questID, complete)
     local size = font + 6
     local rise = style ~= "none" and (size - font) / 2 or 0
     -- Type art only where quest rows draw it (Map Style has pins of its own).
+    -- Each part is written only when what it shows changed (anchors are on the row).
+    local icon, band = l.popIcon, l.popBand
     if style == "none" then
-        l.popIcon:Hide()
+        icon:Hide()
     else
-        if style == "map" or not R.TypeIcon(l.popIcon, questID, complete, size) then
-            l.popIcon:SetTexCoord(0, 1, 0, 1)
-            l.popIcon:SetAtlas(complete and "QuestTurnin" or "QuestNormal")
-            l.popIcon:SetSize(size, size)
+        if style == "map" or not R.TypeIcon(icon, questID, complete, size) then
+            local atlas = complete and "QuestTurnin" or "QuestNormal"
+            if icon.iconAtlas ~= atlas or icon.iconSize ~= size then
+                icon.iconAtlas, icon.iconSize = atlas, size
+                icon:SetTexCoord(0, 1, 0, 1)
+                icon:SetAtlas(atlas)
+                icon:SetSize(size, size)
+            end
         end
-        l.popIcon:ClearAllPoints()
-        l.popIcon:SetPoint("CENTER", l, "TOPLEFT", -POP_GAP - size / 2, -font / 2)
-        l.popIcon:Show()
+        if icon.atSize ~= size or icon.atFont ~= font then
+            icon.atSize, icon.atFont = size, font
+            icon:ClearAllPoints()
+            icon:SetPoint("CENTER", l, "TOPLEFT", -POP_GAP - size / 2, -font / 2)
+        end
+        icon:Show()
     end
     l.popX = style ~= "none" and size + POP_GAP or 0  -- Blizzard's block starts here (_Kept.lua)
-    l.popBand:ClearAllPoints()
-    l.popBand:SetPoint("TOPLEFT", l, "TOPLEFT", -l.popX - 3, rise + 2)
-    l.popBand:SetSize(l.spanW + l.popX + 6, l.spanH + rise + 4)
-    l.popBand:Show()
+    if band.atX ~= l.popX or band.atRise ~= rise or band.atW ~= l.spanW or band.atH ~= l.spanH then
+        band.atX, band.atRise, band.atW, band.atH = l.popX, rise, l.spanW, l.spanH
+        band:ClearAllPoints()
+        band:SetPoint("TOPLEFT", l, "TOPLEFT", -l.popX - 3, rise + 2)
+        band:SetSize(l.spanW + l.popX + 6, l.spanH + rise + 4)
+    end
+    band:Show()
 end
 
 local function Popups(y, width, titleX, objX)
@@ -775,6 +787,12 @@ local function Run(fn, y, width, titleX, objX, collapsed)
     if ok then return result end
     R.Rewind(mark, items)
     anyRows, timedN = rows, timers
+    if fn == Popups then
+        -- Its rows went with the rewind: no Blizzard block may stay over the rows after it.
+        wipe(popRows)
+        EQT.popupsListed = false
+        EQT.KeptDirty()
+    end
     if not reported[fn] and EllesmereUI.IsDevModeActive() then
         reported[fn] = true
         geterrorhandler()(result)

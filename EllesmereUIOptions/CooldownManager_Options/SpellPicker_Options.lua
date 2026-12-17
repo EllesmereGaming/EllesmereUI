@@ -2104,9 +2104,10 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 }
                 -- Stance Bar single-select, shared by the regular-spell (ss) and
                 -- preset/custom (cas) menus: hidden in / outside each of the class's
-                -- stance bar pages (EllesmereUI.CLASS_PAGING_STATES), stored as
-                -- "<mode>:<state id>". nil for a class with no stance bar.
-                local stanceStates = EllesmereUI.CLASS_PAGING_STATES[select(2, UnitClass("player"))]
+                -- stance bar pages and the CDM's own states (ns.CdmStanceStates: a
+                -- druid's Humanoid Form), stored as "<mode>:<state id>". nil for a
+                -- class with none.
+                local stanceStates = ns.CdmStanceStates(select(2, UnitClass("player")))
                 if stanceStates then
                     local STANCE_LABELS = {
                         inShift  = { "Hidden in %s (Shift Icons)", function(s) return EllesmereUI.Lf("Hidden in %1$s (Shift Icons)", s) end },

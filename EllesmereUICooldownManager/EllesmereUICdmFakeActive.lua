@@ -1092,7 +1092,9 @@ UpdateListeners = function()
         else _events:UnregisterEvent("UNIT_SPELLCAST_SUCCEEDED") end
         if next(_pendingCastRules) then _events:RegisterEvent("ITEM_DATA_LOAD_RESULT")
         else _events:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
-        if _needForms then _events:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+        -- A form change: Hidden Outside Form/Stance, and the stance bar (a
+        -- druid's Humanoid Form, and forms with no page, turn no page).
+        if _needForms or _needStance then _events:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
         else _events:UnregisterEvent("UPDATE_SHAPESHIFT_FORM") end
         if _needStance then
             _events:RegisterEvent("UPDATE_BONUS_ACTIONBAR")

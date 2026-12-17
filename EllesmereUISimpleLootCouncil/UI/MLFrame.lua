@@ -2721,7 +2721,7 @@ function CM.Build()
 
     CM.countChip = S.Chip(frame.Tag:GetParent(), "", S.color.accent,
         { height = frame.Tag:GetHeight(), font = S.fontBody,
-            padding = frame.TagPadding or 9, square = true, plain = true })
+            padding = frame.TagPadding or 9, square = true, plain = true, borderless = true })
     CM.countChip:SetPoint("RIGHT", frame.Toggle or frame.Close, "LEFT", -S.size.GAP, 0)
     CM.countChip:Hide()
     CM.countSlot = frame.Badge:GetWidth()
@@ -2735,7 +2735,8 @@ function CM.Build()
         S.size.FOOTER_H + CM.RAIL_GAP_V)
     rail:SetWidth(RAIL_W)
 
-    S.Panel(rail, S.color.rail, nil, S.radius.MD, S.color.rule)
+    local railFill, _, railBorder = S.Panel(rail, S.color.rail, nil, S.radius.MD, S.color.rule)
+    S.SkinSidebar(frame, rail, railFill, railBorder, RAIL_GAP)
 
 
     itemIcon = S.ItemIcon(rail, 44)
@@ -2959,7 +2960,8 @@ function CM.Build()
             }
         end
 
-        S.ContextMenu(self, items)
+
+        S.ContextMenu(self, items, { below = true, toggle = true })
     end)
 
 
@@ -3517,11 +3519,6 @@ function MLFrame:OpenForKill()
     if not CM.ready then CM.killPending = GetTime() return true end
     if not CM.Ensure() then return false end
     if frame:IsShown() then return true end
-    if not CM.killOpened then
-        CM.killOpened = true
-
-        if not CM.ResponseSeat() then MLFrame:SetCompact(true) end
-    end
     if addon.Session:IsRunning() and not addon.Session:HasEnded() and CM.HasWork() then
         CM.dismissedRun = nil
         CM.killQueue = nil

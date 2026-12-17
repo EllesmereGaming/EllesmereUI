@@ -1214,10 +1214,11 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
         if not isMulti then
             -- OneBag: Main Bags (0-4) merged, in bag:slot order; a WoW Forever
-            -- special bag (ns.SpecialBags) gets its own section after it.
+            -- special bag (ns.SpecialBags) gets its own section after it. The
+            -- keyring (bag -1, the Keyring category's items) is no bag of it.
             local special = ns.SpecialBags()
             local mainSlots, mainFilled = BagSectionSlots(tempItems, emptySlots, nil, function(bag)
-                return bag ~= 5 and not (special and special[bag])
+                return bag >= 0 and bag ~= 5 and not (special and special[bag])
             end)
             RenderBagGrid(EllesmereUI.Lf("Main Bags (%d / %d)", mainFilled, #mainSlots), mainSlots)
             if special then
@@ -1288,7 +1289,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         local headerIdx = 0
         local expSubIdx = 0
 
-        local function RenderSection(sectionName, sectionItems, isUserCreated, showPinAdd, alwaysShow, assignCatIdx, nestByExpansion, reagentSection)
+        -- tintKey: the color key of a section with no category to file into (Pinned / Recent Items)
+        local function RenderSection(sectionName, sectionItems, isUserCreated, showPinAdd, alwaysShow, assignCatIdx, nestByExpansion, reagentSection, tintKey)
             local itemCount = #sectionItems
             local drop = itemCount == 0 and not isUserCreated and not showPinAdd and not alwaysShow
             if drop and not holdOn then return end
@@ -1328,8 +1330,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
             -- the label in its color: a group's, else its category's
             local tintCat = assignCatIdx and EUI_CategoryManager:GetCategories()[assignCatIdx]
-            local tinted = ns.TintText(label, (not tintCat or tintCat.groupName == sectionName)
-                and "group:" .. sectionName or tintCat._defaultName)
+            local tinted = ns.TintText(label, tintKey or ((not tintCat or tintCat.groupName == sectionName)
+                and "group:" .. sectionName or tintCat._defaultName))
 
             -- Compact: the collector draws this section (EllesmereUIBags_Compact.lua)
             if compactOn then
@@ -1556,7 +1558,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         end
                     end
                     if #pinItems > 0 then pinItems = MergeDuplicates(pinItems) end
-                    RenderSection(cat.name, pinItems, false, true)
+                    RenderSection(cat.name, pinItems, false, true, nil, nil, nil, nil, cat._defaultName)
                 end
             elseif cat.isRecent then
                 -- Recent Items: display-only duplicate (items also appear in their normal category)
@@ -1573,7 +1575,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         recentItems = MergeDuplicates(recentItems)
                         table.sort(recentItems, RecentCompare)
                     end
-                    RenderSection(EllesmereUI.L("Recent Items"), recentItems, false, false, true)
+                    RenderSection(EllesmereUI.L("Recent Items"), recentItems, false, false, true, nil, nil, nil, cat._defaultName)
                 end
             elseif cat.groupName then
                 if not renderedGroups[cat.groupName] then

@@ -353,6 +353,24 @@ function EllesmereUI.GetThirdPartySkinStyle()
     return (modern > eui) and "modern" or "eui"
 end
 
+-- Windows of ours with no card of their own (Simple Loot Council's) follow the
+-- window skins as a whole: "off" under the kill switch or while more cards
+-- stand at Blizz Default or off than wear a skin (Blizzard Style and Classic
+-- WoW UI put every card there), else the shared background third-party skins
+-- take ("eui" or "modern"). A card that starts at Blizz Default casts no vote.
+-- Defined only while this module loads: callers test for it.
+function EllesmereUI.CardlessWindowStyle()
+    if EllesmereUI.BlizzWindowSkinsKilled() then return "off" end
+    local off, on = 0, 0
+    for winKey in pairs(WINDOW_ENABLE_KEYS) do
+        if winKey ~= "inspect" and not STOCK_WINDOWS[winKey] then
+            if EllesmereUI.GetBlizzWindowStyle(winKey) == "eui" then on = on + 1 else off = off + 1 end
+        end
+    end
+    if off > on then return "off" end
+    return EllesmereUI.GetThirdPartySkinStyle()
+end
+
 -- Turn off every window reskin at once (feature-intro popup's "Disable"). Writes explicit
 -- false to each enable key (GetBlizzWindowStyle -> "off"); blizzWindowSkinStyles is left intact so re-enable restores styles. Reskins install at load, so the caller must reload.
 function EllesmereUI.DisableAllBlizzWindowSkins()

@@ -7,6 +7,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
 local EUI = EllesmereUI
+-- tooltip and menu greys and the warning red (the standard escapes; the soft grey made once)
+local SOFT, DIM, BAD = EUI.HexColor(0.7, 0.7, 0.7), EUI.COLOR_CODES.DIM, EUI.COLOR_CODES.BAD
 if not EUI.IS_FOREVER then return end
 
 local _emptyP = {}
@@ -101,7 +103,7 @@ local function Tip(self)
         if keep > 0 and ItemOf(r[1]) then
             local n = Count(r[1])
             local low = n * 100 / keep < WarnPct()
-            text = text .. "\n" .. (low and "|cffff4040" or "|cffb3b3b3") .. Name(r[1]) .. ": " .. n .. " / " .. keep .. "|r"
+            text = text .. "\n" .. (low and BAD or SOFT) .. Name(r[1]) .. ": " .. n .. " / " .. keep .. "|r"
         end
     end
     self._tip = true
@@ -206,7 +208,7 @@ function Reagents.AddMenu(root)
     for _, r in ipairs(list) do
         local rk, default = r[1], r[2]
         local cur = Keep(rk, default)
-        local sub = root:CreateButton(Name(rk) .. "  |cff808080" .. (cur > 0 and cur or EllesmereUI.L("Off")) .. "|r")
+        local sub = root:CreateButton(Name(rk) .. "  " .. DIM .. (cur > 0 and cur or EllesmereUI.L("Off")) .. "|r")
         local function Is(v) return Keep(rk, default) == v end
         local function Set(v) SetKeep(rk, v ~= default and v or nil); Sync() end
         for _, v in ipairs(rk == "ammo" and AMMO_KEEPS or KEEPS) do

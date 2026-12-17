@@ -8,6 +8,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
 local EUI = EllesmereUI
+-- tooltip and menu greys and the warning red (the standard escapes; the soft grey made once)
+local SOFT, DIM, BAD = EUI.HexColor(0.7, 0.7, 0.7), EUI.COLOR_CODES.DIM, EUI.COLOR_CODES.BAD
 if not EUI.IS_FOREVER then return end
 
 local _emptyP = {}
@@ -125,24 +127,31 @@ end
 
 local old = {}  -- itemID -> true for the current scan
 local stacks = {}
+local best, pool = {}, {}  -- pool: the scan's entries, reused every scan
 local scanAt
 local function ScanConjured()
     scanAt = GetTime()
     wipe(old)
     wipe(stacks)
-    local best, found = {}, {}
+    wipe(best)
+    local n = 0
     for bag = 0, 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local c = info and Conjured(info.itemID, bag, slot)
             if c then
                 if not best[c.kind] or c.level > best[c.kind] then best[c.kind] = c.level end
-                found[#found + 1] = { bag = bag, slot = slot, id = info.itemID, c = c }
+                n = n + 1
+                local f = pool[n]
+                if not f then f = {}; pool[n] = f end
+                f.bag, f.slot, f.id, f.c = bag, slot, info.itemID, c
             end
         end
     end
-    for _, f in ipairs(found) do
-        if f.c.level < best[f.c.kind] then
+    -- a protected stack (Protected Items) is never old: never offered for deletion
+    for i = 1, n do
+        local f = pool[i]
+        if f.c.level < best[f.c.kind] and not ns.IsItemProtected(f.id) then
             old[f.id] = true
             stacks[#stacks + 1] = f
         end
@@ -157,7 +166,7 @@ end
 
 -- one stack per click: the game blocks a second DeleteCursorItem in one press
 local function DeleteOne()
-    if not Active("conj") or InCombatLockdown() or GetCursorInfo() then return end
+    if not Active("conj") or InCombatLockdown() or GetCursorInfo() or SpellIsTargeting() then return end
     ScanConjured()
     local s = stacks[1]
     if not s then return end
@@ -225,12 +234,12 @@ end
 
 local function Tip(self)
     local n = ConjuredCount()
-    local text = EllesmereUI.L("Old Conjured Items") .. "|cffb3b3b3"
+    local text = EllesmereUI.L("Old Conjured Items") .. SOFT
     if n > 0 then
         for _, s in ipairs(stacks) do
             text = text .. "\n" .. (C_Item.GetItemNameByID(s.id) or ("item:" .. s.id))
         end
-        text = text .. "|r\n|cffff4040" .. EllesmereUI.L("Click to delete one stack.") .. "|r"
+        text = text .. "|r\n" .. BAD .. EllesmereUI.L("Click to delete one stack.") .. "|r"
     else
         text = text .. "\n" .. EllesmereUI.L("None carried.") .. "|r"
     end
@@ -290,8 +299,6 @@ events:SetScript("OnEvent", function(_, event, unit)
         if unit ~= "player" then return end
         wipe(eats)
         Refresh()
-    elseif event == "SKILL_LINES_CHANGED" then
-        Refresh()
     elseif event == "BAG_UPDATE_DELAYED" then
         ScanConjured()
         PaintIcon()
@@ -300,12 +307,13 @@ events:SetScript("OnEvent", function(_, event, unit)
 end)
 
 local function Listen(open)
-    local pet, lock, conj = open and Active("pet"), open and Active("lock"), open and Active("conj")
+    -- lockbox marks need no event of their own: the bags' own SKILL_LINES_CHANGED
+    -- repaint (combat-deferred, EUI_Bags_Start.lua) runs the painter again
+    local pet, conj = open and Active("pet"), open and Active("conj")
     -- a closed bag's pet changes go unheard
     if not open then wipe(eats) end
     listening = open
     if pet then events:RegisterEvent("UNIT_PET") else events:UnregisterEvent("UNIT_PET") end
-    if lock then events:RegisterEvent("SKILL_LINES_CHANGED") else events:UnregisterEvent("SKILL_LINES_CHANGED") end
     if conj then events:RegisterEvent("BAG_UPDATE_DELAYED") else events:UnregisterEvent("BAG_UPDATE_DELAYED") end
     if conj then ConjuredCount() end
 end

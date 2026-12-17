@@ -14,6 +14,7 @@ local BP, CurrencyOrder, SetFont = I.BP, I.CurrencyOrder, ns.SetBagFont
 local ARROW = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-left.png"
 
 -- the season's currencies the menu always lists (any the game doesn't know are left out)
+-- SEASON UPDATE: the new season's currencies (crests, coffer key shards and keys, the season's coins)
 local CURRENCIES = {
     3316,  -- voidlight marl
     3418,  -- nebulous voidcore
@@ -166,6 +167,7 @@ local ROW_H = I.SIDEBAR_BTN_H or 26
 local ROW_STEP = ROW_H + (I.SIDEBAR_PAD or 2)
 local SLIDE = 0.3  -- seconds
 local tabAt, tabOrder = {}, {}
+local tabsDue = true  -- the panel showed since the last scan: CurrencyList scans again
 local Paint  -- below
 
 -- the sidebar drag's pieces, its green and sizes
@@ -267,6 +269,7 @@ local bagSlots      -- the section as last painted: top, and each key's height
 local udrag         -- a currency row: { key = id, head, from, to, keys = the header's ids }
 local curSlots      -- each currency header as last painted, like bagSlots
 local StartCurDrag, StopCurDrag  -- below the currency list
+local cdrag         -- a category row: { src = the dragged row, drop = where it would go, dkey }
 
 local function Dragging() return drag or cdrag or udrag end
 
@@ -342,8 +345,7 @@ end
 --  highlight the row it would group with. the drop goes through the sidebar's
 --  own (ns.DropCategory)
 -------------------------------------------------------------------------------
-local cdrag          -- { src = the dragged row, drop = where it would go, dkey }
-local catSlots       -- the rows as they stand: { r, top, h }
+local catSlots       -- the rows as they stand: { r, top, h } (cdrag: above Dragging)
 local GROUP_ZONE = 6 -- either side of a row's middle: drops into a group
 local INDENT = 12    -- a group member's indent
 
@@ -623,13 +625,12 @@ end
 -- whitelist: the items assigned to a category (as a drag onto it does);
 -- blacklist: the profile's bagCategoryBlock, the items that skip it
 local function ListIDs(key, white)
-    local ids = {}
+    local ids
     if white then
-        local a = EllesmereUIDB and EllesmereUIDB.bagItemAssignments
-        for id, k in pairs(a or NO_LIST) do
-            if k == key then ids[#ids + 1] = id end
-        end
+        -- through the category manager: Keep Gear per Character files gear per character
+        ids = _G.EUI_CategoryManager:AssignedItems(key)
     else
+        ids = {}
         local blk = BP().bagCategoryBlock
         for id in pairs(blk and blk[key] or NO_LIST) do ids[#ids + 1] = id end
     end
@@ -642,7 +643,7 @@ local function SetListed(key, id, white, on)
     local CM = _G.EUI_CategoryManager
     if not EllesmereUIDB then EllesmereUIDB = {} end
     local p = BP()
-    local a, blk = EllesmereUIDB.bagItemAssignments, p.bagCategoryBlock
+    local blk = p.bagCategoryBlock
     if white then
         if on then
             CM:AssignItem(id, key)
@@ -650,20 +651,22 @@ local function SetListed(key, id, white, on)
                 blk[key][id] = nil
                 if next(blk[key]) == nil then blk[key] = nil end
             end
-        elseif a and a[id] == key then
+        elseif CM:GetAssignment(id) == key then
             CM:UnassignItem(id)
         end
     elseif on then
         if not blk then blk = {}; p.bagCategoryBlock = blk end
         blk[key] = blk[key] or {}
         blk[key][id] = true
-        if a and a[id] == key then CM:UnassignItem(id) end
+        if CM:GetAssignment(id) == key then CM:UnassignItem(id) end
     elseif blk and blk[key] then
         blk[key][id] = nil
         if next(blk[key]) == nil then blk[key] = nil end
     end
     if blk and next(blk) == nil then p.bagCategoryBlock = nil end
+    CM:FilingChanged()
     if EUI_Bags:IsVisible() then EUI_Bags:RefreshInventory() end
+    ns.RefreshOpenBank()
     Paint()
 end
 
@@ -683,9 +686,10 @@ local function ParseIDs(text)
     return ids
 end
 
-local function AskIDs(key, white)
+-- the item IDs prompt (lists and custom currencies): onIDs gets the parsed ids
+local function AskItemIDs(title, onIDs)
     EllesmereUI:ShowInputPopup({
-        title = white and "Whitelist" or "Blacklist",
+        title = title,
         message = EllesmereUI.L("Item IDs or item links, separated by spaces or commas:"),
         placeholder = "12345, 67890",
         confirmText = "Add",
@@ -693,26 +697,45 @@ local function AskIDs(key, white)
         validate = function(text)
             if not ParseIDs(text)[1] then return EllesmereUI.L("No valid item IDs") end
         end,
-        onConfirm = function(text)
-            for _, id in ipairs(ParseIDs(text)) do SetListed(key, id, white, true) end
-        end,
+        onConfirm = function(text) onIDs(ParseIDs(text)) end,
     })
 end
+local function AskIDs(key, white)
+    AskItemIDs(white and "Whitelist" or "Blacklist", function(ids)
+        for _, id in ipairs(ids) do SetListed(key, id, white, true) end
+    end)
+end
 
--- a name not loaded yet: one repaint when the game sends it
+-- a name not loaded yet: asked for once a session, one repaint a frame when
+-- the game sends the data of an item asked for (other items' data is ignored)
 local GetName = C_Item.GetItemNameByID or function(id) return (C_Item.GetItemInfo(id)) end
 local GetIcon = C_Item.GetItemIconByID
 local nameWait = CreateFrame("Frame")
-nameWait:SetScript("OnEvent", function(self)
-    self:UnregisterAllEvents()
-    C_Timer.After(0, function() Paint() end)
+local asked, waiting, paintDue = {}, 0, false
+local function PaintNames() paintDue = false; Paint() end
+local function AskName(id)
+    if asked[id] then return end
+    asked[id] = "wait"
+    waiting = waiting + 1
+    nameWait:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    C_Item.RequestLoadItemDataByID(id)
+end
+nameWait:SetScript("OnEvent", function(self, _, id)
+    if asked[id] ~= "wait" then return end
+    asked[id] = true
+    waiting = waiting - 1
+    if waiting <= 0 then self:UnregisterAllEvents() end
+    if not paintDue then
+        paintDue = true
+        C_Timer.After(0, PaintNames)
+    end
 end)
 
 -- a list as a nested entry: add, then each item (its x takes it off). an
 -- item dropped on the list or its add entry goes on it
 local function AddList(root, key, white)
     local ids = ListIDs(key, white)
-    local sub = root:CreateButton((white and EllesmereUI.L("Whitelist") or EllesmereUI.L("Blacklist")) .. "  |cff808080" .. #ids .. "|r")
+    local sub = root:CreateButton((white and EllesmereUI.L("Whitelist") or EllesmereUI.L("Blacklist")) .. "  " .. EllesmereUI.COLOR_CODES.DIM .. #ids .. "|r")
     sub.openKey = white and "white" or "black"
     local function Drop(id) SetListed(key, id, white, true) end
     sub.drop = Drop
@@ -720,13 +743,10 @@ local function AddList(root, key, white)
     add.keep, add.drop = true, Drop
     for _, id in ipairs(ids) do
         local name = GetName(id)
-        if not name then
-            nameWait:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-            if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
-        end
+        if not name then AskName(id) end
         local icon = GetIcon(id)
         local e = sub:CreateButton((icon and "|T" .. icon .. ":14:14:0:0:64:64:5:59:5:59|t " or "")
-            .. (name or "?") .. "  |cff808080" .. id .. "|r")
+            .. (name or "?") .. "  " .. EllesmereUI.COLOR_CODES.DIM .. id .. "|r")
         e.itemID, e.keep = id, true
         e.remove = function() SetListed(key, id, white, false) end
     end
@@ -748,7 +768,9 @@ local function SetRule(key, field, v)
     if field == "classID" then r.subClassID = nil end
     if next(r) == nil then all[key] = nil end
     if next(all) == nil then p.bagCategoryRules = nil end
+    _G.EUI_CategoryManager:FilingChanged()
     if EUI_Bags:IsVisible() then EUI_Bags:RefreshInventory() end
+    ns.RefreshOpenBank()
     Paint()
 end
 
@@ -804,8 +826,8 @@ local function ExpList()
     return expList
 end
 
-local function Dim(v) return "  |cff808080" .. v .. "|r" end
--- each rule (and sort) its own colour, its choices a paler one
+local function Dim(v) return "  " .. EllesmereUI.COLOR_CODES.DIM .. v .. "|r" end
+-- each rule (and sort) its own color, its choices a paler one
 local RULE_COLORS = {
     ilvl = { "ff66c2ff", "ffb3e0ff" }, quality = { "ffc77dff", "ffe3c4ff" },
     bind = { "ff7ddc7d", "ffc4efc4" }, expansion = { "ffffa64d", "ffffd6ad" },
@@ -984,6 +1006,7 @@ local function AddReagentOptions(root)
     -- its size first, dimmed until an icon is picked
     local size = sub:CreateButton(EllesmereUI.L("Reagent Bag Icon Size"))
     size.off = not badges.styles[p.bagReagentBadge]
+    size.offTip = EllesmereUI.DisabledTooltip("Reagent Bag Icon")
     local function IsSize(v) return (tonumber(p.bagReagentBadgeSize) or 12) == v end
     local function SetSize(v) p.bagReagentBadgeSize = v; Refresh() end
     for _, v in ipairs(BADGE_SIZES) do size:CreateRadio(tostring(v), IsSize, SetSize, v) end
@@ -1096,7 +1119,6 @@ local function FillMenu(root, row)
                     local function Hidden() return CM:IsHiddenOnCharacter(key) end
                     local h = root:CreateCheckbox(EllesmereUI.L("Hide on This Character"), Hidden, function()
                         CM:SetHiddenOnCharacter(key, not Hidden())
-                        if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
                         Refresh()
                     end)
                     h.tip = EllesmereUI.L("Turns this category off on this character only. Your other characters keep it.")
@@ -1254,6 +1276,8 @@ local function OptRow(i)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetItemByID(id)
             GameTooltip:Show()
+        elseif e and e.off and e.offTip then
+            EUI.ShowWidgetTooltip(self, e.offTip)
         elseif e and e.tip then
             EUI.ShowWidgetTooltip(self, e.tip)
         end
@@ -1500,28 +1524,13 @@ end
 
 -------------------------------------------------------------------------------
 --  new category: a section at the top with the sidebar popup's fields laid
---  out in the panel: a name, an icon from a scrolling grid (its own icons
---  first, then every macro icon, as the macro window lists them) and Create
+--  out in the panel: a name, an icon (the suite's icon picker: its own icons
+--  first, then the game's, and a Custom Icon ID) and Create
 -------------------------------------------------------------------------------
-local NC_COLS, NC_ROWS, NC_SIZE = 7, 4, 28
-local NC_H = 225
-local form, ncIcons
+local NC_ICON = 32
+local NC_H = 140
+local form
 local Changed  -- below
-
-local function NCIcons()
-    if ncIcons then return ncIcons end
-    local t, game = {}, {}
-    for _, id in ipairs(ns.NEW_CATEGORY_ICONS or {}) do t[#t + 1] = id end
-    if GetMacroIcons then
-        GetLooseMacroIcons(game)
-        GetLooseMacroItemIcons(game)
-        GetMacroIcons(game)
-        GetMacroItemIcons(game)
-    end
-    for _, v in ipairs(game) do t[#t + 1] = tonumber(v) or v end
-    ncIcons = t
-    return t
-end
 
 -- a bare texture name from the game's list is a file under Interface\Icons
 local function IconPath(v)
@@ -1529,43 +1538,25 @@ local function IconPath(v)
     return v
 end
 
--- with one picked the others dim
-local function PaintCell(c)
-    local brd = c.brd
-    local picked = c.value ~= nil and c.value == form.sel
-    c:SetAlpha((form.sel == nil or picked) and 1 or 0.35)
-    if picked then
-        brd:SetColor(GREEN.r, GREEN.g, GREEN.b, 1)
-    elseif c:IsMouseOver() then
-        brd:SetColor(1, 1, 1, 0.5)
-    else
-        brd:SetColor(0, 0, 0, 1)
-    end
+-- the icon button shows the pick, the question mark while there is none
+local function PaintIcon()
+    form.icon:SetTexture(form.sel ~= nil and IconPath(form.sel) or 134400)
 end
 
--- the cells show the rows from the scroll bar's row on
-local function FillGrid()
-    local list = NCIcons()
-    for i, c in ipairs(form.cells) do
-        local v = list[form.offset + i]
-        c.value = v
-        if v ~= nil then
-            c.icon:SetTexture(IconPath(v))
-            PaintCell(c)
-            c:Show()
-        else
-            c:Hide()
-        end
+-- an open picker of this form's goes with it (its pick would land on a reset form)
+local function NCClosePicker()
+    if form and form.picker then
+        EllesmereUI.CloseIconPicker(form.picker)
+        form.picker = nil
     end
 end
 
 local function NCReset()
+    NCClosePicker()
     form.edit:SetText("")
     form.edit:ClearFocus()
     form.sel = nil
-    form.offset = 0
-    form.scrollTo(0)
-    FillGrid()
+    PaintIcon()
 end
 
 local function NCCreate()
@@ -1579,13 +1570,13 @@ local function NCCreate()
     end
     local CM = _G.EUI_CategoryManager
     local idx = CM:AddCustomCategory(name)
-    if idx and form.sel ~= nil then CM:SetCategoryIcon(idx, IconPath(form.sel)) end
+    -- no pick: the question mark (AddCustomCategory's own plus sign reads as "add")
+    if idx then CM:SetCategoryIcon(idx, form.sel ~= nil and IconPath(form.sel) or 134400) end
     NCReset()
     local p = BP()
     if type(p.bagVisOpen) ~= "table" then p.bagVisOpen = {} end
     p.bagVisOpen.newcat = false
     Changed()
-    Paint()
 end
 
 local function Form()
@@ -1593,7 +1584,6 @@ local function Form()
     local f = CreateFrame("Frame", nil, panel.body)
     f:SetHeight(NC_H)
     form = f
-    f.offset, f.cells = 0, {}
     local function Label(text, anchor, yOff)
         local l = f:CreateFontString(nil, "OVERLAY")
         SetFont(l, 10)
@@ -1622,57 +1612,48 @@ local function Form()
     f.edit = e
     local iconLbl = Label(EllesmereUI.L("Icon"), e, -8)
 
-    -- an empty scroll frame under the grid: its child is as tall as every
-    -- icon row, and the scroll picks the first row the cells show
-    local gridW = NC_COLS * NC_SIZE
-    local sf = CreateFrame("ScrollFrame", nil, f)
-    sf:SetPoint("TOPLEFT", iconLbl, "BOTTOMLEFT", 0, -4)
-    sf:SetSize(gridW + 10, NC_ROWS * NC_SIZE)
-    sf:SetFrameLevel(f:GetFrameLevel() + 1)
-    local child = CreateFrame("Frame", nil, sf)
-    child:SetSize(gridW, NC_ROWS * NC_SIZE)
-    sf:SetScrollChild(child)
-    f.child = child
-    f.updateThumb, f.scrollTo = EllesmereUI.AttachSmoothScrollbar(sf, {
-        step = NC_SIZE, child = child,
-        onScroll = function(v)
-            local off = math.floor(v / NC_SIZE + 0.5) * NC_COLS
-            if off ~= f.offset then
-                f.offset = off
-                FillGrid()
-            end
-        end,
-    })
-    for i = 1, NC_COLS * NC_ROWS do
-        local c = CreateFrame("Button", nil, f)
-        c:SetSize(NC_SIZE - 2, NC_SIZE - 2)
-        c:SetPoint("TOPLEFT", sf, "TOPLEFT", ((i - 1) % NC_COLS) * NC_SIZE, -math.floor((i - 1) / NC_COLS) * NC_SIZE)
-        c:SetFrameLevel(f:GetFrameLevel() + 2)  -- above the scroll frame
-        c:RegisterForClicks("LeftButtonUp")
-        local cbg = c:CreateTexture(nil, "BACKGROUND")
-        cbg:SetAllPoints()
-        cbg:SetColorTexture(0, 0, 0, 0.5)
-        c.icon = c:CreateTexture(nil, "ARTWORK")
-        c.icon:SetPoint("TOPLEFT", 1, -1)
-        c.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-        c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        c.brd = EUI.MakeBorder(c, 0, 0, 0, 1, EUI.PP)
-        c:SetScript("OnEnter", PaintCell)
-        c:SetScript("OnLeave", PaintCell)
-        -- a click picks, a click on the picked one lets go of it
-        c:SetScript("OnClick", function(self)
-            if f.sel == self.value then f.sel = nil else f.sel = self.value end
-            for _, o in ipairs(f.cells) do PaintCell(o) end
-        end)
-        f.cells[i] = c
-    end
+    -- the icon: a click opens the suite's icon picker (one at a time)
+    local ib = CreateFrame("Button", nil, f)
+    ib:SetSize(NC_ICON, NC_ICON)
+    ib:SetPoint("TOPLEFT", iconLbl, "BOTTOMLEFT", 0, -4)
+    ib:RegisterForClicks("LeftButtonUp")
+    local ibg = ib:CreateTexture(nil, "BACKGROUND")
+    ibg:SetAllPoints()
+    ibg:SetColorTexture(0, 0, 0, 0.5)
+    f.icon = ib:CreateTexture(nil, "ARTWORK")
+    f.icon:SetPoint("TOPLEFT", 1, -1)
+    f.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local ibrd = EUI.MakeBorder(ib, 0, 0, 0, 1, EUI.PP)
+    ib:SetScript("OnEnter", function(self)
+        ibrd:SetColor(1, 1, 1, 0.5)
+        EUI.ShowWidgetTooltip(self, EllesmereUI.L("Change Icon"))
+    end)
+    ib:SetScript("OnLeave", function()
+        ibrd:SetColor(0, 0, 0, 1)
+        EUI.HideWidgetTooltip()
+    end)
+    ib:SetScript("OnClick", function()
+        f.edit:ClearFocus()
+        f.picker = EllesmereUI.ShowIconPicker({
+            title = EllesmereUI.L("New Category"),
+            current = f.sel,
+            lead = ns.NEW_CATEGORY_ICONS,
+            customID = true,
+            onPick = function(icon)
+                f.picker = nil
+                f.sel = icon
+                PaintIcon()
+            end,
+        })
+    end)
 
     -- create: the suite's popup button, centred in the panel
     local create = EllesmereUI.MakePopupButton(f, "TOP", f, "TOP", 0, 0,
         1, 1, 1, 0.75, 1, 1, 1, 1, 1, 1, 1, 0.25, 1, 1, 1, 0.5)
     create:ClearAllPoints()
     create:SetHeight(22)
-    create:SetPoint("TOP", f, "TOP", 0, -(66 + NC_ROWS * NC_SIZE + 10))
+    create:SetPoint("TOP", f, "TOP", 0, -(66 + NC_ICON + 12))
     -- its own label in the bags font at the name's and icon's size (the popup
     -- button's label keeps the suite's)
     create._lbl:SetText("")
@@ -1717,6 +1698,8 @@ end
 -- the footer and this panel again after a toggle
 function Changed()
     if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
+    -- the panel's own boxes (the footer's layout repaints only a search, Free Slots and Currencies)
+    if panel and panel:IsVisible() then Paint() end
     -- the options page, if it's open
     if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
 end
@@ -1729,26 +1712,37 @@ local RESETS = {}
 -- the bag views: order and which show
 function RESETS.bags(p)
     p.bagSidebarOrder, p.bagHiddenViews = nil, nil
+    -- their defaults as written (Recent Items is off on WoW Forever; a nil reads as on until a reload)
+    p.bagShowPinnedItems, p.bagShowRecentItems = true, EllesmereUI.IS_FOREVER ~= true
 end
 
--- categories: order, groups and on / off (names, icons, colors, rules and
--- custom categories stay). item orders are kept by index, so they move along
+-- categories: order, groups and on / off as a fresh profile has them (the
+-- seeded groups and order, ns.BagSeedCategories; names, icons, colors, rules
+-- and custom categories stay). item orders are kept by index, so they move
+-- along; the open view is found again by key
 function RESETS.cats(p)
     local CM = _G.EUI_CategoryManager
     if not CM then return end
     local before = {}
     for i, c in ipairs(CM:GetCategories()) do before[i] = c._defaultName end
-    p.bagCategoryOrder = nil
-    for _, st in pairs(type(p.bagCategoryState) == "table" and p.bagCategoryState or {}) do
+    if type(p.bagCategoryState) ~= "table" then p.bagCategoryState = {} end
+    for _, st in pairs(p.bagCategoryState) do
         if type(st) == "table" then st.groupName, st.groupNameCustom = nil, nil end
     end
     for _, uc in ipairs(type(p.bagUserCategories) == "table" and p.bagUserCategories or {}) do
         if type(uc) == "table" then uc.groupName, uc.groupNameCustom = nil, nil end
     end
+    local groups, order = ns.BagSeedCategories()
+    for name, g in pairs(groups) do
+        local st = p.bagCategoryState[name]
+        if type(st) ~= "table" then st = {}; p.bagCategoryState[name] = st end
+        st.groupName, st.groupNameCustom = g.groupName, g.groupNameCustom
+    end
+    p.bagCategoryOrder = order
     p.bagDisabledCategories = { ["Housing"] = true, ["Quest Items"] = true }
-    local hidden = CM:CharHiddenList()
-    if hidden then wipe(hidden) end
-    CM._categories = nil
+    p.bagShowKeyring = nil
+    CM:ForgetHiddenOnCharacters()
+    EUI_Bags.InvalidateSetCategories()
     local now = {}
     for i, c in ipairs(CM:GetCategories()) do now[c._defaultName] = i end
     local vo = p.bagVisualOrder
@@ -1803,7 +1797,6 @@ function ns.AskResetSection(key, name)
         onConfirm = function()
             RESETS[key](BP())
             Changed()
-            Paint()
         end,
     })
 end
@@ -1872,7 +1865,7 @@ end
 
 function ns.GoldTrackingRow()
     local L = EllesmereUI.GetGoldLedger()
-    return { label = EllesmereUI.L("Alt Tracking"), icon = 133784, on = L.IsTracking(),
+    return { label = EllesmereUI.L("Gold Tracking and History"), icon = 133784, on = L.IsTracking(),
         key = "money:goldtrack", tip = EllesmereUI.L("Shows gold from all your characters on hover."),
         toggle = function() L.SetTracking(not L.IsTracking()) end }
 end
@@ -1904,6 +1897,7 @@ function ns.PanelRowMenu(root, key)
     elseif key == "money:goldtrack" then
         local sub = root:CreateButton(EllesmereUI.L("Show Coins"))
         sub.off = not EllesmereUI.GetGoldLedger().IsTracking()
+        sub.offTip = EllesmereUI.DisabledTooltip("Gold Tracking and History")
         local function Is(v) return p.bagGoldCoins == v end
         local function Set(v) p.bagGoldCoins = v end
         sub:CreateRadio(EllesmereUI.L("Only Gold"), Is, Set, "gold")
@@ -1913,6 +1907,7 @@ function ns.PanelRowMenu(root, key)
             local GL = EllesmereUI.GetGoldLedger()
             local fac = root:CreateButton(EllesmereUI.L("Factions"))
             fac.off = not GL.IsTracking()
+            fac.offTip = EllesmereUI.DisabledTooltip("Gold Tracking and History")
             local function IsF(v) return GL.FactionMode() == v end
             local function SetF(v) GL.SetFactionMode(v) end
             fac:CreateRadio(EllesmereUI.L("My Faction"), IsF, SetF, "faction")
@@ -1957,17 +1952,7 @@ end
 -- custom currencies: items (bagCustomCurrencies, item ids), kept in the
 -- order table as negative ids
 function ns.AskCustomCurrency()
-    EllesmereUI:ShowInputPopup({
-        title = EllesmereUI.L("Add Currency"),
-        message = EllesmereUI.L("Item IDs or item links, separated by spaces or commas:"),
-        placeholder = "12345, 67890",
-        confirmText = "Add",
-        maxLetters = 500,
-        validate = function(text)
-            if not ParseIDs(text)[1] then return EllesmereUI.L("No valid item IDs") end
-        end,
-        onConfirm = function(text) ns.AddCustomCurrency(ParseIDs(text)) end,
-    })
+    AskItemIDs(EllesmereUI.L("Add Currency"), ns.AddCustomCurrency)
 end
 
 -- adds items as custom currencies, shown in the footer
@@ -1978,7 +1963,12 @@ function ns.AddCustomCurrency(items)
     local co = CurrencyOrder()
     for _, item in ipairs(items) do
         if not tContains(list, item) then list[#list + 1] = item end
-        if co and not co[-item] then ToggleCurrency(-item) end
+        -- turned on in place (ToggleCurrency refreshes per call: one refresh for the whole paste)
+        if co and not co[-item] then
+            local top = 0
+            for _, o in pairs(co) do if type(o) == "number" and o > top then top = o end end
+            co[-item] = top + 1
+        end
     end
     Changed()
 end
@@ -1988,6 +1978,8 @@ function ns.RemoveCustomCurrency(item)
     if type(list) == "table" then tDeleteItem(list, item) end
     local co = CurrencyOrder()
     if co then co[-item] = nil end
+    local mo = BP().bagCurrencyMenuOrder
+    if type(mo) == "table" then mo[-item] = nil end
     Changed()
 end
 
@@ -1998,6 +1990,12 @@ local COIN_ICONS = { gold = "Interface\\MoneyFrame\\UI-GoldIcon", silver = "Inte
 -- other enabled one (retired ones too, so they can be turned off here), under
 -- their currency tab headers in the tab's order
 local function CurrencyList()
+    -- the header scan expands and folds the currency list back: once per panel
+    -- show, and only once the currencies are listed (an open section or a search)
+    if tabsDue then
+        tabsDue = false
+        tabAt, tabOrder = TabHeaders()
+    end
     local co = CurrencyOrder() or {}
     local vo = type(BP().bagCurrencyMenuOrder) == "table" and BP().bagCurrencyMenuOrder or {}
     local seen, list = {}, {}
@@ -2084,13 +2082,14 @@ StopCurDrag = function(drop)
                 if type(co[id]) == "number" then n = n + 1; co[id] = spots[n] end
             end
         end
-        Changed()
+        Changed()  -- repaints the panel
+        return
     end
     Paint()
 end
 
 Paint = function()
-    if not (panel and panel:IsShown()) then return end
+    if not (panel and panel:IsVisible()) then return end
     -- the title bar matches the bags' header
     panel.header:SetHeight(EUI_Bags.Header and EUI_Bags.Header:GetHeight() or 35)
     -- and the footer bar the bags' footer (it grows with wrapped currency rows)
@@ -2199,6 +2198,16 @@ Paint = function()
         local row = Row(nRow)
         row.icon:SetPoint("LEFT", 12 + (opt.indent or 0), 0)
         row.box:SetShown(not opt.nobox)
+        -- the box and its fill gap in whole screen pixels at the panel's scale, so every
+        -- box draws the same border and gap (14 and 2 at a fractional scale rounded per row)
+        if row.boxPx ~= px then
+            row.boxPx = px
+            local n = math.floor(14 / px + 0.5)
+            local k = math.max(1, math.floor(2 / px + 0.5))
+            row.box:SetSize(n * px, n * px)
+            row.check:SetPoint("TOPLEFT", k * px, -k * px)
+            row.check:SetPoint("BOTTOMRIGHT", -k * px, k * px)
+        end
         row.catRow = opt.catRow
         row.menuKey, row.menuName, row.menuGroup = opt.menuKey, opt.menuName, opt.menuGroup
         row.lockTip = (locked and opt.lockTip) or opt.tip
@@ -2295,8 +2304,6 @@ Paint = function()
         if not f.shown then
             f.shown = true
             NCReset()
-            f.child:SetHeight(math.ceil(#NCIcons() / NC_COLS) * NC_SIZE)
-            f.updateThumb()
         end
         At(f, y)
         f:Show()
@@ -2305,6 +2312,7 @@ Paint = function()
         form:Hide()
         form.shown = false
         form.edit:ClearFocus()
+        NCClosePicker()
     end
 
     bagSlots = nil
@@ -2720,13 +2728,17 @@ local function Build()
     scroll:SetScript("OnSizeChanged", function(self) self:Clamp() end)
     panel.scroll, panel.body = scroll, body
     panel:SetScript("OnShow", function()
-        tabAt, tabOrder = TabHeaders()
+        tabsDue = true
         Paint()
     end)
-    -- a closed panel opens unfiltered. closed with the bags it hides too, or the
-    -- escape registry would count it as open and eat the next escape; it comes
-    -- back with them, unless it was sliding shut (alt-z leaves the bags shown)
+    -- a closed panel opens unfiltered, with no drag held over from before. closed
+    -- with the bags it hides too, or the escape registry would count it as open
+    -- and eat the next escape; it comes back with them, unless it was sliding
+    -- shut (alt-z leaves the bags shown)
     panel:SetScript("OnHide", function(self)
+        StopDrag(false)
+        StopCatDrag(false)
+        StopCurDrag(false)
         search:SetText("")
         search:ClearFocus()
         if self:IsShown() and not EUI_Bags:IsShown() then
@@ -2751,6 +2763,18 @@ end
 local button
 function ns.RepaintVisibility() Paint() end
 
+-- the Bags options page's Open Customization row: the bags open first (the
+-- panel lives on their window); false when they cannot
+function ns.OpenCustomization()
+    if not EUI_Bags:IsShown() then
+        if ToggleAllBags then ToggleAllBags() end
+        if not EUI_Bags:IsShown() then return false end
+    end
+    Build()
+    if not panel:IsShown() or slideTo > 0 then Slide(true) end
+    return true
+end
+
 function ns.CustomizeButton(header)
     if not button then
         button = ns.SmallIconButton(header, "Interface\\AddOns\\EllesmereUIBags\\Media\\customize.png", nil, function() return EllesmereUI.L("Customization") end, function()
@@ -2762,9 +2786,25 @@ function ns.CustomizeButton(header)
     return button
 end
 
--- every footer layout: the open panel follows its counts (its OnShow catches up)
+-- every footer layout: one sync a frame later, once the footer has its new
+-- height. a whole paint only while a section showing counts is open (free
+-- slots, currencies) or a search lists every section, else the footer bar's
+-- height alone (its OnShow catches up after a hide)
+local syncDue = false
+local function SyncPanel()
+    syncDue = false
+    if not (panel and panel:IsVisible()) then return end
+    local open = BP().bagVisOpen
+    if panel.query or (type(open) == "table" and (open.free or open.currencies)) then
+        Paint()
+    else
+        panel.footer:SetHeight(EUI_Bags.Footer and EUI_Bags.Footer:GetHeight() or I.FOOTER_H or 28)
+    end
+end
 function ns.SyncVisibilityButton()
-    if panel and panel:IsVisible() then Paint() end
+    if syncDue or not (panel and panel:IsVisible()) then return end
+    syncDue = true
+    C_Timer.After(0, SyncPanel)
 end
 
 -- coins hidden in a saved profile stay hidden from the first paint

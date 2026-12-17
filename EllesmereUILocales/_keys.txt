@@ -332,7 +332,6 @@ Also %1$s in %2$s
 Also Show Below
 Also fills: %s
 Also keeps reagent bag stacks from merging in Merge Duplicate Items.
-Alt Tracking
 Alts
 Always casts your highest rank.
 Always shows every element's position, not only while it is hovered, dragged or selected.
@@ -1119,6 +1118,7 @@ Go, but keep your repair bill in mind.
 Going AFK in the portal
 Gold
 Gold Summary
+Gold Tracking and History
 Gold and Silver
 Gold per Visit reached: some items were not restocked.
 Gold, Silver and Copper

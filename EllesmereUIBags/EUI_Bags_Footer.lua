@@ -13,6 +13,8 @@ if not I or I.broken then return end
 I.broken = true
 
 local EUI = EllesmereUI
+-- the free slots tooltip's soft grey, made once
+local SOFT_GREY = EUI.HexColor(0.7, 0.7, 0.7)
 
 local BP, CurrencyOrder, SetBagFont, FOOTER_H = I.BP, I.CurrencyOrder, I.SetBagFont, I.FOOTER_H
 
@@ -78,6 +80,14 @@ local function PaintGold(M, txt, gold, live)
     WriteGold(txt, gold)
 end
 
+-- MoneyFrame_SetType turns the coin buttons' mouse on: the hitbox over them
+-- takes it (CreateFooter), so each type change turns it off again
+local function QuietCoins(money)
+    for _, child in pairs({ money:GetChildren() }) do
+        child:EnableMouse(false)
+    end
+end
+
 -- event: the ledger's event when a money change repaints (nil for a refresh)
 local function UpdateBagMoneyDisplay(event)
     local money = EUI_Bags.Money
@@ -87,10 +97,10 @@ local function UpdateBagMoneyDisplay(event)
     if ns.OfflineAltFooter then altQty, altGold = ns.OfflineAltFooter() end
     local alt = altQty ~= nil
     if alt then
-        if not money._static then money._static = true; MoneyFrame_SetType(money, "STATIC") end
+        if not money._static then money._static = true; MoneyFrame_SetType(money, "STATIC"); QuietCoins(money) end
         MoneyFrame_Update(money, altGold or 0)
     else
-        if money._static then money._static = nil; MoneyFrame_SetType(money, "PLAYER") end
+        if money._static then money._static = nil; MoneyFrame_SetType(money, "PLAYER"); QuietCoins(money) end
         MoneyFrame_UpdateMoney(money)
     end
     local goldBtn = _G["EUI_BagMoneyFrameGoldButton"]
@@ -103,7 +113,12 @@ local function UpdateBagMoneyDisplay(event)
             if M and not alt then
                 PaintGold(M, txt, math.floor(amount / 10000), event == "PLAYER_MONEY")
             else
-                txt:SetText(amount and FormatNumberWithCommas(math.floor(amount / 10000)) or "?")
+                -- an alt's gold: a count of this character's still running ends
+                -- first, and its hold with it; the next paint of our own lands plain
+                if M and M.Counting(txt) then M.Settle(txt) end
+                EUI.ReleaseCountText(txt)
+                goldShown = nil
+                EUI.WriteCountText(txt, amount and FormatNumberWithCommas(math.floor(amount / 10000)) or "?")
             end
         end
     end
@@ -385,9 +400,7 @@ local function CreateFooter()
     end
 
     -- Disable mouse on all SmallMoneyFrameTemplate children so our hitbox catches events
-    for _, child in pairs({ money:GetChildren() }) do
-        child:EnableMouse(false)
-    end
+    QuietCoins(money)
     local moneyHitbox = CreateFrame("Frame", nil, footer)
     moneyHitbox:SetPoint("BOTTOMRIGHT", money, "BOTTOMRIGHT", 5, -5)
     moneyHitbox:SetPoint("TOPLEFT", money, "TOPLEFT", -5, 5)
@@ -603,7 +616,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
                     hb:EnableMouse(true)
                     hb:SetAllPoints(d)
                     hb:SetScript("OnEnter", function(self)
-                        EUI.ShowWidgetTooltip(self, self._label .. "\n|cffb3b3b3"
+                        EUI.ShowWidgetTooltip(self, self._label .. "\n" .. SOFT_GREY
                             .. EllesmereUI.Lf("%1$d of %2$d slots free", self._free, self._total) .. "|r")
                     end)
                     hb:SetScript("OnLeave", function() EUI.HideWidgetTooltip() end)

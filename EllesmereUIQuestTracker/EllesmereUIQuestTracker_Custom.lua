@@ -547,7 +547,7 @@ local function ScrollTo(v)
     UpdateThumb()
     SyncItems()
     -- Retail's pop-up rows: Blizzard's block over each is checked again (_Kept.lua).
-    if EQT.popupsListed then EQT.KeptDirty() end
+    if EQT.popupsListed then EQT.KeptPopupsDirty() end
 end
 
 -------------------------------------------------------------------------------
@@ -1474,7 +1474,7 @@ function EDGE.Classify(questID)
     return false
 end
 
--- The quest's type atlas and size factor, nil for a quest with no type.
+-- The quest's type atlas, size factor, box and type key; nil for a quest with no type.
 function EDGE.Type(questID, complete)
     local key = EDGE.cls[questID]
     if key == nil then
@@ -3091,6 +3091,7 @@ function EQT.HeaderOpen() return true end     -- (header): the game lets a secur
 function EQT.RetailBlocked() return false end -- hidden by a rule Blizzard's own tracker follows
 function EQT.KeptVisible() end                -- (shown): the kept frames follow the tracker
 function EQT.KeptDirty() end                  -- the kept frames or the list's area changed: measured again
+function EQT.KeptPopupsDirty() end            -- only Blizzard's pop-up blocks over their rows (a scroll)
 function EQT.KeptSweep() end                  -- (module): a muted module of Blizzard's placed a block
 function EQT.KeptLook() end                   -- the header look or the background's paint changed
 function EQT.InitRetail() end                 -- the end of InitCustom
@@ -3178,10 +3179,14 @@ EQT.CustomRows = {
         return y + (Cfg("customQuestSpacing") or 4)
     end,
     -- A typed quest's art (EDGE.Type) on tex at a focus button's size; false for none.
+    -- tex.iconAtlas / tex.iconSize: what it shows (a caller drawing another atlas on it sets them too).
     TypeIcon = function(tex, questID, complete, size)
         local atlas, scale, box = EDGE.Type(questID, complete)
         if not atlas then return false end
-        ART.Type(tex, atlas, scale, box, size)
+        if tex.iconAtlas ~= atlas or tex.iconSize ~= size then
+            tex.iconAtlas, tex.iconSize = atlas, size
+            ART.Type(tex, atlas, scale, box, size)
+        end
         return true
     end,
     -- Whether a title row's whole click area (Span) shows inside the list's view.

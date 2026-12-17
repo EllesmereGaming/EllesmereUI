@@ -16,7 +16,7 @@ local GetItemInfo = C_Item.GetItemInfo
 local GetItemQualityColor = C_Item.GetItemQualityColor
 local EUI = EllesmereUI
 local GetUpgradeTrack = EUI.GetUpgradeTrack
-local KEYRING = Enum.BagIndex and Enum.BagIndex.Keyring  -- wow forever only
+local KEYRING = Enum.BagIndex and Enum.BagIndex.Keyring  -- -1 on both clients; only wow forever has keys in it
 
 local AbbrevDungeon, BP, GetColumns = I.AbbrevDungeon, I.BP, I.GetColumns
 local GetItemLevelAtLocation, IsGearItem = I.GetItemLevelAtLocation, I.IsGearItem

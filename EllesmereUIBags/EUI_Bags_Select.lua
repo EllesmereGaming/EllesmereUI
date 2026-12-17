@@ -727,6 +727,7 @@ local function GatherJunkSlots(slots, ids, greys)
                 local info = C_Container.GetContainerItemInfo(bag, slot)
                 local junk = info and info.itemID and (greys
                     and info.quality == Enum.ItemQuality.Poor and not ns.IsItemProtected(info.itemID)
+                        and not EUI_CategoryManager:IsJunkBlocked(info.itemID)
                     or not greys and EUI_CategoryManager:IsJunk(info.itemID, info.quality))
                 if junk then
                     local keep = info.hasNoValue or setGear[bag * 1000 + slot]

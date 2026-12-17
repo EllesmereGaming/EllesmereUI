@@ -74,7 +74,8 @@ function Encounter:OnStart(encounterID, encounterName, difficultyID)
     }
     log[#log + 1] = active
     Trim(log)
-    addon.Log:I("Encounter", "started", tostring(encounterName))
+    addon.Log:I("Encounter", "started", tostring(encounterName), "id", tostring(encounterID),
+        "difficulty", tostring(difficultyID))
 end
 
 function Encounter:OnEnd(encounterID, encounterName, difficultyID, success)
@@ -108,7 +109,7 @@ function Encounter:OnEnd(encounterID, encounterName, difficultyID, success)
     entry.success = success == 1
     active = nil
     addon.Log:I("Encounter", "ended", tostring(encounterName),
-        entry.success and "(kill)" or "(wipe)")
+        entry.success and "(kill)" or "(wipe)", "id", tostring(encounterID), "success", tostring(success))
 
 
     if addon.Callbacks then addon.Callbacks:Fire("EncounterEnded", entry) end
@@ -363,6 +364,12 @@ local function OnLootReady()
     for slot = 1, count do
         RecordSources(seen, GetLootSourceInfo(slot))
     end
+end
+
+
+local function ProbeEvent(event, ...)
+    if not IsInRaid() then return end
+    addon.Log:D("Encounter", event, ...)
 end
 
 
@@ -1037,6 +1044,15 @@ function Encounter:Init()
         else
             Encounter:OnEnd(encounterID, encounterName, difficultyID, success)
         end
+    end)
+
+
+    local probe = CreateFrame("Frame")
+    probe:RegisterEvent("BOSS_KILL")
+    probe:RegisterEvent("ENCOUNTER_LOOT_RECEIVED")
+    probe:SetScript("OnEvent", function(_, event, ...)
+        local ok, err = pcall(ProbeEvent, event, ...)
+        if not ok then addon.Log:Bug("Encounter", tostring(err)) end
     end)
 
 
