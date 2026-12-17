@@ -13452,6 +13452,36 @@ L["Keep %1$s"] = "%1$s개 유지"
 L["Warn Below %1$s"] = "%1$s 미만 시 경고"
 L["Turns the icon red when a reagent drops below this share of its Keep amount."] = "직업 재료가 유지 수량의 이 비율 미만으로 떨어지면 아이콘이 빨간색으로 바뀝니다."
 
+-- == 10.2: CDM Humanoid Form, Raid & Party Frames Cast By, Bags Open Customization ==
+L["Humanoid Form"] = "인간형"
+L["Cast By"] = "시전자 기준"
+L["Anyone"] = "누구나"
+L["Me"] = "본인"
+L["Others"] = "다른 플레이어"
+L["Whose buffs this indicator shows. Others shows every caster's buffs except yours."] = "이 표시기가 누구의 강화 효과를 표시할지 정합니다. 다른 플레이어는 내 것을 제외한 모든 시전자의 강화 효과를 표시합니다."
+L["Open Customization"] = "사용자 설정 열기"
+L["EllesmereUI's bags"] = "EllesmereUI 가방"
+
+-- == 10.2: Simple Loot Council announcement popup ==
+L["Blade of the Ninth Council"] = "아홉 번째 위원회의 칼날"
+L["One-Hand Sword"] = "한손 도검"
+L["COUNCIL VOTES"] = "위원회 투표"
+L["CANDIDATE"] = "후보"
+L["RESPONSE"] = "응답"
+L["EQUIPPED"] = "착용 장비"
+L["VOTES"] = "득표"
+L["AWARDED"] = "지급됨"
+L["Mainspec"] = "주 전문화"
+L["Offspec"] = "보조 전문화"
+L["Loot council voting for your raid, now part of EllesmereUI. Raiders say what each drop means to them, and the council votes."] = "공격대를 위한 전리품 분배 위원회 투표가 이제 EllesmereUI에 포함됩니다. 공격대원은 각 전리품이 자신에게 어떤 의미인지 답하고, 위원회가 투표합니다."
+L["Sessions start from the boss's drops, or on their own when a boss dies"] = "세션은 우두머리의 전리품으로 시작하거나, 우두머리가 죽으면 자동으로 시작됩니다"
+L["Raiders answer Mainspec, Offspec or Transmog, with a note"] = "공격대원은 주 전문화, 보조 전문화, 형상변환 중 하나로 메모와 함께 응답합니다"
+L["The council compares equipped gear and past awards, then votes"] = "위원회는 착용 장비와 과거 지급 내역을 비교한 뒤 투표합니다"
+L["Votes, awards and loot history sync across the whole council"] = "투표, 지급 내역, 전리품 기록이 위원회 전체에 동기화됩니다"
+L["Made by Laxx. Works in raid groups. Find it under Simple Loot Council in /eui."] = "제작: Laxx. 공격대에서 작동합니다. /eui의 Simple Loot Council에서 찾을 수 있습니다."
+L["Cannot open options during combat. Simple Loot Council is in /eui."] = "전투 중에는 설정을 열 수 없습니다. Simple Loot Council은 /eui에 있습니다."
+L["EllesmereUI:|r Simple Loot Council announcement reset. It fires on your next /reload on a guild officer above level 10."] = "EllesmereUI:|r Simple Loot Council 안내가 초기화되었습니다. 다음 /reload 때 11레벨 이상의 길드 관리자 캐릭터에서 표시됩니다."
+
 -- ============================================================================
 -- v10.0 패치 노트 (Patch Notes v10.0)
 -- ============================================================================
@@ -14059,27 +14089,25 @@ L["The EUI Quest Tracker's Quest Log Order no longer reshuffles your quests when
 L["The focused quest's campaign or other quest type icon in the EUI Quest Tracker no longer glows."] = "EUI 퀘스트 추적기에서 집중 추적 중인 퀘스트의 대장정 및 기타 퀘스트 유형 아이콘이 반짝이지 않도록 수정했습니다."
 L["The 30 Man and 40 Man raid sizes can switch at any group of 21 or more, also without a 25 Man size, and the largest size whose Switch At the group reaches is the one used."] = "30인 및 40인 공격대 규모가 25인 규모 없이도 21명 이상의 모든 인원에서 전환될 수 있으며, 현재 인원이 도달한 가장 큰 '전환 기준'의 규모가 적용됩니다."
 
--- == 10.2: CDM Humanoid Form, Raid & Party Frames Cast By, Bags Open Customization ==
-L["Humanoid Form"] = "인간형"
-L["Cast By"] = "시전자"
-L["Anyone"] = "모두"
-L["Me"] = "나"
-L["Others"] = "다른 플레이어"
-L["Whose buffs this indicator shows. Others shows every caster's buffs except yours."] = "이 표시기가 누구의 강화 효과를 표시할지 정합니다. 다른 플레이어는 내 것을 제외한 모든 시전자의 강화 효과를 표시합니다."
-L["Open Customization"] = "사용자 설정 열기"
+-- ============================================================================
+-- v10.2 패치 노트 (Patch Notes v10.2)
+-- ============================================================================
+-- 주요 변경 사항 (Heroes)
+L["Loot Council Voting"] = "전리품 분배 위원회 투표"
+L["Simple Loot Council, made by Laxx, is now part of EllesmereUI: raiders answer each drop and the council votes with everyone's gear and loot history in view. It is off until you turn it on."] = "Laxx가 제작한 Simple Loot Council이 이제 EllesmereUI에 포함됩니다. 공격대원이 각 전리품에 응답하면 위원회가 모두의 장비와 전리품 기록을 함께 보며 투표할 수 있습니다. 직접 켜기 전까지는 비활성화 상태로 유지됩니다."
+L["Customization Panel"] = "사용자 설정 패널"
+L["A brush in the bag window's title opens a panel beside your bags for its views, categories, top bar icons, gold and currencies. Several Bags settings moved into it, and WoW Forever adds class tools."] = "가방 창 제목 표시줄의 붓 아이콘을 누르면 보기 방식, 카테고리, 상단 바 아이콘, 골드 및 화폐를 관리하는 패널이 가방 옆에 열립니다. 여러 가방 설정이 이 패널로 이동했으며, WoW Forever에는 직업 도구가 추가됩니다."
 
--- == 10.2: Simple Loot Council announcement popup ==
-L["Blade of the Ninth Council"] = "아홉 번째 의회의 칼날"
-L["One-Hand Sword"] = "한손 도검"
-L["COUNCIL VOTES"] = "위원회 투표"
-L["CANDIDATE"] = "후보"
-L["EQUIPPED"] = "착용"
-L["VOTES"] = "득표"
-L["Loot council voting for your raid, now part of EllesmereUI. Raiders say what each drop means to them, and the council votes."] = "공격대를 위한 전리품 분배 위원회 투표가 이제 EllesmereUI에 포함됩니다. 공격대원은 각 전리품이 자신에게 어떤 의미인지 답하고, 위원회가 투표합니다."
-L["Sessions start from the boss's drops, or on their own when a boss dies"] = "세션은 우두머리의 전리품으로 시작하거나, 우두머리가 죽으면 자동으로 시작됩니다"
-L["Raiders answer Mainspec, Offspec or Transmog, with a note"] = "공격대원은 주 전문화, 보조 전문화, 형상변환 중 하나로 메모와 함께 응답합니다"
-L["The council compares equipped gear and past awards, then votes"] = "위원회는 착용 장비와 과거 지급 내역을 비교한 뒤 투표합니다"
-L["Votes, awards and loot history sync across the whole council"] = "투표, 지급 내역, 전리품 기록이 위원회 전체에 동기화됩니다"
-L["Made by Laxx. Works in raid groups. Find it under Simple Loot Council in /eui."] = "제작: Laxx. 공격대에서 작동합니다. /eui의 Simple Loot Council에서 찾을 수 있습니다."
-L["Cannot open options during combat. Simple Loot Council is in /eui."] = "전투 중에는 설정을 열 수 없습니다. Simple Loot Council은 /eui에 있습니다."
-L["EllesmereUI:|r Simple Loot Council announcement reset. It fires on your next /reload on a guild officer above level 10."] = "EllesmereUI:|r Simple Loot Council 안내가 초기화되었습니다. 다음 /reload 때 11레벨 이상의 길드 관리자 캐릭터에서 표시됩니다."
+-- 주요 기능 (Features)
+L["A druid's spells can be hidden in, or outside, Humanoid Form (no form at all) through their Stance Bar setting"] = "드루이드의 '태세 바' 설정을 통해 인간형(변신 해제 상태)일 때 또는 인간형이 아닐 때 주문을 숨길 수 있습니다"
+L["Buff Manager indicators can show buffs cast by anyone, only you, or only others, so your own heals and other healers' can be styled apart without showing yours twice"] = "강화 효과 관리자 표시기가 누구나, 본인만 또는 다른 플레이어가 시전한 강화 효과를 구분해 표시할 수 있어, 내 치유 효과와 다른 힐러의 치유 효과를 중복 표시 없이 별도 스타일로 꾸밀 수 있습니다"
+
+-- 수정 사항 (Fixes)
+L["A spell stored under another rank or form of a tracked spell now has its slot in the options preview, so it can be moved and removed."] = "추적 중인 주문의 다른 등급이나 형태로 저장된 주문도 설정 미리보기에 슬롯이 표시되어 이동하거나 제거할 수 있습니다."
+L["Fixed a Lua error from the Item Level block on profiles whose Decimals setting was saved as -0."] = "'소수점' 설정이 -0으로 저장된 프로필에서 '아이템 레벨' 블록이 Lua 오류를 일으키던 문제를 수정했습니다."
+L["Less stutter in rooms full of enemies while the quest indicator or Quest Objective Text shows: an enemy coming back into view no longer reads its quest status again, and a quest log update refreshes the nameplates a few at a time."] = "'퀘스트 대상 표시' 또는 '퀘스트 목표 텍스트'가 켜져 있을 때 적이 많은 공간에서의 끊김 현상을 줄였습니다. 시야에 다시 들어온 적의 퀘스트 상태를 중복 조회하지 않으며, 퀘스트 목록이 갱신될 때 이름표를 조금씩 나누어 새로고침합니다."
+L["Enemy players and their pets keep their own colors instead of threat colors, so a druid in Bear Form or a tank in a battleground no longer sees every enemy turn red, and threat colors stay off in arenas and in battlegrounds without NPCs."] = "적 플레이어와 그 소환수가 위협 색상 대신 원래 색상을 유지하므로, 전장에서 곰 변신 드루이드나 방어 전담에게 모든 적이 빨간색으로 보이던 문제가 해결되었으며 투기장과 NPC가 없는 전장에서는 위협 색상이 비활성화됩니다."
+L["Tutorial Popups now follows Blizzard's Settings > Interface > Tutorials checkbox both ways, and a ticked Tutorials box stays ticked after a relog."] = "'튜토리얼 팝업'이 블리자드의 설정 > 인터페이스 > 튜토리얼 체크박스와 양방향으로 연동되며, 체크한 튜토리얼 설정이 재접속 후에도 유지됩니다."
+L["With Quest Icons set to Map Style, campaign, important, legendary, meta and daily or weekly quests in the EUI Quest Tracker show their own world map pins."] = "'퀘스트 아이콘'을 '지도 스타일'로 설정하면 EUI 퀘스트 추적기에서 대장정, 중요, 전설, 메타 및 일일 또는 주간 퀘스트가 각자의 세계 지도 핀 아이콘으로 표시됩니다."
+L["A quest pop-up no longer pushes the EUI Quest Tracker's list down below an empty gap; it shows as a row at the top of the list."] = "자동 수락/완료 퀘스트 알림이 EUI 퀘스트 추적기 목록을 빈 공간 아래로 밀어내지 않고 목록 맨 위에 한 줄로 표시됩니다."
+L["Brazilian Portuguese and Traditional Chinese translations updated."] = "브라질 포르투갈어 및 중국어 번체 번역이 업데이트되었습니다."
