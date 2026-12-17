@@ -20,7 +20,7 @@ if not I or I.broken then return end
 
 local EABR, RAID_BUFFS, isSecret = I.EABR, I.RAID_BUFFS, I.isSecret
 local _unitInRange = I._unitInRange
-local floor, max = math.floor, math.max
+local floor, max, format = math.floor, math.max, string.format
 
 local GAP = 4
 local TIP_NAMES = 12
@@ -38,7 +38,11 @@ local units, slot = nil, {}
 local started, enabled, active, watching = false, false, false, false
 local flushPending, rosterDirty, frozen, combat = false, false, false, false
 local blocked, liftHooked = false, false
-local castBtn, castPending = nil, false
+local castBtn
+local layoutMask, layoutW, layoutH, layoutCast, layoutShown, posPending
+local CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
+local tipLines = {}
+local TIP_OPTS = { anchorPoint = "TOP", anchorTo = "BOTTOM", anchorY = -4, justify = "LEFT" }
 local playerClass = select(2, UnitClass("player"))
 local applied = {}
 
@@ -161,14 +165,14 @@ local function ShowTip(self)
     local s = stats[self.index]
     if not s then return end
     local buff = RAID_BUFFS[self.index]
-    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM", 0, -4)
-    GameTooltip:AddLine(_G._EABR_SpellName(buff.castSpell, buff.name), 1, 1, 1)
+    wipe(tipLines)
+    tipLines[1] = "|cffffffff" .. _G._EABR_SpellName(buff.castSpell, buff.name) .. "|r"
     if not s.caster then
-        GameTooltip:AddLine(EllesmereUI.L("No one in the group can cast this."), 0.6, 0.6, 0.6)
+        tipLines[2] = "|cff999999" .. EllesmereUI.L("No one in the group can cast this.") .. "|r"
     elseif #s.missing == 0 then
-        GameTooltip:AddLine(EllesmereUI.L("Everyone has it."), 0.3, 1, 0.4)
+        tipLines[2] = "|cff4dff66" .. EllesmereUI.L("Everyone has it.") .. "|r"
     else
-        GameTooltip:AddLine(EllesmereUI.L("Missing:"), 1, 0.82, 0.2)
+        tipLines[2] = "|cffffd133" .. EllesmereUI.L("Missing:") .. "|r"
         local shown = 0
         for i = 1, #s.missing do
             if shown == TIP_NAMES then break end
@@ -176,25 +180,28 @@ local function ShowTip(self)
             local name = UnitName(unit)
             if name ~= nil and not isSecret(name) then
                 local c = class[unit] and EllesmereUI.GetClassColor(class[unit])
-                GameTooltip:AddLine(name, c and c.r or 1, c and c.g or 1, c and c.b or 1)
+                if c then
+                    name = format("|cff%02x%02x%02x%s|r", floor(c.r * 255 + 0.5), floor(c.g * 255 + 0.5), floor(c.b * 255 + 0.5), name)
+                end
+                tipLines[#tipLines + 1] = name
                 shown = shown + 1
             end
         end
         if #s.missing > shown then
-            GameTooltip:AddLine(EllesmereUI.Lf("+%d more", #s.missing - shown), 0.6, 0.6, 0.6)
+            tipLines[#tipLines + 1] = "|cff999999" .. EllesmereUI.Lf("+%d more", #s.missing - shown) .. "|r"
         end
     end
-    if frozen then
-        GameTooltip:AddLine(EllesmereUI.L("Paused in combat."), 0.6, 0.6, 0.6)
-    end
+    local footer
+    if frozen then footer = EllesmereUI.L("Paused in combat.") end
     if self == castBtn then
-        GameTooltip:AddLine(EllesmereUI.L("Click to cast."), 0.6, 0.6, 0.6)
+        footer = footer and (footer .. "\n" .. EllesmereUI.L("Click to cast.")) or EllesmereUI.L("Click to cast.")
     end
-    GameTooltip:Show()
+    TIP_OPTS.footer = footer
+    EllesmereUI.ShowWidgetTooltip(self, table.concat(tipLines, "\n"), TIP_OPTS)
 end
 
 local function HideTip()
-    GameTooltip:Hide()
+    EllesmereUI.HideWidgetTooltip()
 end
 
 local function CastIndex()
@@ -225,11 +232,9 @@ end
 
 local function PlaceCast()
     if InCombatLockdown() then
-        castPending = true
-        ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+        CombatQueue.Defer("cast", PlaceCast)
         return
     end
-    castPending = false
     local k = active and frame and frame:IsShown() and CastIndex()
     local b = k and icons[k]
     local x, y
@@ -306,6 +311,7 @@ local function Style()
             b.count:SetPoint("TOP", b.icon, "BOTTOM", ox, oy - 2)
         end
     end
+    layoutMask = nil
 end
 
 local COLOR_FULL = { r = 0.3, g = 1, b = 0.4 }
@@ -315,15 +321,14 @@ local COLOR_NONE = { r = 1, g = 0.3, b = 0.3 }
 local function Render()
     local p = P()
     local _, _, _, cellW, cellH = Metrics(p)
-    local n = 0
+    local n, mask = 0, 0
     for k = 1, #icons do
         local b, s = icons[k], stats[k]
         local show = s and s.total > 0 and not unread[k] and (s.caster or p.showUnavailable)
         if show and p.hideComplete and s.caster and s.have >= s.total then show = false end
         if show then
-            b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", frame, "TOPLEFT", n * (cellW + GAP), 0)
             n = n + 1
+            mask = mask + 2 ^ k
             b.count:SetText(s.have .. "/" .. s.total)
             if not s.caster then
                 b.icon._icon:SetDesaturated(true)
@@ -342,16 +347,37 @@ local function Render()
                 end
                 b.count:SetTextColor(c.r, c.g, c.b)
             end
-            b:Show()
-        else
-            b:Hide()
         end
+        b:SetShown(show and true or false)
     end
-    frame:SetSize(max(1, n) * (cellW + GAP) - GAP, cellH)
-    ApplyPosition()
+    local moved = mask ~= layoutMask or cellW ~= layoutW or cellH ~= layoutH
+    if moved then
+        layoutMask, layoutW, layoutH = mask, cellW, cellH
+        local i = 0
+        for k = 1, #icons do
+            local b = icons[k]
+            if b:IsShown() then
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", frame, "TOPLEFT", i * (cellW + GAP), 0)
+                i = i + 1
+            end
+        end
+        frame:SetSize(max(1, n) * (cellW + GAP) - GAP, cellH)
+        posPending = true
+    end
+    if posPending and not EllesmereUI._unlockActive then
+        posPending = false
+        moved = true
+        ApplyPosition()
+    end
+    local shown = n > 0 and not (frozen and p.hideInCombat)
     frame:SetAlpha(frozen and FROZEN_ALPHA or 1)
-    frame:SetShown(n > 0 and not (frozen and p.hideInCombat))
-    PlaceCast()
+    frame:SetShown(shown)
+    local cast = CastIndex()
+    if moved or shown ~= layoutShown or cast ~= layoutCast then
+        layoutShown, layoutCast = shown, cast
+        PlaceCast()
+    end
 end
 
 local function Flush()
@@ -444,6 +470,7 @@ local function SetActive(on)
         ev:UnregisterEvent("CHALLENGE_MODE_START")
         Watch(false)
         if frame then frame:Hide() end
+        layoutMask, layoutShown = nil, false
         PlaceCast()
     end
 end
@@ -472,6 +499,11 @@ local function Sync()
     local repaint = restyle or applied.showIn ~= p.showIn or applied.hideComplete ~= p.hideComplete
         or applied.showUnavailable ~= p.showUnavailable or applied.hideInCombat ~= p.hideInCombat
         or applied.full ~= p.colorFull or applied.part ~= p.colorPart or applied.none ~= p.colorNone
+    if applied.pos ~= p.pos then
+        applied.pos = p.pos
+        posPending = true
+        repaint = true
+    end
     applied.iconSize, applied.showIn, applied.hideComplete = p.iconSize, p.showIn, p.hideComplete
     applied.showUnavailable, applied.hideInCombat, applied.countPos = p.showUnavailable, p.hideInCombat, p.countPos
     applied.shape, applied.crop, applied.tips = shape, crop, tips
@@ -501,7 +533,7 @@ local function RegisterUnlock()
                 return not p or not p.enabled
             end,
             getFrame = function()
-                Build()
+                if not frame and enabled then Build() end
                 return frame
             end,
             getSize = function()
@@ -556,13 +588,8 @@ ev:SetScript("OnEvent", function(_, event, unit)
         Flush()
     elseif event == "PLAYER_REGEN_ENABLED" then
         combat = false
-        if castPending then PlaceCast() end
-        if active then
-            Watch(true)
-            Schedule()
-        else
-            ev:UnregisterEvent("PLAYER_REGEN_ENABLED")
-        end
+        Watch(true)
+        Schedule()
     elseif event == "UNIT_PHASE" or event == "READY_CHECK" or event == "CHALLENGE_MODE_START" then
         rosterDirty = true
         Schedule()
