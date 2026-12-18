@@ -1254,14 +1254,248 @@ function WSkin.White(fs, r, g, b)
     if fs and fs.SetTextColor then fs:SetTextColor(r or 1, g or 1, b or 1) end
 end
 
-function WSkin.CenteredWindowHeader(frame, topBar, title)
+local STRATA_ORDER = {
+    BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5,
+    FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8,
+}
+
+local function TopLayer(strata, level, owner)
+    local layer = owner:GetFrameStrata()
+    if (STRATA_ORDER[layer] or 0) > (STRATA_ORDER[strata] or 0) then strata = layer end
+    return strata, math.max(level, owner:GetFrameLevel())
+end
+
+local function BorderLayer(border)
+    local strata, level = border:GetFrameStrata(), border:GetFrameLevel()
+    local strips = EUI.PP.GetBorders(border)
+    if strips and strips:IsShown() then strata, level = TopLayer(strata, level, strips) end
+    local backdrop = EUI._bdBorderData[border]
+    if backdrop and backdrop:IsShown() then strata, level = TopLayer(strata, level, backdrop) end
+    return strata, level
+end
+WSkin.WindowBorderLayer = BorderLayer
+
+local function PaintHorizontalCompanion(line, style, thickness, pixel)
+    local pixels = EUI._pixelArtBorders[style]
+    local wrap = pixels and "CLAMPTOBLACKADDITIVE" or nil
+    line:SetTexture(EUI.GetBorderCompanion(style, "sepH"), wrap, wrap, pixels and "NEAREST" or nil)
+    local phase = 0
+    if pixels then
+        -- Seat the bright texel on a pixel center rather than its shaded neighbor.
+        local height = math.max(1, math.floor(thickness / pixel + 0.5))
+        local stroke = 26.5 / 32
+        phase = (math.floor(stroke * height) + 0.5) / height - stroke
+        line:SetSnapToPixelGrid(true)
+        line:SetTexelSnappingBias(0)
+    end
+    line:SetTexCoord(0, 1, 1 + phase, phase)
+end
+
+WSkin.PaintHorizontalBorderDivider = PaintHorizontalCompanion
+
+local accentBorderHooked
+function WSkin.BuildWindowDividers(frame, topBar, right, backgrounds, positionTabs)
+    if not topBar then return end
+    if not accentBorderHooked then
+        accentBorderHooked = true
+        EUI.RegAccent({ type = "callback", fn = function()
+            if EllesmereUIDB and EllesmereUIDB.blizzWinBorderColorMode == "accent" then
+                WSkin.RefreshBorders()
+            end
+        end })
+    end
+    local PP = EUI.PP
+    local header = CreateFrame("Frame", nil, frame)
+    header:SetAllPoints(frame)
+    local horizontal = header:CreateTexture(nil, "OVERLAY")
+    local seam = right and CreateFrame("Frame", nil, right)
+    local vertical = seam and seam:CreateTexture(nil, "OVERLAY")
+
+    local border, style, size, key, color, px, dock
+    local dockSeam, dockLine
+    local function Paint()
+        if not border then return end
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer(header, Paint)
+            return
+        end
+        local es = frame:GetEffectiveScale()
+        local db = EllesmereUIDB
+        local pixelArt = EUI._pixelArtBorders[style]
+        local geometryStyle = pixelArt and "pixels" or style
+        local filter = pixelArt and "NEAREST" or nil
+        local borderStrata, borderLevel = BorderLayer(border)
+        if positionTabs then positionTabs(style, size, key, px, dock, borderStrata, borderLevel) end
+        local strata, level = borderStrata, borderLevel
+        if backgrounds then
+            for _, bg in pairs(backgrounds) do
+                strata, level = TopLayer(strata, level, bg:GetParent())
+            end
+        end
+        if dock then strata, level = TopLayer(strata, level, dock) end
+        if not style then
+            header:SetFrameStrata(borderStrata)
+            -- Leave one level for the vertical seam below the atlas shadow.
+            header:SetFrameLevel(borderLevel - (seam and 2 or 1))
+        else
+            header:SetFrameStrata(strata)
+            header:SetFrameLevel(level + (dock and 4 or 2))
+        end
+        if size == 0 then
+            horizontal:Hide()
+            if vertical then vertical:Hide() end
+            if dockSeam then dockSeam:Hide() end
+            return
+        end
+
+        local thick = EUI.BorderCompanionThickness(geometryStyle, size, px, es)
+        local art = thick and thick > 0
+        local solid = style == "solid" and PP.GetBorders(border)
+        local pixel = (PP.perfect or 1) / (es and es > 0 and es or 1)
+        local left, rightInset, top, bottom, dockBottom = 0, 0, 0, 0, 0
+        local lead, join
+        if art then
+            local edge, ox, oy, sx, sy = EUI.BorderPlacement(size, geometryStyle,
+                db.blizzWinBorderOffsetX, db.blizzWinBorderOffsetY,
+                db.blizzWinBorderShiftX, db.blizzWinBorderShiftY, "blizzardSkin", key, px, nil, es)
+            -- Inner edge of the opaque stroke in the 28 sampled texels.
+            local ink = edge * 16 / 28
+            -- Round towards the border at the left and bottom joins so the
+            -- antialiased inner texel meets the separator on the pixel grid.
+            left = math.floor((ink - ox + sx) / pixel) * pixel
+            rightInset = PP.SnapForES(ink - ox - sx, es)
+            top = math.ceil((ink - oy - sy) / pixel) * pixel
+            bottom = math.floor((ink - oy + sy) / pixel) * pixel
+            dockBottom = math.ceil((ink - oy + sy) / pixel) * pixel
+            lead = PP.SnapForES(thick * 6 / 32, es)
+            join = PP.SnapForES(thick * 4 / 32, es)
+            PaintHorizontalCompanion(horizontal, style, thick, pixel)
+        else
+            thick = pixel * (style == "solid" and (px or size) or 1)
+            if not style then left, rightInset, top, bottom, dockBottom = pixel, pixel, pixel, pixel, pixel end
+            lead, join = PP.SnapForES(thick / 2, es), 0
+            horizontal:SetColorTexture(1, 1, 1, 1)
+            horizontal:SetTexCoord(0, 1, 0, 1)
+        end
+        horizontal:SetSnapToPixelGrid(not solid)
+        horizontal:ClearAllPoints()
+        if solid then
+            horizontal:SetPoint("LEFT", solid._left, "RIGHT", -pixel, 0)
+            if dock then
+                horizontal:SetPoint("RIGHT", topBar, "RIGHT")
+            else
+                horizontal:SetPoint("RIGHT", solid._right, "LEFT", pixel, 0)
+            end
+            horizontal:SetPoint("BOTTOM", topBar, "BOTTOM", 0, -lead)
+        else
+            horizontal:SetPoint("BOTTOMLEFT", topBar, "BOTTOMLEFT", left - pixel, -lead)
+            horizontal:SetPoint("BOTTOMRIGHT", topBar, "BOTTOMRIGHT", dock and 0 or pixel - rightInset, -lead)
+        end
+        horizontal:SetHeight(thick)
+        horizontal:Show()
+
+        local r, g, b = 0.25, 0.25, 0.25
+        if color then r, g, b = color.r, color.g, color.b end
+        horizontal:SetVertexColor(r, g, b, 1)
+        if not seam then return end
+        seam:SetFrameStrata(header:GetFrameStrata())
+        seam:SetFrameLevel(header:GetFrameLevel() + 1)
+        vertical:SetSnapToPixelGrid(not solid)
+        if pixelArt then vertical:SetTexelSnappingBias(0) end
+        seam:ClearAllPoints()
+        seam:SetPoint("TOP", horizontal, "BOTTOM", 0, join)
+        seam:SetPoint("LEFT", right, "LEFT", 0, 0)
+        if solid then
+            seam:SetPoint("BOTTOM", solid._bottom, "TOP", 0, -pixel)
+        else
+            seam:SetPoint("BOTTOM", frame, "BOTTOM", 0, bottom - pixel)
+        end
+        seam:SetWidth(thick)
+        if art then
+            EUI.PlaceBorderDividerV(vertical, seam, true, true, style, size, px, es, filter)
+        else
+            vertical:SetColorTexture(1, 1, 1, 1)
+            vertical:SetTexCoord(0, 1, 0, 1)
+            vertical:ClearAllPoints()
+            vertical:SetPoint("TOP", seam, "TOPLEFT", 0, 0)
+            vertical:SetPoint("BOTTOM", seam, "BOTTOMLEFT", 0, 0)
+            vertical:SetWidth(thick)
+            vertical:Show()
+        end
+        vertical:SetVertexColor(r, g, b, 1)
+        if dock then
+            if not dockSeam then
+                dockSeam = CreateFrame("Frame", nil, frame)
+                dockLine = dockSeam:CreateTexture(nil, "OVERLAY")
+            end
+            dockSeam:SetFrameStrata(style and strata or borderStrata)
+            dockSeam:SetFrameLevel(style and level + 3 or borderLevel - 1)
+            dockSeam:SetWidth(thick)
+            dockSeam:ClearAllPoints()
+            local offset = 0
+            if pixelArt then
+                -- The mirrored companion's inner stroke begins six texels from its lead.
+                local stroke = PP.SnapForES(thick * 6 / 32, es)
+                local overhang = PP.SnapForES(thick * 2 / EUI.GetBorderCompanion(style, "sepSize"), es)
+                offset = stroke - overhang
+            end
+            dockSeam:SetPoint("LEFT", frame, "RIGHT", offset, 0)
+            if solid then
+                dockSeam:SetPoint("TOP", solid._top, "BOTTOM")
+                dockSeam:SetPoint("BOTTOM", solid._bottom, "TOP")
+            else
+                local extension = pixelArt and 2 * pixel or 0
+                dockSeam:SetPoint("TOP", frame, "TOP", 0, -top + extension)
+                dockSeam:SetPoint("BOTTOM", frame, "BOTTOM", 0, dockBottom - extension)
+            end
+            dockLine:SetSnapToPixelGrid(not solid)
+            if pixelArt then dockLine:SetTexelSnappingBias(0) end
+            if art then
+                EUI.PlaceBorderDividerV(dockLine, dockSeam, true, true, style, size, px, es, filter)
+            else
+                dockLine:ClearAllPoints()
+                dockLine:SetAllPoints(dockSeam)
+                dockLine:SetColorTexture(1, 1, 1, 1)
+                dockLine:SetTexCoord(0, 1, 0, 1)
+                dockLine:Show()
+            end
+            dockLine:SetVertexColor(r, g, b, 1)
+        end
+        if dockSeam then dockSeam:SetShown(dock ~= nil) end
+    end
+    EUI.RegisterPxReapply(header, Paint)
+    return function(outer, texture, step, thickness, tint, exact, attachment)
+        border, style, size, key, color, px, dock = outer, texture, step, thickness, tint, exact, attachment
+        Paint()
+    end, header
+end
+
+function WSkin.CenteredWindowHeader(frame, topBar, title, opts)
     title:ClearAllPoints()
-    title:SetPoint("CENTER", topBar, "CENTER")
+    local inset = opts and opts.titleInset
+    if inset then
+        title:SetPoint("LEFT", topBar, "LEFT", inset, 0)
+        title:SetPoint("RIGHT", topBar, "RIGHT", -inset, 0)
+    else
+        title:SetPoint("CENTER", topBar, "CENTER")
+    end
     title:SetJustifyH("CENTER")
-    if ns.ForeverBuildDividers then
-        local paint, divider = ns.ForeverBuildDividers(frame, topBar, nil, nil, nil, true)
+    if EUI.IS_FOREVER or (opts and opts.styledDivider) then
+        local paint, divider = WSkin.BuildWindowDividers(frame, topBar)
         WSkin.SetWindowBorderDetails(frame, nil, paint, true)
         return divider
+    end
+    if opts and opts.fallbackDivider then
+        local line = SolidTex(GetFFD(frame).atlasBorderFrame, "OVERLAY", 1, 1, 1, 1)
+        line:SetPoint("LEFT", topBar, "BOTTOMLEFT")
+        line:SetPoint("RIGHT", topBar, "BOTTOMRIGHT")
+        WSkin.SetWindowBorderDetails(frame, nil, function(_, _, size, _, color, px)
+            line:SetShown(size ~= 0)
+            line:SetHeight((px or 1) * EUI.PP.perfect / frame:GetEffectiveScale())
+            if color then line:SetVertexColor(color.r, color.g, color.b)
+            else line:SetVertexColor(0.25, 0.25, 0.25) end
+        end, true)
+        return line
     end
 end
 
