@@ -1520,6 +1520,147 @@ local GetFFD = I.GetFFD
         self:SetScript("OnEvent", nil)
         if EllesmereUIDB and EllesmereUIDB.reskinTimerBars == true then InstallTimerBars() end
     end)
+    ---------------------------------------------------------------------------
+    --  Vehicle leave button (MainMenuBarVehicleLeaveButton).
+    --  Visual-only; follows Window Skins global bg, border, and corner radius.
+    ---------------------------------------------------------------------------
+    local VEHICLE_ARROW_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-down3.png"
+    local VEHICLE_ARROW_SIZE = 18
+
+    local function SkinVehicleLeaveButton()
+        local btn = _G.MainMenuBarVehicleLeaveButton
+        if not btn or (btn.IsForbidden and btn:IsForbidden()) then return end
+
+        local d = GetFFD(btn)
+        d.owned = d.owned or {}
+
+        for _, getter in ipairs({ "GetNormalTexture", "GetPushedTexture" }) do
+            local fn = btn[getter]
+            local tex = type(fn) == "function" and fn(btn)
+            if tex and tex.SetAlpha and not d.owned[tex] then
+                tex:SetAlpha(0)
+            end
+        end
+
+        if not d.vehicleBg then
+            local bg = btn:CreateTexture(nil, "BACKGROUND", nil, -6)
+            bg:SetAllPoints(btn)
+            d.vehicleBg = bg
+            d.owned[bg] = true
+        end
+
+        local W = WS()
+        if W and W.GetModernBG then
+            d.vehicleBg:SetColorTexture(W.GetModernBG())
+        else
+            d.vehicleBg:SetColorTexture(0.08, 0.08, 0.08, 0.85)
+        end
+
+        if not d.vehicleArrow then
+            local overlay = CreateFrame("Frame", nil, btn)
+            overlay:SetAllPoints(btn)
+            overlay:SetFrameLevel(btn:GetFrameLevel() + 15)
+
+            local tex = overlay:CreateTexture(nil, "OVERLAY")
+            tex:SetPoint("CENTER", overlay, "CENTER", 0, 0)
+            tex:SetSize(VEHICLE_ARROW_SIZE, VEHICLE_ARROW_SIZE)
+            tex:SetTexture(VEHICLE_ARROW_ICON)
+            tex:SetVertexColor(1, 1, 1, 1)
+
+            overlay.tex = tex
+            d.vehicleArrow = overlay
+            d.owned[overlay] = true
+            d.owned[tex] = true
+        else
+            d.vehicleArrow:SetFrameLevel(btn:GetFrameLevel() + 15)
+        end
+
+        local db = EllesmereUIDB or {}
+        local style = db.blizzWinBorderTexture
+        local radius = tonumber(db.blizzWinCornerRadius) or 0
+        if radius < 0 then radius = 0 end
+
+        local cb
+        if style and EllesmereUI._applyBlizzardConfiguredBorder then
+            if d.thinEdges then
+                for i = 1, #d.thinEdges do d.thinEdges[i]:Hide() end
+            end
+            local legacySize = (db.blizzWinBorderThicknessPx ~= nil) and 0 or 1
+            cb = EllesmereUI._applyBlizzardConfiguredBorder(btn, "blizzWin", legacySize)
+            if cb then
+                if cb.Show then cb:Show() end
+                if cb.SetFrameLevel then
+                    cb:SetFrameLevel(btn:GetFrameLevel() + 14)
+                end
+            end
+        else
+            if EllesmereUI._hideBlizzardConfiguredBorder then
+                EllesmereUI._hideBlizzardConfiguredBorder(btn)
+            end
+            ThinBorder(btn)
+            if d.thinEdges then
+                -- Hide the square 1px fallback border when corners are rounded.
+                for i = 1, #d.thinEdges do d.thinEdges[i]:SetShown(radius == 0) end
+            end
+        end
+
+        -- Round the background and border ring only when supported so no square edge remains.
+        local canRoundBorder = cb and style and EllesmereUI.RoundedStyleOK and EllesmereUI.RoundedStyleOK(style)
+        if EllesmereUI.RoundCorners and d.vehicleBg then
+            if radius > 0 and (canRoundBorder or not style) then
+                pcall(EllesmereUI.RoundCorners, btn, radius, {
+                    roots = {},
+                    textures = { d.vehicleBg },
+                    border = canRoundBorder and cb or nil,
+                    style = canRoundBorder and style or nil,
+                })
+                d.vehicleRounded = true
+            elseif d.vehicleRounded then
+                pcall(EllesmereUI.RoundCorners, btn, 0, {
+                    roots = {},
+                    textures = { d.vehicleBg },
+                })
+                d.vehicleRounded = nil
+            end
+        end
+
+        if not d.vehicleSkinned then
+            d.vehicleSkinned = true
+
+            local hl = btn.GetHighlightTexture and btn:GetHighlightTexture()
+            if hl and not d.owned[hl] then
+                hl:SetTexture(FLAT)
+                hl:SetVertexColor(1, 1, 1, 0.15)
+                hl:ClearAllPoints()
+                hl:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
+                hl:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
+            end
+
+            btn:HookScript("OnShow", SkinVehicleLeaveButton)
+            if type(btn.Update) == "function" then
+                hooksecurefunc(btn, "Update", SkinVehicleLeaveButton)
+            end
+            if W then
+                if W.OnStylesChanged then W.OnStylesChanged(SkinVehicleLeaveButton) end
+                if W.OnLooksChanged then W.OnLooksChanged(SkinVehicleLeaveButton) end
+                if type(W.RefreshBorders) == "function" then
+                    hooksecurefunc(W, "RefreshBorders", SkinVehicleLeaveButton)
+                end
+            end
+        end
+    end
+
+    local vlbEv = CreateFrame("Frame")
+    vlbEv:RegisterEvent("PLAYER_LOGIN")
+    vlbEv:RegisterEvent("ADDON_LOADED")
+    vlbEv:SetScript("OnEvent", function(self, event, addonName)
+        if event == "PLAYER_LOGIN" or addonName == "Blizzard_ActionBar" then
+            if _G.MainMenuBarVehicleLeaveButton then
+                SkinVehicleLeaveButton()
+                self:UnregisterAllEvents()
+            end
+        end
+    end)
 end)()
 
 I.last = "HUD"
