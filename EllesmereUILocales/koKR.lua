@@ -13483,6 +13483,51 @@ L["Cannot open options during combat. Simple Loot Council is in /eui."] = "전�
 L["EllesmereUI:|r Simple Loot Council announcement reset. It fires on your next /reload on a guild officer above level 10."] = "EllesmereUI:|r Simple Loot Council 안내가 초기화되었습니다. 다음 /reload 때 11레벨 이상의 길드 관리자 캐릭터에서 표시됩니다."
 
 -- ============================================================================
+-- 2026-12-17 신규 UI 옵션 (사이드바 툴팁 / 공격대 강화 효과 개요 / 포에버 주문 등급 / SLC)
+-- ============================================================================
+-- 사이드바 모듈 툴팁 (EllesmereUI_Panel.lua) & SLC
+L["Enable %1$s"] = "%1$s 활성화"
+L["Disable %1$s"] = "%1$s 비활성화"
+L["Sync %1$s"] = "%1$s 동기화"
+L["Gay Loot Council"] = "Gay Loot Council"
+
+-- 공격대 강화 효과 개요 (EUI_AuraBuffReminders_Options.lua, EllesmereUIABR_RaidBuffOverview.lua)
+L["RAID BUFF OVERVIEW"] = "공격대 강화 효과 개요"
+L["Raid Buff Overview"] = "공격대 강화 효과 개요"
+L["Enable Raid Buff Overview"] = "공격대 강화 효과 개요 활성화"
+L["Shows each raid buff with how many group members have it. Updates out of combat. Move it in Unlock Mode."] = "각 공격대 강화 효과와 해당 효과를 받은 파티/공격대원 수를 표시합니다. 비전투 중에 갱신되며 잠금 해제 모드에서 이동할 수 있습니다."
+L["Party and Raid"] = "파티 및 공격대"
+L["Off keeps the last counts on screen, dimmed."] = "끄면 마지막으로 집계된 수치가 화면에 흐리게 유지됩니다."
+L["Hide Complete Buffs"] = "모두 적용된 강화 효과 숨기기"
+L["Hides a buff once everyone has it."] = "모든 파티/공격대원이 강화 효과를 받으면 해당 아이콘을 숨깁니다."
+L["Show Unavailable Buffs"] = "시전 불가 강화 효과 표시"
+L["Also shows buffs no one in the group can cast, dimmed."] = "파티나 공격대에 시전할 수 있는 직업이 없는 강화 효과도 흐리게 함께 표시합니다."
+L["Count Text"] = "인원 수 텍스트"
+L["Count Text Settings"] = "인원 수 텍스트 설정"
+L["Complete Color"] = "전체 적용 색상"
+L["Partial Color"] = "일부 적용 색상"
+L["Missing Color"] = "미적용 색상"
+L["Paused in combat."] = "전투 중 일시 중지됨."
+L["Everyone has it."] = "모두 적용됨."
+L["Missing:"] = "미적용:"
+L["+%d more"] = "외 %d명"
+L["No one in the group can cast this."] = "파티나 공격대에 이를 시전할 수 있는 직업이 없습니다."
+L["Click to cast."] = "클릭하여 시전."
+
+-- 포에버 공격대/파티 프레임 강화 효과 주문 등급 (EUI_RaidFrames_ManagerPages.lua, BuffManager)
+L["Spell Ranks Enabled"] = "주문 등급 활성화"
+L["Enable rank selection and rank labels for party and raid buff indicators in this profile."] = "이 프로필에서 파티 및 공격대 강화 효과 표시기의 주문 등급 선택 및 등급 표시 기능을 활성화합니다."
+L["Extra Spells Rank"] = "추가 주문 등급"
+L["Applies to Extra Spells. If a rank is unavailable, the highest available rank is used. With Own Only, Highest Available uses your highest learned rank."] = "추가 주문에 적용됩니다. 지정한 등급을 사용할 수 없으면 사용 가능한 최고 등급을 적용합니다. 본인 시전만 표시할 때 '사용 가능한 최고 등급'은 자신이 배운 최고 등급을 사용합니다."
+L["All Ranks"] = "모든 등급"
+L["Highest Available"] = "사용 가능한 최고 등급"
+L["Rank %d"] = "%d등급"
+L["Ranks %s"] = "%s등급"
+L["Right-click to choose a spell rank."] = "우클릭하여 주문 등급을 선택하세요."
+L["Enter a spell ID. Extra Spells Rank controls which ranks are tracked."] = "주문 ID를 입력하세요. 추적할 등급은 '추가 주문 등급' 설정으로 제어합니다."
+L["Show the rank number when all tracked spells use the same specific rank."] = "추적 중인 모든 주문이 동일한 특정 등급을 사용할 때 등급 숫자를 표시합니다."
+
+-- ============================================================================
 -- v10.0 패치 노트 (Patch Notes v10.0)
 -- ============================================================================
 -- 마일스톤 및 핵심 업데이트 (Milestone & Heroes)
