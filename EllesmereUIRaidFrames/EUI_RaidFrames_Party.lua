@@ -360,11 +360,9 @@ do
     end })
     function ns.PvTierProxy(s, ov)
         local baseW, baseH = s.frameWidth or 72, s.frameHeight or 46
-        src, w, h, scale = s, ov.width or baseW, ov.height or baseH, 1
-        if s.autoResizeIndicators then
-            scale = ns.RF_TierSizeScale(w, h, baseW, baseH)
-        end
-        return proxy
+        local bmSc, indSc = ns.RF_ResolveTierScales(s, ov)
+        src, w, h, scale = s, ov.width or baseW, ov.height or baseH, indSc
+        return proxy, bmSc
     end
 end
 
@@ -576,6 +574,14 @@ end
 ns._UpdatePartyIndicatorScale = function()
     if not (db and db.profile) then return end
     local s = db.profile
+    if s.partyCustomIconScale then
+        local bm = (tonumber(s.partyBmScale) or 100) / 100
+        local ind = (tonumber(s.partyIndicatorScale) or 100) / 100
+        ns._partyBmScale = math.max(math.min(bm, 2.0), 0.4)
+        ns._partyIndicatorScale = math.max(math.min(ind, 2.0), 0.4)
+        if ns._RefreshProxyModes then ns._RefreshProxyModes() end
+        return
+    end
     local scale
     if ns.RF_PartyKit() then
         -- Party Frames kit: its Frame Scale is the frame size (at 100% the

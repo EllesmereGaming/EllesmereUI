@@ -16,6 +16,7 @@ local GetItemInfo = C_Item.GetItemInfo
 local GetItemQualityColor = C_Item.GetItemQualityColor
 local EUI = EllesmereUI
 local GetUpgradeTrack = EUI.GetUpgradeTrack
+local KEYRING = Enum.BagIndex and Enum.BagIndex.Keyring  -- -1 on both clients; only wow forever has keys in it
 
 local AbbrevDungeon, BP, GetColumns = I.AbbrevDungeon, I.BP, I.GetColumns
 local GetItemLevelAtLocation, IsGearItem = I.GetItemLevelAtLocation, I.IsGearItem
@@ -774,9 +775,12 @@ function EUI_Bags:RefreshInventory()
     -- the option read first: an off pass makes no Hold call
     local holdOn = BP().bagHoldLayout == true and ns.Hold.On("bags")
 
-    for bag = 0, 5 do
+    -- the keyring after the bags while its category is on (wow forever)
+    local keyring = KEYRING and BP().bagShowKeyring == true
+    for b = 0, keyring and 6 or 5 do
+        local bag = b == 6 and KEYRING or b
         local numSlots = C_Container.GetContainerNumSlots(bag)
-        local restricted = special and special[bag]
+        local restricted = (special and special[bag]) or b == 6
         if bag == 5 and EllesmereUI.IS_FOREVER and not fifthApart then
             -- The fifth slot is the reagent bag slot, so a bag that takes
             -- materials counts there: a reagent bag (family 0) and a profession
@@ -883,7 +887,7 @@ function EUI_Bags:RefreshInventory()
                     d._isQuest, d._isQuestStarter = ns.GetSlotQuestFlags(bag, slot)
                 end
                 tempItems[#tempItems + 1] = d
-            else
+            elseif b ~= 6 then
                 local d = AcquireSlotTable()
                 d.bag = bag; d.slot = slot
                 emptySlots[#emptySlots + 1] = d

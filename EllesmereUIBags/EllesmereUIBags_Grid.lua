@@ -1214,10 +1214,11 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
         if not isMulti then
             -- OneBag: Main Bags (0-4) merged, in bag:slot order; a WoW Forever
-            -- special bag (ns.SpecialBags) gets its own section after it.
+            -- special bag (ns.SpecialBags) gets its own section after it. The
+            -- keyring (bag -1, the Keyring category's items) is no bag of it.
             local special = ns.SpecialBags()
             local mainSlots, mainFilled = BagSectionSlots(tempItems, emptySlots, nil, function(bag)
-                return bag ~= 5 and not (special and special[bag])
+                return bag >= 0 and bag ~= 5 and not (special and special[bag])
             end)
             RenderBagGrid(EllesmereUI.Lf("Main Bags (%d / %d)", mainFilled, #mainSlots), mainSlots)
             if special then
@@ -1288,7 +1289,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         local headerIdx = 0
         local expSubIdx = 0
 
-        local function RenderSection(sectionName, sectionItems, isUserCreated, showPinAdd, alwaysShow, assignCatIdx, nestByExpansion, reagentSection)
+        -- tintKey: the color key of a section with no category to file into (Pinned / Recent Items)
+        local function RenderSection(sectionName, sectionItems, isUserCreated, showPinAdd, alwaysShow, assignCatIdx, nestByExpansion, reagentSection, tintKey)
             local itemCount = #sectionItems
             local drop = itemCount == 0 and not isUserCreated and not showPinAdd and not alwaysShow
             if drop and not holdOn then return end
@@ -1326,6 +1328,11 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 useSlotNest, useExpNest = mode == "slot" and armorySlotGrouping, mode == "exp"
             end
 
+            -- the label in its color: a group's, else its category's
+            local tintCat = assignCatIdx and EUI_CategoryManager:GetCategories()[assignCatIdx]
+            local tinted = ns.TintText(label, tintKey or ((not tintCat or tintCat.groupName == sectionName)
+                and "group:" .. sectionName or tintCat._defaultName))
+
             -- Compact: the collector draws this section (EllesmereUIBags_Compact.lua)
             if compactOn then
                 local assignKey
@@ -1335,7 +1342,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 end
                 local kind = (showPinAdd and "pinned") or (alwaysShow and "recent")
                     or (useSlotNest and "slot") or (useExpNest and "exp") or "flat"
-                ns.CompactBagsSection(label, sectionItems, kind, assignKey, nil, nil, reagentSection, holdKey)
+                ns.CompactBagsSection(tinted, sectionItems, kind, assignKey, nil, nil, reagentSection, holdKey)
                 return
             end
 
@@ -1345,7 +1352,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             hdr:ClearAllPoints()
             hdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
             hdr:SetWidth(gridW)
-            hdr._label:SetText(label .. " (" .. itemCount .. ")")
+            hdr._label:SetText(tinted .. " (" .. itemCount .. ")")
             -- Pinned / Recent: their hint shows while the label is hovered
             if showPinAdd then
                 ns.SetHeaderHint(hdr, EllesmereUI.L("Middle Click to Add or Remove"))
@@ -1551,7 +1558,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         end
                     end
                     if #pinItems > 0 then pinItems = MergeDuplicates(pinItems) end
-                    RenderSection(cat.name, pinItems, false, true)
+                    RenderSection(cat.name, pinItems, false, true, nil, nil, nil, nil, cat._defaultName)
                 end
             elseif cat.isRecent then
                 -- Recent Items: display-only duplicate (items also appear in their normal category)
@@ -1568,7 +1575,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         recentItems = MergeDuplicates(recentItems)
                         table.sort(recentItems, RecentCompare)
                     end
-                    RenderSection(EllesmereUI.L("Recent Items"), recentItems, false, false, true)
+                    RenderSection(EllesmereUI.L("Recent Items"), recentItems, false, false, true, nil, nil, nil, cat._defaultName)
                 end
             elseif cat.groupName then
                 if not renderedGroups[cat.groupName] then
@@ -1815,7 +1822,11 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             for _, mi in ipairs(members) do
                 local memberCat = cats[mi]
                 local memberItems = itemsByMember[mi] or {}
-                local drop = hideEmpty and #memberItems == 0
+                local drop = #memberItems == 0
+                if drop then
+                    local rule = memberCat and ns.CategoryEmptyRule and ns.CategoryEmptyRule(memberCat._defaultName)
+                    if rule then drop = rule == "hide" else drop = hideEmpty end
+                end
                 local memberNest = useSlotNest and #memberItems > 0
                 -- held: showing and nesting as at the hold's start
                 local holdKey
@@ -1835,7 +1846,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
                 if compactOn then
                     local aKey = EUI_CategoryManager:CanAssignToCategory(mi) and memberCat and memberCat._defaultName or nil
-                    ns.CompactBagsSection(memberCat and memberCat.name or "?", memberItems,
+                    ns.CompactBagsSection(memberCat and ns.TintText(memberCat.name, memberCat._defaultName) or "?", memberItems,
                         memberNest and "slot" or "flat", aKey, nil, nil, nil, holdKey)
                 else
                 headerIdx = headerIdx + 1
@@ -1844,7 +1855,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 hdr:ClearAllPoints()
                 hdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
                 hdr:SetWidth(gridW)
-                hdr._label:SetText((memberCat and memberCat.name or "?") .. " (" .. #memberItems .. ")")
+                hdr._label:SetText((memberCat and ns.TintText(memberCat.name, memberCat._defaultName) or "?") .. " (" .. #memberItems .. ")")
                 hdr:Show()
                 curY = curY - 22
 
@@ -1952,7 +1963,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 hdr:ClearAllPoints()
                 hdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
                 hdr:SetWidth(gridW)
-                hdr._label:SetText(headerName .. " (" .. #displayItems .. ")")
+                hdr._label:SetText(ns.TintText(headerName, selCat._defaultName) .. " (" .. #displayItems .. ")")
                 -- Pinned / Recent: their hint shows while the label is hovered
                 if selCat and selCat.isPinned then
                     ns.SetHeaderHint(hdr, EllesmereUI.L("Middle Click to Add or Remove"))
@@ -1989,7 +2000,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 elseif selCat and selCat.isRecent then
                     hint = EllesmereUI.L("Extra quickview display, your items are also in their category")
                 end
-                ns.CompactBagsSection(headerName or "", displayItems, useSlotNest and "slot" or "flat", aKey, true, hint, selCat and selCat.isReagentBag, holdKey)
+                ns.CompactBagsSection(selCat and ns.TintText(headerName, selCat._defaultName) or headerName or "", displayItems, useSlotNest and "slot" or "flat", aKey, true, hint, selCat and selCat.isReagentBag, holdKey)
             elseif useSlotNest then
                 local expSubIdx = 0
                 local buckets = BuildSlotBuckets(displayItems)

@@ -942,8 +942,8 @@ end
 -- is the whole bar; else the bar shows its idle look under it and the twin
 -- draws only the fill, spark, timer and stacks. A stack twin is never full,
 -- and draws a timer only under Decimals. Writes only, on our own frames.
--- Not drawn: Classic WoW UI's frame art, corner radius, threshold colors and
--- tick marks (the idle bar keeps its own ticks), the pandemic glow.
+-- Not drawn: Classic WoW UI's frame art, corner radius, threshold colors,
+-- the pandemic glow; tick marks only on the whole bar (else the idle bar's).
 local function PaintTwin(rec, cfg, bar)
     local I = ns._buffBarInternals
     local w, h, isVert, iconMode, hasIcon, iSize, fw, fh, ox, oy = TwinFootprint(cfg, bar)
@@ -1062,6 +1062,16 @@ local function PaintTwin(rec, cfg, bar)
         spark:Show()
     else
         spark:Hide()
+    end
+
+    -- Tick marks (the whole bar only): the bar's own, at its tick level, sized
+    -- by number (the twin's geometry is restricted in combat).
+    local ticks = rec.ticks
+    if full then
+        rec.tickHost:SetFrameLevel(base + 5)
+        ns.ApplyTBBTickMarks(sb, cfg, ticks, isVert, rec.tickHost, fw, fh)
+    else
+        for i = 1, #ticks do ticks[i]:Hide() end
     end
 
     -- Icon (the whole bar only): the art the bar's own icon shows.
@@ -1201,6 +1211,10 @@ local function InitTwin(rec, button, cfg, bar)
     spark:SetSnapToPixelGrid(false)
     spark:SetTexelSnappingBias(0)
     rec.sparkHost, rec.spark = sh, spark
+    -- Made after the spark host: it wins their tie at base+5, as on the bar.
+    local tk = CreateFrame("Frame", nil, root)
+    tk:SetAllPoints(sb)
+    rec.tickHost, rec.ticks = tk, {}
     local icon = CreateFrame("Frame", nil, root)
     local it = icon:CreateTexture(nil, "ARTWORK")
     it:SetAllPoints(icon)

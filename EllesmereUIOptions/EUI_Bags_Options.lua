@@ -575,223 +575,17 @@ initFrame:SetScript("OnEvent", function(self)
             ---------------------------------------------------------------------------
             _, h = W:SectionHeader(parent, "CATEGORIES", y); y = y - h
 
-            -- Show Pinned Items | Show Recent Items (each with inline cog for OneBag)
-            local pinRecRow
-            pinRecRow, h = W:DualRow(parent, y,
-                { type="toggle", text="Show Pinned Items",
-                  getValue=function() return db.profile.bagShowPinnedItems ~= false end,
-                  setValue=function(v)
-                      db.profile.bagShowPinnedItems = v
-                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                      EllesmereUI:RefreshPage()
-                  end },
-                { type="toggle", text="Show Recent Items",
-                  getValue=function() return db.profile.bagShowRecentItems ~= false end,
-                  setValue=function(v)
-                      db.profile.bagShowRecentItems = v
-                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                      EllesmereUI:RefreshPage()
-                  end }
-            ); y = y - h
-
-            -- Inline cog for Show Pinned Items
-            do
-                EllesmereUI.BuildInlineCog(pinRecRow._leftRegion, {
-                    chain = false,
-                    disabled = function() return db.profile.bagShowPinnedItems == false end,
-                    disabledTooltip = "Show Pinned Items",
-                    title = "Pinned Items Options",
-                    rows = {
-                        { type="toggle", label="Show in OneBag/MultiBag",
-                          get=function() return db.profile.bagPinnedInOneBag ~= false end,
-                          set=function(v)
-                              db.profile.bagPinnedInOneBag = v
-                              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                          end },
-                        { type="toggle", label="Hide Items in Their Categories",
-                          tooltip="Pinned items also leave Recent Items.",
-                          get=function() return db.profile.bagHidePinnedInCategories == true end,
-                          set=function(v)
-                              db.profile.bagHidePinnedInCategories = v
-                              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                          end },
-                        { type="toggle", label="Dim Items in OneBag/MultiBag",
-                          disabled=function() return db.profile.bagPinnedInOneBag == false end,
-                          disabledTooltip="Show in OneBag/MultiBag",
-                          get=function() return db.profile.bagDimPinnedInOneBag == true end,
-                          set=function(v)
-                              db.profile.bagDimPinnedInOneBag = v
-                              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                          end },
-                        -- Account-wide, on unless turned off: only the off state is stored.
-                        { type="toggle", label="Pins per Character",
-                          tooltip="Each character keeps its own pinned items.",
-                          get=function() return not (EllesmereUIDB and EllesmereUIDB.bagPinsPerCharacter == false) end,
-                          set=function(v)
-                              if not EllesmereUIDB then return end
-                              if v then
-                                  EllesmereUIDB.bagPinsPerCharacter = nil
-                              else
-                                  EllesmereUIDB.bagPinsPerCharacter = false
-                              end
-                              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                          end },
-                    },
-                })
-            end
-
-            -- Inline cog for Show Recent Items: "Show in OneBag"
-            do
-                EllesmereUI.BuildInlineCog(pinRecRow._rightRegion, {
-                    chain = false,
-                    disabled = function() return db.profile.bagShowRecentItems == false end,
-                    disabledTooltip = "Show Recent Items",
-                    title = "Recent Items Options",
-                    rows = {
-                        { type="toggle", label="Show in OneBag/MultiBag",
-                          get=function() return db.profile.bagRecentInOneBag == true end,
-                          set=function(v)
-                              db.profile.bagRecentInOneBag = v
-                              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                          end },
-                        { type="toggle", label="Show Clear Button",
-                          get=function() return db.profile.bagShowRecentClear == true end,
-                          set=function(v)
-                              db.profile.bagShowRecentClear = v
-                              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                          end },
-                        { type="toggle", label="New Items Only",
-                          tooltip="Skips items you already carried, except gear, mail and trades.",
-                          get=function() return db.profile.bagRecentNewOnly == true end,
-                          set=function(v)
-                              db.profile.bagRecentNewOnly = v
-                              if v and _G.EUI_Bags and _G.EUI_Bags.SeedRecentCopies then _G.EUI_Bags.SeedRecentCopies() end
-                              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                          end },
-                        { type="toggle", label="Show Picked-Up Amount",
-                          tooltip="Shows one entry per item with the amount picked up.",
-                          get=function() return db.profile.bagRecentShowGained == true end,
-                          set=function(v)
-                              db.profile.bagRecentShowGained = v
-                              -- Sums stop while off: drop them, so a later switch-on starts clean
-                              if not v and _G.EUI_Bags and _G.EUI_Bags._recentGained then wipe(_G.EUI_Bags._recentGained) end
-                              if v and _G.EUI_Bags and _G.EUI_Bags.SeedRecentCopies then _G.EUI_Bags.SeedRecentCopies() end
-                              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                          end },
-                    },
-                })
-            end
-
-            -- Enabled Categories | Hide Categories with 0 Items
-            local catRow
-            catRow, h = W:DualRow(parent, y,
-                { type="label", text="Enabled Categories" },
-                { type="toggle", text="Hide Categories with 0 Items",
-                  getValue=function() return db.profile.bagHideEmptyCategories ~= false end,
-                  setValue=function(v)
-                      db.profile.bagHideEmptyCategories = v
-                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                  end }
-            ); y = y - h
-
-            -- Enabled Categories dropdown (left side)
-            if not EllesmereUI._prebuilding then
-                -- Function, not a static table: re-evaluated on every menu open, so the
-                -- list follows split-mode toggles and set changes without a page rebuild.
-                local function BuildCatItems()
-                    local catItems = {}
-                    local mgr = _G.EUI_CategoryManager
-                    if mgr then
-                        -- The categories that can be turned off (the sidebar's Delete
-                        -- turns off the same default ones)
-                        for _, cat in ipairs(mgr:GetCategories()) do
-                            if mgr:CanDisableCategory(cat) then
-                                catItems[#catItems + 1] = { key = cat._defaultName, label = cat.name }
-                            end
-                        end
-                    end
-                    return catItems
-                end
-
-                if #BuildCatItems() > 0 then
-                    local leftRgn = catRow._leftRegion
-                    local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                        leftRgn, 210, leftRgn:GetFrameLevel() + 2,
-                        BuildCatItems,
-                        function(defName)
-                            local dc = db.profile.bagDisabledCategories
-                            return not (dc and dc[defName])
-                        end,
-                        function(defName, v)
-                            if not db.profile.bagDisabledCategories then db.profile.bagDisabledCategories = {} end
-                            if v then
-                                db.profile.bagDisabledCategories[defName] = nil
-                            else
-                                db.profile.bagDisabledCategories[defName] = true
-                            end
-                            if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then
-                                C_Timer.After(0.1, function()
-                                    if _G.EUI_Bags:IsVisible() then _G.EUI_Bags:RefreshInventory() end
-                                end)
-                            end
-                            EllesmereUI:RefreshPage()
-                        end, nil, 10, true, nil, nil, { undo = true })
-                    PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
-                    leftRgn._control = cbDD
-                    leftRgn._lastInline = nil
-                    EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
-                end
-            end
-
-            -- Hide 'Add Category' Tab | Split Set Gear by Set (+ inline cog: set sections)
-            local splitRow
-            splitRow, h = W:DualRow(parent, y,
+            -- Hide 'Add Category' Tab (Enabled Categories, Hide Empty, Split Set Gear
+            -- by Set and the reagent bag's options: in the bags' customization panel)
+            _, h = W:DualRow(parent, y,
                 { type="toggle", text="Hide 'Add Category' Tab",
                   getValue=function() return db.profile.bagHideAddCategory or false end,
                   setValue=function(v)
                       db.profile.bagHideAddCategory = v
                       if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                   end },
-                { type="toggle", text="Split Set Gear by Set",
-                  tooltip="Gear in several sets goes to the first one.",
-                  getValue=function() return db.profile.bagSplitSetGearBySet == true end,
-                  setValue=function(v)
-                      db.profile.bagSplitSetGearBySet = v
-                      -- Re-resolves the selected view by stable key (indices shift)
-                      if _G.EUI_Bags and _G.EUI_Bags.InvalidateSetCategories then
-                          _G.EUI_Bags.InvalidateSetCategories()
-                      elseif _G.EUI_CategoryManager then
-                          _G.EUI_CategoryManager:OnEquipmentSetsChanged()
-                      end
-                      if _G.EUI_Bags and _G.EUI_Bags.UpdateSetEventRegistration then _G.EUI_Bags.UpdateSetEventRegistration() end
-                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                      EllesmereUI:RefreshPage()  -- the Set Sections cog follows it
-                  end }
+                EllesmereUI.BlankRowCfg()
             ); y = y - h
-
-            -- Inline cog on Split Set Gear by Set: each set as its own section, per window
-            EllesmereUI.BuildInlineCog(splitRow._rightRegion, {
-                chain = false,
-                disabled = function() return db.profile.bagSplitSetGearBySet ~= true end,
-                disabledTooltip = "Split Set Gear by Set",
-                title = "Set Sections",
-                rows = {
-                    { type="toggle", label="Separate Sets in Bags",
-                      get=function() return db.profile.bagSetSectionsSeparate == true end,
-                      set=function(v)
-                          db.profile.bagSetSectionsSeparate = v and true or false
-                          if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                      end },
-                    -- On by default (today's bank); off nests the sets under Item Set Gear
-                    { type="toggle", label=EllesmereUI.IS_FOREVER and "Separate Sets in Bank" or "Separate Sets in Bank & Warbank",
-                      get=function() return db.profile.bankSetSectionsSeparate ~= false end,
-                      set=function(v)
-                          db.profile.bankSetSectionsSeparate = v and true or false
-                          local bank = _G.EUI_BankFrame
-                          if bank and bank.RefreshBank then bank:RefreshBank() end
-                      end },
-                },
-            })
 
             -- Category Title Size (also on the Fonts page) | Hide Sidebar Icons When Collapsed
             _, h = W:DualRow(parent, y,
@@ -809,57 +603,6 @@ initFrame:SetScript("OnEvent", function(self)
                       if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                   end }
             ); y = y - h
-
-            -- Categorize Reagent Bag Items | Reagent Bag Icon
-            local badges = BagsNS.BAG_REAGENT_BADGES
-            local reagentBadgeValues, reagentBadgeOrder = { none = "None" }, badges.order
-            for key, s in pairs(badges.styles) do reagentBadgeValues[key] = s.label end
-            reagentBadgeValues._menuOpts = {
-                iconAtlas = function(key)
-                    local s = badges.styles[key]
-                    return s and s.atlas
-                end,
-            }
-            local reagentBadgeRow
-            reagentBadgeRow, h = W:DualRow(parent, y,
-                { type="toggle", text="Categorize Reagent Bag Items",
-                  tooltip="Files reagent bag items under their normal categories.",
-                  getValue=function() return db.profile.bagCategorizeReagents == true end,
-                  setValue=function(v)
-                      db.profile.bagCategorizeReagents = v
-                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                  end },
-                { type="dropdown", text="Reagent Bag Icon",
-                  tooltip="Also keeps reagent bag stacks from merging in Merge Duplicate Items.",
-                  values=reagentBadgeValues, order=reagentBadgeOrder,
-                  getValue=function()
-                      local v = db.profile.bagReagentBadge
-                      return reagentBadgeValues[v] and v or "none"
-                  end,
-                  setValue=function(v)
-                      db.profile.bagReagentBadge = v
-                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                      EllesmereUI:RefreshPage()  -- the cog's disabled state
-                  end }
-            ); y = y - h
-
-            -- Inline cog on Reagent Bag Icon: the size of the badge
-            EllesmereUI.BuildInlineCog(reagentBadgeRow._rightRegion, {
-                disabled = function()
-                    local v = db.profile.bagReagentBadge
-                    return not (v and badges.styles[v])
-                end,
-                disabledTooltip = "Reagent Bag Icon",
-                title = "Reagent Bag Icon Options",
-                rows = {
-                    { type="slider", label="Size", min=8, max=24, step=1,
-                      get=function() return db.profile.bagReagentBadgeSize or 12 end,
-                      set=function(v)
-                          db.profile.bagReagentBadgeSize = v
-                          if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                      end },
-                },
-            })
 
             if not bagList then
                 ---------------------------------------------------------------------------
@@ -1004,7 +747,7 @@ initFrame:SetScript("OnEvent", function(self)
                 end
 
                 -- Show Set Name on Gear (+ inline cog: Text Size; the bags' and the
-                -- bank's slot buttons) | Nest by Expansion
+                -- bank's slot buttons)
                 do
                     local setNameRow
                     setNameRow, h = W:DualRow(parent, y,
@@ -1018,13 +761,8 @@ initFrame:SetScript("OnEvent", function(self)
                               if bank and bank.RefreshBank then bank:RefreshBank() end
                               EllesmereUI:RefreshPage()  -- refresh the cog's disabled state
                           end },
-                        { type="toggle", text="Nest by Expansion",
-                          tooltip="Only in the All Items bag view.",
-                          getValue=function() return db.profile.bagNestByExpansion == true end,
-                          setValue=function(v)
-                              db.profile.bagNestByExpansion = v and true or false
-                              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                          end }
+                        -- nest by expansion: on the all items row's cog in the bags' visibility menu
+                        EllesmereUI.BlankRowCfg()
                     ); y = y - h
 
                     -- Inline cog (RESIZE) on Show Set Name on Gear: text size
@@ -1249,125 +987,29 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI.RegisterWidgetRefresh(junkDDRefresh)
             end
 
-            -- Top Bar Icons (+ inline cog: Sort to Bottom) | Gold Tracking and History (+ inline cog: Show Coins)
-            local iconsRow
-            iconsRow, h = W:DualRow(parent, y,
-                { type="label", text="Top Bar Icons",
-                  tooltip="The Junk Icon is the Junk Marker." },
-                { type="toggle", text="Gold Tracking and History",
-                  tooltip="Shows gold from all your characters on hover.",
-                  getValue=function() return EllesmereUI.GetGoldLedger().IsTracking() end,
-                  setValue=function(v)
-                      EllesmereUI.GetGoldLedger().SetTracking(v)
-                      EllesmereUI:RefreshPage()  -- the Gold Tracking Options cog follows it
-                  end }
-            ); y = y - h
+            -- Bag Top Bar Icons (with Sort to Bottom) and Gold Tracking and History (with
+            -- Show Coins): in the bags' visibility menu
 
-            -- Top Bar Icons dropdown (left side), its Sort Options cog to the left
-            do
-                local leftRgn = iconsRow._leftRegion
-                if not EllesmereUI._prebuilding then
-                    local TOP_BAR_ICONS = {
-                        { key = "bagShowBagsIcon", label = "Bags" },
-                        { key = "bagShowJunkIcon", label = "Junk" },
-                        { key = "bagShowQuickIcon", label = "Quick Actions" },
-                        { key = "bagShowSortIcon", label = "Sort" },
-                    }
-                    -- Protected Items (EllesmereUIBags_Protect.lua)
-                    table.insert(TOP_BAR_ICONS, 3, { key = "bagShowProtectIcon", label = "Protect" })
-                    if EllesmereUI.IS_FOREVER then
-                        TOP_BAR_ICONS[#TOP_BAR_ICONS + 1] = { key = "bagShowKeyringIcon", label = "Keyring" }
-                    end
-                    local iconsDD, iconsDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                        leftRgn, 210, leftRgn:GetFrameLevel() + 2, TOP_BAR_ICONS,
-                        function(key) return db.profile[key] ~= false end,
-                        function(key, v)
-                            db.profile[key] = v and true or false
-                            local bags = _G.EUI_Bags
-                            if bags and bags.SyncHeaderIcons then
-                                if key == "bagShowJunkIcon" or key == "bagShowProtectIcon" then
-                                    -- The Junk category exists only while the Junk Marker is
-                                    -- on, and a protected grey leaves it only while Protected
-                                    -- Items is on: rebuild the categories and re-resolve the
-                                    -- selected view by stable key
-                                    bags.InvalidateSetCategories()
-                                    bags:SyncHeaderIcons()
-                                    bags:RefreshInventory()
-                                    -- An open bank greys (or stops greying) its junk too
-                                    local bank = _G.EUI_BankFrame
-                                    if bank then bank:RefreshBank() end
-                                    -- WoW Forever's Junk Items window lists marked items only while the marker is on
-                                    _G.EUI_CategoryManager:OnJunkChanged()
-                                else
-                                    bags:SyncHeaderIcons()
-                                end
-                            end
-                            EllesmereUI:RefreshPage()  -- the Sort Options cog follows Sort Icon
-                        end, nil, 10, nil, nil, nil, { undo = true })
-                    PP.Point(iconsDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
-                    leftRgn._control = iconsDD
-                    leftRgn._lastInline = nil
-                    EllesmereUI.RegisterWidgetRefresh(iconsDDRefresh)
+            -- Icon Zoom | Open Customization. The customization panel (the bag
+            -- window's brush) holds what left this page; search finds those
+            -- settings on this row by their names
+            if EllesmereUI._RegisterSearchEntry then
+                local L, words = EllesmereUI.L, {}
+                for _, s in ipairs({ "Customization", "Top Bar Icons", "Sort to Bottom", "Gold Tracking and History",
+                    "Show Coins", "Factions", "Enabled Currencies", "Enabled Categories", "Hide Categories with 0 Items",
+                    "Show Pinned Items", "Pins per Character", "Show Recent Items", "New Items Only",
+                    "Show Picked-Up Amount", "Split Set Gear by Set", "Separate Sets in Bags",
+                    "Categorize Reagent Bag Items", "Reagent Bag Icon", "Separate Reagent Slots",
+                    "Nest by Expansion", "Protect", "Keyring" }) do
+                    words[#words + 1] = s
+                    local loc = L(s)
+                    if loc ~= s then words[#words + 1] = loc end
                 end
-
-                EllesmereUI.BuildInlineCog(leftRgn, {
-                    disabled = function() return db.profile.bagShowSortIcon == false end,
-                    disabledTooltip = "Sort Icon",
-                    title = "Sort Options",
-                    rows = {
-                        { type="toggle", label="Sort to Bottom",
-                          tooltip="Packs items into the last slots, leaving empty ones on top. Not for category views.",
-                          get=function() return db.profile.bagSortToBottom == true end,
-                          set=function(v)
-                              v = v and true or false
-                              local p = db.profile
-                              if v == (p.bagSortToBottom == true) then return end
-                              -- MultiBag and the bank sort through Blizzard, whose
-                              -- fill direction is a real game setting shared with
-                              -- their Clean Up button. Stash the player's own value
-                              -- on the way in so switching back off restores it
-                              -- instead of leaving ours behind.
-                              if C_Container.SetSortBagsRightToLeft and C_Container.GetSortBagsRightToLeft then
-                                  if v then
-                                      p.bagSortBlizzRTLWas = C_Container.GetSortBagsRightToLeft() and true or false
-                                      C_Container.SetSortBagsRightToLeft(false)
-                                  elseif p.bagSortBlizzRTLWas ~= nil then
-                                      C_Container.SetSortBagsRightToLeft(p.bagSortBlizzRTLWas)
-                                      p.bagSortBlizzRTLWas = nil
-                                  end
-                              end
-                              p.bagSortToBottom = v
-                          end },
-                    },
-                })
-
-                -- Gold Tracking and History's cog: Show Coins, the coins of the gold summary
-                local goldRows = {
-                    { type="dropdown", label="Show Coins", ddWidth=190,
-                      values={ gold="Only Gold", silver="Gold and Silver", copper="Gold, Silver and Copper" },
-                      order={ "gold", "silver", "copper" },
-                      get=function() return db.profile.bagGoldCoins end,
-                      set=function(v) db.profile.bagGoldCoins = v end },
-                }
-                if EllesmereUI.IS_FOREVER then
-                    goldRows[#goldRows + 1] = { type="dropdown", label="Factions", ddWidth=190,
-                        values={ faction="My Faction", all="All Factions" },
-                        order={ "faction", "all" },
-                        get=function() return EllesmereUI.GetGoldLedger().FactionMode() end,
-                        set=function(v) EllesmereUI.GetGoldLedger().SetFactionMode(v) end }
-                end
-                EllesmereUI.BuildInlineCog(iconsRow._rightRegion, {
-                    disabled = function() return not EllesmereUI.GetGoldLedger().IsTracking() end,
-                    disabledTooltip = "Gold Tracking and History",
-                    title = "Gold Tracking Options",
-                    rows = goldRows,
-                })
+                local label, labelLoc = "Open Customization", L("Open Customization")
+                EllesmereUI._RegisterSearchEntry(label, labelLoc ~= label and labelLoc or nil, table.concat(words, " "),
+                    EllesmereUI._buildingModule, EllesmereUI._buildingPage, "EXTRAS")
             end
-
-            -- Enabled Currencies | Icon Zoom
-            local currRow
-            currRow, h = W:DualRow(parent, y,
-                { type="label", text="Enabled Currencies" },
+            _, h = W:DualRow(parent, y,
                 { type="slider", text="Icon Zoom", min=0, max=0.20, step=0.01,
                   getValue=function() return db.profile.bagItemIconZoom or 0.08 end,
                   setValue=function(v)
@@ -1375,147 +1017,19 @@ initFrame:SetScript("OnEvent", function(self)
                       if _G.EUI_Bags and _G.EUI_Bags.RefreshIconZoom then _G.EUI_Bags:RefreshIconZoom() end
                       local bank = _G.EUI_BankFrame
                       if bank and bank.RefreshIconZoom then bank:RefreshIconZoom() end
+                  end },
+                { type="button", text="Open Customization",
+                  disabled=function()
+                      local ns = EllesmereUI._ModuleNS["EllesmereUIBags"]
+                      return not (ns and ns.OpenCustomization) or db.profile.enhancedBags == false
+                          or (ns.PadUIStandDown and ns.PadUIStandDown()) or false
+                  end,
+                  disabledTooltip="EllesmereUI's bags",
+                  onClick=function()
+                      local ns = EllesmereUI._ModuleNS["EllesmereUIBags"]
+                      if ns and ns.OpenCustomization then ns.OpenCustomization() end
                   end }
             ); y = y - h
-
-            -- Enabled Currencies dropdown (left side)
-            if not EllesmereUI._prebuilding then
-                local currencyItems = {}
-                if C_CurrencyInfo and C_CurrencyInfo.GetCurrencyListSize then
-                    -- Expand all collapsed headers so we can see every currency,
-                    -- then restore them after scanning.
-                    local collapsedHeaders = {}
-                    local idx = 1
-                    while idx <= C_CurrencyInfo.GetCurrencyListSize() do
-                        local info = C_CurrencyInfo.GetCurrencyListInfo(idx)
-                        if info and info.isHeader and not info.isHeaderExpanded then
-                            collapsedHeaders[#collapsedHeaders + 1] = idx
-                            C_CurrencyInfo.ExpandCurrencyList(idx, true)
-                        end
-                        idx = idx + 1
-                    end
-
-                    local listSize = C_CurrencyInfo.GetCurrencyListSize()
-                    for i = 1, listSize do
-                        local info = C_CurrencyInfo.GetCurrencyListInfo(i)
-                        if info then
-                            if info.isHeader then
-                                currencyItems[#currencyItems + 1] = { isHeader = true, label = info.name }
-                            else
-                                local link = C_CurrencyInfo.GetCurrencyListLink(i)
-                                if link then
-                                    local cID = C_CurrencyInfo.GetCurrencyIDFromLink(link)
-                                    if cID then
-                                        local cInfo = C_CurrencyInfo.GetCurrencyInfo(cID)
-                                        local cName = cInfo and cInfo.name or info.name
-                                        currencyItems[#currencyItems + 1] = {
-                                            key = cID, label = cName,
-                                            icon = (cInfo and cInfo.iconFileID) or info.iconFileID,
-                                        }
-                                    end
-                                end
-                            end
-                        end
-                    end
-
-                    -- Restore collapsed headers (iterate in reverse so indices stay valid)
-                    for i = #collapsedHeaders, 1, -1 do
-                        C_CurrencyInfo.ExpandCurrencyList(collapsedHeaders[i], false)
-                    end
-                end
-
-                -- Retired lane: tracked ids that are no longer in Blizzard's
-                -- currency list (seasonal currencies get delisted at rollover)
-                -- would otherwise have NO checkbox anywhere -- stuck tracked
-                -- forever, with no way off the bag footer. Built from the
-                -- tracked set itself so unchecking always works; names resolve
-                -- via GetCurrencyInfo, which still answers for delisted ids.
-                -- Never auto-pruned: what renders stays the user's choice.
-                do
-                    local co = EllesmereUI._BagsCurrencyOrder
-                        and EllesmereUI._BagsCurrencyOrder()
-                    if co then
-                        local listed = {}
-                        for _, item in ipairs(currencyItems) do
-                            if item.key then listed[item.key] = true end
-                        end
-                        local retired = {}
-                        for cID in pairs(co) do
-                            if type(cID) == "number" and not listed[cID] then
-                                retired[#retired + 1] = cID
-                            end
-                        end
-                        table.sort(retired)
-                        if #retired > 0 then
-                            -- Top of the menu: a leftover seasonal currency is
-                            -- exactly what this dropdown gets opened to remove,
-                            -- so it never hides under the live headers.
-                            local block = {
-                                { isHeader = true, label = EllesmereUI.L("Retired") },
-                            }
-                            for _, cID in ipairs(retired) do
-                                local cInfo = C_CurrencyInfo.GetCurrencyInfo
-                                    and C_CurrencyInfo.GetCurrencyInfo(cID)
-                                block[#block + 1] = {
-                                    key = cID,
-                                    label = (cInfo and cInfo.name) or ("Currency " .. cID),
-                                    icon = cInfo and cInfo.iconFileID,
-                                }
-                            end
-                            for i = #block, 1, -1 do
-                                table.insert(currencyItems, 1, block[i])
-                            end
-                        end
-                    end
-                end
-
-                if #currencyItems > 0 then
-                    local leftRgn = currRow._leftRegion
-                    local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                        leftRgn, 210, leftRgn:GetFrameLevel() + 2,
-                        currencyItems,
-                        -- Tracked currencies are per character (the module owns
-                        -- the accessor and its first-use seeding; see
-                        -- CurrencyOrder in EllesmereUIBags.lua). Reading
-                        -- db.profile.currencyOrder here would edit the legacy
-                        -- shared table that nothing renders any more.
-                        function(cID)
-                            local co = EllesmereUI._BagsCurrencyOrder
-                                and EllesmereUI._BagsCurrencyOrder()
-                            return co and co[cID] and true or false
-                        end,
-                        function(cID, v)
-                            local co = EllesmereUI._BagsCurrencyOrder
-                                and EllesmereUI._BagsCurrencyOrder()
-                            if not co then return end
-                            if v then
-                                local maxOrder = 0
-                                for _, ord in pairs(co) do
-                                    if type(ord) == "number" and ord > maxOrder then maxOrder = ord end
-                                end
-                                co[cID] = maxOrder + 1
-                            else
-                                co[cID] = nil
-                            end
-                            if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then
-                                C_Timer.After(0.1, function()
-                                    if _G.EUI_Bags:IsVisible() then _G.EUI_Bags:RefreshInventory() end
-                                end)
-                            end
-                        end, nil, 10, true, nil, nil,
-                        -- A tick appends at the end: undo puts the order back.
-                        { undoDeep = function()
-                              return EllesmereUI._BagsCurrencyOrder and EllesmereUI._BagsCurrencyOrder()
-                          end,
-                          undoAfter = function()
-                              if _G.EUI_Bags and _G.EUI_Bags:IsVisible() then _G.EUI_Bags:RefreshInventory() end
-                          end })
-                    PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
-                    leftRgn._control = cbDD
-                    leftRgn._lastInline = nil
-                    EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
-                end
-            end
 
             -- Stack Splitter
             _, h = W:DualRow(parent, y,
@@ -1576,12 +1090,7 @@ initFrame:SetScript("OnEvent", function(self)
                   setValue=function(v)
                       db.profile.bagSeparateFifthSlot = v
                       if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                  end } or { type="toggle", text="Separate Reagent Slots",
-                  getValue=function() return db.profile.bagSeparateReagentSlots == true end,
-                  setValue=function(v)
-                      db.profile.bagSeparateReagentSlots = v
-                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                  end }
+                  end } or EllesmereUI.BlankRowCfg()
             ); y = y - h
             -- Inline cog on Slot Count Format: the count in the footer instead
             -- of the header
@@ -1626,6 +1135,9 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.bagJunkPrev = nil
                 EllesmereUIDB.bagCategoriesPerCharacter = nil
                 EllesmereUI.ClearCharField("bagItemAssign")
+                EllesmereUI.ClearCharField("bagCatHidden")  -- Hide on This Character
+                local CMgr = _G.EUI_CategoryManager
+                if CMgr and CMgr.FilingChanged then CMgr:FilingChanged() end
                 -- Legacy gold stores: they stay on disk until a gold module loads and absorbs them.
                 EllesmereUIDB.characterGold = nil
                 EllesmereUIDB.dataBarsGold = nil

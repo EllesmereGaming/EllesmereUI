@@ -261,6 +261,7 @@ local function RefreshThreatContextAndPlateColors()
     -- stale quest-mob decisions that were made under a different context.
     wipe(questMobCache)
     wipe(ns._questObjText)
+    ns.NP_WipeQuestGuids()
     if ns._questObjectiveTypeEnabled then ns.InvalidateQuestObjectiveTypeCache() end
     for _, plate in pairs(ns.plates) do
         plate:UpdateHealthColor()

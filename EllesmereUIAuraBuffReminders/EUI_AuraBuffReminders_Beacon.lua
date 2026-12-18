@@ -21,6 +21,7 @@ local Tex, texCache, FLASK_ITEMS, FOOD_ITEMS = I.Tex, I.texCache, I.FLASK_ITEMS,
 local WEAPON_ENCHANT_ITEMS, ApplyGlow = I.WEAPON_ENCHANT_ITEMS, I.ApplyGlow
 local ICON_SIZE, RemoveGlow, LayoutIcons = I.ICON_SIZE, I.RemoveGlow, I.LayoutIcons
 local CursorAttachActive, ReleaseCursorAnchor = I.CursorAttachActive, I.ReleaseCursorAnchor
+local OnTaxi = I.OnTaxi
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
@@ -246,7 +247,7 @@ local function BeaconRefresh()
         BeaconSetVisible(_B.BOF, false)
         return
     end
-    if UnitInVehicle("player") or (IsMounted() and IsFlying()) then
+    if UnitInVehicle("player") or (IsMounted() and IsFlying()) or OnTaxi() then
         BeaconSetVisible(_B.BOL, false)
         BeaconSetVisible(_B.BOF, false)
         return

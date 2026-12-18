@@ -144,18 +144,27 @@ local PRIVATE_ADDON_KEYS = {
     ["EllesmereUIQoL"]      = { "chars" },       -- upgrade calc -> EllesmereUIDB.chars[guid].upgradeCalc
 }
 
--- Strip account data from an addons table, in place. Accepts either keyspace
--- (local folder keys before canonicalization on export, canonical keys in a
--- decoded payload), so one pass serves both directions.
-local function StripPrivateAddonData(addons)
+-- Settings a shared string never carries, though the player's own backups
+-- keep them (BackupExport): switches that act on the importer's items. A
+-- profile made with them must not delete anyone else's items on import.
+local SHARE_STRIPPED_ADDON_KEYS = {
+    -- WoW Forever: Delete Extra Shards (and its Keep, Delete When Bags Open), Old Conjured Items
+    ["EllesmereUIBags"] = { "bagShardTrim", "bagShardKeep", "bagShardOnOpen", "bagConjuredCleanup" },
+}
+
+-- Strip a key list's settings from an addons table, in place. Accepts either
+-- keyspace (local folder keys before canonicalization on export, canonical
+-- keys in a decoded payload), so one pass serves both directions.
+local function StripAddonKeys(addons, list)
     if type(addons) ~= "table" then return end
-    for folder, keys in pairs(PRIVATE_ADDON_KEYS) do
+    for folder, keys in pairs(list) do
         local blob = addons[folder] or addons[FOLDER_TO_CANON[folder] or folder]
         if type(blob) == "table" then
             for _, key in ipairs(keys) do blob[key] = nil end
         end
     end
 end
+local function StripPrivateAddonData(addons) StripAddonKeys(addons, PRIVATE_ADDON_KEYS) end
 
 -------------------------------------------------------------------------------
 --  Unlock-element key -> owning module (LOCAL folder) resolver
@@ -2480,6 +2489,8 @@ function EllesmereUI.ExportProfile(profileName, includedFolders, includeLayout, 
         profileData.unlockLayout = SnapshotUnlockLayout()
     end
     local exportData = StripProfileExportCopy(DeepCopy(profileData), profileData, includedFolders)
+    -- only the player's own backups keep the share-stripped settings
+    if not exportFreshCopyOnly then StripAddonKeys(exportData.addons, SHARE_STRIPPED_ADDON_KEYS) end
     if freshen and exportFreshCopyOnly then
         exportData.fonts = DeepCopy(EllesmereUI.GetFontsDB())
         exportData.customColors = DeepCopy(EllesmereUI.GetCustomColorsDB())
@@ -2724,7 +2735,9 @@ local FULL_EXPORT_EXCLUDED = {
     setupWizardPreview    = true,
     setupWizardNewProfile = true, -- a new profile's wizard run, asked for before a reload
     chatClassColorWas     = true, -- the game's chatClassColorOverride before Chat's Name of Chatter hold
-    lootSparklesWas       = true, -- the game's loot sparkle CVar before Quest Item Sparkles' hold
+    lootSparklesWas       = true, -- the game's loot sparkle CVar before Sparkles' hold
+    lootSparklesSoftWas   = true, -- the game's soft interact CVars before Sparkles' hold
+    lootSparklesSoftOff   = true, -- the soft interact CVars the player changed since Gathering Resources was turned on
     -- Opened inline cogs: their notification dots stay for the importer
     cogSeen               = true,
     -- A retired Quest Tracker development switch an account may still hold
@@ -3765,8 +3778,10 @@ function EllesmereUI.ExportCurrentProfile(includeLayout, includeCDM, cdmSpecs)
     -- never rides a shared string -- see PRIVATE_ADDON_KEYS. SnapshotAllAddons
     -- deep-copies each module's live profile blob, so a profile still holding
     -- the legacy keys (any profile other than the one cleaned at login) would
-    -- otherwise ship its character list through this path.
+    -- otherwise ship its character list through this path. A shared string,
+    -- so the share-stripped settings stay out too (SHARE_STRIPPED_ADDON_KEYS).
     StripPrivateAddonData(profileData.addons)
+    StripAddonKeys(profileData.addons, SHARE_STRIPPED_ADDON_KEYS)
     -- UI scale (account-wide) rides with the full profile (see ExportProfile).
     profileData.uiScale = (EllesmereUIDB and type(EllesmereUIDB.ppUIScale) == "number")
         and EllesmereUIDB.ppUIScale or nil

@@ -22,8 +22,9 @@ if not ns then return end
 --  never "paint something else". A player's pet is the one case with a second
 --  step: its own row first, then the color its owner's flag state takes.
 --
---  Read by EllesmereUINameplatesFriendly.lua (the name-only text and the NPC
---  overlay) and by the Friendly options page.
+--  Read by EllesmereUINameplatesFriendly.lua (the name-only text, the NPC
+--  overlay, and a player's name on the health bar plate) and by the Friendly
+--  options page.
 -------------------------------------------------------------------------------
 
 local UnitExists, UnitIsPlayer = UnitExists, UnitIsPlayer
@@ -377,6 +378,17 @@ function Allied.HasPlayerOverride(fp)
         if item.match and fp[item.on] == true then return true end
     end
     return false
+end
+
+-- Whether an enabled player override can change on a plate that is already up:
+-- with the roster (a member joining or leaving), or with the PvP flag, which moves
+-- without a roster change. The health bar plate's name listens only for the ones
+-- that are on (ns.NP_FriendlyGroupWatch); friends and guild are read once per plate.
+function Allied.PlayerOverrideFollowsRoster(fp)
+    return On(fp, CATALOG_BY_KEY.FRIENDLY_PARTY_RAID) or On(fp, CATALOG_BY_KEY.FRIENDLY_PLAYER_RECENT)
+end
+function Allied.PlayerOverrideFollowsFlag(fp)
+    return On(fp, CATALOG_BY_KEY.FRIENDLY_PLAYER_PVP) or On(fp, CATALOG_BY_KEY.FRIENDLY_PLAYER_UNFLAGGED)
 end
 
 -------------------------------------------------------------------------------

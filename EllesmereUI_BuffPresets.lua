@@ -22,7 +22,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- curates rank 1 under the preset (unchecked there), rank 2 is the primary
 -- and rank 1 an alt, so the two clients never share one stored checkbox
 -- with different defaults. Active Mitigation, Lesser Healing Buffs and
--- Support are not offered on this client.
+-- Support are not offered on this client. Optional ranks lists spell ids by
+-- rank, rankAuras maps cast ids to their corresponding aura ids, and
+-- rankBookByName identifies aura-only families by their spellbook name.
 -- Every eating aura a WoW Forever food casts (each food rank is its own id):
 -- the Food preset below and Forever Essentials' fishing key read it.
 local FOREVER_FOOD_AURAS = { 433, 434, 435, 1127, 1129, 1131, 2639, 5004, 5006, 5007, 6410, 7737,
@@ -47,7 +49,8 @@ local function ForeverCatalogue()
         spells = {
             defensives = {
                 [22812] = { class = "DRUID" },  -- Barkskin
-                [22842] = { class = "DRUID", alts = { 22845 } },  -- Frenzied Regeneration
+                [22842] = { class = "DRUID", alts = { 22845 },
+                    rankAuras = { [22842] = { 22845 } } },  -- Frenzied Regeneration
                 [11958] = { class = "MAGE" },  -- Ice Block
                 -- Ice Barrier (rank 2 primary: retail curates rank 1 unchecked)
                 [13031] = { class = "MAGE", alts = { 11426, 13032, 13033 } },
@@ -58,9 +61,11 @@ local function ForeverCatalogue()
                 [27827] = { class = "PRIEST" },  -- Spirit of Redemption
                 [5277] = { class = "ROGUE" },  -- Evasion
                 -- Vanish (the buff lands as 11327 / 11329)
-                [1856] = { class = "ROGUE", alts = { 1857, 11327, 11329 } },
+                [1856] = { class = "ROGUE", alts = { 1857, 11327, 11329 },
+                    rankAuras = { [1856] = { 11327 }, [1857] = { 11329 } } },
                 [871] = { class = "WARRIOR" },  -- Shield Wall
-                [12975] = { class = "WARRIOR", alts = { 12976 } },  -- Last Stand
+                [12975] = { class = "WARRIOR", alts = { 12976 },
+                    rankAuras = { [12975] = { 12976 } } },  -- Last Stand
                 [20230] = { class = "WARRIOR" },  -- Retaliation
                 [19263] = { class = "HUNTER" },  -- Deterrence
                 [6229] = { class = "WARLOCK", alts = { 11739, 11740, 28610 } },  -- Shadow Ward
@@ -81,29 +86,47 @@ local function ForeverCatalogue()
                 -- 425277 are the class's second set of ranks 1 to 10)
                 [6074] = { class = "PRIEST", alts = { 139, 6075, 6076, 6077, 6078, 10927,
                     10928, 10929, 25315, 425268, 425269, 425270, 425271, 425272, 425273,
-                    425274, 425275, 425276, 425277 } },
+                    425274, 425275, 425276, 425277 }, ranks = {
+                    { 139, 425268 }, { 6074, 425269 }, { 6075, 425270 }, { 6076, 425271 },
+                    { 6077, 425272 }, { 6078, 425273 }, { 10927, 425274 }, { 10928, 425275 },
+                    { 10929, 425276 }, { 25315, 425277 },
+                } },
                 -- Power Word: Shield (rank 2 primary: retail curates rank 1 unchecked)
                 [592] = { class = "PRIEST", alts = { 17, 600, 3747, 6065, 6066, 10898, 10899,
-                    10900, 10901 } },
+                    10900, 10901 }, ranks = {
+                    { 17 }, { 592 }, { 600 }, { 3747 }, { 6065 }, { 6066 }, { 10898 },
+                    { 10899 }, { 10900 }, { 10901 },
+                } },
                 -- Prayer of Mending (ranks 401859 / 1240826 / 1240827; the buff lands
                 -- as 401877 / 1240848 / 1240849)
                 [401859] = { class = "PRIEST", alts = { 1240826, 1240827, 401877, 1240848,
-                    1240849 } },
+                    1240849 }, rankAuras = {
+                    [401859] = { 401877 }, [1240826] = { 1240848 }, [1240827] = { 1240849 },
+                }, ranks = { { 401859 }, { 1240826 }, { 1240827 } } },
                 -- Rejuvenation (rank 2 primary: retail curates rank 1 unchecked)
                 [1058] = { class = "DRUID", alts = { 774, 1430, 2090, 2091, 3627, 8910, 9839,
-                    9840, 9841, 25299 } },
+                    9840, 9841, 25299 }, ranks = {
+                    { 774 }, { 1058 }, { 1430 }, { 2090 }, { 2091 }, { 3627 },
+                    { 8910 }, { 9839 }, { 9840 }, { 9841 }, { 25299 },
+                } },
                 -- Regrowth (rank 2 primary: retail curates rank 1 unchecked)
                 [8938] = { class = "DRUID", alts = { 8936, 8939, 8940, 8941, 9750, 9856, 9857,
-                    9858 } },
+                    9858 }, ranks = {
+                    { 8936 }, { 8938 }, { 8939 }, { 8940 }, { 8941 },
+                    { 9750 }, { 9856 }, { 9857 }, { 9858 },
+                } },
                 -- Wild Growth (ranks 1 to 3; the heal over time lands under the
                 -- rank's own id)
-                [408120] = { class = "DRUID", alts = { 1238214, 1238215 } },
+                [408120] = { class = "DRUID", alts = { 1238214, 1238215 },
+                    ranks = { { 408120 }, { 1238214 }, { 1238215 } } },
                 -- Riptide (ranks 1 to 3; the heal over time lands under the rank's
                 -- own id)
-                [408521] = { class = "SHAMAN", alts = { 1239242, 1239243 } },
+                [408521] = { class = "SHAMAN", alts = { 1239242, 1239243 },
+                    ranks = { { 408521 }, { 1239242 }, { 1239243 } } },
                 -- Light's Vigil (the cast is a dummy; the buff lands as 1310909 /
                 -- 1311593 / 1311597 for ranks 1 to 3)
-                [1310909] = { class = "PALADIN", alts = { 1311593, 1311597 } },
+                [1310909] = { class = "PALADIN", alts = { 1311593, 1311597 }, rankBookByName = true,
+                    ranks = { { 1310909 }, { 1311593 }, { 1311597 } } },
                 [1328548] = { class = "PALADIN" },  -- Oath of Light
             },
             offensive = {

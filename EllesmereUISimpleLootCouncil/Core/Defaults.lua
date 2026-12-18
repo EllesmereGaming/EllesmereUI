@@ -9,7 +9,7 @@ local T = addon.Locale.Text
 
 
 
-addon.SCHEMA_VERSION = 17
+addon.SCHEMA_VERSION = 18
 
 
 local interface = GetBuildInfo and select(4, GetBuildInfo())
@@ -87,7 +87,7 @@ addon.defaults = {
     },
 
 
-    autoStart = false,
+    autoStart = true,
 
     autoEnd = true,
 
@@ -525,6 +525,16 @@ addon.migrations = addon.Locale.Texts{
             if type(prompt) ~= "table" or prompt.dropDelegationOnLead == nil then return false end
             prompt.dropPromotionOnLead = prompt.dropDelegationOnLead
             prompt.dropDelegationOnLead = nil
+        end,
+    },
+    {
+        version = 18,
+        name = "start a session on a boss kill by default",
+        notify = T["A boss kill now starts a loot session automatically when you are the Loot Master. You can switch \"Automatically start session on boss kill\" off in Settings."],
+        func = function(db)
+
+            if db.autoStart ~= false then return false end
+            db.autoStart = true
         end,
     },
 }

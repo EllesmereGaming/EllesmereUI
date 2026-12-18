@@ -55,6 +55,7 @@ local function Lock()
     end
     return lockAtlas, lockCrop
 end
+ns.ProtectLock = Lock  -- the customization panel's row
 
 local enabled     -- the Protect Icon is on (true or nil)
 local active      -- the mode is on (true or nil)
@@ -136,14 +137,19 @@ end
 
 -- For Auto Sell Junk (EllesmereUIQoL): Blizzard's sweep sells every grey, a
 -- protected one too, so it asks first. A protected item whose quality has not
--- loaded counts too: the sweep would sell it if it is grey.
+-- loaded counts too: the sweep would sell it if it is grey. So does an item on
+-- Junk's Blacklist (the customization panel), which the bags keep too.
 function EUI_Bags:HasProtectedJunk()
-    if not List() then return false end
+    local CM = _G.EUI_CategoryManager
+    local blk = BP().bagCategoryBlock
+    blk = blk and CM and blk[CM.JUNK_KEY]
+    local list = List()
+    if not (list or blk) then return false end
     for bag = FIRST_BAG, LAST_BAG do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local id = info and info.itemID
-            if id and ns.IsItemProtected(id) then
+            if id and (list and ns.IsItemProtected(id) or blk and blk[id]) then
                 local q = Quality(info)
                 if q == nil or q == POOR then return true end
             end

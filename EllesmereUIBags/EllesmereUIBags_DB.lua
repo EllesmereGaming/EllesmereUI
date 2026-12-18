@@ -7,6 +7,34 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  file-execution time: the suite-safe window (after the parent's SVs) and, in
 --  standalone builds, the pre-SV window the Lite re-root queue handles.
 -------------------------------------------------------------------------------
+local _, ns = ...
+
+-- The groups and order a fresh profile starts with: the one-time seed below,
+-- and the customization panel's Categories reset. Fresh tables each call.
+function ns.BagSeedCategories()
+    return {
+        ["Weapons / Trinkets"] = { groupName = "The Armory", groupNameCustom = true },
+        ["Armor"]              = { groupName = "The Armory", groupNameCustom = true },
+        ["Item Set Gear"]      = { groupName = "The Armory", groupNameCustom = true },
+        ["Consumables"]        = { groupName = "Adventure Prep", groupNameCustom = true },
+        ["Gear Enhancements"]  = { groupName = "Adventure Prep", groupNameCustom = true },
+    }, {
+        "Pinned Items",
+        "Recent Items",
+        "Weapons / Trinkets",
+        "Armor",
+        "Item Set Gear",
+        "Consumables",
+        "Gear Enhancements",
+        "Trade Goods",
+        "Professions",
+        "Reagent Bag",
+        "Miscellaneous",
+        "Quest Items",
+        "Housing",
+    }
+end
+
 local BAGS_DEFAULTS = {
     profile = {
         bagScale              = 1,
@@ -59,6 +87,16 @@ local BAGS_DEFAULTS = {
         bagShowProtectIcon    = false,   -- Protected Items, the whole feature; click (in its mode) or Ctrl-right-click protects an item
         bagShowSortIcon       = true,
         bagShowKeyringIcon    = true,    -- WoW Forever only: opens the keyring above the icon
+        bagShowKeyring        = false,   -- WoW Forever only: the Keyring category in the bags
+        bagShardTrim          = false,   -- WoW Forever warlocks: Delete Extra Soul Shards (EUI_Bags_Shards.lua)
+        bagShardKeep          = nil,     -- shards it keeps; nil = as many as the soul bags hold
+        bagShardOnOpen        = false,   -- also delete one extra each time the bags open
+        -- WoW Forever Reagents (EUI_Bags_Reagents.lua): bagReagentKeep[itemID or "ammo"] = n
+        bagReagentWarn        = false,   -- Low Reagent Warning header icon
+        -- WoW Forever Class Tools (EUI_Bags_ClassTools.lua)
+        bagPetFoodMarks       = false,   -- hunters: mark the food the pet eats
+        bagLockboxMarks       = false,   -- rogues: mark locked boxes by whether lockpicking opens them
+        bagConjuredCleanup    = false,   -- mages: mark old conjured food / water, header icon deletes them
         bagSortToBottom       = false,
         -- Show Coins: the coins the gold summary shows, "gold" | "silver" (gold and silver) |
         -- "copper" (all three); Gold and Silver on WoW Forever
@@ -143,28 +181,7 @@ initFrame:SetScript("OnEvent", function(self)
         EllesmereUIDB.bagDefaultGroupsSeeded = true
         -- Only seed if user has no existing customization
         if not p.bagCategoryState and not p.bagCategoryOrder then
-            p.bagCategoryState = {
-                ["Weapons / Trinkets"] = { groupName = "The Armory", groupNameCustom = true },
-                ["Armor"]              = { groupName = "The Armory", groupNameCustom = true },
-                ["Item Set Gear"]      = { groupName = "The Armory", groupNameCustom = true },
-                ["Consumables"]        = { groupName = "Adventure Prep", groupNameCustom = true },
-                ["Gear Enhancements"]  = { groupName = "Adventure Prep", groupNameCustom = true },
-            }
-            p.bagCategoryOrder = {
-                "Pinned Items",
-                "Recent Items",
-                "Weapons / Trinkets",
-                "Armor",
-                "Item Set Gear",
-                "Consumables",
-                "Gear Enhancements",
-                "Trade Goods",
-                "Professions",
-                "Reagent Bag",
-                "Miscellaneous",
-                "Quest Items",
-                "Housing",
-            }
+            p.bagCategoryState, p.bagCategoryOrder = ns.BagSeedCategories()
             -- Re-init categories with the new state
             if _G.EUI_CategoryManager then
                 _G.EUI_CategoryManager:InitCategories()

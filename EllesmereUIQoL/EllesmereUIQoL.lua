@@ -4479,12 +4479,15 @@ do
     end
 
     local weSetCVar = false
-    local function ApplyHideTutorials()
+    -- fromCVar: the player (or another writer) just set showTutorials through
+    -- Blizzard's Tutorials box; it already holds the value, so it is not written
+    -- again (written through the recorder it would be filed as EUI's own).
+    local function ApplyHideTutorials(fromCVar)
         if Enabled() then
             InstallCoreHooks()
             InstallTooltipHook()
             pcall(EllesmereUI.SetCVar, "hideHelptips", "1", "EllesmereUIQoL")
-            pcall(EllesmereUI.SetCVar, "showTutorials", "0", "EllesmereUIQoL")
+            if not fromCVar then pcall(EllesmereUI.SetCVar, "showTutorials", "0", "EllesmereUIQoL") end
             weSetCVar = true
             -- No global EnumerateFrames walk here (runs inside PLAYER_LOGIN): already-open
             -- panels pick up their "i" buttons on the next ShowUIPanel.
@@ -4492,13 +4495,30 @@ do
         else
             if weSetCVar then
                 pcall(EllesmereUI.SetCVar, "hideHelptips", "0", "EllesmereUIQoL")
-                pcall(EllesmereUI.SetCVar, "showTutorials", "1", "EllesmereUIQoL")
+                if not fromCVar then pcall(EllesmereUI.SetCVar, "showTutorials", "1", "EllesmereUIQoL") end
                 weSetCVar = false
             end
             RestoreButtons()
         end
     end
     EllesmereUI._applyHideTutorials = ApplyHideTutorials
+
+    -- Blizzard's Settings > Interface > Tutorials checkbox is the showTutorials
+    -- CVar. Following it keeps the two in step: ticking it shows tutorials
+    -- (this option off), unticking it hides them (this option on). EUI's own
+    -- writes land here too and return at the equality check. CVarCallbackRegistry
+    -- calls this for showTutorials alone, through securecallfunction.
+    local function OnShowTutorialsChanged(_, value)
+        if not EllesmereUIDB then return end
+        local hide = not (value == "1" or value == 1 or value == true)
+        if (EllesmereUIDB.hideTutorials and true or false) == hide then return end
+        EllesmereUIDB.hideTutorials = hide
+        ApplyHideTutorials(true)
+        EllesmereUI:RefreshPage()
+    end
+    if CVarCallbackRegistry and CVarCallbackRegistry.RegisterCallback then
+        CVarCallbackRegistry:RegisterCallback("showTutorials", OnShowTutorialsChanged, "EllesmereUIQoL_HideTutorials")
+    end
 
     local f = CreateFrame("Frame")
     f:RegisterEvent("PLAYER_LOGIN")

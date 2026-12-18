@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: Simple raid buff, auras, consumables and talent reminders.
 ## Author: Ellesmere
-## Version: 10.1.8
+## Version: 10.2
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIAuraBuffRemindersDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -25,6 +25,9 @@ EUI_AuraBuffReminders_ReadyCheck.lua
 
 # Beacon M+ Reminders (retail, Holy Paladin)
 EllesmereUIABR_BeaconMPlus.lua
+
+# Raid Buff Overview (retail)
+EllesmereUIABR_RaidBuffOverview.lua
 
 # Talent Reminders (standalone, no ABR dependency)
 EllesmereUIABR_TalentReminders.lua

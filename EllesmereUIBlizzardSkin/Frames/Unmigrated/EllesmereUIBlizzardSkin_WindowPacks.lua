@@ -8754,9 +8754,32 @@ local function SetCoinFont(button, fontSize)
     if ours then button:SetNormalFontObject(ours) end
 end
 
+-- Blizzard's own price frame: coins set by widget calls only. Its money helpers
+-- leave our values in its fields, and the gamepad merchant UI then gets blocked.
+local function PaintNativeCoins(moneyFrame, price, maxWidth, forceShow)
+    local gold = math.floor(price / (COPPER_PER_SILVER * SILVER_PER_GOLD))
+    local silver = math.floor(price / COPPER_PER_SILVER) % SILVER_PER_GOLD
+    local copper = price % COPPER_PER_SILVER
+    local blind = moneyFrame.colorblind
+    local icon = blind and 0 or (moneyFrame.small and MONEY_ICON_WIDTH_SMALL or MONEY_ICON_WIDTH)
+    local spacing = moneyFrame.small and MONEY_BUTTON_SPACING_SMALL or MONEY_BUTTON_SPACING
+    local width = icon
+    local function Coin(button, value, symbol, show)
+        button:SetText(blind and value .. symbol or value)
+        button:SetWidth(button:GetTextWidth() + icon)
+        local part = button:GetWidth() + (width > icon and spacing or 0)
+        show = show and width + part <= maxWidth or (show and width == icon)
+        if show then width = width + part end
+        button:SetShown(show)
+    end
+    Coin(moneyFrame.GoldButton, BreakUpLargeNumbers(gold), GOLD_AMOUNT_SYMBOL, gold > 0)
+    Coin(moneyFrame.SilverButton, silver, SILVER_AMOUNT_SYMBOL, silver > 0)
+    Coin(moneyFrame.CopperButton, copper, COPPER_AMOUNT_SYMBOL, copper > 0 or forceShow)
+end
+
 -- wide: the list's and the footer's coin spacing. Every price shows only its
 -- own coins, flush right (no empty column kept for a coin it lacks).
-local function UpdateMerchantMoney(moneyFrame, price, canAfford, maxWidth, fontSize, wide, forceShow)
+local function UpdateMerchantMoney(moneyFrame, price, canAfford, maxWidth, fontSize, wide, forceShow, native)
     local name = moneyFrame:GetName()
     -- Blizzard's color setter assigns its font objects (the color): ours at our
     -- size go on after it, before the price is measured.
@@ -8764,8 +8787,12 @@ local function UpdateMerchantMoney(moneyFrame, price, canAfford, maxWidth, fontS
     SetCoinFont(moneyFrame.GoldButton, fontSize)
     SetCoinFont(moneyFrame.SilverButton, fontSize)
     SetCoinFont(moneyFrame.CopperButton, fontSize)
-    MoneyFrame_SetMaxDisplayWidth(moneyFrame, maxWidth)
-    MoneyFrame_Update(name, price, forceShow)
+    if native then
+        PaintNativeCoins(moneyFrame, price, maxWidth, forceShow)
+    else
+        MoneyFrame_SetMaxDisplayWidth(moneyFrame, maxWidth)
+        MoneyFrame_Update(name, price, forceShow)
+    end
 
     local copper, silver, gold = moneyFrame.CopperButton, moneyFrame.SilverButton, moneyFrame.GoldButton
     local scale = moneyFrame:GetScale()
@@ -9274,7 +9301,8 @@ local function PaintMerchantGridTile(tile, view, slot, cols, rows, hasPager, ent
     local priceWidth = tile:GetWidth() - LIST_ICON_INSET - size - GRID_TEXT_GAP - LIST_PAD
     money:ClearAllPoints()
     if showMoney then
-        UpdateMerchantMoney(money, price, canAfford, math.max(1, priceWidth - altWidth), fontSize)
+        UpdateMerchantMoney(money, price, canAfford, math.max(1, priceWidth - altWidth), fontSize,
+            nil, nil, not custom)
         money:SetPoint("LEFT", tile.Name, "LEFT", 0, priceY)
     end
     money:SetShown(showMoney)
@@ -11807,19 +11835,25 @@ local function QuestCoinObject(coin, label, shared)
     return true
 end
 
+-- Coins are resized by widget calls: Blizzard's money update, run from here,
+-- leaves our values in the frame's fields and blocks the gamepad quest UI.
 local function QuestMoneyFont(money, shared)
     if not CanSkinQuestFrame(money) or not money:IsShown() then return end
-    local changed
+    local grow = 0
     for _, coin in ipairs({ money.GoldButton, money.SilverButton, money.CopperButton }) do
         if CanSkinQuestFrame(coin) then
-            if QuestFont(coin.Text, shared) then changed = true end
+            local oldText, oldWidth = coin:GetTextWidth(), coin:GetWidth()
+            local changed = QuestFont(coin.Text, shared)
             if QuestCoinObject(coin, coin.Text, shared) then changed = true end
+            local newText = coin:GetTextWidth()
+            if changed and coin:IsShown() and not (issecretvalue(oldText) or issecretvalue(newText)
+                or issecretvalue(oldWidth)) then
+                coin:SetWidth(oldWidth + newText - oldText)
+                grow = grow + newText - oldText
+            end
         end
     end
-    local amount = money.lastArgMoney
-    if changed and not issecretvalue(amount) and type(amount) == "number" then
-        MoneyFrame_Update(money, amount, money.lastArgForceShow)
-    end
+    if grow ~= 0 then money:SetWidth(money:GetWidth() + grow) end
 end
 
 local function QuestColor(region, r, g, b)
@@ -12401,7 +12435,24 @@ local function LayoutQuestInfo(child, width)
         rewards:SetWidth(width)
         LayoutQuestRewards(rewards, width)
     end
-    scroll:UpdateScrollChildRect()
+    -- No UpdateScrollChildRect on quest scrolls: its range callback, run from
+    -- here, taints the bar's extents that QUEST_ITEM_UPDATE reads (gamepad).
+end
+
+-- Blizzard's hide-if-unscrollable flag, set from here, is read tainted by the
+-- quest window's events (gamepad footer blocked): the bar fades by alpha instead.
+local unscrollableBars = setmetatable({}, { __mode = "k" })
+ns.UnscrollableBars = unscrollableBars
+local function FadeUnscrollableQuestBar(bar, steady)
+    if unscrollableBars[bar] ~= nil then return end
+    local function Fit()
+        local off = not bar:HasScrollableExtent()
+        if unscrollableBars[bar] == off then return end
+        unscrollableBars[bar] = off
+        if steady then steady() else bar:SetAlpha(off and 0 or 1) end
+    end
+    hooksecurefunc(bar, "Update", Fit)
+    Fit()
 end
 
 local function SkinEUIQuest(frame)
@@ -12435,14 +12486,15 @@ local function SkinEUIQuest(frame)
                 bar:ClearAllPoints()
                 bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 1, -2)
                 bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 1, 2)
-                bar:SetHideIfUnscrollable(true)
+                local steady
                 if ns.ForeverSkinSheetScrollBar then
                     ns.ForeverSkinSheetScrollBar(bar, WSkin)
                     -- the character sheet's stat sidebar strength (idle, hovered)
-                    if ns.ForeverSteadyBar then ns.ForeverSteadyBar(bar, scroll, scroll:GetParent(), frame) end
+                    if ns.ForeverSteadyBar then steady = ns.ForeverSteadyBar(bar, scroll, scroll:GetParent(), frame) end
                 else
                     WSkin.ScrollBar(bar)
                 end
+                FadeUnscrollableQuestBar(bar, steady)
             end
         end
     end
@@ -12473,7 +12525,6 @@ local function SkinEUIQuest(frame)
         local properties = questRegionRestores[description]
         if not properties or not properties.font then return end
         description:SetFont(Theme.fontPath, DialogScaled(QUEST_TEXT_SIZE), outline)
-        if CanSkinQuestFrame(detail) then detail:UpdateScrollChildRect() end
     end
     -- Blizzard enables Accept when the description reveal finishes.
     if CanSkinQuestFrame(QuestFrameAcceptButton) then
@@ -12605,7 +12656,6 @@ local function SkinEUIQuest(frame)
         if (child == QuestDetailScrollChildFrame or child == QuestRewardScrollChildFrame)
             and child:IsVisible() and CanSkinQuestFrame(rewards) and CanSkinQuestFrame(child:GetParent()) then
             LayoutQuestRewards(rewards, full)
-            child:GetParent():UpdateScrollChildRect()
         end
     end)
     if QuestFrameDetailPanel:IsVisible() and QuestInfoTitleHeader:GetParent() == QuestDetailScrollChildFrame then
@@ -12624,7 +12674,6 @@ local function SkinEUIQuest(frame)
                 and CanSkinQuestFrame(scroll) and CanSkinQuestFrame(rewards) then
                 FontQuestInfo(child, child == QuestDetailScrollChildFrame)
                 if rewards:GetParent() == child then LayoutQuestRewards(rewards, full) end
-                scroll:UpdateScrollChildRect()
             end
         end
         if QuestModelScene:GetParent() == frame then StylePortrait(frame) end
@@ -12697,7 +12746,6 @@ local function Skin_Quest()
         WSkin.White(QuestProgressRequiredItemsText)
         WSkin.White(QuestProgressRequiredMoneyText, QUEST_MUTED, QUEST_MUTED, QUEST_MUTED)
         LayoutQuestProgressItems(child, frame:GetWidth() - QUEST_INSET - QUEST_SCROLL_GUTTER)
-        if CanSkinQuestFrame(QuestProgressScrollFrame) then QuestProgressScrollFrame:UpdateScrollChildRect() end
     end
     hooksecurefunc("QuestFrameProgressItems_Update", StyleProgress)
     QuestFrameProgressPanel:HookScript("OnHide", function() ResetQuestProgressItems(QuestProgressScrollChildFrame) end)
@@ -14309,7 +14357,20 @@ local function Skin_AuctionHouse()
     local function SyncTabSel()
         if type(f.GetDisplayMode) ~= "function" then return end
         local ok, dm = pcall(f.GetDisplayMode, f)
-        if not ok or dm == nil then return end
+        if not ok then return end
+        -- Another addon's tab (nil or a non-stock mode): zone lines off, no tab lit.
+        local stock = false
+        if dm ~= nil and type(_G.AuctionHouseFrameDisplayMode) == "table" then
+            for _, m in pairs(_G.AuctionHouseFrameDisplayMode) do
+                if m == dm then stock = true break end
+            end
+        end
+        if ad.zoneHost then ad.zoneHost:SetShown(stock) end
+        if not stock then
+            for _, t in ipairs(ahTabs) do GetFFD(t).selOverride = false end
+            WSkin.UpdateAllTabs()
+            return
+        end
         local any = false
         for _, t in ipairs(ahTabs) do
             if t.displayMode ~= nil then
