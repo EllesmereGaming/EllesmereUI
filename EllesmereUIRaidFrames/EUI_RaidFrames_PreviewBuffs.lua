@@ -37,7 +37,8 @@ local function GetConfiguredBuffSpells()
     -- The Buff Manager groups the live raid frames render for the player's
     -- spec (every bucket it draws from, Show In and per-spec disables applied,
     -- spell unions resolved), at the live frames' size.
-    local indicators = ns.BM2_SpecIndicators and ns.BM2_SpecIndicators("raid")
+    local pvCount = ns.PvRaidCount and ns.PvRaidCount() or nil
+    local indicators = ns.BM2_SpecIndicators and ns.BM2_SpecIndicators("raid", pvCount)
     if not indicators then return {} end
     local iscale = ns._bmScale or 1
     local spells = {}

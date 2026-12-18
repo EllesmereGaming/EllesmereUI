@@ -1137,8 +1137,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
         local function AppendPv(ind, idOffset, list)
             -- Show In: left out where the live frames of this kind leave it out.
             local showIn = ns.BM2_EffectiveShowIn and ns.BM2_EffectiveShowIn(ind, list)
-            if (showIn == "raid" and pvKind == "party")
-                or (showIn == "party" and pvKind ~= "party") then
+            if ns.BM2_ShowInMatches and not ns.BM2_ShowInMatches(showIn, pvKind, nil) then
                 return
             end
             local resolved, exact, rankIncludes
@@ -2694,20 +2693,33 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 selectedIndicator = ind
                 EllesmereUI:RefreshPage(true)
             end,
-            -- Right-click: "Add To" context menu -- copies this indicator into
+            -- Right-click: Duplicate into the current bucket, or copy into
             -- another editing-spec bucket (full clone, fresh id; source stays).
             onContext = function(tileFrame)
                 if not EllesmereUI.ShowPickMenu then return end
+                local items = EllesmereUI.SpecBucketMenuItems(selectedSpecKey, HealerRosterLead, ns.BM2_ForeverKey)
+                tinsert(items, 1, {
+                    key = "__duplicate__",
+                    label = EllesmereUI.L("Duplicate"),
+                    disabled = CountSpecIndicators(db, selectedSpecKey) >= MAX_PER_SPEC,
+                })
                 EllesmereUI.ShowPickMenu(tileFrame, {
                     title = EllesmereUI.L("Add To"),
                     fontPath = fontPath,
-                    items = EllesmereUI.SpecBucketMenuItems(selectedSpecKey, HealerRosterLead, ns.BM2_ForeverKey),
+                    items = items,
                     onPick = BmStep("Add To", ind.name and EllesmereUI.L(ind.name) or EllesmereUI.L(typeName), function(key)
+                        local isDup = key == "__duplicate__"
+                        local targetKey = isDup and selectedSpecKey or key
                         -- Target cap: silently blocked at the limit (house
                         -- silent-correction pattern; CountSpecIndicators
                         -- seeds only the picked bucket).
-                        if CountSpecIndicators(db, key) >= MAX_PER_SPEC then return end
-                        if ns.BM2_CopyIndicator and ns.BM2_CopyIndicator(ind, key) then
+                        if CountSpecIndicators(db, targetKey) >= MAX_PER_SPEC then return end
+                        local copy = ns.BM2_CopyIndicator and ns.BM2_CopyIndicator(ind, targetKey)
+                        if copy then
+                            if isDup then
+                                ns._bm2InhSel = nil
+                                selectedIndicator = copy
+                            end
                             RebuildLookup(db)
                             if ns.ReloadFrames then ns.ReloadFrames() end
                             EllesmereUI:RefreshPage(true)
