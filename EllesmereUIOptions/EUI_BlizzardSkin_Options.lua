@@ -5458,17 +5458,28 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         ); y = y - h
         -- Corner Radius (cornerRadius, unset = square): the cog beside Border
-        -- Size, the color swatch left of it. The speed bar and the pips round on
+        -- Size, the color swatch left of it. The speed bar, pips and icon round on
         -- the EllesmereUI look; the Blizzard and Classic WoW UI art frames the
-        -- column itself, so the cog greys there.
-        EllesmereUI.BuildInlineCog(borderRow._leftRegion, EllesmereUI.AuraRadiusCogCfg(nil,
+        -- column itself, so the cog greys there, as it does while a border at
+        -- Element Spacing 0 keeps every touching frame square.
+        local function EDR_RadiusBlocked()
+            local p = EDR_DB()
+            return p and ns.EDR_RadiusBlocked and ns.EDR_RadiusBlocked(p) or false
+        end
+        local radiusCog = EllesmereUI.AuraRadiusCogCfg(nil,
             function() return tonumber(EDR_Cfg("cornerRadius")) or 0 end,
             function(v)
                 local p = EDR_DB()
                 if p then Look.EDR_Radius(p, v) end
                 EDR_Redraw()
             end,
-            function() return edrStyle ~= "eui" end, BS.Label("dragonriding")))
+            function() return edrStyle ~= "eui" or EDR_RadiusBlocked() end,
+            function()
+                if edrStyle ~= "eui" then return BS.Label("dragonriding") end
+                return "This option requires Element Spacing above 0 while a border is drawn."
+            end)
+        radiusCog.tip = "Corner Radius\nWith a border, the pip rows stay square at Stack Spacing 0."
+        EllesmereUI.BuildInlineCog(borderRow._leftRegion, radiusCog)
         if not EllesmereUI._prebuilding and edrStyle == "eui" then
             local rgn = borderRow._leftRegion
             local ctrl = rgn._control
