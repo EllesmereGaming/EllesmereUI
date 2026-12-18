@@ -144,12 +144,12 @@ local function EnsureMenuRow(menu, idx)
     local outline = (EUI.GetFontOutlineFlag("damageMeters")) or ""
     row = CreateFrame("Button", nil, menu)
     row._hl = row:CreateTexture(nil, "BACKGROUND", nil, 1); row._hl:SetAllPoints()
-    row._lbl = row:CreateFontString(nil, "OVERLAY"); row._lbl:SetFont(fontPath, CTX_FONT_SZ, outline)
+    row._lbl = row:CreateFontString(nil, "OVERLAY"); EllesmereUI.SetScaledFont(row._lbl, fontPath, CTX_FONT_SZ, outline)
     row._lbl:SetPoint("LEFT", row, "LEFT", 8, 0); row._lbl:SetJustifyH("LEFT")
     row._arrow = row:CreateTexture(nil, "ARTWORK"); row._arrow:SetTexture(CTX_ARROW_ICON)
     row._arrow:SetSize(19, 19); row._arrow:SetPoint("RIGHT", row, "RIGHT", -2, 0)
     row._arrow:SetRotation(math.pi / 2); row._arrow:SetVertexColor(1, 1, 1, 0.75); row._arrow:Hide()
-    row._timer = row:CreateFontString(nil, "OVERLAY"); row._timer:SetFont(fontPath, CTX_FONT_SZ, outline)
+    row._timer = row:CreateFontString(nil, "OVERLAY"); EllesmereUI.SetScaledFont(row._timer, fontPath, CTX_FONT_SZ, outline)
     row._timer:SetPoint("RIGHT", row, "RIGHT", -8, 0); row._timer:SetJustifyH("RIGHT"); row._timer:SetText("")
     row._sep = row:CreateTexture(nil, "ARTWORK"); row._sep:SetHeight(1)
     row._sep:SetPoint("LEFT", row, "LEFT", 6, 0); row._sep:SetPoint("RIGHT", row, "RIGHT", -6, 0)
@@ -168,7 +168,7 @@ local function LayoutMenu(menu, items, onDismiss, isChild)
     local hlAlpha = EUI.DD_ITEM_HL_A or 0.08
     for _, r in ipairs(menu._pool) do r:Hide() end
     if not menu._mfs then menu._mfs = menu:CreateFontString(nil, "OVERLAY") end
-    menu._mfs:SetFont(fontPath, CTX_FONT_SZ, outline)
+    EllesmereUI.SetScaledFont(menu._mfs, fontPath, CTX_FONT_SZ, outline)
     local maxW = 0
     for _, item in ipairs(items) do
         if type(item) == "table" and item.text then
@@ -193,18 +193,18 @@ local function LayoutMenu(menu, items, onDismiss, isChild)
             row:Show(); y = y - CTX_SEP_H
         elseif item.isHeader then
             row:SetSize(menuW, CTX_HDR_H); row:ClearAllPoints(); row:SetPoint("TOPLEFT", menu, "TOPLEFT", 0, y)
-            row._lbl:SetFont(fontPath, CTX_FONT_SZ, outline); row._lbl:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+            EllesmereUI.SetScaledFont(row._lbl, fontPath, CTX_FONT_SZ, outline); row._lbl:SetPoint("RIGHT", row, "RIGHT", -8, 0)
             row._lbl:SetText(item.text); row._lbl:SetTextColor(1, 0.82, 0, 1); row:EnableMouse(false)
             row:SetScript("OnEnter", nil); row:SetScript("OnLeave", nil); row:SetScript("OnClick", nil)
             row:Show(); y = y - CTX_HDR_H
         else
             local rowH = item.compact and (CTX_ITEM_H - 2) or CTX_ITEM_H
             row:SetSize(menuW, rowH); row:ClearAllPoints(); row:SetPoint("TOPLEFT", menu, "TOPLEFT", 0, y)
-            row._lbl:SetFont(fontPath, CTX_FONT_SZ, outline)
+            EllesmereUI.SetScaledFont(row._lbl, fontPath, CTX_FONT_SZ, outline)
             row._lbl:SetText(item.text or ""); row:EnableMouse(true)
             -- Timer text (accent-colored, right-aligned)
             if item.timerText and row._timer then
-                row._timer:SetFont(fontPath, CTX_FONT_SZ, outline)
+                EllesmereUI.SetScaledFont(row._timer, fontPath, CTX_FONT_SZ, outline)
                 local ar, ag, ab
                 if fv then local c = ns.DM_FV.tan; ar, ag, ab = c.r, c.g, c.b else ar, ag, ab = GetAccentRGB() end
                 row._timer:SetTextColor(ar, ag, ab, 0.9)
@@ -223,7 +223,7 @@ local function LayoutMenu(menu, items, onDismiss, isChild)
                     box:SetSize(50, 18)
                     box:SetPoint("RIGHT", row, "RIGHT", -8, 0)
                     box:SetFrameLevel(row:GetFrameLevel() + 3)
-                    box:SetFont(fontPath, 10, outline)
+                    EllesmereUI.SetScaledFont(box, fontPath, 10, outline)
                     box:SetTextColor(1, 1, 1, 0.9)
                     box:SetJustifyH("CENTER")
                     local boxBg = box:CreateTexture(nil, "BACKGROUND")
@@ -2687,7 +2687,7 @@ local function CreateDMWindow(winIdx)
         card._icon:SetDesaturated(true)
 
         card._lbl = card:CreateFontString(nil, "OVERLAY")
-        card._lbl:SetFont(fontPath, CTX_FONT_SZ, outline)
+        EllesmereUI.SetScaledFont(card._lbl, fontPath, CTX_FONT_SZ, outline)
         card._lbl:SetPoint("LEFT", card._icon, "RIGHT", 5, 0)
         card._lbl:SetPoint("RIGHT", card, "RIGHT", -30, 0)
         card._lbl:SetJustifyH("LEFT")
@@ -2752,7 +2752,7 @@ local function CreateDMWindow(winIdx)
             if not ns.DMFvCard(card._bg, isActive and "selected" or "normal") then
                 card._bg:SetColorTexture(CARD_BG_R, CARD_BG_G, CARD_BG_B, CARD_BG_A)
             end
-            card._lbl:SetFont(fontPath, CTX_FONT_SZ, outline)
+            EllesmereUI.SetScaledFont(card._lbl, fontPath, CTX_FONT_SZ, outline)
             card._lbl:SetText(label)
             card._icon:SetTexture(DM_TYPE_ICONS[dmType] or MEDIA .. "dm_home_damage.png")
             card._arrow:Show()
@@ -2832,13 +2832,13 @@ local function CreateDMWindow(winIdx)
             if not ns.DMFvCard(homeAddBtn._bg, "normal", 0.5) then
                 homeAddBtn._bg:SetColorTexture(CARD_BG_R, CARD_BG_G, CARD_BG_B, CARD_BG_A * 0.5)
             end
-            homeAddBtn._plus:SetFont(fontPath, 13, outline)
+            EllesmereUI.SetScaledFont(homeAddBtn._plus, fontPath, 13, outline)
             homeAddBtn._plus:SetText("+")
             homeAddBtn._plus:SetTextColor(1, 1, 1, 0.3)
-            homeAddBtn._lbl:SetFont(fontPath, CTX_FONT_SZ, outline)
+            EllesmereUI.SetScaledFont(homeAddBtn._lbl, fontPath, CTX_FONT_SZ, outline)
             homeAddBtn._lbl:SetText(EllesmereUI.L("ADD NEW"))
             homeAddBtn._lbl:SetTextColor(1, 1, 1, 0.3)
-            homeAddBtn._hint:SetFont(fontPath, 9, outline)
+            EllesmereUI.SetScaledFont(homeAddBtn._hint, fontPath, 9, outline)
             homeAddBtn._hint:SetText(EllesmereUI.L("(middle click to remove)"))
             homeAddBtn._hint:SetTextColor(1, 1, 1, 0.3)
             -- Center the group: offset label so plus+label+hint are visually centered

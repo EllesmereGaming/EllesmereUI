@@ -208,7 +208,7 @@ local function MakeLabel(parent, size, _, r, g, b, a, family)
         EllesmereUI.SetFontFamily(fs, ResolveFont(), size, flags, flags == "")
     else
         EllesmereUI.PrimeFontShadow(fs, flags == "")
-        fs:SetFont(ResolveFont(), size, flags)
+        EllesmereUI.SetScaledFont(fs, ResolveFont(), size, flags)
     end
     if r then fs:SetTextColor(r, g or 1, b or 1, a or 1) end
     return fs
@@ -412,9 +412,9 @@ local function ApplyRowFontSize(r)
     local font = ResolveFont()
     local flags = ResolveOutline()
     EllesmereUI.SetFontFamily(r._nameFS, font, sz, flags, flags == "")
-    r._ratingFS:SetFont(font, sz - 1, flags)
-    r._dungeonFS:SetFont(font, sz, flags)
-    r._levelFS:SetFont(font, sz, flags)
+    EllesmereUI.SetScaledFont(r._ratingFS, font, sz - 1, flags)
+    EllesmereUI.SetScaledFont(r._dungeonFS, font, sz, flags)
+    EllesmereUI.SetScaledFont(r._levelFS, font, sz, flags)
 end
 
 local function PopulateRow(r, e, ccMap)

@@ -720,12 +720,12 @@ local function FRSetFontSafe(fs, path, size, flags)
     flags = flags or ""
     local curPath, curSize, curFlags = fs:GetFont()
     if curPath == safe and curSize == size and (curFlags or "") == flags then return end
-    fs:SetFont(safe, size, flags)
-    if not fs:GetFont() then fs:SetFont("Fonts/FRIZQT__.TTF", size, flags) end
-    if not fs:GetFont() then fs:SetFont("Fonts\\FRIZQT__.TTF", size, flags) end
+    EllesmereUI.SetScaledFont(fs, safe, size, flags)
+    if not fs:GetFont() then EllesmereUI.SetScaledFont(fs, "Fonts/FRIZQT__.TTF", size, flags) end
+    if not fs:GetFont() then EllesmereUI.SetScaledFont(fs, "Fonts\\FRIZQT__.TTF", size, flags) end
     if not fs:GetFont() then
         local gf = GameFontNormal and GameFontNormal:GetFont()
-        if gf then fs:SetFont(gf, size, flags) end
+        if gf then EllesmereUI.SetScaledFont(fs, gf, size, flags) end
     end
 end
 local function FRApplyFontShadow(fs)

@@ -4,7 +4,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  native ScrollBox and buttons: no custom DataProvider, no friend groups.
 -------------------------------------------------------------------------------
 local ADDON_NAME = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.FriendsKit and EllesmereUI.NewFrameData and EllesmereUI.SetFontFamily) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (friends' names and notes take the parent's font families)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.FriendsKit and EllesmereUI.NewFrameData and EllesmereUI.SetFontFamily and EllesmereUI.SetScaledFont) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (friends' names and notes take the parent's font families)
 local ns = select(2, ...)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
@@ -155,7 +155,7 @@ local function SkinRaidTabButton(btn)
     end
     local text = btn:GetFontString()
     if text then
-        text:SetFont(fontPath, 9, "")
+        EllesmereUI.SetScaledFont(text, fontPath, 9, "")
         text:SetTextColor(1, 1, 1, 0.5)
         text:ClearAllPoints()
         text:SetPoint("CENTER", btn, "CENTER", 0, 0)
@@ -203,7 +203,7 @@ local function SkinCheckbox(checkbox)
     end
     local text = checkbox.Text or checkbox.text or (checkbox.GetName and _G[checkbox:GetName().."Text"])
     if text and text.SetFont then
-        text:SetFont(fontPath, 10, "")
+        EllesmereUI.SetScaledFont(text, fontPath, 10, "")
         text:SetTextColor(1, 1, 1, 0.8)
     end
 end
@@ -238,14 +238,14 @@ local function SkinRaidGroup(group)
             local region = regions2[i]
             if region and region:IsObjectType("FontString") then
                 EllesmereUI.PrimeFontShadow(region, true)
-                region:SetFont(fontPath, 10, "")
+                EllesmereUI.SetScaledFont(region, fontPath, 10, "")
                 region:SetTextColor(ar, ag, ab, 1)
             end
         end
         local fontString = labelFrame.GetFontString and labelFrame:GetFontString()
         if fontString and fontString.SetFont then
             EllesmereUI.PrimeFontShadow(fontString, true)
-            fontString:SetFont(fontPath, 10, "")
+            EllesmereUI.SetScaledFont(fontString, fontPath, 10, "")
             fontString:SetTextColor(ar, ag, ab, 1)
         end
     end
@@ -276,7 +276,7 @@ local function SkinRaidSlot(slot)
     for i = 1, #regions2 do
         local region = regions2[i]
         if region and region:IsObjectType("FontString") then
-            region:SetFont(fontPath, 9, "")
+            EllesmereUI.SetScaledFont(region, fontPath, 9, "")
         end
     end
     slot:HookScript("OnEnter", function()
@@ -319,7 +319,7 @@ local function SkinRaidGroupButton(btn)
             if region == nameFS then
                 EllesmereUI.SetFontFamily(region, fontPath, 9, "", true)
             else
-                region:SetFont(fontPath, 9, "")
+                EllesmereUI.SetScaledFont(region, fontPath, 9, "")
             end
         end
     end
@@ -774,7 +774,7 @@ local function SkinFriendButton(button)
             return
         end
         EllesmereUI.PrimeFontShadow(fs, true)
-        fs:SetFont(fontPath, size, "")
+        EllesmereUI.SetScaledFont(fs, fontPath, size, "")
     end
 
     local tileBg = button:CreateTexture(nil, "BACKGROUND", nil, 2)
@@ -1126,7 +1126,7 @@ local function SkinBottomButton(btn)
 
     local text = btn:GetFontString()
     if text then
-        text:SetFont(fontPath, 9, "")
+        EllesmereUI.SetScaledFont(text, fontPath, 9, "")
         text:SetTextColor(1, 1, 1, 0.5)
         text:ClearAllPoints()
         text:SetPoint("CENTER", btn, "CENTER", 0, 0)
@@ -1599,7 +1599,7 @@ local function SkinFriendsFrame()
             if blizLabel then blizLabel:SetTextColor(0, 0, 0, 0) end
             tab:SetPushedTextOffset(0, 0)
             local label = tab:CreateFontString(nil, "OVERLAY")
-            label:SetFont(fontPath, 9, "")
+            EllesmereUI.SetScaledFont(label, fontPath, 9, "")
             label:SetPoint("CENTER", tab, "CENTER", 0, 0)
             label:SetJustifyH("CENTER")
             label:SetText(labelText)
@@ -1811,7 +1811,7 @@ local function SkinFriendsFrame()
             PP.CreateBorder(copyPopup, 1, 1, 1, 0.15, 1, "OVERLAY", 7)
 
             local hint = copyPopup:CreateFontString(nil, "OVERLAY")
-            hint:SetFont(fontPath, 8, "")
+            EllesmereUI.SetScaledFont(hint, fontPath, 8, "")
             hint:SetTextColor(1, 1, 1, 0.5)
             hint:SetPoint("TOP", copyPopup, "TOP", 0, -6)
             hint:SetText(EllesmereUI.L("Ctrl+C to copy, Escape to close"))
@@ -1968,7 +1968,7 @@ local function SkinFriendsFrame()
             ct:SetHeight(20)
 
             local label = ct:CreateFontString(nil, "OVERLAY")
-            label:SetFont(fontPath, 11, "")
+            EllesmereUI.SetScaledFont(label, fontPath, 11, "")
             label:SetPoint("LEFT", ct, "LEFT", 0, 0)
             label:SetJustifyH("LEFT")
             label:SetText(info.name:match("^(%S+)") or info.name)
@@ -2050,7 +2050,7 @@ local function SkinFriendsFrame()
             ct:SetHeight(20)
 
             local label = ct:CreateFontString(nil, "OVERLAY")
-            label:SetFont(fontPath, 11, "")
+            EllesmereUI.SetScaledFont(label, fontPath, 11, "")
             label:SetPoint("LEFT", ct, "LEFT", 0, 0)
             label:SetJustifyH("LEFT")
             label:SetText(IGNORE or "Ignored")
@@ -2238,7 +2238,7 @@ local function SkinFriendsFrame()
         search:SetAutoFocus(false)
         search:SetMaxLetters(20)
         search:SetJustifyH("LEFT")
-        search:SetFont(fontPath, 10, "")
+        EllesmereUI.SetScaledFont(search, fontPath, 10, "")
         search:SetTextColor(1, 1, 1, 0.9)
 
         local sBg = search:CreateTexture(nil, "BACKGROUND")
@@ -2248,7 +2248,7 @@ local function SkinFriendsFrame()
         GetFFD(frame).searchBg = sBg
 
         local sPh = search:CreateFontString(nil, "OVERLAY")
-        sPh:SetFont(fontPath, 10, "")
+        EllesmereUI.SetScaledFont(sPh, fontPath, 10, "")
         sPh:SetTextColor(0.5, 0.5, 0.5, 0.6)
         sPh:SetPoint("LEFT", search, "LEFT", 6, 0)
         sPh:SetText("Invite Friend...")
@@ -2258,7 +2258,7 @@ local function SkinFriendsFrame()
         clearBtn:SetPoint("RIGHT", search, "RIGHT", -4, 0)
         clearBtn:SetFrameLevel(search:GetFrameLevel() + 1)
         local clearX = clearBtn:CreateFontString(nil, "OVERLAY")
-        clearX:SetFont(fontPath, 11, "")
+        EllesmereUI.SetScaledFont(clearX, fontPath, 11, "")
         clearX:SetText("x")
         clearX:SetTextColor(1, 1, 1, 0.3)
         clearX:SetPoint("CENTER", 0, 0)
@@ -2316,7 +2316,7 @@ local function SkinFriendsFrame()
             row._name = nameFS
 
             local infoFS = row:CreateFontString(nil, "OVERLAY")
-            infoFS:SetFont(fontPath, 9, "")
+            EllesmereUI.SetScaledFont(infoFS, fontPath, 9, "")
             infoFS:SetTextColor(0.5, 0.5, 0.5, 0.8)
             infoFS:SetPoint("RIGHT", row, "RIGHT", -8, 0)
             infoFS:SetJustifyH("RIGHT")
@@ -2662,7 +2662,7 @@ local function SkinFriendsFrame()
                     StripTextures(col)
                     local text = col:GetFontString()
                     if text then
-                        text:SetFont(fontPath, 10, "")
+                        EllesmereUI.SetScaledFont(text, fontPath, 10, "")
                         text:SetTextColor(1, 1, 1, 0.5)
                     end
                     col:SetClipsChildren(true)
@@ -2722,7 +2722,7 @@ local function SkinFriendsFrame()
 
             local totalCount = _G.WhoFrameTotals
             if totalCount and totalCount.SetFont then
-                totalCount:SetFont(fontPath, 10, "")
+                EllesmereUI.SetScaledFont(totalCount, fontPath, 10, "")
                 totalCount:SetTextColor(1, 1, 1, 0.5)
             end
 
@@ -2779,7 +2779,7 @@ local function SkinFriendsFrame()
                         for _, key in ipairs({"Name", "Level", "Class", "Variable"}) do
                             local txt = _G["WhoFrameButton" .. i .. key]
                             if txt and txt.SetFont then
-                                txt:SetFont(fontPath, 11, "")
+                                EllesmereUI.SetScaledFont(txt, fontPath, 11, "")
                             end
                         end
                     end
@@ -2898,7 +2898,7 @@ local function SkinFriendsFrame()
                 StripTextures(btn)
                 local text = btn:GetFontString()
                 if text then
-                    text:SetFont(btnFont, 9, "")
+                    EllesmereUI.SetScaledFont(text, btnFont, 9, "")
                     if btn == msgBtn and btnAccent then
                         text:SetTextColor(EG.r, EG.g, EG.b, 0.7)
                     else
@@ -3015,7 +3015,7 @@ local function SkinFriendsFrame()
         StripTextures(closeBtn)
         GetFFD(frame).closeBtn = closeBtn
         GetFFD(closeBtn).x = closeBtn:CreateFontString(nil, "OVERLAY")
-        GetFFD(closeBtn).x:SetFont(fontPath, 14, "")
+        EllesmereUI.SetScaledFont(GetFFD(closeBtn).x, fontPath, 14, "")
         GetFFD(closeBtn).x:SetText("x")
         GetFFD(closeBtn).x:SetTextColor(1, 1, 1, 1)
         GetFFD(closeBtn).x:SetAlpha(0.5)

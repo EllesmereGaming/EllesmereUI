@@ -1401,7 +1401,7 @@ local function SetFS(fs, size, flags)
     if outline == nil then
         outline = (EUI.GetFontOutlineFlag("mythicTimer")) or ""
     end
-    fs:SetFont(path, size or FONT_SZ, outline)
+    EllesmereUI.SetScaledFont(fs, path, size or FONT_SZ, outline)
 end
 
 -- SetFS for a table row's primary texts: the Player column names group members,

@@ -211,7 +211,7 @@ local function GetVaultTooltip()
 
     -- Title row (font set at show-time)
     local title = f:CreateFontString(nil, "OVERLAY")
-    title:SetFont("Fonts\\FRIZQT__.TTF", 11, "")  -- placeholder, updated on show
+    EllesmereUI.SetScaledFont(title, "Fonts\\FRIZQT__.TTF", 11, "")  -- placeholder, updated on show
     title:SetTextColor(0.80, 0.80, 0.80, 1)
     title:SetPoint("TOP", f, "TOP", 0, -VAULT_PAD)
     title:SetText(EllesmereUI.L("Great Vault"))
@@ -222,7 +222,7 @@ local function GetVaultTooltip()
         _vaultTTRows[row] = {}
         for col = 0, 3 do
             local fs = f:CreateFontString(nil, "OVERLAY")
-            fs:SetFont("Fonts\\FRIZQT__.TTF", 11, "")  -- placeholder, updated on show
+            EllesmereUI.SetScaledFont(fs, "Fonts\\FRIZQT__.TTF", 11, "")  -- placeholder, updated on show
             fs:SetJustifyH("LEFT")
             _vaultTTRows[row][col] = fs
         end
@@ -252,11 +252,11 @@ local function ShowVaultTooltip(anchor)
 
     local fontPath = (EllesmereUI.GetFontPath("minimap")) or "Fonts\\FRIZQT__.TTF"
     local fontFlags = (EllesmereUI.GetFontOutlineFlag("minimap")) or ""
-    tt._title:SetFont(fontPath, 11, fontFlags)
+    EllesmereUI.SetScaledFont(tt._title, fontPath, 11, fontFlags)
     for r = 1, 3 do
-        _vaultTTRows[r][0]:SetFont(fontPath, 11, fontFlags)
+        EllesmereUI.SetScaledFont(_vaultTTRows[r][0], fontPath, 11, fontFlags)
         for c = 1, 3 do
-            _vaultTTRows[r][c]:SetFont(fontPath, 10, fontFlags)
+            EllesmereUI.SetScaledFont(_vaultTTRows[r][c], fontPath, 10, fontFlags)
         end
     end
 

@@ -494,7 +494,7 @@ function ECHAT.SB_MakeCount(btn, sidebar, key)
     local inside = e and e.count == "inside"
     local fs = btn:CreateFontString(nil, "OVERLAY")
     EUI.PrimeFontShadow(fs, true)
-    fs:SetFont(ECHAT.GetFont(), 10, "")
+    EllesmereUI.SetScaledFont(fs, ECHAT.GetFont(), 10, "")
     -- A kit count color (WoW Forever's tan), else white.
     local cc = ECHAT.SB_KIT and ECHAT.SB_KIT.countColor
     if cc then fs:SetTextColor(cc[1], cc[2], cc[3], 1) else fs:SetTextColor(1, 1, 1, 1) end
@@ -552,7 +552,7 @@ function ECHAT.SB_ApplyScale(d, s, force)
         local fs = d[COUNT_REF[i]]
         if fs then
             EUI.PrimeFontShadow(fs, true)
-            fs:SetFont(font, fsz, "")
+            EllesmereUI.SetScaledFont(fs, font, fsz, "")
             fs._freeMoveH = fsz
             local owner = d[COUNT_OWNER[COUNT_REF[i]]]
             if owner then

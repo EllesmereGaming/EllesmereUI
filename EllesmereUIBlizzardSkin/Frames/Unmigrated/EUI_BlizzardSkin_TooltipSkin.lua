@@ -406,13 +406,15 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         local scale = EllesmereUIDB and EllesmereUIDB.tooltipFontScale or 1.0
         local titleSize = math.floor(13 * scale + 0.5)
         local bodySize  = math.floor(11 * scale + 0.5)
+        local objTitle  = EllesmereUI.ScaleUIFontSize(titleSize)
+        local objBody   = EllesmereUI.ScaleUIFontSize(bodySize)
         local s = _ttObjSynced
-        if s.fp ~= fp or s.ol ~= ol or s.title ~= titleSize or s.body ~= bodySize then
-            s.fp, s.ol, s.title, s.body = fp, ol, titleSize, bodySize
+        if s.fp ~= fp or s.ol ~= ol or s.title ~= objTitle or s.body ~= objBody then
+            s.fp, s.ol, s.title, s.body = fp, ol, objTitle, objBody
             local setFace = EllesmereUI.SetFontObjectFace
-            setFace(_G.GameTooltipHeaderText, fp, titleSize, ol)
-            setFace(_G.GameTooltipText, fp, bodySize, ol)
-            setFace(_G.GameTooltipTextSmall, fp, bodySize, ol)
+            setFace(_G.GameTooltipHeaderText, fp, objTitle, ol)
+            setFace(_G.GameTooltipText, fp, objBody, ol)
+            setFace(_G.GameTooltipTextSmall, fp, objBody, ol)
         end
         return fp, ol, titleSize, bodySize
     end
@@ -2382,7 +2384,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             local fontPath = (EllesmereUI.GetFontPath("extras"))
                 or "Fonts\\FRIZQT__.TTF"
             EllesmereUI.PrimeFontShadow(timerText, true)
-            timerText:SetFont(fontPath, db.queueTimerTextSize or QT.TEXT_SIZE, "")
+            EllesmereUI.SetScaledFont(timerText, fontPath, db.queueTimerTextSize or QT.TEXT_SIZE, "")
             timerText:SetTextColor((c and c.r) or QT.TEXT_R, (c and c.g) or QT.TEXT_G,
                 (c and c.b) or QT.TEXT_B, 1)
             timerText:ClearAllPoints()

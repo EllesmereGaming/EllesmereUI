@@ -230,7 +230,7 @@ function ECHAT.ApplySidebarIconScale()
         CFD(cf1).friendsBtn._freeMoveH = BASE_FRIEND * scale
     end
     if CFD(cf1).friendsCount then
-        CFD(cf1).friendsCount:SetFont(GetFont(), max(7, BASE_FONT * scale), "")
+        EllesmereUI.SetScaledFont(CFD(cf1).friendsCount, GetFont(), max(7, BASE_FONT * scale), "")
         CFD(cf1).friendsCount._freeMoveH = max(7, BASE_FONT * scale)
     end
 
@@ -239,7 +239,7 @@ function ECHAT.ApplySidebarIconScale()
         CFD(cf1).guildBtn._freeMoveH = BASE_FRIEND * scale
     end
     if CFD(cf1).guildCount then
-        CFD(cf1).guildCount:SetFont(GetFont(), max(7, BASE_FONT * scale), "")
+        EllesmereUI.SetScaledFont(CFD(cf1).guildCount, GetFont(), max(7, BASE_FONT * scale), "")
         CFD(cf1).guildCount._freeMoveH = max(7, BASE_FONT * scale)
     end
 
@@ -248,12 +248,12 @@ function ECHAT.ApplySidebarIconScale()
         CFD(cf1).communitiesBtn._freeMoveH = BASE_FRIEND * scale
     end
     if CFD(cf1).communitiesCount then
-        CFD(cf1).communitiesCount:SetFont(GetFont(), max(7, BASE_FONT * scale), "")
+        EllesmereUI.SetScaledFont(CFD(cf1).communitiesCount, GetFont(), max(7, BASE_FONT * scale), "")
         CFD(cf1).communitiesCount._freeMoveH = max(7, BASE_FONT * scale)
     end
 
     if CFD(cf1).durabilityPct then
-        CFD(cf1).durabilityPct:SetFont(GetFont(), max(7, BASE_FONT * scale), "")
+        EllesmereUI.SetScaledFont(CFD(cf1).durabilityPct, GetFont(), max(7, BASE_FONT * scale), "")
         CFD(cf1).durabilityPct._freeMoveH = max(7, BASE_FONT * scale)
     end
 end

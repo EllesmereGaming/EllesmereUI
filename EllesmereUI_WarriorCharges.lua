@@ -155,7 +155,7 @@ local function StyleDuration(st, opts)
         local _
         f, _, fl = lc:GetFont()
     end
-    fs:SetFont(f or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf",
+    EllesmereUI.SetScaledFont(fs, f or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf",
         d.size or 11, fl or "OUTLINE")
     fs:SetTextColor(d.r or 1, d.g or 1, d.b or 1, d.a or 1)
     local anchor = d.anchor or "RIGHT"
@@ -289,7 +289,7 @@ local function BuildHostPhase(H, powerKey, opts)
                     if f then
                         fs:SetFont(f, sz, fl)
                     else
-                        fs:SetFont("Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf", 12, "OUTLINE")
+                        EllesmereUI.SetScaledFont(fs, "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf", 12, "OUTLINE")
                     end
                     fs:SetTextColor(opts.text.r or 1, opts.text.g or 1, opts.text.b or 1, 0.9)
                     local anchor = opts.text.anchor or "CENTER"

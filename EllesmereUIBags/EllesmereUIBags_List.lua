@@ -68,7 +68,7 @@ local function SetListFont(fs, size)
     if fs._lfPath == _lfPath and fs._lfSize == size and fs._lfFlag == _lfFlag then return end
     fs._lfPath, fs._lfSize, fs._lfFlag = _lfPath, size, _lfFlag
     EUI.PrimeFontShadow(fs, true)
-    fs:SetFont(_lfPath, size, _lfFlag)
+    EllesmereUI.SetScaledFont(fs, _lfPath, size, _lfFlag)
 end
 
 -- Repaints both list views; the bank only while it shows its List View.

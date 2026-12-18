@@ -1232,8 +1232,10 @@ function WSkin.Font(fs, r, g, b, size)
     if cur and issecretvalue(cur) then return end
     -- 12.0.7: shadows only render from a FontObject, never from instance
     -- SetShadowOffset. Prime BEFORE SetFont (SetFont then restores the face).
+    local isReadback = (size == nil)
+    local sz = EUI.ScaleUIFontSize(size or cur or 12, fs, isReadback)
     EUI.PrimeFontShadow(fs, Theme.fontShadow)
-    fs:SetFont(Theme.fontPath, size or cur or 12, Theme.fontFlag or "")
+    fs:SetFont(Theme.fontPath, sz, Theme.fontFlag or "")
     if r then fs:SetTextColor(r, g, b or r) end
 end
 
@@ -1245,7 +1247,7 @@ function WSkin.FontFamily(fs, r, g, b, size)
     if not fs or not fs.GetFont or (fs.IsForbidden and fs:IsForbidden()) then return end
     local _, cur = fs:GetFont()
     if cur and issecretvalue(cur) then return end
-    EUI.SetFontFamily(fs, Theme.fontPath, size or cur or 12, Theme.fontFlag or "", Theme.fontShadow)
+    EUI.SetFontFamily(fs, Theme.fontPath, size or cur or 12, Theme.fontFlag or "", Theme.fontShadow, size == nil)
     if r then fs:SetTextColor(r, g, b or r) end
 end
 
@@ -1684,7 +1686,7 @@ function WSkin.PageButton(btn, ch, size)
         d.arrow = arrow
     else
         local fs = btn:CreateFontString(nil, "OVERLAY")
-        fs:SetFont(Theme.fontPath, size or 14, Theme.fontFlag or "")
+        EUI.SetScaledFont(fs, Theme.fontPath, size or 14, Theme.fontFlag or "")
         fs:SetPoint("CENTER")
         fs:SetText(ch)
         fs:SetTextColor(1, 1, 1, 0.9)
@@ -2279,7 +2281,7 @@ function WSkin.Tab(tab, opts)
     if tab.SetPushedTextOffset then tab:SetPushedTextOffset(0, 0) end
 
     local label = tab:CreateFontString(nil, "OVERLAY")
-    label:SetFont(Theme.fontPath, 11, Theme.fontFlag or "")
+    EUI.SetScaledFont(label, Theme.fontPath, 11, Theme.fontFlag or "")
     label:SetPoint("CENTER", tab, "CENTER", 0, 0)
     label:SetText(labelText)
     d.label = label

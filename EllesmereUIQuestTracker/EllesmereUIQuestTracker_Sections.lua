@@ -662,7 +662,7 @@ local function Mark(l, questID, complete)
         l.popIcon = l:CreateTexture(nil, "ARTWORK")
     end
     local style = EQT.Cfg("customQuestIcons")
-    local font = EQT.Cfg("titleFontSize") or 12
+    local font = EllesmereUI.ScaleUIFontSize(EQT.Cfg("titleFontSize") or 12)
     local size = font + 6
     local rise = style ~= "none" and (size - font) / 2 or 0
     -- Type art only where quest rows draw it (Map Style has pins of its own).

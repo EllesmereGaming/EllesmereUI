@@ -49,7 +49,7 @@ do
         ov.bg:SetAllPoints()
         ov.bg:SetColorTexture(0, 0, 0, 0.4)
         ov.plus = ov:CreateFontString(nil, "OVERLAY")
-        ov.plus:SetFont(GetFont(), 18, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
+        EllesmereUI.SetScaledFont(ov.plus, GetFont(), 18, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
         ov.plus:SetPoint("CENTER", 0, 0)
         ov.plus:SetText("+")
         ov.plus:SetTextColor(1, 1, 1, 0.5)

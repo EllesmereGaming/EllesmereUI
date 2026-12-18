@@ -54,7 +54,7 @@ local GetFFD = I.GetFFD
         if not fs or not fs.GetFont then return end
         local path, size, flags = fs:GetFont()
         if type(size) ~= "number" or size <= 0 then
-            fs:SetFont(path or STANDARD_TEXT_FONT, 11, flags or "")
+            EllesmereUI.SetScaledFont(fs, path or STANDARD_TEXT_FONT, 11, flags or "")
         end
         local W = WS()
         if W then
@@ -1464,7 +1464,7 @@ local GetFFD = I.GetFFD
                 host:SetAllPoints(bar)
                 d.tbLabelHost = host
                 label = host:CreateFontString(nil, "OVERLAY")
-                label:SetFont(STANDARD_TEXT_FONT, TB.TEXT_SIZE, "")
+                EllesmereUI.SetScaledFont(label, STANDARD_TEXT_FONT, TB.TEXT_SIZE, "")
                 d.tbLabel = label
             end
             d.tbLabelHost:SetFrameLevel(bar:GetFrameLevel() + 10)

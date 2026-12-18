@@ -514,7 +514,7 @@ function EllesmereUI.CreatePortalFlyout(opts)
             labelFrame:SetFrameLevel(cd:GetFrameLevel() + 2)
             local label = labelFrame:CreateFontString(nil, "OVERLAY", nil)
             if EllesmereUI.PrimeFontShadow then EllesmereUI.PrimeFontShadow(label, true) end
-            label:SetFont(opts.labelFont, 8, opts.labelFlags)
+            EllesmereUI.SetScaledFont(label, opts.labelFont, 8, opts.labelFlags)
             label:SetPoint("BOTTOM", btn, "BOTTOM", 0, 2)
             label:SetTextColor(1, 1, 1, 0.9)
             label:SetText((EllesmereUI.L(short)) or short)

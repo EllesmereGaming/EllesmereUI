@@ -182,7 +182,7 @@ local function Layout()
     if lbl and lbl.GetFont then
         local lpath, lsize, lflags = lbl:GetFont()
         if not card.lblSize then card.lblSize = lsize end
-        if lpath then lbl:SetFont(lpath, TITLE_SIZE, lflags) end
+        if lpath then EllesmereUI.SetScaledFont(lbl, lpath, TITLE_SIZE, lflags) end
         local r, g, b = lbl:GetTextColor()
         if r then card.title:SetTextColor(r, g, b, 1) end
     end
