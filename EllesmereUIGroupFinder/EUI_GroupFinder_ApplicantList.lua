@@ -28,6 +28,9 @@ local KEY_COL = { key = "best", title = EllesmereUI.L("Key"), w = 36 }
 local COLS_BASE = { SPEC_COL, ROLE_COL, ILVL_COL }
 local COLS_KEYS = { SPEC_COL, ROLE_COL, ILVL_COL, RATING_COL, KEY_COL }
 local COLS_PVP = { SPEC_COL, ROLE_COL, ILVL_COL, RATING_COL }
+-- the Hide Applicant Info setting that drops each column (and its tooltip line)
+local HIDE_KEY = { [SPEC_COL] = "streamerSpec", [ILVL_COL] = "streamerIlvl", [RATING_COL] = "streamerRating",
+    [KEY_COL] = "streamerKey" }
 
 local Secret = EllesmereUI.IsSecret
 local function Readable(t) return type(t) == "table" and not Secret(t) and not (canaccesstable and not canaccesstable(t)) end
@@ -280,11 +283,14 @@ local function PrivateTooltip(line, id)
         if specName then GameTooltip:AddLine(specName, 1, 1, 1) end
     end
     local gear = entryActivity and entryActivity.isPvpActivity and pvpIlvl or ilvl
-    if type(gear) == "number" then
+    if not ns.OwnListGet("streamerIlvl") and type(gear) == "number" then
         GameTooltip:AddDoubleLine(ITEM_LEVEL_ABBR or "iLvl", math.floor(gear), 1, 0.82, 0, 1, 1, 1)
     end
     if not ns.OwnListGet("streamerRating") and baseCols == COLS_KEYS and type(score) == "number" then
         GameTooltip:AddDoubleLine(RATING or "Rating", score, 1, 0.82, 0, 1, 1, 1)
+    end
+    if not ns.OwnListGet("streamerKey") and baseCols == COLS_KEYS then
+        GameTooltip:AddDoubleLine(KEY_COL.title, KeyText(C_LFGList.GetApplicantBestDungeonScore(id, k)), 1, 0.82, 0, 1, 1, 1)
     end
     local info = C_LFGList.GetApplicantInfo(id)
     local comment = Readable(info) and info.comment
@@ -309,7 +315,7 @@ end
 
 -- the hovered applicant's name and realm, nil when hidden or unreadable
 local function RioWho(line)
-    if ns.OwnListGet("streamerNames") or ns.OwnListGet("streamerRating") then return end
+    if ns.OwnListGet("streamerNames") or ns.OwnListGet("streamerRating") or ns.OwnListGet("streamerKey") then return end
     local id = line:GetParent().applicantID
     if not id or Secret(id) then return end
     local full, class = C_LFGList.GetApplicantMemberInfo(id, line.memberIdx)
@@ -364,14 +370,22 @@ end
 
 local PvTip  -- the settings preview's tooltip (below)
 
+-- a hide setting blizzard's tooltip would give away: a column's, the note or names
+local function TipHidesAny()
+    if ns.OwnListGet("streamerNote") or ns.OwnListGet("streamerNames") then return true end
+    for _, key in pairs(HIDE_KEY) do
+        if ns.OwnListGet(key) then return true end
+    end
+    return false
+end
+
 -- blizzard's own applicant tooltip unless something's hidden
 local function LineEnter(line)
     if line:GetParent().preview then return PvTip(line) end
     local id = line:GetParent().applicantID
     -- values can go secret between repaints, the next one hands over to blizzard's list
     if not (id and LFGListApplicantMember_OnEnter) or AnySecret() then return end
-    if ns.OwnListGet("streamerNote") or ns.OwnListGet("streamerNames")
-        or ns.OwnListGet("streamerRating") or ns.OwnListGet("streamerSpec") then
+    if TipHidesAny() then
         PrivateTooltip(line, id)
     else
         pcall(LFGListApplicantMember_OnEnter, line)
@@ -1030,12 +1044,16 @@ end
 -- the listing's columns minus what streamer mode hides
 local visibleCols = {}
 VisibleCols = function(base, out)
-    local noSpec, noRating = ns.OwnListGet("streamerSpec"), ns.OwnListGet("streamerRating")
-    if not (noSpec or noRating) then return base end
+    local any = false
+    for _, key in pairs(HIDE_KEY) do
+        if ns.OwnListGet(key) then any = true end
+    end
+    if not any then return base end
     out = out or visibleCols
     wipe(out)
     for _, col in ipairs(base) do
-        if not ((noSpec and col == SPEC_COL) or (noRating and col == RATING_COL)) then
+        local key = HIDE_KEY[col]
+        if not (key and ns.OwnListGet(key)) then
             out[#out + 1] = col
         end
     end
@@ -1395,9 +1413,14 @@ PvTip = function(line)
     GameTooltip:SetText(ns.OwnListGet("streamerNames") and localClass or name, cc.r, cc.g, cc.b)
     local specName = not ns.OwnListGet("streamerSpec") and select(2, GetSpecializationInfoByID(specID))
     GameTooltip:AddLine(specName and (specName .. " " .. localClass) or localClass, 1, 1, 1)
-    GameTooltip:AddDoubleLine(ITEM_LEVEL_ABBR or "iLvl", math.floor(ilvl), 1, 0.82, 0, 1, 1, 1)
+    if not ns.OwnListGet("streamerIlvl") then
+        GameTooltip:AddDoubleLine(ITEM_LEVEL_ABBR or "iLvl", math.floor(ilvl), 1, 0.82, 0, 1, 1, 1)
+    end
     if score and not ns.OwnListGet("streamerRating") then
         GameTooltip:AddDoubleLine(RATING or "Rating", score, 1, 0.82, 0, 1, 1, 1)
+    end
+    if score and not ns.OwnListGet("streamerKey") then
+        GameTooltip:AddDoubleLine(KEY_COL.title, KeyText(PREVIEW.best(id, line.memberIdx)), 1, 0.82, 0, 1, 1, 1)
     end
     local comment = PREVIEW.info(id).comment
     if comment ~= "" and line.memberIdx == 1 and not ns.OwnListGet("streamerNote") then

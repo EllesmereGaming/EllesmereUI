@@ -593,8 +593,10 @@ initFrame:SetScript("OnEvent", function(self)
             { key = "streamerTitle",   label = "Title" },
             { key = "streamerDungeon", label = "Dungeon" },
             { key = "streamerNames",   label = "Class Names",    tooltip = "Shows class instead of name." },
-            { key = "streamerRating",  label = "Rating" },
             { key = "streamerSpec",    label = "Specialization" },
+            { key = "streamerIlvl",    label = "Item Level" },
+            { key = "streamerRating",  label = "Rating" },
+            { key = "streamerKey",     label = "Key" },
             { key = "streamerNote",    label = "Note" },
         }
         _, h = W:SectionHeader(parent, "APPLICANT LIST", y); y = y - h
