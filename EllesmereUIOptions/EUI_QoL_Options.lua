@@ -378,8 +378,9 @@ local function BuildSelfCombatTextSection(parent, y)
     local sctRow4
     sctRow4, h = W:DualRow(parent, y,
         sctToggle("Show Power Gains", "power"),
-        EllesmereUI.BlankRowCfg());  y = y - h
+        sctToggle("Show Spell Alerts", "alert"));  y = y - h
     sctSwatch(sctRow4._leftRegion, "power", "powerColor", "Show Power Gains")
+    sctSwatch(sctRow4._rightRegion, "alert", "alertColor", "Show Spell Alerts")
 
     return y
 end
