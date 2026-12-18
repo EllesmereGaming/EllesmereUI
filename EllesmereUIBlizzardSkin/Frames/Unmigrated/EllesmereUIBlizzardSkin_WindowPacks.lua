@@ -14357,7 +14357,20 @@ local function Skin_AuctionHouse()
     local function SyncTabSel()
         if type(f.GetDisplayMode) ~= "function" then return end
         local ok, dm = pcall(f.GetDisplayMode, f)
-        if not ok or dm == nil then return end
+        if not ok then return end
+        -- Another addon's tab (nil or a non-stock mode): zone lines off, no tab lit.
+        local stock = false
+        if dm ~= nil and type(_G.AuctionHouseFrameDisplayMode) == "table" then
+            for _, m in pairs(_G.AuctionHouseFrameDisplayMode) do
+                if m == dm then stock = true break end
+            end
+        end
+        if ad.zoneHost then ad.zoneHost:SetShown(stock) end
+        if not stock then
+            for _, t in ipairs(ahTabs) do GetFFD(t).selOverride = false end
+            WSkin.UpdateAllTabs()
+            return
+        end
         local any = false
         for _, t in ipairs(ahTabs) do
             if t.displayMode ~= nil then
