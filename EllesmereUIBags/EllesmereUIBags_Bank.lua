@@ -3881,6 +3881,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
         -- Auto-open bags alongside bank if not already visible
         if EUI_Bags and not EUI_Bags:IsVisible() and ns.BagAutoWindowOn("bagAutoOpenWindows", "bank") then
+            ns._bagsInternals.ApplyBagScale()  -- Window Scale, as the bag key's open path
             EUI_Bags:Show()
             if EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
             EUI_Bank._autoOpenedBags = true
