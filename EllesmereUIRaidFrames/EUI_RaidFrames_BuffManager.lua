@@ -1054,8 +1054,10 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
     if not iconPool then return end
     -- A manager page replica built in party style keeps reading the party view.
     s = f._bmPvS or s
-    -- Party preview passes the party proxy as `s`; use the party scale.
-    local iscale = ((s == ns._scaledPartyProxy) and ns._partyBmScale or ns._bmScale) or 1
+    -- Party preview passes the party proxy as `s`; raid tier preview passes its tier proxy.
+    local iscale = ((s == ns._scaledPartyProxy) and ns._partyBmScale
+        or (s == ns._pvTierSettings) and ns._pvTierBmScale
+        or ns._bmScale) or 1
     -- The frames this preview stands for, which each indicator's Show In is
     -- tested against as the live frames test it (ns.BM2_SpecIndicators).
     local pvKind = (f._bmPvS or (s ~= nil and s == ns._scaledPartyProxy)) and "party" or "raid"
