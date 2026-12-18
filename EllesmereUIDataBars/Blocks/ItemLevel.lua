@@ -117,8 +117,9 @@ ns.BlockFactories.ilvl = function(blockCfg, slot, content, barCtx)
         -- Published for the "Band" text swatch (and its options preview).
         K.lastAvgIlvl = equipped or total
 
-        local p = s.precision
-        if p == nil then p = 0 end
+        -- Clamp to 0/1/2: a stored -0 builds "%.-0f", which format() rejects.
+        local p = tonumber(s.precision) or 0
+        p = (p >= 2 and 2) or (p >= 1 and 1) or 0
         local mode = s.value or "equipped"
         local body
         if mode == "total" then

@@ -1172,9 +1172,10 @@ end
 -- Sidebar header: "Tabs" label + collapse arrow
 local sidebarHdr, collapseBtn, UpdateBankCollapseArrow = ns.CreateSidebarHeader(sidebar, EllesmereUI.L("Tabs"), "bankSidebarCollapsed")
 
--- With Anchor to Nearest Corner a window parked on the right keeps its right
--- edge by its anchor. Without it, a window right of the screen's middle is
--- shifted by what its right edge moved (nothing when its own anchor held it).
+-- With Anchor to Corner a window keeps the edges of the corner it holds by
+-- its anchor (a right corner: its right edge). Without it, a window right of
+-- the screen's middle is shifted by what its right edge moved (nothing when
+-- its own anchor held it).
 collapseBtn:SetScript("OnClick", function()
     local oldRight
     if not ns.WindowCornerOn() then
@@ -2908,9 +2909,17 @@ function EUI_Bank:RefreshBank()
                 else btn.IconOverlay:SetAlpha(0) end
             end
             if btn.icon and info and info.itemID then
+                local link = itemLink or info.hyperlink
                 local unusable = EUI._BagsItemUnusable
-                    and EUI._BagsItemUnusable(bagID, slot, info.hyperlink, info.itemID)
-                btn.icon:SetVertexColor(1, unusable and 0.1 or 1, unusable and 0.1 or 1)
+                    and EUI._BagsItemUnusable(bagID, slot, link, info.itemID)
+                if unusable then
+                    btn.icon:SetVertexColor(1, 0.1, 0.1)
+                elseif EUI._IsItemKnown(info.itemID, link) then
+                    local kc = EUI._KNOWN_ITEM_COLOR
+                    btn.icon:SetVertexColor(kc.r, kc.g, kc.b)
+                else
+                    btn.icon:SetVertexColor(1, 1, 1)
+                end
             end
             if btn.IconOverlay2 then
                 if btn.IconOverlay2:IsShown() then
@@ -3659,9 +3668,9 @@ function BuildBankSidebar()
         -- and lends its group no icon
         local dc = BP().bagDisabledCategories
         for _, cat in ipairs(cats) do
-            -- Pinned / Recent / Reagent Bag / Special Bags are bag-side concepts with
+            -- Pinned / Recent / Reagent Bag / Special Bags / Keyring are bag-side concepts with
             -- no bank equivalent; ClassifyItem never routes bank items to them anyway.
-            if not (cat.isPinned or cat.isRecent or cat.isReagentBag or cat.isSpecialBag) then
+            if not (cat.isPinned or cat.isRecent or cat.isReagentBag or cat.isSpecialBag or cat.isKeyring) then
                 if cat.groupName then
                     if not renderedGroups[cat.groupName] then
                         renderedGroups[cat.groupName] = true

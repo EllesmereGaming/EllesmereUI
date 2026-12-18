@@ -671,6 +671,10 @@ function ns.NPF_FP()
     -- correctness bug -- toggling MINE must not no-op the reload).
     ListPart("na", ns.NPF_IncludeAny("debuff"))
     ListPart("cna", ns.NPF_IncludeAny("cc"))
+    -- One Icon per Spell moves the any-caster ids between npinc and their own
+    -- groups. Marked only while off, so a default print stays.
+    if not ns.NPF_OneIcon("debuff") then parts[#parts + 1] = "o1" end
+    if not ns.NPF_OneIcon("cc") then parts[#parts + 1] = "co1" end
     return table.concat(parts, ";")
 end
 
@@ -734,6 +738,18 @@ function ns.NPF_IncludeAny(side)
     local key = (side == "cc") and "ccIncludeAnyCaster" or "includeAnyCaster"
     if not t[key] then t[key] = {} end
     return t[key]
+end
+
+-- One Icon per Spell (Tracked Auras popup switch, per side; unset = on): each
+-- included spell shown from any caster renders through a single-frame group of
+-- its own ("npinc1:<id>", the Blood Plague way below) instead of npinc, so
+-- several casters' copies show once.
+function ns.NPF_OneIconKey(side)
+    return (side == "cc") and "ccIncludeOneIcon" or "includeOneIcon"
+end
+function ns.NPF_OneIcon(side)
+    local t = ns.NPF_Root()
+    return not (t and t[ns.NPF_OneIconKey(side)] == false)
 end
 
 -- Debuffs the player can stack MANY copies of on one target under one spell
@@ -947,6 +963,32 @@ local function NPF_ApplyContainer(container, kindKey, styleKey, cap)
             end
         end
     end
+    -- One Icon per Spell (ns.NPF_OneIcon): each any-caster included id gets a
+    -- single-frame group of its own ("npinc1:<id>", the engine keeps its top
+    -- sorted candidate) and npinc parks (incm cleared for it below). NPF_Cand
+    -- already keeps every other group off the included ids.
+    local incm, incmm = NPF_ActiveIncludes(side)
+    if incm and ns.NPF_OneIcon(side) then
+        for id in pairs(incm) do
+            local gkey = "npinc1:" .. id
+            wanted[gkey] = true
+            if not declared[gkey] then
+                AK.AddGroupToContainer(container, {
+                    key = gkey, filter = { "HARMFUL", "INCLUDE_NAME_PLATE_ONLY" },
+                    maxFrameCount = 1,
+                    candidateFilters = { includeSpellIDs = { [id] = true } },
+                    sortMethod = SORT_IMPORTANT, style = styleKey,
+                    layout = { elementWidth = 24, elementHeight = 24,
+                               elementSpacing = 4, lineSpacing = 4 },
+                })
+                declared[gkey] = true
+                declaredNew = true
+            else
+                EllesmereUI.AuraKit.SetGroupCap(container, gkey, 1)
+            end
+        end
+        incm = nil
+    end
     for gkey in pairs(declared) do
         if gkey ~= "npinc" and gkey ~= "npincmine" and not wanted[gkey] then
             EllesmereUI.AuraKit.SetGroupCap(container, gkey, 0)
@@ -971,7 +1013,6 @@ local function NPF_ApplyContainer(container, kindKey, styleKey, cap)
     -- whether any entry is active. Two groups because caster scope lives
     -- in the filter STRING (fixed at declaration): npinc = any caster,
     -- npincmine = PLAYER token for entries flagged Only My Casts.
-    local incm, incmm = NPF_ActiveIncludes(side)
     if incm and not declared.npinc then
         AK.AddGroupToContainer(container, {
             key = "npinc", filter = { "HARMFUL", "INCLUDE_NAME_PLATE_ONLY" },
@@ -1007,6 +1048,10 @@ local function NPF_ApplyContainer(container, kindKey, styleKey, cap)
         end
         EllesmereUI.AuraKit.SetGroupCap(container, "npincmine", incmm and cap or 0)
     end
+    -- A new group carries the declaration's placeholder sizing until an anchor
+    -- pass reaches it, and that pass skips containers whose layout stamp is
+    -- current, so drop the stamp (as NPB.Apply does).
+    if declaredNew then container._npcGeoGen = nil end
     -- One parse covers every group declared this pass. Only for containers
     -- bound to a live unit (BindContainer's stamp): at pool build the unit
     -- is "none" and the attach-time SetUnit/UpdateAllAuras pair owns it.
@@ -1910,12 +1955,6 @@ local function ChainPoint(f, raw, point, rel, relPoint, x, y)
     else PP.Point(f, point, rel, relPoint, x, y) end
 end
 
-local function IndependentChainPoint(f, raw, point, rel, relPoint, x, y, dx, dy)
-    if raw then f:SetPoint(point, rel, relPoint, x + dx, y + dy)
-    elseif dx == 0 and dy == 0 then PP.Point(f, point, rel, relPoint, x, y)
-    else f:SetPoint(point, rel, relPoint, PP.Scale(x) + dx, PP.Scale(y) + dy) end
-end
-
 -- Places member i off prev, the outer frame of member j (the one before it along the
 -- chain), s apart, dir the chain's direction: the member's own height kept (base), at
 -- Top and Bottom the two sharing their bottom (top) edge. A plain icon after a row keeps
@@ -2190,6 +2229,29 @@ function Positions.Buildside()
 return function()
     return nil
 end
+end
+
+-- Independent Element Positions' Automatic target arrows: this plate's shown aura row in
+-- side's slot, beside the bar (not anchored to another element), that meets the arrows'
+-- span a0..a1 over the bar's bottom, with its bottom over the bar's bottom; the first in
+-- Slot Based's order. Only the arrows ask (the Kick Tracker keeps NPC_SideRow, off under
+-- Independent).
+local ARROW_ROWS = { "debuffs", "buffs", "cc" }
+function ns.NPC_ArrowSideRow(plate, side, a0, a1)
+    local b = active[plate]
+    local elPos = ns.NP_ElementPositions
+    if not (b and elPos and elPos.ArrowRowMeets) then return nil end
+    local prof = ns.NP_GetProfile and ns.NP_GetProfile()
+    local ds, bs, cs = ns.GetAuraSlots()
+    for i = 1, 3 do
+        local kind = ARROW_ROWS[i]
+        local slotVal = (i == 1 and ds) or (i == 2 and bs) or cs
+        if IsSideRow(b, kind, slotVal, side) then
+            local meets, y = elPos.ArrowRowMeets(prof, kind, side, a0, a1, (NPHeight(kind, NPSize(kind))))
+            if meets then return b.containers[kind], y end
+        end
+    end
+    return nil
 end
 
 -- Whether the full-size spell icon's push on a side row moved since AnchorNPContainer last
@@ -2746,7 +2808,7 @@ function ns.NP_PrepareAuraProfile(db)
     local kx, ky = ns.NP_AuraPosition(db, "kick")
     local arrow = (ns.NP_ElementPositions and ns.NP_ElementPositions.PrepareArrowPosition)
         and ns.NP_ElementPositions.PrepareArrowPosition(enabled, db, ax, ay)
-        or ns.NP_PrepareArrowPosition(enabled, ax, ay)
+        or ns.NP_PrepareArrowPosition()
     return { enabled = enabled, profile = db, cache = cache, arrow = arrow,
         modeChanged = enabled ~= (Positions.enabled == true),
         kickX = kx, kickY = ky,

@@ -1236,9 +1236,12 @@ local function BmIndicators(d)
     return ns.BM2_SpecIndicators(d and (d._isParty and "party" or "raid") or nil)
 end
 
-local function BmIncludeMap(spellID, exact)
+local function BmIncludeMap(spellID, exact, rankIncludes)
     local map = { [spellID] = true }
-    if ns.BM_PrimaryByAlt then
+    if exact and rankIncludes and rankIncludes[spellID] then
+        for id in pairs(rankIncludes[spellID]) do map[id] = true end
+    end
+    if ns.BM_PrimaryByAlt and (not EllesmereUI.IS_FOREVER or not exact or not ns.BM2_RanksEnabled()) then
         for alt, prim in pairs(ns.BM_PrimaryByAlt) do
             if prim == spellID then map[alt] = true end
         end
@@ -1261,6 +1264,14 @@ end
 local function BmEffOwnOnly(ind)
     if ind.ownOnly ~= nil then return ind.ownOnly end
     return true
+end
+
+-- Cast By, a view over ownOnly + othersOnly: "o" = yours (own-only wins),
+-- "n" = every caster but you, "a" = anyone.
+local function BmCaster(ind)
+    if BmEffOwnOnly(ind) then return "o" end
+    if ind.othersOnly == true then return "n" end
+    return "a"
 end
 
 -- Square per-spell color: options swatches write ind.spellColors[spellID] (legacy
@@ -1308,10 +1319,10 @@ end
 -- (The Party Frames kit's Buff Manager view picks its runs with it.)
 ns.RFC_BmChainMode = BmChainMode
 
--- Own-only state feeds slot filter strings and the chain group's filter,
+-- Cast By feeds slot filter strings and the chain group's filter,
 -- so it is part of the swap signature.
 local function BmOwnSig(ind)
-    return tostring(ind.ownOnly ~= false)
+    return BmCaster(ind)
 end
 
 -- Pandemic Border is retail only: WoW Forever's buffs may have no refresh window,
@@ -1338,7 +1349,7 @@ local function BmSignature(inds, specKey, mode)
             local cmode = BmChainMode(ind) -- group<->slots transition is structural
             local ownTag = ""
             if cmode == "g" then
-                ownTag = BmEffOwnOnly(ind) and ":o" or ":a"
+                ownTag = ":" .. BmCaster(ind)
             end
             -- Exact ids narrow the include maps, which slots take at
             -- creation, so they are structural too.
@@ -1347,7 +1358,16 @@ local function BmSignature(inds, specKey, mode)
             if ex then
                 local sp = ind.spells or {}
                 for k = 1, #sp do
-                    if ex[sp[k]] then exTag = exTag .. ":x" .. sp[k] end
+                    if ex[sp[k]] then
+                        exTag = exTag .. ":x" .. sp[k]
+                        local aliases = ind.rankIncludes and ind.rankIncludes[sp[k]]
+                        if aliases then
+                            local ids = {}
+                            for id in pairs(aliases) do ids[#ids + 1] = id end
+                            table.sort(ids)
+                            exTag = exTag .. ":" .. table.concat(ids, "-")
+                        end
+                    end
                 end
             end
             parts[#parts + 1] = tostring(ind.id or ("x" .. i)) .. ":" .. (ind.type or "icon")
@@ -1378,22 +1398,26 @@ local function BuildBmCand(ind, spells, spellID)
     local include
     local ex = ind.exactSpells
     if spellID then
-        include = BmIncludeMap(spellID, ex and ex[spellID])
+        include = BmIncludeMap(spellID, ex and ex[spellID], ind.rankIncludes)
     else
         include = {}
         for k = 1, #(spells or {}) do
             local sid = spells[k]
-            for id in pairs(BmIncludeMap(sid, ex and ex[sid])) do include[id] = true end
+            for id in pairs(BmIncludeMap(sid, ex and ex[sid], ind.rankIncludes)) do include[id] = true end
         end
     end
     return { includeSpellIDs = include }
 end
 
 -- Filter tokens for one slot/chain group: PLAYER (strictly the local
--- player's casts) when the indicator is own-only.
+-- player's casts) for Cast By Me, !PLAYER (every caster but the local
+-- player) for Cast By Others.
 local function BuildBmFilter(ind)
-    if BmEffOwnOnly(ind) then
+    local c = BmCaster(ind)
+    if c == "o" then
         return { "HELPFUL", "PLAYER" }
+    elseif c == "n" then
+        return { "HELPFUL", "!PLAYER" }
     end
     return { "HELPFUL" }
 end
@@ -1417,9 +1441,12 @@ local function BmSegments(ind, spells)
         -- WoW Forever: an entry saved under a rank alternate orders its
         -- family's primary (the id the resolved list holds). nil elsewhere.
         local ap = ns.BM2_ForeverAltPrimary
+        local rankOrder = ap and ns.BM2_RanksEnabled()
         for k = 1, #so do
             local sid = so[k]
-            if ap then sid = ap[sid] or sid end
+            if ap and (not rankOrder or not present[sid]) then
+                sid = rankOrder and ns.BM2_ForeverOrderSpell(ind, sid, spells) or ap[sid] or sid
+            end
             if present[sid] and not seen[sid] and #ordered < BM_ORDER_CAP then
                 seen[sid] = true
                 ordered[#ordered + 1] = sid
@@ -1616,6 +1643,22 @@ end
 -- Icon text, opacity and frame levels also apply to text-only indicators.
 local function ApplyBmIconExtra(button, dd, style)
     ApplyRFDebuffText(button, dd, style)
+    if style.bmRank and dd.stackCarrier then
+        if not dd.bmRank then
+            dd.bmRank = dd.stackCarrier:CreateFontString(nil, "OVERLAY")
+            dd.bmRank:SetPoint("TOPLEFT", dd.stackCarrier, "TOPLEFT", 1, -1)
+        end
+        local path = EllesmereUI.GetFontPath("raidFrames") or FALLBACK_FONT
+        local fontKey = path .. "|" .. (style.stackSize or 8)
+        if dd.bmRankFont ~= fontKey then
+            EllesmereUI.ApplyIconTextFont(dd.bmRank, path, style.stackSize or 8, "raidFrames")
+            dd.bmRankFont = fontKey
+        end
+        dd.bmRank:SetText(style.bmRank)
+        dd.bmRank:Show()
+    elseif dd.bmRank then
+        dd.bmRank:Hide()
+    end
     -- "Hide Icons" gate: like the hidden swipe (see AuraKit's style pass), a
     -- one-shot SetShown is undone by aura content churn -- the engine's display
     -- update re-shows the registered icon texture when the slot's aura data
@@ -1712,6 +1755,7 @@ local function BuildBmIconStyle(ind, iscale, size)
         stackColor = ind.stacksTextColor,
         stackOffX = ind.stacksOffsetX or -1,
         stackOffY = ind.stacksOffsetY or 2,
+        bmRank = not hideIcon and ind.showRank == true and ns.BM2_IndicatorRank and ns.BM2_IndicatorRank(ind),
         alpha = (ind.iconOpacity or 100) / 100,
         levelOffset = BM_FRAMELVL[ind.frameLevel or "medium"] or 13,
         noTooltips = BmTipsOff(),
@@ -1940,7 +1984,8 @@ local function BmSquareInit(button, dd, style, ind, health)
 
     BmApplySquare(button, dd, style)
 
-    button:SetApplicationCount(dd.stack, {})
+    -- 12.2 CHANGE [aura application count] (AK.SetApplicationCountSafe)
+    if EllesmereUI.IS_122 == true then AK.SetApplicationCountSafe(button, dd.stack) else button:SetApplicationCount(dd.stack, {}) end
     local durationOpts = AK.BuildDurationTextOpts(AK.GetDurationFormatter(),
         style.durationColorCurve)
     local _, full = AK.SetDurationTextSafe(button, dd.duration, durationOpts)
@@ -2452,7 +2497,9 @@ local function BmVisualKey(kind, ind, size, font, spellID)
     -- Tooltips" toggle restyles (the fingerprint guards skip otherwise).
     if kind == "icon" then
         return FP(font, size, (ns.db and ns.db.profile and ns.db.profile.bmIconZoom) or 0.08, BmCropKey(),
-            ind.iconOpacity, ind.hideIcon, ind.indBorderSize, CK(ind.indBorderColor),
+            ind.iconOpacity, ind.hideIcon, ind.showRank,
+            ind.showRank == true and ns.BM2_IndicatorRank and ns.BM2_IndicatorRank(ind),
+            ind.indBorderSize, CK(ind.indBorderColor),
             ns.RFC_AuraBorderFP(ind, "indBorder"),
             ind.pandemicBorderEnabled, CK(ind.pandemicBorderColor), ind.pandemicBorderWidth,
             ind.pandemicBorderTextured,
@@ -2584,7 +2631,7 @@ local function BmAcquireChain(button, d, health, ch, iscale, counters)
     end
     local ownPat = {}
     for j = 1, #members do
-        ownPat[j] = BmEffOwnOnly(members[j].ind) and "o" or "a"
+        ownPat[j] = BmCaster(members[j].ind)
     end
     -- Custom Order: per-member segmentation (nil = single union group).
     local segsBy, anySegs = {}, false
@@ -2652,8 +2699,7 @@ local function BmAcquireChain(button, d, health, ch, iscale, counters)
     local function DeclareGroups(cc)
         local g = 0
         for j = 1, #members do
-            local filter
-            if ownPat[j] == "o" then filter = { "HELPFUL", "PLAYER" } else filter = { "HELPFUL" } end
+            local filter = BuildBmFilter(members[j].ind)
             for _ = 1, (segsBy[j] and #segsBy[j] or 1) do
                 g = g + 1
                 AK.AddGroupToContainer(cc, {

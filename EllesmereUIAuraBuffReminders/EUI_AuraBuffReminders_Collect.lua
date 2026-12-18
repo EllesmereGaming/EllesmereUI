@@ -242,6 +242,13 @@ local function ShowIcon(iconIdx, m)
     activeIcons[#activeIcons+1] = btn
 end
 
+-- A spell's chat link for the buff request, kept once the game has it.
+local linkCache = {}
+local function SpellLink(id)
+    local c = linkCache[id]; if c then return c end
+    local l = C_Spell.GetSpellLink(id)
+    if l then linkCache[id] = l end; return l
+end
 
 local function CollectRaidBuffs(missing, playerClass, inInstance, inCombat)
 local rb = db.profile.raidBuffs
@@ -314,7 +321,7 @@ do
                             e.texture = Tex(buff.castSpell)
                             if rb.requestOnClick then
                                 e.requestKey = buff.key
-                                e.requestName = sname
+                                e.requestName = SpellLink(e.spellID) or sname
                             end
                         else
                             e.mode = "spell"

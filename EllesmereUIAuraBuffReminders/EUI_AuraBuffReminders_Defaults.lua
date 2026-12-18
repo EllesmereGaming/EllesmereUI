@@ -139,6 +139,15 @@ local defaults = {
             -- One reminder sound for the whole section (nil = silent),
             -- played once when a reminder newly appears.
         },
+        raidOverview = {
+            enabled = false,
+            iconSize = 32,
+            showIn = "group",
+            countPos = "below",
+            hideInCombat = false,
+            hideComplete = false,
+            showUnavailable = false,
+        },
         auras = {
             enabled = {
                 moonkin_form=false,

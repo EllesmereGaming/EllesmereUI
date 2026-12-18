@@ -1654,8 +1654,10 @@ local function CollectAndReanchor()
                                 -- reanchor sweep hides the then-stale injected frame.
                                 if not isRacial and not isCustomSpell then
                                     -- Unknown spell, skip
-                                elseif isRacial and ns.IsNativeRacial and ns.IsNativeRacial(sid) then
+                                elseif isRacial and not (sd and sd.customSpellIDs and sd.customSpellIDs[sid])
+                                    and ns.IsNativeRacial and ns.IsNativeRacial(sid) then
                                     -- Blizzard's slot: with its frame gone it shows nothing, never ours.
+                                    -- A racial typed as a Custom Spell ID stays ours.
                                 else
                                     local fkey = barKey .. ":" .. (isRacial and "racial" or "custom") .. ":" .. sid
                                     local f = _presetFrames[fkey]
@@ -2192,7 +2194,9 @@ local function CollectAndReanchor()
                         -- click-through set by SetFrameClickThrough.
                         local isCursorBar = container and container._mouseTrack
                         local bdHover = barDataByKey and barDataByKey[barKey]
-                        if bdHover and bdHover.showTooltip and not isCursorBar then
+                        local shiftHiddenFC = _ecmeFC[frame]
+                        if bdHover and bdHover.showTooltip and not isCursorBar
+                           and not (shiftHiddenFC and shiftHiddenFC._cdStateShiftHidden) then
                             frame:EnableMouse(true)
                             if frame.SetMouseClickEnabled then frame:SetMouseClickEnabled(false) end
                             if frame.EnableMouseMotion then frame:EnableMouseMotion(true) end
@@ -2675,6 +2679,9 @@ local function CollectAndReanchor()
     if ns.CDM_SwingSweepSync then ns.CDM_SwingSweepSync() end
     -- WoW Forever Mages: the Frigid Power Glow follows the icons this pass placed.
     if ns.CDM_FrigidPowerSync then ns.CDM_FrigidPowerSync() end
+    -- WoW Forever Shamans: Fire Nova reads unusable with no Fire totem down
+    -- (EUI_CDM_ForeverFireNova.lua) on the icons this pass placed.
+    if ns.CDM_FireNovaSync then ns.CDM_FireNovaSync() end
     -- Tracking Bars: a spell change's owed re-sync, once Blizzard's viewers settled.
     if ns.TBBDecimals_PayOwed then ns.TBBDecimals_PayOwed() end
 end
@@ -2696,8 +2703,7 @@ function ns.MissingFlip(frame, fc, hide)
         local bd = barDataByKey[bk]
         if bd then BuffIconAlpha(frame, bd, cdmBarFrames[bk]) end
     end
-    ns.QueueShiftLayout(bk)
-    ns.ApplyCDMTooltipState(bk)
+    ns.QueueShiftLayout(bk)  -- also re-applies the bar's tooltip state
     ns._btDirty = true
     if ns.ArmBuffTicker then ns.ArmBuffTicker() end
 end

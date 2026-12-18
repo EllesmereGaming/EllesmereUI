@@ -472,7 +472,8 @@ function ns.ERB_ClassSeps(sp, slots, count, isVertical, isReversed)
     end
     local lvl = 7
     local pw = cachedSecondary.power
-    if cachedSecondary.type ~= "runes" and pw ~= "WHIRLWIND_STACKS" and pw ~= "SWEEPING_STRIKES" then
+    if cachedSecondary.type ~= "runes" and pw ~= "WHIRLWIND_STACKS" and pw ~= "SWEEPING_STRIKES"
+       and pw ~= "BUFF_STACKS" then
         local bandOn, bands = ResolveBandConfig(sp, ResolveThresholdSpecEntry(sp))
         if bandOn then lvl = min(14, max(7, #bands + 3)) end
     end

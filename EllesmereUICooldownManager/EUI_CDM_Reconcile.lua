@@ -680,8 +680,9 @@ function ns.ReconcileAssignedSpellDrops(barKey)
     for readIdx = 1, #sd.assignedSpells do
         local id = sd.assignedSpells[readIdx]
         local keep = true
-        -- Blizzard shows this racial: it is Blizzard's, however it reached this bar.
-        local isRacial = racials and racials[id]
+        -- Blizzard shows this racial: it is Blizzard's, however it reached this bar
+        -- (one typed as a Custom Spell ID stays the player's).
+        local isRacial = racials and racials[id] and not (custom and custom[id])
         if isRacial and displayed[id] then ns.SetNativeRacial(id, true) end
         -- A HOSTED buff is a real buff (never in the Essential/Utility
         -- viewer), so the "owned but not displayed -> drop" test below
@@ -779,7 +780,7 @@ function ns.ReconcileAssignedSpellDrops(barKey)
         end
     end
     for i = writeIdx, #sd.assignedSpells do sd.assignedSpells[i] = nil end
-    -- Our frame stood in for the racial: rebuild so it leaves now, not at reload.
+    -- A dropped racial leaves the bars now, not at reload.
     if droppedRacial then
         ns._spellOrderDirty = true
         if ns.RebuildSpellRouteMap then ns.RebuildSpellRouteMap() end
@@ -1088,7 +1089,8 @@ end
 -- any category, shown or Not Displayed, with base and live forms. A stored id
 -- outside it is a spell this client cannot see (a retail-only spell a retail
 -- layout carried in): the drop passes keep it and the options preview gives
--- it no slot. nil off Forever or while the catalogue is not readable (callers
+-- it no slot. Also keyed by rank name (ns.CDMRankName), which the preview
+-- reads. nil off Forever or while the catalogue is not readable (callers
 -- then keep everything). Read-only, drop-pass and options time only.
 function ns.CDMForeverListedSet()
     if not EllesmereUI.IS_FOREVER then return nil end
@@ -1099,13 +1101,16 @@ function ns.CDMForeverListedSet()
     local ordered = ns.CDMGetProviderDisplayData(provider)
     local gci = C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCooldownInfo
     if not (ordered and gci) then return nil end
-    local NormalizeToBase, ResolveToLive = ns.NormalizeToBase, ns.ResolveToLive
+    local NormalizeToBase, ResolveToLive, RankName = ns.NormalizeToBase, ns.ResolveToLive, ns.CDMRankName
     local set = {}
     local function Add(v)
         if _IsUsableSID(v) then
             set[v] = true
             set[NormalizeToBase(v)] = true
             set[ResolveToLive(v)] = true
+            -- Rank name keys (strings) too, for the options preview.
+            local rn = RankName and RankName(v)
+            if rn then set[rn] = true end
         end
     end
     for _, cdID in ipairs(ordered) do

@@ -7,7 +7,9 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  exits; each kind has its toggle, in the cog and in the map's own filter
 --  menu (Menu.ModifyMenu on its tag). Hovering a pin names it; a left click
 --  prints its map pin link in chat, as /way does, pointing at the zone it
---  stands in; a right click goes on to the map (back out a level).
+--  stands in; a right click goes on to the map (back out a level), and so
+--  does a Ctrl+click, where the game places its own map pin under the
+--  cursor (a click on that pin tracks it).
 --
 --  As Reveal Unexplored Areas: nothing of Blizzard's map is hooked; a data
 --  provider reports map changes and zoom, and the pins are frames of our own
@@ -59,6 +61,7 @@ local pins, used = {}, 0
 module.MT_Pins = pins -- read only: Click to Edit Anything finds the map marker pins here
 local shownKey  -- what the pins show (map and toggles); nil when cleared
 local shownMap  -- the map the pins are on
+local canPin = false  -- the shown map takes the game's map pin (zones; never the world or a continent)
 
 local function AnyOn()
     for i = 1, #KINDS do
@@ -109,7 +112,9 @@ local function PinOnEnter(self)
         end
     end
     if C_Map.CanSetUserWaypointOnMap(self.linkMap) then
-        tip = tip .. "\n\n" .. EllesmereUI.COLOR_CODES.DIM .. EllesmereUI.L("Click to link it in chat.") .. "|r"
+        tip = tip .. "\n\n" .. EllesmereUI.COLOR_CODES.DIM .. EllesmereUI.L("Click to link it in chat.")
+        if canPin then tip = tip .. "\n" .. EllesmereUI.L("Ctrl+click to place the map pin here.") end
+        tip = tip .. "|r"
     end
     EllesmereUI.ShowWidgetTooltip(self, tip)
 end
@@ -176,6 +181,33 @@ local function PassRightClicks()
     end
 end
 
+-- Ctrl+click goes on to the map, whose own handler places the game's map pin
+-- under the cursor: while Ctrl is held on a shown map that takes a pin, our
+-- pins take no clicks (hover still names them); on the world and continent
+-- maps a Ctrl+click links in chat as a plain click does. The watcher is made
+-- at the first need; MODIFIER_STATE_CHANGED is registered only while the map
+-- shows with Map Markers on.
+local ctrlWatch
+local clicksOff = false
+local function SyncCtrl()
+    local off = canPin and IsControlKeyDown() or false
+    if off == clicksOff then return end
+    clicksOff = off
+    for i = 1, #pins do pins[i]:SetMouseClickEnabled(not off) end
+end
+local function WatchCtrl(on)
+    if on then
+        if not ctrlWatch then
+            ctrlWatch = CreateFrame("Frame")
+            ctrlWatch:SetScript("OnEvent", SyncCtrl)
+        end
+        ctrlWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
+        SyncCtrl()
+    elseif ctrlWatch then
+        ctrlWatch:UnregisterEvent("MODIFIER_STATE_CHANGED")
+    end
+end
+
 -- The next pin from our pool: hover names it, a left click links it.
 local function NextPin()
     used = used + 1
@@ -183,7 +215,7 @@ local function NextPin()
     if not p then
         p = CreateFrame("Frame", nil, layer)
         p:SetMouseMotionEnabled(true)
-        p:SetMouseClickEnabled(true)
+        p:SetMouseClickEnabled(not clicksOff)
         p:SetScript("OnMouseUp", PinOnMouseUp)
         p.tex = p:CreateTexture(nil, "ARTWORK")
         p.tex:SetAllPoints()
@@ -451,6 +483,8 @@ local function Refresh(force)
     Clear()
     shownKey = key
     shownMap = mapID
+    canPin = mapID ~= nil and C_Map.CanSetUserWaypointOnMap(mapID) or false
+    SyncCtrl()
     local info = mapID and C_Map.GetMapInfo(mapID)
     if not info then return end
     -- The world shows the transports; a continent adds the instance entrances;
@@ -481,6 +515,8 @@ local function Build()
     provider.RemoveAllData = Clear
     provider.OnCanvasScaleChanged = Rescale
     provider.OnGlobalAlphaChanged = function(self) layer:SetAlpha(self:GetMap():GetGlobalAlpha()) end
+    provider.OnShow = function() WatchCtrl(true) end
+    provider.OnHide = function() WatchCtrl(false) end
 end
 
 -- The toggles' names, for the cog and the filter menu.
@@ -530,6 +566,7 @@ function Apply()
         if added then
             WorldMapFrame:RemoveDataProvider(provider)
             added = false
+            WatchCtrl(false)
         end
         if waiter then waiter:UnregisterEvent("ADDON_LOADED") end
         if taxiWatch then taxiWatch:UnregisterEvent("TAXI_NODE_STATUS_CHANGED") end
@@ -564,7 +601,10 @@ function Apply()
     elseif taxiWatch then
         taxiWatch:UnregisterEvent("TAXI_NODE_STATUS_CHANGED")
     end
-    if WorldMapFrame:IsShown() then Refresh(true) end
+    if WorldMapFrame:IsShown() then
+        WatchCtrl(true)
+        Refresh(true)
+    end
 end
 
 -- Options-page entry points.

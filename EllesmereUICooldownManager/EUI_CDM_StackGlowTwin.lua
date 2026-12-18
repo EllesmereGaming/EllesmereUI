@@ -235,7 +235,7 @@ local function Release(rec)
     if not rec.container then return end
     AK.ReleaseContainer(rec.container)
     rec.container, rec.button, rec.root, rec.gate, rec.mask = nil, nil, nil, nil, nil
-    rec.bIds, rec.bLo, rec.bHi, rec.gateOK = nil, nil, nil, nil
+    rec.bIds, rec.bLo, rec.bHi, rec.gateOK, rec.bCd = nil, nil, nil, nil, nil
     nBuilt = nBuilt - 1
     due[rec] = nil
     SetAlpha(rec, 0)
@@ -263,6 +263,8 @@ local function Build(rec, ids, include, lo, hi, fmt)
         rec.pw, rec.ph = iw, ih
     end
     rec.bIds, rec.bLo, rec.bHi = ids, lo, hi
+    -- The entry the twin was built for (IdsOf just read it off the item).
+    rec.bCd = rec.idsCd
     rec.gateOK, rec.needPaint = nil, true
     AK.styles[STYLE] = AK.styles[STYLE] or { width = 1, height = 1, noRegions = true }
     -- Display only, never a click or tooltip target. An uncaught error in the
@@ -322,6 +324,67 @@ JudgeAll = function()
     for _, rec in pairs(recs) do Judge(rec) end
 end
 
+-- A twin no item of its bar needs any more: its settings and container go.
+local function Retire(rec)
+    if rec.st then
+        rec.st = nil
+        nWanted = nWanted - 1
+    end
+    SetBound(rec, false)
+    Release(rec)
+    if nWanted == 0 and ns.CdmHideWatch then ns.CdmHideWatch("stackGlowTwin", nil) end
+end
+
+-- Blizzard pools its buff items, so the item a twin follows can be handed
+-- another entry (another item takes the aura's entry, as when Blizzard lays its
+-- buff icons out again). An item holding an entry no bar places gets no
+-- appearance pass, so nothing retires its twin: it stayed bound to that item in
+-- Blizzard's own grid and drew the glow there (web bug #777). The twin's
+-- container watches the aura, not the item, so it moves to the item of its bar
+-- that holds the entry now (also in combat, where a new twin cannot be built);
+-- one that item already has a twin of its own (or no longer wants) retires.
+-- With no such item on the bar the twin stays dark until one shows. Called from
+-- Place, inside the follow pass (it never adds to `due`): true when the twin
+-- moved and Place goes on with the new item.
+local function Rehome(rec)
+    local list = ns.cdmBarIcons and ns.cdmBarIcons[rec.barKey]
+    local to
+    if list then
+        for i = 1, #list do
+            local f = list[i]
+            local cd = f and f.cooldownID
+            if f ~= rec.icon and not IsSecret(cd) and cd == rec.bCd then
+                to = f
+                break
+            end
+        end
+    end
+    if not to then return false end
+    local other = recs[to]
+    if other and (other.container or not other.st) then
+        Retire(rec)
+        return false
+    end
+    local fds = ns._hookFrameData
+    local fd = fds and fds[rec.icon]
+    if fd then fd.sgTwin = nil end
+    recs[rec.icon] = nil
+    recs[to] = rec
+    rec.icon = to
+    if other then
+        -- The item's own record (built in combat, waiting) gives way: one record
+        -- stands for the entry, under the item's own settings.
+        rec.st = other.st
+        nWanted = nWanted - 1
+    end
+    rec.pl, rec.strata, rec.level = nil, nil, nil
+    fd = fds and fds[to]
+    if fd then fd.sgTwin = rec.bound end
+    ns._btDirty = true
+    if ns.ArmBuffTicker then ns.ArmBuffTicker() end
+    return true
+end
+
 -- Place the twin over its icon (by number, in the icon's units), level it, paint
 -- it when due, and give it the bar's opacity while the bar shows the icon.
 local function Place(rec)
@@ -335,6 +398,17 @@ local function Place(rec)
     -- 12.2 ACCESS [CooldownViewer items]: nothing moves while the items refuse
     -- (CollectAndReanchor waits for the lift, whose layout places the twin again).
     if IS_122 and ns.CdmSkip(icon) then return end
+    -- The item holds another entry now: the twin follows the entry, or goes dark.
+    local cd = icon.cooldownID
+    if rec.bCd and not IsSecret(cd) and cd ~= rec.bCd then
+        if not Rehome(rec) then
+            if rec.proxy then SetAlpha(rec, 0) end
+            return
+        end
+        icon = rec.icon
+        -- 12.2 ACCESS [CooldownViewer items]: the item the twin moved to may refuse too.
+        if IS_122 and ns.CdmSkip(icon) then return end
+    end
     local frames = ns.cdmBarFrames
     local barFrame = frames and frames[rec.barKey]
     local a = 0

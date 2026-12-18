@@ -255,6 +255,11 @@ function EUI_Bags:WarmSlotPool(msBudget)
     for bag = 0, 5 do
         total = total + (C_Container.GetContainerNumSlots(bag) or 0)
     end
+    -- the keyring's slots while its category is on (wow forever)
+    local keyring = Enum.BagIndex and Enum.BagIndex.Keyring
+    if keyring and BP().bagShowKeyring == true then
+        total = total + (C_Container.GetContainerNumSlots(keyring) or 0)
+    end
     -- Only the pool for the latched display mode is built; mode unknown
     -- (profile not loaded yet) builds neither and retries at combat end.
     local listMode = EUI_Bags.IsListMode()

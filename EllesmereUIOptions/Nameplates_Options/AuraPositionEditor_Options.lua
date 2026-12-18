@@ -14,6 +14,16 @@ local CATEGORIES = {
     { title = "CAST", kinds = { "castBar", "castIcon", "castText", "castTime", "castTarget" } },
     { title = "INDICATORS & EXTRAS", kinds = { "raidMarker", "rareIndicator", "questIndicator", "questText", "factionIndicator", "classPower", "arrows", "kick" } },
 }
+-- The Level Box exists only on WoW Forever's plates, and the Kick Tracker's Mythic+ Tools
+-- never loads there: each client lists only the elements it can draw.
+do
+    local hidden = EUI.IS_FOREVER == true and { kick = true } or { levelBox = true }
+    for _, cat in ipairs(CATEGORIES) do
+        for i = #cat.kinds, 1, -1 do
+            if hidden[cat.kinds[i]] then table.remove(cat.kinds, i) end
+        end
+    end
+end
 local KINDS = {}
 for _, cat in ipairs(CATEGORIES) do
     for _, k in ipairs(cat.kinds) do KINDS[#KINDS + 1] = k end
@@ -46,14 +56,92 @@ local RESET = {
 local CAST_SIZE = { castText = "castNameSize", castTime = "castTimerSize", castTarget = "castTargetSize" }
 local UI = {
     CANVAS_WIDTH = 640, LIMIT = 500, PAD = 12,
-    PANEL_W = 268, SCROLL_W = 284, VIEWPORT_RIGHT = -308,
-    HEADER_H = 24, HEADER_STEP = 26,
-    CAT_H = 22, CAT_TOP = 8,
-    ROW_STEP = 26, INPUT_H = 22, BTN_H = 22,
-    HEADER_DD_W = 104, SECTION_DD_W = 136,
-    COMBINE_H = 28, COMBINE_STEP = 30,
-    HELP_H = 44, HELP_STEP = 48,
+    -- The sidebar (e.side) is drawn at the options window's scale, so its
+    -- widgets and text match the settings panel's; every size below from
+    -- PANEL_W on is in its units. In the window's units: VIEWPORT_GAP, the
+    -- editing area's gap to the sidebar; FOOT, Cancel and Apply's bottom;
+    -- VIEW_BOTTOM, the editing area's and the list's bottom; WINDOW_H, the
+    -- window's height on a screen with room; HINT_UP, the hint over the editing
+    -- area's bottom edge.
+    VIEWPORT_GAP = 18, FOOT = 8, VIEW_BOTTOM = 40, WINDOW_H = 670, HINT_UP = 10,
+    -- The column (search, list content, Cancel / Apply) runs from
+    -- COLUMN_RIGHT + PANEL_W to COLUMN_RIGHT in from the sidebar's right edge;
+    -- the list's scroll bar sits in the margin beside it (SCROLL_W = PANEL_W +
+    -- LIST_BAR_GAP + LIST_BAR_W, its right edge PAD in). LIST_FADE: the list's
+    -- bottom fade while more of it is below. BTN_W: Cancel and Apply, filling
+    -- the column. SEARCH_H / SEARCH_GAP: the search bar (the settings window's,
+    -- 28 tall) at the column's top, the list that far under it.
+    PANEL_W = 360, SCROLL_W = 370,
+    SEARCH_H = 28, SEARCH_GAP = 10,
+    COLUMN_RIGHT = 22, LIST_BAR_W = 4, LIST_BAR_GAP = 6, LIST_FADE = 40, BTN_W = 177,
+    -- The list's rows (an element's header, the combine row, a category
+    -- title) and an open element's setting rows, with the settings panel's
+    -- widgets. CHEVRON_X / CHEVRON: a header's expand arrow; ROW_IN: the
+    -- element's name, and its setting rows' labels under it; ROW_OUT: the
+    -- controls' right inset; SLIDER_W / VALUE_W: a slider's track and value
+    -- box; DD_H: a dropdown's height; LABEL_SIZE / CAT_SIZE / BTN_SIZE /
+    -- INPUT_SIZE: the rows', category titles', buttons' and text boxes' text;
+    -- HELP_H: an element's note, at least.
+    HEADER_H = 40, HEADER_STEP = 40,
+    CAT_H = 32, CAT_TOP = 12,
+    ROW_STEP = 40, INPUT_H = 26, DD_H = 30, BTN_H = 28,
+    HEADER_DD_W = 120, SECTION_DD_W = 170,
+    COMBINE_H = 40, COMBINE_STEP = 40,
+    HELP_H = 44,
+    CHEVRON_X = 8, CHEVRON = 14, ROW_IN = 30, ROW_OUT = 10, SLIDER_W = 110, VALUE_W = 40,
+    LABEL_SIZE = 14, CAT_SIZE = 14, BTN_SIZE = 13, INPUT_SIZE = 13,
+    -- The window's title bar, and where its body starts (the toolbar row).
+    TOP_BAR_H = 25, BODY_TOP = 33,
+    -- Toolbar groups: height, row step when they wrap, gap between groups;
+    -- the canvas and the list start under them (BODY_TOP + TOOL_H + 8).
+    TOOL_H = 30, TOOL_STEP = 36, TOOL_GAP = 8, CONTENT_TOP = 71,
 }
+-- A toolbar group's items: inset from the group's edge, gap between items, a
+-- text item's side padding, an icon's size, and a divider's margin.
+local TOOL = { INSET = 3, GAP = 2, TEXT_PAD = 10, ICON = 14, ICON_GAP = 5, SEP_PAD = 4 }
+
+-- Sizes a toolbar group from its items' labels and lays the items out in a
+-- row (dividers between them in a group that has them); the group takes the
+-- width they need.
+local function LayoutToolGroup(g)
+    local x = TOOL.INSET
+    for i, b in ipairs(g.items) do
+        if i > 1 then
+            local sep = g.seps and g.seps[i - 1]
+            if sep then
+                x = x + TOOL.SEP_PAD
+                sep:ClearAllPoints()
+                sep:SetPoint("LEFT", g, "LEFT", x, 0)
+                x = x + 1 + TOOL.SEP_PAD
+            else
+                x = x + TOOL.GAP
+            end
+        end
+        local w
+        if b.label then
+            local lbl = b.label
+            local tw = (lbl.GetUnboundedStringWidth and lbl:GetUnboundedStringWidth())
+                or lbl:GetStringWidth() or 0
+            local iw = b.icon and (b.icon:GetWidth() + TOOL.ICON_GAP) or 0
+            if b.icon then
+                b.icon:ClearAllPoints()
+                b.icon:SetPoint("LEFT", b, "LEFT", TOOL.TEXT_PAD, 0)
+            end
+            lbl:ClearAllPoints()
+            lbl:SetPoint("LEFT", b, "LEFT", TOOL.TEXT_PAD + iw, 0)
+            w = math.ceil(tw) + iw + 2 * TOOL.TEXT_PAD
+        else
+            b.icon:ClearAllPoints()
+            b.icon:SetPoint("CENTER")
+            w = b:GetHeight()
+        end
+        b:SetWidth(w)
+        b:ClearAllPoints()
+        b:SetPoint("LEFT", g, "LEFT", x, 0)
+        x = x + w
+    end
+    g:SetWidth(x + TOOL.INSET)
+end
 local OPTS = {
     COLOR_MODE_ORDER = { "custom", "class", "level" },
     COLOR_MODE_LABEL = { custom = "Custom", class = "Hostility / Class", level = "Level Difficulty" },
@@ -112,6 +200,9 @@ local OPTS = {
 }
 
 local editor
+-- Open Editor transition (filled in after OpenEditor). inPlace: the editor
+-- sits in the options window's place, over it.
+local Launch = { gen = 0 }
 local pendingMigration, migrationEvents
 
 local NATIVE = {
@@ -569,16 +660,77 @@ function ns.NPO_PlaceIndependentPreview(f, health, db, kind, slot, index, count,
     f:SetPoint(p, health, rp, x, y)
 end
 
+-- The preview's side icon sizes (its own frames: measuring them is fine).
+local PREVIEW_ARROW_ICONS = {
+    raidMarker = "_raidFrame", rareIndicator = "_classIcon", questIndicator = "_questIcon",
+    questText = "_questTextFrame", factionIndicator = "_factionIcon",
+}
+local function PreviewArrowIconSize(pv, kind)
+    local f = pv and pv[PREVIEW_ARROW_ICONS[kind]]
+    if f and f:IsShown() then return f:GetWidth(), f:GetHeight() end
+end
+
+-- The live Automatic arrow's side row (ns.NPC_ArrowSideRow), on the preview's sample rows:
+-- the first row in that side's slot beside the bar meeting the arrow's span, and how far
+-- its outer edge sits past the bar's edge (the live arrow hugs the engine-sized row there).
+local function PreviewArrowRowReach(pv, db, health, side, a0, a1)
+    local hl, hr, hb = health:GetLeft(), health:GetRight(), health:GetBottom()
+    if not (hl and hr and hb) then return nil end
+    for _, kind in ipairs(AURA_KINDS) do
+        local l, r, b, t = RowBounds(pv, kind)
+        if l and Elements.ArrowRowMeets(db, kind, side, a0, a1, t - b) then
+            return side == "left" and (hl - l) or (r - hr)
+        end
+    end
+end
+
+-- The live Automatic arrow's side guest (the Kick Tracker's icons), on the editor preview's
+-- kick sample: on the arrow's side (the Kick Tracker's Anchor, LEFT unless RIGHT / TOP /
+-- BOTTOM) and meeting its span by the live provider's rule (centre over the bar's centre
+-- within half the two heights), how far its outer edge sits past the bar's edge.
+local function PreviewArrowKickReach(pv, health, side, ah)
+    local kf = pv and pv._kickFrame
+    if not (kf and kf:IsShown()) then return nil end
+    local ks = kf._side
+    if ks ~= "RIGHT" and ks ~= "TOP" and ks ~= "BOTTOM" then ks = "LEFT" end
+    if ks ~= (side == "left" and "LEFT" or "RIGHT") then return nil end
+    local hl, hr, hb, ht = health:GetLeft(), health:GetRight(), health:GetBottom(), health:GetTop()
+    local l, r, b, t = kf:GetLeft(), kf:GetRight(), kf:GetBottom(), kf:GetTop()
+    if not (hl and hr and hb and ht and l and r and b and t) then return nil end
+    if math.abs((b + t) / 2 - (hb + ht) / 2) >= ((t - b) + ah) / 2 then return nil end
+    return side == "left" and (hl - l) or (r - hr)
+end
+
 function ns.NPO_IndependentPreviewArrows(health, arrows, aw, ah, leftPush, rightPush, db, pv)
     local dx, offsetY = ns.NP_AuraPosition(db, "arrows")
+    local auto = Elements and Elements.ArrowRowMeets and Elements.ArrowAnchorMode(db) == "auto"
+    local spacing = auto and Elements.ArrowSpacing(db) or 0
+    local barH = health:GetHeight()
     for _, side in ipairs({ "left", "right" }) do
         local push
         if Elements and Elements.ArrowSidePush then
             push = Elements.ArrowSidePush(db, pv, side, offsetY, ah, true)
+            -- The Target, Focus & Hover plate (pv._mode) draws no cast bar, so no cast icon.
+            if pv and pv._mode then
+                push = push - Elements.CastIconArrowReserve(db, pv, side, offsetY, ah, true)
+            end
         else
             push = side == "left" and leftPush or rightPush
         end
         local x = 8 + aw / 2 + push
+        if auto then
+            local rowReach = PreviewArrowRowReach(pv, db, health, side, (barH - ah) / 2 + offsetY, (barH + ah) / 2 + offsetY)
+            if rowReach then
+                x = 8 + aw / 2 + spacing - (db.sideAuraXOffset or 2) + rowReach
+            else
+                local reach = Elements.ArrowIconReach(db, side, offsetY, ah, PreviewArrowIconSize, pv)
+                if reach > push - spacing then x = 8 + aw / 2 + reach + spacing end
+            end
+            -- The kick sample does not step past a side row as the live icons do, so the
+            -- arrow clears whichever reaches farther (live, the kick icons always do).
+            local kickReach = PreviewArrowKickReach(pv, health, side, ah)
+            if kickReach then x = math.max(x, 8 + aw / 2 + spacing + kickReach) end
+        end
         if side == "left" then x = -x end
         local edge = side == "left" and "LEFT" or "RIGHT"
         local dy = (ah - health:GetHeight()) / 2
@@ -667,11 +819,33 @@ end
 
 local function SelectIndependent(db, repaint)
     local M = ns.NPO_PositionMigration
-    if M.InitializeFresh(db) then
-        ns.NP_RefreshAuraPositions()
-        repaint()
-        EUI:RefreshPage()
-        return
+    -- A profile with no native deviations switches at once. Its new position tables replay
+    -- only through a transaction, which takes over the dropdown's own step: one Undo puts
+    -- the profile back on Slot Based, and the steps before it stay.
+    if M.CanInitializeFresh(db) then
+        local function Refresh()
+            ns.NP_RefreshAuraPositions()
+            repaint()
+        end
+        local name0, spec0, cond0 = M.ContextToken()
+        local ok, status = EUI._UndoCommitTransaction(
+            EditorTx.undoAnchorFrame, EllesmereUI.L("Element Positions"), false, ns.NP_GetProfile,
+            Refresh, function()
+                if not M.InitializeFresh(db) then error("Stale Independent switch", 0) end
+            end, {
+                validateSide = function(_, root)
+                    local name, spec, condition = M.ContextToken()
+                    return root == db and name == name0 and spec == spec0
+                        and condition == cond0 and not M.IsContextBlocked()
+                end,
+            })
+        -- Not recording (no undo history to join): switch without a step, as before.
+        if not ok and status == "not_recording" then ok = M.InitializeFresh(db) end
+        if ok then
+            Refresh()
+            EUI:RefreshPage()
+            return
+        end
     end
     local pv = ns._NPO_OptEnv.optState.activePreview
     if not (pv and pv:IsVisible()) then
@@ -692,20 +866,18 @@ local function SelectIndependent(db, repaint)
     if not tx then Notify(EllesmereUI.L("Invalid profile. No data was changed.")); return end
     local valid, reason = M.ValidatePositions(tx.profile.auraPositionOffsets)
     if not valid then
+        local over = {}
         for _, kind in ipairs({ "debuffs", "buffs", "cc", "kick", "arrows" }) do
             local v = tx.profile.auraPositionOffsets[kind]
             if math.abs(v.x) > UI.LIMIT or math.abs(v.y) > UI.LIMIT then
-                reason = reason .. "\n" .. kind .. ": X=" .. v.x .. " Y=" .. v.y
+                over[#over + 1] = EllesmereUI.L(LABELS[kind])
             end
         end
+        if over[1] then reason = reason .. ": " .. table.concat(over, ", ") end
         Notify(reason)
         return
     end
-    local text = EllesmereUI.L("Conversion is approximate. Groups may overlap. Use Edit Element Positions to adjust positions. Switch to Slot Based to use Core Positions again.")
-    for _, kind in ipairs({ "debuffs", "buffs", "cc", "kick", "arrows" }) do
-        local v = tx.profile.auraPositionOffsets[kind]
-        text = text .. "\n" .. kind .. ": X=" .. v.x .. " Y=" .. v.y
-    end
+    local text = EllesmereUI.L("Conversion is approximate. Groups may overlap. Use Open Editor to adjust positions. Switch to Slot Based to use Core Positions again.")
     local request = {}
     pendingMigration = request
     if not migrationEvents then
@@ -732,7 +904,7 @@ local function SelectIndependent(db, repaint)
                 repaint()
             end
             local ok = ns._NPO_OptEnv.optState.activePreview == pv and pv:IsVisible()
-                and EUI._UndoCommitTransaction and EUI._UndoCommitTransaction(
+                and EUI._UndoCommitTransaction(
                     EditorTx.undoAnchorFrame, EllesmereUI.L("Element Positions"), false, ns.NP_GetProfile,
                     Refresh, function()
                         if not M.Commit(tx) then error("Stale Independent migration", 0) end
@@ -798,9 +970,7 @@ local function StopGesture(e)
     if e.decorate then e.decorate() end
 end
 
-local function Clamp(n, lo, hi)
-    return math.min(hi, math.max(lo, n))
-end
+local Clamp = Clamp
 
 local function PanAxis(value, low, high, half)
     if high - low <= 2 * half then return (low + high) * 0.5 end
@@ -860,13 +1030,6 @@ local function CanvasPoint(e, x, y)
     return x * ratio - left, top - y * ratio
 end
 
-local function CenterGroup(e, kind)
-    local l, r, b, t = RowBounds(e.preview, kind)
-    if not l then return end
-    local x, y = CanvasPoint(e, (l + r) * 0.5, (b + t) * 0.5)
-    if x then Pan(e, x, y) end
-end
-
 local function InViewport(view, x, y)
     local l, r, b, t = view:GetLeft(), view:GetRight(), view:GetBottom(), view:GetTop()
     if not (l and r and b and t) then return false end
@@ -884,17 +1047,11 @@ local function ClearHistory(e)
     e.nudgeGesture = nil
     Nudge.zHeld = false
     Nudge.heldShortcutKey = nil
-    e:UnregisterEvent("MODIFIER_STATE_CHANGED")
     e.undo, e.redo = {}, {}
     if e.undoButton then e.undoButton:SetEnabled(false); e.redoButton:SetEnabled(false) end
 end
 
-local function CopyPosition(value)
-    if type(value) ~= "table" then return value end
-    local copy = {}
-    for k, v in pairs(value) do copy[k] = CopyPosition(v) end
-    return copy
-end
+local CopyPosition = EllesmereUI.Lite.DeepCopy
 
 local function SameValue(a, b)
     if a == b then return true end
@@ -991,12 +1148,16 @@ function ns.NPO_SetAuraElementSize(db, elem, value)
     return true
 end
 
+-- The applied conditional's id while it holds a Nameplates setting (the rows the
+-- normal page marks Override Active), else nil. It walks the conditional store, so
+-- the editor keeps the answer in e.appliedCondition (read by CanEdit) and asks again
+-- only at an open, a refresh and a conditional change.
 function EditorTx.AppliedCondition()
-    return EUI.Conditions_AppliedGid and EUI.Conditions_AppliedGid()
+    return EUI.Conditions_AppliedHolding("EllesmereUINameplates")
 end
 
 function EditorTx.ConditionMessage(gid)
-    local group = EUI.Conditions_GroupById and EUI.Conditions_GroupById(gid)
+    local group = EUI.Conditions_GroupById(gid)
     return string.format(EUI.L("Override Active: %s"), group and group.name or "?")
 end
 
@@ -1015,10 +1176,10 @@ end
 
 local function CanEdit(e)
     return not EUI._prebuilding and EditorTx.CanKeepSession(e) and e:IsVisible()
-        and not EditorTx.AppliedCondition()
+        and not e.appliedCondition
 end
 
--- Transactional working-copy diff, conflict check, atomic commit & runtime refresh (Stage 4.A.2).
+-- Transactional working-copy diff, conflict check, atomic commit and runtime refresh.
 do
     local OFFSET_STORES = {
         auraPositionOffsets = true,
@@ -1029,25 +1190,9 @@ do
         elementAnchors = true,
     }
 
-    local function DeepCopy(v, seen)
-        if type(v) ~= "table" then return v end
-        seen = seen or {}
-        if seen[v] then return nil end
-        seen[v] = true
-        local out = {}
-        for k, val in pairs(v) do out[DeepCopy(k, seen)] = DeepCopy(val, seen) end
-        seen[v] = nil
-        return out
-    end
+    local DeepCopy = CopyPosition
     EditorTx.DeepCopy = DeepCopy
-
-    local function DeepEqual(a, b)
-        if a == b then return true end
-        if type(a) ~= "table" or type(b) ~= "table" then return false end
-        for k, v in pairs(a) do if not DeepEqual(v, b[k]) then return false end end
-        for k in pairs(b) do if a[k] == nil then return false end end
-        return true
-    end
+    local DeepEqual = SameValue
     EditorTx.DeepEqual = DeepEqual
 
     function EditorTx.ComputeDiff(baseline, draft)
@@ -1177,27 +1322,21 @@ do
         if refreshingRuntime then return end
         refreshingRuntime = true
         local ok, err = pcall(function()
-            if ns.NP_RefreshAuraPositions then ns.NP_RefreshAuraPositions() end
-            if Elements and Elements.Refresh then Elements.Refresh() end
-            if ns.RefreshAllSettings then ns.RefreshAllSettings() end
+            ns.NP_RefreshAuraPositions()
+            Elements.Refresh()
+            ns.RefreshAllSettings()
+            -- The editor writes the Elite/Rare, Quest and Quest Objective Text settings: a
+            -- unit cached before them never gets its objective text without this (as every
+            -- Core Positions writer of those settings does).
+            ns.RefreshQuestObjective()
             if repaintFn then repaintFn() end
         end)
         refreshingRuntime = false
-        if not ok then
-            EUI._npPendingRepaint = true
-            EUI._npLastRepaintError = err
-            error(err, 0)
-        end
-        EUI._npPendingRepaint = nil
-        EUI._npLastRepaintError = nil
+        if not ok then error(err, 0) end
     end
 
-    function ns.NP_RetryRepaint()
-        if InCombatLockdown() then return false end
-        local ok = pcall(EditorTx.RefreshRuntime, nil)
-        return ok
-    end
-
+    -- Every close hides the editor at once (owner 2026-12-15: no closing animation); in
+    -- place, its OnHide puts the options window back (Launch.Return).
     function EditorTx.Discard(e)
         if not e then return end
         e.dirty = false
@@ -1231,10 +1370,6 @@ do
             Notify(EllesmereUI.L("Affected settings were modified externally since this session opened. Apply aborted without partial writes."))
             return false, "conflict"
         end
-        if not EUI._UndoCommitTransaction then
-            Notify(EllesmereUI.L("Global Undo service unavailable. Apply aborted without partial writes."))
-            return false, "no_undo_service"
-        end
         local anchorFrame = e.undoAnchorFrame or EUI._panelBody or EUI._mainFrame
         local repaintFn = e.repaint
         local name, spec, condition = M.ContextToken()
@@ -1262,9 +1397,9 @@ do
         )
         if not ok then
             if status == "not_recording" then
-                Notify(EllesmereUI.L("Options panel is unavailable or Edit-As is active. Apply aborted; your draft is preserved."))
+                Notify(EllesmereUI.L("Apply needs the options panel open and no override being edited. Your changes are kept."))
             elseif status == "blocked" or status == "registration_failed" then
-                Notify(EllesmereUI.L("Global Undo registration failed. All changes were rolled back; your draft is preserved."))
+                Notify(EllesmereUI.L("Apply could not be added to Undo, so nothing was saved. Your changes are kept."))
             else
                 Notify(EllesmereUI.L("Apply failed and was rolled back without partial writes."))
             end
@@ -1274,10 +1409,11 @@ do
             EditorTx.Discard(e)
             return true, "noop"
         end
-        -- Committed and global Undo entry verified: now update live nameplates once!
+        -- Committed with its Undo step: update the live nameplates once.
         local okRepaint, repaintErr = pcall(EditorTx.RefreshRuntime, repaintFn)
         EditorTx.Discard(e)
-        if EUI.RefreshPage then pcall(EUI.RefreshPage, EUI, true) end
+        -- A full rebuild: Apply can change which rows the page shows.
+        pcall(EUI.RefreshPage, EUI, true)
         if not okRepaint then
             Notify(EllesmereUI.L("Changes were saved, but live nameplate refresh encountered an error."))
             return true, "committed_repaint_error", repaintErr
@@ -1293,17 +1429,35 @@ do
         FinishNudge(e)
         StopGesture(e)
         local panelShown = EUI._mainFrame and EUI._mainFrame:IsShown()
-        local gid = EditorTx.AppliedCondition()
+        local gid = e.appliedCondition
+        local session = e.session
+        local handle
         if e.dirty and panelShown and gid and EditorTx.CanKeepSession(e) then
-            Notify(EditorTx.ConditionMessage(gid))
+            -- Paused: Apply is blocked, so closing can only discard the draft.
+            handle = EUI:ShowConfirmPopup({
+                title = EditorTx.ConditionMessage(gid),
+                message = EllesmereUI.L("Discard your unapplied editor changes, or press Escape to keep them until the override ends."),
+                confirmText = EllesmereUI.L("Discard"),
+                cancelText = EllesmereUI.L("Keep"),
+                onConfirm = function()
+                    if e.confirmHandle ~= handle then return end
+                    e.confirmHandle = nil
+                    if e:IsVisible() and e.session == session then EditorTx.Discard(e) end
+                end,
+                onCancel = function()
+                    if e.confirmHandle == handle then e.confirmHandle = nil end
+                end,
+                onDismiss = function()
+                    if e.confirmHandle == handle then e.confirmHandle = nil end
+                end,
+            })
+            e.confirmHandle = handle
             return
         end
         if not e.dirty or InCombatLockdown() or not panelShown or not CanEdit(e) then
             EditorTx.Discard(e)
             return
         end
-        local session = e.session
-        local handle
         handle = EUI:ShowConfirmPopup({
             title = EllesmereUI.L("Unapplied Editor Changes"),
             message = EllesmereUI.L("Apply your changes to the profile, Discard them, or press Escape to stay in the editor."),
@@ -1497,7 +1651,6 @@ FinishResize = function(e)
     local g = e.resizeGesture
     if not g or e.applying then return end
     e.resizeGesture = nil
-    e:UnregisterEvent("MODIFIER_STATE_CHANGED")
     if not CanEdit(e) or e.profile ~= g.profile or SameValue(g.before, g.after) then return end
     e.undo[#e.undo + 1] = { kind = g.kind, field = g.field or "size", before = g.before, after = g.after,
         storageBefore = g.storageBefore, storageAfter = g.storageAfter }
@@ -1525,7 +1678,7 @@ FinishNudge = function(e)
     HistoryButtons(e)
 end
 
--- Keyboard Positioning (C1) + RC2-BUG-01 temporary held-key repeat + RC2-BUG-03 local shortcuts.
+-- Keyboard positioning: arrow nudges, the held-key repeat and the editor's own Undo / Redo keys.
 -- Snap Policy: keyboard positioning ALWAYS bypasses Snap so arrow adjustments
 -- remain exact after mouse drag-snap; mouse Snap.Begin/Sample/Update is untouched.
 -- Real WoW Frame:OnKeyDown fires once per physical press (no OS repeat on Frames).
@@ -1648,7 +1801,7 @@ do
         if finishGesture and e then FinishNudge(e) end
     end
 
-    -- Unified logical movement primitive (used by keyboard nudging and C3 anchors).
+    -- Unified logical movement primitive (used by keyboard nudging and anchors).
     -- Always mutates the isolated editor working copy (e.profile), never live DB.
     function Nudge.MoveElement(e, kind, dx, dy, commitImmediate)
         if not Nudge.CanMoveKind(e, kind) then return false end
@@ -1816,7 +1969,7 @@ do
         local shift = IsShiftKeyDown and IsShiftKeyDown() or false
 
         -- Local Ctrl+Z (Undo), Ctrl+Y (primary Redo), and Ctrl+Shift+Z (alternative Redo)
-        -- honoring upstream undo shortcut preference (never triggers global Undo/Redo).
+        -- while the Undo shortcut is on (never the panel's own Undo / Redo).
         if ((upperKey == "Z") or (upperKey == "Y" and not shift))
             and ctrl and not alt and EUI.OptionsShortcutOn and EUI.OptionsShortcutOn("undo") then
             local consumed = Nudge.HandleUndoShortcut(self, upperKey, shift)
@@ -1901,7 +2054,7 @@ do
     function Nudge.Finish(e) FinishNudge(e) end
 end
 
--- Universal Anchor Editor Helpers (C3): attach, detach (preserving visual position
+-- Anchor editor helpers: attach, detach (preserving visual position
 -- when reliable preview bounds exist), reparent, and point editing within EditorTx.
 local AnchorUI = {}
 ns.NPO_AnchorUI = AnchorUI
@@ -2109,7 +2262,7 @@ local function FitHeaderDropdown(button, label, values, order)
         widest = math.max(widest, label:GetStringWidth())
     end
     label:SetText(saved)
-    button:SetWidth(math.min(148, math.max(UI.HEADER_DD_W, math.ceil(widest) + 47)))
+    button:SetWidth(math.min(160, math.max(UI.HEADER_DD_W, math.ceil(widest) + 47)))
 end
 
 local function BuildVisibility(e, kind, header)
@@ -2137,7 +2290,7 @@ local function BuildVisibility(e, kind, header)
         if VIS_SLOT_KINDS[kind] then values, order = VIS_SLOTS, { "none", "top", "bottom", "left", "right", "topleft", "topright" }
         elseif kind == "castTime" then values, order = VIS_SIDES, { "none", "right", "left" }
         else values, order = VIS_SIDES, { "none", "left", "right", "center" } end
-        local choices = { _menuOpts = { parent = e } }
+        local choices = { _menuOpts = { parent = e.side } }
         for _, key in ipairs(order) do choices[key] = values[key] end
         control, label = EUI.BuildDropdownControl(header, UI.HEADER_DD_W, header:GetFrameLevel() + 2, choices, order,
             function() return e.profile and Visibility.Read(e.profile, kind) or "none" end,
@@ -2146,7 +2299,7 @@ local function BuildVisibility(e, kind, header)
                 e.pickProfile = nil
                 Set(value)
             end)
-        control:SetHeight(UI.INPUT_H)
+        control:SetHeight(UI.DD_H)
         FitHeaderDropdown(control, label, values, order)
         local click = control:GetScript("OnClick")
         control:SetScript("OnClick", function(self, ...)
@@ -2164,7 +2317,7 @@ local function BuildVisibility(e, kind, header)
             end
         end)
     end
-    control:SetPoint("RIGHT", header, "RIGHT", -3, 0)
+    control:SetPoint("RIGHT", header, "RIGHT", -UI.ROW_OUT, 0)
     e.visibilityControls[kind] = control
     e.visibilitySync[kind] = function()
         local enabled = Visibility.Allowed(e.profile, kind) == true
@@ -2183,19 +2336,41 @@ local function BuildVisibility(e, kind, header)
             return
         end
         if VIS_SLOT_KINDS[kind] then
-            local on = e.profile and Visibility.Read(e.profile, kind) == true
-            EUI.ShowWidgetTooltip(self, (on and EllesmereUI.L("Shown") or EllesmereUI.L("Hidden")) .. "\n"
-                .. EllesmereUI.L("Independent visibility toggle. Turning off hides this element while preserving its Independent position, strata, growth and remembered slot."))
+            EUI.ShowWidgetTooltip(self, EllesmereUI.L("Hiding this element keeps its position, strata, growth and slot."))
             return
         end
-        local current = e.profile and Visibility.Read(e.profile, kind)
-        local value = VIS_SLOTS[current] or VIS_SIDES[current]
-        EUI.ShowWidgetTooltip(self, (value and (EllesmereUI.L(value) .. "\n") or "") .. EllesmereUI.L("Native visibility. None hides this element and preserves its appearance and Independent position. Combined disables separate Spell Target."))
+        EUI.ShowWidgetTooltip(self, EllesmereUI.L("None hides this element and keeps its look and position."))
     end)
     control:SetScript("OnLeave", EUI.HideWidgetTooltip)
 end
 
-local function LayoutSections(e, reveal)
+-- An element's row in the list: its arrow points down while its settings
+-- show and right otherwise; the selected element's row takes a faint band, an
+-- edge mark in the canvas selection's color and a full white label.
+local function PaintHeader(header, selected, open)
+    local state = (selected and 2 or 0) + (open and 1 or 0)
+    if header.paintState == state then return end
+    header.paintState = state
+    header.chevron:SetRotation(open and 0 or math.pi / 2)
+    header.chevron:SetAlpha(open and 0.9 or 0.6)
+    header.band:SetShown(selected)
+    header.mark:SetShown(selected)
+    header.text:SetTextColor(1, 1, 1, (selected or open) and 1 or 0.78)
+end
+
+-- pin: a row of the list was clicked, and that element's row stays where it
+-- is on screen (the list never scrolls for a click). What closed above it
+-- comes off the scroll; room is held above the list when less of it was
+-- scrolled past than closed, and below it when the list became too short for
+-- the scroll. The room below goes as the list scrolls up (TrimListHold), the
+-- room above at the next layout once scrolled past. reveal (a pick on the
+-- canvas): the selected element's settings scroll into view.
+local function LayoutSections(e, reveal, pin)
+    local listScroll = e.listScroll
+    local cur = listScroll:GetVerticalScroll()
+    local lead = e.listLead or 0
+    local pinAt = pin and e.sectionTop[pin] and (lead + e.sectionTop[pin] - cur)
+    local anchor = e.listTop
     local y, count = 0, 0
     e.sectionTop = {}
     local query = e.searchQuery or ""
@@ -2210,7 +2385,7 @@ local function LayoutSections(e, reveal)
         if ch and categoryMatch then
             if y > 0 then y = y + UI.CAT_TOP end
             ch:ClearAllPoints()
-            ch:SetPoint("TOPLEFT", e.listContent, "TOPLEFT", 0, -y)
+            ch:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -y)
             ch:SetSize(UI.PANEL_W, UI.CAT_H)
             y = y + UI.CAT_H + 2
         end
@@ -2223,42 +2398,60 @@ local function LayoutSections(e, reveal)
             count = count + 1
             local sh = section.contentHeight or 64
             header:ClearAllPoints()
-            header:SetPoint("TOPLEFT", e.listContent, "TOPLEFT", 0, -y)
+            header:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -y)
             header:SetSize(UI.PANEL_W, UI.HEADER_H)
             e.sectionTop[kind] = y
             y = y + UI.HEADER_STEP
             if kind == "castText" and e.combineRow then
                 e.combineRow:ClearAllPoints()
-                e.combineRow:SetPoint("TOPLEFT", e.listContent, "TOPLEFT", 0, -y)
+                e.combineRow:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -y)
                 e.combineRow:SetSize(UI.PANEL_W, UI.COMBINE_H)
                 y = y + UI.COMBINE_STEP
             end
             section:ClearAllPoints()
-            section:SetPoint("TOPLEFT", e.listContent, "TOPLEFT", 0, -y)
+            section:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -y)
             section:SetSize(UI.PANEL_W, sh)
             local open = e.selected == kind and not e.collapsed and ElementVisible(e, kind)
             section:SetShown(open)
-            if open then y = y + sh + 4 end
+            PaintHeader(header, e.selected == kind, open)
+            if open then y = y + sh end
             end
         end
     end
     if e.noResults then e.noResults:SetShown(count == 0) end
-    e.listContent:SetHeight(math.max(1, y))
-    local maxScroll = math.max(0, y - e.listScroll:GetHeight())
-    local scroll = Clamp(e.listScroll:GetVerticalScroll(), 0, maxScroll)
-    if reveal and e.selected and e.sectionTop[e.selected] then
-        local sh = e.sections[e.selected].contentHeight or 64
-        local top = e.sectionTop[e.selected]
-        local bottom = top + UI.HEADER_STEP + (e.selected == "castText" and UI.COMBINE_STEP or 0) + (e.collapsed and 0 or sh)
-        if top < scroll then scroll = top
-        elseif bottom > scroll + e.listScroll:GetHeight() then
-            scroll = math.min(top, bottom - e.listScroll:GetHeight())
+    local base = math.max(1, y)
+    local viewH = listScroll:GetHeight()
+    local scroll
+    if pinAt and e.sectionTop[pin] then
+        scroll, lead = e.sectionTop[pin] - pinAt, 0
+        if scroll < 0 then scroll, lead = 0, -scroll end
+    else
+        -- Room held above that is scrolled past goes (nothing on screen moves).
+        local give = math.min(lead, cur)
+        lead, scroll = lead - give, cur - give
+        if reveal and e.selected and e.sectionTop[e.selected] then
+            local sh = e.sections[e.selected].contentHeight or 64
+            local top = lead + e.sectionTop[e.selected]
+            local bottom = top + UI.HEADER_STEP + (e.selected == "castText" and UI.COMBINE_STEP or 0) + (e.collapsed and 0 or sh)
+            if top < scroll then scroll = top
+            elseif bottom > scroll + viewH then
+                scroll = math.max(scroll, math.min(top, bottom - viewH, lead + base - viewH))
+            end
         end
     end
-    e.listScroll:SetVerticalScroll(Clamp(scroll, 0, maxScroll))
+    scroll = math.max(0, scroll)
+    local hold = math.max(0, math.ceil(scroll + viewH - lead - base))
+    e.listLead, e.listHold, e.listBase = lead, hold, base
+    anchor:SetPoint("TOPLEFT", e.listContent, "TOPLEFT", 0, -lead)
+    e.listContent:SetHeight(lead + base + hold)
+    if scroll ~= cur then
+        if e.listScrollTo then e.listScrollTo(scroll) else e.listScroll:SetVerticalScroll(scroll) end
+    end
+    if e.listScrollChanged then e.listScrollChanged() end
 end
 
-local function SelectGroup(e, kind, center)
+-- Selecting never moves the view (Center and a drag on the editing area do).
+local function SelectGroup(e, kind, pin)
     Nudge.ClearEditorTextFocus(e)
     FinishResize(e)
     FinishNudge(e)
@@ -2267,13 +2460,11 @@ local function SelectGroup(e, kind, center)
     StopGesture(e)
     e.selected = kind
     for _, k in ipairs(KINDS) do
-        e.selectionMarks[k]:SetShown(k == kind)
         if e.handles[k] then
             e.handles[k]:SetFrameLevel(e.preview:GetFrameLevel() + (k == kind and 70 or 60))
         end
     end
-    LayoutSections(e, true)
-    if center and kind then CenterGroup(e, kind) end
+    if pin then LayoutSections(e, false, kind) else LayoutSections(e, true) end
     e.decorate()
 end
 
@@ -2290,10 +2481,12 @@ local WHEEL_FIELDS = {
     arrows = "native:targetArrowScale",
 }
 
+-- Scroll over the selected element sizes it. A run of scrolls on one element is one
+-- Undo step, closed by the next other action (FinishResize).
 local function NativeGroupWheel(button, delta)
     local e, kind = editor, button.kind
     if delta == 0 or not CanEdit(e) or e.gesture or not ElementVisible(e, kind)
-        or not IsShiftKeyDown() or e.selected ~= kind or kind == "levelBox"
+        or e.selected ~= kind or kind == "levelBox"
         or kind == "kick" or SETTINGS_ONLY[kind] or e.applying then return end
     local field = WHEEL_FIELDS[kind] or "nativeSizes"
     local current, initial, value = ReadValue(e, kind, field), {}, {}
@@ -2321,7 +2514,6 @@ local function NativeGroupWheel(button, delta)
         g = { kind = kind, field = field, profile = e.profile, before = current, initial = initial,
             storageBefore = CaptureStorage(e, kind, field, current) }
         e.resizeGesture = g
-        e:RegisterEvent("MODIFIER_STATE_CHANGED")
     end
     if SameValue(value, g.initial) then value = g.before end
     if ApplyValue(e, kind, field, value) then
@@ -2334,7 +2526,7 @@ end
 local function GroupWheel(button, delta)
     if not ROWS[button.kind] then NativeGroupWheel(button, delta); return end
     local e = editor
-    if delta == 0 or not CanEdit(e) or not ElementVisible(e, button.kind) or not IsShiftKeyDown() or e.selected ~= button.kind or e.gesture then return end
+    if delta == 0 or not CanEdit(e) or not ElementVisible(e, button.kind) or e.selected ~= button.kind or e.gesture then return end
     local elem = button.kind == "cc" and "ccs" or button.kind
     local size = ns.NP_ElementSize(elem, e.profile)
     local value = Clamp(size + (delta > 0 and 1 or -1), 10, 50)
@@ -2346,7 +2538,6 @@ local function GroupWheel(button, delta)
         g = { kind = button.kind, profile = e.profile, before = before, initial = size,
             storageBefore = CaptureStorage(e, button.kind, "size", before) }
         e.resizeGesture = g
-        e:RegisterEvent("MODIFIER_STATE_CHANGED")
     end
     -- Restore inheritance as well as the effective size on a net-zero gesture.
     if value == g.initial then value = g.before end
@@ -2478,7 +2669,7 @@ function Snap.Begin(e, g)
     g.halfW, g.halfH = e.ghost:GetWidth() * g.scale / 2, e.ghost:GetHeight() * g.scale / 2
     g.cursorX, g.cursorY = GetCursorPosition()
     g.lastX, g.lastY = g.cursorX, g.cursorY
-    -- Owner approved: callback exists only for the active Snap drag gesture.
+    -- Runs only during a Snap drag (StopGesture clears it).
     e.snapFrame:SetScript("OnUpdate", Snap.Update)
 end
 
@@ -2579,39 +2770,51 @@ end
 local function PlaceControls(e)
     e:SetScale(UIParent:GetEffectiveScale())
     local w = math.max(1, math.min(1000, UIParent:GetWidth() - 28))
-    local h = math.max(1, math.min(690, UIParent:GetHeight() - 28))
+    local h = math.max(1, math.min(UI.WINDOW_H, UIParent:GetHeight() - 28))
+    if Launch.inPlace then
+        local cx, cy
+        cx, cy, w, h = Launch.Target()
+        e:ClearAllPoints()
+        e:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx, cy)
+    end
     e:SetSize(w, h)
-    if e.namesButton and e.namesButton._label then
-        local lbl = e.namesButton._label
-        local tw = (lbl.GetUnboundedStringWidth and lbl:GetUnboundedStringWidth())
-            or (lbl.GetStringWidth and lbl:GetStringWidth()) or 0
-        local minW = e.namesButton._minWidth or 144
-        local maxW = math.max(minW, w - 2 * UI.PAD)
-        local targetW = tw > 0 and math.min(maxW, math.max(minW, math.ceil(tw) + 18)) or minW
-        e.namesButton:SetWidth(targetW)
-    end
     local x, row = 0, 0
-    for _, button in ipairs(e.toolbar) do
-        if button:IsShown() then
-            local width = button:GetWidth()
-            if x > 0 and x + width > w - 2 * UI.PAD then x, row = 0, row + 1 end
-            button:ClearAllPoints()
-            button:SetPoint("TOPLEFT", UI.PAD + x, -40 - row * 26)
-            x = x + width + 6
-        end
+    for _, group in ipairs(e.toolGroups) do
+        LayoutToolGroup(group)
+        local width = group:GetWidth()
+        if x > 0 and x + width > w - 2 * UI.PAD then x, row = 0, row + 1 end
+        group:ClearAllPoints()
+        group:SetPoint("TOPLEFT", UI.PAD + x, -UI.BODY_TOP - row * UI.TOOL_STEP)
+        x = x + width + UI.TOOL_GAP
     end
-    local extra = row * 26
+    local top = UI.CONTENT_TOP + row * UI.TOOL_STEP
+    -- The sidebar takes the options window's scale (its Window Scale over the
+    -- pixel grid); k turns the window's units into the sidebar's. The editing
+    -- area ends VIEWPORT_GAP left of it; the list ends and the buttons sit
+    -- where they do in the window's units (VIEW_BOTTOM and FOOT up), the list
+    -- at least a gap above the buttons.
+    local main = EUI:GetMainFrame()
+    local k = main and main:GetEffectiveScale() / e:GetEffectiveScale() or 1
+    local side = e.side
+    side:SetScale(k)
+    side:ClearAllPoints()
+    side:SetPoint("TOPRIGHT", e, "TOPRIGHT", 0, -top / k)
+    side:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", 0, 0)
+    side:SetWidth(UI.PAD + UI.SCROLL_W)
     e.viewport:ClearAllPoints()
-    e.viewport:SetPoint("TOPLEFT", UI.PAD, -70 - extra)
-    e.viewport:SetPoint("BOTTOMRIGHT", UI.VIEWPORT_RIGHT, 60)
-    e.listTitle:ClearAllPoints()
-    e.listTitle:SetPoint("TOPRIGHT", -UI.PAD, -72 - extra)
+    e.viewport:SetPoint("TOPLEFT", UI.PAD, -top)
+    e.viewport:SetPoint("BOTTOMRIGHT", side, "BOTTOMLEFT", -UI.VIEWPORT_GAP, UI.VIEW_BOTTOM)
+    local buttonsAt = UI.FOOT / k
     e.listScroll:ClearAllPoints()
-    e.searchBox:ClearAllPoints()
-    e.searchBox:SetPoint("TOPRIGHT", e, "TOPRIGHT", -UI.PAD - 24, -92 - extra)
-    e.listScroll:SetPoint("TOPRIGHT", e, "TOPRIGHT", -UI.PAD, -120 - extra)
-    e.listScroll:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", -UI.PAD, 90)
+    e.searchFrame:ClearAllPoints()
+    e.searchFrame:SetPoint("TOPRIGHT", side, "TOPRIGHT", -UI.COLUMN_RIGHT, 0)
+    e.listScroll:SetPoint("TOPRIGHT", side, "TOPRIGHT", -UI.PAD, -(UI.SEARCH_H + UI.SEARCH_GAP))
+    e.listScroll:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", -UI.PAD, math.max(UI.VIEW_BOTTOM / k, buttonsAt + UI.BTN_H + 8))
     e.listScroll:SetWidth(UI.SCROLL_W)
+    e.cancelButton:ClearAllPoints()
+    e.cancelButton:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", -UI.COLUMN_RIGHT - UI.BTN_W - 6, buttonsAt)
+    e.applyButton:ClearAllPoints()
+    e.applyButton:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", -UI.COLUMN_RIGHT, buttonsAt)
     LayoutSections(e, true)
 end
 
@@ -2624,19 +2827,24 @@ local function RefreshEditor()
         EditorTx.Discard(e)
         return
     end
+    -- Settle a gesture first, while CanEdit still answers for the state it began in,
+    -- so a nudge or resize cut short by a pause keeps its local Undo entry.
+    StopGesture(e)
+    if not e.applying then FinishResize(e); FinishNudge(e) end
     local gid = EditorTx.AppliedCondition()
+    e.appliedCondition = gid
+    e.viewport:SetAlpha(gid and 0.4 or 1)
+    e.listScroll:SetAlpha(gid and 0.4 or 1)
+    if e.listBar then e.listBar:SetAlpha(gid and 0.4 or 1) end
     if gid then
-        StopGesture(e)
         CloseEditorMenu(e)
         if e.colorTx then e.colorTx.cancel(true) end
         e.hint:SetText(EditorTx.ConditionMessage(gid))
         EditorTx.UpdateDirtyState(e)
         return
     end
-    e.hint:SetText(EllesmereUI.L("Select, then drag or use Arrow keys (Shift: 5). Shift-scroll: size. Apply commits; Cancel discards."))
+    e.hint:SetText(EllesmereUI.L("Select, then drag or use Arrow keys. Scroll: size. Drag empty space: move the whole preview."))
     EditorTx.UpdateDirtyState(e)
-    StopGesture(e)
-    if not e.applying then FinishResize(e); FinishNudge(e) end
     e.refreshed = true
     if not e.applying then ReconcileHistory(e) end
     CloseEditorMenu(e)
@@ -2675,6 +2883,17 @@ local function RefreshEditor()
     Pan(e, e.panX or x or UI.CANVAS_WIDTH / 2, e.panY or y or pv:GetHeight() / 2)
 end
 
+-- Registered with the parent's applied-conditional listeners while the editor shows.
+-- A transition refreshes the modules before it publishes the new applied conditional,
+-- so the refresh that ran inside it may have read the old one: read it again here.
+local function AppliedConditionChanged()
+    local e = editor
+    if not (e and e:IsVisible()) then return end
+    if EditorTx.AppliedCondition() == e.appliedCondition then return end
+    RefreshEditor()
+end
+
+
 local function ResetPosition(e, kind)
     FinishResize(e)
     FinishNudge(e)
@@ -2690,7 +2909,6 @@ local function ResetPosition(e, kind)
     else
         Commit(e, kind, "position", nil)
     end
-    if e:IsVisible() then CenterGroup(e, kind) end
 end
 
 local function ListenForDrag(button, kind)
@@ -2703,7 +2921,7 @@ local function ListenForDrag(button, kind)
         self.suppressClick = nil
         self.headerWasSelected = editor.selected == kind
         self.dragAllowed = editor.selected == kind
-        if not self.dragAllowed then SelectGroup(editor, kind, false) end
+        if not self.dragAllowed then SelectGroup(editor, kind, self.listRow) end
     end)
     button:SetScript("OnMouseUp", function(self, mouse)
         self.dragAllowed = nil
@@ -2719,6 +2937,7 @@ local function WindowScaleChanged()
     FinishResize(editor)
     FinishNudge(editor)
     StopGesture(editor)
+    if editor:IsShown() then PlaceControls(editor) end
 end
 
 -- Local shell only; shared EUI controls keep their native widget contract.
@@ -2771,14 +2990,6 @@ local function ActiveThemeColor()
     return 0.05, 0.82, 0.62
 end
 
-local function ApplyEditorAccent(e, r, g, b)
-    if not e then return end
-    local ar, ag, ab = ActiveAccentColor(r, g, b)
-    if e.themeMark and e.themeMark.SetColorTexture then
-        e.themeMark:SetColorTexture(ar, ag, ab, 1)
-    end
-end
-
 local function ApplyCategoryTheme(e)
     if not e or not e.categoryHeaders then return end
     local tr, tg, tb = ActiveThemeColor()
@@ -2790,62 +3001,6 @@ local function ApplyCategoryTheme(e)
             ch._divider:SetColorTexture(tr, tg, tb, 0.35)
         end
     end
-end
-
-local function ApplyEditorTheme(e)
-    local skin = e.localTheme
-    local standard = "backgrounds\\eui-bg-new.png"
-    local forever = "backgrounds\\eui-bg-forever-compressed.png"
-    local theme = EUI.GetActiveTheme and EUI.GetActiveTheme() or EUI.DEFAULT_THEME
-    local files = EUI._THEME_BG_FILES
-    local file = theme == "EllesmereUI Forever" and forever or standard
-    if files and files[theme] ~= file then file = standard end
-    if not skin then
-        skin = { pieces = {} }
-        e.localTheme = skin
-        local function Piece(parent, layer, x, y, w, h, point, relative, dx, dy, dw, dh)
-            local t = parent:CreateTexture(nil, layer, nil, 1)
-            t:SetTexCoord(x / 1500, (x + w) / 1500, y / 1154, (y + h) / 1154)
-            t:SetPoint(point, parent, point, dx, dy)
-            if relative then t:SetPoint(relative, parent, relative, -dx, relative:sub(1, 3) == point:sub(1, 3) and dy or -dy) end
-            if dw then t:SetWidth(dw) end
-            if dh then t:SetHeight(dh) end
-            skin.pieces[#skin.pieces + 1] = t
-            return t
-        end
-        Piece(e, "BACKGROUND", 420, 300, 960, 650, "TOPLEFT", "BOTTOMRIGHT", 0, 0)
-        Piece(e, "BACKGROUND", 400, 104, 940, 12, "TOPLEFT", "TOPRIGHT", 12, 0, nil, 12)
-        Piece(e, "BACKGROUND", 420, 1027, 900, 22, "BOTTOMLEFT", "BOTTOMRIGHT", 22, 0, nil, 22)
-        Piece(e, "BACKGROUND", 100, 300, 12, 500, "TOPLEFT", "BOTTOMLEFT", 0, -12, 12)
-        Piece(e, "BACKGROUND", 1393, 300, 6, 500, "TOPRIGHT", "BOTTOMRIGHT", 0, -12, 12)
-        Piece(e, "BACKGROUND", 100, 104, 12, 12, "TOPLEFT", nil, 0, 0, 12, 12)
-        Piece(e, "BACKGROUND", 1393, 104, 6, 12, "TOPRIGHT", nil, 0, 0, 12, 12)
-        Piece(e, "BACKGROUND", 100, 1005, 44, 44, "BOTTOMLEFT", nil, 0, 0, 22, 22)
-        Piece(e, "BACKGROUND", 1355, 1005, 44, 44, "BOTTOMRIGHT", nil, 0, 0, 22, 22)
-        Piece(e, "BACKGROUND", 420, 116, 900, 119, "TOPLEFT", "TOPRIGHT", 12, -12, nil, 25)
-        Piece(e.themeHeader, "ARTWORK", 120, 110, 240, 70, "TOPLEFT", nil, 12, -3, 106, 31)
-        skin.close = Piece(e.themeClose, "ARTWORK", 1346, 114, 43, 41,
-            "TOPLEFT", "BOTTOMRIGHT", 0, 0)
-    end
-    local function Paint(path)
-        local available = true
-        for _, t in ipairs(skin.pieces) do
-            if t:SetTexture((EUI.MEDIA_PATH or "") .. path) == false then available = false end
-        end
-        return available
-    end
-    local available = Paint(file)
-    if not available and file ~= standard then file = standard; available = Paint(file) end
-    skin.requested, skin.file, skin.available = theme, file, available
-    for _, t in ipairs(skin.pieces) do t:SetShown(available) end
-    e.themeBorder:SetShown(not available)
-    e.themeIcon:SetShown(not available)
-    e.themeMark:SetShown(not available)
-    e.themeCloseBorder:SetColor(1, 1, 1, available and 0 or 0.4)
-    e.themeTitle:ClearAllPoints()
-    e.themeTitle:SetPoint("LEFT", e.themeHeader, "LEFT", available and 130 or 22, 0)
-    ApplyEditorAccent(e)
-    ApplyCategoryTheme(e)
 end
 
 local function TextureList()
@@ -2916,22 +3071,36 @@ local function ArrowStyleList()
     return order, labels
 end
 
-local function ParseStepNumber(raw, lo, hi, step)
-    local matched = step and (raw:match("^%s*[+-]?%d+%.?%d*%s*$") or raw:match("^%s*[+-]?%.%d+%s*$"))
-        or raw:match("^%s*[+-]?%d+%s*$")
-    if not matched then return nil end
-    local v = tonumber(raw)
-    if not (v and v >= lo and v <= hi) then return nil end
-    if step then
-        local scaled = v / step
-        if math.abs(scaled - math.floor(scaled + 0.5)) >= 1e-4 then return nil end
-        return math.floor(scaled + 0.5) * step
+-- A slider's drag is one Undo step: each step applies at once, and the
+-- release (or anything that finishes a gesture first) closes the step.
+local function SlideCommit(e, kind, field, value, dragging)
+    local g = e.resizeGesture
+    if g and not (g.slider and g.kind == kind and g.field == field and g.profile == e.profile) then
+        FinishResize(e)
+        g = nil
     end
-    return v
+    if not g and not dragging then
+        Commit(e, kind, field, value)
+        return
+    end
+    FinishNudge(e)
+    if not CanEdit(e) then return end
+    if not g then
+        local before = CopyPosition(ReadValue(e, kind, field))
+        g = { kind = kind, field = field, profile = e.profile, slider = true, before = before, after = before,
+            storageBefore = CaptureStorage(e, kind, field, before) }
+        e.resizeGesture = g
+    end
+    if ApplyValue(e, kind, field, value) then
+        g.after = CopyPosition(ReadValue(e, kind, field))
+        g.storageAfter = CaptureStorage(e, kind, field, g.after)
+        e.undoButton:SetEnabled(#e.undo > 0 or not SameValue(g.before, g.after))
+    end
+    if not dragging then FinishResize(e) end
 end
 
 local function BuildSectionControls(e, kind, section, resetColours)
-    local y = 2
+    local y = 0
     e.inputs = e.inputs or {}
     e.inputs[kind] = {}
     local function ResolveField(field)
@@ -2952,13 +3121,33 @@ local function BuildSectionControls(e, kind, section, resetColours)
         if not native then return true end
         return Elements.NativeEnabled(e.profile, kind, native)
     end
-    local function Label(text, maxW, noIndex)
-        if not noIndex then e.searchText[kind] = e.searchText[kind] .. " " .. text:lower() end
-        local label = EUI.MakeFont(section, 11, nil, 1, 1, 1, 0.72)
-        label:SetPoint("TOPLEFT", 4, -y - 5)
-        if maxW then label:SetWidth(maxW); label:SetJustifyH("LEFT"); label:SetWordWrap(false) end
+    -- A setting row: its band (the options window's alternating rows) and its
+    -- label, centered in the row (two lines at most); controlW: the control at
+    -- the row's right.
+    local band = 0
+    local function Row(text, controlW)
+        band = band + 1
+        local bg = section:CreateTexture(nil, "BACKGROUND")
+        bg:SetPoint("TOPLEFT", section, "TOPLEFT", 0, -y)
+        bg:SetPoint("TOPRIGHT", section, "TOPRIGHT", 0, -y)
+        bg:SetHeight(UI.ROW_STEP)
+        bg:SetColorTexture(0, 0, 0, band % 2 == 0 and EUI.ROW_BG_EVEN or EUI.ROW_BG_ODD)
+        if not text then return end
+        e.searchText[kind] = e.searchText[kind] .. " " .. text:lower()
+        local label = EUI.MakeFont(section, UI.LABEL_SIZE, nil, 1, 1, 1, 1)
+        label:SetPoint("LEFT", section, "TOPLEFT", UI.ROW_IN, -y - UI.ROW_STEP / 2)
+        label:SetWidth(UI.PANEL_W - UI.ROW_IN - UI.ROW_OUT - controlW - 8)
+        label:SetJustifyH("LEFT")
+        label:SetWordWrap(true)
+        label:SetMaxLines(2)
         label:SetText(text)
         return label
+    end
+    -- A slider's writes go through SlideCommit (Put), the rest through Commit.
+    local sliding = false
+    local function Put(f, value)
+        if sliding then SlideCommit(e, kind, f, value, EllesmereUI._sliderDragging)
+        else Commit(e, kind, f, value) end
     end
     local function Read(field)
         local resolved = ResolveField(field)
@@ -3033,12 +3222,12 @@ local function BuildSectionControls(e, kind, section, resetColours)
             local nx, ny = resolved == "x" and value or x, resolved == "y" and value or yy
             local anchored = Elements and Elements.Anchors and Elements.Anchors.Get(e.profile, kind)
             if anchored then
-                Commit(e, kind, "anchorOffset", {
+                Put("anchorOffset", {
                     parent = anchored.parent, point = anchored.point, relPoint = anchored.relPoint,
                     x = nx, y = ny,
                 })
             else
-                Commit(e, kind, "position", { x = nx, y = ny })
+                Put("position", { x = nx, y = ny })
             end
         elseif resolved == "anchorParent" then
             local cur = Elements and Elements.Anchors and Elements.Anchors.Get(e.profile, kind)
@@ -3050,89 +3239,66 @@ local function BuildSectionControls(e, kind, section, resetColours)
         else
             if not FieldEnabled(resolved) then return end
             if SameValue(ReadValue(e, kind, resolved), value) then return end
-            Commit(e, kind, resolved, value)
+            Put(resolved, value)
         end
     end
+    -- The options window's slider with its value box (type a value and press
+    -- Enter). A drag is one Undo step (SlideCommit); the slider repaints with
+    -- the editor's controls (e.inputs), not with the options page under it.
+    -- The gap of the class resources shows whole screen pixels, its range
+    -- taken at build.
     local function Number(field, text, lo, hi, step, labelFn)
         local pixel = field == "native:classPowerGap" and EUI.PP
         if not (pixel and pixel.ToPixels and pixel.FromPixels) then pixel = nil end
-        local unitLo, unitHi = lo, hi
-        local function UpdateRange()
-            if pixel then lo, hi = pixel.ToPixels(unitLo), pixel.ToPixels(unitHi) end
-        end
+        if pixel then lo, hi = pixel.ToPixels(lo), pixel.ToPixels(hi) end
         local function Display(v)
             if pixel and type(v) == "number" and v == v and v > -math.huge and v < math.huge then
                 return pixel.ToPixels(v)
             end
             return v
         end
-        local function ApplyInput(value)
+        local label = Row(text, UI.SLIDER_W + 12 + UI.VALUE_W)
+        local function Get()
+            local resolved = e.profile and ResolveField(field)
+            local v = resolved and Display(Read(resolved))
+            if type(v) ~= "number" or v ~= v then return lo end
+            return v
+        end
+        local function Set(value)
+            local resolved = ResolveField(field)
+            if not (resolved and FieldEnabled(resolved)) then return end
             if pixel then
-                local saved = Read(field)
-                if value == Display(saved) then return end
+                if value == Display(Read(resolved)) then return end
                 value = pixel.FromPixels(value)
             end
-            Write(field, value)
+            sliding = true
+            Write(resolved, value)
+            sliding = false
+            if not EllesmereUI._sliderDragging then FinishResize(e) end
         end
-        local label = Label(text, UI.PANEL_W - 76)
-        local box = CreateFrame("EditBox", nil, section)
-        if e.editorEditBoxes then e.editorEditBoxes[box] = true end
-        box:SetSize(66, UI.INPUT_H)
-        box:SetPoint("TOPRIGHT", section, "TOPRIGHT", -4, -y)
-        box:SetAutoFocus(false)
-        box:SetNumeric(false)
-        box:SetMaxLetters(16)
-        box:SetJustifyH("CENTER")
-        box:SetFont(EUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 11, "")
-        local bg = box:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(0, 0, 0, 0.4)
-        EUI.MakeRoundedBorder(box, 1, 1, 1, 0.15, bg)
-        local function Sync()
-            UpdateRange()
-            box.dirty = nil
+        local track, valBox, refresh, thumb = EUI.BuildSliderCore(section, UI.SLIDER_W, 4, 14,
+            UI.VALUE_W, UI.INPUT_H, UI.INPUT_SIZE, EUI.SL_INPUT_A, lo, hi, step or 1, Get, Set, true, nil, nil, true)
+        valBox:SetPoint("RIGHT", section, "TOPRIGHT", -UI.ROW_OUT, -y - UI.ROW_STEP / 2)
+        track:SetPoint("RIGHT", valBox, "LEFT", -12, 0)
+        if e.editorEditBoxes then e.editorEditBoxes[valBox] = true end
+        valBox:HookScript("OnEditFocusGained", function() FinishResize(e); FinishNudge(e) end)
+        valBox:HookScript("OnHide", function(self) self:ClearFocus() end)
+        e.inputs[kind][#e.inputs[kind] + 1] = function()
             if labelFn then label:SetText(labelFn()) end
-            local resolved = ResolveField(field)
-            local on = FieldEnabled(resolved)
-            box:SetEnabled(on)
-            local v = resolved and Display(Read(resolved))
-            box:SetText(v ~= nil and tostring(v) or "-")
-            box:SetTextColor(1, 1, 1, on and 0.9 or 0.4)
+            local on = FieldEnabled(ResolveField(field))
+            thumb._sliderDisabled = not on
+            track:SetAlpha(on and 1 or 0.3)
+            valBox:EnableMouse(on)
+            valBox:SetAlpha(on and 1 or 0.3)
+            label:SetAlpha(on and 1 or 0.3)
+            if not on and valBox:HasFocus() then valBox:ClearFocus() end
+            refresh()
         end
-        box:SetScript("OnEditFocusGained", function() FinishResize(e); FinishNudge(e) end)
-        local function Submit()
-            UpdateRange()
-            FinishResize(e)
-            FinishNudge(e)
-            if not box.dirty then return end
-            local value = ParseStepNumber(box:GetText(), lo, hi, step)
-            box.dirty = nil
-            if value ~= nil then ApplyInput(value) end
-            Sync()
-        end
-        box:SetScript("OnTextChanged", function(self, user)
-            if not user then return end
-            UpdateRange()
-            self.dirty = true
-            local v = ParseStepNumber(self:GetText(), lo, hi, step)
-            self:SetTextColor(1, v ~= nil and 1 or 0.4, 0.4, 1)
-        end)
-        box:SetScript("OnEnterPressed", function(self) Submit(); self:ClearFocus() end)
-        box:SetScript("OnEscapePressed", function(self) Sync(); self:ClearFocus() end)
-        box:SetScript("OnEditFocusLost", Submit)
-        box:SetScript("OnHide", function(self) self.dirty = nil; self:ClearFocus() end)
-        box:SetScript("OnEnter", function(self)
-            UpdateRange()
-            EUI.ShowWidgetTooltip(self, tostring(lo) .. " ... " .. tostring(hi)
-                .. " | " .. EllesmereUI.L("Enter: apply. Escape: cancel. Invalid input restores the saved value."))
-        end)
-        box:SetScript("OnLeave", EUI.HideWidgetTooltip)
-        e.inputs[kind][#e.inputs[kind] + 1] = Sync
         y = y + UI.ROW_STEP
-        return box
+        return valBox
     end
     local function Toggle(field, text, labelFn)
-        local label = Label(text, UI.PANEL_W - 52)
+        local label = Row(text, 40)
         local toggle, _, snap = EUI.BuildToggleControl(section, section:GetFrameLevel() + 2,
             function()
                 local resolved = ResolveField(field)
@@ -3141,21 +3307,22 @@ local function BuildSectionControls(e, kind, section, resetColours)
                 local resolved = ResolveField(field)
                 if CanEdit(e) and not e.gesture and FieldEnabled(resolved) then Write(resolved, v) end
             end, { noAnim = true })
-        toggle:SetPoint("TOPRIGHT", section, "TOPRIGHT", -4, -y - 1)
+        toggle:SetPoint("RIGHT", section, "TOPRIGHT", -UI.ROW_OUT, -y - UI.ROW_STEP / 2)
         e.inputs[kind][#e.inputs[kind] + 1] = function()
             if labelFn then label:SetText(labelFn()) end
             local on = FieldEnabled(ResolveField(field))
             toggle:SetEnabled(on)
             toggle:EnableMouse(on)
             if toggle.SetAlpha then toggle:SetAlpha(on and 1 or 0.3) end
+            label:SetAlpha(on and 1 or 0.3)
             snap()
         end
         y = y + UI.ROW_STEP
         return toggle
     end
     local function Pick(field, text, values, labels, labelFn)
-        local label = Label(text, UI.PANEL_W - UI.SECTION_DD_W - 12)
-        local choices = { _menuOpts = { parent = e } }
+        local label = Row(text, UI.SECTION_DD_W)
+        local choices = { _menuOpts = { parent = e.side } }
         for _, value in ipairs(values) do choices[value] = labels[value] end
         local button, valueLabel = EUI.BuildDropdownControl(section, UI.SECTION_DD_W,
             section:GetFrameLevel() + 2, choices, values,
@@ -3170,8 +3337,8 @@ local function BuildSectionControls(e, kind, section, resetColours)
                     Write(resolved, v)
                 end
             end)
-        button:SetHeight(UI.INPUT_H)
-        button:SetPoint("TOPRIGHT", section, "TOPRIGHT", -4, -y)
+        button:SetHeight(UI.DD_H)
+        button:SetPoint("RIGHT", section, "TOPRIGHT", -UI.ROW_OUT, -y - UI.ROW_STEP / 2)
         local click = button:GetScript("OnClick")
         button:SetScript("OnClick", function(self, ...)
             if not CanEdit(e) or e.gesture or not FieldEnabled(ResolveField(field)) then return end
@@ -3193,8 +3360,9 @@ local function BuildSectionControls(e, kind, section, resetColours)
             button:SetEnabled(on)
             button:EnableMouse(on)
             if button.SetAlpha then button:SetAlpha(on and 1 or 0.3) end
+            label:SetAlpha(on and 1 or 0.3)
             local cur = resolved and Read(resolved)
-            local display = cur ~= nil and (labels[cur] or (type(cur) == "number" and (tostring(cur) .. " Chars") or tostring(cur))) or "None"
+            local display = cur ~= nil and (labels[cur] or (type(cur) == "number" and EllesmereUI.Lf("%1$d Characters", cur) or tostring(cur))) or "None"
             valueLabel:SetText(EllesmereUI.L(display))
         end
         y = y + UI.ROW_STEP
@@ -3202,7 +3370,7 @@ local function BuildSectionControls(e, kind, section, resetColours)
     end
     local function Swatch(field, text, labelFn)
         if not EUI.BuildColorSwatch then return end
-        local label = Label(text, UI.PANEL_W - 32)
+        local label = Row(text, 24)
         local hasAlpha = field == "native:classPowerBgColor"
         local function Color()
             local resolved = ResolveField(field)
@@ -3217,7 +3385,7 @@ local function BuildSectionControls(e, kind, section, resetColours)
                 if CanEdit(e) and not e.gesture and FieldEnabled(resolved) then
                     Write(resolved, { r = r, g = g, b = b, a = hasAlpha and a or (resolved == "native:classPowerBorderColor" and 1 or nil) })
                 end
-            end, hasAlpha, 18)
+            end, hasAlpha)
         swatch:SetScript("OnClick", function()
             FinishNudge(e)
             if not CanEdit(e) or e.gesture or not FieldEnabled(ResolveField(field)) then return end
@@ -3276,12 +3444,13 @@ local function BuildSectionControls(e, kind, section, resetColours)
                 end)
             end
         end)
-        swatch:SetPoint("TOPRIGHT", section, "TOPRIGHT", -4, -y - 2)
+        swatch:SetPoint("RIGHT", section, "TOPRIGHT", -UI.ROW_OUT, -y - UI.ROW_STEP / 2)
         e.inputs[kind][#e.inputs[kind] + 1] = function()
             if labelFn then label:SetText(labelFn()) end
             local on = FieldEnabled(ResolveField(field))
             swatch:EnableMouse(on)
-            if swatch.SetAlpha then swatch:SetAlpha(on and 1 or 0.25) end
+            if swatch.SetAlpha then swatch:SetAlpha(on and 1 or 0.3) end
+            label:SetAlpha(on and 1 or 0.3)
             if updateSwatch then updateSwatch() end
         end
         y = y + UI.ROW_STEP
@@ -3307,10 +3476,11 @@ local function BuildSectionControls(e, kind, section, resetColours)
             Pick("anchorParent", EllesmereUI.L("Anchor To"), parentVals, parentLbls)
             Pick("anchorPoint", EllesmereUI.L("My Point"), A.POINT_ORDER, A.POINT_LABELS)
             Pick("anchorRelPoint", EllesmereUI.L("Parent Point"), A.POINT_ORDER, A.POINT_LABELS)
+            Row()
             local detachBtn = CreateFrame("Button", nil, section)
-            detachBtn:SetPoint("TOPLEFT", section, "TOPLEFT", 0, -y)
-            detachBtn:SetSize(UI.PANEL_W, UI.BTN_H)
-            EUI.MakeStyledButton(detachBtn, EllesmereUI.L("Detach Anchor"), 11, EUI.RB_COLOURS, function()
+            detachBtn:SetPoint("LEFT", section, "TOPLEFT", UI.ROW_IN, -y - UI.ROW_STEP / 2)
+            detachBtn:SetSize(UI.PANEL_W - UI.ROW_IN - UI.ROW_OUT, UI.BTN_H)
+            EUI.MakeStyledButton(detachBtn, EllesmereUI.L("Detach Anchor"), UI.BTN_SIZE, EUI.RB_COLOURS, function()
                 AnchorUI.Detach(e, kind, true)
             end)
             e.inputs[kind][#e.inputs[kind] + 1] = function()
@@ -3505,21 +3675,26 @@ local function BuildSectionControls(e, kind, section, resetColours)
     local helpText = EllesmereUI.L(HELP_MAP[kind]
         or (CAST_SIZE[kind] and "Independent of Cast Bar and timer reserve. Separate Spell Target requires native Combine off."
             or "Grow applies to Top Left / Top Right slots. Element Spacing applies only in Slot Based chaining."))
-    local help = Label(helpText, nil, true)
-    help:SetPoint("TOPRIGHT", section, "TOPRIGHT", -4, -y - 4)
-    help:SetHeight(UI.HELP_H)
+    local help = EUI.MakeFont(section, 12, nil, 1, 1, 1, 0.55)
+    help:SetPoint("TOPLEFT", section, "TOPLEFT", UI.ROW_IN, -y - 10)
+    help:SetWidth(UI.PANEL_W - UI.ROW_IN - UI.ROW_OUT)
+    help:SetJustifyH("LEFT")
+    help:SetJustifyV("TOP")
     help:SetWordWrap(true)
-    y = y + UI.HELP_STEP
+    help:SetText(helpText)
+    local helpH = math.max(UI.HELP_H, math.ceil(help:GetStringHeight() or 0))
+    help:SetHeight(helpH)
+    y = y + 10 + helpH + 8
 
     if not NON_DRAG[kind] then
         local reset = CreateFrame("Button", nil, section)
-        reset:SetPoint("TOPLEFT", section, "TOPLEFT", 0, -y)
-        reset:SetSize(UI.PANEL_W, UI.BTN_H)
-        EUI.MakeStyledButton(reset, RESET[kind] or "Reset", 11, resetColours, function() ResetPosition(e, kind) end)
+        reset:SetPoint("TOPLEFT", section, "TOPLEFT", UI.ROW_IN, -y)
+        reset:SetSize(UI.PANEL_W - UI.ROW_IN - UI.ROW_OUT, UI.BTN_H)
+        EUI.MakeStyledButton(reset, RESET[kind] or "Reset", UI.BTN_SIZE, resetColours, function() ResetPosition(e, kind) end)
         e.resets[kind] = reset
-        y = y + UI.BTN_H + 6
+        y = y + UI.BTN_H
     end
-    section.contentHeight = math.max(36, y)
+    section.contentHeight = math.max(UI.ROW_STEP, y + 14)
 end
 
 local function BuildEditor(profile, building)
@@ -3538,21 +3713,22 @@ local function BuildEditor(profile, building)
     e:SetClampedToScreen(true)
     e:EnableMouse(true)
 
-    local bg = e:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.077, 0.068, 0.058, 1)
-    local border = EUI.BORDER_COLOR
-    e.themeBorder = EUI.MakeRoundedBorder(e, border.r, border.g, border.b, 0.3, bg)
+    -- The EllesmereUI window look, whatever the Window Skins settings say.
+    e.shell = EUI.BuildWindowShell(e, {
+        topBar = UI.TOP_BAR_H,
+        onClose = function() EditorTx.RequestClose(e) end,
+    })
 
     local header = CreateFrame("Frame", nil, e)
     header:SetPoint("TOPLEFT")
-    header:SetPoint("TOPRIGHT", -40, 0)
-    header:SetHeight(34)
+    header:SetPoint("TOPRIGHT", -UI.TOP_BAR_H, 0)
+    header:SetHeight(UI.TOP_BAR_H)
     header:EnableMouse(true)
     header:RegisterForDrag("LeftButton")
     header:SetScript("OnDragStart", function()
         FinishResize(e)
-        if e.gesture then return end
+        -- In place it covers the faded window; moving it would bare that window.
+        if e.gesture or Launch.inPlace then return end
         CloseEditorMenu(e)
         e.moving = true
         e:StartMoving()
@@ -3564,53 +3740,69 @@ local function BuildEditor(profile, building)
         e:SetUserPlaced(false)
     end)
     local initR, initG, initB = ActiveAccentColor()
-    local mark = header:CreateTexture(nil, "ARTWORK")
-    mark:SetPoint("LEFT", UI.PAD, 0)
-    mark:SetSize(2, 16)
-    mark:SetColorTexture(initR, initG, initB, 1)
-    local title = EUI.MakeFont(header, 14, nil, 1, 1, 1)
-    title:SetPoint("LEFT", mark, "RIGHT", 8, 0)
+    local title = EUI.MakeFont(header, 13, nil, 1, 1, 1, 0.95)
+    title:SetPoint("CENTER", e.shell.topBar, "CENTER", 0, 0)
+    title:SetWordWrap(false)
     title:SetText(EllesmereUI.L("Nameplate Element Editor"))
-
-    local close = CreateFrame("Button", nil, e)
-    close:SetSize(24, 24)
-    close:SetPoint("TOPRIGHT", -UI.PAD, -5)
-    local closeBorder = EUI.MakeRoundedBorder(close, 1, 1, 1, 0.4)
-    local icon = close:CreateTexture(nil, "ARTWORK")
-    icon:SetPoint("TOPLEFT", 6, -6)
-    icon:SetPoint("BOTTOMRIGHT", -6, 6)
-    icon:SetTexture(EUI.MEDIA_PATH .. "icons/eui-close.png")
-    icon:SetAlpha(0.4)
-    close:SetScript("OnEnter", function()
-        icon:SetAlpha(0.75)
-        closeBorder:SetColor(1, 1, 1, 0.5)
-    end)
-    close:SetScript("OnLeave", function()
-        icon:SetAlpha(0.4)
-        closeBorder:SetColor(1, 1, 1, e.localTheme and e.localTheme.available and 0 or 0.4)
-    end)
-    close:SetScript("OnClick", function() EditorTx.RequestClose(e) end)
-    e.themeHeader, e.themeTitle, e.themeMark = header, title, mark
-    e.themeClose, e.themeIcon, e.themeCloseBorder = close, icon, closeBorder
 
     local viewport = CreateFrame("Frame", nil, e)
     e.viewport = viewport
-    viewport:SetPoint("TOPLEFT", UI.PAD, -68)
-    viewport:SetPoint("BOTTOMRIGHT", UI.VIEWPORT_RIGHT, 60)
+    viewport:SetPoint("TOPLEFT", UI.PAD, -UI.CONTENT_TOP)
+    viewport:SetPoint("BOTTOMRIGHT", -UI.PAD, UI.VIEW_BOTTOM)
     viewport:EnableMouse(true)
+    -- A click on the editing area (not on an element) clears the selection; a
+    -- drag there moves the whole view with the cursor (Pan keeps its limits;
+    -- Lock holds the view). panDriver runs only while that drag lasts.
+    local panDriver = CreateFrame("Frame", nil, viewport)
+    panDriver:Hide()
+    e.panDriver = panDriver
+    panDriver:SetScript("OnUpdate", function(self)
+        local g = e.panGesture
+        if not g or not IsMouseButtonDown("LeftButton") then
+            e.panGesture = nil
+            self:Hide()
+            return
+        end
+        local x, y = GetCursorPosition()
+        if x == g.lastX and y == g.lastY then return end
+        g.lastX, g.lastY = x, y
+        local s = e.canvas:GetEffectiveScale()
+        Pan(e, g.panX - (x - g.x) / s, g.panY + (y - g.y) / s)
+    end)
+    viewport:RegisterForDrag("LeftButton")
     viewport:SetScript("OnMouseDown", function(_, mouse)
-        if mouse == "LeftButton" then SelectGroup(e, nil, false) end
+        if mouse ~= "LeftButton" then return end
+        Nudge.ClearEditorTextFocus(e)
+        e.panMoved = nil
+    end)
+    viewport:SetScript("OnMouseUp", function(_, mouse)
+        if mouse ~= "LeftButton" then return end
+        if not e.panMoved then SelectGroup(e, nil) end
+        e.panMoved = nil
+    end)
+    viewport:SetScript("OnDragStart", function()
+        e.panMoved = true
+        if e.gesture or e.moving or e.lockView or not e.panX then return end
+        CloseEditorMenu(e)
+        local x, y = GetCursorPosition()
+        e.panGesture = { x = x, y = y, lastX = x, lastY = y, panX = e.panX, panY = e.panY }
+        panDriver:Show()
+    end)
+    viewport:SetScript("OnDragStop", function()
+        e.panGesture = nil
+        panDriver:Hide()
     end)
     viewport:SetClipsChildren(true)
+    -- The wheel on empty space does nothing; taken here, so it never scrolls the
+    -- settings page behind the window.
     viewport:EnableMouseWheel(true)
-    viewport:SetScript("OnMouseWheel", function(_, delta)
-        if not e.panX then return end
-        if IsShiftKeyDown() then Pan(e, e.panX - delta * 55, e.panY)
-        else Pan(e, e.panX, e.panY - delta * 55) end
-    end)
+    viewport:SetScript("OnMouseWheel", function() end)
+    -- The editing area's own backdrop: the window's art and wash, cropped to
+    -- the area itself, lifted by a 3% white.
+    viewport.shell = EUI.BuildWindowShell(viewport, { topBar = false, border = false })
     local field = viewport:CreateTexture(nil, "BACKGROUND")
     field:SetAllPoints()
-    field:SetColorTexture(0, 0, 0, 0.23)
+    field:SetColorTexture(1, 1, 1, 0.03)
 
     local canvas = CreateFrame("Frame", nil, viewport)
     e.canvas = canvas
@@ -3619,13 +3811,22 @@ local function BuildEditor(profile, building)
     local _, preview = ns.NPO_BuildNameplatePreview(canvas, UI.CANVAS_WIDTH, nil, true, function() return e.colorPreview or e.profile or CurrentProfile() end)
     e.preview = preview
 
-    local hint = EUI.MakeFont(e, 11, nil, 1, 1, 1, 0.6)
-    hint:SetPoint("BOTTOMLEFT", UI.PAD, 8)
-    hint:SetPoint("BOTTOMRIGHT", -UI.PAD, 8)
+    -- The hint sits over the editing area's bottom edge, above the preview and
+    -- its handles (preview + 70 at most) and under the menus' click catcher and
+    -- the menus (window + 80 / + 90), taking no mouse. Its host is the window's
+    -- child, so a pause, which dims the editing area, leaves its message whole.
+    local hintHost = CreateFrame("Frame", nil, e)
+    e.hintHost = hintHost
+    hintHost:SetAllPoints(viewport)
+    hintHost:SetFrameLevel(preview:GetFrameLevel() + 75)
+    hintHost:EnableMouse(false)
+    local hint = EUI.MakeFont(hintHost, 11, nil, 1, 1, 1, 0.75)
+    hint:SetPoint("BOTTOMLEFT", viewport, "BOTTOMLEFT", UI.PAD, UI.HINT_UP)
+    hint:SetPoint("BOTTOMRIGHT", viewport, "BOTTOMRIGHT", -UI.PAD, UI.HINT_UP)
     e.hint = hint
     hint:SetHeight(11)
     hint:SetWordWrap(false)
-    hint:SetText(EllesmereUI.L("Select, then drag. Shift-scroll selected group: size. Empty canvas: scroll to pan; Shift-scroll sideways."))
+    hint:SetText(EllesmereUI.L("Select, then drag or use Arrow keys. Scroll: size. Drag empty space: move the whole preview."))
 
     local ghost = CreateFrame("Frame", nil, UIParent)
     e.ghost = ghost
@@ -3651,51 +3852,128 @@ local function BuildEditor(profile, building)
     e.dragLabel = dragLabel
     ghost:Hide()
 
-    local listScroll = CreateFrame("ScrollFrame", nil, e)
+    -- The sidebar: the column at the options window's scale (PlaceControls).
+    local side = CreateFrame("Frame", nil, e)
+    e.side = side
+    side:SetWidth(UI.PAD + UI.SCROLL_W)
+    local listScroll = CreateFrame("ScrollFrame", nil, side)
     e.listScroll = listScroll
     listScroll:SetClipsChildren(true)
-    listScroll:EnableMouseWheel(true)
     local listContent = CreateFrame("Frame", nil, listScroll)
     listContent:SetSize(UI.PANEL_W, 1)
     listScroll:SetScrollChild(listContent)
     e.listContent, e.sections, e.sectionTop = listContent, {}, {}
+    -- The rows hang from listTop, which sits below the content's top by the
+    -- room LayoutSections holds above the list (e.listLead).
+    local listTop = CreateFrame("Frame", nil, listContent)
+    listTop:SetSize(1, 1)
+    listTop:SetPoint("TOPLEFT", listContent, "TOPLEFT", 0, 0)
+    e.listTop = listTop
+    -- The room held below the list's end (LayoutSections) goes as the list
+    -- scrolls up past it.
+    local function TrimListHold()
+        local hold = e.listHold or 0
+        if hold <= 0 then return end
+        local lead, base = e.listLead or 0, e.listBase or 1
+        local keep = math.max(0, math.ceil(listScroll:GetVerticalScroll() + listScroll:GetHeight() - lead - base))
+        if keep >= hold then return end
+        e.listHold = keep
+        listContent:SetHeight(lead + base + keep)
+    end
+    -- Smooth wheel scroll and a thin bar (shown while the list overflows). The
+    -- bar sits on a frame of ours over the list's rect, so the bottom fade the
+    -- list takes (an alpha gradient on the scroll frame, its children with it)
+    -- leaves the bar whole. The fade shows while more of the list is below and
+    -- shortens over the last LIST_FADE units.
+    local listBar = CreateFrame("Frame", nil, side)
+    listBar:SetAllPoints(listScroll)
+    e.listBar = listBar
+    local fadeVec, fadeLen = CreateVector2D(0, 0), -1
+    local function ListFade()
+        local maxScroll = math.max(0, listContent:GetHeight() - listScroll:GetHeight())
+        local len = 0
+        if maxScroll > 0 then
+            local left = maxScroll - listScroll:GetVerticalScroll()
+            len = math.floor(UI.LIST_FADE * Clamp(left / UI.LIST_FADE, 0, 1) + 0.5)
+        end
+        if len == fadeLen then return end
+        fadeLen = len
+        fadeVec:SetXY(0, len)
+        listScroll:SetAlphaGradient(1, fadeVec)
+    end
+    local function ListScrolled()
+        TrimListHold()
+        ListFade()
+    end
+    local updateListThumb, listScrollTo = EUI.AttachSmoothScrollbar(listScroll, {
+        child = listContent, trackParent = listBar, width = UI.LIST_BAR_W,
+        rightInset = 0, topInset = 0, bottomInset = 0, onScroll = ListScrolled,
+    })
+    e.listScrollTo = listScrollTo
+    e.listScrollChanged = function() updateListThumb(); ListFade() end
+    listScroll:HookScript("OnScrollRangeChanged", ListFade)
+    listScroll:HookScript("OnSizeChanged", e.listScrollChanged)
+    local listWheel = listScroll:GetScript("OnMouseWheel")
     local function ScrollList(delta)
         FinishResize(e)
         CloseEditorMenu(e)
-        local limit = math.max(0, listContent:GetHeight() - listScroll:GetHeight())
-        listScroll:SetVerticalScroll(Clamp(listScroll:GetVerticalScroll() - delta * 36, 0, limit))
+        listWheel(listScroll, delta)
     end
     listScroll:SetScript("OnMouseWheel", function(_, delta) ScrollList(delta) end)
-    for i, text in ipairs({ EllesmereUI.L("Scroll Up"), EllesmereUI.L("Scroll Down") }) do
-        local button = CreateFrame("Button", nil, e)
-        button:SetSize(130, UI.BTN_H)
-        button:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", -UI.PAD - (2 - i) * 136, 60)
-        EUI.MakeStyledButton(button, text, 11, EUI.RB_COLOURS,
-            function() ScrollList(i == 1 and 1 or -1) end)
-    end
     do
-        local cancelBtn = CreateFrame("Button", nil, e)
-        cancelBtn:SetSize(130, UI.BTN_H)
-        cancelBtn:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", -UI.PAD - 136, 28)
-        EUI.MakeStyledButton(cancelBtn, EllesmereUI.L("Cancel"), 11, EUI.RB_COLOURS, function()
+        local cancelBtn = CreateFrame("Button", nil, side)
+        cancelBtn:SetSize(UI.BTN_W, UI.BTN_H)
+        EUI.MakeStyledButton(cancelBtn, EllesmereUI.L("Cancel"), UI.BTN_SIZE, EUI.RB_COLOURS, function()
             FinishResize(e)
             EditorTx.Discard(e)
         end)
         e.cancelButton = cancelBtn
 
+        -- Apply wears the settings window's Close button: the dark fill, the accent
+        -- border and label at 70%, full on hover (followed live). With nothing to
+        -- apply it is greyed: the neutral border and label, 30%, no hover. The
+        -- styled button reads this table at every paint, so a hover or its fade on
+        -- a disabled Apply paints the greyed colors too.
         local applyColours = {}
-        for i, value in ipairs(EUI.RB_COLOURS) do applyColours[i] = value end
-        for _, i in ipairs({ 9, 13, 17, 21 }) do
-            applyColours[i], applyColours[i + 1], applyColours[i + 2] = 0.05, 0.82, 0.62
+        local function ApplyPalette(on, r, g, b)
+            local c, D, R = applyColours, EUI.DARK_BG, EUI.RB_COLOURS
+            if not r then
+                local EG = EUI.ELLESMERE_GREEN
+                r, g, b = EG.r, EG.g, EG.b
+            end
+            c[1], c[2], c[3], c[4] = D.r, D.g, D.b, 0.92
+            c[5], c[6], c[7], c[8] = D.r, D.g, D.b, 0.92
+            if on then
+                c[9], c[10], c[11], c[12] = r, g, b, 0.7
+                c[13], c[14], c[15], c[16] = r, g, b, 1
+                c[17], c[18], c[19], c[20] = r, g, b, 0.7
+                c[21], c[22], c[23], c[24] = r, g, b, 1
+            else
+                for i = 9, 12 do c[i] = R[i]; c[i + 4] = R[i] end
+                for i = 17, 20 do c[i] = R[i]; c[i + 4] = R[i] end
+            end
         end
-        local applyBtn = CreateFrame("Button", nil, e)
-        applyBtn:SetSize(130, UI.BTN_H)
-        applyBtn:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", -UI.PAD, 28)
-        EUI.MakeStyledButton(applyBtn, EllesmereUI.L("Apply"), 11, applyColours, function()
+        ApplyPalette(false)
+        local applyBtn = CreateFrame("Button", nil, side)
+        applyBtn:SetSize(UI.BTN_W, UI.BTN_H)
+        local applyBg, applyBrd, applyLbl = EUI.MakeStyledButton(applyBtn, EllesmereUI.L("Apply"), UI.BTN_SIZE, applyColours, function()
             FinishResize(e)
             EditorTx.Commit(e)
         end)
+        local function PaintApply(r, g, b)
+            local on = applyBtn:IsEnabled()
+            ApplyPalette(on, r, g, b)
+            local c, o = applyColours, (on and applyBtn:IsMouseOver()) and 4 or 0
+            applyBg:SetColorTexture(c[1 + o], c[2 + o], c[3 + o], c[4 + o])
+            applyBrd:SetColor(c[9 + o], c[10 + o], c[11 + o], c[12 + o])
+            applyLbl:SetTextColor(c[17 + o], c[18 + o], c[19 + o], c[20 + o])
+            applyBtn:SetAlpha(on and 1 or 0.3)
+        end
+        applyBtn:SetScript("OnEnable", function() PaintApply() end)
+        applyBtn:SetScript("OnDisable", function() PaintApply() end)
+        EUI.RegAccent({ type = "callback", fn = function(r, g, b) PaintApply(r, g, b) end })
         applyBtn:SetEnabled(false)
+        PaintApply()
         e.applyButton = applyBtn
     end
 
@@ -3704,7 +3982,7 @@ local function BuildEditor(profile, building)
     for _, i in ipairs({ 9, 13, 17, 21 }) do
         resetColours[i], resetColours[i + 1], resetColours[i + 2] = 0.85, 0.65, 0.38
     end
-    e.handles, e.selectors, e.resets, e.bounds, e.selectionMarks = {}, {}, {}, {}, {}
+    e.handles, e.selectors, e.resets, e.bounds = {}, {}, {}, {}
     e.visibilitySync, e.visibilityControls = {}, {}
     e.auxBoxes = {}
     e.categoryHeaders = {}
@@ -3714,13 +3992,13 @@ local function BuildEditor(profile, building)
     for cIdx, cat in ipairs(CATEGORIES) do
         local ch = CreateFrame("Frame", nil, listContent)
         local line = ch:CreateTexture(nil, "ARTWORK")
-        line:SetPoint("BOTTOMLEFT", ch, "BOTTOMLEFT", 2, 1)
-        line:SetPoint("BOTTOMRIGHT", ch, "BOTTOMRIGHT", -2, 1)
+        line:SetPoint("BOTTOMLEFT", ch, "BOTTOMLEFT", 0, 0)
+        line:SetPoint("BOTTOMRIGHT", ch, "BOTTOMRIGHT", 0, 0)
         line:SetHeight(1)
         line:SetColorTexture(tr, tg, tb, 0.35)
-        local cText = EUI.MakeFont(ch, 12, "OUTLINE", tr, tg, tb, 1)
-        cText:SetPoint("BOTTOMLEFT", ch, "BOTTOMLEFT", 4, 5)
-        cText:SetWidth(UI.PANEL_W - 8)
+        local cText = EUI.MakeFont(ch, UI.CAT_SIZE, "OUTLINE", tr, tg, tb, 1)
+        cText:SetPoint("BOTTOMLEFT", ch, "BOTTOMLEFT", 0, 7)
+        cText:SetWidth(UI.PANEL_W)
         cText:SetJustifyH("LEFT")
         cText:SetWordWrap(false)
         cText:SetText(EllesmereUI.L(cat.title))
@@ -3729,15 +4007,11 @@ local function BuildEditor(profile, building)
         ch._divider = line
         e.categoryHeaders[cIdx] = ch
     end
-    if EUI.RegAccent then
-        e._accentCallback = function(r, g, b) ApplyEditorAccent(e, r, g, b) end
-        EUI.RegAccent({ type = "callback", obj = e, fn = e._accentCallback })
-    end
     if type(hooksecurefunc) == "function" and not e._themeHooked then
         e._themeHooked = true
         if type(EUI.SetActiveTheme) == "function" then
             hooksecurefunc(EUI, "SetActiveTheme", function()
-                if e:IsShown() then ApplyEditorTheme(e) end
+                if e:IsShown() then ApplyCategoryTheme(e) end
             end)
         end
         if type(EUI._applyBgTint) == "function" then
@@ -3765,9 +4039,41 @@ local function BuildEditor(profile, building)
             e.handles[kind] = handle
         end
 
+        -- The element's row: an arrow (down while its settings show), its name,
+        -- a hover band and a hairline under it; PaintHeader marks the selected
+        -- one. A click selects the element, or folds its settings when it is
+        -- already selected; either way the row stays where it is (pin).
         local selector = CreateFrame("Button", nil, listContent)
-        local _, _, selectorLabel = EUI.MakeStyledButton(selector, LABELS[kind], 11, EUI.RB_COLOURS, function(self)
-            self = self or selector
+        selector:RegisterForClicks("LeftButtonUp")
+        selector.listRow = true
+        local hover = selector:CreateTexture(nil, "HIGHLIGHT")
+        hover:SetAllPoints()
+        hover:SetColorTexture(1, 1, 1, 0.03)
+        local band = selector:CreateTexture(nil, "BACKGROUND")
+        band:SetAllPoints()
+        band:SetColorTexture(1, 1, 1, 0.045)
+        band:Hide()
+        local mark = selector:CreateTexture(nil, "ARTWORK")
+        mark:SetPoint("TOPLEFT", selector, "TOPLEFT", 0, 0)
+        mark:SetPoint("BOTTOMLEFT", selector, "BOTTOMLEFT", 0, 0)
+        mark:SetWidth(2)
+        mark:SetColorTexture(139 / 255, 210 / 255, 1, 0.9)
+        mark:Hide()
+        local rule = selector:CreateTexture(nil, "BORDER")
+        rule:SetPoint("BOTTOMLEFT", selector, "BOTTOMLEFT", 0, 0)
+        rule:SetPoint("BOTTOMRIGHT", selector, "BOTTOMRIGHT", 0, 0)
+        rule:SetHeight(1)
+        rule:SetColorTexture(1, 1, 1, 0.05)
+        local chevron = selector:CreateTexture(nil, "ARTWORK")
+        chevron:SetTexture(EUI.MEDIA_PATH .. "icons/eui-arrow-down3.png")
+        chevron:SetSize(UI.CHEVRON, UI.CHEVRON)
+        chevron:SetPoint("LEFT", selector, "LEFT", UI.CHEVRON_X, 0)
+        local selectorLabel = EUI.MakeFont(selector, UI.LABEL_SIZE, nil, 1, 1, 1, 0.78)
+        selectorLabel:SetJustifyH("LEFT")
+        selectorLabel:SetWordWrap(false)
+        selectorLabel:SetText(EllesmereUI.L(LABELS[kind]))
+        selector.chevron, selector.band, selector.mark, selector.text = chevron, band, mark, selectorLabel
+        selector:SetScript("OnClick", function(self)
             if self.suppressClick then self.suppressClick = nil; return end
             local wasSelected = e.selected == kind and self.headerWasSelected ~= false
             self.headerWasSelected = nil
@@ -3775,59 +4081,52 @@ local function BuildEditor(profile, building)
                 FinishResize(e)
                 StopGesture(e)
                 e.collapsed = not e.collapsed
-                LayoutSections(e, true)
-                CenterGroup(e, kind)
+                LayoutSections(e, false, kind)
             else SelectGroup(e, kind, true) end
         end)
         ListenForDrag(selector, kind)
-        selector:SetScript("OnMouseWheel", function(self, delta)
-            if IsShiftKeyDown() then GroupWheel(self, delta) else ScrollList(delta) end
-        end)
+        selector:SetScript("OnMouseWheel", function(_, delta) ScrollList(delta) end)
         e.selectors[kind] = selector
         BuildVisibility(e, kind, selector)
         if kind == "castText" then
             local row = CreateFrame("Frame", nil, listContent)
             e.combineRow = row
-            local clabel = EUI.MakeFont(row, 11, nil, 1, 1, 1, 0.72)
-            clabel:SetPoint("LEFT", row, "LEFT", 4, 0)
-            clabel:SetWidth(UI.PANEL_W - 56)
+            local crule = row:CreateTexture(nil, "BORDER")
+            crule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+            crule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+            crule:SetHeight(1)
+            crule:SetColorTexture(1, 1, 1, 0.05)
+            local clabel = EUI.MakeFont(row, UI.LABEL_SIZE, nil, 1, 1, 1, 0.78)
+            clabel:SetPoint("LEFT", row, "LEFT", UI.ROW_IN, 0)
             clabel:SetJustifyH("LEFT")
+            clabel:SetWordWrap(false)
             clabel:SetText(EllesmereUI.L("Combine Spell Name and Target"))
             BuildVisibility(e, "combine", row)
+            local ctl = e.visibilityControls.combine
+            clabel:SetPoint("RIGHT", ctl or row, ctl and "LEFT" or "RIGHT", -8, 0)
             row:SetScript("OnEnter", function(self)
                 EUI.ShowWidgetTooltip(self, EllesmereUI.L("Combine Spell Name and Target"))
             end)
             row:SetScript("OnLeave", EUI.HideWidgetTooltip)
         end
-        if selectorLabel and selectorLabel.ClearAllPoints then
-            selectorLabel:ClearAllPoints()
-            selectorLabel:SetPoint("LEFT", selector, "LEFT", 6, 0)
-            if VIS_KEYS[kind] and e.visibilityControls[kind] then
-                selectorLabel:SetPoint("RIGHT", e.visibilityControls[kind], "LEFT", -6, 0)
-            else
-                selectorLabel:SetPoint("RIGHT", selector, "RIGHT", -6, 0)
-            end
-            if selectorLabel.SetJustifyH then selectorLabel:SetJustifyH("LEFT") end
-            if selectorLabel.SetWordWrap then selectorLabel:SetWordWrap(false) end
+        selectorLabel:SetPoint("LEFT", selector, "LEFT", UI.ROW_IN, 0)
+        if VIS_KEYS[kind] and e.visibilityControls[kind] then
+            selectorLabel:SetPoint("RIGHT", e.visibilityControls[kind], "LEFT", -8, 0)
+        else
+            selectorLabel:SetPoint("RIGHT", selector, "RIGHT", -UI.ROW_OUT, 0)
         end
-        selector:HookScript("OnEnter", function(self)
+        selector:SetScript("OnEnter", function(self)
             local message
-            if kind == "healthBar" then message = EllesmereUI.L("Fixed Health Bar reference; native visibility is not independently configurable.")
-            elseif kind == "healthText" or kind == "nameText" then message = EllesmereUI.L("Native text belongs to individual Text Slots. Configure each slot in Text Slots or Core Positions; an aggregate toggle cannot restore its content safely.")
+            if kind == "healthBar" then message = EllesmereUI.L("Every element is placed from the health bar, so it does not move or hide here.")
+            elseif kind == "healthText" or kind == "nameText" then message = EllesmereUI.L("Each text slot shows or hides on its own: set them under Text Slots or Core Positions.")
             elseif kind == "castTarget" and Visibility.Value(e.profile, "castCombineNameTarget") == true then message = EllesmereUI.L("Combined with Spell Name")
-            elseif kind == "castBar" then message = EllesmereUI.L("Cast Bar visibility follows live casts. There is no independent native visibility setting.")
-            elseif kind == "debuffs" or kind == "cc" then message = EllesmereUI.L("When Debuffs + CC is enabled these groups share native ownership. Change the shared assignment explicitly in Core Positions; this control does not change shared settings.")
+            elseif kind == "castBar" then message = EllesmereUI.L("The cast bar shows while the unit casts.")
+            elseif kind == "debuffs" or kind == "cc" then message = EllesmereUI.L("With Debuffs + CC on, these two share one row: change it in Core Positions.")
             elseif kind == "levelBox" then message = EllesmereUI.L("Show Level Box requires the WoW Forever nameplate style and its level box atlas.")
-            elseif kind == "kick" then message = EllesmereUI.L("Kick Tracker visibility and settings are owned by EllesmereUI MythicTimer.") end
+            elseif kind == "kick" then message = EllesmereUI.L("The Kick Tracker's settings are in Mythic+ Tools.") end
             EUI.ShowWidgetTooltip(self, message or EllesmereUI.L(LABELS[kind]))
         end)
-        selector:HookScript("OnLeave", EUI.HideWidgetTooltip)
-        local selected = selector:CreateTexture(nil, "OVERLAY")
-        selected:SetPoint("TOPLEFT", 1, -1)
-        selected:SetPoint("BOTTOMRIGHT", -1, 1)
-        selected:SetColorTexture(139 / 255, 210 / 255, 1, 0.22)
-        selected:Hide()
-        e.selectionMarks[kind] = selected
+        selector:SetScript("OnLeave", EUI.HideWidgetTooltip)
 
         local section = CreateFrame("Frame", nil, listContent)
         e.sections[kind] = section
@@ -3839,54 +4138,69 @@ local function BuildEditor(profile, building)
         for _, sync in ipairs(e.inputs[kind]) do sync() end
     end
 
-    local listTitle = EUI.MakeFont(e, 11, nil, 1, 1, 1, 0.85)
-    listTitle:SetPoint("TOPRIGHT", -UI.PAD, -70)
-    listTitle:SetText(EllesmereUI.L("Editable Elements"))
-    e.listTitle = listTitle
-    local search = CreateFrame("EditBox", nil, e)
+    -- The search bar: the settings window's own (its fill, border, placeholder and
+    -- the "x" that clears it while it holds text), the column's width.
+    local ST = EUI._STYLE
+    local searchFrame = CreateFrame("Frame", nil, side)
+    e.searchFrame = searchFrame
+    searchFrame:SetSize(UI.PANEL_W, UI.SEARCH_H)
+    local searchBg = searchFrame:CreateTexture(nil, "BACKGROUND")
+    searchBg:SetAllPoints()
+    searchBg:SetColorTexture(ST.SL_INPUT_R, ST.SL_INPUT_G, ST.SL_INPUT_B, ST.SL_INPUT_A + 0.10)
+    local searchBrd = EUI.MakeRoundedBorder(searchFrame, ST.BORDER_R, ST.BORDER_G, ST.BORDER_B, 0.10, searchBg)
+    local search = CreateFrame("EditBox", nil, searchFrame)
     e.searchBox = search
     if e.editorEditBoxes then e.editorEditBoxes[search] = true end
-    search:SetSize(UI.PANEL_W - 24, UI.INPUT_H)
+    search:SetAllPoints()
     search:SetAutoFocus(false)
-    search:SetTextInsets(4, 4, 0, 0)
-    search:SetMaxLetters(100)
-    search:SetFont(EUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 11, "")
-    local searchBg = search:CreateTexture(nil, "BACKGROUND")
-    searchBg:SetAllPoints()
-    searchBg:SetColorTexture(0, 0, 0, 0.4)
-    EUI.MakeRoundedBorder(search, 1, 1, 1, 0.15, searchBg)
-    local placeholder = EUI.MakeFont(search, 11, nil, 1, 1, 1, 0.5)
-    placeholder:SetPoint("LEFT", search, "LEFT", 4, 0)
+    search:SetFont(EUI.EXPRESSWAY, 13, "")
+    search:SetTextColor(ST.TEXT_WHITE_R, ST.TEXT_WHITE_G, ST.TEXT_WHITE_B, 1)
+    search:SetTextInsets(10, 24, 0, 0)
+    search:SetMaxLetters(40)
+    local placeholder = EUI.MakeFont(searchFrame, 12, nil, ST.TEXT_DIM_R, ST.TEXT_DIM_G, ST.TEXT_DIM_B, 0.3)
+    placeholder:SetPoint("LEFT", searchFrame, "LEFT", 10, 0)
     placeholder:SetText(EllesmereUI.L("Search Elements..."))
-    local clear = CreateFrame("Button", nil, e)
+    local clear = CreateFrame("Button", nil, searchFrame)
     e.searchClear = clear
-    clear:SetSize(22, UI.INPUT_H)
-    clear:SetPoint("LEFT", search, "RIGHT", 2, 0)
-    EUI.MakeStyledButton(clear, "X", 11, EUI.RB_COLOURS, function() search:SetText(""); search:ClearFocus() end)
-    local noResults = EUI.MakeFont(e.listContent, 11, nil, 1, 1, 1, 0.7)
-    noResults:SetPoint("TOPLEFT", e.listContent, "TOPLEFT", 4, -6)
+    clear:SetSize(20, 20)
+    clear:SetPoint("RIGHT", searchFrame, "RIGHT", -4, 0)
+    clear:SetFrameLevel(search:GetFrameLevel() + 2)
+    clear:Hide()
+    local clearLabel = EUI.MakeFont(clear, 15, nil, ST.TEXT_DIM_R, ST.TEXT_DIM_G, ST.TEXT_DIM_B, 0.35)
+    clearLabel:SetPoint("CENTER")
+    clearLabel:SetText("x")
+    clear:SetScript("OnEnter", function() clearLabel:SetTextColor(1, 1, 1, 1) end)
+    clear:SetScript("OnLeave", function() clearLabel:SetTextColor(ST.TEXT_DIM_R, ST.TEXT_DIM_G, ST.TEXT_DIM_B, 0.35) end)
+    clear:SetScript("OnClick", function() search:SetText(""); search:ClearFocus() end)
+    searchFrame:SetScript("OnEnter", function() searchBrd:SetColor(ST.BORDER_R, ST.BORDER_G, ST.BORDER_B, 0.15) end)
+    searchFrame:SetScript("OnLeave", function() searchBrd:SetColor(ST.BORDER_R, ST.BORDER_G, ST.BORDER_B, 0.10) end)
+    search:SetScript("OnEditFocusGained", function() searchBrd:SetColor(ST.BORDER_R, ST.BORDER_G, ST.BORDER_B, 0.15) end)
+    search:SetScript("OnEditFocusLost", function() searchBrd:SetColor(ST.BORDER_R, ST.BORDER_G, ST.BORDER_B, 0.10) end)
+    local noResults = EUI.MakeFont(e.listContent, UI.LABEL_SIZE, nil, 1, 1, 1, 0.7)
+    noResults:SetPoint("TOPLEFT", e.listContent, "TOPLEFT", 8, -10)
     noResults:SetText(EllesmereUI.L("No matching elements"))
     noResults:Hide()
     e.noResults = noResults
     search:SetScript("OnTextChanged", function(self)
         local query = self:GetText():lower()
         placeholder:SetShown(query == "")
+        clear:SetShown(query ~= "")
         if not e.profile or not e:IsShown() then return end
         if query == (e.searchQuery or "") then return end
         if (e.searchQuery or "") == "" then
             e.searchRestore = { scroll = e.listScroll:GetVerticalScroll(), selected = e.selected }
         end
         e.searchQuery = query
+        e.listLead = 0
         CloseEditorMenu(e)
         LayoutSections(e, false)
         if query == "" then
             local saved = e.searchRestore
             if saved and saved.selected == e.selected then
-                local limit = math.max(0, e.listContent:GetHeight() - e.listScroll:GetHeight())
-                e.listScroll:SetVerticalScroll(Clamp(saved.scroll, 0, limit))
+                e.listScrollTo(saved.scroll)
             end
             e.searchRestore = nil
-        else e.listScroll:SetVerticalScroll(0) end
+        else e.listScrollTo(0) end
     end)
     search:SetScript("OnEscapePressed", function(self)
         if e.gesture then StopGesture(e)
@@ -3895,20 +4209,85 @@ local function BuildEditor(profile, building)
     end)
     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     search:SetScript("OnHide", function(self) self:ClearFocus() end)
-    local function Toolbar(text, x, width, click)
-        local b = CreateFrame("Button", nil, e)
-        b:SetPoint("TOPLEFT", UI.PAD + x, -40)
-        b:SetSize(width, UI.BTN_H)
-        b.toolbarX = x
-        local _, _, lbl = EUI.MakeStyledButton(b, text, 11, EUI.RB_COLOURS, function(...)
+    -- The toolbar: rounded groups of controls (history, display, view). A
+    -- toggle lights its fill and text while on, an item brightens on hover,
+    -- and an icon button dims while it cannot act. PlaceControls lays the
+    -- groups out (LayoutToolGroup) and wraps them to the window's width.
+    local ICONS = EUI.MEDIA_PATH .. "icons/"
+    local function ToolGroup(separated)
+        local g = CreateFrame("Frame", nil, e)
+        g:SetHeight(UI.TOOL_H)
+        local fill = g:CreateTexture(nil, "BACKGROUND")
+        fill:SetAllPoints()
+        fill:SetColorTexture(0, 0, 0, 0.3)
+        EUI.MakeRoundedBorder(g, 1, 1, 1, 0.08, fill, 6)
+        g.items, g.separated = {}, separated
+        return g
+    end
+    local function PaintTool(b)
+        local enabled = b:IsEnabled()
+        local lit = b.active == true
+        b.fill:SetColorTexture(1, 1, 1, lit and 0.1 or (b.over and enabled) and 0.05 or 0)
+        local a = (not enabled and 0.25) or ((lit or b.over) and 1) or 0.6
+        if b.label then b.label:SetTextColor(1, 1, 1, a) end
+        if b.icon then
+            if b.iconOn then b.icon:SetTexture(lit and b.iconOn or b.iconOff) end
+            b.icon:SetVertexColor(1, 1, 1, a)
+        end
+    end
+    -- text: a label (nil for an icon button); icon: a file under media/icons;
+    -- opts.mirror flips the icon, opts.iconOn is the icon while lit, and
+    -- opts.iconW / iconH size an icon that is not square.
+    local function ToolItem(group, text, icon, click, opts)
+        local b = CreateFrame("Button", nil, group)
+        b:SetHeight(UI.TOOL_H - 2 * TOOL.INSET)
+        local fill = b:CreateTexture(nil, "BACKGROUND")
+        fill:SetAllPoints()
+        fill:SetColorTexture(1, 1, 1, 0)
+        EUI.RoundBody(b, fill, 4)
+        b.fill = fill
+        if icon then
+            local t = b:CreateTexture(nil, "ARTWORK")
+            t:SetTexture(ICONS .. icon)
+            t:SetSize(opts and opts.iconW or TOOL.ICON, opts and opts.iconH or TOOL.ICON)
+            if opts and opts.mirror then t:SetTexCoord(1, 0, 0, 1) end
+            b.icon = t
+            if opts and opts.iconOn then b.iconOn, b.iconOff = ICONS .. opts.iconOn, ICONS .. icon end
+        end
+        if text then
+            local lbl = EUI.MakeFont(b, 12, nil, 1, 1, 1)
+            lbl:SetWordWrap(false)
+            lbl:SetText(text)
+            b.label = lbl
+        end
+        b:SetScript("OnEnter", function(self) self.over = true; PaintTool(self) end)
+        b:SetScript("OnLeave", function(self) self.over = nil; PaintTool(self) end)
+        b:SetScript("OnEnable", PaintTool)
+        b:SetScript("OnDisable", PaintTool)
+        b:SetScript("OnClick", function(...)
             FinishResize(e)
             FinishNudge(e)
             click(...)
         end)
-        if lbl then b._label = lbl end
+        b.SetActive = function(self, on)
+            self.active = on and true or nil
+            PaintTool(self)
+        end
+        local items = group.items
+        items[#items + 1] = b
+        if group.separated and #items > 1 then
+            group.seps = group.seps or {}
+            local sep = group:CreateTexture(nil, "ARTWORK")
+            sep:SetSize(1, 14)
+            sep:SetColorTexture(1, 1, 1, 0.1)
+            group.seps[#items - 1] = sep
+        end
+        PaintTool(b)
         return b
     end
-    e.undoButton = Toolbar(EllesmereUI.L("Undo"), 0, 56, function() TravelHistory(e, true) end)
+
+    local history = ToolGroup()
+    e.undoButton = ToolItem(history, nil, "undo.png", function() TravelHistory(e, true) end)
     e.undoButton:HookScript("OnEnter", function(self)
         if not EUI.ShowWidgetTooltip then return end
         local tip = (EUI.OptionsShortcutOn and EUI.OptionsShortcutOn("undo"))
@@ -3919,7 +4298,7 @@ local function BuildEditor(profile, building)
     e.undoButton:HookScript("OnLeave", function()
         if EUI.HideWidgetTooltip then EUI.HideWidgetTooltip() end
     end)
-    e.redoButton = Toolbar(EllesmereUI.L("Redo"), 62, 56, function() TravelHistory(e, false) end)
+    e.redoButton = ToolItem(history, nil, "undo.png", function() TravelHistory(e, false) end, { mirror = true })
     e.redoButton:HookScript("OnEnter", function(self)
         if not EUI.ShowWidgetTooltip then return end
         local tip = (EUI.OptionsShortcutOn and EUI.OptionsShortcutOn("undo"))
@@ -3930,21 +4309,23 @@ local function BuildEditor(profile, building)
     e.redoButton:HookScript("OnLeave", function()
         if EUI.HideWidgetTooltip then EUI.HideWidgetTooltip() end
     end)
+
+    local display = ToolGroup()
     local gridButton, guidesButton, namesButton
-    gridButton = Toolbar(EllesmereUI.L("Show Grid"), 124, 92, function()
+    gridButton = ToolItem(display, EllesmereUI.L("Show Grid"), nil, function()
         e.showGrid = not e.showGrid
-        gridButton._activeMark:SetShown(e.showGrid)
+        gridButton:SetActive(e.showGrid)
         e.decorate()
     end)
-    guidesButton = Toolbar(EllesmereUI.L("Show Guides"), 222, 100, function()
+    guidesButton = ToolItem(display, EllesmereUI.L("Show Guides"), nil, function()
         e.showGuides = not e.showGuides
-        guidesButton._activeMark:SetShown(e.showGuides)
+        guidesButton:SetActive(e.showGuides)
         e.decorate()
     end)
     e.showElementNames = true
-    namesButton = Toolbar(EllesmereUI.L("Show Element Names"), 328, 144, function()
+    namesButton = ToolItem(display, EllesmereUI.L("Show Element Names"), nil, function()
         e.showElementNames = not e.showElementNames
-        namesButton._activeMark:SetShown(e.showElementNames)
+        namesButton:SetActive(e.showElementNames)
         if e.dragLabel then
             if e.showElementNames and e.gesture then
                 e.dragLabelText:SetText(EllesmereUI.L(LABELS[e.gesture.kind]))
@@ -3957,53 +4338,30 @@ local function BuildEditor(profile, building)
         e.decorate()
     end)
     e.namesButton = namesButton
-    namesButton._minWidth = 144
-    for _, button in ipairs({ gridButton, guidesButton, namesButton }) do
-        local mark = button:CreateTexture(nil, "OVERLAY")
-        mark:SetPoint("BOTTOMLEFT", 2, 1)
-        mark:SetPoint("BOTTOMRIGHT", -2, 1)
-        mark:SetHeight(2)
-        mark:SetColorTexture(139 / 255, 210 / 255, 1, 1)
-        mark:Hide()
-        button._activeMark = mark
-    end
-    namesButton._activeMark:SetShown(e.showElementNames)
-    local centerButton = Toolbar(EllesmereUI.L("Center View"), 478, 92, function()
+    namesButton:SetActive(e.showElementNames)
+
+    local view = ToolGroup(true)
+    ToolItem(view, EllesmereUI.L("Center"), "unlock-center.png", function()
         local x, y = e.preview._health:GetCenter()
         x, y = CanvasPoint(e, x, y)
         if x then Pan(e, x, y) end
     end)
-
     local lockButton
-    lockButton = Toolbar(EllesmereUI.L("Lock View"), 576, 84, function()
+    lockButton = ToolItem(view, EllesmereUI.L("Lock"), "eui-lock-unlocked.png", function()
         StopGesture(e)
         e.lockView = not e.lockView
-        lockButton._activeMark:SetShown(e.lockView)
+        lockButton:SetActive(e.lockView)
         if e.panX then Pan(e, e.panX, e.panY) end
-    end)
+    end, { iconOn = "eui-lock-locked.png", iconW = 11, iconH = 15 })
     e.lockButton = lockButton
-    local lockMark = lockButton:CreateTexture(nil, "OVERLAY")
-    lockMark:SetPoint("BOTTOMLEFT", 2, 1)
-    lockMark:SetPoint("BOTTOMRIGHT", -2, 1)
-    lockMark:SetHeight(2)
-    lockMark:SetColorTexture(139 / 255, 210 / 255, 1, 1)
-    lockMark:Hide()
-    lockButton._activeMark = lockMark
     local snapButton
-    snapButton = Toolbar(EllesmereUI.L("Snap to Elements"), 842, 126, function()
+    snapButton = ToolItem(view, EllesmereUI.L("Snap"), "magnet.png", function()
         StopGesture(e)
         e.snapEnabled = not e.snapEnabled
-        snapButton._activeMark:SetShown(e.snapEnabled)
+        snapButton:SetActive(e.snapEnabled)
     end)
     e.snapButton = snapButton
-    local snapMark = snapButton:CreateTexture(nil, "OVERLAY")
-    snapMark:SetPoint("BOTTOMLEFT", 2, 1)
-    snapMark:SetPoint("BOTTOMRIGHT", -2, 1)
-    snapMark:SetHeight(2)
-    snapMark:SetColorTexture(1, .45, .1, 1)
-    snapMark:Hide()
-    snapButton._activeMark = snapMark
-    e.toolbar = { e.undoButton, e.redoButton, gridButton, guidesButton, namesButton, centerButton, lockButton, snapButton }
+    e.toolGroups = { history, display, view }
 
     local grid = CreateFrame("Frame", nil, canvas)
     grid:SetAllPoints(canvas)
@@ -4121,9 +4479,7 @@ local function BuildEditor(profile, building)
     owner:SetScript("OnHide", function() EditorTx.Discard(e) end)
     e.owner = owner
     e:SetScript("OnHide", function(self)
-        EUI._npPositionEditorActive = false
-        EUI._npPositionEditorShortcut = nil
-        EUI._npPositionEditorKeyUp = nil
+        EUI._optionsEditorOpen = nil
         Nudge.zHeld = false
         Nudge.heldShortcutKey = nil
         Nudge.StopRepeat(self, false)
@@ -4131,7 +4487,7 @@ local function BuildEditor(profile, building)
             self:EnableKeyboard(false)
             if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(true) end
         end
-        if EUI._ApplyOptionsShortcuts then EUI._ApplyOptionsShortcuts() end
+        EUI._ApplyOptionsShortcuts()
         if self.colorTx then self.colorTx.cancel(true) end
         local closeHandle = self.confirmHandle
         self.confirmHandle = nil
@@ -4142,6 +4498,8 @@ local function BuildEditor(profile, building)
         self:UnregisterAllEvents()
         if self.moving then header:GetScript("OnDragStop")() end
         StopGesture(self)
+        self.panGesture, self.panMoved = nil, nil
+        self.panDriver:Hide()
         ns.NPO_RefreshOpenAuraEditor = nil
         local list = EUI._onScaleChanged
         if list then
@@ -4153,24 +4511,23 @@ local function BuildEditor(profile, building)
         self.searchQuery, self.searchRestore = nil, nil
         self.searchBox:SetText("")
         ClearHistory(self)
-        SelectGroup(self, nil, false)
+        SelectGroup(self, nil)
         self.dirty = false
         if self.applyButton then self.applyButton:SetEnabled(false) end
         self.sourceProfile, self.profile, self.baseline = nil, nil, nil
-        self.sessionProfileName, self.sessionSpec, self.sessionCondition = nil, nil, nil
+        self.sessionProfileName, self.sessionSpec = nil, nil
+        self.appliedCondition = nil
+        EUI.Conditions_ListenApplied(AppliedConditionChanged, false)
         self.repaint, self.panX, self.panY = nil, nil, nil
         if self:IsShown() then self:Hide() end
         owner:Hide()
         owner:SetParent(UIParent)
         EUI.HideWidgetTooltip()
+        Launch.Return()
     end)
     e:SetScript("OnEvent", function(self, event, unit)
         if event == "PLAYER_SPECIALIZATION_CHANGED" then
             if unit == "player" then EditorTx.Discard(self) end
-            return
-        end
-        if event == "MODIFIER_STATE_CHANGED" then
-            if not IsShiftKeyDown() then FinishResize(self) end
             return
         end
         FinishResize(self)
@@ -4211,24 +4568,31 @@ local function BuildEditor(profile, building)
     return e
 end
 
-local function OpenEditor(db, repaint)
-    if InCombatLockdown() or not db then return end
-    if EUI._clickToEditActive or EUI._unlockModeSessionActive then return end
+-- True (after any notice) when the editor cannot open for db now.
+local function EditorBlocked(db)
+    if InCombatLockdown() or not db then return true end
+    if EUI._clickToEditActive or EUI._unlockModeSessionActive then return true end
     local M = ns.NPO_PositionMigration
     if M and M.IsContextBlocked and M.IsContextBlocked() then
-        Notify(EllesmereUI.L("Exit Edit-As before editing Independent Element Positions."))
-        return
+        Notify(EllesmereUI.L("Finish editing the override before editing element positions."))
+        return true
     end
     local gid = EditorTx.AppliedCondition()
-    if gid then Notify(EditorTx.ConditionMessage(gid)); return end
-    if db.auraPositionSchema ~= 2 or db.independentAuraPositions ~= true then return end
+    if gid then Notify(EditorTx.ConditionMessage(gid)); return true end
+    if db.auraPositionSchema ~= 2 or db.independentAuraPositions ~= true then return true end
     local pv = ns._NPO_OptEnv.optState.activePreview
-    if not (pv and pv:IsVisible()) then return end
+    return not (pv and pv:IsVisible())
+end
+
+local function OpenEditor(db, repaint)
+    if EditorBlocked(db) then return end
+    local M = ns.NPO_PositionMigration
+    local pv = ns._NPO_OptEnv.optState.activePreview
     if editor and editor:IsShown() then
-        ApplyEditorTheme(editor)
+        ApplyCategoryTheme(editor)
         editor:Raise()
-        EUI._npPositionEditorActive = true
-        if EUI._ApplyOptionsShortcuts then EUI._ApplyOptionsShortcuts() end
+        EUI._optionsEditorOpen = true
+        EUI._ApplyOptionsShortcuts()
         if not InCombatLockdown() and editor.EnableKeyboard then
             editor:EnableKeyboard(true)
             if editor.SetPropagateKeyboardInput then editor:SetPropagateKeyboardInput(true) end
@@ -4250,49 +4614,33 @@ local function OpenEditor(db, repaint)
             error(result, 0)
         end
         editor = result
-        if EUI.Conditions_Recheck then
-            -- The native transition refreshes modules before publishing its new applied group.
-            hooksecurefunc(EUI, "Conditions_Recheck", function()
-                if not editor:IsVisible() then return end
-                local applied = EditorTx.AppliedCondition()
-                if applied == editor.appliedCondition then return end
-                editor.appliedCondition = applied
-                RefreshEditor()
-            end)
-        end
     end
     editor.appliedCondition = nil
     editor.searchQuery, editor.searchRestore = nil, nil
     editor.searchBox:SetText("")
     editor.collapsed = false
     editor.lockView = false
-    editor.lockButton._activeMark:Hide()
-    editor.listScroll:SetVerticalScroll(0)
+    editor.lockButton:SetActive(false)
+    editor.listLead = 0
+    editor.listScrollTo(0)
     editor.session = (editor.session or 0) + 1
     editor.sourceProfile = db
     editor.profile = draft
     editor.baseline = baseline
     editor.dirty = false
 
-    editor.sessionProfileName, editor.sessionSpec, editor.sessionCondition = M.ContextToken()
+    editor.sessionProfileName, editor.sessionSpec = M.ContextToken()
     editor.undoAnchorFrame = EditorTx.undoAnchorFrame
     editor.repaint = repaint
     if editor.applyButton then editor.applyButton:SetEnabled(false) end
     editor.refresh = RefreshEditor
     ClearHistory(editor)
     PlaceControls(editor)
-    ApplyEditorTheme(editor)
-    EUI._npPositionEditorActive = true
-    EUI._npPositionEditorShortcut = function(key, shift)
-        return Nudge.HandleUndoShortcut(editor, key, shift)
-    end
-    EUI._npPositionEditorKeyUp = function(key)
-        if key == "Z" or key == "Y" or key == "LCTRL" or key == "RCTRL" then
-            Nudge.zHeld = false
-            Nudge.heldShortcutKey = nil
-        end
-    end
-    if EUI._ApplyOptionsShortcuts then EUI._ApplyOptionsShortcuts() end
+    ApplyCategoryTheme(editor)
+    -- The editor takes its own keys (Nudge.OnKeyDown): the panel's shortcut layer and
+    -- its Undo and Redo stand down while this flag is set.
+    EUI._optionsEditorOpen = true
+    EUI._ApplyOptionsShortcuts()
     editor:Show()
     if editor.Raise then editor:Raise() end
     if not InCombatLockdown() and editor.EnableKeyboard then
@@ -4305,10 +4653,385 @@ local function OpenEditor(db, repaint)
     editor:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
     editor:RegisterEvent("UI_SCALE_CHANGED")
     editor:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    EUI.Conditions_ListenApplied(AppliedConditionChanged, true)
     local list = EUI._onScaleChanged
     if list then list[#list + 1] = WindowScaleChanged end
     ns.NPO_RefreshOpenAuraEditor = RefreshEditor
     RefreshEditor()
+end
+
+-- Open Editor: the editor fades in over the options window as a wave of its art's
+-- slices drops in and dissolves between the two windows. Closing has no animation
+-- (owner 2026-12-15).
+do
+    local COLS, ROWS = 12, 8
+    -- A block: drops in (DROP, at PEAK alpha after SOLID), holds HOLD, dissolves over MELT.
+    -- Owner 2026-12-15: twice the PR's pace (the crossfade about 0.7 s).
+    local LEAD, STEP, DROP, SOLID, HOLD, MELT = 0.09, 0.0265, 0.135, 0.04, 0.03, 0.125
+    -- Owner 2026-12-15: subtler than the PR's (0.55 alpha, 30% drop, from 85% size).
+    local PEAK, LIFT, SHRUNK = 0.35, 0.15, 0.92
+    local LAST = COLS + ROWS - 2
+    local SPAN = LEAD + LAST * STEP + DROP   -- the windows' crossfade
+    local stage, shield, probe, blocks
+    local glides = {}
+
+    -- Editor rect in UIParent units: the options window's own rect.
+    function Launch.Target()
+        local maxW, maxH = UIParent:GetWidth() - 28, UIParent:GetHeight() - 28
+        local w = math.max(1, math.min(1000, maxW))
+        local h = math.max(1, math.min(UI.WINDOW_H, maxH))
+        local win = EUI._clickArea
+        local cx, cy = UIParent:GetCenter()
+        if win and win:GetCenter() then
+            local s = win:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            cx, cy = win:GetCenter()
+            cx, cy = cx * s, cy * s
+            w = math.max(1, math.min(win:GetWidth() * s, maxW))
+            h = math.max(1, math.min(win:GetHeight() * s, maxH))
+        end
+        return cx, cy, w, h
+    end
+
+    local function Anim(ag, kind, order, dur, smooth)
+        local a = ag:CreateAnimation(kind)
+        a:SetOrder(order)
+        a:SetDuration(dur)
+        if smooth then a:SetSmoothing(smooth) end
+        return a
+    end
+
+    -- Fades frame f from its alpha now to `to` over dur (after delay), kept at the end.
+    local function Glide(f, to, dur, delay)
+        local g = glides[f]
+        if not g then
+            g = { ag = f:CreateAnimationGroup() }
+            g.ag:SetToFinalAlpha(true)
+            g.a = Anim(g.ag, "Alpha", 1, dur)
+            g.ag:SetScript("OnFinished", function() f:SetAlpha(g.a:GetToAlpha()) end)
+            glides[f] = g
+        end
+        g.ag:Stop()
+        g.a:SetFromAlpha(f:GetAlpha())
+        g.a:SetToAlpha(to)
+        g.a:SetDuration(dur)
+        g.a:SetStartDelay(delay or 0)
+        g.ag:Play()
+    end
+
+    local function StopGlide(f)
+        local g = f and glides[f]
+        if g then g.ag:Stop() end
+    end
+
+    -- The editor's bright parts (preview, toggles, tools, hint) would read before its
+    -- dark window art over the crossfade: they come in last and go first.
+    local function Content(e, fn, ...)
+        fn(e.canvas, ...)
+        fn(e.side, ...)
+        fn(e.hintHost, ...)
+        for _, group in ipairs(e.toolGroups) do fn(group, ...) end
+    end
+    local function Hide0(f) f:SetAlpha(0) end
+    local function Show1(f) StopGlide(f); f:SetAlpha(1) end
+
+    local function BlockDone()
+        Launch.pending = Launch.pending - 1
+        if Launch.pending == 0 then Launch.Finish(Launch.gen) end
+    end
+
+    local function Build()
+        -- The wave plays between the two windows (owner 2026-12-15): the stage is in their
+        -- strata, raised over the options window, and the editor is raised over the stage.
+        stage = CreateFrame("Frame", nil, UIParent)
+        stage:SetFrameStrata("DIALOG")
+        stage:Hide()
+        -- Swallows clicks and the wheel over the window while the transition plays.
+        shield = CreateFrame("Frame", nil, UIParent)
+        shield:SetFrameStrata("FULLSCREEN_DIALOG")
+        shield:SetAllPoints(stage)
+        shield:EnableMouse(true)
+        shield:EnableMouseWheel(true)
+        shield:SetScript("OnMouseWheel", function() end)
+        shield:Hide()
+        probe = stage:CreateTexture()
+        probe:Hide()
+        -- The blocks start lifted over their places, so the top row would draw above the
+        -- window's top edge (owner 2026-12-15): they live on a child the stage clips.
+        stage:SetClipsChildren(true)
+        local field = CreateFrame("Frame", nil, stage)
+        field:SetAllPoints()
+        blocks = {}
+        for i = 1, COLS * ROWS do
+            local t = field:CreateTexture(nil, "ARTWORK")
+            local ag = t:CreateAnimationGroup()
+            ag:SetToFinalAlpha(true)
+            t.lift = Anim(ag, "Translation", 1, 0)
+            t.fall = Anim(ag, "Translation", 2, DROP, "OUT")
+            local show = Anim(ag, "Alpha", 2, SOLID)
+            show:SetFromAlpha(0)
+            show:SetToAlpha(PEAK)
+            local grow = Anim(ag, "Scale", 2, DROP, "OUT")
+            grow:SetScaleFrom(SHRUNK, SHRUNK)
+            grow:SetScaleTo(1, 1)
+            local melt = Anim(ag, "Alpha", 3, MELT)
+            melt:SetStartDelay(HOLD)
+            melt:SetFromAlpha(PEAK)
+            melt:SetToAlpha(0)
+            ag:SetScript("OnFinished", BlockDone)
+            t.ag = ag
+            blocks[i] = t
+        end
+
+    end
+
+    local function StopStage()
+        if not stage then return end
+        for _, t in ipairs(blocks) do t.ag:Stop() end
+        stage:Hide()
+        shield:Hide()
+    end
+
+    -- Plays the wave over the editor's rect from its top left; each block carries its
+    -- slice of the editor's art.
+    local function Wave()
+        if not stage then Build() end
+        StopStage()
+        local cx, cy, w, h = Launch.Target()
+        stage:ClearAllPoints()
+        stage:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx, cy)
+        stage:SetSize(w, h)
+        stage:SetAlpha(1)
+        -- Over the options window; Launch.Open raises the editor over the stage after.
+        stage:Raise()
+        EUI.PaintShellArt(probe, w, h)
+        local l, t0, _, _, _, _, r, b = probe:GetTexCoord()
+        local bw, bh = w / COLS, h / ROWS
+        Launch.pending = #blocks
+        for i, t in ipairs(blocks) do
+            local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
+            t:ClearAllPoints()
+            t:SetPoint("TOPLEFT", stage, "TOPLEFT", col * bw, -row * bh)
+            t:SetSize(bw, bh)
+            EUI.PaintShellArt(t, w, h)
+            t:SetTexCoord(l + (r - l) * col / COLS, l + (r - l) * (col + 1) / COLS,
+                t0 + (b - t0) * row / ROWS, t0 + (b - t0) * (row + 1) / ROWS)
+            t:SetVertexColor(0.5, 0.5, 0.5, 1)
+            t:SetAlpha(0)
+            t.lift:SetOffset(0, bh * LIFT)
+            t.lift:SetStartDelay(LEAD + (col + row) * STEP)
+            t.fall:SetOffset(0, -bh * LIFT)
+            t.ag:Play()
+        end
+        stage:Show()
+        shield:Show()
+    end
+
+    function Launch.Open(db, repaint)
+        if editor and editor:IsShown() then OpenEditor(db, repaint); return end
+        if (stage and stage:IsShown()) or EditorBlocked(db) then return end
+        Launch.gen = Launch.gen + 1
+        Launch.inPlace = true
+        OpenEditor(db, repaint)
+        local e = editor
+        if not (e and e:IsShown()) then Launch.inPlace = false; return end
+        -- The editor comes up over the window as the window goes; it keeps the Window Opacity.
+        e:SetIgnoreParentAlpha(true)
+        e:SetAlpha(0)
+        Wave()
+        -- Over the wave, which plays over the options window: nothing draws over the editor.
+        e:Raise()
+        local main = EUI._mainFrame
+        Glide(e, main and main:GetAlpha() or 1, SPAN)
+        Content(e, Hide0)
+        Content(e, Glide, 1, SPAN * 0.4, SPAN * 0.6)
+        if EUI._panelBody then Glide(EUI._panelBody, 0, SPAN) end
+    end
+
+    function Launch.Finish(gen)
+        if gen ~= Launch.gen or not (stage and stage:IsShown()) then return end
+        shield:Hide()
+        stage:Hide()
+    end
+
+    -- Editor hidden: everything back as it was, at once (an opening wave still playing stops).
+    function Launch.Return()
+        Launch.inPlace = false
+        local body, e = EUI._panelBody, editor
+        StopGlide(body)
+        StopGlide(e)
+        if body then body:SetAlpha(1) end
+        if e then
+            Content(e, Show1)
+            e:SetIgnoreParentAlpha(false)
+            e:SetAlpha(1)
+            e:ClearAllPoints()
+            e:SetPoint("CENTER", UIParent)
+        end
+        Launch.gen = Launch.gen + 1
+        StopStage()
+    end
+end
+
+-- Independent mode: the preview and an Open Editor button side by side, centred
+-- as a pair. Called by the header build and on page refresh.
+do
+    local HAMMER = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-hammer.png"
+    local BTN_W, BTN_H, GAP = 200, 38, 40
+    local host, hostTop, button, tip, veil, veilIn
+
+    -- What the preview draws left and right of its centre, in header units.
+    local function Extent(pv)
+        local k = pv:GetEffectiveScale() / host:GetEffectiveScale()
+        -- The preview frame itself spans the header: only its drawn elements count.
+        local cx = pv:GetCenter()
+        local left, right
+        if cx then
+            for _, kind in ipairs(KINDS) do
+                local l, r = RowBounds(pv, kind)
+                if l and r then
+                    left = math.max(left or 0, cx - l)
+                    right = math.max(right or 0, r - cx)
+                end
+            end
+        end
+        return (left or 150) * k, (right or 150) * k
+    end
+
+    -- While the tip shows: a dark veil over the options window (taking its clicks), the
+    -- button lifted above it but inert, so the tip's Okay is the one click there is.
+    local function Spotlight(on)
+        if on and not veil then
+            veil = CreateFrame("Frame", nil, EUI._panelBody)
+            veil:SetFrameStrata("FULLSCREEN_DIALOG")
+            veil:SetFrameLevel(100)
+            veil:SetAllPoints(EUI._clickArea)
+            veil:EnableMouse(true)
+            veil:EnableMouseWheel(true)
+            veil:SetScript("OnMouseWheel", function() end)
+            -- Modal: Escape and controller Back do nothing while it shows; Okay is the way out.
+            EUI.RegisterEscapeClose(veil, { modal = true, notOwned = true })
+            local shade = veil:CreateTexture(nil, "BACKGROUND")
+            shade:SetAllPoints()
+            shade:SetColorTexture(0, 0, 0, 0.65)
+            veilIn = veil:CreateAnimationGroup()
+            local a = veilIn:CreateAnimation("Alpha")
+            a:SetFromAlpha(0)
+            a:SetToAlpha(1)
+            a:SetDuration(0.3)
+            veil:Hide()
+        end
+        if not button then return end
+        button:EnableMouse(not on)
+        -- Lit: its hover look while spotlit, its rest look after.
+        button:GetScript(on and "OnEnter" or "OnLeave")(button)
+        if on then
+            button:SetFrameStrata("FULLSCREEN_DIALOG")
+            button:SetFrameLevel(veil:GetFrameLevel() + 50)
+            if not veil:IsShown() then
+                veil:Show()
+                veilIn:Play()
+            end
+        else
+            if veil then veil:Hide() end
+            if host then
+                button:SetFrameStrata(host:GetFrameStrata())
+                local pv = ns._NPO_OptEnv.optState.activePreview
+                if pv then button:SetFrameLevel(pv:GetFrameLevel() + 50) end
+            end
+        end
+    end
+
+    -- Until its Okay (an account-wide flag): a one-time tip points at the button, spotlit.
+    local Introduce
+    function Introduce(on)
+        local db = EllesmereUIDB
+        if not (on and not (db and db.npElementEditorTipSeen)) then
+            if tip then tip:Hide() end
+            Spotlight(false)
+            return
+        end
+        if not tip then
+            -- On the panel body: the header clips its children. It follows the button's visibility.
+            tip = EUI.BuildTipCallout(EUI._panelBody, {
+                width = 320, arrow = false,
+                text = EllesmereUI.L("This is the Nameplate Element Editor.\nOpen it to place each element on its own."),
+                onOkay = function()
+                    if EllesmereUIDB then EllesmereUIDB.npElementEditorTipSeen = true end
+                    Spotlight(false)
+                end,
+            })
+            tip:SetPoint("BOTTOM", button, "TOP", 0, 34)
+            -- An accent chevron bobbing between the tip and the button.
+            local cr, cg, cb = ActiveAccentColor()
+            local chevron = tip:CreateTexture(nil, "OVERLAY")
+            chevron:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-down3.png")
+            chevron:SetSize(22, 22)
+            chevron:SetVertexColor(cr, cg, cb, 1)
+            chevron:SetPoint("TOP", button, "TOP", 0, 26)
+            local bob = chevron:CreateAnimationGroup()
+            bob:SetLooping("BOUNCE")
+            local drop = bob:CreateAnimation("Translation")
+            drop:SetOffset(0, -5)
+            drop:SetDuration(0.5)
+            drop:SetSmoothing("IN_OUT")
+            tip:HookScript("OnShow", function() bob:Play() end)
+            tip:HookScript("OnHide", function() bob:Stop() end)
+            button:HookScript("OnHide", function()
+                tip:Hide()
+                Spotlight(false)
+            end)
+            button:HookScript("OnShow", function()
+                Introduce(true)
+            end)
+        end
+        Spotlight(true)
+        if not tip:IsShown() then EUI.ShowTipCallout(tip) end
+    end
+
+    function ns.NPO_PlaceEditorLaunch(headerParent, headerW, top)
+        if headerParent then host, hostTop = headerParent, top end
+        local pv = ns._NPO_OptEnv.optState.activePreview
+        if not (host and pv) then return end
+        local db = ns.NP_GetProfile()
+        local on = db and db.auraPositionSchema == 2 and db.independentAuraPositions == true
+        local correction = UIParent:GetEffectiveScale() / host:GetEffectiveScale()
+        local pvX, btnX = 0, 0
+        if on then
+            local left, right = Extent(pv)
+            local start = -(left + right + GAP + BTN_W) / 2
+            pvX = start + left
+            btnX = start + left + right + GAP + BTN_W / 2
+        end
+        pv:ClearAllPoints()
+        pv:SetPoint("TOP", host, "TOP", pvX / correction, -hostTop / correction)
+        if not on then
+            if button then button:Hide() end
+            Introduce(false)
+            return
+        end
+        if not button then
+            button = CreateFrame("Button", nil, host)
+            local _, _, lbl = EUI.MakeStyledButton(button, EllesmereUI.L("Open Editor"), 14, EUI.WB_COLOURS, function()
+                local d = ns.NP_GetProfile()
+                if d then Launch.Open(d, Launch.repaintFn) end
+            end)
+            lbl:ClearAllPoints()
+            lbl:SetPoint("CENTER", button, "CENTER", 11, 0)
+            local icon = button:CreateTexture(nil, "ARTWORK")
+            icon:SetTexture(HAMMER)
+            icon:SetSize(16, 16)
+            icon:SetPoint("RIGHT", lbl, "LEFT", -6, 0)
+            button.icon = icon
+        end
+        -- On the header (not the preview, which dims); set again each build, as the header is rebuilt.
+        button:SetParent(host)
+        button:SetFrameLevel(pv:GetFrameLevel() + 50)
+        EUI.PanelPP.Size(button, BTN_W, BTN_H)
+        button:ClearAllPoints()
+        button:SetPoint("CENTER", host, "CENTER", btnX, 0)
+        button:Show()
+        Introduce(true)
+    end
 end
 
 function ns.NPO_CancelAuraPositionEdit(force)
@@ -4328,7 +5051,7 @@ function ns.NPO_BuildAuraPositionControls(parent, y, W, DB, repaint)
           values = { slot = EllesmereUI.L("Slot Based"), independent = EllesmereUI.L("Independent") },
           order = { "slot", "independent" },
           undoDeep = ns.NP_GetProfile,
-          tooltip = EllesmereUI.L("Use independent anchors in the integrated editor. Legacy profiles require explicit migration; groups may overlap and need manual adjustment. Slot Based restores Core Positions. Independent positions cannot be edited directly in Edit-As; use Spec-Linked Profiles for different specialization layouts."),
+          tooltip = EllesmereUI.L("Independent places each element on its own in the Nameplate Element Editor; Slot Based uses Core Positions. Independent positions are not overridden per spec: use Spec-Linked Profiles for that."),
           getValue = function()
               local db = DB()
               return db and db.independentAuraPositions == true and db.auraPositionSchema == 2 and "independent" or "slot"
@@ -4338,7 +5061,7 @@ function ns.NPO_BuildAuraPositionControls(parent, y, W, DB, repaint)
               if not db or InCombatLockdown() or (v ~= "slot" and v ~= "independent") then return end
               local M = ns.NPO_PositionMigration
               if M and M.IsContextBlocked and M.IsContextBlocked() then
-                  Notify(EllesmereUI.L("Exit Edit-As before changing Element Positions mode."))
+                  Notify(EllesmereUI.L("Finish editing the override before changing Element Positions."))
                   EUI:RefreshPage()
                   return
               end
@@ -4352,29 +5075,12 @@ function ns.NPO_BuildAuraPositionControls(parent, y, W, DB, repaint)
               repaint()
               EUI:RefreshPage()
           end },
-        { type = "button", text = EllesmereUI.L("Edit Element Positions"),
-          disabled = function()
-              local db = DB()
-              return not db or db.auraPositionSchema ~= 2 or db.independentAuraPositions ~= true
-          end,
-          disabledTooltip = EllesmereUI.L("Independent Element Positions"),
-          onClick = function()
-              local db = DB()
-              if db then OpenEditor(db, repaint) end
-          end })
+        EllesmereUI.BlankRowCfg())
     if EUI._prebuilding then return y - h end
     EditorTx.undoAnchorFrame = row
     if editor then editor.undoAnchorFrame = row end
-    local left, right = row._leftRegion, row._rightRegion
-    local dropdown, button = left._control, right._control
-    local _, _, _, nativeInset = dropdown:GetPoint(1)
-    local width, height = dropdown:GetSize()
-    local controlStart = left:GetWidth() + nativeInset - width
-    local pp = EUI.PanelPP
-    dropdown:ClearAllPoints()
-    pp.Point(dropdown, "LEFT", left, "LEFT", controlStart, 0)
-    button:ClearAllPoints()
-    pp.Size(button, width, height)
-    pp.Point(button, "LEFT", right, "LEFT", controlStart, 0)
+    Launch.repaintFn = repaint
+    -- A mode change (or its Undo) moves the preview and shows or hides Open Editor.
+    EUI.RegisterWidgetRefresh(function() ns.NPO_PlaceEditorLaunch() end)
     return y - h
 end

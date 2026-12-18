@@ -1125,6 +1125,13 @@ local function Skin_Challenges()
     SquareDungeonIcons()
 end
 
+-- QoL Keystone Window Buttons
+function EllesmereUI._SkinKeystoneButton(btn)
+    if not SkinEnabled() then return end
+    if not Theme.bgR then ResolveTheme() end
+    SkinButton(btn)
+end
+
 -- PvP tab (PVPUIFrame, Blizzard_PVPUI -- separate LoD addon): the D&R
 -- treatment mirrored. Category rail buttons share SkinCategoryButton; panels
 -- stripped so the shell backdrop shows through.

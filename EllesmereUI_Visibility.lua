@@ -106,14 +106,17 @@ local mouseoverTargets = {}
 local _moGen = 1
 local MouseoverScan  -- defined with the scan below; bound here for the subscribe
 
-function EUI.RegisterMouseoverTarget(frame, isActive, getAlpha)
+-- keepShown (optional) returns true while the cursor is on parts of the target outside
+-- its own rect (e.g. a button row); it only holds a shown target, never reveals one.
+function EUI.RegisterMouseoverTarget(frame, isActive, getAlpha, keepShown)
     if not frame or type(isActive) ~= "function" then return end
     if type(getAlpha) ~= "function" then getAlpha = nil end
+    if type(keepShown) ~= "function" then keepShown = nil end
     -- visible starts nil = "state not applied yet", not false: the scan below treats nil
     -- as unknown and applies the hidden state on its first active tick. Seeding false
     -- would make that first tick a no-op (already-false edge), so a target that becomes
     -- active with the cursor away never received its Hide() until the first real hover.
-    mouseoverTargets[#mouseoverTargets + 1] = { frame = frame, visible = nil, isActive = isActive, getAlpha = getAlpha }
+    mouseoverTargets[#mouseoverTargets + 1] = { frame = frame, visible = nil, isActive = isActive, getAlpha = getAlpha, keepShown = keepShown }
     -- First target arms the shared 0.15s scan on the Mouse service (same-key
     -- subscribe is idempotent). No targets registered = the scan never runs.
     EllesmereUI.Mouse.SubscribeTick("visMouseover", 0.15, MouseoverScan)
@@ -256,6 +259,7 @@ MouseoverScan = function(rawX, rawY)
             if active then
                 t._wasActive = true
                 local over = IsCursorOver(frame, rawX, rawY)
+                    or (t.keepShown and frame:IsShown() and t.keepShown())
                 -- Compared against true/false rather than truthiness, so the unknown
                 -- state (nil, at registration and after a deactivation) applies once
                 -- instead of being read as "already hidden".

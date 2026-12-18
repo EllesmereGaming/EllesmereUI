@@ -967,6 +967,26 @@ local function TrackedChanged()
     -- popup.
     EllesmereUI:RefreshPage()
 end
+-- The popup's One Icon per Spell switch over one unit key (unset = on; off
+-- stores false). Engine: AppendIncludeLinks in EUI_UnitFrames_AuraContainers.lua.
+function ns.UFOpt_TrackedOneIcon(unitKey, field)
+    local function S()
+        local db = ns.db
+        return db and db.profile and db.profile[unitKey]
+    end
+    return {
+        get = function()
+            local s = S()
+            return not (s and s[field] == false)
+        end,
+        set = function(v)
+            local s = S()
+            if not s then return end
+            if v then s[field] = nil else s[field] = false end
+            TrackedChanged()
+        end,
+    }
+end
 function ns.UFOpt_ShowTrackedAuras(unitKey)
     local choices = TrackedChoices(TRACKED_UNITS, unitKey)
     local Changed = TrackedChanged
@@ -987,6 +1007,7 @@ function ns.UFOpt_ShowTrackedAuras(unitKey)
         },
         includePrompt = "Enter the spell ID to always show on this frame.",
         excludePrompt = "Enter the spell ID to exclude from this frame.",
+        oneIcon = ns.UFOpt_TrackedOneIcon(unitKey, "debuffIncludeOneIcon"),
         onChanged = Changed,
         copyFrom = {
             label = "Copy Included/Excluded Spells From:",
@@ -1055,6 +1076,7 @@ function ns.UFOpt_ShowBuffTrackedAuras(unitKey)
         excludeTitle = "EXCLUDED BUFFS",
         includePrompt = "Enter the spell ID of the buff to always show on this frame.",
         excludePrompt = "Enter the spell ID of the buff to hide on this frame.",
+        oneIcon = ns.UFOpt_TrackedOneIcon(unitKey, "buffIncludeOneIcon"),
         onChanged = Changed,
         copyFrom = {
             label = "Copy Included/Excluded Buffs From:",

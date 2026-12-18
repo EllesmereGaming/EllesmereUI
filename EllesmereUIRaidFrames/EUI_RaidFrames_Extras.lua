@@ -30,7 +30,7 @@ local issecretvalue         = issecretvalue
 local CreateFrame           = CreateFrame
 local RAID_CLASS_COLORS     = RAID_CLASS_COLORS
 
-local allButtons, GetFFD, GetPowerColor = I.allButtons, I.GetFFD, I.GetPowerColor
+local allButtons, GetFFD = I.allButtons, I.GetFFD
 local ApplyFont, PixelSnap = I.ApplyFont, I.PixelSnap
 
 local db
@@ -86,12 +86,39 @@ do
     end
     ns._HMEnsureContainer = EnsureContainer
 
+    -- Another player's mana reaches the client only while mana is the power
+    -- they show: a Druid in Cat or Bear Form reads 0. Such a row keeps the
+    -- last mana it showed for that player (by GUID, so a roster reshuffle
+    -- keeps it), "--" while none was seen; your own mana always reads.
+    -- held: GUID -> last percent shown (may be secret: only ever handed
+    -- back to the text, tested with type() alone).
+    local MANA = 0 -- Enum.PowerType.Mana
+    local held = {}
+
+    -- The value is always mana: its color is mana's, whatever form a Druid
+    -- is in.
+    local function ManaColor()
+        local info = EllesmereUI.GetPowerColor("MANA") or PowerBarColor[MANA]
+        if info then return info.r, info.g, info.b end
+    end
+
     -- Value repaint: the engine percent object straight into the display
     -- sink -- secret-safe, no Lua math (same source as the power bars).
     function ns._HMUpdateValue(unit)
         local r = ns._hmUnitRows and ns._hmUnitRows[unit]
         if not r then return end
-        r.valFS:SetFormattedText("%d", UnitPowerPercent(unit, 0, true, CurveConstants.ScaleTo100))
+        if not r.self and UnitPowerType(unit) ~= MANA then
+            local v = r.guid and held[r.guid]
+            if type(v) == "number" then
+                r.valFS:SetFormattedText("%d", v)
+            else
+                r.valFS:SetText("--")
+            end
+            return
+        end
+        local pct = UnitPowerPercent(unit, MANA, true, CurveConstants.ScaleTo100)
+        r.valFS:SetFormattedText("%d", pct)
+        if r.guid then held[r.guid] = pct end
     end
 
     -- Full rebuild: healer set, names, colors, layout. Runs on the roster/
@@ -102,6 +129,7 @@ do
         if not ns._HMActive() and not preview then
             if container then container:Hide() end
             ns._hmUnitRows = nil
+            wipe(held)
             return
         end
         EnsureContainer()
@@ -132,15 +160,24 @@ do
                 rows[count] = r
             end
             r.unit = unit
+            -- Who the row shows (the held mana's key) and whether it is you
+            -- (in a raid your own row is a raid token); unreadable = unknown.
+            local guid, me = unit and UnitGUID(unit), unit == "player"
+            if issecretvalue and issecretvalue(guid) then guid = nil end
+            if unit and not me then
+                local same = UnitIsUnit(unit, "player")
+                me = not (issecretvalue and issecretvalue(same)) and same == true
+            end
+            r.guid, r.self = guid, me
             local nameFS, valFS = r.nameFS, r.valFS
             -- The name a font family (other players' names), with no shadow as
             -- the value's plain font.
             EllesmereUI.SetFontFamily(nameFS, fontPath, size, outline, false)
             valFS:SetFont(fontPath, size, outline)
-            -- Value color: power color per unit, or the custom color.
+            -- Value color: mana's power color, or the custom color.
             if powerMode then
                 local pr, pg, pb
-                if unit then pr, pg, pb = GetPowerColor(unit) end
+                if unit then pr, pg, pb = ManaColor() end
                 valFS:SetTextColor(pr or 0.3, pg or 0.5, pb or 0.85, 1)
             else
                 valFS:SetTextColor(cr, cg, cb, 1)

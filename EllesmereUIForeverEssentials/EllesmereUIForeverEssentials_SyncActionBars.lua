@@ -34,8 +34,10 @@ local fullScan = false
 local dirty = {}
 local slotBar       -- slot -> bar key, built on first enable
 
+local IsSecret = EllesmereUI.IsSecret
+
 local function Plain(v, kind)
-    if not issecretvalue(v) and type(v) == (kind or "number") then return v end
+    if not IsSecret(v) and type(v) == (kind or "number") then return v end
 end
 
 local function HasDualSpec()

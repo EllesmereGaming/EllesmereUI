@@ -3,12 +3,13 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- EllesmereUIQuestTracker_Sections.lua
 --
 -- Retail's other tracked kinds in our own quest tracker, each a section laid
--- out as the Professions section is: collections, achievements, Traveler's
--- Log activities and endeavors before the recipes, the area's bonus
--- objectives (a scenario's bonus steps with them) and the world quests after
--- them (Blizzard's order). Each section
--- lists what Blizzard's own module would, read from the same plain lists and
--- written as that module writes it.
+-- out as the Professions section is: Blizzard's auto quest pop-ups, then the
+-- world quests lead the list, above every quest group whatever the sorting and
+-- grouping; collections, achievements, Traveler's Log activities and endeavors
+-- come before the recipes, the area's bonus objectives (a scenario's bonus
+-- steps with them) after them (Blizzard's order for those). Each section lists
+-- what Blizzard's own module would, read from the same plain lists and written
+-- as that module writes it.
 --
 -- A world quest's or bonus objective's hover shows the tracker's quest card
 -- (its rewards), and with Quest Item Buttons on its quest item gets a button.
@@ -17,7 +18,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 -- Read only. Tracking, untracking and opening a window stay Blizzard's: a
 -- row's clicks go, out of combat, through the tracker's secure overlay to that
--- entry's block in Blizzard's muted tracker (EQT.KindHeader). Nothing here
+-- entry's block in Blizzard's muted tracker (EQT.KindHeader); a pop-up row's
+-- click goes to Blizzard's own block placed over it (_Kept.lua). Nothing here
 -- edits a watch list or calls a tracker, map or journal function.
 --
 -- Cost: the list-changed events while our tracker is in use; a kind's update
@@ -30,7 +32,6 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local _, ns = ...
 if EllesmereUI.IS_FOREVER == true then return end
-if ns.TRACKER_DEV ~= true then return end   -- RETAIL TRACKER GATE
 local EQT = ns.EQT
 local R = EQT.CustomRows
 local IsSecret = EllesmereUI.IsSecret
@@ -38,7 +39,7 @@ local IsSecret = EllesmereUI.IsSecret
 -- A row kind per section (its font size is the titles'); a row's kind and id
 -- find its block in Blizzard's tracker. Bonus objectives have no entry: their
 -- header click does nothing in Blizzard's own tracker either.
-local KINDS = { "collect", "ach", "activity", "endeavor", "bonus", "wq" }
+local KINDS = { "collect", "ach", "activity", "endeavor", "bonus", "wq", "popup" }
 for i = 1, #KINDS do
     R.SizeKey[KINDS[i]] = "titleFontSize"
     R.SizeDef[KINDS[i]] = 12
@@ -111,7 +112,7 @@ end
 -------------------------------------------------------------------------------
 -- Rows
 -------------------------------------------------------------------------------
-local anyRows = false       -- a section placed a row in this render
+local anyRows = false       -- a section placed a row in this render (or held its world quests back)
 local listed = {}           -- kind -> true while it has an entry (its update events)
 local state = {}            -- one line's progress, for the objective color
 local FAILED = OBJECTIVE_TRACKER_COLOR and OBJECTIVE_TRACKER_COLOR.Failed or DIM_RED_FONT_COLOR
@@ -414,9 +415,10 @@ local function Task(kind, questID, tracked, y, width, titleX, objX)
     for i = 1, numObjectives do
         local text, objectiveType, finished = GetQuestObjectiveInfo(questID, i, false)
         if text and text ~= "" then
-            -- A progress objective: its percent in the text, and a bar under it.
+            -- A progress objective: its percent in the text (many of the
+            -- game's texts carry it already), and a bar under it.
             local pct = objectiveType == "progressbar" and not finished and (GetQuestProgressBarPercent(questID) or 0)
-            if pct then text = text .. " (" .. math.floor(pct) .. "%)" end
+            if pct and not text:find("%", 1, true) then text = text .. " (" .. math.floor(pct) .. "%)" end
             local row
             y, row = Line(questID, "- " .. text, y, y < itemBottom and width - room or width, objX, finished)
             if pct then
@@ -437,7 +439,7 @@ local function Task(kind, questID, tracked, y, width, titleX, objX)
     return Close(first, y, width, titleX)
 end
 
-local areaTasks          -- GetTasksTable, read once per render (Steps or Bonus, then WorldQuests)
+local areaTasks          -- GetTasksTable, read once per render (WorldQuests, then Steps and Bonus)
 local bonusHead          -- this render's Bonus Objectives header: nil = not placed, else whether folded shut
 
 -- The one header of a scenario's bonus steps and the area's bonus objectives,
@@ -572,16 +574,21 @@ local function ByArea(a, b)
 end
 
 -- The section's header before its first row: the next y, and whether folded.
+-- World quests count as quests (owner 2026-12-16): the tracker's header
+-- folded, they fold with the quests, no header shown, and still keep the
+-- tracker from counting as empty.
 local function WorldQuestHeader(y, width, collapsed)
     anyRows = true
     listed.wq = true
+    if collapsed.all then return y, true end
     return Header("@wq", TRACKER_HEADER_WORLD_QUESTS, y, width, collapsed)
 end
 
 local function WorldQuests(y, width, titleX, objX, collapsed)
     local shut, header
-    local tasks = areaTasks or GetTasksTable()
-    areaTasks = nil
+    -- The render's first section: the list is kept for Steps and Bonus.
+    local tasks = GetTasksTable()
+    areaTasks = tasks
     for i = 1, #tasks do
         local questID = tasks[i]
         if C_QuestLog.IsWorldQuest(questID) and not C_QuestLog.GetQuestWatchType(questID) then
@@ -613,6 +620,118 @@ local function WorldQuests(y, width, titleX, objX, collapsed)
             y = Task("wq", questID, true, y, width, titleX, objX)
         end
     end
+    return y
+end
+
+-------------------------------------------------------------------------------
+-- Auto quest pop-ups, first in the list. Rows take no click: Blizzard's invisible
+-- block over each (_Kept.lua) does, since opening the quest from ours taints.
+-------------------------------------------------------------------------------
+local popRows = {}      -- questID -> its title row this render
+local POP_RGB = NORMAL_FONT_COLOR
+local POP_GAP = 6   -- icon to title, as the quests' focus buttons
+
+function EQT.PopupRow(questID) return popRows[questID] end
+
+local function NoClick(l)
+    l.noClick = true
+    l:SetMouseClickEnabled(false)
+end
+
+local function PopLine(questID, text, y, width, objX, gold)
+    local l
+    y, l = Line(questID, text, y, width, objX)
+    if gold then l.text:SetTextColor(POP_RGB.r, POP_RGB.g, POP_RGB.b, 1) end
+    NoClick(l)
+    return y
+end
+
+-- The pop-ups Blizzard's quest and campaign modules list (their ShouldDisplayQuest).
+local function Listed(questID)
+    if C_QuestLog.IsQuestBounty(questID) or C_QuestLog.IsQuestDisabledForSession(questID) then return false end
+    return not C_QuestLog.IsQuestTask(questID)
+        or C_QuestInfoSystem.GetQuestClassification(questID) == Enum.QuestClassification.Campaign
+end
+
+-- The pop-up's mark: a gold band behind its rows and, in the focus buttons'
+-- column, the quest's icon as Quest Icons draws one (none under None).
+local function Mark(l, questID, complete)
+    if not l.popBand then
+        l.popBand = l:CreateTexture(nil, "BACKGROUND", nil, -8)
+        l.popBand:SetColorTexture(POP_RGB.r, POP_RGB.g, POP_RGB.b, 0.14)
+        l.popIcon = l:CreateTexture(nil, "ARTWORK")
+    end
+    local style = EQT.Cfg("customQuestIcons")
+    local font = EQT.Cfg("titleFontSize") or 12
+    local size = font + 6
+    local rise = style ~= "none" and (size - font) / 2 or 0
+    -- Type art only where quest rows draw it (Map Style has pins of its own).
+    -- Each part is written only when what it shows changed (anchors are on the row).
+    local icon, band = l.popIcon, l.popBand
+    if style == "none" then
+        icon:Hide()
+    else
+        if style == "map" or not R.TypeIcon(icon, questID, complete, size) then
+            local atlas = complete and "QuestTurnin" or "QuestNormal"
+            if icon.iconAtlas ~= atlas or icon.iconSize ~= size then
+                icon.iconAtlas, icon.iconSize = atlas, size
+                icon:SetTexCoord(0, 1, 0, 1)
+                icon:SetAtlas(atlas)
+                icon:SetSize(size, size)
+            end
+        end
+        if icon.atSize ~= size or icon.atFont ~= font then
+            icon.atSize, icon.atFont = size, font
+            icon:ClearAllPoints()
+            icon:SetPoint("CENTER", l, "TOPLEFT", -POP_GAP - size / 2, -font / 2)
+        end
+        icon:Show()
+    end
+    l.popX = style ~= "none" and size + POP_GAP or 0  -- Blizzard's block starts here (_Kept.lua)
+    if band.atX ~= l.popX or band.atRise ~= rise or band.atW ~= l.spanW or band.atH ~= l.spanH then
+        band.atX, band.atRise, band.atW, band.atH = l.popX, rise, l.spanW, l.spanH
+        band:ClearAllPoints()
+        band:SetPoint("TOPLEFT", l, "TOPLEFT", -l.popX - 3, rise + 2)
+        band:SetSize(l.spanW + l.popX + 6, l.spanH + rise + 4)
+    end
+    band:Show()
+end
+
+local function Popups(y, width, titleX, objX)
+    local had = EQT.popupsListed
+    wipe(popRows)
+    EQT.popupsListed = false
+    -- Blizzard lists none while its splash screen shows.
+    if not (SplashFrame and SplashFrame:IsShown()) then
+        for i = 1, GetNumAutoQuestPopUps() do
+            local questID, popUpType = GetAutoQuestPopUp(i)
+            local title = questID and not popRows[questID] and Listed(questID)
+                and C_QuestLog.GetTitleForQuestID(questID)
+            if title and title ~= "" then
+                if y == 0 then y = topRise end
+                local l, first
+                local complete = popUpType == "COMPLETE"
+                l, y, first = R.Title("popup", questID, title, titleX, y, width)
+                local r, g, b = EQT.GetTitleRGB()
+                l.text:SetTextColor(r, g, b, 1)
+                NoClick(l)
+                if complete then
+                    y = PopLine(questID, C_QuestLog.IsQuestTask(questID) and QUEST_WATCH_POPUP_CLICK_TO_COMPLETE_TASK
+                        or QUEST_WATCH_POPUP_CLICK_TO_COMPLETE, y, width, objX, true)
+                else
+                    y = PopLine(questID, QUEST_WATCH_POPUP_QUEST_DISCOVERED, y, width, objX, true)
+                    y = PopLine(questID, QUEST_WATCH_POPUP_CLICK_TO_VIEW, y, width, objX)
+                end
+                y = Close(first, y, width, titleX)
+                Mark(l, questID, complete)
+                popRows[questID] = l
+                anyRows = true
+                EQT.popupsListed = true
+            end
+        end
+    end
+    -- Blizzard's blocks follow the rows (placed, or muted with none left).
+    if had or EQT.popupsListed then EQT.KeptDirty() end
     return y
 end
 
@@ -653,7 +772,8 @@ local function SyncEvents()
 end
 
 -------------------------------------------------------------------------------
--- The tracker's render calls in twice: before its recipes and after them. A
+-- The tracker's render calls in three times: before its quests ("top": the
+-- world quests), before its recipes and after them. A
 -- section that fails (a value the game keeps secret inside an instance cannot
 -- be compared or measured) leaves no row behind and the rest of the list
 -- stands. Its first error of a session is named only under dev mode
@@ -667,6 +787,12 @@ local function Run(fn, y, width, titleX, objX, collapsed)
     if ok then return result end
     R.Rewind(mark, items)
     anyRows, timedN = rows, timers
+    if fn == Popups then
+        -- Its rows went with the rewind: no Blizzard block may stay over the rows after it.
+        wipe(popRows)
+        EQT.popupsListed = false
+        EQT.KeptDirty()
+    end
     if not reported[fn] and EllesmereUI.IsDevModeActive() then
         reported[fn] = true
         geterrorhandler()(result)
@@ -674,24 +800,30 @@ local function Run(fn, y, width, titleX, objX, collapsed)
     return y
 end
 
-function EQT.AddSections(y, width, titleX, objX, collapsed, afterRecipes, rise)
+-- where: "top" (the render's first call), false (before the recipes), true
+-- (after them).
+function EQT.AddSections(y, width, titleX, objX, collapsed, where, rise)
     topRise = rise
-    if not afterRecipes then
+    if where == "top" then
         anyRows = false
         wqTick = false
         timedN = 0
         wipe(listed)
+        bonusHead, areaTasks = nil, nil
+        y = Run(Popups, y, width, titleX, objX, collapsed)
+        return Run(WorldQuests, y, width, titleX, objX, collapsed)
+    end
+    if not where then
         y = Run(Collections, y, width, titleX, objX, collapsed)
         y = Run(Achievements, y, width, titleX, objX, collapsed)
         y = Run(Activities, y, width, titleX, objX, collapsed)
         return Run(Endeavors, y, width, titleX, objX, collapsed)
     end
-    bonusHead, areaTasks = nil, nil
     local before = y
     y = Run(Steps, y, width, titleX, objX, collapsed)
     if y == before then bonusHead = nil end   -- nothing placed, or the section failed and left no row
     y = Run(Bonus, y, width, titleX, objX, collapsed)
-    y = Run(WorldQuests, y, width, titleX, objX, collapsed)
+    areaTasks = nil
     SyncEvents()
     if wqTick then
         if not renderTimer then renderTimer = C_Timer.NewTimer(30, RenderTick) end
@@ -708,33 +840,10 @@ function EQT.AddSections(y, width, titleX, objX, collapsed, afterRecipes, rise)
     return y
 end
 
--- Something a section would list, asked of the game: a list folded shut
--- renders no section, and must still not count as empty.
-local function Tracked()
-    local l = Lists()
-    if l.ach[1] or l.activity[1] or l.endeavor[1] or l.collect[1] then return true end
-    if C_QuestLog.GetNumWorldQuestWatches() > 0 then return true end
-    local tasks = GetTasksTable()
-    for i = 1, #tasks do
-        local inArea, _, numObjectives = GetTaskInfo(tasks[i])
-        if inArea and numObjectives then return true end
-    end
-    local steps = StepList()
-    if steps then
-        for i = 1, #steps do
-            local _, _, _, _, _, _, show = C_Scenario.GetStepInfo(steps[i])
-            if show and not stepHidden[steps[i]] then return true end
-        end
-    end
-    return false
-end
-
--- folded: the list is folded shut, so this render placed no section.
-function EQT.SectionsAny(folded)
-    if not folded then return anyRows end
-    local ok, any = pcall(Tracked)
-    return ok and any or false
-end
+-- Whether this render placed a section's row, or held back world quests
+-- under the tracker's folded header (it folds the quests and the world
+-- quests alone, web bug #785; every other section is placed).
+function EQT.SectionsAny() return anyRows end
 
 EQT.retailInits[#EQT.retailInits + 1] = function()
     for _, e in ipairs({ "CONTENT_TRACKING_UPDATE", "CONTENT_TRACKING_IS_ENABLED_UPDATE", "TRACKED_ACHIEVEMENT_LIST_CHANGED",
@@ -742,4 +851,7 @@ EQT.retailInits[#EQT.retailInits + 1] = function()
         "SCENARIO_UPDATE", "SCENARIO_BONUS_VISIBILITY_UPDATE" }) do
         evt:RegisterEvent(e)
     end
+    -- A pop-up comes and goes with no event: Blizzard's calls are heard.
+    hooksecurefunc("AddAutoQuestPopUp", R.Queue)
+    hooksecurefunc("RemoveAutoQuestPopUp", R.Queue)
 end

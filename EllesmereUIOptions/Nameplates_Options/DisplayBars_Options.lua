@@ -83,6 +83,7 @@ local function BuildDisplayBars(parent, y, ctx)
             ns._npAppearanceGen = (ns._npAppearanceGen or 0) + 1
             for _, plate in pairs(plates) do
                 PP.Height(plate.health, v)
+                ns.NP_FitPlateGlows(plate, v)
                 if classic then
                     ns.NP_ApplyClassicHealthArt(plate, v)
                     ns.LayoutCastBar(plate, ns.GetHealthBarWidth(), ns.GetCastBarHeight())

@@ -356,7 +356,6 @@ end
 -- The custom tracker's parts find nothing while Blizzard's tracker is the one
 -- in use.
 local function CustomPart(id, label, find, nav, detached)
-    if EllesmereUI.IS_FOREVER ~= true and ns.TRACKER_DEV ~= true then return end   -- RETAIL TRACKER GATE
     Add({ id = id, label = label, element = "EQT_Tracker",
           find = function(frame)
               if not Custom() then return nil end
@@ -383,8 +382,9 @@ CustomPart("eqt.customScrollbar", "Scrollbar", CustomTrack, CNAV.scroll)
 
 -- A quest's title in any state and its every line open their text sizes; so
 -- do the titles of retail's other tracked kinds (an achievement, a world
--- quest and the rest), which draw at the title size.
-local TITLE_KINDS = { quest = true, collect = true, ach = true, activity = true, endeavor = true, bonus = true, wq = true }
+-- quest, a retail quest pop-up and the rest), which draw at the title size.
+local TITLE_KINDS = { quest = true, collect = true, ach = true, activity = true, endeavor = true, bonus = true, wq = true,
+    popup = true }
 -- kind (or kinds), label, row, then the part's id word where the kind is a table
 local LINE_PARTS = {
     { "zone",      "Group Quests by Zone",  CNAV.zone },

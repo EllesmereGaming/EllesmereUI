@@ -33,16 +33,27 @@ local GLOW_TEX = "Interface\\AddOns\\EllesmereUINameplates\\Media\\background.pn
 local GLOW_MARGIN = 0.48
 local GLOW_CORNER = 12
 local GLOW_EXTEND = 6
+-- Every copy of the glow layout builds from these (the friendly plates, the preview)
+ns.NP_GLOW_CORNER, ns.NP_GLOW_EXTEND = GLOW_CORNER, GLOW_EXTEND
 -- Glow pieces for a bar of height h: corners at most half the glow's height, or the
 -- side and center pieces go negative and draw a line past the bar (every glow copy).
-function ns.NP_FitGlow(g, h)
-    local c = math.min(GLOW_CORNER, (h + 2 * GLOW_EXTEND) / 2)
+-- corner / extend: the copy's own snapped sizes where it draws them snapped (the preview).
+function ns.NP_FitGlow(g, h, corner, extend)
+    local c = math.min(corner or GLOW_CORNER, (h + 2 * (extend or GLOW_EXTEND)) / 2)
     if g._glowC == c then return end
     g._glowC = c
     g.glowTL:SetSize(c, c); g.glowTR:SetSize(c, c)
     g.glowBL:SetSize(c, c); g.glowBR:SetSize(c, c)
     g.glowTop:SetHeight(c); g.glowBottom:SetHeight(c)
     g.glowLeft:SetWidth(c); g.glowRight:SetWidth(c)
+end
+
+-- A height setting changed: refit the glows this plate has built (one shown now keeps
+-- its fit until its next show otherwise).
+function ns.NP_FitPlateGlows(plate, h)
+    if plate.glowTL then ns.NP_FitGlow(plate, h) end
+    if plate.lowHpGlowFrame then ns.NP_FitGlow(plate.lowHpGlowFrame, h) end
+    if plate.naGlowFrame then ns.NP_FitGlow(plate.naGlowFrame, h) end
 end
 
 local function EnsureGlow(plate)
@@ -583,6 +594,7 @@ ns._npTgapOn = false
 
 function ns.NP_RefreshThreatPctFlag()
     ns._npTptOn = EllesmereUI.IS_FOREVER == true and p ~= nil and p.threatPctEnabled == true
+        and not ns.NP_InPurePvP()
     ns._npTgapOn = ns._npTptOn and p.threatPctMode == "gap"
 end
 
@@ -628,12 +640,13 @@ end
 -- the target's plate is painted once per frame by the gap flush (gapNow),
 -- the gap standing in for the percent while its values read plainly.
 function ns.NP_UpdateThreatPct(plate, unit, gapNow)
-    if ns._npTgapOn and plate._isTarget and not gapNow then
+    local blocked = not ns._npTptOn or UnitIsPlayer(unit) or UnitPlayerControlled(unit)
+    if not blocked and ns._npTgapOn and plate._isTarget and not gapNow then
         ns.NP_RequestThreatGap(plate)
         return
     end
     local show = false
-    if ns._npTptOn then
+    if not blocked then
         local isTanking, status, pct = UnitDetailedThreatSituation("player", unit)
         if type(pct) == "number" then
             ns.ApplyThreatPctPos(plate)

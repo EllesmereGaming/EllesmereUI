@@ -102,7 +102,8 @@ end
 -- The item's name in the client's language once cached; until then the
 -- English one, with the data requested.
 local function Name(entry)
-    if not entry.id then return EllesmereUI.L(entry.label) end
+    if entry == WATER then return EllesmereUI.L("Water") end
+    if entry == AMMO then return EllesmereUI.L("Ammo") end
     local name = C_Item.GetItemNameByID(entry.id)
     if name then return name end
     C_Item.RequestLoadItemDataByID(entry.id)
@@ -112,10 +113,17 @@ end
 -------------------------------------------------------------------------------
 --  Planning
 -------------------------------------------------------------------------------
--- Ammo follows the equipped bow, crossbow or gun; nothing without one.
+-- Whether the game uses ammo at all (Blizzard's character sheet asks the same).
+local function AmmoUsed()
+    return C_PaperDollInfo.AmmoNeeded() ~= false
+end
+
+-- Ammo follows the equipped bow, crossbow or gun; nothing without one, or
+-- while the game uses no ammo.
 local function GroupItems(entry)
     if entry ~= AMMO then return entry.items end
-    local id = GetInventoryItemID("player", GetInventorySlotInfo("RangedSlot"))
+    if not AmmoUsed() then return nil end
+    local id = GetInventoryItemID("player", INVSLOT_RANGED)
     if not id then return nil end
     local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(id)
     if classID ~= Enum.ItemClass.Weapon then return nil end
@@ -330,6 +338,7 @@ EllesmereUI._Restock = {
     Keep = Keep,
     SetEntry = SetEntry,
     Name = Name,
+    AmmoUsed = AmmoUsed,
 }
 
 F.Start(Apply)

@@ -322,7 +322,9 @@ local function EnsureAccentDivider(header)
     end
     local tex = _headerDividers[header]
     if not tex then
-        tex = otf:CreateTexture(nil, "OVERLAY")
+        -- Under our own tracker Blizzard's tracker is alpha 0: the kept
+        -- modules' dividers draw on a frame of ours (EQT.dividerHost).
+        tex = (EQT.dividerHost or otf):CreateTexture(nil, "OVERLAY")
         _headerDividers[header] = tex
     end
     tex:ClearAllPoints()
@@ -1134,30 +1136,22 @@ local function MouseBack(f)
     end
 end
 
--- Kept frames of a muted tracker (EQT.SetKept): while on, an auto quest
--- pop-up block stays Blizzard's own, visible and clickable.
+-- Kept frames of a muted tracker (EQT.SetKept). Pop-up blocks stay muted here;
+-- _Kept.lua places them over their rows with the mouse back (EQT.KeptMouse).
 local _kept = false
-local _keptPopups = setmetatable({}, { __mode = "k" })
 local POPUP_TEMPLATE = "AutoQuestPopUpBlockTemplate"
+
+function EQT.KeptMouse(block, on)
+    if on then MouseBack(block) else MouseOff(block) end
+end
 
 -- One block's click sinks: the block frame itself (bonus blocks), the header
 -- button (the quest log click), the item, group-finder and POI buttons, the
 -- objective lines (hyperlinks) and every right-edge region with its bar.
 local function ApplyBlockMouse(block)
-    if _kept and block.template == POPUP_TEMPLATE then
-        -- At every sighting: Blizzard pools these blocks, so one an earlier
-        -- mute switched off comes back in use, and each new pop-up moves our
-        -- list (EQT.KeptDirty).
-        if MouseBack(block) then
-            ns.CombatQueue.Defer("EQT_Kept", function() EQT.SetKept(_kept, true) end)
-        end
-        if not _keptPopups[block] then
-            _keptPopups[block] = true
-            block:SetIgnoreParentAlpha(true)
-        end
-        EQT.KeptDirty()
-        return
-    end
+    -- A pop-up at every sighting (Blizzard pools and moves these blocks):
+    -- placed over its row again after this layout pass (EQT.KeptDirty).
+    if _kept and block.template == POPUP_TEMPLATE then EQT.KeptDirty() end
     MouseOff(block)
     MouseOff(block.HeaderButton)
     MouseOff(block.ItemButton)
@@ -1748,36 +1742,31 @@ function EQT.SetKept(on, again)
         if module and module.SetIgnoreParentAlpha then
             module:SetIgnoreParentAlpha(on)
             if on then
+                -- All but the header's minimize button: under our tracker
+                -- a kept module is never collapsed (EQT.SkinKeptHeaders
+                -- draws no button), so that button stays muted.
+                local header = module.Header
+                local minBtn = header and header.MinimizeButton
                 for f in pairs(_mouseOffSet) do
-                    if Under(f, module) and MouseBack(f) then wait = true end
+                    if f ~= minBtn and Under(f, module) and MouseBack(f) then wait = true end
                 end
             elseif EQT._trackerMouseOff then
                 TrackerMouseOff(module)
             end
         end
     end
-    if on then
-        -- Pop-up blocks already up (later ones ride the AddBlock hook).
-        for i = 1, 2 do
-            local quests
-            if i == 1 then quests = _G.QuestObjectiveTracker else quests = _G.CampaignQuestObjectiveTracker end
-            local used = quests and quests.usedBlocks
-            local blocks = type(used) == "table" and used[POPUP_TEMPLATE]
-            if type(blocks) == "table" then
-                for _, block in pairs(blocks) do
-                    if type(block) == "table" and block.SetIgnoreParentAlpha then
-                        MouseBack(block)
-                        ApplyBlockMouse(block)
-                    end
-                end
+    if not on and EQT._trackerMouseOff then ApplyScenarioMouse(_G.ScenarioObjectiveTracker) end
+    -- Pop-up blocks already up (later ones ride the AddBlock hook): muted, then
+    -- placed over their rows again while on.
+    for i = 1, EQT._trackerMouseOff and 2 or 0 do
+        local quests
+        if i == 1 then quests = _G.QuestObjectiveTracker else quests = _G.CampaignQuestObjectiveTracker end
+        local used = quests and quests.usedBlocks
+        local blocks = type(used) == "table" and used[POPUP_TEMPLATE]
+        if type(blocks) == "table" then
+            for _, block in pairs(blocks) do
+                if type(block) == "table" and block.EnableMouse then ApplyBlockMouse(block) end
             end
-        end
-    else
-        if EQT._trackerMouseOff then ApplyScenarioMouse(_G.ScenarioObjectiveTracker) end
-        for block in pairs(_keptPopups) do
-            _keptPopups[block] = nil
-            block:SetIgnoreParentAlpha(false)
-            if EQT._trackerMouseOff then ApplyBlockMouse(block) end
         end
     end
     -- A protected frame kept its mouse state through combat: once more after it.
@@ -1785,6 +1774,40 @@ function EQT.SetKept(on, again)
         ns.CombatQueue.Defer("EQT_Kept", function() EQT.SetKept(_kept, true) end)
     end
     return _kept
+end
+
+-- A kept header's minimize button draws nothing: under our tracker the
+-- module cannot be collapsed (EQT.SetKept leaves the button muted). Its
+-- state textures are emptied with SetTexture("") as StripTextures empties
+-- header art, never through alpha; Blizzard puts the art back with SetAtlas
+-- (a header's SetCollapsed), so every pass asks whether one is drawn again.
+local function BlankTexture(tex)
+    if tex and (tex:GetAtlas() or tex:GetTexture()) then tex:SetTexture("") end
+end
+local function BlankMinimize(header)
+    local btn = header.MinimizeButton
+    if not btn then return end
+    BlankTexture(btn:GetNormalTexture())
+    BlankTexture(btn:GetPushedTexture())
+    BlankTexture(btn:GetHighlightTexture())
+    BlankTexture(btn:GetDisabledTexture())
+end
+
+-- The kept modules' headers under our own tracker (retail), dressed as the
+-- skin dresses them on Blizzard's tracker: the header look and the divider
+-- under it, and nothing inside the module (SharesWidgetPool); no minimize
+-- button. dividersOnly: the dividers alone, after a layout change (shown,
+-- placed and colored again).
+function EQT.SkinKeptHeaders(dividersOnly)
+    for i = 1, 2 do
+        local module
+        if i == 1 then module = _G.ScenarioObjectiveTracker else module = _G.UIWidgetObjectiveTracker end
+        local header = module and module.Header
+        if header then
+            if dividersOnly then EnsureAccentDivider(header) else SkinHeader(header) end
+            BlankMinimize(header)
+        end
+    end
 end
 
 -------------------------------------------------------------------------------

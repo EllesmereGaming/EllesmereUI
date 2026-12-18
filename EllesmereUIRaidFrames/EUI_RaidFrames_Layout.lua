@@ -309,6 +309,7 @@ ns._LayoutGroupsImpl = function()
     local bh = PixelSnap(ns._activeSizeH or s.frameHeight or 46)
     local cs = ns.RF_CellSpacing(s)
     local gs = ns.RF_GroupSpacing(s)
+    local rs = ns.RF_GroupRowSpacing(s)
 
     -- Header attributes for unit growth direction
     local hdrPoint, hdrXOff, hdrYOff = ns._RFHeaderPoint(unitGrowth, cs)
@@ -417,7 +418,7 @@ ns._LayoutGroupsImpl = function()
         -- keeps the same per-slot step instead of rescaling everything in front
         -- of it.
         local slots, minX, maxY = ns._RFGroupFlow(groupGrowth, groupW, groupH, gs, 8, groupFlowSlots,
-            ns._RFGridSize(activeOv))
+            ns._RFGridSize(activeOv), rs)
 
         -- For UP/LEFT unit growth, pin each header by the corner its units
         -- grow away from: the offset moves (x, y) to that cell edge and the
@@ -526,7 +527,7 @@ ns._LayoutGroupsImpl = function()
             totalH = MOVER_GROUPS * groupH + (MOVER_GROUPS - 1) * gs
         end
     else
-        totalW, totalH = ns._RFFootprint(bw, bh, unitGrowth, groupGrowth, cs, gs, ns._RFGridSize(activeOv))
+        totalW, totalH = ns._RFFootprint(bw, bh, unitGrowth, groupGrowth, cs, gs, ns._RFGridSize(activeOv), rs)
     end
     containerFrame:SetSize(PixelSnap(totalW), PixelSnap(totalH))
 

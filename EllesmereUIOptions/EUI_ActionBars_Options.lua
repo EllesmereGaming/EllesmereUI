@@ -953,8 +953,17 @@ initFrame:SetScript("OnEvent", function(self)
                 return _barsHeaderBuilder
             elseif pageName == PAGE_XPBAR then
                 return ns.ABO_XPHeaderBuilder()
+            elseif pageName == PAGE_MENUBAGSREP then
+                return ns.ABO_MBRHeaderBuilder()
             end
             return nil
+        end,
+        -- WoW Forever: Menu, Bags & Rep Bars shows one section at a time.
+        selectSection = function(pageName, sectionName)
+            if pageName == PAGE_MENUBAGSREP then return ns.ABO_MBRSelectSection(sectionName) end
+        end,
+        getPrebuildVariants = function(pageName)
+            if pageName == PAGE_MENUBAGSREP then return ns.ABO_MBRPrebuildVariants() end
         end,
         onPageCacheRestore = function(pageName)
             if pageName == PAGE_DISPLAY then
@@ -995,6 +1004,7 @@ initFrame:SetScript("OnEvent", function(self)
             else
                 HideEditOverlay()
                 if pageName == PAGE_XPBAR then ns.ABO_XPPreviewRefresh() end
+                if pageName == PAGE_MENUBAGSREP then ns.ABO_MBRPreviewRefresh() end
             end
         end,
         onReset     = function()

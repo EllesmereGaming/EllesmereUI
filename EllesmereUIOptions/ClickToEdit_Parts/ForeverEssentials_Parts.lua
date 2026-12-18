@@ -233,8 +233,8 @@ local JUNK_CELLS = 6
 
 -- Active Stance: the first row is named for the class.
 -- The Fishing row a player sees: a key set before Fishing Mode keeps its "Fishing
--- Key" row; otherwise the toggle's row holds the Bobber Indicator and the
--- Fishing Keybind row the key the indicator shows.
+-- Key" row; otherwise the Fishing Keybind row holds the Bobber Indicator and the
+-- key the indicator shows.
 local function FishingNav(modeRow)
     return function()
         local fi = EUI._Fishing
@@ -394,7 +394,7 @@ local parts = {
       nav = Nav(P_GENERAL, STANCE_SECTION, "Icon Size") },
     { id = "fe.bobberIcon", label = "Bobber Indicator", element = "EUI_FishingBobber",
       find = function(frame) return rawget(frame, "icon") end,
-      nav = FishingNav("Toggle Fishing Mode") },
+      nav = FishingNav("Fishing Keybind") },
     { id = "fe.bobberKey", label = "Fishing Key", element = "EUI_FishingBobber",
       find = function(frame) return rawget(frame, "key") end,
       nav = FishingNav("Fishing Keybind") },
@@ -436,7 +436,7 @@ CTE.Register(FOLDER, {
         { key = "EUI_ActiveForm", nav = function()
             return FOLDER, P_GENERAL, STANCE_SECTION, StanceLabel()
         end },
-        { key = "EUI_FishingBobber", nav = FishingNav("Toggle Fishing Mode") },
+        { key = "EUI_FishingBobber", nav = FishingNav("Fishing Keybind") },
     },
     elements = {
         -- The piece is the item: these two are holders.

@@ -590,7 +590,7 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() return Cfg("lootRollResultsOnly") == true end,
               setValue=function(v)
                   Set("lootRollResultsOnly", v)
-                  if ECHAT.ApplyLootFilter then ECHAT.ApplyLootFilter() end
+                  ECHAT.ApplyLootFilter()
                   EllesmereUI:RefreshPage()
               end },
             EllesmereUI.BlankRowCfg())
@@ -1834,29 +1834,39 @@ initFrame:SetScript("OnEvent", function(self)
                 requireState = "disabled",
             })
         end
-        -- Cog on Whisper Sound: the on-screen alert, a sight for a sound.
-        -- Turning it on shows a sample alert with the player's own name.
+        -- Cog on Whisper Sound: the on-screen alert. A change while it is on
+        -- shows a sample alert with the player's own name.
+        local function WhisperAlertSample()
+            if Cfg("whisperAlert") == true and ECHAT.ShowWhisperAlert then
+                ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"),
+                    EllesmereUI.L("This is how a whisper looks."), UnitGUID("player"))
+            end
+        end
         EllesmereUI.BuildInlineCog(extrasBorderRow._rightRegion, {
             title = "Whisper Alert",
             rows = {
                 { type="toggle", label="Show Alert on Screen",
-                  tooltip="Shows New Whisper, the sender and the message on screen, for whispers and Battle.net messages. Move it in Unlock Mode.",
+                  tooltip="When someone whispers you, their name pops up on screen for a few seconds. Works for Battle.net whispers too. Move it in Unlock Mode.",
                   get=function() return Cfg("whisperAlert") == true end,
                   set=function(v)
                       Set("whisperAlert", v)
-                      if v and ECHAT.ShowWhisperAlert then
-                          ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"), "This is how a whisper looks.", UnitGUID("player"))
-                      end
+                      WhisperAlertSample()
                   end },
                 { type="toggle", label="Show Message",
-                  tooltip="Shows the message under the sender's name, up to two lines.",
+                  disabled=function() return Cfg("whisperAlert") ~= true end,
+                  disabledTooltip="Show Alert on Screen",
+                  tooltip="Also shows what they wrote, under their name (up to two lines). Turn off to see only who whispered you.",
                   get=function() return Cfg("whisperAlertMessage") ~= false end,
                   set=function(v)
                       Set("whisperAlertMessage", v)
-                      if Cfg("whisperAlert") and ECHAT.ShowWhisperAlert then
-                          ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"), "This is how a whisper looks.", UnitGUID("player"))
-                      end
+                      WhisperAlertSample()
                   end },
+                { type="slider", label="Duration", min=1, max=30, step=1,
+                  disabled=function() return Cfg("whisperAlert") ~= true end,
+                  disabledTooltip="Show Alert on Screen",
+                  tooltip="How many seconds the alert stays on screen before it fades out.",
+                  get=function() return tonumber(Cfg("whisperAlertDuration")) or 5 end,
+                  set=function(v) Set("whisperAlertDuration", v) end },
             },
         })
         y = y - h

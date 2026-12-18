@@ -71,15 +71,22 @@ end
 
 -- Called from BuildBars with the resolved secondary build in hand (race-free:
 -- the frame is created, sized and styled by the time this runs). Any power
--- type other than the two warrior charge buffs parks the overlay.
+-- type other than the two warrior charge buffs and the Buff Stack Bar parks
+-- the overlay (a no-op until a host exists).
 function ns.WC_Sync(frame, sp, powerKey, gen)
     local ewc = _G._EWC
-    if not ewc or PLAYER_CLASS ~= "WARRIOR" then return end
-    if not ((powerKey == "WHIRLWIND_STACKS" or powerKey == "SWEEPING_STRIKES")
+    if not ewc then return end
+    local buff = powerKey == "BUFF_STACKS"
+    if not ((buff or (PLAYER_CLASS == "WARRIOR"
+             and (powerKey == "WHIRLWIND_STACKS" or powerKey == "SWEEPING_STRIKES")))
             and frame and sp) then
         ewc.Gate("erb")
         return
     end
+    -- Global settings (DB().secondary), as the other special bars.
+    local bs = buff and ns.ERB.db.profile.secondary
+    local noTicks = bs and bs.buffStacksTicks == false or nil
+    if bs then ewc.SetBuffStacks(bs.buffStacksSpellID, bs.buffStacksMax or 5) end
     local fr, fg, fb, fa = FillColor(sp, powerKey)
     -- Empty Bar Overlay: the legacy pips painted every empty slot's backdrop
     -- through ERB.PipBgColor (bgR/G/B/A, dark theme -> opaque dark-mode bg,
@@ -109,7 +116,18 @@ function ns.WC_Sync(frame, sp, powerKey, gen)
         darkTheme = sp.darkTheme,
         sep = { empty = { r = ebR, g = ebG, b = ebB, a = ebA } },
         barBgR = sp.barBgR, barBgG = sp.barBgG, barBgB = sp.barBgB, barBgA = sp.barBgA,
+        noTicks = noTicks,
+        full = bs and bs.buffStacksFullColor and {
+            r = bs.buffStacksFullR, g = bs.buffStacksFullG, b = bs.buffStacksFullB, a = bs.buffStacksFullA,
+        } or nil,
+        dur = bs and {
+            shown = bs.buffStacksDurText,
+            size = bs.buffStacksDurSize, anchor = bs.buffStacksDurAnchor,
+            x = bs.buffStacksDurX, y = bs.buffStacksDurY,
+            r = bs.buffStacksDurR, g = bs.buffStacksDurG, b = bs.buffStacksDurB, a = bs.buffStacksDurA,
+        } or nil,
         text = {
+            fmt = noTicks and ("%d/" .. (bs.buffStacksMax or 5)) or nil,
             fontFrom = frame._countText,
             r = sp.textR, g = sp.textG, b = sp.textB,
             anchor = sp.textAnchor, x = sp.textXOffset, y = sp.textYOffset,

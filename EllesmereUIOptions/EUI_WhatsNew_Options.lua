@@ -21,7 +21,8 @@ end
 --  cards (2/row), small clickable listings, fix lines. Content:
 --  EllesmereUI._WHATSNEW_PATCHES (newest first). Entry `nav` deep-links via
 --  NavigateToElementSettings (opens page, pulses control); no `nav` = static
---  non-clickable card. File-scope fn so it adds no locals/upvalues to the
+--  non-clickable card; `enable = true` makes a card whose nav module is off offer
+--  to switch it on (the sidebar power button's confirm). File-scope fn so it adds no locals/upvalues to the
 --  deferred options closure. whatsNewOpen: the open cards by version, for the
 --  session (the newest starts open).
 -------------------------------------------------------------------------------
@@ -99,6 +100,27 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         end
     end
 
+    -- entry.enable: while the nav's module is off, the card offers to switch it on
+    -- (the sidebar power button's confirm, entry.module naming it); once it is on,
+    -- the card opens its page as any nav does. Never for a module this client leaves out.
+    local function EnableTarget(entry)
+        local folder = entry.enable and entry.nav and entry.nav.module
+        if not folder or NavTarget(entry.nav) or EllesmereUI._CLIENT_HIDDEN_ADDONS[folder] then return nil end
+        return folder
+    end
+    local function Clickable(entry)
+        return entry.onClick or NavTarget(entry.nav) or EnableTarget(entry)
+    end
+    local function Click(entry)
+        if entry.onClick then entry.onClick(); return end
+        local folder = EnableTarget(entry)
+        if folder then
+            EllesmereUI.ConfirmModuleToggle(folder, entry.module)
+        else
+            GoTo(entry.nav)
+        end
+    end
+
     -- Tier 1: clickable hero card -- dark fill, faint border, green top accent, title + wrapping description, hover lift.
     -- host: the frame it sits on (default the page; a milestone banner passes itself). Returns the card and the
     -- height its title and description need.
@@ -129,7 +151,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         descFs:SetText(EllesmereUI.L(entry.desc) or "")
 
         -- Clickable only with a nav target. No nav renders a static card: no hover lift, no click, mouse disabled so nothing invites a dead click.
-        if entry.onClick or NavTarget(entry.nav) then
+        if Clickable(entry) then
             card:SetScript("OnEnter", function()
                 bg:SetColorTexture(0.119, 0.111, 0.104, 0.50); brd:SetColor(1, 1, 1, 0.22)
                 titleFs:SetAlpha(1)
@@ -139,7 +161,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
                 titleFs:SetAlpha(0.9)
             end)
             card:SetScript("OnClick", function()
-            if entry.onClick then entry.onClick() else GoTo(entry.nav) end
+            Click(entry)
         end)
         else
             card:EnableMouse(false)
@@ -244,7 +266,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         local bh = 18 + 11 + 8 + headH + 10 + dh + 28
         PP.Size(card, w, bh)
 
-        if entry.onClick or NavTarget(entry.nav) then
+        if Clickable(entry) then
             card:SetScript("OnEnter", function()
                 brd:SetColor(1, 1, 1, 0.30)
                 descFs:SetAlpha(0.65)
@@ -254,7 +276,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
                 descFs:SetAlpha(0.5)
             end)
             card:SetScript("OnClick", function()
-            if entry.onClick then entry.onClick() else GoTo(entry.nav) end
+            Click(entry)
         end)
         else
             card:EnableMouse(false)
@@ -516,7 +538,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         subFs:SetText(EllesmereUI.L(entry.desc) or "")
 
         -- Clickable only with a nav target (see MakeHeroCard); else static.
-        if entry.onClick or NavTarget(entry.nav) then
+        if Clickable(entry) then
             row:SetScript("OnEnter", function()
                 hov:SetAlpha(1); titleFs:SetAlpha(1)
             end)
@@ -524,7 +546,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
                 hov:SetAlpha(0); titleFs:SetAlpha(0.9)
             end)
             row:SetScript("OnClick", function()
-            if entry.onClick then entry.onClick() else GoTo(entry.nav) end
+            Click(entry)
         end)
         else
             row:EnableMouse(false)
@@ -813,9 +835,8 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
 end
 
 -- The EUI Legends page: a celebration of the donors and team. Free-form
--- chrome (no settings widgets): the thank-you line, the Seasonal Legend and
--- the All-Time Legend in two open spotlight columns (each with its #2 and #3
--- beneath), then the donor and team walls.
+-- chrome (no settings widgets): the thank-you line, then the donor and team
+-- walls side by side, filling the page.
 -- Built once per session and kept: the panel drops its cached pages on
 -- profile switches, resets and some settings changes and then asks for the
 -- page again, and that call moves the kept root into the new wrapper
@@ -826,8 +847,7 @@ function EllesmereUI._BuildLegendsPage(pageName, parent, yOffset)
     if EllesmereUI._prebuilding then return 0 end
     parent._showRowDivider = nil
     if legendsRoot then
-        -- Hidden across the move, so the Show below always replays OnShow
-        -- (the animation driver) once the new wrapper is on screen.
+        -- Hidden across the move, then shown in the new wrapper.
         local dy = yOffset - legendsY0
         legendsRoot:Hide()
         legendsRoot:SetParent(parent)
@@ -842,16 +862,12 @@ function EllesmereUI._BuildLegendsPage(pageName, parent, yOffset)
     local PAD = EllesmereUI.CONTENT_PAD
     local L   = EllesmereUI.L
     local MakeFont   = EllesmereUI.MakeFont
-    local MakeBorder = EllesmereUI.MakeBorder
 
     local data   = EllesmereUI._LEGENDS or {}
     local y      = yOffset - 14
     local totalW = parent:GetWidth() - PAD * 2
     local CARD_GAP = 14
     local colW   = (totalW - CARD_GAP) / 2
-    local SEASONS = EllesmereUI._LEGENDS_SEASONS or {}
-    local season  = SEASONS[data.season or ""]
-    local lead    = season and season.colors[1]
 
     -- Every piece of the page hangs on this root, which later builds move.
     -- Kept by this file (Keep): on a kept page wrapper it leaves the wrapper's
@@ -866,118 +882,6 @@ function EllesmereUI._BuildLegendsPage(pageName, parent, yOffset)
         { r = 0.74, g = 0.78, b = 0.84 },
         { r = 0.83, g = 0.54, b = 0.28 },
     }
-    local DIM   = EllesmereUI.COLOR_CODES.DIM
-
-    -- The page's animations: played while it shows, stopped when it hides.
-    local groups = {}
-
-    -- A band brightest along its centre line and fading out toward both
-    -- ends: two halves, each a horizontal gradient over a white base (the
-    -- gradient's vertex colors multiply it). The caller anchors the halves.
-    local function CenterBand(host, layer, w, h, c, a)
-        local edge, mid = CreateColor(c.r, c.g, c.b, 0), CreateColor(c.r, c.g, c.b, a)
-        local left = host:CreateTexture(nil, layer)
-        left:SetColorTexture(1, 1, 1, 1)
-        left:SetGradient("HORIZONTAL", edge, mid)
-        local right = host:CreateTexture(nil, layer)
-        right:SetColorTexture(1, 1, 1, 1)
-        right:SetGradient("HORIZONTAL", mid, edge)
-        PP.Size(left, w / 2, h)
-        PP.Size(right, w / 2, h)
-        PP.DisablePixelSnap(left)
-        PP.DisablePixelSnap(right)
-        return left, right
-    end
-
-    -- Small tumbling squares drifting through a column's outer thirds:
-    -- leaves in fall, snow in winter, petals in spring and rising sparks in
-    -- summer for the Seasonal Legend, rising gold motes for the All-Time
-    -- Legend. x: 0..1 across the lane; y: start depth into the band; s/d: 0..1
-    -- picks within the size and duration ranges; w: idle seconds before each
-    -- pass (also staggers the first pass).
-    local SLOTS = {
-        { x = 0.18, y = 0,  s = 0.6, d = 0.2, w = 0.0 },
-        { x = 0.58, y = 16, s = 0.2, d = 0.7, w = 2.6 },
-        { x = 0.86, y = 6,  s = 0.9, d = 0.4, w = 5.2 },
-        { x = 0.38, y = 32, s = 0.4, d = 0.9, w = 1.3 },
-        { x = 0.72, y = 24, s = 0.7, d = 0.1, w = 6.4 },
-        { x = 0.06, y = 44, s = 0.3, d = 0.5, w = 3.9 },
-    }
-    local GOLD_MOTES = { dir = 1, size = { 2, 4 }, dur = { 9, 13 }, spin = 90, alpha = 0.6,
-        colors = { { 1.00, 0.84, 0.36 }, { 1.00, 0.93, 0.62 }, { 0.92, 0.70, 0.26 } } }
-    local function Particles(host, w, h, fx, perSide)
-        local laneW = w * 0.3 - 20
-        local nColors = #fx.colors
-        local idx = 0
-        for side = 1, 2 do
-            for i = 1, perSide do
-                idx = idx + 1
-                local sl = SLOTS[i]
-                local xf = (side == 1) and sl.x or (1 - sl.x)
-                local df = (side == 1) and sl.d or (1 - sl.d)
-                local size = fx.size[1] + (fx.size[2] - fx.size[1]) * sl.s
-                local dur  = fx.dur[1] + (fx.dur[2] - fx.dur[1]) * df
-                local wait = sl.w + (side == 2 and 1.7 or 0)
-                local travel = math.max(40, h - sl.y - 10)
-                local x0 = (side == 1) and (10 + xf * laneW) or (w - 10 - laneW + xf * laneW)
-                local c = fx.colors[(idx - 1) % nColors + 1]
-
-                local p = host:CreateTexture(nil, "ARTWORK")
-                p:SetColorTexture(c[1], c[2], c[3], 1)
-                PP.Size(p, size, size)
-                if fx.dir < 0 then
-                    PP.Point(p, "TOP", host, "TOPLEFT", x0, -sl.y)
-                else
-                    PP.Point(p, "BOTTOM", host, "BOTTOMLEFT", x0, sl.y)
-                end
-                p:SetAlpha(0)
-
-                local ag = p:CreateAnimationGroup()
-                ag:SetLooping("REPEAT")
-                local sway = (idx % 2 == 0) and 10 or -10
-                local drift = ag:CreateAnimation("Translation")
-                drift:SetOffset(sway * 0.6, fx.dir * travel)
-                drift:SetDuration(dur); drift:SetStartDelay(wait); drift:SetSmoothing("NONE")
-                local swayOut = ag:CreateAnimation("Translation")
-                swayOut:SetOffset(sway, 0)
-                swayOut:SetDuration(dur / 2); swayOut:SetStartDelay(wait); swayOut:SetSmoothing("IN_OUT")
-                local swayBack = ag:CreateAnimation("Translation")
-                swayBack:SetOffset(-sway, 0)
-                swayBack:SetDuration(dur / 2); swayBack:SetStartDelay(wait + dur / 2); swayBack:SetSmoothing("IN_OUT")
-                local spin = ag:CreateAnimation("Rotation")
-                spin:SetDegrees((idx % 3 == 0) and -fx.spin or fx.spin)
-                spin:SetDuration(dur); spin:SetStartDelay(wait)
-                -- Back-to-back alpha steps (in, hold, out) so one is always
-                -- driving the alpha for the whole pass; idle waits sit at the
-                -- texture's own alpha of 0.
-                local fadeIn = ag:CreateAnimation("Alpha")
-                fadeIn:SetFromAlpha(0); fadeIn:SetToAlpha(fx.alpha)
-                fadeIn:SetDuration(dur * 0.2); fadeIn:SetStartDelay(wait)
-                local hold = ag:CreateAnimation("Alpha")
-                hold:SetFromAlpha(fx.alpha); hold:SetToAlpha(fx.alpha)
-                hold:SetDuration(dur * 0.45); hold:SetStartDelay(wait + dur * 0.2)
-                local fadeOut = ag:CreateAnimation("Alpha")
-                fadeOut:SetFromAlpha(fx.alpha); fadeOut:SetToAlpha(0)
-                fadeOut:SetDuration(dur * 0.35); fadeOut:SetStartDelay(wait + dur * 0.65)
-                groups[#groups + 1] = ag
-            end
-        end
-    end
-
-    -- Slow breathing: the region's alpha dips and comes back. Used on frames
-    -- only: on a gradient texture an alpha animation drew it as a plain white
-    -- block, so tinted art breathes through the frame that holds it.
-    local function Breathe(region)
-        local ag = region:CreateAnimationGroup()
-        ag:SetLooping("REPEAT")
-        local dim = ag:CreateAnimation("Alpha")
-        dim:SetFromAlpha(1); dim:SetToAlpha(0.5)
-        dim:SetDuration(2.4); dim:SetSmoothing("IN_OUT"); dim:SetOrder(1)
-        local back = ag:CreateAnimation("Alpha")
-        back:SetFromAlpha(0.5); back:SetToAlpha(1)
-        back:SetDuration(2.4); back:SetSmoothing("IN_OUT"); back:SetOrder(2)
-        groups[#groups + 1] = ag
-    end
 
     ---------------------------------------------------------------------------
     --  The thank-you line.
@@ -1017,172 +921,6 @@ function EllesmereUI._BuildLegendsPage(pageName, parent, yOffset)
     y = y - 34
 
     ---------------------------------------------------------------------------
-    --  Spotlights: the Seasonal Legend (left) and the All-Time Legend (right),
-    --  open on the page over the walls' two columns. Each stacks the Legends
-    --  crest in a breathing aura of its color, the eyebrow between short
-    --  rules, the name large on a fading underline, and the #2 and #3.
-    --  Particles drift through each column's outer thirds. A rank nobody holds
-    --  yet shows a dim placeholder.
-    ---------------------------------------------------------------------------
-    local BAND_H  = 160
-    -- The names' centre line, which the split between the columns also meets.
-    local NAME_Y  = 90
-    local bandTop = y
-    local CREST_ART  = "Interface\\AddOns\\EllesmereUI\\media\\icons\\sidebar\\eui-legends-off.png"
-    local CREST_GLOW = "Interface\\AddOns\\EllesmereUI\\media\\icons\\sidebar\\eui-legends-on.png"
-    -- Art and text sit on one frame above both particle layers.
-    local band = CreateFrame("Frame", nil, root)
-    band:SetFrameLevel(root:GetFrameLevel() + 3)
-    PP.Size(band, totalW, BAND_H)
-    PP.Point(band, "TOPLEFT", root, "TOPLEFT", PAD, bandTop)
-    local function Spotlight(x, c, eyebrowText, ranked, fx, perSide)
-        -- The column's centre on the band.
-        local cx = x - PAD + colW / 2
-
-        -- Particles on a clipped layer of the column's own, under the band.
-        local clip = CreateFrame("Frame", nil, root)
-        clip:SetFrameLevel(root:GetFrameLevel() + 1)
-        PP.Size(clip, colW, BAND_H)
-        PP.Point(clip, "TOPLEFT", root, "TOPLEFT", x, bandTop)
-        clip:SetClipsChildren(true)
-        local motion = CreateFrame("Frame", nil, clip)
-        motion:SetAllPoints(clip)
-        Particles(motion, colW, BAND_H, fx, perSide)
-
-        -- The crest at its own size: the glow art tinted in the column's
-        -- color on a frame that breathes, the white crest on a frame above.
-        local aura = CreateFrame("Frame", nil, band)
-        aura:SetFrameLevel(band:GetFrameLevel() + 1)
-        PP.Size(aura, 52, 37)
-        PP.Point(aura, "TOPLEFT", band, "TOPLEFT", math.floor(cx - 26 + 0.5), 0)
-        local glow = aura:CreateTexture(nil, "ARTWORK")
-        glow:SetAllPoints()
-        glow:SetTexture(CREST_GLOW)
-        glow:SetDesaturated(true)
-        glow:SetVertexColor(c.r, c.g, c.b, 1)
-        Breathe(aura)
-        local crestHolder = CreateFrame("Frame", nil, band)
-        crestHolder:SetFrameLevel(band:GetFrameLevel() + 2)
-        crestHolder:SetAllPoints(aura)
-        local crest = crestHolder:CreateTexture(nil, "ARTWORK")
-        crest:SetAllPoints()
-        crest:SetTexture(CREST_ART)
-
-        -- Eyebrow between short rules that warm toward it.
-        local eyebrow = MakeFont(band, 13, nil, c.r, c.g, c.b, 0.95)
-        PP.Point(eyebrow, "TOP", band, "TOPLEFT", cx, -46)
-        eyebrow:SetText(eyebrowText)
-        local near, far = CreateColor(c.r, c.g, c.b, 0.55), CreateColor(c.r, c.g, c.b, 0)
-        local rules = {}
-        for side = -1, 1, 2 do
-            local rule = band:CreateTexture(nil, "ARTWORK")
-            rules[#rules + 1] = rule
-            rule:SetColorTexture(1, 1, 1, 1)
-            if side < 0 then
-                rule:SetGradient("HORIZONTAL", far, near)
-            else
-                rule:SetGradient("HORIZONTAL", near, far)
-            end
-            PP.Size(rule, 44, 1)
-            PP.Point(rule, side < 0 and "RIGHT" or "LEFT", eyebrow, side < 0 and "LEFT" or "RIGHT", side * 10, 0)
-            PP.DisablePixelSnap(rule)
-        end
-
-        -- The name on a fading underline, its letters centred in the space
-        -- between the eyebrow and the line (a name wider than the column ends
-        -- in an ellipsis).
-        local first = ranked[1]
-        local open = not first or first == ""
-        local name = MakeFont(band, 30, nil, 1, 1, 1, open and 0.3 or 1)
-        PP.Point(name, "CENTER", band, "TOPLEFT", cx, -NAME_Y)
-        name:SetWordWrap(false)
-        name:SetText(open and L("Unclaimed") or first)
-        local nameW = name:GetStringWidth() or 0
-        if nameW > colW - 32 then
-            name:SetWidth(colW - 32)
-            nameW = colW - 32
-        end
-        local lineL, lineR = CenterBand(band, "ARTWORK", math.min(colW - 40, nameW + 140), 1, c, 0.6)
-        PP.Point(lineL, "RIGHT", band, "TOPLEFT", cx, -122)
-        PP.Point(lineR, "LEFT", band, "TOPLEFT", cx, -122)
-
-        -- A column in the accent (the Seasonal Legend with no season set)
-        -- repaints its glow, eyebrow, rules and underline when it changes.
-        if c == EG then
-            OnAccent(glow, function(r, g, b)
-                glow:SetVertexColor(r, g, b, 1)
-                eyebrow:SetTextColor(r, g, b, 0.95)
-                local rNear, rFar = CreateColor(r, g, b, 0.55), CreateColor(r, g, b, 0)
-                rules[1]:SetGradient("HORIZONTAL", rFar, rNear)
-                rules[2]:SetGradient("HORIZONTAL", rNear, rFar)
-                local lEdge, lMid = CreateColor(r, g, b, 0), CreateColor(r, g, b, 0.6)
-                lineL:SetGradient("HORIZONTAL", lEdge, lMid)
-                lineR:SetGradient("HORIZONTAL", lMid, lEdge)
-            end)
-        end
-
-        -- The #2 and #3, tagged in their metals.
-        local function Runner(rank)
-            local m, who = METALS[rank], ranked[rank]
-            local tag = EllesmereUI.HexColor(m.r, m.g, m.b) .. "#" .. rank .. "|r  "
-            if not who or who == "" then return tag .. DIM .. L("Unclaimed") .. "|r" end
-            return tag .. who
-        end
-        local runners = MakeFont(band, 13, nil, 1, 1, 1, 0.85)
-        PP.Point(runners, "TOP", band, "TOPLEFT", cx, -134)
-        runners:SetWordWrap(false)
-        runners:SetText(Runner(2) .. "      " .. DIM .. "\226\128\162|r      " .. Runner(3))
-        if (runners:GetStringWidth() or 0) > colW - 32 then runners:SetWidth(colW - 32) end
-    end
-
-    Spotlight(PAD, lead and { r = lead[1], g = lead[2], b = lead[3] } or EG,
-        L("SEASONAL LEGEND"), data.topSeasonal or {}, season or GOLD_MOTES, 6)
-    Spotlight(PAD + colW + CARD_GAP, METALS[1],
-        L("ALL-TIME LEGEND"), data.donors or {}, GOLD_MOTES, 4)
-
-    -- The split between the columns: a line fading toward both ends, an
-    -- accent diamond at its middle, level with the names.
-    local midX, DIV_H = colW + CARD_GAP / 2, 130
-    local clear, lit = CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.12)
-    local upper = band:CreateTexture(nil, "ARTWORK")
-    upper:SetColorTexture(1, 1, 1, 1)
-    upper:SetGradient("VERTICAL", lit, clear)
-    PP.Size(upper, 1, DIV_H / 2)
-    PP.Point(upper, "BOTTOM", band, "TOPLEFT", midX, -NAME_Y)
-    PP.DisablePixelSnap(upper)
-    local lower = band:CreateTexture(nil, "ARTWORK")
-    lower:SetColorTexture(1, 1, 1, 1)
-    lower:SetGradient("VERTICAL", clear, lit)
-    PP.Size(lower, 1, DIV_H / 2)
-    PP.Point(lower, "TOP", band, "TOPLEFT", midX, -NAME_Y)
-    PP.DisablePixelSnap(lower)
-    local gem = band:CreateTexture(nil, "ARTWORK")
-    gem:SetColorTexture(EG.r, EG.g, EG.b, 0.85)
-    OnAccent(gem, function(r, g, b) gem:SetColorTexture(r, g, b, 0.85) end)
-    PP.Size(gem, 6, 6)
-    PP.Point(gem, "CENTER", band, "TOPLEFT", midX, -NAME_Y)
-    local gemMask = band:CreateMaskTexture()
-    gemMask:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\portraits\\diamond_mask.tga",
-        "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    gemMask:SetAllPoints(gem)
-    gem:AddMaskTexture(gemMask)
-    y = y - BAND_H - 16
-
-    -- One driver plays every animation while the page shows and stops them
-    -- (back to their idle frames) when it hides.
-    local driver = CreateFrame("Frame", nil, root)
-    driver:SetAllPoints(root)
-    driver:SetScript("OnShow", function()
-        for i = 1, #groups do groups[i]:Play() end
-    end)
-    driver:SetScript("OnHide", function()
-        for i = 1, #groups do groups[i]:Stop() end
-    end)
-    if driver:IsVisible() then
-        for i = 1, #groups do groups[i]:Play() end
-    end
-
-    ---------------------------------------------------------------------------
     --  The walls: all-time donors (left) and the team (right). FIXED height from
     --  the page budget; the name lists scroll INSIDE each card with smooth
     --  wheel scrolling and the thin custom thumb (the sidebar-nav pattern),
@@ -1190,8 +928,8 @@ function EllesmereUI._BuildLegendsPage(pageName, parent, yOffset)
     ---------------------------------------------------------------------------
     -- FIXED wall height (the Export Profile addon-list pattern: a constant
     -- clip height, the list scrolls inside it) so the page itself always
-    -- fits the panel and never scrolls.
-    local wallH = 344
+    -- fits the panel and never scrolls: the room under the thank-you lines.
+    local wallH = 520
 
     local WALL_STEP, WALL_SPEED = 48, 12
     local function MakeWall(x, headerText, subText)

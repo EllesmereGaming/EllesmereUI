@@ -1820,9 +1820,9 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             end
             ns.UF_StockAtlas(d, dragon, true)
             d:ClearAllPoints()
-            -- The kit's own spot where it has one (WoW Forever).
-            local dp = G.boss.pos and G.boss.pos.winged
-            d:SetPoint("TOPRIGHT", barArea, "TOPRIGHT", dp and dp[1] or 8, dp and dp[2] or -8)
+            -- The kit's own spot (WoW Forever places it its own way).
+            local dp = G.boss.pos.winged
+            d:SetPoint("TOPRIGHT", barArea, "TOPRIGHT", dp[1], dp[2])
             d:Show()
         elseif af._dragon then
             af._dragon:Hide()
@@ -1847,6 +1847,21 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             lb = af:CreateTexture(nil, "OVERLAY", nil, -1)
             ns.UF_SetArt(lb, B.atlas)
             af._levelBadge = lb
+        end
+        -- The level number and badge sit on a frame above the Player Frame
+        -- Dragon, as live (its level pass has its own host above the bars), so
+        -- the dragon never covers them.
+        if lf or lb then
+            local lh = pf._levelHost
+            if not lh then
+                lh = CreateFrame("Frame", nil, pf)
+                lh:SetAllPoints(barArea)
+                lh:EnableMouse(false)
+                pf._levelHost = lh
+            end
+            lh:SetFrameLevel(lvl + 6)
+            if lf then lf:SetParent(lh) end
+            if lb then lb:SetParent(lh) end
         end
         local lvOn = Lv and s.blizzShowLevel ~= false
         if lb then lb:SetShown((lvOn and B) and true or false) end
@@ -2053,7 +2068,22 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 for _, t in ipairs(portraitFrame._sqBorderTexs) do t:Hide() end
             end
             ns.UF_PortraitExtras(portraitFrame, nil)
-            ns.UF_PortraitDragon(portraitFrame, nil)
+            -- Player Frame Dragon on the stock portrait: its own settings
+            -- apply here whatever the profile's Portrait Mode says (the stock
+            -- look always shows its portrait); the dragon reaches past the
+            -- frame. Target and focus keep the stock art's own dragon.
+            local pvDragon = unitKey == "player" and ns.UF_DragonSettings(unitKey, s)
+            -- One more level to clear the art, as the live frame's dragon
+            -- (ns.UF_ApplyPortraitDragon): here too the art sits one level over
+            -- the portrait and the bars two.
+            if pvDragon and pvDragon.on then pvDragon.level = (pvDragon.level or 2) + 1 end
+            local dt = pvDragon and pvDragon.on
+                and ns.UF_PortraitDragon(portraitFrame, pvDragon, ns.UF_DragonMirrored(unitKey, s, pvDragon.flip))
+            if dt then
+                dt:Show()
+            else
+                ns.UF_PortraitDragon(portraitFrame, nil)
+            end
             local tex = portraitFrame._previewTex
             if portraitFrame._shapeMask then
                 if tex then pcall(tex.RemoveMaskTexture, tex, portraitFrame._shapeMask) end
@@ -3036,20 +3066,21 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 end
                 ApplyPreviewPortraitShape(portraitFrame, s)
                 -- Portrait Dragon (player, target, focus; any shape, attached
-                -- or detached, never a stock style): the live helper at the
+                -- or detached, every style): the live helper at the
                 -- preview's strata, the enemy frames showing the gold sample.
                 -- It reaches past the frame, so the preview stops clipping.
+                -- (A stock style draws its own above, whatever the Portrait Mode.)
                 local pvDragon = not blizzG and not pvIsBarOverlay
                     and (unitKey == "player" or unitKey == "target" or unitKey == "focus")
                     and ns.UF_DragonSettings(unitKey, s)
                 if pvDragon and pvDragon.on then
                     local dt = ns.UF_PortraitDragon(portraitFrame, pvDragon,
-                        (unitKey == "player") ~= pvDragon.flip)
+                        ns.UF_DragonMirrored(unitKey, s, pvDragon.flip))
                     if dt then
                         dt:Show()
                         portraitFrame:SetClipsChildren(false)
                     end
-                else
+                elseif not blizzG then
                     ns.UF_PortraitDragon(portraitFrame, nil)
                 end
             else
@@ -3968,46 +3999,92 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 local simpleParentPt = (simpleMode == "right") and "TOPRIGHT" or "TOPLEFT"
                 local simpleEdgeSign = (simpleMode == "right") and 1 or -1
                 local anchorKey = justH .. am.pt .. am.ox .. am.oy .. dx .. dy .. debuffSize .. debuffH .. (useSimpleBossAnchor and "S" or "N") .. simpleMode .. dOffX .. "gx" .. debuffGapX .. "gy" .. debuffGapY .. "z" .. (as.debuffIconZoom or 0.07)
-                for i, df in ipairs(debuffIcons) do
-                    if i <= visibleDebuffCount then
-                        if df._anchorKey ~= anchorKey then
-                            PP.Size(df, debuffSize, debuffH)
-                            if df._iconTex then ns.SetAuraIconCrop(df._iconTex, debuffCrop, debuffSize, debuffH, as.debuffIconZoom or 0.07) end
-                            df:ClearAllPoints()
-                            if i == 1 then
-                                if useSimpleBossAnchor then
-                                    PP.Point(df, simpleIconPt, bossSimpleAnchorFrame, simpleParentPt, simpleEdgeSign * debuffGapX + dOffX, dOffY)
-                                else
-                                    -- Left/Right center on barArea only, not pf (which
-                                    -- includes the cast bar), as on the real frames.
-                                    PP.Point(df, justH, (dAnc == "left" or dAnc == "right") and barArea or pf, am.pt, am.ox, am.oy)
-                                end
-                            else
-                                if useSimpleBossAnchor then
-                                    PP.Point(df, simpleIconPt, debuffIcons[1], simpleIconPt, simpleEdgeSign * (i - 1) * (debuffSize + debuffGapX), 0)
-                                else
-                                    PP.Point(df, justH, debuffIcons[1], justH, dx * (i - 1), dy * (i - 1))
-                                end
+                -- Larger Own Debuffs (target / focus): the first two samples stand for yours,
+                -- at the own size and first, lined up on the frame side as the live container
+                -- pins its edge to the frame (bottoms above it, tops below it, centers beside).
+                local ownN, ownH, colH = 0, nil, nil
+                local ownSize = (unitKey == "target" or unitKey == "focus") and s.debuffOwnLarger == true
+                    and (s.debuffOwnSize or math.min(70, (s.debuffSize or 22) + 8)) or nil
+                if ownSize then
+                    ownN = math.min(2, visibleDebuffCount)
+                    ownH = ns.GetAuraCropHeight(debuffCrop, ownSize, as.debuffCropPercent)
+                end
+                if ownN > 0 then
+                    local under = (dAnc == "bottomleft" or dAnc == "bottomright")
+                    local pt = under and ((dAnc == "bottomright") and "TOPRIGHT" or "TOPLEFT") or justH
+                    local oy1 = under and (am.oy + debuffH) or am.oy
+                    local vertical = (gDir == "up" or gDir == "down")
+                    local ownKey = anchorKey .. "own" .. ownN .. ":" .. ownSize .. ":" .. ownH .. pt
+                    local along = 0
+                    for i, df in ipairs(debuffIcons) do
+                        if i <= visibleDebuffCount then
+                            local w = (i <= ownN) and ownSize or debuffSize
+                            local h = (i <= ownN) and ownH or debuffH
+                            if df._anchorKey ~= ownKey then
+                                PP.Size(df, w, h)
+                                if df._iconTex then ns.SetAuraIconCrop(df._iconTex, debuffCrop, w, h, as.debuffIconZoom or 0.07) end
+                                df:ClearAllPoints()
+                                if i == 1 then
+                                    PP.Point(df, pt, (dAnc == "left" or dAnc == "right") and barArea or pf, am.pt, am.ox, oy1)
+                                elseif gDir == "left" then PP.Point(df, pt, debuffIcons[1], pt, -along, 0)
+                                elseif gDir == "up" then PP.Point(df, pt, debuffIcons[1], pt, 0, along)
+                                elseif gDir == "down" then PP.Point(df, pt, debuffIcons[1], pt, 0, -along)
+                                else PP.Point(df, pt, debuffIcons[1], pt, along, 0) end
+                                df._anchorKey = ownKey
                             end
-                            df._anchorKey = anchorKey
+                            along = along + (vertical and (h + debuffGapY) or (w + debuffGapX))
+                            if not df:IsShown() then df:Show() end
+                        else
+                            if df:IsShown() then df:Hide() end
                         end
-                        if not df:IsShown() then df:Show() end
-                    else
-                        if df:IsShown() then df:Hide() end
                     end
+                    colH = along
+                else
+                    for i, df in ipairs(debuffIcons) do
+                        if i <= visibleDebuffCount then
+                            if df._anchorKey ~= anchorKey then
+                                PP.Size(df, debuffSize, debuffH)
+                                if df._iconTex then ns.SetAuraIconCrop(df._iconTex, debuffCrop, debuffSize, debuffH, as.debuffIconZoom or 0.07) end
+                                df:ClearAllPoints()
+                                if i == 1 then
+                                    if useSimpleBossAnchor then
+                                        PP.Point(df, simpleIconPt, bossSimpleAnchorFrame, simpleParentPt, simpleEdgeSign * debuffGapX + dOffX, dOffY)
+                                    else
+                                        -- Left/Right center on barArea only, not pf (which
+                                        -- includes the cast bar), as on the real frames.
+                                        PP.Point(df, justH, (dAnc == "left" or dAnc == "right") and barArea or pf, am.pt, am.ox, am.oy)
+                                    end
+                                else
+                                    if useSimpleBossAnchor then
+                                        PP.Point(df, simpleIconPt, debuffIcons[1], simpleIconPt, simpleEdgeSign * (i - 1) * (debuffSize + debuffGapX), 0)
+                                    else
+                                        PP.Point(df, justH, debuffIcons[1], justH, dx * (i - 1), dy * (i - 1))
+                                    end
+                                end
+                                df._anchorKey = anchorKey
+                            end
+                            if not df:IsShown() then df:Show() end
+                        else
+                            if df:IsShown() then df:Hide() end
+                        end
+                    end
+
                 end
 
                 -- Reserve debuff height only for top/bottom anchors; Left/Right
                 -- columns grow sideways and need no vertical room.
                 local debuffGap2 = 1
                 if dAnc == "topleft" or dAnc == "topright" or dAnc == "bottomleft" or dAnc == "bottomright" then
-                    debuffExtra = debuffH + debuffGap2 + 2
+                    debuffExtra = ((ownN > 0) and math.max(debuffH, ownH) or debuffH) + debuffGap2 + 2
                 end
                 -- The stack's lowest visible icon edge below the art (a
                 -- downward column adds its rows), for the cast bar under it.
                 if dAnc == "bottomleft" or dAnc == "bottomright" then
                     debuffDrop = debuffH + debuffGapY - dOffY
                     if gDir == "down" then debuffDrop = debuffDrop + (visibleDebuffCount - 1) * (debuffH + debuffGapY) end
+                    if ownN > 0 then
+                        debuffDrop = ((gDir == "down") and colH or math.max(debuffH, ownH) + debuffGapY) - dOffY
+                    end
                 end
                 -- Reserve Y-offset overflow beyond the footprint (see the buff block).
                 if dAnc == "topleft" or dAnc == "topright" then

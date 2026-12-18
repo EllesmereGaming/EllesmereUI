@@ -14,7 +14,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  shared with Cursor/BattleRes/Bloodlust: each NewDB merges its own defaults
 --  into the SAME profile table, repointed by the profile system on swap.
 -------------------------------------------------------------------------------
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI.RAID_PREP_IDS and EllesmereUI.SetFontFamily and EllesmereUI.CharData and EllesmereUI.IsZeroValue and EllesmereUI.PlainString and EllesmereUI.IsSecret and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.CropHeight and EllesmereUI.CropTexCoords and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedStyleOK and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.Motion.Toast and EllesmereUI.CloseWindow) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the Raid Tools tip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the Upgrade Calculator's close fades it out through CloseWindow, and its toggle and opens ask Motion whether it is fading out; the level-up toast animates through Motion.Toast):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Shifter's loot windows use the parent's frame placer; Raid Buff Check reads the parent's buff lists; the group death alert, /keys and Raid Buff Check names take the parent's font families; its per-character data is in the parent's roster: CharData; Self Combat Text's power gains read the parent's secret helpers: IsZeroValue, PlainString, IsSecret; the loot roll timer bar's fill and the Battle Res and Bloodlust shape outlines paint their Gradients through the parent's Gradient painter, their edge borders through its GetBorderGradientPainter, their End modes through its GradientEndColor; the Battle Res and Bloodlust icons take their Adjust Crop from its CropHeight and CropTexCoords and their Corner Radius from its RoundAuraCorners and TrackRoundedBorderColor; the loot roll bars round through its RoundCorners and RoundedStyleOK)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI.RAID_PREP_IDS and EllesmereUI.SetFontFamily and EllesmereUI.CharData and EllesmereUI.IsZeroValue and EllesmereUI.PlainString and EllesmereUI.IsSecret and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.CropHeight and EllesmereUI.CropTexCoords and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedStyleOK and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.Motion.Toast and EllesmereUI.CloseWindow and EllesmereUI._IsItemKnown and EllesmereUI._SetKnownItemsActive and EllesmereUI._RegisterKnownItemsChanged and EllesmereUI._NotifyKnownItemsColorChanged and EllesmereUI._SyncKnownItemsColor and EllesmereUI._KNOWN_ITEM_COLOR) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (Tint Known Items asks the parent's known-item lookup, EllesmereUI_KnownItems.lua: _IsItemKnown, its switch, listeners and color; the Raid Tools tip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the Upgrade Calculator's close fades it out through CloseWindow, and its toggle and opens ask Motion whether it is fading out; the level-up toast animates through Motion.Toast):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Shifter's loot windows use the parent's frame placer; Raid Buff Check reads the parent's buff lists; the group death alert, /keys and Raid Buff Check names take the parent's font families; its per-character data is in the parent's roster: CharData; Self Combat Text's power gains read the parent's secret helpers: IsZeroValue, PlainString, IsSecret; the loot roll timer bar's fill and the Battle Res and Bloodlust shape outlines paint their Gradients through the parent's Gradient painter, their edge borders through its GetBorderGradientPainter, their End modes through its GradientEndColor; the Battle Res and Bloodlust icons take their Adjust Crop from its CropHeight and CropTexCoords and their Corner Radius from its RoundAuraCorners and TrackRoundedBorderColor; the loot roll bars round through its RoundCorners and RoundedStyleOK)
 local ns = select(2, ...)
 EllesmereUI._ModuleNS["EllesmereUIQoL"] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
@@ -114,6 +114,8 @@ qolFrame:SetScript("OnEvent", function(self)
     if EllesmereUI._applyUpgradeTooltips then EllesmereUI._applyUpgradeTooltips() end
     -- Dialog Keys (EllesmereUIQoL_DialogKeys.lua): nothing is built while off.
     if EllesmereUIDB.dialogKeys and EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+    -- Tint Known Items (EllesmereUIQoL_KnownItems.lua): nothing is built while off.
+    if EllesmereUIDB.tintKnownItems and EllesmereUI._applyTintKnownItems then EllesmereUI._applyTintKnownItems() end
 
     ---------------------------------------------------------------------------
     -- Bonus roll confirmation. Addon-owned overlays intercept Roll/Pass clicks;
@@ -1688,6 +1690,96 @@ qolFrame:SetScript("OnEvent", function(self)
                 ChallengesKeystoneFrame:HookScript("OnShow", InsertKeystone)
             end
         end
+    end
+
+    ---------------------------------------------------------------------------
+    --  Keystone Window Buttons: Ready Check and 10s Countdown (not on WoW Forever)
+    ---------------------------------------------------------------------------
+    if not EllesmereUI.IS_FOREVER then
+        local KEYSTONE_COUNTDOWN = 10
+        local holder
+        local ksWaiter
+
+        local function Wanted()
+            return EllesmereUIDB and EllesmereUIDB.keystoneGroupButtons
+        end
+
+        -- Both actions need the group's leader or an assistant (the server
+        -- refuses them otherwise, as Blizzard's raid manager gates them).
+        local function RefreshButtons()
+            local on = IsInGroup() and (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) or false
+            holder.ready:SetEnabled(on)
+            holder.countdown:SetEnabled(on)
+        end
+
+        local function WatchGroup(self, on)
+            if on then
+                self:RegisterEvent("GROUP_ROSTER_UPDATE")
+                self:RegisterEvent("PARTY_LEADER_CHANGED")
+            else
+                self:UnregisterEvent("GROUP_ROSTER_UPDATE")
+                self:UnregisterEvent("PARTY_LEADER_CHANGED")
+            end
+        end
+
+        local function MakeButton(kf, text, onClick)
+            local b = CreateFrame("Button", nil, holder, "UIPanelButtonTemplate")
+            b:SetHeight(kf.StartButton:GetHeight())
+            b:SetText(text)
+            b:SetScript("OnClick", onClick)
+            if EllesmereUI._SkinKeystoneButton then EllesmereUI._SkinKeystoneButton(b) end
+            return b
+        end
+
+        local function Build(kf)
+            if holder or not (kf and kf.StartButton) then return end
+            holder = CreateFrame("Frame", nil, kf)
+            holder:SetAllPoints(kf)
+            holder.ready = MakeButton(kf, EllesmereUI.L("Ready Check"), function() C_PartyInfo.DoReadyCheck() end)
+            -- Raid Tools' pull: the boss mod's pull timer too, and in combat
+            -- (no chat countdown then) a line saying so.
+            holder.countdown = MakeButton(kf, EllesmereUI.L("Countdown"), function()
+                ns.RT.StartPull(KEYSTONE_COUNTDOWN)
+            end)
+            -- One width for both, wide enough for the longer label; stacked in
+            -- the window's bottom right corner, level with Activate.
+            local w = math.max(100, math.ceil(math.max(holder.ready:GetTextWidth(), holder.countdown:GetTextWidth())) + 24)
+            holder.ready:SetWidth(w)
+            holder.countdown:SetWidth(w)
+            holder.countdown:SetPoint("BOTTOMRIGHT", kf, "BOTTOMRIGHT", -16, 20)
+            holder.ready:SetPoint("BOTTOM", holder.countdown, "TOP", 0, 4)
+            holder:SetScript("OnShow", function(self)
+                WatchGroup(self, true)
+                RefreshButtons()
+            end)
+            holder:SetScript("OnHide", function(self) WatchGroup(self, false) end)
+            holder:SetScript("OnEvent", RefreshButtons)
+            if holder:IsVisible() then WatchGroup(holder, true) end
+            RefreshButtons()
+        end
+
+        EllesmereUI._applyKeystoneGroupButtons = function()
+            if not Wanted() then
+                if holder then holder:Hide() end
+                return
+            end
+            local kf = _G.ChallengesKeystoneFrame
+            if kf then
+                Build(kf)
+                if holder then holder:Show() end
+                return
+            end
+            if ksWaiter then return end
+            ksWaiter = CreateFrame("Frame")
+            ksWaiter:RegisterEvent("ADDON_LOADED")
+            ksWaiter:SetScript("OnEvent", function(self, _, name)
+                if name ~= "Blizzard_ChallengesUI" then return end
+                self:UnregisterAllEvents()
+                if Wanted() then EllesmereUI._applyKeystoneGroupButtons() end
+            end)
+        end
+
+        if Wanted() then EllesmereUI._applyKeystoneGroupButtons() end
     end
 
     ---------------------------------------------------------------------------
@@ -4387,12 +4479,15 @@ do
     end
 
     local weSetCVar = false
-    local function ApplyHideTutorials()
+    -- fromCVar: the player (or another writer) just set showTutorials through
+    -- Blizzard's Tutorials box; it already holds the value, so it is not written
+    -- again (written through the recorder it would be filed as EUI's own).
+    local function ApplyHideTutorials(fromCVar)
         if Enabled() then
             InstallCoreHooks()
             InstallTooltipHook()
             pcall(EllesmereUI.SetCVar, "hideHelptips", "1", "EllesmereUIQoL")
-            pcall(EllesmereUI.SetCVar, "showTutorials", "0", "EllesmereUIQoL")
+            if not fromCVar then pcall(EllesmereUI.SetCVar, "showTutorials", "0", "EllesmereUIQoL") end
             weSetCVar = true
             -- No global EnumerateFrames walk here (runs inside PLAYER_LOGIN): already-open
             -- panels pick up their "i" buttons on the next ShowUIPanel.
@@ -4400,13 +4495,30 @@ do
         else
             if weSetCVar then
                 pcall(EllesmereUI.SetCVar, "hideHelptips", "0", "EllesmereUIQoL")
-                pcall(EllesmereUI.SetCVar, "showTutorials", "1", "EllesmereUIQoL")
+                if not fromCVar then pcall(EllesmereUI.SetCVar, "showTutorials", "1", "EllesmereUIQoL") end
                 weSetCVar = false
             end
             RestoreButtons()
         end
     end
     EllesmereUI._applyHideTutorials = ApplyHideTutorials
+
+    -- Blizzard's Settings > Interface > Tutorials checkbox is the showTutorials
+    -- CVar. Following it keeps the two in step: ticking it shows tutorials
+    -- (this option off), unticking it hides them (this option on). EUI's own
+    -- writes land here too and return at the equality check. CVarCallbackRegistry
+    -- calls this for showTutorials alone, through securecallfunction.
+    local function OnShowTutorialsChanged(_, value)
+        if not EllesmereUIDB then return end
+        local hide = not (value == "1" or value == 1 or value == true)
+        if (EllesmereUIDB.hideTutorials and true or false) == hide then return end
+        EllesmereUIDB.hideTutorials = hide
+        ApplyHideTutorials(true)
+        EllesmereUI:RefreshPage()
+    end
+    if CVarCallbackRegistry and CVarCallbackRegistry.RegisterCallback then
+        CVarCallbackRegistry:RegisterCallback("showTutorials", OnShowTutorialsChanged, "EllesmereUIQoL_HideTutorials")
+    end
 
     local f = CreateFrame("Frame")
     f:RegisterEvent("PLAYER_LOGIN")

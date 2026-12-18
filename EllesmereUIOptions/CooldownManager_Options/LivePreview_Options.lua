@@ -1541,7 +1541,7 @@ local function BuildCDMLivePreview(parent, yOff)
         end
         local spacing  = bd.spacing or 2
         local zoom     = bd.iconZoom or 0.08
-        local grow     = bd.growDirection or "RIGHT"
+        local grow     = bd.growDirection or "CENTER"
         local numRows  = bd.numRows or 1
         if numRows < 1 then numRows = 1 end
 
@@ -1711,7 +1711,10 @@ local function BuildCDMLivePreview(parent, yOff)
                     local base, live = NormalizeToBase(id), ResolveToLive(id)
                     if not (known(id) or known(base) or known(live)) then
                         if listedFv == nil then listedFv = ns.CDMForeverListedSet() or false end
-                        unseen = listedFv and not (listedFv[id] or listedFv[base] or listedFv[live]) or false
+                        -- By rank name too: the live bar draws a stored variant id that way.
+                        local rnFv = ns.CDMRankName and ns.CDMRankName(id)
+                        unseen = listedFv and not (listedFv[id] or listedFv[base] or listedFv[live]
+                            or (rnFv and listedFv[rnFv])) or false
                     end
                 end
                 if unseen then
@@ -1781,7 +1784,8 @@ local function BuildCDMLivePreview(parent, yOff)
         local pvReversed = ns.CDMRowsReversed and ns.CDMRowsReversed(bd) or false
 
         -- Total dimensions: spell grid + 1 extra slot for the "+" button
-        local isVert = (grow == "DOWN" or grow == "UP")
+        -- The runtime's axis rule: a Centered bar follows its Vertical Orientation.
+        local isVert = not (grow == "RIGHT" or grow == "LEFT" or (grow == "CENTER" and not bd.verticalOrientation))
         local totalW, totalH
         if isVert then
             local totalCols = numRows + 1

@@ -89,9 +89,12 @@ ns.UF_BLIZZ = {
         -- ring, and the name gives up that much width (nameTrim).
         level = { point = "TOPRIGHT", x = -91, y = -27, justify = "RIGHT", nameTrim = 26 },
         name = { point = "TOPLEFT", x = 30, y = -26, w = 120 },
+        -- pos: each dragon's top-right corner off the frame's top-right (the
+        -- target art, the options preview and the Player Frame Dragon read it).
         boss = { gold = "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold",
                  silver = "ui-hud-unitframe-target-portraiton-boss-rare-silver",
-                 winged = "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold-Winged" },
+                 winged = "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Gold-Winged",
+                 pos = { winged = { 8, -8 }, silver = { -11, -8 }, gold = { -11, -8 } } },
     },
     mini = {
         w = 120, h = 49, hit = { 0, 0, 0, 0 }, side = "left", small = true,
@@ -216,8 +219,8 @@ ns.UF_KITS.classic = {
 -- fully opaque shows the groove between its health and power tracks through
 -- the taller bar, so the art goes on cut as the classic sheet does
 -- (UF_PaintArtCut). Keyed by the file the client draws for the atlas, 1x and
--- 2x (the WoW Forever look draws its own player and target art, and the
--- retail sheet for the rare target), then by atlas name. In the atlas's 1x
+-- 2x (the WoW Forever look draws its own player and target art), then by
+-- atlas name. In the atlas's 1x
 -- pixels (w x h; the 2x art scales with it): rows t..b-1 -- the groove plus
 -- the soft shadow the 2x art draws round it -- take the track rows from src
 -- instead, on the bars' side of column x; the portrait ring's side (left of
@@ -309,6 +312,9 @@ function ns.UF_ForeverKit()
     M.name = { point = "TOPLEFT", x = 44, y = -6, w = 68, justify = "CENTER" }
     -- The Forever small art ends above the box's bottom (its ring's lowest row).
     M.vis = { l = 2, r = 2, t = 2, b = 5 }
+    -- The rare atlas still draws the retail art, whose shape this layout does
+    -- not fit: rares keep the Forever art, marked by the silver dragon.
+    T.artRare = nil
     T.boss.silver = "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Silver-Winged"
     T.boss.silverRare = true
     T.boss.pos = { winged = { 11, -4 }, silver = { 8, -7 }, gold = { 0, 1 } }
@@ -1289,20 +1295,18 @@ function ns.UF_RefreshBlizzTargetArt(frame)
     -- gold for elites, nothing else. WoW Forever puts the silver dragon on
     -- plain rares too and places each dragon its own way (the kit's `pos`).
     local B = G.boss
-    local dragon, dx, pos
+    local dragon, pos
     if boss then
-        dragon, dx, pos = B.winged, 8, B.pos and B.pos.winged
+        dragon, pos = B.winged, B.pos.winged
     elseif c == "rareelite" or (B.silverRare and c == "rare") then
-        dragon, dx, pos = B.silver, -11, B.pos and B.pos.silver
+        dragon, pos = B.silver, B.pos.silver
     elseif c == "elite" then
-        dragon, dx, pos = B.gold, -11, B.pos and B.pos.gold
+        dragon, pos = B.gold, B.pos.gold
     end
-    local dy = -8
-    if pos then dx, dy = pos[1], pos[2] end
     if dragon and ns.UF_AtlasOK(dragon) then
         ns.UF_StockAtlas(af._dragon, dragon, true)
         af._dragon:ClearAllPoints()
-        af._dragon:SetPoint("TOPRIGHT", frame, "TOPRIGHT", dx, dy)
+        af._dragon:SetPoint("TOPRIGHT", frame, "TOPRIGHT", pos[1], pos[2])
         af._dragon:Show()
     else
         af._dragon:Hide()
@@ -1362,6 +1366,12 @@ function ns.UF_ApplyBlizzPortrait(frame, G)
     if repaint and pt.ForceUpdate then pt:ForceUpdate() end
     -- Rested Indicator on the portrait: follows the stock portrait's show and level.
     if frame._restFollowPortrait then frame._restFollowPortrait() end
+    -- Player Frame Dragon: the portrait just got its stock size and was forced
+    -- on whatever the profile's Portrait Mode says, so the dragon is laid out
+    -- here too (the settings pass can run before this one).
+    if (frame._euiBaseUnit or frame._euiUnit) == "player" then
+        ns.UF_ApplyPortraitDragon(frame, "player")
+    end
 end
 
 -- Text zones: the left zone (the name by default) moves onto the stock name

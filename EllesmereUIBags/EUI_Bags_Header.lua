@@ -26,47 +26,62 @@ I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCatego
 --  UI Components -- Header
 -------------------------------------------------------------------------------
 -- Fits the title and item count between their start and the leftmost header icon
--- (SyncHeaderIcons): the count truncates first, then the title, both with "...".
+-- (SyncHeaderIcons). the count keeps its width while the title can still show
+-- MIN_TITLE of itself (a long "Name's Inventory" truncates instead); past that the
+-- count truncates first, then the title, both with "...".
+local MIN_TITLE = 60
 function EUI_Bags:FitHeaderText()
     local hdr, edge = self.Header, self._hdrEdge
     if not (hdr and edge) then return end
     local title, count = hdr.title, hdr.itemCount
     local tl, el = title:GetLeft(), edge:GetLeft()
     if not (tl and el) then return end
+    local first, second = (count:GetText() or ""):match("^([^\n]+)\n(.+)$")
+    if first and not hdr.slotLines then
+        hdr.slotLines = {}
+        for i = 1, 2 do
+            local line = hdr:CreateFontString(nil, "OVERLAY")
+            SetBagFont(line, 11)
+            line:SetWordWrap(false)
+            line:SetJustifyH("LEFT")
+            hdr.slotLines[i] = line
+        end
+    end
     if hdr.slotLines then
         hdr.slotLines[1]:Hide()
         hdr.slotLines[2]:Hide()
     end
+    -- the count's full width (two capacity lines: the wider one)
+    local cw
+    if first then
+        local r, g, b = count:GetTextColor()
+        for i = 1, 2 do
+            local line = hdr.slotLines[i]
+            line:SetFont(count:GetFont())
+            line:SetTextColor(r, g, b, 1)
+            line:SetText(i == 1 and first or second)
+        end
+        cw = math.max(hdr.slotLines[1]:GetUnboundedStringWidth(), hdr.slotLines[2]:GetUnboundedStringWidth())
+    else
+        cw = (count:GetText() or "") ~= "" and count:GetUnboundedStringWidth() or 0
+    end
     local room = el - 12 - tl
     local tw = title:GetUnboundedStringWidth()
-    if tw > room then
+    local keep = cw > 0 and room - cw - 8 or room
+    if tw > keep and keep >= MIN_TITLE then
+        tw = keep
+    elseif tw > room then
         title:SetWidth(math.max(room, 1))
         count:SetAlpha(0)
         return
     end
     title:SetWidth(tw + 1)
     local countRoom = room - tw - 8
-    local first, second = (count:GetText() or ""):match("^([^\n]+)\n(.+)$")
     if first then
-        -- Each capacity line truncates independently instead of wrapping into the other.
-        if not hdr.slotLines then
-            hdr.slotLines = {}
-            for i = 1, 2 do
-                local line = hdr:CreateFontString(nil, "OVERLAY")
-                SetBagFont(line, 11)
-                line:SetWordWrap(false)
-                line:SetJustifyH("LEFT")
-                hdr.slotLines[i] = line
-            end
-        end
         local _, size = count:GetFont()
-        local r, g, b = count:GetTextColor()
         for i = 1, 2 do
             local line = hdr.slotLines[i]
-            line:SetFont(count:GetFont())
-            line:SetTextColor(r, g, b, 1)
             line:SetPoint("LEFT", title, "RIGHT", 8, i == 1 and size / 2 or -size / 2)
-            line:SetText(i == 1 and first or second)
             line:SetWidth(math.max(math.min(line:GetUnboundedStringWidth() + 1, countRoom), 1))
             line:SetShown(countRoom >= 16)
         end

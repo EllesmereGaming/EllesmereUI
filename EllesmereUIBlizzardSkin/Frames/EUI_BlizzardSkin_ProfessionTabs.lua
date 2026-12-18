@@ -5,10 +5,19 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --     them and take the house rim. Retail has none: its tabs are ours, in the
 --     window's title row (a side column while the window is minimized or the
 --     row has no room), and open the profession through
---     C_TradeSkillUI.OpenTradeSkill, out of combat.
---   * Recipe rows: icon, name in the crafted item's quality color, a
---     difficulty dot and the chance of a skill point. Category headers in the
---     house look.
+--     C_TradeSkillUI.OpenTradeSkill, out of combat. WoW Forever's Title Row
+--     Tabs (EllesmereUIDB.professionTitleTabs, opt-in) draws ours there too;
+--     Blizzard's profession tabs stay at the side out of sight, and its
+--     overview tab sits invisible under our title-row tab for it (only its
+--     own click opens that page).
+--   * EllesmereUI.ProfessionTabs: other addons' tabs among ours (public API,
+--     PLUGINS_API.md, API version 11).
+--   * Recipe rows: icon, name in the crafted item's quality color and the
+--     chance of a skill point in the recipe's difficulty color. Category
+--     headers in the house look. The options' Recipe Rows switch the icon and
+--     the chance, each shown unless false (EllesmereUIDB.professionRowIcons /
+--     professionRowChance), applied at once; the Unlearned list's icon
+--     follows the same switch.
 --   * Two lists beside the window, switched from text toggles in the title row:
 --     where a price addon is loaded, "Most profitable", the ten best crafts
 --     in the list; and on WoW Forever, whose own list never shows them,
@@ -23,16 +32,79 @@ local ADDON_NAME, ns = ...
 local EllesmereUI = _G.EllesmereUI
 if not EllesmereUI then return end
 
+-------------------------------------------------------------------------------
+--  Public API (PLUGINS_API.md, API version 11): another addon's tab among the
+--  profession tabs. Defined while Blizzard Skins+ loads, whatever the
+--  settings, so an addon may register at any time; its tab shows only while
+--  IsHosting() (the tabs are ours: retail, and WoW Forever's Title Row Tabs).
+--  Plain tables until a tab is drawn; every call into the addon is guarded.
+-------------------------------------------------------------------------------
+local addonSpecs, addonOrder, layoutCallbacks = {}, {}, {}
+local apiLayout          -- set at install: one layout on the next frame
+local hosting = false    -- the profession tabs are drawn by us
+local inTitleRow = false -- and stand in the title row (not the side column)
+
+local function Report(ok, err)
+    if not ok and geterrorhandler then geterrorhandler()(err) end
+    return ok
+end
+-- One answer from another addon's function; nil when it raised.
+local function CallSpec(fn)
+    local ok, v = pcall(fn)
+    if not ok then Report(ok, v) return nil end
+    return v
+end
+
+local PT = {}
+EllesmereUI.ProfessionTabs = PT
+-- key: a unique string. spec: text (a string, or a function returning one),
+-- onClick(key, mouseButton), and optionally isSelected() and isShown().
+function PT.RegisterTab(key, spec)
+    if type(key) ~= "string" or key == "" or addonSpecs[key] or type(spec) ~= "table" then return false end
+    local text = spec.text
+    if (type(text) ~= "string" and type(text) ~= "function") or type(spec.onClick) ~= "function" then return false end
+    if spec.isSelected ~= nil and type(spec.isSelected) ~= "function" then return false end
+    if spec.isShown ~= nil and type(spec.isShown) ~= "function" then return false end
+    addonSpecs[key] = { text = text, onClick = spec.onClick, isSelected = spec.isSelected, isShown = spec.isShown }
+    addonOrder[#addonOrder + 1] = key
+    if apiLayout then apiLayout() end
+    return true
+end
+function PT.UnregisterTab(key)
+    if not addonSpecs[key] then return false end
+    addonSpecs[key] = nil
+    for i = #addonOrder, 1, -1 do
+        if addonOrder[i] == key then table.remove(addonOrder, i) end
+    end
+    if apiLayout then apiLayout() end
+    return true
+end
+function PT.IsHosting() return hosting end
+function PT.IsInTitleRow() return hosting and inTitleRow end
+-- A registered tab's text, selection or shown state changed.
+function PT.Refresh() if apiLayout then apiLayout() end end
+-- fn(hosting, inTitleRow) after every layout of the tabs.
+function PT.RegisterLayoutCallback(fn)
+    if type(fn) ~= "function" then return false end
+    for i = 1, #layoutCallbacks do
+        if layoutCallbacks[i] == fn then return false end
+    end
+    layoutCallbacks[#layoutCallbacks + 1] = fn
+    return true
+end
+
 -- Read at file scope (the toggle reloads): nothing is created or registered
 -- while the option is off, the card is at Blizz Default, window skins are
 -- disabled, or under the Gamepad interface style.
 do
     local db = EllesmereUIDB
-    if not (db and db.professionTabs == true and db.reskinProfessions ~= false) then return end
-    if EllesmereUI.PadGamepadUI and EllesmereUI.PadGamepadUI() then return end
+    if not (db and db.professionTabs ~= false and db.reskinProfessions ~= false) then return end
+    if EllesmereUI.PadGamepadUI() then return end
     -- Window Skins off altogether: the window stays stock, and so does this.
-    if EllesmereUI.BlizzWindowSkinsKilled and EllesmereUI.BlizzWindowSkinsKilled() then return end
+    if EllesmereUI.BlizzWindowSkinsKilled() then return end
 end
+-- WoW Forever's Title Row Tabs (the toggle reloads).
+local TITLE_TABS = EllesmereUI.IS_FOREVER == true and EllesmereUIDB.professionTitleTabs == true
 
 local WSkin = ns.WSkin
 local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, math.abs
@@ -43,6 +115,7 @@ if not (WSkin and WSkin.Tab and WSkin.SetTabSelection and WSkin.SetIconCrop and 
         and WSkin.ResolveTheme) then return end
 
 local _, GetFD = EllesmereUI.NewFrameData()
+local IsSecret = EllesmereUI.IsSecret
 local events = CreateFrame("Frame")
 
 local ROW_ICON = 14
@@ -56,6 +129,10 @@ local DIFF = {
     [2] = { 0.25, 0.75, 0.25 },
     [3] = { 0.50, 0.50, 0.50 },
 }
+
+-- Recipe Rows: the icon and the skill-up chance, each shown unless switched off.
+local function RowIcons() return EllesmereUIDB.professionRowIcons ~= false end
+local function RowChance() return EllesmereUIDB.professionRowChance ~= false end
 
 -- House font (theme face, outline and shadow), at a size.
 local function Font(fs, size, r, g, b)
@@ -158,37 +235,67 @@ local function NoItemInData(id)
 end
 
 -- Effective skill, cached until the profession or the list changes.
-local skillNow
+local skillNow, skillBase
 local function CurrentSkill()
     if skillNow == nil then
         local info = Professions.GetProfessionInfo()
         local s = info and info.skillLevel
-        skillNow = (s and s > 0) and (s + (info.skillModifier or 0)) or false
+        skillBase = (s and s > 0) and s or nil
+        skillNow = skillBase and (s + (info.skillModifier or 0)) or false
     end
-    return skillNow or nil
+    return skillNow or nil, skillBase
 end
 
--- pct, yellow, grey, skill for a recipe that skills up by breakpoints.
--- Quality and crafting-stat recipes (Dragonflight on) skill up another way.
--- nil where the game says the recipe gives no point (a grey one, any recipe
--- at a rank cap).
+-- pct, yellow, grey, skill, points for a recipe that can still give a skill
+-- point. The game's own difficulty settles orange (always) and grey (never);
+-- the breakpoints place a yellow or green recipe between the two. A skill
+-- bonus counts against the breakpoints on some recipes and not on others, so
+-- the skill that puts the recipe where the game has it is the one used, and no
+-- chance shows for a yellow or green recipe that neither puts there.
+local function Fits(d, skill, yellow, grey)
+    if d == 0 then return skill < yellow end
+    if d == 3 then return skill >= grey end
+    if d == 1 or d == 2 then return skill >= yellow and skill < grey end
+    return true
+end
+
 local function Chance(recipeInfo)
     if not (recipeInfo and recipeInfo.learned and recipeInfo.canSkillUp) then return end
-    if recipeInfo.supportsQualities or recipeInfo.supportsCraftingStats then return end
     if not Professions.InLocalCraftingMode() then return end
+    local d = recipeInfo.relativeDifficulty
     local yellow, grey = SkillUps(recipeInfo.skillLineAbilityID)
-    if not grey or grey <= yellow then return end
-    local skill = CurrentSkill()
+    if not grey or grey <= yellow then
+        -- No levels to draw (a recipe that turns grey straight from orange):
+        -- orange by the game is still a certain point, for the row.
+        if d == 0 then return 100 end
+        return
+    end
+    local skill, base = CurrentSkill()
     if not skill then return end
+    -- Retail reads its breakpoints against the plain skill (seen in game: a
+    -- recipe orange at 76 with a +40 bonus has its yellow at 80), so that one
+    -- is tried first there.
+    local other = base
+    if not EllesmereUI.IS_FOREVER then skill, other = base, skill end
+    if not Fits(d, skill, yellow, grey) then
+        if Fits(d, other, yellow, grey) then
+            skill = other
+        elseif d == 1 or d == 2 then
+            return
+        end
+    end
     local pct
-    if skill >= grey then
+    if d == 0 then
+        pct = 100
+    elseif d == 3 or skill >= grey then
         pct = 0
     elseif skill < yellow then
         pct = 100
     else
         pct = floor((grey - skill) / (grey - yellow) * 100 + 0.5)
     end
-    return pct, yellow, grey, skill
+    local points = recipeInfo.numSkillUps
+    return pct, yellow, grey, skill, (type(points) == "number" and points > 1) and points or nil
 end
 
 -------------------------------------------------------------------------------
@@ -196,9 +303,12 @@ end
 --  Blizzard puts them (other addons anchor to them and add their own after
 --  them) and only take the house rim. Retail has none: its tabs are ours, in
 --  the title row, or in a side column while the window is minimized or the
---  row has no room for them.
+--  row has no room for them. WoW Forever's Title Row Tabs draws ours as well.
 -------------------------------------------------------------------------------
 local ownTabs, shownTabs = {}, {}
+local addonTabs = {}   -- key -> our tab for another addon's registration (kept once built)
+local bookTab          -- Title Row Tabs: our tab over Blizzard's overview tab
+local parked = {}      -- Title Row Tabs: Blizzard's own tabs, out of sight
 local mine = {}        -- our own frames among the window's children
 local profs = {}       -- GetProfessions' five slots, reused
 local sideWidth = 0    -- the side column's width, 0 without one
@@ -213,12 +323,33 @@ local function IsMinimized()
         and ProfessionsUtil.IsCraftingMinimized() and true or false
 end
 
+-- WoW Forever: Blizzard's side tabs take the house rim where Blizzard puts
+-- them. Under Title Row Tabs its profession tabs stay there too, at alpha 0
+-- with their mouse off (each tab alone, nothing under it is touched): other
+-- addons find them where they expect them, and ours stand in the title row.
+-- Its overview tab goes to alpha 0 too but keeps its mouse: it sits under our
+-- title-row tab for it (SeatBook).
 local function RestyleForever(f)
-    if not WSkin.SideTab then return end
+    local side = WSkin.SideTab
     local book = f.ProfessionsOverviewTab
-    if book and not book:IsForbidden() then WSkin.SideTab(book) end
+    if book and not book:IsForbidden() then
+        if TITLE_TABS then
+            parked[book] = true
+            if book:GetAlpha() ~= 0 then book:SetAlpha(0) end
+        elseif side then
+            side(book)
+        end
+    end
     for _, tab in ipairs(f.rightProfessionTabs) do
-        if tab and not tab:IsForbidden() then WSkin.SideTab(tab) end
+        if tab and not tab:IsForbidden() then
+            if TITLE_TABS then
+                parked[tab] = true
+                if tab:GetAlpha() ~= 0 then tab:SetAlpha(0) end
+                if tab:IsMouseEnabled() then tab:EnableMouse(false) end
+            elseif side then
+                side(tab)
+            end
+        end
     end
 end
 
@@ -238,7 +369,7 @@ local ownKeyed = {}
 local function OwnChildren(parent)
     wipe(ownKeyed)
     for key, v in pairs(parent) do
-        if type(key) == "string" and not issecretvalue(v) and type(v) == "table"
+        if type(key) == "string" and not IsSecret(v) and type(v) == "table"
             and issecurevariable(parent, key) then
             ownKeyed[v] = true
         end
@@ -263,7 +394,7 @@ local function RightEdge(f)
     if not (left and right and top and bottom and es and es > 0) then return 0 end
     local mid, far = (left + right) / 2, right
     local function Reach(k, depth)
-        if mine[k] or k:IsForbidden() or not k:IsShown() then return end
+        if mine[k] or parked[k] or k:IsForbidden() or not k:IsShown() then return end
         local l, r, b, t = Rect(k, es)
         if not l or l < mid or b >= top or t <= bottom then return end
         if r > far then far = r end
@@ -298,6 +429,10 @@ local function TitleSpan(f)
     end
     Edge(f.CloseButton)
     Edge(f.MaximizeMinimize)
+    -- Blizzard's help button stands in the title row on some professions. Hide
+    -- Tutorial Pop-ups (Quality of Life) leaves it shown at alpha 0: no gap then.
+    local help = f.CraftingPage and f.CraftingPage.TutorialButton
+    if help and help:GetAlpha() > 0 then Edge(help) end
     local own = OwnChildren(f)
     local kids = { f:GetChildren() }
     for i = 1, #kids do
@@ -322,46 +457,154 @@ local function OpenProfession(tab)
     local id = GetFD(tab).skillLine
     if not id or InCombatLockdown() then return end
     local cur = C_TradeSkillUI.GetBaseProfessionInfo()
-    if cur and cur.professionID == id then return end
+    if cur and cur.professionID == id then
+        -- WoW Forever: the open profession behind the overview page is opened
+        -- again, which brings its recipes back (Blizzard's TRADE_SKILL_SHOW).
+        local f = _G.ProfessionsFrame
+        local onBook = f and f.BookPage
+        if not (onBook and onBook:IsShown()) then return end
+    end
     C_TradeSkillUI.OpenTradeSkill(id)
 end
 
--- Retail: one tab per profession with a crafting window. Archaeology (the
--- third slot) opens its own window, so it gets none.
-local function LayoutRetail(f, reserve)
-    local inLocal = Professions.InLocalCraftingMode()
-    local cur = C_TradeSkillUI.GetBaseProfessionInfo()
-    local curID = cur and cur.professionID
-    local n = 0
-    -- GetProfessions leaves nil holes (no archaeology, no second profession).
-    profs[1], profs[2], profs[3], profs[4], profs[5] = GetProfessions()
-    for i = 1, 5 do
-        local name, offset, skillLine
-        if inLocal and profs[i] and i ~= 3 then
-            local _
-            name, _, _, _, _, offset, skillLine = GetProfessionInfo(profs[i])
-        end
-        local item = offset and C_SpellBook.GetSpellBookItemInfo(offset + 1, Enum.SpellBookSpellBank.Player)
-        local spellID = item and item.spellID
-        if skillLine and spellID and C_TradeSkillUI.CanTradeSkillShowCraftingUI(spellID) then
+-- Another addon's tab: its click is the addon's.
+local function AddonTabClick(tab, button)
+    local key = GetFD(tab).key
+    local spec = key and addonSpecs[key]
+    if spec then Report(pcall(spec.onClick, key, button)) end
+    if apiLayout then apiLayout() end
+end
+
+local function ProfessionTab(f, n)
+    local tab = ownTabs[n]
+    if not tab then
+        tab = CreateFrame("Button", nil, f)
+        tab:RegisterForClicks("LeftButtonUp")
+        tab:SetScript("OnClick", OpenProfession)
+        ownTabs[n] = tab
+        mine[tab] = true
+    end
+    return tab
+end
+
+-- Our tab for Blizzard's overview tab. Its mouse is off: the click goes to
+-- Blizzard's own tab under it.
+local function BookTab(f)
+    if not bookTab then
+        bookTab = CreateFrame("Button", nil, f)
+        mine[bookTab] = true
+    end
+    return bookTab
+end
+
+-- Title Row Tabs: Blizzard's overview tab, invisible, takes our tab's rect, so
+-- a click on it stays Blizzard's own (from our code the overview page would
+-- run tainted, and its spell buttons are secure). Its first profession tab
+-- takes the overview tab's old spot: Blizzard's hidden column, and what other
+-- addons hang after it, stay at the side.
+local function SeatBook(f, over)
+    local book = f.ProfessionsOverviewTab
+    if not (over and book) or book:IsForbidden() then return end
+    book:ClearAllPoints()
+    book:SetAllPoints(over)
+    local first = f.rightProfessionTabs[1]
+    if first and not first:IsForbidden() then
+        first:ClearAllPoints()
+        first:SetPoint("TOPLEFT", f, "TOPRIGHT", 0, -60)
+    end
+end
+
+local function AddonTab(f, key)
+    local tab = addonTabs[key]
+    if not tab then
+        tab = CreateFrame("Button", nil, f)
+        tab:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        tab:SetScript("OnClick", AddonTabClick)
+        GetFD(tab).key = key
+        addonTabs[key] = tab
+        mine[tab] = true
+    end
+    return tab
+end
+
+-- Our tabs: one per profession with a crafting window, then each tab another
+-- addon registered. Retail reads the player's professions (Archaeology, the
+-- third slot, opens its own window and gets none); WoW Forever's Title Row
+-- Tabs follows Blizzard's own profession tabs, one for each it shows.
+local function LayoutTabs(f, reserve, forever)
+    local n, pn = 0, 0   -- all our tabs; the profession tabs among them
+    local over
+    if forever then
+        local eff = Professions.GetEffectiveSkillLineID and Professions.GetEffectiveSkillLineID()
+        local onBook = f.BookPage and f.BookPage:IsShown()
+        -- The overview first, as in Blizzard's column.
+        local book = f.ProfessionsOverviewTab
+        local bookText = book and book.tooltipText
+        if type(bookText) ~= "string" then bookText = _G.TRADE_SKILLS end
+        if book and not book:IsForbidden() and type(bookText) == "string" then
             n = n + 1
-            local tab = ownTabs[n]
-            if not tab then
-                tab = CreateFrame("Button", nil, f)
-                tab:RegisterForClicks("LeftButtonUp")
-                tab:SetScript("OnClick", OpenProfession)
-                ownTabs[n] = tab
-                mine[tab] = true
+            over = BookTab(f)
+            DressTab(over, bookText)
+            over:EnableMouse(false)
+            over:Show()
+            WSkin.SetTabSelection(over, onBook and true or false)
+            shownTabs[n] = over
+        end
+        for _, btab in ipairs(f.rightProfessionTabs) do
+            local line, name = btab.skillLine, btab.tooltipText
+            if btab:IsShown() and type(line) == "number" and not IsSecret(line) and type(name) == "string" then
+                n, pn = n + 1, pn + 1
+                local tab = ProfessionTab(f, pn)
+                GetFD(tab).skillLine = line
+                DressTab(tab, name)
+                tab:Show()
+                WSkin.SetTabSelection(tab, line == eff and not onBook)
+                shownTabs[n] = tab
             end
-            GetFD(tab).skillLine = skillLine
-            DressTab(tab, name)
+        end
+    else
+        local inLocal = Professions.InLocalCraftingMode()
+        local cur = C_TradeSkillUI.GetBaseProfessionInfo()
+        local curID = cur and cur.professionID
+        -- GetProfessions leaves nil holes (no archaeology, no second profession).
+        profs[1], profs[2], profs[3], profs[4], profs[5] = GetProfessions()
+        for i = 1, 5 do
+            local name, offset, skillLine
+            if inLocal and profs[i] and i ~= 3 then
+                local _
+                name, _, _, _, _, offset, skillLine = GetProfessionInfo(profs[i])
+            end
+            local item = offset and C_SpellBook.GetSpellBookItemInfo(offset + 1, Enum.SpellBookSpellBank.Player)
+            local spellID = item and item.spellID
+            if skillLine and spellID and C_TradeSkillUI.CanTradeSkillShowCraftingUI(spellID) then
+                n, pn = n + 1, pn + 1
+                local tab = ProfessionTab(f, pn)
+                GetFD(tab).skillLine = skillLine
+                DressTab(tab, name)
+                tab:Show()
+                WSkin.SetTabSelection(tab, skillLine == curID)
+                shownTabs[n] = tab
+            end
+        end
+    end
+    for i = pn + 1, #ownTabs do ownTabs[i]:Hide() end
+    -- Other addons' tabs (the public API), after the professions.
+    for _, tab in pairs(addonTabs) do tab:Hide() end
+    for i = 1, #addonOrder do
+        local key = addonOrder[i]
+        local spec = addonSpecs[key]
+        local text = spec.text
+        if type(text) == "function" then text = CallSpec(text) end
+        if type(text) == "string" and text ~= "" and (not spec.isShown or CallSpec(spec.isShown)) then
+            n = n + 1
+            local tab = AddonTab(f, key)
+            DressTab(tab, text)
             tab:Show()
-            WSkin.SetTabSelection(tab, skillLine == curID)
+            WSkin.SetTabSelection(tab, spec.isSelected ~= nil and CallSpec(spec.isSelected) == true)
             shownTabs[n] = tab
         end
     end
     for i = n + 1, #shownTabs do shownTabs[i] = nil end
-    for i = n + 1, #ownTabs do ownTabs[i]:Hide() end
 
     -- The title row where the tabs fit it (closer together before giving it
     -- up: long profession names), the side column otherwise.
@@ -409,10 +652,13 @@ local function LayoutRetail(f, reserve)
     local title = TitleText(f)
     if title then title:SetAlpha((n > 0 and not side) and 0 or 1) end
     sideWidth = (side and n > 0) and (widest + 2) or 0
+    if over then SeatBook(f, over) end
+    inTitleRow = n > 0 and not side
+    for i = 1, #layoutCallbacks do Report(pcall(layoutCallbacks[i], hosting, inTitleRow)) end
 end
 
 -------------------------------------------------------------------------------
---  Recipe rows: icon, quality-colored name, difficulty dot, skill-up chance
+--  Recipe rows: icon, quality-colored name, skill-up chance
 -------------------------------------------------------------------------------
 local recipeList, listBox   -- Blizzard's recipe list and its scroll box, set at install
 local repaintSoon
@@ -490,64 +736,61 @@ local function PaintLabel(btn)
     btn.Label:SetVertexColor(c.r, c.g, c.b)
 end
 
-local RIGHT_W = 50     -- dot and chance at the row's right end
-local RIGHT_DOT = 16   -- the dot alone
--- Whether the list on show has a skill-up chance on any recipe. Where it has
--- none (retail's quality recipes, a linked profession) the rows keep no empty
--- column for it: the dot sits at the row's end.
-local pctColumn = true
-
-local function ListHasChance(list)
-    if not (list and list.ForEach) then return true end
-    local found = false
-    list:ForEach(function(node)
-        if found then return end
-        local data = node.GetData and node:GetData()
-        local info = data and data.recipeInfo
-        -- The cheap tests first: the highest-rank lookup allocates.
-        if info and info.learned and info.canSkillUp
-            and not (info.supportsQualities or info.supportsCraftingStats)
-            and Chance(Professions.GetHighestLearnedRecipe(info) or info) then
-            found = true
-        end
-    end, false)
-    return found
-end
+-- The chance sits PCT_INSET in from the row's right end, PCT_GAP clear of the
+-- name. Blizzard's own sum for the name (FitRowLabel) already leaves BLIZZ_END
+-- free at the row's end (its skill-up art at -9 and 26 wide, the name 4 after
+-- it, its padding 10), so a row keeps only what its shown text needs past
+-- that, and a row with no chance keeps nothing.
+local PCT_INSET, PCT_GAP, BLIZZ_END = 4, 6, 15
 
 -- Blizzard sizes the name to the row, less its lock icon. The same room here,
 -- less what the row holds besides: the icon, the craftable count after the
 -- name (Blizzard leaves it out of its own sum, so a count ran on over the
--- dot) and the dot and chance at the row's end.
+-- chance) and the chance at the row's end.
 local function FitRowLabel(btn)
+    local d = GetFD(btn)
     local lock = btn.LockedIcon:IsShown() and btn.LockedIcon:GetWidth() or 0
     local count = btn.Count
     local counted = (count and count:IsShown()) and count:GetStringWidth() or 0
-    local room = btn:GetWidth() - (lock + 10 + btn.SkillUps:GetWidth() + ROW_ICON + 6 + counted + (GetFD(btn).ends or 0))
+    local icon = d.iconOn and (ROW_ICON + 6) or 0
+    local room = btn:GetWidth() - (lock + 10 + btn.SkillUps:GetWidth() + icon + counted + (d.ends or 0))
     btn.Label:SetWidth(btn:GetWidth())
     btn.Label:SetWidth(max(1, min(room, btn.Label:GetStringWidth())))
+end
+
+-- The name after the icon, or where Blizzard puts it while the icon is off.
+-- The anchors change only when the choice does.
+local function SetRowIcon(btn, d, on)
+    if d.iconOn == on then return end
+    d.iconOn = on
+    d.icon:SetShown(on)
+    btn.Label:ClearAllPoints()
+    if on then
+        btn.Label:SetPoint("LEFT", d.icon, "RIGHT", 4, 0)
+    else
+        local p = d.labelPt
+        btn.Label:SetPoint(p[1], p[2], p[3], p[4], p[5])
+    end
 end
 
 local function DecorateRow(btn, recipeInfo)
     if not (btn and btn.Label and btn.SkillUps) or btn:IsForbidden() then return end
     local d = GetFD(btn)
     if not d.icon then
+        -- Blizzard's own place for the name, read before anything moves it.
+        local p, rel, rp, x, y = btn.Label:GetPoint(1)
+        d.labelPt = { p or "LEFT", rel or btn.SkillUps, rp or "RIGHT", x or 0, y or 0 }
         local ic = btn:CreateTexture(nil, "OVERLAY")
         ic:SetSize(ROW_ICON, ROW_ICON)
         ic:SetPoint("LEFT", btn.SkillUps, "RIGHT", 2, 0)
         WSkin.SetIconCrop(ic, 0.08)
         d.icon = ic
-        btn.Label:ClearAllPoints()
-        btn.Label:SetPoint("LEFT", ic, "RIGHT", 4, 0)
         local pct = btn:CreateFontString(nil, "OVERLAY")
         Font(pct, 10, MUTED[1], MUTED[2], MUTED[3])
-        pct:SetPoint("RIGHT", btn, "RIGHT", -4, 0)
+        pct:SetPoint("RIGHT", btn, "RIGHT", -PCT_INSET, 0)
         pct:SetWidth(34)
         pct:SetJustifyH("RIGHT")
         d.pct = pct
-        local dot = btn:CreateTexture(nil, "OVERLAY")
-        dot:SetSize(6, 6)
-        dot:SetPoint("RIGHT", pct, "LEFT", -4, 0)
-        d.dot, d.dotAtEnd = dot, false
         -- Blizzard writes the count again as the bags change: the name makes room again.
         if btn.SetCraftableCount then hooksecurefunc(btn, "SetCraftableCount", FitRowLabel) end
         -- Blizzard repaints the label on Init, hover and leave: keep the quality color.
@@ -558,30 +801,23 @@ local function DecorateRow(btn, recipeInfo)
         end)
     end
     local shown = Professions.GetHighestLearnedRecipe(recipeInfo) or recipeInfo
-    d.icon:SetTexture(shown.icon or recipeInfo.icon)
+    SetRowIcon(btn, d, RowIcons())
+    if d.iconOn then d.icon:SetTexture(shown.icon or recipeInfo.icon) end
 
-    -- A recipe Blizzard locks has its lock icon at the row's end: no dot or chance there.
+    -- A recipe Blizzard locks has its lock icon at the row's end: no chance
+    -- there; none either while Recipe Rows leaves it off. The chance takes the
+    -- recipe's difficulty color.
     local locked = btn.LockedIcon:IsShown()
-    local c = (not locked) and shown.learned and DIFF[shown.relativeDifficulty]
-    if c then
-        d.dot:SetColorTexture(c[1], c[2], c[3], 1)
-        d.dot:Show()
+    local pct = (not locked) and RowChance() and Chance(shown)
+    if pct then
+        local c = (shown.learned and DIFF[shown.relativeDifficulty]) or MUTED
+        d.pct:SetTextColor(c[1], c[2], c[3])
+        d.pct:SetText(pct .. "%")
+        d.ends = max(0, ceil(d.pct:GetStringWidth() or 0) + PCT_INSET + PCT_GAP - BLIZZ_END)
     else
-        d.dot:Hide()
+        d.pct:SetText("")
+        d.ends = 0
     end
-    local pct = (not locked) and pctColumn and Chance(shown)
-    d.pct:SetText(pct and (pct .. "%") or "")
-    -- The dot left of the chance column, or at the row's end in a list without one.
-    if d.dotAtEnd == pctColumn then
-        d.dotAtEnd = not pctColumn
-        d.dot:ClearAllPoints()
-        if pctColumn then
-            d.dot:SetPoint("RIGHT", d.pct, "LEFT", -4, 0)
-        else
-            d.dot:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
-        end
-    end
-    d.ends = locked and 0 or (pctColumn and RIGHT_W or RIGHT_DOT)
     FitRowLabel(btn)
 
     local q = shown.learned and RecipeQuality(shown.recipeID)
@@ -679,14 +915,13 @@ repaintSoon = WSkin.Debounce(function()
     RepaintUnlearned()
 end)
 
--- Each rebuilt list: with a chance column or without.
+-- Each rebuilt list: the skill is read again for its rows.
 local lastList
 local function OnListReassigned()
     local list = listBox:GetDataProvider()
     if list == lastList then return end
     lastList = list
     skillNow = nil
-    pctColumn = ListHasChance(list)
 end
 
 -------------------------------------------------------------------------------
@@ -801,7 +1036,9 @@ local SEG = {
 local PANEL_H = 96
 local PANEL_PAD = 10  -- above and below what the panel holds
 local PANEL_X = 28    -- in from the form's sides
+local COMPACT_H = 52  -- the panel without its heading: one line and the bar
 local STRIP_H = 24
+local STRIP_MIN = 18  -- the strip at its tightest: retail minimized leaves it 19
 local PANEL_GAP = 12  -- least room kept under what the recipe shows
 -- The panel's bottom edge above the form's: well clear of the checkboxes at
 -- the form's bottom (Track Recipe on WoW Forever, best quality on retail).
@@ -810,9 +1047,9 @@ local PANEL_Y = 52
 local function EnsurePanel(form)
     if panel then return panel end
     panel = CreateFrame("Frame", nil, form)
+    -- Placed and sized by Fit, where the recipe leaves it room.
     panel:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", PANEL_X, PANEL_Y)
-    panel:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -PANEL_X, PANEL_Y)
-    panel:SetHeight(PANEL_H)
+    panel:SetSize(200, PANEL_H)
     mine[panel] = true
     Box(panel)
 
@@ -824,9 +1061,10 @@ local function EnsurePanel(form)
     Font(head, 10, MUTED[1], MUTED[2], MUTED[3])
     head:SetPoint("TOPLEFT", skill, "TOPLEFT", 0, 0)
     head:SetText(EllesmereUI.L("SKILL UP"))
+    skill.head = head
     local you = skill:CreateFontString(nil, "OVERLAY")
     Font(you, 11, 1, 1, 1)
-    you:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -8)
+    you:SetPoint("TOPLEFT", skill, "TOPLEFT", 0, -18)
     skill.you = you
     local chance = skill:CreateFontString(nil, "OVERLAY")
     Font(chance, 11)
@@ -856,10 +1094,14 @@ local function EnsurePanel(form)
     return panel
 end
 
-local function SkillText(s, pct, yellow, grey, skill)
+local function SkillText(s, pct, yellow, grey, skill, points)
     local green = floor((yellow + grey) / 2)
     s.you:SetText(EllesmereUI.Lf("You: %d", skill))
-    s.chance:SetText(EllesmereUI.Lf("%d%% chance", pct))
+    if points then
+        s.chance:SetText(EllesmereUI.Lf("%1$d%% chance, %2$d points", pct, points))
+    else
+        s.chance:SetText(EllesmereUI.Lf("%d%% chance", pct))
+    end
     local c = pct >= 100 and SEG[1] or pct > 0 and (skill < green and SEG[2] or SEG[3]) or SEG[4]
     s.chance:SetTextColor(c[1], c[2], c[3], 1)
     return c
@@ -894,9 +1136,9 @@ end
 local function EnsureStrip(form)
     if strip then return strip end
     strip = CreateFrame("Frame", nil, form)
+    -- Placed and sized by Fit.
     strip:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", PANEL_X, PANEL_Y)
-    strip:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -PANEL_X, PANEL_Y)
-    strip:SetHeight(STRIP_H)
+    strip:SetSize(200, STRIP_H)
     mine[strip] = true
     Box(strip)
     local sh = strip:CreateFontString(nil, "OVERLAY")
@@ -917,13 +1159,15 @@ end
 -- checkbox, and every frame and text another addon shows there (on the form,
 -- on the crafting page or on the window, their own children included, since
 -- a text can run past the frame that holds it).
-local function ContentBottom(form)
+-- Over the panel's own span, or over the span from..to (the form's x) with its
+-- bottom edge off above the form's.
+local function ContentBottom(form, from, to, off)
     local es, base = form:GetEffectiveScale(), form:GetBottom()
     local left, right = form:GetLeft(), form:GetRight()
     if not (es and es > 0 and base and left and right) then return end
-    local edge = base + PANEL_Y
+    local edge = base + (off or PANEL_Y)
     local fl0, fr0 = left, right
-    left, right = left + PANEL_X, right - PANEL_X
+    left, right = from or (left + PANEL_X), to or (right - PANEL_X)
     local low
     local fl, fr, ft = fl0, fr0, form:GetTop()
     local function Take(region, frame)
@@ -935,6 +1179,32 @@ local function ContentBottom(form)
         if frame and l <= fl and r >= fr and b <= base and ft and t >= ft then return end
         if not low or b < low then low = b end
     end
+    -- The crafting details box by what it draws: minimized, its frame runs on
+    -- well under the quality bar it shows.
+    local function TakeInk(frame)
+        if frame:IsForbidden() or not frame:IsVisible() then return end
+        local l, r, b, t = Rect(frame, es)
+        if not l or t <= edge or r <= left or l >= right then return end
+        local ink
+        local function Seen(k, region)
+            if k:IsForbidden() or not k:IsShown() then return end
+            if k.GetAlpha and k:GetAlpha() <= 0 then return end
+            -- Among regions only a font string has a text; an empty one draws nothing.
+            if region and k.GetText then
+                local text = k:GetText()
+                if not text or (not IsSecret(text) and text == "") then return end
+            end
+            local _, _, kb, kt = Rect(k, es)
+            if kb and kt > kb and (not ink or kb < ink) then ink = kb end
+        end
+        local regions = { frame:GetRegions() }
+        for i = 1, #regions do Seen(regions[i], true) end
+        local kids = { frame:GetChildren() }
+        for i = 1, #kids do Seen(kids[i]) end
+        if ink and ink > b then b = ink end
+        if b >= t then return end
+        if not low or b < low then low = b end
+    end
     local function Texts(frame)
         local regions = { frame:GetRegions() }
         for i = 1, #regions do
@@ -942,7 +1212,7 @@ local function ContentBottom(form)
             if fs.GetText and not fs:IsForbidden() then
                 local text = fs:GetText()
                 -- A secret text cannot be compared: it counts as shown.
-                if text and (issecretvalue(text) or text ~= "") then Take(fs) end
+                if text and (IsSecret(text) or text ~= "") then Take(fs) end
             end
         end
     end
@@ -967,7 +1237,7 @@ local function ContentBottom(form)
     if form.reagentSlotPool and form.reagentSlotPool.EnumerateActive then
         for slot in form.reagentSlotPool:EnumerateActive() do Take(slot) end
     end
-    if form.Details then Take(form.Details) end
+    if form.Details then TakeInk(form.Details) end
     if form.AllocateBestQualityCheckbox then Take(form.AllocateBestQualityCheckbox) end
     Others(form)
     local page = form:GetParent()
@@ -976,21 +1246,73 @@ local function ContentBottom(form)
     return low, edge
 end
 
--- The panel where the recipe leaves it room, the strip where it leaves less,
--- neither where it leaves none.
+-- The panel where the recipe leaves it room: whole, or without its heading
+-- where there is less. A recipe that fills the pane down to its checkboxes
+-- (retail's current recipes) leaves none there: the panel then goes under the
+-- crafting details box, at that box's width. Failing all of that the strip,
+-- and nothing where there is no room for that either.
+local SIDE_GAP, SIDE_Y = 2, 4   -- the panel keeps twice the gap
 local fitForm, fitWanted
+local drawYellow, drawGrey, drawSkill
+
+local function Place(form, compact, x, y, w)
+    local s = panel.skill
+    panel:ClearAllPoints()
+    panel:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", x, y)
+    panel:SetSize(w, compact and COMPACT_H or PANEL_H)
+    s.head:SetShown(not compact)
+    local top = compact and 0 or -18
+    s.you:ClearAllPoints()
+    s.you:SetPoint("TOPLEFT", s, "TOPLEFT", 0, top)
+    s.chance:ClearAllPoints()
+    s.chance:SetPoint("TOPRIGHT", s, "TOPRIGHT", 0, top)
+    local by = compact and -17 or -40
+    s.bar:ClearAllPoints()
+    s.bar:SetPoint("TOPLEFT", s, "TOPLEFT", 0, by)
+    s.bar:SetPoint("TOPRIGHT", s, "TOPRIGHT", 0, by)
+    DrawSkill(s, w - 24, drawYellow, drawGrey, drawSkill)
+    panel:Show()
+end
+
+local function PlaceStrip(form, x, y, w, h)
+    strip:ClearAllPoints()
+    strip:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", x, y)
+    strip:SetSize(w, h or STRIP_H)
+    strip:Show()
+end
+
 local function Fit()
     if not (panel and strip) then return end
     panel:Hide()
     strip:Hide()
-    if not (fitForm and fitWanted) then return end
-    local low, edge = ContentBottom(fitForm)
+    local form = fitForm
+    if not (form and fitWanted and drawGrey) then return end
+    local fw = form:GetWidth()
+    if not fw or fw <= 0 then return end
+    local low, edge = ContentBottom(form)
     local room = low and (low - PANEL_GAP - edge) or PANEL_H
-    if room >= PANEL_H then
-        panel:Show()
-    elseif room >= STRIP_H then
-        strip:Show()
+    if room >= COMPACT_H then
+        Place(form, room < PANEL_H, PANEL_X, PANEL_Y, fw - PANEL_X * 2)
+        return
     end
+    local d = form.Details
+    if d and not d:IsForbidden() and d:IsVisible() then
+        local l, r = Rect(d, form:GetEffectiveScale())
+        local fl = form:GetLeft()
+        if l and fl and r - l >= 160 then
+            local lowD, edgeD = ContentBottom(form, l, r, SIDE_Y)
+            local roomD = lowD and (lowD - SIDE_GAP - edgeD) or 0
+            if roomD - SIDE_GAP >= COMPACT_H then
+                Place(form, roomD - SIDE_GAP < PANEL_H, l - fl, SIDE_Y, r - l)
+                return
+            end
+            if room < STRIP_H and roomD >= STRIP_MIN then
+                PlaceStrip(form, l - fl, SIDE_Y, r - l, min(STRIP_H, floor(roomD)))
+                return
+            end
+        end
+    end
+    if room >= STRIP_H then PlaceStrip(form, PANEL_X, PANEL_Y, fw - PANEL_X * 2) end
 end
 -- Again a frame later: other addons place their own lines after the recipe shows.
 local fitSoon = WSkin.Debounce(Fit)
@@ -1004,7 +1326,7 @@ local function ShowPanel(form, recipeInfo)
     local skill = CurrentSkill()
     local learned = recipeInfo and recipeInfo.learned
     local can = recipeInfo and recipeInfo.canSkillUp
-    local w = p:GetWidth()
+    local w = form:GetWidth()
     shownInfo = recipeInfo
     if form == fitForm and id == shownRecipe and skill == shownSkill and learned == shownLearned
         and can == shownCan and w == shownWidth then
@@ -1014,16 +1336,17 @@ local function ShowPanel(form, recipeInfo)
     fitForm, fitWanted = form, false
     p:Hide()
     st:Hide()
-    local pct, yellow, grey = Chance(recipeInfo)
-    if not pct then return end
+    local pct, yellow, grey, used, points = Chance(recipeInfo)
+    if not (pct and grey) then return end
     if not w or w <= 0 then
         shownRecipe = nil
         return
     end
-    local c = SkillText(p.skill, pct, yellow, grey, skill)
+    skill = used
+    local c = SkillText(p.skill, pct, yellow, grey, skill, points)
     st.skill:SetText(p.skill.chance:GetText())
     st.skill:SetTextColor(c[1], c[2], c[3], 1)
-    DrawSkill(p.skill, w - 24, yellow, grey, skill)
+    drawYellow, drawGrey, drawSkill = yellow, grey, skill
     fitWanted = true
     Fit()
     fitSoon()
@@ -1157,11 +1480,24 @@ end
 
 -- The game's own open-recipe request: Blizzard's code selects the recipe,
 -- also one in a collapsed category, and nothing of ours touches its list.
+-- WoW Forever's window sits on the profession itself, with no expansion line
+-- chosen (GetProfessionChildSkillLineID is 0). Blizzard takes an open-recipe
+-- answer for another line as another profession's and holds it until the next
+-- list update, which can be a minute away. Choosing the recipe's own line first,
+-- as Blizzard does when it gets round to the answer, lets it open at once.
+-- (Selecting the recipe in the list from here taints the list's rows.)
 local function PickProfitRow(row)
     local info = GetFD(row).info
     if not info then return end
     if C_TradeSkillUI.OpenRecipe then
-        C_TradeSkillUI.OpenRecipe(info.recipeID)
+        local api = C_TradeSkillUI
+        if EllesmereUI.IS_FOREVER == true and api.GetProfessionChildSkillLineID and api.SetProfessionChildSkillLineID
+            and api.GetProfessionInfoByRecipeID and api.GetProfessionChildSkillLineID() == 0 then
+            local own = api.GetProfessionInfoByRecipeID(info.recipeID)
+            local line = own and own.parentProfessionID and own.professionID
+            if line and line ~= 0 then api.SetProfessionChildSkillLineID(line) end
+        end
+        api.OpenRecipe(info.recipeID)
     elseif recipeList then
         recipeList:SelectRecipe(info, true)
     end
@@ -1254,19 +1590,11 @@ end
 --      lowest first, by the skill a recipe turns yellow at (the skill it is
 --      learned at is not in the game's data); "name"; or "category", under
 --      the game's categories in the game's own order.
---    * The dot is the color the recipe would have at the character's skill.
---      The tooltip is the recipe's own, with its skill-up levels. A modified
+--    * The tooltip is the recipe's own, with its skill-up levels. A modified
 --      click links the recipe, as in Blizzard's list.
 -------------------------------------------------------------------------------
 local refillUnlearnedSoon   -- set below
 local unlearnedDirty = true   -- the learned set or an item's data changed since the last fill
-
--- The difficulty a recipe would have at a skill, as a key of DIFF.
-local function WouldBe(yellow, grey, skill)
-    if skill < yellow then return 0 end
-    if skill >= grey then return 3 end
-    return skill < floor((yellow + grey) / 2) and 1 or 2
-end
 
 -- Whether a recipe makes an item the game has no data for. The data names
 -- the candidates as of its build; the game has the last word, asked once for
@@ -1347,7 +1675,6 @@ local function UnlearnedRecipes()
     local prof = Professions.GetProfessionInfo()
     local line = prof and prof.professionID
     if line == 0 then line = nil end
-    local skill = CurrentSkill()
     local mode = SortMode()
     local seen, cats = {}, {}
     for _, id in ipairs(ids) do
@@ -1359,14 +1686,11 @@ local function UnlearnedRecipes()
             if not info.learned and info.name
                 and (not line or C_TradeSkillUI.IsRecipeInSkillLine(recipeID, line))
                 and not ItemMissing(info) then
-                local e = { info = info, diff = info.relativeDifficulty }
+                local e = { info = info }
                 -- Its levels, where the data has them (grey may equal yellow:
                 -- a recipe that turns grey straight from orange).
                 local yellow, grey = SkillUps(info.skillLineAbilityID)
-                if grey then
-                    e.yellow, e.grey = yellow, grey
-                    if skill then e.diff = WouldBe(yellow, grey, skill) end
-                end
+                if grey then e.yellow, e.grey = yellow, grey end
                 if mode == "category" and info.categoryID then e.cat = Category(info.categoryID, cats) or nil end
                 out[#out + 1] = e
             end
@@ -1391,7 +1715,7 @@ local function UnlearnedRecipes()
 end
 
 local function LevelText(c, level)
-    return ("|cff%02x%02x%02x%d|r"):format(floor(c[1] * 255 + 0.5), floor(c[2] * 255 + 0.5), floor(c[3] * 255 + 0.5), level)
+    return EllesmereUI.ColorText(level, c[1], c[2], c[3])
 end
 
 local function UnlearnedEnter(row)
@@ -1439,13 +1763,8 @@ local function InitUnlearnedRow(row, e)
         d.icon:SetSize(ROW_ICON, ROW_ICON)
         d.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
         WSkin.SetIconCrop(d.icon, 0.08)
-        d.dot = row:CreateTexture(nil, "OVERLAY")
-        d.dot:SetSize(6, 6)
-        d.dot:SetPoint("RIGHT", row, "RIGHT", -6, 0)
         d.name = row:CreateFontString(nil, "OVERLAY")
         Font(d.name, 11)
-        d.name:SetPoint("LEFT", d.icon, "RIGHT", 5, 0)
-        d.name:SetPoint("RIGHT", d.dot, "LEFT", -6, 0)
         d.name:SetJustifyH("LEFT")
         d.name:SetWordWrap(false)
         row:SetScript("OnEnter", UnlearnedEnter)
@@ -1454,15 +1773,26 @@ local function InitUnlearnedRow(row, e)
     end
     d.entry = e
     local info = e.info
-    d.icon:SetTexture(info.icon)
+    -- Recipe Rows: the name takes the icon's room while it is off (anchored
+    -- again only when the switch changed).
+    local iconOn = RowIcons()
+    if d.iconOn ~= iconOn then
+        d.iconOn = iconOn
+        d.icon:SetShown(iconOn)
+        d.name:ClearAllPoints()
+        if iconOn then
+            d.name:SetPoint("LEFT", d.icon, "RIGHT", 5, 0)
+        else
+            d.name:SetPoint("LEFT", row, "LEFT", 4, 0)
+        end
+        d.name:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+    end
+    if iconOn then d.icon:SetTexture(info.icon) end
     d.name:SetText(info.name)
     local r, g, b = 1, 1, 1
     local q = RecipeQuality(info.recipeID)
     if q and q > 1 then r, g, b = C_Item.GetItemQualityColor(q) end
     d.name:SetTextColor(r, g, b)
-    local c = DIFF[e.diff]
-    if c then d.dot:SetColorTexture(c[1], c[2], c[3], 1) end
-    d.dot:SetShown(c ~= nil)
     -- A row that changes under the mouse changes its tooltip with it.
     if GameTooltip:IsOwned(row) then UnlearnedEnter(row) end
 end
@@ -1551,14 +1881,14 @@ local function FillUnlearnedList()
     -- for the update that follows, as Blizzard's does.
     if C_TradeSkillUI.IsDataSourceChanging and C_TradeSkillUI.IsDataSourceChanging() then return end
     local d = GetFD(win)
-    -- The whole list is built again only for another profession, skill or
-    -- order, a recipe learned, or an item's data arriving.
+    -- The whole list is built again only for another profession or order, a
+    -- recipe learned, or an item's data arriving.
     local prof = Professions.GetProfessionInfo()
-    local line, mode, skill = prof and prof.professionID, SortMode(), CurrentSkill()
-    if not unlearnedDirty and line == d.line and mode == d.mode and skill == d.skill then return end
+    local line, mode = prof and prof.professionID, SortMode()
+    if not unlearnedDirty and line == d.line and mode == d.mode then return end
     unlearnedDirty = false
     local same = line == d.line and mode == d.mode
-    d.line, d.mode, d.skill = line, mode, skill
+    d.line, d.mode = line, mode
     local rows, n = UnlearnedRecipes()
     d.title:SetText(n > 0 and EllesmereUI.Lf("Unlearned (%d)", n) or EllesmereUI.L("Unlearned"))
     d.empty:SetShown(n == 0)
@@ -1644,15 +1974,19 @@ local function Setup()
     -- One pass a frame, however many of Blizzard's refreshes ask for it, and
     -- none while the window is closed (Blizzard refreshes its tabs on every
     -- skill line change).
+    -- The tabs are ours on retail, and on WoW Forever under Title Row Tabs.
+    hosting = (not forever) or TITLE_TABS
     local layoutSoon = WSkin.Debounce(function()
         if not f:IsShown() then return end
-        if forever then RestyleForever(f) else LayoutRetail(f, chipsWidth) end
+        if forever then RestyleForever(f) end
+        if hosting then LayoutTabs(f, chipsWidth, forever) end
         PlaceChips(f)
         LayoutSide(f)
     end)
     local function relayout()
         if f:IsShown() then layoutSoon() end
     end
+    if hosting then apiLayout = relayout end
     -- Some addons clear the window's OnHide script, and this hook with it: the
     -- close event lets go of the list events as well.
     dropSoon = WSkin.Debounce(function()
@@ -1683,6 +2017,8 @@ local function Setup()
     end
     -- Blizzard refills names and icons on every refresh (opening, learning).
     if f.RefreshRightTabs then hooksecurefunc(f, "RefreshRightTabs", relayout) end
+    -- Title Row Tabs: the overview page and back move the selection.
+    if forever and TITLE_TABS and f.RightTabSelected then hooksecurefunc(f, "RightTabSelected", relayout) end
     local function resized()
         relayout()
         fitSoon()
@@ -1701,7 +2037,6 @@ local function Setup()
             and ScrollBoxListMixin.Event.OnDataProviderReassigned
         if reassigned and listBox.RegisterCallback and listBox.GetDataProvider then
             lastList = listBox:GetDataProvider()
-            pctColumn = ListHasChance(lastList)
             listBox:RegisterCallback(reassigned, OnListReassigned, events)
         end
         -- Rows on show before this installed.
@@ -1711,16 +2046,22 @@ local function Setup()
     local form = cp and cp.SchematicForm
     if form and form.Init then hooksecurefunc(form, "Init", ShowPanel) end
 
-    -- Kept profits go when the prices do.
+    -- Kept profits go when the prices do, and an open Most profitable list
+    -- takes the new prices.
     local api = PriceAPI()
     if api and api.RegisterForDBUpdate then
-        pcall(api.RegisterForDBUpdate, "EllesmereUI", function() wipe(nets) end)
+        pcall(api.RegisterForDBUpdate, "EllesmereUI", function()
+            wipe(nets)
+            if profitOpen then refillSoon() end
+        end)
     end
 
     -- The options page's Unlearned Sort: the open list takes the new order at once.
     EllesmereUI._refreshProfessionUnlearned = function()
         if unlearnedOpen then refillUnlearnedSoon() end
     end
+    -- The options page's Recipe Rows: the rows on show take the new choice at once.
+    EllesmereUI._refreshProfessionRows = repaintSoon
 
     if f:IsShown() then Opened() end
 end

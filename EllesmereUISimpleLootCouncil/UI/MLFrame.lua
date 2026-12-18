@@ -723,6 +723,15 @@ local function CellMouseUp(self, button)
 end
 
 
+local function CellLeave(self)
+    if self.slcTip then
+        self.slcTip = nil
+        S.HideTextTooltip()
+    end
+    Tbl.LeaveRow(self:GetParent())
+end
+
+
 
 
 
@@ -1042,12 +1051,10 @@ local function BuildColumns(forCompact)
                             lines[#lines + 1] = addon.Locale.SectionTitle(T["  Pieces equipped"])
                                 .. " " .. tostring(data.setCount)
                         end
+                        self.slcTip = true
                         S.TextTooltip(self, table.concat(lines, "\n"), self:GetParent(), true)
                     end)
-                    cell:SetScript("OnLeave", function(self)
-                        S.HideTextTooltip()
-                        Tbl.LeaveRow(self:GetParent())
-                    end)
+                    cell:SetScript("OnLeave", CellLeave)
 
                     cell:SetScript("OnMouseUp", CellMouseUp)
                 end
@@ -1092,12 +1099,11 @@ local function BuildColumns(forCompact)
                             lines[#lines + 1] = r and S.Colorize({ r, g, b }, Ambiguate(name, "short"))
                                 or Ambiguate(name, "short")
                         end
-                        S.TextTooltip(self, table.concat(lines, "\n"), self:GetParent(), true)
+                        self.slcTip = true
+
+                        S.TextTooltip(self, table.concat(lines, "\n"), self:GetParent(), true, self.Text, true)
                     end)
-                    cell:SetScript("OnLeave", function(self)
-                        S.HideTextTooltip()
-                        Tbl.LeaveRow(self:GetParent())
-                    end)
+                    cell:SetScript("OnLeave", CellLeave)
 
                     cell:SetScript("OnMouseUp", CellMouseUp)
                 end
@@ -1173,15 +1179,13 @@ local function BuildColumns(forCompact)
                         local text = self.note and addon.Autopass
                             and addon.Autopass.NoteText(self.note) or self.note
                         if not text then return end
+                        self.slcTip = true
                         S.TextTooltip(self, S.Colorize(S.color.accent,
                             addon.Locale.SectionTitle(T["Note"])) .. "\n"
                             .. table.concat(addon.Locale.Wrap(text, NOTE_TOOLTIP_LETTERS), "\n"),
-                            self:GetParent(), true)
+                            self:GetParent(), true, self.Text, true)
                     end)
-                    cell:SetScript("OnLeave", function(self)
-                        S.HideTextTooltip()
-                        Tbl.LeaveRow(self:GetParent())
-                    end)
+                    cell:SetScript("OnLeave", CellLeave)
 
                     cell:SetScript("OnMouseUp", CellMouseUp)
                 end
@@ -2717,7 +2721,7 @@ function CM.Build()
 
     CM.countChip = S.Chip(frame.Tag:GetParent(), "", S.color.accent,
         { height = frame.Tag:GetHeight(), font = S.fontBody,
-            padding = frame.TagPadding or 9, square = true, plain = true })
+            padding = frame.TagPadding or 9, square = true, plain = true, borderless = true })
     CM.countChip:SetPoint("RIGHT", frame.Toggle or frame.Close, "LEFT", -S.size.GAP, 0)
     CM.countChip:Hide()
     CM.countSlot = frame.Badge:GetWidth()
@@ -2731,7 +2735,8 @@ function CM.Build()
         S.size.FOOTER_H + CM.RAIL_GAP_V)
     rail:SetWidth(RAIL_W)
 
-    S.Panel(rail, S.color.rail, nil, S.radius.MD, S.color.rule)
+    local railFill, _, railBorder = S.Panel(rail, S.color.rail, nil, S.radius.MD, S.color.rule)
+    S.SkinSidebar(frame, rail, railFill, railBorder, RAIL_GAP)
 
 
     itemIcon = S.ItemIcon(rail, 44)
@@ -2955,7 +2960,8 @@ function CM.Build()
             }
         end
 
-        S.ContextMenu(self, items)
+
+        S.ContextMenu(self, items, { below = true, toggle = true })
     end)
 
 
@@ -3513,11 +3519,6 @@ function MLFrame:OpenForKill()
     if not CM.ready then CM.killPending = GetTime() return true end
     if not CM.Ensure() then return false end
     if frame:IsShown() then return true end
-    if not CM.killOpened then
-        CM.killOpened = true
-
-        if not CM.ResponseSeat() then MLFrame:SetCompact(true) end
-    end
     if addon.Session:IsRunning() and not addon.Session:HasEnded() and CM.HasWork() then
         CM.dismissedRun = nil
         CM.killQueue = nil

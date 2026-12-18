@@ -836,6 +836,22 @@ function EABR.FvClassBuffTreeOk(buff, fo)
     return not lead or skip[lead] ~= false
 end
 
+-- Whether a ticked class buff of this class has a tree unticked: only then is the
+-- leading tree read, so only then are the talent events worth hearing (a shared
+-- profile can hold other classes' entries, or an entry for an unticked buff).
+function EABR.FvTreeWatchWanted(fo, class)
+    local trees = fo.classBuffTrees
+    if not trees or next(trees) == nil then return false end
+    local list = EABR.FvClassBuffs()[class]
+    if not list then return false end
+    local picks = fo.classBuffPicks
+    for i = 1, #list do
+        local buff = list[i]
+        if trees[buff.key] and ClassBuffOn(buff, picks) then return true end
+    end
+    return false
+end
+
 -- The spells the ticked class buffs track, by ID and by name (every rank, the
 -- Greater Blessings and the up-only extras included). A custom spell, or a
 -- spell group made only of them, stands down while Class Buffs covers it and
@@ -2009,7 +2025,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
         wantCustomRoster = true
     end
     local flaskShow, flaskExpireAt, flaskRemaining = false, nil, nil
-    if itemShows and not inPvP and fo.flask == true and EABR.FvFlaskState
+    if itemShows and not inPvP and fo.flask == true
         and EABR.FvFlaskChoice(fo, cls) ~= "off"
         and EABR.FvCustomConditionMet(flaskCond, inInstance) then
         flaskShow, flaskExpireAt, flaskRemaining = EABR.FvFlaskState(fo)
@@ -2029,7 +2045,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     if watchSpellbook ~= (EABR._fvSpellbookEvents or false) then
         EABR.FvSyncSpellbookEvents(watchSpellbook)
     end
-    EABR.FvSyncTalentEvents(selfShows and fo.classBuffTrees ~= nil and next(fo.classBuffTrees) ~= nil or false)
+    EABR.FvSyncTalentEvents(selfShows and EABR.FvTreeWatchWanted(fo, GetPlayerClass()) or false)
     local wellFedAllowed = itemShows and not inPvP and fo.wellFed
         and EABR.FvCustomConditionMet(wellFedCond, inInstance) or false
     local watchFood = wellFedAllowed
@@ -2496,11 +2512,19 @@ function EABR.FvStandDown(keepSleepProgress)
     end
 end
 
+-- On a taxi: takeoff's mark (Lifecycle), or UnitOnTaxi after a login mid-flight;
+-- marking it here lets landing's PLAYER_CONTROL_GAINED refresh either way.
+local function OnTaxi()
+    if UnitOnTaxi("player") then EABR._onTaxi = true end
+    return EABR._onTaxi
+end
+
 local function SyncSleepProgress()
     local fo = db.profile.forever
     local want = fo and fo.sleepingBag == true and fo.sleepingBagShowProgress ~= false
         and db.profile.display.remindersEnabled ~= false and not InCombat() and not UnitIsDeadOrGhost("player")
         and not UnitInVehicle("player") and not (IsMounted() and IsFlying())
+        and not OnTaxi()
     if want then
         CacheInstanceInfo()
         want = not InPvPInstance() and EABR.SectionShows(fo.whereToShow, InRealInstancedContent())
@@ -2570,8 +2594,8 @@ local function Refresh()
         return
     end
 
-    -- Hides all reminders while skyriding (mounted+flying) or in a vehicle; IsMounted/IsFlying/UnitInVehicle are combat-safe (no taint).
-    if UnitInVehicle("player") or (IsMounted() and IsFlying()) then
+    -- Hides all reminders while skyriding (mounted+flying), on a taxi or in a vehicle; all combat-safe reads (no taint).
+    if UnitInVehicle("player") or (IsMounted() and IsFlying()) or OnTaxi() then
         HideCombatIcons(); HideCursorIcons()
         if InCombat() then
             FadeOutSecureIcons()
@@ -3105,4 +3129,5 @@ function EABR.ArmSoulstoneCooldownRefresh(remaining)
 end
 
 I.RequestRefresh = RequestRefresh
+I.OnTaxi = OnTaxi
 I.broken = false

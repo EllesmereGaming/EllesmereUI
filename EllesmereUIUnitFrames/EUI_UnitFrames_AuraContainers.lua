@@ -250,6 +250,51 @@ for i = 1, #CANDIDATE_CLASSES do
     end
 end
 
+-- Larger Own Debuffs (target/focus): the caster is secret in combat, so each
+-- content link splits on the PLAYER token into a large mine group, laid out
+-- first, and a !PLAYER group. Include links keep the regular size.
+local OwnBig = { SUFFIX = ":own", OTHER = ":oth" }
+
+function OwnBig.On(unit, s)
+    return (unit == "target" or unit == "focus") and s ~= nil and s.debuffOwnLarger == true
+end
+
+-- Unset: Debuff Size + 8, held to the Own Debuff Size slider's top (70).
+function OwnBig.Size(s)
+    return s.debuffOwnSize or math.min(70, (s.debuffSize or 22) + 8)
+end
+
+function OwnBig.Split(chain, s, unit)
+    if not OwnBig.On(unit, s) then return chain end
+    local out = {}
+    for i = 1, #chain do
+        local c = chain[i]
+        local mine, other = false, false
+        if not (c.inc or c.hidden) then
+            for t = 1, #c.tokens do
+                if c.tokens[t] == "PLAYER" then mine = true end
+                if c.tokens[t] == "!PLAYER" then other = true end
+            end
+        end
+        if c.inc or c.hidden or other then
+            out[#out + 1] = c
+        elseif mine then
+            out[#out + 1] = { key = c.key .. OwnBig.SUFFIX, tokens = c.tokens, cand = c.cand,
+                important = c.important, own = true }
+        else
+            local mT, oT = {}, {}
+            for t = 1, #c.tokens do mT[t] = c.tokens[t]; oT[t] = c.tokens[t] end
+            mT[#mT + 1] = "PLAYER"
+            oT[#oT + 1] = "!PLAYER"
+            out[#out + 1] = { key = c.key .. OwnBig.SUFFIX, tokens = mT, cand = c.cand,
+                important = c.important, own = true }
+            out[#out + 1] = { key = c.key .. OwnBig.OTHER, tokens = oT, cand = c.cand,
+                important = c.important }
+        end
+    end
+    return out
+end
+
 -- Non-player DEBUFF filter (target/focus/boss): ONE single-select mode,
 -- a pure VIEW over the legacy keys -- nothing is rewritten on update.
 --   s.debuffFilterMode      explicit pick from the Debuff Filter dropdown
@@ -296,11 +341,20 @@ ns.UF_DebuffHasIncludes = HasActiveIncludes
 -- (target/focus/boss, the boss any-caster opt-out) and the Buff Tracked Auras
 -- lists (target/focus only: MINE opt-in, no boss map). The group keys are
 -- "<prefix>|" and "<prefix>mine|" ("inc" / "binc").
+-- One Icon per Spell (the popup's switch, s[spec.one], unset = on): every
+-- spell shown from any caster gets a link of its own, "<prefix>1|<id>", flagged
+-- `one` and capped at one icon (the engine keeps its top sorted candidate), so
+-- several casters' copies show once. allAny: the caller's catch-all shows the
+-- tracked spells from any caster (Show All, a show-all buff row), so every
+-- entry counts as any caster whatever its MINE tag.
 local INC_DEBUFF = { list = "debuffInclude", mine = "debuffIncludeMine",
-    anyCaster = "debuffIncludeAnyCaster", token = "HARMFUL", prefix = "inc" }
+    anyCaster = "debuffIncludeAnyCaster", one = "debuffIncludeOneIcon", token = "HARMFUL", prefix = "inc" }
 local INC_BUFF = { list = "buffInclude", mine = "buffIncludeMine",
-    token = "HELPFUL", prefix = "binc" }
-local function AppendIncludeLinks(chain, s, unit, spec)
+    one = "buffIncludeOneIcon", token = "HELPFUL", prefix = "binc" }
+local function OneIconOn(s, spec)
+    return s[spec.one] ~= false
+end
+local function AppendIncludeLinks(chain, s, unit, spec, allAny)
     local inc = s[spec.list]
     if not inc then return end
     local isBoss = spec.anyCaster ~= nil and unit:match("^boss") ~= nil
@@ -310,7 +364,9 @@ local function AppendIncludeLinks(chain, s, unit, spec)
     for id, v in pairs(inc) do
         if v then
             local mine
-            if isBoss then
+            if allAny then
+                mine = false
+            elseif isBoss then
                 mine = not (anym and anym[id])
             else
                 mine = minem ~= nil and minem[id] == true
@@ -322,7 +378,16 @@ local function AppendIncludeLinks(chain, s, unit, spec)
             end
         end
     end
-    if m then
+    if m and OneIconOn(s, spec) then
+        local ids = {}
+        for id in pairs(m) do ids[#ids + 1] = id end
+        table.sort(ids)
+        for i = 1, #ids do
+            local id = ids[i]
+            chain[#chain + 1] = { key = spec.prefix .. "1|" .. id, tokens = { spec.token },
+                cand = { includeSpellIDs = { [id] = true }, excludeSpellIDs = {} }, inc = true, one = true }
+        end
+    elseif m then
         chain[#chain + 1] = { key = spec.prefix .. "|" .. CandFP({ includeSpellIDs = m }),
             tokens = { spec.token },
             cand = { includeSpellIDs = m, excludeSpellIDs = {} }, inc = true }
@@ -346,13 +411,16 @@ end
 -- that) and your own with Max Count.
 -- Show All emits no include links: the catch-all already shows the tracked
 -- spells, and ApplyGroupConfig leaves them un-excluded when no link renders
--- them. Only Tracked Auras with an empty list = an empty chain = nothing.
+-- them. With One Icon per Spell on, the tracked spells leave the catch-all for
+-- their own one-icon links (from any caster, as the catch-all showed them).
+-- Only Tracked Auras with an empty list = an empty chain = nothing.
 local function NonPlayerDebuffChain(s, unit)
     local mode = DebuffFilterMode(s)
     local chain = {}
     if mode == "all" then
         chain[1] = { key = "all", tokens = { "HARMFUL" } }
-        return chain
+        if OneIconOn(s, INC_DEBUFF) then AppendIncludeLinks(chain, s, unit, INC_DEBUFF, true) end
+        return OwnBig.Split(chain, s, unit)
     end
     if mode == "own" then
         chain[1] = { key = "own", tokens = { "HARMFUL", "PLAYER" } }
@@ -368,7 +436,7 @@ local function NonPlayerDebuffChain(s, unit)
         chain[3] = { key = "prioritynpoth", tokens = { "HARMFUL", "!PLAYER" }, cand = PRIORITY_NONPLAYER_CAND, important = true }
     end
     AppendIncludeLinks(chain, s, unit, INC_DEBUFF)
-    return chain
+    return OwnBig.Split(chain, s, unit)
 end
 
 local function ClassEnabled(class, isBuff, s, unit)
@@ -1194,10 +1262,17 @@ end
 
 -- Buff Tracked Auras on a friendly unit: the tracked buffs show on top of the
 -- Buff Filter. An empty (show-all) chain already shows them; a narrowed one
--- gets the include links, at any duration.
+-- gets the include links, at any duration. With One Icon per Spell on, a
+-- show-all row becomes its explicit catch-all plus one-icon links (from any
+-- caster, as the catch-all showed them).
 local function BuffTrackAdd(chain, isBuff, unit, s)
-    if isBuff and #chain > 0 and BuffTrack.Active(unit, s) then
-        AppendIncludeLinks(chain, s, unit, INC_BUFF)
+    if isBuff and BuffTrack.Active(unit, s) then
+        if #chain > 0 then
+            AppendIncludeLinks(chain, s, unit, INC_BUFF)
+        elseif OneIconOn(s, INC_BUFF) and AnyActive(s.buffInclude) then
+            chain[1] = { key = "all", tokens = { "HELPFUL" } }
+            AppendIncludeLinks(chain, s, unit, INC_BUFF, true)
+        end
     end
     return chain
 end
@@ -1242,8 +1317,10 @@ local function ChainFor(unit, base, s)
     end
     -- Show All's catch-all is what shows the Tracked Auras there (no include
     -- links); narrowed, they get one include link of their own, from any
-    -- caster as the catch-all showed them, at any duration.
-    if not isBuff and unit ~= "player" and DebuffFilterMode(s) == "all" and HasActiveIncludes(s) then
+    -- caster as the catch-all showed them, at any duration. One Icon per Spell
+    -- already gave them their own links (NonPlayerDebuffChain).
+    if not isBuff and unit ~= "player" and DebuffFilterMode(s) == "all" and HasActiveIncludes(s)
+        and not OneIconOn(s, INC_DEBUFF) then
         local m = {}
         for id, v in pairs(s.debuffInclude) do
             if v then m[id] = true end
@@ -1260,7 +1337,7 @@ local function ChainFor(unit, base, s)
                 if cand.maxDuration == nil then cand.maxDuration = math.huge end
             end
             chain[i] = { key = c.key .. "|dur", tokens = c.tokens, cand = cand, glow = c.glow, mine = c.mine,
-                important = c.important }
+                important = c.important, own = c.own }
         end
     end
     return BuffTrackAdd(chain, isBuff, unit, s)
@@ -1396,6 +1473,18 @@ local function ResolveLayout(anchor, growth)
     if growth and growth ~= "auto" then g = EXPLICIT_GROWTH[growth] end
     g = g or AUTO_GROWTH[anchor] or AUTO_GROWTH.topleft
     return ia, fp[1], fp[2], fp[3], g[1], g[2]
+end
+
+-- Anchor Buffs with Debuffs, rows growing away from the frame: buff cells carry
+-- the debuff gap + the engine's 1-unit empty floor, so no buffs = no gap. 0 = off.
+local function MergeSlack(unit, s)
+    if s.debuffAnchorBuffs ~= true or unit:match("^boss") then return 0 end
+    local a = s.debuffAnchor or "none"
+    local gY = select(6, ResolveLayout(a, s.debuffGrowth))
+    local top = (a == "topleft" or a == "topright")
+    local bottom = (a == "bottomleft" or a == "bottomright")
+    if not ((top and gY == "UP") or (bottom and gY == "DOWN")) then return 0 end
+    return EllesmereUI.PP.FromPixels(s.debuffSpacingY or 1) + 1
 end
 
 -- Column cap from the growth SETTING string: a per-row cap below maxCount
@@ -1712,9 +1801,11 @@ function WeaponCells.Sync(want, n)
 end
 
 -- Element pixel size; boss simple mode matches the frame's bar-stack height.
-local function ElementSize(unit, base, s)
+-- own: the Larger Own Debuffs size (OwnBig) instead of Debuff Size.
+local function ElementSize(unit, base, s, own)
     local isBuff = (base == "HELPFUL")
     local size = Pick(isBuff, s.buffSize, s.debuffSize) or 22
+    if own then size = OwnBig.Size(s) end
     local simpleOn = BossSimple(unit, base, s)
     local PP = EllesmereUI.PP
     local m = PP.mult or 1
@@ -1732,7 +1823,7 @@ local function ElementSize(unit, base, s)
     end
     -- Cropped Icons: (1 - 2 x Adjust Crop) of the width tall, in whole
     -- physical pixels (unset = 10%, the 80% tall icon).
-    local cropped = Pick(isBuff, s.buffCropIcons, s.debuffCropIcons)
+    local cropped = (not simpleOn) and Pick(isBuff, s.buffCropIcons, s.debuffCropIcons)
     local h = size
     if cropped then
         h = math.floor(size / m * EllesmereUI.CropFactor(Pick(isBuff, s.buffCropPercent, s.debuffCropPercent)) + 0.5) * m
@@ -1745,9 +1836,9 @@ end
 -- it reads.
 local PlayerDispelPalette
 
-local function BuildStyle(unit, base, s, unitFrame)
+local function BuildStyle(unit, base, s, unitFrame, own)
     local isBuff = (base == "HELPFUL")
-    local size, h, cropped = ElementSize(unit, base, s)
+    local size, h, cropped = ElementSize(unit, base, s, own)
     local p = Pick(isBuff, "buff", "debuff")
 
     -- Boss simple side displays read their own cooldown-text keys; the duration
@@ -1936,6 +2027,25 @@ function PurgeGlow.Register(unit, s, frame, font)
     style.applyExtra = PurgeGlow.Extra
     local v = StyleTableFP(style, font) .. "|" .. FP(sp.style, sp.r, sp.g, sp.b, sp.lines,
         sp.thickness, sp.speed, sp.bg, sp.bgR, sp.bgG, sp.bgB)
+    local st = ufFP[key]
+    if not st then st = {}; ufFP[key] = st end
+    if st.style ~= v then
+        st.style = v
+        AK.styles[key] = style
+        AK.RestyleSoon(key)
+    end
+end
+
+-- Larger Own Debuffs style; registered before any own group is declared.
+function OwnBig.StyleKey(unit)
+    return StyleKey(unit, "HARMFUL") .. OwnBig.SUFFIX
+end
+
+function OwnBig.Register(unit, s, frame, font)
+    if not OwnBig.On(unit, s) then return end
+    local key = OwnBig.StyleKey(unit)
+    local style = BuildStyle(unit, "HARMFUL", s, frame, true)
+    local v = StyleTableFP(style, font)
     local st = ufFP[key]
     if not st then st = {}; ufFP[key] = st end
     if st.style ~= v then
@@ -2247,6 +2357,8 @@ local function AnchorContainer(container, frame, unit, base, s, buffContainer, r
             vert, relVert, gapSign = "TOP", "BOTTOM", -1
         end
         local gap = PP.FromPixels(s.debuffSpacingY or 1)
+        -- MergeSlack: the buff rows already carry the gap; cancel the empty floor.
+        if MergeSlack(unit, s) > 0 then gap = -1 end
         container:SetPoint(vert .. horiz, buffContainer, relVert .. horiz, 0, gap * gapSign)
         AK.SetContainerAnchor(container, vert .. horiz)
         PointBlizzAuraBlock(frame, unit, s, isBuff, container, ia, ox + offX, merged, gY)
@@ -2304,6 +2416,7 @@ local function AnchorContainer(container, frame, unit, base, s, buffContainer, r
             local w, h = ElementSize(unit, base, s)
             local gap = PP.FromPixels(s.buffSpacingX or 1)
             local lineGap = PP.FromPixels(s.buffSpacingY or 1)
+            local slack = MergeSlack(unit, s)
             local placement = CustomAuraContainerItemEnchantmentPlacement
             local sortMethods = AuraContainerItemEnchantmentSortMethod
             local sortDirs = AuraContainerSortDirection
@@ -2320,11 +2433,11 @@ local function AnchorContainer(container, frame, unit, base, s, buffContainer, r
                 sortDirection = sortDirs and sortDirs.Reverse,
                 layout = {
                     elementWidth = w,
-                    elementHeight = h,
+                    elementHeight = h + slack,
                     elementSpacing = gap,
-                    lineSpacing = lineGap,
+                    lineSpacing = lineGap - slack,
                     -- No groupSpacing, see the aura groups' layout below.
-                    groupLineSpacing = lineGap,
+                    groupLineSpacing = lineGap - slack,
                     placement = placement and placement.BeforeAuraGroups,
                 },
             })
@@ -2411,6 +2524,46 @@ function IncGate.Sync()
     else
         f:RegisterUnitEvent("UNIT_FACTION", "focus")
     end
+end
+
+-- Only Tracked Auras on an assistable unit (the chain is nothing but include
+-- links): the links narrow instead of parking, through per-pass overrides of
+-- their tokens and candidates in ApplyGroupConfig's active / tokensOf, which
+-- the next pass after the unit turns hostile restores from the chain. Returns
+-- false when the chain holds any other link (the include links park), else
+-- true, the any-caster link that stands for every any-caster spell, and the
+-- set of One Icon per Spell links that park: the spell check does not run on
+-- this unit, so one link per spell would show the same debuffs once per spell.
+-- The standing link keeps Max Count.
+function IncGate.Narrow(chain, active, tokensOf)
+    local anyC, mineC, anyIds, spare
+    for i = 1, #chain do
+        local c = chain[i]
+        if not c.inc then return false end
+        if c.mine then
+            mineC = c
+        else
+            if anyC then
+                spare = spare or {}
+                spare[c.key] = true
+            else
+                anyC = c
+            end
+            anyIds = anyIds or {}
+            for id in pairs(c.cand.includeSpellIDs) do anyIds[id] = true end
+        end
+    end
+    if anyC then
+        active[anyC.key] = { isFromPlayerOrPlayerPet = true, includeSpellIDs = anyIds, excludeSpellIDs = {} }
+        if mineC then tokensOf[anyC.key] = { "HARMFUL", "!PLAYER" } end
+    end
+    if anyC and mineC then
+        local ids = {}
+        for id in pairs(anyIds) do ids[id] = true end
+        for id in pairs(mineC.cand.includeSpellIDs) do ids[id] = true end
+        active[mineC.key] = { includeSpellIDs = ids, excludeSpellIDs = {} }
+    end
+    return true, anyC and anyC.key, spare
 end
 
 -- ApplyGroupConfig (debuff element): record the unit's active include keys and
@@ -2620,7 +2773,15 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
         end
         if groups <= 1 then cols = cols + cellN end
     end
-    AK.SetContainerRowWidth(container, cols * size + (cols - 1) * spX + 0.4)
+    local rowW = cols * size + (cols - 1) * spX + 0.4
+    -- Larger Own Debuffs: the row always fits one own icon.
+    local ownOn = (not isBuff) and OwnBig.On(unit, s)
+    local ownSize, ownH
+    if ownOn then
+        ownSize, ownH = ElementSize(unit, base, s, true)
+        if ownSize + 0.4 > rowW then rowW = ownSize + 0.4 end
+    end
+    AK.SetContainerRowWidth(container, rowW)
 
     -- Candidate filters: (debuffs) the always-hide and Hide Exhaustion
     -- excludes. Caster scope rides the chain links' own PLAYER tokens, never
@@ -2692,15 +2853,22 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
     -- between the weapon-enchant cells and the first aura -- already sits one
     -- spX away, and groupSpacing would double it.
     local layout = { elementWidth = size, elementHeight = h, elementSpacing = spX, lineSpacing = spY }
+    -- Merged buffs: each row carries the debuff gap (see MergeSlack).
+    if isBuff then
+        local slack = MergeSlack(unit, s)
+        layout.elementHeight, layout.lineSpacing = h + slack, spY - slack
+    end
 
     -- Active set = "all" (a non-player BUFF element with no classes enabled)
     -- or each chain link. Every other declared group -- disabled classes and
     -- retired variants -- parks at count 0 (declared sets only ever grow;
     -- setters run per declared key only).
-    local active, hiddenKeys, tokensOf, incKeys, impKeys = {}, nil, {}, nil, nil
+    local active, hiddenKeys, tokensOf, incKeys, impKeys, oneKeys = {}, nil, {}, nil, nil, nil
     -- Purgeable Buff Glow groups lay out FIRST whatever their declaration
     -- order (layoutIndex beats every other group's registration index).
     local glowKeys, glowLayout
+    -- Larger Own Debuffs groups: their own element size, laid out first.
+    local ownKeys, ownLayout
     if num > 0 then
         if anyClass then
             for i = 1, #chain do
@@ -2710,6 +2878,10 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
                 if c.glow then
                     glowKeys = glowKeys or {}
                     glowKeys[c.key] = true
+                end
+                if c.own and ownOn then
+                    ownKeys = ownKeys or {}
+                    ownKeys[c.key] = true
                 end
                 -- Subtracted classes (the player PAB model) stay declared
                 -- so their negations keep them out of the catch-all, but
@@ -2725,6 +2897,10 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
                 if c.important then
                     impKeys = impKeys or {}
                     impKeys[c.key] = true
+                end
+                if c.one then
+                    oneKeys = oneKeys or {}
+                    oneKeys[c.key] = true
                 end
             end
         elseif isBuff and unit ~= "player" and not chain.none then
@@ -2742,37 +2918,21 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
     local incPark = false
     if not isBuff then incPark = IncGate.Store(unit, incKeys, num) end
     -- Only Tracked Auras (the chain is nothing but include links) narrows
-    -- instead of parking, see IncGate above: per-pass overrides of the links'
-    -- own tokens and candidates, which the next pass after the unit turns
-    -- hostile restores from the chain.
+    -- instead of parking (IncGate.Narrow). One Icon per Spell links cap at one
+    -- icon, except the link that stands for them all while narrowed.
+    local narrowKey, narrowSpare
     if incPark then
-        local anyC, mineC, onlyInc = nil, nil, true
-        for i = 1, #chain do
-            local c = chain[i]
-            if not c.inc then onlyInc = false break end
-            if c.mine then mineC = c else anyC = c end
-        end
-        if onlyInc then
-            incPark = false
-            if anyC then
-                local cd = { isFromPlayerOrPlayerPet = true }
-                for k, v in pairs(anyC.cand) do cd[k] = v end
-                active[anyC.key] = cd
-                if mineC then tokensOf[anyC.key] = { "HARMFUL", "!PLAYER" } end
-            end
-            if anyC and mineC then
-                local ids = {}
-                for id in pairs(anyC.cand.includeSpellIDs) do ids[id] = true end
-                for id in pairs(mineC.cand.includeSpellIDs) do ids[id] = true end
-                active[mineC.key] = { includeSpellIDs = ids, excludeSpellIDs = {} }
-            end
-        end
+        local onlyInc
+        onlyInc, narrowKey, narrowSpare = IncGate.Narrow(chain, active, tokensOf)
+        if onlyInc then incPark = false end
     end
     for eff, info in pairs(declared) do
         if active[eff] ~= nil then
             local n = num
             if impKeys and impKeys[eff] then n = s.maxImportantDebuffs or num end
-            if (hiddenKeys and hiddenKeys[eff]) or (incPark and incKeys[eff]) then n = 0 end
+            if oneKeys and oneKeys[eff] and eff ~= narrowKey then n = 1 end
+            if (hiddenKeys and hiddenKeys[eff]) or (incPark and incKeys[eff])
+                or (narrowSpare and narrowSpare[eff]) then n = 0 end
             EllesmereUI.AuraKit.SetGroupCap(container, eff, n)
             -- Filter strings follow the CURRENT chain too: a plain key's tokens
             -- depend on which earlier token classes are enabled, so a group first
@@ -2804,6 +2964,13 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
                     for k, v in pairs(layout) do glowLayout[k] = v end
                 end
                 container:SetAuraGroupLayout(eff, glowLayout)
+            elseif ownKeys and ownKeys[eff] then
+                if not ownLayout then
+                    ownLayout = { layoutIndex = 0 }
+                    for k, v in pairs(layout) do ownLayout[k] = v end
+                    ownLayout.elementWidth, ownLayout.elementHeight = ownSize, ownH
+                end
+                container:SetAuraGroupLayout(eff, ownLayout)
             else
                 container:SetAuraGroupLayout(eff, layout)
             end
@@ -2890,6 +3057,14 @@ local function CfgFP(unit, base, s, frame)
     -- Max Important (Important or Own) caps the important-from-others links in
     -- ApplyGroupConfig. Marked only while set, so a default fingerprint stays.
     if not isBuff and s.maxImportantDebuffs then fp = fp .. "|mi" .. s.maxImportantDebuffs end
+    -- One Icon per Spell (Tracked Auras; unset = on) splits the any-caster
+    -- include link. Marked only while off, so a default fingerprint stays.
+    if not isBuff and s.debuffIncludeOneIcon == false then fp = fp .. "|o1" end
+    -- Larger Own Debuffs size, marked only while on.
+    if not isBuff and OwnBig.On(unit, s) then
+        local oS, oH = ElementSize(unit, base, s, true)
+        fp = fp .. "|ob" .. FP(oS, oH)
+    end
     -- Buff Tracked Auras: ApplyGroupConfig reads the lists, the mode and the
     -- friendly answer, and toggling an entry moves no chain key. Marked only
     -- while the unit has lists, so a default fingerprint stays.
@@ -2898,6 +3073,7 @@ local function CfgFP(unit, base, s, frame)
             .. (s.buffTrackedOnly == true and "o" or "")
             .. TriListFP(s.buffExclude) .. "/" .. TriListFP(s.buffInclude)
             .. "/" .. TriListFP(s.buffIncludeMine)
+            .. (s.buffIncludeOneIcon == false and "/o1" or "")
     end
     -- Weapon enchant cells widen the player buff row (ApplyGroupConfig).
     -- Marked only while some show, so a default fingerprint stays.
@@ -3627,6 +3803,7 @@ function ns.UF_ReloadAuraContainers(frame, unit)
             AK.styles[key] = style
             AK.RestyleSoon(key)
         end
+        if base == "HARMFUL" then OwnBig.Register(unit, s, entry.frame, font) end
         if base == "HELPFUL" and unit ~= "player" then
             PurgeGlow.Register(unit, s, entry.frame, font)
             PurgeGlow.SetWatch(unit, PurgeGlow.On(unit, s))
@@ -3674,6 +3851,7 @@ function ns.UF_ReloadAuraContainers(frame, unit)
                 if not declared[c.key] then
                     local sk = key
                     if c.glow then sk = PurgeGlow.StyleKey(unit) end
+                    if c.own then sk = OwnBig.StyleKey(unit) end
                     DeclareElementGroup(container, declared, sk, c.key, c.tokens, c.cand)
                 end
             end
@@ -3979,6 +4157,8 @@ local function BuildUnitContainers(frame, unit)
             ufFP[key] = { style = StyleTableFP(style, font) }
             if base == "HELPFUL" and unit ~= "player" then
                 PurgeGlow.Register(unit, s, frame, font)
+            else
+                OwnBig.Register(unit, s, frame, font)
             end
         end
 
@@ -4023,6 +4203,13 @@ local function BuildUnitContainers(frame, unit)
                         -- ready after stage 1): never declare against a missing style.
                         if not AK.styles[sk] then
                             PurgeGlow.Register(unit, s, frame,
+                                (EllesmereUI.GetFontPath and EllesmereUI.GetFontPath("unitFrames")) or "")
+                        end
+                    end
+                    if c.own then
+                        sk = OwnBig.StyleKey(unit)
+                        if not AK.styles[sk] then
+                            OwnBig.Register(unit, s, frame,
                                 (EllesmereUI.GetFontPath and EllesmereUI.GetFontPath("unitFrames")) or "")
                         end
                     end

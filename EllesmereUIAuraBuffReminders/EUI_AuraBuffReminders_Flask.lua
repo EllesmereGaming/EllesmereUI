@@ -5,6 +5,8 @@ if not I or I.broken then return end
 I.broken = true
 
 local EABR = I.EABR
+-- WoW Forever only: nothing here is read on retail.
+if not EABR.FOREVER then I.broken = false; return end
 local AcquireEntry, CachedGetItemCount = I.AcquireEntry, I.CachedGetItemCount
 local _dismissedUntilLoad = I._dismissedUntilLoad
 

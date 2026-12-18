@@ -2,12 +2,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EllesmereUIBags_Offline.lua
 --  syndicator compatibility: other characters' bags and banks, the warband
---  bank and their gold, read from the Syndicator addon through its
+--  bank and their gold and currencies, read from the Syndicator addon through its
 --  public api (Syndicator.API). nothing is saved here: without Syndicator
 --  installed the option does nothing.
 --
 --  the viewer reads Syndicator's data in this shape:
---    char      = { key, name, realm, class, money,
+--    char      = { key, name, realm, class, money, currency = { [id] = qty },
 --                  bags = { container... }, bank = { container... } }
 --    warband   = { tabs = { container... } }
 --    container = { size, name?, icon?, bag?, items = { [slot] = item string },
@@ -209,6 +209,7 @@ function Offline.Char(key)
     c.realm = d.realm or d.realmNormalized or ""
     c.class = d.className
     c.money = src.money
+    c.currency = type(src.currencies) == "table" and src.currencies or _emptyP
     if not s or s.bags then BuildBags(src, c.bags) end
     if not s or s.bank then BuildBank(src, c.bank) end
     stale[key] = nil

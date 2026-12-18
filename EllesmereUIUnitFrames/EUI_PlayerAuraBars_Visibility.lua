@@ -27,6 +27,7 @@ I.broken = true
 
 local PAB, DefaultBuffsCfg, DefaultDebuffsCfg = I.PAB, I.DefaultBuffsCfg, I.DefaultDebuffsCfg
 local SetParentDim, SetParentGate, SetParentShownSafe = I.SetParentDim, I.SetParentGate, I.SetParentShownSafe
+local IsSecret = EllesmereUI.IsSecret
 
 local buffsParent, debuffsParent
 I.buffsParentSetters[#I.buffsParentSetters + 1] = function(v) buffsParent = v end
@@ -73,7 +74,7 @@ local function CfgOf(bar)
     if not s or s.enabled ~= true then return nil end
     if bar.barId then
         local b = bar.cfg
-        if b and Configured(b) and (not ns.PAB_BarActive or ns.PAB_BarActive(b, bar.bucketKey)) then
+        if b and Configured(b) and ns.PAB_BarActive(b, bar.bucketKey) then
             return b
         end
         return nil
@@ -87,7 +88,7 @@ end
 
 local function ApplyBarShown(bar, parent)
     if bar.barId then
-        local active = not ns.PAB_BarActive or ns.PAB_BarActive(bar.cfg, bar.bucketKey)
+        local active = ns.PAB_BarActive(bar.cfg, bar.bucketKey)
         local safeKey = (bar.isBuff and "custom-buff-" or "custom-debuff-") .. bar.barId
         SetParentShownSafe(safeKey, parent, active, SyncVisibility)
         return
@@ -224,7 +225,7 @@ local function ApplyBar(bar)
     -- (That pass ends in SyncVisibility, which finds the parent hidden.)
     if gate and not InCombatLockdown() then
         local up = parent:IsShown()
-        if not issecretvalue(up) and up then ApplyBarShown(bar, parent) end
+        if not IsSecret(up) and up then ApplyBarShown(bar, parent) end
     end
     return true
 end

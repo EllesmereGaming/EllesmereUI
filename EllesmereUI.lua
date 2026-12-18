@@ -865,7 +865,6 @@ EllesmereUI.FOREVER_ONLY_ADDONS = {
 -- Reminders); it stays listed so a copy of its old folder left in an AddOns
 -- folder by a tester build stays inert (its runtime returns on this list).
 EllesmereUI.HELD_BACK_ADDONS = {
-    EllesmereUISimpleLootCouncil = true,
     EllesmereUILoadoutManager = true, -- NOT a module (an AuraBuff Reminders tab): keeps an old tester folder inert
 }
 -- Added only where held, never as false: the list's readers count its keys.
@@ -3631,7 +3630,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "10.1.3"
+EllesmereUI.VERSION = "10.2"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end
@@ -3942,10 +3941,11 @@ end
 C_Timer.After(2, function()
     if EllesmereUIDB and EllesmereUIDB.firstInstallPopupShown then
         -- Defer while any intro popup is still pending/open; each runs the conflict check itself
-        -- when dismissed (the 10.0, Kick Tracker and style choice popup files, plus the 12.1
-        -- launch video announcement in EllesmereUI_VideoGuides.lua).
+        -- when dismissed (the Simple Loot Council, 10.0, Kick Tracker and style choice popup
+        -- files, plus the 12.1 launch video announcement in EllesmereUI_VideoGuides.lua).
         if EllesmereUI._launchVideoIntroPending or EllesmereUI._kickTrackerIntroPending
-           or EllesmereUI._release10IntroPending or EllesmereUI._styleChoicePending then return end
+           or EllesmereUI._release10IntroPending or EllesmereUI._slcIntroPending
+           or EllesmereUI._styleChoicePending then return end
         EllesmereUI._RunConflictCheck()
     end
 end)
@@ -4036,6 +4036,7 @@ SlashCmdList.EUIRESETHINT = function()
             EllesmereUIDB.inlineCogTipSeen = nil
             EllesmereUIDB.cogSeen = nil
             EllesmereUIDB.appearanceNewSeen = nil
+            EllesmereUIDB.npElementEditorTipSeen = nil
         end
         EllesmereUI.Print(EllesmereUI.L("|cff00ff00[EllesmereUI]|r All hints reset. /reload to see them again."))
     end)
@@ -5175,6 +5176,11 @@ initFrame:SetScript("OnEvent", function(self, event)
                         local short = string.format("%s %d", ITEM_LEVEL_ABBR or "iLvl", ilvl) .. suffix
                         local cur = right:IsShown() and right:GetText() or nil
                         if cur and _isSecret and _isSecret(cur) then cur = "?" end
+                        -- Chat link tooltips: blank spacer keeps the text left of the close button.
+                        local close = tooltip.CloseButton
+                        if close and close.IsShown and close:IsShown() then
+                            short = short .. "|TInterface\\Common\\spacer:1:16|t"
+                        end
                         if not cur or cur == "" or cur == short then
                             right:SetText(short)
                             right:SetTextColor(r, g, b)

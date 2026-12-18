@@ -54,6 +54,7 @@ end
 
 E.Value = Value
 E.IsClassic = IsClassic
+E.PlacePoint = PlacePoint
 
 local function IsForeverBoxOn(db)
     if not (ns.NP_Forever and ns.NP_Forever() == true) then return false end
@@ -71,7 +72,7 @@ function E.Offset(db, kind)
 end
 
 -- Unified offset reader across elementPositionOffsets (14 kinds) and
--- auraPositionOffsets (5 kinds), shared by runtime and future positioning tools.
+-- auraPositionOffsets (5 kinds), shared by the runtime and the options.
 function E.ElementOffset(db, kind)
     if kinds[kind] then return E.Offset(db, kind) end
     if ns.NP_AuraPosition then return ns.NP_AuraPosition(db, kind) end
@@ -179,12 +180,18 @@ local function CastIconDelta(db)
     return x - bx, y - by
 end
 
+-- Asked per arrow pass, cast glow placement and separator: the live profile reads the
+-- anchors E.Configure compiled instead of validating its entries again on every call.
 function E.CastIconDetached(db)
     if not (db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return false end
     local bx, by = E.Offset(db, "castBar")
     local ix, iy = CastIconDelta(db)
+    if bx ~= ix or by ~= iy then return true end
     local anchors = E.Anchors
-    return bx ~= ix or by ~= iy or anchors.Get(db, "castIcon") ~= nil or anchors.Get(db, "castBar") ~= nil
+    if db == profile and enabled then
+        return anchors.Compiled("castIcon") ~= nil or anchors.Compiled("castBar") ~= nil
+    end
+    return anchors.Get(db, "castIcon") ~= nil or anchors.Get(db, "castBar") ~= nil
 end
 
 function E.ActiveCoreSlot(db, kind)
@@ -225,7 +232,7 @@ local DEFAULT_CORE_SLOTS = {
     questIndicator = "left", questText = "left", factionIndicator = "left",
 }
 
--- Deterministic logical slot for a core element even when disabled/hidden (RC2-BUG-02):
+-- Deterministic logical slot for a core element even when disabled or hidden:
 -- active slot -> independentLastSlots -> shared native slot -> deterministic default.
 function E.LogicalCoreSlot(db, kind)
     local pos = E.ActiveCoreSlot(db, kind)
@@ -251,8 +258,8 @@ function E.LogicalCoreSlot(db, kind)
     return DEFAULT_CORE_SLOTS[kind] or "left"
 end
 
--- Slot Independence (C2): per-element Raise Strata, Aura Growth, and Size
--- decoupling in Independent mode (additive, zero-cost when Slot Based OFF).
+-- Per-element Raise Strata, Aura Growth and Size in Independent mode (read only
+-- while Independent is on).
 do
     local STRATA_KINDS = {
         debuffs = true, buffs = true, cc = true, raidMarker = true,
@@ -335,7 +342,7 @@ do
     end
 end
 
--- Universal Anchor Engine (C3): safe, deterministic, same-nameplate element-to-element
+-- Anchor engine: safe, deterministic, same-nameplate element-to-element
 -- anchoring with cycle rejection, Midnight 12.1+ DisableUntrustedLayoutScriptsTemplate
 -- compatibility matrix, precompiled topological order (zero per-frame graph rebuilds,
 -- zero OnUpdate/polling, zero global Unlock Mode registration).
@@ -394,9 +401,8 @@ do
     A.SafeNumber = SafeNumber
 
     function A.CanBeChild(kind)
-        if kind == "levelBox" and not (EllesmereUI and EllesmereUI.IS_FOREVER == true) then
-            return ALLOWED_CHILDREN[kind] == true
-        end
+        -- The Level Box is drawn only on WoW Forever's plates.
+        if kind == "levelBox" and EllesmereUI.IS_FOREVER ~= true then return false end
         return ALLOWED_CHILDREN[kind] == true
     end
 
@@ -536,6 +542,11 @@ do
         return compiledCount
     end
 
+    -- The live profile's anchor entry for kind as E.Configure compiled it (nil = not anchored).
+    function A.Compiled(kind)
+        return compiledMap[kind]
+    end
+
     function A.ResolvePlateRegion(plate, kind)
         if not plate then return nil end
         if kind == "healthBar" then return plate.health
@@ -553,25 +564,6 @@ do
         elseif kind == "factionIndicator" then return plate.factionFrame
         elseif kind == "debuffs" or kind == "buffs" or kind == "cc" then
             return ns.NP_GetPlateAuraContainer and ns.NP_GetPlateAuraContainer(plate, kind) or nil
-        end
-        return nil
-    end
-
-    function A.ResolvePreviewRegion(pv, kind)
-        if not pv then return nil end
-        if kind == "healthBar" then return pv._health
-        elseif kind == "nameText" then return pv._nameFS
-        elseif kind == "levelBox" then return pv._fvLevelBox
-        elseif kind == "castBar" then return pv._cast
-        elseif kind == "castIcon" then return pv._castIconFrame
-        elseif kind == "castText" then return pv._castNameFS
-        elseif kind == "castTime" then return pv._castTimerFS
-        elseif kind == "castTarget" then return pv._castTargetFS
-        elseif kind == "raidMarker" then return pv._raidFrame
-        elseif kind == "rareIndicator" then return pv._classIcon
-        elseif kind == "questIndicator" then return pv._questIcon
-        elseif kind == "questText" then return pv._questTextFrame
-        elseif kind == "factionIndicator" then return pv._factionIcon
         end
         return nil
     end
@@ -599,23 +591,8 @@ do
         end
     end
 
-    local function EnsureHiddenRootParents(target, db, rootList, rootCount, isPreview)
-        if rootCount == 0 or not target then return end
-        local resolve = isPreview and A.ResolvePreviewRegion or A.ResolvePlateRegion
-        for i = 1, rootCount do
-            local pKind = rootList[i]
-            local pFrame = resolve(target, pKind)
-            if pFrame and pFrame.IsShown and not pFrame:IsShown() then
-                SyncHiddenParentSize(target, pKind, pFrame, db, isPreview)
-                if A._placeRootParent then
-                    A._placeRootParent(target, pKind, pFrame, db, isPreview)
-                end
-            end
-        end
-    end
-
     -- Exact deterministic virtual geometry when a lazy live parent frame (e.g. plate.questFrame
-    -- or plate.factionFrame) has never been created on this plate (RC2-BUG-02).
+    -- or plate.factionFrame) has never been created on this plate.
     -- Never creates extra frames, never reads secret values, never fabricates dynamic text width.
     local function ResolveVirtualAnchorTarget(target, parentKind, relPoint, db, map, isPreview, depth)
         if depth > 16 or not (target and parentKind) then return nil end
@@ -656,55 +633,6 @@ do
             return parentFrame, relPoint, 0, 0
         end
         return ResolveVirtualAnchorTarget(target, parentKind, relPoint, db, map, isPreview, 0)
-    end
-
-    local function ApplyArrowsToParent(target, leftArrow, rightArrow, entry, db, map, isPreview)
-        if not (leftArrow and rightArrow) then return false end
-        local lFrame, lRel, lx, ly = ResolveAnchorTarget(target, entry.parent, "LEFT", db, map, isPreview)
-        local rFrame, rRel, rx, ry = ResolveAnchorTarget(target, entry.parent, "RIGHT", db, map, isPreview)
-        if not (lFrame and rFrame) then return false end
-        local spacing = E.ArrowSpacing(db)
-        local ax = isPreview and entry.x or PP.Scale(entry.x)
-        local ay = isPreview and entry.y or PP.Scale(entry.y)
-        local sp = PP.Scale(8 + spacing)
-        leftArrow:ClearAllPoints()
-        leftArrow:SetPoint("RIGHT", lFrame, lRel, lx - sp + ax, ly + ay)
-        rightArrow:ClearAllPoints()
-        rightArrow:SetPoint("LEFT", rFrame, rRel, rx + sp + ax, ry + ay)
-        return true
-    end
-
-    local function ApplyPreviewClassPower(pv, anchorFrame, anchorRelPt, ex, ey, entry)
-        local bar, pips, energy = pv._cpBar, pv._cpPips, pv._cpEnergy
-        local x, y = ex + entry.x, ey + entry.y
-        if bar and bar:IsShown() then
-            PlacePoint(bar, entry.point, anchorFrame, anchorRelPt, x, y)
-            return
-        end
-        local first = pips and pips[1]
-        if not (first and first:IsShown()) then return end
-        local left, bottom = first:GetLeft(), first:GetBottom()
-        if not (left and bottom) then return end
-        local right = first:GetRight()
-        for i = 2, #pips do
-            if pips[i]:IsShown() then right = pips[i]:GetRight() or right end
-        end
-        local width, height = right - left, first:GetHeight()
-        x = x - (POINT_U[entry.point] + 0.5) * width
-        y = y - (POINT_V[entry.point] + 0.5) * height
-        -- Capture the other pip and energy offsets before moving the leading pip.
-        for i = 2, #pips do
-            local pip = pips[i]
-            if pip:IsShown() then
-                local px, py = pip:GetLeft(), pip:GetBottom()
-                if px and py then PlacePoint(pip, "BOTTOMLEFT", anchorFrame, anchorRelPt, x + px - left, y + py - bottom) end
-            end
-        end
-        if energy and energy:IsShown() then
-            local px, py = energy:GetLeft(), energy:GetBottom()
-            if px and py then PlacePoint(energy, "BOTTOMLEFT", anchorFrame, anchorRelPt, x + px - left, y + py - bottom) end
-        end
-        PlacePoint(first, "BOTTOMLEFT", anchorFrame, anchorRelPt, x, y)
     end
 
     local function PlaceLiveAnchor(frame, kind, db, point, parent, relative, x, y)
@@ -799,77 +727,10 @@ do
         end
     end
 
-    local previewOrder, previewMap, previewParents, previewRootParents, PREVIEW_ROWS
+    -- Exports for the preview's anchor pass (ElementPositions_Options.lua, A.ApplyForPreview).
+    A.BuildOrder, A.ResolveAnchorTarget, A.SyncHiddenParentSize = BuildOrder, ResolveAnchorTarget, SyncHiddenParentSize
+    A.POINT_U, A.POINT_V = POINT_U, POINT_V
 
-    function A.ApplyForPreview(pv, db)
-        if not (pv and db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return end
-        if type(db.elementAnchors) ~= "table" then return end
-        if not previewOrder then
-            previewOrder, previewMap, previewParents, previewRootParents = {}, {}, {}, {}
-            PREVIEW_ROWS = { debuffs = "_debuffs", buffs = "_buffs", cc = "_ccs" }
-        end
-        for k in pairs(previewMap) do previewMap[k] = nil end
-        for i = 1, #previewOrder do previewOrder[i] = nil end
-        for k in pairs(previewParents) do previewParents[k] = nil end
-        for i = 1, #previewRootParents do previewRootParents[i] = nil end
-        local count, rootCount = BuildOrder(db, previewOrder, previewMap, previewParents, previewRootParents)
-        if count == 0 then return end
-        EnsureHiddenRootParents(pv, db, previewRootParents, rootCount, true)
-        for i = 1, count do
-            local childKind = previewOrder[i]
-            local entry = previewMap[childKind]
-            if entry then
-                if PREVIEW_ROWS[childKind] then
-                    local anchorFrame, anchorRelPt, ex, ey = ResolveAnchorTarget(pv, entry.parent, entry.relPoint, db, previewMap, true)
-                    local icons = pv[PREVIEW_ROWS[childKind]]
-                    if anchorFrame and type(icons) == "table" and icons[1] and icons[1]:IsShown() then
-                        local first = icons[1]
-                        local fallbackSz = E.IndependentElementSize(childKind == "cc" and "ccs" or childKind, db)
-                        local w = (first.GetWidth and SafeNumber(first:GetWidth())) or fallbackSz
-                        local h = (first.GetHeight and SafeNumber(first:GetHeight())) or fallbackSz
-                        local gapKey = childKind == "cc" and "ccSpacing" or (childKind == "buffs" and "buffSpacing" or "debuffSpacing")
-                        local gap = Value(db, gapKey, 4)
-                        local growth = E.ElementGrowth(db, childKind)
-                        first:ClearAllPoints()
-                        first:SetPoint(entry.point, anchorFrame, anchorRelPt, ex + entry.x, ey + entry.y)
-                        for idx = 2, #icons do
-                            local ic = icons[idx]
-                            if ic and ic:IsShown() then
-                                local step = idx - 1
-                                ic:ClearAllPoints()
-                                if growth == "up" then
-                                    ic:SetPoint("BOTTOMLEFT", first, "BOTTOMLEFT", 0, step * (h + gap))
-                                elseif growth == "left" then
-                                    ic:SetPoint("BOTTOMRIGHT", first, "BOTTOMRIGHT", -step * (w + gap), 0)
-                                else
-                                    ic:SetPoint("BOTTOMLEFT", first, "BOTTOMLEFT", step * (w + gap), 0)
-                                end
-                            end
-                        end
-                    end
-                elseif childKind == "arrows" and pv._arrows then
-                    ApplyArrowsToParent(pv, pv._arrows.left, pv._arrows.right, entry, db, previewMap, true)
-                elseif childKind == "classPower" then
-                    local anchorFrame, anchorRelPt, ex, ey = ResolveAnchorTarget(pv, entry.parent, entry.relPoint, db, previewMap, true)
-                    if anchorFrame then
-                        ApplyPreviewClassPower(pv, anchorFrame, anchorRelPt, ex, ey, entry)
-                    end
-                else
-                    local childFrame = A.ResolvePreviewRegion(pv, childKind)
-                    local anchorFrame, anchorRelPt, ex, ey = ResolveAnchorTarget(pv, entry.parent, entry.relPoint, db, previewMap, true)
-                    if childFrame and anchorFrame and anchorFrame ~= childFrame then
-                        local isHiddenParent = childFrame.IsShown and not childFrame:IsShown() and previewParents[childKind] == true
-                        if not childFrame.IsShown or childFrame:IsShown() or isHiddenParent then
-                            if isHiddenParent then
-                                SyncHiddenParentSize(pv, childKind, childFrame, db, true)
-                            end
-                            PlacePoint(childFrame, entry.point, anchorFrame, anchorRelPt, ex + entry.x, ey + entry.y)
-                        end
-                    end
-                end
-            end
-        end
-    end
 end
 
 local ARROW_ATTACH_GAP = 12
@@ -958,11 +819,82 @@ function E.ArrowSidePush(db, plate, side, ay, ah, isPreview)
         + spacing
 end
 
+-- Automatic arrows clear what sits beside the bar on their side, as Slot Based arrows do
+-- (owner 2026-12-15): the Kick Tracker's icons (a side guest), hugged at their outer edge;
+-- else a side aura row, hugged at its outer bottom corner (the engine sizes
+-- the row, so the arrow follows the shown icon count and an empty row brings it back), and
+-- the side icons (raid marker, Elite/Rare and Quest indicators, Quest Objective Text,
+-- faction badge). An element anchored to another element is not beside the bar, and one
+-- its offsets moved clear of the arrow's span is passed over. Independent elements keep
+-- their own spot (no cast icon push), so an icon's reach is read from its placement
+-- (E.CoreIndicatorAnchorSpec): the side gap, its slot's X and its own X, plus its width.
+local ARROW_ICON_KINDS = { "raidMarker", "rareIndicator", "questIndicator", "questText", "factionIndicator" }
+
+-- Whether kind is anchored to another element (the live profile reads the compiled anchors).
+function E.ArrowAnchored(db, kind)
+    local anchors = E.Anchors
+    if db == profile and enabled then return anchors.Compiled(kind) ~= nil end
+    return anchors.Get(db, kind) ~= nil
+end
+
+-- How far the side icons on side reach past the bar's edge where they meet the arrow's span
+-- (centered oy over the bar's center, ah tall); 0 when none does. sizeOf(owner, kind) gives a
+-- shown icon's width and height, nil while it is hidden.
+function E.ArrowIconReach(db, side, oy, ah, sizeOf, owner)
+    local reach = 0
+    local sideOff = Value(db, "sideAuraXOffset", 2)
+    for i = 1, #ARROW_ICON_KINDS do
+        local kind = ARROW_ICON_KINDS[i]
+        if E.ActiveCoreSlot(db, kind) == side and not E.ArrowAnchored(db, kind) then
+            local w, h = sizeOf(owner, kind)
+            if w then
+                local dx, dy = E.Offset(db, kind)
+                if math.abs(Value(db, side .. "SlotYOffset", 0) + dy - oy) < (h + ah) / 2 then
+                    local x = Value(db, side .. "SlotXOffset", 0) + dx
+                    local r = sideOff + w + (side == "left" and -x or x)
+                    if r > reach then reach = r end
+                end
+            end
+        end
+    end
+    return reach
+end
+
+-- Whether kind's aura row sits in side's slot beside the bar and meets the arrow's span
+-- a0..a1 over the bar's bottom (the row h tall); also the row's bottom over the bar's bottom.
+function E.ArrowRowMeets(db, kind, side, a0, a1, h)
+    if E.ActiveCoreSlot(db, kind) ~= side or E.ArrowAnchored(db, kind) then return false end
+    local _, y = ns.NP_AuraPosition(db, kind)
+    return y < a1 and a0 < y + h, y
+end
+
+-- A live plate's shown side icon size (Lua fields and getters only: plate regions are never measured).
+function E.LiveArrowIconSize(plate, kind)
+    local f, s
+    if kind == "raidMarker" then
+        f = plate.raidFrame
+        s = f and f:IsShown() and ns.GetRaidMarkerSize()
+    elseif kind == "rareIndicator" then
+        f = plate.classFrame
+        s = f and f:IsShown() and (f._npSz or ns.GetRareEliteIconSize())
+    elseif kind == "questIndicator" then
+        f = plate.questFrame
+        s = f and f:IsShown() and (f._npSz or ns.GetRareEliteIconSize())
+    elseif kind == "questText" then
+        f = plate.questTextFrame
+        if f and f:IsShown() then return f._npW or f._npSz or 0, f._npSz or 0 end
+        return nil
+    elseif kind == "factionIndicator" then
+        f = plate.factionFrame
+        s = f and f:IsShown() and ns.NP_GetFactionIconSize()
+    end
+    if s then return s, s end
+    return nil
+end
+
 local arrowCache = {}
 function E.PrepareArrowPosition(active, db, dx, dy)
-    if not active then
-        return ns.NP_PrepareArrowPosition and ns.NP_PrepareArrowPosition(false, 0, 0) or nil
-    end
+    if not active then return ns.NP_PrepareArrowPosition() end
     dx, dy = dx or 0, dy or 0
     local mode = E.ArrowAnchorMode(db)
     local spacing = E.ArrowSpacing(db)
@@ -982,14 +914,54 @@ function E.PrepareArrowPosition(active, db, dx, dy)
                 return
             end
             local barH = ns.GetHealthBarHeight and ns.GetHealthBarHeight() or Value(d, "healthBarHeight", 17)
-            local x = 8 + aw / 2 + E.ArrowSidePush(d, plate, side, offsetY, ah, false)
-            local vdy = (ah - barH) / 2
             local edge = side == "left" and "LEFT" or "RIGHT"
+            local push = E.ArrowSidePush(d, plate, side, offsetY, ah, false)
+            if mode == "auto" then
+                local a0, a1 = (barH - ah) / 2 + offsetY, (barH + ah) / 2 + offsetY
+                -- A side guest (the Kick Tracker's icons, ns.NP_SideGuests) comes first, as in
+                -- Slot Based (PlaceArrow): hugged at the middle of its outer edge, centered on
+                -- the bar (plus the arrows' own offsets). Its icons already step past a side row.
+                local guests = ns.NP_SideGuests
+                for i = 1, #guests do
+                    local guest, gy = guests[i](plate, side, a0, a1)
+                    if guest then
+                        local gx = 8 + aw / 2 + spacing
+                        if side == "left" then gx = -gx end
+                        gy = gy or 0
+                        arrow:ClearAllPoints()
+                        arrow:SetPoint("TOP", guest, edge, PP.Scale(gx) + offsetX, PP.Scale(ah / 2 - gy) + offsetY)
+                        arrow:SetPoint("BOTTOM", guest, edge, PP.Scale(gx) + offsetX, PP.Scale(-ah / 2 - gy) + offsetY)
+                        PP.Width(arrow, aw)
+                        return
+                    end
+                end
+                local row, ry
+                if ns.NPC_ArrowSideRow then
+                    row, ry = ns.NPC_ArrowSideRow(plate, side, a0, a1)
+                end
+                if row then
+                    -- Off the row's outer corner by the arrow's 8 less the side aura gap, as
+                    -- Slot Based arrows hug a row (PlaceArrow), centered on the bar (plus the
+                    -- arrows' own offsets).
+                    local rx = 8 + aw / 2 + spacing - Value(d, "sideAuraXOffset", 2)
+                    if side == "left" then rx = -rx end
+                    local corner = "BOTTOM" .. edge
+                    arrow:ClearAllPoints()
+                    arrow:SetPoint("TOP", row, corner, PP.Scale(rx) + offsetX, PP.Scale((barH + ah) / 2) - ry + offsetY)
+                    arrow:SetPoint("BOTTOM", row, corner, PP.Scale(rx) + offsetX, PP.Scale((barH - ah) / 2) - ry + offsetY)
+                    PP.Width(arrow, aw)
+                    return
+                end
+                local reach = E.ArrowIconReach(d, side, offsetY, ah, E.LiveArrowIconSize, plate)
+                if reach > push - spacing then push = reach + spacing end
+            end
+            local x = 8 + aw / 2 + push
+            local vdy = (ah - barH) / 2
             if side == "left" then x = -x end
             arrow:ClearAllPoints()
             arrow:SetPoint("TOP", plate.health, "TOP" .. edge, PP.Scale(x) + offsetX, PP.Scale(vdy) + offsetY)
             arrow:SetPoint("BOTTOM", plate.health, "BOTTOM" .. edge, PP.Scale(x) + offsetX, PP.Scale(-vdy) + offsetY)
-            if PP.Width then PP.Width(arrow, aw) else arrow:SetWidth(aw) end
+            PP.Width(arrow, aw)
         end
     end
     return arrowCache.fn
@@ -1277,7 +1249,7 @@ local function PlaceFactionIndicator(plate)
     end
 end
 
--- Deterministic logical placement for hidden/disabled root anchor parents (RC2-BUG-02).
+-- Deterministic logical placement for hidden or disabled root anchor parents.
 -- Never calls :Show() and never reads restricted/secret geometry.
 E.Anchors._placeRootParent = function(target, kind, frame, db, isPreview)
     local d = db or profile
@@ -1480,11 +1452,8 @@ local function Assign(plate, active)
 end
 
 local function ApplyAllActivePlates()
-    if ns.NP_PublishArrowPosition then
-        local ax, ay = 0, 0
-        if ns.NP_AuraPosition then ax, ay = ns.NP_AuraPosition(profile, "arrows") end
-        ns.NP_PublishArrowPosition(E.PrepareArrowPosition(true, profile, ax, ay))
-    end
+    local ax, ay = ns.NP_AuraPosition(profile, "arrows")
+    ns.NP_PublishArrowPosition(E.PrepareArrowPosition(true, profile, ax, ay))
     local w = ns.GetHealthBarWidth and ns.GetHealthBarWidth() or (150 + Value(profile, "healthBarWidth", 6))
     for _, plate in pairs(ns.plates) do
         local ch = PlateCastHeight(plate, profile)
@@ -1518,20 +1487,22 @@ local function AssignAcquired(plate)
     Assign(plate, enabled)
 end
 
+-- Runs in combat too, as ns.RefreshAllSettings does: it only swaps Lua functions and
+-- places regions of our own plates. Waiting for combat to end left a plate half
+-- switched, since the aura anchors, arrows and Kick Tracker follow the mode at once.
 function E.Configure(db)
-    if InCombatLockdown() then
-        (ns.CombatQueue or EllesmereUI.CombatQueue).Defer("NPElementPositions", function() E.Configure(ns.NP_GetProfile()) end)
-        return false
-    end
     local active = db and db.independentAuraPositions == true and db.auraPositionSchema == 2 or false
     profile = db
     if active then
         local offsets = db.elementPositionOffsets
         local icon = type(offsets) == "table" and offsets.castIcon
-        -- Keep the legacy health-relative coordinates and record their old origin once.
+        -- A Spell Icon offset saved by a pre-release build of this feature is relative to
+        -- the health bar: record the Cast Bar offsets it was saved under, once, so it keeps
+        -- its spot (CastIconDelta). Never while a conditional or an override session holds
+        -- the profile, whose values are not the player's own.
         if type(icon) == "table" and icon.castBarX == nil
-            and not (EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid())
-            and not (EllesmereUI.SpecOverrides_EditSessionActive and EllesmereUI.SpecOverrides_EditSessionActive()) then
+            and not EllesmereUI.Conditions_AppliedGid()
+            and not EllesmereUI.SpecOverrides_EditSessionActive() then
             icon.castBarX, icon.castBarY = LegacyCastIconOrigin(db)
         end
     end
@@ -1575,11 +1546,8 @@ function E.Configure(db)
 end
 
 function E.Refresh()
-    if InCombatLockdown() then
-        (ns.CombatQueue or EllesmereUI.CombatQueue).Defer("NPElementPositionRefresh", E.Refresh)
-        return false
-    end
-    if not E.Configure(ns.NP_GetProfile()) or not enabled then return false end
+    E.Configure(ns.NP_GetProfile())
+    if not enabled then return false end
     ApplyAllActivePlates()
     return true
 end

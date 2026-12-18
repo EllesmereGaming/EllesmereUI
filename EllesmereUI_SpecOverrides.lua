@@ -256,8 +256,8 @@ local MODERN_SPRITE = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\
 local MULTISPEC_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\\multispec.png"
 local CLASS_COORDS = EllesmereUI.CLASS_ICON_SPRITE_COORDS
 local CLASS_ORDER = EllesmereUI.CLASS_TOKEN_ORDER
--- Modern role icons (shipped with RaidFrames; loaded by path, no addon dep)
-local ROLE_MEDIA = "Interface\\AddOns\\EllesmereUIRaidFrames\\Media\\"
+-- Modern role icons (the suite's shared role art)
+local ROLE_MEDIA = "Interface\\AddOns\\EllesmereUI\\media\\icons\\roles\\"
 local ROLE_ICONS = {
     TANK    = ROLE_MEDIA .. "tank-modern.png",
     HEALER  = ROLE_MEDIA .. "healer-modern.png",
@@ -461,18 +461,20 @@ local function SpecStrandedOnEntry(entry, specID)
     return inAnyGroup
 end
 
--- fkey -> owning entry index (rebuilt whenever entries change)
-local _fkeyIndex = nil
+-- fkey -> owning entry index (rebuilt whenever entries change, and when the
+-- active profile's store is a different table than the one it was built from)
+local _fkeyIndex, _fkeyIndexStore = nil, nil
 local function RebuildFKeyIndex()
     _fkeyIndex = {}
-    for _, entry in ipairs(GetStore() or {}) do
+    _fkeyIndexStore = GetStore()
+    for _, entry in ipairs(_fkeyIndexStore or {}) do
         for fkey in pairs(entry.values and entry.values.default or {}) do
             _fkeyIndex[fkey] = entry
         end
     end
 end
 local function EntryOwning(fkey)
-    if not _fkeyIndex then RebuildFKeyIndex() end
+    if not _fkeyIndex or GetStore() ~= _fkeyIndexStore then RebuildFKeyIndex() end
     return _fkeyIndex[fkey]
 end
 -- True when the spec store holds a value of its own for fkey under specID: the
@@ -548,17 +550,19 @@ local SETTING_BLACKLIST = {
     EllesmereUINameplates = {
         nameplateSize = true, -- reload-gated Blizzard Nameplate Size (the game reads its CVar at load)
         showFriendlyPets = true, -- its pet and minion CVars are written by the toggle's click alone (ns.ApplyPetCVars)
-        -- Independent Nameplate Positioning atomic block: belongs exclusively to the
-        -- base profile (D-03 + Stage 4.C), never captured/written/pruned piecemeal by spec or conditional layers.
+        -- Independent Element Positions: one block that belongs to the base profile alone
+        -- (the Element Editor writes it as a whole), never captured, written or pruned
+        -- piecemeal by a spec or conditional layer.
         independentAuraPositions = true,
         auraPositionSchema = true,
         auraPositionOffsets = true,
         elementPositionOffsets = true,
-        independentPositionArchive = true,
         independentLastSlots = true,
         elementStrataOverrides = true,
         elementGrowthOverrides = true,
         elementAnchors = true,
+        independentArrowMode = true,
+        independentArrowSpacing = true,
     },
 }
 

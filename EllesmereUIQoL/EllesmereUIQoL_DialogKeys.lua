@@ -240,7 +240,7 @@ end
 --  What each window's keys press (reads only)
 -------------------------------------------------------------------------------
 local function HasUsableSelfRes()
-    local opts = C_DeathInfo and C_DeathInfo.GetSelfResurrectOptions and C_DeathInfo.GetSelfResurrectOptions()
+    local opts = C_DeathInfo.GetSelfResurrectOptions()
     if not opts then return false end
     for i = 1, #opts do
         if opts[i] and opts[i].canUse then return true end
@@ -279,7 +279,7 @@ local function PopupAllowed(d)
     -- Never bind popups carrying an active or configured text input box.
     local eb = d.EditBox or (d.GetEditBox and d:GetEditBox())
     if eb and eb:IsVisible() then return false end
-    local info = StaticPopupDialogs and StaticPopupDialogs[which]
+    local info = StaticPopupDialogs[which]
     if info and (info.hasEditBox or info.hasConfirmationEditBox) then return false end
     return PopupButton(d) ~= nil
 end
@@ -640,7 +640,7 @@ local function InstallCraftHooks()
     craftHooksInstalled = true
     if _G.ProfessionsFrame then
         HookCraftFrame(_G.ProfessionsFrame)
-    elseif EventUtil and EventUtil.ContinueOnAddOnLoaded then
+    else
         EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
             HookCraftFrame(_G.ProfessionsFrame)
             OnCraftChange()
@@ -658,12 +658,10 @@ local function SyncCraftEvents(wantCraft)
             owner:UnregisterEvent(CRAFT_EVENTS[i])
         end
     end
-    if EventRegistry then
-        if wantCraft and EventRegistry.RegisterCallback then
-            EventRegistry:RegisterCallback("ProfessionsRecipeListMixin.Event.OnRecipeSelected", OnCraftChange, owner)
-        elseif not wantCraft and EventRegistry.UnregisterCallback then
-            EventRegistry:UnregisterCallback("ProfessionsRecipeListMixin.Event.OnRecipeSelected", owner)
-        end
+    if wantCraft then
+        EventRegistry:RegisterCallback("ProfessionsRecipeListMixin.Event.OnRecipeSelected", OnCraftChange, owner)
+    else
+        EventRegistry:UnregisterCallback("ProfessionsRecipeListMixin.Event.OnRecipeSelected", owner)
     end
 end
 

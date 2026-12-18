@@ -92,9 +92,10 @@ ns._XPArtFit = {
 -- The fit (and frame atlas) of the XP bar's art style, or nil while it shows
 -- the EllesmereUI bar or the style's art is missing on this client. A frame
 -- style is horizontal art (nil on a vertical bar); the Forever border frames
--- either orientation.
-function ns.XPArtFit(s)
-    local art = s and s.xpArt
+-- either orientation. art: the style to read instead of s.xpArt (the
+-- Reputation Bar's, ns.RepBarArt; false for none).
+function ns.XPArtFit(s, art)
+    if art == nil then art = s and s.xpArt end
     if not art then return nil end
     if art == "forever" then
         return EllesmereUI.ForeverBorderOK() and ns._XPArtFit.forever or nil
@@ -366,8 +367,8 @@ end
 -- already restored the fill and rested textures), and back on the EllesmereUI
 -- bar the insets and the plain border return unless Custom Border owns the
 -- edge.
-local function ApplyXPArt(frame, s)
-    local fit, atlas = ns.XPArtFit(s)
+local function ApplyXPArt(frame, s, art)
+    local fit, atlas = ns.XPArtFit(s, art)
     local bar, bg, rb = frame._bar, frame._bg, frame._restedBar
     local line = frame._border and frame._border._frame
     local kind = fit and (fit.ring and "ring" or "frame") or nil
@@ -440,19 +441,19 @@ end
 -- 0-100) and its color (s.barBgColor). Unset keeps each style's own: the
 -- dark EllesmereUI body at 85%, the Professions trough untinted at 100%.
 -- Returns r, g, b and the opacity (0-100).
-function ns.XPBarBackground(s)
-    local fit = ns.XPArtFit(s)
-    local art = fit and not fit.ring
+function ns.XPBarBackground(s, art)
+    local fit = ns.XPArtFit(s, art)
+    local trough = fit and not fit.ring
     local c = s.barBgColor
     local r, g, b
     if c then
         r, g, b = c.r or 0, c.g or 0, c.b or 0
-    elseif art then
+    elseif trough then
         r, g, b = 1, 1, 1
     else
         r, g, b = 0.06, 0.06, 0.08
     end
-    return r, g, b, s.barBgOpacity or (art and 100 or 85)
+    return r, g, b, s.barBgOpacity or (trough and 100 or 85)
 end
 
 -- The Professions trough is art, so it is tinted and faded; every other
@@ -462,9 +463,9 @@ end
 -- through EllesmereUI.Gradient: Solid on the flat color, the tint on the
 -- trough art. The one painter of the background besides the style switch
 -- in ApplyXPArt, which goes through Solid too.
-local function PaintXPBackground(frame, s)
+local function PaintXPBackground(frame, s, art)
     local bg = frame._bg
-    local r, g, b, op = ns.XPBarBackground(s)
+    local r, g, b, op = ns.XPBarBackground(s, art)
     local a = op / 100
     local dir, er, eg, eb
     if s.barBgGradientEnabled then
@@ -494,6 +495,13 @@ function ns.ApplyXPBarStyle(frame, s)
     PaintXPBackground(frame, s)
     ns.ApplyXPFlipFill(frame, s)
     ns.ApplyXPQuestOverlay(frame, s)
+end
+
+-- The same art style on the Reputation Bar (WoW Forever).
+function ns.ApplyDataBarArt(frame, s, art)
+    art = art or false
+    ApplyXPArt(frame, s, art)
+    PaintXPBackground(frame, s, art)
 end
 
 -- Quest XP Overlay (s.questOverlay): two bars over the fill's own rect,
@@ -781,6 +789,10 @@ function EllesmereUI._SetXPBarStyle(style)
         reload = ns.SetUseBlizzardDataBars(wantBlizz)
     end
     if not wantBlizz and dataBarFrames.XPBar then ApplyDataBarLayout("XPBar") end
+    -- The Reputation Bar may wear the XP bar's style (ns.RepBarArt, WoW Forever).
+    if EllesmereUI.IS_FOREVER == true and not wantBlizz and dataBarFrames.RepBar then
+        ApplyDataBarLayout("RepBar")
+    end
     return reload or (not wantBlizz and not dataBarFrames.XPBar)
 end
 
@@ -973,6 +985,28 @@ local function FmtPct(v)
     return format("%.1f%%", t / 10)
 end
 
+-- The value items the XP and Reputation bars share; nil for any other id.
+local function ValueText(id, cur, mx)
+    if id == "pct" then
+        return FmtPct(cur / mx * 100)
+    elseif id == "cur" then
+        return FmtNum(cur)
+    elseif id == "curMax" then
+        return FmtNum(cur) .. " / " .. FmtNum(mx)
+    elseif id == "curMaxRem" then
+        return format("%s / %s (%s)", FmtNum(cur), FmtNum(mx), format(EllesmereUI.L("Remaining: %s"), FmtNum(mx - cur)))
+    end
+end
+ns.DataBarValueText = ValueText
+-- Their ids and option labels, in list order: the XP Bar's text items and the
+-- Reputation Bar's Bar Text list both offer them.
+ns.DATA_VALUE_ITEMS = {
+    { key = "pct",       label = "Current %" },
+    { key = "cur",       label = "Current" },
+    { key = "curMax",    label = "Current / Max" },
+    { key = "curMaxRem", label = "Current / Max (Remaining)" },
+}
+
 -- A duration: 3d 4h, 1h 24m, 22m.
 local FmtDur = EllesmereUI.FormatDuration
 
@@ -1055,20 +1089,13 @@ end
 -- One item's string; rest: the rested XP after it (Show Rested, while there
 -- is some). Rested and remaining XP always carry their label.
 local function XPItemText(frame, id, cur, mx, rested, level, now, rest)
-    if id == "pct" then
-        local t = FmtPct(cur / mx * 100)
-        if rest then t = t .. format(EllesmereUI.L(" (Rested: %s)"), FmtPct(rested / mx * 100)) end
+    local t = ValueText(id, cur, mx)
+    if t then
+        if rest then
+            t = t .. format(EllesmereUI.L(" (Rested: %s)"),
+                id == "pct" and FmtPct(rested / mx * 100) or FmtNum(rested))
+        end
         return t
-    elseif id == "cur" then
-        local t = FmtNum(cur)
-        if rest then t = t .. format(EllesmereUI.L(" (Rested: %s)"), FmtNum(rested)) end
-        return t
-    elseif id == "curMax" then
-        local t = FmtNum(cur) .. " / " .. FmtNum(mx)
-        if rest then t = t .. format(EllesmereUI.L(" (Rested: %s)"), FmtNum(rested)) end
-        return t
-    elseif id == "curMaxRem" then
-        return format("%s / %s (%s)", FmtNum(cur), FmtNum(mx), format(EllesmereUI.L("Remaining: %s"), FmtNum(mx - cur)))
     elseif id == "restVal" then
         return format(EllesmereUI.L("Rested: %s"), FmtNum(rested))
     elseif id == "restPct" then

@@ -362,7 +362,7 @@ do
         local baseW, baseH = s.frameWidth or 72, s.frameHeight or 46
         src, w, h, scale = s, ov.width or baseW, ov.height or baseH, 1
         if s.autoResizeIndicators then
-            scale = math.max(math.min(w / baseW, h / baseH, 1.5), 0.7)
+            scale = ns.RF_TierSizeScale(w, h, baseW, baseH)
         end
         return proxy
     end

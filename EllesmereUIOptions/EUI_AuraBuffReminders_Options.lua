@@ -1355,15 +1355,8 @@ initFrame:SetScript("OnEvent", function(self)
     local function DressTrackedSlot(rgn, key, texture, classKey, onRemove)
         local PPx = EllesmereUI.PanelPP
         local lbl = rgn._label
-        if lbl then
-            local ico = rgn:CreateTexture(nil, "ARTWORK")
-            ico:SetSize(22, 22)
-            ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-            ico:SetTexture(texture)
-            PPx.Point(ico, "LEFT", rgn, "LEFT", 20, 0)
-            lbl:ClearAllPoints()
-            PPx.Point(lbl, "LEFT", ico, "RIGHT", 8, 0)
-        end
+        local setIcon = EllesmereUI.RowLabelIcon(rgn)
+        if setIcon then setIcon(texture) end
         local items = { { key = "_remove", label = "Remove", isTopAction = true, undo = true,
             onClick = function() onRemove(key) end } }
         local classes = EllesmereUI.ForeverClasses()
@@ -2356,6 +2349,101 @@ initFrame:SetScript("OnEvent", function(self)
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
         -----------------------------------------------------------------------
+        --  RAID BUFF OVERVIEW section (retail)
+        -----------------------------------------------------------------------
+        if not FOREVER then
+            local function ODB() local p = DB(); return p and p.raidOverview end
+            local function OverviewOff() local o = ODB(); return not (o and o.enabled) end
+            local OVERVIEW_TIP = "Enable Raid Buff Overview"
+            _, h = W:SectionHeader(parent, "RAID BUFF OVERVIEW", y);  y = y - h
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Enable Raid Buff Overview",
+                  tooltip="Shows each raid buff with how many group members have it. Updates out of combat. Move it in Unlock Mode.",
+                  getValue=function() local o = ODB(); return o and o.enabled == true end,
+                  setValue=function(v)
+                      local o = ODB(); if not o then return end
+                      o.enabled = v
+                      RefreshAll()
+                      EllesmereUI:RefreshPage()
+                  end },
+                { type="dropdown", text="Show In",
+                  values={ raid="Raid Only", group="Party and Raid", always="Always" },
+                  order={ "raid", "group", "always" },
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.showIn or "group" end,
+                  setValue=function(v) local o = ODB(); if o then o.showIn = v; RefreshAll() end end }
+            );  y = y - h
+            _, h = W:DualRow(parent, y,
+                { type="slider", text="Icon Size", min=16, max=64, step=1,
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.iconSize or 32 end,
+                  setValue=function(v) local o = ODB(); if o then o.iconSize = v; RefreshAll() end end },
+                { type="toggle", text="Hide in Combat",
+                  tooltip="Off keeps the last counts on screen, dimmed.",
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.hideInCombat == true end,
+                  setValue=function(v) local o = ODB(); if o then o.hideInCombat = v; RefreshAll() end end }
+            );  y = y - h
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Hide Complete Buffs",
+                  tooltip="Hides a buff once everyone has it.",
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.hideComplete == true end,
+                  setValue=function(v) local o = ODB(); if o then o.hideComplete = v; RefreshAll() end end },
+                { type="toggle", text="Show Unavailable Buffs",
+                  tooltip="Also shows buffs no one in the group can cast, dimmed.",
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.showUnavailable == true end,
+                  setValue=function(v) local o = ODB(); if o then o.showUnavailable = v; RefreshAll() end end }
+            );  y = y - h
+            local countRow
+            countRow, h = W:DualRow(parent, y,
+                { type="dropdown", text="Count Text",
+                  values={ below="Below Icon", center="Centered" }, order={ "below", "center" },
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.countPos or "below" end,
+                  setValue=function(v) local o = ODB(); if o then o.countPos = v; RefreshAll() end end },
+                EllesmereUI.BlankRowCfg()
+            );  y = y - h
+            do
+                local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
+                EllesmereUI.BuildInlineCog(countRow._leftRegion, {
+                    title = "Count Text Settings",
+                    disabled = OverviewOff,
+                    disabledTooltip = OVERVIEW_TIP,
+                    rows = {
+                        { type="dropdown", label="Font",
+                          values=fontValues, order=fontOrder,
+                          get=function() local o = ODB(); return (o and o.countFont) or "__global" end,
+                          set=function(v) local o = ODB(); if o then o.countFont = (v ~= "__global") and v or nil; RefreshAll() end end },
+                        { type="slider", label="Text Size", min=6, max=30, step=1,
+                          get=function()
+                              local o = ODB()
+                              return o and o.countSize or math.max(9, math.floor(((o and o.iconSize) or 32) * 0.36 + 0.5))
+                          end,
+                          set=function(v) local o = ODB(); if o then o.countSize = v; RefreshAll() end end },
+                        { type="slider", label="X Offset", min=-50, max=50, step=1,
+                          get=function() local o = ODB(); return o and o.countX or 0 end,
+                          set=function(v) local o = ODB(); if o then o.countX = v; RefreshAll() end end },
+                        { type="slider", label="Y Offset", min=-50, max=50, step=1,
+                          get=function() local o = ODB(); return o and o.countY or 0 end,
+                          set=function(v) local o = ODB(); if o then o.countY = v; RefreshAll() end end },
+                        { type="colorpicker", label="Complete Color",
+                          get=function() local o = ODB(); local c = o and o.colorFull; if c then return c.r, c.g, c.b end; return 0.3, 1, 0.4 end,
+                          set=function(r, g, b) local o = ODB(); if o then o.colorFull = { r = r, g = g, b = b }; RefreshAll() end end },
+                        { type="colorpicker", label="Partial Color",
+                          get=function() local o = ODB(); local c = o and o.colorPart; if c then return c.r, c.g, c.b end; return 1, 0.82, 0.2 end,
+                          set=function(r, g, b) local o = ODB(); if o then o.colorPart = { r = r, g = g, b = b }; RefreshAll() end end },
+                        { type="colorpicker", label="Missing Color",
+                          get=function() local o = ODB(); local c = o and o.colorNone; if c then return c.r, c.g, c.b end; return 1, 0.3, 0.3 end,
+                          set=function(r, g, b) local o = ODB(); if o then o.colorNone = { r = r, g = g, b = b }; RefreshAll() end end },
+                    },
+                })
+            end
+            _, h = W:Spacer(parent, y, 20);  y = y - h
+        end
+
+        -----------------------------------------------------------------------
         --  WoW Forever sections: on that client the rest of the page.
         --  SELF BUFFS: Mage Armors or Class Buffs | Weapon Imbues, Gathering
         --  Tracking | Find Treasure, then the custom spells and spell groups.
@@ -2535,7 +2623,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local treeItems = {}
                 for i, tree in ipairs(trees or {}) do
                     treeItems[i] = { key = i, label = tree.name, fixed = true,
-                        tooltip = "Reminds only while the tree with the most points is ticked. No points spent or a tie: always reminds." }
+                        tooltip = "Hides the reminder while an unticked tree has the most points." }
                 end
                 for _, b in ipairs(classBuffs) do
                     local text, tip

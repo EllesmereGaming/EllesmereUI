@@ -39,10 +39,25 @@ local FOCUS_MARK_COORDS = {
 -- run through L(). noRequest: when true, skip the async load request (used by the
 -- refresh path, where the initial build already requested the uncached item).
 -- An option of one item, or of several that share a name (nameItem), shows the
--- client's own item name once it has loaded.
+-- client's own item name once it has loaded. A nameItem list (items of one rank
+-- under one option) shows every name, joined, once all have loaded.
 local function OptionDisplayName(opt, noRequest)
     local ids = opt.items
     local id = opt.nameItem or (ids and #ids == 1 and ids[1])
+    if type(id) == "table" then
+        local parts, missing = {}, false
+        for i, nid in ipairs(id) do
+            local n = C_Item.GetItemInfo(nid)
+            if n then
+                parts[i] = n
+            else
+                missing = true
+                if not noRequest then C_Item.RequestLoadItemDataByID(nid) end
+            end
+        end
+        if not missing then return table.concat(parts, " / ") end
+        return EllesmereUI.L(opt.label)
+    end
     if id then
         local n = C_Item.GetItemInfo(id)
         if n then return n end
@@ -205,11 +220,13 @@ if EllesmereUI.IS_FOREVER == true then
                 {1487, "Conjured Pumpernickel"}, {1114, "Conjured Rye"}, {1113, "Conjured Bread"},
                 {5349, "Conjured Muffin"},
                 -- Vendor food by required level, most healing first (Forever's vendor fish heal more).
+                -- Winter Veil's vendor food and drink join the option of the rank they match (same
+                -- level and amount): a new option goes last, below every rank.
                 {{8950, 8952, 8932, 8953, 8948, 8957}, "Vendor Food (Level 45)"},
-                {{21552, 4601, 4599, 3927, 4602, 4608}, "Vendor Food (Level 35)"},
-                {{4594, 4544, 3771, 1707, 4539, 4607}, "Vendor Food (Level 25)"},
+                {{21552, 4601, 4599, 3927, 4602, 4608, 17408}, "Vendor Food (Level 35)"},
+                {{4594, 4544, 3771, 1707, 4539, 4607, 17407}, "Vendor Food (Level 25)"},
                 {{4593, 4542, 3770, 422, 4538, 4606}, "Vendor Food (Level 15)"},
-                {{4592, 4541, 2287, 414, 4537, 4605}, "Vendor Food (Level 5)"},
+                {{4592, 4541, 2287, 414, 4537, 4605, 17406}, "Vendor Food (Level 5)"},
                 {{787, 4540, 117, 2070, 4536, 4604}, "Vendor Food (Level 1)"},
                 -- Out of rank order: a new option goes last, so saved orders and checkboxes keep their slots.
                 {13724, "Enriched Manna Biscuit"},
@@ -222,8 +239,8 @@ if EllesmereUI.IS_FOREVER == true then
                 {8079, "Conjured Crystal Water"}, {8078, "Conjured Sparkling Water"}, {8077, "Conjured Mineral Water"},
                 {3772, "Conjured Spring Water"}, {2136, "Conjured Purified Water"}, {2288, "Conjured Fresh Water"},
                 {5350, "Conjured Water"}, {{8766, 287964}, "Morning Glory Dew", 8766},
-                {1645, "Moonberry Juice"}, {1708, "Sweet Nectar"}, {1205, "Melon Juice"},
-                {1179, "Ice Cold Milk"}, {159, "Refreshing Spring Water"},
+                {1645, "Moonberry Juice"}, {{1708, 17405}, "Sweet Nectar", {1708, 17405}}, {1205, "Melon Juice"},
+                {{1179, 17404}, "Ice Cold Milk", {1179, 17404}}, {159, "Refreshing Spring Water"},
                 -- Out of rank order: a new option goes last, so saved orders and checkboxes keep their slots.
                 {13724, "Enriched Manna Biscuit"},
             }),

@@ -711,10 +711,37 @@ function BVI.Items(vi)
             if not seen[frame] then
                 seen[frame] = true
                 list[#list + 1] = frame
+                -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
+                if IS_122 then BVI.Track(frame) end
             end
         end
     end
     return list
+end
+-- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]: an item refuses
+-- every call of ours while auras are secret, IsShown included (a hard error
+-- that ended the class resource update before its paint). Its shown state is
+-- then the one Blizzard last gave it: the item's SetShown is handed a plain
+-- true / false (ShouldBeShown returns literals), and a hook installs on an item
+-- that already refuses. One set of hooks per item, made the first time the
+-- scan meets it. If the restriction lifts, drop BVI.Track / BVI.IsShown, the
+-- shown map and their callers' IS_122 halves.
+if IS_122 then
+    local shown = setmetatable({}, { __mode = "k" })
+    function BVI.Track(frame)
+        hooksecurefunc(frame, "SetShown", function(_, on)
+            if not issecretvalue(on) then shown[frame] = on and true or false end
+        end)
+        hooksecurefunc(frame, "Show", function() shown[frame] = true end)
+        hooksecurefunc(frame, "Hide", function() shown[frame] = false end)
+        -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]: seed while it answers.
+        if EllesmereUI.CanAccessObject(frame) then shown[frame] = frame:IsShown() and true or false end
+    end
+    function BVI.IsShown(frame)
+        -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
+        if EllesmereUI.CanAccessObject(frame) then return frame:IsShown() end
+        return shown[frame] == true
+    end
 end
 -- True when any ID the viewer scan compares is secret: Blizzard writes secret
 -- values into an item's live cooldownInfo mid-fight (raid encounters), and
@@ -738,7 +765,11 @@ local function BuffActiveViaCooldownViewer(spellID, wantName)
         if list then
             for li = 1, #list do
                 local frame = list[li]
-                if frame:IsShown() then    -- shown = the buff is currently up
+                -- shown = the buff is currently up
+                -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
+                local up
+                if IS_122 then up = BVI.IsShown(frame) else up = frame:IsShown() end
+                if up then
                     -- The item's own cooldownInfo is the data provider's live
                     -- table (Blizzard updates its override and linked IDs in
                     -- place), so reading it allocates nothing; a
@@ -1448,7 +1479,7 @@ do
         local inner = sb._sb or sb
         local vert = inner:GetOrientation() == "VERTICAL"
         local revFill = (vert and inner:GetReverseFill()) or false
-        local mult = (EllesmereUI.PP and EllesmereUI.PP.mult) or 1
+        local mult = EllesmereUI.PP.mult or 1
         local st = sb._extStagDivState
         if st and st.scale == scale and st.dw == dw and st.r == dr and st.g == dg
            and st.b == db and st.a == da and st.w == barW and st.h == barH
@@ -2321,7 +2352,8 @@ local function UpdateSecondaryResource()
             if sp.enhanceFiveBar and maxC > 5 then maxC = 5 end
         elseif powerType == "TIP_OF_THE_SPEAR" and EllesmereUI and EllesmereUI.GetTipOfTheSpear then
             cur, maxC = EllesmereUI.GetTipOfTheSpear()
-        elseif powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES" then
+        elseif powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES"
+               or powerType == "BUFF_STACKS" then
             -- Engine slot owns the display (EllesmereUI_WarriorCharges): the
             -- true count fills the overlay bar C-side. Fall through the shared
             -- color chain below so the fill inherits the exact resolved color;
@@ -2391,7 +2423,8 @@ local function UpdateSecondaryResource()
         -- subtree. Engine-owned passes then park the legacy pips and legacy
         -- count text (the engine slot carries its own) and stop before any
         -- value read.
-        if ns.WC_Recolor and (powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES") then
+        if ns.WC_Recolor and (powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES"
+                              or powerType == "BUFF_STACKS") then
             ns.WC_Recolor(powerType, r, g, b, a)
             -- Threshold/band settings ride along raw (already resolved above
             -- at this pass's existing cost); the engine module change-gates

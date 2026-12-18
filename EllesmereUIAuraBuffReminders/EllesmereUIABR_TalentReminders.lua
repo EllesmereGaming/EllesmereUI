@@ -442,9 +442,11 @@ local function Refresh()
 
     if not db then return end
 
-    -- Suppress while dead, mounted+flying, or in vehicle
+    -- Suppress while dead, mounted+flying, on a taxi (the main reminders' state) or in vehicle
+    local abr = ns._abrInternals
     if UnitIsDeadOrGhost("player") or IsResting()
-        or (IsMounted() and IsFlying()) or UnitInVehicle("player") then
+        or (IsMounted() and IsFlying()) or UnitInVehicle("player")
+        or (abr and abr.OnTaxi and abr.OnTaxi()) then
         HideIcons()
         return
     end

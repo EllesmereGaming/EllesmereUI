@@ -42,6 +42,7 @@ do
         ["TIP_OF_THE_SPEAR"]         = "TipOfTheSpear",
         ["WHIRLWIND_STACKS"]         = "WhirlwindStacks",
         ["SWEEPING_STRIKES"]         = "SweepingStrikes",
+        ["BUFF_STACKS"]              = "BuffStacks",
     }
     local PKEY = {
         ["LUNAR_POWER_BAR"] = "LUNAR_POWER",
