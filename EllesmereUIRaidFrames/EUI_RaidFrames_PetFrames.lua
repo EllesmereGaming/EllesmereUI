@@ -954,8 +954,8 @@ PF.OWNER_SNIPPET = [[
 PF.EnsureOwnerBuilt = function()
     if PF.ownerBuilt then return end
     PF.ownerBuilt = true
-    -- Your pet hangs off the container, not the self button, so it can outlive Hide Self.
-    local sp = CreateFrame("Button", nil, ns._partyContainerFrame, "SecureUnitButtonTemplate")
+    -- Your pet hangs off the party hider, not the self button, so it can outlive Hide Self.
+    local sp = CreateFrame("Button", nil, ns._partyHider, "SecureUnitButtonTemplate")
     sp:SetAttribute("unit", "pet")
     sp:Hide()
     PF.StyleButton(sp, nil, true)

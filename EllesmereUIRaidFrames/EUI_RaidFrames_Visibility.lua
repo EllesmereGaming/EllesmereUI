@@ -394,23 +394,26 @@ ns._RFSyncVisDrivers = function()
     end
     -- Show Self in Raid: the party container shows in any group, its header
     -- keeps out of a raid and your own button takes over there.
-    local me, hdr = ns._partyRaidSelfButton, ns._partyHeader
-    if me and hdr and s.partyShowSelfInRaid then
+    -- The raid hide goes on the plain frame over the header and the self button:
+    -- a driver writes statehidden on its frame every 0.2 s, and on the header that
+    -- write re-runs its whole update.
+    local me, hider = ns._partyRaidSelfButton, ns._partyHider
+    if me and hider and s.partyShowSelfInRaid then
         p = M.party.arena[s.partyShowWhenSolo and true or false]
         local h, b = M.party[mode][true], M.raid[mode][false]
-        if ns._rfSelfHdrMacro ~= h then
-            RegisterStateDriver(hdr, "visibility", h)
-            ns._rfSelfHdrMacro = h
+        if ns._rfSelfHiderMacro ~= h then
+            RegisterStateDriver(hider, "visibility", h)
+            ns._rfSelfHiderMacro = h
         end
         if ns._rfSelfBtnMacro ~= b then
             RegisterStateDriver(me, "visibility", b)
             ns._rfSelfBtnMacro = b
         end
     elseif ns._rfSelfBtnMacro then
-        UnregisterStateDriver(hdr, "visibility")
+        UnregisterStateDriver(hider, "visibility")
         UnregisterStateDriver(me, "visibility")
-        ns._rfSelfHdrMacro, ns._rfSelfBtnMacro = nil, nil
-        hdr:Show()
+        ns._rfSelfHiderMacro, ns._rfSelfBtnMacro = nil, nil
+        hider:Show()
         me:Hide()
     end
     if ns._rfPartyVisMacro ~= p then

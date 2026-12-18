@@ -304,7 +304,7 @@ ns._UpdatePartyVisibility = function()
     local me = ns._partyRaidSelfButton
     if me then
         me:SetShown(raidSelf)
-        ns._partyHeader:SetShown(not raidSelf)
+        ns._partyHider:SetShown(not raidSelf)
     end
     if visible then
         -- Suppress Blizzard party frames

@@ -612,7 +612,14 @@ ns._CreatePartyHeader = function()
         self:SetHeight(%d)
     ]]):format(bw, bh)
 
-    local hdr = CreateFrame("Frame", "ERFPartyHeader", ns._partyContainerFrame, "SecureGroupHeaderTemplate")
+    -- The header and the self button sit on a plain frame, which carries Show
+    -- Self in Raid's raid hide (see ns._RFSyncVisDrivers).
+    local hider = CreateFrame("Frame", nil, ns._partyContainerFrame)
+    hider:SetAllPoints(ns._partyContainerFrame)
+    hider:SetFrameLevel(ns._partyContainerFrame:GetFrameLevel())
+    ns._partyHider = hider
+
+    local hdr = CreateFrame("Frame", "ERFPartyHeader", hider, "SecureGroupHeaderTemplate")
         hdr:SetAttribute("auraContainerTemplate", "CustomAuraContainerTemplate")
     hdr:SetAttribute("template", "SecureUnitButtonTemplate")
     hdr:SetAttribute("templateType", "Button")
@@ -664,7 +671,7 @@ ns._CreatePartyHeader = function()
     -- ever move it -- it is always slot 0 and cannot flicker. When self-first
     -- is on, the party header runs showPlayer=false and this button owns the
     -- player frame; when off, it is hidden and the header shows the player.
-    local selfBtn = CreateFrame("Button", "ERFPartySelfButton", ns._partyContainerFrame, "SecureUnitButtonTemplate")
+    local selfBtn = CreateFrame("Button", "ERFPartySelfButton", hider, "SecureUnitButtonTemplate")
     selfBtn:SetAttribute("unit", "player")
     local sd = GetFFD(selfBtn)
     sd._isParty = true
