@@ -4597,23 +4597,46 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
         centerY = centerY - secH
     end
 
-    -- Row 1: Enable Click Casting (everything else gates on it). Disabled when a
-    -- conflicting click-cast addon is loaded (checked below) -- both would bind
-    -- clicks on the same frames. That addon's loaded state can't change without
-    -- a /reload, so this one-time check is authoritative for the session.
+    -- Row 1: Enable Click Casting (everything else gates on it). A conflicting
+    -- click-cast addon (Clique) blocks turning it ON -- both would bind clicks on
+    -- the same frames -- but never blocks turning it OFF, so a HoverCast left on
+    -- (enabled before Clique was installed) can still be shut off here. That
+    -- addon's loaded state can't change without a /reload, so this one-time
+    -- check is authoritative for the session.
     do
         local row = MakeRow(centerY)
         local lbl = RowLabel(row, "Enable Click Casting")
+        local cliqueLoaded = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("Clique")
         local pill = RowToggle(row,
             function() return cc.enabled end,
-            function(v) ns.CC_SetEnabled(v); EllesmereUI:RefreshPage(true) end)
-        local cliqueLoaded = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("Clique")
+            function(v)
+                if v and cliqueLoaded then return end  -- off only while Clique is loaded
+                ns.CC_SetEnabled(v); EllesmereUI:RefreshPage(true)
+                -- Clique only picks the frames back up after a reload.
+                if cliqueLoaded then
+                    EllesmereUI:ShowConfirmPopup({
+                        title       = EllesmereUI.L("Reload Required"),
+                        message     = EllesmereUI.L("Reload your UI to finish turning off HoverCast. Until then, Clique's click-casting won't work."),
+                        confirmText = EllesmereUI.L("Reload Now"),
+                        cancelText  = EllesmereUI.L("Later"),
+                        reload      = true,
+                    })
+                end
+            end)
         if cliqueLoaded then
-            lbl:SetAlpha(0.4)
-            pill:SetAlpha(0.3)
-            pill:SetScript("OnClick", nil)  -- non-interactive while the other addon owns clicks
+            local tip
+            if cc.enabled then
+                -- On: stays clickable so it can be turned off; turning it off
+                -- re-renders the page into the locked state below.
+                tip = EllesmereUI.L("Clique is loaded and conflicts with HoverCast. Turn this off and reload to let Clique handle click-casting. It cannot be turned back on while Clique is loaded.")
+            else
+                lbl:SetAlpha(0.4)
+                pill:SetAlpha(0.3)
+                pill:SetScript("OnClick", nil)  -- can't turn on while the other addon owns clicks
+                tip = EllesmereUI.L('Please disable the addon "Clique" to use this feature.')
+            end
             pill:SetScript("OnEnter", function(self)
-                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L('Please disable the addon "Clique" to use this feature.'))
+                EllesmereUI.ShowWidgetTooltip(self, tip)
             end)
             pill:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         end
