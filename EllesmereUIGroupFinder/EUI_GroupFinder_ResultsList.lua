@@ -42,7 +42,7 @@ local DISPLAY_DEFAULTS = { iconShape = "circle", borderTexture = "solid", border
     raidRoleIcons = "ellesmere",
     appsFirst = true, signupClicks = "double", visibility = "hidden",
     lineDelisted = false, lineAccepted = false, lineCancelled = false, lineDeclined = false, lineMismatch = false,
-    delistedOpacity = 50 }
+    delistedOpacity = 50, streamerTooltip = true }
 -- signed up was part of accepted: until it's set, it follows accepted's switch and color
 local FOLLOWS = { lineSigned = "lineAccepted", color_lineSigned = "color_lineAccepted" }
 function ns.OwnListGet(k)
