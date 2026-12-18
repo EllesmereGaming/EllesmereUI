@@ -45,6 +45,24 @@ function ns.RF_TierSizeScale(w, h, baseW, baseH)
     return math.max(math.min(scale, 1.5), 0.7)
 end
 
+-- Resolve (bmScale, indicatorScale) for a raid size tier override `ov`
+-- (nil = base 20-man tier). Shared by live ReloadFrames and the raid preview.
+function ns.RF_ResolveTierScales(s, ov)
+    if ov and ov.customIconScale then
+        local bm = (tonumber(ov.bmScale) or 100) / 100
+        local ind = (tonumber(ov.indicatorScale) or 100) / 100
+        return math.max(math.min(bm, 2.0), 0.4), math.max(math.min(ind, 2.0), 0.4)
+    end
+    local sizeScale = 1
+    if ov then
+        local baseW = s.frameWidth or 72
+        local baseH = s.frameHeight or 46
+        sizeScale = ns.RF_TierSizeScale(ov.width or baseW, ov.height or baseH, baseW, baseH)
+    end
+    return (s.autoResizeTrackedBuffs ~= false) and sizeScale or 1,
+        s.autoResizeIndicators and sizeScale or 1
+end
+
 -- skipButtons (login window only): run the layout/tier/proxy machinery but
 -- skip the per-button restyle loop -- the insecure styling bodies run in the
 -- deferred login pass, which then calls this again in full.
@@ -75,19 +93,9 @@ local function ReloadFrames(skipButtons)
     local bw = PixelSnap(ns._activeSizeW or s.frameWidth or 72)
     local bh = PixelSnap(ns._activeSizeH or s.frameHeight or 46)
 
-    -- Auto-resize indicators: scale factor based on active tier vs base 20-man
-    -- Read base dimensions from raw db.profile (not proxy, which returns active tier)
-    local sizeScale = 1
-    if ns._activeSizeW and ns._activeSizeH then
-        sizeScale = ns.RF_TierSizeScale(ns._activeSizeW, ns._activeSizeH,
-            db.profile.frameWidth or 72, db.profile.frameHeight or 46)
-    end
-    -- Auto Resize Icons (two independent checkboxes): Tracked Buffs gates the
-    -- Buff Manager scale; Indicators & Auras gates indicator/aura/text sizes.
-    -- Tracked Buffs defaults on (nil treated as on) to preserve the prior
-    -- hardcoded always-on behavior.
-    ns._bmScale = (db.profile.autoResizeTrackedBuffs ~= false) and sizeScale or 1
-    ns._indicatorScale = db.profile.autoResizeIndicators and sizeScale or 1
+    -- Auto-resize or per-tier custom icon scale for active raid tier vs base 20-man.
+    -- Read base dimensions from raw db.profile (not proxy, which returns active tier).
+    ns._bmScale, ns._indicatorScale = ns.RF_ResolveTierScales(db.profile, ns._activeTierOverride)
     if ns._RefreshProxyModes then ns._RefreshProxyModes() end
 
     -- Mode flips (Merge Groups toggle, profile swaps) can need a header set
