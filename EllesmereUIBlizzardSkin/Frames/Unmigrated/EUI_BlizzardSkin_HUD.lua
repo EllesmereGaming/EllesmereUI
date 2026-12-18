@@ -1520,14 +1520,22 @@ local GetFFD = I.GetFFD
         self:SetScript("OnEvent", nil)
         if EllesmereUIDB and EllesmereUIDB.reskinTimerBars == true then InstallTimerBars() end
     end)
-    ---------------------------------------------------------------------------
+---------------------------------------------------------------------------
     --  Vehicle leave button (MainMenuBarVehicleLeaveButton).
+    --  Opt-in (reskinVehicleLeaveButton == true); zero cost while disabled.
     --  Visual-only; follows Window Skins global bg, border, and corner radius.
     ---------------------------------------------------------------------------
     local VEHICLE_ARROW_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-down3.png"
     local VEHICLE_ARROW_SIZE = 18
 
+    local _vlbInstalled = false
+
+    local function VLB_Enabled()
+        return EllesmereUIDB and EllesmereUIDB.reskinVehicleLeaveButton == true
+    end
+
     local function SkinVehicleLeaveButton()
+        if not VLB_Enabled() then return end
         local btn = _G.MainMenuBarVehicleLeaveButton
         if not btn or (btn.IsForbidden and btn:IsForbidden()) then return end
 
@@ -1599,12 +1607,10 @@ local GetFFD = I.GetFFD
             end
             ThinBorder(btn)
             if d.thinEdges then
-                -- Hide the square 1px fallback border when corners are rounded.
                 for i = 1, #d.thinEdges do d.thinEdges[i]:SetShown(radius == 0) end
             end
         end
 
-        -- Round the background and border ring only when supported so no square edge remains.
         local canRoundBorder = cb and style and EllesmereUI.RoundedStyleOK and EllesmereUI.RoundedStyleOK(style)
         if EllesmereUI.RoundCorners and d.vehicleBg then
             if radius > 0 and (canRoundBorder or not style) then
@@ -1635,11 +1641,17 @@ local GetFFD = I.GetFFD
                 hl:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
                 hl:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
             end
+        end
+    end
 
-            btn:HookScript("OnShow", SkinVehicleLeaveButton)
-            if type(btn.Update) == "function" then
-                hooksecurefunc(btn, "Update", SkinVehicleLeaveButton)
-            end
+    local function InstallVehicleLeaveButton()
+        if not VLB_Enabled() then return end
+        if not _vlbInstalled then
+            local btn = _G.MainMenuBarVehicleLeaveButton
+            if not btn then return end
+            _vlbInstalled = true
+
+            local W = WS()
             if W then
                 if W.OnStylesChanged then W.OnStylesChanged(SkinVehicleLeaveButton) end
                 if W.OnLooksChanged then W.OnLooksChanged(SkinVehicleLeaveButton) end
@@ -1647,19 +1659,20 @@ local GetFFD = I.GetFFD
                     hooksecurefunc(W, "RefreshBorders", SkinVehicleLeaveButton)
                 end
             end
+            EllesmereUI._VehicleLeaveRefresh = SkinVehicleLeaveButton
         end
+        SkinVehicleLeaveButton()
     end
+
+    EllesmereUI._VehicleLeaveInstall = InstallVehicleLeaveButton
+    EllesmereUI._VehicleLeaveRefresh = SkinVehicleLeaveButton
 
     local vlbEv = CreateFrame("Frame")
     vlbEv:RegisterEvent("PLAYER_LOGIN")
-    vlbEv:RegisterEvent("ADDON_LOADED")
-    vlbEv:SetScript("OnEvent", function(self, event, addonName)
-        if event == "PLAYER_LOGIN" or addonName == "Blizzard_ActionBar" then
-            if _G.MainMenuBarVehicleLeaveButton then
-                SkinVehicleLeaveButton()
-                self:UnregisterAllEvents()
-            end
-        end
+    vlbEv:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        self:SetScript("OnEvent", nil)
+        if VLB_Enabled() then InstallVehicleLeaveButton() end
     end)
 end)()
 
