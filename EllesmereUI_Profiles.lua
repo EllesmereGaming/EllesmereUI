@@ -2735,7 +2735,9 @@ local FULL_EXPORT_EXCLUDED = {
     setupWizardPreview    = true,
     setupWizardNewProfile = true, -- a new profile's wizard run, asked for before a reload
     chatClassColorWas     = true, -- the game's chatClassColorOverride before Chat's Name of Chatter hold
-    lootSparklesWas       = true, -- the game's loot sparkle CVar before Quest Item Sparkles' hold
+    lootSparklesWas       = true, -- the game's loot sparkle CVar before Sparkles' hold
+    lootSparklesSoftWas   = true, -- the game's soft interact CVars before Sparkles' hold
+    lootSparklesSoftOff   = true, -- the soft interact CVars the player changed since Gathering Resources was turned on
     -- Opened inline cogs: their notification dots stay for the importer
     cogSeen               = true,
     -- A retired Quest Tracker development switch an account may still hold
