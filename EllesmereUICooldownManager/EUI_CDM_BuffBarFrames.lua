@@ -329,7 +329,8 @@ local function ParseTickValues(str, maxStacks)
     return #vals > 0 and vals or nil
 end
 
-local function ApplyTBBTickMarks(sb, cfg, tickCache, isVert, tickParent)
+-- w, h: the fill size when sb cannot be measured (an engine twin in combat).
+local function ApplyTBBTickMarks(sb, cfg, tickCache, isVert, tickParent, w, h)
     local maxStacks = cfg.stackThresholdMax or 10
     local vals = ParseTickValues(cfg.stackThresholdTicks, maxStacks)
     if tickCache then
@@ -357,7 +358,7 @@ local function ApplyTBBTickMarks(sb, cfg, tickCache, isVert, tickParent)
     if tickA == nil then tickA = 1 end
 
     local onePx = PP and PP.Scale(1) or 1
-    local barW, barH = sb:GetWidth(), sb:GetHeight()
+    local barW, barH = w or sb:GetWidth(), h or sb:GetHeight()
     -- Ticks measure stack fractions from the fill's ORIGIN, so they mirror when Reverse Fill moves the origin to the other end.
     local reverse = cfg.reverseFill and true or false
     for i, v in ipairs(vals) do
