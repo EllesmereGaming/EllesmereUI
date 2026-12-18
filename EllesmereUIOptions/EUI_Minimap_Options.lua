@@ -1197,6 +1197,14 @@ initFrame:SetScript("OnEvent", function(self)
                           m.flyoutGrowDir = v
                           RefreshMinimap()
                       end },
+                    { type = "toggle", label = "Wrap Buttons",
+                      tooltip = "When the buttons need more room than the map's edge, the next ones start a new row further out. The Blizzard element row is not counted: put it on another edge. Buttons placed round a round map's ring do not wrap.",
+                      get = function() local m = MinimapDB(); return m and m.btnRowWrap or false end,
+                      set = function(v)
+                          local m = MinimapDB(); if not m then return end
+                          m.btnRowWrap = v
+                          RefreshMinimap()
+                      end },
                 },
             })
         end
