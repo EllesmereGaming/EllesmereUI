@@ -675,6 +675,22 @@ ns._CreatePartyHeader = function()
     ns._partySelfButton = selfBtn
 
     ns._partyHeader = hdr
+    if s.partyShowSelfInRaid then ns._EnsureRaidSelfButton() end
+end
+
+-- Show Self in Raid: a second static unit="player" button, built only once the
+-- option is on. ReloadPartyFrames styles one built after login.
+ns._EnsureRaidSelfButton = function()
+    if ns._partyRaidSelfButton or InCombatLockdown() then return end
+    local btn = CreateFrame("Button", "ERFPartyRaidSelfButton", ns._partyContainerFrame, "SecureUnitButtonTemplate")
+    btn:SetAttribute("unit", "player")
+    local d = GetFFD(btn)
+    d._isParty = true
+    d._isSelf = true
+    ns._StyleButtonSecure(btn)
+    btn:Hide()
+    ns._partyAllButtons[#ns._partyAllButtons + 1] = btn
+    ns._partyRaidSelfButton = btn
 end
 
 -- Rebuild party unit map from visible party buttons.
@@ -777,6 +793,15 @@ ns._PositionPartySlots = function(bw, bh, cs, unitGrowth)
     end
     local cShiftX = PixelSnap(slotStepX * centerShift)
     local cShiftY = PixelSnap(slotStepY * centerShift)
+
+    -- Show Self in Raid: your frame stands where it does solo.
+    local me = ns._partyRaidSelfButton
+    if me and not InCombatLockdown() then
+        local slot = (centered or s.partyCenterWhenSolo) and 2 or 0
+        me:SetSize(bw, bh)
+        me:ClearAllPoints()
+        me:SetPoint(basePoint, ns._partyContainerFrame, basePoint, PixelSnap(slotStepX * slot), PixelSnap(slotStepY * slot))
+    end
 
     local sb = ns._partySelfButton
     if useSelf then

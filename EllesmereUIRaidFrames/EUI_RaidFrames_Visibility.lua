@@ -345,6 +345,11 @@ ns._RFVisWanted = function()
     return false, true
 end
 
+-- Show Self in Raid: your own party-style frame while the raid frames are up.
+ns._RaidSelfWanted = function()
+    return db.profile.partyShowSelfInRaid == true and IsInRaid() and not ns._PartyInRaid()
+end
+
 -- Secure visibility drivers on both containers: the containers are implicitly
 -- protected (secure headers inside), so only secure code can show or hide them
 -- in combat, and a driver re-checks its macro every 0.2 s on its own. A group
@@ -386,6 +391,27 @@ ns._RFSyncVisDrivers = function()
     if ns._rfRaidVisMacro ~= r then
         RegisterStateDriver(containerFrame, "visibility", r)
         ns._rfRaidVisMacro = r
+    end
+    -- Show Self in Raid: the party container shows in any group, its header
+    -- keeps out of a raid and your own button takes over there.
+    local me, hdr = ns._partyRaidSelfButton, ns._partyHeader
+    if me and hdr and s.partyShowSelfInRaid then
+        p = M.party.arena[s.partyShowWhenSolo and true or false]
+        local h, b = M.party[mode][true], M.raid[mode][false]
+        if ns._rfSelfHdrMacro ~= h then
+            RegisterStateDriver(hdr, "visibility", h)
+            ns._rfSelfHdrMacro = h
+        end
+        if ns._rfSelfBtnMacro ~= b then
+            RegisterStateDriver(me, "visibility", b)
+            ns._rfSelfBtnMacro = b
+        end
+    elseif ns._rfSelfBtnMacro then
+        UnregisterStateDriver(hdr, "visibility")
+        UnregisterStateDriver(me, "visibility")
+        ns._rfSelfHdrMacro, ns._rfSelfBtnMacro = nil, nil
+        hdr:Show()
+        me:Hide()
     end
     if ns._rfPartyVisMacro ~= p then
         RegisterStateDriver(pc, "visibility", p)

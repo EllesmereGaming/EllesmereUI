@@ -1807,6 +1807,17 @@ local function BuildPartyPage(pageName, parent, yOffset)
         })
     end
 
+    -- Row 2: Show Self in Raid
+    _, h = W:DualRow(parent, y,
+        { type="toggle", text="Show Self in Raid",
+          tooltip="Keeps your own party frame on screen while you are in a raid.",
+          getValue=function() return SVal("partyShowSelfInRaid", false) end,
+          setValue=function(v)
+              PSSet("partyShowSelfInRaid", v)
+              if ns._UpdatePartyVisibility then ns._UpdatePartyVisibility() end
+          end },
+        EllesmereUI.BlankRowCfg());  y = y - h
+
     -- Left dropdown becomes a per-section sync checkbox dropdown.
     if not EllesmereUI._prebuilding then
         local rgn = syncRow._leftRegion
