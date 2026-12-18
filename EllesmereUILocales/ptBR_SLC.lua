@@ -1362,3 +1362,6 @@ L["Requires the loot session to be ended. Every item in it is awarded or removed
 L["Attendance CSV - %d row"] = "CSV de presença - %d linha"
 L["Attendance CSV - %d rows"] = "CSV de presença - %d linhas"
 L["no attendance to export"] = "nenhuma presença para exportar"
+
+-- == Simple Loot Council: boss kill auto-start notice ==
+L["A boss kill now starts a loot session automatically when you are the Loot Master. You can switch \"Automatically start session on boss kill\" off in Settings."] = "Agora, derrotar um chefe inicia automaticamente uma sessão de saque quando você é o Líder do saque. Você pode desativar \"Iniciar a sessão automaticamente ao derrotar um chefe\" nas Configurações."
