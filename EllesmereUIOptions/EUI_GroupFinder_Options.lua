@@ -623,6 +623,16 @@ initFrame:SetScript("OnEvent", function(self)
             rgn._lastInline = nil
             EUI.RegisterWidgetRefresh(ddRefresh)
         end
+        -- after the checklist took the control's place, so the cog sits left of it
+        EUI.BuildInlineCog(applicantRow._rightRegion, {
+            title = "Hide Applicant Info",
+            rows = {
+                { type = "toggle", label = "Hide in Tooltip",
+                  tooltip = "Off: the hover tooltip and Raider.IO stay as the game shows them.",
+                  get = function() return ns.OwnListGet("streamerTooltip") == true end,
+                  set = function(v) ns.SetOwnListValue("streamerTooltip", v and true or false) end },
+            },
+        })
         _, h = W:DualRow(parent, y,
             { type = "toggle", text = "Class Colored Role Icons",
               getValue = function() return ns.OwnListGet("roleClassColors") == true end,

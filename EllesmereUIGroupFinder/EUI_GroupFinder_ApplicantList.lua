@@ -267,6 +267,12 @@ local function LineMenu(line)
     })
 end
 
+-- a hidden field also leaves the tooltip and raider.io's lines, unless the
+-- user keeps the tooltip as the game shows it (Hide in Tooltip off)
+local function TipHides(key)
+    return ns.OwnListGet("streamerTooltip") and ns.OwnListGet(key) and true or false
+end
+
 -- blizzard's would show what's hidden, this one only has what's still allowed
 local function PrivateTooltip(line, id)
     local k = line.memberIdx
@@ -276,25 +282,25 @@ local function PrivateTooltip(line, id)
     if cc then r, g, b = cc.r, cc.g, cc.b end
     GameTooltip:SetOwner(line, "ANCHOR_NONE")
     GameTooltip:SetPoint("BOTTOMLEFT", line, "TOPLEFT", 105, 0)
-    local shown = ns.OwnListGet("streamerNames") and localClass or name
+    local shown = TipHides("streamerNames") and localClass or name
     GameTooltip:SetText(shown or " ", r, g, b)
-    if not ns.OwnListGet("streamerSpec") and type(specID) == "number" and specID > 0 then
+    if not TipHides("streamerSpec") and type(specID) == "number" and specID > 0 then
         local specName = select(2, GetSpecializationInfoByID(specID))
         if specName then GameTooltip:AddLine(specName, 1, 1, 1) end
     end
     local gear = entryActivity and entryActivity.isPvpActivity and pvpIlvl or ilvl
-    if not ns.OwnListGet("streamerIlvl") and type(gear) == "number" then
+    if not TipHides("streamerIlvl") and type(gear) == "number" then
         GameTooltip:AddDoubleLine(ITEM_LEVEL_ABBR or "iLvl", math.floor(gear), 1, 0.82, 0, 1, 1, 1)
     end
-    if not ns.OwnListGet("streamerRating") and baseCols == COLS_KEYS and type(score) == "number" then
+    if not TipHides("streamerRating") and baseCols == COLS_KEYS and type(score) == "number" then
         GameTooltip:AddDoubleLine(RATING or "Rating", score, 1, 0.82, 0, 1, 1, 1)
     end
-    if not ns.OwnListGet("streamerKey") and baseCols == COLS_KEYS then
+    if not TipHides("streamerKey") and baseCols == COLS_KEYS then
         GameTooltip:AddDoubleLine(KEY_COL.title, KeyText(C_LFGList.GetApplicantBestDungeonScore(id, k)), 1, 0.82, 0, 1, 1, 1)
     end
     local info = C_LFGList.GetApplicantInfo(id)
     local comment = Readable(info) and info.comment
-    if not ns.OwnListGet("streamerNote") and type(comment) == "string" and not Secret(comment) and comment ~= "" then
+    if not TipHides("streamerNote") and type(comment) == "string" and not Secret(comment) and comment ~= "" then
         GameTooltip:AddLine(" ")
         local fc = LFG_LIST_COMMENT_FONT_COLOR
         GameTooltip:AddLine(string.format(LFG_LIST_COMMENT_FORMAT or "%s", comment), fc and fc.r or 0.6, fc and fc.g or 0.6, fc and fc.b or 0.6, true)
@@ -315,7 +321,7 @@ end
 
 -- the hovered applicant's name and realm, nil when hidden or unreadable
 local function RioWho(line)
-    if ns.OwnListGet("streamerNames") or ns.OwnListGet("streamerRating") or ns.OwnListGet("streamerKey") then return end
+    if TipHides("streamerNames") or TipHides("streamerRating") or TipHides("streamerKey") then return end
     local id = line:GetParent().applicantID
     if not id or Secret(id) then return end
     local full, class = C_LFGList.GetApplicantMemberInfo(id, line.memberIdx)
@@ -372,9 +378,9 @@ local PvTip  -- the settings preview's tooltip (below)
 
 -- a hide setting blizzard's tooltip would give away: a column's, the note or names
 local function TipHidesAny()
-    if ns.OwnListGet("streamerNote") or ns.OwnListGet("streamerNames") then return true end
+    if TipHides("streamerNote") or TipHides("streamerNames") then return true end
     for _, key in pairs(HIDE_KEY) do
-        if ns.OwnListGet(key) then return true end
+        if TipHides(key) then return true end
     end
     return false
 end
@@ -1410,20 +1416,20 @@ PvTip = function(line)
     local cc = EUI.GetClassColor(class)
     GameTooltip:SetOwner(line, "ANCHOR_NONE")
     GameTooltip:SetPoint("BOTTOMLEFT", line, "TOPLEFT", 105, 0)
-    GameTooltip:SetText(ns.OwnListGet("streamerNames") and localClass or name, cc.r, cc.g, cc.b)
-    local specName = not ns.OwnListGet("streamerSpec") and select(2, GetSpecializationInfoByID(specID))
+    GameTooltip:SetText(TipHides("streamerNames") and localClass or name, cc.r, cc.g, cc.b)
+    local specName = not TipHides("streamerSpec") and select(2, GetSpecializationInfoByID(specID))
     GameTooltip:AddLine(specName and (specName .. " " .. localClass) or localClass, 1, 1, 1)
-    if not ns.OwnListGet("streamerIlvl") then
+    if not TipHides("streamerIlvl") then
         GameTooltip:AddDoubleLine(ITEM_LEVEL_ABBR or "iLvl", math.floor(ilvl), 1, 0.82, 0, 1, 1, 1)
     end
-    if score and not ns.OwnListGet("streamerRating") then
+    if score and not TipHides("streamerRating") then
         GameTooltip:AddDoubleLine(RATING or "Rating", score, 1, 0.82, 0, 1, 1, 1)
     end
-    if score and not ns.OwnListGet("streamerKey") then
+    if score and not TipHides("streamerKey") then
         GameTooltip:AddDoubleLine(KEY_COL.title, KeyText(PREVIEW.best(id, line.memberIdx)), 1, 0.82, 0, 1, 1, 1)
     end
     local comment = PREVIEW.info(id).comment
-    if comment ~= "" and line.memberIdx == 1 and not ns.OwnListGet("streamerNote") then
+    if comment ~= "" and line.memberIdx == 1 and not TipHides("streamerNote") then
         GameTooltip:AddLine(" ")
         local fc = LFG_LIST_COMMENT_FONT_COLOR
         GameTooltip:AddLine(string.format(LFG_LIST_COMMENT_FORMAT or "%s", comment), fc and fc.r or 0.6, fc and fc.g or 0.6, fc and fc.b or 0.6, true)
