@@ -1372,10 +1372,7 @@ initFrame:SetScript("OnEvent", function(self)
                       })
                   end
               end }
-
-        -- The regions the inline controls below sit on, whichever slot their
-        -- toggle took.
-            local vehicleLeaveCfg =
+        local vehicleLeaveCfg =
             { type="toggle", text="Reskin Vehicle Leave Button", undoReload=true,
               tooltip="Restyles the exit vehicle button.",
               getValue=function()
@@ -1396,17 +1393,20 @@ initFrame:SetScript("OnEvent", function(self)
                       })
                   end
               end }
+        -- The regions the inline controls below sit on, whichever slot their
+        -- toggle took.
         local hudRow, queueRow, widgetRgn, queueRgn, timerRgn
         if extraCfg then
             hudRow, h = W:DualRow(parent, y, widgetCfg, extraCfg);  y = y - h
-            _, h = W:DualRow(parent, y, vehicleLeaveCfg, EllesmereUI.BlankRowCfg());  y = y - h
             queueRow, h = W:DualRow(parent, y, queueCfg, timerCfg);  y = y - h
+            _, h = W:DualRow(parent, y, timerBarsCfg, vehicleLeaveCfg);  y = y - h
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = queueRow and queueRow._leftRegion
             timerRgn = queueRow and queueRow._rightRegion
         else
-            hudRow, h = W:DualRow(parent, y, widgetCfg, vehicleLeaveCfg);  y = y - h
-            queueRow, h = W:DualRow(parent, y, queueCfg, timerCfg);  y = y - h
+            hudRow, h = W:DualRow(parent, y, widgetCfg, queueCfg);  y = y - h
+            queueRow, h = W:DualRow(parent, y, timerCfg, timerBarsCfg);  y = y - h
+            _, h = W:DualRow(parent, y, vehicleLeaveCfg, EllesmereUI.BlankRowCfg());  y = y - h
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = queueRow and queueRow._rightRegion
             timerRgn = queueRow and queueRow._leftRegion
