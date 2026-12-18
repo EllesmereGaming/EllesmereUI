@@ -1788,9 +1788,54 @@ function ns.BM2_EffectiveShowIn(ind, list)
     return src.showIn
 end
 
+-- Evaluate whether an indicator's effective showIn renders for frameKind
+-- ("party" | "raid") at raidSize (nil = editor preview, where any raid-eligible
+-- indicator renders on the Raid side).
+function ns.BM2_ShowInMatches(showIn, frameKind, raidSize)
+    if not showIn or not frameKind then return true end
+    if showIn == "party" then return frameKind == "party" end
+    if showIn == "raid" then return frameKind == "raid" end
+    if showIn == "raid_small" then
+        return frameKind == "raid" and (raidSize == nil or raidSize <= 20)
+    end
+    if showIn == "raid_large" then
+        return frameKind == "raid" and (raidSize == nil or raidSize > 20)
+    end
+    if showIn == "party_raid_small" then
+        return frameKind == "party"
+            or (frameKind == "raid" and (raidSize == nil or raidSize <= 20))
+    end
+    return true
+end
+
+local raidSizeShowInGen, raidSizeShowInStore, raidSizeShowInVal
+function ns.BM2_HasRaidSizeShowIn()
+    local b = Store()
+    if not b or not b.specs then return false end
+    if raidSizeShowInGen == gen and raidSizeShowInStore == b then
+        return raidSizeShowInVal
+    end
+    local found = false
+    for _, spec in pairs(b.specs) do
+        local inds = spec and spec.inds
+        if inds then
+            for i = 1, #inds do
+                local si = inds[i].showIn
+                if si == "raid_small" or si == "raid_large" or si == "party_raid_small" then
+                    found = true
+                    break
+                end
+            end
+        end
+        if found then break end
+    end
+    raidSizeShowInGen, raidSizeShowInStore, raidSizeShowInVal = gen, b, found
+    return found
+end
+
 -- frameKind ("raid" | "party", nil = every indicator): the frames asking.
--- Indicators whose Show In names the other kind are left out.
-function ns.BM2_SpecIndicators(frameKind)
+-- raidSize (optional number): effective raid member count for <=20 / >20 filtering.
+function ns.BM2_SpecIndicators(frameKind, raidSize)
     local ranksEnabled = ns.BM2_RanksEnabled()
     local inds, specKey = ns.BM2_SpecInds()
     -- Additive union buckets: "allspecs" renders for EVERY spec, the role
@@ -1846,8 +1891,9 @@ function ns.BM2_SpecIndicators(frameKind)
             end
             if not drop and frameKind then
                 local showIn = ns.BM2_EffectiveShowIn(ind, list)
-                if showIn == "raid" then drop = frameKind == "party"
-                elseif showIn == "party" then drop = frameKind ~= "party" end
+                if not ns.BM2_ShowInMatches(showIn, frameKind, raidSize) then
+                    drop = true
+                end
             end
             local resolved, exact, rankIncludes, rankTargets
             if not drop then
