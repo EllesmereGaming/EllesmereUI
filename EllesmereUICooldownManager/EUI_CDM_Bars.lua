@@ -1366,6 +1366,7 @@ LayoutCDMBar = function(barKey)
 
             local fd = _getFD(icon)
             if fd then
+                fd._cdmIconScale = iconScale
                 fd._cdmAnchor = { "TOPLEFT", frame, "TOPLEFT", anchorX, anchorY }
             end
             icon:SetPoint("TOPLEFT", frame, "TOPLEFT", anchorX, anchorY)
@@ -1494,6 +1495,7 @@ LayoutCDMBar = function(barKey)
             -- Stamp BEFORE SetPoint so the synchronous hook sees the new anchor and treats our own SetPoint as a no-op.
             local fd = _getFD(icon)
             if fd then
+                fd._cdmIconScale = iconScale
                 fd._cdmAnchor = { anchorPt, frame, anchorRelPt, anchorX, anchorY }
             end
             icon:SetPoint(anchorPt, frame, anchorRelPt, anchorX, anchorY)
