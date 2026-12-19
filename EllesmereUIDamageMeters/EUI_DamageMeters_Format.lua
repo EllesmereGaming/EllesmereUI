@@ -237,10 +237,6 @@ local function AbbrevNumber(n)
 end
 
 local function FormatBarValue(amt, perSec, numFmt)
-    -- Per-second can drop below 1 on long Overall windows (dumps the raw float); clamp to a min of 1, but only for a plain number -- never compare a secret value (secret sessions are short, so perSec is never sub-1 anyway)
-    if perSec ~= nil and (not issecretvalue or not issecretvalue(perSec)) then
-        if perSec < 1 then perSec = 1 end
-    end
     if numFmt == 0 then
         return AbbrevNumber(perSec)
     end
