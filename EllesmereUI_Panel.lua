@@ -1837,8 +1837,10 @@ local function BuildSidebar()
                     self._tex:SetVertexColor(0.212, 0.824, 0.325, 1)
                 end
                 if EllesmereUI.ShowWidgetTooltip then
-                    EllesmereUI.ShowWidgetTooltip(self,
-                        EllesmereUI.Lf(enabled and "Disable %1$s" or "Enable %1$s", EllesmereUI.L(self._display)))
+                    -- Two literal formats, so the locale key list carries both.
+                    local name = EllesmereUI.L(self._display)
+                    EllesmereUI.ShowWidgetTooltip(self, enabled and EllesmereUI.Lf("Disable %1$s", name)
+                        or EllesmereUI.Lf("Enable %1$s", name))
                 end
             end)
             pwrBtn:SetScript("OnLeave", function(self)

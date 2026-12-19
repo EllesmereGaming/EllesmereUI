@@ -295,6 +295,7 @@ Addon authors: this guide shows how to add your settings to EllesmereUI.
 Addon not loaded
 Adds a profile from this backup as a new profile.
 Adds an item to the footer as a currency, such as a token or a mark. You can also drop an item here.
+Adds equip-slot sub-headers to The Armory, Weapons / Trinkets, Armor and Item Set Gear.
 Adds one profile of the backup as a new profile. Your account-wide settings stay.
 Adjust Crop
 Affected settings were modified externally since this session opened. Apply aborted without partial writes.
@@ -311,7 +312,6 @@ All Buffs or Has Duration is selected, so every buff already shows. Use the red 
 All Classes
 All Debuffs is selected, so every debuff already shows. Use the red Hide box to exclude these instead.
 All EUI Addons
-All Factions
 All Items
 All Mythic+ Dungeons
 All Specs
@@ -331,7 +331,6 @@ Already used by another card for this spec
 Also %1$s in %2$s
 Also Show Below
 Also fills: %s
-Also keeps reagent bag stacks from merging in Merge Duplicate Items.
 Alts
 Always casts your highest rank.
 Always shows every element's position, not only while it is hovered, dragged or selected.
@@ -457,6 +456,7 @@ Best Value
 Best in Bags
 Bind on Equip
 Binding
+Biome Gear
 Blacklist
 Blacklisted spells never display.
 Blackout glow opacity (1-100%)
@@ -549,6 +549,7 @@ Casts %s only. Add your other cures as bindings of their own.
 Categories
 Categories can be dragged\nto reorder them.
 Categorize Reagent Bag Items
+Cavern
 Censer
 Center
 Change Icon
@@ -575,6 +576,7 @@ Choose Bars closed for combat. Nothing was changed.
 Choose Buff
 Choose Icon
 Choose Languages
+Choose Spell Ranks
 Choose Zones
 Choose a Profile
 Choose a buff from the bar menu
@@ -583,8 +585,10 @@ Choose an icon for \
 Choose which addons to import. Any addons not included will use your active profile's settings in the new profile.
 Choose which addons to include in your exported profile. Check everything for a full profile export.
 Choose which raids' bosses are shown
+Choose which ranks of a spell each buff indicator and custom filter tracks, and show the rank on icons. While this is off, every rank of a spell counts as that spell.
 Choose which specs sync with %1$s, including your alts' specs (the source is always included)
 Choose which transforms are removed
+City
 Class
 Class Color
 Class Colored
@@ -593,7 +597,6 @@ Class Colors
 Class Resource
 Class Resource Colors
 Class Resources
-Class Tools
 Classic
 Clean
 Clear
@@ -672,6 +675,7 @@ Combat text
 Combine Spell Name and Target
 Combined Width %
 Combined with Spell Name
+Compact Slot Groups
 Comparisons
 Completed: %s
 Conditions on talents not shown above (they still apply):
@@ -711,6 +715,7 @@ Could not load talent loadout %s.
 Could not switch specialization.
 Council can manage queue
 Countdown
+Counts the fifth bag apart from your other bags.
 Create
 Create Custom Buff Manager
 Create Group With
@@ -795,7 +800,6 @@ Delete
 Delete %1$s and its contents? Entries 
 Delete %1$s's saved data from Syndicator? It is saved again the next time you log in on that character.
 Delete Backup
-Delete Extra Shards
 Delete Filter
 Delete Junk Item
 Delete Macro
@@ -803,7 +807,6 @@ Delete Override Anchor
 Delete Preset
 Delete Profile
 Delete Spell
-Delete When Bags Open
 Delete \
 Delete all %1$d loadouts for %2$s?
 Delete all %1$d talent reminders for %2$s?
@@ -821,6 +824,7 @@ Deposit Reagents
 Deposit Warbound Items
 Deposited %1$s to the warband bank.
 Deselect All
+Desert
 Detach Anchor
 Detailed information is\nsecret while in combat
 Developed in partnership with 
@@ -833,6 +837,7 @@ Difficulty color
 Dim Items in OneBag/MultiBag
 Dims every item but the ones a spell you know works on. A click casts it.
 Disable
+Disable %1$s
 Disable Snapping
 Disable and Reload
 Disabled
@@ -933,6 +938,7 @@ Empty Action Menu
 Empty Slot
 Empty Slots
 Enable
+Enable %1$s
 Enable %1$s to change its style.
 Enable %1$s to edit its text settings.
 Enable %1$s to edit its texture settings.
@@ -940,7 +946,6 @@ Enable %1$s to edit these settings.
 Enable Shifter
 Enable Snapping
 Enable hash lines first
-Enable rank selection and rank labels for party and raid buff indicators in this profile.
 Enable the threat meter first.
 Enable/Disable Bar per Form
 Enable/Disable per Form
@@ -1020,7 +1025,6 @@ Extra Spells
 Extra Width
 Extra quickview display, your items are also in their category
 FPS
-Factions
 Fallback
 Fallback Direction
 Favor
@@ -1031,7 +1035,6 @@ Favorites
 Feral
 Files reagent bag items under their normal categories.
 Fill Color
-Fill Soul Bags
 Fills: %s
 Filter elements...
 Filter groups with your own rules
@@ -1065,6 +1068,7 @@ Food
 Food and runes cannot be read here (aura restriction). ? = unknown
 For Icons: Left click to edit group, Right click to custom size individual
 For player frame, this provides a simple, mini castbar below player frame. To edit the main player cast bar, %sclick here|r
+Forest
 Forgetting your food buff
 Free Slots
 Friday belongs to Venus: dress for the kill screenshot.
@@ -1121,10 +1125,7 @@ Go, but keep your repair bill in mind.
 Going AFK in the portal
 Gold
 Gold Summary
-Gold Tracking and History
-Gold and Silver
 Gold per Visit reached: some items were not restocked.
-Gold, Silver and Copper
 Got It
 Gradient
 Gradient Direction
@@ -1136,6 +1137,7 @@ Group Filters Settings
 Group Finder
 Group Finder Preview
 Group Finder has been turned off because Premade Groups Filter is loaded.
+Group Gear by Slot
 Group Role
 Group a part together.
 Groups each category's items by expansion.
@@ -1156,6 +1158,7 @@ Has Bloodlust
 Hash Lines
 Hash at %1$s
 Haste
+Haunted
 Have the tier set, need the trinket
 Heal
 Heal absorb
@@ -1188,6 +1191,7 @@ Hidden in %1$s (Shift Icons)
 Hidden outside %1$s
 Hidden outside %1$s (Shift Icons)
 Hide
+Hide 'Add Category' Tab
 Hide Border
 Hide Empty
 Hide Fully Buffed
@@ -1226,7 +1230,6 @@ Hover Top Bar\nEnabled
 Hovercast is not available for unmodified left/right click
 How Your UI Moves
 How many backups are kept, oldest removed first. Favorites are kept on top of this. At most %1$d while Include All Profiles is on. A lower value removes the oldest at the next backup.
-Hunters: marks the food your current pet will eat.
 INDEPENDENT BARS
 Icon
 Icon ID always shown for this spell (empty removes)
@@ -1311,7 +1314,6 @@ Keep %1$s
 Keep Favorites
 Keep Gear per Character
 Keep Mine
-Keeps as many shards as your soul bags hold.
 Keeps its own art (%1$s)
 Keeps this category in the sidebar while it holds nothing.
 Keeps your profiles, so turning EUI back on brings everything back
@@ -1390,7 +1392,6 @@ Loadout %s
 Loadout Manager
 Loadouts
 Lock
-Lockboxes
 Locked
 Log into your other characters to list them here.
 Loot Method
@@ -1401,7 +1402,6 @@ Loot specialization: %s
 Low Durability
 Low Durability (%d%%)
 Low Durability (Preview)
-Low Reagent Warning
 Lower Alpha
 Lower Alpha (On CD)
 Lowest Score
@@ -1418,7 +1418,6 @@ Macro Text
 Macros can't be changed in combat.
 Mageblood Elixirs
 Mageblood Elixirs do not stack with Elixir of Wicked Regeneration.
-Mages: marks conjured food and water below the best rank you carry. A header icon deletes one stack per click.
 Main Bags
 Main Bags (%d / %d)
 Major Features
@@ -1432,6 +1431,7 @@ Map Markers
 Map pins cannot be placed inside instances.
 Map pins cannot be placed on %1$s.
 Marked mobs show their kicker's icon before the first kick lands
+Marsh
 Match All
 Match All Filters
 Match Any
@@ -1492,6 +1492,7 @@ More than.
 Most of your modules use another style. Themes are made for EllesmereUI Style and change very little elsewhere.
 Most profitable
 Mount:
+Mountain
 Mouse and keyboard play is unaffected.
 Move
 Move %.1f
@@ -1508,12 +1509,12 @@ Move the selected element 1px.
 Move to Group
 Move up
 Move via Blizz Edit Mode
+Moves the slot count to the bottom-left of the gold bar, including separate reagent or fifth bag counts.
 Mulgore
 MultiBag
 Multiple
 Multiply.
 My Custom Setup
-My Faction
 My Focus Kick is %s
 My Point
 My Profile
@@ -1578,6 +1579,7 @@ No active glows. Turn off Hide Inactive Glows to edit the others.
 No backup after an update or before a reset, import, delete or sync. Back up now still works.
 No backups yet.
 No bag space to take off: %s
+No biome here.
 No blacklisted spells.
 No buffs assigned. Right click a button in the preview to assign buffs.
 No class macros for %1$s
@@ -1589,6 +1591,7 @@ No filters set
 No food your pet will eat
 No free macro slot
 No friends online
+No gear for this biome equipped or in your bags.
 No gear saved to put back.
 No gems in bags.
 No groups found
@@ -1673,7 +1676,6 @@ OneBag
 OneBank
 OneWarbank
 Only Confirm Roll
-Only Gold
 Only Tracked Auras has no buffs: none show on a friendly unit.
 Only Warbound items can be mailed to this character.
 Only changes the preview. Raid and party frames share these settings.
@@ -1694,7 +1696,6 @@ Open Settings
 Open Slots
 Open Spellbook
 Open the element's settings.
-Opening your bags with a key or click deletes one extra shard. Off: only the shard icon deletes them.
 Opens the window of your equipped bags.
 Opens your keyring above the icon.
 Optimize My FPS and Graphics
@@ -1742,7 +1743,6 @@ Percent
 Percent, number only
 Performance Reminder
 Pet
-Pet Food
 Pets hidden
 Pets shown
 Pick a value on this tab to set it here too.
@@ -1762,6 +1762,7 @@ Pisces
 Pixels
 Pixels borders and Pixels Fill bars, a crisp retro edge.
 Place in Bags
+Places smaller slot groups side by side.
 Player Aura Bars
 Players in the group.
 Playstyle
@@ -1869,8 +1870,6 @@ Ready-made macros for food, drink, healthstones, potions and trinkets, plus Warl
 Ready-made macros for potions, food, trinkets and focus, plus a set for your spec
 Reagent Bag
 Reagent Bag (%d / %d)
-Reagent Bag Icon
-Reagent Bag Icon Size
 Reagents
 Rebirth (Druid)
 Recent Colors
@@ -1961,7 +1960,6 @@ Right-click to edit visible items.
 Right-click to reset this section to default.
 Right-click: favorite
 Right-click: remove favorite
-Rogues: marks locked boxes, green when your lockpicking can open them, red when it can't yet.
 Role
 Roleplay
 Roleplay PvP
@@ -2038,6 +2036,7 @@ Select, then drag or use Arrow keys. Scroll: size. Drag empty space: move the wh
 Select...
 Sell Junk
 Sells all your junk items.
+Separate 5th Bag Slot Counter
 Separate Reagent Slots
 Separate Reminders
 Separate Sets in Bags
@@ -2046,6 +2045,7 @@ Separate Sets in Bank & Warbank
 Server Time
 Session
 Session context changed or editing is blocked. No data was changed.
+Set Bonus
 Set Loot Method
 Set Note
 Set Role
@@ -2076,7 +2076,6 @@ Show % Decimal
 Show 'Not Needed' Reminder
 Show All Debuffs
 Show Clear Button
-Show Coins
 Show Element Names
 Show Glows Only in Combat (global) is enabled, so this glow and its sound only show in combat. Turn that option off on the CDM Bars page to see the glow out of combat.
 Show Grid
@@ -2090,6 +2089,7 @@ Show Stronger Buffs
 Show Tooltip
 Show When Empty
 Show in All Items
+Show in Footer
 Show in OneBag/MultiBag
 Show in preview
 Show only the elements whose name contains every word typed here. Escape clears it.
@@ -2102,9 +2102,7 @@ Shown by %1$s, which comes first.
 Shown only while this talent is NOT taken
 Shown only while this talent is taken
 Shows a grid to line elements up. Click to switch between dimmed, bright and off.
-Shows a header icon with your lowest class reagent. It turns red when one runs low.
 Shows debuffs matching any checked Show filter.
-Shows gold from all your characters on hover.
 Shows one entry per item with the amount picked up.
 Shows only debuffs matching every checked Show filter.
 Shows the buff here while it is active.
@@ -2126,6 +2124,7 @@ Skycutter to %s
 Skyriding
 Sleeping
 Slot Based
+Slot Count Format
 Slot ID
 Snap
 Snap Elements\nDisabled
@@ -2137,6 +2136,7 @@ Snap to: All Elements
 Snap to: Auto
 Snap to: None
 Snap to: Select Element
+Snowy
 Soft
 Sold %1$d junk item(s)
 Some Addons Need an Update
@@ -2168,7 +2168,6 @@ Spell Name
 Spell Name Settings
 Spell Pen
 Spell Power
-Spell Ranks Enabled
 Spell Target
 Spell Target Settings
 Spells shown from any caster show one icon instead of one per caster.
@@ -2494,7 +2493,6 @@ Turn your other addons back on.
 Turning it on takes effect immediately, no reload needed. The Kick Tracker is under Mythic+ Tools in /eui.
 Turns EUI off for every character, then reloads the UI
 Turns off every addon except EUI for this character and reloads the UI, to test EUI on its own.
-Turns the icon red when a reagent drops below this share of its Keep amount.
 Turns this category off on this character only. Your other characters keep it.
 Turns your other addons back on for this character and reloads the UI.
 Two action menus can share a keybind when Assign to Spec keeps them from ever loading in the same spec.
@@ -2596,9 +2594,9 @@ Warband Bank (%1$d / %2$d)
 Warband Currency
 Warbank
 Warbound
-Warlocks: a header icon deletes soul shards over the amount you keep, one per click.
 Warn Below %1$s
 Warning Sound
+Wasteland
 Watch everything new in 10.0
 Water
 Waxing Crescent
@@ -2732,6 +2730,7 @@ e.g. 30
 e.g. hasBL and hasBR and healer > 0
 either one is enough
 ends too soon
+equipped
 favorite
 g
 has a mage or a priest
@@ -2747,6 +2746,7 @@ health, power, class resource, cast, GCD
 health, power, class resource, cast, GCD, swing timer
 icon bars
 ilvl: %d
+in bags
 is
 its Border Style is Default
 its Border is Basic

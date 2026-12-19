@@ -452,6 +452,20 @@ function ns.BarGlowResourceCfg(entry)
         end }
 end
 
+-- Show Regardless of Form/Stance (entry.anyStance): a WoW Forever Warrior's or
+-- Druid's Glow When Usable glow. Nil for every other glow.
+function ns.BarGlowStanceCfg(entry)
+    local class = EllesmereUI._playerClass
+    if entry.mode ~= "USABLE" or (class ~= "WARRIOR" and class ~= "DRUID") then return nil end
+    return { type = "toggle", text = "Show Regardless of Form/Stance",
+        tooltip = "In another stance or form, glows whenever the ability is off cooldown.",
+        getValue = function() return entry.anyStance == true end,
+        setValue = function(v)
+            entry.anyStance = v or nil
+            if ns.RequestBarGlowUpdate then ns.RequestBarGlowUpdate() end
+        end }
+end
+
 -- Only In Combat | Hero Talent (the current spec's hero trees; glows are
 -- saved per spec). Retail only: WoW Forever has no hero talents, so the page
 -- pairs Only In Combat with Glow Color there instead. Returns the new y.

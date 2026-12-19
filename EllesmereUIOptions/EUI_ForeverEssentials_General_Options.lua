@@ -464,7 +464,9 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     --  then Show Map Markers with its sets in the cog:
     --  EllesmereUIForeverEssentials_MapTravel.lua | Show Fishing Skill:
     --  EllesmereUIForeverEssentials_ZoneLevels.lua, then Show Waypoints in the
-    --  World alone: EllesmereUIForeverEssentials_InGameNavigation.lua)
+    --  World: EllesmereUIForeverEssentials_InGameNavigation.lua | Show Current
+    --  Biome with its look in the cog: EllesmereUIForeverEssentials_Biome.lua,
+    --  then Biome Gear Button alone: EllesmereUIForeverEssentials_BiomeGear.lua)
     ---------------------------------------------------------------------------
     local MR = EllesmereUI._MapReveal
     local ZL = EllesmereUI._ZoneLevels
@@ -550,11 +552,61 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     -- Show Waypoints in the World. Runtime in
     -- EllesmereUIForeverEssentials_InGameNavigation.lua.
     local NG = EllesmereUI._InGameNavigation
-    _, h = W:DualRow(parent, y,
+    -- | Show Current Biome. Runtime in EllesmereUIForeverEssentials_Biome.lua.
+    local BI = EllesmereUI._Biome
+    local biomeRow
+    biomeRow, h = W:DualRow(parent, y,
         { type = "toggle", text = "Show Waypoints in the World",
           tooltip = "Marks your tracked quest or map pin in the world.",
           getValue = function() return NG.Get("enabled") end,
           setValue = function(v) NG.Set(v) end },
+        { type = "toggle", text = "Show Current Biome",
+          tooltip = "Names the biomes you are in under the minimap.",
+          getValue = function() return BI.Get("enabled") end,
+          setValue = function(v)
+              BI.Cfg().enabled = v
+              BI.Apply()
+              EllesmereUI:RefreshPage()  -- the cog's disabled state
+          end }
+    );  y = y - h
+    do
+        local function Slider(label, key, min, max)
+            return { type = "slider", label = label, min = min, max = max, step = 1,
+                get = function() return BI.Get(key) end,
+                set = function(v)
+                    BI.Cfg()[key] = v
+                    BI.Apply()
+                end }
+        end
+        EllesmereUI.BuildInlineCog(biomeRow._rightRegion, {
+            title = "Current Biome Settings",
+            rows = {
+                { type = "toggle", label = "Color by Biome",
+                  get = function() return BI.Get("colored") end,
+                  set = function(v)
+                      BI.Cfg().colored = v
+                      BI.Apply()
+                  end },
+                Slider("Text Size", "size", 8, 20),
+                Slider("X Offset", "offsetX", -200, 200),
+                Slider("Y Offset", "offsetY", -300, 300),
+            },
+            disabled = function() return not BI.Get("enabled") end,
+            disabledTooltip = "Show Current Biome",
+        })
+    end
+
+    -- Biome Gear Button. Runtime in EllesmereUIForeverEssentials_BiomeGear.lua.
+    local BG = EllesmereUI._BiomeGear
+    _, h = W:DualRow(parent, y,
+        { type = "toggle", text = "Biome Gear Button",
+          tooltip = "A minimap button listing your biome gear and its bonuses.",
+          getValue = function() return BG.Get("enabled") end,
+          -- The Minimap module keeps it on its button row unless grouped there (its SUITE_UNGROUPED).
+          setValue = function(v)
+              BG.Cfg().enabled = v
+              BG.Apply()
+          end },
         BLANK()
     );  y = y - h
 

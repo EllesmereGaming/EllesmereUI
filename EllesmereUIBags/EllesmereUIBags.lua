@@ -11,17 +11,22 @@ EUI_Bags = CreateFrame("Frame", "EUI_MainBagFrame", UIParent)
 EUI_Bags:SetToplevel(true)
 EUI_Bags:Hide()
 -- Auto-size state: reset on close (next open sizes from its first/active tab);
--- while open it only grows, and shrinks too with Auto-Size's Shrink on.
-EUI_Bags:HookScript("OnHide", function(self)
-    -- A close ends the layout hold; a hidden UI (Alt-Z) is not a close
-    if ns.Hold and not self:IsShown() then ns.Hold.Release("bags") end
-    -- WoW Forever and the Compact display size every open to its content: a hidden UI (Alt-Z) is not a close, keep the size.
-    if (EllesmereUI.IS_FOREVER or EUI_Bags.IsCompactMode()) and self:IsShown() then return end
+-- while open it only grows, and shrinks too with Auto-Size's Shrink on. Also
+-- reset by a setting that changes the layout (the options page, the
+-- customization panel), before their refresh.
+function EUI_Bags:ResetLayoutWidths()
     self._asCols  = nil
     self._asMaxGridW = nil
     self._asMaxH  = nil
     -- The Compact display's grow-only width (RefreshInventory)
     self._compactCols, self._compactW = nil, nil
+end
+EUI_Bags:HookScript("OnHide", function(self)
+    -- A close ends the layout hold; a hidden UI (Alt-Z) is not a close
+    if ns.Hold and not self:IsShown() then ns.Hold.Release("bags") end
+    -- WoW Forever and the Compact display size every open to its content: a hidden UI (Alt-Z) is not a close, keep the size.
+    if (EllesmereUI.IS_FOREVER or EUI_Bags.IsCompactMode()) and self:IsShown() then return end
+    self:ResetLayoutWidths()
 end)
 
 EUI_BagsReagent = CreateFrame("Frame", "EUI_ReagentBagFrame", UIParent)

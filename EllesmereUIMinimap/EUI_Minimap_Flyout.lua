@@ -123,14 +123,29 @@ local function RestoreButtonDecorations(btn)
     flyoutSavedRegions[btn] = nil
 end
 
+-- Suite buttons that stand on the row unless the profile groups them: an unset
+-- entry reads ungrouped, and grouping one stores false. Each value is the
+-- button's label (a locale key). Forever Essentials' Biome Gear Button.
+local SUITE_UNGROUPED = { EllesmereUIBiomeGearButton = "Biome Gear" }
+ns.MINIMAP_SUITE_UNGROUPED = SUITE_UNGROUPED
+
+-- A button name's entry in a profile's ungroupedButtons: its stored order (or a
+-- legacy true) while ungrouped, nil while grouped. Also the options page's list.
+local function UngroupedEntry(ug, name)
+    local v = ug and ug[name]
+    if v == nil then return SUITE_UNGROUPED[name] end
+    return v or nil
+end
+ns.MinimapUngroupedEntry = UngroupedEntry
+
 local function IsUngrouped(btn)
     -- A group of one has nothing to open: the only grouped button stands on
     -- the row by itself (decided per scan, see GatherMinimapButtons).
     if btn == EBS._soloAddonButton then return true end
     local mp = EBS.db and EBS.db.profile.minimap
-    if not mp or not mp.ungroupedButtons then return false end
+    if not mp then return false end
     local name = btn:GetName()
-    return name and mp.ungroupedButtons[name]
+    return name and UngroupedEntry(mp.ungroupedButtons, name)
 end
 
 -- An addon button's label: its frame name less the button libraries' prefixes and the
@@ -138,6 +153,8 @@ end
 -- Buttons list (ns.MinimapButtonLabel). A second return is gsub's count: take it alone.
 local function GetMinimapButtonLabel(btn)
     local name = btn:GetName() or ""
+    local suite = SUITE_UNGROUPED[name]
+    if suite then return EllesmereUI.L(suite) end
     return name:gsub("^LibDBIcon10_", ""):gsub("^Lib_GPI_Minimap_", ""):gsub("_MinimapButton$", ""):gsub("MinimapButton$", "")
 end
 ns.MinimapButtonLabel = GetMinimapButtonLabel

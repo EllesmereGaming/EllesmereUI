@@ -2256,6 +2256,7 @@ do
         "locCleanIcon", "locHideSwipe", "locHideSeconds",
         "locTextSize", "locTextColor", "locTimerSize", 
         "locTimerColor", "locScale",
+        "resurrectAcceptGlow", "reskinVehicleLeaveButton",
         "reskinWidgetBars", "widgetBarMinSize", "reskinExtraActionButton",
         "reskinTimerBars", "timerBarsTexture", "timerBarsFillMode",
         "timerBarsFillColor", "timerBarsFillOpacity", "timerBarsBgColor",

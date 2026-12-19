@@ -17,12 +17,13 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 -- Nothing here calls Blizzard's tracker code, writes a field on one of its
 -- tables or sets a script on one of its frames: it reads rects and shown
--- states and anchors frames of ours to Blizzard's modules to hear their size
--- change; the pop-up blocks alone are moved and sized (native calls). What it
--- asks of Blizzard's frames goes through the files that do the same for the
--- skinned tracker: native alpha and mouse calls and the header look through
--- the skin file, the tracker's spot through the position file. Nothing runs
--- until EQT.InitCustom has built our tracker (EQT.InitRetail).
+-- states, anchors frames of ours to Blizzard's modules to hear their size
+-- change and post-hooks the kept modules' EndLayout; the pop-up blocks alone
+-- are moved and sized (native calls). What it asks of Blizzard's frames goes
+-- through the files that do the same for the skinned tracker: native alpha
+-- and mouse calls and the header look through the skin file, the tracker's
+-- spot through the position file. Nothing runs until EQT.InitCustom has
+-- built our tracker (EQT.InitRetail).
 -------------------------------------------------------------------------------
 local _, ns = ...
 if EllesmereUI.IS_FOREVER == true then return end
@@ -523,7 +524,8 @@ local function Panels(frame)
         if fl and fr then
             local s = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
             local inset = oL - fl * s
-            if inset > -1.5 and inset < 24 then
+            -- Blizzard's tracker starts anywhere inside the list: one background (a wider list too).
+            if inset > -1.5 and inset < (fr - fl) * s then
                 merged = true
                 Extend(frame, frame.keptPush, math.max(0, math.floor(oR + PAD_R - fr * s + 0.5)))
             end
@@ -587,7 +589,8 @@ local function Flush()
     -- A list an Unlock Mode link places moves down through its link (the
     -- extra offset InitRetail registers), never off it.
     local push = keptShown and Push(frame) or 0
-    if math.abs(push - frame.keptPush) >= 1 then
+    -- The list's width too: capped to Blizzard's spot (EQT.ListWidth), unreadable before login.
+    if math.abs(push - frame.keptPush) >= 1 or math.abs(EQT.ListWidth() - frame:GetWidth()) >= 1 then
         -- The list's quest item buttons are secure and cannot follow it in a
         -- fight: with one up, the move waits for combat to end.
         local _, items = EQT.CustomRows.Mark()
@@ -638,13 +641,22 @@ function EQT.KeptSweep(module)
 end
 
 -- A frame of ours stretched over one of Blizzard's modules: its size change
--- is that module's, heard without a hook or a script on Blizzard's frame.
-local function Watch(module)
+-- is that module's, heard without a script on Blizzard's frame; a kept module's
+-- show or hide through a post-hook on its EndLayout.
+local function Watch(module, kept)
     if not module then return end
     local s = CreateFrame("Frame", nil, UIParent)
     s:SetPoint("TOPLEFT", module, "TOPLEFT")
     s:SetPoint("BOTTOMRIGHT", module, "BOTTOMRIGHT")
     s:SetScript("OnSizeChanged", MarkDirty)
+    -- A kept module shown or hidden at the same size (a delve's end) changes no size.
+    if kept and module.EndLayout then
+        local was = module:IsShown()
+        hooksecurefunc(module, "EndLayout", function(m)
+            local now = m:IsShown()
+            if now ~= was then was = now; MarkDirty() end
+        end)
+    end
 end
 
 -- The list's saved spot and box, as one comparable value (session edges only).
@@ -717,8 +729,8 @@ function EQT.InitRetail()
     layer:SetFrameLevel((otf and otf:GetFrameLevel() or 1) + 1)
     layer:Hide()
     EQT.dividerHost = layer
-    Watch(_G.ScenarioObjectiveTracker)
-    Watch(_G.UIWidgetObjectiveTracker)
+    Watch(_G.ScenarioObjectiveTracker, true)
+    Watch(_G.UIWidgetObjectiveTracker, true)
     Watch(_G.BonusObjectiveTracker)
     Watch(_G.WorldQuestObjectiveTracker)
     -- A list linked to another element in Unlock Mode: the link owns its spot,
@@ -745,7 +757,11 @@ function EQT.InitRetail()
         elseif closeAction == "save" and spotAtOpen and SpotKey() ~= spotAtOpen then
             -- The player placed the list: from now on Blizzard's tracker
             -- follows it (saved with the profile).
-            if EQT.Cfg("customDock") ~= true then EQT.Set("customDock", true) end
+            if EQT.Cfg("customDock") ~= true then
+                EQT.Set("customDock", true)
+                -- Placed now: the full width, no longer capped to Blizzard's spot (EQT.ListWidth).
+                EQT.SyncPosition()
+            end
             userMove = true
         end
         MarkDirty()

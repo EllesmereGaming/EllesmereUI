@@ -821,6 +821,7 @@ local defaults = {
         partyFrameWidth   = 125,
         partyFrameHeight  = 60,
         partyShowWhenSolo = false,
+        partyShowSelfInRaid = false,  -- your own party-style frame while in a raid
         partySmallRaid    = false,  -- raid under 10 players: group 1 as party frames, others hidden
         partyShowTargets  = false,  -- opt-in secure target buttons beside party frames
         -- Party target frames (Party tab PARTY TARGETS section): party only, one value under

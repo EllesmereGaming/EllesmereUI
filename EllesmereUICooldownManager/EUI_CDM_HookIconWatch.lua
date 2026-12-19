@@ -149,25 +149,29 @@ local function PlayCdReadySound(fd, key, liveSid, sid, bk, src)
 end
 
 -- Expiry edge of our own: Blizzard runs TriggerAvailableAlert only for items with a
--- Blizzard alert set. A Cooldown widget of ours at alpha 0 (shown, so it ticks), set
--- while armed; its done re-evaluates. Charge spells keep the SPELL_UPDATE_CHARGES edge.
+-- Blizzard alert set. A Cooldown widget of ours at alpha 0 (shown, so it ticks), built
+-- once per icon by each user: the ready sound (below) and Hide Active State's grey
+-- (ArmHideActiveExpiry in HookDecorate). Charge spells keep the SPELL_UPDATE_CHARGES edge.
+local function NewCdExpiryWidget(onDone)
+    local w = CreateFrame("Cooldown", nil, UIParent)
+    w:SetSize(1, 1)
+    w:SetPoint("TOPLEFT")
+    w:SetAlpha(0)
+    w:EnableMouse(false)
+    w:SetDrawSwipe(false)
+    w:SetDrawEdge(false)
+    w:SetDrawBling(false)
+    w:SetHideCountdownNumbers(true)
+    w:SetScript("OnCooldownDone", onDone)
+    return w
+end
+
 local EvalCdReadySound
 local function PushCdReadyExpiry(frame, fd, liveSid, isCharge)
     if not C_Spell.GetSpellCooldownDuration or isCharge then return end
     local w = fd._cdReadyExpiry
     if not w then
-        w = CreateFrame("Cooldown", nil, UIParent)
-        w:SetSize(1, 1)
-        w:SetPoint("TOPLEFT")
-        w:SetAlpha(0)
-        w:EnableMouse(false)
-        w:SetDrawSwipe(false)
-        w:SetDrawEdge(false)
-        w:SetDrawBling(false)
-        w:SetHideCountdownNumbers(true)
-        w:SetScript("OnCooldownDone", function()
-            EvalCdReadySound(frame, fd)
-        end)
+        w = NewCdExpiryWidget(function() EvalCdReadySound(frame, fd) end)
         fd._cdReadyExpiry = w
     end
     -- The spell's own cooldown, GCD left out: a widget fed the GCD could end at a GCD's
@@ -2026,5 +2030,5 @@ ns.ApplyOnlyNumbers = ApplyOnlyNumbers
 I._smHookedIcons, I.ApplyCustomIcon = _smHookedIcons, ApplyCustomIcon
 I.ApplyOnlyNumbers, I.ArmCdStateEval = ApplyOnlyNumbers, ArmCdStateEval
 I.SwiftmendEnabled, I.TryHookSwiftmend = SwiftmendEnabled, TryHookSwiftmend
-I.ApplyResourceTint = ApplyResourceTint
+I.ApplyResourceTint, I.NewCdExpiryWidget = ApplyResourceTint, NewCdExpiryWidget
 I.broken = false

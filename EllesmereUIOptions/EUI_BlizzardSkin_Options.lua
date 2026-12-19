@@ -1388,6 +1388,20 @@ initFrame:SetScript("OnEvent", function(self)
                       EllesmereUI:ShowConfirmPopup({
                           title       = "Reload Required",
                           message     = "Disabling Loss of Control reskin requires a UI reload to restore Blizzard's default style.",
+        local vehicleLeaveCfg =
+            { type="toggle", text="Reskin Vehicle Leave Button", undoReload=true,
+              tooltip="The button that leaves a vehicle or ends a taxi flight.",
+              getValue=function()
+                  return EllesmereUIDB and EllesmereUIDB.reskinVehicleLeaveButton == true
+              end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.reskinVehicleLeaveButton = v and true or false
+                  if v and EllesmereUI._VehicleLeaveInstall then EllesmereUI._VehicleLeaveInstall() end
+                  if not v then
+                      EllesmereUI:ShowConfirmPopup({
+                          title       = "Reload Required",
+                          message     = "Disabling the vehicle leave button reskin requires a UI reload to restore Blizzard's default style.",
                           confirmText = "Reload Now",
                           cancelText  = "Later",
                           reload      = true,
@@ -1402,6 +1416,7 @@ initFrame:SetScript("OnEvent", function(self)
             hudRow, h = W:DualRow(parent, y, widgetCfg, extraCfg);  y = y - h
             queueRow, h = W:DualRow(parent, y, queueCfg, timerCfg);  y = y - h
             _, h = W:DualRow(parent, y, timerBarsCfg, locCfg);  y = y - h
+            _, h = W:DualRow(parent, y, timerBarsCfg, vehicleLeaveCfg);  y = y - h
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = queueRow and queueRow._leftRegion
             timerRgn = queueRow and queueRow._rightRegion
@@ -1409,6 +1424,7 @@ initFrame:SetScript("OnEvent", function(self)
             hudRow, h = W:DualRow(parent, y, widgetCfg, queueCfg);  y = y - h
             queueRow, h = W:DualRow(parent, y, timerCfg, timerBarsCfg);  y = y - h
             _, h = W:DualRow(parent, y, locCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            _, h = W:DualRow(parent, y, vehicleLeaveCfg, EllesmereUI.BlankRowCfg());  y = y - h
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = queueRow and queueRow._rightRegion
             timerRgn = queueRow and queueRow._leftRegion
@@ -5553,7 +5569,6 @@ initFrame:SetScript("OnEvent", function(self)
                 if edrStyle ~= "eui" then return BS.Label("dragonriding") end
                 return "This option requires Element Spacing above 0 while a border is drawn."
             end)
-        radiusCog.tip = "Corner Radius\nWith a border, the pip rows stay square at Stack Spacing 0."
         EllesmereUI.BuildInlineCog(borderRow._leftRegion, radiusCog)
         if not EllesmereUI._prebuilding and edrStyle == "eui" then
             local rgn = borderRow._leftRegion
@@ -5974,6 +5989,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinPlayerChoice = nil
                 EllesmereUIDB.reskinTrade = nil
                 EllesmereUIDB.reskinFlagCarriers = nil
+                EllesmereUIDB.reskinVehicleLeaveButton = nil
                 EllesmereUIDB.windowSkinsStockSeeded = nil
                 EllesmereUIDB.windowSkinStyleSlots = nil
                 EllesmereUIDB.reskinWidgetBars = nil

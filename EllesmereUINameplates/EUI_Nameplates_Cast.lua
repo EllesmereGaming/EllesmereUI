@@ -1221,18 +1221,22 @@ end
 function NameplateFrame:UNIT_CLASSIFICATION_CHANGED()
     self:UpdateClassification()
     if ns._typeScaleOn and self:UpdateTypeScale() then self:ApplyScale() end
+    if self._aurasWait then self:CheckWaitingAuras() end
 end
 function NameplateFrame:UNIT_THREAT_LIST_UPDATE()
+    -- A waiting minor enemy (NameplateFrame:AurasWait) entering combat binds its auras.
+    if self._aurasWait then self:CheckWaitingAuras() end
     self:UpdateHealthColor()
     -- An aggro change often moves the target: the target texts follow (throttled).
     if ns._npTgtTexts then self:RefreshTargetTexts() end
     -- Out of Combat Opacity: UNIT_FLAGS alone misses some pulls.
     if ns._oocAlpha < 1 then ns.NT_Apply(self) end
 end
--- Out of Combat Opacity, registered only while it is on: the only signal when an
--- evading mob drops combat after the player has.
+-- Registered while Out of Combat Opacity is on (the only signal when an evading mob
+-- drops combat after the player has) or while a minor enemy waits for its auras.
 function NameplateFrame:UNIT_FLAGS()
-    ns.NT_Apply(self)
+    if self._aurasWait then self:CheckWaitingAuras() end
+    if ns._oocAlpha < 1 then ns.NT_Apply(self) end
 end
 -- Faction badge: faction and PvP flag changes. The tap-state repaint rides the
 -- shared UNIT_FACTION handler (factionFrame), not this one.

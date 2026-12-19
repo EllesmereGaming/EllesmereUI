@@ -1125,7 +1125,10 @@ function ns.DebuffColors_Refresh()
         ns.DebuffColors_Attach, ns.DebuffColors_Detach = Attach, Detach
         ns.DebuffColors_Threat = Threat
         ns.DebuffColors_NameChanged = config.name and MirrorName or nil
-        for unit, plate in pairs(ns.plates) do Attach(plate, unit) end
+        -- A minor enemy waiting for its auras binds with them (NameplateFrame:CheckWaitingAuras).
+        for unit, plate in pairs(ns.plates) do
+            if not plate._aurasWait then Attach(plate, unit) end
+        end
         -- Every plate's threat state, read again now that the bundles take it.
         for _, plate in pairs(ns.plates) do plate:UpdateHealthColor() end
     else

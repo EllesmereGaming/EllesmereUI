@@ -324,8 +324,8 @@ local function Emit(fmt, value, c, crit, label)
     fs.ag:Play()
 end
 
--- Spell alerts pop at the top of the scroll area, hold and fade, like
--- Blizzard's reactive alerts, instead of scrolling with the stream.
+-- Spell alerts pop, hold and fade (Blizzard's reactive alert timing and
+-- color) at the top of the scroll area, clear of the stream.
 local STICKY_N = 2
 local sticky, stickyIdx = nil, 0
 

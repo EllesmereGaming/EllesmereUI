@@ -5,7 +5,7 @@
 ## Group: EllesmereUI
 ## Notes: Essential tools for WoW Forever.
 ## Author: Ellesmere
-## Version: 10.2
+## Version: 10.2.1
 ## Dependencies: EllesmereUI
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
 
@@ -26,7 +26,7 @@ EllesmereUIForeverEssentials.lua
 ..\EllesmereUILocales\zhCN_GameNames.lua [AllowLoadTextLocale zhCN]
 ..\EllesmereUILocales\zhTW_GameNames.lua [AllowLoadTextLocale zhTW]
 
-# General (spell uprank, sync action bars, classic spellbook and talents, group finder languages and zones, junk items, restock at vendors, simplified stats, gathering skill, map fade, in-game navigation, active stance icon, map reveal, map markers, quest rewards)
+# General (spell uprank, sync action bars, classic spellbook and talents, group finder languages and zones, junk items, restock at vendors, simplified stats, gathering skill, map fade, in-game navigation, active stance icon, map reveal, map markers, quest rewards, current biome)
 EllesmereUIForeverEssentials_Uprank.lua
 EllesmereUIForeverEssentials_SyncActionBars.lua
 EllesmereUIForeverEssentials_ClassicSpellbook.lua
@@ -46,6 +46,9 @@ EllesmereUIForeverEssentials_MapReveal.lua
 EllesmereUIForeverEssentials_MapTravelData.lua
 EllesmereUIForeverEssentials_MapTravel.lua
 EllesmereUIForeverEssentials_QuestRewards.lua
+EllesmereUIForeverEssentials_BiomeData.lua
+EllesmereUIForeverEssentials_Biome.lua
+EllesmereUIForeverEssentials_BiomeGear.lua
 
 # Travel (flight timer)
 EllesmereUIForeverEssentials_FlightTimerData.lua

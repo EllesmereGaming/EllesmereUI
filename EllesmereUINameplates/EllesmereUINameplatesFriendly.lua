@@ -1047,7 +1047,10 @@ local function PaintFriendlyColors(plate, unit, fp, sample)
     if plate._grpTint then plate._grpTint = nil end
     if UnitIsPlayer(unit) then
         local hr, hg, hb
-        if not sample then hr, hg, hb = ns.Allied.GetOverrideColor(unit, fp) end
+        if not sample and ns.Allied.HasPlayerOverride(fp) then hr, hg, hb = ns.Allied.GetOverrideColor(unit, fp) end
+        -- The highlight painted (profile numbers, nil for none): the roster pass
+        -- repaints only the plates whose highlight moved.
+        plate._hlR, plate._hlG, plate._hlB = hr, hg, hb
         local useClass = not fp or fp.classColorFriendly ~= false
         local nameClass = ns.FriendlyNameClass(fp, false)
         local ok, r, g, b
@@ -1752,7 +1755,12 @@ local function RepaintUnitGuild(eventUnit)
     local np = token and ns.pendingUnits and ns.pendingUnits[token]
     if not np then return end
     local plate = friendlyPlates[token]
-    if plate then plate:UpdateName() end
+    if plate then
+        plate:UpdateName()
+        -- A Guild Members highlight reaches the name as the guild line does.
+        local fp = FP()
+        if ns.Allied.HasPlayerOverride(fp) then PaintFriendlyColors(plate, token, fp) end
+    end
     local fs = np.UnitFrame and np.UnitFrame.name
     if fs and nameFSUnits[fs] then
         nameFSText[fs] = nil
@@ -2978,7 +2986,14 @@ do
                 local kind = UnitIsPlayer(unit) and GetUnitGroupBracketKind(unit) or nil
                 if kind ~= plate._grpKind then plate:UpdateName() end
             end
-            if (names and UnitIsPlayer(unit)) or (flags and factionDirty[unit]) then
+            -- A roster highlight repaints only the plates whose color moved (the
+            -- one PaintFriendlyColors last painted is on the plate).
+            local moved = flags and factionDirty[unit]
+            if not moved and names and UnitIsPlayer(unit) then
+                local hr, hg, hb = ns.Allied.GetOverrideColor(unit, fp)
+                moved = hr ~= plate._hlR or hg ~= plate._hlG or hb ~= plate._hlB
+            end
+            if moved then
                 Repaint(plate, unit, fp, sub)
             elseif tint and (factionDirty[unit]
                 or ((UnitIsPlayer(unit) and InMyGroup(unit)) and true or false) ~= (plate._grpTint == true)) then

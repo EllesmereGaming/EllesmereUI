@@ -42,7 +42,7 @@ local DISPLAY_DEFAULTS = { iconShape = "circle", borderTexture = "solid", border
     raidRoleIcons = "ellesmere",
     appsFirst = true, signupClicks = "double", visibility = "hidden",
     lineDelisted = false, lineAccepted = false, lineCancelled = false, lineDeclined = false, lineMismatch = false,
-    delistedOpacity = 50 }
+    delistedOpacity = 50, streamerTooltip = true }
 -- signed up was part of accepted: until it's set, it follows accepted's switch and color
 local FOLLOWS = { lineSigned = "lineAccepted", color_lineSigned = "color_lineAccepted" }
 function ns.OwnListGet(k)
@@ -535,11 +535,24 @@ local LINE_OF = {
     [STATUS.invitedeclined] = LINE_DECLINED, [STATUS.failed] = LINE_DECLINED,
 }
 
+-- blizzard's rows end 25 short of the window's edge and put the tooltip 25
+-- past them, on the edge; ours end nearer it, so measure to the edge (in the
+-- tooltip's scale) for the same spot
+local function RowTipX(row)
+    local pve = PVEFrame
+    local edge, right = pve and pve:IsVisible() and pve:GetRight(), row:GetRight()
+    if not (edge and right) then return 25 end
+    return (edge * pve:GetEffectiveScale() - right * row:GetEffectiveScale()) / GameTooltip:GetEffectiveScale()
+end
+
 -- a row's tooltip, built from an empty one
+local inRowTip
 local function RowTip(row)
-    GameTooltip:SetOwner(row, "ANCHOR_RIGHT", 25, 0)
+    inRowTip = true
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT", RowTipX(row), 0)
     LFGListUtil_SetSearchEntryTooltip(GameTooltip, row.resultID)
     GameTooltip:Show()
+    inRowTip = nil
 end
 
 -- shift / ctrl / alt while a row's tooltip shows: other addons add to it again
@@ -551,10 +564,30 @@ local function Redraw()
     local row = modRow
     if row and row.resultID and row:IsVisible() and GameTooltip:IsOwned(row) then RowTip(row) end
 end
+-- an addon that fills the hovered row's tooltip again without clearing it
+-- (ArchonTooltip does on shift) doubles it: draw it afresh at once, so the
+-- doubled one never shows
+local function Refilled(tip)
+    if inRowTip or tip ~= GameTooltip then return end
+    local row = modRow
+    if row and row.resultID and GameTooltip:IsOwned(row) then RowTip(row) end
+end
+-- leaving a row runs Blizzard's leave for a group entry, which hides the
+-- tooltip: addons that remember the hovered group until then (ArchonTooltip
+-- redraws it on shift over any later tooltip) forget it. Its self is a stand-in
+-- with the highlight Blizzard's hides, as the row has its own.
+local LEAVE_SELF = { Highlight = { Hide = function() end } }
+local function RowLeave()
+    if not (LFGListSearchEntry_OnLeave and pcall(LFGListSearchEntry_OnLeave, LEAVE_SELF)) then
+        GameTooltip_Hide()
+    end
+end
 local function WatchModifiers(row)
     modRow = row
     if not modWatch then
         if not row then return end
+        -- hooked on first hover, after every addon's own hook, so it runs last
+        hooksecurefunc("LFGListUtil_SetSearchEntryTooltip", Refilled)
         modWatch = CreateFrame("Frame")
         modWatch:SetScript("OnEvent", function()
             if modPending then return end
@@ -797,7 +830,7 @@ local function MakeRow(i, parent)
     end)
     r:SetScript("OnLeave", function()
         WatchModifiers(nil)
-        GameTooltip_Hide()
+        RowLeave()
     end)
     if i then rows[i] = r end
     return r

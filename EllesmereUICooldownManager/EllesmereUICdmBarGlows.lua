@@ -512,8 +512,9 @@ local function RefreshUsableCooldowns()
 end
 
 -- The icon Hidden Until Usable shows: off cooldown (the GCD does not count) and usable.
--- requirePower: missing power counts as not usable too.
-local function UsablePressable(sid, requirePower)
+-- requirePower: missing power counts as not usable too. anyStance: a stance or
+-- form that cannot cast it counts as usable.
+local function UsablePressable(sid, requirePower, anyStance)
     local onCD = usableOnCD[sid]
     if onCD == nil then
         onCD = ReadRealCooldown(sid); usableOnCD[sid] = onCD
@@ -524,7 +525,8 @@ local function UsablePressable(sid, requirePower)
         local info = C_Spell.GetSpellCooldown(sid)
         if not (info and info.isActive) then onCD = false; usableOnCD[sid] = false end
     end
-    return not onCD and not ns.CdmSpellNotUsable(sid, requirePower)
+    return not onCD and ((anyStance and ns.CdmSpellOutsideForm(sid))
+        or not ns.CdmSpellNotUsable(sid, requirePower))
 end
 
 local function SyncUsableEvents(on)
@@ -1019,7 +1021,7 @@ UpdateOverlayVisuals = function(only)
             local shouldGlow
             if mode == "USABLE" then
                 local btnSid = UsableSpellOf(overlay)
-                shouldGlow = btnSid ~= nil and UsablePressable(btnSid, entry.requirePower)
+                shouldGlow = btnSid ~= nil and UsablePressable(btnSid, entry.requirePower, entry.anyStance)
             elseif mode == "MISSING" then
                 shouldGlow = not auraActive
             else

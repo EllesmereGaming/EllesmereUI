@@ -19,7 +19,7 @@ local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 local Shards = {}
 ns.Shards = Shards
 
--- settable on any class (the panel dims it), acts on warlocks only
+-- settable on any class (a profile can be shared), acts on warlocks only
 Shards.Usable = select(2, UnitClass("player")) == "WARLOCK"
 function Shards.On() return BP().bagShardTrim == true end
 local function Active() return Shards.Usable and Shards.On() end
@@ -193,28 +193,22 @@ local function Sync()
     if EUI_Bags.SyncHeaderIcons then EUI_Bags:SyncHeaderIcons() end
 end
 
-function Shards.Toggle()
-    local p = BP()
-    p.bagShardTrim = not p.bagShardTrim or nil
+-------------------------------------------------------------------------------
+--  the options page's Delete Extra Shards row and its cog (EUI_Bags_Options.lua,
+--  CLASS TOOLS)
+-------------------------------------------------------------------------------
+Shards.KEEPS = { 5, 10, 15, 20, 25, 30 }
+
+function Shards.SetOn(on)
+    BP().bagShardTrim = on and true or nil
     Sync()
 end
 
--- the panel row's cog (EllesmereUIBags_Visibility.lua)
-local KEEPS = { 5, 10, 15, 20, 25, 30 }
-function Shards.AddMenu(root)
-    local function Is(v) return Shards.Keep() == v end
-    local function Set(v)
-        BP().bagShardKeep = v
-        Paint()
-    end
-    local fill = root:CreateRadio(EllesmereUI.L("Fill Soul Bags"), function() return Shards.Keep() == nil end,
-        function() Set(nil) end)
-    fill.tip = EllesmereUI.L("Keeps as many shards as your soul bags hold.")
-    for _, v in ipairs(KEEPS) do
-        root:CreateRadio(EllesmereUI.Lf("Keep %1$s", v), Is, Set, v)
-    end
-    root:CreateDivider()
-    local open = root:CreateCheckbox(EllesmereUI.L("Delete When Bags Open"), function() return BP().bagShardOnOpen == true end,
-        function() local p = BP(); p.bagShardOnOpen = not p.bagShardOnOpen or nil end)
-    open.tip = EllesmereUI.L("Opening your bags with a key or click deletes one extra shard. Off: only the shard icon deletes them.")
+-- nil: as many as the soul bags hold
+function Shards.SetKeep(v)
+    BP().bagShardKeep = v
+    Paint()
 end
+
+function Shards.OnOpen() return BP().bagShardOnOpen == true end
+function Shards.SetOnOpen(on) BP().bagShardOnOpen = on and true or nil end
