@@ -1372,6 +1372,28 @@ initFrame:SetScript("OnEvent", function(self)
                       })
                   end
               end }
+              local locCfg =
+            { type="toggle", text="Reskin Loss of Control", undoReload=true,
+              tooltip="Reskin the Loss of Control alert frame.",
+              getValue=function()
+                  return EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true
+              end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.reskinLossOfControl = v and true or false
+                  if v and EllesmereUI._LossOfControlInstall then EllesmereUI._LossOfControlInstall() end
+                  -- Shows or hides the LOSS OF CONTROL section below.
+                  EllesmereUI:RefreshPage(true)
+                  if not v then
+                      EllesmereUI:ShowConfirmPopup({
+                          title       = "Reload Required",
+                          message     = "Disabling Loss of Control reskin requires a UI reload to restore Blizzard's default style.",
+                          confirmText = "Reload Now",
+                          cancelText  = "Later",
+                          reload      = true,
+                      })
+                  end
+              end }
 
         -- The regions the inline controls below sit on, whichever slot their
         -- toggle took.
@@ -1379,15 +1401,16 @@ initFrame:SetScript("OnEvent", function(self)
         if extraCfg then
             hudRow, h = W:DualRow(parent, y, widgetCfg, extraCfg);  y = y - h
             queueRow, h = W:DualRow(parent, y, queueCfg, timerCfg);  y = y - h
-            _, h = W:DualRow(parent, y, timerBarsCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            _, h = W:DualRow(parent, y, timerBarsCfg, locCfg);  y = y - h
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = queueRow and queueRow._leftRegion
             timerRgn = queueRow and queueRow._rightRegion
         else
             hudRow, h = W:DualRow(parent, y, widgetCfg, queueCfg);  y = y - h
             queueRow, h = W:DualRow(parent, y, timerCfg, timerBarsCfg);  y = y - h
+            _, h = W:DualRow(parent, y, locCfg, EllesmereUI.BlankRowCfg());  y = y - h
             widgetRgn = hudRow and hudRow._leftRegion
-            queueRgn = hudRow and hudRow._rightRegion
+            queueRgn = queueRow and queueRow._rightRegion
             timerRgn = queueRow and queueRow._leftRegion
         end
 
@@ -1525,10 +1548,6 @@ initFrame:SetScript("OnEvent", function(self)
             end
             local function apply()
                 if EllesmereUI._TimerBarsRefresh then EllesmereUI._TimerBarsRefresh() end
-            end
-            local function Set(key, v)
-                EllesmereUIDB[key] = v
-                apply()
             end
             local function GetColor(key, default)
                 local c = EllesmereUIDB[key] or default
@@ -1717,6 +1736,62 @@ initFrame:SetScript("OnEvent", function(self)
                       setValue = SetColor("timerBarsTextColor") },
                 }, { disabled = textOff, disabledTooltip = "Show Name" })
             end
+        end
+                -----------------------------------------------------------------------
+        --  Loss of Control: Blizzard's LossOfControlFrame
+        --  (EUI_BlizzardSkin_HUD.lua). Shown only while
+        --  "Reskin Loss of Control" (above) is on. Look settings apply live
+        --  through EllesmereUI._LossOfControlRefresh; turning it off needs a
+        --  reload.
+        -----------------------------------------------------------------------
+        if EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true then
+            local function Get(key, default)
+                local v = EllesmereUIDB[key]
+                if v == nil then return default end
+                return v
+            end
+            local function apply()
+                if EllesmereUI._LossOfControlRefresh then EllesmereUI._LossOfControlRefresh() end
+            end
+            local function Set(key, v)
+                EllesmereUIDB[key] = v
+                apply()
+            end
+
+            _, h = W:SectionHeader(parent, "LOSS OF CONTROL", y);  y = y - h
+
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Hide Background",
+                  tooltip="Hides the dark background bar behind the Loss of Control frame.",
+                  getValue=function() return Get("locHideBg", true) == true end,
+                  setValue=function(v) Set("locHideBg", v and true or false) end },
+                { type="toggle", text="Hide Red Glow",
+                  tooltip="Hides the red glow lines at the top and bottom of the Loss of Control frame.",
+                  getValue=function() return Get("locHideGlow", true) == true end,
+                  setValue=function(v) Set("locHideGlow", v and true or false) end }
+            );  y = y - h
+
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Clean Icon Border & Crop",
+                  tooltip="Removes the default border/mask and applies a clean crop and thin border to the icon.",
+                  getValue=function() return Get("locCleanIcon", true) == true end,
+                  setValue=function(v) Set("locCleanIcon", v and true or false) end },
+                { type="toggle", text="Hide Cooldown Swipe",
+                  tooltip="Hides the dark radial cooldown swipe on the icon.",
+                  getValue=function() return Get("locHideSwipe", false) == true end,
+                  setValue=function(v) Set("locHideSwipe", v and true or false) end }
+            );  y = y - h
+
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Hide \"seconds\" Text",
+                  tooltip="Hides the word \"seconds\" under the numeric timer.",
+                  getValue=function() return Get("locHideSeconds", true) == true end,
+                  setValue=function(v) Set("locHideSeconds", v and true or false) end },
+                { type="slider", text="Scale",
+                  min=0.5, max=2.0, step=0.05,
+                  getValue=function() return tonumber(Get("locScale", 1.0)) or 1.0 end,
+                  setValue=function(v) Set("locScale", v) end }
+            );  y = y - h
         end
         return math.abs(y)
     end
@@ -5905,6 +5980,17 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.widgetBarMinSize = nil
                 EllesmereUIDB.reskinExtraActionButton = nil
                 EllesmereUIDB.reskinTimerBars = nil
+                EllesmereUIDB.reskinLossOfControl = nil
+                EllesmereUIDB.locHideBg = nil
+                EllesmereUIDB.locHideGlow = nil
+                EllesmereUIDB.locCleanIcon = nil
+                EllesmereUIDB.locHideSwipe = nil
+                EllesmereUIDB.locHideSeconds = nil
+                EllesmereUIDB.locTextSize = nil
+                EllesmereUIDB.locTextColor = nil
+                EllesmereUIDB.locTimerSize = nil
+                EllesmereUIDB.locTimerColor = nil
+                EllesmereUIDB.locScale = nil
                 EllesmereUIDB.timerBarsTexture = nil
                 EllesmereUIDB.timerBarsFillMode = nil
                 EllesmereUIDB.timerBarsFillColor = nil

@@ -1520,6 +1520,151 @@ local GetFFD = I.GetFFD
         self:SetScript("OnEvent", nil)
         if EllesmereUIDB and EllesmereUIDB.reskinTimerBars == true then InstallTimerBars() end
     end)
+    ---------------------------------------------------------------------------
+    --  Loss of Control (LossOfControlFrame).
+    --  Opt-in (reskinLossOfControl == true); zero cost while disabled.
+    ---------------------------------------------------------------------------
+    local _locInstalled = false
+
+    local function LOC_Enabled()
+        return EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true
+    end
+
+    local function LOC_Get(key, default)
+        local v = EllesmereUIDB and EllesmereUIDB[key]
+        if v == nil then return default end
+        return v
+    end
+
+    local function LOC_Color(key, defaultR, defaultG, defaultB)
+        local c = EllesmereUIDB and EllesmereUIDB[key]
+        if type(c) == "table" then
+            return c.r or defaultR, c.g or defaultG, c.b or defaultB
+        end
+        return defaultR, defaultG, defaultB
+    end
+
+local function LOC_CropIcon(tex)
+        if not tex or (tex.IsForbidden and tex:IsForbidden()) then return end
+        local unmask = I and I.Unmask
+        if type(unmask) == "function" then unmask(tex) end
+        if tex.SetTexCoord then
+            pcall(tex.SetTexCoord, tex, 0.08, 0.92, 0.08, 0.92)
+        end
+    end
+
+    local function ApplyLossOfControl()
+        if not LOC_Enabled() then return end
+        local f = _G.LossOfControlFrame
+        if not f or (f.IsForbidden and f:IsForbidden()) then return end
+
+        local d = GetFFD(f)
+        d.owned = d.owned or {}
+
+        local hideBg    = LOC_Get("locHideBg", true)
+        local hideGlow  = LOC_Get("locHideGlow", true)
+        local cleanIcon = LOC_Get("locCleanIcon", true)
+        local hideSwipe = LOC_Get("locHideSwipe", false)
+        local hideSec   = LOC_Get("locHideSeconds", true)
+        local scale     = tonumber(LOC_Get("locScale", 1)) or 1
+        if scale <= 0 then scale = 1 end
+
+        -- Background (separate from red glow so each can be toggled independently)
+        if f.blackBg and not d.owned[f.blackBg] then
+            f.blackBg:SetAlpha(hideBg and 0 or 1)
+        end
+
+        -- Red glow / border lines
+        for _, k in ipairs({ "RedLineTop", "RedLineBottom" }) do
+            local t = f[k]
+            if t and not d.owned[t] then
+                t:SetAlpha(hideGlow and 0 or 1)
+            end
+        end
+
+        -- Icon crop and thin border
+        local icon = f.Icon or f.icon
+        if icon and cleanIcon then
+            LOC_CropIcon(icon)
+            if not d.locIconBorder then
+                local W = WS()
+                if W and W.QualityBorder then
+                    W.QualityBorder(f, icon, 0, 0, 0)
+                    d.locIconBorder = true
+                end
+            end
+        end
+
+        -- Cooldown swipe
+        local cd = f.Cooldown or f.cooldown
+        if cd and cd.SetDrawSwipe then
+            pcall(cd.SetDrawSwipe, cd, not hideSwipe)
+        end
+
+        -- Ability name text and timer
+        local textSize = tonumber(LOC_Get("locTextSize", 0)) or 0
+        if f.AbilityName and textSize > 0 and f.AbilityName.GetFont then
+            local path, _, flags = f.AbilityName:GetFont()
+            if path then pcall(f.AbilityName.SetFont, f.AbilityName, path, textSize, flags or "") end
+            local r, g, b = LOC_Color("locTextColor", 1, 1, 1)
+            if f.AbilityName.SetTextColor then pcall(f.AbilityName.SetTextColor, f.AbilityName, r, g, b, 1) end
+        end
+
+        local timerSize = tonumber(LOC_Get("locTimerSize", 0)) or 0
+        if f.TimeLeft and f.TimeLeft.NumberText and timerSize > 0 and f.TimeLeft.NumberText.GetFont then
+            local path, _, flags = f.TimeLeft.NumberText:GetFont()
+            if path then pcall(f.TimeLeft.NumberText.SetFont, f.TimeLeft.NumberText, path, timerSize, flags or "") end
+            local r, g, b = LOC_Color("locTimerColor", 1, 1, 1)
+            if f.TimeLeft.NumberText.SetTextColor then pcall(f.TimeLeft.NumberText.SetTextColor, f.TimeLeft.NumberText, r, g, b, 1) end
+        end
+
+        if f.TimeLeft and f.TimeLeft.SecondsText then
+            f.TimeLeft.SecondsText:SetAlpha(hideSec and 0 or 1)
+        end
+
+        -- Scale (only apply when changed to avoid unnecessary layout writes)
+        if f.SetScale and f:GetScale() ~= scale then
+            pcall(f.SetScale, f, scale)
+        end
+    end
+
+    local function InstallLossOfControl()
+        if not LOC_Enabled() then return end
+        if _locInstalled then
+            ApplyLossOfControl()
+            return
+        end
+        local f = _G.LossOfControlFrame
+        if not f then return end
+        _locInstalled = true
+
+        if type(_G.LossOfControlFrame_Update) == "function" then
+            hooksecurefunc("LossOfControlFrame_Update", ApplyLossOfControl)
+        end
+        if type(f.HookScript) == "function" then
+            pcall(f.HookScript, f, "OnShow", ApplyLossOfControl)
+        end
+
+        local W = WS()
+        if W then
+            if W.OnStylesChanged then W.OnStylesChanged(ApplyLossOfControl) end
+            if W.OnLooksChanged then W.OnLooksChanged(ApplyLossOfControl) end
+        end
+
+        EllesmereUI._LossOfControlRefresh = ApplyLossOfControl
+        ApplyLossOfControl()
+    end
+
+    EllesmereUI._LossOfControlInstall = InstallLossOfControl
+    EllesmereUI._LossOfControlRefresh = ApplyLossOfControl
+
+    local locEv = CreateFrame("Frame")
+    locEv:RegisterEvent("PLAYER_LOGIN")
+    locEv:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        self:SetScript("OnEvent", nil)
+        if LOC_Enabled() then InstallLossOfControl() end
+    end)
 end)()
 
 I.last = "HUD"
