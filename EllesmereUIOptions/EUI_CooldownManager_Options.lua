@@ -1682,7 +1682,7 @@ initFrame:SetScript("OnEvent", function(self)
                             colorRow, h = W:DualRow(parent, y, ns.BarGlowCombatCfg(entry, Refresh), glowColorCfg);  y = y - h
                             colorRgn = colorRow._rightRegion
                             local removeRow
-                            removeRow, h = W:DualRow(parent, y, removeCfg, EllesmereUI.BlankRowCfg());  y = y - h
+                            removeRow, h = W:DualRow(parent, y, removeCfg, ns.BarGlowStanceCfg(entry) or EllesmereUI.BlankRowCfg());  y = y - h
                             removeRgn = removeRow._leftRegion
                         else
                             y = ns.BuildBarGlowCombatRow(W, parent, y, entry, Refresh)
