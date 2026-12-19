@@ -422,6 +422,18 @@ function CategoryManager:InitCategories()
     EllesmereUIDB.categoryColumns = nil
 end
 
+local MANAGED_STATE = { rename = true, groupName = true, groupNameCustom = true, icon = true }
+local MANAGED_USER = { key = true, name = true, icon = true }
+
+local function KeepUnmanaged(old, new, managed)
+    if type(old) == "table" then
+        for k, v in pairs(old) do
+            if not managed[k] then new[k] = v end
+        end
+    end
+    return new
+end
+
 -- Save user state (renames, grouping) and order back to DB
 function CategoryManager:SaveState()
     -- Never write a snapshot built before the SavedVariables merged. This is
@@ -437,6 +449,7 @@ function CategoryManager:SaveState()
     local userState = {}
     local userOrder = {}
     local sawJunk = false
+    local oldState = BP().bagCategoryState
     for _, cat in ipairs(cats) do
         if cat.isJunk then sawJunk = true end
         if cat.isEquipSet or cat.isVirtual then
@@ -446,7 +459,6 @@ function CategoryManager:SaveState()
             -- (skip)
         else
             userOrder[#userOrder + 1] = cat._defaultName
-            local hasState = false
             local entry = {}
             -- Compare against the LOCALIZED default name. cat.name is the localized
             -- display string (state.rename or L(_defaultName)) while _defaultName is the
@@ -455,43 +467,41 @@ function CategoryManager:SaveState()
             -- into the DB, so only treat it as a rename when it differs from the locale default.
             if cat.name ~= EllesmereUI.L(cat._defaultName) then
                 entry.rename = cat.name
-                hasState = true
             end
             if cat.groupName then
                 entry.groupName = cat.groupName
-                hasState = true
             elseif cat.defaultGroupName then
                 entry.groupName = false
-                hasState = true
             end
             if cat.groupNameCustom then
                 entry.groupNameCustom = cat.groupNameCustom
-                hasState = true
             end
             -- A default category's picked icon, while it is not its own (a
             -- user-created category keeps its icon in bagUserCategories)
             if cat.builtinIcon ~= nil and cat.icon ~= nil and cat.icon ~= cat.builtinIcon then
                 entry.icon = cat.icon
-                hasState = true
             end
-            if hasState then
+            KeepUnmanaged(oldState and oldState[cat._defaultName], entry, MANAGED_STATE)
+            if next(entry) then
                 userState[cat._defaultName] = entry
             end
         end
     end
     -- Junk is out of the list while the Junk Marker is off: keep its saved rename
-    if not sawJunk then
-        local old = BP().bagCategoryState
-        if old and old[self.JUNK_KEY] then userState[self.JUNK_KEY] = old[self.JUNK_KEY] end
+    if not sawJunk and oldState and oldState[self.JUNK_KEY] then
+        userState[self.JUNK_KEY] = oldState[self.JUNK_KEY]
     end
     BP().bagCategoryState = userState
     BP().bagCategoryOrder = userOrder
 
     -- Rebuild user-created categories list from runtime state
+    local oldByKey = {}
+    for _, uc in ipairs(BP().bagUserCategories or {}) do oldByKey[uc.key] = uc end
     local ucList = {}
     for _, cat in ipairs(cats) do
         if cat.isUserCreated then
-            ucList[#ucList + 1] = { key = cat._defaultName, name = cat._defaultName, icon = cat.icon }
+            ucList[#ucList + 1] = KeepUnmanaged(oldByKey[cat._defaultName],
+                { key = cat._defaultName, name = cat._defaultName, icon = cat.icon }, MANAGED_USER)
         end
     end
     BP().bagUserCategories = #ucList > 0 and ucList or nil
