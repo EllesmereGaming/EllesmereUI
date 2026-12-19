@@ -401,11 +401,18 @@ initFrame:SetScript("OnEvent", function(self)
             local healAccum = 0
             healFrame:SetScript("OnUpdate", function(w, dt)
                 healAccum = healAccum + dt
-                if healAccum < 0.1 then return end
+                -- Keep the original 40 geometry checks. Some addons restore
+                -- fonts about seven seconds after the loading screen closes,
+                -- so follow just the mirrored fonts for eight more seconds.
+                if healAccum < (healTicks < 40 and 0.1 or 0.25) then return end
                 healAccum = 0
                 healTicks = healTicks + 1
-                if ECHAT.SyncChatFrameState then ECHAT.SyncChatFrameState() end
-                if healTicks >= 40 then w:SetScript("OnUpdate", nil) end
+                if healTicks <= 40 then
+                    if ECHAT.SyncChatFrameState then ECHAT.SyncChatFrameState() end
+                else
+                    if ECHAT.SyncWindowFonts then ECHAT.SyncWindowFonts() end
+                    if healTicks >= 72 then w:SetScript("OnUpdate", nil) end
+                end
             end)
         end)
     end
