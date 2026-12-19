@@ -809,9 +809,9 @@ end
 -- The proxy's global name is deterministic, so a macro can name it before the
 -- button exists. Built out of combat only; every caller writes secure
 -- attributes, which are out-of-combat writes themselves.
-local function RankProxyName(id)
-    local name = "EUIClickCastRank" .. id
-    if not rankProxies[id] and not InCombatLockdown() then
+local function RankProxyName(id, onSelf)
+    local name = (onSelf and "EUIClickCastRankSelf" or "EUIClickCastRank") .. id
+    if not rankProxies[name] and not InCombatLockdown() then
         local p = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
         p:SetSize(1, 1)
         p:SetAlpha(0)
@@ -820,10 +820,10 @@ local function RankProxyName(id)
         p:SetAttribute("type", "spell")
         for i = 1, 5 do p:SetAttribute("type" .. i, "spell") end
         p:SetAttribute("spell", id)
-        p:SetAttribute("unit", "mouseover")
+        p:SetAttribute("unit", onSelf and "player" or "mouseover")
         -- Act on the up-click the /click delivers, whatever the cast-on-key-down setting.
         p:SetAttribute("useOnKeyDown", false)
-        rankProxies[id] = p
+        rankProxies[name] = p
     end
     return name
 end
@@ -831,13 +831,45 @@ end
 -- One cast line for a spell binding (harmful = its merged harmful half) under
 -- the bracketed condition string condStr: /cast by name, or /click to the
 -- rank proxy while that half is pinned to a rank. Nil when there is no spell.
-local function SpellCastLine(binding, condStr, harmful)
+local function SpellCastLine(binding, condStr, harmful, onSelf)
     local id = PinnedRankID(binding, harmful)
-    if id then return "/click " .. condStr .. " " .. RankProxyName(id) end
+    if id then return "/click " .. condStr .. " " .. RankProxyName(id, onSelf) end
     local name
     if harmful then name = ResolveHarmfulSpellName(binding) else name = ResolveCastSpellName(binding) end
     if not name then return nil end
     return "/cast " .. condStr .. " " .. name
+end
+
+-- Hovercast "Self Cast Without Target": a helpful, non-rez spell binding whose
+-- press casts on the player when no fitting unit is under the mouse.
+local function IsSelfCastSpell(b)
+    if not (b and b.type == "spell" and IsHoverBinding(b)) or IsRezSpellBinding(b) then return false end
+    local id = b.spellID
+    return type(id) == "number" and C_Spell.IsSpellHelpful and C_Spell.IsSpellHelpful(id) == true or false
+end
+
+-- Friendly only: with Enemy on, the mouseover line would already take an enemy.
+function ns.CC_CanSelfCast(b)
+    return IsSelfCastSpell(b) and ns.CC_GetBindingUnitType(b) == "friendly"
+end
+
+local function HasSelfFallback(b)
+    if not b then return false end
+    if b.type == "reaction" then
+        return b.friendlyAction.selfCast and IsSelfCastSpell(b.friendlyAction) or false
+    end
+    if not b.selfCast then return false end
+    if b.harmfulSpell then return IsSelfCastSpell(b) end
+    return ns.CC_CanSelfCast(b)
+end
+
+-- Appended after a binding's mouseover lines: /stopmacro ends the press when one
+-- of those lines had a unit to take it, so only one cast ever goes out.
+local function SelfFallbackText(spellBinding, stopConds, oocOnly, guard)
+    local tail = (oocOnly and ",nocombat" or "") .. guard
+    local line = SpellCastLine(spellBinding, "[@player" .. tail .. "]", false, true)
+    if not line then return nil end
+    return "/stopmacro " .. stopConds .. "\n" .. line
 end
 
 -- The rank a pinned WoW Forever binding casts ("Rank 2"), for display; nil for
@@ -902,6 +934,10 @@ local function BuildReactionMacroText(binding, guard)
     AddAction(binding.friendlyAction, "help")
     AddAction(binding.harmfulAction, "harm")
     if #lines == 0 then return nil end
+    if HasSelfFallback(binding) then
+        lines[#lines + 1] = SelfFallbackText(binding.friendlyAction,
+            "[@mouseover,help][@mouseover,harm]", binding.oocOnly, guard)
+    end
     return table.concat(lines, "\n")
 end
 
@@ -1058,6 +1094,10 @@ local function BuildBaseMacroText(binding)
                 AddReactionLine("help", false)
                 AddReactionLine("harm", true)
                 if #lines == 0 then return nil end
+                if HasSelfFallback(binding) then
+                    lines[#lines + 1] = SelfFallbackText(binding,
+                        "[@mouseover,help][@mouseover,harm]", binding.oocOnly, guard)
+                end
                 return table.concat(lines, "\n")
             end
         end
@@ -1082,7 +1122,12 @@ local function BuildBaseMacroText(binding)
         if isRez and not isHC and #conds == 1 then
             return nil
         end
-        return SpellCastLine(binding, "[" .. table.concat(conds, ",") .. guard .. "]")
+        local line = SpellCastLine(binding, "[" .. table.concat(conds, ",") .. guard .. "]")
+        if line and HasSelfFallback(binding) then
+            local fallback = SelfFallbackText(binding, "[@mouseover,help]", binding.oocOnly, guard)
+            if fallback then line = line .. "\n" .. fallback end
+        end
+        return line
     elseif binding.type == "macro" then
         local idx = GetBindingMacroIndex(binding)
         if not idx then return nil end
@@ -2019,6 +2064,7 @@ local function DoRegisterFrame(frame)
             if eui_hoverframe == self then eui_hoverframe = nil end
             control:RunFor(self, control:GetAttribute("eui_setup_onleave"))
             if eui_hoveractive then control:RunAttribute("eui_hover_shared") end
+            control:RunAttribute("eui_hover_always")
         ]])
     end
 
@@ -2131,6 +2177,7 @@ local TIP_LEAVE_BODY = [[
     if eui_hoverframe == self then eui_hoverframe = nil end
     control:RunFor(self, control:GetAttribute("eui_setup_onleave"))
     if eui_hoveractive then control:RunAttribute("eui_hover_shared") end
+    control:RunAttribute("eui_hover_always")
 ]]
 
 local function WrapTipEater(frame)
@@ -2463,6 +2510,7 @@ function ns.CC_ApplyBindings()
     local hoverSetLines = {}
     local hoverClearLines = {}
     local hoverSharedLines = {}
+    local hoverAlwaysLines = {}
     local gbName = globalBtn:GetName()
 
     -- Keys the per-frame keyboard setup/teardown also writes on this header.
@@ -2491,7 +2539,9 @@ function ns.CC_ApplyBindings()
                     SetGatedType(globalBtn, "type-" .. suffix, aType,
                         r.b.oocOnly and (aType == "togglemenu" or aType == "target"))
                 end
-                globalBtn:SetAttribute("unit-" .. suffix, "mouseover")
+                local always = mt and HasSelfFallback(r.b)
+                -- A secure button drops the click when its unit does not exist.
+                globalBtn:SetAttribute("unit-" .. suffix, always and "player" or "mouseover")
                 -- Routes the key/button to the global button for EVERY action type
                 -- (not just spell/macro): the global button is a SecureActionButton,
                 -- which the 12.0.7 SecureUnitButton menu gate does NOT touch, so
@@ -2502,8 +2552,13 @@ function ns.CC_ApplyBindings()
                 if frameKeys[r.b.key] then
                     hoverSharedLines[#hoverSharedLines + 1] = hoverSetLines[#hoverSetLines]
                 end
-                hoverClearLines[#hoverClearLines + 1] = string.format(
-                    [[self:ClearBinding(%q)]], r.b.key)
+                -- Self-cast keys stay bound with no unit under the mouse.
+                if always then
+                    hoverAlwaysLines[#hoverAlwaysLines + 1] = hoverSetLines[#hoverSetLines]
+                else
+                    hoverClearLines[#hoverClearLines + 1] = string.format(
+                        [[self:ClearBinding(%q)]], r.b.key)
+                end
             end
         end
     end
@@ -2514,6 +2569,8 @@ function ns.CC_ApplyBindings()
     header:SetAttribute("eui_hover_set", table.concat(hoverSetLines, "\n"))
     header:SetAttribute("eui_hover_clear", table.concat(hoverClearLines, "\n"))
     header:SetAttribute("eui_hover_shared", table.concat(hoverSharedLines, "\n"))
+    local hoverAlways = table.concat(hoverAlwaysLines, "\n")
+    header:SetAttribute("eui_hover_always", hoverAlways)
 
     -- Teardown (next rebuild): self:ClearBindings() wipes every override this
     -- header owns in one shot (safe -- they re-establish on next hover). A
@@ -2537,6 +2594,7 @@ function ns.CC_ApplyBindings()
                     if eui_hoverframe == f then eui_hoverframe = nil end
                     self:RunFor(f, self:GetAttribute("eui_setup_onleave"))
                     if eui_hoveractive then self:RunAttribute("eui_hover_shared") end
+                    self:RunAttribute("eui_hover_always")
                 end
             end
             if newstate == "on" then
@@ -2553,6 +2611,7 @@ function ns.CC_ApplyBindings()
                 eui_hoveractive = false
                 ]] .. fbFailsafe .. [[
 
+                self:RunAttribute("eui_hover_always")
             end
         ]])
         -- State values are deliberately non-numeric: Blizzard's driver coerces
@@ -2565,6 +2624,7 @@ function ns.CC_ApplyBindings()
         header:SetAttribute("state-eui_cc", nil)
         RegisterStateDriver(header, "eui_cc", "[@mouseover,exists] on; off")
     end
+    if hoverAlways ~= "" then header:Execute(hoverAlways) end
 
     lastBindingCount = #bindings
     lastHoverCount = hi
@@ -2915,6 +2975,7 @@ function ns.CC_Init()
     header:SetAttribute("eui_hover_set", "")
     header:SetAttribute("eui_hover_clear", "")
     header:SetAttribute("eui_hover_shared", "")
+    header:SetAttribute("eui_hover_always", "")
 
     -- Shell-pool adoption (ns.TakeShell, main file) so this frame's event tree
     -- bills to click-cast, not the parent addon's lifecycle dispatch.
@@ -4957,6 +5018,26 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
                     note:SetPoint("TOPLEFT", bodyHost, "TOPLEFT", C_PAD + SIDE_PAD + 20, centerY - 5)
                     note:SetText(EllesmereUI.L("Disabling both disables this binding."))
                     centerY = centerY - 22
+                end
+                if ns.CC_CanSelfCast(selectedBinding) then
+                    local row = MakeRow(centerY)
+                    RowLabel(row, "Self Cast Without Target")
+                    local scPill
+                    scPill = RowToggle(row,
+                        function() return selectedBinding.selfCast == true end,
+                        function(v)
+                            local b = selectedBinding
+                            EllesmereUI._UndoDo(scPill, EllesmereUI.L("Self Cast Without Target"), nil,
+                                function() return b end, function() ns.CC_ApplyBindings() end,
+                                function() b.selfCast = v or nil end)
+                            ns.CC_ApplyBindings()
+                        end)
+                    row:EnableMouse(true)
+                    row:SetScript("OnEnter", function(self)
+                        EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("When the mouse is over an enemy or no unit at all, this key casts the spell on yourself. Whatever else the key is bound to no longer fires."))
+                    end)
+                    row:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                    centerY = centerY - ROW_H
                 end
             end
         end
