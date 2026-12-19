@@ -15,6 +15,11 @@ local ns = select(2, ...)
 -- puts its own in place.
 ns.IsItemProtected = ns.IsItemProtected or function() return false end
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
+local IsItemDataCached = C_Item.IsItemDataCachedByID
+local function DataCached(id, link)
+    if IsItemDataCached then return IsItemDataCached(id) end
+    return C_Item.GetItemInfo(link) ~= nil
+end
 local _emptyP = {}
 local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 
@@ -887,6 +892,12 @@ function CategoryManager:ClassifyAll(items, separateReagentBag, src, win)
         end
     end
 
+    -- Live items without their data yet: asked for, and listed for the window's data watch
+    local missing = src and win and win.dataPending
+    if missing then wipe(missing) end
+    if offline then missing = nil end
+    local answered = missing and win.dataAnswered
+
     -- On-item label stamping gated on its toggle (recycled tables are wiped on
     -- acquire, so no stale _setName survives while it's off)
     local stampNames
@@ -900,6 +911,11 @@ function CategoryManager:ClassifyAll(items, separateReagentBag, src, win)
             if stampNames and not offline then
                 local sid = _setGearLookup[data.bag * 1000 + data.slot]
                 data._setName = sid and _setNames[sid] or nil
+            end
+            local id = data.info.itemID
+            if missing and id and not (answered and answered[id]) and not DataCached(id, data.itemLink) then
+                missing[id] = true
+                C_Item.RequestLoadItemDataByID(id)
             end
             -- Reroute disabled categories to catch-all
             if disabledIdxSet and idx and disabledIdxSet[idx] and catchAllIdx then

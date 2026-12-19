@@ -256,7 +256,7 @@ local function ScheduleRefresh()
     C_Timer.After(0.1, FireRefresh)
 end
 bank.ScheduleRefresh = function() if bank:IsVisible() then ScheduleRefresh() end end
-bank._tintRetry = bank.ScheduleRefresh
+bank._refreshSoon = bank.ScheduleRefresh
 
 local function ClearSearch()
     for _, f in ipairs({ bank, ns.Windows.bags.frame }) do

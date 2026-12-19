@@ -133,7 +133,7 @@ _tipWatch:SetScript("OnUpdate", InBags(function(self)
     wipe(_recheckList)
     if not next(_tipItem) then StopWatch() end
     if not changed then return end
-    ns.EachWindowFrame("_tintRetry")
+    ns.EachWindowFrame("_refreshSoon")
 end))
 _tipWatch:SetScript("OnEvent", InBags(function(self, _, id)
     if id then
@@ -267,12 +267,12 @@ do
             wipe(_canUseCache)
             StopWatch()
         end
-        ns.EachWindowFrame("_tintRetry")
+        ns.EachWindowFrame("_refreshSoon")
     end)
     -- Hide Unusable Item Tint turned on or off for this character: the answers
     -- above stay good (the switch is asked before them), only the paint changes.
     EllesmereUI._RegisterUnusableTintChanged(function()
-        ns.EachWindowFrame("_tintRetry")
+        ns.EachWindowFrame("_refreshSoon")
     end)
 end
 -- WoW Forever: the player's bags (1-4) that hold one kind of item only --

@@ -709,6 +709,48 @@ local function LeaveTurnedOff()
     if EUI_Bags._scrollFrame then EUI_Bags._scrollFrame:SetVerticalScroll(0) end
 end
 
+-- Refiles items classified before their data loaded; the watch runs only while some wait
+local DATA_EVENTS = { "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }
+local DATA_SETTLE = 0.2
+local function RefileLoadedItems()
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("bagsRefile_" .. W.key, ns.WinLater(RefileLoadedItems))
+        return
+    end
+    W.dataRefile = false
+    if EUI_Bags._refreshSoon then EUI_Bags._refreshSoon() end
+end
+local function OnItemData(_, _, itemID)
+    local pending = W.dataPending
+    if not (itemID and pending and pending[itemID]) then return end
+    pending[itemID] = nil
+    -- answered once: an item whose data never comes cannot keep refreshing the window
+    W.dataAnswered[itemID] = true
+    if W.dataRefile then return end
+    W.dataRefile = true
+    C_Timer.After(DATA_SETTLE, ns.WinLater(RefileLoadedItems))
+end
+local function SyncItemDataWatch()
+    local on = next(W.dataPending) ~= nil
+    -- nothing waits: an item that leaves the client's cache later is asked about again
+    if not on then wipe(W.dataAnswered) end
+    local f = W.dataWatch
+    if on == (f ~= nil and f._on) then return end
+    if not f then
+        f = ns.CreateFrame("Frame")
+        f._on = false
+        f:SetScript("OnEvent", ns.WinScript(OnItemData))
+        W.dataWatch = f
+    end
+    f._on = on
+    local valid = C_EventUtils and C_EventUtils.IsEventValid
+    for _, ev in ipairs(DATA_EVENTS) do
+        if not valid or valid(ev) then
+            if on then f:RegisterEvent(ev) else f:UnregisterEvent(ev) end
+        end
+    end
+end
+
 -- Item totals of the gathered items (bags 0-5) for the hold's put-in check
 local holdTotals = {}
 local function HoldBagTotals(tempItems)
@@ -908,7 +950,9 @@ function EUI_Bags:RefreshInventory()
     end
 
     -- 2. Classify all items and get counts
+    if not W.dataPending then W.dataPending, W.dataAnswered = {}, {} end
     local categoryCounts, totalCount = EUI_CategoryManager:ClassifyAll(tempItems, nil, src, W)
+    SyncItemDataWatch()
 
     -- 2a. Snapshot slot->category mapping for partial refresh
     local categorizeReagents = BP().bagCategorizeReagents == true
