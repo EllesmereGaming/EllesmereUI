@@ -47,8 +47,6 @@ local GetCatTitleSize = ns.GetCatTitleSize
 local GetOrCreateSlot = ns.GetOrCreateSlot
 local RenderButton = ns.RenderButton
 local ShowRecentClearButton = ns.ShowRecentClearButton
-local BuildSlotBuckets = ns.BuildSlotBuckets
-local BuildExpansionBuckets = ns.BuildExpansionBuckets
 local PlaceEmptyPad = ns.PlaceEmptyPad
 
 -- Height of a label band for a label font size (default: the bags' Category Title Size)
@@ -568,7 +566,7 @@ local holdOn = false
 local gHKey, gCells, holdList
 -- A counted label per group index and what it was made from, so an
 -- unchanged label makes no string
-local lblA, lblB, lblN, lblText = {}, {}, {}, {}
+local lblB, lblN, lblText = {}, {}, {}
 -- "+" cells are never shown in All Bags / All Bank Tabs (read once per pass)
 local plusOn = false
 -- The carried item this pass's "+" cells take (nil: none), whether it is pinned, and its own category key
@@ -576,11 +574,11 @@ local plusID, plusPinned, plusOwn = nil, false, nil
 -- Per pass, the "+" cells' data: an empty slot and the category it assigns to (false: pins)
 local plusData, plusN = {}, 0
 
--- Group g's label: "<a>: <b> (<n>)", or "<b> (<n>)" when a is false
-local function CountLabel(g, a, b, n)
-    if lblA[g] == a and lblB[g] == b and lblN[g] == n then return lblText[g] end
-    local text = a and (a .. ": " .. b .. " (" .. n .. ")") or (b .. " (" .. n .. ")")
-    lblA[g], lblB[g], lblN[g], lblText[g] = a, b, n, text
+-- Group g's label: "<b> (<n>)"
+local function CountLabel(g, b, n)
+    if lblB[g] == b and lblN[g] == n then return lblText[g] end
+    local text = b .. " (" .. n .. ")"
+    lblB[g], lblN[g], lblText[g] = b, n, text
     return text
 end
 
@@ -650,16 +648,7 @@ function ns.CompactBagsBegin(hold)
     if hold and not gCells then gHKey, gCells, holdList = {}, {}, {} end
 end
 
--- One grid section as compact groups. kind: "flat" | "slot" (armory slot
--- buckets) | "exp" (expansion buckets) | "pinned" | "recent". assignKey: the
--- category its "+" cell assigns to. keepEmpty: show
--- the name even with no cells. hint: a flat group's label tooltip line (the
--- single Pinned / Recent views). reagent: a Reagent Bag section (no Reagent
--- Bag Icon on its cells).
--- A nested section becomes one group per bucket; the first is named
--- "<section>: <bucket>", the others by their bucket. Labels end in their
--- item count.
--- holdKey: the section's hold key (default ns.Hold.LABEL .. name); an emptied held one stays.
+-- One grid section as compact groups; assignKey: the category its "+" cell assigns to
 function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, reagent, holdKey)
     local count = #items
     local pin = kind == "pinned"
@@ -672,29 +661,32 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
             elseif assignKey ~= plusOwn and not Holds(items, plusID) then plus = assignKey end
         end
     end
-    local nested = (kind == "slot" or kind == "exp") and count > 0
+    local nested = ns.GroupBy.Splits(kind) and count > 0
     local hk = holdOn and (holdKey or ns.Hold.LABEL .. name)
     if nested or (hk and count == 0) then
         local buckets = items  -- no items: no buckets, only held ones
         if nested then
-            buckets = (kind == "slot") and BuildSlotBuckets(items) or BuildExpansionBuckets(items)
+            buckets = ns.GroupBy.Buckets(kind, items)
         end
         local keys
         if hk then buckets, keys = ns.Hold.Buckets(W.key, hk, buckets, holdList, "items") end
-        local first = true
-        for b = 1, #buckets do
-            local bucket = buckets[b]
-            local bItems = bucket.items
-            local bn = #bItems
-            if bn > 0 or (keys and bItems == ns.Hold.NONE) then
-                AddGroup(CountLabel(gN + 1, first and name, bucket.label, bn), false, false, false, reagent,
-                    keys and keys[b], not first and 3 or nil)
-                for j = 1, bn do AddCell(bItems[j]) end
-                first = false
+        if ns.Hold.Splits(buckets) then
+            local member = subOn
+            brkNext = member or BLOCK_BREAK
+            AddGroup(CountLabel(gN + 1, name, count), false, false, false, nil, nil, member and 2 or 1)
+            gHead[gN] = not member
+            brkNext = true
+            for b = 1, #buckets do
+                local bucket = buckets[b]
+                local bItems = bucket.items
+                local bn = #bItems
+                if ns.Hold.Shows(bItems) then
+                    AddGroup(CountLabel(gN + 1, bucket.label, bn), false, false, false, reagent, keys and keys[b], 3)
+                    for j = 1, bn do AddCell(bItems[j]) end
+                end
             end
-        end
-        if not first then
             if plus ~= nil then AddPlus(plus) end
+            brkNext = member or BLOCK_BREAK
             return
         end
     end
@@ -710,7 +702,7 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
     -- category stay as a label-only block (a drop target), as does a held one
     if count == 0 and not pin and not assignKey and not keepEmpty
         and not (hk and ns.Hold.Cells(W.key, hk, 0) > 0) then return end
-    AddGroup(name ~= "" and CountLabel(gN + 1, false, name, count) or false, hint, false, clear, reagent, hk)
+    AddGroup(name ~= "" and CountLabel(gN + 1, name, count) or false, hint, false, clear, reagent, hk)
     for j = 1, count do AddCell(items[j]) end
     if plus ~= nil then AddPlus(plus) end
 end

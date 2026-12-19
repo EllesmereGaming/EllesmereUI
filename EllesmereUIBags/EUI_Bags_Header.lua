@@ -738,7 +738,7 @@ local function CreateHeader()
                 end
             end
         end
-        EUI_CategoryManager:ClassifyAll(tempItems, nil, nil, W)
+        EUI_CategoryManager:ClassifyAll(tempItems, nil, W)
 
         local itemsByCat = {}
         for i = 1, #cats do itemsByCat[i] = {} end

@@ -1302,10 +1302,15 @@ function ns.AskCategoryIcon(key)
     })
 end
 
--- Delete takes the categories that have a Show In setting: a user one is removed, a default one hidden.
+local function ShowableIndex(key)
+    local i, cats = CategoryIndex(key)
+    if i and EUI_CategoryManager:CanHideCategory(cats[i]) then return i, cats end
+end
+
+-- Delete: a user category is removed, a default one hidden
 local function DeletableIndex(key)
     local i, cats = CategoryIndex(key)
-    if i and EUI_CategoryManager:CanDisableCategory(cats[i]) then return i, cats end
+    if i and EUI_CategoryManager:CanDeleteCategory(cats[i]) then return i, cats end
 end
 
 local function RemoveUserCategory(key)
@@ -1325,11 +1330,28 @@ end
 
 -- Its saved group and order stay, so showing it again puts it where it was.
 local function SetShow(key, value)
-    local idx, cats = DeletableIndex(key)
+    local idx, cats = ShowableIndex(key)
     if not idx then return end
     ns.SetCategoryShow(cats[idx], value)
     ns.EachWindowFrame("RefreshInventory")
 end
+
+-- This window's group-by of cat, or with groupName of a group; "Default" follows the group, then the window
+local function AddGroupBy(root, cat, groupName)
+    local mgr = EUI_CategoryManager
+    local sub = root:CreateButton(EllesmereUI.L("Group By"))
+    local IsMode = ns.WinLater(function(mode)
+        return mgr:OwnGroupBy(W, cat, groupName) == (mode ~= "default" and mode or nil)
+    end)
+    local pick = ns.WinLater(function(mode)
+        if not mgr:SetGroupBy(W, cat, groupName, mode ~= "default" and mode or nil) then return end
+        ns.Hold.ReleaseAll()
+        ns.EachWindowFrame("RefreshInventory")
+    end)
+    sub:CreateRadio(ns.GroupBy.Label(nil), IsMode, pick, "default")
+    for _, m in ipairs(ns.GroupBy.Modes()) do sub:CreateRadio(ns.GroupBy.Label(m), IsMode, pick, m) end
+end
+ns.AddGroupBy = AddGroupBy
 
 function ns.AskDeleteCategory(key)
     local idx, cats = DeletableIndex(key)
@@ -1485,6 +1507,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 hiddenSet[myGroup] = not groupHidden or nil
                 ns.EachWindowFrame("RefreshInventory")
             end))
+            if not fromPanel then AddGroupBy(rootDescription, nil, myGroup) end
         elseif isGroupMember and myGroup then
             if withRename then
                 rootDescription:CreateButton(EllesmereUI.L("Rename"), ns.WinLater(function()
@@ -1536,10 +1559,8 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 end
             end
 
-            -- Equip-set children fold into their anchor in All Items. With
-            -- categorized reagents, the bag's items use their item sections.
-            if not cat.noMove and not cat.isEquipSet
-                and not (cat.isReagentBag and BP().bagCategorizeReagents == true) then
+            -- Equip-set children fold into their anchor in All Items
+            if not cat.noMove and not cat.isEquipSet then
                 local catKey = cat._defaultName
                 local catHidden = hiddenSet[catKey]
                 rootDescription:CreateButton(catHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), ns.WinLater(function()
@@ -1560,12 +1581,16 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
             end))
         end
 
+        if not (isGroupHeader or fromPanel) and EUI_CategoryManager:CanSetGroupBy(cat) then AddGroupBy(rootDescription, cat) end
+
         -- Never from a group's header row, which stands for the whole group
-        if not (isGroupHeader or fromPanel) and EUI_CategoryManager:CanDisableCategory(cat) then
+        if not (isGroupHeader or fromPanel) and EUI_CategoryManager:CanHideCategory(cat, W.key) then
             rootDescription:CreateButton(EllesmereUI.L("Hide in This Window"), ns.WinLater(function()
                 ns.SetCategoryShownIn(cat, W.key, false)
                 ns.EachWindowFrame("RefreshInventory")
             end))
+        end
+        if not isGroupHeader and EUI_CategoryManager:CanDeleteCategory(cat) then
             rootDescription:CreateButton(EllesmereUI.L("Delete"), ns.WinLater(function()
                 ns.AskDeleteCategory(cat._defaultName)
             end))
@@ -1578,7 +1603,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
     end
 end
 
--- the visibility menu's cog: a category's entries past its rename, change icon and hide
+-- the visibility menu's cog: a category's entries past its rename, change icon, group by and hide
 function ns.AddCategoryMenu(root, catIdx, isGroupHeader)
     local cat = EUI_CategoryManager:GetCategories()[catIdx]
     if not cat then return end

@@ -992,44 +992,30 @@ local function AddPinnedOptions(root)
         end,
         EllesmereUI.L("Each character keeps its own pinned items."))
 end
--- item set gear's switches (they were on the options page)
-local function AddSetGearOptions(root)
-    local p = BP()
-    Switch(root, EllesmereUI.L("Split Set Gear by Set"),
-        function() return p.bagSplitSetGearBySet == true end,
-        function(v)
-            p.bagSplitSetGearBySet = v
-            -- the set categories come and go, so the views re-resolve by key
-            if EUI_Bags.InvalidateSetCategories then
-                EUI_Bags.InvalidateSetCategories()
-            else
-                _G.EUI_CategoryManager:OnEquipmentSetsChanged()
-            end
-            if EUI_Bags.UpdateSetEventRegistration then EUI_Bags.UpdateSetEventRegistration() end
-        end,
-        EllesmereUI.L("Gear in several sets goes to the first one.")
-            .. (OnBank() and ("\n" .. EllesmereUI.L("Also changes the Bags.")) or ""))
-    if p.bagSplitSetGearBySet ~= true then return end
-    if not OnBank() then
-        Switch(root, EllesmereUI.L("Separate Sets in Bags"),
-            function() return p.bagSetSectionsSeparate == true end,
-            function(v) p.bagSetSectionsSeparate = v end)
-    end
-    if OnBank() or not ns.IsBankSynced("categories") then
-        Switch(root, EllesmereUI.IS_FOREVER and EllesmereUI.L("Separate Sets in Bank") or EllesmereUI.L("Separate Sets in Bank & Warband Bank"),
-            function() return ns.BankGet("bagSetSectionsSeparate") == true end,
-            function(v) ns.BankSet("bagSetSectionsSeparate", v) end, SyncTip("categories"))
-    end
+-- Item Set Gear: one section, or one per set nested under it or apart; per window
+local SET_LAYOUTS = { { "one", "One Section" }, { "nested", "By Set, Nested" }, { "separate", "By Set, Separate" } }
+function ns.SetGearLayout(p)
+    if p.bagSplitSetGearBySet ~= true then return "one" end
+    return p.bagSetSectionsSeparate == true and "separate" or "nested"
 end
-
--- the reagent bag's switches (they were on the options page; its items' icon
--- is a look, back on the options page's EXTRAS)
-local function AddReagentOptions(root)
-    local p = BP()
-    Switch(root, EllesmereUI.L("Categorize Reagent Bag Items"),
-        function() return p.bagCategorizeReagents == true end,
-        function(v) p.bagCategorizeReagents = v end,
-        EllesmereUI.L("Files reagent bag items under their normal categories."))
+local function AddSetGearOptions(root)
+    local p = WP()
+    local sub = root:CreateButton(EllesmereUI.L("Item Set Gear"))
+    local function Is(v) return ns.SetGearLayout(p) == v end
+    local function Set(v)
+        p.bagSplitSetGearBySet = v ~= "one"
+        p.bagSetSectionsSeparate = v == "separate"
+        -- the set categories come and go, so the views re-resolve by key
+        if EUI_Bags.InvalidateSetCategories then
+            EUI_Bags.InvalidateSetCategories()
+        else
+            _G.EUI_CategoryManager:OnEquipmentSetsChanged()
+        end
+        if EUI_Bags.UpdateSetEventRegistration then EUI_Bags.UpdateSetEventRegistration() end
+        Refresh()
+    end
+    for _, l in ipairs(SET_LAYOUTS) do sub:CreateRadio(EllesmereUI.L(l[2]), Is, Set, l[1]) end
+    sub.tip = EllesmereUI.L("Gear in several sets goes to the first one.")
 end
 
 local function AddRecentOptions(root)
@@ -1058,31 +1044,6 @@ local function AddRecentOptions(root)
         EllesmereUI.L("Shows one entry per item with the amount picked up."))
 end
 
--- slot sub-headers in the gear categories (they were on the options page);
--- Compact Slot Groups only under the Grid display
-local function AddSlotGroupOptions(root)
-    local p = BP()
-    local dc = p.bagDisabledCategories
-    local armorOff = dc and dc["Armor"] == true
-    local function Relayout(key)
-        return function(v)
-            p[key] = v and true or false
-            EUI_Bags:ResetLayoutWidths()
-        end
-    end
-    local bySlot = Switch(root, EllesmereUI.L("Group Gear by Slot"), function() return p.bagArmoryGroupBySlot == true end,
-        Relayout("bagArmoryGroupBySlot"),
-        EllesmereUI.L("Adds equip-slot sub-headers to The Armory, Weapons / Trinkets, Armor and Item Set Gear."))
-    bySlot.off = armorOff
-    bySlot.offTip = EllesmereUI.DisabledTooltip("Armor")
-    local mode = p.bagDisplayMode
-    if mode == "list" or mode == "compact" then return end
-    local compact = Switch(root, EllesmereUI.L("Compact Slot Groups"), function() return p.bagCompactArmorySlotGroups == true end,
-        Relayout("bagCompactArmorySlotGroups"), EllesmereUI.L("Places smaller slot groups side by side."))
-    compact.off = armorOff or p.bagArmoryGroupBySlot ~= true
-    compact.offTip = EllesmereUI.DisabledTooltip(armorOff and "Armor" or "Group Gear by Slot")
-end
-
 -- the cog's entries: rename, change icon (not a group's), color, then the
 -- rest of the sidebar's own entries for it (ns.AddCategoryMenu)
 local function FillMenu(root, row)
@@ -1107,16 +1068,32 @@ local function FillMenu(root, row)
     end
     -- the all items view: a view, not a category, so only its own switches
     if key == "view:all" then
-        local p = BP()
-        Switch(root, EllesmereUI.L("Nest by Expansion"), function() return p.bagNestByExpansion == true end,
-            function(v) p.bagNestByExpansion = v end, EllesmereUI.L("Groups each category's items by expansion."))
-        AddSlotGroupOptions(root)
+        local p = WP()
+        local sub = root:CreateButton(EllesmereUI.L("Group Categories By"))
+        sub.tip = EllesmereUI.L("Splits each category's items under sub-headers. A category or a group can set its own.")
+        local function Is(m) return (ns.GroupBy.Valid(p.bagDefaultGroupBy) or "none") == m end
+        local function Set(m)
+            p.bagDefaultGroupBy = m ~= "none" and m or nil
+            ns.Hold.ReleaseAll()
+            Refresh()
+        end
+        for _, m in ipairs(ns.GroupBy.Modes()) do sub:CreateRadio(ns.GroupBy.Label(m), Is, Set, m) end
+        -- Compact Slot Groups only under the Grid display
+        local mode = p.bagDisplayMode
+        if mode ~= "list" and mode ~= "compact" then
+            Switch(root, EllesmereUI.L("Compact Slot Groups"), function() return p.bagCompactArmorySlotGroups == true end,
+                function(v)
+                    p.bagCompactArmorySlotGroups = v
+                    if not OnBank() then EUI_Bags:ResetLayoutWidths() end
+                end, EllesmereUI.L("Places smaller slot groups side by side."))
+        end
         return
     end
     do
         root:CreateButton(EllesmereUI.L("Rename"), function() StartRename(key, name) end)
         if group then
             AddColorEntries(root, key, row)
+            ns.InWindow(PanelWin(), ns.AddGroupBy, root, nil, group)
             local first = CM:GetGroupMembers(group)[1]
             if first and ns.AddCategoryMenu then ns.AddCategoryMenu(root, first, true) end
             return
@@ -1142,7 +1119,6 @@ local function FillMenu(root, row)
                 if c.isPinned then AddPinnedOptions(root) end
                 if c.isRecent and not OnBank() then AddRecentOptions(root) end
                 if c.isSetGear and not c.isEquipSet then AddSetGearOptions(root) end
-                if c.isReagentBag and not OnBank() then AddReagentOptions(root) end
                 -- the opposite of what it does by default when empty
                 if ns.SetCategoryEmptyRule and not (c.isPinned or c.isRecent) then
                     local hides = ns.HidesWhenEmpty(c)
@@ -1155,7 +1131,7 @@ local function FillMenu(root, row)
                         or EllesmereUI.L("Takes this category out while it holds nothing.")
                 end
                 -- off on this character only (its own list): show a category on some characters
-                if CM:CanDisableCategory(c) then
+                if CM:CanHideCategory(c, PanelWin().key) then
                     local function Hidden() return CM:IsHiddenOnCharacter(key) end
                     local h = root:CreateCheckbox(EllesmereUI.L("Hide on This Character"), Hidden, function()
                         CM:SetHiddenOnCharacter(key, not Hidden())
@@ -1183,6 +1159,7 @@ local function FillMenu(root, row)
                     sub:CreateRadio(Tint("ilvl", EllesmereUI.L("Item Level")), Is, Set, "ilvl")
                     sub:CreateRadio(Tint("count", EllesmereUI.L("Stack Size")), Is, Set, "count")
                 end
+                if CM:CanSetGroupBy(c) then ns.InWindow(PanelWin(), ns.AddGroupBy, root, c) end
                 -- item lists and rules: their own block
                 root:CreateDivider()
                 -- item lists: categories items can be filed in (not the catch-all's blacklist)
@@ -1802,6 +1779,8 @@ function RESETS.bags(p)
     p.bagShowPinnedItems, p.bagShowRecentItems = true, EllesmereUI.IS_FOREVER ~= true
 end
 
+local WINDOW_CAT_KEYS = { "bagHideEmptyCategories", "bagHideEmptyInSidebar", "bagDefaultGroupBy", "bagCategoryGroupBy",
+    "bagGroupGroupBy" } -- cleared through WP(): a synced bank writes the bags'
 local OFF_AT_START = { Housing = true, ["Quest Items"] = true }
 
 -- categories: seeded order and groups, and this window's show state as a fresh profile has them
@@ -1830,6 +1809,8 @@ function RESETS.cats(p)
     for name in pairs(p.bagCategoryState) do names[name] = true end
     for name in pairs(OFF_AT_START) do names[name] = true end
     for name in pairs(names) do ns.SetCategoryShownIn(name, winKey, not OFF_AT_START[name]) end
+    local wp = WP()
+    for _, k in ipairs(WINDOW_CAT_KEYS) do wp[k] = nil end
     if not OnBank() then p.bagShowKeyring = nil end
     CM:ForgetHiddenOnCharacters()
     EUI_Bags.InvalidateSetCategories()
@@ -1881,9 +1862,14 @@ function ns.CanResetSection(key) return RESETS[key] ~= nil and not (key == "free
 function ns.AskResetSection(key, name)
     local message = EllesmereUI.Lf("Reset the %1$s section to its default settings?", name or key)
     if key == "cats" then
-        message = message .. "\n\n" .. (OnBank() and EllesmereUI.L("In the bank: which categories show.")
-            or EllesmereUI.L("In the bags: which categories show."))
+        message = message .. "\n\n" .. (OnBank() and EllesmereUI.L("In the bank: Hide Empty, group by and which categories show.")
+            or EllesmereUI.L("In the bags: Hide Empty, group by and which categories show."))
             .. " " .. EllesmereUI.L("In both windows: the category order and groups, and every character's hidden categories.")
+        if FollowsBags("categories") then
+            message = message .. " " .. EllesmereUI.L("The bank follows the Bags' category settings, so the Bags' Hide Empty and group by change too.")
+        elseif not OnBank() and ns.IsBankSynced("categories") then
+            message = message .. " " .. EllesmereUI.L("The bank follows these, so its Hide Empty and group by change too.")
+        end
     end
     EllesmereUI:ShowConfirmPopup({
         title = EllesmereUI.L("Reset to Default"),
@@ -2570,8 +2556,10 @@ Paint = function()
         -- the sidebar's Add Category tab, with the tab's own icon (it was on the options page)
         Put(EllesmereUI.L("Hide 'Add Category' Tab"), 134400, wp.bagHideAddCategory == true, nil,
             ns.ToggleHideAddCategory, nil, nil, false, nil, { tip = panel.SyncTip("categories") })
-        -- the bank has no views section: its pinned items' switch and options sit here
+        -- the bank has no views section: its pinned items' switch, its group-by default and their options sit here
         if bank then
+            Put(EllesmereUI.L("Group Categories By"), 133633, false, nil, noop, nil, nil, false, nil,
+                { nobox = true, menuKey = "view:all", menuName = EllesmereUI.L("Group Categories By") })
             for _, c in ipairs(CM:GetCategories()) do
                 if c.isPinned then
                     Put(c.name, c.icon or 134400, wp.bagShowPinnedItems ~= false, nil, ns.ToggleShowPinned,
@@ -2612,7 +2600,7 @@ Paint = function()
                         { keep = true, nobox = true, fade = fade, catRow = row, menuKey = "group:" .. row.group,
                           menuName = gname, menuGroup = row.group })
                 else
-                    local can = CM:CanDisableCategory(c) or c.isKeyring
+                    local can = CM:CanHideCategory(c, PanelWin().key) or c.isKeyring
                     local key = c._defaultName
                     local indent = row.member and INDENT or 0
                     Put(c.name, c.icon or 134400, not CM:IsCategoryOff(c, winKey), nil,

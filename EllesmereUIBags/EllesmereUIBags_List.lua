@@ -81,19 +81,6 @@ local function Refresh()
 end
 
 -------------------------------------------------------------------------------
---  Subtype splitting: classID -> profile toggle
--------------------------------------------------------------------------------
-local IC = Enum.ItemClass
-local SPLIT_KEY = {
-    [IC.Armor]      = "bagListSplitArmor",
-    [IC.Weapon]     = "bagListSplitWeapons",
-    [IC.Tradegoods] = "bagListSplitProfessions",
-    [IC.Reagent]    = "bagListSplitProfessions",
-    [IC.Recipe]     = "bagListSplitProfessions",
-    [19]            = "bagListSplitProfessions",  -- Enum.ItemClass.Profession (Midnight)
-}
-
--------------------------------------------------------------------------------
 --  Bind column: Enum.ItemBind -> short label. Bound BoE / BoU / WuE items
 --  read as SB (Soulbound); account binds keep their label.
 -------------------------------------------------------------------------------
@@ -121,7 +108,7 @@ local function StampItem(d)
     local info = d.info
     local count = d._mergedCount or info.stackCount or 1
     local _, _, _, baseIlvl, reqLevel, _, _, _, _, _, sellPrice, _, _, bindType = GetItemInfo(d.itemLink)
-    local _, _, subType, _, _, classID = GetItemInfoInstant(d.itemLink)
+    local _, _, subType = GetItemInfoInstant(d.itemLink)
     d._lvName = info.itemName or ""
     d._lvQuality = info.quality or 1
     d._lvIlvl = d._isGear and (tonumber(d._giIlvl) or baseIlvl) or 0
@@ -142,8 +129,6 @@ local function StampItem(d)
     else
         d._lvBind = bindType and BIND_ABBR[bindType] and L(BIND_ABBR[bindType]) or ""
     end
-    local key = classID and SPLIT_KEY[classID]
-    d._lvSub = (key and W:Cfg(key) and subType) or ""
 end
 
 -- Static comparator (no per-refresh closures); _sk/_sa set before each sort.
@@ -166,8 +151,7 @@ local function SlotCompare(a, b)
 end
 
 local function SubCompare(a, b)
-    -- Unsplit items ("") first, then equip slots in slot order (Group Gear by
-    -- Slot), then subtypes alphabetically
+    -- Unsplit items ("") first, then group-by buckets in their order, then by name
     if a.label == "" then return b.label ~= "" end
     if b.label == "" then return false end
     if a.order or b.order then
@@ -928,8 +912,7 @@ end
 -- duplicate pinned items into a Pinned section at the top), slotView ("multi"
 -- = All Bags: bag sections in slot order like the grid),
 -- recent (non-nil: a Recent section, EUI_Bags.IsRecentEntry), recentOnly (the
--- Recent Items tab: every item in that one section, newest first), reagentView
--- (the Reagent Bag tab's category index for categorized reagents), emptySlots
+-- Recent Items tab: every item in that one section, newest first), emptySlots
 -- (slot views: empty slots as rows; nil while searching).
 function ns.RenderListView(items, opts)
     W.plusItem = nil
@@ -1000,9 +983,6 @@ function ns.RenderListView(items, opts)
     -- nothing there (no Pinned or Recent sections on that tab)
     local mainLoop = not (opts.recentOnly and recentItems and not pinnedSet)
     if mainLoop and not slotView then items = ns.MergeDuplicates(items) end
-    -- Group Gear by Slot: the gear categories' sub-sections are equip slots,
-    -- in place of Split by Type
-    local gearSlots = not slotView and ns.ArmorySlotGroupingEnabled()
     for _, d in ipairs(mainLoop and items or _emptyP) do
         local ci = d.categoryIndex
         local cat = ci and cats[ci]
@@ -1019,14 +999,6 @@ function ns.RenderListView(items, opts)
             end
             if opts.recentOnly then
                 if not recentItems then Add("recent", "", d) end
-            elseif opts.reagentView then
-                -- the bag's own tab with categorized reagents: one section, its Split
-                -- by Type sub-sections and junk routed as in a category's section
-                if junkOn and cat and cat.isJunk or (not junkOn and d._lvQuality == 0) then
-                    Add("junk", "", d)
-                else
-                    Add(opts.reagentView, d._lvSub, d)
-                end
             elseif slotView then
                 -- the keyring (bag -1, WoW Forever's Keyring category) is no bag of All Bags
                 if (d.bag or 0) >= 0 then Add(d.bag, "", d) end
@@ -1048,11 +1020,9 @@ function ns.RenderListView(items, opts)
                 local key = (junkOn and cat.isJunk or (not junkOn and d._lvQuality == 0)) and "junk" or ci
                 if key == "junk" then
                     Add(key, "", d)
-                elseif gearSlots and ns.IsArmoryGearCategory(cat) then
-                    local sk, label = ns.GetArmorySlotBucket(d)
-                    Add(key, label, d, sk)
                 else
-                    Add(key, d._lvSub, d)
+                    local sub, order = ns.GroupBy.ListSub(EUI_CategoryManager:GroupByFor(W, cat), d)
+                    Add(key, sub, d, order)
                 end
             end
         end
@@ -1151,16 +1121,14 @@ function ns.RenderListView(items, opts)
             s._line:SetPoint("RIGHT", ns.ShowRecentClearButton(s), "LEFT", -6, 0)
         end
         y = y - h
-        -- Reagent Bag sections: the Reagent Bag tab (reagentView), OneBag / MultiBag
-        -- bag sections (bag 5 only in its own) and the category
-        local reag = reagentBadgeOn and (opts.reagentView ~= nil
-            or (slotView and b.key ~= "pinned" and b.key ~= "recent")
+        -- Reagent Bag sections: All Bags bag sections (bag 5 only in its own) and the category
+        local reag = reagentBadgeOn and ((slotView and b.key ~= "pinned" and b.key ~= "recent")
             or (not slotView and not view and type(b.key) == "number" and cats[b.key] and cats[b.key].isReagentBag))
         table.sort(b.subList, SubCompare)
         for _, sl in ipairs(b.subList) do
             if collapsed then break end
             local subCollapsed
-            if sl.label ~= "" then
+            if sl.label ~= "" and #b.subList > 1 then
                 h, subCollapsed = PlaceSection(secKey .. "/" .. sl.label, sl.label, "(" .. #sl .. ")", x, y, rowW, true, indent)
                 y = y - h
             end

@@ -49,8 +49,8 @@ local SECTION_LABEL = {
     extras = EllesmereUI.L("Extras"),
 }
 local SECTION_TIP = {
-    categories = EllesmereUI.L("Also covers the bank's Categories section in the customization panel: Hide Empty, Hide 'Add Category' Tab and Pinned Items."),
-    extras = EllesmereUI.L("Also covers the bank's Top Bar Icons and Slot Count Format in the customization panel."),
+    categories = EllesmereUI.L("Also covers the bank's Categories section in the customization panel: Hide Empty, Hide in Sidebar, Hide 'Add Category' Tab, Pinned Items, Item Set Gear and Group Categories By."),
+    extras = EllesmereUI.L("Also covers the bank's Top Bar Icons, Slot Count Format and Compact Slot Groups in the customization panel."),
 }
 local SECTION_OF_HEADER = {}
 for key, name in pairs(Sections.HEADERS) do SECTION_OF_HEADER[name] = key end

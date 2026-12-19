@@ -22,10 +22,8 @@ local GetCatTitleSize = I.GetCatTitleSize
 local BagViewIndexShown = I.BagViewIndexShown
 local GetFont, SetBagFont = I.GetFont, I.SetBagFont
 local ApplySavedOrder = I.ApplySavedOrder
-local ArmorySlotGroupingEnabled = I.ArmorySlotGroupingEnabled
 local BuildExpansionBuckets, BuildSlotBuckets = I.BuildExpansionBuckets, I.BuildSlotBuckets
-local GetArmorySlotBucket, IsArmoryGearCategory = I.GetArmorySlotBucket, I.IsArmoryGearCategory
-local IsGearOnlyGroup = I.IsGearOnlyGroup
+local GetArmorySlotBucket = I.GetArmorySlotBucket
 local MergeDuplicates, PreCacheSortFields = I.MergeDuplicates, I.PreCacheSortFields
 local RegisterPawnIntegration, SetItemPanelOpen = I.RegisterPawnIntegration, I.SetItemPanelOpen
 local _openItemPanels = I._openItemPanels
@@ -1061,7 +1059,7 @@ local function StartAddon()
     -- (merged-mode routing stays correct without it -- the lookup rebuilds per
     -- classify pass; the event only serves the split children and name labels).
     function EUI_Bags.UpdateSetEventRegistration()
-        if BP().bagSplitSetGearBySet or ns.AnyWindowCfg("bagShowSetGearName") == true then
+        if ns.AnyWindowCfg("bagSplitSetGearBySet") or ns.AnyWindowCfg("bagShowSetGearName") == true then
             EUI_Bags:RegisterEvent("EQUIPMENT_SETS_CHANGED")
         else
             EUI_Bags:UnregisterEvent("EQUIPMENT_SETS_CHANGED")
@@ -1463,9 +1461,6 @@ ns.ApplySavedOrder = ApplySavedOrder
 ns.BuildExpansionBuckets = BuildExpansionBuckets
 ns.BuildSlotBuckets = BuildSlotBuckets
 ns.GetArmorySlotBucket = GetArmorySlotBucket
-ns.ArmorySlotGroupingEnabled = ArmorySlotGroupingEnabled
-ns.IsArmoryGearCategory = IsArmoryGearCategory
-ns.IsGearOnlyGroup = IsGearOnlyGroup
 ns.GetOrCreateCatHeader = GetOrCreateCatHeader
 ns.GetOrCreateExpSubHeader = GetOrCreateExpSubHeader
 ns.ShowRecentClearButton = ShowRecentClearButton

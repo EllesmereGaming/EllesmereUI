@@ -977,28 +977,24 @@ function EUI_Bags:RefreshInventory()
 
     -- 2. Classify all items and get counts
     if not W.dataPending then W.dataPending, W.dataAnswered = {}, {} end
-    local categoryCounts, totalCount = EUI_CategoryManager:ClassifyAll(tempItems, nil, src, W)
+    local categoryCounts, totalCount = EUI_CategoryManager:ClassifyAll(tempItems, src, W)
     SyncItemDataWatch()
 
     -- 2a. Snapshot slot->category mapping for partial refresh
-    local categorizeReagents = BP().bagCategorizeReagents == true
-    local reagentCount = 0
     wipe(_slotCategories)
     for _, data in ipairs(tempItems) do
         if data.categoryIndex and data.bag and data.slot then
             _slotCategories[data.bag * 1000 + data.slot] = data.categoryIndex
-            if categorizeReagents and data.bag == 5 then reagentCount = reagentCount + 1 end
         end
     end
 
-    -- 2b. Count the Pinned Items, Recent Items and Reagent Bag shortcuts
-    local recentCatIdx, pinnedCatIdx, reagentCatIdx
+    -- 2b. Count the Pinned Items and Recent Items shortcuts
+    local recentCatIdx, pinnedCatIdx
     do
         local cats = EUI_CategoryManager:GetCategories()
         for i, cat in ipairs(cats) do
             if cat.isRecent then recentCatIdx = i end
             if cat.isPinned then pinnedCatIdx = i end
-            if categorizeReagents and cat.isReagentBag then reagentCatIdx = i end
         end
     end
     local showPinned = W:Cfg("bagShowPinnedItems") ~= false
@@ -1019,10 +1015,7 @@ function EUI_Bags:RefreshInventory()
                     -- Keep the category for sorting and gear/stack handling.
                     data._pinnedOnly = true
                     local ci = data.categoryIndex
-                    if ci then
-                        categoryCounts[ci] = categoryCounts[ci] - 1
-                        if reagentCatIdx and data.bag == 5 then reagentCount = reagentCount - 1 end
-                    end
+                    if ci then categoryCounts[ci] = categoryCounts[ci] - 1 end
                 end
             end
         end
@@ -1038,8 +1031,6 @@ function EUI_Bags:RefreshInventory()
         end
         categoryCounts[recentCatIdx] = recentCount
     end
-    -- The Reagent Bag shortcut counts physical slots alongside their item categories.
-    if reagentCatIdx then categoryCounts[reagentCatIdx] = reagentCount end
 
     -- 3. Update sidebar
     BuildSidebarButtons(categoryCounts, totalCount)
@@ -1051,7 +1042,6 @@ function EUI_Bags:RefreshInventory()
     -- 4. Filter items by selected category/group + search
     local isRecentView = recentCatIdx and W.sel == recentCatIdx
     local isPinnedView = pinnedCatIdx and W.sel == pinnedCatIdx
-    local reagentView = not W.group and W.sel == reagentCatIdx and reagentCatIdx or nil
     local filterSet = nil  -- nil = show all
     do
         local cats = EUI_CategoryManager:GetCategories()
@@ -1070,7 +1060,7 @@ function EUI_Bags:RefreshInventory()
                 filterSet[mi] = true
                 AddSetChildren(mi)
             end
-        elseif W.sel > 0 and not isRecentView and not isPinnedView and not reagentView then
+        elseif W.sel > 0 and not isRecentView and not isPinnedView then
             filterSet = { [W.sel] = true }
             AddSetChildren(W.sel)
         end
@@ -1083,12 +1073,10 @@ function EUI_Bags:RefreshInventory()
             show = EUI_Bags._recentItems and EUI_Bags.IsRecentEntry(data)
         elseif isPinnedView then
             show = data.info and data.info.itemID and pinnedSet and IsItemPinned(pinnedSet, data.itemLink, data.info.itemID)
-        elseif reagentView then
-            show = data.bag == 5 and data.categoryIndex
         elseif filterSet then
             show = data.categoryIndex and filterSet[data.categoryIndex]
         end
-        if data._pinnedOnly and (isRecentView or reagentView or filterSet) then show = false end
+        if data._pinnedOnly and (isRecentView or filterSet) then show = false end
         if show and data.info and data.info.isFiltered then show = false end
         if show then displayItems[#displayItems + 1] = data end
     end
@@ -1176,7 +1164,7 @@ function EUI_Bags:RefreshInventory()
             local sizeCats = EUI_CategoryManager:FoldSetChildren(W) and EUI_CategoryManager:GetCategories() or nil
             local hasSetChild = false
             for i, c in pairs(categoryCounts) do
-                if i ~= reagentCatIdx and c and c > 0 then
+                if c and c > 0 then
                     if sizeCats and sizeCats[i] and sizeCats[i].isEquipSet then hasSetChild = true
                     else S = S + 1 end
                 end
@@ -1251,9 +1239,6 @@ function EUI_Bags:RefreshInventory()
     W.paintedPanelOpen = W.itemPanelOpen
     EUI_Bags._paintedUnmerged = nil
 
-    -- no live items laid out under the offline panel (select modes would hit them)
-    local liveItems, liveEmpty = tempItems, emptySlots
-
     -- List display (latched per session): rows replace the grid; the column
     -- header bar takes the top of the scroll area
     if EUI_Bags.IsListMode() and sf then
@@ -1273,9 +1258,8 @@ function EUI_Bags:RefreshInventory()
                 and EUI_Bags._recentItems or nil,
             -- The Recent Items tab: its items in one newest-first section
             recentOnly = isRecentView or nil,
-            reagentView = reagentView,
             -- Empty rows only when nothing is search-filtered out
-            emptySlots = (#displayItems == #liveItems) and liveEmpty or nil,
+            emptySlots = (#displayItems == #tempItems) and emptySlots or nil,
             -- Same rule as the grid's Pinned Items section
             pinned = (showPinned and (view and view.keepPinned
                 or not view and (isAllItems or (W.sel < 0 and W:Cfg("bagPinnedInOneBag") ~= false))))
@@ -1286,7 +1270,7 @@ function EUI_Bags:RefreshInventory()
         return
     end
 
-    local curY = ns.RenderGridView(liveItems, displayItems, liveEmpty, child, columns, gridW, gridPadX, showPinned, pinnedSet)
+    local curY = ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, gridW, gridPadX, showPinned, pinnedSet)
 
     -- Compact: the window drops the remainder its widest band leaves short of
     -- the columns, less than a cell (ns.CompactBagsContentW). While open it

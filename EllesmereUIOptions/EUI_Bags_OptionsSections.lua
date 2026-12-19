@@ -347,16 +347,6 @@ function B.categories(parent, y, ctx)
     local cells = {}
     local function Add(cfg, only, post) cells[#cells + 1] = Cell(cfg, only, post) end
 
-    Add({ type="toggle", text=EllesmereUI.IS_FOREVER and "Separate Sets in Bank" or "Separate Sets in Bank & Warbank",
-      tooltip="Off nests the sets under Item Set Gear.",
-      disabled=function() return G("bagSplitSetGearBySet") ~= true end,
-      disabledTooltip="Split Set Gear by Set",
-      getValue=function() return G("bagSetSectionsSeparate") ~= false end,
-      setValue=function(v)
-          S("bagSetSectionsSeparate", v and true or false)
-          ctx.refresh()
-      end }, "bank")
-
     -- Category Title Size (also on the Fonts page) | Hide Sidebar Icons When Collapsed
     Add({ type="slider", text="Category Title Size", min=8, max=16, step=1,
       getValue=function() return G("bagCatTitleSize") or 11 end,
@@ -372,17 +362,8 @@ function B.categories(parent, y, ctx)
           ctx.refresh()
       end })
 
-    -- Nest by Expansion (the bags': in the customization panel) | Keep Layout While Taking Items Out (the List display
-    -- keeps no category places to hold)
+    -- Keep Layout While Taking Items Out (the List display keeps no category places to hold)
     if DisplayValue(ctx) ~= "list" then
-        Add({ type="toggle", text="Nest by Expansion",
-          tooltip="Only in the All Items bank views.",
-          getValue=function() return G("bagNestByExpansion") == true end,
-          setValue=function(v)
-              S("bagNestByExpansion", v and true or false)
-              ctx.refresh()
-              EllesmereUI:RefreshPage()
-          end }, "bank")
         Add({ type="toggle", text="Keep Layout While Taking Items Out",
           tooltip=bank and "Freed slots stay empty until you close the bank, sort or change the view."
               or "Freed slots stay empty until you close the bags, sort or change the view.",
@@ -552,14 +533,13 @@ end
 function B.list(parent, y, ctx)
     if DisplayValue(ctx) ~= "list" then return y end
     local W = EllesmereUI.Widgets
-    local PP = EllesmereUI.PanelPP
     local G, S = ctx.get, ctx.set
     local h, _
     _, h = W:SectionHeader(parent, Sections.HEADERS.list, y); y = y - h
     local top = y
 
     -- Left Gap | Right Gap | Row Height | Text Size | Round Icons |
-    -- Section Gold Value | Split by Type | Hide Row Stripes, two per row.
+    -- Section Gold Value | Hide Row Stripes, two per row.
     local cells = {
         Cell({ type="slider", text="Left Gap", min=0, max=50, step=1,
           getValue=function() return G("bagListGapL") or 15 end,
@@ -599,27 +579,6 @@ function B.list(parent, y, ctx)
               S("bagListSectionValue", v and true or false)
               ctx.refresh()
           end }),
-        -- Split by Type checkbox dropdown: a view over the three split toggles
-        Cell({ type="label", text="Split by Type",
-          tooltip="Groups checked kinds under sub-headers. Group Gear by Slot overrides it for gear." }, nil, function(splitRgn)
-            if EllesmereUI._prebuilding then return end
-            local SPLIT_TYPES = {
-                { key = "bagListSplitArmor",       label = "Armor" },
-                { key = "bagListSplitWeapons",     label = "Weapons" },
-                { key = "bagListSplitProfessions", label = "Professions" },
-            }
-            local splitDD, splitDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                splitRgn, 210, splitRgn:GetFrameLevel() + 2, SPLIT_TYPES,
-                function(key) return G(key) == true end,
-                function(key, v)
-                    S(key, v and true or false)
-                    ctx.refresh()
-                end, nil, 10, nil, nil, nil, { undo = true })
-            PP.Point(splitDD, "RIGHT", splitRgn, "RIGHT", -20, 0)
-            splitRgn._control = splitDD
-            splitRgn._lastInline = nil
-            EllesmereUI.RegisterWidgetRefresh(splitDDRefresh)
-        end),
         Cell({ type="toggle", text="Hide Row Stripes",
           getValue=function() return G("bagListHideStripes") == true end,
           setValue=function(v)
@@ -693,41 +652,6 @@ function B.extras(parent, y, ctx)
             },
         })
     end)
-    -- The cog is Grid display only, so not built for any other display.
-    local function ArmorHidden() return not BagsNS.CategoryShownIn("Armor", ctx.win) end
-    local function SlotCogState()
-        if ArmorHidden() then return true, "Armor" end
-        if G("bagArmoryGroupBySlot") ~= true then
-            return true, "Group Gear by Slot"
-        end
-        return false
-    end
-    Add({ type="toggle", text="Group Gear by Slot",
-      tooltip="Adds equip-slot sub-headers to The Armory, Weapons / Trinkets, Armor and Item Set Gear.",
-      disabled=ArmorHidden,
-      disabledTooltip="Armor",
-      getValue=function() return G("bagArmoryGroupBySlot") == true end,
-      setValue=function(v)
-          S("bagArmoryGroupBySlot", v and true or false)
-          ResetLayout(ctx)
-          EllesmereUI:RefreshPage()
-      end }, "bank", DisplayValue(ctx) == "grid" and function(gearRgn)
-        EllesmereUI.BuildInlineCog(gearRgn, {
-            anchorTo = gearRgn._control,
-            disabled = function() return (SlotCogState()) end,
-            disabledTooltip = function() local _, why = SlotCogState(); return why end,
-            title = "Armory Slot Group Options",
-            rows = {
-                { type="toggle", label="Compact Slot Groups",
-                  tooltip="Places smaller slot groups side by side.",
-                  get=function() return G("bagCompactArmorySlotGroups") == true end,
-                  set=function(v)
-                      S("bagCompactArmorySlotGroups", v and true or false)
-                      ResetLayout(ctx)
-                  end },
-            },
-        })
-    end or nil)
 
     -- Junk Item Visuals | Quality Item Border. The coin badge is drawn only by
     -- the Grid and Compact displays, so the List display lists Desaturate alone.
@@ -779,8 +703,8 @@ function B.extras(parent, y, ctx)
             "Hide on This Character", "Sort By", "Rules", "Blacklist", "Whitelist",
             "Pinned Items", "Show in OneBag/MultiBag", "Dim Items in OneBag/MultiBag", "Hide Items in Their Categories",
             "Pins per Character", "Recent Items", "Show Clear Button", "New Items Only",
-            "Show Picked-Up Amount", "Split Set Gear by Set", "Separate Sets in Bags",
-            "Categorize Reagent Bag Items", "Nest by Expansion", "Group Gear by Slot",
+            "Show Picked-Up Amount", "Item Set Gear", "Split Set Gear by Set", "Separate Sets in Bags",
+            "Group By", "Group Categories By", "Group Gear by Slot",
             "Compact Slot Groups", "Slot Count Format", "Show in Footer", "Hide in Sidebar", "Protect",
             -- the client's own: WoW Forever has the keyring
             EllesmereUI.IS_FOREVER and "Keyring Icon" or nil }) do

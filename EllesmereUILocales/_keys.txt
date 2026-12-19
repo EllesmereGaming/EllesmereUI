@@ -286,7 +286,6 @@ Addon authors: this guide shows how to add your settings to EllesmereUI.
 Addon not loaded
 Adds a profile from this backup as a new profile.
 Adds an item to the footer as a currency, such as a token or a mark. You can also drop an item here.
-Adds equip-slot sub-headers to The Armory, Weapons / Trinkets, Armor and Item Set Gear.
 Adds one profile of the backup as a new profile. Your account-wide settings stay.
 Adjust Crop
 Affected settings were modified externally since this session opened. Apply aborted without partial writes.
@@ -323,8 +322,8 @@ Already used by another card for this spec
 Also %1$s in %2$s
 Also Show Below
 Also changes the Bags.
-Also covers the bank's Categories section in the customization panel: Hide Empty, Hide 'Add Category' Tab and Pinned Items.
-Also covers the bank's Top Bar Icons and Slot Count Format in the customization panel.
+Also covers the bank's Categories section in the customization panel: Hide Empty, Hide in Sidebar, Hide 'Add Category' Tab, Pinned Items, Item Set Gear and Group Categories By.
+Also covers the bank's Top Bar Icons, Slot Count Format and Compact Slot Groups in the customization panel.
 Also fills: %s
 Also takes empty categories out of the sidebar.
 Alts
@@ -379,6 +378,7 @@ Arguing with the loot council
 Aries
 Armor
 Armor Elixirs
+Armor Type
 Arrow Color
 Arrow Keys
 Aspect
@@ -547,7 +547,6 @@ Casts %s only. Add your other cures as bindings of their own.
 Categories
 Categories and Grouping
 Categories can be dragged\nto reorder them.
-Categorize Reagent Bag Items
 Cavern
 Censer
 Center
@@ -1037,7 +1036,6 @@ Favorite for This Character
 Favorite: a favorite backup is never deleted automatically.
 Favorites
 Feral
-Files reagent bag items under their normal categories.
 Fill Color
 Fills: %s
 Filter elements...
@@ -1140,14 +1138,14 @@ Gradient Picker
 Graphics changed by Optimize My FPS and Graphics stay as they are. To undo them, click Restore My Graphics Settings first.
 Great Vault
 Group
+Group By
+Group Categories By
 Group Filters Settings
 Group Finder
 Group Finder Preview
 Group Finder has been turned off because Premade Groups Filter is loaded.
-Group Gear by Slot
 Group Role
 Group a part together.
-Groups each category's items by expansion.
 Groups with this boss alive
 Groups with this boss dead
 Grow
@@ -1274,8 +1272,8 @@ Important Cast
 Importing %1$s
 In Use
 In both windows: the category order and groups, and every character's hidden categories.
-In the bags: which categories show.
-In the bank: which categories show.
+In the bags: Hide Empty, group by and which categories show.
+In the bank: Hide Empty, group by and which categories show.
 In-game countdown unavailable in combat; the boss mod pull timer still started.
 Include
 Include CDM Spell Layout?
@@ -1317,6 +1315,7 @@ Item Level At Least
 Item Level At Most
 Item Level:
 Item Quality
+Item Set Gear
 Item Type
 Item level:
 Its Cooldown Manager spells come from the other game client and will not be imported.
@@ -1559,7 +1558,6 @@ Names:
 Nature Power
 Nature Res
 Need a tank, fast and clean
-Nest by Expansion
 Neutral Color
 New
 New Category
@@ -1585,6 +1583,7 @@ No Rep Tracked
 No Role
 No Saved Presets
 No Talent Loadout
+No Track
 No active glows
 No active glows. Turn off Hide Inactive Glows to edit the others.
 No backup after an update or before a reset, import, delete or sync. Back up now still works.
@@ -2052,9 +2051,6 @@ Self Cast Without Target
 Sell Junk
 Sells all your junk items.
 Separate Reminders
-Separate Sets in Bags
-Separate Sets in Bank
-Separate Sets in Bank & Warband Bank
 Server Time
 Session
 Session context changed or editing is blocked. No data was changed.
@@ -2140,6 +2136,7 @@ Skips items you already carried, except gear, mail and trades.
 Skycutter to %s
 Skyriding
 Sleeping
+Slot
 Slot Based
 Slot Count
 Slot Count Format
@@ -2197,9 +2194,9 @@ Spi
 Spirit
 Spirit Elixirs
 Split
-Split Set Gear by Set
 Split Stack
 Split this stack into empty slots repeatedly until only the chosen amount or less remains. Alt+Enter does the same.
+Splits each category's items under sub-headers. A category or a group can set its own.
 Square corners, thin black borders, flat bars. The EllesmereUI default.
 Stack
 Stack Size
@@ -2338,6 +2335,8 @@ The Wandering Isle
 The account-wide settings saved in this backup replace yours, including Quality of Life, HoverCast bindings, Cooldown Manager spell setups, unlock anchors, UI scale, and spec assignments. Its profiles come back as new profiles: %1$s. Your existing profiles and sync groups are not changed; restored profiles are in no sync group.
 The account-wide settings saved in this backup replace yours, including Quality of Life, HoverCast bindings, Cooldown Manager spell setups, unlock anchors, UI scale, and spec assignments. The profile comes back as a new profile named %1$s; your existing profiles are not changed.
 The assigned talent loadout was not found for your current specialization.
+The bank follows the Bags' category settings, so the Bags' Hide Empty and group by change too.
+The bank follows these, so its Hide Empty and group by change too.
 The bench has never looked comfier.
 The boss has read your horoscope too.
 The boss's enrage timer
@@ -2575,6 +2574,7 @@ Up to
 Up to %1$d debuffs can be Missing.
 Up/Down: select   Tab/Enter: insert   Esc: close
 Update Sync Group
+Upgrade Track
 Upranked %1$s on %2$d action slots.
 Upranked %s on 1 action slot.
 Usable First

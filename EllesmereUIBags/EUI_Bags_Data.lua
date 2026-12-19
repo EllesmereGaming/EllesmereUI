@@ -241,19 +241,18 @@ local function GetExpansionBucketKeyAndLabel(itemLink)
     return id, ExpansionName(id)
 end
 
+local function ExpansionKey(data)
+    if data.itemLink and W.spec.midnightByIlvl ~= false then
+        local _, _, _, ilvl = GetItemInfo(data.itemLink)
+        if ilvl and ilvl >= 180 then return 11, ExpansionName(11) end
+    end
+    return GetExpansionBucketKeyAndLabel(data.itemLink)
+end
+
 local function BuildExpansionBuckets(itemList)
     local byKey = {}
     for _, data in ipairs(itemList) do
-        local sk, label
-        if data.itemLink and W.spec.midnightByIlvl ~= false then
-            local _, _, _, ilvl = GetItemInfo(data.itemLink)
-            if ilvl and ilvl >= 180 then
-                sk, label = 11, ExpansionName(11)
-            end
-        end
-        if not sk then
-            sk, label = GetExpansionBucketKeyAndLabel(data.itemLink)
-        end
+        local sk, label = ExpansionKey(data)
         local b = byKey[sk]
         if not b then
             b = { sortKey = sk, label = label, items = {} }
@@ -274,29 +273,10 @@ local function BuildExpansionBuckets(itemList)
 end
 
 -------------------------------------------------------------------------------
---  Armory slot grouping: equip-slot sub-headers inside gear-only sidebar groups
+--  Equip-slot buckets (group-by Slot)
 -------------------------------------------------------------------------------
 local IC_WEAPON = Enum.ItemClass.Weapon
 local IC_ARMOR  = Enum.ItemClass.Armor
-
-local function IsArmoryGearCategory(cat)
-    if not cat then return false end
-    if cat.isEquipSet then return true end
-    if cat.isSetGear then return true end
-    return cat._defaultName == "Weapons / Trinkets" or cat._defaultName == "Armor"
-end
-
-local function IsGearOnlyGroup(groupName)
-    if not groupName or not EUI_CategoryManager then return false end
-    local members = EUI_CategoryManager:GetGroupMembers(groupName)
-    if not members or #members == 0 then return false end
-    local cats = EUI_CategoryManager:GetCategories()
-    if not cats then return false end
-    for _, mi in ipairs(members) do
-        if not IsArmoryGearCategory(cats[mi]) then return false end
-    end
-    return true
-end
 
 -- Constants hoisted out of the per-item path (built once at load).
 local ARMORY_IDS = {
@@ -328,8 +308,7 @@ local ARMORY_ARMOR_SLOTS = {
 -- Sort key + label for one item's equip slot. Item facts are fetched lazily
 -- (GetItemInfoInstant, local client DB) and cached on the slot table -- the
 -- refresh pre-cache deliberately does not fill them, so this runs only for
--- gear items and only while Group Gear by Slot is on (grid, Compact and the
--- List display's gear categories).
+-- categories grouped by slot.
 local function GetArmorySlotBucket(data)
     local equipSlot = data._equipSlot
     local classID = data._classID
@@ -404,9 +383,124 @@ local function BuildSlotBuckets(itemList)
     return out
 end
 
-local function ArmorySlotGroupingEnabled()
-    if not W:Cfg("bagArmoryGroupBySlot") then return false end
-    return ns.CategoryShownIn("Armor", W.key)
+
+-- Group-by: a category's items in buckets by one item fact
+do
+    local GroupBy = {}
+    ns.GroupBy = GroupBy
+    local MODES = { "none", "armortype", "slot", "expansion", "quality", "track", "itemtype" }
+    local MODE_SET = {}
+    for _, m in ipairs(MODES) do MODE_SET[m] = true end
+    local OTHER = 1000000
+    local TRACK_ORDER = { Myth = 1, Hero = 2, Champion = 3, Veteran = 4, Adventurer = 5, Explorer = 6 }
+
+    -- nil for an unknown mode, and for Upgrade Track on WoW Forever
+    function GroupBy.Valid(mode)
+        if not MODE_SET[mode] then return nil end
+        if mode == "track" and EUI.IS_FOREVER then return nil end
+        return mode
+    end
+
+    function GroupBy.Modes()
+        local out = {}
+        for _, m in ipairs(MODES) do
+            if GroupBy.Valid(m) then out[#out + 1] = m end
+        end
+        return out
+    end
+
+    local labels
+    function GroupBy.Label(mode)
+        if mode == nil then return EllesmereUI.L("Default") end
+        if not labels then
+            labels = {
+                none = EllesmereUI.L("None"), armortype = EllesmereUI.L("Armor Type"), slot = EllesmereUI.L("Slot"),
+                expansion = EllesmereUI.L("Expansion"), quality = EllesmereUI.L("Quality"),
+                track = EllesmereUI.L("Upgrade Track"), itemtype = EllesmereUI.L("Item Type"),
+            }
+        end
+        return labels[mode] or tostring(mode)
+    end
+
+    local function Other() return OTHER, EllesmereUI.L("Other") end
+
+    -- sortKey (ascending), label
+    local function Key(mode, d)
+        if mode == "slot" then return GetArmorySlotBucket(d) end
+        if mode == "expansion" then
+            local sk, label = ExpansionKey(d)
+            return -sk, label
+        end
+        local link = d.itemLink
+        if not link then return Other() end
+        if mode == "quality" then
+            local q = d.info and d.info.quality
+            if q == nil then
+                local _
+                _, _, q = GetItemInfo(link)
+            end
+            if q == nil then return OTHER, UNKNOWN or EllesmereUI.L("Unknown") end
+            return 10 - q, _G["ITEM_QUALITY" .. q .. "_DESC"] or tostring(q)
+        end
+        if mode == "track" then
+            local key = EUI.GetUpgradeTrackKey and EUI.GetUpgradeTrackKey(link)
+            local rank = key and TRACK_ORDER[key]
+            if not rank then return OTHER, EllesmereUI.L("No Track") end
+            local info = C_Item.GetItemUpgradeInfo and C_Item.GetItemUpgradeInfo(link)
+            return rank, info and info.trackString or key
+        end
+        local _, _, subType, _, _, classID, subclassID = GetItemInfoInstant(link)
+        if classID == nil then return Other() end
+        if (not subType or subType == "") and C_Item.GetItemSubClassInfo then
+            subType = C_Item.GetItemSubClassInfo(classID, subclassID or 0)
+        end
+        if not subType or subType == "" then return Other() end
+        if mode == "armortype" then
+            if classID ~= IC_ARMOR then return Other() end
+            local sub = subclassID or 0
+            if sub >= 1 and sub <= 4 then return sub, subType end
+            return sub == 0 and OTHER - 1 or 100 + sub, subType
+        end
+        return classID * 100 + (subclassID or 0), subType
+    end
+
+    local function ItemTypeBefore(a, b)
+        if (a.sortKey == OTHER) ~= (b.sortKey == OTHER) then return b.sortKey == OTHER end
+        return a.label < b.label
+    end
+    local function KeyBefore(a, b) return a.sortKey < b.sortKey end
+
+    -- { sortKey, label, items } in display order, items in their given order; nil for no split
+    function GroupBy.Buckets(mode, items)
+        if mode == "slot" then return BuildSlotBuckets(items) end
+        if mode == "expansion" then return BuildExpansionBuckets(items) end
+        if not MODE_SET[mode] or mode == "none" then return nil end
+        local byKey, out = {}, {}
+        for _, d in ipairs(items) do
+            local sk, label = Key(mode, d)
+            -- item types merge by name: subclasses of several classes share one
+            local id = mode == "itemtype" and sk ~= OTHER and label or sk
+            local b = byKey[id]
+            if not b then
+                b = { sortKey = sk, label = label, items = {} }
+                byKey[id] = b
+                out[#out + 1] = b
+            end
+            b.items[#b.items + 1] = d
+        end
+        table.sort(out, mode == "itemtype" and ItemTypeBefore or KeyBefore)
+        return out
+    end
+
+    -- A List sub-section: label ("" for none), order (nil sorts by label)
+    function GroupBy.ListSub(mode, d)
+        if not MODE_SET[mode] or mode == "none" then return "", nil end
+        local sk, label = Key(mode, d)
+        if mode == "itemtype" then return label, nil end
+        return label, sk
+    end
+
+    function GroupBy.Splits(mode) return MODE_SET[mode] == true and mode ~= "none" end
 end
 
 -------------------------------------------------------------------------------
@@ -823,13 +917,12 @@ end
 
 I._openItemPanels = _openItemPanels
 I.AcquireSlotTable = AcquireSlotTable
-I.ApplySavedOrder, I.ArmorySlotGroupingEnabled = ApplySavedOrder, ArmorySlotGroupingEnabled
+I.ApplySavedOrder = ApplySavedOrder
 I.bagSlots, I.BuildExpansionBuckets = bagSlots, BuildExpansionBuckets
 I.BuildSlotBuckets, I.ClearGroupOrder = BuildSlotBuckets, ClearGroupOrder
 I.DetectAndApplySwaps, I.FOOTER_H = DetectAndApplySwaps, FOOTER_H
 I.GetArmorySlotBucket, I.HEADER_H = GetArmorySlotBucket, HEADER_H
 I.GetItemMergeKey = GetItemMergeKey
-I.IsArmoryGearCategory, I.IsGearOnlyGroup = IsArmoryGearCategory, IsGearOnlyGroup
 I.MergeDuplicates = MergeDuplicates
 I.PreCacheSortFields = PreCacheSortFields
 I.RecentGainedItems = RecentGainedItems

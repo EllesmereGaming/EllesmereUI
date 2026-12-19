@@ -56,7 +56,6 @@ local BAGS_DEFAULTS = {
         itemlevelUseCustomColor = false,
         bagHideEmptyCategories = true,
         bagHideEmptyInSidebar = true,
-        bagCategorizeReagents = false,
         bagSplitSetGearBySet  = false,
         bagSetSectionsSeparate = false,  -- each set its own section (false = under Item Set Gear)
         bagShowSetGearName    = false,
@@ -102,9 +101,7 @@ local BAGS_DEFAULTS = {
         bagGoldCoins          = (EllesmereUI.IS_FOREVER == true) and "silver" or "gold",
         -- "all" | "multibag"; All Bags on WoW Forever
         bagDefaultBagType     = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
-        bagNestByExpansion    = false,
         bankHideTabsInSidebar = false,
-        bagArmoryGroupBySlot  = false,
         bagCompactArmorySlotGroups = false,
         bagHideAddCategory    = false,
         bagBgOpacity          = 100,     -- background opacity for bags and bank (bagBgColor / bagSlotBgColor: nil = default)
@@ -123,9 +120,6 @@ local BAGS_DEFAULTS = {
         bagBindTypeFontSize   = 11,
         bagDisplayMode        = "grid",  -- "grid" | "list" | "compact" (reload to apply)
         bagListRoundIcons     = false,
-        bagListSplitArmor     = false,
-        bagListSplitWeapons   = false,
-        bagListSplitProfessions = false,
         bagListGapL           = 15,
         bagListGapR           = 23,
         bagListFontSize       = 11,

@@ -572,8 +572,7 @@ do
         end
         if EUI_Bags._appliedSearch ~= holdSearch then
             holdSearch = EUI_Bags._appliedSearch
-            ns.Hold.Release("bags")
-            ns.Hold.Release("bank")
+            ns.Hold.ReleaseAll()
         end
         if EUI_Bags:IsVisible() then ns.Hold.events.bags = true; EUI_Bags:RefreshInventory() end
         if bank and bank:IsVisible() then ns.Hold.events.bank = true end
