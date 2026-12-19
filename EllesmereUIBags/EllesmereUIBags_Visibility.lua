@@ -1320,7 +1320,7 @@ local function Row(i)
             RowMenu(self)
             return
         end
-        self.toggle()
+        self.toggle(self)
     end)
     b:RegisterForDrag("LeftButton")
     b:SetScript("OnDragStart", function(self)
@@ -1674,6 +1674,9 @@ function ns.ToggleHideAddCategory()
     p.bagHideAddCategory = p.bagHideAddCategory ~= true
     Refresh()
 end
+
+-- the sidebar's Add Category popup, beside the panel's row
+function ns.PanelNewCategory(row) ns.InWindow(PanelWin(), ns.ShowNewCategoryPopup, row) end
 
 function ns.ToggleShowPinned()
     local p = WP()
@@ -2282,6 +2285,11 @@ Paint = function()
                 end
                 catSlots[#catSlots + 1] = { r = row, top = -start, h = start - y, frame = rows[nRow] }
             end
+        end
+        if not panel.query and ns.ShowNewCategoryPopup then
+            Put(EllesmereUI.L("New Category..."), "Interface\\PaperDollInfoFrame\\Character-Plus", false, nil,
+                ns.PanelNewCategory, true, nil, false, nil, { nobox = true,
+                    tip = EllesmereUI.L("Creates a custom category or imports a shared one.") })
         end
         -- the line in the gap it would move to, or the highlight on the row it would group with
         if d and d.mode == "group" then

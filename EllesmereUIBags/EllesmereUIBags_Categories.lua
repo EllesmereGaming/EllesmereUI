@@ -2263,6 +2263,16 @@ do
         return true
     end
 
+    -- Kept for the editor to fix; it compiles to nothing, so it never matches.
+    function CategoryManager:SetInertRule(key, text, gv)
+        local _, cat = self:IndexOf(key)
+        if not cat or not cat.isUserCreated or type(text) ~= "string" then return false end
+        cat.rule, cat.gv, cat._rule = text, tonumber(gv) or ns.Rules.GRAMMAR, nil
+        self._walk = nil
+        self:SaveState()
+        return true
+    end
+
     function CategoryManager:GetPriority(idx)
         local cat = self:GetCategories()[idx]
         if not cat then return nil end
@@ -2309,11 +2319,14 @@ do
         end
     end
 
-    -- An item on or off a category's blacklist (profile bagCategoryBlock)
-    function CategoryManager:SetBlocked(key, itemID, on)
+    -- Items on or off a category's blacklist with one refile; ids is an item ID or a list of them
+    function CategoryManager:SetBlocked(key, ids, on)
+        if type(ids) == "number" then ids = { ids } elseif type(ids) ~= "table" then return false end
         local _, cat = self:IndexOf(key)
-        if not cat or cat.isCatchAll or type(itemID) ~= "number" then return false end
-        BlockOne(self, key, itemID, on)
+        if not cat or cat.isCatchAll or #ids == 0 then return false end
+        for _, id in ipairs(ids) do
+            if type(id) == "number" then BlockOne(self, key, id, on) end
+        end
         self:FilingChanged()
         QueueRepaint()
         return true

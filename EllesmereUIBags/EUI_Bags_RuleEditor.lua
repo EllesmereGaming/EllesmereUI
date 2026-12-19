@@ -223,6 +223,9 @@ local function Validate()
         elseif Model.NamesItself(p) then
             E.errLine:SetText(EllesmereUI.L("A rule can't use its own category; that condition never matches."))
             E.errLine:SetTextColor(1, 0.82, 0.3, 1)
+        elseif (tonumber(p.gv) or 0) > ns.Rules.GRAMMAR then
+            E.errLine:SetText(EllesmereUI.L("Imported for a newer version; Save to activate it here."))
+            E.errLine:SetTextColor(1, 1, 1, 0.4)
         elseif E.mode == "visual" then
             E.errLine:SetText("")
         else
@@ -819,11 +822,13 @@ local function Build()
 
     E.save = UI.Button(popup, EllesmereUI.L("Save"), true, "BOTTOMRIGHT", popup, "BOTTOMRIGHT", -PAD, 18)
     E.save:SetScript("OnClick", Save)
-    local cancel = EUI.MakePopupButton(popup, "RIGHT", E.save, "LEFT", -12, 0,
-        1, 1, 1, 0.75, 1, 1, 1, 1, 1, 1, 1, 0.25, 1, 1, 1, 0.5)
-    cancel._lbl:SetText(EllesmereUI.L("Cancel"))
-    cancel:SetScript("OnClick", Close)
-    E.cancel = cancel
+    E.cancel = UI.Button(popup, EllesmereUI.L("Cancel"), false, "RIGHT", E.save, "LEFT", -12, 0)
+    E.cancel:SetScript("OnClick", Close)
+    E.export = UI.Button(popup, EllesmereUI.L("Export"), false, "BOTTOMLEFT", popup, "BOTTOMLEFT", PAD, 18)
+    E.export:SetScript("OnClick", function()
+        local key = E.p and E.p.key
+        if key then ns.ShowRuleCatExport({ key }, E.win) end
+    end)
 
     local function OnDataChanged()
         if E.dimmer:IsShown() and E.p and E.p.user then SchedulePreview(true) end
@@ -870,6 +875,8 @@ function ns.OpenRuleEditor(catKey, opts)
     ApplyMode()
     E.save._resetAnim()
     E.cancel._resetAnim()
+    E.export._resetAnim()
+    E.export:SetShown(p.user and catKey ~= nil)
     E.ruleBox:SetText(Model.Escape(p.rule))
     E.dimmer:SetFrameLevel(100)
     E.dimmer:Show()
