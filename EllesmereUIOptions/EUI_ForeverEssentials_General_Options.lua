@@ -603,6 +603,19 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
           setValue = function(v)
               BG.Cfg().enabled = v
               BG.Apply()
+              -- Turned on, it joins the minimap's ungrouped buttons; unticking
+              -- it there still groups it again.
+              local m = v and _G._EMM_DB and _G._EMM_DB.profile.minimap
+              if not m then return end
+              m.ungroupedButtons = m.ungroupedButtons or {}
+              if not m.ungroupedButtons.EllesmereUIBiomeGearButton then
+                  local last = 0
+                  for _, order in pairs(m.ungroupedButtons) do
+                      if type(order) == "number" then last = math.max(last, order) end
+                  end
+                  m.ungroupedButtons.EllesmereUIBiomeGearButton = last + 1
+              end
+              if _G._EMM_FullRebuildMinimap then _G._EMM_FullRebuildMinimap() end
           end },
         BLANK()
     );  y = y - h
