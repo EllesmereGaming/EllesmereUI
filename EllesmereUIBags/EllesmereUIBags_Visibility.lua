@@ -1420,152 +1420,7 @@ local function Head(i)
     return h
 end
 
--------------------------------------------------------------------------------
---  new category: a section at the top with the sidebar popup's fields laid
---  out in the panel: a name, an icon (the suite's icon picker: its own icons
---  first, then the game's, and a Custom Icon ID) and Create
--------------------------------------------------------------------------------
-local NC_ICON = 32
-local NC_H = 140
-local form
 local Changed  -- below
-
--- a bare texture name from the game's list is a file under Interface\Icons
-local function IconPath(v)
-    if type(v) == "string" and not v:find("\\", 1, true) then return "Interface\\Icons\\" .. v end
-    return v
-end
-
--- the icon button shows the pick, the question mark while there is none
-local function PaintIcon()
-    form.icon:SetTexture(form.sel ~= nil and IconPath(form.sel) or 134400)
-end
-
--- an open picker of this form's goes with it (its pick would land on a reset form)
-local function NCClosePicker()
-    if form and form.picker then
-        EllesmereUI.CloseIconPicker(form.picker)
-        form.picker = nil
-    end
-end
-
-local function NCReset()
-    NCClosePicker()
-    form.edit:SetText("")
-    form.edit:ClearFocus()
-    form.sel = nil
-    PaintIcon()
-end
-
-local function NCCreate()
-    local name = strtrim(form.edit:GetText() or "")
-    if name == "" then
-        -- the name box flashes red
-        form.editBrd:SetColor(0.9, 0.15, 0.15, 0.9)
-        C_Timer.After(0.7, function() form.editBrd:SetColor(1, 1, 1, 0.25) end)
-        form.edit:SetFocus()
-        return
-    end
-    local CM = _G.EUI_CategoryManager
-    local idx = CM:AddCustomCategory(name)
-    -- no pick: the question mark (AddCustomCategory's own plus sign reads as "add")
-    if idx then CM:SetCategoryIcon(idx, form.sel ~= nil and IconPath(form.sel) or 134400) end
-    NCReset()
-    local p = BP()
-    if type(p.bagVisOpen) ~= "table" then p.bagVisOpen = {} end
-    p.bagVisOpen.newcat = false
-    Changed()
-end
-
-local function Form()
-    if form then return form end
-    local f = CreateFrame("Frame", nil, panel.body)
-    f:SetHeight(NC_H)
-    form = f
-    local function Label(text, anchor, yOff)
-        local l = f:CreateFontString(nil, "OVERLAY")
-        SetFont(l, 10)
-        l:SetHeight(12)  -- fixed, so the button below sits at a known depth
-        l:SetTextColor(0.7, 0.7, 0.7)
-        if anchor then l:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, yOff) else l:SetPoint("TOPLEFT", 12, -4) end
-        l:SetText(text)
-        return l
-    end
-    local nameLbl = Label(EllesmereUI.L("Name"))
-    local e = CreateFrame("EditBox", nil, f)
-    e:SetHeight(22)
-    e:SetPoint("TOPLEFT", nameLbl, "BOTTOMLEFT", 0, -4)
-    e:SetPoint("RIGHT", f, "RIGHT", -12, 0)
-    e:SetAutoFocus(false)
-    SetFont(e, 11)
-    e:SetTextColor(1, 1, 1)
-    e:SetTextInsets(6, 6, 0, 0)
-    e:SetMaxLetters(30)
-    local ebg = e:CreateTexture(nil, "BACKGROUND")
-    ebg:SetAllPoints()
-    ebg:SetColorTexture(0, 0, 0, 0.4)
-    f.editBrd = EUI.MakeBorder(e, 1, 1, 1, 0.25, EUI.PP)
-    e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    e:SetScript("OnEnterPressed", NCCreate)
-    f.edit = e
-    local iconLbl = Label(EllesmereUI.L("Icon"), e, -8)
-
-    -- the icon: a click opens the suite's icon picker (one at a time)
-    local ib = CreateFrame("Button", nil, f)
-    ib:SetSize(NC_ICON, NC_ICON)
-    ib:SetPoint("TOPLEFT", iconLbl, "BOTTOMLEFT", 0, -4)
-    ib:RegisterForClicks("LeftButtonUp")
-    local ibg = ib:CreateTexture(nil, "BACKGROUND")
-    ibg:SetAllPoints()
-    ibg:SetColorTexture(0, 0, 0, 0.5)
-    f.icon = ib:CreateTexture(nil, "ARTWORK")
-    f.icon:SetPoint("TOPLEFT", 1, -1)
-    f.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-    f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    local ibrd = EUI.MakeBorder(ib, 0, 0, 0, 1, EUI.PP)
-    ib:SetScript("OnEnter", function(self)
-        ibrd:SetColor(1, 1, 1, 0.5)
-        EUI.ShowWidgetTooltip(self, EllesmereUI.L("Change Icon"))
-    end)
-    ib:SetScript("OnLeave", function()
-        ibrd:SetColor(0, 0, 0, 1)
-        EUI.HideWidgetTooltip()
-    end)
-    ib:SetScript("OnClick", function()
-        f.edit:ClearFocus()
-        f.picker = EllesmereUI.ShowIconPicker({
-            title = EllesmereUI.L("New Category"),
-            current = f.sel,
-            lead = ns.NEW_CATEGORY_ICONS,
-            customID = true,
-            onPick = function(icon)
-                f.picker = nil
-                f.sel = icon
-                PaintIcon()
-            end,
-        })
-    end)
-
-    -- create: the suite's popup button, centred in the panel
-    local create = EllesmereUI.MakePopupButton(f, "TOP", f, "TOP", 0, 0,
-        1, 1, 1, 0.75, 1, 1, 1, 1, 1, 1, 1, 0.25, 1, 1, 1, 0.5)
-    create:ClearAllPoints()
-    create:SetHeight(22)
-    create:SetPoint("TOP", f, "TOP", 0, -(66 + NC_ICON + 12))
-    -- its own label in the bags font at the name's and icon's size (the popup
-    -- button's label keeps the suite's)
-    create._lbl:SetText("")
-    local cl = create:CreateFontString(nil, "OVERLAY")
-    SetFont(cl, 10)
-    cl:SetPoint("CENTER")
-    cl:SetText(EllesmereUI.L("Create"))
-    cl:SetAlpha(0.75)
-    create:HookScript("OnEnter", function() cl:SetAlpha(1) end)
-    create:HookScript("OnLeave", function() cl:SetAlpha(0.75) end)
-    create:SetScript("OnClick", NCCreate)
-    f.create = create
-    return f
-end
 
 -- a currency tab header inside the currencies section
 local function Sub(i)
@@ -2279,10 +2134,9 @@ Paint = function()
         mark = nil
     end
     -- a section header; true while it's open (always, while searching)
-    local function Section(key, text, sub, bright)
+    local function Section(key, text, sub)
         if panel.query then
             Unwind()
-            if key == "newcat" then return false end
             mark = { y = y, nHead = nHead, nDiv = nDiv, nSub = nSub, nRow = nRow }
         end
         if nHead > 0 then
@@ -2298,7 +2152,7 @@ Paint = function()
         h.key = key
         At(h, y)
         h.label:SetText(text)
-        h.label:SetTextColor(bright and 1 or 0.5, bright and 1 or 0.5, bright and 1 or 0.5, bright and 0.9 or 1)
+        h.label:SetTextColor(0.5, 0.5, 0.5, 1)
         h.sub:SetText(sub or "")
         h:SyncChip(key)
         local open = opened[key]
@@ -2310,23 +2164,6 @@ Paint = function()
         h:Show()
         y = y - SEC_H
         return open
-    end
-
-    -- new category, the first section (white: it makes something)
-    if Section("newcat", EllesmereUI.L("New Category"), nil, true) then
-        local f = Form()
-        if not f.shown then
-            f.shown = true
-            NCReset()
-        end
-        At(f, y)
-        f:Show()
-        y = y - NC_H
-    elseif form then
-        form:Hide()
-        form.shown = false
-        form.edit:ClearFocus()
-        NCClosePicker()
     end
 
     bagSlots = nil
@@ -2614,7 +2451,6 @@ local function Slide(open)
         editing = nil
         CloseMenu(true)
         for _, row in ipairs(rows) do row.edit:ClearFocus() end
-        if form then form.edit:ClearFocus() end
         StopDrag(false)
         StopCatDrag(false)
         StopCurDrag(false)

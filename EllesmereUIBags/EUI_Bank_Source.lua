@@ -46,6 +46,7 @@ local function EnumBags(prefix)
     return out
 end
 local BAGS_OF = { char = EnumBags("CharacterBankTab_"), warband = EnumBags("AccountBankTab_") }
+ns.BankBagIDs = { BAGS_OF.char, BAGS_OF.warband }
 local function BankType(kind)
     return Enum.BankType and (kind == "warband" and Enum.BankType.Account or Enum.BankType.Character)
 end

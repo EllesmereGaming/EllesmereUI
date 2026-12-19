@@ -1182,28 +1182,29 @@ end
 --  category view's links. A category is known by its key and found again when
 --  the popup answers, since indexes move while it is open.
 -------------------------------------------------------------------------------
--- A category the user made or a default one, by its key (never a set child
--- or another addon's category)
 local function CategoryIndex(key)
-    local cats = EUI_CategoryManager:GetCategories()
-    for i = 1, #cats do
-        local c = cats[i]
-        if c._defaultName == key and not (c.isEquipSet or c.isVirtual) then return i, cats end
-    end
+    local i = EUI_CategoryManager:IndexOf(key)
+    if i then return i, EUI_CategoryManager:GetCategories() end
 end
 
--- renames a category by its key (blank or the same name changes nothing)
-function ns.RenameCategory(key, newName)
+-- renames a category by its key without a refresh; false when blank or the same name
+function ns.RenameCategoryByKey(key, newName)
     newName = newName and strtrim(newName) or ""
     local i, list = CategoryIndex(key)
-    if not i or newName == "" or newName == list[i].name then return end
+    if not i or newName == "" or newName == list[i].name then return false end
     -- A group named after its members takes the new name: an open one follows it
     local group = list[i].groupName
     EUI_CategoryManager:RenameCategory(i, newName)
     if group and W.group == group and list[i].groupName ~= group then
         W.group = list[i].groupName
     end
-    ns.EachWindowFrame("RefreshInventory")
+    return true
+end
+
+function ns.RenameCategory(key, newName)
+    if ns.RenameCategoryByKey(key, newName) then
+        ns.EachWindowFrame("RefreshInventory")
+    end
 end
 
 function ns.AskRenameCategory(key)
@@ -1257,11 +1258,10 @@ local function AddItemIcons(lead, seen, idx, cat)
     end
 end
 
--- The picker lists a default category's own icon first (picking it goes back
--- to it), then the icons of the category's items.
-function ns.AskCategoryIcon(key)
+-- Returns lead (default icon first, then item icons), atlas, cat.
+function ns.CategoryIconLead(key)
     local idx, cats = CategoryIndex(key)
-    if not idx then return end
+    if not idx then return nil end
     local cat = cats[idx]
     local lead, seen, atlas = {}, {}, nil
     local builtin = cat.builtinIcon
@@ -1275,6 +1275,21 @@ function ns.AskCategoryIcon(key)
         seen[lead[1]] = true
     end
     AddItemIcons(lead, seen, idx, cat)
+    return lead, atlas, cat
+end
+
+-- A bare texture name from the game's list is a file under Interface\Icons
+function ns.NormalizePickedIcon(icon, atlas)
+    if type(icon) == "string" and not (atlas and atlas[icon]) and not icon:find("\\", 1, true) then
+        return "Interface\\Icons\\" .. icon
+    end
+    return icon
+end
+
+function ns.AskCategoryIcon(key)
+    local lead, atlas, cat = ns.CategoryIconLead(key)
+    if not lead then return end
+    local builtin = cat.builtinIcon
     local subtitle
     if builtin ~= nil then
         subtitle = EllesmereUI.Lf("Choose an icon for \"%1$s\". Its own icon comes first, then the icons of its items.", cat.name)
@@ -1291,11 +1306,7 @@ function ns.AskCategoryIcon(key)
         onPick = ns.WinLater(function(icon)
             local i = CategoryIndex(key)
             if not i then return end
-            -- A bare texture name from the game's list is a file under Interface\Icons
-            if type(icon) == "string" and not (atlas and atlas[icon]) and not icon:find("\\", 1, true) then
-                icon = "Interface\\Icons\\" .. icon
-            end
-            if EUI_CategoryManager:SetCategoryIcon(i, icon) then
+            if EUI_CategoryManager:SetCategoryIcon(i, ns.NormalizePickedIcon(icon, atlas)) then
                 ns.EachWindowFrame("RefreshInventory")
             end
         end),
@@ -1569,6 +1580,8 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 end))
             end
         end
+
+        if not isGroupHeader and ns.AddRuleMenuEntries then ns.AddRuleMenuEntries(rootDescription, cat) end
 
         -- Gear per character: the category's gear differs per character
         if not isGroupHeader and EUI_CategoryManager:CanAssignToCategory(catIdx)
@@ -2278,20 +2291,33 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     end))
                     popup._customEB = customEB
 
-                    local createBtn = ns.CreateFrame("Button", nil, popup)
-                    createBtn:SetSize(220, 26)
+                    local function PopupButton(w, shade, fontSize, alpha, text)
+                        local b = ns.CreateFrame("Button", nil, popup)
+                        b:SetSize(w, 26)
+                        local bg = b:CreateTexture(nil, "BACKGROUND")
+                        bg:SetAllPoints()
+                        bg:SetColorTexture(shade, shade, shade, 1)
+                        if PP and PP.CreateBorder then PP.CreateBorder(b, 0.25, 0.25, 0.25, 1) end
+                        local lbl = b:CreateFontString(nil, "OVERLAY")
+                        SetBagFont(lbl, fontSize)
+                        lbl:SetPoint("CENTER")
+                        lbl:SetTextColor(1, 1, 1, alpha)
+                        lbl:SetText(text)
+                        b:SetScript("OnEnter", ns.WinScript(function() bg:SetColorTexture(0.2, 0.2, 0.2, 1) end))
+                        b:SetScript("OnLeave", ns.WinScript(function() bg:SetColorTexture(shade, shade, shade, 1) end))
+                        return b
+                    end
+
+                    local createBtn = PopupButton(130, 0.15, 12, 0.9, EllesmereUI.L("Create"))
                     createBtn:SetPoint("BOTTOMLEFT", popup, "BOTTOMLEFT", 10, 10)
-                    local cBtnBg = createBtn:CreateTexture(nil, "BACKGROUND")
-                    cBtnBg:SetAllPoints()
-                    cBtnBg:SetColorTexture(0.15, 0.15, 0.15, 1)
-                    if PP and PP.CreateBorder then PP.CreateBorder(createBtn, 0.25, 0.25, 0.25, 1) end
-                    local cBtnLbl = createBtn:CreateFontString(nil, "OVERLAY")
-                    SetBagFont(cBtnLbl, 12)
-                    cBtnLbl:SetPoint("CENTER")
-                    cBtnLbl:SetTextColor(1, 1, 1, 0.9)
-                    cBtnLbl:SetText(EllesmereUI.L("Create"))
-                    createBtn:SetScript("OnEnter", ns.WinScript(function() cBtnBg:SetColorTexture(0.2, 0.2, 0.2, 1) end))
-                    createBtn:SetScript("OnLeave", ns.WinScript(function() cBtnBg:SetColorTexture(0.15, 0.15, 0.15, 1) end))
+                    local advBtn = PopupButton(84, 0.12, 11, 0.7, EllesmereUI.L("Advanced..."))
+                    advBtn:SetPoint("LEFT", createBtn, "RIGHT", 6, 0)
+                    advBtn:SetScript("OnClick", ns.WinScript(function()
+                        if ns.CategoryEditBlocked() then return end
+                        local seed = { name = strtrim(popup._nameEB:GetText() or ""), icon = popup._selectedIcon }
+                        popup:Hide()
+                        if ns.OpenRuleEditor then ns.OpenRuleEditor(nil, seed) end
+                    end))
                     -- Red flash validation for empty fields
                     local function MakeFlashBorder(parent)
                         local fb = ns.CreateFrame("Frame", nil, parent)

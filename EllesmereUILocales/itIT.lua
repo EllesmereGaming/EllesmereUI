@@ -6519,7 +6519,6 @@ L["Icon Zoom only applies to the Spec and Blizzard icon styles."] = "Zoom icona 
 L["Icon Zoom"] = "Zoom icone"
 L["icon zoom"] = "zoom icona"
 L["Icon zoom, Comic class icons, a background texture, Pixels separators, your bar's marker on or off, and values colored green to red as threat climbs"] = "Zoom icona, icone di classe Fumetto, una texture di sfondo, separatori Pixel, l'indicatore della tua barra attivabile e valori colorati dal verde al rosso man mano che la minaccia sale"
-L["Icon"] = "Icona"
 L["Icon:"] = "Icona:"
 L["IconID"] = "ID icona"
 L["Icons + Hover"] = "Icone + passaggio del mouse"

@@ -31,6 +31,10 @@ EUI_Bags_RuleCats.lua
 EUI_Bags_Slots.lua
 EUI_Bags_Select.lua
 EUI_Bags_Sidebar.lua
+EUI_Bags_RuleModel.lua
+EUI_Bags_RuleAssist.lua
+EUI_Bags_RuleEditor.lua
+EUI_Bags_RuleBuilder.lua
 EUI_Bags_Refresh.lua
 EUI_Bags_Start.lua
 EllesmereUIBags_Grid.lua

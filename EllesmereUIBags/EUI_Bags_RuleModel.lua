@@ -1,0 +1,357 @@
+if EUI_CLIENT_BLOCKED then return end
+local ns = select(2, ...)
+
+local Model = {}
+ns.RuleEditorModel = Model
+
+local DEFAULT_ICON = 134400
+local function NewPrio() return ns.RuleCats.DefaultPrio({ isUserCreated = true }) end
+
+local function Trim(s)
+    return type(s) == "string" and (s:match("^%s*(.-)%s*$")) or ""
+end
+-- The first maxChars UTF-8 characters, never a split one
+local function Utf8Cut(s, maxChars)
+    local out, n = {}, 0
+    for ch in s:gmatch("[%z\1-\127\194-\244][\128-\191]?[\128-\191]?[\128-\191]?") do
+        if n >= maxChars then break end
+        n = n + 1
+        out[n] = ch
+    end
+    return table.concat(out)
+end
+Model.DEFAULT_ICON, Model.NewPrio, Model.Trim, Model.Utf8Cut = DEFAULT_ICON, NewPrio, Trim, Utf8Cut
+
+function Model.PrioLabels()
+    return {
+        EllesmereUI.L("Lowest"), EllesmereUI.L("Low"), EllesmereUI.L("Normal"),
+        EllesmereUI.L("High"), EllesmereUI.L("Highest"), _noLoc = true,
+    }
+end
+
+-- "default" stands for no setting (nil)
+function Model.GroupByChoices()
+    local GB = ns.GroupBy
+    local values, order = { default = GB.Label(nil), _noLoc = true }, { "default" }
+    for _, m in ipairs(GB.Modes()) do
+        values[m] = GB.Label(m)
+        order[#order + 1] = m
+    end
+    return values, order
+end
+
+local function CopySet(t)
+    local out = {}
+    if type(t) == "table" then
+        for k, v in pairs(t) do
+            if v then out[k] = true end
+        end
+    end
+    return out
+end
+
+-- seed (new category only): { name, icon }; win: the window whose group-by it edits
+function Model.Pending(mgr, key, seed, win)
+    local p
+    if key == nil then
+        p = { name = seed and seed.name or "", icon = seed and seed.icon or DEFAULT_ICON, rule = "",
+              prio = NewPrio(), block = {}, user = true, prioOK = true, gbOK = win ~= nil }
+    else
+        local idx, cat = mgr:IndexOf(key)
+        if not idx then return nil end
+        p = { key = key, name = cat.name or "", icon = cat.icon, rule = ns.RuleCats.ShownText(mgr, cat.rule or ""),
+              prio = mgr:GetPriority(idx) or NewPrio(), block = CopySet(mgr:BlockedSet(key)),
+              user = cat.isUserCreated and true or false, prioOK = ns.RuleCats.CanSetPriority(cat),
+              gv = cat.gv, gbOK = win ~= nil and mgr:CanSetGroupBy(cat) }
+        if p.gbOK then p.groupBy = mgr:OwnGroupBy(win, cat) end
+    end
+    p.orig = { name = p.name, icon = p.icon, rule = p.rule, prio = p.prio, block = CopySet(p.block),
+               groupBy = p.groupBy }
+    return p
+end
+
+-- err (a parse error table or a message) or nil, rule; positions count in the untrimmed text.
+function Model.RuleError(p)
+    if not p.user or Trim(p.rule) == "" then return nil, nil end
+    local Rules = ns.Rules
+    local ok, rule, err = pcall(Rules.Compile, p.rule, Rules.GRAMMAR)
+    if not ok then return tostring(rule) end
+    if not rule then return err end
+    return nil, rule
+end
+
+local canonCache, canonN = {}, 0
+local function CanonRule(text)
+    if Trim(text or "") == "" then return nil end
+    local c = canonCache[text]
+    if c == nil then
+        local ok, ast = pcall(ns.Rules.Parse, text)
+        c = ok and ast and ns.Rules.ToText(ast) or false
+        if canonN >= 200 then wipe(canonCache); canonN = 0 end
+        canonCache[text], canonN = c, canonN + 1
+    end
+    return c or nil
+end
+
+-- Whether p's rule has a category: term naming p itself, by its pending name or its key.
+function Model.NamesItself(p)
+    local name = type(p.name) == "string" and ns.Rules.Lower(Trim(p.name))
+    if not name or name == "" or type(p.rule) ~= "string" then return false end
+    local key = p.key and p.key:lower()
+    for _, v in ipairs(ns.Rules.TermValues(p.rule, "category")) do
+        if v == name or v == key then return true end
+    end
+    return false
+end
+
+-- The name of another category whose rule means the same as p's, or nil.
+function Model.SameRule(mgr, p)
+    if not mgr or not p.user then return nil end
+    local mine = CanonRule(ns.RuleCats.StoredText(mgr, p.rule))
+    if not mine then return nil end
+    for _, cat in ipairs(mgr:GetCategories()) do
+        if cat.rule and cat._defaultName ~= p.key and CanonRule(cat.rule) == mine then return cat.name end
+    end
+end
+
+-- ok, rule (nil for an empty rule) or false, err
+function Model.Check(p)
+    if Trim(p.name) == "" then return false, EllesmereUI.L("Enter a name.") end
+    local err, rule = Model.RuleError(p)
+    if err then return false, err end
+    return true, rule
+end
+
+-- Returns the category key, or nil and the error
+function Model.Commit(mgr, p, win)
+    local ok, err = Model.Check(p)
+    if not ok then return nil, err end
+    local o, key = p.orig, p.key
+    local name = Trim(p.name)
+    local created = key == nil
+    if created then
+        local idx = mgr:AddCustomCategory(name)
+        local cat = idx and mgr:GetCategories()[idx]
+        if not cat then return nil end
+        key = cat._defaultName
+        p.key = key
+        if p.icon ~= nil then mgr:SetCategoryIcon(idx, p.icon) end
+    elseif not mgr:IndexOf(key) then
+        return nil, EllesmereUI.L("This category no longer exists.")
+    end
+    -- The rule first: a rule the manager refuses leaves the category as it was
+    if p.user then
+        local text = Trim(p.rule)
+        if text ~= Trim(o.rule) or (tonumber(p.gv) or 0) > ns.Rules.GRAMMAR then
+            local okR, e = mgr:SetCategoryRule(key, text)
+            if not okR then
+                if created then
+                    mgr:RemoveCustomCategory((mgr:IndexOf(key)))
+                    p.key = nil
+                end
+                return nil, e
+            end
+        end
+    end
+    if not created then
+        if name ~= o.name then ns.RenameCategoryByKey(key, name) end
+        if p.icon ~= o.icon and p.icon ~= nil then mgr:SetCategoryIcon(mgr:IndexOf(key), p.icon) end
+    end
+    if p.user then
+        for id in pairs(p.block) do
+            if not o.block[id] then mgr:SetBlocked(key, id, true) end
+        end
+        for id in pairs(o.block) do
+            if not p.block[id] then mgr:SetBlocked(key, id, false) end
+        end
+    end
+    if p.prioOK and p.prio ~= o.prio then mgr:SetCategoryPriority(key, p.prio) end
+    if p.gbOK and win and p.groupBy ~= o.groupBy then
+        local _, cat = mgr:IndexOf(key)
+        mgr:SetGroupBy(win, cat, nil, p.groupBy)
+    end
+    return key
+end
+
+local function Distance(a, b)
+    local la, lb = #a, #b
+    local prev, cur = {}, {}
+    for j = 0, lb do prev[j] = j end
+    for i = 1, la do
+        cur[0] = i
+        local ca = a:byte(i)
+        for j = 1, lb do
+            local cost = ca == b:byte(j) and 0 or 1
+            cur[j] = math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+        end
+        prev, cur = cur, prev
+    end
+    return prev[lb]
+end
+
+-- The closest keyword to word: the shortest that starts with it, else one at most 2 edits away.
+function Model.Suggest(word)
+    local Rules = ns.Rules
+    if type(word) ~= "string" or word == "" then return nil end
+    word = word:lower()
+    local best, bestLen, near, nearD
+    for e in Rules.Keywords() do
+        local id = e.id
+        if id ~= word then
+            if id:sub(1, #word) == word then
+                if not bestLen or #id < bestLen then best, bestLen = id, #id end
+            elseif not best then
+                local d = Distance(word, id)
+                if d <= 2 and d < #word and (not nearD or d < nearD) then near, nearD = id, d end
+            end
+        end
+    end
+    return best or near
+end
+
+function Model.ErrorText(err, text)
+    if type(err) == "string" then return err end
+    if type(err) ~= "table" then return EllesmereUI.L("This rule cannot be read.") end
+    local pos, len, code = tonumber(err.pos) or 1, tonumber(err.len) or 0, err.code
+    text = type(text) == "string" and text or ""
+    local snippet = len > 0 and text:sub(pos, pos + len - 1) or ""
+    local body = text:match("^(.-)%s*$") or ""
+    if code == "unknown_kw" then
+        local word = tostring(err.arg or snippet)
+        local guess = Model.Suggest(word)
+        if guess then
+            return EllesmereUI.Lf("Unknown keyword '%1$s' at %2$d - did you mean '%3$s'?", word, pos, guess)
+        end
+        return EllesmereUI.Lf("Unknown keyword '%1$s' at %2$d.", word, pos)
+    elseif code == "unexpected" then
+        local exp = err.expected and err.expected[1]
+        if pos > #body then
+            if exp == "value" or exp == "number" then return EllesmereUI.L("A value is missing at the end of the rule.") end
+            return EllesmereUI.L("The rule ends too early.")
+        end
+        if exp == ":" then return EllesmereUI.Lf("Expected ':' and a value at %1$d.", pos) end
+        if exp == ")" then return EllesmereUI.Lf("Expected ')' at %1$d.", pos) end
+        return EllesmereUI.Lf("Unexpected '%1$s' at %2$d.", err.arg or snippet, pos)
+    elseif code == "unclosed" then
+        if err.arg then return EllesmereUI.Lf("Missing closing quote for the text at %1$d.", pos) end
+        return EllesmereUI.Lf("Missing ')' for the '(' at %1$d.", pos)
+    elseif code == "since" or code == "unavailable" then
+        return EllesmereUI.Lf("'%1$s' is not available on this client (at %2$d).", tostring(err.arg or snippet), pos)
+    elseif code == "unit" then
+        return EllesmereUI.Lf("'%1$s' is not a unit this keyword takes (at %2$d).", tostring(err.arg), pos)
+    elseif code == "bad_value" then
+        local vals = type(err.expected) == "table" and err.expected or nil
+        if vals and #vals > 0 then
+            local list = {}
+            for i = 1, math.min(#vals, 8) do list[i] = tostring(vals[i]):lower() end
+            return EllesmereUI.Lf("'%1$s' is not a valid value at %2$d. Use one of: %3$s",
+                snippet, pos, table.concat(list, ", "))
+        end
+        return EllesmereUI.Lf("'%1$s' is not a valid value at %2$d.", snippet, pos)
+    elseif code == "bare_value" then
+        local field = type(err.expected) == "table" and err.expected[1]
+        if field then
+            return EllesmereUI.Lf("'%1$s' needs its keyword: write %2$s:%1$s (at %3$d).", tostring(err.arg), field, pos)
+        end
+        return EllesmereUI.Lf("Unknown keyword '%1$s' at %2$d.", tostring(err.arg), pos)
+    elseif code == "eq_op" then
+        return EllesmereUI.Lf("Use '%1$s:' for equals and 'not %1$s:' for not equal (at %2$d).", tostring(err.arg), pos)
+    elseif code == "ref_kind" then
+        local field = type(err.expected) == "table" and err.expected[1] or "?"
+        return EllesmereUI.Lf("'%1$s' cannot be compared with '%2$s' (at %3$d).", tostring(field), tostring(err.arg), pos)
+    elseif code == "bad_factor" then
+        return EllesmereUI.Lf("'%1$s' is not a factor; use a number above 0 and up to 1000, such as 2, 1.5 or 1/3 (at %2$d).", tostring(err.arg or snippet), pos)
+    elseif code == "no_compare" then
+        return EllesmereUI.Lf("'%1$s' cannot be compared; use '%1$s:' and a value (at %2$d).", tostring(err.arg), pos)
+    elseif code == "too_deep" then
+        return EllesmereUI.Lf("Too many nested groups at %1$d.", pos)
+    elseif code == "too_long" then
+        return EllesmereUI.Lf("The rule is longer than %1$d characters.", ns.Rules.MAX_LEN)
+    end
+    return EllesmereUI.Lf("This rule cannot be read at %1$d.", pos)
+end
+
+-- WoW edit boxes return a typed "|" as "||"; the grammar wants one.
+function Model.Unescape(s)
+    return type(s) == "string" and (s:gsub("||", "|")) or ""
+end
+
+function Model.Escape(s)
+    return type(s) == "string" and (s:gsub("|", "||")) or ""
+end
+
+function Model.UnfinishedText() return EllesmereUI.L("Complete or remove the unfinished condition.") end
+
+-- nil when the editor may switch from mode cur to mode k, else the reason it may not
+function Model.ModeBlock(cur, k, rule, builderBad)
+    if k == cur then return nil end
+    if k == "text" then
+        if builderBad then return Model.UnfinishedText() end
+        return nil
+    end
+    if Trim(rule) == "" then return nil end
+    local Rules, BM = ns.Rules, ns.RuleBuilderModel
+    local ok, ast = pcall(Rules.Parse, rule)
+    if not ok or not ast then return EllesmereUI.L("Fix the rule text first.") end
+    if not BM.FromAST(ast) or #Rules.ToText(ast) > Rules.MAX_LEN then
+        return EllesmereUI.L("This rule is too complex for the visual builder: edit as text.")
+    end
+    return nil
+end
+
+-- Sets item.catIdx (where win files it now), item.junk and item.junkShown (junk the shown Junk takes) on each item.
+function Model.Classify(mgr, items, win)
+    local _, junkCat = mgr:IndexOf(mgr.JUNK_KEY)
+    local junkShown = junkCat ~= nil and not mgr:IsCategoryOff(junkCat, win and win.key or "bags")
+    mgr:PassIn(win, function()
+        for i = 1, #items do
+            local it = items[i]
+            it.catIdx = mgr:ClassifyItem(it.link, it.itemID, it.bag, it.slot, it.quality, nil, it.info)
+            it.junk = mgr:IsJunk(it.itemID, it.quality) and true or false
+            it.junkShown = it.junk and junkShown
+        end
+    end)
+end
+
+-- One preview entry per item link; a link matches when any of its stacks does
+local function ItemKey(it) return it.link or it.itemID end
+
+local function CountMatches(items, rule, block, ctx, mark)
+    local Rules = ns.Rules
+    local n, seen = 0, {}
+    for i = 1, #items do
+        local it = items[i]
+        local m = false
+        if rule and not it.junkShown and not (it.itemID and block and block[it.itemID]) then
+            m = Rules.Match(rule, Rules.Context(ctx, it.link, it.itemID, it.bag, it.slot, it.quality, nil, it.info)) == true
+        end
+        if mark then it.match = m end
+        local key = ItemKey(it)
+        if m and not seen[key] then
+            seen[key] = true
+            n = n + 1
+        end
+    end
+    return n
+end
+
+-- Sets item.match and item.shown (one item per link, a match first); returns the matching links. Shown junk is left out.
+function Model.Match(items, rule, block, ctx)
+    local n = CountMatches(items, rule, block, ctx, true)
+    local seen = {}
+    for pass = 1, 2 do
+        for i = 1, #items do
+            local it = items[i]
+            if it.match == (pass == 1) then
+                local key = ItemKey(it)
+                it.shown = not seen[key]
+                seen[key] = true
+            end
+        end
+    end
+    return n
+end
+
+function Model.Count(items, rule, block, ctx)
+    return CountMatches(items, rule, block, ctx, false)
+end

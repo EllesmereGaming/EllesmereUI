@@ -698,14 +698,13 @@ function B.extras(parent, y, ctx)
     if not bank and EllesmereUI._RegisterSearchEntry then
         local L, words = EllesmereUI.L, {}
         for _, s in ipairs({ "Customization", "Top Bar Icons", "Bags Icon", "Bank Icon", "Junk Icon", "Protected Items",
-            "Quick Actions Icon", "Sort Icon", "Sort to Bottom", "Money", "Currencies", "Free Slots",
-            "Categories", "Hide Empty", "Hide 'Add Category' Tab", "Show When Empty", "Hide When Empty",
-            "Hide on This Character", "Sort By", "Rules", "Blacklist", "Whitelist",
-            "Pinned Items", "Show in OneBag/MultiBag", "Dim Items in OneBag/MultiBag", "Hide Items in Their Categories",
-            "Pins per Character", "Recent Items", "Show Clear Button", "New Items Only",
-            "Show Picked-Up Amount", "Item Set Gear", "Split Set Gear by Set", "Separate Sets in Bags",
-            "Group By", "Group Categories By", "Group Gear by Slot",
-            "Compact Slot Groups", "Slot Count Format", "Show in Footer", "Hide in Sidebar", "Protect",
+            "Quick Actions Icon", "Sort Icon", "Sort to Bottom", "Money", "Currencies", "Add Currency",
+            "Free Slots", "Slot Count Format", "Show in Footer",
+            "Categories", "Hide Empty", "Hide in Sidebar", "Hide 'Add Category' Tab", "Show When Empty", "Hide When Empty",
+            "Hide in This Window", "Hide on This Character", "Sort By", "Group By", "Edit Category", "Rule", "Priority",
+            "Blacklist", "Whitelist", "Item Set Gear", "Group Categories By", "Compact Slot Groups",
+            "Pinned Items", "Show in All Bags", "Dim Items in All Bags", "Hide Items in Their Categories",
+            "Pins per Character", "Recent Items", "Show Clear Button", "New Items Only", "Show Picked-Up Amount",
             -- the client's own: WoW Forever has the keyring
             EllesmereUI.IS_FOREVER and "Keyring Icon" or nil }) do
             words[#words + 1] = s

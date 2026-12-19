@@ -1046,13 +1046,9 @@ do
     local _claCounts = {}
     local _claHidden = {}
 
-    -- src: the window's source; an offline one files by its owner's assignments and reads no live slot.
-    function CategoryManager:ClassifyAll(items, src, win)
-        local offline = src and not src:Live()
-        local owner = offline and src:Owner() or nil
+    -- The state ClassifyItem reads in a pass for win (nil: the profile's); returns the categories
+    local function PassState(self, win, offline)
         BuildSetGearLookup()
-        -- Equipment sets are per character: only this character's own saved bags and bank use them
-        _setByItem = offline and not owner and src.bankKind ~= "warband" and _setItems or nil
         _classifySpecial = not offline and ns.SpecialBags() or nil
         local cats = self:GetCategories()
         -- Rebuild setID -> index every pass: drag-reorder and custom-category
@@ -1069,28 +1065,53 @@ do
         self._setCatIdxBySetID = setCatIdx
         -- Junk's index too, for the same reason (nil while the Junk Marker is off).
         local junkIdx
-        wipe(_claCounts)
         for i = 1, #cats do
-            _claCounts[i] = 0
             if cats[i].isJunk then junkIdx = i end
         end
         self._junkCatIdx = junkIdx
+        self:BuildWalk()
+        return cats
+    end
+
+    -- Categories not shown in win match nothing there (ClassifyItem's Hidden)
+    local function HiddenFor(self, cats, win, into)
+        local winKey = win and win.key or "bags"
+        for i, cat in ipairs(cats) do
+            if self:IsCategoryOff(cat, winKey) then into[i] = true end
+        end
+        return into
+    end
+
+    -- Runs fn with ClassifyItem filing live items as a ClassifyAll pass in win does
+    function CategoryManager:PassIn(win, fn)
+        local prevSplit, prevSpecial = _splitPass, _classifySpecial
+        local cats = PassState(self, win, false)
+        local prev = _hiddenIdx
+        _hiddenIdx = HiddenFor(self, cats, win, {})
+        local ok, err = pcall(fn)
+        _hiddenIdx, _splitPass, _classifySpecial = prev, prevSplit, prevSpecial
+        if not ok then error(err, 0) end
+    end
+
+    -- src: the window's source; an offline one files by its owner's assignments and reads no live slot.
+    function CategoryManager:ClassifyAll(items, src, win)
+        local offline = src and not src:Live()
+        local owner = offline and src:Owner() or nil
+        local cats = PassState(self, win, offline)
+        -- Equipment sets are per character: only this character's own saved bags and bank use them
+        _setByItem = offline and not owner and src.bankKind ~= "warband" and _setItems or nil
+        wipe(_claCounts)
+        for i = 1, #cats do _claCounts[i] = 0 end
         local counts = _claCounts
         local total = 0
-        self:BuildWalk()
         for _, m in pairs(_passMemo) do
             wipe(m.links)
             wipe(m.res)
         end
         _inPass = true
 
-        -- Categories not shown in this window match nothing there (ClassifyItem's Hidden)
-        local winKey = win and win.key or "bags"
         wipe(_claHidden)
-        for i, cat in ipairs(cats) do
-            if self:IsCategoryOff(cat, winKey) then _claHidden[i] = true end
-        end
-        _hiddenIdx = _claHidden
+        _hiddenIdx = HiddenFor(self, cats, win, _claHidden)
 
         -- Live items without their data yet: asked for, and listed for the window's data watch
         local missing = src and win and win.dataPending
@@ -2265,6 +2286,12 @@ do
         self:SaveState()
         QueueRepaint()
         return true
+    end
+
+    -- The items a category never takes: the panel's blacklist (profile bagCategoryBlock)
+    function CategoryManager:BlockedSet(key)
+        local blk = BP().bagCategoryBlock
+        return blk and blk[key] or nil
     end
 
     local function BlockOne(self, key, itemID, on)
