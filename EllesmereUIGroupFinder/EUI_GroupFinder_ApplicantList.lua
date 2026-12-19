@@ -309,28 +309,44 @@ local function PrivateTooltip(line, id)
 end
 
 -------------------------------------------------------------------------------
---  raider.io: its lines on the hover tooltip, and its full profile next to the
---  window while shift is held (its own side panel only follows blizzard's
---  rows). public api only, nothing happens without raider.io
+--  raider.io: its lines on the hover tooltip, and a full profile beside it
+--  (yours, or the applicant's while a modifier is held), as raider.io does on
+--  blizzard's rows (its hooks only see those) and by its settings. public api
+--  only, nothing happens without raider.io
 -------------------------------------------------------------------------------
-local rioApi, rioTip, rioWatch, rioLine
+local rioApi, rioTip, rioWatch, rioLine, rioQueued, rioFaded
 local function Rio()
     if rioApi == nil then rioApi = _G.RaiderIO or false end
     return rioApi and type(rioApi.ShowProfile) == "function" and rioApi or nil
 end
+
+-- one of raider.io's settings (its saved table falls back to its defaults)
+local function RioCfg(key, default)
+    local c = _G.RaiderIO_Config
+    local v = nil
+    if type(c) == "table" then v = c[key] end
+    if v == nil then return default end
+    return v
+end
+
+-- raider.io's Profile preset (render.lua render.Preset.Profile, not exported):
+-- name header, keys, best runs by dungeon, raids. ShowProfile reads a number
+-- over 3 after the realm as these options
+local RIO_PROFILE = 16 + 32 + 128 + 8 + 512 + 1024 + 2048 + 4096 + 8192
 
 -- the hovered applicant's name and realm, nil when hidden or unreadable
 local function RioWho(line)
     if TipHides("streamerNames") or TipHides("streamerRating") or TipHides("streamerKey") then return end
     local id = line:GetParent().applicantID
     if not id or Secret(id) then return end
-    local full, class = C_LFGList.GetApplicantMemberInfo(id, line.memberIdx)
+    local full = C_LFGList.GetApplicantMemberInfo(id, line.memberIdx)
     if type(full) ~= "string" or Secret(full) or full == "" then return end
     local name, realm = strsplit("-", full, 2)
-    return name, realm or GetNormalizedRealmName(), not Secret(class) and class or nil
+    return name, realm or GetNormalizedRealmName()
 end
 
 local function RioLines(line)
+    if not RioCfg("enableLFGTooltips", true) then return end
     local api = Rio()
     local name, realm = RioWho(line)
     if not (api and name and GameTooltip:IsOwned(line)) then return end
@@ -338,40 +354,83 @@ local function RioLines(line)
     if ok and altered then GameTooltip:Show() end
 end
 
-local function RioPanel()
-    local api, name, realm, class = Rio(), nil, nil, nil
-    if rioLine and rioLine:IsVisible() and IsShiftKeyDown() then name, realm, class = RioWho(rioLine) end
-    if not (api and name) then
-        if rioTip then rioTip:Hide() end
-        return
+-- raider.io's own panel (yours, by the window) goes see-through while ours
+-- shows, as it gives way to the applicant on blizzard's rows
+local function RioPanelHide()
+    if rioTip then rioTip:Hide() end
+    if rioFaded then
+        rioFaded:SetAlpha(1)
+        rioFaded = nil
     end
-    rioTip = rioTip or CreateFrame("GameTooltip", "EllesmereUIGroupFinderRioTip", UIParent, "SharedTooltipTemplate")
-    local anchor = PVEFrame or AV
-    rioTip:SetOwner(anchor, "ANCHOR_NONE")
-    rioTip:ClearAllPoints()
-    rioTip:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, 0)
-    local cc = class and EUI.GetClassColor(class)
-    rioTip:SetText(name, cc and cc.r or 1, cc and cc.g or 1, cc and cc.b or 1)
-    local ok, altered = pcall(api.ShowProfile, rioTip, name, realm)
-    if ok and altered then rioTip:Show() else rioTip:Hide() end
 end
 
--- shift is only watched while an applicant is hovered
+-- whose profile the panel shows, by raider.io's own rule (profile.lua
+-- profile:ShowProfile): with its defaults yours, the applicant's while a
+-- modifier is held
+local function RioShowsYours()
+    if not RioCfg("enableProfileModifier", true) then return false end
+    return RioCfg("inverseProfileModifier", false) == (RioCfg("alwaysExtendTooltip", false) or IsModifierKeyDown())
+end
+
+local function RioPanel()
+    rioQueued = nil
+    local api, line, name, realm = Rio(), rioLine, nil, nil
+    local on = RioCfg("enableLFGTooltips", true) and RioCfg("showRaiderIOProfile", true)
+    if on and line and line:IsVisible() and GameTooltip:IsOwned(line) then name, realm = RioWho(line) end
+    if not (api and name) then return RioPanelHide() end
+    if RioShowsYours() then
+        if RioCfg("hidePersonalRaiderIOProfile", false) then return RioPanelHide() end
+        name, realm = "player", nil
+    end
+    if not rioTip then
+        rioTip = CreateFrame("GameTooltip", "EllesmereUIGroupFinderRioTip", UIParent, "SharedTooltipTemplate")
+        rioTip:SetClampedToScreen(true)
+    end
+    -- the owner has no OnEnter, so raider.io redraws it in place on shift
+    rioTip:SetOwner(PVEFrame or AV, "ANCHOR_NONE")
+    rioTip:ClearAllPoints()
+    rioTip:SetPoint("TOPLEFT", GameTooltip, "TOPRIGHT", 2, 0)
+    rioTip:SetFrameStrata(GameTooltip:GetFrameStrata())
+    local ok, altered
+    if realm then
+        ok, altered = pcall(api.ShowProfile, rioTip, name, realm, RIO_PROFILE)
+    else
+        ok, altered = pcall(api.ShowProfile, rioTip, name, RIO_PROFILE)
+    end
+    if not (ok and altered) then return RioPanelHide() end
+    rioTip:Show()
+    local own = _G.RaiderIO_ProfileTooltip
+    if own and own ~= rioFaded and own:IsShown() then
+        own:SetAlpha(0)
+        rioFaded = own
+    end
+end
+
+-- next frame: the hover tooltip is built and sized by then, and on a
+-- modifier raider.io redraws it by calling the row's OnEnter again; ours
+-- waits until it's done
+local function RioQueue()
+    if rioQueued then return end
+    rioQueued = true
+    C_Timer.After(0, RioPanel)
+end
+
+-- modifiers are only watched while an applicant is hovered
 local function RioEnter(line)
     if not Rio() then return end
     rioLine = line
     if not rioWatch then
         rioWatch = CreateFrame("Frame")
-        rioWatch:SetScript("OnEvent", RioPanel)
+        rioWatch:SetScript("OnEvent", RioQueue)
     end
     rioWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
-    RioPanel()
+    RioQueue()
 end
 
 local function RioLeave()
     rioLine = nil
     if rioWatch then rioWatch:UnregisterEvent("MODIFIER_STATE_CHANGED") end
-    if rioTip then rioTip:Hide() end
+    RioPanelHide()
 end
 
 local PvTip  -- the settings preview's tooltip (below)
@@ -498,7 +557,7 @@ local function MakeLine(b, k)
         end)
         rb:SetScript("OnLeave", function(self)
             self:GetParent():UnlockHighlight()
-            GameTooltip_Hide()
+            LineLeave()
         end)
         l.roles[i] = rb
     end
@@ -538,7 +597,7 @@ local function MakeBlock(i, parent, store)
     end)
     b.noteHit:SetScript("OnLeave", function()
         for _, l in ipairs(b.lines) do l:UnlockHighlight() end
-        GameTooltip_Hide()
+        LineLeave()
     end)
     b.decline = SquareButton(b, "groupfinder-icon-redx", Decline)
     b.invite = SquareButton(b, "groupfinder-icon-greencheckmark", Invite)
