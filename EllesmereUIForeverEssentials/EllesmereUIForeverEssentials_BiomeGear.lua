@@ -17,8 +17,6 @@ local F = module.Feature("biomeButton", {
     angle = 200,
 })
 
-local CreateFrame = EllesmereUI._Pool.CreateFrame
-
 local LIVE_EVENTS = {
     "BAG_UPDATE_DELAYED",
     "PLAYER_EQUIPMENT_CHANGED",
@@ -43,7 +41,11 @@ local WORDS = {
 
 -- Inert until the list is up.
 local eventFrame = CreateFrame("Frame")
-local button, tip, pinned
+-- One refill per frame for a burst of events (a gear set swap sends one per slot).
+local refill = CreateFrame("Frame")
+refill:Hide()
+local button, pinned
+local listOpen               -- between Open and Close (the panel may still be fading out)
 local prefixes               -- how an effect line starts (Equip:, Use:, ...)
 local seen = {}              -- tooltip data ids read by the last Fill
 local filling                -- an update may arrive inside Fill
@@ -114,19 +116,103 @@ local function Gather(groups)
     return byGroup
 end
 
+-- The list: a panel of ours in the house tooltip look (MakeTooltipLook), its
+-- lines pooled by index; a fill re-sets the ones it uses and hides the rest.
+local PAD, GAP, SPACE = 10, 2, 6         -- padding, line gap, a section's top space
+local MIN_W, MAX_W, PAIR_GAP = 180, 300, 16
+local panel
+local rows, lines, lineN = {}, {}, 0     -- font string pairs; this fill's lines (kept)
+
+-- One line of this fill: no text = a section's space; wrap = an effect line;
+-- right = the right-hand text of a pair.
+local function Put(left, r, g, b, size, wrap, right, rr, rg, rb)
+    lineN = lineN + 1
+    local l = lines[lineN] or {}
+    lines[lineN] = l
+    l.left, l.r, l.g, l.b, l.size, l.wrap = left, r, g, b, size, wrap
+    l.right, l.rr, l.rg, l.rb = right, rr, rg, rb
+end
+
+local function Row(i)
+    local row = rows[i]
+    if not row then
+        row = { left = panel:CreateFontString(nil, "OVERLAY"), right = panel:CreateFontString(nil, "OVERLAY") }
+        row.left:SetJustifyH("LEFT")
+        row.right:SetJustifyH("RIGHT")
+        rows[i] = row
+    end
+    return row
+end
+
+-- The widest line that does not wrap sets the width (MIN_W to MAX_W); effect
+-- lines wrap to it and a pair's left text is cut short beside its right text.
+local function Layout()
+    local font = EllesmereUI.GetFontPath("essentials")
+    local inner = MIN_W
+    for i = 1, lineN do
+        local l, row = lines[i], Row(i)
+        if l.left then
+            EllesmereUI.ApplyModuleFont(row.left, font, l.size, "essentials")
+            row.left:SetWordWrap(l.wrap and true or false)
+            row.left:SetWidth(0)
+            row.left:SetText(l.left)
+            row.left:SetTextColor(l.r, l.g, l.b)
+            local w = row.left:GetStringWidth()
+            if l.right then
+                EllesmereUI.ApplyModuleFont(row.right, font, l.size, "essentials")
+                row.right:SetText(l.right)
+                row.right:SetTextColor(l.rr, l.rg, l.rb)
+                w = w + PAIR_GAP + row.right:GetStringWidth()
+            end
+            if not l.wrap and w > inner then inner = w end
+        end
+    end
+    inner = math.min(math.ceil(inner), MAX_W)
+    local y = -PAD
+    for i = 1, lineN do
+        local l, row = lines[i], rows[i]
+        if l.left then
+            local w = inner
+            if l.right then
+                w = inner - PAIR_GAP - row.right:GetStringWidth()
+                row.right:ClearAllPoints()
+                row.right:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -PAD, y)
+                row.right:Show()
+            else
+                row.right:Hide()
+            end
+            row.left:SetWidth(w)
+            row.left:ClearAllPoints()
+            row.left:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, y)
+            row.left:Show()
+            y = y - row.left:GetStringHeight() - GAP
+        else
+            row.left:Hide()
+            row.right:Hide()
+            y = y - SPACE
+        end
+    end
+    for i = lineN + 1, #rows do
+        rows[i].left:Hide()
+        rows[i].right:Hide()
+    end
+    panel:SetSize(inner + PAD * 2, -y - GAP + PAD)
+end
+
 local function AddSection(title, color, entries)
     local r = tonumber(color:sub(1, 2), 16) / 255
     local g = tonumber(color:sub(3, 4), 16) / 255
     local b = tonumber(color:sub(5, 6), 16) / 255
-    tip:AddLine(" ")
-    tip:AddLine(title, r, g, b)
+    Put(nil)
+    Put(title, r, g, b, 12)
     for _, entry in ipairs(entries) do
         -- "equipped" in green; the rest grey
-        local r, g, b = 0.6, 0.6, 0.6
-        if entry.worn then r, g, b = 0.25, 0.9, 0.35 end
-        tip:AddDoubleLine(entry.name, entry.state, 1, 1, 1, r, g, b)
+        local sr, sg, sb = 0.6, 0.6, 0.6
+        if entry.worn then sr, sg, sb = 0.25, 0.9, 0.35 end
+        local state = entry.state ~= "" and entry.state or nil
+        Put(entry.name, 1, 1, 1, 11, false, state, sr, sg, sb)
         for _, text in ipairs(entry.lines) do
-            tip:AddLine(text, 0.8, 0.8, 0.8, true)
+            Put(text, 0.8, 0.8, 0.8, 11, true)
         end
     end
 end
@@ -139,10 +225,8 @@ local function Fill()
         if current[i] then groups[#groups + 1] = biome.group end
     end
     local byGroup = Gather(groups)
-    tip:SetOwner(button, "ANCHOR_NONE")
-    tip:ClearAllPoints()
-    tip:SetPoint("TOPRIGHT", button, "BOTTOMLEFT", 0, 0)
-    tip:AddLine(EllesmereUI.L("Biome Gear"), 1, 0.82, 0)
+    lineN = 0
+    Put(EllesmereUI.L("Biome Gear"), 1, 0.82, 0, 13)
     local here, any = false, false
     for i, biome in ipairs(biomes) do
         if current[i] then
@@ -155,36 +239,58 @@ local function Fill()
         end
     end
     if not any then
-        tip:AddLine(here and EllesmereUI.L("No gear for this biome equipped or in your bags.")
-            or EllesmereUI.L("No biome here."), 0.8, 0.8, 0.8, true)
+        Put(here and EllesmereUI.L("No gear for this biome equipped or in your bags.")
+            or EllesmereUI.L("No biome here."), 0.8, 0.8, 0.8, 11, true)
     end
-    tip:Show()
+    Layout()
+    panel:SetScale(EllesmereUI.TooltipFontScale())
+    panel:ClearAllPoints()
+    panel:SetPoint("TOPRIGHT", button, "BOTTOMLEFT", 0, 0)
+    EllesmereUI.ShowTooltipFrame(panel)
     filling = false
 end
 
 local function Open()
-    if not tip then
-        tip = CreateFrame("GameTooltip", "EllesmereUIBiomeGearTooltip", UIParent, "GameTooltipTemplate")
-        tip:SetClampedToScreen(true)
+    if not panel then
+        panel = CreateFrame("Frame", nil, UIParent)
+        panel:SetFrameStrata("TOOLTIP")
+        panel:SetClampedToScreen(true)
+        panel:Hide()
+        EllesmereUI.MakeTooltipLook(panel)
         -- The set prefix stays last (Read).
         prefixes = { ITEM_SPELL_TRIGGER_ONEQUIP, ITEM_SPELL_TRIGGER_ONUSE, ITEM_SPELL_TRIGGER_ONPROC,
             (ITEM_SET_BONUS:gsub("%%s.*", "")) }
     end
+    listOpen = true
     for _, event in ipairs(LIVE_EVENTS) do eventFrame:RegisterEvent(event) end
     Fill()
 end
 
 local function Close()
     pinned = false
+    listOpen = false
     eventFrame:UnregisterAllEvents()
-    if tip then tip:Hide() end
+    refill:Hide()
+    if panel then EllesmereUI.HideTooltipFrame(panel) end
 end
+
+refill:SetScript("OnUpdate", function(self)
+    self:Hide()
+    Fill()
+end)
 
 eventFrame:SetScript("OnEvent", function(_, event, id)
     -- Tooltip updates fire for everything: only what was read redraws.
     if event == "TOOLTIP_DATA_UPDATE" and (filling or not seen[id]) then return end
-    Fill()
+    refill:Show()
 end)
+
+-- The Minimap module, while on, places the button (its row or its Addon Buttons
+-- group): the angle and the drag are ours only otherwise.
+local function Managed()
+    local fn = _G._EBS_ManagesAddonButton
+    return fn and fn(button) or false
+end
 
 local function UpdatePosition()
     local angle = math.rad(F.Get("angle"))
@@ -223,16 +329,23 @@ local function Build()
     ring:SetPoint("TOPLEFT")
     ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-    button:SetScript("OnEnter", Open)
+    button.icon = icon  -- read by the Minimap module's button styling
+    button:SetScript("OnEnter", function()
+        -- No tooltip while Click to Edit Anything is on.
+        if EllesmereUI._clickToEditActive then return end
+        Open()
+    end)
     button:SetScript("OnLeave", function()
         if not pinned then Close() end
     end)
     button:SetScript("OnClick", function()
         if pinned then return Close() end
         pinned = true
-        Open()
+        -- Already up from the hover: kept as it is.
+        if not listOpen then Open() end
     end)
     button:SetScript("OnDragStart", function(self)
+        if Managed() then return end
         Close()
         self:SetScript("OnUpdate", DragUpdate)
     end)
@@ -242,17 +355,25 @@ local function Build()
     button:SetScript("OnHide", Close)
 end
 
+-- Asks the Minimap module (when loaded) to collect the button or lay its row out again.
+local function Relayout()
+    local fn = _G._EBS_RelayoutAddonButtons
+    if fn then fn() end
+end
+
 local function Apply()
     if not F.Enabled() then
         if button then
             Close()
             button:Hide()
+            Relayout()
         end
         return
     end
     if not button then Build() end
-    UpdatePosition()
+    if not Managed() then UpdatePosition() end
     button:Show()
+    Relayout()
 end
 
 EllesmereUI._BiomeGear = { Cfg = F.Cfg, Get = F.Get, Apply = Apply }

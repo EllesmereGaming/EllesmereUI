@@ -2,13 +2,14 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Bags_Reagents.lua
 --  WoW Forever: the Low Reagent Warning header icon (off by default), your
---  class's reagents against their Keep amounts, and the panel's Reagents row.
+--  class's reagents against their Keep amounts, and what the options page's
+--  row reads and writes.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
 local EUI = EllesmereUI
--- tooltip and menu greys and the warning red (the standard escapes; the soft grey made once)
-local SOFT, DIM, BAD = EUI.HexColor(0.7, 0.7, 0.7), EUI.COLOR_CODES.DIM, EUI.COLOR_CODES.BAD
+-- the tooltip's grey and the warning red (the standard escape; the soft grey made once)
+local SOFT, BAD = EUI.HexColor(0.7, 0.7, 0.7), EUI.COLOR_CODES.BAD
 if not EUI.IS_FOREVER then return end
 
 local _emptyP = {}
@@ -178,41 +179,38 @@ local function Sync()
 end
 
 -------------------------------------------------------------------------------
---  the panel's Reagents row (EllesmereUIBags_Visibility.lua)
+--  the options page's Low Reagent Warning row and its cog (EUI_Bags_Options.lua,
+--  CLASS TOOLS)
 -------------------------------------------------------------------------------
--- each row: label, icon, on, toggle, menu key, dim (no use on this class)
-function Reagents.Rows()
-    local rows = {}
-    local mine = REAGENTS[MY_CLASS] ~= nil
-    rows[1] = { label = EllesmereUI.L("Low Reagent Warning"), icon = C_Item.GetItemIconByID(17020) or 134400, on = WarnOn(), key = "reagent:warn", dim = not mine,
-        tip = EllesmereUI.L("Shows a header icon with your lowest class reagent. It turns red when one runs low."),
-        toggle = function()
-            local p = BP()
-            p.bagReagentWarn = not p.bagReagentWarn or nil
-            Sync()
-        end }
-    return rows
+Reagents.KEEPS, Reagents.AMMO_KEEPS, Reagents.WARNS = KEEPS, AMMO_KEEPS, WARNS
+Reagents.Name, Reagents.Keep = Name, Keep
+Reagents.WarnOn, Reagents.WarnPct = WarnOn, WarnPct
+
+function Reagents.SetWarn(on)
+    BP().bagReagentWarn = on and true or nil
+    Sync()
 end
 
--- the warning's cog: the warn share, then your class's keep amounts
-function Reagents.AddMenu(root)
-    local function IsPct(v) return WarnPct() == v end
-    local function SetPct(v) BP().bagReagentWarnPct = v ~= 50 and v or nil; Sync() end
-    for _, v in ipairs(WARNS) do
-        local e = root:CreateRadio(EllesmereUI.Lf("Warn Below %1$s", v .. "%"), IsPct, SetPct, v)
-        e.tip = EllesmereUI.L("Turns the icon red when a reagent drops below this share of its Keep amount.")
-    end
+function Reagents.SetWarnPct(v)
+    BP().bagReagentWarnPct = v ~= 50 and v or nil
+    Sync()
+end
+
+-- a keep amount; the default is stored as nil
+function Reagents.SetKeep(key, default, v)
+    SetKeep(key, v ~= default and v or nil)
+    Sync()
+end
+
+-- your class's reagents, { item ID or "ammo", default keep } each (nil on a
+-- class with none); asks the game for names it hasn't loaded yet, so the cog's
+-- rows can name them
+function Reagents.List()
     local list = REAGENTS[MY_CLASS]
-    if not list then return end
-    root:CreateDivider()
-    for _, r in ipairs(list) do
-        local rk, default = r[1], r[2]
-        local cur = Keep(rk, default)
-        local sub = root:CreateButton(Name(rk) .. "  " .. DIM .. (cur > 0 and cur or EllesmereUI.L("Off")) .. "|r")
-        local function Is(v) return Keep(rk, default) == v end
-        local function Set(v) SetKeep(rk, v ~= default and v or nil); Sync() end
-        for _, v in ipairs(rk == "ammo" and AMMO_KEEPS or KEEPS) do
-            sub:CreateRadio(v == 0 and EllesmereUI.L("Don't Watch") or EllesmereUI.Lf("Keep %1$s", v), Is, Set, v)
+    for _, r in ipairs(list or {}) do
+        if type(r[1]) == "number" and not C_Item.GetItemNameByID(r[1]) then
+            C_Item.RequestLoadItemDataByID(r[1])
         end
     end
+    return list
 end

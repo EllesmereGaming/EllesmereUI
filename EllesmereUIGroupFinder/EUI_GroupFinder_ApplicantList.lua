@@ -269,8 +269,8 @@ local function LineMenu(line)
     })
 end
 
--- a hidden field also leaves the tooltip and raider.io's lines, unless the
--- user keeps the tooltip as the game shows it (Hide in Tooltip off)
+-- a hidden field also leaves the tooltip (Class Names, Rating and Key raider.io's
+-- lines too), unless the user keeps the game's own tooltip (Hide in Tooltip off)
 local function TipHides(key)
     return ns.OwnListGet("streamerTooltip") and ns.OwnListGet(key) and true or false
 end
@@ -313,10 +313,10 @@ end
 -------------------------------------------------------------------------------
 --  raider.io: its lines on the hover tooltip, and a full profile beside it
 --  (yours, or the applicant's while a modifier is held), as raider.io does on
---  blizzard's rows (its hooks only see those) and by its settings. public api
---  only, nothing happens without raider.io
+--  blizzard's rows (its hooks only see those) and by its settings; nothing
+--  happens without raider.io
 -------------------------------------------------------------------------------
-local rioApi, rioTip, rioWatch, rioLine, rioQueued, rioFaded
+local rioApi, rioTip, rioWatch, rioLine, rioQueued, rioFaded, rioFadedAlpha
 local function Rio()
     if rioApi == nil then rioApi = _G.RaiderIO or false end
     return rioApi and type(rioApi.ShowProfile) == "function" and rioApi or nil
@@ -331,8 +331,8 @@ local function RioCfg(key, default)
     return v
 end
 
--- raider.io's Profile preset (render.lua render.Preset.Profile, not exported):
--- name header, keys, best runs by dungeon, raids. ShowProfile reads a number
+-- raider.io's profile preset, which it does not export: name header, keys,
+-- best runs by dungeon, raids. ShowProfile reads a number
 -- over 3 after the realm as these options
 local RIO_PROFILE = 16 + 32 + 128 + 8 + 512 + 1024 + 2048 + 4096 + 8192
 
@@ -348,10 +348,10 @@ local function RioWho(line)
 end
 
 local function RioLines(line)
-    if not RioCfg("enableLFGTooltips", true) then return end
     local api = Rio()
+    if not (api and RioCfg("enableLFGTooltips", true)) then return end
     local name, realm = RioWho(line)
-    if not (api and name and GameTooltip:IsOwned(line)) then return end
+    if not (name and GameTooltip:IsOwned(line)) then return end
     local ok, altered = pcall(api.ShowProfile, GameTooltip, name, realm)
     if ok and altered then GameTooltip:Show() end
 end
@@ -361,14 +361,13 @@ end
 local function RioPanelHide()
     if rioTip then rioTip:Hide() end
     if rioFaded then
-        rioFaded:SetAlpha(1)
-        rioFaded = nil
+        rioFaded:SetAlpha(rioFadedAlpha or 1)
+        rioFaded, rioFadedAlpha = nil, nil
     end
 end
 
--- whose profile the panel shows, by raider.io's own rule (profile.lua
--- profile:ShowProfile): with its defaults yours, the applicant's while a
--- modifier is held
+-- whose profile the panel shows, by raider.io's own rule: with its defaults
+-- yours, the applicant's while a modifier is held
 local function RioShowsYours()
     if not RioCfg("enableProfileModifier", true) then return false end
     return RioCfg("inverseProfileModifier", false) == (RioCfg("alwaysExtendTooltip", false) or IsModifierKeyDown())
@@ -401,10 +400,11 @@ local function RioPanel()
     end
     if not (ok and altered) then return RioPanelHide() end
     rioTip:Show()
+    -- every pass: raider.io can show its panel again mid-hover, at full alpha
     local own = _G.RaiderIO_ProfileTooltip
-    if own and own ~= rioFaded and own:IsShown() then
-        own:SetAlpha(0)
-        rioFaded = own
+    if own and own:IsShown() then
+        if own ~= rioFaded then rioFaded, rioFadedAlpha = own, own:GetAlpha() end
+        if own:GetAlpha() ~= 0 then own:SetAlpha(0) end
     end
 end
 
@@ -1472,7 +1472,7 @@ local PREVIEW = {
     counts = function() return PV_COUNTS end,
 }
 
--- what the settings allow: name or class, spec, item level, rating, the note
+-- what the settings allow: name or class, spec, item level, rating, key, the note
 PvTip = function(line)
     local id = line:GetParent().applicantID
     local name, class, localClass, _, ilvl, _, _, _, _, _, _, score, _, _, _, specID = PREVIEW.member(id, line.memberIdx)

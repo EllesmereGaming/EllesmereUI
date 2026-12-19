@@ -2252,7 +2252,7 @@ do
         "showQueueTimer", "queueTimerTextColor", "queueTimerTextSize",
         "queueTimerBarHeight", "queueTimerTextOffsetY",
         "resurrectAcceptGlow", "reskinVehicleLeaveButton",
-        "reskinWidgetBars", "widgetBarMinSize", "reskinExtraActionButton", 
+        "reskinWidgetBars", "widgetBarMinSize", "reskinExtraActionButton",
         "reskinTimerBars", "timerBarsTexture", "timerBarsFillMode",
         "timerBarsFillColor", "timerBarsFillOpacity", "timerBarsBgColor",
         "timerBarsBgOpacity", "timerBarsTypeColors", "timerBarsBreathColor",

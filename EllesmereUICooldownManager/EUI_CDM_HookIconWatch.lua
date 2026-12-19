@@ -149,8 +149,9 @@ local function PlayCdReadySound(fd, key, liveSid, sid, bk, src)
 end
 
 -- Expiry edge of our own: Blizzard runs TriggerAvailableAlert only for items with a
--- Blizzard alert set. A Cooldown widget of ours at alpha 0 (shown, so it ticks), set
--- while armed; its done re-evaluates. Charge spells keep the SPELL_UPDATE_CHARGES edge.
+-- Blizzard alert set. A Cooldown widget of ours at alpha 0 (shown, so it ticks), built
+-- once per icon by each user: the ready sound (below) and Hide Active State's grey
+-- (ArmHideActiveExpiry in HookDecorate). Charge spells keep the SPELL_UPDATE_CHARGES edge.
 local function NewCdExpiryWidget(onDone)
     local w = CreateFrame("Cooldown", nil, UIParent)
     w:SetSize(1, 1)

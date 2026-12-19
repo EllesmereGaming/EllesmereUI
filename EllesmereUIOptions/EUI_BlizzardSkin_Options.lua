@@ -1374,7 +1374,7 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         local vehicleLeaveCfg =
             { type="toggle", text="Reskin Vehicle Leave Button", undoReload=true,
-              tooltip="Restyles the exit vehicle button.",
+              tooltip="The button that leaves a vehicle or ends a taxi flight.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.reskinVehicleLeaveButton == true
               end,
@@ -1382,7 +1382,6 @@ initFrame:SetScript("OnEvent", function(self)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
                   EllesmereUIDB.reskinVehicleLeaveButton = v and true or false
                   if v and EllesmereUI._VehicleLeaveInstall then EllesmereUI._VehicleLeaveInstall() end
-                  EllesmereUI:RefreshPage(true)
                   if not v then
                       EllesmereUI:ShowConfirmPopup({
                           title       = "Reload Required",
@@ -1408,7 +1407,7 @@ initFrame:SetScript("OnEvent", function(self)
             queueRow, h = W:DualRow(parent, y, timerCfg, timerBarsCfg);  y = y - h
             _, h = W:DualRow(parent, y, vehicleLeaveCfg, EllesmereUI.BlankRowCfg());  y = y - h
             widgetRgn = hudRow and hudRow._leftRegion
-            queueRgn = queueRow and queueRow._rightRegion
+            queueRgn = hudRow and hudRow._rightRegion
             timerRgn = queueRow and queueRow._leftRegion
         end
 
@@ -5499,7 +5498,6 @@ initFrame:SetScript("OnEvent", function(self)
                 if edrStyle ~= "eui" then return BS.Label("dragonriding") end
                 return "This option requires Element Spacing above 0 while a border is drawn."
             end)
-        radiusCog.tip = "Corner Radius\nWith a border, the pip rows stay square at Stack Spacing 0."
         EllesmereUI.BuildInlineCog(borderRow._leftRegion, radiusCog)
         if not EllesmereUI._prebuilding and edrStyle == "eui" then
             local rgn = borderRow._leftRegion

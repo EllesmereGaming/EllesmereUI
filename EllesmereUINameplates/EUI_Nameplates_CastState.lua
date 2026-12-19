@@ -112,7 +112,8 @@ function ns.NT_RefreshSetting()
     if on ~= wasOn then
         for _, plate in pairs(ns.plates) do
             if not on then
-                plate:UnregisterEvent("UNIT_FLAGS")
+                -- A minor enemy waiting for its auras keeps its combat signal.
+                if not plate._aurasWait then plate:UnregisterEvent("UNIT_FLAGS") end
             elseif plate.unit then
                 plate:RegisterUnitEvent("UNIT_FLAGS", plate.unit)
             end

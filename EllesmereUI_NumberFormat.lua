@@ -118,7 +118,7 @@ function EllesmereUI.LocaleHasNumberAbbreviation(localeCode)
 end
 
 -- rows (largest first) -> a new list without the tiers below threshold, bar the
--- plain one (breakpoint 1 or 0). When nothing then starts AT threshold, the
+-- plain ones (breakpoint 1 and the row below 1). When nothing then starts AT threshold, the
 -- largest dropped tier moves up to start there, keeping its divisors: at 10,000
 -- the English K tier still reads 12345 as "12.3K", while the CJK thousands tier
 -- just goes (the wan tier already starts at 10,000). A moved row is edited in

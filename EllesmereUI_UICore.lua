@@ -828,6 +828,7 @@ end
 --    "---"               a separator line
 --    isActive = true     accent label on a highlight while not hovered
 --    checked = boolean   keeps the menu open; onClick returns the new state
+--                        and may set other items' checked (every box repaints)
 --    tooltip = "..."     widget tooltip while hovered
 --    children = { ... }  a submenu of items, opened on hover (arrow on the row)
 --    isInput = true      a number box: getValue() fills it, Enter hands
@@ -987,10 +988,17 @@ local function CtxRowClick(row)
     if row._disabled or not item or item.children then return end
     if item.checked ~= nil then
         local checked = item.onClick and item.onClick()
-        if type(checked) == "boolean" then
-            item.checked = checked
-            row._check:SetShown(checked)
-            row._checkWash:SetShown(checked or row:IsMouseOver())
+        if type(checked) == "boolean" then item.checked = checked end
+        -- The onClick may also set other items' checked (a choice that clears
+        -- the rest): every shown checkbox row repaints from its item.
+        local rows = row._panel._items
+        for i = 1, #rows do
+            local r = rows[i]
+            local it = r:IsShown() and r._item
+            if it and it.checked ~= nil and r._check then
+                r._check:SetShown(it.checked)
+                r._checkWash:SetShown(it.checked or r:IsMouseOver())
+            end
         end
         return
     end

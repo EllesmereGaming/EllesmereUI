@@ -574,11 +574,9 @@ end
 ns._UpdatePartyIndicatorScale = function()
     if not (db and db.profile) then return end
     local s = db.profile
+    -- Custom Icon Scale: fixed percentages in place of the frame-size scale.
     if s.partyCustomIconScale then
-        local bm = (tonumber(s.partyBmScale) or 100) / 100
-        local ind = (tonumber(s.partyIndicatorScale) or 100) / 100
-        ns._partyBmScale = math.max(math.min(bm, 2.0), 0.4)
-        ns._partyIndicatorScale = math.max(math.min(ind, 2.0), 0.4)
+        ns._partyBmScale, ns._partyIndicatorScale = ns.RF_CustomIconScales(s.partyBmScale, s.partyIndicatorScale)
         if ns._RefreshProxyModes then ns._RefreshProxyModes() end
         return
     end
@@ -650,9 +648,9 @@ ns._CreatePartyHeader = function()
 
     -- Pre-create 5 buttons. Container must be visible for SecureGroupHeaderTemplate to
     -- process children (IsVisible checks parent chain). Show temporarily, then hide.
-    -- The header itself stays shown from here on: only the container hides (its
-    -- visibility driver can then show the party frames in combat, the header
-    -- re-reading the roster on that show).
+    -- The header itself stays shown from here on: the container (and, with Show
+    -- Self in Raid, the hider) hides instead (their visibility drivers can then
+    -- show the party frames in combat, the header re-reading the roster on that show).
     ns._partyContainerFrame:Show()
     hdr:SetAttribute("startingIndex", -4)
     hdr:Show()
@@ -697,9 +695,7 @@ ns._EnsureRaidSelfButton = function()
     if ns._partyRaidSelfButton or InCombatLockdown() then return end
     local btn = CreateFrame("Button", "ERFPartyRaidSelfButton", ns._partyContainerFrame, "SecureUnitButtonTemplate")
     btn:SetAttribute("unit", "player")
-    local d = GetFFD(btn)
-    d._isParty = true
-    d._isSelf = true
+    GetFFD(btn)._isParty = true
     ns._StyleButtonSecure(btn)
     btn:Hide()
     ns._partyAllButtons[#ns._partyAllButtons + 1] = btn
@@ -808,7 +804,7 @@ ns._PositionPartySlots = function(bw, bh, cs, unitGrowth)
     local cShiftY = PixelSnap(slotStepY * centerShift)
 
     -- Show Self in Raid: your frame stands where it does solo.
-    local me = ns._partyRaidSelfButton
+    local me = s.partyShowSelfInRaid and ns._partyRaidSelfButton
     if me and not InCombatLockdown() then
         local slot = (centered or s.partyCenterWhenSolo) and 2 or 0
         me:SetSize(bw, bh)

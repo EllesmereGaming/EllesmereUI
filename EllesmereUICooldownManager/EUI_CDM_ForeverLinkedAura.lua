@@ -44,7 +44,8 @@ if playerClass ~= "MAGE" and playerClass ~= "WARRIOR" then return end
 
 -- Blizzard's buff entries drawn here: entry spell -> the aura's full duration
 -- (game data; a refreshed aura reads its time left as its duration).
--- Arcane Blast: aura 400573, 18 s. Death Wish 30 s, Reckless Swings 8 s.
+-- Arcane Blast: aura 400573, 18 s. Warriors: Death Wish 30 s and Reckless
+-- Swings 8 s, each aura carrying its own spell's ID.
 local ENTRIES = { [400574] = 18, [12328] = 30, [1329555] = 8 }
 -- The casts that apply an entry's aura -> the entry. Arcane Blast: its
 -- ranks, which the entry does not link (no override or base spell between).
@@ -153,7 +154,7 @@ end
 
 -- A cast while the aura is down applies it: its spellID is never secret.
 -- Drawn at once too, as the aura's own refresh may already have run. A recast
--- while it is up only adds a stack.
+-- while it is up keeps the first start (Arcane Blast: it only adds a stack).
 local function OnCast(_, _, _, _, spellID)
     local entry = not IsSecret(spellID) and CASTS[spellID]
     if not entry then return end

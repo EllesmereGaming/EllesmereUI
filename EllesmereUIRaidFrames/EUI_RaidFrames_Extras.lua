@@ -518,15 +518,17 @@ ns.GetFFD = GetFFD
 -- list is exactly as stable for raid as for party; IsVisible + unit is what excludes a
 -- button the header has parked.
 --
--- Extra frames are skipped (deliberate DUPLICATES of units already on a real raid
--- button -- handing a tracker both leaves it choosing between two frames for one unit).
+-- Extra frames and the Show Self in Raid button are skipped (deliberate DUPLICATES of
+-- units already on a real raid button -- handing a tracker both leaves it choosing
+-- between two frames for one unit).
 -- Boss frames never join allButtons for the same reason: not party/raid unit frames.
 ns._CollectTrackerFrames = function()
     local out = {}
+    local raidSelf = ns._partyRaidSelfButton
     local function Collect(list)
         if not list then return end
         for _, btn in ipairs(list) do
-            if btn:IsVisible() and btn:GetAttribute("unit")
+            if btn ~= raidSelf and btn:IsVisible() and btn:GetAttribute("unit")
                and not GetFFD(btn)._isExtra then
                 out[#out + 1] = btn
             end
@@ -542,14 +544,15 @@ end
 -- only when UnitIsUnit(frameUnit, target) is non-secret, and that call is
 -- SecretWhenUnitComparisonRestricted, so every frame is skipped there however
 -- fresh the cache. This compares nothing -- it reads the secure "unit"
--- attribute the header wrote. Extra frames answer last: they duplicate a unit
--- already on a real raid button.
+-- attribute the header wrote. Extra frames and the Show Self in Raid button
+-- answer last: they duplicate a unit already on a real raid button.
 function EllesmereUI.GetUnitFrame(unit)
     if type(unit) ~= "string" then return nil end
+    local raidSelf = ns._partyRaidSelfButton
     local function Find(list)
         if not list then return nil end
         for _, btn in ipairs(list) do
-            if btn:IsVisible() then
+            if btn ~= raidSelf and btn:IsVisible() then
                 local u = btn:GetAttribute("unit")
                 -- type() reports a secret's underlying type, so a secret
                 -- attribute would pass as a string and the compare would throw:
@@ -573,6 +576,7 @@ function EllesmereUI.GetUnitFrame(unit)
         return nil
     end
     return Find(ns._partyAllButtons) or Find(allButtons) or ns._xfUnitToButton[unit]
+        or (unit == "player" and raidSelf and raidSelf:IsVisible() and raidSelf or nil)
 end
 
 -- Notifies subscribed providers that our frame set changed, debounced to one

@@ -1835,32 +1835,32 @@ local function BuildPartyPage(pageName, parent, yOffset)
     do
         local rgn = syncRow._rightRegion
         EllesmereUI.BuildInlineCog(rgn, {
-            -- Off while only the Raid toggle is on: party never shows solo then (both on = party does show).
-            disabled = function() return db.profile.showWhenSolo and not db.profile.partyShowWhenSolo end,
-            disabledTooltip = "Raid Frames Show When Solo", requireState = "disabled",
             title = "Show When Solo",
             rows = {
                 { type = "toggle", label = "Center When Solo",
                   tooltip = "Centers your frame when solo instead of anchoring it at the top.",
+                  -- Off while only the Raid toggle is on: party never shows solo then (both on =
+                  -- party does show). Show Self in Raid stands your frame at this spot in a raid.
+                  disabled = function()
+                      local p = db.profile
+                      return p.showWhenSolo and not p.partyShowWhenSolo and not p.partyShowSelfInRaid
+                  end,
+                  disabledTooltip = "Raid Frames Show When Solo", requireState = "disabled",
                   get = function() return db.profile.partyCenterWhenSolo or false end,
                   set = function(v)
                       db.profile.partyCenterWhenSolo = v
                       if ns._LayoutPartyFrames then ns._LayoutPartyFrames() end
                   end },
+                { type = "toggle", label = "Show Self in Raid",
+                  tooltip = "Keeps your own party frame on screen while you are in a raid.",
+                  get = function() return SVal("partyShowSelfInRaid", false) end,
+                  set = function(v)
+                      PSSet("partyShowSelfInRaid", v)
+                      if ns._UpdatePartyVisibility then ns._UpdatePartyVisibility() end
+                  end },
             },
         })
     end
-
-    -- Row 2: Show Self in Raid
-    _, h = W:DualRow(parent, y,
-        { type="toggle", text="Show Self in Raid",
-          tooltip="Keeps your own party frame on screen while you are in a raid.",
-          getValue=function() return SVal("partyShowSelfInRaid", false) end,
-          setValue=function(v)
-              PSSet("partyShowSelfInRaid", v)
-              if ns._UpdatePartyVisibility then ns._UpdatePartyVisibility() end
-          end },
-        EllesmereUI.BlankRowCfg());  y = y - h
 
     -- Left dropdown becomes a per-section sync checkbox dropdown.
     if not EllesmereUI._prebuilding then
@@ -2122,7 +2122,10 @@ local function BuildPartyPage(pageName, parent, yOffset)
                     if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
                     return SVal(arKeyMap[k], false)
                 end,
-                function(k, v) PSSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil, { undo = true })
+                function(k, v) PSSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil,
+                -- Custom Icon Scale replaces both checkboxes on the party frames.
+                { undo = true, disabled = function() return db.profile.partyCustomIconScale == true end,
+                  disabledTooltip = "Custom Icon Scale", requireState = "disabled" })
             PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
             leftRgn._control = cbDD
         end
@@ -2135,7 +2138,10 @@ local function BuildPartyPage(pageName, parent, yOffset)
                 { type="toggle", label="Custom Icon Scale",
                   tooltip="Override Auto Resize Icons with fixed scale percentages for party frames.",
                   get=function() return db.profile.partyCustomIconScale == true end,
-                  set=function(v) PSSet("partyCustomIconScale", v and true or nil) end },
+                  set=function(v)
+                      PSSet("partyCustomIconScale", v and true or nil)
+                      EllesmereUI:RefreshPage()   -- greys the Auto Resize Icons dropdown
+                  end },
                 { type="slider", label="Tracked Buffs Scale", min=40, max=200, step=5,
                   tooltip="Scale percentage for Buff Manager indicators on party frames.",
                   disabled=PartyCustomScaleOff, disabledTooltip="Custom Icon Scale",

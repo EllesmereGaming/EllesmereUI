@@ -3,7 +3,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EUI_Bags_ClassTools.lua
 --  WoW Forever, off by default, only your class's act: Pet Food and Lockbox marks,
 --  and Old Conjured Items (marks, plus a header icon that deletes one stack a click).
---  Also lists the panel's Class Tools rows, with the shards' (EUI_Bags_Shards.lua).
+--  Also what the options page's Class Tools rows read and write.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
@@ -19,9 +19,9 @@ local FEED_PET, PICK_LOCK = 6991, 1804
 local IC_CONSUMABLE, SC_FOOD, IC_MISC = 0, 5, 15
 
 local TOOLS = {
-    { key = "pet", class = "HUNTER", field = "bagPetFoodMarks", spell = FEED_PET },
-    { key = "lock", class = "ROGUE", field = "bagLockboxMarks", spell = PICK_LOCK },
-    { key = "conj", class = "MAGE", field = "bagConjuredCleanup", spell = 587 },
+    { key = "pet", class = "HUNTER", field = "bagPetFoodMarks" },
+    { key = "lock", class = "ROGUE", field = "bagLockboxMarks" },
+    { key = "conj", class = "MAGE", field = "bagConjuredCleanup" },
 }
 local function Setting(t) return BP()[t.field] == true end
 local function Active(key)
@@ -347,45 +347,23 @@ function ns.SyncConjuredIcon(prev)
 end
 
 -------------------------------------------------------------------------------
---  the panel's Class Tools rows (EllesmereUIBags_Visibility.lua)
+--  the options page's rows (EUI_Bags_Options.lua, CLASS TOOLS): "pet", "lock",
+--  "conj". Settable on any class (a profile can be shared); each acts on its own
 -------------------------------------------------------------------------------
 local ClassTools = {}
 ns.ClassTools = ClassTools
 
-function ClassTools.Rows()
-    local LABELS = {
-        pet = { EllesmereUI.L("Pet Food"), EllesmereUI.L("Hunters: marks the food your current pet will eat.") },
-        lock = { EllesmereUI.L("Lockboxes"),
-            EllesmereUI.L("Rogues: marks locked boxes, green when your lockpicking can open them, red when it can't yet.") },
-        conj = { EllesmereUI.L("Old Conjured Items"),
-            EllesmereUI.L("Mages: marks conjured food and water below the best rank you carry. A header icon deletes one stack per click.") },
-    }
-    local rows = {}
+function ClassTools.On(key)
     for _, t in ipairs(TOOLS) do
-        local l = LABELS[t.key]
-        rows[#rows + 1] = { label = l[1], icon = SpellIcon(t.spell) or 134400, on = Setting(t),
-            dim = t.class ~= MY_CLASS, tip = l[2],
-            toggle = function()
-                local p = BP()
-                p[t.field] = not p[t.field] or nil
-                if EUI_Bags.SyncHeaderIcons then EUI_Bags:SyncHeaderIcons() else Sync() end
-                Refresh()
-            end }
+        if t.key == key then return Setting(t) end
     end
-    local S = ns.Shards
-    if S then
-        rows[#rows + 1] = { label = EllesmereUI.L("Delete Extra Shards"), icon = C_Item.GetItemIconByID(6265) or 134075, on = S.On(),
-            key = "shards", dim = not S.Usable, toggle = S.Toggle,
-            tip = EllesmereUI.L("Warlocks: a header icon deletes soul shards over the amount you keep, one per click.") }
-    end
-    return rows
+    return false
 end
 
--- the section's Reset to Default
-function ClassTools.Reset()
-    local p = BP()
-    for _, t in ipairs(TOOLS) do p[t.field] = nil end
-    p.bagShardTrim, p.bagShardKeep, p.bagShardOnOpen = nil, nil, nil
+function ClassTools.Set(key, on)
+    for _, t in ipairs(TOOLS) do
+        if t.key == key then BP()[t.field] = on and true or nil end
+    end
     if EUI_Bags.SyncHeaderIcons then EUI_Bags:SyncHeaderIcons() else Sync() end
     Refresh()
 end

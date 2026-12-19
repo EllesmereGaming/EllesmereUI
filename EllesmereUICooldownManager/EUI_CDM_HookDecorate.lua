@@ -1300,8 +1300,11 @@ local function DecorateFrame(frame, barData)
                 -- already answers the castable-proc case. Such a guard can turn
                 -- greying off but never on, so an icon whose cooldown lives on
                 -- the override could never grey -- do not reintroduce one.
-                -- Charge spells keep their own SPELL_UPDATE_CHARGES edges.
-                if onRealCD and not isChargeSpell then ArmHideActiveExpiry(frame, fd, effID2) end
+                -- Only the Hide Active State window wants the end edge (its wait checks the
+                -- same flag); charge spells keep their own SPELL_UPDATE_CHARGES edges.
+                if onRealCD and fd._hideActiveOverriding and not isChargeSpell then
+                    ArmHideActiveExpiry(frame, fd, effID2)
+                end
                 fd.tex:SetDesaturated(onRealCD or false)
                 fd._isProcessingOverride = false
             end

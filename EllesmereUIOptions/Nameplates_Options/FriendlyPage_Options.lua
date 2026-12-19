@@ -14,7 +14,7 @@ if not ns then return end  -- module disabled: no options page
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
 -------------------------------------------------------------------------------
---  The Name Only highlight entries (ns.NAME_ONLY_TARGETS): when one can paint
+--  The Nameplate Highlights entries (ns.NAME_ONLY_TARGETS): when one can paint
 --  (its row greys otherwise) and when its eye can put it on a header sample.
 --  File scope, because the page sets its content header before it builds its
 --  rows, and the samples (FriendlyPreview_Options.lua) ask through

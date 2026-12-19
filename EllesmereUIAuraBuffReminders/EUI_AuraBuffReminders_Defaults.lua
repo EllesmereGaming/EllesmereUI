@@ -147,6 +147,10 @@ local defaults = {
             hideInCombat = false,
             hideComplete = false,
             showUnavailable = false,
+            -- Count text and tooltip colors: everyone / some / no one has the buff.
+            colorFull = { r = 0.3, g = 1, b = 0.4 },
+            colorPart = { r = 1, g = 0.82, b = 0.2 },
+            colorNone = { r = 1, g = 0.3, b = 0.3 },
         },
         auras = {
             enabled = {

@@ -404,9 +404,13 @@ local function OnEvent(self, event, arg1, ...)
                         end
                     end
                     if ns._partyFramesVisible then
+                        -- The Show Self in Raid button is painted once the roster wants it,
+                        -- shown or not: its driver may show it after this pass, and nothing
+                        -- painted it while it stood hidden.
+                        local me = ns._RaidSelfWanted() and ns._partyRaidSelfButton
                         for _, btn in ipairs(ns._partyAllButtons) do
                             local u = btn:GetAttribute("unit")
-                            if u and btn:IsVisible() then
+                            if u and (btn == me or btn:IsVisible()) then
                                 ns._RosterPassPaint(btn, u)
                                 ns._UpdateButtonRange(u, btn)
                             end

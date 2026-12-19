@@ -464,7 +464,9 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     --  then Show Map Markers with its sets in the cog:
     --  EllesmereUIForeverEssentials_MapTravel.lua | Show Fishing Skill:
     --  EllesmereUIForeverEssentials_ZoneLevels.lua, then Show Waypoints in the
-    --  World alone: EllesmereUIForeverEssentials_InGameNavigation.lua)
+    --  World: EllesmereUIForeverEssentials_InGameNavigation.lua | Show Current
+    --  Biome with its look in the cog: EllesmereUIForeverEssentials_Biome.lua,
+    --  then Biome Gear Button alone: EllesmereUIForeverEssentials_BiomeGear.lua)
     ---------------------------------------------------------------------------
     local MR = EllesmereUI._MapReveal
     local ZL = EllesmereUI._ZoneLevels
@@ -600,22 +602,10 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         { type = "toggle", text = "Biome Gear Button",
           tooltip = "A minimap button listing your biome gear and its bonuses.",
           getValue = function() return BG.Get("enabled") end,
+          -- The Minimap module keeps it on its button row unless grouped there (its SUITE_UNGROUPED).
           setValue = function(v)
               BG.Cfg().enabled = v
               BG.Apply()
-              -- Turned on, it joins the minimap's ungrouped buttons; unticking
-              -- it there still groups it again.
-              local m = v and _G._EMM_DB and _G._EMM_DB.profile.minimap
-              if not m then return end
-              m.ungroupedButtons = m.ungroupedButtons or {}
-              if not m.ungroupedButtons.EllesmereUIBiomeGearButton then
-                  local last = 0
-                  for _, order in pairs(m.ungroupedButtons) do
-                      if type(order) == "number" then last = math.max(last, order) end
-                  end
-                  m.ungroupedButtons.EllesmereUIBiomeGearButton = last + 1
-              end
-              if _G._EMM_FullRebuildMinimap then _G._EMM_FullRebuildMinimap() end
           end },
         BLANK()
     );  y = y - h

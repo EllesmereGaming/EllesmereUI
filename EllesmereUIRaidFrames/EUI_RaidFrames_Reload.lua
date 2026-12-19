@@ -45,13 +45,19 @@ function ns.RF_TierSizeScale(w, h, baseW, baseH)
     return math.max(math.min(scale, 1.5), 0.7)
 end
 
+-- Custom Icon Scale's two percentages (unset 100) as scales, held between 0.4
+-- and 2.0. The raid sizes (below) and the party frames
+-- (ns._UpdatePartyIndicatorScale) both take it.
+function ns.RF_CustomIconScales(bmPct, indPct)
+    return Clamp((tonumber(bmPct) or 100) / 100, 0.4, 2.0),
+        Clamp((tonumber(indPct) or 100) / 100, 0.4, 2.0)
+end
+
 -- Resolve (bmScale, indicatorScale) for a raid size tier override `ov`
 -- (nil = base 20-man tier). Shared by live ReloadFrames and the raid preview.
 function ns.RF_ResolveTierScales(s, ov)
     if ov and ov.customIconScale then
-        local bm = (tonumber(ov.bmScale) or 100) / 100
-        local ind = (tonumber(ov.indicatorScale) or 100) / 100
-        return math.max(math.min(bm, 2.0), 0.4), math.max(math.min(ind, 2.0), 0.4)
+        return ns.RF_CustomIconScales(ov.bmScale, ov.indicatorScale)
     end
     local sizeScale = 1
     if ov then

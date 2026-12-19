@@ -462,9 +462,9 @@ end
 -- The overlay's name color: the entry that paints the unit, else the reaction
 -- base -- so a pet with no entry and nothing to inherit is Blizzard's own color.
 -- Callers pass NPCs and pets only, the units EllesmereUI's name-only overlay
--- draws: a friendly PLAYER's name is colored by NameOnlyEsc from
--- GetOverrideColor above (Name Color, else the class color via the CVar), never
--- from here.
+-- draws: a friendly PLAYER's name is colored from GetOverrideColor above, by
+-- NameOnlyEsc on Name Only (Name Color, else the class color via the CVar) and
+-- by PaintFriendlyColors on a health bar plate, never from here.
 function Allied.GetNameColor(unit)
     local fp = FP()
     if not fp then return 0, 1, 0 end
