@@ -38,7 +38,8 @@ local SH_DEFAULTS = {
     iconSpacing     = 1,
     iconCount       = 5,
     iconOpacity     = 1,
-    iconAnimation   = "none",  -- none, slide, fly
+    iconAnimation   = "none",  -- none, slide, fly, row, rowfly
+    iconCenterRow   = false,
     maxBars         = 5,
     hideTopBar      = false,
     barWidth        = 300,
@@ -535,11 +536,12 @@ local _lastAnimTimestamp = 0  -- tracks when to animate icon 1
 local _lastIconCount = 0      -- tracks visible count for minimal loop
 local _iconLayoutKey = ""     -- tracks settings that affect icon layout (skip repositioning if unchanged)
 
-local ANIM_DUR = 0.35
+local ANIM_DUR = 0.5
+local ANIM_SLIDE_PX = 6
 
 -- The saved iconPos is the TOPLEFT of the newest icon in a full row, matching
--- every existing profile.  The container always spans the full row; fewer
--- live icons are centered inside it.
+-- every existing profile.  The container always spans the full row; a shorter
+-- row keeps the newest icon on that spot, or is centered with Center Row on.
 local function IconStripGeometry(count)
     local sh = DB()
     local iconSz = SnapSize(sh.iconSize or 24)
@@ -619,7 +621,7 @@ end
 --      it spent in combat (per-entry base: icons cast mid-fight are
 --      credited only their own in-combat lifetime) and restarts the clock.
 -------------------------------------------------------------------------------
-local FADE_DUR = 0.6
+local FADE_DUR = 1.5
 local _fadeTimer    -- one-shot C_Timer.NewTimer for the next fade start
 local _fadeDriver   -- throttled OnUpdate frame, shown only while fading
 local _fadeEvents   -- REGEN watcher, created on first use
@@ -663,8 +665,7 @@ local function ScheduleFade(fadeTime, maxIcons)
             local acc = 0
             _fadeDriver:SetScript("OnUpdate", function(_, dt)
                 acc = acc + dt
-                -- ~60 Hz: a short fade repainted at 20 Hz visibly steps.
-                if acc < 0.016 then return end
+                if acc < 0.05 then return end
                 acc = 0
                 BuildIconStrip()
             end)
@@ -721,6 +722,7 @@ local function MoveIcon(ic, x, y)
 end
 
 local function StopIconAnim(ic)
+    ic.anim = nil
     ic.frame:SetScript("OnUpdate", nil)
     ic.frame:SetScale(1)
     if ic.alphaTo then
@@ -755,6 +757,7 @@ local function AnimateIcon(ic, sx, sy, tx, ty, fromAlpha, toAlpha, fromScale, to
     f:SetScale(fromScale or 1)
     if fromAlpha then f:SetAlpha(fromAlpha) end
     MoveIcon(ic, sx, sy)
+    ic.anim = true
     local elapsed = 0
     f:SetScript("OnUpdate", function(self, dt)
         elapsed = elapsed + dt
@@ -766,6 +769,7 @@ local function AnimateIcon(ic, sx, sy, tx, ty, fromAlpha, toAlpha, fromScale, to
         MoveIcon(ic, sx + (tx - sx) * ease, sy + (ty - sy) * ease)
         if t >= 1 then
             self:SetScript("OnUpdate", nil)
+            ic.anim = nil
             ic.alphaTo = nil
             if onDone then onDone(ic) end
         end
@@ -926,7 +930,8 @@ BuildIconStrip = function()
     end
 
     local iconAlpha = sh.iconOpacity or 1
-    local layoutKey = iconSz .. "|" .. gap .. "|" .. dir .. "|" .. maxIcons .. "|" .. iconAlpha
+    local centerRow = sh.iconCenterRow and true or false
+    local layoutKey = iconSz .. "|" .. gap .. "|" .. dir .. "|" .. maxIcons .. "|" .. iconAlpha .. "|" .. tostring(centerRow)
     local layoutChanged = layoutKey ~= _iconLayoutKey
     if layoutChanged then
         _iconLayoutKey = layoutKey
@@ -948,18 +953,28 @@ BuildIconStrip = function()
     end
 
     local step = iconSz + gap
+    -- Slots laid out: the full row keeps the newest icon on the saved spot,
+    -- the live count centers the row.
+    local slots = centerRow and count or maxIcons
     local animType = sh.iconAnimation or "slide"
     local animate = animType ~= "none" and not layoutChanged and not showPreview
+    -- Slide In / Fly In animate only the newest icon; Shift Row moves the
+    -- whole row a slot per cast.
+    local rowAnim = animType == "row" or animType == "rowfly"
+    local flyAnim = animType == "fly" or animType == "rowfly"
     local prevCount = _lastIconCount
 
     local newCast = histCount > 0 and _history[1].timestamp ~= _lastAnimTimestamp
     if newCast then _lastAnimTimestamp = _history[1].timestamp end
-    local shifted = animate and newCast
+    local shifted = animate and newCast and rowAnim
+    -- Slide In / Fly In play on every new cast, preview and layout changes
+    -- included, as they always have.
+    local intro = newCast and animType ~= "none" and not rowAnim
 
     -- The entry that was last in the row has nowhere to go: a ghost copy of it
     -- slides one more slot out while fading away.
-    if shifted and prevCount > 0 and count <= prevCount then
-        local last = _iconPool[prevCount]
+    local last = shifted and prevCount > 0 and count <= prevCount and _iconPool[prevCount]
+    if last and last.x then
         if not _iconGhost then _iconGhost = MakeIcon(_iconStrip) end
         local g = _iconGhost
         g.frame:SetSize(iconSz, iconSz)
@@ -968,9 +983,9 @@ BuildIconStrip = function()
         g.tex:SetVertexColor(last.tex:GetVertexColor())
         g.tex:SetAlpha(last.tex:GetAlpha())
         g.frame:Show()
-        local gx, gy = SlotOffset(prevCount + 1, count, dir, step)
+        local gx, gy = SlotOffset(prevCount + 1, slots, dir, step)
         AnimateIcon(g, last.x, last.y, gx, gy, last.frame:GetAlpha(), 0, 1,
-            animType == "fly" and 1.35 or 1, HideIcon)
+            flyAnim and 1.35 or 1, HideIcon)
     end
 
     -- Walk the row from the end: a shifted icon starts where its entry sat
@@ -1004,9 +1019,8 @@ BuildIconStrip = function()
                 if fadeNow then
                     local age = fadeNow - FadeBase(entry)
                     if age > fadeTime then
-                        local p = (age - fadeTime) / FADE_DUR
-                        if p > 1 then p = 1 end
-                        local k = 1 - p * p
+                        local k = 1 - (age - fadeTime) / FADE_DUR
+                        if k < 0 then k = 0 end
                         ic.frame:SetAlpha(iconAlpha * k)
                         ic._fading = true
                     elseif ic._fading then
@@ -1030,23 +1044,34 @@ BuildIconStrip = function()
             end
             if i <= histCount then ic._isPreview = nil end
 
-            local tx, ty = SlotOffset(i, count, dir, step)
+            local tx, ty = SlotOffset(i, slots, dir, step)
             local wasShown = ic.frame:IsShown()
             ic.frame:Show()
-            if not animate or (not wasShown and not shifted) then
-                SnapIcon(ic, tx, ty)
-            elseif shifted and i == 1 then
-                if animType == "fly" then
+            -- A shifted icon starts from its entry's spot last paint, but only
+            -- if that slot was in the row then; a row that grew by 2+ in one
+            -- paint (zoning back in) has unplaced slots, which snap.
+            local prev = shifted and i > 1 and i - 1 <= prevCount and _iconPool[i - 1]
+            if shifted and i == 1 then
+                if flyAnim then
                     AnimateIcon(ic, tx, ty, tx, ty, 0, iconAlpha, 1.35)
                 else
-                    local sx, sy = SlotOffset(0, count, dir, step)
+                    local sx, sy = SlotOffset(0, slots, dir, step)
                     AnimateIcon(ic, sx, sy, tx, ty, 0, iconAlpha)
                 end
-            elseif shifted then
-                local prev = _iconPool[i - 1]
+            elseif prev and prev.x then
                 AnimateIcon(ic, prev.x, prev.y, tx, ty)
-            elseif ic.tx ~= tx or ic.ty ~= ty then
+            elseif intro and i == 1 then
+                local sx, sy = tx, ty
+                if not flyAnim then
+                    local zx, zy = SlotOffset(0, slots, dir, step)
+                    sx = tx + (zx - tx) / step * ANIM_SLIDE_PX
+                    sy = ty + (zy - ty) / step * ANIM_SLIDE_PX
+                end
+                AnimateIcon(ic, sx, sy, tx, ty, iconAlpha * 0.5, iconAlpha, flyAnim and 1.35 or nil)
+            elseif rowAnim and animate and wasShown and ic.x and (ic.tx ~= tx or ic.ty ~= ty) then
                 AnimateIcon(ic, ic.x, ic.y, tx, ty)
+            elseif ic.tx ~= tx or ic.ty ~= ty or (ic.anim and layoutChanged) then
+                SnapIcon(ic, tx, ty)
             end
         else
             HideIcon(ic)

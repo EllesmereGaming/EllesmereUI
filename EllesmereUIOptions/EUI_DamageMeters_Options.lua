@@ -1949,11 +1949,13 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Row 5: Animation Style | Fade-Out Time
         local shAnimValues = {
-            none  = "None",
-            slide = "Slide In",
-            fly   = "Fly In",
+            none   = "None",
+            slide  = "Slide In",
+            fly    = "Fly In",
+            row    = "Shift Row",
+            rowfly = "Shift Row (Fly)",
         }
-        local shAnimOrder = { "none", "slide", "fly" }
+        local shAnimOrder = { "none", "slide", "fly", "row", "rowfly" }
         _, h = W:DualRow(parent, y,
             { type = "dropdown", text = "Animation Style",
               disabled = iconOff, disabledTooltip = "Icon History",
@@ -1966,6 +1968,16 @@ initFrame:SetScript("OnEvent", function(self)
               disabled = iconOff, disabledTooltip = "Icon History",
               getValue = function() return SHDB().iconFadeTime or 0 end,
               setValue = function(v) SHDB().iconFadeTime = v; RefreshSH() end }
+        );  y = y - h
+
+        -- Row 6: Center Row
+        _, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Center Row",
+              tooltip = "Centers a row that holds fewer than Max Icons. Off keeps the newest icon on its saved spot.",
+              disabled = iconOff, disabledTooltip = "Icon History",
+              getValue = function() return SHDB().iconCenterRow end,
+              setValue = function(v) SHDB().iconCenterRow = v; RefreshSH() end },
+            EllesmereUI.BlankRowCfg()
         );  y = y - h
 
         -- =====================================================================
