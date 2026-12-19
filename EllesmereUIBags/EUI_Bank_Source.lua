@@ -11,7 +11,7 @@ local GetNumSlots = C_Container.GetContainerNumSlots
 
 function ns.BankDefaultsToAll()
     local bags = ns.Windows.bags
-    if bags:State("defaultView") == "onebag" then return true end -- legacy until migration: OneBag bags opened One Bank
+    if bags:State("defaultView") == "onebag" then return true end -- the old flat OneBag default opens the bank on All Items
     if not EUI._GetBagDefaultType then return false end
     return EUI._GetBagDefaultType(bags) ~= "all"
 end

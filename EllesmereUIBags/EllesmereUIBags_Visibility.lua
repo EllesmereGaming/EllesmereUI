@@ -1803,7 +1803,6 @@ function RESETS.cats(p)
         st.groupName, st.groupNameCustom = g.groupName, g.groupNameCustom
     end
     p.bagCategoryOrder = order
-    p.bagDisabledCategories = nil
     local winKey = PanelWin().key
     local names = {}
     for name in pairs(p.bagCategoryState) do names[name] = true end

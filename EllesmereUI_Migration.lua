@@ -4982,6 +4982,201 @@ EllesmereUI.RegisterMigration({
     end,
 })
 
+local BagsCategoriesConvert
+
+local function EachBagsProfile(ctx, fn)
+    local db = ctx.db
+    if not db or not db.profiles then return end
+    for _, profData in pairs(db.profiles) do
+        fn(type(profData) == "table" and type(profData.addons) == "table" and profData.addons.EllesmereUIBags)
+    end
+end
+
+-- Category settings: per-window visibility, group-by, free slots per kind in the slot count, no OneBag view
+do
+    local LEGACY_KEYS = {
+        "bagNestByExpansion", "bagArmoryGroupBySlot", "bagListSplitArmor", "bagListSplitWeapons",
+        "bagListSplitProfessions", "bagCategorizeReagents", "bagSeparateReagentSlots", "bagSeparateFifthSlot",
+        "bankHideEmptyWhenNested", "bankGroupByCategory", "detachReagentBag", "enhancedBags", "showUpgradeIndicator",
+        "bankCategorySidebar",
+    }
+    local SHOW = { both = true, bags = true, bank = true, none = true }
+    local GEAR = { "Weapons / Trinkets", "Armor", "Item Set Gear" }
+    local GEAR_CAT = { ["Weapons / Trinkets"] = true, Armor = true, ["Item Set Gear"] = true }
+    local SPLITS = {
+        { "bagListSplitArmor", { "Armor", "Item Set Gear" } },
+        { "bagListSplitWeapons", { "Weapons / Trinkets", "Item Set Gear" } },
+        { "bagListSplitProfessions", { "Trade Goods", "Professions", "Reagent Bag" } },
+    }
+    local GROUPBY_KEYS = { bagNestByExpansion = "categories", bagArmoryGroupBySlot = "extras",
+        bagListSplitArmor = "list", bagListSplitWeapons = "list", bagListSplitProfessions = "list" }
+    local FOREVER_PREP = { "Consumables", "Gear Enhancements", "Camp Items" }
+
+    local function GroupOf(state, name)
+        local g
+        if type(state[name]) == "table" then g = state[name].groupName end
+        if g == nil and EllesmereUI.IS_FOREVER == true then
+            for i = 1, #FOREVER_PREP do
+                if FOREVER_PREP[i] == name then return "Adventure Prep" end
+            end
+        end
+        return type(g) == "string" and g ~= "" and g or nil
+    end
+
+    -- Grid and Compact split gear by slot only inside a group of gear categories alone
+    local function InGearOnlyGroup(p, name)
+        local state = type(p.bagCategoryState) == "table" and p.bagCategoryState or {}
+        local group = GroupOf(state, name)
+        if not group then return false end
+        local users = {}
+        if type(p.bagUserCategories) == "table" then
+            for _, uc in ipairs(p.bagUserCategories) do
+                if type(uc) == "table" and uc.key then users[uc.key] = true end
+            end
+        end
+        local function Breaks(other)
+            if GEAR_CAT[other] or GroupOf(state, other) ~= group then return false end
+            return not other:match("^Custom_%d+$") or users[other] == true
+        end
+        for other in pairs(state) do
+            if type(other) == "string" and Breaks(other) then return false end
+        end
+        for i = 1, #FOREVER_PREP do
+            if Breaks(FOREVER_PREP[i]) then return false end
+        end
+        return true
+    end
+
+    -- get reads one window's old values; returns its category map and default
+    local function OldGroupBy(get, display, armorShown, p)
+        local map = {}
+        if display == "list" then
+            for i = 1, #SPLITS do
+                if get(SPLITS[i][1]) == true then
+                    for _, name in ipairs(SPLITS[i][2]) do map[name] = "itemtype" end
+                end
+            end
+        end
+        if armorShown and get("bagArmoryGroupBySlot") == true then
+            for i = 1, #GEAR do
+                if display == "list" or InGearOnlyGroup(p, GEAR[i]) then map[GEAR[i]] = "slot" end
+            end
+        end
+        local def = display ~= "list" and get("bagNestByExpansion") == true and "expansion" or "none"
+        return map, def
+    end
+
+    local function SameMap(a, b)
+        for k, v in pairs(a) do if b[k] ~= v then return false end end
+        for k, v in pairs(b) do if a[k] ~= v then return false end end
+        return true
+    end
+
+    -- bagCategoriesV has no default, so the logout strip keeps it: data without it is old
+    function BagsCategoriesConvert(b)
+        if type(b) ~= "table" or b.bagCategoriesV ~= nil then return false end
+        local ss = type(b.bankSyncSections) == "table" and b.bankSyncSections or nil
+        local ov = type(b.bankOverrides) == "table" and b.bankOverrides or nil
+        local function Unsynced(section) return ss ~= nil and ss[section] == false end
+        local function Unsync(section)
+            if not ss then ss = {}; b.bankSyncSections = ss end
+            if not ov then ov = {}; b.bankOverrides = ov end
+            ss[section] = false
+            return ov
+        end
+        local function HideCategory(name)
+            local state = b.bagCategoryState
+            if type(state) ~= "table" then state = {}; b.bagCategoryState = state end
+            local e = state[name]
+            if type(e) ~= "table" then e = {}; state[name] = e end
+            if not SHOW[e.show] then e.show = "none" end
+        end
+
+        -- Numeric keys stay for the Bags login handler, which knows the category list
+        local dc = b.bagDisabledCategories
+        local rest
+        if type(dc) == "table" then
+            for name, off in pairs(dc) do
+                if type(name) ~= "string" then
+                    rest = rest or {}
+                    rest[name] = off
+                elseif off then
+                    HideCategory(name)
+                end
+            end
+        end
+        b.bagDisabledCategories = rest
+
+        if b.bagCategorizeReagents == true then HideCategory("Reagent Bag") end
+
+        do
+            local state = type(b.bagCategoryState) == "table" and b.bagCategoryState or nil
+            local armor = state and type(state.Armor) == "table" and state.Armor.show
+            if not SHOW[armor] then armor = "both" end
+            local bagsDisplay = b.bagDisplayMode or "grid"
+            local bankDisplay = (Unsynced("layout") and ov and ov.bagDisplayMode) or bagsDisplay
+            local function BagsGet(key) return b[key] end
+            local function BankGet(key)
+                if Unsynced(GROUPBY_KEYS[key]) and ov and ov[key] ~= nil then return ov[key] end
+                return b[key]
+            end
+            local bagsMap, bagsDef = OldGroupBy(BagsGet, bagsDisplay, armor == "both" or armor == "bags", b)
+            local bankMap, bankDef = OldGroupBy(BankGet, bankDisplay, armor == "both" or armor == "bank", b)
+            if next(bagsMap) then
+                local cur = type(b.bagCategoryGroupBy) == "table" and b.bagCategoryGroupBy or {}
+                for k, v in pairs(bagsMap) do if cur[k] == nil then cur[k] = v end end
+                b.bagCategoryGroupBy = cur
+            end
+            if bagsDef ~= "none" and b.bagDefaultGroupBy == nil then b.bagDefaultGroupBy = bagsDef end
+            local mapDiffers, defDiffers = not SameMap(bagsMap, bankMap), bagsDef ~= bankDef
+            if mapDiffers or defDiffers then
+                local o = Unsync("categories")
+                if mapDiffers and o.bagCategoryGroupBy == nil then o.bagCategoryGroupBy = bankMap end
+                if defDiffers and o.bagDefaultGroupBy == nil then o.bagDefaultGroupBy = bankDef end
+            end
+            if ov then
+                for key in pairs(GROUPBY_KEYS) do ov[key] = nil end
+            end
+        end
+
+        -- main's per-type free slots: the slot count now shows every kind, on unless switched off
+        if type(b.bagFreeSlots) == "table" then b.bagFreeSlots = nil end
+
+        -- the flat OneBag view is gone: its place in the sidebar goes to All Items
+        local order = b.bagSidebarOrder
+        if type(order) == "table" then
+            local out, seen = {}, {}
+            for _, k in ipairs(order) do
+                if k == "onebag" then k = "all" end
+                if not seen[k] then seen[k] = true; out[#out + 1] = k end
+            end
+            b.bagSidebarOrder = out
+        end
+        local hidden = b.bagHiddenViews
+        if type(hidden) == "table" then
+            if hidden.all == true and hidden.onebag ~= true then hidden.all = nil end
+            hidden.onebag = nil
+            if next(hidden) == nil then b.bagHiddenViews = nil end
+        end
+
+        for i = 1, #LEGACY_KEYS do b[LEGACY_KEYS[i]] = nil end
+        b.bagCategoriesV = 1
+        return true
+    end
+end
+
+-- Old category data to today's form, after _BagsBankWindowConvert; true when it changed
+function EllesmereUI._BagsConvert(b)
+    return BagsCategoriesConvert(b)
+end
+
+EllesmereUI.RegisterMigration({
+    id          = "bags_categories_v1",
+    scope       = "global",
+    description = "Turn the old category and grouping switches into per-window category visibility and group-by, show free slots per kind in the slot count instead of the footer's per-type counts, and drop the OneBag view.",
+    body = function(ctx) EachBagsProfile(ctx, BagsCategoriesConvert) end,
+})
+
 -- WoW Forever Junk Items: Include White Items became Maximum Quality and Skip
 -- Confirmation for White Items became Delete Without Confirming. An account
 -- with either on keeps it as Common; both old keys go. Registered on the

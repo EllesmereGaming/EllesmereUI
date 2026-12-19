@@ -140,6 +140,7 @@ initFrame:SetScript("OnEvent", function(self)
 
     if not EllesmereUIDB then EllesmereUIDB = {} end
     local p = db.profile
+    if EllesmereUI._BagsConvert(p) and _G.EUI_CategoryManager then _G.EUI_CategoryManager:InitCategories() end
 
     -- Housing and Quest Items start hidden; seeded after the groups, which only seed an empty state
     local seedHidden = EllesmereUIDB.bagDisabledCategoriesSeeded == nil
@@ -160,21 +161,15 @@ initFrame:SetScript("OnEvent", function(self)
     if seedHidden then
         for _, name in ipairs({ "Housing", "Quest Items" }) do ns.SetCategoryShow(name, "none") end
     end
-    -- Migrate old numeric-keyed disabled categories to name-keyed
-    if p.bagDisabledCategories and _G.EUI_CategoryManager then
-        local dc = p.bagDisabledCategories
+    -- Numeric hidden categories the migration left, named by the category list
+    local dc = p.bagDisabledCategories
+    if type(dc) == "table" and _G.EUI_CategoryManager then
         local cats = _G.EUI_CategoryManager:GetCategories()
-        local migrated = {}
-        local changed = false
+        p.bagDisabledCategories = nil
         for k, v in pairs(dc) do
-            if type(k) == "number" then
-                if cats[k] then migrated[cats[k]._defaultName] = v end
-                changed = true
-            else
-                migrated[k] = v
-            end
+            local name = type(k) == "number" and cats[k] and cats[k]._defaultName or k
+            if v and type(name) == "string" and ns.CategoryShow(name) == "both" then ns.SetCategoryShow(name, "none") end
         end
-        if changed then p.bagDisabledCategories = migrated end
     end
     ns.MarkBagsCurrent(p)
 end)

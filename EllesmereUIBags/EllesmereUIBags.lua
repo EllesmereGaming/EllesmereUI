@@ -490,7 +490,7 @@ end
 local function GetDefaultBagType(win)
     local p = BP()
     local v = (win or ns.Windows.bags):State("defaultView")
-    if v ~= "multibag" then v = "all" end -- legacy until migration: "onebag" opens All Items
+    if v ~= "multibag" then v = "all" end -- the old flat "onebag" opens All Items
     if p.bagHiddenViews == nil or BagViewShown(v) then return v end
     for i = 1, #BAG_VIEWS do
         if BagViewShown(BAG_VIEWS[i]) then return BAG_VIEWS[i] end

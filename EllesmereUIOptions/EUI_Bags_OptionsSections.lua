@@ -125,7 +125,7 @@ function B.layout(parent, y, ctx)
           values = { all="All Items", multibag="All Bags" },
           order  = { "all", "multibag" },
           getValue=function()
-              return G("bagDefaultBagType") == "multibag" and "multibag" or "all" -- legacy until migration: "onebag" reads as All Items
+              return G("bagDefaultBagType") == "multibag" and "multibag" or "all" -- the old flat "onebag" reads as All Items
           end,
           setValue=function(v)
               S("bagDefaultBagType", v)
