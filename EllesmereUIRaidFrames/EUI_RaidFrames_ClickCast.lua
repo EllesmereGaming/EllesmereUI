@@ -4533,10 +4533,21 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
     --  Uses the standard EUI row pattern: ROW_H=50 frames with RowBg,
     --  SIDE_PAD=20, label on left, control on right.
     ---------------------------------------------------------------------------
-    local centerFrame = CreateFrame("Frame", nil, root)
+    local centerScroll = CreateFrame("ScrollFrame", nil, root)
+    centerScroll:SetSize(centerW, visibleH)
+    centerScroll:SetPoint("TOPLEFT", leftOuter, "TOPRIGHT", 0, 0)
+    centerScroll:SetFrameLevel(root:GetFrameLevel() + 1)
+    local centerFrame = CreateFrame("Frame", nil, centerScroll)
     centerFrame:SetSize(centerW, visibleH)
-    centerFrame:SetPoint("TOPLEFT", leftOuter, "TOPRIGHT", 0, 0)
-    centerFrame:SetFrameLevel(root:GetFrameLevel() + 1)
+    centerFrame:SetFrameLevel(centerScroll:GetFrameLevel() + 1)
+    centerScroll:SetScrollChild(centerFrame)
+    local function CenterWheel(_, delta)
+        local s = centerScroll:GetVerticalScroll()
+        local mx = max(0, centerFrame:GetHeight() - centerScroll:GetHeight())
+        centerScroll:SetVerticalScroll(max(0, min(mx, s - delta * 30)))
+    end
+    centerScroll:EnableMouseWheel(true)
+    centerScroll:SetScript("OnMouseWheel", CenterWheel)
 
     local C_PAD = 16           -- padding inside center panel
     local ROW_H = 50           -- standard row height (matches Party Mode)
@@ -5137,8 +5148,20 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
         blocker:SetFrameLevel(centerBody:GetFrameLevel() + 100)
         blocker:EnableMouse(true)
         blocker:EnableMouseWheel(true)
-        blocker:SetScript("OnMouseWheel", function() end)
+        blocker:SetScript("OnMouseWheel", CenterWheel)
     end
+
+    -- A render keeps the scroll offset while the same binding stays selected.
+    centerFrame:SetHeight(max(visibleH, 16 - centerY))
+    local selKey = tostring(selectedSide) .. ":" .. tostring(selectedIndex)
+    local keep = ns._ccCenterScroll
+    if not keep or keep.sel ~= selKey then
+        keep = { sel = selKey, offset = 0 }
+        ns._ccCenterScroll = keep
+    end
+    keep.offset = min(keep.offset, max(0, centerFrame:GetHeight() - visibleH))
+    centerScroll:SetVerticalScroll(keep.offset)
+    centerScroll:SetScript("OnVerticalScroll", function(_, value) keep.offset = value end)
 
     EllesmereUI._EndRootRender("rf.cc")
     return 0  -- bypass framework scroll (custom root)
