@@ -719,20 +719,16 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
     if ns._motion and EUI_Bags._waveAt == GetTime() then WaveSlots(EUI_Bags) end
 end
 
--- A turned-off category (Enabled Categories, or Delete on a default one) shows
--- nowhere: while it is open, or a group whose members are all off, the bags
--- show the view they open on. Costs one category lookup per refresh (a walk of
--- the list while a group is open), nothing while no category is off.
+-- An open category or group not shown in this window leaves for the view it opens on.
 local function LeaveTurnedOff()
-    local dc = BP().bagDisabledCategories
-    if not dc then return end
     local mgr = EUI_CategoryManager
     if W.group then
-        if mgr:FirstOnMember(W.group, dc) then return end
+        if mgr:FirstOnMember(W.group, W.key) then return end
         W.group = nil
     elseif W.sel > 0 then
         local cat = mgr:GetCategories()[W.sel]
-        if not (cat and mgr:IsCategoryOff(cat, dc)) then return end
+        -- a per-set category has no row to open it by
+        if not (cat and (cat.isEquipSet or mgr:IsCategoryOff(cat, W.key))) then return end
     else
         return
     end
@@ -1060,11 +1056,9 @@ function EUI_Bags:RefreshInventory()
     local filterSet = nil  -- nil = show all
     do
         local cats = EUI_CategoryManager:GetCategories()
-        -- The "Item Set Gear" anchor view (and any group holding it) folds in the
-        -- split-mode set children; a group keeps them when they are separated too.
-        local function AddSetChildren(anchorIdx, inGroup)
+        -- The "Item Set Gear" view, and any group holding it, takes in the per-set categories
+        local function AddSetChildren(anchorIdx)
             if not W:Cfg("bagSplitSetGearBySet") then return end
-            if not inGroup and not EUI_CategoryManager:FoldSetChildren(W) then return end
             if not (cats[anchorIdx] and cats[anchorIdx].isSetGear and not cats[anchorIdx].isEquipSet) then return end
             for i, c in ipairs(cats) do
                 if c.isEquipSet then filterSet[i] = true end
@@ -1075,7 +1069,7 @@ function EUI_Bags:RefreshInventory()
             local members = EUI_CategoryManager:GetGroupMembers(W.group)
             for _, mi in ipairs(members) do
                 filterSet[mi] = true
-                AddSetChildren(mi, true)
+                AddSetChildren(mi)
             end
         elseif W.sel > 0 and not isRecentView and not isPinnedView and not reagentView then
             filterSet = { [W.sel] = true }
@@ -1108,15 +1102,12 @@ function EUI_Bags:RefreshInventory()
         -- switches as All Items) also marks the items those sections repeat: _vgPin, _vgRec.
         -- As in All Items, such an item stays in its group too. Only a pinned item that is
         -- hidden in its category (_pinnedOnly, Hide Items in Their Categories) leaves it: _vgOnly.
-        -- Junk (what Sell Junk sells, while the Junk Marker is on) is not offered to the
-        -- provider: _vgJunk files it in a Junk section of ours, drawn last, or in Other
-        -- while the Junk category is turned off (elsewhere it goes to the catch-all
-        -- then). An item whose link has not loaded is not offered either and stays
-        -- unstamped (_vg nil): it is not drawn, as in All Items.
+        -- Junk goes to our own Junk section (_vgJunk), drawn last
+        -- An item whose link has not loaded stays unstamped (_vg nil) and is not drawn
         local keepPin = view.keepPinned and showPinned and pinnedSet or nil
         local keepRec = view.keepRecent and showRecent and EUI_Bags._recentItems ~= nil
         local junkCat = EUI_CategoryManager:GetCategories()[EUI_CategoryManager._junkCatIdx or 0]
-        local junkSection = not (junkCat and EUI_CategoryManager:IsCategoryOff(junkCat, BP().bagDisabledCategories))
+        local junkSection = not (junkCat and EUI_CategoryManager:IsCategoryOff(junkCat, W.key))
         for _, data in ipairs(displayItems) do
             local info = data.info
             local itemID = info and info.itemID

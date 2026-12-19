@@ -157,3 +157,67 @@ end
 function ns.MarkBagsCurrent(p)
     p.bankWindowV = 1
 end
+
+-- Category visibility, by default name in bagCategoryState: nil shows in both windows.
+local SHOW_IN = {
+    both = { bags = true, bank = true }, bags = { bags = true }, bank = { bank = true }, none = {},
+}
+
+local function CatName(cat)
+    if type(cat) == "table" then return cat._defaultName end
+    return cat
+end
+
+function ns.CategoryShow(cat)
+    local name = CatName(cat)
+    if not name then return "both" end
+    local p = BP()
+    local entry = p.bagCategoryState and p.bagCategoryState[name]
+    local show = entry and entry.show
+    if SHOW_IN[show] then return show end
+    local dc = p.bagDisabledCategories -- legacy until migration
+    if type(dc) == "table" and dc[name] then return "none" end
+    return "both"
+end
+
+function ns.CategoryShownIn(cat, winKey)
+    return SHOW_IN[ns.CategoryShow(cat)][winKey] == true
+end
+
+function ns.SetCategoryShow(cat, value)
+    local name = CatName(cat)
+    if not name or not SHOW_IN[value] then return end
+    local p = BP()
+    local state = p.bagCategoryState
+    local entry = state and state[name]
+    if value == "both" then
+        if entry then
+            entry.show = nil
+            if next(entry) == nil then state[name] = nil end
+        end
+    else
+        if not state then
+            state = {}
+            p.bagCategoryState = state
+        end
+        if not entry then
+            entry = {}
+            state[name] = entry
+        end
+        entry.show = value
+    end
+    local dc = p.bagDisabledCategories
+    if type(dc) == "table" then dc[name] = nil end
+end
+
+-- Visible Categories: cat's value with it ticked or unticked in one window; the other window keeps its own
+function ns.CategoryShowWith(cat, winKey, on)
+    local s = SHOW_IN[ns.CategoryShow(cat)]
+    local bags, bank = s.bags == true, s.bank == true
+    if winKey == "bank" then bank = on and true or false else bags = on and true or false end
+    return bags and (bank and "both" or "bags") or (bank and "bank" or "none")
+end
+
+function ns.SetCategoryShownIn(cat, winKey, on)
+    ns.SetCategoryShow(cat, ns.CategoryShowWith(cat, winKey, on))
+end

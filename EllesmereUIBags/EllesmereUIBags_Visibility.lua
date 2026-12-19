@@ -534,22 +534,19 @@ end
 
 local function ToggleCategory(key)
     local p = BP()
-    -- hidden on this character only: the box brings it back here
-    local CM = _G.EUI_CategoryManager
-    if CM and CM:IsHiddenOnCharacter(key) then
-        CM:SetHiddenOnCharacter(key, false)
-        if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
-        ns.RefreshOpenBank()
-        return
-    end
-    -- the keyring's own switch: off by default, so it isn't a bagDisabledCategories entry
+    -- the keyring's own switch: off by default, so it has no Show In value
     if key == "Keyring" then
         p.bagShowKeyring = not p.bagShowKeyring
         if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
         return
     end
-    if type(p.bagDisabledCategories) ~= "table" then p.bagDisabledCategories = {} end
-    p.bagDisabledCategories[key] = not p.bagDisabledCategories[key] or nil
+    -- the box is this window's: ticking it also undoes Hide on This Character
+    local CM = _G.EUI_CategoryManager
+    local winKey = PanelWin().key
+    local charHidden = CM and CM:IsHiddenOnCharacter(key)
+    local on = not charHidden and ns.CategoryShownIn(key, winKey)
+    if charHidden then CM:SetHiddenOnCharacter(key, false) end
+    ns.SetCategoryShownIn(key, winKey, not on)
     if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
     ns.RefreshOpenBank()
     if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
@@ -1164,6 +1161,14 @@ local function FillMenu(root, row)
                         Refresh()
                     end)
                     h.tip = EllesmereUI.L("Turns this category off on this character only. Your other characters keep it.")
+                    local winKey = PanelWin().key
+                    local function Off() return not ns.CategoryShownIn(key, winKey) end
+                    local hw = root:CreateCheckbox(EllesmereUI.L("Hide in This Window"), Off, function()
+                        ns.SetCategoryShownIn(key, winKey, Off())
+                        Refresh()
+                    end)
+                    hw.tip = OnBank() and EllesmereUI.L("Turns this category off in the bank. The bags keep it.")
+                        or EllesmereUI.L("Turns this category off in the bags. The bank keeps it.")
                 end
                 -- sort by: normal categories only
                 if ns.SetCategorySort and not (c.isPinned or c.isRecent or c.isVirtual) then
@@ -1479,7 +1484,7 @@ local function Row(i)
         local CM = _G.EUI_CategoryManager
         local target
         if self.menuGroup then
-            target = CM:FirstOnMember(self.menuGroup, BP().bagDisabledCategories)
+            target = CM:FirstOnMember(self.menuGroup, PanelWin().key)
         else
             for i, c in ipairs(CM:GetCategories()) do
                 if c._defaultName == self.menuKey then target = i; break end
@@ -1796,10 +1801,9 @@ function RESETS.bags(p)
     p.bagShowPinnedItems, p.bagShowRecentItems = true, EllesmereUI.IS_FOREVER ~= true
 end
 
--- categories: order, groups and on / off as a fresh profile has them (the
--- seeded groups and order, ns.BagSeedCategories; names, icons, colors, rules
--- and custom categories stay). item orders are kept by index, so they move
--- along; the open view is found again by key
+local OFF_AT_START = { Housing = true, ["Quest Items"] = true }
+
+-- categories: seeded order and groups, and this window's show state as a fresh profile has them
 function RESETS.cats(p)
     local CM = _G.EUI_CategoryManager
     if not CM then return end
@@ -1819,8 +1823,13 @@ function RESETS.cats(p)
         st.groupName, st.groupNameCustom = g.groupName, g.groupNameCustom
     end
     p.bagCategoryOrder = order
-    p.bagDisabledCategories = { ["Housing"] = true, ["Quest Items"] = true }
-    p.bagShowKeyring = nil
+    p.bagDisabledCategories = nil
+    local winKey = PanelWin().key
+    local names = {}
+    for name in pairs(p.bagCategoryState) do names[name] = true end
+    for name in pairs(OFF_AT_START) do names[name] = true end
+    for name in pairs(names) do ns.SetCategoryShownIn(name, winKey, not OFF_AT_START[name]) end
+    if not OnBank() then p.bagShowKeyring = nil end
     CM:ForgetHiddenOnCharacters()
     EUI_Bags.InvalidateSetCategories()
     local now = {}
@@ -1870,8 +1879,10 @@ function ns.CanResetSection(key) return RESETS[key] ~= nil and not (key == "free
 
 function ns.AskResetSection(key, name)
     local message = EllesmereUI.Lf("Reset the %1$s section to its default settings?", name or key)
-    if key == "cats" and OnBank() then
-        message = message .. " " .. EllesmereUI.L("This also resets the Bags' categories and every character's hidden categories.")
+    if key == "cats" then
+        message = message .. "\n\n" .. (OnBank() and EllesmereUI.L("In the bank: which categories show.")
+            or EllesmereUI.L("In the bags: which categories show."))
+            .. " " .. EllesmereUI.L("In both windows: the category order and groups, and every character's hidden categories.")
     end
     EllesmereUI:ShowConfirmPopup({
         title = EllesmereUI.L("Reset to Default"),
@@ -2552,7 +2563,7 @@ Paint = function()
     catSlots = nil
     if Section("cats", EllesmereUI.L("Categories"), EllesmereUI.L("Drag to Move")) then
         local CM = _G.EUI_CategoryManager
-        local dc = BP().bagDisabledCategories
+        local winKey = PanelWin().key
         local d = cdrag and cdrag.drop
         local src = cdrag and cdrag.src
         local function noop() end
@@ -2610,7 +2621,7 @@ Paint = function()
                     local can = CM:CanDisableCategory(c) or c.isKeyring
                     local key = c._defaultName
                     local indent = row.member and INDENT or 0
-                    Put(c.name, c.icon or 134400, not CM:IsCategoryOff(c, dc), nil,
+                    Put(c.name, c.icon or 134400, not CM:IsCategoryOff(c, winKey), nil,
                         can and function() ToggleCategory(key) end or noop, nil, c.isAtlas, not can,
                         nil, { keep = true, indent = indent, fade = fade, catRow = row, menuKey = key, menuName = c.name,
                                lockTip = not can and LockReason(c) or nil })

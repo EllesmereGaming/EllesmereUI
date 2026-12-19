@@ -1526,8 +1526,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         end
 
         local hiddenSet = BP().bagHiddenInAllItems or {}
-        -- A turned-off category shows no section (its items are in the catch-all's)
-        local dc = BP().bagDisabledCategories
+        -- A category not shown in this window has no section (its items are in the next matching category's)
+        local winKey = W.key
         -- Separated set categories (Split Set Gear by Set's Separate Sets in Bags) draw
         -- right after their Item Set Gear anchor's section, or the section of the group
         -- holding it: they move with it in the sidebar and hide with it (a set
@@ -1535,7 +1535,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         local function RenderSetSections()
             if EUI_CategoryManager:FoldSetChildren(W) then return end
             for si, sc in ipairs(cats) do
-                if sc.isEquipSet and not EUI_CategoryManager:IsCategoryOff(sc, dc) then
+                if sc.isEquipSet and not EUI_CategoryManager:IsCategoryOff(sc, winKey) then
                     RenderSection(sc.name, itemsByCat[si] or {}, false, nil, nil, si, true)
                 end
             end
@@ -1598,13 +1598,13 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         end
                         -- Its "+" files into the first member that is on; a group
                         -- whose members are all off has no section
-                        local firstOn = EUI_CategoryManager:FirstOnMember(cat.groupName, dc)
+                        local firstOn = EUI_CategoryManager:FirstOnMember(cat.groupName, winKey)
                         if firstOn then
                             RenderSection(cat.groupName, merged, false, nil, nil, firstOn, true)
                             for _, mi in ipairs(members) do
                                 local mc = cats[mi]
                                 if mc and mc.isSetGear and not mc.isEquipSet then
-                                    if not EUI_CategoryManager:IsCategoryOff(mc, dc) then RenderSetSections() end
+                                    if not EUI_CategoryManager:IsCategoryOff(mc, winKey) then RenderSetSections() end
                                     break
                                 end
                             end
@@ -1615,7 +1615,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 -- Set children render inside their anchor's section, or right after it
                 -- when separated (RenderSetSections), never at their own place
             else
-                if not hiddenSet[cat._defaultName] and not EUI_CategoryManager:IsCategoryOff(cat, dc) then
+                if not hiddenSet[cat._defaultName] and not EUI_CategoryManager:IsCategoryOff(cat, winKey) then
                     local catItems = itemsByCat[ci] or {}
                     -- The Item Set Gear anchor folds in its set children's items
                     if cat.isSetGear and EUI_CategoryManager:FoldSetChildren(W) then
@@ -1810,8 +1810,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             end
 
             local hideEmpty = W:Cfg("bagHideEmptyCategories") ~= false
-            -- A turned-off member shows no section
-            local dc = BP().bagDisabledCategories
+            -- A member not shown in this window has no section
+            local winKey = W.key
             for _, mi in ipairs(members) do
                 local memberCat = cats[mi]
                 local memberItems = itemsByMember[mi] or {}
@@ -1829,7 +1829,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     local mode = ns.Hold.Mode(W.key, holdKey, not drop and (memberNest and "slot" or "flat"), #memberItems)
                     drop, memberNest = not mode, mode == "slot" and useSlotNest
                 end
-                if not drop and not EUI_CategoryManager:IsCategoryOff(memberCat, dc) then
+                if not drop and not EUI_CategoryManager:IsCategoryOff(memberCat, winKey) then
 
                 if #memberItems > 0 then
                     PreCacheSortFields(memberItems)

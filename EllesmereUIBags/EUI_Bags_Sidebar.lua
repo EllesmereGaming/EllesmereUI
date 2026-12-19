@@ -345,16 +345,6 @@ _dragUpdateFrame:SetScript("OnUpdate", ns.WinScript(function()
                 end
             end
 
-            -- Set children are a contiguous runtime block re-anchored on rebuild:
-            -- an insert between them would not actually land there, so suppress
-            -- the line instead of promising a position the drop can't keep.
-            if targetBtn and targetBtn._isEquipSet then
-                if line then line:Hide() end
-                _dragDropTarget = nil
-                _dragInsertGroup = nil
-                return
-            end
-
             -- Determine if insert position is inside a group
             local insideGroup = nil
             local fromNoGroup = cats[_dragFromCatIdx] and cats[_dragFromCatIdx].noGroup
@@ -1119,25 +1109,21 @@ local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroup
     if me and not cat.noMove and not btn._noMove and not cat.isJunk then
         local group = cat.groupName
         if isGroupMember and group then
-            -- Within its own group only (set children are skipped).
-            local j = me - 1
-            while Row(j) and Row(j)._isEquipSet do j = j - 1 end
-            local q = Row(j)
+            -- Within its own group only
+            local q = Row(me - 1)
             if q and q._isGroupMember and q._groupName == group then upTarget = q._catIdx end
-            j = me + 1
-            while Row(j) and Row(j)._isEquipSet do j = j + 1 end
-            q = Row(j)
+            q = Row(me + 1)
             if q and q._isGroupMember and q._groupName == group then downTarget = q._catIdx + 1 end
             moveGroup = group
         else
             -- A plain category, or a group header moving its whole block past
             -- the neighbouring entry (a whole group counts as one entry).
             local j = me - 1
-            while Row(j) and (Row(j)._isEquipSet or Row(j)._isGroupMember) do j = j - 1 end
+            while Row(j) and Row(j)._isGroupMember do j = j - 1 end
             local q = Row(j)
             if q and q._catIdx > 0 and not q._noMove then upTarget = q._catIdx end
             j = me + 1
-            while Row(j) and (Row(j)._isEquipSet or (isGroupHeader and Row(j)._isGroupMember and Row(j)._groupName == group)) do
+            while Row(j) and isGroupHeader and Row(j)._isGroupMember and Row(j)._groupName == group do
                 j = j + 1
             end
             q = Row(j)
@@ -1305,9 +1291,7 @@ function ns.AskCategoryIcon(key)
     })
 end
 
--- Delete takes the categories the Enabled Categories list offers
--- (CanDisableCategory): one the user made is removed, a default one is
--- turned off and comes back from the customization panel's Categories section.
+-- Delete takes the categories that have a Show In setting: a user one is removed, a default one hidden.
 local function DeletableIndex(key)
     local i, cats = CategoryIndex(key)
     if i and EUI_CategoryManager:CanDisableCategory(cats[i]) then return i, cats end
@@ -1352,21 +1336,12 @@ local function RemoveUserCategory(key)
     ns.EachWindowFrame("RefreshInventory")
 end
 
--- Its saved group and order stay, so turning it back on puts it where it was.
--- An open category or group that goes leaves for the view the bags open on
--- (RefreshInventory); an open options page shows it unticked.
-local function TurnOffCategory(key)
+-- Its saved group and order stay, so showing it again puts it where it was.
+local function SetShow(key, value)
     local idx, cats = DeletableIndex(key)
-    if not idx or cats[idx].isUserCreated then return end
-    local p = BP()
-    local dc = p.bagDisabledCategories
-    if type(dc) ~= "table" then
-        dc = {}
-        p.bagDisabledCategories = dc
-    end
-    dc[key] = true
+    if not idx then return end
+    ns.SetCategoryShow(cats[idx], value)
     ns.EachWindowFrame("RefreshInventory")
-    EllesmereUI:RefreshPage()
 end
 
 function ns.AskDeleteCategory(key)
@@ -1383,14 +1358,13 @@ function ns.AskDeleteCategory(key)
         })
         return
     end
-    local catchAll = EUI_CategoryManager:GetCatchAll()
     EUI:ShowConfirmPopup({
         title = "Delete Category",
-        message = EllesmereUI.Lf("Are you sure you want to delete \"%1$s\"? Its items move to \"%2$s\". You can turn it back on in the Categories section of the bags' customization panel.",
-            cat.name, catchAll and catchAll.name or EllesmereUI.L("Miscellaneous")),
+        message = EllesmereUI.Lf("Are you sure you want to delete \"%1$s\" from both windows? Its items go to the next matching category. You can turn it back on in the Categories section of the customization panel.",
+            cat.name),
         confirmText = "Delete",
         cancelText = "Cancel",
-        onConfirm = ns.WinLater(function() TurnOffCategory(key) end),
+        onConfirm = ns.WinLater(function() SetShow(key, "none") end),
     })
 end
 
@@ -1491,7 +1465,7 @@ end
 -- a category's or group's menu entries, for the visibility menu's cogs (catIdx:
 -- a group's first member for its header). rename and change icon are the
 -- cog's own, so a menu opened elsewhere asks for them here (withRename)
-local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGroupMember, withRename, btn)
+local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGroupMember, withRename, btn, fromPanel)
     local cats = EUI_CategoryManager:GetCategories()
     local cat = cats[catIdx]
     if not cat or cat.isEquipSet or cat.isVirtual then return end
@@ -1550,13 +1524,12 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
             end
 
             if not cat.noGroup then
-                -- A turned-off category shows nowhere, a group whose members are
-                -- all off neither; each list shows only when it has an entry
-                local dc = BP().bagDisabledCategories
+                -- Only categories and groups shown in this window; each list shows only when it has an entry
+                local winKey = W.key
                 local groupSub
                 for ci, other in ipairs(cats) do
                     if ci ~= catIdx and not other.groupName and not other.noGroup
-                        and not EUI_CategoryManager:IsCategoryOff(other, dc) then
+                        and not EUI_CategoryManager:IsCategoryOff(other, winKey) then
                         groupSub = groupSub or rootDescription:CreateButton(EllesmereUI.L("Create Group With"))
                         groupSub:CreateButton(other.name, ns.WinLater(function()
                             EUI_CategoryManager:GroupCategories({ catIdx, ci })
@@ -1567,7 +1540,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
 
                 local addSub
                 for _, gn in ipairs(EUI_CategoryManager:GetGroupNames()) do
-                    if EUI_CategoryManager:FirstOnMember(gn, dc) then
+                    if EUI_CategoryManager:FirstOnMember(gn, winKey) then
                         addSub = addSub or rootDescription:CreateButton(EllesmereUI.L("Add to Group"))
                         addSub:CreateButton(EUI_CategoryManager:GroupDisplayName(gn), ns.WinLater(function()
                             EUI_CategoryManager:AddToGroup(catIdx, gn)
@@ -1601,9 +1574,11 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
             end))
         end
 
-        -- Delete: one the user made is removed, a default one turned off (never
-        -- from a group's header row, which stands for the whole group)
-        if not isGroupHeader and EUI_CategoryManager:CanDisableCategory(cat) then
+        -- Never from a group's header row, which stands for the whole group
+        if not (isGroupHeader or fromPanel) and EUI_CategoryManager:CanDisableCategory(cat) then
+            rootDescription:CreateButton(EllesmereUI.L("Hide in This Window"), ns.WinLater(function()
+                SetShow(cat._defaultName, ns.CategoryShowWith(cat, W.key, false))
+            end))
             rootDescription:CreateButton(EllesmereUI.L("Delete"), ns.WinLater(function()
                 ns.AskDeleteCategory(cat._defaultName)
             end))
@@ -1616,11 +1591,11 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
     end
 end
 
--- the visibility menu's cog: a category's entries past its rename and change icon
+-- the visibility menu's cog: a category's entries past its rename, change icon and hide
 function ns.AddCategoryMenu(root, catIdx, isGroupHeader)
     local cat = EUI_CategoryManager:GetCategories()[catIdx]
     if not cat then return end
-    AddCategoryEntries(root, catIdx, isGroupHeader, not isGroupHeader and cat.groupName ~= nil, false)
+    AddCategoryEntries(root, catIdx, isGroupHeader, not isGroupHeader and cat.groupName ~= nil, false, nil, true)
 end
 
 -- a sidebar row's right click: the whole menu
@@ -1693,7 +1668,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     if W.spec.sidebarViews then
         W.spec.sidebarViews(W, displayList)
         local ci, cat = SwitchCategory(cats, SWITCH_BY_ID.pinned)
-        if catRows and cat and ShowSwitchOn(SWITCH_BY_ID.pinned) and not EUI_CategoryManager:IsCategoryOff(cat, BP().bagDisabledCategories) then
+        if catRows and cat and ShowSwitchOn(SWITCH_BY_ID.pinned) and not EUI_CategoryManager:IsCategoryOff(cat, W.key) then
             displayList[#displayList + 1] = { catIdx = ci, name = cat.name, icon = cat.icon or 134400, isAtlas = cat.isAtlas,
                 count = categoryCounts and categoryCounts[ci] or 0, noMove = cat.noMove, isPinned = true,
                 isUserCreated = cat.isUserCreated, top = true }
@@ -1707,7 +1682,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             local switch = SWITCH_BY_ID[key]
             if switch then
                 local ci, cat = SwitchCategory(cats, switch)
-                if cat and ShowSwitchOn(switch) and not EUI_CategoryManager:IsCategoryOff(cat, BP().bagDisabledCategories) then
+                if cat and ShowSwitchOn(switch) and not EUI_CategoryManager:IsCategoryOff(cat, W.key) then
                     displayList[#displayList + 1] = { catIdx = ci, name = cat.name, icon = cat.icon or 134400, isAtlas = cat.isAtlas,
                         count = categoryCounts and categoryCounts[ci] or 0, noMove = cat.noMove, isPinned = cat.isPinned,
                         isRecent = cat.isRecent, isUserCreated = cat.isUserCreated, isVirtual = cat.isVirtual, top = true }
@@ -1727,38 +1702,17 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         end
     end
 
-    -- Split-mode set children: rendered nested under the "Item Set Gear" anchor
-    -- wherever it sits (plain or inside a group), skipped by the main loop.
-    -- Scan gated on split mode: zero extra work while it's off.
-    local setChildren, setChildTotal = nil, 0
-    -- Separated: the set rows sit at the anchor's own level, like categories
-    local setsApart = W:Cfg("bagSplitSetGearBySet") and not EUI_CategoryManager:FoldSetChildren(W)
+    -- The per-set categories have no row: the "Item Set Gear" row counts their items
+    local setChildTotal = 0
     if W:Cfg("bagSplitSetGearBySet") then
         for i, c in ipairs(cats) do
-            if c.isEquipSet then
-                setChildren = setChildren or {}
-                setChildren[#setChildren + 1] = i
-                setChildTotal = setChildTotal + (categoryCounts and categoryCounts[i] or 0)
-            end
-        end
-    end
-    local function EmitSetChildren(level)
-        if setsApart then level = level - 1 end
-        if not setChildren or (collapsed and level > 0) then return end
-        for _, sci in ipairs(setChildren) do
-            local sc = cats[sci]
-            displayList[#displayList + 1] = {
-                catIdx = sci, name = sc.name, icon = sc.icon or 134400,
-                count = categoryCounts and categoryCounts[sci] or 0,
-                indent = level > 0 and level or nil, isEquipSet = true,
-            }
+            if c.isEquipSet then setChildTotal = setChildTotal + (categoryCounts and categoryCounts[i] or 0) end
         end
     end
     local function IsSetAnchor(c) return c and c.isSetGear and not c.isEquipSet end
 
-    -- A turned-off category (Enabled Categories, or Delete on a default one)
-    -- shows no row, and a group whose members are all off no header
-    local dc = BP().bagDisabledCategories
+    -- A category not shown in this window has no row, a group with no member shown no header
+    local winKey = W.key
     local renderedGroups = {}
     for ci, cat in ipairs(catRows and cats or {}) do
         if cat.groupName then
@@ -1773,7 +1727,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                 local groupHasUserCreated = false
                 for _, mi in ipairs(members) do
                     local mc = cats[mi]
-                    if not EUI_CategoryManager:IsCategoryOff(mc, dc) then
+                    if not EUI_CategoryManager:IsCategoryOff(mc, winKey) then
                         groupCount = groupCount + (categoryCounts and categoryCounts[mi] or 0)
                         if IsSetAnchor(mc) then groupCount = groupCount + setChildTotal end
                         firstCat = firstCat or mc
@@ -1791,38 +1745,32 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     if not collapsed then
                         for _, mi in ipairs(members) do
                             local mc = cats[mi]
-                            if not EUI_CategoryManager:IsCategoryOff(mc, dc) then
-                                local anchor = IsSetAnchor(mc)
-                                local folded = anchor and not setsApart
+                            if not EUI_CategoryManager:IsCategoryOff(mc, winKey) then
                                 displayList[#displayList + 1] = {
                                     catIdx = mi, name = mc.name, icon = mc.icon or 134400, isAtlas = mc.isAtlas,
-                                    count = (categoryCounts and categoryCounts[mi] or 0) + (folded and setChildTotal or 0),
+                                    count = (categoryCounts and categoryCounts[mi] or 0) + (IsSetAnchor(mc) and setChildTotal or 0),
                                     indent = true, groupName = cat.groupName, isGroupMember = true,
                                     isUserCreated = mc.isUserCreated,
                                 }
-                                -- Set children: third level under a grouped anchor
-                                if anchor then EmitSetChildren(2) end
                             end
                         end
                     end
                 end
             end
         elseif cat.isEquipSet then
-            -- Emitted by EmitSetChildren under the anchor
-        elseif EUI_CategoryManager:IsCategoryOff(cat, dc) then
+            -- No row of its own
+        elseif EUI_CategoryManager:IsCategoryOff(cat, winKey) then
             -- Turned off: no row
         elseif not bagsWin and (cat.isReagentBag or cat.isSpecialBag or cat.isKeyring) then
             -- bag-only: the bank never files items there
         else
-            local anchor = IsSetAnchor(cat)
-            local count = (categoryCounts and categoryCounts[ci] or 0) + (anchor and not setsApart and setChildTotal or 0)
+            local count = (categoryCounts and categoryCounts[ci] or 0) + (IsSetAnchor(cat) and setChildTotal or 0)
             local isUserCreated = not cat.isCatchAll and (not cat.types or #cat.types == 0)
             -- Pinned/Recent Items are in the top block
             if cat.isPinned or cat.isRecent then
                 -- skip
             else
                 displayList[#displayList + 1] = { catIdx = ci, name = cat.name, icon = cat.icon or 134400, isAtlas = cat.isAtlas, count = count, noMove = cat.noMove, isPinned = cat.isPinned, isRecent = cat.isRecent, isUserCreated = cat.isUserCreated, isVirtual = cat.isVirtual }
-                if anchor then EmitSetChildren(1) end
             end
         end
     end
@@ -1924,7 +1872,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     if cursorType == "item" and cursorItemID then
                         local target = self._catIdx
                         if self._isGroupHeader and self._groupName then
-                            target = EUI_CategoryManager:FirstOnMember(self._groupName, BP().bagDisabledCategories)
+                            target = EUI_CategoryManager:FirstOnMember(self._groupName, W.key)
                         end
                         if target and EUI_CategoryManager:CanAssignToCategory(target) then
                             local cats = EUI_CategoryManager:GetCategories()
@@ -1956,8 +1904,8 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             end))
             btn:SetScript("OnMouseDown", ns.WinScript(function(self, button)
                 if button ~= "LeftButton" then return end
-                -- Equip-set cats and Junk: ReorderCategory rejects them; don't start the drag either
-                if self._catIdx <= 0 or self._noMove or self._isEquipSet then return end
+                -- Junk: ReorderCategory rejects it; don't start the drag either
+                if self._catIdx <= 0 or self._noMove then return end
                 local dragCat = EUI_CategoryManager:GetCategories()[self._catIdx]
                 if dragCat and dragCat.isJunk then return end
                 self._didDrag = false
@@ -2035,7 +1983,6 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         btn._isGroupMember = entry.isGroupMember or false
         btn._groupName = entry.groupName
         btn._noMove = entry.noMove or false
-        btn._isEquipSet = entry.isEquipSet or false
         btn._isPinned = entry.isPinned or false
 
         btn:SetParent(sidebarChild or sidebar)

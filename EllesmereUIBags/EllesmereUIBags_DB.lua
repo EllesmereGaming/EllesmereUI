@@ -155,13 +155,9 @@ initFrame:SetScript("OnEvent", function(self)
     if not EllesmereUIDB then EllesmereUIDB = {} end
     local p = db.profile
 
-    -- Default disabled categories: Housing and Quest Items off by default
-    if EllesmereUIDB.bagDisabledCategoriesSeeded == nil then
-        EllesmereUIDB.bagDisabledCategoriesSeeded = true
-        if not p.bagDisabledCategories then p.bagDisabledCategories = {} end
-        p.bagDisabledCategories["Housing"] = true
-        p.bagDisabledCategories["Quest Items"] = true
-    end
+    -- Housing and Quest Items start hidden; seeded after the groups, which only seed an empty state
+    local seedHidden = EllesmereUIDB.bagDisabledCategoriesSeeded == nil
+    EllesmereUIDB.bagDisabledCategoriesSeeded = true
 
     -- Default category groups and order
     if not EllesmereUIDB.bagDefaultGroupsSeeded then
@@ -174,6 +170,9 @@ initFrame:SetScript("OnEvent", function(self)
                 _G.EUI_CategoryManager:InitCategories()
             end
         end
+    end
+    if seedHidden then
+        for _, name in ipairs({ "Housing", "Quest Items" }) do ns.SetCategoryShow(name, "none") end
     end
     -- Migrate old numeric-keyed disabled categories to name-keyed
     if p.bagDisabledCategories and _G.EUI_CategoryManager then

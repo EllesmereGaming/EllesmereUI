@@ -700,9 +700,9 @@ function B.extras(parent, y, ctx)
         })
     end)
     -- The cog is Grid display only, so not built for any other display.
+    local function ArmorHidden() return not BagsNS.CategoryShownIn("Armor", ctx.win) end
     local function SlotCogState()
-        local dc = G("bagDisabledCategories")
-        if dc and dc["Armor"] == true then return true, "Armor" end
+        if ArmorHidden() then return true, "Armor" end
         if G("bagArmoryGroupBySlot") ~= true then
             return true, "Group Gear by Slot"
         end
@@ -710,10 +710,7 @@ function B.extras(parent, y, ctx)
     end
     Add({ type="toggle", text="Group Gear by Slot",
       tooltip="Adds equip-slot sub-headers to The Armory, Weapons / Trinkets, Armor and Item Set Gear.",
-      disabled=function()
-          local dc = G("bagDisabledCategories")
-          return dc and dc["Armor"] == true
-      end,
+      disabled=ArmorHidden,
       disabledTooltip="Armor",
       getValue=function() return G("bagArmoryGroupBySlot") == true end,
       setValue=function(v)
