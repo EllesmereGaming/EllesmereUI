@@ -460,17 +460,16 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
     end
     -- Width sits right under Height (size stays in one column, as on the Boss
     -- page) and Bar Background moves to the section's last row.
-    local castWidthRow2 = true
     local castBgCfg = { type="slider", text="Bar Background", min=0, max=100, step=1,
           getValue=function() return math.floor(SValSupported("castBgAlpha", 0.5) * 100 + 0.5) end,
           setValue=function(v) UNIT_DB_MAP[optState.selectedUnit]().castBgAlpha = v / 100; ReloadAndUpdate(); UpdatePreview() end }
-    local castRow2Right = castBgCfg
-    if castWidthRow2 then
+    local castWidthCfg
+    do
         local getUnit = UNIT_DB_MAP[optState.selectedUnit]
         -- The player's cast bar keeps its width under its own key.
         local widthKey = optState.selectedUnit == "player" and "playerCastbarWidth" or "castbarWidth"
         local cbwDis, cbwTip, cbwRaw = EllesmereUI.MatchGuard(cbKey, "Width")
-        castRow2Right = { type="slider", text="Width", min=30, max=500, step=1,
+        castWidthCfg = { type="slider", text="Width", min=30, max=500, step=1,
               disabled=cbwDis, disabledTooltip=cbwTip, rawTooltip=cbwRaw,
               getValue=function() return getUnit()[widthKey] or 181 end,
               setValue=function(v) getUnit()[widthKey] = v; ReloadAndUpdate() end }
@@ -479,11 +478,11 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         { type="toggle", text="Show Icon",
           getValue=GetShowIcon,
           setValue=function(v) SetShowIcon(v); ReloadAndUpdate(); UpdatePreview() end },
-        castRow2Right);  y = y - h
+        castWidthCfg);  y = y - h
     -- Sync icon: Cast Bar Width (right region), as on Height. Frames whose cast
     -- bar is width-matched in Unlock Mode follow their match, so they are
     -- skipped (and left out of the synced check).
-    if castWidthRow2 and not EllesmereUI._prebuilding then
+    if not EllesmereUI._prebuilding then
         local rgn = castRow2._rightRegion
         local function WidthKey(u) return u == "player" and "playerCastbarWidth" or "castbarWidth" end
         local function GetWidth(u) return UNIT_DB_MAP[u]()[WidthKey(u)] or 181 end
@@ -806,7 +805,6 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         })
     end
     end   -- AttachCastBgExtras
-    if not castWidthRow2 then AttachCastBgExtras(castRow2._rightRegion) end
 
     -- Row 3: Spell Name (position dropdown + cog + swatch) | Duration (same). Cast
     -- text dropdowns mirror nameplates: Name/Target are None/Left/Right/Center and
@@ -1232,11 +1230,10 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             })
         end
     end
-    if castWidthRow2 then
-        local castBgRow
-        castBgRow, h = W:DualRow(parent, y, castBgCfg, EllesmereUI.BlankRowCfg());  y = y - h
-        AttachCastBgExtras(castBgRow._leftRegion)
-    end
+    -- Last row: Bar Background (moved down so Width can sit under Height).
+    local castBgRow
+    castBgRow, h = W:DualRow(parent, y, castBgCfg, EllesmereUI.BlankRowCfg());  y = y - h
+    AttachCastBgExtras(castBgRow._leftRegion)
     end   -- close Cast Bar hidden-while-disabled gate
 
     return y, sharedCastHeader, sharedCastRow1, castRow2, castTextRow, castTargetRow
