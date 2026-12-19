@@ -39,21 +39,6 @@ for _, s in ipairs(ns.SYNC_SECTIONS) do
     for _, key in ipairs(s.keys) do SYNC_KEY_SECTION[key] = s.key end
 end
 
--- Older profiles keep the bank's own copy of these: while one is saved it rules the bank until the migration drops it.
-local LEGACY_BANK_KEYS = {
-    bagNestByExpansion = "bankNestByExpansion",
-    bagHoldLayout = "bankHoldLayout",
-    bagSetSectionsSeparate = "bankSetSectionsSeparate",
-}
-local function LegacyBankGet(p, key)
-    if key == "bagDisplayMode" and (p.bankListView ~= nil or p.bankCompactView ~= nil) then
-        return ns.BankDisplayMode(p)
-    end
-    local twin = LEGACY_BANK_KEYS[key]
-    if twin and p[twin] ~= nil then return p[twin] end
-    return p[key]
-end
-
 function ns.IsBankSynced(section)
     local ss = BP().bankSyncSections
     return not ss or ss[section] ~= false
@@ -90,7 +75,7 @@ function ns.BankGet(key)
     local _, v = Override(p, key)
     if v == UNSET then return nil end
     if v ~= nil then return v end
-    return LegacyBankGet(p, key)
+    return p[key]
 end
 
 function ns.BankSet(key, v)
@@ -108,28 +93,10 @@ function ns.BankSet(key, v)
     end
 end
 
--- A synced bank still reads a saved legacy bank key, so the Bank page writes that key while it is there.
-function ns.BankPageSet(key, v)
-    local p = BP()
-    if not Override(p, key) then
-        if key == "bagDisplayMode" and (p.bankListView ~= nil or p.bankCompactView ~= nil) then
-            p.bankListView = v == "list"
-            p.bankCompactView = v == "compact"
-            return
-        end
-        local twin = LEGACY_BANK_KEYS[key]
-        if twin and p[twin] ~= nil then
-            p[twin] = v
-            return
-        end
-    end
-    ns.BankSet(key, v)
-end
-
 -- The bank's view of the profile: reads and writes go through BankGet / BankSet
 ns.BankProfile = setmetatable({}, {
     __index = function(_, k) return ns.BankGet(k) end,
-    __newindex = function(_, k, v) ns.BankPageSet(k, v) end,
+    __newindex = function(_, k, v) ns.BankSet(k, v) end,
 })
 
 -- An empty map reads the same as none
@@ -147,13 +114,13 @@ local function Same(a, b)
     return true
 end
 
--- Unsyncing keeps the bank as it looks: each key starts from what the synced bank read
+-- Unsyncing keeps the bank as it looks: each key starts from the bags' value
 local function SnapshotSection(p, section)
     local o = type(p.bankOverrides) == "table" and p.bankOverrides or {}
     p.bankOverrides = o
     for _, key in ipairs(SECTION_KEYS[section] or {}) do
         if o[key] == nil then
-            local v = LegacyBankGet(p, key)
+            local v = p[key]
             if v == nil then v = UNSET end
             o[key] = Copy(v)
         end
@@ -181,7 +148,12 @@ function ns.BankOverridesInSection(section)
     if not o then return false end
     for _, key in ipairs(SECTION_KEYS[section] or {}) do
         local v = o[key]
-        if v ~= nil and not Same(v, LegacyBankGet(p, key)) then return true end
+        if v ~= nil and not Same(v, p[key]) then return true end
     end
     return false
+end
+
+-- A migrated section holds only the keys that differed; its other keys keep following the bags
+function ns.MarkBagsCurrent(p)
+    p.bankWindowV = 1
 end

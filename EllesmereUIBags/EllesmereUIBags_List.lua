@@ -5,7 +5,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  with optional subtype sub-sections, and a column header bar on the bag
 --  frame (click = sort, drag = reorder, right-click = add/remove columns).
 --  Mode is latched per session (EUI_Bags.IsListMode): in the Grid and Compact
---  displays nothing here is ever built. The bank's List View (bankListView) reuses the row,
+--  displays nothing here is ever built. The bank's List display reuses the row,
 --  column and header bar pieces via ns.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)

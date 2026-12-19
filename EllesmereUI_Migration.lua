@@ -4933,6 +4933,55 @@ EllesmereUI.RegisterMigration({
     end,
 })
 
+-- A bank that differed from the bags keeps its look through unsynced sections (EUI_Bags_Sync.lua)
+do
+    local LEGACY_KEYS = {
+        "bankListView", "bankCompactView", "bankNestByExpansion", "bankHoldLayout", "bankSetSectionsSeparate",
+        "bankGroupBy", "bankSubGroupBy", "bagHideBankRow", "bagOfflineBankShowEmpty",
+    }
+
+    -- Old data only (no bankWindowV, kept by the logout strip); a missing bank copy reads as its old default
+    function EllesmereUI._BagsBankWindowConvert(b)
+        if type(b) ~= "table" or b.bankWindowV ~= nil then return end
+        local ss = type(b.bankSyncSections) == "table" and b.bankSyncSections or nil
+        local ov = type(b.bankOverrides) == "table" and b.bankOverrides or nil
+        local function Keep(key, section, bankV, bagV)
+            if ss and ss[section] == false and ov and ov[key] ~= nil then return end
+            if bankV == bagV then return end
+            if not ss then ss = {}; b.bankSyncSections = ss end
+            if not ov then ov = {}; b.bankOverrides = ov end
+            ss[section] = false
+            ov[key] = bankV
+        end
+        if b.bankGroupBy == "category" then
+            b.bankGroupByCategory = true
+        elseif b.bankGroupBy == "expansion" then
+            b.bankNestByExpansion = true
+        end
+        local bag = b.bagDisplayMode
+        local mode = (b.bankListView == true and "list") or (b.bankCompactView == true and "compact") or "grid"
+        Keep("bagDisplayMode", "layout", mode, (bag == "list" or bag == "compact") and bag or "grid")
+        Keep("bagNestByExpansion", "categories", b.bankNestByExpansion == true, b.bagNestByExpansion == true)
+        Keep("bagHoldLayout", "categories", b.bankHoldLayout == true, b.bagHoldLayout == true)
+        -- Separate Sets shows only with Split on; main's default (true) reads as untouched, since logout strips it
+        if b.bagSplitSetGearBySet == true and b.bankSetSectionsSeparate == false then
+            Keep("bagSetSectionsSeparate", "categories", false, b.bagSetSectionsSeparate == true)
+        end
+        for i = 1, #LEGACY_KEYS do b[LEGACY_KEYS[i]] = nil end
+        b.bankWindowV = 1
+    end
+end
+
+EllesmereUI.RegisterMigration({
+    id          = "bags_bank_window_v1",
+    scope       = "profile",
+    description = "Move the bank's own copies of bag settings that differed from the bags into bank values of unsynced sections, and drop the offline Bank row's switch. Separate Sets at main's default follows the bags.",
+    body = function(ctx)
+        local p = ctx.profile
+        EllesmereUI._BagsBankWindowConvert(type(p) == "table" and type(p.addons) == "table" and p.addons.EllesmereUIBags or nil)
+    end,
+})
+
 -- WoW Forever Junk Items: Include White Items became Maximum Quality and Skip
 -- Confirmation for White Items became Delete Without Confirming. An account
 -- with either on keeps it as Common; both old keys go. Registered on the

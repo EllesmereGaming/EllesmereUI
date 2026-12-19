@@ -1020,7 +1020,7 @@ local function AddSetGearOptions(root)
     if OnBank() or not ns.IsBankSynced("categories") then
         Switch(root, EllesmereUI.IS_FOREVER and EllesmereUI.L("Separate Sets in Bank") or EllesmereUI.L("Separate Sets in Bank & Warbank"),
             function() return ns.BankGet("bagSetSectionsSeparate") == true end,
-            function(v) ns.BankPageSet("bagSetSectionsSeparate", v) end, SyncTip("categories"))
+            function(v) ns.BankSet("bagSetSectionsSeparate", v) end, SyncTip("categories"))
     end
 end
 

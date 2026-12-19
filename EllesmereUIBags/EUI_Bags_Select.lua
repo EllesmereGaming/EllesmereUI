@@ -830,6 +830,7 @@ end
 
 -- Profile switch: the categories (Junk with them) and the header icons follow the new profile
 function EUI_Bags:OnProfileApplied()
+    ns.MarkBagsCurrent(BP())
     self.InvalidateSetCategories()
     self:SyncHeaderIcons()
     if self:IsShown() then self:RefreshInventory() end

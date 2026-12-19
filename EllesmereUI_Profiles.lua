@@ -1242,6 +1242,8 @@ function EllesmereUI.ApplyProfileData(profileData)
                     and profile.bagDefaultBagType == nil and profile.bagDefaultOneBag == true then
                     profile.bagDefaultBagType = "onebag"
                 end
+                -- Imports from before the shared bag and bank window skip bags_bank_window_v1 (inherited flags)
+                if entry.folder == "EllesmereUIBags" then EllesmereUI._BagsBankWindowConvert(profile) end
                 -- Pre-split imports carry the legacy single miniboss color but no
                 -- boss color. The mini-boss/boss split migration is SKIPPED for
                 -- imported profiles (inherited migration flags), so forward-copy
@@ -4372,6 +4374,8 @@ function EllesmereUI.ImportProfile(importStr, profileName)
                 merged.addons[folder] = DeepCopy(snap)
             end
         end
+        -- Stored as well as applied: a spec-locked import or one with Bags off never reaches ApplyProfileData
+        EllesmereUI._BagsBankWindowConvert(merged.addons.EllesmereUIBags)
         -- Per-profile migration stamps must reflect the PAYLOAD's data vintage, not the
         -- base profile's. On a fresh install the base (active) profile carries no
         -- stamps yet, so without this the next load would run every profile-scope

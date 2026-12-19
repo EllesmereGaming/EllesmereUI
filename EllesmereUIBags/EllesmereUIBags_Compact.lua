@@ -1,7 +1,7 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EllesmereUIBags_Compact.lua
---  Compact display (bagDisplayMode = "compact"; bank: bankCompactView): every
+--  Compact display (bagDisplayMode = "compact", the bank's through EUI_Bags_Sync.lua): every
 --  group is a block, a rectangle of whole cells with its icons row-major
 --  inside it. Blocks sit side by side in bands, in group order and BLOCK_GAP
 --  apart; a band is one label band (each block's name above its first
@@ -54,14 +54,6 @@ local PlaceEmptyPad = ns.PlaceEmptyPad
 -- Height of a label band for a label font size (default: the bags' Category Title Size)
 function ns.CompactBandHeight(size)
     return (size or GetCatTitleSize()) + BAND_PAD
-end
-
--- The bank display ("grid" | "list" | "compact") from the bank profile keys:
--- List View keeps its own switch and wins; bankCompactView adds Compact.
-function ns.BankDisplayMode(p)
-    if p.bankListView == true then return "list" end
-    if p.bankCompactView == true then return "compact" end
-    return "grid"
 end
 
 -------------------------------------------------------------------------------

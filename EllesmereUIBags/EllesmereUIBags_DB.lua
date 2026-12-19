@@ -60,8 +60,7 @@ local BAGS_DEFAULTS = {
         bagHideEmptyCategories = true,
         bagCategorizeReagents = false,
         bagSplitSetGearBySet  = false,
-        bagSetSectionsSeparate = false,  -- bags: each set its own section
-        bankSetSectionsSeparate = true,  -- bank: each set its own section (false = under Item Set Gear)
+        bagSetSectionsSeparate = false,  -- each set its own section (false = under Item Set Gear)
         bagShowSetGearName    = false,
         bagSetNameFontSize    = 9,
         bagMergeDuplicates    = true,    -- every display
@@ -107,14 +106,10 @@ local BAGS_DEFAULTS = {
         bagDefaultBagType     = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
         bagDefaultOneBag      = false,   -- legacy; migrated to bagDefaultBagType
         bagNestByExpansion    = false,
-        bankNestByExpansion   = false,
         bankGroupByCategory   = false,
         bankCategorySidebar   = false,
         bankHideTabsInSidebar = false,
         bankHideEmptyWhenNested = false,
-        bankHoldLayout        = false,
-        bankListView          = false,  -- reload to apply
-        bankCompactView       = false,  -- reload to apply; bankListView wins when both are set
         bagArmoryGroupBySlot  = false,
         bagCompactArmorySlotGroups = false,
         bagHideAddCategory    = false,
@@ -160,18 +155,6 @@ initFrame:SetScript("OnEvent", function(self)
     if not EllesmereUIDB then EllesmereUIDB = {} end
     local p = db.profile
 
-    -- The bank grouping dropdowns were replaced by two toggles. Convert the
-    -- short-lived string keys once, then drop them.
-    if p.bankGroupBy ~= nil then
-        if p.bankGroupBy == "category" then
-            p.bankGroupByCategory = true
-        elseif p.bankGroupBy == "expansion" then
-            p.bankNestByExpansion = true
-        end
-        p.bankGroupBy = nil
-        p.bankSubGroupBy = nil
-    end
-
     -- Default disabled categories: Housing and Quest Items off by default
     if EllesmereUIDB.bagDisabledCategoriesSeeded == nil then
         EllesmereUIDB.bagDisabledCategoriesSeeded = true
@@ -208,4 +191,5 @@ initFrame:SetScript("OnEvent", function(self)
         end
         if changed then p.bagDisabledCategories = migrated end
     end
+    ns.MarkBagsCurrent(p)
 end)

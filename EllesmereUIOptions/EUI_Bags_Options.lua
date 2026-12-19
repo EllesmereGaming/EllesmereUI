@@ -36,7 +36,7 @@ local function BankCtx()
     return {
         win = "bank",
         get = function(k) return BagsNS.BankGet(k) end,
-        set = function(k, v) BagsNS.BankPageSet(k, v) end,
+        set = function(k, v) BagsNS.BankSet(k, v) end,
         refresh = function() BagsNS.RefreshOpenBank() end,
         profile = function() return BagsNS.BankProfile end,
     }
