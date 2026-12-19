@@ -4982,7 +4982,7 @@ EllesmereUI.RegisterMigration({
     end,
 })
 
-local BagsCategoriesConvert
+local BagsCategoriesConvert, BagsFiltersConvert
 
 local function EachBagsProfile(ctx, fn)
     local db = ctx.db
@@ -5167,7 +5167,8 @@ end
 
 -- Old category data to today's form, after _BagsBankWindowConvert; true when it changed
 function EllesmereUI._BagsConvert(b)
-    return BagsCategoriesConvert(b)
+    local cats = BagsCategoriesConvert(b)
+    return BagsFiltersConvert(b) or cats
 end
 
 EllesmereUI.RegisterMigration({
@@ -5175,6 +5176,147 @@ EllesmereUI.RegisterMigration({
     scope       = "global",
     description = "Turn the old category and grouping switches into per-window category visibility and group-by, show free slots per kind in the slot count instead of the footer's per-type counts, and drop the OneBag view.",
     body = function(ctx) EachBagsProfile(ctx, BagsCategoriesConvert) end,
+})
+
+-- The bag rule language's value names as { name, raw } in menu order (EUI_Bags_Keywords.lua); subtype raw = class * 256 + subclass
+do
+    local W, A, C, T = 2 * 256, 4 * 256, 0, 7 * 256
+    EllesmereUI.BAG_RULE_NAMES = {
+        quality = { { "poor", 0 }, { "common", 1 }, { "uncommon", 2 }, { "rare", 3 }, { "epic", 4 }, { "legendary", 5 },
+            { "artifact", 6 }, { "heirloom", 7 } },
+        type = {
+            { "consumable", 0 }, { "container", 1 }, { "weapon", 2 }, { "gem", 3 }, { "armor", 4 },
+            { "reagent", 5 }, { "projectile", 6 }, { "tradegoods", 7 }, { "enhancement", 8 },
+            { "recipe", 9 }, { "quiver", 11 }, { "quest", 12 }, { "key", 13 }, { "misc", 15 },
+            { "glyph", 16 }, { "battlepet", 17 }, { "token", 18 }, { "profession", 19 }, { "housing", 20 },
+        },
+        subtype = {
+            { "axe1h", W + 0 }, { "axe2h", W + 1 }, { "bow", W + 2 }, { "gun", W + 3 }, { "mace1h", W + 4 },
+            { "mace2h", W + 5 }, { "polearm", W + 6 }, { "sword1h", W + 7 }, { "sword2h", W + 8 },
+            { "warglaive", W + 9 }, { "staff", W + 10 }, { "fist", W + 13 }, { "dagger", W + 15 },
+            { "thrown", W + 16 }, { "crossbow", W + 18 }, { "wand", W + 19 }, { "fishingpole", W + 20 },
+            { "cloth", A + 1 }, { "leather", A + 2 }, { "mail", A + 3 }, { "plate", A + 4 },
+            { "cosmetic", A + 5 }, { "shield", A + 6 }, { "libram", A + 7 }, { "idol", A + 8 },
+            { "totem", A + 9 }, { "sigil", A + 10 }, { "relic", A + 11 },
+            { "potion", C + 1 }, { "elixir", C + 2 }, { "flask", C + 3 }, { "scroll", C + 4 },
+            { "food", C + 5 }, { "bandage", C + 7 }, { "rune", C + 9 },
+            { "parts", T + 1 }, { "jewelcrafting", T + 4 }, { "cloth", T + 5 }, { "leather", T + 6 },
+            { "metal", T + 7 }, { "cooking", T + 8 }, { "herb", T + 9 }, { "elemental", T + 10 },
+            { "enchanting", T + 12 }, { "inscription", T + 16 }, { "optional", T + 18 },
+            { "finishing", T + 19 },
+        },
+        expansion = {
+            { "classic", 0 }, { "tbc", 1 }, { "wotlk", 2 }, { "cata", 3 }, { "mop", 4 }, { "wod", 5 },
+            { "legion", 6 }, { "bfa", 7 }, { "sl", 8 }, { "df", 9 }, { "tww", 10 }, { "midnight", 11 },
+        },
+    }
+end
+
+-- Category filters become each category's rule; ignored items join its blacklist.
+do
+    local function ByRaw(list)
+        local out = {}
+        for _, p in ipairs(list) do if out[p[2]] == nil then out[p[2]] = p[1] end end
+        return out
+    end
+    local N = EllesmereUI.BAG_RULE_NAMES
+    local QUALITY, TYPE, SUBTYPE, EXPANSION = ByRaw(N.quality), ByRaw(N.type), ByRaw(N.subtype), ByRaw(N.expansion)
+
+    local function Whole(v) return type(v) == "number" and v >= 0 and v < 100000 and v == math.floor(v) end
+
+    -- rule values have no escapes: a name holding both quote marks keeps the part before its first "
+    local function Quoted(s)
+        if not s:find('"', 1, true) then return '"' .. s .. '"' end
+        if not s:find("'", 1, true) then return "'" .. s .. "'" end
+        s = s:sub(1, s:find('"', 1, true) - 1)
+        return s:find("%S") and '"' .. s .. '"' or nil
+    end
+
+    -- the rule text one category's filters stand for; nil when they file nothing
+    local function FilterRule(r)
+        if type(r) ~= "table" then return nil end
+        local t = {}
+        local lo, hi = Whole(r.ilvlMin) and r.ilvlMin, Whole(r.ilvlMax) and r.ilvlMax
+        if lo or hi then
+            t[#t + 1] = "is:equippable"
+            if lo then t[#t + 1] = ("ilvl>=%d"):format(lo) end
+            if hi then t[#t + 1] = ("ilvl<=%d"):format(hi) end
+        end
+        if type(r.quality) == "table" then
+            local q = {}
+            for v = 0, #QUALITY do if r.quality[v] then q[#q + 1] = QUALITY[v] end end
+            if not q[1] then return nil end
+            t[#t + 1] = "quality:" .. table.concat(q, ",")
+        end
+        if r.bind == "boe" then
+            t[#t + 1] = "binding:boe"
+        elseif r.bind == "warbound" then
+            t[#t + 1] = "binding:boa,warbound,wue"
+        end
+        if Whole(r.expansion) then
+            -- Forever has no expansion field and every item there is from the first expansion
+            if EllesmereUI.IS_FOREVER == true then
+                if r.expansion ~= 0 then return nil end
+            else
+                t[#t + 1] = "expansion:" .. (EXPANSION[r.expansion] or r.expansion)
+            end
+        end
+        if Whole(r.classID) then
+            t[#t + 1] = "type:" .. (TYPE[r.classID] or r.classID)
+            if Whole(r.subClassID) then
+                local raw = r.classID * 256 + r.subClassID
+                t[#t + 1] = "subtype:" .. (SUBTYPE[raw] or raw)
+            end
+        end
+        if type(r.name) == "string" and r.name:find("%S") then
+            local q = Quoted(r.name)
+            if q then t[#t + 1] = "name:" .. q end
+        end
+        return t[1] and table.concat(t, " and ") or nil
+    end
+
+    local function FiltersPending(b)
+        if type(b) ~= "table" then return false end
+        if b.bagCategoryRules ~= nil then return true end
+        for _, uc in ipairs(type(b.bagUserCategories) == "table" and b.bagUserCategories or {}) do
+            if type(uc) == "table" and uc.ignore ~= nil then return true end
+        end
+        return false
+    end
+
+    function BagsFiltersConvert(b)
+        if not FiltersPending(b) then return false end
+        local filters = type(b.bagCategoryRules) == "table" and b.bagCategoryRules or {}
+        for _, uc in ipairs(type(b.bagUserCategories) == "table" and b.bagUserCategories or {}) do
+            if type(uc) == "table" and type(uc.key) == "string" then
+                local add = FilterRule(filters[uc.key])
+                if add then
+                    local old = type(uc.rule) == "string" and uc.rule:match("^%s*(.-)%s*$") or ""
+                    uc.rule = old ~= "" and ("(" .. old .. ") or (" .. add .. ")") or add
+                end
+                if type(uc.ignore) == "table" then
+                    for id, on in pairs(uc.ignore) do
+                        if on == true and Whole(id) and id > 0 then
+                            if type(b.bagCategoryBlock) ~= "table" then b.bagCategoryBlock = {} end
+                            local blk = b.bagCategoryBlock
+                            if type(blk[uc.key]) ~= "table" then blk[uc.key] = {} end
+                            blk[uc.key][id] = true
+                        end
+                    end
+                end
+                uc.ignore = nil
+            end
+        end
+        b.bagCategoryRules = nil
+        return true
+    end
+end
+
+EllesmereUI.RegisterMigration({
+    id          = "bags_category_filters_v1",
+    scope       = "global",
+    description = "Turn the bag panel's category filters into each category's rule and move a rule's ignored items to the category's blacklist.",
+    body = function(ctx) EachBagsProfile(ctx, BagsFiltersConvert) end,
 })
 
 -- WoW Forever Junk Items: Include White Items became Maximum Quality and Skip

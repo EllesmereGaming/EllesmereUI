@@ -397,6 +397,8 @@ function Rules.Match(rule, ctx)
         local m = memo[link]
         if m ~= nil then return m end
     end
+    -- a nested match (category:) shares ctx: keep the outer rule's request
+    local outer = ctx.needData
     ctx.needData = nil
     local r = rule.fn(ctx)
     if r == nil then
@@ -408,5 +410,6 @@ function Rules.Match(rule, ctx)
         memo[link] = r
         rule.memoN = rule.memoN + 1
     end
+    ctx.needData = outer or ctx.needData
     return r
 end

@@ -82,7 +82,7 @@ function ns.AssignCursorItem(catKey)
     if cursorType ~= "item" or not itemID or not catKey then return false end
     EUI_CategoryManager:AssignItem(itemID, catKey)
     ClearCursor()
-    EUI_Bags:RefreshInventory()
+    ns.EachWindowFrame("RefreshInventory")
     return true
 end
 

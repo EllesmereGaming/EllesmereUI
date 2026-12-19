@@ -1242,7 +1242,7 @@ function EllesmereUI.ApplyProfileData(profileData)
                     and profile.bagDefaultBagType == nil and profile.bagDefaultOneBag == true then
                     profile.bagDefaultBagType = "onebag"
                 end
-                -- Old Bags imports skip bags_bank_window_v1 and bags_categories_v1 (inherited flags)
+                -- Old Bags imports skip the bags_* migrations (inherited flags)
                 if entry.folder == "EllesmereUIBags" then
                     EllesmereUI._BagsBankWindowConvert(profile)
                     EllesmereUI._BagsConvert(profile)
@@ -4378,9 +4378,8 @@ function EllesmereUI.ImportProfile(importStr, profileName)
             end
         end
         -- Stored as well as applied: a spec-locked import or one with Bags off never reaches ApplyProfileData
-        local importedBags = merged.addons.EllesmereUIBags
-        EllesmereUI._BagsBankWindowConvert(importedBags)
-        EllesmereUI._BagsConvert(importedBags)
+        EllesmereUI._BagsBankWindowConvert(merged.addons.EllesmereUIBags)
+        EllesmereUI._BagsConvert(merged.addons.EllesmereUIBags)
         -- Per-profile migration stamps must reflect the PAYLOAD's data vintage, not the
         -- base profile's. On a fresh install the base (active) profile carries no
         -- stamps yet, so without this the next load would run every profile-scope

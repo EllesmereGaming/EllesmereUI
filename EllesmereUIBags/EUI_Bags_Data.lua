@@ -653,18 +653,34 @@ local function RecentGainedItems(items)
     return out
 end
 
--- Saved visual order per category/group in BP().bagVisualOrder, keyed by category index
--- (number) or group name (string): an ordered list of "bag:slot" strings; missing items append to the end.
+-- BP().bagVisualOrder["c:"..catKey | "g:"..group] = ordered item IDs; index-keyed until migrated
+local _unreadyOrder = {}
 local function GetVisualOrder()
     -- Only the live bags save an order; another window or source keeps a session one.
     if W.key ~= "bags" or not W.source:Live() then
         local holder = W.source:Live() and W or W.source
         local o = holder.visualOrder
         if not o then o = {}; holder.visualOrder = o end
-        return o
+        return o, true
     end
-    if not BP().bagVisualOrder then BP().bagVisualOrder = {} end
-    return BP().bagVisualOrder
+    local order, keyed = ns.RuleCats.KeyedVisualOrder(BP(), EUI_CategoryManager:GetCategories(),
+        ns.AnyWindowCfg("bagSplitSetGearBySet") == true)
+    if not order then return _unreadyOrder, true end
+    return order, keyed
+end
+
+-- Category index (number) or group name (string) -> its saved order key
+local function VisualOrderKey(key, keyed)
+    if not keyed then return key end
+    if type(key) == "string" then return "g:" .. key end
+    local cat = EUI_CategoryManager:GetCategories()[key]
+    if not cat then return nil end
+    local k = cat._orderKey
+    if not k then
+        k = "c:" .. cat._defaultName
+        cat._orderKey = k
+    end
+    return k
 end
 
 -- A virtual category's order is kept for the session under its own key: its
@@ -674,11 +690,13 @@ local function OrderFor(key)
     if EUI_CategoryManager:IsVirtual(key) then
         return _virtualOrder, EUI_CategoryManager:GetCategories()[key]._defaultName
     end
-    return GetVisualOrder(), key
+    local order, keyed = GetVisualOrder()
+    return order, VisualOrderKey(key, keyed)
 end
 
 local function SaveCategoryOrder(key, items)
     local order, k = OrderFor(key)
+    if not k then return end
     local list = {}
     for i, data in ipairs(items) do
         list[i] = data.info and data.info.itemID or 0
@@ -688,7 +706,7 @@ end
 
 local function ApplySavedOrder(key, items)
     local order, k = OrderFor(key)
-    local saved = order[k]
+    local saved = k and order[k]
     if not saved or #saved == 0 then return end
 
     -- Build position queues per itemID: each ID maps to its saved positions
@@ -725,8 +743,8 @@ end
 -- Clear saved visual order for a group (called when ungrouping)
 local function ClearGroupOrder(groupName)
     if not groupName then return end
-    local order = GetVisualOrder()
-    order[groupName] = nil
+    local order, keyed = GetVisualOrder()
+    order[VisualOrderKey(groupName, keyed)] = nil
 end
 
 -- Bag snapshot: tracks bag:slot -> itemID between refreshes for swap detection
@@ -790,13 +808,14 @@ end
 
 -- Category indices + group names needing re-sort, per window (W.pools.resortCats / resortGroups): consumed by RefreshInventory.
 local function MarkResort(catIndices, groupName)
-    local order = GetVisualOrder()
+    local order, keyed = GetVisualOrder()
     for _, ci in ipairs(catIndices) do
-        order[ci] = nil
+        local k = VisualOrderKey(ci, keyed)
+        if k then order[k] = nil end
         W.pools.resortCats[ci] = true
     end
     if groupName then
-        order[groupName] = nil
+        order[VisualOrderKey(groupName, keyed)] = nil
         W.pools.resortGroups[groupName] = true
     end
 end

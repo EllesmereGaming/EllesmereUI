@@ -92,12 +92,8 @@ do
         group = EllesmereUI.L("Type"), example = "armor:plate ilvl>=600",
         help = EllesmereUI.L("Armor type: cloth, leather, mail or plate.") })
 
-    local typeNames, typeMap = EnumDef({
-        { "consumable", 0 }, { "container", 1 }, { "weapon", 2 }, { "gem", 3 }, { "armor", 4 },
-        { "reagent", 5 }, { "projectile", 6 }, { "tradegoods", 7 }, { "enhancement", 8 },
-        { "recipe", 9 }, { "quiver", 11 }, { "quest", 12 }, { "key", 13 }, { "misc", 15 },
-        { "glyph", 16 }, { "battlepet", 17 }, { "token", 18 }, { "profession", 19 }, { "housing", 20 },
-    })
+    local NAMES = EllesmereUI.BAG_RULE_NAMES
+    local typeNames, typeMap = EnumDef(NAMES.type)
     Define({ id = "type", kind = "enum", raw = true, label = EllesmereUI.L("Item Type"), values = typeNames, map = typeMap,
         get = function(ctx) return Instant(ctx) or false end,
         group = EllesmereUI.L("Type"), example = "type:recipe,glyph",
@@ -110,23 +106,7 @@ do
             return set
         end })
 
-    -- raw value = classID * 256 + subclassID
-    local W, A, C, T = IC_WEAPON * 256, IC_ARMOR * 256, (IC.Consumable or 0) * 256, (IC.Tradegoods or 7) * 256
-    local subNames, subMap = EnumDef({
-        { "axe1h", W + 0 }, { "axe2h", W + 1 }, { "bow", W + 2 }, { "gun", W + 3 }, { "mace1h", W + 4 },
-        { "mace2h", W + 5 }, { "polearm", W + 6 }, { "sword1h", W + 7 }, { "sword2h", W + 8 },
-        { "warglaive", W + 9 }, { "staff", W + 10 }, { "fist", W + 13 }, { "dagger", W + 15 },
-        { "thrown", W + 16 }, { "crossbow", W + 18 }, { "wand", W + 19 }, { "fishingpole", W + 20 },
-        { "cloth", A + 1 }, { "leather", A + 2 }, { "mail", A + 3 }, { "plate", A + 4 },
-        { "cosmetic", A + 5 }, { "shield", A + 6 }, { "libram", A + 7 }, { "idol", A + 8 },
-        { "totem", A + 9 }, { "sigil", A + 10 }, { "relic", A + 11 },
-        { "potion", C + 1 }, { "elixir", C + 2 }, { "flask", C + 3 }, { "scroll", C + 4 },
-        { "food", C + 5 }, { "bandage", C + 7 }, { "rune", C + 9 },
-        { "parts", T + 1 }, { "jewelcrafting", T + 4 }, { "cloth", T + 5 }, { "leather", T + 6 },
-        { "metal", T + 7 }, { "cooking", T + 8 }, { "herb", T + 9 }, { "elemental", T + 10 },
-        { "enchanting", T + 12 }, { "inscription", T + 16 }, { "optional", T + 18 },
-        { "finishing", T + 19 },
-    })
+    local subNames, subMap = EnumDef(NAMES.subtype)
     Define({ id = "subtype", kind = "enum", raw = true, label = EllesmereUI.L("Subtype"), values = subNames, map = subMap,
         get = function(ctx)
             local c, s = Instant(ctx)
@@ -155,10 +135,7 @@ do
         group = EllesmereUI.L("Type"), example = "slot:finger,trinket",
         help = EllesmereUI.L("Equipment slot. Separate several with commas.") })
 
-    local QUALITY = { "poor", "common", "uncommon", "rare", "epic", "legendary", "artifact", "heirloom" }
-    local qList = {}
-    for i, n in ipairs(QUALITY) do qList[i] = { n, i - 1 } end
-    local qNames, qMap = EnumDef(qList)
+    local qNames, qMap = EnumDef(NAMES.quality)
     Define({ id = "quality", kind = "enum", needs = "item", label = EllesmereUI.L("Quality"), values = qNames, map = qMap,
         get = function(ctx)
             local q = ctx.quality
@@ -186,10 +163,7 @@ do
         return id
     end
 
-    local names, map = EnumDef({
-        { "classic", 0 }, { "tbc", 1 }, { "wotlk", 2 }, { "cata", 3 }, { "mop", 4 }, { "wod", 5 },
-        { "legion", 6 }, { "bfa", 7 }, { "sl", 8 }, { "df", 9 }, { "tww", 10 }, { "midnight", 11 },
-    })
+    local names, map = EnumDef(EllesmereUI.BAG_RULE_NAMES.expansion)
     Define({ id = "expansion", kind = "enum", raw = true, needs = "item", avail = Retail, label = EllesmereUI.L("Expansion"),
         values = names, map = map,
         get = function(ctx)
