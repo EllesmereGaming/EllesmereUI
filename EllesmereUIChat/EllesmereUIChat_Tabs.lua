@@ -225,7 +225,7 @@ local function BuildGhost()
     fs:SetWordWrap(false)
     fs:SetJustifyH("CENTER")
     -- A bare fontstring has NO font: SetText before a SetFont is a hard error.
-    fs:SetFont(TabFontPath(), DB().tabFontSize or 11, TabFontFlag())
+    EllesmereUI.SetScaledFont(fs, TabFontPath(), DB().tabFontSize or 11, TabFontFlag())
     g._fs = fs
 
     local PP = EUI.PP
@@ -407,7 +407,7 @@ local function StyleGhost(g, isActive)
     local state = g.state
     local fs = g._fs
 
-    fs:SetFont(TabFontPath(), cfg.tabFontSize or 11, TabFontFlag())
+    EllesmereUI.SetScaledFont(fs, TabFontPath(), cfg.tabFontSize or 11, TabFontFlag())
     local tr, tg, tb, ta
     if state.isTemp then
         -- Conversation tabs keep the whisper chat color as their marker,
@@ -628,7 +628,7 @@ local function RefreshFloatGhost(cf, height, fontPath, fontSize, padX, labelY, s
         return
     end
     local fs = g._fs
-    fs:SetFont(fontPath, fontSize, TabFontFlag())
+    EllesmereUI.SetScaledFont(fs, fontPath, fontSize, TabFontFlag())
     fs:ClearAllPoints()
     fs:SetPoint("LEFT", g, "LEFT", padX, labelY)
     fs:SetPoint("RIGHT", g, "RIGHT", -padX, labelY)
@@ -834,7 +834,7 @@ local function RefreshNow()
                 end
 
                 local fs = g._fs
-                fs:SetFont(fontPath, fontSize, fontFlag)
+                EllesmereUI.SetScaledFont(fs, fontPath, fontSize, fontFlag)
                 fs:ClearAllPoints()
                 fs:SetPoint("LEFT", g, "LEFT", padX, labelY)
                 fs:SetPoint("RIGHT", g, "RIGHT", -padX, labelY)

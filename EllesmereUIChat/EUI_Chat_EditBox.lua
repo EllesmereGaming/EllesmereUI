@@ -263,7 +263,7 @@ local function SkinEditBox(cf)
     -- GetOutlineFlag), so the input box always matches the rest of chat --
     -- hardcoding "" here leaves it un-outlined with the drop shadow showing.
     local ebSize = GetEditBoxFontSize(cf:GetID())
-    eb:SetFont(GetEditBoxFont(), ebSize, GetOutlineFlag())
+    EllesmereUI.SetScaledFont(eb, GetEditBoxFont(), ebSize, GetOutlineFlag())
     if not ns.ChatStockArt() then eb:SetTextInsets(8, 8, 0, 0) end
 
     -- Custom font for the header ("Say:", "Party:", ...) and suffix. Called at
@@ -274,10 +274,10 @@ local function SkinEditBox(cf)
         local sz = GetEditBoxFontSize(editBox:GetParent():GetID())
         local ol = GetOutlineFlag()
         if editBox.header then
-            editBox.header:SetFont(GetEditBoxFont(), sz, ol)
+            EllesmereUI.SetScaledFont(editBox.header, GetEditBoxFont(), sz, ol)
         end
         if editBox.headerSuffix then
-            editBox.headerSuffix:SetFont(GetEditBoxFont(), sz, ol)
+            EllesmereUI.SetScaledFont(editBox.headerSuffix, GetEditBoxFont(), sz, ol)
         end
     end
     ApplyEditBoxHeaderFont(eb)

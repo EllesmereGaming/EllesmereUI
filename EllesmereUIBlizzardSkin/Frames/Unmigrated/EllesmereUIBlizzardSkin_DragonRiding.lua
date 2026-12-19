@@ -720,7 +720,7 @@ local function ApplyFont(fs, size)
     local font = EllesmereUI.GetFontPath("blizzardSkin") or "Fonts/FRIZQT__.TTF"
     local flag = EllesmereUI.GetFontOutlineFlag("blizzardSkin") or ""
     EllesmereUI.PrimeFontShadow(fs, flag == "")
-    fs:SetFont(font, size or 12, flag)
+    EllesmereUI.SetScaledFont(fs, font, size or 12, flag)
 end
 
 local function CreateSolidTexture(parent, layer, sublevel, r, g, b, a)

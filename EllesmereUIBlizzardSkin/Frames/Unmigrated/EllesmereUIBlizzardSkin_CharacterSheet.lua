@@ -905,13 +905,13 @@ local function SkinCharacterSheet()
             GetFFD(frame).durabilityOverlay = durOverlay
 
             local durabilityModelLabel = durOverlay:CreateFontString(nil, "OVERLAY")
-            durabilityModelLabel:SetFont(fontPath, 12, "")
+            EllesmereUI.SetScaledFont(durabilityModelLabel, fontPath, 12, "")
             durabilityModelLabel:SetPoint("TOP", modelScene, "TOP", 0, stock and -46 or -8)
             GetFFD(frame).durabilityModelLabel = durabilityModelLabel
         end
         if not GetFFD(frame).durabilityFooterLabel then
             local durabilityFooterLabel = frame:CreateFontString(nil, "OVERLAY")
-            durabilityFooterLabel:SetFont(fontPath, 12, "")
+            EllesmereUI.SetScaledFont(durabilityFooterLabel, fontPath, 12, "")
             GetFFD(frame).durabilityFooterLabel = durabilityFooterLabel
         end
     end
@@ -961,7 +961,7 @@ local function SkinCharacterSheet()
 
             if not GetFFD(tab).label then
                 local label = tab:CreateFontString(nil, "OVERLAY")
-                label:SetFont(fontPath, 9, "")
+                EllesmereUI.SetScaledFont(label, fontPath, 9, "")
                 label:SetPoint("CENTER", tab, "CENTER", 0, 0)
                 label:SetJustifyH("CENTER")
                 label:SetText(labelText)
@@ -1440,7 +1440,7 @@ local function SkinCharacterSheet()
 
     -- M+ Score display (single inline FontString above itemlevel), colored via |cff...|r escapes based on score brackets.
     local mythicRatingLabel = statsPanel:CreateFontString(nil, "OVERLAY")
-    mythicRatingLabel:SetFont(fontPath, 12, "")
+    EllesmereUI.SetScaledFont(mythicRatingLabel, fontPath, 12, "")
     -- Positioned below iLvlText once that FontString exists (see below).
     mythicRatingLabel:SetTextColor(0.8, 0.8, 0.8, 1)
     mythicRatingLabel:SetText(L("M+ Score:"))
@@ -1451,7 +1451,7 @@ local function SkinCharacterSheet()
 
     -- Itemlevel display: sits just below the 3 tab buttons, inside the panel.
     local iLvlText = statsPanel:CreateFontString(nil, "OVERLAY")
-    iLvlText:SetFont(fontPath, 18, "")
+    EllesmereUI.SetScaledFont(iLvlText, fontPath, 18, "")
     -- buttonHeight(25) + 3 gap; the stock styles have no button row (Blizzard's
     -- own sidebar tabs sit above the pane).
     iLvlText:SetPoint("TOP", statsPanel, "TOP", 0, ns.CharSheetStock() and -8 or -(25 + 3))
@@ -1464,7 +1464,7 @@ local function SkinCharacterSheet()
 
     -- PvP Item Level: sits directly below the iLvl text when enabled.
     local pvpIlvlText = statsPanel:CreateFontString(nil, "OVERLAY")
-    pvpIlvlText:SetFont(fontPath, 12, "")
+    EllesmereUI.SetScaledFont(pvpIlvlText, fontPath, 12, "")
     pvpIlvlText:SetTextColor(0.8, 0.8, 0.8, 1)
     pvpIlvlText:SetPoint("TOP", iLvlText, "BOTTOM", 0, -4)
     pvpIlvlText:Hide()
@@ -1474,7 +1474,7 @@ local function SkinCharacterSheet()
     mythicRatingLabel:SetPoint("TOP", pvpIlvlText, "BOTTOM", 0, -4)
 
     local durabilityHeaderLabel = statsPanel:CreateFontString(nil, "OVERLAY")
-    durabilityHeaderLabel:SetFont(fontPath, 12, "")
+    EllesmereUI.SetScaledFont(durabilityHeaderLabel, fontPath, 12, "")
     durabilityHeaderLabel:Hide()
     GetFFD(frame).durabilityHeaderLabel = durabilityHeaderLabel
 
@@ -2484,7 +2484,7 @@ local function SkinCharacterSheet()
         titleContainer:RegisterForClicks("LeftButtonUp")
 
         local sectionTitle = titleContainer:CreateFontString(nil, "OVERLAY")
-        sectionTitle:SetFont(fontPath, 11, "")
+        EllesmereUI.SetScaledFont(sectionTitle, fontPath, 11, "")
         sectionTitle:SetTextColor(section.color.r, section.color.g, section.color.b, 1)
         sectionTitle:SetPoint("CENTER", titleContainer, "CENTER", 0, 0)
         sectionTitle:SetText(L(section.title))
@@ -2553,13 +2553,13 @@ local function SkinCharacterSheet()
         for statIdx, stat in ipairs(section.stats) do
             if ShouldShowStat(stat.showWhen) and ShouldShowCrest(stat) then
                 local label = sectionContainer:CreateFontString(nil, "OVERLAY")
-                label:SetFont(fontPath, 10, "")
+                EllesmereUI.SetScaledFont(label, fontPath, 10, "")
                 label:SetTextColor(0.7, 0.7, 0.7, 0.8)
                 label:SetPoint("TOPLEFT", sectionContainer, "TOPLEFT", 0, statYOffset)
                 label:SetText(L(stat.name))
 
                 local value = sectionContainer:CreateFontString(nil, "OVERLAY")
-                value:SetFont(fontPath, 10, "")
+                EllesmereUI.SetScaledFont(value, fontPath, 10, "")
                 -- "Blizzard UI Color" colors only the titles; values take the label grey.
                 if ns.CharSheetBlizzColor() then
                     value:SetTextColor(0.7, 0.7, 0.7, 0.8)
@@ -3184,7 +3184,7 @@ local function SkinCharacterSheet()
         btn:SetPoint("TOPLEFT", frame, "TOPLEFT", startX, startY)
 
         local text = btn:CreateFontString(nil, "OVERLAY")
-        text:SetFont(fontPath, 10, "")
+        EllesmereUI.SetScaledFont(text, fontPath, 10, "")
         -- Anchor TOP (not CENTER) so the text sits flush with the top of the panel
         -- section instead of floating ~12px down inside a tall button.
         text:SetPoint("TOP", btn, "TOP", 0, 0)
@@ -3225,11 +3225,11 @@ local function SkinCharacterSheet()
     searchBg:SetAllPoints()
 
     titlesSearchBox:SetTextColor(1, 1, 1, 1)
-    titlesSearchBox:SetFont(fontPath, 10, "")
+    EllesmereUI.SetScaledFont(titlesSearchBox, fontPath, 10, "")
     titlesSearchBox:SetTextInsets(4, 4, 0, 0)
 
     local hintText = titlesSearchBox:CreateFontString(nil, "OVERLAY")
-    hintText:SetFont(fontPath, 10, "")
+    EllesmereUI.SetScaledFont(hintText, fontPath, 10, "")
     hintText:SetText(L("Search titles..."))
     hintText:SetTextColor(0.6, 0.6, 0.6, 0.7)
     hintText:SetPoint("LEFT", titlesSearchBox, "LEFT", 4, 0)
@@ -3237,7 +3237,7 @@ local function SkinCharacterSheet()
     -- Clear "x" (visible only when the search box has text). Invisible click
     -- target sits on top of the glyph so it can be clicked to clear.
     local clearX = titlesSearchBox:CreateFontString(nil, "OVERLAY")
-    clearX:SetFont(fontPath, 11, "")
+    EllesmereUI.SetScaledFont(clearX, fontPath, 11, "")
     clearX:SetText("x")
     clearX:SetTextColor(0.7, 0.7, 0.7, 1)
     clearX:SetPoint("RIGHT", titlesSearchBox, "RIGHT", -4, 0)
@@ -3323,7 +3323,7 @@ local function SkinCharacterSheet()
         btn._hover:Hide()
 
         btn._text = btn:CreateFontString(nil, "OVERLAY")
-        btn._text:SetFont(fontPath, 11, "")
+        EllesmereUI.SetScaledFont(btn._text, fontPath, 11, "")
         btn._text:SetTextColor(1, 1, 1, 1)
         btn._text:SetPoint("LEFT", btn, "LEFT", 10, 0)
 
@@ -3633,7 +3633,7 @@ local function SkinCharacterSheet()
         end
         local label = button.text
         if label then
-            label:SetFont(fontPath, 11, "")
+            EllesmereUI.SetScaledFont(label, fontPath, 11, "")
             -- The name runs to the check mark, so the widened rows show
             -- longer names.
             label:SetPoint("RIGHT", button, "RIGHT", -24, 0)
@@ -3744,11 +3744,11 @@ local function SkinCharacterSheet()
         end
         local flag = EllesmereUI.SlugFlag("OUTLINE, SLUG")
         local statLabel = statLetterFrame:CreateFontString(nil, "OVERLAY")
-        statLabel:SetFont(fontPath, 11, flag)
+        EllesmereUI.SetScaledFont(statLabel, fontPath, 11, flag)
         statLabel:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 4, 2)
         statLabel:SetTextColor(1, 1, 1, 0.95)
         local terLabel = statLetterFrame:CreateFontString(nil, "OVERLAY")
-        terLabel:SetFont(fontPath, 9, flag)
+        EllesmereUI.SetScaledFont(terLabel, fontPath, 9, flag)
         terLabel:SetPoint("BOTTOMLEFT", statLabel, "TOPLEFT", 0, 0)
         terLabel:SetTextColor(0.94, 0.66, 0.94, 0.95)
         d.statLetterLabel, d.statLetterTerLabel = statLabel, terLabel
@@ -3766,7 +3766,7 @@ local function SkinCharacterSheet()
         if slot and not GetFFD(slot).itemLevelLabel and not skipLabels then
             local itemLevelSize = EllesmereUIDB and EllesmereUIDB.charSheetItemLevelSize or 11
             local label = textOverlayFrame:CreateFontString(nil, "OVERLAY")
-            label:SetFont(fontPath, itemLevelSize, "")
+            EllesmereUI.SetScaledFont(label, fontPath, itemLevelSize, "")
             label:SetTextColor(1, 1, 1, 0.8)
             label:SetJustifyH("CENTER")
 
@@ -3788,7 +3788,7 @@ local function SkinCharacterSheet()
         if slot and not GetFFD(slot).enchantLabel and not skipLabels then
             local enchantSize = EllesmereUIDB and EllesmereUIDB.charSheetEnchantSize or 9
             local enchantLabel = textOverlayFrame:CreateFontString(nil, "OVERLAY")
-            enchantLabel:SetFont(fontPath, enchantSize, "")
+            EllesmereUI.SetScaledFont(enchantLabel, fontPath, enchantSize, "")
             enchantLabel:SetTextColor(1, 1, 1, 0.8)
 
             -- Below the itemlevel, justified toward the icon so a width-capped
@@ -3833,7 +3833,7 @@ local function SkinCharacterSheet()
         if slot and not GetFFD(slot).upgradeTrackLabel and GetFFD(slot).itemLevelLabel then
             local upgradeTrackSize = EllesmereUIDB and EllesmereUIDB.charSheetUpgradeTrackSize or 11
             local upgradeTrackLabel = textOverlayFrame:CreateFontString(nil, "OVERLAY")
-            upgradeTrackLabel:SetFont(fontPath, upgradeTrackSize, "")
+            EllesmereUI.SetScaledFont(upgradeTrackLabel, fontPath, upgradeTrackSize, "")
             upgradeTrackLabel:SetTextColor(1, 1, 1, 0.6)
             upgradeTrackLabel:SetJustifyH("CENTER")
 
@@ -4327,7 +4327,7 @@ local function SkinCharacterSheet()
                 local enchFontSize = (EllesmereUIDB and EllesmereUIDB.charSheetEnchantSize) or 9
                 if useName then
                     -- Names always render outlined (slug unless Never Show Slug) for legibility over the model.
-                    GetFFD(slot).enchantLabel:SetFont(fontPath, enchFontSize, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
+                    EllesmereUI.SetScaledFont(GetFFD(slot).enchantLabel, fontPath, enchFontSize, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
                     -- Item-level color, blended 50% toward white so the name reads
                     -- softer than the ilvl number.
                     GetFFD(slot).enchantLabel:SetTextColor(
@@ -4350,7 +4350,7 @@ local function SkinCharacterSheet()
                     -- Icon mode: no outline (the label's creation default), white
                     -- tint so a prior name-mode color never bleeds onto the atlas
                     -- icons, and clear the width cap.
-                    GetFFD(slot).enchantLabel:SetFont(fontPath, enchFontSize, "")
+                    EllesmereUI.SetScaledFont(GetFFD(slot).enchantLabel, fontPath, enchFontSize, "")
                     GetFFD(slot).enchantLabel:SetTextColor(1, 1, 1, 0.8)
                     GetFFD(slot).enchantLabel:SetWidth(0)
                 end
@@ -4593,7 +4593,7 @@ local function EnsureCalcTab(frame)
     activeHL:Hide()
 
     local label = calcTab:CreateFontString(nil, "OVERLAY")
-    label:SetFont(fontPath, 9, "")
+    EllesmereUI.SetScaledFont(label, fontPath, 9, "")
     label:SetPoint("CENTER", calcTab, "CENTER", 0, 0)
     label:SetJustifyH("CENTER")
     label:SetText("Upgrades")
@@ -4971,7 +4971,7 @@ function EllesmereUI._applyCharSheetTextSizes()
                     flags = EllesmereUI.SlugFlag("OUTLINE, SLUG")
                 end
                 EllesmereUI.PrimeFontShadow(GetFFD(slot).itemLevelLabel, itemLevelShadow)
-                GetFFD(slot).itemLevelLabel:SetFont(fontPath, itemLevelSize, flags)
+                EllesmereUI.SetScaledFont(GetFFD(slot).itemLevelLabel, fontPath, itemLevelSize, flags)
             end
             if GetFFD(slot).upgradeTrackLabel then
                 local flags = ""
@@ -4979,7 +4979,7 @@ function EllesmereUI._applyCharSheetTextSizes()
                     flags = EllesmereUI.SlugFlag("OUTLINE, SLUG")
                 end
                 EllesmereUI.PrimeFontShadow(GetFFD(slot).upgradeTrackLabel, upgradeTrackShadow)
-                GetFFD(slot).upgradeTrackLabel:SetFont(fontPath, upgradeTrackSize, flags)
+                EllesmereUI.SetScaledFont(GetFFD(slot).upgradeTrackLabel, fontPath, upgradeTrackSize, flags)
             end
             if GetFFD(slot).enchantLabel then
                 local flags = ""
@@ -4987,7 +4987,7 @@ function EllesmereUI._applyCharSheetTextSizes()
                     flags = EllesmereUI.SlugFlag("OUTLINE, SLUG")
                 end
                 EllesmereUI.PrimeFontShadow(GetFFD(slot).enchantLabel, enchantShadow)
-                GetFFD(slot).enchantLabel:SetFont(fontPath, enchantSize, flags)
+                EllesmereUI.SetScaledFont(GetFFD(slot).enchantLabel, fontPath, enchantSize, flags)
             end
         end
     end

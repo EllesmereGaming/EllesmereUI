@@ -349,7 +349,7 @@ local function Build()
     label:SetText(EllesmereUI.L("Level Up"))
 
     number = toast:CreateFontString(nil, "OVERLAY")
-    number:SetFont(NUMBER_FONT, NUMBER_SIZE, "")
+    EllesmereUI.SetScaledFont(number, NUMBER_FONT, NUMBER_SIZE, "")
     number:SetShadowColor(0, 0, 0, 0.85)
     number:SetShadowOffset(1, -1)
     number:SetTextColor(NUMBER_R, NUMBER_G, NUMBER_B)

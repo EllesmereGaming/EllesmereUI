@@ -170,14 +170,14 @@ local function GetGoldTooltip()
     EllesmereUI.MakeTooltipLook(f)
 
     local title = f:CreateFontString(nil, "OVERLAY")
-    title:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
+    EllesmereUI.SetScaledFont(title, "Fonts\\FRIZQT__.TTF", 11, "")
     title:SetTextColor(0.80, 0.80, 0.80, 1)
     title:SetPoint("TOP", f, "TOP", 0, -GOLD_PAD)
     title:SetText(EllesmereUI.L("Gold Summary"))
     f._title = title
 
     local hint = f:CreateFontString(nil, "OVERLAY")
-    hint:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
+    EllesmereUI.SetScaledFont(hint, "Fonts\\FRIZQT__.TTF", 10, "")
     hint:SetTextColor(1, 0.4, 0.4, 1)
     hint:SetText(EllesmereUI.L("Ctrl + Right-Click: Reset all data"))
     f._hint = hint
@@ -191,8 +191,8 @@ local function EnsureGoldRows(count, cols)
     local fontPath = (EllesmereUI.GetFontPath("bags")) or "Fonts\\FRIZQT__.TTF"
     local fontFlags = (EllesmereUI.GetFontOutlineFlag("bags")) or ""
     local tt = GetGoldTooltip()
-    tt._title:SetFont(fontPath, 11, fontFlags)
-    tt._hint:SetFont(fontPath, 10, fontFlags)
+    EllesmereUI.SetScaledFont(tt._title, fontPath, 11, fontFlags)
+    EllesmereUI.SetScaledFont(tt._hint, fontPath, 10, fontFlags)
     for i = 1, count do
         local row = _goldTTRows[i]
         if not row then
@@ -202,10 +202,10 @@ local function EnsureGoldRows(count, cols)
         for col = 0, cols do
             local fs = row[col]
             if fs then
-                fs:SetFont(fontPath, 11, fontFlags)
+                EllesmereUI.SetScaledFont(fs, fontPath, 11, fontFlags)
             else
                 fs = tt:CreateFontString(nil, "OVERLAY")
-                fs:SetFont(fontPath, 11, fontFlags)
+                EllesmereUI.SetScaledFont(fs, fontPath, 11, fontFlags)
                 fs:SetJustifyH(col == 0 and "LEFT" or "RIGHT")
                 row[col] = fs
             end

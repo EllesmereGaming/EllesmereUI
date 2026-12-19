@@ -483,7 +483,7 @@ function ns.SkinItemButton(btn, opts)
         btn.ItemLevelText:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
         btn.ItemLevelText:SetTextColor(1, 1, 1, 1)
     end
-    btn.ItemLevelText:SetFont(fontPath, BP().itemlevelFontSize or 12, outline)
+    EllesmereUI.SetScaledFont(btn.ItemLevelText, fontPath, BP().itemlevelFontSize or 12, outline)
     btn.ItemLevelText:SetText("")
 
     -- Bind Type text (bottom-left)
@@ -492,7 +492,7 @@ function ns.SkinItemButton(btn, opts)
         btn.BindTypeText:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 1, 2)
         btn.BindTypeText:SetTextColor(1, 1, 1, 1)
     end
-    btn.BindTypeText:SetFont(fontPath, BP().bagBindTypeFontSize or 11, outline)
+    EllesmereUI.SetScaledFont(btn.BindTypeText, fontPath, BP().bagBindTypeFontSize or 11, outline)
     btn.BindTypeText:SetText("")
     return textOverlay
 end
@@ -1010,7 +1010,7 @@ do
         button = function(parent, w, h, label) return MakeButton(parent, w, h, label, EUI.PP) end,
         editBox = function(eb)
             local PP = EUI.PP
-            eb:SetFont(GetFont(), 12, "")
+            EllesmereUI.SetScaledFont(eb, GetFont(), 12, "")
             local ebBg = eb:CreateTexture(nil, "BACKGROUND")
             ebBg:SetAllPoints()
             ebBg:SetColorTexture(0.1, 0.1, 0.1, 1)

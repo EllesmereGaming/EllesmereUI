@@ -322,7 +322,7 @@ local SKIN = {
         return b
     end,
     editBox = function(eb)
-        eb:SetFont(Theme.fontPath, 15, Theme.fontFlag or "")
+        EllesmereUI.SetScaledFont(eb, Theme.fontPath, 15, Theme.fontFlag or "")
         WSkin.EditBox(eb)
     end,
     close = function(close)

@@ -1107,7 +1107,7 @@ local function StyleRow(f)
     -- the link's live zone. The text is cut to whole letters, so the block
     -- runs two letters past the row's right edge.
     local size = tileH + LINK_TALLER
-    f.link:SetFont(STANDARD_TEXT_FONT, size, "")
+    EllesmereUI.SetScaledFont(f.link, STANDARD_TEXT_FONT, size, "")
     f.link:ClearAllPoints()
     f.link:SetPoint("TOPLEFT", f.hit, "TOPLEFT", -4, LINK_ABOVE)
     f.link:SetPoint("RIGHT", f.hit, "RIGHT", 2 * size + 12, 0)

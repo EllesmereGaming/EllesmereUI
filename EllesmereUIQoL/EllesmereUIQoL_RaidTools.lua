@@ -402,7 +402,7 @@ local function ApplyFonts()
                     EllesmereUI.SetFontFamily(e.fs, path, e.size, "", false)
                 else
                     local _, _, flags = e.fs:GetFont()
-                    e.fs:SetFont(path, e.size, flags or "")
+                    EllesmereUI.SetScaledFont(e.fs, path, e.size, flags or "")
                 end
             end
         end
@@ -736,7 +736,7 @@ ns.RT = {
         local path = EllesmereUI.GetFontPath(FONT_KEY)
         if path then
             local _, _, flags = fs:GetFont()
-            fs:SetFont(path, size, flags or "")
+            EllesmereUI.SetScaledFont(fs, path, size, flags or "")
         end
         return fs
     end,
@@ -1147,7 +1147,7 @@ do
             local fallbackPath, _, fallbackFlags = GameFontNormal:GetFont()
             path, flags = fallbackPath, fallbackFlags
         end
-        if path then fs:SetFont(path, TIP_FONT_SIZE, flags or "") end
+        if path then EllesmereUI.SetScaledFont(fs, path, TIP_FONT_SIZE, flags or "") end
     end
 
     local function EnsureTip()

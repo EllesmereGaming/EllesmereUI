@@ -108,7 +108,7 @@ local function SkinHeader(frame, r, g, b)
         d.done = true
         if frame.Background then frame.Background:SetAlpha(0) end
         if frame.Title then
-            frame.Title:SetFont(FontPath(), 11, "")
+            EllesmereUI.SetScaledFont(frame.Title, FontPath(), 11, "")
         end
         local leftBar = frame:CreateTexture(nil, "ARTWORK")
         leftBar:SetPoint("LEFT", frame, "LEFT", 8, 0)
@@ -161,8 +161,8 @@ local function SkinRow(frame, r, g, b)
     if not d.done then
         d.done = true
         if frame.Background then frame.Background:SetAlpha(0) end
-        if frame.Label then frame.Label:SetFont(FontPath(), STAT_ROW_SIZE, "") end
-        if frame.Value then frame.Value:SetFont(FontPath(), STAT_ROW_SIZE, "") end
+        if frame.Label then EllesmereUI.SetScaledFont(frame.Label, FontPath(), STAT_ROW_SIZE, "") end
+        if frame.Value then EllesmereUI.SetScaledFont(frame.Value, FontPath(), STAT_ROW_SIZE, "") end
         -- An icon row's label hangs from its icon: raising the icon raises both.
         LiftRegion(frame.Icon or frame.Label, ROW_LIFT)
         LiftRegion(frame.Value, ROW_LIFT)
@@ -593,16 +593,16 @@ local function ApplyLabelFonts(d)
     local size = DB("charSheetUpgradeTrackSize") or 11
     local flags = DB("charSheetUpgradeTrackOutline") and EllesmereUI.SlugFlag("OUTLINE, SLUG") or ""
     EllesmereUI.PrimeFontShadow(d.stats, DB("charSheetUpgradeTrackShadow"))
-    d.stats:SetFont(path, size, flags)
+    EllesmereUI.SetScaledFont(d.stats, path, size, flags)
     -- Item level: retail's item level size, outline and shadow keys.
     local isize = DB("charSheetItemLevelSize") or 11
     local inIcon = ILVL_ICON[IlvlPos()]
     local iflags = (inIcon or DB("charSheetItemLevelOutline")) and EllesmereUI.SlugFlag("OUTLINE, SLUG") or ""
     EllesmereUI.PrimeFontShadow(d.ilvl, DB("charSheetItemLevelShadow"))
-    d.ilvl:SetFont(path, isize, iflags)
+    EllesmereUI.SetScaledFont(d.ilvl, path, isize, iflags)
     if d.dps then
         EllesmereUI.PrimeFontShadow(d.dps, DB("charSheetUpgradeTrackShadow"))
-        d.dps:SetFont(path, size, flags)
+        EllesmereUI.SetScaledFont(d.dps, path, size, flags)
     end
     d.fontVer = textVer
 end
@@ -830,10 +830,10 @@ local function PaintSlotText(slot)
     if name ~= "" then
         local size = DB("charSheetEnchantSize") or 9
         if DB("charSheetEnchantNames") then
-            ench:SetFont(FontPath(), size, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
+            EllesmereUI.SetScaledFont(ench, FontPath(), size, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
             ench:SetTextColor(r + (1 - r) * 0.5, g + (1 - g) * 0.5, b + (1 - b) * 0.5, 0.9)
         else
-            ench:SetFont(FontPath(), size, "")
+            EllesmereUI.SetScaledFont(ench, FontPath(), size, "")
             ench:SetTextColor(1, 1, 1, 0.8)
         end
         local head, hands = _G.CharacterHeadSlot, _G.CharacterHandsSlot
@@ -944,7 +944,7 @@ local function BuildSlotText()
                 d.dps:SetWordWrap(false)
             end
             d.ench = overlay:CreateFontString(nil, "OVERLAY")
-            d.ench:SetFont(path, DB("charSheetEnchantSize") or 9, "")
+            EllesmereUI.SetScaledFont(d.ench, path, DB("charSheetEnchantSize") or 9, "")
             d.ench:SetWordWrap(false)
             ApplyLabelFonts(d)
             local ammo = slot == ranged and _G.CharacterAmmoSlot
@@ -3243,10 +3243,12 @@ local function HookEquipmentSkin(WSkin, sheet)
             stockFonts[state] = original
         end
         local _, size = label:GetFont()
+        local sourceFO = size and (label.GetFontObject and label:GetFontObject() or stockFonts.Normal) or nil
         size = size or 12
         surface.font = function()
             local theme = WSkin.Theme
-            local family = active and EllesmereUI.GetFontFamily(theme.fontPath, size, theme.fontFlag, theme.fontShadow)
+            local scaled = active and EllesmereUI.ScaleUIFontSize(size, nil, true, sourceFO) or size
+            local family = active and EllesmereUI.GetFontFamily(theme.fontPath, scaled, theme.fontFlag, theme.fontShadow)
             for _, state in ipairs(states) do
                 local font = stockFonts[state]
                 if active then
@@ -3258,7 +3260,7 @@ local function HookEquipmentSkin(WSkin, sheet)
                         font:SetFontObject(family)
                     else
                         EllesmereUI.PrimeFontShadow(font, theme.fontShadow)
-                        font:SetFont(theme.fontPath, size, theme.fontFlag or "")
+                        font:SetFont(theme.fontPath, scaled, theme.fontFlag or "")
                     end
                     if state ~= "Disabled" then
                         font:SetTextColor(1, 1, 1)

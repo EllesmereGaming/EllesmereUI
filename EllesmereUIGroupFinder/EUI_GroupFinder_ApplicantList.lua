@@ -653,7 +653,7 @@ end
 
 local function FontSize(fs, size)
     local ok, path, _, flags = pcall(fs.GetFont, fs)
-    if ok and path then fs:SetFont(path, size, flags or "") end
+    if ok and path then EllesmereUI.SetScaledFont(fs, path, size, flags or "") end
 end
 
 -- icon when we know the spec, else the class like the results list

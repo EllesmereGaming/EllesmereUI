@@ -118,14 +118,14 @@ local function SetBrezFont(fs, size)
     if not fs then return end
     local flags = GetBrezOutline()
     EllesmereUI.PrimeFontShadow(fs, flags == "")
-    fs:SetFont(GetBrezFont(), size, flags)
+    EllesmereUI.SetScaledFont(fs, GetBrezFont(), size, flags)
 end
 
 -- Icon-mode duration / count texts: fixed module font + forced crisp
 -- outline (slug-gated), untouched by the Font / Font Outline settings.
 local function SetBrezIconFont(fs, size)
     if not fs then return end
-    fs:SetFont((EllesmereUI.GetFontPath("extras")) or STANDARD_TEXT_FONT, size, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
+    EllesmereUI.SetScaledFont(fs, (EllesmereUI.GetFontPath("extras")) or STANDARD_TEXT_FONT, size, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
 end
 
 -------------------------------------------------------------------------------

@@ -235,6 +235,8 @@ function EllesmereUI._FontCacheReady()
     if EllesmereUI._fontCacheDirty then
         wipe(c.path); wipe(c.name); wipe(c.outline); wipe(c.icon)
         c.slug = nil
+        c.uiScale = nil
+        c.uiMinSize = nil
         EllesmereUI._fontCacheDirty = false
     end
     return c
@@ -829,12 +831,185 @@ function EllesmereUI.GetFontFamily(path, size, flags, shadow)
     return EllesmereUI._BuildFontFamily(path, size, flags, shadow)
 end
 
+-- UI Font Scale / Minimum UI Font Size (Appearance > Text): scales text size
+-- across EllesmereUI's own font paths without touching Blizzard's native game
+-- font objects or the /eui options panel (which has its own Panel Scale).
+-- Both settings default to nil (100% / 0 = off): two cached reads and return.
+local _popupSet = setmetatable({}, { __mode = "k" })
+local _popupSetCount = 0
+
+local function SyncPopupSet(pops)
+    if type(pops) ~= "table" then return end
+    local n = #pops
+    if n == _popupSetCount then return end
+    if n < _popupSetCount then
+        wipe(_popupSet)
+        _popupSetCount = 0
+    end
+    for i = _popupSetCount + 1, n do
+        local entry = pops[i]
+        if entry and entry.popup then
+            _popupSet[entry.popup] = true
+        end
+    end
+    _popupSetCount = n
+end
+
+function EllesmereUI._IsExcludedOptionsWidget(region)
+    if not region or (issecretvalue and issecretvalue(region)) then return false end
+    local scaledMap = EllesmereUI._uiFontScaled
+    local rec = scaledMap and scaledMap[region]
+    if rec and rec.excluded ~= nil then
+        return rec.excluded
+    end
+    local excluded = false
+    if region.IsForbidden then
+        local ok, fb = pcall(region.IsForbidden, region)
+        if not ok or fb then excluded = true end
+    end
+    if not excluded then
+        local mf = EllesmereUI._mainFrame
+        local pops = EllesmereUI._popupFrames
+        if mf or pops then
+            SyncPopupSet(pops)
+            local node = region
+            local depth = 0
+            while node and depth < 32 do
+                depth = depth + 1
+                if issecretvalue and issecretvalue(node) then break end
+                if (mf and node == mf) or _popupSet[node] then
+                    excluded = true
+                    break
+                end
+                if type(node.GetParent) ~= "function" then break end
+                local ok, parent = pcall(node.GetParent, node)
+                if not ok then break end
+                node = parent
+            end
+        end
+    end
+    if not scaledMap then
+        scaledMap = setmetatable({}, { __mode = "k" })
+        EllesmereUI._uiFontScaled = scaledMap
+    end
+    if rec then
+        rec.excluded = excluded
+    else
+        scaledMap[region] = { excluded = excluded }
+    end
+    return excluded
+end
+
+function EllesmereUI.MarkExcludedUIFontRegion(region)
+    if not region then return end
+    local scaledMap = EllesmereUI._uiFontScaled
+    if not scaledMap then
+        scaledMap = setmetatable({}, { __mode = "k" })
+        EllesmereUI._uiFontScaled = scaledMap
+    end
+    local rec = scaledMap[region]
+    if rec then
+        rec.excluded = true
+    else
+        scaledMap[region] = { excluded = true }
+    end
+end
+
+function EllesmereUI._UIFontScaleConfig()
+    local c = EllesmereUI._FontCacheReady()
+    local pct, minSz = c.uiScale, c.uiMinSize
+    if pct == nil then
+        local db = EllesmereUI.GetFontsDB()
+        pct = tonumber(db.uiFontScale) or 100
+        if pct < 75 then pct = 75 elseif pct > 160 then pct = 160 end
+        minSz = tonumber(db.uiFontMinSize) or 0
+        if minSz < 0 then minSz = 0 elseif minSz > 16 then minSz = 16 end
+        minSz = math.floor(minSz + 0.5)
+        c.uiScale, c.uiMinSize = pct, minSz
+    end
+    return pct, minSz
+end
+
+function EllesmereUI.IsUIFontScaleActive()
+    local pct, minSz = EllesmereUI._UIFontScaleConfig()
+    return pct ~= 100 or minSz > 0
+end
+
+-- Strips Game Text Scale from a size read off a Blizzard FontObject (or a
+-- FontString/region whose FontObject was scaled by ApplyGlobalFontToGameText)
+-- while UI Font Scale is active, so the two scales do not multiply together.
+function EllesmereUI.StripGameTextScale(size, source)
+    if type(size) ~= "number" or (issecretvalue and issecretvalue(size)) or not source then
+        return size
+    end
+    local gso = EllesmereUI._gameTextScaledObjs
+    if not gso then return size end
+    local pct = EllesmereUI._UIFontScaleConfig()
+    if pct == 100 then return size end
+    local gs = gso[source]
+    if not (gs and gs ~= 1) and source.GetFontObject then
+        local ok, fo = pcall(source.GetFontObject, source)
+        gs = ok and fo and gso[fo]
+    end
+    if gs and gs ~= 1 then return size / gs end
+    return size
+end
+
+function EllesmereUI.ScaleUIFontSize(size, region, isReadback, source)
+    local pct, minSz = EllesmereUI._UIFontScaleConfig()
+    if pct == 100 and minSz == 0 then return size end
+    if type(size) ~= "number" or (issecretvalue and issecretvalue(size)) or size <= 0 then
+        return size
+    end
+    if region and EllesmereUI._IsExcludedOptionsWidget(region) then
+        return size
+    end
+    local base = size
+    local scaledMap = EllesmereUI._uiFontScaled
+    local rec = region and scaledMap and scaledMap[region] or nil
+    if isReadback then
+        if rec and rec.applied and math.abs(size - rec.applied) < 0.05 then
+            base = rec.base
+        elseif pct ~= 100 then
+            base = EllesmereUI.StripGameTextScale(size, source or region)
+        end
+    end
+    local out = base
+    if pct ~= 100 then
+        out = math.floor((base * pct / 100) * 4 + 0.5) / 4
+        if out < 1 then out = 1 end
+    end
+    if minSz > 0 and out < minSz then
+        out = minSz
+    end
+    if region then
+        if not scaledMap then
+            scaledMap = setmetatable({}, { __mode = "k" })
+            EllesmereUI._uiFontScaled = scaledMap
+        end
+        if rec then
+            rec.base, rec.applied = base, out
+        else
+            scaledMap[region] = { base = base, applied = out }
+        end
+    end
+    return out
+end
+
+-- Sets a FontString/EditBox/MessageFrame font with UI Font Scale & Minimum
+-- Font Size applied. Zero cost when both settings are off (100% / 0).
+function EllesmereUI.SetScaledFont(region, path, size, flags)
+    if not (region and region.SetFont) then return false end
+    return region:SetFont(path, EllesmereUI.ScaleUIFontSize(size, region), flags)
+end
+
 -- Sets a font string's font as a family (see the block above). A string already on
 -- that family is not touched. Its first switch from a font object that is not one
 -- of ours keeps the string's justification and text color, which a template object
 -- may have given it. With no family: PrimeFontShadow, then a plain SetFont.
-function EllesmereUI.SetFontFamily(fs, path, size, flags, shadow)
+function EllesmereUI.SetFontFamily(fs, path, size, flags, shadow, isReadback)
     if not (fs and fs.SetFontObject) then return end
+    size = EllesmereUI.ScaleUIFontSize(size, fs, isReadback)
     local fam = EllesmereUI.GetFontFamily(path, size, flags, shadow)
     if not fam then
         EllesmereUI.PrimeFontShadow(fs, shadow)
@@ -884,6 +1059,12 @@ function EllesmereUI._SetFontMemberFace(member, path, size, flags, scale, done)
     if not msize or msize <= 0 then return end
     face = path or face
     if not face then return end
+    if size == nil and scale and scale ~= 1 then
+        if not EllesmereUI._gameTextScaledObjs then
+            EllesmereUI._gameTextScaledObjs = setmetatable({}, { __mode = "k" })
+        end
+        EllesmereUI._gameTextScaledObjs[member] = scale
+    end
     pcall(member.SetFont, member, face, size or msize * (scale or 1), flags or mflags or "")
 end
 
@@ -900,6 +1081,12 @@ function EllesmereUI._FontObjectFaceInto(obj, path, size, flags, scale, done)
                 if face and not EllesmereUI._FontMemberTakesPath(alphabet, face) then face = nil end
                 EllesmereUI._SetFontMemberFace(member, face, size, flags, scale, done)
             end
+        end
+        if size == nil and scale and scale ~= 1 then
+            if not EllesmereUI._gameTextScaledObjs then
+                EllesmereUI._gameTextScaledObjs = setmetatable({}, { __mode = "k" })
+            end
+            EllesmereUI._gameTextScaledObjs[obj] = scale
         end
         -- The family's own font as well (it changes no member): GetFont() reads it and
         -- copies take it (the guild chat copies the main chat window's font). Only
@@ -1024,6 +1211,13 @@ function EllesmereUI._KeepFontObjectFace(obj, scale, done)
     if sx then obj:SetShadowOffset(sx, sy) end
     local ours = EllesmereUI._fontFamilySet
     ours[fam], done[fam], done[obj] = true, true, true
+    if scale and scale ~= 1 then
+        if not EllesmereUI._gameTextScaledObjs then
+            EllesmereUI._gameTextScaledObjs = setmetatable({}, { __mode = "k" })
+        end
+        EllesmereUI._gameTextScaledObjs[obj] = scale
+        EllesmereUI._gameTextScaledObjs[fam] = scale
+    end
     for i = 1, #alphabets do
         local ok, member = pcall(fam.GetFontObjectForAlphabet, fam, alphabets[i])
         if ok and member then ours[member], done[member] = true, true end
@@ -1199,6 +1393,7 @@ end
 -- SLUG", no shadow; unchecked -> the user's outline choice, and when that resolves to "" (Drop Shadow/None) a drop shadow is applied for legibility.
 function EllesmereUI.ApplyIconTextFont(fs, fontPath, size, moduleKey)
     if not (fs and fs.SetFont) then return end
+    size = EllesmereUI.ScaleUIFontSize(size, fs)
     local flag = EllesmereUI.GetIconTextOutlineFlag(moduleKey)
     -- Prime the shadow FontObject before SetFont (see PrimeFontShadow).
     EllesmereUI.PrimeFontShadow(fs, flag == "")
@@ -1209,6 +1404,7 @@ end
 -- font and outline; a "" flag (Drop Shadow/None) gets the drop shadow.
 function EllesmereUI.ApplyModuleFont(fs, fontPath, size, moduleKey, flags)
     if not (fs and fs.SetFont) then return end
+    size = EllesmereUI.ScaleUIFontSize(size, fs)
     flags = flags or EllesmereUI.GetFontOutlineFlag(moduleKey)
     EllesmereUI.PrimeFontShadow(fs, flags == "")
     fs:SetFont(fontPath or EllesmereUI.GetFontPath(moduleKey), size, flags)

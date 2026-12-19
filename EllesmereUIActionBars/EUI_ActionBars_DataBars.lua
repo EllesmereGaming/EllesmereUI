@@ -309,7 +309,7 @@ function ns.StyleDataBarFrame(frame, s)
     if frame._text then
         -- Read live, not FONT_PATH: that load-time capture misses a standalone's
         -- saved fonts and a login spec-profile switch.
-        frame._text:SetFont(EllesmereUI.GetFontPath("actionBars"), s.textSize or 9, EllesmereUI.GetFontOutlineFlag("actionBars"))
+        EllesmereUI.SetScaledFont(frame._text, EllesmereUI.GetFontPath("actionBars"), s.textSize or 9, EllesmereUI.GetFontOutlineFlag("actionBars"))
         ns.DataBarPlaceText(frame, s)
         if frame._isXP then ns.XPBarTextSlots(frame, s) end
     end
@@ -445,7 +445,7 @@ local function CreateDataBarFrame(barKey, updateFunc, parent)
     EllesmereUI.PrimeFontShadow(text, EllesmereUI.GetFontUseShadow("actionBars"))
     local sInit = EAB.db and EAB.db.profile and EAB.db.profile.bars
         and EAB.db.profile.bars[barKey]
-    text:SetFont(EllesmereUI.GetFontPath("actionBars"), sInit and sInit.textSize or 9, EllesmereUI.GetFontOutlineFlag("actionBars"))
+    EllesmereUI.SetScaledFont(text, EllesmereUI.GetFontPath("actionBars"), sInit and sInit.textSize or 9, EllesmereUI.GetFontOutlineFlag("actionBars"))
     text:SetPoint("CENTER", sInit and sInit.textOffsetX or 0, sInit and sInit.textOffsetY or 0)
     text:SetTextColor(1, 1, 1, 1)
 

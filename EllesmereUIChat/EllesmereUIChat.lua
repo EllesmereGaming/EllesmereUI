@@ -15,7 +15,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    - Copy Chat button + session history (own message store)
 -------------------------------------------------------------------------------
 local addonName, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.PadGamepadUI and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedRadiusCap and EllesmereUI.Communities and EllesmereUI.ApplyModuleFontFamily) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the panel and tab backgrounds paint their gradients through Gradient, and the panel border its gradient through GetBorderGradientPainter; the panel border's and the selected tab's Gradient ends follow their End mode through GradientEndColor; the panel's Corner Radius rounds through RoundCorners, capped by RoundedRadiusCap; the Communities icon counts and opens through Communities; the Whisper Alert's texts take a font family through ApplyModuleFontFamily)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.PadGamepadUI and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedRadiusCap and EllesmereUI.Communities and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetScaledFont and EllesmereUI.ScaleUIFontSize) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the panel and tab backgrounds paint their gradients through Gradient, and the panel border its gradient through GetBorderGradientPainter; the panel border's and the selected tab's Gradient ends follow their End mode through GradientEndColor; the panel's Corner Radius rounds through RoundCorners, capped by RoundedRadiusCap; the Communities icon counts and opens through Communities; the Whisper Alert's texts take a font family through ApplyModuleFontFamily)
 EllesmereUI._ModuleNS[addonName] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 local EUI = _G.EllesmereUI
@@ -953,16 +953,16 @@ function ECHAT.ApplyFonts()
             if ECHAT.EngineSetFrameFont then
                 ECHAT.EngineSetFrameFont(cf, i, font, size, outline)
             else
-                cf:SetFont(font, size, outline)
+                EllesmereUI.SetScaledFont(cf, font, size, outline)
             end
         end
         local eb = _G["ChatFrame" .. i .. "EditBox"]
         if eb then
             local size = GetEditBoxFontSize(i)
-            eb:SetFont(editFont, size, outline)
+            EllesmereUI.SetScaledFont(eb, editFont, size, outline)
             if i <= 10 then
-                if eb.header then eb.header:SetFont(editFont, size, outline) end
-                if eb.headerSuffix then eb.headerSuffix:SetFont(editFont, size, outline) end
+                if eb.header then EllesmereUI.SetScaledFont(eb.header, editFont, size, outline) end
+                if eb.headerSuffix then EllesmereUI.SetScaledFont(eb.headerSuffix, editFont, size, outline) end
             end
         end
     end
@@ -992,7 +992,7 @@ function ECHAT.ApplyChatFontSize(size)
             local cf = _G[frames[i]]
             if cf and cf.isTemporary and cf.inUse and cf.SetFont then
                 local font, _, flags = cf:GetFont()
-                if font then cf:SetFont(font, size, flags or "") end
+                if font then EllesmereUI.SetScaledFont(cf, font, size, flags or "") end
             end
         end
     end

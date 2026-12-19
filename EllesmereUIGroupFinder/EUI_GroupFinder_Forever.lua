@@ -402,7 +402,7 @@ local function NameFont(fs, size)
 end
 local function TextSize(fs, size)
     local path, _, flags = fs:GetFont()
-    if path then fs:SetFont(path, size, flags or "") end
+    if path then EllesmereUI.SetScaledFont(fs, path, size, flags or "") end
 end
 
 -- a row's look: only again for a new height or a display change
@@ -2614,7 +2614,7 @@ do
         if not f then
             menuFontN = menuFontN + 1
             f = CreateFont("EUIGroupFinderForeverMenuFont" .. menuFontN)
-            f:SetFont(path, size, "")
+            EllesmereUI.SetScaledFont(f, path, size, "")
             f:SetShadowColor(0, 0, 0, 1)
             f:SetShadowOffset(1, -1)
             menuFonts[key] = f

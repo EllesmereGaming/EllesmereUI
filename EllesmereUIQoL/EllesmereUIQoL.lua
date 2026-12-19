@@ -14,7 +14,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  shared with Cursor/BattleRes/Bloodlust: each NewDB merges its own defaults
 --  into the SAME profile table, repointed by the profile system on swap.
 -------------------------------------------------------------------------------
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI.RAID_PREP_IDS and EllesmereUI.SetFontFamily and EllesmereUI.CharData and EllesmereUI.IsZeroValue and EllesmereUI.PlainString and EllesmereUI.IsSecret and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.CropHeight and EllesmereUI.CropTexCoords and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedStyleOK and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.Motion.Toast and EllesmereUI.CloseWindow and EllesmereUI._IsItemKnown and EllesmereUI._SetKnownItemsActive and EllesmereUI._RegisterKnownItemsChanged and EllesmereUI._NotifyKnownItemsColorChanged and EllesmereUI._SyncKnownItemsColor and EllesmereUI._KNOWN_ITEM_COLOR) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (Tint Known Items asks the parent's known-item lookup, EllesmereUI_KnownItems.lua: _IsItemKnown, its switch, listeners and color; the Raid Tools tip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the Upgrade Calculator's close fades it out through CloseWindow, and its toggle and opens ask Motion whether it is fading out; the level-up toast animates through Motion.Toast):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Shifter's loot windows use the parent's frame placer; Raid Buff Check reads the parent's buff lists; the group death alert, /keys and Raid Buff Check names take the parent's font families; its per-character data is in the parent's roster: CharData; Self Combat Text's power gains read the parent's secret helpers: IsZeroValue, PlainString, IsSecret; the loot roll timer bar's fill and the Battle Res and Bloodlust shape outlines paint their Gradients through the parent's Gradient painter, their edge borders through its GetBorderGradientPainter, their End modes through its GradientEndColor; the Battle Res and Bloodlust icons take their Adjust Crop from its CropHeight and CropTexCoords and their Corner Radius from its RoundAuraCorners and TrackRoundedBorderColor; the loot roll bars round through its RoundCorners and RoundedStyleOK)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI.RAID_PREP_IDS and EllesmereUI.SetFontFamily and EllesmereUI.CharData and EllesmereUI.IsZeroValue and EllesmereUI.PlainString and EllesmereUI.IsSecret and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.CropHeight and EllesmereUI.CropTexCoords and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedStyleOK and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.Motion.Toast and EllesmereUI.CloseWindow and EllesmereUI._IsItemKnown and EllesmereUI._SetKnownItemsActive and EllesmereUI._RegisterKnownItemsChanged and EllesmereUI._NotifyKnownItemsColorChanged and EllesmereUI._SyncKnownItemsColor and EllesmereUI._KNOWN_ITEM_COLOR and EllesmereUI.SetScaledFont) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (Tint Known Items asks the parent's known-item lookup, EllesmereUI_KnownItems.lua: _IsItemKnown, its switch, listeners and color; the Raid Tools tip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the Upgrade Calculator's close fades it out through CloseWindow, and its toggle and opens ask Motion whether it is fading out; the level-up toast animates through Motion.Toast):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Shifter's loot windows use the parent's frame placer; Raid Buff Check reads the parent's buff lists; the group death alert, /keys and Raid Buff Check names take the parent's font families; its per-character data is in the parent's roster: CharData; Self Combat Text's power gains read the parent's secret helpers: IsZeroValue, PlainString, IsSecret; the loot roll timer bar's fill and the Battle Res and Bloodlust shape outlines paint their Gradients through the parent's Gradient painter, their edge borders through its GetBorderGradientPainter, their End modes through its GradientEndColor; the Battle Res and Bloodlust icons take their Adjust Crop from its CropHeight and CropTexCoords and their Corner Radius from its RoundAuraCorners and TrackRoundedBorderColor; the loot roll bars round through its RoundCorners and RoundedStyleOK)
 local ns = select(2, ...)
 EllesmereUI._ModuleNS["EllesmereUIQoL"] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
@@ -2836,7 +2836,7 @@ do
         if statsText then
             local font = EllesmereUI.ResolveFontName(EllesmereUI.GetFontsDB().global)
             EllesmereUI.PrimeFontShadow(statsText, EllesmereUI.GetFontUseShadow("extras"))
-            statsText:SetFont(font, 12, EllesmereUI.GetFontOutlineFlag("extras"))
+            EllesmereUI.SetScaledFont(statsText, font, 12, EllesmereUI.GetFontOutlineFlag("extras"))
             statsText:SetSpacing(ROW_GAP)
         end
         ApplyStatsPosition()
@@ -2846,7 +2846,7 @@ do
             local font = EllesmereUI.ResolveFontName(EllesmereUI.GetFontsDB().global)
             local fontSize = math.floor(12 * scale + 0.5)
             EllesmereUI.PrimeFontShadow(statsText, EllesmereUI.GetFontUseShadow("extras"))
-            statsText:SetFont(font, fontSize, EllesmereUI.GetFontOutlineFlag("extras"))
+            EllesmereUI.SetScaledFont(statsText, font, fontSize, EllesmereUI.GetFontOutlineFlag("extras"))
             -- Row gap scales with the font so the block keeps its rhythm.
             statsText:SetSpacing(math.floor(ROW_GAP * scale + 0.5))
         end
@@ -2965,7 +2965,7 @@ do
         local function MakeFS(size)
             local f = fpsFrame:CreateFontString(nil, "OVERLAY")
             EllesmereUI.PrimeFontShadow(f, EllesmereUI.GetFontUseShadow("extras"))
-            f:SetFont(FONT, size, EllesmereUI.GetFontOutlineFlag("extras"))
+            EllesmereUI.SetScaledFont(f, FONT, size, EllesmereUI.GetFontOutlineFlag("extras"))
             f:SetTextColor(1, 1, 1, 1)
             return f
         end
@@ -3106,11 +3106,11 @@ do
             local lblSz = sz - 2
             local fp = EllesmereUI.GetFontPath("extras")
             local outF = EllesmereUI.GetFontOutlineFlag("extras")
-            if fpsFrame._text then fpsFrame._text:SetFont(fp, sz, outF) end
-            if fpsFrame._textWorld then fpsFrame._textWorld:SetFont(fp, sz, outF) end
-            if fpsFrame._textLocal then fpsFrame._textLocal:SetFont(fp, sz, outF) end
-            if fpsFrame._lblWorld then fpsFrame._lblWorld:SetFont(fp, lblSz, outF) end
-            if fpsFrame._lblLocal then fpsFrame._lblLocal:SetFont(fp, lblSz, outF) end
+            if fpsFrame._text then EllesmereUI.SetScaledFont(fpsFrame._text, fp, sz, outF) end
+            if fpsFrame._textWorld then EllesmereUI.SetScaledFont(fpsFrame._textWorld, fp, sz, outF) end
+            if fpsFrame._textLocal then EllesmereUI.SetScaledFont(fpsFrame._textLocal, fp, sz, outF) end
+            if fpsFrame._lblWorld then EllesmereUI.SetScaledFont(fpsFrame._lblWorld, fp, lblSz, outF) end
+            if fpsFrame._lblLocal then EllesmereUI.SetScaledFont(fpsFrame._lblLocal, fp, lblSz, outF) end
             local pos = EllesmereUI.QoLExtrasGet("fpsPos")
             if pos and pos.point then
                 if pos.scale then pcall(function() fpsFrame:SetScale(pos.scale) end) end
@@ -3342,7 +3342,7 @@ do
         durWarnOverlay:SetMouseClickEnabled(false)
 
         local fs = durWarnOverlay:CreateFontString(nil, "OVERLAY")
-        fs:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 18, EllesmereUI.GetFontOutlineFlag("extras"))
+        EllesmereUI.SetScaledFont(fs, EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 18, EllesmereUI.GetFontOutlineFlag("extras"))
         fs:SetPoint("CENTER")
         fs:SetText(EllesmereUI.L("Low Durability"))
         durWarnOverlay._text = fs
@@ -3360,7 +3360,7 @@ do
 
             local fontPath = EllesmereUI.GetFontPath("extras")
             local durSz = EllesmereUI.QoLExtrasGet("durWarnTextSize") or 30
-            fs:SetFont(fontPath, durSz, EllesmereUI.GetFontOutlineFlag("extras"))
+            EllesmereUI.SetScaledFont(fs, fontPath, durSz, EllesmereUI.GetFontOutlineFlag("extras"))
 
             local c = EllesmereUI.QoLExtrasGet("durWarnColor")
             if c then
@@ -3986,14 +3986,14 @@ do
 
             local cursorFS = coordFrame:CreateFontString(nil, "OVERLAY")
             EllesmereUI.PrimeFontShadow(cursorFS, useShadow)
-            cursorFS:SetFont(fp, sz, outF)
+            EllesmereUI.SetScaledFont(cursorFS, fp, sz, outF)
             cursorFS:SetTextColor(1, 1, 1, 0.9)
             cursorFS:SetJustifyH("RIGHT")
             cursorFS:SetPoint("RIGHT", divider, "LEFT", -10, 0)
 
             local playerFS = coordFrame:CreateFontString(nil, "OVERLAY")
             EllesmereUI.PrimeFontShadow(playerFS, useShadow)
-            playerFS:SetFont(fp, sz, outF)
+            EllesmereUI.SetScaledFont(playerFS, fp, sz, outF)
             playerFS:SetTextColor(1, 1, 1, 0.9)
             playerFS:SetJustifyH("LEFT")
             playerFS:SetPoint("LEFT", divider, "RIGHT", 10, 0)
@@ -4064,9 +4064,9 @@ do
                     local useShadow = EllesmereUI.GetFontUseShadow("extras")
                     local sz = (EllesmereUIDB and EllesmereUIDB.mapCoordsTextSize) or 12
                     EllesmereUI.PrimeFontShadow(coordText.cursor, useShadow)
-                    coordText.cursor:SetFont(fp, sz, outF)
+                    EllesmereUI.SetScaledFont(coordText.cursor, fp, sz, outF)
                     EllesmereUI.PrimeFontShadow(coordText.player, useShadow)
-                    coordText.player:SetFont(fp, sz, outF)
+                    EllesmereUI.SetScaledFont(coordText.player, fp, sz, outF)
                     PP.Size(coordText.divider, 2, sz)
                     coordFrame:Show()
                 end
@@ -5059,7 +5059,7 @@ do
         -- setting is the opt-in to sit lower (e.g. under the bank window).
         local strata = Get("targetDistanceStrata") or "HIGH"
         local align = GetAlign()
-        distFrame._text:SetFont(fontPath, size, outline)
+        EllesmereUI.SetScaledFont(distFrame._text, fontPath, size, outline)
         distFrame._text:SetJustifyH(align)
         distFrame._text:ClearAllPoints()
         distFrame._text:SetPoint(align, distFrame, align, 0, 0)
@@ -5549,7 +5549,7 @@ do
                 or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
             local flag = EllesmereUI.SlugFlag("OUTLINE, SLUG")
             fs = button:CreateFontString(nil, "OVERLAY", nil, 7)
-            fs:SetFont(font, 12, flag)
+            EllesmereUI.SetScaledFont(fs, font, 12, flag)
             fs:SetPoint("TOP", button, "TOP", 0, -2)
             fs:SetJustifyH("CENTER")
             _flyoutFS[button] = fs
@@ -5569,10 +5569,10 @@ do
                 or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
             local flag = EllesmereUI.SlugFlag("OUTLINE, SLUG")
             fs = button:CreateFontString(nil, "OVERLAY", nil, 7)
-            fs:SetFont(font, 11, flag)
+            EllesmereUI.SetScaledFont(fs, font, 11, flag)
             fs:SetTextColor(1, 1, 1, 1)
             local ter = button:CreateFontString(nil, "OVERLAY", nil, 7)
-            ter:SetFont(font, 8, flag)
+            EllesmereUI.SetScaledFont(ter, font, 8, flag)
             ter:SetPoint("BOTTOMLEFT", fs, "BOTTOMRIGHT", 1, 0)
             ter:SetTextColor(0.94, 0.66, 0.94, 1)
             _flyoutStatFS[button] = fs

@@ -3101,7 +3101,7 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
     -- picker strings are re-dressed with it on every open.
     local function StyleFont(fs, size, r, g, b, a)
         EllesmereUI.PrimeFontShadow(fs, outlineFlag == "" and useShadow)
-        fs:SetFont(fontPath, size, outlineFlag)
+        EllesmereUI.SetScaledFont(fs, fontPath, size, outlineFlag)
         fs:SetTextColor(r or 1, g or 1, b or 1, a or 1)
     end
     local function MakeFont(p, size, r, g, b, a)

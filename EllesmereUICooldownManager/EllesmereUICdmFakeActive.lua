@@ -774,7 +774,7 @@ end
                         if EllesmereUI.ApplyIconTextFont then
                             EllesmereUI.ApplyIconTextFont(fs, cdFont, cdSize, "cdm")
                         else
-                            fs:SetFont(cdFont, cdSize, "OUTLINE")
+                            EllesmereUI.SetScaledFont(fs, cdFont, cdSize, "OUTLINE")
                         end
                         fs:SetTextColor(
                             (ss and ss.cooldownTextR) or (bd and bd.cooldownTextR) or 1,

@@ -407,7 +407,7 @@ local function SkinTab(tab)
     if tab.SetPushedTextOffset then tab:SetPushedTextOffset(0, 0) end
 
     local label = tab:CreateFontString(nil, "OVERLAY")
-    label:SetFont(Theme.fontPath, 11, "")
+    EllesmereUI.SetScaledFont(label, Theme.fontPath, 11, "")
     label:SetPoint("CENTER", tab, "CENTER", 0, 0)
     label:SetText(labelText)
     d.label = label

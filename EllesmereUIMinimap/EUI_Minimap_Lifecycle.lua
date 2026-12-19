@@ -325,7 +325,7 @@ do
 
                 local label = btn:CreateFontString(nil, "OVERLAY")
                 EllesmereUI.PrimeFontShadow(label, true)
-                label:SetFont((EllesmereUI.GetFontPath("minimap"))
+                EllesmereUI.SetScaledFont(label, (EllesmereUI.GetFontPath("minimap"))
                     or "Fonts\\FRIZQT__.TTF", 11, "")
                 label:SetPoint("LEFT", btn, "LEFT", 10, 0)
                 label:SetTextColor(0.9, 0.9, 0.9)
@@ -378,7 +378,7 @@ do
 
                 local label = btn:CreateFontString(nil, "OVERLAY")
                 EllesmereUI.PrimeFontShadow(label, true)
-                label:SetFont((EllesmereUI.GetFontPath("minimap"))
+                EllesmereUI.SetScaledFont(label, (EllesmereUI.GetFontPath("minimap"))
                     or "Fonts\\FRIZQT__.TTF", 11, "")
                 label:SetPoint("LEFT", btn, "LEFT", 10, 0)
                 label:SetTextColor(0.9, 0.9, 0.9)

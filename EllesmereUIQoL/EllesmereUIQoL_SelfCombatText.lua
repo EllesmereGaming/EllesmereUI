@@ -311,7 +311,7 @@ local function Emit(fmt, value, c, crit, label)
     if fs.fontVer ~= S.fontVer or fs.fontKind ~= kind then
         fs.fontVer, fs.fontKind = S.fontVer, kind
         EllesmereUI.PrimeFontShadow(fs, S.shadow)
-        fs:SetFont(S.font, crit and S.critSize or S.size, S.flags)
+        EllesmereUI.SetScaledFont(fs, S.font, crit and S.critSize or S.size, S.flags)
     end
     fs:SetTextColor(c.r, c.g, c.b)
     if label then

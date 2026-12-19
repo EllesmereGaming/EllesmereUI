@@ -221,7 +221,7 @@ local function ApplyModuleFont(fs)
         local useShadow = flags == "" and EllesmereUI.GetFontUseShadow()
         EllesmereUI.PrimeFontShadow(fs, useShadow and true or false)
     end
-    fs:SetFont(EllesmereUI.GetFontPath(FONT_KEY), size, flags)
+    EllesmereUI.SetScaledFont(fs, EllesmereUI.GetFontPath(FONT_KEY), size, flags)
 end
 
 -- Called once per string, right after it is created from its Blizzard font

@@ -838,7 +838,7 @@ end
 
 local function SetSize(fs, size)
     local ok, path, _, flags = pcall(fs.GetFont, fs)
-    if ok and path then fs:SetFont(path, size, flags or "") end
+    if ok and path then EllesmereUI.SetScaledFont(fs, path, size, flags or "") end
 end
 
 -- a count circle's number: above it, or on it (its symbol hidden) when the row
@@ -1094,7 +1094,7 @@ local function Fill(r, id, src)
         -- the title's face, size and outline (the title is on a family, so they
         -- come from what it was given, never read back from it)
         local path = famFace[r.name]
-        if path then r.short:SetFont(path, ns.OwnListSize("titleSize"), famFlags[r.name]) end
+        if path then EllesmereUI.SetScaledFont(r.short, path, ns.OwnListSize("titleSize"), famFlags[r.name]) end
         r.short:SetTextColor(r.act:GetTextColor())
         r.short:SetText(short)
         r.short:ClearAllPoints()

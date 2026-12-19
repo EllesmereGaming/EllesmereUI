@@ -375,8 +375,8 @@ local function BubbleFont(fs, path, size, flag)
         return
     end
     EUI.PrimeFontShadow(fs, shadow)
-    if not fs:SetFont(path, size, flag) then
-        fs:SetFont("Fonts\\FRIZQT__.TTF", size, flag)
+    if not EllesmereUI.SetScaledFont(fs, path, size, flag) then
+        EllesmereUI.SetScaledFont(fs, "Fonts\\FRIZQT__.TTF", size, flag)
     end
 end
 

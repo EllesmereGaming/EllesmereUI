@@ -406,7 +406,7 @@ function EllesmereUI._WidgetTooltipOwner() return tooltipOwner[1] end
 local TIP_FONT_SIZE = 10
 local TIP_FOOT_SIZE = 8   -- the footer line (opts.footer), smaller
 
-local function GetTooltipFrame()
+local function GetTooltipFrame(isPanel)
     if not tooltipFrame then
         tooltipFrame = CreateFrame("Frame", nil, UIParent)
         tooltipFrame:SetFrameStrata("TOOLTIP")
@@ -414,16 +414,20 @@ local function GetTooltipFrame()
         tooltipFrame:SetSize(250, 40)
         EllesmereUI.MakeTooltipLook(tooltipFrame)
         -- The panel font as a font family: the tooltip also shows friends' names
-        -- and notes, whose scripts the panel font may lack.
+        -- and notes, whose scripts the panel font may lack. Marked excluded so
+        -- options-panel tooltips stay unscaled while in-game anchors scale below.
         tooltipFrame.text = tooltipFrame:CreateFontString(nil, "OVERLAY")
+        if EllesmereUI.MarkExcludedUIFontRegion then EllesmereUI.MarkExcludedUIFontRegion(tooltipFrame.text) end
         EllesmereUI.SetFontFamily(tooltipFrame.text, EllesmereUI.EXPRESSWAY, TIP_FONT_SIZE, "", false)
         tooltipFrame._fontSize = TIP_FONT_SIZE
+        tooltipFrame._footSize = TIP_FOOT_SIZE
         tooltipFrame.text:SetTextColor(1, 1, 1, 0.80)
         tooltipFrame.text:SetPoint("TOPLEFT", 8, -8)
         tooltipFrame.text:SetPoint("TOPRIGHT", -8, -8)
         tooltipFrame.text:SetWordWrap(true)
         tooltipFrame.text:SetSpacing(3)
         tooltipFrame.foot = tooltipFrame:CreateFontString(nil, "OVERLAY")
+        if EllesmereUI.MarkExcludedUIFontRegion then EllesmereUI.MarkExcludedUIFontRegion(tooltipFrame.foot) end
         EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY, TIP_FOOT_SIZE, "", false)
         tooltipFrame.foot:SetTextColor(1, 1, 1, 0.50)
         tooltipFrame.foot:SetPoint("TOPLEFT", tooltipFrame.text, "BOTTOMLEFT", 0, -4)
@@ -433,14 +437,19 @@ local function GetTooltipFrame()
         tooltipFrame:Hide()
     end
     -- The game tooltip's Font Size Scale (the text and the footer), written
-    -- only when it changed.
+    -- only when it changed. Options-panel tooltips stay unscaled (they use
+    -- panelScale); in-game module tooltips follow UI Font Scale.
     local scale = EllesmereUI.TooltipFontScale()
     local size = math.floor(TIP_FONT_SIZE * scale + 0.5)
-    if tooltipFrame._fontSize ~= size then
-        tooltipFrame._fontSize = size
+    local footSize = math.floor(TIP_FOOT_SIZE * scale + 0.5)
+    if not isPanel then
+        size = EllesmereUI.ScaleUIFontSize(size)
+        footSize = EllesmereUI.ScaleUIFontSize(footSize)
+    end
+    if tooltipFrame._fontSize ~= size or tooltipFrame._footSize ~= footSize then
+        tooltipFrame._fontSize, tooltipFrame._footSize = size, footSize
         EllesmereUI.SetFontFamily(tooltipFrame.text, EllesmereUI.EXPRESSWAY, size, "", false)
-        EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY,
-            math.floor(TIP_FOOT_SIZE * scale + 0.5), "", false)
+        EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY, footSize, "", false)
     end
     return tooltipFrame
 end
@@ -475,7 +484,10 @@ local function ShowWidgetTooltip(label, text, opts)
     end
     -- text may be a function for dynamic text; resolved after suppression checks so it isn't called when nothing will show.
     if type(text) == "function" then text = text() end
-    local tt = GetTooltipFrame()
+    local us = EllesmereUIDB and EllesmereUIDB.panelScale
+    local needPanelCheck = (not (opts and opts.scale) and us and us ~= 1) or EllesmereUI.IsUIFontScaleActive()
+    local isPanel = needPanelCheck and label and label.GetParent and IsPanelFamilyAnchor(label) or false
+    local tt = GetTooltipFrame(isPanel)
     tooltipOwner[1] = label
     local MAX_W = 250
     local PAD = 8  -- horizontal padding each side (matches text anchor insets)
@@ -506,8 +518,7 @@ local function ShowWidgetTooltip(label, text, opts)
     local ttScaleMult = opts and opts.scale
     if not ttScaleMult then
         ttScaleMult = 1
-        local us = EllesmereUIDB and EllesmereUIDB.panelScale
-        if us and us ~= 1 and label and label.GetParent and IsPanelFamilyAnchor(label) then
+        if us and us ~= 1 and isPanel then
             ttScaleMult = us
         end
     end
@@ -1303,6 +1314,9 @@ local function CtxLayout(panel, items, minW, fontKey)
         pcall(EllesmereUI._applyBlizzardConfiguredBorder, panel, "popupMenu", 1)
     end
     local L, size = EllesmereUI.L, look.size
+    local isPanelMenu = CtxRoot(panel)._isPanelMenu == true
+    local drawSize = isPanelMenu and size or EllesmereUI.ScaleUIFontSize(size)
+    local descSize = isPanelMenu and (size - 2) or EllesmereUI.ScaleUIFontSize(size - 2)
     local fontPath, outline
     if fontKey then
         fontPath, outline = EllesmereUI.GetFontPath(fontKey), EllesmereUI.GetFontOutlineFlag(fontKey)
@@ -1320,7 +1334,7 @@ local function CtxLayout(panel, items, minW, fontKey)
         mfs = panel:CreateFontString(nil, "OVERLAY")
         panel._measureFS = mfs
     end
-    mfs:SetFont(fontPath, size, outline)
+    mfs:SetFont(fontPath, drawSize, outline)
     local widest = 0
     local iconW = 0
     for _, item in ipairs(items) do
@@ -1330,11 +1344,11 @@ local function CtxLayout(panel, items, minW, fontKey)
             if item.onRemove then w = w + 20 end
             if w > widest then widest = w end
             if item.desc then
-                mfs:SetFont(fontPath, size - 2, outline)
+                mfs:SetFont(fontPath, descSize, outline)
                 mfs:SetText(item.desc)
                 w = mfs:GetStringWidth() or 0
                 if w > widest then widest = w end
-                mfs:SetFont(fontPath, size, outline)
+                mfs:SetFont(fontPath, drawSize, outline)
             end
             if item.icon or item.checked ~= nil then iconW = 22 end
         end
@@ -1345,6 +1359,8 @@ local function CtxLayout(panel, items, minW, fontKey)
     local pad = look.pad
     local width = math.max(minW or look.minW, widest + look.textPad + iconW)
     local y = pad
+    local baseRowH = (drawSize > size) and math.max(look.rowH, math.ceil(drawSize + 8)) or look.rowH
+    local descExtra = (descSize > size - 2) and math.max(10, math.ceil(descSize + 2)) or 10
     for i, item in ipairs(items) do
         local row = CtxRow(panel, i)
         -- Relaxed Animations: a hover ease still running on the row stops before
@@ -1352,16 +1368,18 @@ local function CtxLayout(panel, items, minW, fontKey)
         if Blend then CtxSnap(row, false) end
         local lbl = row._lbl
         -- A row keeps the shadow a module font primed it with; clear it on
-        -- the plain path.
+        -- the plain path. Uses drawSize directly so measurement and draw match
+        -- and options-panel menus stay unscaled.
         if fontKey and not look.plainFont then
-            EllesmereUI.ApplyModuleFont(lbl, fontPath, size, fontKey, outline)
+            EllesmereUI.PrimeFontShadow(lbl, outline == "")
+            lbl:SetFont(fontPath, drawSize, outline)
             row._primed = true
         else
             if row._primed then
                 EllesmereUI.PrimeFontShadow(lbl, false)
                 row._primed = nil
             end
-            lbl:SetFont(fontPath, size, outline)
+            lbl:SetFont(fontPath, drawSize, outline)
         end
         row._hl:SetColorTexture(1, 1, 1, 0)
         if row._sep then row._sep:Hide() end
@@ -1377,7 +1395,7 @@ local function CtxLayout(panel, items, minW, fontKey)
         local hasIcon = checkbox or (type(item) == "table" and item.icon)
         lbl:SetPoint("LEFT", row, "LEFT", look.left + (hasIcon and 22 or 0), desc and 6 or 0)
         lbl:SetPoint("RIGHT", row, "RIGHT", look.right, desc and 6 or 0)
-        local h = desc and look.rowH + 10 or look.rowH
+        local h = desc and (baseRowH + descExtra) or baseRowH
         if item == "---" then
             h = look.sepH
             row._item, row._disabled = nil, true
@@ -1389,7 +1407,7 @@ local function CtxLayout(panel, items, minW, fontKey)
             lbl:SetText(item.noLoc and item.text or L(item.text or ""))
             if desc then
                 local d = CtxDesc(row)
-                d:SetFont(fontPath, size - 2, outline)
+                d:SetFont(fontPath, descSize, outline)
                 d:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -3)
                 d:SetPoint("RIGHT", row, "RIGHT", look.right, 0)
                 d:SetText(desc)
@@ -1490,6 +1508,8 @@ local function ShowContextMenu(anchor, items, opts)
     if _ctxOpen and _ctxOpen ~= panel then _ctxOpen:Hide() end
     if panel._sub then panel._sub:Hide() end
     panel._owner = anchor
+    panel._isPanelMenu = EllesmereUI.IsUIFontScaleActive()
+        and anchor and anchor.GetParent and IsPanelFamilyAnchor(anchor) or false
     panel._fontKey = opts and opts.fontKey
     panel._pickOnDown = opts and opts.pickOnDown
     -- The menu takes the anchor's effective scale (scaleToAnchor) or scale 1,

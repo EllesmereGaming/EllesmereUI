@@ -57,7 +57,7 @@ end
 local function GetFont() return EUI.GetFontPath("bags") end
 local function SetBankFont(fs, size)
     EllesmereUI.PrimeFontShadow(fs, true)
-    fs:SetFont(GetFont(), size, EUI.GetFontOutlineFlag("bags"))
+    EllesmereUI.SetScaledFont(fs, GetFont(), size, EUI.GetFontOutlineFlag("bags"))
 end
 local GetUpgradeTrack = EUI.GetUpgradeTrack
 local ITEM_CLASS_WEAPON = Enum.ItemClass.Weapon
@@ -247,7 +247,7 @@ EUI_Bank._headerItemCount = itemCount
 local bankSearch = CreateFrame("EditBox", "EUI_BankSearchBox", header)
 bankSearch:SetSize(160, 22)
 bankSearch:SetPoint("RIGHT", header, "RIGHT", -35, 0)
-bankSearch:SetFont(GetFont(), 12, "")
+EllesmereUI.SetScaledFont(bankSearch, GetFont(), 12, "")
 bankSearch:SetAutoFocus(false)
 bankSearch:SetTextInsets(5, 26, 0, 0)
 local searchBg = bankSearch:CreateTexture(nil, "BACKGROUND")
@@ -1268,7 +1268,7 @@ if EUI.IS_FOREVER then
         prompt:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", 0, 0)
         prompt:SetFrameLevel(sf:GetFrameLevel() + 10)
         local msg = prompt:CreateFontString(nil, "OVERLAY")
-        msg:SetFont(GetFont(), 13, "")
+        EllesmereUI.SetScaledFont(msg, GetFont(), 13, "")
         msg:SetTextColor(1, 1, 1, 0.75)
         msg:SetWidth(300)
         msg:SetJustifyH("CENTER")
@@ -2179,9 +2179,9 @@ local function RefreshBankTextSizes()
     local bindTypeSize = BP().bagBindTypeFontSize or 11
     for _, btn in pairs(_bankSlots) do
         if btn.Count then EllesmereUI.ApplyIconTextFont(btn.Count, GetFont(), countSize, "bags") end
-        if btn.ItemLevelText then btn.ItemLevelText:SetFont(GetFont(), ilvlSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-        if btn.BindTypeText then btn.BindTypeText:SetFont(GetFont(), bindTypeSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-        if btn.SetNameText then btn.SetNameText:SetFont(GetFont(), BP().bagSetNameFontSize or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
+        if btn.ItemLevelText then EllesmereUI.SetScaledFont(btn.ItemLevelText, GetFont(), ilvlSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
+        if btn.BindTypeText then EllesmereUI.SetScaledFont(btn.BindTypeText, GetFont(), bindTypeSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
+        if btn.SetNameText then EllesmereUI.SetScaledFont(btn.SetNameText, GetFont(), BP().bagSetNameFontSize or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
     end
 end
 EUI_Bank.RefreshTextSizes = RefreshBankTextSizes
@@ -4060,7 +4060,7 @@ loader:SetScript("OnEvent", function(self)
         bankSearch:ClearAllPoints()
         bankSearch:SetPoint("LEFT", header, "TOPLEFT", 45, header._foreverToolsY)
         bankSearch:SetPoint("RIGHT", EUI_Bank._bagsBtn or sortBtn, "LEFT", -6, 0)
-        bankSearch:SetFont(GetFont(), 12, EUI.GetFontOutlineFlag("bags"))
+        EllesmereUI.SetScaledFont(bankSearch, GetFont(), 12, EUI.GetFontOutlineFlag("bags"))
         EUI.PanelPP.HideBorder(bankSearch)
         ns.SkinForeverBagSearch(bankSearch, searchBg, searchPlaceholder, searchClear)
         local footer = EUI_Bank.Footer

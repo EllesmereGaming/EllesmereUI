@@ -1467,7 +1467,8 @@ function ns.UF_BlizzLevelPass(frame)
         local face, size, flags = src:GetFont()
         if face then
             if fo then fs:SetFontObject(fo) end
-            fs:SetFont(face, (s and s.blizzLevelSize) or size, flags)
+            local lvlSize = (s and s.blizzLevelSize) and EllesmereUI.ScaleUIFontSize(s.blizzLevelSize, fs) or size
+            fs:SetFont(face, lvlSize, flags)
         end
     end
     -- The stock spot, plus the level's own offsets.

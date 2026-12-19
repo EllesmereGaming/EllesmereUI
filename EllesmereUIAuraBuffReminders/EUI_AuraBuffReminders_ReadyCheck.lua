@@ -64,7 +64,7 @@ local SetupReadyCheckManaWarning = function()
         local font = ResolveFontPath(c and c.rcManaWarnFont)
         local outline = EllesmereUI.GetFontOutlineFlag("auraBuff")
         EllesmereUI.PrimeFontShadow(warnFS, outline == "" and EllesmereUI.GetFontUseShadow("auraBuff"))
-        warnFS:SetFont(font, (c and c.rcManaWarnSize) or 48, outline)
+        EllesmereUI.SetScaledFont(warnFS, font, (c and c.rcManaWarnSize) or 48, outline)
         -- Explicit white instance color: tinted purely via SetVertexColor (curve result); with no instance color it would inherit the primed shadow FontObject's color, which resolves BLACK.
         warnFS:SetTextColor(1, 1, 1, 1)
         local r, g, b = EABR.RCWColor()

@@ -174,7 +174,7 @@ local function ApplyFsLook(phase, fs)
     if not fs then return end
     local flags = GetASOutline()
     EllesmereUI.PrimeFontShadow(fs, flags == "")
-    fs:SetFont(GetASFont(), TextSize(), flags)
+    EllesmereUI.SetScaledFont(fs, GetASFont(), TextSize(), flags)
     local r, g, b
     if phase == "soul" then r, g, b = SoulColor() else r, g, b = PreColor() end
     fs:SetTextColor(r, g, b, 1)
@@ -654,7 +654,7 @@ local function StyleSample(fs)
     local changed = fs._asStamp ~= stamp
     if changed then
         EllesmereUI.PrimeFontShadow(fs, flags == "")
-        fs:SetFont(font, size, flags)
+        EllesmereUI.SetScaledFont(fs, font, size, flags)
         fs._asStamp = stamp
     end
     fs:SetTextColor(PreColor())

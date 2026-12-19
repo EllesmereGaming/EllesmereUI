@@ -144,7 +144,7 @@ local function Build()
         b.rim:SetAlpha(0.9)
     end
     b.count = b:CreateFontString(nil, "OVERLAY")
-    b.count:SetFont(EUI.GetFontPath("bags"), 10, EUI.GetFontOutlineFlag("bags"))
+    EUI.SetScaledFont(b.count, EUI.GetFontPath("bags"), 10, EUI.GetFontOutlineFlag("bags"))
     b.count:SetPoint("BOTTOMRIGHT", 1, 0)
     b:SetScript("OnEnter", function(self)
         self.icon:SetAlpha(1)
