@@ -747,6 +747,32 @@ local function SyncItemDataWatch()
         end
     end
 end
+-- Hide Empty Categories: a held item shows the empty drop targets; a window repaints only when that changes what it shows
+local function SyncDragReveal()
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("bagsDragReveal", SyncDragReveal)
+        return
+    end
+    local cursorType, id = GetCursorInfo()
+    local held = cursorType == "item"
+    for _, win in pairs(ns.Windows) do
+        local f = win.frame
+        -- Compact's "+" cells follow the carried item, not only whether one is carried
+        if f and f:IsVisible() and (held ~= (win.dragReveal == true) or held and win.plusItem and win.plusItem ~= id) then
+            win.dragReveal = held
+            if (held and win.revealable) or (not held and (win.revealShown or 0) > 0) then
+                -- A Keep Layout hold survives the pass, as it does an item event's
+                ns.Hold.events[win.key] = true
+                if win.key == "bags" then
+                    ns.InWindow(win, f.RefreshInventory, f)
+                elseif f.RefreshBank then
+                    ns.InWindow(win, f.RefreshBank, f)
+                end
+            end
+        end
+    end
+end
+ns.SyncDragReveal = SyncDragReveal
 
 -- Item totals of the gathered items (bags 0-5) for the hold's put-in check
 local holdTotals = {}
@@ -781,6 +807,8 @@ function EUI_Bags:RefreshInventory()
     -- buttons taints nothing; only CREATING a secure ContainerFrameItemButtonTemplate in lockdown
     -- poisons it (UseContainerItem() -> ADDON_ACTION_FORBIDDEN). GetOrCreateSlot returns nil in combat (pre-warmed pool makes this rare); PLAYER_REGEN_ENABLED replays a full refresh for anything skipped.
     if InCombatLockdown() then EUI_Bags._refreshPendingCombat = true end
+    W.revealable, W.revealShown = false, 0
+    if not InCombatLockdown() then W.dragReveal = GetCursorInfo() == "item" end
 
     -- Category indices shift when the list rebuilds (split-mode set categories
     -- come and go); rebuilt below on first IsGearCategory call, so never stale.

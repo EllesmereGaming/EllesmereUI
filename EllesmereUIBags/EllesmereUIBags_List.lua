@@ -892,17 +892,20 @@ local function RenderEmptyRow(btn, cols, d, rowW, x, y, stripe)
 end
 
 -- Returns the header height and whether the section is collapsed.
-local function PlaceSection(key, label, count, x, y, w, sub)
+-- indent: extra px from the left (a category group's members)
+local function PlaceSection(key, label, count, x, y, w, sub, indent)
     W.sectionsUsed = W.sectionsUsed + 1
     local s = GetOrCreateSection(W.sectionsUsed)
     s:SetParent(EUI_Bags._scrollChild)
     s:ClearAllPoints()
-    s:SetPoint("TOPLEFT", x + (sub and 12 or 0), y)
-    s:SetSize(w - (sub and 12 or 0), sub and SUBSECTION_H or SECTION_H)
+    local inset = (sub and 12 or 0) + (indent or 0)
+    s:SetPoint("TOPLEFT", x + inset, y)
+    s:SetSize(w - inset, sub and SUBSECTION_H or SECTION_H)
     -- Category Title Size (11 by default: 11 / 10)
     local size = ns.GetCatTitleSize()
     local small = math.max(8, size - 1)
-    SetListFont(s._label, sub and small or size)
+    -- depth: 1 a group's name or category, 2 a group's member (indented), 3 a sub-section
+    SetListFont(s._label, math.max(8, size - (sub and 2 or indent and 1 or 0)))
     SetListFont(s._count, small)
     s._label:SetTextColor(sub and 0.55 or 0.7, sub and 0.55 or 0.7, sub and 0.55 or 0.7)
     s._label:SetText(label)
@@ -929,6 +932,7 @@ end
 -- (the Reagent Bag tab's category index for categorized reagents), emptySlots
 -- (slot views: empty slots as rows; nil while searching).
 function ns.RenderListView(items, opts)
+    W.plusItem = nil
     local child = EUI_Bags._scrollChild
     local cats = EUI_CategoryManager:GetCategories()
     local hidden = opts.allItems and BP().bagHiddenInAllItems or _emptyP
@@ -1077,6 +1081,21 @@ function ns.RenderListView(items, opts)
     -- view Junk follows the view's last section
     local RANK = { pinned = -2, recent = -1, main = 0,
         junk = view and (#view.groups + 2) or (EUI_CategoryManager:GetSavedCount() + 0.5) }
+    -- All Items: a group's members sort together at its first member, under the group's name
+    local groupOf, groupN = {}, {}
+    if opts.allItems and not view and not slotView then
+        for _, g in ipairs(EUI_CategoryManager:GetGroupNames()) do
+            local members = EUI_CategoryManager:GetGroupMembers(g)
+            for k, mi in ipairs(members) do
+                groupOf[mi] = g
+                RANK[mi] = members[1] + (k - 1) / 1000
+            end
+        end
+        for _, b in ipairs(order) do
+            local g = groupOf[b.key]
+            if g then groupN[g] = (groupN[g] or 0) + b.n end
+        end
+    end
     table.sort(order, function(a, b)
         return (RANK[a.key] or a.key) < (RANK[b.key] or b.key)
     end)
@@ -1098,15 +1117,26 @@ function ns.RenderListView(items, opts)
     local showValue = W:Cfg("bagListSectionValue") == true
     local rowH = RowH()
 
+    local curGroup, groupCollapsed = nil, false
     for _, b in ipairs(order) do
+        local g = groupOf[b.key]
+        if g and g ~= curGroup then
+            local gh
+            gh, groupCollapsed = PlaceSection("g:" .. g, EUI_CategoryManager:GroupDisplayName(g), "(" .. groupN[g] .. ")", x, y, rowW, false)
+            y = y - gh
+            if groupCollapsed then y = y - 6 end
+        end
+        curGroup = g
+        if not (g and groupCollapsed) then
+        local indent = g and 12 or nil
         local label, secKey, count
         if b.key == "junk" then label, secKey = junkLabel, "junk"
         elseif b.key == "pinned" then label, secKey = pinnedLabel, "pinned"
         elseif b.key == "recent" then label, secKey = recentLabel, "recent"
         elseif view then
             -- a group's section, or "Other" (the position after the last group)
-            local g = view.groups[b.key]
-            label, secKey = g and g.name or view.otherName, g and g.key or view.otherKey
+            local vg = view.groups[b.key]
+            label, secKey = vg and vg.name or view.otherName, vg and vg.key or view.otherKey
         elseif slotView then
             label, secKey = W.source:SectionName(b.key), "bag" .. b.key
             if W.source.kind == "bags" then
@@ -1115,7 +1145,7 @@ function ns.RenderListView(items, opts)
         else label, secKey = ns.TintText(cats[b.key].name, cats[b.key]._defaultName), cats[b.key]._defaultName end
         count = count or ("(" .. b.n .. ")")
         if showValue and b.sell > 0 then count = count .. "  " .. C_CurrencyInfo.GetCoinTextureString(b.sell) end
-        local h, collapsed = PlaceSection(secKey, label, count, x, y, rowW, false)
+        local h, collapsed = PlaceSection(secKey, label, count, x, y, rowW, false, indent)
         if secKey == "recent" and BP().bagShowRecentClear == true then
             local s = _sections[W.sectionsUsed]
             s._line:SetPoint("RIGHT", ns.ShowRecentClearButton(s), "LEFT", -6, 0)
@@ -1131,7 +1161,7 @@ function ns.RenderListView(items, opts)
             if collapsed then break end
             local subCollapsed
             if sl.label ~= "" then
-                h, subCollapsed = PlaceSection(secKey .. "/" .. sl.label, sl.label, "(" .. #sl .. ")", x, y, rowW, true)
+                h, subCollapsed = PlaceSection(secKey .. "/" .. sl.label, sl.label, "(" .. #sl .. ")", x, y, rowW, true, indent)
                 y = y - h
             end
             -- Recent Items: newest pickup first, whatever the column sort
@@ -1152,6 +1182,7 @@ function ns.RenderListView(items, opts)
             end
         end
         y = y - 6
+        end
     end
     for i = W.rowsUsed + 1, #_rows do _rows[i]:GetParent():Hide() end
     return math.abs(y) + 10, COLHDR_H

@@ -230,8 +230,7 @@ local function StartAddon()
     -- window lights its border. The layer sits UNDER the slots, so a drop on a
     -- slot always reaches the slot (stack merges, gear swaps). Whether the
     -- cursor item is from outside is read from its location, cached until the
-    -- cursor or an item lock changes; the Compact display's drop zones read the same cache
-    -- and follow the same watch. The events are registered only while the
+    -- cursor or an item lock changes. The events are registered only while the
     -- bags are open; everything is built on first use.
     local dropBorder, dropCatch
     local hoverFrame, hoverCatch = false, false
@@ -297,22 +296,41 @@ local function StartAddon()
         -- source slot locks); sorts lock and unlock slots constantly.
         if event == "CURSOR_CHANGED" or GetCursorInfo() == "item" then
             SyncDropBorder()
-            -- The Compact display's drop zones (EllesmereUIBags_Compact.lua)
-            ns.CompactZonesSync()
         end
+        if event == "CURSOR_CHANGED" then ns.SyncDragReveal() end
     end))
+    -- Registered while the bags or the bank show
+    local watching = {}
+    local function WatchCursor(key, on)
+        watching[key] = on or nil
+        if not on and ns.Windows[key] then ns.Windows[key].dragReveal = false end
+        if next(watching) then
+            cursorWatch:RegisterEvent("CURSOR_CHANGED")
+            cursorWatch:RegisterEvent("ITEM_LOCK_CHANGED")
+        else
+            cursorWatch:UnregisterEvent("CURSOR_CHANGED")
+            cursorWatch:UnregisterEvent("ITEM_LOCK_CHANGED")
+        end
+    end
     EUI_Bags:HookScript("OnShow", ns.WinScript(function()
-        cursorWatch:RegisterEvent("CURSOR_CHANGED")
-        cursorWatch:RegisterEvent("ITEM_LOCK_CHANGED")
+        WatchCursor("bags", true)
         extDirty = true
     end))
     EUI_Bags:HookScript("OnHide", ns.WinScript(function()
-        cursorWatch:UnregisterEvent("CURSOR_CHANGED")
-        cursorWatch:UnregisterEvent("ITEM_LOCK_CHANGED")
+        WatchCursor("bags", false)
         hoverFrame = false
         extDirty = true
         SyncDropBorder()
     end))
+    if ns.OnBankBuilt then
+        ns.OnBankBuilt(function()
+            local bank = ns.Windows.bank and ns.Windows.bank.frame
+            if not bank then return end
+            bank:HookScript("OnShow", function() WatchCursor("bank", true) end)
+            bank:HookScript("OnHide", function() WatchCursor("bank", false) end)
+            if bank:IsShown() then WatchCursor("bank", true) end
+        end)
+    end
 
     -- Controller cursor: empty slots take no presses in the All Items and
     -- category views, so an item carried in from the bank or mail gets a

@@ -442,10 +442,15 @@ function bank:QueueTransfer(srcBag, srcSlot)
 end
 
 local built = false
+local builtHooks = {}
+function ns.OnBankBuilt(fn)
+    if built then fn() else builtHooks[#builtHooks + 1] = fn end
+end
 local function Build()
     if built then return end
     built = true
     InWindow(win, ns.BuildWindow)
+    for _, fn in ipairs(builtHooks) do fn() end
 end
 
 -- While a sort runs, a window in which events kept landing re-arms (at most four times): about two paints a second

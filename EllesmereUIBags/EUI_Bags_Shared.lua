@@ -156,7 +156,7 @@ end
 -- Blizzard's XML, a fixed level that never follows their window: under a window
 -- raised past it (High starts at 100) the window takes the clicks. So each one
 -- sits at its window's level + 9: the template's own 10 over a window at level 1,
--- under Compact's drop zones (window + 22). The text overlay (+3, above the
+-- under the "+" overlays (window + 99). The text overlay (+3, above the
 -- cooldown swipe) and the warbank dim (+6) are fixed levels too and move with it.
 local function PinItemButtonLevel(btn, level)
     btn:SetFrameLevel(level)

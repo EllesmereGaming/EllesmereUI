@@ -731,6 +731,23 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
     local holdOn = ns.Hold.active[W.key]
     if holdOn and not holdCells then holdCells, holdSection = {}, {} end
     local hideEmpty = W:Cfg("bagHideEmptyCategories") ~= false
+    -- W.dragReveal changes only out of combat (ns.SyncDragReveal); in combat the layout keeps it
+    local reveal = hideEmpty and W.dragReveal and (InCombatLockdown() or GetCursorInfo() == "item")
+    -- An empty drop target that Hide Empty Categories hides: shows while an item is held
+    local function Revealed()
+        W.revealable = true
+        if not reveal then return false end
+        W.revealShown = W.revealShown + 1
+        return true
+    end
+    -- The "+" add cells: only while an item is held out of combat
+    local addCells = W.dragReveal and not InCombatLockdown() and GetCursorInfo() == "item"
+    local function AddCells()
+        W.revealable = true
+        if not addCells then return false end
+        W.revealShown = W.revealShown + 1
+        return true
+    end
     ReadReagentBadge()
 
     -- 5. Render grid into scroll child
@@ -760,6 +777,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
     end
     for _, sh in pairs(_expSubHeaders) do
         sh:Hide()
+        sh._label:SetTextColor(0.55, 0.55, 0.55)
     end
     if EUI_Bags._pinOverlayBtn then EUI_Bags._pinOverlayBtn:Hide() end
     ResetAssignOverlays()
@@ -768,6 +786,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
     local startX = gridPadX + 5
     local curY = -6
     local slotIdx = 0
+    W.plusItem = nil
     if compactOn then ns.CompactBagsBegin(holdOn) end
 
     _emptyPadIdx = 0
@@ -925,7 +944,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     end
                 end
 
-                if index == assignBucket then
+                if index == assignBucket and AddCells() then
                     slotIdx = slotIdx + 1
                     local assignSlot = GetOrCreateSlot(slotIdx)
                     if assignSlot then
@@ -993,7 +1012,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     curY = curY - 18
                     RenderItemBlock(bucket.items, nil, cells)
 
-                    if assignCatKey and not assignShown then
+                    if assignCatKey and not assignShown and AddCells() then
                         assignShown = true
                         local remainder = cells % columns
                         if remainder ~= 0 then
@@ -1027,16 +1046,17 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         local headerIdx = 0
 
         -- Pinned Items quickview (display-only duplicates)
-        local showPinnedOneBag = (W:Cfg("bagPinnedInOneBag") ~= false) and showPinned
+        local showPinnedSlotView = (W:Cfg("bagPinnedInOneBag") ~= false) and showPinned
         local pinItems = {}
-        if showPinnedOneBag and pinnedSet then
+        if showPinnedSlotView and pinnedSet then
             for _, d in ipairs(tempItems) do
                 if d.info and d.info.itemID and IsItemPinned(pinnedSet, d.itemLink, d.info.itemID) then
                     pinItems[#pinItems + 1] = d
                 end
             end
         end
-        if showPinnedOneBag then
+        if showPinnedSlotView and hideEmpty and #pinItems == 0 and not Revealed() then showPinnedSlotView = false end
+        if showPinnedSlotView then
             if #pinItems > 0 then pinItems = MergeDuplicates(pinItems) end
             if compactOn then
                 ns.CompactBagsSection(EllesmereUI.L("Pinned Items"), pinItems, "pinned")
@@ -1073,7 +1093,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             end
             local pinItemCount = #pinItems
             if holdOn then pinItemCount = HoldPads(RenderEmptyPad, ns.Hold.LABEL .. EllesmereUI.L("Pinned Items"), pinItemCount) end
-            do
+            if AddCells() then
                 local pinIdx = pinItemCount + 1
                 slotIdx = slotIdx + 1
                 local pinSlot = GetOrCreateSlot(slotIdx)
@@ -1104,17 +1124,17 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         end
 
         -- Recent Items quickview (display-only duplicates)
-        local showRecentOneBag = BP().bagRecentInOneBag == true
+        local showRecentSlotView = BP().bagRecentInOneBag == true
         local showRecent = BP().bagShowRecentItems ~= false
         local recentItems = {}
-        if showRecentOneBag and showRecent and EUI_Bags._recentItems then
+        if showRecentSlotView and showRecent and EUI_Bags._recentItems then
             for _, d in ipairs(tempItems) do
                 if not d._pinnedOnly and EUI_Bags.IsRecentEntry(d) then
                     recentItems[#recentItems + 1] = d
                 end
             end
         end
-        if showRecentOneBag and showRecent and not (hideEmpty and #recentItems == 0) then
+        if showRecentSlotView and showRecent and not (hideEmpty and #recentItems == 0) then
             if #recentItems > 0 then
                 recentItems = RecentGainedItems(recentItems)
                 recentItems = MergeDuplicates(recentItems)
@@ -1243,8 +1263,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             end
         end
         for i = 1, #cats do
-            if #itemsByCat[i] > 0 and not cats[i].groupName and not cats[i].isRecent then
-                ApplySavedOrder(i, itemsByCat[i])
+            if #itemsByCat[i] > 0 and not cats[i].isRecent then
+                ApplySavedOrder(cats[i].groupName or i, itemsByCat[i])
             end
         end
         -- Merge duplicates after ordering so first-in-visual-order wins
@@ -1252,19 +1272,40 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             if #itemsByCat[i] > 1 then itemsByCat[i] = MergeDuplicates(itemsByCat[i]) end
         end
 
-        -- Build render sections: ungrouped = individual, grouped = merged under group name
+        -- A group draws its name, then each member as a section nested under it
         local renderedGroups = {}
         local headerIdx = 0
         local expSubIdx = 0
+        -- nil outside a group; the group's pending label until its first shown member, then false
+        local groupHeader, groupGear = nil, false
+
+        local function EmitGroupHeader()
+            local text = groupHeader
+            groupHeader = false
+            if compactOn then ns.CompactBagsGroupHeader(text); return end
+            headerIdx = headerIdx + 1
+            local hdr = GetOrCreateCatHeader(headerIdx)
+            hdr:SetParent(child)
+            hdr:ClearAllPoints()
+            hdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
+            hdr:SetWidth(gridW)
+            hdr._label:SetText(text)
+            hdr:Show()
+            curY = curY - 22
+        end
 
         -- tintKey: the color key of a section with no category to file into (Pinned / Recent Items)
         local function RenderSection(sectionName, sectionItems, keepEmpty, showPinAdd, alwaysShow, assignCatIdx, nestByExpansion, reagentSection, tintKey)
             local itemCount = #sectionItems
             local drop = itemCount == 0 and not keepEmpty
+            local revealed = drop and (showPinAdd or assignCatIdx and EUI_CategoryManager:CanAssignToCategory(assignCatIdx)) and Revealed()
+            if revealed then drop = false end
             if drop and not holdOn then return end
 
+            local gearNest
+            if groupHeader ~= nil then gearNest = groupGear else gearNest = IsGearOnlyGroup(sectionName) end
             local useSlotNest = armorySlotGrouping
-                and IsGearOnlyGroup(sectionName)
+                and gearNest
                 and itemCount > 0
                 and not showPinAdd
                 and not alwaysShow
@@ -1292,9 +1333,11 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 end
                 -- whether it shows (false: dropped) and how it nests, as at the hold's start
                 local mode = ns.Hold.Mode(W.key, holdKey, not drop and (useSlotNest and "slot" or useExpNest and "exp" or "flat"), itemCount)
+                if revealed then mode = "flat" end
                 if not mode then return end
                 useSlotNest, useExpNest = mode == "slot" and armorySlotGrouping, mode == "exp"
             end
+            if groupHeader then EmitGroupHeader() end
 
             -- the label in its color: a group's, else its category's
             local tintCat = assignCatIdx and EUI_CategoryManager:GetCategories()[assignCatIdx]
@@ -1314,6 +1357,19 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 return
             end
 
+            if groupHeader ~= nil then
+                expSubIdx = expSubIdx + 1
+                local sh = GetOrCreateExpSubHeader(expSubIdx)
+                sh:SetParent(child)
+                sh:ClearAllPoints()
+                sh:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
+                sh:SetWidth(gridW)
+                sh._label:SetText(label .. " (" .. itemCount .. ")")
+                SetBagFont(sh._label, math.max(8, catTitleSize - 1))
+                sh._label:SetTextColor(0.7, 0.7, 0.7)
+                sh:Show()
+                curY = curY - 18
+            else
             headerIdx = headerIdx + 1
             local hdr = GetOrCreateCatHeader(headerIdx)
             hdr:SetParent(child)
@@ -1349,6 +1405,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             end
             hdr:Show()
             curY = curY - 22
+            end
 
             if useSlotNest then
                 local buckets = BuildSlotBuckets(sectionItems)
@@ -1437,7 +1494,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             if holdOn then itemCount = HoldPads(RenderEmptyPad, holdKey, itemCount) end
 
             -- Pin "+" button: a regular empty slot with a "+" overlay on top
-            if showPinAdd then
+            if showPinAdd and AddCells() then
                 local pinIdx = itemCount + 1
                 slotIdx = slotIdx + 1
                 local pinSlot = GetOrCreateSlot(slotIdx)
@@ -1457,7 +1514,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
             -- Assign "+" button: for categories that accept item assignments
             if assignCatIdx and EUI_CategoryManager
-               and EUI_CategoryManager:CanAssignToCategory(assignCatIdx) then
+               and EUI_CategoryManager:CanAssignToCategory(assignCatIdx) and AddCells() then
                 local cats = EUI_CategoryManager:GetCategories()
                 local aCat = cats[assignCatIdx]
                 if aCat then
@@ -1546,51 +1603,47 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     RenderSection(EllesmereUI.L("Recent Items"), recentItems, not ns.DropsWhenEmpty(cat), false, true, nil, nil, nil, cat._defaultName)
                 end
             elseif cat.groupName then
-                if not renderedGroups[cat.groupName] then
-                    renderedGroups[cat.groupName] = true
-                    if not hiddenSet[cat.groupName] then
-                        local members = EUI_CategoryManager:GetGroupMembers(cat.groupName)
-                        local merged = {}
-                        for _, mi in ipairs(members) do
-                            if itemsByCat[mi] then
-                                for _, data in ipairs(itemsByCat[mi]) do
-                                    merged[#merged + 1] = data
-                                end
-                            end
-                            -- The Item Set Gear anchor folds in its set children's items
-                            if EUI_CategoryManager:FoldSetChildren(W) and cats[mi] and cats[mi].isSetGear and not cats[mi].isEquipSet then
-                                for i, c in ipairs(cats) do
-                                    if c.isEquipSet and itemsByCat[i] then
-                                        for _, data in ipairs(itemsByCat[i]) do
-                                            merged[#merged + 1] = data
+                local gName = cat.groupName
+                if not renderedGroups[gName] then
+                    renderedGroups[gName] = true
+                    if not hiddenSet[gName] then
+                        local fold = EUI_CategoryManager:FoldSetChildren(W)
+                        local shown, shownItems, total = {}, {}, 0
+                        for _, mi in ipairs(EUI_CategoryManager:GetGroupMembers(gName)) do
+                            local mc = cats[mi]
+                            if not mc.isEquipSet and not EUI_CategoryManager:IsCategoryOff(mc, winKey) then
+                                local mItems = itemsByCat[mi] or {}
+                                -- The Item Set Gear anchor folds in its set children's items
+                                if fold and mc.isSetGear then
+                                    local folded = {}
+                                    for _, data in ipairs(mItems) do folded[#folded + 1] = data end
+                                    for i, c in ipairs(cats) do
+                                        if c.isEquipSet and itemsByCat[i] then
+                                            for _, data in ipairs(itemsByCat[i]) do folded[#folded + 1] = data end
                                         end
                                     end
+                                    if #folded > 0 then ApplySavedOrder(gName, folded) end
+                                    mItems = folded
+                                elseif mc.isSetGear then
+                                    for i, c in ipairs(cats) do
+                                        if c.isEquipSet and itemsByCat[i] then total = total + #itemsByCat[i] end
+                                    end
                                 end
+                                shown[#shown + 1] = mi
+                                shownItems[mi] = mItems
+                                total = total + #mItems
                             end
                         end
-                        if #merged > 0 then
-                            ApplySavedOrder(cat.groupName, merged)
-                        end
-                        -- Its "+" files into the first member that is on; a group
-                        -- whose members are all off has no section
-                        local firstOn = EUI_CategoryManager:FirstOnMember(cat.groupName, winKey)
-                        if firstOn then
-                            local keep = false
-                            for _, mi in ipairs(members) do
+                        if #shown > 0 then
+                            groupHeader = EUI_CategoryManager:GroupDisplayName(gName) .. " (" .. total .. ")"
+                            groupGear = IsGearOnlyGroup(gName)
+                            for _, mi in ipairs(shown) do
                                 local mc = cats[mi]
-                                if mc and not EUI_CategoryManager:IsCategoryOff(mc, winKey) and not ns.DropsWhenEmpty(mc) then
-                                    keep = true
-                                    break
-                                end
+                                RenderSection(mc.name, shownItems[mi], not ns.DropsWhenEmpty(mc), nil, nil, mi, true, mc.isReagentBag)
+                                if mc.isSetGear then RenderSetSections() end
                             end
-                            RenderSection(cat.groupName, merged, keep, nil, nil, firstOn, true)
-                            for _, mi in ipairs(members) do
-                                local mc = cats[mi]
-                                if mc and mc.isSetGear and not mc.isEquipSet then
-                                    if not EUI_CategoryManager:IsCategoryOff(mc, winKey) then RenderSetSections() end
-                                    break
-                                end
-                            end
+                            if groupHeader == false and compactOn then ns.CompactBagsGroupEnd() end
+                            groupHeader = nil
                         end
                     end
                 end
@@ -1659,7 +1712,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     table.sort(sItems, VisualSortCompare)
                     sItems = MergeDuplicates(sItems)
                 end
-            elseif (not kind or hideEmpty and kind ~= "pinned") and not (holdKey and ns.Hold.Cells(W.key, holdKey, 0) > 0) then
+            elseif (not kind or hideEmpty and not (kind == "pinned" and Revealed()))
+                and not (holdKey and ns.Hold.Cells(W.key, holdKey, 0) > 0) then
                 return
             end
             local n = #sItems
@@ -1705,7 +1759,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 end
             end
             local cells = holdOn and HoldPads(RenderEmptyPad, holdKey, n) or n
-            if kind == "pinned" then
+            if kind == "pinned" and AddCells() then
                 -- The pin "+" cell, a regular empty slot with the "+" overlay on top
                 slotIdx = slotIdx + 1
                 local pinSlot = GetOrCreateSlot(slotIdx)
@@ -1796,11 +1850,14 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             for _, mi in ipairs(members) do
                 local memberCat = cats[mi]
                 local memberItems = itemsByMember[mi] or {}
+                local memberOff = EUI_CategoryManager:IsCategoryOff(memberCat, winKey)
                 local drop = #memberItems == 0
                 if drop then
                     local rule = memberCat and ns.CategoryEmptyRule and ns.CategoryEmptyRule(memberCat._defaultName)
                     if rule then drop = rule == "hide" else drop = hideEmpty end
                 end
+                local revealed = drop and not memberOff and EUI_CategoryManager:CanAssignToCategory(mi) and Revealed()
+                if revealed then drop = false end
                 local memberNest = useSlotNest and #memberItems > 0
                 -- held: showing and nesting as at the hold's start
                 local holdKey
@@ -1808,9 +1865,10 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     -- a member without a category: its member index
                     holdKey = memberCat and memberCat._defaultName or ns.Hold.LABEL .. "?" .. mi
                     local mode = ns.Hold.Mode(W.key, holdKey, not drop and (memberNest and "slot" or "flat"), #memberItems)
+                    if revealed then mode = "flat" end
                     drop, memberNest = not mode, mode == "slot" and useSlotNest
                 end
-                if not drop and not EUI_CategoryManager:IsCategoryOff(memberCat, winKey) then
+                if not drop and not memberOff then
 
                 if #memberItems > 0 then
                     PreCacheSortFields(memberItems)
@@ -1854,7 +1912,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 -- Assign "+" per member sub-section in group view, after held pads
                 local memberItemCount = #memberItems
                 if holdOn then memberItemCount = HoldPads(RenderEmptyPad, holdKey, memberItemCount) end
-                if EUI_CategoryManager and EUI_CategoryManager:CanAssignToCategory(mi) then
+                if EUI_CategoryManager and EUI_CategoryManager:CanAssignToCategory(mi) and AddCells() then
                     local aIdx = memberItemCount + 1
                     slotIdx = slotIdx + 1
                     local aSlot = GetOrCreateSlot(slotIdx)

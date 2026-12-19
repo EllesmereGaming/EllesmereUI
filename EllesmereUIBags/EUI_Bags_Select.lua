@@ -29,19 +29,16 @@ local EnterPinSelectMode  -- forward declaration
 local ExitPinSelectMode   -- forward declaration
 local EnterAssignSelectMode  -- forward declaration
 
--- The "+" look shared by the pin and assign "+" overlays and the Compact
--- display's drop zones (EllesmereUIBags_Compact.lua): a dimmed button with a
+-- The "+" look of the pin and assign "+" overlays: a dimmed button with a
 -- "+" that brightens on hover and shows the button's _plusTip.
 ns.PIN_PLUS_TIP = "Pin an Item"
 ns.ASSIGN_PLUS_TIP = "Assign an item to this category"
 do
     local function PlusOnEnter(self)
-        self._hover = true
         self.plus:SetTextColor(1, 1, 1, 1)
         EUI.ShowWidgetTooltip(self, self._plusTip)
     end
     local function PlusOnLeave(self)
-        self._hover = nil
         self.plus:SetTextColor(1, 1, 1, 0.5)
         EUI.HideWidgetTooltip()
     end
@@ -61,14 +58,9 @@ do
         ov:RegisterForDrag("LeftButton")
         return ov
     end
-    -- Ends the hover look of a plus button hidden under the mouse (it may get no OnLeave)
-    function ns.EndPlusHover(btn)
-        if btn._hover then PlusOnLeave(btn) end
-    end
 end
 
--- Pins the item on the cursor (the pin "+" overlay, the Compact Pinned drop
--- zone) and refreshes; returns true when the cursor held an item.
+-- Pins the item on the cursor (the pin "+" overlay) and refreshes; returns true when the cursor held an item.
 function ns.PinCursorItem()
     -- The third return is the item link: pins are keyed by it (NormalizePinKey)
     local cursorType, itemID, cursorLink = GetCursorInfo()
@@ -84,7 +76,7 @@ function ns.PinCursorItem()
 end
 
 -- Assigns the item on the cursor to the category catKey (the assign "+"
--- overlay, a Compact drop zone) and refreshes; returns true when it did.
+-- overlay) and refreshes; returns true when it did.
 function ns.AssignCursorItem(catKey)
     local cursorType, itemID = GetCursorInfo()
     if cursorType ~= "item" or not itemID or not catKey then return false end
