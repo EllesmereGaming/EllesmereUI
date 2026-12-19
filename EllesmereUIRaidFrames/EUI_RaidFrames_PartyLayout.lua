@@ -278,7 +278,13 @@ ns._UpdatePartyVisibility = function()
     -- Arena and Small Raid mode show party frames even though IsInRaid() is
     -- true. The header binds raid units via showRaid=true; the raid container
     -- is hidden there by UpdateVisibility.
+    if s.partyShowSelfInRaid and not ns._partyRaidSelfButton then
+        ns._EnsureRaidSelfButton()
+        ns.ReloadPartyFrames()
+    end
     local _, visible = ns._RFVisWanted()
+    local raidSelf = ns._RaidSelfWanted()
+    visible = visible or raidSelf
     local wasVisible = ns._partyFramesVisible
     ns._partyFramesVisible = visible
     if ns._NotifyTrackerProviders then ns._NotifyTrackerProviders() end
@@ -295,6 +301,11 @@ ns._UpdatePartyVisibility = function()
     -- the driver decides the same way, synced first so the two agree this frame.
     ns._RFSyncVisDrivers()
     ns._partyContainerFrame:SetShown(visible)
+    local me = ns._partyRaidSelfButton
+    if me then
+        me:SetShown(raidSelf)
+        ns._partyHider:SetShown(not raidSelf)
+    end
     if visible then
         -- Suppress Blizzard party frames
         if ns._SuppressBlizzParty then
@@ -351,6 +362,7 @@ end
 -- runs the full passes (layout, sort, sizes).
 ns._RFCombatVisEdge = function()
     local raid, party = ns._RFVisWanted()
+    party = party or ns._RaidSelfWanted()
     local raidEdge = raid ~= (framesVisible == true)
     local partyEdge = party ~= (ns._partyFramesVisible == true)
     if not raidEdge and not partyEdge then return end
