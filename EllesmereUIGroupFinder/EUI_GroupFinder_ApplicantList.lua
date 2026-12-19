@@ -45,6 +45,8 @@ local empowered = false
 local rowH, btnSize, btnRoom, iconPx = 36, 20, 50, 21
 local layoutKey
 local scrollPx = 0
+-- set while Paint rebuilds the rows: list can run ahead of blocks then
+local painting = false
 
 -- the applicant list runs whenever the module does
 function ns.ApplicantListOn() return ns.Enabled() end
@@ -953,7 +955,8 @@ end
 --  the list
 -------------------------------------------------------------------------------
 local function Position()
-    if not active then return end
+    -- a size change mid paint (a GetWidth resolving the layout) waits for Paint's own call
+    if not active or painting then return end
     local height = body:GetHeight() or 0
     local total = 0
     for i = 1, #list do total = total + blocks[i].h + GAP end
@@ -1146,6 +1149,7 @@ local function Paint()
     btnSize = math.max(18, math.min(rowH - 8, 24))
     btnRoom = btnSize * 2 + GAP + 8
     iconPx = ns.OwnListIconSize(rowH)
+    painting = true
     Collect()
     -- role is only as wide as the applicants need, the name takes the rest
     local most = MostRoles(list)
@@ -1173,6 +1177,7 @@ local function Paint()
         blocks[i]:Hide()
     end
     empty:SetShown(#list == 0)
+    painting = false
     Position()
 end
 
