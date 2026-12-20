@@ -26,7 +26,10 @@ local function ResetAndRefreshBagLayout()
 end
 
 local function ResetLayout(ctx)
-    if ctx.win == "bank" then ctx.refresh() else ResetAndRefreshBagLayout() end
+    if ctx.win ~= "bank" then ResetAndRefreshBagLayout(); return end
+    local bank = _G.EUI_BankFrame
+    if bank and bank.ResetLayoutWidths then bank:ResetLayoutWidths() end
+    ctx.refresh()
 end
 
 -- slot size / spacing: the sliders fire every step while dragging,

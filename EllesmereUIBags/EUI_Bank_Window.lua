@@ -70,10 +70,14 @@ win = ns.NewWindow({
     },
     cfg = ns.BankGet, setCfg = ns.BankSet,
     splitTargets = function(bag) return bank:GetSplitTargetBags(bag) end,
-    defaultColumns = 14, fixedHeight = 500,
+    columnsFrom = function() local bags = ns.Windows.bags; return bags and bags:Columns() end,
+    heightFrom = function()
+        local bags = ns.Windows.bags
+        -- Auto-Size ignores the bags' grip height (List display has no Auto-Size)
+        if bags and (bags:Cfg("bagAutoSize") ~= true or bags:Cfg("bagDisplayMode") == "list") then return bags:Height() end
+    end,
     -- A bank holds years of gear: its expansion ID wins over the bags' ilvl-180 Midnight rule.
     midnightByIlvl = false,
-    foreverFit = false,
     defaultPoint = { "TOPLEFT", "TOPLEFT", 15, -100 },
     title = function() return EllesmereUI.L("Bank") end,
     sidebarTitle = function() return EllesmereUI.L("Categories") end,
@@ -663,6 +667,8 @@ end
 
 bank:SetScript("OnHide", function()
     bank._compactCols, bank._compactW = nil, nil
+    -- A hidden UI (Alt-Z) is not a close: the size stays
+    if not bank:IsShown() then bank:ResetLayoutWidths() end
     ns.Hold.Release("bank")
     local dlg = _G.EUI_BankFrame_TabSettingsMenu
     if dlg then dlg:Hide() end

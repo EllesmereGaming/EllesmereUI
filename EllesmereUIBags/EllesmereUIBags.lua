@@ -701,7 +701,7 @@ local function GetColumns()
     if EUI_Bags and EUI_Bags._asCols and EUI_Bags.AutoSizeOn() then
         return EUI_Bags._asCols
     end
-    return W:State("columns") or W.defaultColumns
+    return W:Columns()
 end
 local function GetCatTitleSize()
     return W:Cfg("bagCatTitleSize") or 11

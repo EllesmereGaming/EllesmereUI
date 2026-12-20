@@ -54,6 +54,17 @@ end
 function Window:SetState(name, v)
     BP()[StateKey(self, name)] = v
 end
+-- spec.columnsFrom (the bank follows the bags) until resized, and always under Auto-Size, which hides the grip
+function Window:Columns()
+    local from = self.spec.columnsFrom
+    if from and self:Cfg("bagAutoSize") == true then return from() or self.defaultColumns end
+    return self:State("columns") or (from and from()) or self.defaultColumns
+end
+-- The grip-set height, else spec.heightFrom's (the bank follows the bags); nil keeps the normal height
+function Window:Height()
+    local from = self.spec.heightFrom
+    return self:State("height") or (from and from())
+end
 -- The frame at its saved spot, or the window's default spot
 function Window:ApplySpot()
     local f, pos, d = self.frame, self:State("position"), self.spec.defaultPoint

@@ -239,7 +239,7 @@ local GR = {
     RESIZE = "Interface\\AddOns\\EllesmereUI\\media\\icons\\resize_element.png",
     LOCKED = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-lock-locked.png",
     UNLOCKED = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-lock-unlocked.png",
-    A = 0.4, HOVER = 0.8, LOCK_INSET = 18, GRIP_INSET = 36,
+    A = 0.4, HOVER = 0.8, LOCK_INSET = 18, GRIP_INSET = 36, DEAD = 8,
 }
 
 local function GripStop(grip)
@@ -262,15 +262,35 @@ local function GripOnUpdate(grip)
     local es = grip:GetParent():GetEffectiveScale()
     local step = cfg.step
     local dx = math.floor(cx / es - d.x + 0.5)
-    dx = math.max((cfg.minCols - d.cols) * step, math.min((d.maxCols - d.cols) * step, dx))
+    -- Hand drift is no resize: each axis stays put until the drag leaves the dead zone on it
+    if not d.wFree and math.abs(dx) < GR.DEAD then
+        dx = 0
+    else
+        -- Leaving the zone moves the origin with it, so the edge tracks the cursor without a jump
+        if not d.wFree then
+            d.wFree = true
+            local s = dx > 0 and GR.DEAD or -GR.DEAD
+            d.x, dx = d.x + s, dx - s
+        end
+        dx = math.max((cfg.minCols - d.cols) * step, math.min((d.maxCols - d.cols) * step, dx))
+    end
     local cols = d.cols + math.floor(dx / step)
     local bucket = math.floor(dx / (cfg.relayoutStep or step))
     local h = math.floor(d.h + (d.y - cy / es) + 0.5)
-    h = math.max(cfg.minH, math.min(d.maxH, h))
+    if not d.hFree and math.abs(h - d.h) < GR.DEAD then
+        h = d.h
+    else
+        if not d.hFree then
+            d.hFree = true
+            local s = h > d.h and GR.DEAD or -GR.DEAD
+            d.y, h = d.y - s, h - s
+        end
+        h = math.max(cfg.minH, math.min(d.maxH, h))
+    end
     if dx == d.lastDX and h == d.lastH then return end
     local relayout = bucket ~= d.lastBucket
     d.lastDX, d.lastBucket, d.lastH = dx, bucket, h
-    cfg.save(cols, h)
+    cfg.save(cols, h, d.h, d.cols)
     if relayout then cfg.finish() end
     -- After the refresh, which sets the snapped size
     grip:GetParent():SetSize(d.frameW + dx, h)
@@ -404,23 +424,34 @@ end
 end -- resize grip
 
 local LIST_PITCH = 38
+-- A bank that follows the bags' columns or height takes their new size at once
+local function RefreshFollowingBank()
+    local bank = W.key == "bags" and _G.EUI_BankFrame
+    local bw = bank and bank._win
+    if bw and bank:IsVisible() and not (bw:State("columns") and bw:State("height")) then ns.RefreshOpenBank() end
+end
+-- A drag that leaves the height where it began saves none, so a following window keeps following
+local function SaveGripHeight(h, startH)
+    if W:State("height") or h ~= startH then W:SetState("height", h) end
+end
 local function NewGripCfgs(win)
     local grid = {
         step = win.slotSize + win.spacing, minCols = 8, minH = 300,
-        getCols = function() return W:State("columns") or W.defaultColumns end,
+        getCols = function() return W:Columns() end,
         getHeight = function() return math.floor(EUI_Bags:GetHeight() + 0.5) end,
-        save = function(cols, h)
-            W:SetState("columns", cols)
-            W:SetState("height", h)
+        save = function(cols, h, startH)
+            if W:State("columns") or cols ~= W:Columns() then W:SetState("columns", cols) end
+            SaveGripHeight(h, startH)
             if EUI_Bags._updateThumb then EUI_Bags._updateThumb() end
         end,
-        finish = function() EUI_Bags:RefreshInventory() end,
+        finish = function() EUI_Bags:RefreshInventory(); RefreshFollowingBank() end,
         posKey = win.spec.stateKeys.position,
         reset = function()
             W:SetState("columns", nil)
             W:SetState("height", nil)
             W:SetState("listWidth", nil)
             EUI_Bags:RefreshInventory()
+            RefreshFollowingBank()
         end,
         -- The footer's right-edge text keeps clear of the corner icons
         inset = function(px)
@@ -435,9 +466,9 @@ local function NewGripCfgs(win)
     local list = setmetatable({
         step = 1, relayoutStep = LIST_PITCH, minCols = 300,
         getCols = function() return W:State("listWidth") or GetColumns() * LIST_PITCH end,
-        save = function(w, h)
-            W:SetState("listWidth", w)
-            W:SetState("height", h)
+        save = function(w, h, startH, startW)
+            if W:State("listWidth") or w ~= startW then W:SetState("listWidth", w) end
+            SaveGripHeight(h, startH)
             if EUI_Bags._updateThumb then EUI_Bags._updateThumb() end
         end,
     }, { __index = grid })
@@ -580,7 +611,7 @@ end
 local function FitWindowHeight(contentH, headerH, footerH, sidebarW)
     local autoSize = EUI_Bags.AutoSizeOn()
     -- A grip-set height overrides WoW Forever's grow-only content fit (Auto-Size hides the grip)
-    if not (autoSize or (EUI.IS_FOREVER and W.spec.foreverFit ~= false and not W:State("height"))) then return false end
+    if not (autoSize or (EUI.IS_FOREVER and not W:Height())) then return false end
     -- Screen cap (95%, or Auto-Size's Max Height); taller content scrolls
     local maxH, userCap = EUI_Bags.AutoSizeMaxH(not autoSize)
     local fitH = contentH + headerH + footerH + 2
@@ -633,7 +664,7 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
     -- Auto-Size and FitWindowHeight track a running max while open; only Auto-Size's Shrink lets it drop.
     -- Resize grip height: the whole window, footer inside it (so a footer
     -- re-wrap never moves the bottom edge)
-    local userH = W:State("height")
+    local userH = W:Height()
     local totalW = sidebarW + gridContentW
     local autoSize = EUI_Bags.AutoSizeOn()
     if autoSize then
@@ -1149,7 +1180,7 @@ function EUI_Bags:RefreshInventory()
     -- ~sqrt of slot count) while fitting the active tab. Grows only, never shrinks while open
     -- (running max in _asCols, reset on close) unless Auto-Size's Shrink is on; HEIGHT follows rendered content up to the screen cap. Decided BEFORE GetColumns() so the grid renders at this count.
     if EUI_Bags.AutoSizeOn() then
-        local baseCols = W:State("columns") or W.defaultColumns
+        local baseCols = W:Columns()
         -- tuned at the default 38 px pitch, scaled to the current one
         local pitch = W.slotSize + W.spacing
         local BASE_ROWS = 15 * 38 / pitch  -- rows visible at the base (W.fixedHeight) height
