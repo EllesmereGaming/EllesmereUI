@@ -60,11 +60,37 @@ function Model.SeedEmpty(p, cat, win)
     p.empty = p.key ~= nil and ns.CategoryEmptyRule(p.key) == p.emptyWant
 end
 
+local function CopyFlags(t)
+    local out = {}
+    for k, v in pairs(t or {}) do out[k] = v == true end
+    return out
+end
+
 -- the fields the editor writes, lists copied
 function Model.CopyState(o)
     return { name = o.name, icon = o.icon, rule = o.rule, prio = o.prio, block = CopySet(o.block),
              groupBy = o.groupBy, protect = o.protect, perChar = o.perChar, white = CopySet(o.white),
-             sort = o.sort, color = o.color, empty = o.empty }
+             sort = o.sort, color = o.color, empty = o.empty, hide = o.hide, sw = CopyFlags(o.sw), layout = o.layout }
+end
+
+-- a group header: its name (written on Save), color and this window's group-by
+function Model.PendingGroup(mgr, group, win)
+    if not mgr:GetGroupMembers(group)[1] then return nil end
+    local p = { group = group, name = mgr:GroupDisplayName(group), nameOK = true, gbOK = win ~= nil,
+                block = {}, white = {}, switches = {}, sw = {}, rule = "", iconOK = ns.SetGroupIcon ~= nil }
+    p.icon = ns.GroupIcon and ns.GroupIcon(group)
+    for _, i in ipairs(mgr:GetGroupMembers(group)) do
+        local c = mgr:GetCategories()[i]
+        if c and not mgr:IsCategoryOff(c, win and win.key or "bags") then p.iconLent = c.icon; break end
+    end
+    if p.gbOK then p.groupBy = mgr:OwnGroupBy(win, nil, group) end
+    if ns.CategoryColor then
+        local r, g, b = ns.CategoryColor("group:" .. group)
+        if r then p.color = { r = r, g = g, b = b } end
+    end
+    p.colorOK = ns.SetCategoryColor ~= nil
+    p.orig = Model.CopyState(p)
+    return p
 end
 
 local function SameColor(a, b)
@@ -72,17 +98,28 @@ local function SameColor(a, b)
     return a.r == b.r and a.g == b.g and a.b == b.b
 end
 
+-- any category by key, equipment sets and other addons' categories too
+local function FindCat(mgr, key)
+    local idx, cat = mgr:IndexOf(key)
+    if idx then return idx, cat end
+    for i, c in ipairs(mgr:GetCategories()) do
+        if c._defaultName == key then return i, c end
+    end
+end
+
 -- seed (new category only): { name, icon }; win: the window whose group-by it edits
 function Model.Pending(mgr, key, seed, win)
+    if key == nil and seed and seed.group then return Model.PendingGroup(mgr, seed.group, win) end
     local p
     if key == nil then
         p = { name = seed and seed.name or "", icon = seed and seed.icon or DEFAULT_ICON, rule = "",
               prio = NewPrio(), block = {}, user = true, ruled = true, prioOK = true, gbOK = win ~= nil,
               protOK = ns.CanProtectCategory ~= nil and ns.CanProtectCategory({}), protect = false,
-              whiteOK = true, blackOK = true, white = {}, sortOK = ns.SetCategorySort ~= nil }
+              whiteOK = true, blackOK = true, white = {}, sortOK = ns.SetCategorySort ~= nil,
+              nameOK = true, iconOK = true, noteOK = true, switches = {}, sw = {} }
         Model.SeedEmpty(p, {}, win)
     else
-        local idx, cat = mgr:IndexOf(key)
+        local idx, cat = FindCat(mgr, key)
         if not idx then return nil end
         p = { key = key, name = cat.name or "", icon = cat.icon,
               rule = ns.RuleCats.ShownText(mgr, cat.rule or cat.defaultRule or ""),
@@ -108,6 +145,25 @@ function Model.Pending(mgr, key, seed, win)
             if r then p.color = { r = r, g = g, b = b } end
         end
         Model.SeedEmpty(p, cat, win)
+        local bank = win ~= nil and win.key ~= "bags"
+        local wp = bank and ns.BankProfile or ns._bagsInternals.BP()
+        if cat.isPinned or (cat.isRecent and not bank) then
+            p.hideKey = cat.isPinned and "bagHidePinnedInCategories" or "bagHideRecentInCategories"
+            p.hideProfile = wp
+            p.hide = p.hideProfile[p.hideKey] == true
+        end
+        local named = not (cat.isEquipSet or cat.isVirtual)
+        p.nameOK, p.iconOK, p.noteOK = named, named, not cat.isVirtual
+        if cat.isEquipSet then
+            p.nameTip = EllesmereUI.L("Named by the equipment manager. Rename the set there.")
+        elseif cat.isVirtual then
+            p.nameTip = EllesmereUI.L("Named by the addon that adds it.")
+        end
+        p.switches, p.sw = ns.ViewSwitches and ns.ViewSwitches(cat, win) or {}, {}
+        for _, sw in ipairs(p.switches) do p.sw[sw.key] = sw.get() end
+        if cat.isSetGear and not cat.isEquipSet and ns.SetGearLayout then
+            p.layoutOK, p.layoutProfile, p.layout = true, wp, ns.SetGearLayout(wp)
+        end
     end
     p.colorOK = ns.SetCategoryColor ~= nil
     p.orig = Model.CopyState(p)
@@ -199,9 +255,36 @@ function Model.Apply(mgr, p, win, final)
     return r1, r2
 end
 
+local function ApplyGroup(mgr, p, win, final)
+    local a = p.applied
+    local group = p.group
+    if not mgr:GetGroupMembers(group)[1] then return nil, EllesmereUI.L("This group no longer exists.") end
+    if p.colorOK and not SameColor(p.color, a.color) then
+        local c = p.color
+        if c then ns.SetCategoryColor("group:" .. group, c.r, c.g, c.b) else ns.SetCategoryColor("group:" .. group, nil) end
+        a.color = c
+    end
+    if p.iconOK and p.icon ~= a.icon then
+        ns.SetGroupIcon(group, p.icon)
+        a.icon = p.icon
+    end
+    if p.gbOK and win and p.groupBy ~= a.groupBy then
+        mgr:SetGroupBy(win, nil, group, p.groupBy)
+        a.groupBy, p.regroup = p.groupBy, true
+    end
+    local name = Trim(p.name)
+    if final and name ~= "" and name ~= a.name then
+        ns.RenameGroup(group, name)
+        if mgr:GetGroupMembers(name)[1] then p.group = name end
+        a.name = name
+    end
+    return p.group
+end
+
 function ApplyNow(mgr, p, win, final)
     local a = p.applied
     if not a then a = Model.CopyState(p.orig); p.applied = a end
+    if p.group then return ApplyGroup(mgr, p, win, final) end
     local key, name = p.key, Trim(p.name)
     if key == nil then
         if name == "" then return nil end
@@ -212,7 +295,7 @@ function ApplyNow(mgr, p, win, final)
         p.key, p.created, a.name = key, true, name
         if p.icon ~= nil then mgr:SetCategoryIcon(idx, p.icon) end
         a.icon = p.icon
-    elseif not mgr:IndexOf(key) then
+    elseif not FindCat(mgr, key) then
         return nil, EllesmereUI.L("This category no longer exists.")
     end
     if p.ruled then
@@ -224,7 +307,7 @@ function ApplyNow(mgr, p, win, final)
         end
     end
     -- An auto-named group takes the new name only on Save, so no partial name can merge groups
-    if name ~= "" and name ~= a.name then
+    if p.nameOK and name ~= "" and name ~= a.name then
         ns.RenameCategoryByKey(key, name, true)
         a.name, p.regroupName = name, true
     end
@@ -232,7 +315,7 @@ function ApplyNow(mgr, p, win, final)
         p.regroupName = nil
         ns.RegroupRenamed(key)
     end
-    if p.icon ~= nil and p.icon ~= a.icon then
+    if p.iconOK and p.icon ~= nil and p.icon ~= a.icon then
         mgr:SetCategoryIcon(mgr:IndexOf(key), p.icon)
         a.icon = p.icon
     end
@@ -263,9 +346,25 @@ function ApplyNow(mgr, p, win, final)
         ns.SetCategorySort(key, p.sort)
         a.sort = p.sort
     end
+    if p.hideKey and p.hide ~= a.hide then
+        p.hideProfile[p.hideKey] = p.hide
+        a.hide = p.hide
+    end
     if p.emptyOK and p.empty ~= a.empty then
         ns.SetCategoryEmptyRule(key, p.empty and p.emptyWant or nil)
         a.empty = p.empty
+    end
+    for _, sw in ipairs(p.switches or {}) do
+        local v = p.sw[sw.key] == true
+        if v ~= a.sw[sw.key] then
+            sw.set(v)
+            if sw.fx then sw.fx(v) end
+            a.sw[sw.key] = v
+        end
+    end
+    if p.layoutOK and p.layout ~= a.layout then
+        ns.SetSetGearLayout(p.layoutProfile, p.layout)
+        a.layout, p.regroup = p.layout, true
     end
     return key
 end
@@ -303,8 +402,11 @@ end
 -- What the editor may write, as it was when it opened: the category list, its maps, the item filing in every character
 local SNAP_PROFILE = { "bagCategoryState", "bagCategoryOrder", "bagUserCategories", "bagVisualOrder", "bagVisualOrderKeyed",
     "bagCategoryBlock", "bagCategorySort", "bagEmptyRule", "bagCategoryColor", "bagCategoryProtect",
-    "bagCategoryGroupBy", "bagGroupGroupBy" }
-local SNAP_BANK = { "bagCategoryGroupBy", "bagGroupGroupBy" }
+    "bagGroupIcon", "bagCategoryGroupBy", "bagGroupGroupBy", "bagHidePinnedInCategories", "bagHideRecentInCategories",
+    "bagPinnedInOneBag", "bagRecentInOneBag", "bagShowRecentClear", "bagRecentNewOnly",
+    "bagRecentShowGained", "bagSplitSetGearBySet", "bagSetSectionsSeparate" }
+local SNAP_BANK = { "bagCategoryGroupBy", "bagGroupGroupBy", "bagHidePinnedInCategories", "bagPinnedInOneBag",
+    "bagSplitSetGearBySet", "bagSetSectionsSeparate" }
 local SNAP_ACCOUNT = { "bagItemAssignments", "bagJunkPrev", "bagCategoriesPerCharacter", "bagUserCatSeq", "bagItemLists" }
 
 local function Deep(v)
@@ -422,6 +524,13 @@ function Model.Rollback(mgr, p, snap)
     -- Only the Lists window writes the named lists
     if p.listsTouched then now.account.bagItemLists = Deep(snap.account.bagItemLists) end
     Model.Restore(mgr, now)
+    local a = p.applied
+    if a then
+        for _, sw in ipairs(p.switches or {}) do
+            if sw.fx and a.sw[sw.key] ~= p.orig.sw[sw.key] then sw.fx(sw.get()) end
+        end
+        if p.layoutOK and a.layout ~= p.orig.layout then ns.SetGearLayoutChanged() end
+    end
     if p.created and p.key then
         local idx = mgr:IndexOf(p.key)
         if idx then

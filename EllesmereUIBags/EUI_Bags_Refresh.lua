@@ -988,11 +988,8 @@ function EUI_Bags:RefreshInventory()
     local showPinned = W:Cfg("bagShowPinnedItems") ~= false
     local pinnedSet = PinnedItems()
     local hidePinned = W:Cfg("bagHidePinnedInCategories") == true
-    -- Dim Items in All Bags: in that view (-2), while the Pinned
-    -- Items quickview shows there, a pinned item is drawn dimmed in its bag
-    -- section (the slot and row painters skip the quickview's own copy).
-    local dimPinned = W.sel == -2
-        and W:Cfg("bagPinnedInOneBag") ~= false and W:Cfg("bagDimPinnedInOneBag") == true
+    -- All Bags (-2) cannot hide a slot: while Pinned Items shows there, Hide Items in Their Categories dims the bag copy
+    local dimPinned = hidePinned and W.sel == -2 and W:Cfg("bagPinnedInOneBag") ~= false
     if pinnedCatIdx and pinnedSet and showPinned then
         local pinnedCount = 0
         for _, data in ipairs(tempItems) do
@@ -1012,9 +1009,15 @@ function EUI_Bags:RefreshInventory()
     local recentCount = 0
     local showRecent = liveBags and BP().bagShowRecentItems ~= false
     if recentCatIdx and EUI_Bags._recentItems and showRecent then
+        local hideRecent = W:Cfg("bagHideRecentInCategories") == true
         for _, data in ipairs(tempItems) do
             if not data._pinnedOnly and EUI_Bags.IsRecentEntry(data) then
                 recentCount = recentCount + 1
+                if hideRecent then
+                    data._recentOnly = true
+                    local ci = data.categoryIndex
+                    if ci then categoryCounts[ci] = categoryCounts[ci] - 1 end
+                end
             end
         end
         categoryCounts[recentCatIdx] = recentCount
@@ -1065,6 +1068,7 @@ function EUI_Bags:RefreshInventory()
             show = data.categoryIndex and filterSet[data.categoryIndex]
         end
         if data._pinnedOnly and (isRecentView or filterSet) then show = false end
+        if data._recentOnly and filterSet then show = false end
         if show and data.info and data.info.isFiltered then show = false end
         if show then displayItems[#displayItems + 1] = data end
     end
@@ -1076,7 +1080,7 @@ function EUI_Bags:RefreshInventory()
         -- _vg = the item's group (0 = Other). A view that keeps Pinned / Recent (the same
         -- switches as All Items) also marks the items those sections repeat: _vgPin, _vgRec.
         -- As in All Items, such an item stays in its group too. Only a pinned item that is
-        -- hidden in its category (_pinnedOnly, Hide Items in Their Categories) leaves it: _vgOnly.
+        -- or recent item hidden in its category (_pinnedOnly, _recentOnly) leaves it: _vgOnly.
         -- Junk goes to our own Junk section (_vgJunk), drawn last
         -- An item whose link has not loaded stays unstamped (_vg nil) and is not drawn
         local keepPin = view.keepPinned and showPinned and pinnedSet or nil
@@ -1094,8 +1098,8 @@ function EUI_Bags:RefreshInventory()
                 data._vg = junk and 0
                     or EUI_CategoryManager:ClassifyView(view, link, itemID, live and data.bag or nil, live and data.slot or nil, quality)
                 data._vgPin = keepPin and itemID and IsItemPinned(keepPin, link, itemID) or nil
-                data._vgOnly = data._vgPin and data._pinnedOnly or nil
                 data._vgRec = keepRec and not data._pinnedOnly and EUI_Bags.IsRecentEntry(data) or nil
+                data._vgOnly = (data._vgPin and data._pinnedOnly or data._vgRec and data._recentOnly) or nil
             else
                 data._vg, data._vgJunk, data._vgPin, data._vgOnly, data._vgRec = nil, nil, nil, nil, nil
             end

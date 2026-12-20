@@ -903,6 +903,15 @@ local SHOW_SWITCHES = {
 }
 local SWITCH_BY_ID = { pinned = SHOW_SWITCHES[1], recent = SHOW_SWITCHES[2] }
 
+-- id: "pinned" or "recent"; Pinned's switch is shared while the bank follows the bags' categories
+function ns.ShowSwitchTip(id, winKey)
+    if id == "pinned" and ns.IsBankSynced("categories") then
+        return EllesmereUI.L("Turns this category off in the bags and the bank.")
+    end
+    return winKey == "bags" and EllesmereUI.L("Turns this category off in the bags. The bank keeps it.")
+        or EllesmereUI.L("Turns this category off in the bank. The bags keep it.")
+end
+
 -- the top of the sidebar: the three views and the two categories, in the
 -- order the visibility menu set (bagSidebarOrder). unset: the view the bags
 -- open on, then the other views, pinned and recent
@@ -1008,43 +1017,18 @@ local function ToggleShowSwitch(switch)
     EllesmereUI:RefreshPage()
 end
 
--- The four boxes, into a menu (a click keeps the menu open and re-reads them)
-local function AddViewBoxes(root)
-    for i = 1, #BAG_VIEWS do
-        local key = BAG_VIEWS[i]
-        local box = root:CreateCheckbox(ViewLabel(key), ns.WinLater(BagViewShown), ns.WinLater(ToggleViewBox), key)
-        box:SetEnabled(ns.WinLater(function() return ViewBoxEnabled(key) end))
-    end
-    -- the two categories under the names their rows show
-    local cats = EUI_CategoryManager:GetCategories()
+-- Pinned Items' or Recent Items' own row in this window: the panel's Views box
+local function AddShowSwitchEntry(root, cat)
     for i = 1, #SHOW_SWITCHES do
         local switch = SHOW_SWITCHES[i]
-        local name
-        for c = 1, #cats do
-            if cats[c][switch.flag] then name = cats[c].name; break end
+        if cat[switch.flag] then
+            local e = root:CreateCheckbox(EllesmereUI.L("Hide in This Window"), ns.WinLater(function() return not ShowSwitchOn(switch) end),
+                ns.WinLater(function() ToggleShowSwitch(switch) end))
+            local text = ns.ShowSwitchTip(switch.id, W.key)
+            e.tip = text
+            e:SetTooltip(function(tt) tt:AddLine(text, 1, 1, 1, true) end)
         end
-        root:CreateCheckbox(name or EllesmereUI.L(switch.label), ns.WinLater(ShowSwitchOn), ns.WinLater(ToggleShowSwitch), switch)
     end
-end
-local function ViewsMenu(_, root) AddViewBoxes(root) end
-
--- The bank's: its two view rows and Pinned Items
-local function BankViewsMenu(_, root)
-    for _, v in ipairs(ns.BankViews(W.bankKind or "char")) do
-        local key = ns.BankViewLayout(v.id)
-        local box = root:CreateCheckbox(v.label, ns.WinLater(function() return ns.WinViewShown(W, key) end),
-            ns.WinLater(function()
-                ns.ToggleWinView(W, key)
-                ns.RefreshOpenBank()
-            end))
-        box:SetEnabled(ns.WinLater(function() return ViewBoxEnabled(key, W) end))
-    end
-    local pinned, cats = SHOW_SWITCHES[1], EUI_CategoryManager:GetCategories()
-    local name
-    for c = 1, #cats do
-        if cats[c].isPinned then name = cats[c].name; break end
-    end
-    root:CreateCheckbox(name or EllesmereUI.L(pinned.label), ns.WinLater(ShowSwitchOn), ns.WinLater(ToggleShowSwitch), pinned)
 end
 
 -- the same five switches for the visibility menu: label, icon, atlas, on,
@@ -1154,26 +1138,6 @@ function ns.RegroupRenamed(key)
     if W.group == group and list[i].groupName ~= group then W.group = list[i].groupName end
 end
 
-function ns.RenameCategory(key, newName)
-    if ns.RenameCategoryByKey(key, newName) then
-        ns.EachWindowFrame("RefreshInventory")
-    end
-end
-
-function ns.AskRenameCategory(key)
-    local idx, cats = CategoryIndex(key)
-    if not idx then return end
-    local name = cats[idx].name
-    EUI:ShowInputPopup({
-        title = "Rename Category",
-        message = EllesmereUI.Lf("Enter a new name for \"%1$s\":", name),
-        placeholder = name,
-        confirmText = "Rename",
-        cancelText = "Cancel",
-        onConfirm = ns.WinLater(function(newName) ns.RenameCategory(key, newName) end),
-    })
-end
-
 -- The icons of the items a category holds now, each once, added to lead
 -- (seen: the icons it holds already). Pinned Items and Recent Items hold the
 -- pinned and the recent items, the Reagent Bag the reagent bag's (bag 5), the
@@ -1239,33 +1203,6 @@ function ns.NormalizePickedIcon(icon, atlas)
     return icon
 end
 
-function ns.AskCategoryIcon(key)
-    local lead, atlas, cat = ns.CategoryIconLead(key)
-    if not lead then return end
-    local builtin = cat.builtinIcon
-    local subtitle
-    if builtin ~= nil then
-        subtitle = EllesmereUI.Lf("Choose an icon for \"%1$s\". Its own icon comes first, then the icons of its items.", cat.name)
-    else
-        subtitle = EllesmereUI.Lf("Choose an icon for \"%1$s\". The icons of its items come first.", cat.name)
-    end
-    EllesmereUI.ShowIconPicker({
-        title = EllesmereUI.L("Change Icon"),
-        subtitle = subtitle,
-        current = cat.isAtlas and cat.icon or EllesmereUI.ClientIcon(cat.icon),
-        lead = lead,
-        atlas = atlas,
-        customID = true,  -- any file id, as the New Category popup takes
-        onPick = ns.WinLater(function(icon)
-            local i = CategoryIndex(key)
-            if not i then return end
-            if EUI_CategoryManager:SetCategoryIcon(i, ns.NormalizePickedIcon(icon, atlas)) then
-                ns.EachWindowFrame("RefreshInventory")
-            end
-        end),
-    })
-end
-
 local function ShowableIndex(key)
     local i, cats = CategoryIndex(key)
     if i and EUI_CategoryManager:CanHideCategory(cats[i]) then return i, cats end
@@ -1299,23 +1236,6 @@ local function SetShow(key, value)
     ns.SetCategoryShow(cats[idx], value)
     ns.EachWindowFrame("RefreshInventory")
 end
-
--- This window's group-by of a group; "Default" follows the window
-local function AddGroupBy(root, groupName)
-    local mgr = EUI_CategoryManager
-    local sub = root:CreateButton(EllesmereUI.L("Group By"))
-    local IsMode = ns.WinLater(function(mode)
-        return mgr:OwnGroupBy(W, nil, groupName) == (mode ~= "default" and mode or nil)
-    end)
-    local pick = ns.WinLater(function(mode)
-        if not mgr:SetGroupBy(W, nil, groupName, mode ~= "default" and mode or nil) then return end
-        ns.Hold.ReleaseAll()
-        ns.EachWindowFrame("RefreshInventory")
-    end)
-    sub:CreateRadio(ns.GroupBy.Label(nil), IsMode, pick, "default")
-    for _, m in ipairs(ns.GroupBy.Modes()) do sub:CreateRadio(ns.GroupBy.Label(m), IsMode, pick, m) end
-end
-ns.AddGroupBy = AddGroupBy
 
 function ns.AskDeleteCategory(key)
     local idx, cats = DeletableIndex(key)
@@ -1426,6 +1346,22 @@ function ns.TintText(text, key)
     local r, g, b = ns.CategoryColor(key)
     if not r or not text or text == "" then return text end
     return EllesmereUI.HexColor(r, g, b) .. text .. "|r"
+end
+
+-- a group's picked icon (bagGroupIcon, by group name), or nil while it shows its first member's
+function ns.GroupIcon(group)
+    local m = group and BP().bagGroupIcon
+    local icon = type(m) == "table" and m[group] or nil
+    if icon ~= nil then return icon, ns.IconIsAtlas(icon) or nil end
+end
+
+function ns.SetGroupIcon(group, icon)
+    local p = BP()
+    if type(p.bagGroupIcon) ~= "table" then p.bagGroupIcon = {} end
+    p.bagGroupIcon[group] = icon
+    if next(p.bagGroupIcon) == nil then p.bagGroupIcon = nil end
+    ns.EachWindowFrame("RefreshInventory")
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
 
 -- a group's new name (an empty or unchanged one is ignored)
@@ -1592,22 +1528,9 @@ local function AddHideEntries(root, cat)
     end)), EllesmereUI.L("Turns this category off on this character only. Your other characters keep it."))
 end
 
-local function AskRenameGroup(group)
-    EUI:ShowInputPopup({
-        title = "Rename Group",
-        message = EllesmereUI.L("Enter a new name for this group:"),
-        placeholder = EUI_CategoryManager:GroupDisplayName(group),
-        confirmText = "Rename",
-        cancelText = "Cancel",
-        onConfirm = ns.WinLater(function(newName) ns.RenameGroup(group, newName) end),
-    })
-end
-
-local function AddGroupHeaderEntries(root, cat, catIdx, opts)
+local function AddGroupHeaderEntries(root, cat, catIdx)
     local group = cat.groupName
-    root:CreateButton(EllesmereUI.L("Rename"), opts.rename or ns.WinLater(function() AskRenameGroup(group) end))
-    if ns.AddColorEntries then ns.AddColorEntries(root, "group:" .. group, opts.anchor) end
-    AddGroupBy(root, group)
+    root:CreateButton(EllesmereUI.L("Edit Group..."), ns.WinLater(function() ns.OpenRuleEditor(nil, { group = group }) end))
     root:CreateDivider()
     AddMoveEntries(root, cat, catIdx, true)
     root:CreateDivider()
@@ -1666,18 +1589,24 @@ local function AddDuplicate(root, key)
 end
 
 local NO_OPTS = {}
--- The one category menu (sidebar row, panel cog); a header passes its group's first member; opts: anchor, btn, rename
+-- The one category menu (sidebar row, panel cog); a header passes its group's first member; opts.btn: the sidebar row
 function ns.AddCategoryMenu(rootDescription, catIdx, isGroupHeader, opts)
     opts = opts or NO_OPTS
     local cats = EUI_CategoryManager:GetCategories()
     local cat = cats[catIdx]
-    if not cat or cat.isEquipSet or cat.isVirtual then return end
+    if not cat then return end
     local root = Sections(rootDescription)
     if isGroupHeader then
-        if cat.groupName then AddGroupHeaderEntries(root, cat, catIdx, opts) end
+        if cat.groupName then AddGroupHeaderEntries(root, cat, catIdx) end
         return
     end
     local key = cat._defaultName
+    if cat.isEquipSet or cat.isVirtual then
+        if ns.AddRuleMenuEntries then ns.AddRuleMenuEntries(root, cat) end
+        root:CreateDivider()
+        AddHideEntries(root, cat)
+        return
+    end
     local isGroupMember = cat.groupName ~= nil
     if ns.AddRuleMenuEntries then ns.AddRuleMenuEntries(root, cat) end
     if key:match("^Custom_%d+$") then AddDuplicate(root, key) end
@@ -1688,10 +1617,8 @@ function ns.AddCategoryMenu(rootDescription, catIdx, isGroupHeader, opts)
     root:CreateDivider()
     if not isGroupMember and not cat.noMove then AddAllItemsEntry(root, key) end
     AddHideEntries(root, cat)
+    if cat.isPinned or cat.isRecent then AddShowSwitchEntry(root, cat) end
     root:CreateDivider()
-    if ns.AddViewOptions then ns.AddViewOptions(root, cat, W) end
-    root:CreateDivider()
-    if cat.isPinned or cat.isRecent then AddViewBoxes(root) end
     if opts.btn and EUI.PadInUse() then PadCategoryEntries(root, cat, catIdx) end
     if EUI_CategoryManager:CanDeleteCategory(cat) then
         root:CreateDivider()
@@ -1702,8 +1629,7 @@ function ns.AddCategoryMenu(rootDescription, catIdx, isGroupHeader, opts)
 end
 
 local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader)
-    local cat = EUI_CategoryManager:GetCategories()[catIdx]
-    if not cat or cat.isEquipSet or cat.isVirtual then return end
+    if not EUI_CategoryManager:GetCategories()[catIdx] then return end
     MenuUtil.CreateContextMenu(btn, ns.WinLater(function(_, root)
         ns.AddCategoryMenu(root, catIdx, isGroupHeader, { btn = btn, anchor = btn })
     end))
@@ -2148,9 +2074,11 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     end
                 end
                 if firstCat then
+                    local gIcon, gAtlas = ns.GroupIcon(cat.groupName)
+                    if gIcon == nil then gIcon, gAtlas = firstCat.icon or 134400, firstCat.isAtlas end
                     displayList[#displayList + 1] = {
                         catIdx = members[1], name = EUI_CategoryManager:GroupDisplayName(cat.groupName),
-                        icon = firstCat.icon or 134400, isAtlas = firstCat.isAtlas,
+                        icon = gIcon, isAtlas = gAtlas,
                         count = groupCount, isGroupHeader = true, groupName = cat.groupName,
                         isUserCreated = groupHasUserCreated,
                     }
@@ -2270,16 +2198,9 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                 if button == "RightButton" then
                     local idx = self._catIdx
                     if self._view then
-                        if self._tabBag then
-                            if W.spec.tabMenu then W.spec.tabMenu(W, self._tabBag) end
-                        elseif W.key == "bank" then
-                            MenuUtil.CreateContextMenu(self, ns.WinLater(BankViewsMenu))
-                        end
+                        if self._tabBag and W.spec.tabMenu then W.spec.tabMenu(W, self._tabBag) end
                     elseif idx > 0 then
                         ShowCategoryContextMenu(self, idx, self._isGroupHeader)
-                    elseif idx >= -2 then
-                        -- All Items, All Bags (not another addon's view)
-                        MenuUtil.CreateContextMenu(self, ns.WinLater(ViewsMenu))
                     end
                     return
                 end

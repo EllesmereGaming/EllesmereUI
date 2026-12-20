@@ -70,7 +70,7 @@ local BAGS_DEFAULTS = {
         bagShowRecentItems    = EllesmereUI.IS_FOREVER ~= true,   -- off on WoW Forever
         bagPinnedInOneBag     = true,
         bagHidePinnedInCategories = true,
-        bagDimPinnedInOneBag  = false,   -- Dim Items in All Bags / All Bank Tabs (the Pinned Items cog)
+        bagHideRecentInCategories = true,
         bagRecentInOneBag     = false,
         bagShowRecentClear    = false,
         bagRecentNewOnly      = false,   -- Recent Items: only items not carried before (gear, mail, trade always)

@@ -599,9 +599,8 @@ local function GetHeaderHideButton(hdr)
     return hb
 end
 
--- The category view's "Rename | Change Icon | Delete" links, built once (one
--- frame, kept on the first header). A click asks about the open category
--- through the sidebar menu's own asks.
+-- The category view's "Edit Category... | Delete" links, built once (one frame, kept on the first header).
+-- A click acts on the open category as the sidebar menu's own entries do.
 function ns.BuildCategoryLinks(parent, level)
     local ef = ns.CreateFrame("Frame", nil, parent)
     ef:SetHeight(16)
@@ -632,37 +631,31 @@ function ns.BuildCategoryLinks(parent, level)
         d:SetTextColor(0.3, 0.3, 0.3, 0.7)
         return d
     end
-    ef._rename = Link(EllesmereUI.L("Rename"), ns.AskRenameCategory, 1, 1, 1)
-    ef._icon = Link(EllesmereUI.L("Change Icon"), ns.AskCategoryIcon, 1, 1, 1)
+    ef._edit = Link(EllesmereUI.L("Edit Category..."), function(key) ns.OpenRuleEditor(key) end, 1, 1, 1)
     ef._delete = Link(EllesmereUI.L("Delete"), ns.AskDeleteCategory, 1, 0.3, 0.3)
-    ef._bar1, ef._bar2 = Bar(), Bar()
+    ef._bar = Bar()
     return ef
 end
 
--- Which links show, right to left: Delete while the category can go
--- (CanDeleteCategory), Change Icon, Rename. Laid out again only when that changes.
+-- Which links show, right to left: Delete while the category can go, then Edit Category...;
+-- laid out again only when that changes
 function ns.LayoutCategoryLinks(ef, canDelete)
     canDelete = canDelete and true or false
     if ef._canDelete == canDelete then return end
     ef._canDelete = canDelete
-    local del, icon, bar2 = ef._delete, ef._icon, ef._bar2
+    local del, edit, bar = ef._delete, ef._edit, ef._bar
     del._fs:ClearAllPoints()
-    bar2:ClearAllPoints()
-    icon._fs:ClearAllPoints()
+    bar:ClearAllPoints()
+    edit._fs:ClearAllPoints()
     if canDelete then
         del._fs:SetPoint("RIGHT", ef, "RIGHT", 0, 0)
-        bar2:SetPoint("RIGHT", del._fs, "LEFT", -6, 0)
-        icon._fs:SetPoint("RIGHT", bar2, "LEFT", -6, 0)
+        bar:SetPoint("RIGHT", del._fs, "LEFT", -6, 0)
+        edit._fs:SetPoint("RIGHT", bar, "LEFT", -6, 0)
     else
-        icon._fs:SetPoint("RIGHT", ef, "RIGHT", 0, 0)
+        edit._fs:SetPoint("RIGHT", ef, "RIGHT", 0, 0)
     end
     del:SetShown(canDelete)
-    bar2:SetShown(canDelete)
-    local bar1, ren = ef._bar1, ef._rename
-    bar1:ClearAllPoints()
-    bar1:SetPoint("RIGHT", icon._fs, "LEFT", -6, 0)
-    ren._fs:ClearAllPoints()
-    ren._fs:SetPoint("RIGHT", bar1, "LEFT", -6, 0)
+    bar:SetShown(canDelete)
 end
 
 -- Lightweight empty pad pool (no ItemButton template, just bg + border)
@@ -781,7 +774,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         SetBagFont(hdr._label, catTitleSize)
         SetBagFont(hdr._hint, catTitleSize - 1)
     end
-    -- The category view's Rename | Change Icon | Delete row sits on the scroll
+    -- The category view's Edit Category... | Delete row sits on the scroll
     -- child, outside its header; the single category view shows it again when needed
     do
         local links = _catHeaders[1] and _catHeaders[1]._catLinksFrame
@@ -1270,7 +1263,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         for i = 1, #cats do itemsByCat[i] = {} end
         for _, data in ipairs(displayItems) do
             local ci = data.categoryIndex
-            if ci and itemsByCat[ci] and not data._pinnedOnly then
+            if ci and itemsByCat[ci] and not data._pinnedOnly and not data._recentOnly then
                 itemsByCat[ci][#itemsByCat[ci] + 1] = data
             end
         end
@@ -1903,16 +1896,16 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 local headerIdx = 1
                 local hdr = GetOrCreateCatHeader(headerIdx)
 
-                -- "Rename | Change Icon | Delete" over a category the user made or
-                -- a default one: the sidebar menu's asks, by the open category's key
+                -- "Edit Category... | Delete" over the open category, as its sidebar menu offers them
                 if not hdr._catLinksFrame then
                     hdr._catLinksFrame = ns.BuildCategoryLinks(child, (hdr:GetFrameLevel() or 1) + 1)
                 end
 
                 -- Position the links above the header, then the header below
-                if selCat and not selCat.isEquipSet and not selCat.isVirtual then
+                if selCat and ns.OpenRuleEditor then
                     local ef = hdr._catLinksFrame
-                    ns.LayoutCategoryLinks(ef, EUI_CategoryManager:CanDeleteCategory(selCat))
+                    ns.LayoutCategoryLinks(ef, not (selCat.isEquipSet or selCat.isVirtual)
+                        and EUI_CategoryManager:CanDeleteCategory(selCat))
                     ef:SetParent(child)
                     ef:ClearAllPoints()
                     ef:SetPoint("TOPRIGHT", child, "TOPLEFT", startX + gridW, curY)

@@ -592,9 +592,10 @@ local function PickIcon()
     if not p then return end
     local lead, atlas
     if p.key then lead, atlas = ns.CategoryIconLead(p.key) end
+    local cur = p.icon or p.iconLent
     E.pickHandle = EUI.ShowIconPicker({
         title = EllesmereUI.L("Change Icon"),
-        current = ns.IconIsAtlas(p.icon) and p.icon or EUI.ClientIcon(p.icon),
+        current = ns.IconIsAtlas(cur) and cur or EUI.ClientIcon(cur),
         lead = lead or {},
         atlas = atlas,
         customID = true,
@@ -702,7 +703,7 @@ local function BuildGroupBy(popup)
         function(v) if E.p then E.p.groupBy = v ~= "default" and v or nil; ApplyLive() end end)
 end
 
--- a checkbox for the draft's boolean field
+-- a checkbox for the draft's boolean field (b.get, b.set and b.tip can be swapped)
 local function BuildCheck(popup, label, field, tip)
     local b = CreateFrame("Button", nil, popup)
     b:SetHeight(20)
@@ -711,21 +712,25 @@ local function BuildCheck(popup, label, field, tip)
     box:SetPoint("LEFT", b, "LEFT", 0, 0)
     b._lbl = Label(b, label)
     b._lbl:SetPoint("LEFT", box, "RIGHT", 8, 0)
+    b.get = function() return E.p ~= nil and E.p[field] == true end
+    b.set = function() E.p[field] = not E.p[field] end
+    b.tip = tip
     local hover = false
     function b.Paint()
-        apply(E.p ~= nil and E.p[field] == true, hover)
+        apply(b.get(), hover)
         b:SetWidth(26 + b._lbl:GetStringWidth())
     end
     b:SetScript("OnClick", function()
         if not E.p then return end
-        E.p[field] = not E.p[field]
+        b.set()
         b.Paint()
         ApplyLive()
     end)
     b:SetScript("OnEnter", function(self)
         hover = true
         b.Paint()
-        EUI.ShowWidgetTooltip(self, tip())
+        local text = b.tip and b.tip()
+        if text then EUI.ShowWidgetTooltip(self, text) end
     end)
     b:SetScript("OnLeave", function()
         hover = false
@@ -968,6 +973,7 @@ local function Build()
     UI.Movable(popup)
 
     local iconBtn = CreateFrame("Button", nil, popup)
+    E.iconBtn = iconBtn
     iconBtn:SetSize(30, 30)
     iconBtn:SetPoint("TOPLEFT", popup, "TOPLEFT", PAD, -50)
     EUI.SolidTex(iconBtn, "BACKGROUND", 0, 0, 0, 0.5):SetAllPoints()
@@ -984,6 +990,15 @@ local function Build()
     E.nameBox = ns.MakeRuleBox(popup, 200, 28, 30)
     E.nameBox:SetPoint("LEFT", nameLbl, "RIGHT", 8, 0)
     E.nameBox:SetPoint("RIGHT", popup, "TOPRIGHT", -(PAD + 130 + 8 + 60 + 16), -65)
+    E.nameLock = CreateFrame("Frame", nil, popup)
+    E.nameLock:SetAllPoints(E.nameBox)
+    E.nameLock:SetFrameLevel(E.nameBox:GetFrameLevel() + 5)
+    E.nameLock:EnableMouse(true)
+    E.nameLock:SetScript("OnEnter", function(self)
+        if E.p and E.p.nameTip then EUI.ShowWidgetTooltip(self, E.p.nameTip) end
+    end)
+    E.nameLock:SetScript("OnLeave", function() EUI.HideWidgetTooltip() end)
+    E.nameLock:Hide()
     E.nameBox:SetScript("OnTextChanged", function(self)
         if E.p then
             E.p.name = self:GetText()
@@ -1014,6 +1029,29 @@ local function Build()
         return E.p and E.p.emptyWant == "show" and EllesmereUI.L("Keeps this category showing while it holds nothing.")
             or EllesmereUI.L("Takes this category out while it holds nothing.")
     end)
+    E.hide = BuildCheck(popup, EllesmereUI.L("Hide Items in Their Categories"), "hide", function()
+        if E.p and E.p.hideKey == "bagHideRecentInCategories" then
+            return EllesmereUI.L("Recent items show only under Recent Items until they stop being recent.")
+        end
+        local bank = E.win and E.win.key ~= "bags"
+        local tip = bank and EllesmereUI.L("Pinned items show only under Pinned Items. With Show in All Bank Tabs on, All Bank Tabs keeps them in their tabs, dimmed.")
+            or EllesmereUI.L("Pinned items show only under Pinned Items, and leave Recent Items too. With Show in All Bags on, All Bags keeps them in their bags, dimmed.")
+        return ns.SyncTip and ns.SyncTip("categories", tip, bank) or tip
+    end)
+    E.switchBtns = {}
+    local layoutLabels = { _noLoc = true }
+    local layoutOrder = {}
+    for i, l in ipairs(ns.SET_LAYOUTS or {}) do layoutLabels[l[1]], layoutOrder[i] = EllesmereUI.L(l[2]), l[1] end
+    E.layoutDD = BuildDD(popup, layoutLabels, layoutOrder,
+        function() return E.p and E.p.layout or "one" end,
+        function(v) if E.p then E.p.layout = v; ApplyLive() end end)
+    E.layoutLbl = Label(popup, EllesmereUI.L("Item Set Gear"))
+    E.layoutDD:SetPoint("LEFT", E.layoutLbl, "RIGHT", 8, 0)
+    E.layoutDD:HookScript("OnEnter", function(self)
+        local tip = EllesmereUI.L("Gear in several sets goes to the first one.")
+        EUI.ShowWidgetTooltip(self, ns.SyncTip and ns.SyncTip("categories", tip, E.win and E.win.key ~= "bags") or tip)
+    end)
+    E.layoutDD:HookScript("OnLeave", function() EUI.HideWidgetTooltip() end)
     E.whiteRow = BuildListRow(popup, true)
     E.blackRow = BuildListRow(popup, false)
 
@@ -1140,14 +1178,42 @@ function Layout(p)
         if E.sortDD._refreshLabel then E.sortDD._refreshLabel() end
         y = y - BAND
     end
-    local prev
-    for _, c in ipairs({ { E.protect, p.protOK }, { E.gear, p.gearOK }, { E.empty, p.emptyOK } }) do
+    E.layoutLbl:SetShown(p.layoutOK == true)
+    E.layoutDD:SetShown(p.layoutOK == true)
+    if p.layoutOK then
+        E.layoutLbl:ClearAllPoints()
+        E.layoutLbl:SetPoint("LEFT", popup, "TOPLEFT", PAD, y - BAND / 2)
+        if E.layoutDD._refreshLabel then E.layoutDD._refreshLabel() end
+        y = y - BAND
+    end
+    local checks = { { E.protect, p.protOK }, { E.gear, p.gearOK }, { E.empty, p.emptyOK }, { E.hide, p.hideKey ~= nil } }
+    for _, b in ipairs(E.switchBtns) do b:Hide() end
+    for i, sw in ipairs(p.switches or {}) do
+        local b = E.switchBtns[i] or BuildCheck(popup, "")
+        E.switchBtns[i] = b
+        b._lbl:SetText(sw.label)
+        b.get = function() return E.p ~= nil and E.p.sw[sw.key] == true end
+        b.set = function() E.p.sw[sw.key] = not (E.p.sw[sw.key] == true) end
+        b.tip = function() return sw.tip end
+        checks[#checks + 1] = { b, true }
+    end
+    -- the checkboxes flow left to right and wrap to a new row
+    local prev, rowW, maxW = nil, 0, EDIT_W - PAD * 2
+    for _, c in ipairs(checks) do
         local b, on = c[1], c[2] == true
         b:SetShown(on)
         b:ClearAllPoints()
         if on then
-            if prev then b:SetPoint("LEFT", prev, "RIGHT", 20, 0) else b:SetPoint("LEFT", popup, "TOPLEFT", PAD, y - BAND / 2) end
             b.Paint()
+            local w = b:GetWidth()
+            if prev and rowW + 20 + w <= maxW then
+                b:SetPoint("LEFT", prev, "RIGHT", 20, 0)
+                rowW = rowW + 20 + w
+            else
+                if prev then y = y - BAND end
+                b:SetPoint("LEFT", popup, "TOPLEFT", PAD, y - BAND / 2)
+                rowW = w
+            end
             prev = b
         end
     end
@@ -1185,8 +1251,24 @@ function ns.OpenRuleEditor(catKey, opts)
     if not E.dimmer then Build() end
     E.p, E.opts, E.win, E.snap, E.opening = p, opts, curWin, Model.Snapshot(), true
 
-    E.title:SetText(catKey and EllesmereUI.L("Edit Category") or EllesmereUI.L("New Category"))
-    PaintIcon(E.iconTex, p.icon)
+    if p.group then
+        E.title:SetText(EllesmereUI.L("Edit Group"))
+    else
+        E.title:SetText(catKey and EllesmereUI.L("Edit Category") or EllesmereUI.L("New Category"))
+    end
+    E.iconBtn:SetShown(p.iconOK == true)
+    E.swatch:ClearAllPoints()
+    if p.iconOK then
+        E.swatch:SetPoint("LEFT", E.iconBtn, "RIGHT", 10, 0)
+    else
+        E.swatch:SetPoint("LEFT", E.popup, "TOPLEFT", PAD, -65)
+    end
+    local nameLocked = not p.nameOK
+    E.nameBox:ClearFocus()
+    E.nameBox:SetEnabled(not nameLocked)
+    E.nameBox:SetAlpha(nameLocked and 0.5 or 1)
+    E.nameLock:SetShown(nameLocked)
+    PaintIcon(E.iconTex, p.icon or p.iconLent)
     E.nameBox:SetText(p.name)
     p.name = E.nameBox:GetText()
     p.orig.name = p.name
@@ -1197,7 +1279,7 @@ function ns.OpenRuleEditor(catKey, opts)
     E.empty._lbl:SetText(p.emptyWant == "show" and EllesmereUI.L("Show When Empty") or EllesmereUI.L("Hide When Empty"))
     Layout(p)
     E.ruleArea:SetShown(p.ruled)
-    E.builtinNote:SetShown(not p.ruled)
+    E.builtinNote:SetShown(not p.ruled and p.noteOK == true)
     E.mode, E.builderBad = "text", false
     ApplyMode()
     E.save._resetAnim()
@@ -1228,18 +1310,4 @@ end
 function ns.AddRuleMenuEntries(root, cat)
     local key = cat._defaultName
     root:CreateButton(EllesmereUI.L("Edit Category..."), ns.WinLater(function() ns.OpenRuleEditor(key) end))
-    if ns.RuleCats.CanSetPriority(cat) then
-        local sub = root:CreateButton(EllesmereUI.L("Priority"))
-        local labels = PrioLabels()
-        for v = 1, 5 do
-            sub:CreateRadio(labels[v], function()
-                local mgr = Mgr()
-                local i = mgr and mgr:IndexOf(key)
-                return i ~= nil and mgr:GetPriority(i) == v
-            end, function()
-                local mgr = Mgr()
-                if mgr and not ns.CategoryEditBlocked() then mgr:SetCategoryPriority(key, v) end
-            end)
-        end
-    end
 end

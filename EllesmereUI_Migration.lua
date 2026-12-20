@@ -2470,6 +2470,30 @@ EllesmereUI.RegisterMigration({
     end,
 })
 
+-- Recent Items' Hide Items in Their Categories: same as the pinned one above
+EllesmereUI.RegisterMigration({
+    id          = "bags_hide_recent_existing_off_v1",
+    scope       = "global",
+    description = "Pin Bags' Recent Items Hide Items in Their Categories OFF for existing users' profiles; fresh installs and future profiles inherit the new ON default.",
+    body = function(ctx)
+        local db = ctx.db
+        if not db or not db.profiles then return end
+        for _, profData in pairs(db.profiles) do
+            if type(profData) == "table" and type(profData.addons) == "table"
+               and next(profData.addons) then
+                local bags = profData.addons.EllesmereUIBags
+                if type(bags) ~= "table" then
+                    bags = {}
+                    profData.addons.EllesmereUIBags = bags
+                end
+                if bags.bagHideRecentInCategories == nil then
+                    bags.bagHideRecentInCategories = false
+                end
+            end
+        end
+    end,
+})
+
 -- WoW Forever: fresh installs and future profiles open the bags to MultiBag and
 -- start with Recent Items off; every already-existing profile keeps All Items and
 -- Recent Items on unless its user had changed them. Registered on the Forever
@@ -5326,7 +5350,7 @@ do
     local DEAD_KEYS = {
         "bagItemIconZoom", "bagListGapL", "bagListGapR", "bagAutoSizeMaxPct", "bagAutoSizeShrink",
         "bagAnchorCorner", "bagListHideStripes", "bagDesaturateJunkItems", "bagShowJunkCoin",
-        "bagOfflineBankType",
+        "bagOfflineBankType", "bagDimPinnedInOneBag",
     }
     local LOW_STRATA = { BACKGROUND = true, LOW = true, MEDIUM = true }
     local REAGENT_STYLE = { goldleaf = "goldleaf", goldnugget = "goldnugget", profession = "profession",
@@ -5339,6 +5363,7 @@ do
         elseif desat == true or coin == true then
             if t.bagMarkJunkItems == nil then t.bagMarkJunkItems = true end
         end
+        if t.bagDimPinnedInOneBag == true then t.bagHidePinnedInCategories = true end
         local st = t.bagFrameStrata
         if type(st) == "string" then t.bagFrameStrata = LOW_STRATA[st] and "MEDIUM" or "HIGH" end
         local rb = t.bagReagentBadge
@@ -5375,7 +5400,7 @@ end
 EllesmereUI.RegisterMigration({
     id          = "bags_settings_cleanup_v1",
     scope       = "profile",
-    description = "Bags: Desaturate and Show Coin Icon become Mark Junk Items, Frame Strata keeps Medium or High, the dropped Reagent Bag Icon styles take a kept one, the bank's views start from the bags', and the fixed or removed settings' saved values go.",
+    description = "Bags: Desaturate and Show Coin Icon become Mark Junk Items, Frame Strata keeps Medium or High, the dropped Reagent Bag Icon styles take a kept one, Dim Items in All Bags joins Hide Items in Their Categories, the bank's views start from the bags', and the fixed or removed settings' saved values go.",
     body = function(ctx)
         local addons = ctx.profile.addons
         EllesmereUI._BagsSettingsCleanupConvert(type(addons) == "table" and addons.EllesmereUIBags)

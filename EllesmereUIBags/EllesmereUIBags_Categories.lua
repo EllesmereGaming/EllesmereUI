@@ -1693,7 +1693,7 @@ local function EachGroupByMap(key, fn)
     end
 end
 
--- A group's group-by and Hide in All Items follow its name in the bags' maps and the bank's own; newName nil drops them
+-- A group's group-by, Hide in All Items and icon follow its name in the bags' maps and the bank's own; newName nil drops them
 function CategoryManager:MoveGroupGroupBy(oldName, newName)
     if oldName == newName then return end
     local function Move(map)
@@ -1704,6 +1704,7 @@ function CategoryManager:MoveGroupGroupBy(oldName, newName)
     end
     EachGroupByMap(GB_GROUP, Move)
     EachGroupByMap("bagHiddenInAllItems", Move)
+    EachGroupByMap("bagGroupIcon", Move)
 end
 
 -- Index and category for a user or default key (never a set child or virtual)

@@ -150,7 +150,6 @@ end
 -------------------------------------------------------------------------------
 local panel, clip
 local rows, heads, subs, divs = {}, {}, {}, {}
-local editing  -- the category whose name is being typed
 -- the cog's settings, slid open under its row: menuOpen is that row's menuKey,
 -- menuShown how far open (0-1) and menuTarget where it's heading. subOpen: the
 -- nested lists (Sort By, Add to Group...) opened inside it, by their text
@@ -191,6 +190,7 @@ local function SyncTip(section, tip, bank)
     local line = EllesmereUI.L("Also changes the Bags.")
     return tip and (tip .. "\n" .. line) or line
 end
+ns.SyncTip = SyncTip
 local function SyncLabel(section)
     for _, s in ipairs(ns.SYNC_SECTIONS) do
         if s.key == section then return EllesmereUI.L(s.label) end
@@ -557,48 +557,6 @@ local function ToggleCategory(key)
     if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
 end
 
--- rename: the row's name turns into a typing box (enter renames, escape or
--- the x cancels)
-local function StartRename(key, name)
-    editing = key
-    Paint()
-    for _, row in ipairs(rows) do
-        if row:IsShown() and row.menuKey == key then
-            row.edit:SetText(name or "")
-            row.edit:SetFocus()
-            row.edit:HighlightText()
-        end
-    end
-end
-
--- the color picker for a category's (or group's) name. it lives in the options
--- addon, which the game won't load in combat. cancel puts the old color back
-local function PickColor(key, anchor)
-    if InCombatLockdown() then return end
-    EllesmereUI:EnsureLoaded()
-    if not EllesmereUI.ShowColorPicker then return end
-    local wr, wg, wb = ns.CategoryColor(key)
-    EllesmereUI:ShowColorPicker({
-        r = wr or 1, g = wg or 1, b = wb or 1,
-        hasOpacity = false,
-        swatchFunc = function()
-            local popup = EllesmereUI._colorPickerPopup
-            if popup then ns.SetCategoryColor(key, popup:GetColorRGB()) end
-        end,
-        cancelFunc = function() ns.SetCategoryColor(key, wr, wg, wb) end,
-    }, anchor)
-end
-
--- for a group header and a category without the Edit popup (item sets, virtual)
-local function AddColorEntries(root, key, anchor)
-    -- a frame later: the click that picked it is done with first
-    root:CreateButton(EllesmereUI.L("Color"), function() C_Timer.After(0, function() PickColor(key, anchor) end) end)
-    if ns.CategoryColor(key) then
-        root:CreateButton(EllesmereUI.L("Reset Color"), function() ns.SetCategoryColor(key, nil) end)
-    end
-end
-ns.AddColorEntries = AddColorEntries
-
 -- the menu entries, recorded rather than shown: the same calls a context menu
 -- takes (CreateButton, CreateRadio...), so the sidebar's own entries fill it too.
 -- a button with entries of its own is a nested list
@@ -707,86 +665,60 @@ local function Switch(root, text, get, set, tip)
     return e
 end
 
--- Pinned Items, Recent Items and Item Set Gear: their own switches, for window win
-local function AddPinnedOptions(root, win)
-    local bank = win.key ~= "bags"
-    local p = bank and ns.BankProfile or BP()
-    Switch(root, bank and EllesmereUI.L("Show in All Bank Tabs") or EllesmereUI.L("Show in All Bags"),
-        function() return p.bagPinnedInOneBag ~= false end,
-        function(v) p.bagPinnedInOneBag = v end, SyncTip("categories", nil, bank))
-    Switch(root, EllesmereUI.L("Hide Items in Their Categories"),
-        function() return p.bagHidePinnedInCategories == true end,
-        function(v) p.bagHidePinnedInCategories = v end,
-        SyncTip("categories", EllesmereUI.L("Pinned items also leave Recent Items."), bank))
-    if p.bagPinnedInOneBag ~= false then
-        Switch(root, bank and EllesmereUI.L("Dim Items in All Bank Tabs") or EllesmereUI.L("Dim Items in All Bags"),
-            function() return p.bagDimPinnedInOneBag == true end,
-            function(v) p.bagDimPinnedInOneBag = v end, SyncTip("categories", nil, bank))
-    end
-end
 -- Item Set Gear: one section, or one per set nested under it or apart; per window
-local SET_LAYOUTS = { { "one", "One Section" }, { "nested", "By Set, Nested" }, { "separate", "By Set, Separate" } }
+ns.SET_LAYOUTS = { { "one", "One Section" }, { "nested", "By Set, Nested" }, { "separate", "By Set, Separate" } }
 function ns.SetGearLayout(p)
     if p.bagSplitSetGearBySet ~= true then return "one" end
     return p.bagSetSectionsSeparate == true and "separate" or "nested"
 end
-local function AddSetGearOptions(root, win)
-    local bank = win.key ~= "bags"
-    local p = bank and ns.BankProfile or BP()
-    local sub = root:CreateButton(EllesmereUI.L("Item Set Gear"))
-    local function Is(v) return ns.SetGearLayout(p) == v end
-    local function Set(v)
-        p.bagSplitSetGearBySet = v ~= "one"
-        p.bagSetSectionsSeparate = v == "separate"
-        -- the set categories come and go, so the views re-resolve by key
-        if EUI_Bags.InvalidateSetCategories then
-            EUI_Bags.InvalidateSetCategories()
-        else
-            _G.EUI_CategoryManager:OnEquipmentSetsChanged()
-        end
-        if EUI_Bags.UpdateSetEventRegistration then EUI_Bags.UpdateSetEventRegistration() end
-        Refresh()
+-- the set categories come and go with the layout, so the views re-resolve by key
+function ns.SetGearLayoutChanged()
+    if EUI_Bags.InvalidateSetCategories then
+        EUI_Bags.InvalidateSetCategories()
+    else
+        _G.EUI_CategoryManager:OnEquipmentSetsChanged()
     end
-    for _, l in ipairs(SET_LAYOUTS) do sub:CreateRadio(EllesmereUI.L(l[2]), Is, Set, l[1]) end
-    sub.tip = SyncTip("categories", EllesmereUI.L("Gear in several sets goes to the first one."), bank)
+    if EUI_Bags.UpdateSetEventRegistration then EUI_Bags.UpdateSetEventRegistration() end
+end
+function ns.SetSetGearLayout(p, v)
+    p.bagSplitSetGearBySet = v ~= "one"
+    p.bagSetSectionsSeparate = v == "separate"
+    ns.SetGearLayoutChanged()
 end
 
-local function AddRecentOptions(root)
-    local p = BP()
-    Switch(root, EllesmereUI.L("Show in All Bags"),
-        function() return p.bagRecentInOneBag == true end,
-        function(v) p.bagRecentInOneBag = v end)
-    Switch(root, EllesmereUI.L("Show Clear Button"),
-        function() return p.bagShowRecentClear == true end,
-        function(v) p.bagShowRecentClear = v end)
-    Switch(root, EllesmereUI.L("New Items Only"),
-        function() return p.bagRecentNewOnly == true end,
-        function(v)
-            p.bagRecentNewOnly = v
-            if v and EUI_Bags.SeedRecentCopies then EUI_Bags.SeedRecentCopies() end
-        end,
-        EllesmereUI.L("Skips items you already carried, except gear, mail and trades."))
-    Switch(root, EllesmereUI.L("Show Picked-Up Amount"),
-        function() return p.bagRecentShowGained == true end,
-        function(v)
-            p.bagRecentShowGained = v
-            -- sums stop while off: dropped, so a later switch-on starts clean
-            if not v and EUI_Bags._recentGained then wipe(EUI_Bags._recentGained) end
-            if v and EUI_Bags.SeedRecentCopies then EUI_Bags.SeedRecentCopies() end
-        end,
-        EllesmereUI.L("Shows one entry per item with the amount picked up."))
-end
-
--- the category menu's section for Pinned, Recent and Item Set Gear (the recent switches are the bags')
-function ns.AddViewOptions(root, cat, win)
-    if cat.isPinned then AddPinnedOptions(root, win) end
-    if cat.isRecent and win.key == "bags" then AddRecentOptions(root) end
-    if cat.isSetGear and not cat.isEquipSet then AddSetGearOptions(root, win) end
+local function SeedRecent() if EUI_Bags.SeedRecentCopies then EUI_Bags.SeedRecentCopies() end end
+-- Pinned Items' and Recent Items' own switches in window win (the recent ones are the bags'): { key, label, tip, get, set, fx }
+function ns.ViewSwitches(cat, win)
+    local bank = win ~= nil and win.key ~= "bags"
+    local p = bank and ns.BankProfile or BP()
+    local out = {}
+    local function Put(key, label, tip, default, fx)
+        out[#out + 1] = { key = key, label = label, tip = tip, fx = fx,
+            get = function() if default then return p[key] ~= false end return p[key] == true end,
+            set = function(v) p[key] = v end }
+    end
+    if cat.isPinned then
+        Put("bagPinnedInOneBag", bank and EllesmereUI.L("Show in All Bank Tabs") or EllesmereUI.L("Show in All Bags"),
+            SyncTip("categories", nil, bank), true)
+    elseif cat.isRecent and not bank then
+        Put("bagRecentInOneBag", EllesmereUI.L("Show in All Bags"))
+        Put("bagShowRecentClear", EllesmereUI.L("Show Clear Button"))
+        Put("bagRecentNewOnly", EllesmereUI.L("New Items Only"),
+            EllesmereUI.L("Skips items you already carried, except gear, mail and trades."),
+            false, function(v) if v then SeedRecent() end end)
+        Put("bagRecentShowGained", EllesmereUI.L("Show Picked-Up Amount"),
+            EllesmereUI.L("Shows one entry per item with the amount picked up."), false, function(v)
+                -- sums stop while off: dropped, so a later switch-on starts clean
+                if not v and EUI_Bags._recentGained then wipe(EUI_Bags._recentGained) end
+                if v then SeedRecent() end
+            end)
+    end
+    return out
 end
 
 -- the cog's entries: a category's and a group's are the sidebar's menu (ns.AddCategoryMenu)
 local function FillMenu(root, row)
-    local key, name, group = row.menuKey, row.menuName, row.menuGroup
+    local key, group = row.menuKey, row.menuGroup
     local CM = _G.EUI_CategoryManager
     -- the slot count's options, the gold summary's
     if key == "free:count" or key == "view:open" then
@@ -819,42 +751,11 @@ local function FillMenu(root, row)
     end
     if group then
         local first = CM:GetGroupMembers(group)[1]
-        if first then
-            ns.AddCategoryMenu(root, first, true, { anchor = row, rename = function() StartRename(key, name) end })
-        end
+        if first then ns.AddCategoryMenu(root, first, true, { anchor = row }) end
         return
     end
-    local i, c = CM:IndexOf(key)
-    if c and not (c.isEquipSet or c.isVirtual) then
-        ns.AddCategoryMenu(root, i, false, { anchor = row })
-        return
-    end
-    -- no Edit popup: name, icon and color here, and an item set's sort and empty rule
-    root:CreateButton(EllesmereUI.L("Rename"), function() StartRename(key, name) end)
-    root:CreateButton(EllesmereUI.L("Change Icon"), function()
-        if ns.AskCategoryIcon then ns.AskCategoryIcon(key) end
-    end)
-    AddColorEntries(root, key, row)
-    if not c then return end
-    root:CreateDivider()
-    -- the opposite of what it does by default when empty
-    if ns.SetCategoryEmptyRule then
-        local hides = ns.HidesWhenEmpty(c)
-        local want = hides and "show" or "hide"
-        local function On() return ns.CategoryEmptyRule(key) == want end
-        -- the setter refreshes the bags itself
-        local e = root:CreateCheckbox(hides and EllesmereUI.L("Show When Empty") or EllesmereUI.L("Hide When Empty"),
-            On, function() ns.SetCategoryEmptyRule(key, not On() and want or nil) end)
-        e.tip = hides and EllesmereUI.L("Keeps this category showing while it holds nothing.")
-            or EllesmereUI.L("Takes this category out while it holds nothing.")
-    end
-    if c.isEquipSet and ns.SetCategorySort then
-        local sub = root:CreateButton(EllesmereUI.L("Sort By"))
-        local labels = ns.SortLabels()
-        local function Is(mode) return (ns.CategorySort(key) or "default") == mode end
-        local function Set(mode) ns.SetCategorySort(key, mode ~= "default" and mode or nil) end
-        for _, mode in ipairs(ns.SORT_MODES) do sub:CreateRadio(labels[mode], Is, Set, mode) end
-    end
+    local i = CM:IndexOf(key)
+    if i then ns.AddCategoryMenu(root, i, false, { anchor = row }) end
 end
 
 -- eased: quick at first, settling at the end
@@ -1042,49 +943,6 @@ local function Row(i)
     end)
     dots:SetScript("OnClick", function() RowMenu(b) end)
     b.dots, b.cog = dots, cog
-    -- the rename box, over the name
-    local e = CreateFrame("EditBox", nil, b)
-    e:SetAutoFocus(false)
-    e:SetHeight(18)
-    e:SetPoint("LEFT", b.icon, "RIGHT", 4, 0)
-    e:SetPoint("RIGHT", dots, "LEFT", -22, 0)
-    SetFont(e, 11)
-    e:SetTextColor(1, 1, 1)
-    e:SetTextInsets(4, 4, 0, 0)
-    e:SetMaxLetters(40)
-    local ebg = e:CreateTexture(nil, "BACKGROUND")
-    ebg:SetAllPoints()
-    ebg:SetColorTexture(0, 0, 0, 0.4)
-    EUI.MakeBorder(e, 1, 1, 1, 0.25, EUI.PP)
-    local function Stop()
-        editing = nil
-        e:ClearFocus()
-        Paint()
-    end
-    e:SetScript("OnEnterPressed", function(self)
-        local key, group, text = b.menuKey, b.menuGroup, self:GetText()
-        Stop()
-        if group then
-            if ns.RenameGroup then ns.RenameGroup(group, text) end
-        elseif ns.RenameCategory then
-            ns.RenameCategory(key, text)
-        end
-    end)
-    e:SetScript("OnEscapePressed", Stop)
-    e:Hide()
-    b.edit = e
-    local x = CreateFrame("Button", nil, b)
-    x:SetSize(12, 12)
-    x:SetPoint("LEFT", e, "RIGHT", 6, 0)
-    x.icon = x:CreateTexture(nil, "ARTWORK")
-    x.icon:SetAllPoints()
-    x.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
-    x.icon:SetVertexColor(0.5, 0.5, 0.5)
-    x:SetScript("OnEnter", function(self) self.icon:SetVertexColor(0.9, 0.9, 0.9) end)
-    x:SetScript("OnLeave", function(self) self.icon:SetVertexColor(0.5, 0.5, 0.5) end)
-    x:SetScript("OnClick", Stop)
-    x:Hide()
-    b.cancel = x
     -- no hover while a row is dragged: only its copy is lit
     b:SetScript("OnEnter", function(self)
         if Dragging() then return end
@@ -1854,7 +1712,7 @@ Paint = function()
     -- locked: can't be switched off right now (the last bag view showing)
     -- dragKey: a bags row, dragged to reorder. opt: indent, nobox (no check
     -- box), fade (the dragged row), catRow (a categories row, dragged),
-    -- menuKey and menuName (the category the cog renames or re-icons; menuGroup
+    -- menuKey and menuName (the category or setting the cog opens; menuGroup
     -- on a group's header), lockTip (why a locked row stays on),
     -- curID and curHead (a currency row, dragged within its header)
     local NO_OPT = {}
@@ -1951,10 +1809,6 @@ Paint = function()
         local menu = opt.menuKey ~= nil
         row.dots:SetShown(menu)
         row.amount:SetPoint("RIGHT", menu and row.dots or row.box, "LEFT", menu and -2 or -8, 0)
-        local typing = menu and editing == opt.menuKey
-        row.label:SetShown(not typing)
-        row.edit:SetShown(typing)
-        row.cancel:SetShown(typing)
         At(row, y)
         -- retail icon ids swap for the client's own (forever has no midnight icons)
         if atlas then row.icon:SetAtlas(icon) else row.icon:SetTexture(EllesmereUI.ClientIcon(icon)) end
@@ -2087,7 +1941,7 @@ Paint = function()
         for _, c in ipairs(_G.EUI_CategoryManager:GetCategories()) do
             if c.isPinned then
                 Put(c.name, c.icon or 134400, wp.bagShowPinnedItems ~= false, nil, ns.ToggleShowPinned,
-                    nil, c.isAtlas, false, nil, { menuKey = c._defaultName, menuName = c.name, tip = panel.SyncTip("categories") })
+                    nil, c.isAtlas, false, nil, { menuKey = c._defaultName, menuName = c.name, tip = ns.ShowSwitchTip("pinned", "bank") })
                 break
             end
         end
@@ -2146,7 +2000,9 @@ Paint = function()
                 local fade = src and (SameRow(src, row) or (src.header and row.group == src.group))
                 if row.header then
                     local gname = CM:GroupDisplayName(row.group)
-                    Put(gname, c.icon or 134400, true, nil, noop, nil, c.isAtlas, false, nil,
+                    local gIcon, gAtlas = ns.GroupIcon(row.group)
+                    if gIcon == nil then gIcon, gAtlas = c.icon or 134400, c.isAtlas end
+                    Put(gname, gIcon, true, nil, noop, nil, gAtlas, false, nil,
                         { keep = true, nobox = true, fade = fade, catRow = row, menuKey = "group:" .. row.group,
                           menuName = gname, menuGroup = row.group })
                 else
@@ -2344,9 +2200,7 @@ local function Slide(open)
     elseif not panel:IsShown() then
         return
     else
-        editing = nil
         CloseMenu(true)
-        for _, row in ipairs(rows) do row.edit:ClearFocus() end
         StopDrag(false)
         StopCatDrag(false)
         StopCurDrag(false)

@@ -13,7 +13,8 @@ ns.SYNC_SECTIONS = {
         "bagSlotBgColor",
     } },
     { key = "categories", label = "Sidebar and Categories", keys = {
-        "bagShowPinnedItems", "bagPinnedInOneBag", "bagHidePinnedInCategories", "bagDimPinnedInOneBag",
+        "bagShowPinnedItems", "bagPinnedInOneBag", "bagHidePinnedInCategories",
+        "bagHideRecentInCategories",
         "bagHideEmptyCategories", "bagHideEmptyInSidebar", "bagHideAddCategory", "bagSplitSetGearBySet",
         "bagSetSectionsSeparate", "bagHideSidebarIconsCollapsed", "bagHoldLayout",
         "bagDefaultGroupBy", "bagCategoryGroupBy", "bagGroupGroupBy", "bagHiddenInAllItems",

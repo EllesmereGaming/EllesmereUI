@@ -693,10 +693,10 @@ local CUSTOMIZATION_WORDS = { "Customization", "Views", "Top Bar Icons", "Bags I
     "Footer", "Gold", "Silver", "Copper", "Currencies", "Add Currency...",
     "Free Slots", "Slot Count Format", "Show in Footer",
     "Categories", "Hide Empty", "Hide in Sidebar", "Hide 'Add Category' Tab", "Show When Empty", "Hide When Empty",
-    "Hide in This Window", "Hide on This Character", "Sort By", "Group By", "Edit Category", "Rule", "Priority",
+    "Hide in This Window", "Hide on This Character", "Sort By", "Group By", "Edit Category", "Edit Group", "Rule", "Priority",
     "Protect Its Items", "Hide in All Items", "Keep Gear per Character", "Duplicate",
     "Blacklist", "Whitelist", "Item Set Gear", "Group Categories By",
-    "Pinned Items", "Show in All Bags", "Dim Items in All Bags", "Hide Items in Their Categories",
+    "Pinned Items", "Show in All Bags", "Hide Items in Their Categories",
     "Recent Items", "Show Clear Button", "New Items Only", "Show Picked-Up Amount", "New Category..." }
 
 function Sections.CustomizationNote(bank)

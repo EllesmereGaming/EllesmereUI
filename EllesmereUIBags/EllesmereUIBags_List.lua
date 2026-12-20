@@ -1015,7 +1015,7 @@ function ns.RenderListView(items, opts)
                         Add((vg and vg > 0) and vg or (#view.groups + 1), "", d)
                     end
                 end
-            elseif cat and not (opts.allItems and d._pinnedOnly)
+            elseif cat and not (opts.allItems and (d._pinnedOnly or d._recentOnly))
                 and not hidden[cat._defaultName] and not (cat.groupName and hidden[cat.groupName]) then
                 local key = (junkOn and cat.isJunk or (not junkOn and d._lvQuality == 0)) and "junk" or ci
                 if key == "junk" then
