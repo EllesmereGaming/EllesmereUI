@@ -1388,6 +1388,12 @@ initFrame:SetScript("OnEvent", function(self)
                       EllesmereUI:ShowConfirmPopup({
                           title       = "Reload Required",
                           message     = "Disabling Loss of Control reskin requires a UI reload to restore Blizzard's default style.",
+                          confirmText = "Reload Now",
+                          cancelText  = "Later",
+                          reload      = true,
+                      })
+                  end
+              end }
         local vehicleLeaveCfg =
             { type="toggle", text="Reskin Vehicle Leave Button", undoReload=true,
               tooltip="The button that leaves a vehicle or ends a taxi flight.",
@@ -1415,8 +1421,8 @@ initFrame:SetScript("OnEvent", function(self)
         if extraCfg then
             hudRow, h = W:DualRow(parent, y, widgetCfg, extraCfg);  y = y - h
             queueRow, h = W:DualRow(parent, y, queueCfg, timerCfg);  y = y - h
-            _, h = W:DualRow(parent, y, timerBarsCfg, locCfg);  y = y - h
             _, h = W:DualRow(parent, y, timerBarsCfg, vehicleLeaveCfg);  y = y - h
+            _, h = W:DualRow(parent, y, locCfg, EllesmereUI.BlankRowCfg());  y = y - h
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = queueRow and queueRow._leftRegion
             timerRgn = queueRow and queueRow._rightRegion
@@ -1760,7 +1766,7 @@ initFrame:SetScript("OnEvent", function(self)
         --  through EllesmereUI._LossOfControlRefresh; turning it off needs a
         --  reload.
         -----------------------------------------------------------------------
-        if EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true then
+if EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true then
             local function Get(key, default)
                 local v = EllesmereUIDB[key]
                 if v == nil then return default end
@@ -1773,6 +1779,22 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB[key] = v
                 apply()
             end
+            local function GetColor(key, r, g, b)
+                local c = EllesmereUIDB[key]
+                if type(c) == "table" then return c.r or r, c.g or g, c.b or b, 1 end
+                return r, g, b, 1
+            end
+            local function SetColor(key)
+                return function(r, g, b) Set(key, { r = r, g = g, b = b }) end
+            end
+            local function iconOff()
+                return Get("locCleanIcon", true) ~= true
+            end
+            local function layoutOff()
+                return Get("locCustomLayout", false) ~= true
+            end
+            local anchorValues = { CENTER = "Center", TOP = "Top", BOTTOM = "Bottom", LEFT = "Left", RIGHT = "Right" }
+            local anchorOrder  = { "CENTER", "TOP", "BOTTOM", "LEFT", "RIGHT" }
 
             _, h = W:SectionHeader(parent, "LOSS OF CONTROL", y);  y = y - h
 
@@ -1788,26 +1810,148 @@ initFrame:SetScript("OnEvent", function(self)
             );  y = y - h
 
             _, h = W:DualRow(parent, y,
-                { type="toggle", text="Clean Icon Border & Crop",
-                  tooltip="Removes the default border/mask and applies a clean crop and thin border to the icon.",
-                  getValue=function() return Get("locCleanIcon", true) == true end,
-                  setValue=function(v) Set("locCleanIcon", v and true or false) end },
-                { type="toggle", text="Hide Cooldown Swipe",
-                  tooltip="Hides the dark radial cooldown swipe on the icon.",
-                  getValue=function() return Get("locHideSwipe", false) == true end,
-                  setValue=function(v) Set("locHideSwipe", v and true or false) end }
-            );  y = y - h
-
-            _, h = W:DualRow(parent, y,
-                { type="toggle", text="Hide \"seconds\" Text",
-                  tooltip="Hides the word \"seconds\" under the numeric timer.",
-                  getValue=function() return Get("locHideSeconds", true) == true end,
-                  setValue=function(v) Set("locHideSeconds", v and true or false) end },
                 { type="slider", text="Scale",
+                  tooltip="Scales the Loss of Control frame.",
                   min=0.5, max=2.0, step=0.05,
                   getValue=function() return tonumber(Get("locScale", 1.0)) or 1.0 end,
-                  setValue=function(v) Set("locScale", v) end }
+                  setValue=function(v) Set("locScale", v) end },
+                EllesmereUI.BlankRowCfg()
             );  y = y - h
+
+            local locIconRow
+            locIconRow, h = W:DualRow(parent, y,
+                { type="toggle", text="Icon Style",
+                  tooltip="Customizes the icon crop, border, corner radius, and swipe.",
+                  getValue=function() return Get("locCleanIcon", true) == true end,
+                  setValue=function(v) Set("locCleanIcon", v and true or false); EllesmereUI:RefreshPage() end },
+                { type="toggle", text="Compact Icon Layout",
+                  tooltip="Switches from Blizzard's banner layout to an icon-centered layout. Open the cog for anchors and offsets.",
+                  getValue=function() return Get("locCustomLayout", false) == true end,
+                  setValue=function(v) Set("locCustomLayout", v and true or false); EllesmereUI:RefreshPage() end }
+            );  y = y - h
+
+            EllesmereUI.BuildInlineCog(locIconRow._leftRegion, {
+                title = "Icon Style",
+                disabled = iconOff,
+                disabledTooltip = "Icon Style",
+                rows = {
+                    { type="dropdown", label="Border Style",
+                      values={ solid="Solid", thin="Thin Black" },
+                      order={ "solid", "thin" },
+                      get=function() return Get("locIconBorderStyle", "solid") end,
+                      set=function(v) Set("locIconBorderStyle", v) end },
+                    { type="slider", label="Border Size", min=0, max=6, step=1,
+                      get=function() return tonumber(Get("locIconBorderSize", 1)) or 1 end,
+                      set=function(v) Set("locIconBorderSize", v) end },
+                    { type="slider", label="Corner Radius", min=0, max=16, step=1,
+                      get=function() return tonumber(Get("locIconCornerRadius", 0)) or 0 end,
+                      set=function(v) Set("locIconCornerRadius", v) end },
+                    { type="toggle", label="Cropped Icons",
+                      get=function() return Get("locCroppedIcon", false) == true end,
+                      set=function(v) Set("locCroppedIcon", v and true or false); EllesmereUI:RefreshPage() end },
+                    { type="slider", label="Adjust Crop", min=0, max=35, step=1,
+                      disabled=function() return Get("locCroppedIcon", false) ~= true end,
+                      disabledTooltip="Cropped Icons",
+                      get=function() return tonumber(Get("locCropAmount", 18)) or 18 end,
+                      set=function(v) Set("locCropAmount", v) end },
+                    { type="toggle", label="Hide Cooldown Swipe",
+                      get=function() return Get("locHideSwipe", false) == true end,
+                      set=function(v) Set("locHideSwipe", v and true or false) end },
+                },
+            })
+            if not EllesmereUI._prebuilding then
+                EllesmereUI.BuildInlineSwatches(locIconRow._leftRegion, {
+                    { tooltip = "Icon Border Color",
+                      getValue = function() return GetColor("locIconBorderColor", 0, 0, 0) end,
+                      setValue = SetColor("locIconBorderColor") },
+                }, { disabled = iconOff, disabledTooltip = "Icon Style" })
+            end
+
+            EllesmereUI.BuildInlineCog(locIconRow._rightRegion, {
+                title = "Compact Icon Layout",
+                disabled = layoutOff,
+                disabledTooltip = "Compact Icon Layout",
+                rows = {
+                    { type="dropdown", label="Timer Anchor (to Icon)",
+                      values=anchorValues, order=anchorOrder,
+                      get=function() return Get("locTimerAnchor", "CENTER") end,
+                      set=function(v) Set("locTimerAnchor", v) end },
+                    { type="slider", label="Timer Offset X", min=-80, max=80, step=1,
+                      get=function() return tonumber(Get("locTimerX", 0)) or 0 end,
+                      set=function(v) Set("locTimerX", v) end },
+                    { type="slider", label="Timer Offset Y", min=-80, max=80, step=1,
+                      get=function() return tonumber(Get("locTimerY", 0)) or 0 end,
+                      set=function(v) Set("locTimerY", v) end },
+                    { type="dropdown", label="Ability Anchor (to Icon)",
+                      values=anchorValues, order=anchorOrder,
+                      get=function() return Get("locTextAnchor", "BOTTOM") end,
+                      set=function(v) Set("locTextAnchor", v) end },
+                    { type="slider", label="Ability Offset X", min=-80, max=80, step=1,
+                      get=function() return tonumber(Get("locTextX", 0)) or 0 end,
+                      set=function(v) Set("locTextX", v) end },
+                    { type="slider", label="Ability Offset Y", min=-80, max=80, step=1,
+                      get=function() return tonumber(Get("locTextY", -6)) or -6 end,
+                      set=function(v) Set("locTextY", v) end },
+                },
+            })
+
+            local locTextRow
+            locTextRow, h = W:DualRow(parent, y,
+                { type="toggle", text="Timer Text",
+                  tooltip="Shows or hides the timer.",
+                  getValue=function() return Get("locShowTimer", true) ~= false end,
+                  setValue=function(v) Set("locShowTimer", v and true or false) end },
+                { type="toggle", text="Ability Text",
+                  tooltip="Shows or hides the ability name.",
+                  getValue=function() return Get("locShowText", true) ~= false end,
+                  setValue=function(v) Set("locShowText", v and true or false) end }
+            );  y = y - h
+
+            local locOutlineValues = { none = "Drop Shadow", outline = "Outline", thick = "Thick Outline" }
+            local locOutlineOrder  = { "none", "outline", "thick" }
+
+            EllesmereUI.BuildInlineCog(locTextRow._leftRegion, {
+                title = "Timer Text",
+                rows = {
+                    { type="toggle", label="Hide \"seconds\" Text",
+                      get=function() return Get("locHideSeconds", true) == true end,
+                      set=function(v) Set("locHideSeconds", v and true or false) end },
+                    { type="slider", label="Size", min=8, max=40, step=1,
+                      get=function() return tonumber(Get("locTimerSize", 20)) or 20 end,
+                      set=function(v) Set("locTimerSize", v) end },
+                    { type="dropdown", label="Outline",
+                      values=locOutlineValues, order=locOutlineOrder,
+                      get=function() return Get("locTimerOutline", "none") end,
+                      set=function(v) Set("locTimerOutline", v) end },
+                },
+            })
+            if not EllesmereUI._prebuilding then
+                EllesmereUI.BuildInlineSwatches(locTextRow._leftRegion, {
+                    { tooltip = "Timer Text Color",
+                      getValue = function() return GetColor("locTimerColor", 1, 1, 1) end,
+                      setValue = SetColor("locTimerColor") },
+                })
+            end
+
+            EllesmereUI.BuildInlineCog(locTextRow._rightRegion, {
+                title = "Ability Text",
+                rows = {
+                    { type="slider", label="Size", min=8, max=40, step=1,
+                      get=function() return tonumber(Get("locTextSize", 16)) or 16 end,
+                      set=function(v) Set("locTextSize", v) end },
+                    { type="dropdown", label="Outline",
+                      values=locOutlineValues, order=locOutlineOrder,
+                      get=function() return Get("locTextOutline", "none") end,
+                      set=function(v) Set("locTextOutline", v) end },
+                },
+            })
+            if not EllesmereUI._prebuilding then
+                EllesmereUI.BuildInlineSwatches(locTextRow._rightRegion, {
+                    { tooltip = "Name Text Color",
+                      getValue = function() return GetColor("locTextColor", 1, 1, 1) end,
+                      setValue = SetColor("locTextColor") },
+                })
+            end
         end
         return math.abs(y)
     end
@@ -6007,6 +6151,24 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.locTimerSize = nil
                 EllesmereUIDB.locTimerColor = nil
                 EllesmereUIDB.locScale = nil
+                EllesmereUIDB.locShowTimer = nil
+                EllesmereUIDB.locCustomLayout = nil
+                EllesmereUIDB.locShowText = nil
+                EllesmereUIDB.locIconCrop = nil
+                EllesmereUIDB.locCroppedIcon = nil
+                EllesmereUIDB.locCropAmount = nil
+                EllesmereUIDB.locIconBorderStyle = nil
+                EllesmereUIDB.locIconBorderSize = nil
+                EllesmereUIDB.locIconBorderColor = nil
+                EllesmereUIDB.locIconCornerRadius = nil
+                EllesmereUIDB.locTimerAnchor = nil
+                EllesmereUIDB.locTimerX = nil
+                EllesmereUIDB.locTimerY = nil
+                EllesmereUIDB.locTextAnchor = nil
+                EllesmereUIDB.locTextX = nil
+                EllesmereUIDB.locTextY = nil
+                EllesmereUIDB.locTimerOutline = nil
+                EllesmereUIDB.locTextOutline = nil
                 EllesmereUIDB.timerBarsTexture = nil
                 EllesmereUIDB.timerBarsFillMode = nil
                 EllesmereUIDB.timerBarsFillColor = nil
