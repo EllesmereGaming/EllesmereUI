@@ -14,14 +14,14 @@ if not ns then return end  -- module disabled: no options page
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
 -------------------------------------------------------------------------------
---  The Name Only highlight entries (ns.NAME_ONLY_TARGETS): when one can paint
+--  The Nameplate Highlights entries (ns.NAME_ONLY_TARGETS): when one can paint
 --  (its row greys otherwise) and when its eye can put it on a header sample.
 --  File scope, because the page sets its content header before it builds its
 --  rows, and the samples (FriendlyPreview_Options.lua) ask through
 --  ns.NPO_AlliedPreviewOff from their first paint.
 -------------------------------------------------------------------------------
 local NAMEONLY_REQ = "Requires Friendly Nameplate Style set to Name Only"
-local PLAYER_NAMEONLY_REQ = "Requires Friendly Nameplate Style set to Name Only, or Party & Raid Only with Everyone Else set to Name Only"
+local STYLE_REQ = "Requires Friendly Nameplate Style set to Name Only or Nameplate"
 local PET_PLATES_REQ = "Requires Show Friendly Pet Nameplates to be enabled"
 -- The pet entries answer to their own nameplate toggle (a pet shows no plate
 -- without it).
@@ -29,14 +29,6 @@ local PET_ENTRY = { PET_MINION_FRIENDLY = true }
 local function Val(key) return ns._NPO_OptEnv.DBVal(key) end
 local function NameOnlyOff()
     return Val("showFriendlyPlayers") == false or Val("friendlyNameOnly") == false
-end
--- Whether no player name is drawn in the Name Only look. The Nameplate style
--- draws some under Party & Raid Only with Everyone Else on Name Only (the
--- players outside the group), so the player name rows apply there too.
-local function PlayerNameOnlyOff()
-    if Val("showFriendlyPlayers") == false then return true end
-    if Val("friendlyNameOnly") ~= false then return false end
-    return not (Val("friendlyPlatePartyOnly") == true and Val("friendlyOthers") ~= "hidden")
 end
 -- Whether the pet nameplates this palette paints are off. Every pet row
 -- colors a plate EllesmereUI names itself, and those are friendly plates:
@@ -46,7 +38,9 @@ end
 local function PetPlatesOff() return Val("showFriendlyPets") ~= true end
 -- Why an entry cannot paint: the nameplates of the entity it colors are off.
 local function EntryDisabled(item)
-    if item.match then return PlayerNameOnlyOff() end
+    -- A player relationship paints the name in both styles (Name Only's text and
+    -- the health bar plate's name); every other entry paints Name Only plates.
+    if item.match then return Val("showFriendlyPlayers") == false end
     if NameOnlyOff() then return true end
     if PET_ENTRY[item.key] then return PetPlatesOff() end
     if item.sec == 1 then return false end
@@ -55,7 +49,7 @@ local function EntryDisabled(item)
     return Val("showFriendlyNPCs") ~= true
 end
 local function EntryDisabledTip(item)
-    if item.match then return PLAYER_NAMEONLY_REQ end
+    if item.match then return STYLE_REQ end
     if NameOnlyOff() then return NAMEONLY_REQ end
     if PET_ENTRY[item.key] then return PET_PLATES_REQ end
     return "Requires Show Friendly NPC Nameplates to be enabled"
@@ -112,7 +106,6 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     end
     -- Why a row is greyed under a Friendly Nameplate Style, shown as written: the
     -- rows of both EUI styles, of the health bar plate and of Name Only.
-    local STYLE_REQ = "Requires Friendly Nameplate Style set to Name Only or Nameplate"
     local PLATE_TIP = "Requires Friendly Nameplate Style set to Nameplate"
     -- Why a control of the guild line is greyed (its row and its cog).
     local function guildOffTip()
@@ -390,7 +383,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     -- section keeps the six rows it was cut to, so they share one cog.)
 
     ---------------------------------------------------------------
-    --  Name Only target highlights: one toggle + color per entity
+    --  Nameplate Highlights: one toggle + color per entity
     --  (EUI_Nameplates_AlliedColors.lua holds the list and the resolution).
     --  Players here, off the Name Color row whose color they override; the
     --  NPC entries on the NPC name size row below, in their section.
@@ -489,8 +482,8 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     do
         EllesmereUI.BuildInlineCog(friendlyRow._rightRegion, {
             chain = true,
-            disabled = PlayerNameOnlyOff,
-            disabledTooltip = PLAYER_NAMEONLY_REQ,
+            disabled = friendlyPlayersOff,
+            disabledTooltip = STYLE_REQ,
             rawTooltip = true,
             tip = "Nameplate Highlights",
             title = "Nameplate Highlights",

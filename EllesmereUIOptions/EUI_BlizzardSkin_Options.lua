@@ -1372,20 +1372,40 @@ initFrame:SetScript("OnEvent", function(self)
                       })
                   end
               end }
-
+        local vehicleLeaveCfg =
+            { type="toggle", text="Reskin Vehicle Leave Button", undoReload=true,
+              tooltip="The button that leaves a vehicle or ends a taxi flight.",
+              getValue=function()
+                  return EllesmereUIDB and EllesmereUIDB.reskinVehicleLeaveButton == true
+              end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.reskinVehicleLeaveButton = v and true or false
+                  if v and EllesmereUI._VehicleLeaveInstall then EllesmereUI._VehicleLeaveInstall() end
+                  if not v then
+                      EllesmereUI:ShowConfirmPopup({
+                          title       = "Reload Required",
+                          message     = "Disabling the vehicle leave button reskin requires a UI reload to restore Blizzard's default style.",
+                          confirmText = "Reload Now",
+                          cancelText  = "Later",
+                          reload      = true,
+                      })
+                  end
+              end }
         -- The regions the inline controls below sit on, whichever slot their
         -- toggle took.
         local hudRow, queueRow, widgetRgn, queueRgn, timerRgn
         if extraCfg then
             hudRow, h = W:DualRow(parent, y, widgetCfg, extraCfg);  y = y - h
             queueRow, h = W:DualRow(parent, y, queueCfg, timerCfg);  y = y - h
-            _, h = W:DualRow(parent, y, timerBarsCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            _, h = W:DualRow(parent, y, timerBarsCfg, vehicleLeaveCfg);  y = y - h
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = queueRow and queueRow._leftRegion
             timerRgn = queueRow and queueRow._rightRegion
         else
             hudRow, h = W:DualRow(parent, y, widgetCfg, queueCfg);  y = y - h
             queueRow, h = W:DualRow(parent, y, timerCfg, timerBarsCfg);  y = y - h
+            _, h = W:DualRow(parent, y, vehicleLeaveCfg, EllesmereUI.BlankRowCfg());  y = y - h
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = hudRow and hudRow._rightRegion
             timerRgn = queueRow and queueRow._leftRegion
@@ -5458,17 +5478,27 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         ); y = y - h
         -- Corner Radius (cornerRadius, unset = square): the cog beside Border
-        -- Size, the color swatch left of it. The speed bar and the pips round on
+        -- Size, the color swatch left of it. The speed bar, pips and icon round on
         -- the EllesmereUI look; the Blizzard and Classic WoW UI art frames the
-        -- column itself, so the cog greys there.
-        EllesmereUI.BuildInlineCog(borderRow._leftRegion, EllesmereUI.AuraRadiusCogCfg(nil,
+        -- column itself, so the cog greys there, as it does while a border at
+        -- Element Spacing 0 keeps every touching frame square.
+        local function EDR_RadiusBlocked()
+            local p = EDR_DB()
+            return p and ns.EDR_RadiusBlocked and ns.EDR_RadiusBlocked(p) or false
+        end
+        local radiusCog = EllesmereUI.AuraRadiusCogCfg(nil,
             function() return tonumber(EDR_Cfg("cornerRadius")) or 0 end,
             function(v)
                 local p = EDR_DB()
                 if p then Look.EDR_Radius(p, v) end
                 EDR_Redraw()
             end,
-            function() return edrStyle ~= "eui" end, BS.Label("dragonriding")))
+            function() return edrStyle ~= "eui" or EDR_RadiusBlocked() end,
+            function()
+                if edrStyle ~= "eui" then return BS.Label("dragonriding") end
+                return "This option requires Element Spacing above 0 while a border is drawn."
+            end)
+        EllesmereUI.BuildInlineCog(borderRow._leftRegion, radiusCog)
         if not EllesmereUI._prebuilding and edrStyle == "eui" then
             local rgn = borderRow._leftRegion
             local ctrl = rgn._control
@@ -5888,6 +5918,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinPlayerChoice = nil
                 EllesmereUIDB.reskinTrade = nil
                 EllesmereUIDB.reskinFlagCarriers = nil
+                EllesmereUIDB.reskinVehicleLeaveButton = nil
                 EllesmereUIDB.windowSkinsStockSeeded = nil
                 EllesmereUIDB.windowSkinStyleSlots = nil
                 EllesmereUIDB.reskinWidgetBars = nil

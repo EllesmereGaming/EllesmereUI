@@ -803,7 +803,7 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                 end
                 local function OrderOf(key)
-                    local v = ug[key]
+                    local v = ns.MinimapUngroupedEntry(ug, key)
                     if type(v) == "number" then return v end
                     if v then return math.huge end
                     return nil
@@ -826,7 +826,7 @@ initFrame:SetScript("OnEvent", function(self)
                 GetUngroupItems(),
                 function(k)
                     local m = MinimapDB(); if not m then return false end
-                    return m.ungroupedButtons and m.ungroupedButtons[k] and true or false
+                    return ns.MinimapUngroupedEntry(m.ungroupedButtons, k) and true or false
                 end,
                 function(k, v)
                     local m = MinimapDB(); if not m then return end
@@ -838,7 +838,12 @@ initFrame:SetScript("OnEvent", function(self)
                         end
                         m.ungroupedButtons[k] = maxOrder + 1
                     else
-                        m.ungroupedButtons[k] = nil
+                        -- A suite button reads ungrouped while unset: grouping it stores false.
+                        if ns.MINIMAP_SUITE_UNGROUPED[k] then
+                            m.ungroupedButtons[k] = false
+                        else
+                            m.ungroupedButtons[k] = nil
+                        end
                     end
                     FullRebuildMinimap()
                 end,
@@ -849,7 +854,7 @@ initFrame:SetScript("OnEvent", function(self)
                         -- Renumber only the ungrouped entries; unticked rows
                         -- have no stored order.
                         for i, k in ipairs(orderedKeys) do
-                            if m.ungroupedButtons[k] then m.ungroupedButtons[k] = i end
+                            if ns.MinimapUngroupedEntry(m.ungroupedButtons, k) then m.ungroupedButtons[k] = i end
                         end
                         FullRebuildMinimap()
                     end,

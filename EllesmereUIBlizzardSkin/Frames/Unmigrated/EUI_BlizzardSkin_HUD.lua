@@ -1520,6 +1520,115 @@ local GetFFD = I.GetFFD
         self:SetScript("OnEvent", nil)
         if EllesmereUIDB and EllesmereUIDB.reskinTimerBars == true then InstallTimerBars() end
     end)
+    ---------------------------------------------------------------------------
+    --  Vehicle leave button (MainMenuBarVehicleLeaveButton, both clients).
+    --  Opt-in (reskinVehicleLeaveButton == true); off, one login frame that
+    --  drops itself. Visual only: the Window Skins background, border and
+    --  Corner Radius, drawn on the button's own art regions and frames of ours
+    --  (the button is not secure; its level is fixed by its XML).
+    ---------------------------------------------------------------------------
+    local VEHICLE_ARROW_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-down3.png"
+    local VEHICLE_ARROW_SIZE = 18
+    local vlbInstalled = false
+    local vlbRound = { roots = {}, textures = {} }  -- RoundCorners opts, reused
+
+    local function VLB_Enabled()
+        return EllesmereUIDB and EllesmereUIDB.reskinVehicleLeaveButton == true
+    end
+
+    local function SkinVehicleLeaveButton()
+        if not VLB_Enabled() then return end
+        local btn = _G.MainMenuBarVehicleLeaveButton
+        if not btn then return end
+        local d = GetFFD(btn)
+        if not d.vehicleBg then
+            -- Blizzard's art goes once: Update never sets the normal or pushed
+            -- texture again. Its highlight is re-set by Update and the taxi
+            -- click, so the hover wash is a HIGHLIGHT-layer texture of ours.
+            btn:GetNormalTexture():SetAlpha(0)
+            btn:GetPushedTexture():SetAlpha(0)
+            btn:GetHighlightTexture():SetAlpha(0)
+            d.vehicleBg = btn:CreateTexture(nil, "BACKGROUND", nil, -6)
+            d.vehicleBg:SetAllPoints(btn)
+            local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+            hl:SetColorTexture(1, 1, 1, 0.15)
+            hl:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
+            hl:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
+            local overlay = CreateFrame("Frame", nil, btn)
+            overlay:SetAllPoints(btn)
+            overlay:SetFrameLevel(btn:GetFrameLevel() + 15)
+            local arrow = overlay:CreateTexture(nil, "OVERLAY")
+            arrow:SetPoint("CENTER")
+            arrow:SetSize(VEHICLE_ARROW_SIZE, VEHICLE_ARROW_SIZE)
+            arrow:SetTexture(VEHICLE_ARROW_ICON)
+        end
+
+        local W = WS()
+        if W and W.GetModernBG then
+            d.vehicleBg:SetColorTexture(W.GetModernBG())
+        else
+            d.vehicleBg:SetColorTexture(0.08, 0.08, 0.08, 0.85)
+        end
+
+        local db = EllesmereUIDB
+        local style = db.blizzWinBorderTexture
+        local radius = math.max(0, tonumber(db.blizzWinCornerRadius) or 0)
+        local cb
+        if style then
+            if d.thinEdges then
+                for i = 1, #d.thinEdges do d.thinEdges[i]:Hide() end
+            end
+            -- the helper sets the border's level (Show Behind included)
+            cb = EllesmereUI._applyBlizzardConfiguredBorder(btn, "blizzWin", 1)
+            if cb then cb:Show() end
+        else
+            EllesmereUI._hideBlizzardConfiguredBorder(btn)
+            ThinBorder(btn)
+            for i = 1, #d.thinEdges do d.thinEdges[i]:SetShown(radius == 0) end
+        end
+
+        local roundBorder = cb and style and EllesmereUI.RoundedStyleOK(style)
+        if radius > 0 and (roundBorder or not style) then
+            vlbRound.textures[1] = d.vehicleBg
+            vlbRound.border = roundBorder and cb or nil
+            vlbRound.style = roundBorder and style or nil
+            EllesmereUI.RoundCorners(btn, radius, vlbRound)
+            d.vehicleRounded = true
+        elseif d.vehicleRounded then
+            vlbRound.textures[1] = d.vehicleBg
+            vlbRound.border, vlbRound.style = nil, nil
+            EllesmereUI.RoundCorners(btn, 0, vlbRound)
+            d.vehicleRounded = nil
+        end
+    end
+
+    local function InstallVehicleLeaveButton()
+        if not (VLB_Enabled() and _G.MainMenuBarVehicleLeaveButton) then return end
+        if not vlbInstalled then
+            vlbInstalled = true
+            local W = WS()
+            if W then
+                W.OnStylesChanged(SkinVehicleLeaveButton)
+                W.OnLooksChanged(SkinVehicleLeaveButton)
+                -- a border refresh asked for in combat waits for its end and
+                -- runs again then, and this hook with it
+                hooksecurefunc(W, "RefreshBorders", function()
+                    if not InCombatLockdown() then SkinVehicleLeaveButton() end
+                end)
+            end
+        end
+        SkinVehicleLeaveButton()
+    end
+    -- The options toggle turns the reskin on live; off needs a reload.
+    EllesmereUI._VehicleLeaveInstall = InstallVehicleLeaveButton
+
+    local vlbEv = CreateFrame("Frame")
+    vlbEv:RegisterEvent("PLAYER_LOGIN")
+    vlbEv:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        self:SetScript("OnEvent", nil)
+        if VLB_Enabled() then InstallVehicleLeaveButton() end
+    end)
 end)()
 
 I.last = "HUD"

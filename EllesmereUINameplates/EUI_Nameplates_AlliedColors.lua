@@ -22,8 +22,9 @@ if not ns then return end
 --  never "paint something else". A player's pet is the one case with a second
 --  step: its own row first, then the color its owner's flag state takes.
 --
---  Read by EllesmereUINameplatesFriendly.lua (the name-only text and the NPC
---  overlay) and by the Friendly options page.
+--  Read by EllesmereUINameplatesFriendly.lua (the name-only text, the NPC
+--  overlay, and a player's name on the health bar plate) and by the Friendly
+--  options page.
 -------------------------------------------------------------------------------
 
 local UnitExists, UnitIsPlayer = UnitExists, UnitIsPlayer
@@ -379,6 +380,17 @@ function Allied.HasPlayerOverride(fp)
     return false
 end
 
+-- Whether an enabled player override can change on a plate that is already up:
+-- with the roster (a member joining or leaving), or with the PvP flag, which moves
+-- without a roster change. The health bar plate's name listens only for the ones
+-- that are on (ns.NP_FriendlyGroupWatch); friends and guild are read once per plate.
+function Allied.PlayerOverrideFollowsRoster(fp)
+    return On(fp, CATALOG_BY_KEY.FRIENDLY_PARTY_RAID) or On(fp, CATALOG_BY_KEY.FRIENDLY_PLAYER_RECENT)
+end
+function Allied.PlayerOverrideFollowsFlag(fp)
+    return On(fp, CATALOG_BY_KEY.FRIENDLY_PLAYER_PVP) or On(fp, CATALOG_BY_KEY.FRIENDLY_PLAYER_UNFLAGGED)
+end
+
 -------------------------------------------------------------------------------
 --  Options preview
 -------------------------------------------------------------------------------
@@ -450,9 +462,9 @@ end
 -- The overlay's name color: the entry that paints the unit, else the reaction
 -- base -- so a pet with no entry and nothing to inherit is Blizzard's own color.
 -- Callers pass NPCs and pets only, the units EllesmereUI's name-only overlay
--- draws: a friendly PLAYER's name is colored by NameOnlyEsc from
--- GetOverrideColor above (Name Color, else the class color via the CVar), never
--- from here.
+-- draws: a friendly PLAYER's name is colored from GetOverrideColor above, by
+-- NameOnlyEsc on Name Only (Name Color, else the class color via the CVar) and
+-- by PaintFriendlyColors on a health bar plate, never from here.
 function Allied.GetNameColor(unit)
     local fp = FP()
     if not fp then return 0, 1, 0 end

@@ -141,7 +141,12 @@ local function RefreshPreview()
         if tierCount <= 0 then tierCount = count end
     end
     local _, ov = ns._RFResolveTierOverride(tierCount)
-    ns._pvTierSettings = ov and ns.PvTierProxy(s, ov) or nil
+    if ov then
+        ns._pvTierSettings, ns._pvTierBmScale = ns.PvTierProxy(s, ov)
+    else
+        -- The 20 Man layout: its own tracked-buff scale, never the live group's.
+        ns._pvTierSettings, ns._pvTierBmScale = nil, (ns.RF_ResolveTierScales(s, nil))
+    end
     ns._pvTierOv = ov   -- the size drawn, for the size rows' redraw
     local groupGrowth = (ov and ov.groupGrowth) or s.groupGrowth or "RIGHT"
     local unitGrowth  = (ov and ov.unitGrowth) or s.unitGrowth or "DOWN"
@@ -569,7 +574,7 @@ local function HidePreview(skipRestore)
     if not previewActive then return end
     ns.RF_PreviewCompact(nil, nil, false)
     SetPreviewActive(false)
-    ns._pvTierSettings, ns._pvTierOv = nil, nil
+    ns._pvTierSettings, ns._pvTierOv, ns._pvTierBmScale = nil, nil, nil
     ns._previewInitialized = false
     previewRoles._randomized = nil  -- re-randomize on next preview open
     previewRoles._hpalPick = nil    -- re-roll the hpal Legends next open

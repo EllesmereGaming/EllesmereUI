@@ -255,6 +255,7 @@ EllesmereUI._LEGENDS.staff = {
         "tekert", "friberg1991", "steakbbq", "suhteevah", "kk-on-gh",
         "marco-bic", "nizar-zouaoui", "tester617", "Zac", "Delwing",
         "galaxai", "derpyburp", "Omar-Kurdi", "manaste", "shawnsquire",
+        "tidewarden",
     } },
     { group = "Multi-language Support Contributors", members = {
         "LoChinAn", "Crazyyoungs", "Barbiero", "Dlarge", "labrie75",
@@ -324,6 +325,146 @@ end
 --  deep-links via NavigateToElementSettings(module, page, section, preSelect, highlight).
 -------------------------------------------------------------------------------
 EllesmereUI._WHATSNEW_PATCHES = {
+    {
+        -- A mini patch: no hero cards and no thank-you line.
+        version = "10.2.2",
+        mini = true,
+        fixes = {
+            { module = "Minimap", text = "The Addon Buttons flyout no longer opens empty after a loading screen or after another addon loads." },
+            { module = "Quest Tracker", text = "Scrolled quests in the EUI Quest Tracker no longer show inside its header." },
+            { module = "Quest Tracker", retail = true, text = "A wide EUI Quest Tracker and the Delve or bonus objective panel now share one background (a list you have not moved stays within the space beside Blizzard's tracker), and the list moves back up when a Delve or event ends." },
+            { module = "Localization", text = "Korean and Traditional Chinese translations updated." },
+        },
+    },
+    {
+        version = "10.2.1",
+        thanks = true,
+        heroes = {},
+        features = {
+            {
+                -- The RAID BUFF OVERVIEW section on the Auras, Buffs & Consumables page (retail; PR #3988).
+                module = "AuraBuff Reminders",
+                retail = true,
+                title  = "Raid Buff Overview",
+                desc   = "A new row shows every raid buff with how many group members have it: hover an icon to see who is missing it, and click your own buff to cast it",
+                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIAuraBuffReminders", page = "Auras, Buffs & Consumables", section = "RAID BUFF OVERVIEW", highlight = "Enable Raid Buff Overview" } or nil,
+            },
+            {
+                -- The Reskin Vehicle Leave Button row in BLIZZARD BARS, POPUPS & BUTTONS on the Tooltips & Menus page (both clients; PR #4031).
+                module = "Blizzard Skins+",
+                title  = "Reskin Vehicle Leave Button",
+                desc   = "A new Tooltips & Menus option gives the button that leaves a vehicle or ends a taxi flight the Window Skins look",
+                nav    = { module = "EllesmereUIBlizzardSkin", page = "Tooltips, Menus & Popups", section = "BLIZZARD BARS, POPUPS & BUTTONS", highlight = "Reskin Vehicle Leave Button" },
+            },
+            {
+                -- Show Regardless of Form/Stance in a Glow When Usable glow's settings on the Bar Glows page (WoW Forever; PR #4044).
+                module = "Cooldown Manager",
+                forever = true,
+                title  = "Glow in Any Stance",
+                desc   = "Warriors and Druids can let a Glow When Usable Bar Glow show in any stance or form whenever the ability is off cooldown, as a cue to switch",
+                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUICooldownManager", page = "Bar Glows" } or nil,
+            },
+            {
+                -- The Sparkles row (Gathering Resources in its cog) in GENERAL on the General page (WoW Forever; PR #3892).
+                module = "Forever Essentials",
+                forever = true,
+                title  = "Gathering Sparkles",
+                desc   = "Quest Item Sparkles is now Sparkles, and its new Gathering Resources option makes the herb or ore vein your Interact key would use sparkle",
+                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIForeverEssentials", page = "General", section = "GENERAL", highlight = "Sparkles" } or nil,
+            },
+            {
+                -- The Show Current Biome row in WORLD MAP on the General page (WoW Forever; PR #4041).
+                module = "Forever Essentials",
+                forever = true,
+                title  = "Show Current Biome",
+                desc   = "A line under the minimap names the biomes you are standing in, and a Biome Gear Button lists your worn and bagged gear whose effects name them",
+                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIForeverEssentials", page = "General", section = "WORLD MAP", highlight = "Show Current Biome" } or nil,
+            },
+            {
+                -- Hide Applicant Info (and its Hide in Tooltip cog) in APPLICANT LIST on the Mythic+ Tracker page (retail; PRs #4021, #4037).
+                module = "Group Finder",
+                retail = true,
+                title  = "Hide Item Level and Key",
+                desc   = "Hide Applicant Info can also hide applicants' item level and best key, and its new Hide in Tooltip option keeps the game's own hover tooltip unchanged",
+                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIGroupFinder", page = "Mythic+ Tracker", section = "APPLICANT LIST", highlight = "Hide Applicant Info" } or nil,
+            },
+            {
+                -- Automatic with Raider.IO loaded; links to APPLICANT LIST on the Mythic+ Tracker page (retail; PR #4038).
+                module = "Group Finder",
+                retail = true,
+                title  = "Raider.IO Profile on Hover",
+                desc   = "With Raider.IO loaded, hovering an applicant shows a Raider.IO profile beside the tooltip: yours, or the applicant's while a modifier is held, as on Blizzard's own list",
+                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIGroupFinder", page = "Mythic+ Tracker", section = "APPLICANT LIST" } or nil,
+            },
+            {
+                -- The Name Color row's cog in FRIENDLY PLAYERS on the Friendly Plates page (both clients; PR #4022).
+                module = "Nameplates",
+                title  = "Highlights on Health Bar Plates",
+                desc   = "The player Nameplate Highlights (friends, party and raid members, guild, PvP flag) now also color player names on health bar friendly plates, not only Name Only names",
+                nav    = { module = "EllesmereUINameplates", page = "Friendly Plates", section = "FRIENDLY PLAYERS", highlight = "Name Color" },
+            },
+            {
+                -- The Show Spell Alerts row in SELF COMBAT TEXT on the QoL page (both clients; PR #4034).
+                module = "Quality of Life",
+                title  = "Spell Alerts in Self Combat Text",
+                desc   = "Self Combat Text can show reactive spell alerts such as Execute, Revenge and Overpower with its new Show Spell Alerts option",
+                nav    = { module = "EllesmereUIQoL", page = "QoL", section = "SELF COMBAT TEXT", highlight = "Show Spell Alerts" },
+            },
+            {
+                -- Choose Spell Ranks under the Spec dropdown on the Buff Manager page (its tab reads Buffs; WoW Forever; PR #3989).
+                module = "Raid & Party Frames",
+                forever = true,
+                title  = "Choose Spell Ranks",
+                desc   = "The Buff Manager can track chosen ranks of a spell: pick ranks for an indicator's extra spells or for each spell in a custom filter, and show the rank on icons",
+                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIRaidFrames", page = "Buff Manager" } or nil,
+            },
+            {
+                -- Each custom raid size's cog in FRAME SIZES on the Frames page (tab Raid) and the party Auto Resize Icons cog (both clients; PR #4027).
+                module = "Raid & Party Frames",
+                title  = "Custom Icon Scale",
+                desc   = "Each custom raid size and the party frames can take their own fixed icon scales (Tracked Buffs and Indicators & Auras, 40-200%) instead of following Auto Resize Icons",
+                nav    = { module = "EllesmereUIRaidFrames", page = "Frames", section = "FRAME SIZES" },
+            },
+            {
+                -- The Show When Solo row's cog in RAID SYNC AND SOLO on the Party page (both clients; PR #4023).
+                module = "Raid & Party Frames",
+                title  = "Show Self in Raid",
+                desc   = "A new option in the party frames' Show When Solo cog keeps your own party frame on screen beside the raid frames while you are in a raid",
+                nav    = { module = "EllesmereUIRaidFrames", page = "Party", section = "RAID SYNC AND SOLO", highlight = "Show When Solo" },
+            },
+            {
+                -- The Debuff Display dropdown in BUFFS AND DEBUFFS on the Main Frames page (both clients).
+                module = "Unit Frames",
+                title  = "Anchor Debuffs to Buffs",
+                desc   = "Debuff Display has a new Anchor to Buffs choice: debuffs become the first rows of the buff stack and buffs continue after them, the reverse of Buff Display's Anchor to Debuffs",
+                nav    = { module = "EllesmereUIUnitFrames", page = "Main Frames", section = "BUFFS AND DEBUFFS", highlight = "Debuff Display" },
+            },
+        },
+        fixes = {
+            { module = "Appearance", text = "Pressing Escape in the Border Size or Corner Radius box, or clicking into it and away, no longer sets that value on every module." },
+            { module = "AuraBuff Reminders", text = "Reminders hide during flight-master flights, as they do while skyriding." },
+            { module = "Bags", text = "Bags opened by talking to a banker now use your Window Scale instead of 100%." },
+            { module = "Bags", text = "Gold Tracking and History, Reagent Bag Icon and WoW Forever's class tools moved from the customization panel to the Bags page, and Group Gear by Slot, the slot count settings and Hide 'Add Category' Tab moved into the panel." },
+            { module = "Blizzard Skins+", text = "The Auction House skin's divider lines and results tint no longer show over tabs other addons add." },
+            { module = "Blizzard Skins+", retail = true, text = "Skyriding Corner Radius now rounds the Whirling Surge icon too, and bars that touch stay square instead of rounding single pips." },
+            { module = "Blizzard Skins+", text = "With Reskin Tooltip on, the tooltip a clicked chat link opens now uses the EllesmereUI close button instead of Blizzard's red one." },
+            { module = "Blizzard Skins+", forever = true, text = "The gamepad interact button is no longer blocked after accepting or turning in a quest or opening a vendor's Buyback tab." },
+            { module = "Chat", text = "Chat text no longer shows smaller than its set size after login, with links that only respond when clicked above them." },
+            { module = "Cooldown Manager", text = "Tracking Bars the game draws itself (custom buff IDs, spells without a Blizzard bar) now show Ticks at Stacks while the aura is up." },
+            { module = "Cooldown Manager", text = "An icon with Hide Active State no longer stays grey after its cooldown ends while its debuff is still up." },
+            { module = "Cooldown Manager", forever = true, text = "The Death Wish and Reckless Swings buff icons show their swipe and countdown." },
+            { module = "Damage Meters", text = "Per-second values below 1 on long Overall segments now read with one decimal instead of a long number in combat or 1 out of combat." },
+            { module = "Group Finder", retail = true, text = "The group list's tooltip no longer shows twice while holding Shift, no longer comes back over other tooltips after you leave a group, and sits on the window's edge." },
+            { module = "Group Finder", retail = true, text = "Fixed a Lua error in the applicant list that could leave it empty when an applicant with a note arrived as the list was being laid out." },
+            { module = "Minimap", text = "Addon buttons an addon creates after login now go into the button group (or onto the row, if ungrouped) right away, instead of staying on the map edge until a reload." },
+            { module = "Nameplates", text = "Less stutter while moving through rooms full of small enemies on uneven ground: minor and gray enemies (and on WoW Forever, neutral ones) out of combat show their buffs and debuffs once you fight or target them." },
+            { module = "Raid & Party Frames", text = "With Clique enabled, Click Casting turns itself off instead of running alongside it, and its toggle no longer gets stuck on." },
+            { module = "Raid & Party Frames", text = "Click Casting keys set to cast on frames no longer drop while the cursor rests on a buff or debuff icon of a frame." },
+            { module = "Unit Frames", text = "With Buff Display set to Anchor to Debuffs, debuffs no longer sit too high on a unit with no buffs." },
+            { module = "Unit Frames", forever = true, text = "The WoW Forever look draws rare and rare elite targets with its own frame art and the silver dragon instead of the retail art." },
+            { module = "Localization", text = "Korean, Brazilian Portuguese, Spanish and Traditional Chinese translations updated, and the options sidebar's module power and sync tooltips are translated in every language." },
+        },
+    },
     {
         version = "10.2",
         thanks = true,
@@ -806,7 +947,7 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 forever = true,
                 title   = "Gold by Faction",
                 desc    = "The gold summaries can list only your current faction's characters",
-                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Open Customization" } or nil,
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Gold Tracking and History" } or nil,
             },
         },
         fixes = {
@@ -837,67 +978,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Cooldown Manager", retail = true, ptr = true, text = "Buff durations no longer disappear in combat outside instances on the 12.2 PTR." },
             { module = "Cooldown Manager", forever = true, text = "Frigid Power Glow now explains when Show Glows Only in Combat keeps it hidden outside combat." },
             { module = "Localization", text = "Brazilian Portuguese, Spanish and Traditional Chinese translations updated." },
-        },
-    },
-    {
-        -- A mini patch: no hero cards and no thank-you line.
-        version = "10.1",
-        mini = true,
-        features = {
-            {
-                -- No setting row: the own-drawn icons and bars, 12.2 PTR only (behind EllesmereUI.IS_122).
-                module = "Cooldown Manager",
-                retail = true,
-                ptr    = true,
-                title  = "Now Works on the 12.2 PTR",
-                desc   = "Cooldowns, buffs, Tracking Bars and totems now work on the 12.2 PTR, Mythic+ and raids included, with every per-spell setting kept",
-            },
-        },
-        fixes = {
-            { module = "Appearance", text = "The Window Skins row says it follows only the corner radius, and the Windows preview shows the Window Skins' own border." },
-            { module = "Bags", text = "Another character's bags no longer shrink to a thin strip when the sidebar is closed, under Auto-Size with the Compact display and on WoW Forever." },
-            { module = "Blizzard Skins+", text = "The Auction House search box and Filter button borders no longer stretch into tall strips after another addon hides the auction house and brings it back." },
-            { module = "Blizzard Skins+", text = "Window Skins borders now round with the window's Corner Radius from the first open, and Corner Radius is grayed out on border styles that cannot round." },
-            { module = "Blizzard Skins+", forever = true, text = "The Auction House Bid button no longer overlaps Buyout, the bid's copper box takes the window skin, and its silver and copper coins show again." },
-            { module = "Cooldown Manager", text = "Audio Effect on CD Ready now plays when the cooldown ends, and only once." },
-            { module = "Cooldown Manager", text = "Keybinds no longer show another macro's key when two macros share a name." },
-            { module = "Forever Essentials", forever = true, text = "Loot Feed amounts no longer run past the frame, and silver and copper line up from row to row." },
-            { module = "General", retail = true, ptr = true, text = "Several errors on the 12.2 PTR are fixed." },
-            { module = "Nameplates", text = "The class resource border's Thickness now works on Circle, Diamond, Hexagon and Shield pips." },
-            { module = "Nameplates", forever = true, text = "Units 10 or more levels above you now show their level instead of ?? on nameplates, unit frames, raid frames and tooltips." },
-            { module = "Player Aura Bars", forever = true, text = "The Debuffs bar's preview shows real debuff icons instead of question marks." },
-            { module = "Quest Tracker", forever = true, text = "Current Zone Only and the Zone sort now go by the quests in your own zone, and a quest stays listed after its local objective is done until you leave the zone." },
-            { module = "Quest Tracker", forever = true, text = "With Show Toggle on Quests Header on, the header stays when the filters hide every quest, and clicking a quest only the EUI tracker lists opens its Quest Details." },
-            { module = "Quickdraw", text = "Menus opened while holding right-click to turn the camera can now be used, and the camera keeps turning after the menu closes while the button is still held." },
-            { module = "Quickdraw", text = "Macro entries now show the cooldown and charges of what they cast." },
-            { module = "Localization", text = "Brazilian Portuguese, German, Korean, Spanish and Traditional Chinese translations updated." },
-        },
-    },
-    {
-        -- A mini patch: no hero cards and no thank-you line.
-        version = "10.0.9",
-        mini = true,
-        features = {
-            {
-                -- The cog on Slot Count Format, in EXTRAS on the Bags page (both clients).
-                module = "Bags",
-                title  = "Slot Count in Footer",
-                desc   = "The bag window's slot count can show in the footer instead of the header, from the cog on Slot Count Format",
-                nav    = { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Slot Count Format" },
-            },
-        },
-        fixes = {
-            { module = "Action Bars", text = "A bar that pages on one spec only no longer stays on that page after a spec swap." },
-            { module = "Bags", text = "Gold Tracking and History no longer needs the Syndicator addon: EllesmereUI records each character's gold itself again, and the reset and remove-a-character actions are back. Characters it has not recorded yet show the balance Syndicator has for them until you next log into them." },
-            { module = "Blizzard Skins+", text = "A character removed from the Mail Alt List now comes back when you next log into it, even with Blizzard Skins+ turned off on that character." },
-            { module = "Blizzard Skins+", text = "The macro window's New and Exit buttons no longer overlap." },
-            { module = "Blizzard Skins+", forever = true, text = "The friends list tooltip shows a friend's other online characters, as Blizzard's does." },
-            { module = "Data Bars", text = "The Travel block's settings can also turn on Prioritize Favorite Hearthstones." },
-            { module = "Forever Essentials", forever = true, text = "Show Waypoints in the World no longer jumps around the screen in a dungeon or battleground where the game gives no distance: the marker waits until it does." },
-            { module = "Nameplates", text = "Target, Focus and Hover patterns, shields and cast tints no longer show a pixel row under the health bar." },
-            { module = "Quest Tracker", text = "Bonus objectives in a hidden quest tracker no longer take mouse clicks." },
-            { module = "Quest Tracker", forever = true, text = "Switching to a profile that uses the other quest tracker now asks for a reload." },
-            { module = "Quickdraw", text = "Cooldown timers stay inside the entry border, drawn in the Quickdraw font." },
         },
     },
 }

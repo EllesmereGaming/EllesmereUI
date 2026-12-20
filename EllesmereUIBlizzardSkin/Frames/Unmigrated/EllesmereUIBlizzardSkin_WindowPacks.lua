@@ -8754,6 +8754,18 @@ local function SetCoinFont(button, fontSize)
     if ours then button:SetNormalFontObject(ours) end
 end
 
+-- One coin of a native price: its text, its width, shown while it fits (the
+-- leading coin always). Returns the price's width so far.
+local function PaintNativeCoin(button, value, symbol, show, blind, icon, spacing, maxWidth, width)
+    button:SetText(blind and value .. symbol or value)
+    button:SetWidth(button:GetTextWidth() + icon)
+    local part = button:GetWidth() + (width > icon and spacing or 0)
+    show = show and width + part <= maxWidth or (show and width == icon)
+    if show then width = width + part end
+    button:SetShown(show)
+    return width
+end
+
 -- Blizzard's own price frame: coins set by widget calls only. Its money helpers
 -- leave our values in its fields, and the gamepad merchant UI then gets blocked.
 local function PaintNativeCoins(moneyFrame, price, maxWidth, forceShow)
@@ -8763,18 +8775,12 @@ local function PaintNativeCoins(moneyFrame, price, maxWidth, forceShow)
     local blind = moneyFrame.colorblind
     local icon = blind and 0 or (moneyFrame.small and MONEY_ICON_WIDTH_SMALL or MONEY_ICON_WIDTH)
     local spacing = moneyFrame.small and MONEY_BUTTON_SPACING_SMALL or MONEY_BUTTON_SPACING
-    local width = icon
-    local function Coin(button, value, symbol, show)
-        button:SetText(blind and value .. symbol or value)
-        button:SetWidth(button:GetTextWidth() + icon)
-        local part = button:GetWidth() + (width > icon and spacing or 0)
-        show = show and width + part <= maxWidth or (show and width == icon)
-        if show then width = width + part end
-        button:SetShown(show)
-    end
-    Coin(moneyFrame.GoldButton, BreakUpLargeNumbers(gold), GOLD_AMOUNT_SYMBOL, gold > 0)
-    Coin(moneyFrame.SilverButton, silver, SILVER_AMOUNT_SYMBOL, silver > 0)
-    Coin(moneyFrame.CopperButton, copper, COPPER_AMOUNT_SYMBOL, copper > 0 or forceShow)
+    local width = PaintNativeCoin(moneyFrame.GoldButton, BreakUpLargeNumbers(gold), GOLD_AMOUNT_SYMBOL,
+        gold > 0, blind, icon, spacing, maxWidth, icon)
+    width = PaintNativeCoin(moneyFrame.SilverButton, silver, SILVER_AMOUNT_SYMBOL,
+        silver > 0, blind, icon, spacing, maxWidth, width)
+    PaintNativeCoin(moneyFrame.CopperButton, copper, COPPER_AMOUNT_SYMBOL,
+        copper > 0 or forceShow, blind, icon, spacing, maxWidth, width)
 end
 
 -- wide: the list's and the footer's coin spacing. Every price shows only its
@@ -11837,19 +11843,24 @@ end
 
 -- Coins are resized by widget calls: Blizzard's money update, run from here,
 -- leaves our values in the frame's fields and blocks the gamepad quest UI.
+-- Each shown coin takes its own text plus icon (PaintNativeCoins' rule), never
+-- the width change of its text: Blizzard measures the coins with the font
+-- object they carry (ours, from the last pass) and only then puts its own back
+-- (SetMoneyFrameColor), so a text difference would count the fonts twice.
 local function QuestMoneyFont(money, shared)
     if not CanSkinQuestFrame(money) or not money:IsShown() then return end
+    local icon = money.colorblind and 0 or (money.small and MONEY_ICON_WIDTH_SMALL or MONEY_ICON_WIDTH)
     local grow = 0
     for _, coin in ipairs({ money.GoldButton, money.SilverButton, money.CopperButton }) do
         if CanSkinQuestFrame(coin) then
-            local oldText, oldWidth = coin:GetTextWidth(), coin:GetWidth()
+            local oldWidth = coin:GetWidth()
             local changed = QuestFont(coin.Text, shared)
             if QuestCoinObject(coin, coin.Text, shared) then changed = true end
             local newText = coin:GetTextWidth()
-            if changed and coin:IsShown() and not (issecretvalue(oldText) or issecretvalue(newText)
-                or issecretvalue(oldWidth)) then
-                coin:SetWidth(oldWidth + newText - oldText)
-                grow = grow + newText - oldText
+            if changed and coin:IsShown() and not (issecretvalue(newText) or issecretvalue(oldWidth)) then
+                local width = newText + icon
+                coin:SetWidth(width)
+                grow = grow + width - oldWidth
             end
         end
     end
@@ -14357,7 +14368,22 @@ local function Skin_AuctionHouse()
     local function SyncTabSel()
         if type(f.GetDisplayMode) ~= "function" then return end
         local ok, dm = pcall(f.GetDisplayMode, f)
-        if not ok or dm == nil then return end
+        if not ok then return end
+        -- Before Blizzard's OnShow picks Buy (the first open's skin pass) the mode
+        -- is still nil: leave the lines as built, so they show from the first frame.
+        if dm == nil and not f:IsShown() then return end
+        -- Another addon's tab (nil or a non-stock mode): zone lines off, no tab lit.
+        local stock = false
+        if dm ~= nil and type(_G.AuctionHouseFrameDisplayMode) == "table" then
+            for _, m in pairs(_G.AuctionHouseFrameDisplayMode) do
+                if m == dm then stock = true break end
+            end
+        end
+        if ad.zoneHost then ad.zoneHost:SetShown(stock) end
+        if not stock then
+            for _, t in ipairs(ahTabs) do WSkin.SetTabSelection(t, false) end
+            return
+        end
         local any = false
         for _, t in ipairs(ahTabs) do
             if t.displayMode ~= nil then

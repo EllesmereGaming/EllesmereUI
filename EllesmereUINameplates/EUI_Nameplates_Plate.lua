@@ -965,7 +965,42 @@ function NameplateFrame:ApplyHealthTextAppearance()
     self:PaintCustomTexts()
 end
 
+-- Minor enemies (minus or trivial, the Minor Enemy Scale's class), and on WoW Forever neutral
+-- mobs too, out of combat and not the target bind no aura rows until combat or targeting (web
+-- bug #789): their plates can pop in and out with the terrain many times a second, and every
+-- return rebuilt each aura row. A unit whose data is still loading reads "normal" and binds
+-- at once.
+function NameplateFrame:AurasWait(unit)
+    local c = UnitClassification(unit)
+    if c ~= "minus" and c ~= "trivial" then
+        -- WoW Forever only: a neutral mob (the Neutral color's test), never a player or pet.
+        if EllesmereUI.IS_FOREVER ~= true or UnitPlayerControlled(unit) then return false end
+        local r = UnitReaction(unit, "player")
+        if not ((r and r == 4) or (UnitCanAttack("player", unit) and not UnitIsEnemy(unit, "player"))) then
+            return false
+        end
+    end
+    if UnitAffectingCombat(unit) then return false end
+    local t = UnitIsUnit(unit, "target")
+    return not (issecretvalue(t) or t)
+end
+
+-- Binds the aura bundles a waiting plate skipped, once its unit no longer waits. Asked by its
+-- combat, target and classification signals: UNIT_FLAGS (registered while it waits),
+-- UNIT_THREAT_LIST_UPDATE, UNIT_CLASSIFICATION_CHANGED and ApplyTarget.
+function NameplateFrame:CheckWaitingAuras()
+    local unit = self.unit
+    if not unit or self:AurasWait(unit) then return end
+    self._aurasWait = nil
+    if ns._oocAlpha >= 1 then self:UnregisterEvent("UNIT_FLAGS") end
+    if ns.NPC_AttachPlate then ns.NPC_AttachPlate(self, unit) end
+    if ns.DebuffColors_Attach then ns.DebuffColors_Attach(self, unit) end
+end
+
 function NameplateFrame:SetUnit(unit, nameplate)
+    -- A settings pass running this again on a live plate (ns.RefreshAllSettings) keeps a
+    -- bound plate bound; only an add or a waiting plate asks AurasWait.
+    local rerun = self.unit == unit and not self._aurasWait
     self.unit = unit
     self.nameplate = nameplate
     self:SetParent(nameplate)
@@ -997,9 +1032,16 @@ function NameplateFrame:SetUnit(unit, nameplate)
     self:RegisterUnitEvent("UNIT_THREAT_LIST_UPDATE", unit)
     -- Target of Target text: its event only while a slot shows it.
     self:SyncToT(unit)
-    -- Attach a pooled aura-container bundle for this unit.
-    if ns.NPC_AttachPlate then ns.NPC_AttachPlate(self, unit) end
-    if ns.DebuffColors_Attach then ns.DebuffColors_Attach(self, unit) end
+    -- Attach a pooled aura-container bundle for this unit; a waiting minor enemy binds
+    -- at its combat start (UNIT_FLAGS) or targeting instead.
+    if not rerun and self:AurasWait(unit) then
+        self._aurasWait = true
+        self:RegisterUnitEvent("UNIT_FLAGS", unit)
+    else
+        self._aurasWait = nil
+        if ns.NPC_AttachPlate then ns.NPC_AttachPlate(self, unit) end
+        if ns.DebuffColors_Attach then ns.DebuffColors_Attach(self, unit) end
+    end
     -- Non-Target and Out of Combat Opacity (zero cost while off: numeric compares).
     if ns._oocAlpha < 1 then self:RegisterUnitEvent("UNIT_FLAGS", unit) end
     if ns._ntAlpha < 1 or ns._oocAlpha < 1 then ns.NT_Apply(self) end
@@ -1096,6 +1138,7 @@ function NameplateFrame:SetUnit(unit, nameplate)
 end
 function NameplateFrame:ClearUnit()
     self:UnregisterAllEvents()
+    self._aurasWait = nil
     self._factionEv = nil
     self._totEv = nil
     self._tgtT = nil

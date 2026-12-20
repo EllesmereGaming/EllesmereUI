@@ -725,6 +725,8 @@ do
                 AddShown(ns._partyHeader, partyList)
                 local sb = ns._partySelfButton
                 if sb and sb:IsVisible() then partyList[#partyList + 1] = sb end
+                local rs = ns._partyRaidSelfButton
+                if rs and rs:IsVisible() then partyList[#partyList + 1] = rs end
                 partyGroup.pivot = box
                 partyGroups[1] = partyGroup
             end

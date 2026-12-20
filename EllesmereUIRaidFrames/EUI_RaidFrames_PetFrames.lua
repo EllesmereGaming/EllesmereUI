@@ -914,8 +914,9 @@ end
 --  every pass, the same token included: tokens are positional, so a member
 --  leaving hands a frame's token to the next member, and the pet's unit hook
 --  then re-checks the occupant. Your own pet has a button of its own on the
---  party container: beside the self button, or with Hide Self in your frame's
---  empty slot after the last party frame.
+--  party hider (ns._partyHider): beside the self button, or with Hide Self in
+--  your frame's empty slot after the last party frame. The Show Self in Raid
+--  button carries no pet.
 --  The same snippet carries the party target frames' Include Own Target gate:
 --  with it off (pt-noself), the frame holding you drops its target frame's
 --  unit (the restricted environment has no UnitIsUnit, so your raid token is
@@ -954,16 +955,18 @@ PF.OWNER_SNIPPET = [[
 PF.EnsureOwnerBuilt = function()
     if PF.ownerBuilt then return end
     PF.ownerBuilt = true
-    -- Your pet hangs off the container, not the self button, so it can outlive Hide Self.
-    local sp = CreateFrame("Button", nil, ns._partyContainerFrame, "SecureUnitButtonTemplate")
+    -- Your pet hangs off the party hider, not the self button, so it can outlive Hide Self.
+    local sp = CreateFrame("Button", nil, ns._partyHider, "SecureUnitButtonTemplate")
     sp:SetAttribute("unit", "pet")
     sp:Hide()
     PF.StyleButton(sp, nil, true)
     FB.src[sp] = PF.PartySource
     PF.selfPet = sp
     PF.ownerButtons[1] = sp
+    -- Neither self button carries a pet: yours is PF.selfPet.
+    local raidSelf = ns._partyRaidSelfButton
     for _, owner in ipairs(ns._partyAllButtons) do
-        if owner ~= ns._partySelfButton then
+        if owner ~= ns._partySelfButton and owner ~= raidSelf then
             local b = CreateFrame("Button", nil, owner, "SecureUnitButtonTemplate")
             b:Hide()
             b:SetIgnoreParentAlpha(true)
@@ -984,8 +987,9 @@ end
 PF.SyncUnitSnippet = function()
     local pets = PF.ownerActive and true or nil
     local code = (pets or ns._ptNoSelf) and PF.OWNER_SNIPPET or nil
+    local raidSelf = ns._partyRaidSelfButton
     for _, o in ipairs(ns._partyAllButtons) do
-        if o ~= ns._partySelfButton then
+        if o ~= ns._partySelfButton and o ~= raidSelf then
             if o:GetAttribute("pf-on") ~= pets then o:SetAttribute("pf-on", pets) end
             if o:GetAttribute("refreshUnitChange") ~= code then o:SetAttribute("refreshUnitChange", code) end
         end

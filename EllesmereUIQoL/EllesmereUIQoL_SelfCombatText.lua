@@ -1,9 +1,9 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 -- EllesmereUIQoL_SelfCombatText.lua
--- Self combat text (damage taken, heals received, avoids, power gains, combat
--- enter/leave) drawn above the player frame in place of Blizzard's
--- WorldFrame-pinned scrolling text.
+-- Self combat text (damage taken, heals received, avoids, power gains, spell
+-- alerts, combat enter/leave) drawn above the player frame in place of
+-- Blizzard's WorldFrame-pinned scrolling text.
 --
 -- Blizzard's CombatText frame is only hidden, never written to: its OnEvent
 -- bails while hidden. Event data from C_CombatText.GetCurrentEventInfo is
@@ -40,12 +40,13 @@ local DEFAULTS = {
     outline = "OUTLINE",   -- NONE | OUTLINE | THICKOUTLINE
     shadow = false,
     abbreviate = false,
-    damage = true, heal = true, avoid = true, combat = true, power = false,
+    damage = true, heal = true, avoid = true, combat = true, power = false, alert = false,
     damageColor = { r = 1,   g = 0.1, b = 0.1 },
     healColor   = { r = 0.1, g = 1,   b = 0.1 },
     avoidColor  = { r = 1,   g = 1,   b = 1   },
     combatColor = { r = 1,   g = 0.1, b = 0.1 },
     powerColor  = { r = 0.1, g = 0.1, b = 1   },
+    alertColor  = { r = 1,   g = 0.82, b = 0  },
 }
 
 -- type -> isCrit
@@ -128,10 +129,10 @@ local function ReadSettings()
     S.dy = Get("direction") == "down" and -S.rise or S.rise
     S.stagger, S.abbreviate = Get("stagger"), Get("abbreviate")
     S.damage, S.heal, S.avoid, S.combat = Get("damage"), Get("heal"), Get("avoid"), Get("combat")
-    S.power = Get("power")
+    S.power, S.alert = Get("power"), Get("alert")
     S.damageColor, S.healColor = Get("damageColor"), Get("healColor")
     S.avoidColor, S.combatColor = Get("avoidColor"), Get("combatColor")
-    S.powerColor = Get("powerColor")
+    S.powerColor, S.alertColor = Get("powerColor"), Get("alertColor")
 end
 
 -------------------------------------------------------------------------------
@@ -323,6 +324,71 @@ local function Emit(fmt, value, c, crit, label)
     fs.ag:Play()
 end
 
+-- Spell alerts pop, hold and fade (Blizzard's reactive alert timing and
+-- color) at the top of the scroll area, clear of the stream.
+local STICKY_N = 2
+local sticky, stickyIdx = nil, 0
+
+local function BuildSticky()
+    sticky = {}
+    for i = 1, STICKY_N do
+        local fs = anchor:CreateFontString(nil, "OVERLAY")
+        fs:Hide()
+        local ag = fs:CreateAnimationGroup()
+        local grow = ag:CreateAnimation("Scale")
+        grow:SetScaleFrom(1, 1)
+        grow:SetScaleTo(2, 2)
+        grow:SetDuration(0.05)
+        grow:SetOrder(1)
+        local shrink = ag:CreateAnimation("Scale")
+        shrink:SetScaleFrom(2, 2)
+        shrink:SetScaleTo(1, 1)
+        shrink:SetDuration(0.15)
+        shrink:SetOrder(2)
+        fs.fade = ag:CreateAnimation("Alpha")
+        fs.fade:SetFromAlpha(1)
+        fs.fade:SetToAlpha(0)
+        fs.fade:SetOrder(2)
+        ag:SetScript("OnFinished", function() fs:Hide(); fs.live = nil end)
+        fs.ag = ag
+        sticky[i] = fs
+    end
+end
+
+-- Newest alert sits lowest; an older live one moves up a line above it.
+local function EmitSticky(fmt, value, c)
+    if not sticky then BuildSticky() end
+    local h = S.critSize * LINE_H + LINE_GAP
+    -- Above the stream start scrolling down, past the scroll's end scrolling up
+    local base = S.dy < 0 and h or S.dy + S.size * LINE_H + LINE_GAP
+    stickyIdx = stickyIdx % STICKY_N + 1
+    local fs = sticky[stickyIdx]
+    fs.ag:Stop()
+    for i = 1, STICKY_N do
+        local m = sticky[i]
+        if m ~= fs and m.live then
+            m.y0 = m.y0 + h
+            m:SetPoint("BOTTOM", anchor, "BOTTOM", 0, m.y0)
+        end
+    end
+    fs.y0, fs.live = base, true
+    fs:ClearAllPoints()
+    fs:SetPoint("BOTTOM", anchor, "BOTTOM", 0, base)
+    if fs.fontVer ~= S.fontVer then
+        fs.fontVer = S.fontVer
+        EllesmereUI.PrimeFontShadow(fs, S.shadow)
+        fs:SetFont(S.font, S.critSize, S.flags)
+    end
+    local dur = S.duration
+    fs.fade:SetStartDelay(math.max(0, dur * (1 - FADE_FRAC) - 0.05))
+    fs.fade:SetDuration(dur * FADE_FRAC)
+    fs:SetTextColor(c.r, c.g, c.b)
+    fs:SetFormattedText(fmt, value)
+    fs:SetAlpha(1)
+    fs:Show()
+    fs.ag:Play()
+end
+
 -- Both formatters are C-side and accept secret numbers
 local function FormatAmount(n)
     if S.abbreviate then return AbbreviateNumbers(n) end
@@ -387,6 +453,9 @@ local function OnEvent(_, event, arg1, arg2)
             Emit("%s", label, S.avoidColor, false)
         elseif S.power and ENERGIZE[arg1] then
             EmitPower()
+        elseif S.alert and arg1 == "SPELL_ACTIVE" then
+            -- data = the reactive spell's name (Execute, Revenge)
+            EmitSticky("<%s>", C_CombatText.GetCurrentEventInfo(), S.alertColor)
         end
     elseif event == "PLAYER_REGEN_DISABLED" then
         Emit("%s", _G.ENTERING_COMBAT or "+Combat", S.combatColor, false)
@@ -406,7 +475,7 @@ end
 
 -- Registers only the events the enabled categories need.
 local function UpdateEvents()
-    if S.damage or S.heal or S.avoid or S.power then
+    if S.damage or S.heal or S.avoid or S.power or S.alert then
         ev:RegisterEvent("COMBAT_TEXT_UPDATE")
         ev:RegisterUnitEvent("UNIT_ENTERED_VEHICLE", "player")
         ev:RegisterUnitEvent("UNIT_EXITING_VEHICLE", "player")

@@ -593,10 +593,14 @@ initFrame:SetScript("OnEvent", function(self)
             { key = "streamerTitle",   label = "Title" },
             { key = "streamerDungeon", label = "Dungeon" },
             { key = "streamerNames",   label = "Class Names",    tooltip = "Shows class instead of name." },
-            { key = "streamerRating",  label = "Rating" },
             { key = "streamerSpec",    label = "Specialization" },
+            { key = "streamerIlvl",    label = "Item Level" },
+            { key = "streamerRating",  label = "Rating" },
+            { key = "streamerKey",     label = "Key" },
             { key = "streamerNote",    label = "Note" },
         }
+        -- the entries the applicant hover tooltip shows (Title and Dungeon are the listing's)
+        local TIP_HIDE_KEYS = { "streamerNames", "streamerSpec", "streamerIlvl", "streamerRating", "streamerKey", "streamerNote" }
         _, h = W:SectionHeader(parent, "APPLICANT LIST", y); y = y - h
         local applicantRow
         applicantRow, h = W:DualRow(parent, y,
@@ -615,12 +619,33 @@ initFrame:SetScript("OnEvent", function(self)
             local dd, ddRefresh = EUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2, HIDE_INFO_ITEMS,
                 function(key) return ns.OwnListGet(key) == true end,
-                function(key, v) ns.SetOwnListValue(key, v and true or false) end, nil, nil, nil, nil, nil, { undo = true })
+                function(key, v)
+                    ns.SetOwnListValue(key, v and true or false)
+                    EUI:RefreshPage()  -- the Hide in Tooltip cog follows the tooltip entries
+                end, nil, nil, nil, nil, nil, { undo = true })
             EUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = dd
             rgn._lastInline = nil
             EUI.RegisterWidgetRefresh(ddRefresh)
         end
+        -- after the checklist took the control's place, so the cog sits left of it
+        EUI.BuildInlineCog(applicantRow._rightRegion, {
+            title = "Hide Applicant Info",
+            -- Hide in Tooltip acts only on the entries the tooltip shows
+            disabled = function()
+                for _, key in ipairs(TIP_HIDE_KEYS) do
+                    if ns.OwnListGet(key) == true then return false end
+                end
+                return true
+            end,
+            disabledTooltip = "a Hide Applicant Info entry",
+            rows = {
+                { type = "toggle", label = "Hide in Tooltip",
+                  tooltip = "Off: the hover tooltip and Raider.IO stay as the game shows them.",
+                  get = function() return ns.OwnListGet("streamerTooltip") == true end,
+                  set = function(v) ns.SetOwnListValue("streamerTooltip", v and true or false) end },
+            },
+        })
         _, h = W:DualRow(parent, y,
             { type = "toggle", text = "Class Colored Role Icons",
               getValue = function() return ns.OwnListGet("roleClassColors") == true end,

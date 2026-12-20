@@ -48,7 +48,7 @@ initFrame:SetScript("OnEvent", function(self)
         title       = "Forever Essentials",
         description = "Essential tools for WoW Forever.",
         pages       = { PAGE_GENERAL, PAGE_TRAVEL, PAGE_THREAT, PAGE_LOOT, PAGE_MACROS },
-        searchTerms = { "flight timer", "flight path", "threat", "threat meter", "aggro", "loot", "loot feed", "reputation", "currency", "uprank", "spell rank", "junk", "junk items", "restock", "reagents", "water", "ammo", "vendor", "macro", "macros", "macro manager", "simplified stats", "item stats", "stat colors", "tooltip stats", "world map", "map", "sidebar", "map background", "click through", "reveal", "unexplored", "fog of war", "fishing skill", "quest reward", "quest rewards", "sell value", "boat", "zeppelin", "zone exit", "dungeon entrance", "instance" },
+        searchTerms = { "flight timer", "flight path", "threat", "threat meter", "aggro", "loot", "loot feed", "reputation", "currency", "uprank", "spell rank", "junk", "junk items", "restock", "reagents", "water", "ammo", "vendor", "macro", "macros", "macro manager", "simplified stats", "item stats", "stat colors", "tooltip stats", "world map", "map", "sidebar", "map background", "click through", "reveal", "unexplored", "fog of war", "fishing skill", "quest reward", "quest rewards", "quest item sparkles", "sell value", "boat", "zeppelin", "biome", "biomes", "zone exit", "dungeon entrance", "instance" },
         buildPage   = function(pageName, parent, yOffset)
             if pageName == PAGE_GENERAL and _G._EUI_BuildForeverGeneralPage then
                 return _G._EUI_BuildForeverGeneralPage(pageName, parent, yOffset)
@@ -88,6 +88,8 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.lfgLanguages = nil
                 EllesmereUIDB.lfgZones = nil
                 EllesmereUIDB.lootSparkles = nil
+                EllesmereUIDB.biomeLine = nil
+                EllesmereUIDB.biomeButton = nil
                 EllesmereUIDB.junkList = nil
                 EllesmereUIDB.junkListExcluded = nil
                 EllesmereUIDB.restock = nil
@@ -151,6 +153,8 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._MapTravel then EllesmereUI._MapTravel.Apply() end
             if EllesmereUI._MapFade then EllesmereUI._MapFade.Apply() end
             if EllesmereUI._InGameNavigation then EllesmereUI._InGameNavigation.Apply() end
+            if EllesmereUI._Biome then EllesmereUI._Biome.Apply() end
+            if EllesmereUI._BiomeGear then EllesmereUI._BiomeGear.Apply() end
             if EllesmereUI._GatherSkill then EllesmereUI._GatherSkill.Apply() end
             EllesmereUI:InvalidatePageCache()
         end,

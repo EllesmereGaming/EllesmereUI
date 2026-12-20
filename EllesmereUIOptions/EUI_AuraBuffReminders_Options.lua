@@ -2355,7 +2355,10 @@ initFrame:SetScript("OnEvent", function(self)
             local function ODB() local p = DB(); return p and p.raidOverview end
             local function OverviewOff() local o = ODB(); return not (o and o.enabled) end
             local OVERVIEW_TIP = "Enable Raid Buff Overview"
-            _, h = W:SectionHeader(parent, "RAID BUFF OVERVIEW", y);  y = y - h
+            local overviewHdr
+            overviewHdr, h = W:SectionHeader(parent, "RAID BUFF OVERVIEW", y);  y = y - h
+            EllesmereUI.BuildSectionUnlockJump(overviewHdr, { key = "EABR_RaidBuffOverview",
+                disabled = OverviewOff, disabledTooltip = OVERVIEW_TIP })
             _, h = W:DualRow(parent, y,
                 { type="toggle", text="Enable Raid Buff Overview",
                   tooltip="Shows each raid buff with how many group members have it. Updates out of combat. Move it in Unlock Mode.",
@@ -2417,10 +2420,7 @@ initFrame:SetScript("OnEvent", function(self)
                           get=function() local o = ODB(); return (o and o.countFont) or "__global" end,
                           set=function(v) local o = ODB(); if o then o.countFont = (v ~= "__global") and v or nil; RefreshAll() end end },
                         { type="slider", label="Text Size", min=6, max=30, step=1,
-                          get=function()
-                              local o = ODB()
-                              return o and o.countSize or math.max(9, math.floor(((o and o.iconSize) or 32) * 0.36 + 0.5))
-                          end,
+                          get=function() return _G._EABR_OverviewCountSize() end,
                           set=function(v) local o = ODB(); if o then o.countSize = v; RefreshAll() end end },
                         { type="slider", label="X Offset", min=-50, max=50, step=1,
                           get=function() local o = ODB(); return o and o.countX or 0 end,
@@ -2429,13 +2429,13 @@ initFrame:SetScript("OnEvent", function(self)
                           get=function() local o = ODB(); return o and o.countY or 0 end,
                           set=function(v) local o = ODB(); if o then o.countY = v; RefreshAll() end end },
                         { type="colorpicker", label="Complete Color",
-                          get=function() local o = ODB(); local c = o and o.colorFull; if c then return c.r, c.g, c.b end; return 0.3, 1, 0.4 end,
+                          get=function() local c = ODB().colorFull; return c.r, c.g, c.b end,
                           set=function(r, g, b) local o = ODB(); if o then o.colorFull = { r = r, g = g, b = b }; RefreshAll() end end },
                         { type="colorpicker", label="Partial Color",
-                          get=function() local o = ODB(); local c = o and o.colorPart; if c then return c.r, c.g, c.b end; return 1, 0.82, 0.2 end,
+                          get=function() local c = ODB().colorPart; return c.r, c.g, c.b end,
                           set=function(r, g, b) local o = ODB(); if o then o.colorPart = { r = r, g = g, b = b }; RefreshAll() end end },
                         { type="colorpicker", label="Missing Color",
-                          get=function() local o = ODB(); local c = o and o.colorNone; if c then return c.r, c.g, c.b end; return 1, 0.3, 0.3 end,
+                          get=function() local c = ODB().colorNone; return c.r, c.g, c.b end,
                           set=function(r, g, b) local o = ODB(); if o then o.colorNone = { r = r, g = g, b = b }; RefreshAll() end end },
                     },
                 })

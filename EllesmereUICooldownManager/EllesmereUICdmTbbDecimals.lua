@@ -942,8 +942,8 @@ end
 -- is the whole bar; else the bar shows its idle look under it and the twin
 -- draws only the fill, spark, timer and stacks. A stack twin is never full,
 -- and draws a timer only under Decimals. Writes only, on our own frames.
--- Not drawn: Classic WoW UI's frame art, corner radius, threshold colors and
--- tick marks (the idle bar keeps its own ticks), the pandemic glow.
+-- Not drawn: Classic WoW UI's frame art, corner radius, threshold colors,
+-- the pandemic glow; tick marks only on the whole bar (else the idle bar's).
 local function PaintTwin(rec, cfg, bar)
     local I = ns._buffBarInternals
     local w, h, isVert, iconMode, hasIcon, iSize, fw, fh, ox, oy = TwinFootprint(cfg, bar)
@@ -1064,6 +1064,16 @@ local function PaintTwin(rec, cfg, bar)
         spark:Hide()
     end
 
+    -- Tick marks (the whole bar only): the bar's own, at its tick level, sized
+    -- by number (the twin's geometry is restricted in combat).
+    local ticks = rec.ticks
+    if full then
+        rec.tickHost:SetFrameLevel(base + 6)
+        ns.ApplyTBBTickMarks(sb, cfg, ticks, isVert, rec.tickHost, fw, fh)
+    else
+        for i = 1, #ticks do ticks[i]:Hide() end
+    end
+
     -- Icon (the whole bar only): the art the bar's own icon shows.
     local icon = rec.icon
     rec.iconFile = PlainTexture(bar._icon and bar._icon._tex)
@@ -1087,7 +1097,7 @@ local function PaintTwin(rec, cfg, bar)
     bh:ClearAllPoints()
     bh:SetPoint("CENTER", root, "CENTER", 0, 0)
     bh:SetSize(w, h)
-    bh:SetFrameLevel(cfg.borderBehind and (base + 1) or (base + 6))
+    bh:SetFrameLevel(cfg.borderBehind and (base + 1) or (base + 7))
     if bSz > 0 then
         local textureKey = cfg.borderTexture or "solid"
         -- The bar's border color mode (ns.TBBBorderRGB); the eight-slice set
@@ -1201,6 +1211,11 @@ local function InitTwin(rec, button, cfg, bar)
     spark:SetSnapToPixelGrid(false)
     spark:SetTexelSnappingBias(0)
     rec.sparkHost, rec.spark = sh, spark
+    -- Tick host: a level of its own above the spark host (base+6, the border
+    -- at base+7): cousins at one level have no reliable draw order.
+    local tk = CreateFrame("Frame", nil, root)
+    tk:SetAllPoints(sb)
+    rec.tickHost, rec.ticks = tk, {}
     local icon = CreateFrame("Frame", nil, root)
     local it = icon:CreateTexture(nil, "ARTWORK")
     it:SetAllPoints(icon)

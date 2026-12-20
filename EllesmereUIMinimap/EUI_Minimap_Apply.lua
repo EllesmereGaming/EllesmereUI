@@ -125,7 +125,111 @@ I.locationBgSetters[#I.locationBgSetters + 1] = function(v) locationBg = v end
 local clockTicker
 local fpsBg
 local diffTextFrame
-local addonButtonPoll = nil
+
+-- The group toggle shows while a grouped addon button exists, unless it is
+-- hidden in Show Extra Buttons. Run by the apply and the late-button pass. A
+-- field, not a local: ApplyMinimap is near the upvalue cap.
+function EBS._SyncGroupToggle()
+    if not flyoutToggle then return end
+    local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
+    local hide = mp and mp.hideExtraBtns and mp.hideExtraBtns.groupButton
+    if #CollectFlyoutButtons() > 0 and not hide then
+        flyoutToggle:Show()
+    else
+        flyoutToggle:Hide()
+    end
+end
+
+-- Addon buttons that turn up after the apply: another addon loading, a
+-- LibDBIcon button made late, a loading screen. The scan runs again, and only
+-- when the collected set or the solo button moved are the group toggle, the
+-- button row and an open flyout laid out again (the full apply never runs
+-- for it). In combat it waits for the fight to end.
+local cachedAddonButtons = I.cachedAddonButtons
+local lateSeen = {}  -- the collected set before the scan, reused
+local lateForce = false  -- lay the row out even with the same set (_EBS_RelayoutAddonButtons)
+local LateButtonPass
+LateButtonPass = function()
+    if TEMP_DISABLED.minimap then return end
+    local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
+    if not (mp and mp.enabled) then return end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("LateButtons", LateButtonPass)
+        return
+    end
+    wipe(lateSeen)
+    local before, solo = #cachedAddonButtons, EBS._soloAddonButton
+    for i = 1, before do lateSeen[cachedAddonButtons[i]] = true end
+    HideAllMinimapButtons()
+    local moved = lateForce or #cachedAddonButtons ~= before or EBS._soloAddonButton ~= solo
+    lateForce = false
+    if not moved then
+        for i = 1, #cachedAddonButtons do
+            if not lateSeen[cachedAddonButtons[i]] then moved = true; break end
+        end
+    end
+    wipe(lateSeen)
+    if not moved then return end
+    InvalidateFlyout()
+    EBS._SyncGroupToggle()
+    local s = EBS._MapShape(mp)
+    LayoutIndicatorFrames(Minimap, mp, s == "circle" or s == "textured_circle")
+    if flyoutPanel and flyoutPanel:IsShown() then BuildFlyoutContents() end
+end
+
+-- One pass for a burst of requests (an addon can make its button a moment
+-- after it loads).
+local latePending = false
+local function RunLateButtonPass()
+    latePending = false
+    LateButtonPass()
+end
+local function RequestLateButtonPass()
+    if latePending then return end
+    latePending = true
+    C_Timer.After(0.1, RunLateButtonPass)
+end
+
+-- LibDBIcon tells when it makes a button (its LibDBIcon_IconCreated callback),
+-- so a button made after the apply is collected at once. The library can
+-- arrive with a load-on-demand addon: every addon load looks again until it
+-- is found.
+local ldbiOwner, ldbiHooked = {}, false
+local function HookLibDBIcon()
+    if ldbiHooked then return end
+    local lib = LibStub and LibStub("LibDBIcon-1.0", true)
+    if not (lib and lib.RegisterCallback) then return end
+    ldbiHooked = true
+    lib.RegisterCallback(ldbiOwner, "LibDBIcon_IconCreated", RequestLateButtonPass)
+end
+
+local lateButtonWatch
+function EBS._WatchLateButtons()
+    HookLibDBIcon()
+    if lateButtonWatch then return end
+    lateButtonWatch = CreateFrame("Frame")
+    lateButtonWatch:RegisterEvent("ADDON_LOADED")
+    lateButtonWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
+    lateButtonWatch:SetScript("OnEvent", function(_, event)
+        if event == "ADDON_LOADED" then HookLibDBIcon() end
+        RequestLateButtonPass()
+    end)
+end
+
+-- For another suite module's minimap button (Forever Essentials' Biome Gear
+-- Button): the late pass after it shows or hides it, laying the row out even
+-- with the same set (nothing before the first apply, which collects it anyway),
+-- and whether this module places the button now (it then leaves it alone).
+_G._EBS_RelayoutAddonButtons = function()
+    if not lateButtonWatch then return end
+    lateForce = true
+    RequestLateButtonPass()
+end
+_G._EBS_ManagesAddonButton = function(btn)
+    if TEMP_DISABLED.minimap or not lateButtonWatch then return false end
+    local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
+    return (mp and mp.enabled and _G._EBS_AddonVisible[btn] ~= nil) and true or false
+end
 
 -- Set while Blizzard's Toggle Minimap key has hidden the map (the hook, in EUI_Minimap_Lifecycle.lua, sits below
 -- UpdateMinimapVisibility); every visibility pass then keeps the map hidden.
@@ -695,36 +799,10 @@ local function ApplyMinimap()
     HideAllMinimapButtons()
 
     -- Show/hide flyout toggle based on whether any grouped buttons exist
-    local groupedButtons = CollectFlyoutButtons()
-    local mp2 = EBS.db and EBS.db.profile and EBS.db.profile.minimap
-    local hideGroupBtn = mp2 and mp2.hideExtraBtns and mp2.hideExtraBtns.groupButton
-    if #groupedButtons > 0 and not hideGroupBtn then
-        flyoutToggle:Show()
-    else
-        flyoutToggle:Hide()
-    end
+    EBS._SyncGroupToggle()
 
-    -- Poll for late-loading addons that attach buttons after ADDON_LOADED
-    if not addonButtonPoll then
-        addonButtonPoll = CreateFrame("Frame")
-        addonButtonPoll:RegisterEvent("ADDON_LOADED")
-        local pollPending = false
-        addonButtonPoll:SetScript("OnEvent", function()
-            if pollPending then return end
-            pollPending = true
-            C_Timer.After(0.1, function()
-                pollPending = false
-                HideAllMinimapButtons()
-                -- New buttons may have appeared: rebuild the grid on next open.
-                InvalidateFlyout()
-                -- If already open, rebuild now so they appear without a reopen.
-                if flyoutPanel and flyoutPanel:IsShown() then
-                    BuildFlyoutContents()
-                end
-            end)
-        end)
-    end
-    addonButtonPoll:Show()
+    -- Buttons that turn up later are collected as they come.
+    EBS._WatchLateButtons()
 
     -- Rebuild on next open so button-list changes (ungroup, new addon, profile swap) are picked up and buttons HideAllMinimapButtons just hid are re-shown.
     InvalidateFlyout()

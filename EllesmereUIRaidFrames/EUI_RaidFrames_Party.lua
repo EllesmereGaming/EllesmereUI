@@ -360,11 +360,9 @@ do
     end })
     function ns.PvTierProxy(s, ov)
         local baseW, baseH = s.frameWidth or 72, s.frameHeight or 46
-        src, w, h, scale = s, ov.width or baseW, ov.height or baseH, 1
-        if s.autoResizeIndicators then
-            scale = ns.RF_TierSizeScale(w, h, baseW, baseH)
-        end
-        return proxy
+        local bmSc, indSc = ns.RF_ResolveTierScales(s, ov)
+        src, w, h, scale = s, ov.width or baseW, ov.height or baseH, indSc
+        return proxy, bmSc
     end
 end
 
@@ -576,6 +574,12 @@ end
 ns._UpdatePartyIndicatorScale = function()
     if not (db and db.profile) then return end
     local s = db.profile
+    -- Custom Icon Scale: fixed percentages in place of the frame-size scale.
+    if s.partyCustomIconScale then
+        ns._partyBmScale, ns._partyIndicatorScale = ns.RF_CustomIconScales(s.partyBmScale, s.partyIndicatorScale)
+        if ns._RefreshProxyModes then ns._RefreshProxyModes() end
+        return
+    end
     local scale
     if ns.RF_PartyKit() then
         -- Party Frames kit: its Frame Scale is the frame size (at 100% the
@@ -612,7 +616,14 @@ ns._CreatePartyHeader = function()
         self:SetHeight(%d)
     ]]):format(bw, bh)
 
-    local hdr = CreateFrame("Frame", "ERFPartyHeader", ns._partyContainerFrame, "SecureGroupHeaderTemplate")
+    -- The header and the self button sit on a plain frame, which carries Show
+    -- Self in Raid's raid hide (see ns._RFSyncVisDrivers).
+    local hider = CreateFrame("Frame", nil, ns._partyContainerFrame)
+    hider:SetAllPoints(ns._partyContainerFrame)
+    hider:SetFrameLevel(ns._partyContainerFrame:GetFrameLevel())
+    ns._partyHider = hider
+
+    local hdr = CreateFrame("Frame", "ERFPartyHeader", hider, "SecureGroupHeaderTemplate")
         hdr:SetAttribute("auraContainerTemplate", "CustomAuraContainerTemplate")
     hdr:SetAttribute("template", "SecureUnitButtonTemplate")
     hdr:SetAttribute("templateType", "Button")
@@ -637,9 +648,9 @@ ns._CreatePartyHeader = function()
 
     -- Pre-create 5 buttons. Container must be visible for SecureGroupHeaderTemplate to
     -- process children (IsVisible checks parent chain). Show temporarily, then hide.
-    -- The header itself stays shown from here on: only the container hides (its
-    -- visibility driver can then show the party frames in combat, the header
-    -- re-reading the roster on that show).
+    -- The header itself stays shown from here on: the container (and, with Show
+    -- Self in Raid, the hider) hides instead (their visibility drivers can then
+    -- show the party frames in combat, the header re-reading the roster on that show).
     ns._partyContainerFrame:Show()
     hdr:SetAttribute("startingIndex", -4)
     hdr:Show()
@@ -664,7 +675,7 @@ ns._CreatePartyHeader = function()
     -- ever move it -- it is always slot 0 and cannot flicker. When self-first
     -- is on, the party header runs showPlayer=false and this button owns the
     -- player frame; when off, it is hidden and the header shows the player.
-    local selfBtn = CreateFrame("Button", "ERFPartySelfButton", ns._partyContainerFrame, "SecureUnitButtonTemplate")
+    local selfBtn = CreateFrame("Button", "ERFPartySelfButton", hider, "SecureUnitButtonTemplate")
     selfBtn:SetAttribute("unit", "player")
     local sd = GetFFD(selfBtn)
     sd._isParty = true
@@ -675,6 +686,20 @@ ns._CreatePartyHeader = function()
     ns._partySelfButton = selfBtn
 
     ns._partyHeader = hdr
+    if s.partyShowSelfInRaid then ns._EnsureRaidSelfButton() end
+end
+
+-- Show Self in Raid: a second static unit="player" button, built only once the
+-- option is on. ReloadPartyFrames styles one built after login.
+ns._EnsureRaidSelfButton = function()
+    if ns._partyRaidSelfButton or InCombatLockdown() then return end
+    local btn = CreateFrame("Button", "ERFPartyRaidSelfButton", ns._partyContainerFrame, "SecureUnitButtonTemplate")
+    btn:SetAttribute("unit", "player")
+    GetFFD(btn)._isParty = true
+    ns._StyleButtonSecure(btn)
+    btn:Hide()
+    ns._partyAllButtons[#ns._partyAllButtons + 1] = btn
+    ns._partyRaidSelfButton = btn
 end
 
 -- Rebuild party unit map from visible party buttons.
@@ -777,6 +802,15 @@ ns._PositionPartySlots = function(bw, bh, cs, unitGrowth)
     end
     local cShiftX = PixelSnap(slotStepX * centerShift)
     local cShiftY = PixelSnap(slotStepY * centerShift)
+
+    -- Show Self in Raid: your frame stands where it does solo.
+    local me = s.partyShowSelfInRaid and ns._partyRaidSelfButton
+    if me and not InCombatLockdown() then
+        local slot = (centered or s.partyCenterWhenSolo) and 2 or 0
+        me:SetSize(bw, bh)
+        me:ClearAllPoints()
+        me:SetPoint(basePoint, ns._partyContainerFrame, basePoint, PixelSnap(slotStepX * slot), PixelSnap(slotStepY * slot))
+    end
 
     local sb = ns._partySelfButton
     if useSelf then

@@ -779,6 +779,18 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="slider", text="Width",
                   min = wMin, max = wMax, step = 1,
                   disabled=Off, disabledTooltip=OFF_TIP,
+                  -- Only while the list keeps Blizzard's tracker's left edge and
+                  -- the room from there is below the Width (EQT.ListWidth, retail),
+                  -- with the way out: copy a preset layout, or move the list.
+                  tooltip=function()
+                      if Off() or EQT.ListWidth() >= (Cfg("customWidth") or 260) then return nil end
+                      local tip = EllesmereUI.L("Limited to the space between Blizzard's quest tracker and the screen edge.") .. "\n"
+                      if EQT.Following() == true then
+                          return tip .. EllesmereUI.L("Your Edit Mode layout is a Blizzard preset.") .. "\n"
+                              .. EllesmereUI.L("Copy it in Edit Mode to move the quest tracker with Unlock Mode.")
+                      end
+                      return tip .. EllesmereUI.L("Move the quest tracker in Unlock Mode to use its full width.")
+                  end,
                   getValue=function() return Cfg("customWidth") or 260 end,
                   setValue=function(v) Set("customWidth", v); ApplySize() end },
                 { type="slider", text="Max Height",

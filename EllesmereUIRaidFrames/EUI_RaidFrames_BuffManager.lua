@@ -2915,7 +2915,8 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 popup._v2Filters = {}
                 popup._v2NegFilters = {}
                 popup._v2Extras = {}
-                -- Extras typed through Custom Spell ID.
+                -- Extras typed through Custom Spell ID: tracked as that aura alone
+                -- (BM2_SetSpellExact writes no mark on WoW Forever).
                 popup._v2Exact = {}
 
                 local indLbl2 = popup:CreateFontString(nil, "OVERLAY")
@@ -3015,6 +3016,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     -- Dynamic items: fresh per menu open. Spells already supplied by
                     -- CHECKED filters are excluded from Presets (redundant as extras); picked extras always show under Selected.
                     local function ByLabel(a, b) return a.label < b.label end
+                    -- Custom Spell ID: a typed ID is tracked as that aura alone,
+                    -- one already picked from Presets included, and the closed
+                    -- dropdown names it at once.
                     local idAction = ns.BM2_SpellIdAction(function(id)
                         popup._v2Extras[id] = true
                         popup._v2Exact[id] = true
@@ -3304,14 +3308,14 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             local rankRow = CreateFrame("Frame", nil, leftFixed)
             rankRow:SetSize(specDDW, 22)
             rankRow:SetPoint("TOP", specDD, "BOTTOM", 0, -8)
-            rankRow._undoSlot = { text = "Spell Ranks Enabled" }
+            rankRow._undoSlot = { text = "Choose Spell Ranks" }
             local rankLabel = rankRow:CreateFontString(nil, "OVERLAY")
             rankLabel:SetFont(fontPath, 11, "")
             rankLabel:SetPoint("LEFT", rankRow, "LEFT")
             rankLabel:SetPoint("RIGHT", rankRow, "RIGHT", -44, 0)
             rankLabel:SetJustifyH("LEFT")
             rankLabel:SetWordWrap(false)
-            rankLabel:SetText(EllesmereUI.L("Spell Ranks Enabled"))
+            rankLabel:SetText(EllesmereUI.L("Choose Spell Ranks"))
             rankLabel:SetTextColor(1, 1, 1, 0.75)
             local rankToggle = EllesmereUI.BuildToggleControl(rankRow, rankRow:GetFrameLevel() + 2,
                 ns.BM2_RanksEnabled, function(v)
@@ -3320,7 +3324,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 end)
             rankToggle:SetPoint("RIGHT", rankRow, "RIGHT")
             rankToggle:HookScript("OnEnter", function(self)
-                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Enable rank selection and rank labels for party and raid buff indicators in this profile."))
+                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Choose which ranks of a spell each buff indicator and custom filter tracks, and show the rank on icons. While this is off, every rank of a spell counts as that spell."))
             end)
             rankToggle:HookScript("OnLeave", EllesmereUI.HideWidgetTooltip)
         end

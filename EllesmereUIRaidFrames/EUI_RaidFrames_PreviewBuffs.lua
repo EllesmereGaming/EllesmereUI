@@ -39,7 +39,7 @@ local function GetConfiguredBuffSpells()
     -- spell unions resolved), at the live frames' size.
     local indicators = ns.BM2_SpecIndicators and ns.BM2_SpecIndicators("raid")
     if not indicators then return {} end
-    local iscale = ns._bmScale or 1
+    local iscale = ns._pvTierBmScale or ns._bmScale or 1
     local spells = {}
     local seen = {}
     for _, ind in ipairs(indicators) do
