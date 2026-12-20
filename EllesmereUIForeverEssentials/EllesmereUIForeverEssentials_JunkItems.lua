@@ -287,7 +287,7 @@ local function Select(limit)
             local id, q = r.id, r.quality
             if r.pending then
                 if not failed[id] then pending[id] = true end
-            elseif q and not (ex and ex[id]) and not (prot and prot(id)) and Listable(q, id, maxQuality, cm) then
+            elseif q and not (ex and ex[id]) and Listable(q, id, maxQuality, cm) and not (prot and prot(id, bag, slot)) then
                 if r.quest == nil then r.quest = IsQuestSlot(bag, slot) end
                 if not r.quest then
                     if r.inSet == nil then r.inSet = InEquipmentSet(bag, slot) end
@@ -366,7 +366,7 @@ local function StillJunk(bag, slot, id, count, maxQuality)
         return false
     end
     local bags = _G.EUI_Bags
-    if bags and bags.IsItemProtected and bags.IsItemProtected(id) then return false end
+    if bags and bags.IsItemProtected and bags.IsItemProtected(id, bag, slot) then return false end
     local q = Classify(info)
     if not q or q > maxQuality then return false end
     return not IsQuestSlot(bag, slot) and not InEquipmentSet(bag, slot)
@@ -767,7 +767,8 @@ Refresh = function()
         if dirty[bag] then ReadBag(bag) end
     end
     local limit = Limit()
-    Select(limit)
+    local sweep = _G.EUI_Bags and _G.EUI_Bags.ProtectSweep
+    if sweep then sweep(function() Select(limit) end) else Select(limit) end
     Layout(limit)
     for i = 1, #cells do PaintCell(cells[i], best[i]) end
     UpdateTitle()

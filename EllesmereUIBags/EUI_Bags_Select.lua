@@ -741,35 +741,38 @@ end
 -- greys: every grey but the protected ones instead of what the Junk Marker
 -- calls junk (Auto Sell Junk with the marker off, see EllesmereUIQoL).
 local function GatherJunkSlots(slots, ids, greys)
-    local special = ns.SpecialBags()
-    local setGear = EUI_CategoryManager:GetSetGearLookup()
-    local pinned = PinnedItems()
     local kept = 0
-    for _, bag in ipairs(W.source:Containers()) do
-        if not (special and special[bag]) then
-            for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-                local info = C_Container.GetContainerItemInfo(bag, slot)
-                local junk = info and info.itemID and (greys
-                    and info.quality == Enum.ItemQuality.Poor and not ns.IsItemProtected(info.itemID)
-                        and not EUI_CategoryManager:IsJunkBlocked(info.itemID)
-                    or not greys and EUI_CategoryManager:IsJunk(info.itemID, info.quality))
-                if junk then
-                    local keep = info.hasNoValue or setGear[bag * 1000 + slot]
-                        or (pinned and IsItemPinned(pinned, info.hyperlink, info.itemID))
-                    if not keep then
-                        local p = C_Container.GetContainerItemPurchaseInfo(bag, slot, false)
-                        keep = p and p.refundSeconds and p.refundSeconds > 0
-                    end
-                    if keep then
-                        kept = kept + 1
-                    else
-                        slots[#slots + 1] = bag * 1000 + slot
-                        ids[#ids + 1] = info.itemID
+    ns.ProtectSweep(function()
+        local special = ns.SpecialBags()
+        local setGear = EUI_CategoryManager:GetSetGearLookup()
+        local pinned = PinnedItems()
+        for _, bag in ipairs(W.source:Containers()) do
+            if not (special and special[bag]) then
+                for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+                    local info = C_Container.GetContainerItemInfo(bag, slot)
+                    local junk = info and info.itemID and (greys
+                        and info.quality == Enum.ItemQuality.Poor and not ns.IsItemProtected(info.itemID, bag, slot)
+                            and not EUI_CategoryManager:IsJunkBlocked(info.itemID)
+                        or not greys and EUI_CategoryManager:IsJunk(info.itemID, info.quality)
+                            and not ns.IsItemProtected(info.itemID, bag, slot))
+                    if junk then
+                        local keep = info.hasNoValue or setGear[bag * 1000 + slot]
+                            or (pinned and IsItemPinned(pinned, info.hyperlink, info.itemID))
+                        if not keep then
+                            local p = C_Container.GetContainerItemPurchaseInfo(bag, slot, false)
+                            keep = p and p.refundSeconds and p.refundSeconds > 0
+                        end
+                        if keep then
+                            kept = kept + 1
+                        else
+                            slots[#slots + 1] = bag * 1000 + slot
+                            ids[#ids + 1] = info.itemID
+                        end
                     end
                 end
             end
         end
-    end
+    end)
     return kept
 end
 

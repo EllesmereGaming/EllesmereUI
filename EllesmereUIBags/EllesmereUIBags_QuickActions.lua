@@ -83,7 +83,7 @@ local function SpellFor(bag, slot, info)
         local q = info.quality or 0
         if q >= 2 and q <= 4 and not (classID == IC_ARMOR and subID == ARMOR_COSMETIC)
             and Known(DISENCHANT)
-            and not ns.IsItemProtected(itemID)
+            and not ns.IsItemProtected(itemID, bag, slot)
             and not C_Container.GetContainerItemEquipmentSetInfo(bag, slot)
             and not ItemTooltipHas(bag, slot, info.hyperlink, ITEM_DISENCHANT_NOT_DISENCHANTABLE) then
             return DISENCHANT

@@ -591,6 +591,7 @@ function B.extras(parent, y, ctx)
             "Free Slots", "Slot Count Format", "Show in Footer",
             "Categories", "Hide Empty", "Hide in Sidebar", "Hide 'Add Category' Tab", "Show When Empty", "Hide When Empty",
             "Hide in This Window", "Hide on This Character", "Sort By", "Group By", "Edit Category", "Rule", "Priority",
+            "Protect Its Items",
             "Blacklist", "Whitelist", "Item Set Gear", "Group Categories By",
             "Pinned Items", "Show in All Bags", "Dim Items in All Bags", "Hide Items in Their Categories",
             "Recent Items", "Show Clear Button", "New Items Only", "Show Picked-Up Amount", "New Category...",

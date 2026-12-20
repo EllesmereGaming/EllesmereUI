@@ -7,13 +7,16 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  a defaultRule take an edited rule in the rule editor.
 -------------------------------------------------------------------------------
 
-local CategoryManager = {}
+-- _rev: bumped on every change of the category list, so caches of its indexes can tell they are stale
+local CategoryManager = { _rev = 0 }
 -- Profile access helper (DB created in EUI_Bags_Options.lua, loaded first per TOC)
 local EUI = EllesmereUI
 local ns = select(2, ...)
 -- Nothing is protected until EllesmereUIBags_Protect.lua (later in the TOC)
 -- puts its own in place.
 ns.IsItemProtected = ns.IsItemProtected or function() return false end
+ns.IsItemIDProtected = ns.IsItemIDProtected or function() return false end
+ns.ProtectSweep = ns.ProtectSweep or function(fn) return fn() end
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local IsItemDataCached = C_Item.IsItemDataCachedByID
 local function DataCached(id, link)
@@ -168,6 +171,7 @@ end
 
 function CategoryManager:InitCategories()
     self._ruleCatMap = nil
+    self._rev = self._rev + 1
     -- The category list is a DERIVATION of db.profile, cached in _categories
     -- and read BACK by SaveState. In a standalone build every file executes
     -- before the SavedVariables load, so an early build necessarily sees
@@ -449,6 +453,7 @@ function CategoryManager:SaveState()
     -- Every in-place change of the list saves through here; the walk holds its indexes
     self._walk = nil
     self._ruleCatMap = nil
+    self._rev = self._rev + 1
     -- Never write a snapshot built before the SavedVariables merged. This is
     -- the destructive half of the bug: the category list is cached and then
     -- written straight back, so a cache built from the pre-SavedVariables
@@ -1416,9 +1421,7 @@ function CategoryManager:AddCustomCategory(name)
     return catchIdx
 end
 
--- Copy a user-created category: its icon, color, sort, empty rule, rules and
--- blacklist (not its items: an item is assigned to one category). Returns the
--- new category index.
+-- Copy a user-created category with its settings, not its items (an item has one category); returns its index
 function CategoryManager:DuplicateCustomCategory(catIndex)
     local cat = self:GetCategories()[catIndex]
     if not (cat and cat.isUserCreated) then return nil end
@@ -1429,7 +1432,7 @@ function CategoryManager:DuplicateCustomCategory(catIndex)
     new.rule, new.gv, new.prio = cat.rule, cat.gv, cat.prio
     local from, to = cat._defaultName, new._defaultName
     local p = BP()
-    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule", "bagCategoryBlock" }) do
+    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule", "bagCategoryBlock", "bagCategoryProtect" }) do
         local m = p[field]
         local v = type(m) == "table" and m[from]
         if type(m) == "table" and v ~= nil then
@@ -1492,7 +1495,7 @@ function CategoryManager:RemoveCustomCategory(catIndex)
         if next(p.bagCategoryBlock) == nil then p.bagCategoryBlock = nil end
     end
     -- its key comes back on the next new category: that one starts plain
-    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule" }) do
+    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule", "bagCategoryProtect" }) do
         local m = p[field]
         if type(m) == "table" then
             m[key] = nil

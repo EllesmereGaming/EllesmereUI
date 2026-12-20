@@ -509,6 +509,37 @@ local function BuildGroupBy(popup)
         function(v) if E.p then E.p.groupBy = v ~= "default" and v or nil end end)
 end
 
+local function BuildProtect(popup)
+    local b = CreateFrame("Button", nil, popup)
+    b:SetHeight(20)
+    b:SetFrameLevel(popup:GetFrameLevel() + 5)
+    local box, _, _, apply = EUI.BuildCheckboxControl(b, b:GetFrameLevel() + 1, EUI.PP)
+    box:SetPoint("LEFT", b, "LEFT", 0, 0)
+    b._lbl = Label(b, EllesmereUI.L("Protect Its Items"))
+    b._lbl:SetPoint("LEFT", box, "RIGHT", 8, 0)
+    local hover = false
+    function b.Paint()
+        apply(E.p ~= nil and E.p.protect == true, hover)
+        b:SetWidth(26 + b._lbl:GetStringWidth())
+    end
+    b:SetScript("OnClick", function()
+        if not E.p then return end
+        E.p.protect = not E.p.protect
+        b.Paint()
+    end)
+    b:SetScript("OnEnter", function(self)
+        hover = true
+        b.Paint()
+        EUI.ShowWidgetTooltip(self, ns.ProtectCategoryTip())
+    end)
+    b:SetScript("OnLeave", function()
+        hover = false
+        b.Paint()
+        EUI.HideWidgetTooltip()
+    end)
+    return b
+end
+
 local SUG_W, SUG_ROW_H = 240, 20
 
 local function SuggestShown()
@@ -774,6 +805,7 @@ local function Build()
     E.groupByDD:SetPoint("RIGHT", popup, "TOPRIGHT", -PAD, -104)
     E.groupByLbl = Label(popup, EllesmereUI.L("Group By"))
     E.groupByLbl:SetPoint("RIGHT", E.groupByDD, "LEFT", -8, 0)
+    E.protect = BuildProtect(popup)
 
     E.builtinNote = Label(popup, EllesmereUI.L("Built-in categories match items by fixed rules: only their name, icon, priority and grouping change here."), 12, 0.5)
     E.builtinNote:SetPoint("TOPLEFT", popup, "TOPLEFT", PAD, -134)
@@ -908,6 +940,11 @@ function ns.OpenRuleEditor(catKey, opts)
     E.groupByLbl:SetShown(p.gbOK)
     E.groupByDD:SetShown(p.gbOK)
     if E.groupByDD._refreshLabel then E.groupByDD._refreshLabel() end
+    E.protect:SetShown(p.protOK)
+    E.protect:ClearAllPoints()
+    -- ruled: right of the Text / Visual switch on the same row
+    E.protect:SetPoint("LEFT", E.popup, "TOPLEFT", p.ruled and 240 or PAD, -104)
+    E.protect.Paint()
     E.ruleArea:SetShown(p.ruled)
     E.builtinNote:SetShown(not p.ruled)
     E.blockLbl:SetShown(p.user)

@@ -55,7 +55,8 @@ function Model.Pending(mgr, key, seed, win)
     local p
     if key == nil then
         p = { name = seed and seed.name or "", icon = seed and seed.icon or DEFAULT_ICON, rule = "",
-              prio = NewPrio(), block = {}, user = true, ruled = true, prioOK = true, gbOK = win ~= nil }
+              prio = NewPrio(), block = {}, user = true, ruled = true, prioOK = true, gbOK = win ~= nil,
+              protOK = ns.CanProtectCategory ~= nil and ns.CanProtectCategory({}), protect = false }
     else
         local idx, cat = mgr:IndexOf(key)
         if not idx then return nil end
@@ -66,9 +67,11 @@ function Model.Pending(mgr, key, seed, win)
               gv = cat.gv, gbOK = win ~= nil and mgr:CanSetGroupBy(cat), defaultRule = cat.defaultRule }
         p.ruled = p.user or p.defaultRule ~= nil
         if p.gbOK then p.groupBy = mgr:OwnGroupBy(win, cat) end
+        p.protOK = ns.CanProtectCategory ~= nil and ns.CanProtectCategory(cat)
+        p.protect = p.protOK and ns.CategoryProtects(key) or false
     end
     p.orig = { name = p.name, icon = p.icon, rule = p.rule, prio = p.prio, block = CopySet(p.block),
-               groupBy = p.groupBy }
+               groupBy = p.groupBy, protect = p.protect }
     return p
 end
 
@@ -182,6 +185,7 @@ function Model.Commit(mgr, p, win)
         local _, cat = mgr:IndexOf(key)
         mgr:SetGroupBy(win, cat, nil, p.groupBy)
     end
+    if p.protOK and p.protect ~= o.protect then ns.SetCategoryProtects(key, p.protect) end
     return key
 end
 

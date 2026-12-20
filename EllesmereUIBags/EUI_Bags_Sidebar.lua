@@ -1601,6 +1601,14 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
             end))
         end
 
+        if not isGroupHeader and ns.CanProtectCategory and ns.CanProtectCategory(cat) then
+            local catKey = cat._defaultName
+            local box = rootDescription:CreateCheckbox(EllesmereUI.L("Protect Its Items"),
+                ns.WinLater(function() return ns.CategoryProtects(catKey) end),
+                ns.WinLater(function() ns.SetCategoryProtects(catKey, not ns.CategoryProtects(catKey)) end))
+            box:SetTooltip(function(tip) GameTooltip_AddNormalLine(tip, ns.ProtectCategoryTip()) end)
+        end
+
         if not (isGroupHeader or fromPanel) and EUI_CategoryManager:CanSetGroupBy(cat) then AddGroupBy(rootDescription, cat) end
 
         -- Never from a group's header row, which stands for the whole group

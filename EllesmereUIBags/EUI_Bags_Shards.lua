@@ -71,7 +71,7 @@ end
 -- (Protected Items, by item ID), nor while a spell waits for an item target
 function Shards.Trim()
     if not Active() or InCombatLockdown() or GetCursorInfo() or SpellIsTargeting() then return end
-    if ns.IsItemProtected(SHARD) then return end
+    if ns.IsItemIDProtected(SHARD) then return end
     local count, keep = Scan()
     if not keep then return end
     local extra = count - keep

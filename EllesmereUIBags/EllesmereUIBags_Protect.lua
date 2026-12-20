@@ -19,7 +19,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Marker: off, the list is kept for later and nothing reads it. On, the icon
 --  toggles a mode where a click protects or frees an item; Ctrl-right-click
 --  does the same outside the mode, freeing only once confirmed. A protected
---  item carries a lock.
+--  item carries a lock. A category's Protect Its Items (profile
+--  bagCategoryProtect) protects what the slot's window files into it.
 --
 --  Taint: one plain button of our own goes over the hovered slot (in the
 --  mode, while Ctrl is held, or on a protected item a click would lose) and
@@ -80,12 +81,132 @@ local function List()
     return On() and EllesmereUIDB and EllesmereUIDB.bagProtectedItems or nil
 end
 
-function ns.IsItemProtected(itemID)
+-- Protect Its Items: category key -> true, while the feature is on.
+local function CatList()
+    local m = On() and BP().bagCategoryProtect
+    return m and next(m) ~= nil and m or nil
+end
+
+local function Any() return List() ~= nil or CatList() ~= nil end
+
+local WIN_KEYS = { "bags", "bank" }
+
+local setGearKey, setGearRev = nil, false
+-- An equipment set's own category follows Item Set Gear's switch.
+local function CatKey(cat)
+    if not (cat and cat.isEquipSet) then return cat and cat._defaultName end
+    local CM = EUI_CategoryManager
+    if setGearRev ~= CM._rev then
+        setGearKey, setGearRev = nil, CM._rev
+        for _, c in ipairs(CM:GetCategories()) do
+            if c.isSetGear and not c.isEquipSet then setGearKey = c._defaultName; break end
+        end
+    end
+    return setGearKey
+end
+
+local function CatIndexProtects(m, ci)
+    local CM = EUI_CategoryManager
+    local key = ci and CatKey(CM:GetCategories()[ci])
+    return key ~= nil and key ~= CM.JUNK_KEY and m[key] == true
+end
+
+-- A window's slot cache, while it is from a live refresh of today's category list
+local function LivePools(win)
+    return win and win.source and win.source:Live() and win.slotCatRev == EUI_CategoryManager._rev and win.pools or nil
+end
+
+local sweeping  -- inside ns.ProtectSweep: bag slots are classified live
+local function LiveIndex(bag, slot, itemID)
+    local info = C_Container.GetContainerItemInfo(bag, slot)
+    if not (info and info.itemID == itemID and info.hyperlink) then return nil end
+    return EUI_CategoryManager:ClassifyItem(info.hyperlink, itemID, bag, slot, info.quality, nil, info)
+end
+local function ClassifyIn(win, bag, slot, itemID)
+    local CM, idx = EUI_CategoryManager, nil
+    ns.InWindow(win, CM.PassIn, CM, win, function() idx = LiveIndex(bag, slot, itemID) end)
+    return idx
+end
+
+-- The window filed itemID before its data loaded and has not refiled it yet
+local function FiledBlind(win, itemID)
+    return (win.dataPending and win.dataPending[itemID]) or (win.dataRefile and win.dataAnswered and win.dataAnswered[itemID])
+end
+
+-- Where the slot's window files it: its fresh cache, else the live slot classified now.
+local function SlotCategory(bag, slot, itemID)
+    local isBag = bag >= FIRST_BAG and bag <= LAST_BAG
+    if sweeping and isBag then return LiveIndex(bag, slot, itemID) end
+    local k = bag * 1000 + slot
+    for _, wk in ipairs(WIN_KEYS) do
+        local win = ns.Windows[wk]
+        local pools = LivePools(win)
+        if pools and pools.slotItemIDs[k] == itemID and not FiledBlind(win, itemID) then return pools.slotCategories[k] end
+    end
+    local win = ns.Windows[isBag and "bags" or "bank"]
+    return win and ClassifyIn(win, bag, slot, itemID)
+end
+
+-- Runs fn with one classify pass for its bag slot lookups, unless the open bags keep their cache current.
+function ns.ProtectSweep(fn)
+    local bags = ns.Windows.bags
+    if sweeping or not (bags and CatList()) or (bags.frame:IsVisible() and LivePools(bags)) then return fn() end
+    local CM = EUI_CategoryManager
+    ns.InWindow(bags, CM.PassIn, CM, bags, function()
+        sweeping = true
+        local ok, err = pcall(fn)
+        sweeping = nil
+        if not ok then error(err, 0) end
+    end)
+end
+
+-- Without bag and slot only the item's own protection counts: the Junk sort must not see categories.
+function ns.IsItemProtected(itemID, bag, slot)
+    if itemID == nil then return false end
     local t = List()
-    return itemID ~= nil and t ~= nil and t[itemID] == true
+    if t and t[itemID] == true then return true end
+    local m = bag and slot and CatList()
+    return m and CatIndexProtects(m, SlotCategory(bag, slot, itemID)) or false
+end
+
+-- By item ID alone: protected itself, or in any slot a protected category holds.
+function ns.IsItemIDProtected(itemID)
+    if ns.IsItemProtected(itemID) then return true end
+    local m = itemID and CatList()
+    if not m then return false end
+    for _, wk in ipairs(WIN_KEYS) do
+        local pools = LivePools(ns.Windows[wk])
+        if pools then
+            local cats = pools.slotCategories
+            for k, id in pairs(pools.slotItemIDs) do
+                if id == itemID and CatIndexProtects(m, cats[k]) then return true end
+            end
+        end
+    end
+    return false
+end
+
+local function Protected(itemID, bag, slot)
+    if bag and slot then return ns.IsItemProtected(itemID, bag, slot) end
+    return ns.IsItemIDProtected(itemID)
 end
 -- For WoW Forever's Junk Items window (EllesmereUIForeverEssentials).
-EUI_Bags.IsItemProtected = ns.IsItemProtected
+EUI_Bags.IsItemProtected = Protected
+EUI_Bags.ProtectSweep = ns.ProtectSweep
+
+function ns.CanProtectCategory(cat)
+    return On() and cat ~= nil and not (cat.isVirtual or cat.isPinned or cat.isRecent or cat.isEquipSet)
+        and cat._defaultName ~= EUI_CategoryManager.JUNK_KEY
+end
+
+function ns.ProtectCategoryTip()
+    return EllesmereUI.L("Every item in this category counts as protected: never sold, destroyed, traded or mailed. Greys stay in Junk, unprotected.")
+end
+
+function ns.CategoryProtects(key)
+    local m = BP().bagCategoryProtect
+    return key ~= nil and m ~= nil and m[key] == true
+end
 
 local function Shown(f) return f ~= nil and f:IsShown() end
 
@@ -123,16 +244,18 @@ end
 -- The protected greys in the bags, one link per item.
 local function ProtectedJunk()
     local links, seen = {}, {}
-    for bag = FIRST_BAG, LAST_BAG do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
-            local id = info and info.itemID
-            if id and not seen[id] and ns.IsItemProtected(id) and Quality(info) == POOR then
-                seen[id] = true
-                links[#links + 1] = info.hyperlink
+    ns.ProtectSweep(function()
+        for bag = FIRST_BAG, LAST_BAG do
+            for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                local id = info and info.itemID
+                if id and not seen[id] and Quality(info) == POOR and ns.IsItemProtected(id, bag, slot) then
+                    seen[id] = true
+                    links[#links + 1] = info.hyperlink
+                end
             end
         end
-    end
+    end)
     return links
 end
 
@@ -144,24 +267,28 @@ function EUI_Bags:HasProtectedJunk()
     local CM = _G.EUI_CategoryManager
     local blk = BP().bagCategoryBlock
     blk = blk and CM and blk[CM.JUNK_KEY]
-    local list = List()
-    if not (list or blk) then return false end
-    for bag = FIRST_BAG, LAST_BAG do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
-            local id = info and info.itemID
-            if id and (list and ns.IsItemProtected(id) or blk and blk[id]) then
-                local q = Quality(info)
-                if q == nil or q == POOR then return true end
+    local any = Any()
+    if not (any or blk) then return false end
+    local found = false
+    ns.ProtectSweep(function()
+        for bag = FIRST_BAG, LAST_BAG do
+            for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                local id = info and info.itemID
+                local q = id and Quality(info)
+                if id and (q == nil or q == POOR) and (blk and blk[id] or any and ns.IsItemProtected(id, bag, slot)) then
+                    found = true
+                    return
+                end
             end
         end
-    end
-    return false
+    end)
+    return found
 end
 
 -- The game's Sell All Junk button: its confirmation is open.
 local function OnSellAllJunkClicked()
-    if not List() then return end
+    if not Any() then return end
     local links = ProtectedJunk()
     if #links == 0 then return end
     Say(EllesmereUI.Lf("%1$s also sells your protected items: %2$s. Cancel to keep them.",
@@ -189,6 +316,21 @@ local function SetProtected(itemID, on)
     Refresh()
 end
 
+function ns.SetCategoryProtects(key, on)
+    local p = BP()
+    if key == nil or p == _emptyP then return end
+    local m = p.bagCategoryProtect
+    if on then
+        if not m then m = {}; p.bagCategoryProtect = m end
+        m[key] = true
+    elseif m then
+        m[key] = nil
+        if next(m) == nil then p.bagCategoryProtect = nil end
+    end
+    SyncPainter()
+    Refresh()
+end
+
 local function ConfirmFree(itemID, link)
     EUI:ShowConfirmPopup({
         title       = "Protected Items",
@@ -203,9 +345,13 @@ end
 --  The tooltip line
 -------------------------------------------------------------------------------
 local function OnItemTooltip(tooltip, data)
-    if not List() then return end  -- nothing protected: this permanent hook costs nothing
+    if not Any() then return end  -- nothing protected: this permanent hook costs nothing
     local id = data.id
-    if not id or EUI.IsSecret(id) or not ns.IsItemProtected(id) then return end
+    if not id or EUI.IsSecret(id) then return end
+    local owner = tooltip.GetOwner and tooltip:GetOwner()
+    if owner and owner == catcher then owner = catcher.owner end
+    local s = owner and slots[owner]
+    if not Protected(id, s and s.bag, s and s.slot) then return end
     local r, g, b = EUI.GetAccentColor()
     tooltip:AddLine("|A:" .. (Lock()) .. TIP .. "|a " .. EllesmereUI.L("Protected: never sold, destroyed, traded or mailed"), r, g, b)
 end
@@ -258,9 +404,9 @@ local function CatcherOnClick(self, button)
     if not (info and info.itemID) then return HideCatcher() end
     local id, prot = info.itemID, ns.IsItemProtected(info.itemID)
     local ctrl = not active and enabled and IsControlKeyDown()
+    local s = slots[self.owner]
     if ctrl and button ~= "RightButton" then
         -- Ctrl-click's own action (the Dressing Room)
-        local s = slots[self.owner]
         HandleModifiedItemClick(info.hyperlink, s and ItemLocation:CreateFromBagAndSlot(s.bag, s.slot))
     elseif active then
         SetProtected(id, not prot)
@@ -270,7 +416,7 @@ local function CatcherOnClick(self, button)
         else
             SetProtected(id, true)
         end
-    elseif prot then
+    elseif prot or (s and ns.IsItemProtected(id, s.bag, s.slot)) then
         local threat, link = Threat(), info.hyperlink or ""
         if threat == "disenchanted" then
             Say(EllesmereUI.Lf("%s is protected: it is not disenchanted.", link))
@@ -308,8 +454,8 @@ local function Wants(btn)
     if not slots[btn] or InCombatLockdown() then return false end
     if active or (enabled and IsControlKeyDown()) then return true end
     if not Threat() then return false end
-    local info = ItemAt(btn)
-    return info ~= nil and ns.IsItemProtected(info.itemID)
+    local info, s = ItemAt(btn), slots[btn]
+    return info ~= nil and ns.IsItemProtected(info.itemID, s.bag, s.slot)
 end
 
 function Place(btn)
@@ -363,7 +509,7 @@ local function SyncEvents()
     else
         events:UnregisterEvent("MODIFIER_STATE_CHANGED")
     end
-    if hovered and List() then
+    if hovered and Any() then
         events:RegisterEvent("CURRENT_SPELL_CAST_CHANGED")
     else
         events:UnregisterEvent("CURRENT_SPELL_CAST_CHANGED")
@@ -393,7 +539,10 @@ end
 -------------------------------------------------------------------------------
 local function OnDeleteConfirm()
     local cursorType, id, link = GetCursorInfo()
-    if cursorType ~= "item" or not ns.IsItemProtected(id) then return end
+    if cursorType ~= "item" then return end
+    local loc, bag, slot = C_Cursor and C_Cursor.GetCursorItem and C_Cursor.GetCursorItem()
+    if loc and loc.IsBagAndSlot and loc:IsBagAndSlot() then bag, slot = loc:GetBagAndSlot() end
+    if not Protected(id, bag, slot) then return end
     -- Blizzard's dialog hides itself on its next update once the cursor is empty.
     ClearCursor()
     if InputUtil.IsGamepadUIEnabled() then
@@ -406,7 +555,7 @@ local function OnDeleteConfirm()
 end
 
 local function SyncDeleteWatch()
-    local want = List() ~= nil
+    local want = Any()
     if want and not delWatch then
         delWatch = ns.CreateFrame("Frame")
         delWatch:SetScript("OnEvent", ns.WinScript(OnDeleteConfirm))
@@ -446,7 +595,8 @@ local function Paint(btn, data)
         slots[btn] = nil
     end
     local m = marks[btn]
-    if ns.IsItemProtected(id) then
+    local cats = id and CatList()
+    if ns.IsItemProtected(id) or (cats and CatIndexProtects(cats, data.categoryIndex)) then
         if not m then
             local host = btn._textOverlay
             m = host:CreateTexture(nil, "OVERLAY", nil, 7)

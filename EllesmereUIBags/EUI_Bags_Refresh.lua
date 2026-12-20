@@ -11,9 +11,9 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
-local W, EUI_Bags, _slotCategories, _catHeaders, _expSubHeaders
+local W, EUI_Bags, _slotCategories, _slotItemIDs, _catHeaders, _expSubHeaders
 I.OnSetWindow(function(v)
-    W, EUI_Bags, _slotCategories = v, v.frame, v.pools.slotCategories
+    W, EUI_Bags, _slotCategories, _slotItemIDs = v, v.frame, v.pools.slotCategories, v.pools.slotItemIDs
     _catHeaders, _expSubHeaders = v.pools.headers, v.pools.expHeaders
 end)
 
@@ -964,13 +964,17 @@ function EUI_Bags:RefreshInventory()
     local categoryCounts, totalCount = EUI_CategoryManager:ClassifyAll(tempItems, src, W)
     SyncItemDataWatch()
 
-    -- 2a. Snapshot slot->category mapping for partial refresh
+    -- 2a. Snapshot slot->category (and its item) for partial refresh and Protect Its Items
     wipe(_slotCategories)
+    wipe(_slotItemIDs)
     for _, data in ipairs(tempItems) do
         if data.categoryIndex and data.bag and data.slot then
-            _slotCategories[data.bag * 1000 + data.slot] = data.categoryIndex
+            local k = data.bag * 1000 + data.slot
+            _slotCategories[k] = data.categoryIndex
+            _slotItemIDs[k] = data.info and data.info.itemID
         end
     end
+    W.slotCatRev = EUI_CategoryManager._rev
 
     -- 2b. Count the Pinned Items and Recent Items shortcuts
     local recentCatIdx, pinnedCatIdx
