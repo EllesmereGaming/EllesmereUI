@@ -80,6 +80,7 @@ win = ns.NewWindow({
     bagsWindow = function() return Tabs.BagsWindow(win) end,
     buildFooter = function(frame, footer) ns.BuildBankFooter(frame, footer) end,
     footerInset = function(px) ns.BankFooterInset(bank, px) end,
+    footerReserve = function() return bank:FooterReserve() end,
     sidebarViews = Tabs.SidebarViews,
     sidebarExtras = Tabs.SidebarExtras,
     sidebarPainted = Tabs.SidebarPainted,
@@ -90,21 +91,20 @@ win = ns.NewWindow({
     beforeRefresh = function(w)
         Tabs.ClearUsed(w)
         SyncTSM()
-        if not w.source:Live() then
+        local live = w.source:Live()
+        if not live then
             w.source:Discover()
             Tabs.UpdateBaseTabPrompt(w, false)
             Tabs.UpdateEmptyState(w, not w.source:Has())
-            return
+        else
+            Tabs.UpdateEmptyState(w, false)
+            Tabs.UpdateBaseTabPrompt(w, #w.source:Discover() == 0)
         end
-        Tabs.UpdateEmptyState(w, false)
-        local none = #w.source:Discover() == 0
-        Tabs.UpdateBaseTabPrompt(w, none)
-        if none then bank:UpdateDepositButton(false, true) end
-    end,
-    afterRefresh = function(w)
-        local live = w.source:Live()
+        -- Before the footer lays out: its reserve measures these buttons
         bank:UpdateDepositButton(w.source.bankKind == "warband", not live or #w.source:Tabs() == 0, not live)
         bank:UpdateFooterGold()
+    end,
+    afterRefresh = function(w)
         if bank._poolShort or bank._refreshPendingCombat then
             bank._poolShort, bank._refreshPendingCombat = nil, nil
             ns.CombatQueue.Defer("bankRetry", RetryRefresh)

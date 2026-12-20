@@ -455,10 +455,6 @@ function Source:Link(bag, slot)
     if s:find("|H", 1, true) then return s end
     return select(2, GetItemInfo(s)) or s
 end
-function Source:Money()
-    local c = Offline.Char(self.charKey)
-    return c and c.money
-end
 function Source:WarbandMoney() return Offline.Warband().money end
 function Source:Live() return false end
 function Source:Sort() return nil end

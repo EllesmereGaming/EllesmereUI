@@ -9847,7 +9847,7 @@ L["Clickable Portrait"] = "Retrato Clicável"
 L["Clicks and hovers act like the frame's bars."] = "Cliques e passagens do mouse agem como as barras do quadro."
 L["Clicks and hovers on the portrait act on the frame."] = "Cliques e passagens do mouse no retrato agem no quadro."
 L["Compact Level Line"] = "Linha de Nível Compacta"
-L["Deposited %1$s to the warband bank."] = "%1$s depositado no banco do bando de guerra."
+L["Deposited %1$s to the Warband bank."] = "%1$s depositado no banco do bando de guerra."
 L["Faction Color"] = "Cor da Facção"
 L["Highlight Guildmates"] = "Destacar Membros da Guilda"
 L["Post Result to Chat"] = "Publicar resultado no chat"
@@ -9857,7 +9857,7 @@ L["This option requires a Shape other than None."] = "Esta opção requer um For
 L["Turn on Auto Deposit/Withdraw first."] = "Ative Depositar/Sacar automaticamente primeiro."
 L["WARBAND GOLD"] = "OURO DO BANDO DE GUERRA"
 L["Moves gold so each character keeps the Amount. Applies to all characters."] = "Move ouro para que cada personagem mantenha a Quantidade. Vale para todos os personagens."
-L["Withdrew %1$s from the warband bank."] = "%1$s sacado do banco do bando de guerra."
+L["Withdrew %1$s from the Warband bank."] = "%1$s sacado do banco do bando de guerra."
 
 -- Nameplates Core Positions cog
 L["Quest Objective Text"] = "Texto de Objetivo de Missão"

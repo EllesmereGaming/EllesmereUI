@@ -286,7 +286,7 @@ local function ShowGoldTooltip(anchor)
 
     local totalRow = #charList + 1
     if warbandGold then
-        local w = FillGoldRow(_goldTTRows[totalRow], "|cffffcc80" .. EllesmereUI.L("Warbank") .. "|r",
+        local w = FillGoldRow(_goldTTRows[totalRow], "|cffffcc80" .. EllesmereUI.L("Warband Bank") .. "|r",
             warbandGold, cols, WARBANK_GOLD_R, WARBANK_GOLD_G, WARBANK_GOLD_B)
         if w > nameW then nameW = w end
         totalRow = totalRow + 1
@@ -525,9 +525,11 @@ function ns.FreeSlotTypes()
 end
 
 -- live: a currency update (CURRENCY_DISPLAY_UPDATE), where a gain may count up
+-- A window with its own footer (the bank) has no currency pool: only the slot count lays out
+local NO_POOL = { displays = {}, hitboxes = {} }
 local function UpdateCurrencyDisplays(footerWidth, live)
-    local pool = EUI_Bags._currencyPool
-    if not pool or not EUI_Bags.Footer then return FOOTER_H end
+    if not EUI_Bags.Footer then return FOOTER_H end
+    local pool = EUI_Bags._currencyPool or NO_POOL
     local footer = EUI_Bags.Footer
     local M = ns._motion
 
@@ -536,7 +538,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
 
     -- Build tracked list from internal order table (decoupled from Blizzard)
     local tracked = {}
-    local orderDB = CurrencyOrder()
+    local orderDB = pool ~= NO_POOL and CurrencyOrder()
     -- an alt's bags: the same currencies, with that alt's saved amounts
     local altQty = ns.OfflineAltFooter and ns.OfflineAltFooter()
     if orderDB and C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo then
@@ -582,7 +584,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     local coinBox = footer._coinBox
     local leftOffset = coinBox and 5 or 10
     if ns.SyncVisibilityButton then ns.SyncVisibilityButton() end
-    local rightMargin = 180
+    local rightMargin = W.spec.footerReserve and W.spec.footerReserve() or 180
     footerWidth = footerWidth or footer:GetWidth() or EUI_Bags:GetWidth() or 0
     if footerWidth <= 0 then footerWidth = EUI_Bags:GetWidth() or 400 end
     local availableWidth = math.max(40, footerWidth - leftOffset - rightMargin)
@@ -611,7 +613,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     local freeShown = BP().bagFreeSlots
     local freePool = pool.free
     if freePool then for _, d in ipairs(freePool) do d:Hide(); d._hb:Hide() end end
-    if freeShown and not altQty then
+    if freeShown and not altQty and pool ~= NO_POOL then
         if not freePool then freePool = {}; pool.free = freePool end
         local n = 0
         for _, t in ipairs(ns.FreeSlotTypes()) do

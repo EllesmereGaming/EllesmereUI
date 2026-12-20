@@ -1841,7 +1841,11 @@ function RESETS.cats(p)
     if CM.SaveState then CM:SaveState() end
 end
 
-function RESETS.money(p) p.bagHideCoins = nil; ns.ApplyCoins(MONEY) end
+function RESETS.money(p)
+    p.bagHideCoins = nil
+    ns.ApplyCoins(MONEY)
+    if _G.EUI_BankFrame and _G.EUI_BankFrame.UpdateFooterGold then _G.EUI_BankFrame:UpdateFooterGold() end
+end
 -- free slots, and the slot count's settings written as their defaults
 function RESETS.free(p)
     p.bagFreeSlots = nil
@@ -2037,6 +2041,7 @@ local function ToggleCoin(k)
     p.bagHideCoins[k] = not p.bagHideCoins[k] or nil
     if AnyHidden() then Hook() end
     ns.ApplyCoins(MONEY)
+    if _G.EUI_BankFrame and _G.EUI_BankFrame.UpdateFooterGold then _G.EUI_BankFrame:UpdateFooterGold() end
     Changed()
 end
 

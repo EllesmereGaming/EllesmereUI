@@ -1,27 +1,35 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
--- EUI_Bank_Money.lua: the bank footer (player and warband gold, warband withdraw / deposit, item deposit).
+-- EUI_Bank_Money.lua: the bank footer (warband gold, warband withdraw / deposit, item deposit).
 local ns = select(2, ...)
 local I = ns._bagsInternals
 if not I or I.broken then return end
 I.broken = true
 
 local EUI = EllesmereUI
-local SetBagFont, GetAccentRGB = I.SetBagFont, I.GetAccentRGB
+local SetBagFont, GetAccentRGB, BP = I.SetBagFont, I.GetAccentRGB, I.BP
 
 local GOLD_ICON = "|TInterface\\MoneyFrame\\UI-GoldIcon:14:14:0:0|t"
 local SILVER_ICON = "|TInterface\\MoneyFrame\\UI-SilverIcon:14:14:0:0|t"
 local COPPER_ICON = "|TInterface\\MoneyFrame\\UI-CopperIcon:14:14:0:0|t"
 local GOLD_R, GOLD_G, GOLD_B = 0.855, 0.722, 0.259
 
+-- colorblind mode writes coins as letters, like Blizzard's money frames; the coins the Money section hides stay out
 local function FormatGold(copper)
-    if not copper or copper == 0 then return "0" .. GOLD_ICON end
+    local cb = C_CVar and C_CVar.GetCVarBool("colorblindMode")
+    local g = cb and (GOLD_AMOUNT_SYMBOL or "g") or GOLD_ICON
+    local s = cb and (SILVER_AMOUNT_SYMBOL or "s") or SILVER_ICON
+    local c = cb and (COPPER_AMOUNT_SYMBOL or "c") or COPPER_ICON
+    local hide = BP().bagHideCoins
+    if type(hide) ~= "table" then hide = {} end
+    copper = copper or 0
     local gold = math.floor(copper / 10000)
     local silver = math.floor(copper / 100) % 100
     local cop = copper % 100
     local parts = {}
-    if gold > 0 then parts[#parts + 1] = BreakUpLargeNumbers(gold) .. GOLD_ICON end
-    if silver > 0 then parts[#parts + 1] = silver .. SILVER_ICON end
-    if cop > 0 then parts[#parts + 1] = cop .. COPPER_ICON end
+    if gold > 0 and not hide.gold then parts[#parts + 1] = BreakUpLargeNumbers(gold) .. g end
+    if silver > 0 and not hide.silver then parts[#parts + 1] = silver .. s end
+    if cop > 0 and not hide.copper then parts[#parts + 1] = cop .. c end
+    if #parts == 0 then return "0" .. ((not hide.gold and g) or (not hide.silver and s) or c) end
     return table.concat(parts, " ")
 end
 
@@ -85,12 +93,7 @@ function ns.BankFooterInset(bank, px)
 end
 
 function ns.BuildBankFooter(bank, footer)
-    local playerGold = GoldText(footer, "Player Gold", "LEFT", 10)
-    if footer._coinBox then
-        playerGold:ClearAllPoints()
-        playerGold:SetPoint("LEFT", footer._coinBox, "LEFT", 5, 0)
-    end
-    local warbandGold, warbandHit = GoldText(footer, "Warband Gold", "RIGHT", -10)
+    local warbandGold, warbandHit = GoldText(footer, EllesmereUI.L("Warband Gold") .. "\n" .. EllesmereUI.L("Coins follow the bags' Footer settings."), "RIGHT", -10)
     bank._warbandGoldText = warbandGold
 
     local acct = Enum.BankType and Enum.BankType.Account
@@ -121,16 +124,21 @@ function ns.BuildBankFooter(bank, footer)
         if self._bankType then C_Bank.AutoDepositItemsIntoBank(self._bankType) end
     end)
 
+    -- The footer width its controls take from the right edge
+    function bank:FooterReserve()
+        local px = 0
+        if warbandGold:IsShown() then px = warbandGold:GetStringWidth() + 10 end
+        if deposit:IsShown() then px = px + 14 + deposit:GetWidth() + 8 + withdraw:GetWidth() end
+        if items:IsShown() then px = px + 8 + items:GetWidth() end
+        return math.max(px, 10) + 10 + (bank._gripInset or 0)
+    end
     function bank:UpdateFooterGold()
         local src = bank._win and bank._win.source
         if src and not src:Live() then
-            playerGold:SetText(FormatGold(src:Money() or 0))
             warbandGold:SetText(FormatGold(src:WarbandMoney() or 0))
             return
         end
-        local GL = EUI.GetGoldLedger()
-        playerGold:SetText(FormatGold(GL.Money() or 0))
-        warbandGold:SetText(FormatGold(GL.WarbandMoney() or 0))
+        warbandGold:SetText(FormatGold(EUI.GetGoldLedger().WarbandMoney() or 0))
     end
     function bank:UpdateDepositButton(isWarband, noTab, offline)
         if isWarband then
