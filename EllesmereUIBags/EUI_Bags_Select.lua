@@ -624,7 +624,7 @@ function EUI_Bags:SyncHeaderIcons()
     self._sortBtn:SetShown(sortOn)
     local forever = ns.BagsForever()
     if sortOn or forever then prev, gap = self._sortBtn, 6 end
-    local bagsOn = W:Cfg("bagShowBagsIcon") ~= false and (W.key == "bags" or (W.source:Live() and W.spec.bagsWindow() ~= nil))
+    local bagsOn = W:Cfg("bagShowBagsIcon") ~= false and (W.key == "bags" or W.spec.bagsWindow() ~= nil)
     bags:ClearAllPoints()
     bags:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
     bags:SetShown(bagsOn)

@@ -122,7 +122,6 @@ win = ns.NewWindow({
     end,
     onSlotMetrics = function() Tabs.RefreshBankBags() end,
     setSource = function(w, src)
-        if not src:Live() then Tabs.HideBankBags() end
         if src:Live() then
             w.sources = sources
         else
@@ -132,6 +131,7 @@ win = ns.NewWindow({
         for _, s in pairs(w.sources) do s.only = nil; s:Discover() end
         if not (w.bankKind and Tabs.KindAvailable(w, w.bankKind)) then w.bankKind = OpenKind(w) end
         SelectView(w, DefaultView())
+        Tabs.RefreshBankBags()
     end,
 })
 win.sources = sources

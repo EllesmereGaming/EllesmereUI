@@ -14,6 +14,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --                  counts = { [slot] = count } } (counts only above 1)
 --  bags[i] is bag i - 1 (false when that bag slot's empty), bank[i] and
 --  tabs[i] are the i-th bank tab. bag: the bag item's name, for bags 1-4.
+--  bankBags[i] (forever): { link, icon, quality, id } of bank bag slot i's bag, or false.
 --  key = Syndicator's "Name-Realm". a character's lists are built when first
 --  shown; after Syndicator says its bags or bank changed only that part is
 --  built again, on the next read.
@@ -167,6 +168,19 @@ local function BuildBank(src, list)
     BuildTabs(tabs, list)
 end
 
+-- forever: the bag item in each bought bank bag slot (false when empty); a save without them has every slot empty
+local function BuildBankBags(src, list, tabs)
+    local info = type(src.containerInfo) == "table" and src.containerInfo.characterBank
+    if type(info) ~= "table" then info = _emptyP end
+    wipe(list)
+    for i = 1, math.max(#info, tabs) do
+        local it = info[i]
+        local link = type(it) == "table" and it.itemLink
+        list[i] = type(link) == "string"
+            and { link = link, icon = it.iconTexture, quality = it.quality, id = it.itemID or ItemID(link) } or false
+    end
+end
+
 -------------------------------------------------------------------------------
 --  characters
 -------------------------------------------------------------------------------
@@ -190,7 +204,7 @@ function Offline.Char(key)
     -- a new character or a new table from Syndicator: everything
     if not c or c.src ~= src then s = nil end
     local d = type(src.details) == "table" and src.details or _emptyP
-    if not c then c = { key = key, bags = {}, bank = {} }; chars[key] = c end
+    if not c then c = { key = key, bags = {}, bank = {}, bankBags = {} }; chars[key] = c end
     c.src = src
     c.name = d.character or key:match("^(.-)%-") or key
     c.realm = d.realm or d.realmNormalized or ""
@@ -198,7 +212,10 @@ function Offline.Char(key)
     c.money = src.money
     c.currency = type(src.currencies) == "table" and src.currencies or _emptyP
     if not s or s.bags then BuildBags(src, c.bags) end
-    if not s or s.bank then BuildBank(src, c.bank) end
+    if not s or s.bank then
+        BuildBank(src, c.bank)
+        BuildBankBags(src, c.bankBags, #c.bank)
+    end
     stale[key] = nil
     return c
 end
@@ -478,6 +495,18 @@ function OfflineBags:SectionLabel(bag, filled, total)
     return self:SectionName(bag) .. " (" .. filled .. " / " .. total .. ")"
 end
 OfflineBags.ScanContainers = ns.BagsSourceProto.Containers
+function OfflineBank:BankBags()
+    local c = self.kind == "bank" and Offline.Char(self.charKey)
+    return c and c.bankBags or nil
+end
+-- the free slots of bank tab i, nil when it has none saved
+function OfflineBank:TabFree(i)
+    local c = self:Container(TAB_BASE.bank + i)
+    if not c then return nil end
+    local used = 0
+    for _ in pairs(c.items) do used = used + 1 end
+    return c.size - used
+end
 function OfflineBank:SectionName(bag)
     local t = self:Tab(bag)
     return t and t.name or EllesmereUI.Lf("Bank Tab %1$d", bag - TAB_BASE[self.kind])

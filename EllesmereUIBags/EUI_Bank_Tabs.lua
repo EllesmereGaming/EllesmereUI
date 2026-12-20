@@ -223,7 +223,7 @@ function Tabs.UpdateEmptyState(win, show)
     emptyLine:Show()
 end
 
--- Forever: the bank bag slots window under Show Bags
+-- Forever: the bank bag slots window under Show Bank Bags, read only on a saved bank
 local bagsWin
 local function BuildBankBagsWindow(win)
     local bank = win.frame
@@ -241,7 +241,7 @@ local function BuildBankBagsWindow(win)
     bagsWin:SetPoint("BOTTOMRIGHT", bank._bagsBtn, "TOPRIGHT", 0, 2)
 
     local function PickupBag(self)
-        if self.bought and win.source:Live() then C_Container.PickupContainerItem(BANK_BAG_SLOTS, self.bagSlot) end
+        if self.bought and win.sources.char:Live() then C_Container.PickupContainerItem(BANK_BAG_SLOTS, self.bagSlot) end
     end
     local slots = {}
     local function BagSlot(idx)
@@ -264,9 +264,13 @@ local function BuildBankBagsWindow(win)
             SetInsetBorderColor(self, 1, 1, 1, 1)
             if self.hasBag then
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetBagItem(BANK_BAG_SLOTS, self.bagSlot)
+                if self.savedLink then
+                    GameTooltip:SetHyperlink(self.savedLink)
+                else
+                    GameTooltip:SetBagItem(BANK_BAG_SLOTS, self.bagSlot)
+                end
                 GameTooltip:Show()
-            else
+            elseif self.bought or win.sources.char:Live() then
                 EUI.ShowWidgetTooltip(self, self.bought and BANK_BAG or BANK_BAG_PURCHASE)
             end
         end)
@@ -287,7 +291,7 @@ local function BuildBankBagsWindow(win)
         return data.tabCost, data.canAfford
     end
     local function PlaceBuyButton(slot)
-        if not slot or not win.source:Live() or not NextSlotCost() then
+        if not slot or not win.sources.char:Live() or not NextSlotCost() then
             if buyBtn then buyBtn:Hide() end
             return
         end
@@ -322,11 +326,22 @@ local function BuildBankBagsWindow(win)
         buyBtn:Show()
     end
 
+    -- The saved bank: its bag in a slot and that bag's free slots, read only
+    local function SavedBag(src, saved, bagSlot)
+        local bag = saved[bagSlot]
+        if not bag then return nil end
+        return { iconFileID = bag.icon or (bag.id and C_Item.GetItemIconByID(bag.id)), quality = bag.quality },
+            src:TabFree(bagSlot), ns.Offline.ItemString(bag.link)
+    end
+
     function bagsWin:RefreshBags()
         if not self:IsShown() then return end
         local size, gap = win.slotSize, win.spacing
+        local src = win.sources.char
+        local live = src:Live()
+        local saved = not live and src.BankBags and src:BankBags() or nil
         local maxBags = C_Bank.FetchMaxNumBankTabs(Enum.BankType.Character)
-        local bought = C_Bank.FetchPurchasedBankTabData(Enum.BankType.Character)
+        local bought = live and C_Bank.FetchPurchasedBankTabData(Enum.BankType.Character) or saved or {}
         local nextSlot
         local z = win:Cfg("bagItemIconZoom") or 0.08
         local n = 0
@@ -336,14 +351,21 @@ local function BuildBankBagsWindow(win)
             btn.bagSlot = bagSlot
             btn.bought = bought[bagSlot] ~= nil
             if not btn.bought and not nextSlot then nextSlot = btn end
-            local info = btn.bought and C_Container.GetContainerItemInfo(BANK_BAG_SLOTS, bagSlot)
+            local info, free, link
+            if live then
+                info = btn.bought and C_Container.GetContainerItemInfo(BANK_BAG_SLOTS, bagSlot)
+                free = info and C_Container.GetContainerNumFreeSlots(Enum.BagIndex.CharacterBankTab_1 + bagSlot - 1)
+            elseif saved then
+                info, free, link = SavedBag(src, saved, bagSlot)
+            end
+            btn.savedLink = link
             btn.hasBag = info and true or false
             btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
             btn.icon:SetTexture(info and info.iconFileID or "Interface\\PaperDoll\\UI-PaperDoll-Slot-Bag")
             btn.icon:SetDesaturated(not btn.bought)
             btn.icon:SetAlpha(btn.bought and 1 or 0.35)
-            if info then
-                btn.Count:SetText(C_Container.GetContainerNumFreeSlots(Enum.BagIndex.CharacterBankTab_1 + bagSlot - 1))
+            if info and free then
+                btn.Count:SetText(free)
                 btn.Count:Show()
             else
                 btn.Count:Hide()
@@ -376,9 +398,6 @@ function Tabs.BagsWindow(win)
     if not EUI.IS_FOREVER then return nil end
     if not bagsWin then BuildBankBagsWindow(win) end
     return bagsWin
-end
-function Tabs.HideBankBags()
-    if bagsWin then bagsWin:Hide() end
 end
 function Tabs.RefreshBankBags()
     if bagsWin then bagsWin:RefreshBags() end
