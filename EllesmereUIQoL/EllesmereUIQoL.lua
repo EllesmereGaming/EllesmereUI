@@ -1405,6 +1405,15 @@ qolFrame:SetScript("OnEvent", function(self)
         if not EllesmereUIDB then return end
 
         local sweep = (EllesmereUIDB.autoSellJunk ~= false) and SellJunk or nil
+        -- Bags' Auto Sell Category rides the junk sweep: junk first, then the ticked categories
+        local bags = _G.EUI_Bags
+        if bags and bags.AutoSellCategories then
+            local junk = sweep
+            sweep = function()
+                if junk then junk() end
+                bags:AutoSellCategories(merchantOpen)
+            end
+        end
 
         -- Auto repair goes first; on the guild path the junk sweep is handed to
         -- the watcher instead of started here, since sale income sharing a

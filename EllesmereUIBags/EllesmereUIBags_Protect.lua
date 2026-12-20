@@ -148,9 +148,9 @@ local function SlotCategory(bag, slot, itemID)
 end
 
 -- Runs fn with one classify pass for its bag slot lookups, unless the open bags keep their cache current.
-function ns.ProtectSweep(fn)
+function ns.ClassifySweep(fn)
     local bags = ns.Windows.bags
-    if sweeping or not (bags and CatList()) or (bags.frame:IsVisible() and LivePools(bags)) then return fn() end
+    if sweeping or not bags or (bags.frame:IsVisible() and LivePools(bags)) then return fn() end
     local CM = EUI_CategoryManager
     ns.InWindow(bags, CM.PassIn, CM, bags, function()
         sweeping = true
@@ -158,6 +158,17 @@ function ns.ProtectSweep(fn)
         sweeping = nil
         if not ok then error(err, 0) end
     end)
+end
+
+function ns.ProtectSweep(fn)
+    if not CatList() then return fn() end
+    return ns.ClassifySweep(fn)
+end
+
+-- The key of the category the bags file a bag slot's item in (an equipment set's: Item Set Gear's)
+function ns.SlotCategoryKey(bag, slot, itemID)
+    local ci = itemID and SlotCategory(bag, slot, itemID)
+    return ci and CatKey(EUI_CategoryManager:GetCategories()[ci]) or nil
 end
 
 -- Without bag and slot only the item's own protection counts: the Junk sort must not see categories.

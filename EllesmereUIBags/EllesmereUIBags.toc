@@ -48,6 +48,7 @@ EUI_Bags_Shards.lua
 EUI_Bags_Reagents.lua
 EUI_Bags_ClassTools.lua
 EllesmereUIBags_Protect.lua
+EUI_Bags_AutoSell.lua
 EUI_Bank_Source.lua
 EUI_Bank_Tabs.lua
 EUI_Bank_TabSettings.lua

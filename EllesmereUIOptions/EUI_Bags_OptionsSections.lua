@@ -541,6 +541,33 @@ function P.features(ctx)
     end
     Feature("bagShowJunkIcon", "Junk Selling",
         "A header coin to mark junk, a Junk category, and Sell Junk at merchants.", true)
+    -- Auto Sell Category: the categories sold at merchants (+ inline cog: Require Confirmation)
+    local AutoSell = BagsNS.AutoSell
+    if AutoSell then
+        Add({ type="label", text="Auto Sell Category",
+          tooltip="At a merchant, sells the items in the checked categories from your bags. Junk is left to Auto Sell Junk while it is on. Protected, pinned, set, quest, refundable and no-value items are never sold, and neither are items still loading." },
+          "bags", function(rgn)
+            local PP = EllesmereUI.PanelPP
+            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
+                rgn, 210, rgn:GetFrameLevel() + 2, AutoSell.Choices,
+                function(key) return AutoSell.IsOn(key) end,
+                function(key, v) AutoSell.Set(key, v) end,
+                nil, nil, nil, nil, nil, { undo = true, noAllLabel = true })
+            PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+            rgn._control = cbDD
+            rgn._lastInline = nil
+            EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+            EllesmereUI.BuildInlineCog(rgn, {
+                title = "Auto Sell Category",
+                rows = {
+                    { type="toggle", label="Require Confirmation",
+                      tooltip="Lists the items with their value before selling them.",
+                      get=function() return AutoSell.Confirm() end,
+                      set=function(v) S("bagAutoSellConfirm", v and true or false) end },
+                },
+            })
+        end)
+    end
     Feature("bagShowProtectIcon", "Item Protection",
         "Protects items from being sold, destroyed, traded or mailed by mistake.")
     Feature("bagShowQuickIcon", "Quick Actions",

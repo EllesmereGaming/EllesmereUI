@@ -732,62 +732,61 @@ function EUI_Bags:SyncHeaderIcons()
     end
 end
 
--- The slots one Sell Junk sweep may sell, gathered once as bag * 1000 + slot
--- (ids holds each one's itemID): marked or grey junk worth something, outside
--- WoW Forever's special bags, equipment sets and pins, and not still
--- refundable (Blizzard's own right-click never sells those without asking, and
--- a fresh purchase of a marked item would otherwise go unasked). Returns how
--- many junk items it kept back (the summary counts them as not sold).
--- greys: every grey but the protected ones instead of what the Junk Marker
--- calls junk (Auto Sell Junk with the marker off, see EllesmereUIQoL).
-local function GatherJunkSlots(slots, ids, greys)
+-- Never sold from the bags: no sell price, set gear, a pinned item or a still refundable purchase
+local function KeptBack(bag, slot, info, setGear, pinned)
+    if info.hasNoValue or setGear[bag * 1000 + slot] or (pinned and IsItemPinned(pinned, info.hyperlink, info.itemID)) then
+        return true
+    end
+    local p = C_Container.GetContainerItemPurchaseInfo(bag, slot, false)
+    return (p and p.refundSeconds and p.refundSeconds > 0) or false
+end
+
+-- Slots (bag * 1000 + slot, itemIDs in ids) pick wants sold, outside special bags; returns the kept-back count
+function ns.GatherSellSlots(pick, slots, ids)
     local kept = 0
-    ns.ProtectSweep(function()
-        local special = ns.SpecialBags()
-        local setGear = EUI_CategoryManager:GetSetGearLookup()
-        local pinned = PinnedItems()
-        for _, bag in ipairs(W.source:Containers()) do
-            if not (special and special[bag]) then
-                for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-                    local info = C_Container.GetContainerItemInfo(bag, slot)
-                    local junk = info and info.itemID and (greys
-                        and info.quality == Enum.ItemQuality.Poor and not ns.IsItemProtected(info.itemID, bag, slot)
-                            and not EUI_CategoryManager:IsJunkBlocked(info.itemID)
-                        or not greys and EUI_CategoryManager:IsJunk(info.itemID, info.quality)
-                            and not ns.IsItemProtected(info.itemID, bag, slot))
-                    if junk then
-                        local keep = info.hasNoValue or setGear[bag * 1000 + slot]
-                            or (pinned and IsItemPinned(pinned, info.hyperlink, info.itemID))
-                        if not keep then
-                            local p = C_Container.GetContainerItemPurchaseInfo(bag, slot, false)
-                            keep = p and p.refundSeconds and p.refundSeconds > 0
-                        end
-                        if keep then
-                            kept = kept + 1
-                        else
-                            slots[#slots + 1] = bag * 1000 + slot
-                            ids[#ids + 1] = info.itemID
-                        end
+    local special = ns.SpecialBags()
+    local setGear = EUI_CategoryManager:GetSetGearLookup()
+    local pinned = PinnedItems()
+    for _, bag in ipairs(W.source:Containers()) do
+        if not (special and special[bag]) then
+            for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                if info and info.itemID and pick(info, bag, slot) then
+                    if KeptBack(bag, slot, info, setGear, pinned) then
+                        kept = kept + 1
+                    else
+                        slots[#slots + 1] = bag * 1000 + slot
+                        ids[#ids + 1] = info.itemID
                     end
                 end
             end
         end
+    end
+    return kept
+end
+
+-- The slots one Sell Junk sweep may sell; greys: every unprotected grey instead of the Junk Marker's junk
+local function GatherJunkSlots(slots, ids, greys)
+    local kept = 0
+    ns.ProtectSweep(function()
+        kept = ns.GatherSellSlots(function(info, bag, slot)
+            if greys then
+                return info.quality == Enum.ItemQuality.Poor and not ns.IsItemProtected(info.itemID, bag, slot)
+                    and not EUI_CategoryManager:IsJunkBlocked(info.itemID)
+            end
+            return EUI_CategoryManager:IsJunk(info.itemID, info.quality) and not ns.IsItemProtected(info.itemID, bag, slot)
+        end, slots, ids)
     end)
     return kept
 end
 
--- One item every 0.08 s, until the gathered slots run out, the merchant
--- closes, combat starts or the cursor holds an item (a sale waiting on its
--- confirmation: press Sell Junk again once it is answered). A sale counts once
--- its slot has emptied; the summary (what sold, and what was left unsold)
--- waits for the server to answer the sales in flight, 2 s at most.
--- force: the caller saw MERCHANT_SHOW, which can run before Bags' own merchant
--- flag is set. greys: see GatherJunkSlots.
-function EUI_Bags:SellJunk(force, greys)
-    if self._junkSelling or InCombatLockdown() or not (force or _openItemPanels.merchant) then return end
-    self._junkSelling = true
-    local slots, ids, values, sent = {}, {}, {}, {}
-    local kept = GatherJunkSlots(slots, ids, greys)
+function ns.MerchantOpen() return _openItemPanels.merchant == true end
+
+-- Sells one slot per 0.08 s while the merchant is open; report(sold, earned, left) runs once sales settle (2 s at most)
+function ns.SellSlots(force, slots, ids, kept, report)
+    if EUI_Bags._junkSelling or InCombatLockdown() or not (force or _openItemPanels.merchant) then return false end
+    EUI_Bags._junkSelling = true
+    local values, sent = {}, {}
     local i, done = 0, false
     local function Landed(k)
         local key = slots[k]
@@ -815,25 +814,12 @@ function EUI_Bags:SellJunk(force, greys)
         for n = 1, #sent do
             if Landed(sent[n]) then sold, earned = sold + 1, earned + values[sent[n]] end
         end
-        -- Not sold: the junk kept back (no sell price, equipment sets, pins,
-        -- refundable), and a gathered slot still holding its item (a sale
-        -- refused or waiting on its confirmation, or the sweep cut short)
         local left = kept
         for k = 1, #slots do
             if not Landed(k) then left = left + 1 end
         end
-        local tag = EllesmereUI.COLOR_CODES.BRAND .. "EllesmereUI:|r "
-        if sold > 0 then
-            local msg = EllesmereUI.Lf("Sold %1$d junk item(s)", sold)
-            if earned > 0 then msg = msg .. "  " .. C_CurrencyInfo.GetCoinTextureString(earned) end
-            EllesmereUI.Print(tag .. msg)
-        end
-        if left > 0 then
-            EllesmereUI.Print(tag .. EllesmereUI.Lf("%d junk item(s) could not be sold.", left))
-        end
+        report(sold, earned, left)
     end
-    -- Sales still in flight: finish once the server has answered them (their
-    -- slots emptied or unlocked), or after 2 s at the latest
     local function Report()
         if not InFlight() then return Finish() end
         local f = EUI_Bags._junkSettle
@@ -867,6 +853,28 @@ function EUI_Bags:SellJunk(force, greys)
         Report()
     end
     step()
+    return true
+end
+
+-- left: junk kept back plus gathered slots that still hold their item
+local function JunkReport(sold, earned, left)
+    local tag = EllesmereUI.COLOR_CODES.BRAND .. "EllesmereUI:|r "
+    if sold > 0 then
+        local msg = EllesmereUI.Lf("Sold %1$d junk item(s)", sold)
+        if earned > 0 then msg = msg .. "  " .. C_CurrencyInfo.GetCoinTextureString(earned) end
+        EllesmereUI.Print(tag .. msg)
+    end
+    if left > 0 then
+        EllesmereUI.Print(tag .. EllesmereUI.Lf("%d junk item(s) could not be sold.", left))
+    end
+end
+
+-- force and greys: see ns.SellSlots and GatherJunkSlots.
+function EUI_Bags:SellJunk(force, greys)
+    if self._junkSelling or InCombatLockdown() or not (force or _openItemPanels.merchant) then return end
+    local slots, ids = {}, {}
+    local kept = GatherJunkSlots(slots, ids, greys)
+    ns.SellSlots(force, slots, ids, kept, JunkReport)
 end
 
 -- Profile switch: the categories (Junk with them) and the header icons follow the new profile
