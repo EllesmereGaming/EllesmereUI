@@ -1842,6 +1842,8 @@ function ns.TopBarRows()
           EllesmereUI.L("Dims every item but the ones a spell you know works on. A click casts it.") },
         { "bagShowSortIcon", EllesmereUI.L("Sort Icon"), "Interface\\AddOns\\EllesmereUIBags\\Media\\clean-up.png", false,
           EllesmereUI.L("Sorts your bags.") },
+        { "bagShowSortLockIcon", EllesmereUI.L("Lock Item Positions"), "Interface\\AddOns\\EllesmereUIBags\\Media\\sort-lock.png", false,
+          EllesmereUI.L("Keeps chosen items in their bag slots when you sort: click them in its mode, or Shift + middle-click them.") },
     }
     if EllesmereUI.IS_FOREVER then
         list[#list + 1] = { "bagShowKeyringIcon", EllesmereUI.L("Keyring Icon"), "Interface\\Icons\\INV_Misc_Key_14", false,
@@ -1850,9 +1852,10 @@ function ns.TopBarRows()
     local rows = {}
     for _, e in ipairs(list) do
         local key = e[1]
-        -- protect, quick actions and the keyring are off unless set; the rest on unless set off
+        -- protect, quick actions, lock item positions and the keyring are off unless set; the rest on unless set off
         local on
-        if key == "bagShowProtectIcon" or key == "bagShowQuickIcon" or key == "bagShowKeyringIcon" then on = p[key] == true else on = p[key] ~= false end
+        if key == "bagShowProtectIcon" or key == "bagShowQuickIcon" or key == "bagShowKeyringIcon"
+           or key == "bagShowSortLockIcon" then on = p[key] == true else on = p[key] ~= false end
         -- the media icons are drawn whole, not cropped like item icons
         rows[#rows + 1] = { label = e[2], icon = e[3], atlas = e[4], on = on, tip = e[5], whole = e[3]:find("Media") ~= nil,
             key = key == "bagShowSortIcon" and "topbar:sort" or nil,

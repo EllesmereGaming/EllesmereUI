@@ -648,6 +648,9 @@ function EUI_Bags:SyncHeaderIcons()
     self._sortBtn:SetShown(sortOn)
     local forever = ns.BagsForever()
     if sortOn or forever then prev, gap = self._sortBtn, 6 end
+    -- Lock Item Positions (EllesmereUIBags_SortLock.lua), off by default: beside Sort
+    local sortLock = ns.SyncSortLockIcon and ns.SyncSortLockIcon(prev, gap)
+    if sortLock then prev, gap = sortLock, 6 end
     local bagsOn = p.bagShowBagsIcon ~= false
     bags:ClearAllPoints()
     bags:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
