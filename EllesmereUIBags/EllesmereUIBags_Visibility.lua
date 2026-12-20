@@ -178,7 +178,7 @@ local function PanelCtx() return PanelWin(), OnBank(), WP() end
 
 -- the bank sync sections the bank panel's blocks follow, by section header
 local SYNC_ORDER = { { "cats", "categories", "Categories" }, { "topbar", "extras", "Top Bar Icons" },
-    { "free", "extras", "Free Slots" } }
+    { "free", "extras", "Footer" } }
 local SYNC_OF_SECTION = {}
 for _, s in ipairs(SYNC_ORDER) do SYNC_OF_SECTION[s[1]] = s[2] end
 -- bank: the window is the bank's (default: the panel's window)
@@ -789,7 +789,7 @@ local function FillMenu(root, row)
     local key, name, group = row.menuKey, row.menuName, row.menuGroup
     local CM = _G.EUI_CategoryManager
     -- the slot count's options, the gold summary's
-    if key == "free:count" or key == "money:summary" or key == "view:open" then
+    if key == "free:count" or key == "view:open" then
         ns.PanelRowMenu(root, key)
         return
     end
@@ -805,18 +805,16 @@ local function FillMenu(root, row)
             function(v) p.bagHideEmptyInSidebar = v end, SyncTip("categories", EllesmereUI.L("Also takes empty categories out of the sidebar.")))
         return
     end
-    -- the all items view: a view, not a category, so only its own switches
-    if key == "view:all" then
+    -- the window's default group-by for every category
+    if key == "view:group" then
         local p = WP()
-        local sub = root:CreateButton(EllesmereUI.L("Group Categories By"))
-        sub.tip = SyncTip("categories", EllesmereUI.L("Splits each category's items under sub-headers. A category or a group can set its own."))
         local function Is(m) return (ns.GroupBy.Valid(p.bagDefaultGroupBy) or "none") == m end
         local function Set(m)
             p.bagDefaultGroupBy = m ~= "none" and m or nil
             ns.Hold.ReleaseAll()
             Refresh()
         end
-        for _, m in ipairs(ns.GroupBy.Modes()) do sub:CreateRadio(ns.GroupBy.Label(m), Is, Set, m) end
+        for _, m in ipairs(ns.GroupBy.Modes()) do root:CreateRadio(ns.GroupBy.Label(m), Is, Set, m) end
         return
     end
     if group then
@@ -1344,13 +1342,11 @@ function RESETS.tabs(p)
     if ns.BankViewsChanged then ns.BankViewsChanged() end
 end
 
-function RESETS.money(p)
+-- the footer: every coin shown, free slots, and the slot count's settings written as their defaults
+function RESETS.free(p)
     p.bagHideCoins = nil
     ns.ApplyCoins(MONEY)
     if _G.EUI_BankFrame and _G.EUI_BankFrame.UpdateFooterGold then _G.EUI_BankFrame:UpdateFooterGold() end
-end
--- free slots, and the slot count's settings written as their defaults
-function RESETS.free(p)
     p.bagFreeSlots = nil
     p.bagSlotCountFormat, p.bagSlotCountInFooter = "used_total", false
     p.bagHideSlotCount = false
@@ -1528,15 +1524,8 @@ function ns.SetSortToBottom(v)
     p.bagSortToBottom = v
 end
 
--- Gold Summary Coins (bagGoldCoins): the coins the gold-on-hover summary shows
-local SUMMARY_COINS = { { "gold", "Only Gold" }, { "silver", "Gold and Silver" }, { "copper", "Gold, Silver and Copper" } }
-function ns.SummaryCoinsLabel()
-    local v = BP().bagGoldCoins
-    for _, c in ipairs(SUMMARY_COINS) do
-        if c[1] == v then return EllesmereUI.L(c[2]) end
-    end
-    return EllesmereUI.L(SUMMARY_COINS[1][2])
-end
+-- Gold Summary Coins (bagGoldCoins, in the Gold Tracking cog): the coins the gold-on-hover summary shows
+ns.SUMMARY_COINS = { { "gold", "Only Gold" }, { "silver", "Gold and Silver" }, { "copper", "Gold, Silver and Copper" } }
 
 -- the panel window's views by the names its sidebar shows (the bank's All Bank Tabs is multibag, shared by both banks), each with its toggle
 local BAG_VIEW_ROWS = { { "all", "All Items", 133633 }, { "multibag", "All Bags", 133635 } }
@@ -1577,11 +1566,6 @@ function ns.PanelRowMenu(root, key)
         for _, t in ipairs(ns.PanelViewRows()) do
             if t.on then root:CreateRadio(t.label, Is, Set, t.key) end
         end
-    elseif key == "money:summary" then
-        local p = BP()
-        local function Is(v) return (p.bagGoldCoins or "gold") == v end
-        local function Set(v) p.bagGoldCoins = v; Paint() end
-        for _, c in ipairs(SUMMARY_COINS) do root:CreateRadio(EllesmereUI.L(c[2]), Is, Set, c[1]) end
     elseif key == "free:count" then
         -- this window's slot count: its form and where it shows
         local wp = WP()
@@ -1830,6 +1814,15 @@ local function HideSpares(nRow, nHead, nSub, nDiv)
     for i = nDiv + 1, #divs do divs[i]:Hide() end
 end
 
+-- the Views section's Group Categories By row: the window's default, set in its menu
+local GROUP_BY_ICON = "Interface\\Icons\\INV_Misc_Note_01"
+local function PutGroupBy(Put, wp)
+    Put(EllesmereUI.L("Group Categories By"), GROUP_BY_ICON, true, ns.GroupBy.Label(ns.GroupBy.Valid(wp.bagDefaultGroupBy) or "none"),
+        nil, nil, nil, false, nil,
+        { nobox = true, menuKey = "view:group", menuName = EllesmereUI.L("Group Categories By"),
+          tip = SyncTip("categories", EllesmereUI.L("Splits each category's items under sub-headers. A category or a group can set its own.")) })
+end
+
 Paint = function()
     if not (panel and panel:IsVisible()) then return end
     -- the title bar matches the bags' header
@@ -2031,7 +2024,7 @@ Paint = function()
         h.sub:SetText(sub or "")
         h:SyncChip(key)
         local open = opened[key]
-        if open == nil then open = key == "money" end
+        if open == nil then open = key == "free" end
         if panel.query then open = true end
         h.open = open
         -- down while open, right while closed
@@ -2042,7 +2035,7 @@ Paint = function()
     end
 
     bagSlots = nil
-    if ns.ViewToggles and not bank and Section("bags", EllesmereUI.L("Bags"), EllesmereUI.L("Drag to Move")) then
+    if ns.ViewToggles and not bank and Section("bags", EllesmereUI.L("Views"), EllesmereUI.L("Drag to Move")) then
         local byKey, keys = {}, {}
         for i, t in ipairs(ns.ViewToggles()) do
             byKey[t.key], keys[i] = t, t.key
@@ -2058,10 +2051,11 @@ Paint = function()
             local t = byKey[k]
             local start = y
             Put(t.label, t.icon, t.on, nil, t.toggle, nil, t.atlas, not t.enabled, k,
-                { fade = drag and drag.key == k, menuKey = t.catKey or (k == "all" and "view:all" or nil), menuName = t.label,
+                { fade = drag and drag.key == k, menuKey = t.catKey, menuName = t.label,
                   lockTip = EllesmereUI.L("All Items or All Bags always stays shown.") })
             bagSlots.h[k], bagSlots.at[k] = start - y, -start
         end
+        panel.PutGroupBy(Put, wp)
         -- the line in the gap it would land in (none where it is now)
         if drag and drag.to ~= drag.from then
             local others = {}
@@ -2076,7 +2070,7 @@ Paint = function()
             line:SetPoint("TOPRIGHT", panel.body, "TOPRIGHT", -4, -at + 1)
             line:Show()
         end
-    elseif bank and Section("tabs", EllesmereUI.L("Tabs")) then
+    elseif bank and Section("tabs", EllesmereUI.L("Views")) then
         -- the bank's own views, unsynced, for both of its banks: no drag, the rows keep a fixed order
         local was = nRow
         local openLabel, openIcon = ns.OpenOnLabel()
@@ -2087,7 +2081,7 @@ Paint = function()
         LineUnder(was)
         for _, t in ipairs(ns.PanelViewRows()) do
             Put(t.label, t.icon, t.on, nil, t.toggle, nil, nil, not t.enabled, nil,
-                { menuKey = t.key == "all" and "view:all" or nil, menuName = t.label,
+                { menuName = t.label,
                   lockTip = EllesmereUI.L("All Items or All Bank Tabs always stays shown.") })
         end
         for _, c in ipairs(_G.EUI_CategoryManager:GetCategories()) do
@@ -2097,6 +2091,7 @@ Paint = function()
                 break
             end
         end
+        panel.PutGroupBy(Put, wp)
         Put(EllesmereUI.L("Hide Bank Tabs in Sidebar"), "Banker", wp.bankHideTabsInSidebar == true, nil,
             ns.ToggleHideBankTabs, nil, true, false, nil,
             { tip = not EllesmereUI.IS_FOREVER and EllesmereUI.L("Tabs can only be renamed or filtered by right-clicking their sidebar entry.") or nil })
@@ -2105,16 +2100,6 @@ Paint = function()
         drag = nil
         panel:SetScript("OnUpdate", nil)
         HideDragMarks()
-    end
-
-    -- the header's icons (Bag Top Bar Icons)
-    if ns.TopBarRows and Section("topbar", EllesmereUI.L("Top Bar Icons")) then
-        for _, t in ipairs(ns.TopBarRows()) do
-            Put(t.label, t.icon, t.on, nil, function()
-                t.toggle()
-                Paint()
-            end, t.whole, t.atlas, false, nil, { menuKey = t.key, menuName = t.label, tip = t.tip })
-        end
     end
 
     catSlots = nil
@@ -2207,31 +2192,38 @@ Paint = function()
         HideDragMarks()
     end
 
-    if not bank and Section("money", EllesmereUI.L("Money")) then
-        Put(EllesmereUI.L("Gold"), COIN_ICONS.gold, not hide.gold, nil, function() ToggleCoin("gold") end, true)
-        Put(EllesmereUI.L("Silver"), COIN_ICONS.silver, not hide.silver, nil, function() ToggleCoin("silver") end, true)
-        Put(EllesmereUI.L("Copper"), COIN_ICONS.copper, not hide.copper, nil, function() ToggleCoin("copper") end, true)
-        -- the gold-on-hover summary's coins, while Gold Tracking keeps it
-        if EllesmereUI.GetGoldLedger and EllesmereUI.GetGoldLedger().IsTracking() then
-            Put(EllesmereUI.L("Gold Summary Coins"), COIN_ICONS.gold, true, ns.SummaryCoinsLabel(), nil, true, nil, false, nil,
-                { nobox = true, menuKey = "money:summary", menuName = EllesmereUI.L("Gold Summary Coins"),
-                  tip = EllesmereUI.L("The coins the gold summary shows when you hover the gold.") })
+    -- the header's icons (Bag Top Bar Icons)
+    if ns.TopBarRows and Section("topbar", EllesmereUI.L("Top Bar Icons")) then
+        for _, t in ipairs(ns.TopBarRows()) do
+            Put(t.label, t.icon, t.on, nil, function()
+                t.toggle()
+                Paint()
+            end, t.whole, t.atlas, false, nil, { menuKey = t.key, menuName = t.label, tip = t.tip })
         end
     end
 
-    -- the window's slot count: its form and, in the bags, upstream's box for the main count;
-    -- then the bags' Free Slots switch (the bank always shows its count)
-    if ns.FreeSlotsOn and Section("free", EllesmereUI.L("Free Slots")) then
+    -- the footer: the bags' coins, the slot count (upstream's box hides the bags' main count), the Free Slots switch
+    if Section("free", EllesmereUI.L("Footer")) then
         local was = nRow
-        if bank then
-            Put(EllesmereUI.L("Slot Count Format"), "bag-main", true, ns.SlotCountLabel(), nil, nil, true, false, nil,
-                { nobox = true, menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
-        else
-            Put(EllesmereUI.L("Slot Count"), "bag-main", BP().bagHideSlotCount ~= true, ns.SlotCountLabel(), ns.ToggleSlotCount,
-                nil, true, false, nil, { menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
+        if not bank then
+            Put(EllesmereUI.L("Gold"), COIN_ICONS.gold, not hide.gold, nil, function() ToggleCoin("gold") end, true)
+            Put(EllesmereUI.L("Silver"), COIN_ICONS.silver, not hide.silver, nil, function() ToggleCoin("silver") end, true)
+            Put(EllesmereUI.L("Copper"), COIN_ICONS.copper, not hide.copper, nil, function() ToggleCoin("copper") end, true)
             LineUnder(was)
-            Put(EllesmereUI.L("Free Slots"), 133633, ns.FreeSlotsOn(), nil, ns.ToggleFreeSlots, nil, nil, false, nil,
-                { tip = EllesmereUI.L("Shows one icon and count per kind of slot: bags, reagent bag, soul bags and the like.") })
+            was = nRow
+        end
+        if ns.FreeSlotsOn then
+            if bank then
+                Put(EllesmereUI.L("Slot Count Format"), "bag-main", true, ns.SlotCountLabel(), nil, nil, true, false, nil,
+                    { nobox = true, menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
+            else
+                Put(EllesmereUI.L("Slot Count"), "bag-main", BP().bagHideSlotCount ~= true, ns.SlotCountLabel(), ns.ToggleSlotCount,
+                    nil, true, false, nil, { menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
+                LineUnder(was)
+                Put(EllesmereUI.L("Free Slots"), 133633, ns.FreeSlotsOn(), nil, ns.ToggleFreeSlots, nil, nil, false, nil,
+                    { tip = EllesmereUI.IS_FOREVER and EllesmereUI.L("Shows one icon and count per kind of slot: bags, soul bags, quivers and the like.")
+                        or EllesmereUI.L("Shows one icon and count per kind of slot: bags, reagent bag, soul bags and the like.") })
+            end
         end
     end
 
@@ -2280,7 +2272,7 @@ Paint = function()
         end
         -- items as currencies, counted in the bags and bank
         if not panel.query then
-            Put(EllesmereUI.L("Add Currency"), "Interface\\PaperDollInfoFrame\\Character-Plus", false, nil,
+            Put(EllesmereUI.L("Add Currency..."), "Interface\\PaperDollInfoFrame\\Character-Plus", false, nil,
                 ns.AskCustomCurrency, true, nil, false, nil, { nobox = true, addDrop = true,
                     tip = EllesmereUI.L("Adds an item to the footer as a currency, such as a token or a mark. You can also drop an item here.") })
         end
@@ -2452,7 +2444,7 @@ local function Build()
     strip:Hide()
     panel.strip = strip
     -- reached through the panel: the paint is at lua's upvalue limit
-    panel.PaintStrip, panel.SyncTip = PaintStrip, SyncTip
+    panel.PaintStrip, panel.SyncTip, panel.PutGroupBy = PaintStrip, SyncTip, PutGroupBy
     -- search: filters the rows by name while it holds text (panel.query)
     local search = CreateFrame("EditBox", nil, header)
     search:SetHeight(20)

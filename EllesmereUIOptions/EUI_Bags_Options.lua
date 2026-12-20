@@ -44,16 +44,14 @@ end
 
 -- Literal keys so the sync section labels reach _keys.txt
 local SECTION_LABEL = {
-    layout = EllesmereUI.L("Layout"), categories = EllesmereUI.L("Categories and Grouping"),
-    grid = EllesmereUI.L("Display (Grid / Compact)"), list = EllesmereUI.L("Display (List)"),
-    extras = EllesmereUI.L("Extras"),
+    layout = EllesmereUI.L("Window"), categories = EllesmereUI.L("Sidebar and Categories"),
+    grid = EllesmereUI.L("Items (Grid / Compact)"), list = EllesmereUI.L("Items (List)"),
+    extras = EllesmereUI.L("Item Extras and Top Bar"),
 }
 local SECTION_TIP = {
     categories = EllesmereUI.L("Also covers the bank's Categories section in the customization panel (Hide Empty, Hide in Sidebar, Hide 'Add Category' Tab, Pinned Items, Item Set Gear, Group Categories By) and each category's Hide in All Items and Group By."),
     extras = EllesmereUI.L("Also covers the bank's Top Bar Icons and Slot Count Format in the customization panel."),
 }
-local SECTION_OF_HEADER = {}
-for key, name in pairs(Sections.HEADERS) do SECTION_OF_HEADER[name] = key end
 
 local bankOverlays = {}
 
@@ -63,8 +61,12 @@ local function RebuildBagsPages()
 end
 
 local function BankSearchExclude(sectionName)
-    local key = SECTION_OF_HEADER[sectionName]
-    return key ~= nil and BagsNS.IsBankSynced(key)
+    local keys = Sections.SyncKeys(sectionName, BagsNS.BankGet("bagDisplayMode") == "list")
+    if not keys then return false end
+    for _, key in ipairs(keys) do
+        if not BagsNS.IsBankSynced(key) then return false end
+    end
+    return true
 end
 
 -- Overlays hide while a search runs (their sections are left out of it).
@@ -131,28 +133,13 @@ local function BuildBankPage(parent, yOffset)
     wipe(bankOverlays)
 
     do
-        local fontPath = (EllesmereUI.GetFontPath("bags")) or "Fonts\\FRIZQT__.TTF"
-        local infoFrame = CreateFrame("Frame", nil, parent)
-        infoFrame:SetSize(parent:GetWidth(), 34)
-        infoFrame:SetPoint("TOP", parent, "TOP", 0, y - 10)
-        infoFrame._isSpacer = true
-        local line1 = infoFrame:CreateFontString(nil, "OVERLAY")
-        line1:SetFont(fontPath, 15, "")
-        line1:SetTextColor(1, 1, 1, 0.75)
-        line1:SetPoint("TOP", infoFrame, "TOP", 0, 0)
-        line1:SetJustifyH("CENTER")
-        line1:SetText(EllesmereUI.L("Right-click a tab in the bank sidebar to rename it or set its deposit filters."))
-        local line2 = infoFrame:CreateFontString(nil, "OVERLAY")
-        line2:SetFont(fontPath, 15, "")
-        line2:SetTextColor(1, 1, 1, 0.75)
-        line2:SetPoint("TOP", line1, "BOTTOM", 0, -2)
-        line2:SetJustifyH("CENTER")
-        line2:SetText(EllesmereUI.L("Sections checked in Use Bag Settings For follow the Bags page."))
-        if EllesmereUI.IS_FOREVER then
-            line1:SetText(line2:GetText())
-            line2:Hide()
+        local lines = {}
+        if not EllesmereUI.IS_FOREVER then
+            lines[#lines + 1] = EllesmereUI.L("Right-click a tab in the bank sidebar to rename it or set its deposit filters.")
         end
-        y = y - 50
+        lines[#lines + 1] = EllesmereUI.L("Sections checked in Use Bag Settings For follow the Bags page.")
+        lines[#lines + 1] = Sections.CustomizationNote(true)
+        y = Sections.Note(parent, y, lines)
     end
 
     -- Use Bag Settings For: one checkbox per section, checked = synced
@@ -228,11 +215,11 @@ local function BuildBankPage(parent, yOffset)
     end
 
     local ctx = BankCtx()
-    for _, s in ipairs(BagsNS.SYNC_SECTIONS) do
-        local startY = y
-        local topY
-        y, topY = Sections.Build(s.key, parent, y, ctx)
-        if y ~= startY then SyncOverlay(parent, s.key, topY, y) end
+    local function Overlay(key, topY, endY)
+        if endY ~= topY then SyncOverlay(parent, key, topY, endY) end
+    end
+    for _, section in ipairs({ "layout", "items", "categories" }) do
+        y = Sections.Build(section, parent, y, ctx, Overlay)
     end
 
     -- Account-wide, so a shared profile never moves anyone's gold; no warband bank on WoW Forever
@@ -307,10 +294,10 @@ initFrame:SetScript("OnEvent", function(self)
             local y = yOffset
             local h, _
             local ctx = BagsCtx()
-            for _, s in ipairs(BagsNS.SYNC_SECTIONS) do
-                y = Sections.Build(s.key, parent, y, ctx)
+            y = Sections.BuildTop(parent, y)
+            for _, section in ipairs({ "layout", "items", "categories", "features", "behaviour", "classtools" }) do
+                y = Sections.Build(section, parent, y, ctx)
             end
-            y = Sections.Build("classtools", parent, y, ctx)
             _, h = W:Spacer(parent, y, 20); y = y - h
             return math.abs(y)
             end) -- end pcall

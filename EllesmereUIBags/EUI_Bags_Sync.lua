@@ -7,25 +7,25 @@ local pairs, ipairs, next, type = pairs, ipairs, next, type
 local function BP() return ns._bagsInternals.BP() end
 
 ns.SYNC_SECTIONS = {
-    { key = "layout", label = "Layout", keys = {
+    { key = "layout", label = "Window", keys = {
         "bagDisplayMode", "bagScale", "bagSlotSize", "bagSlotSpacing", "bagAutoSize",
         "bagBgColor", "bagBgGradientColor", "bagBgGradientEnabled", "bagBgGradientDir", "bagBgOpacity",
         "bagSlotBgColor",
     } },
-    { key = "categories", label = "Categories and Grouping", keys = {
+    { key = "categories", label = "Sidebar and Categories", keys = {
         "bagShowPinnedItems", "bagPinnedInOneBag", "bagHidePinnedInCategories", "bagDimPinnedInOneBag",
         "bagHideEmptyCategories", "bagHideEmptyInSidebar", "bagHideAddCategory", "bagSplitSetGearBySet",
         "bagSetSectionsSeparate", "bagHideSidebarIconsCollapsed", "bagHoldLayout",
         "bagDefaultGroupBy", "bagCategoryGroupBy", "bagGroupGroupBy", "bagHiddenInAllItems",
     } },
-    { key = "grid", label = "Display (Grid / Compact)", keys = {
+    { key = "grid", label = "Items (Grid / Compact)", keys = {
         "showItemlevelInBags", "itemlevelUseCustomColor", "itemlevelCustomColor",
         "bagShowTrackRank", "bagDisplayBindType", "bagShowSetGearName",
     } },
-    { key = "list", label = "Display (List)", keys = {
+    { key = "list", label = "Items (List)", keys = {
         "bagListRowHeight", "bagListRoundIcons", "bagListSectionValue",
     } },
-    { key = "extras", label = "Extras", keys = {
+    { key = "extras", label = "Item Extras and Top Bar", keys = {
         "bagMergeDuplicates", "bagCompactArmorySlotGroups", "bagQualityBorder",
         "bagMarkJunkItems", "bagShowBagsIcon", "bagShowSortIcon",
         "bagShowKeyringIcon", "bagSlotCountFormat", "bagSlotCountInFooter",

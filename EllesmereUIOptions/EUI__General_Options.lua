@@ -549,11 +549,11 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 nav    = { module = "EllesmereUISimpleLootCouncil", page = "Loot and Sessions" },
             },
             {
-                -- The Open Customization button in EXTRAS on the Bags page (both clients; PR #3941).
+                -- The Open Customization button atop the Bags page (both clients; PR #3941).
                 module = "Bags",
                 title  = "Customization Panel",
                 desc   = "A brush in the bag window's title opens a panel beside your bags for its views, categories, top bar icons, gold and currencies. Several Bags settings moved into it, and WoW Forever adds class tools.",
-                nav    = { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Open Customization" },
+                nav    = { module = "EllesmereUIBags", page = "Bags", highlight = "Open Customization" },
             },
         },
         features = {
@@ -833,14 +833,14 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 module = "Bags",
                 title  = "Offline Compact Display",
                 desc   = "An alt's bags and the offline bank lay out in Compact blocks like the live windows",
-                nav    = { module = "EllesmereUIBags", page = "Bags", section = "LAYOUT", highlight = "Offline (Alt) Bags & Bank" },
+                nav    = { module = "EllesmereUIBags", page = "Bags", section = "FEATURES", highlight = "Offline (Alt) Bags & Bank" },
             },
             {
                 -- The Bags Corner / Bank Corner rows in the Window Scale cog of LAYOUT on the Bags page (both clients; PR #3961).
                 module = "Bags",
                 title  = "Bags and Bank Corner",
                 desc   = "Pick the screen corner the bag and bank windows each grow and shrink toward, wherever they stand",
-                nav    = { module = "EllesmereUIBags", page = "Bags", section = "LAYOUT", highlight = "Window Scale" },
+                nav    = { module = "EllesmereUIBags", page = "Bags", section = "WINDOW", highlight = "Window Scale" },
             },
             {
                 -- The Whisper Sound row's cog in EXTRAS on the Chat page (both clients; PR #3926).
@@ -1017,7 +1017,7 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 forever = true,
                 title   = "Gold by Faction",
                 desc    = "The gold summaries can list only your current faction's characters",
-                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Gold Tracking and History" } or nil,
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBags", page = "Bags", section = "FEATURES", highlight = "Gold Tracking and History" } or nil,
             },
         },
         fixes = {

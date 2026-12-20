@@ -152,7 +152,7 @@ local _goldTTRows = {}
 local GOLD_COL_GAP = 20
 local GOLD_ROW_H = 14
 local GOLD_PAD = 8
--- Gold Summary Coins (the customization panel's Money section; the profile's bagGoldCoins): the summary's coin columns, gold alone, gold and
+-- Gold Summary Coins (the Gold Tracking cog on the Bags page; the profile's bagGoldCoins): the summary's coin columns, gold alone, gold and
 -- silver, or gold, silver and copper. A row's texts are [0] its name and [1..3] its coins;
 -- the silver and copper texts are made the first time their column shows.
 local COIN_COLS = { gold = 1, silver = 2, copper = 3 }

@@ -14,7 +14,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  without taint: when its confirmation opens, the protected greys it would
 --  sell are named in the chat (EventRegistry, while something is protected).
 --  Protection goes by item ID (every copy), account-wide, in
---  EllesmereUIDB.bagProtectedItems. Protected Items (the Bags page's Extras, off
+--  EllesmereUIDB.bagProtectedItems. Item Protection (the Bags page's Features, off
 --  by default) switches the whole feature, as Junk Marker does the Junk
 --  Marker: off, the list is kept for later and nothing reads it. On, the icon
 --  toggles a mode where a click protects or frees an item; Ctrl-right-click
@@ -333,7 +333,7 @@ end
 
 local function ConfirmFree(itemID, link)
     EUI:ShowConfirmPopup({
-        title       = "Protected Items",
+        title       = "Item Protection",
         message     = EllesmereUI.Lf("Stop protecting %s? It can be sold or destroyed again.", link or ""),
         confirmText = "Stop Protecting",
         cancelText  = "Cancel",
@@ -703,7 +703,7 @@ local function BuildIcon()
     rim:SetPoint("CENTER")
     b:SetScript("OnEnter", ns.WinScript(function(self)
         self:SetAlpha(1)
-        EUI.ShowWidgetTooltip(self, active and EllesmereUI.L("Leave Protected Items.")
+        EUI.ShowWidgetTooltip(self, active and EllesmereUI.L("Leave Item Protection.")
             or EllesmereUI.L("Protects items from being sold, destroyed, traded or mailed by mistake: click items while this mode is on, or Ctrl-right-click them."))
     end))
     b:SetScript("OnLeave", ns.WinScript(function(self)

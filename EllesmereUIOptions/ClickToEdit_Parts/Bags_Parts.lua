@@ -52,9 +52,9 @@ end
 local function Nav(section, row, page)
     return { module = FOLDER, page = page or "Bags", section = section, highlight = row }
 end
-local BAGS_NAV = Nav("LAYOUT", "Bag Display")
+local BAGS_NAV = Nav("WINDOW", "Bag Display")
 -- What the customization panel holds: its row on the page
-local ICONS_NAV = Nav("EXTRAS", "Open Customization")
+local ICONS_NAV = Nav(nil, "Open Customization")
 local SLOT_NAV = Nav("LAYOUT", "Slot Size")
 local SLOT_BG_NAV = Nav("LAYOUT", "Slot Background")
 local OFFLINE_NAV = Nav("LAYOUT", "Offline (Alt) Bags & Bank")
@@ -440,7 +440,7 @@ CTE.Register(FOLDER, {
         { id = "bags.keyring", label = "Keyring", frames = Window("EUI_BagsKeyringFrame"),
           nav = ICONS_NAV, open = Panel("topbar", "Keyring Icon") },
         { id = "bags.bank", label = "Bank", frames = Window("EUI_BankFrame"),
-          nav = { module = FOLDER, page = "Bank", section = "LAYOUT", highlight = "Bank Display" } },
+          nav = { module = FOLDER, page = "Bank", section = "WINDOW", highlight = "Bank Display" } },
     },
     parts = {
         -- The top bar's icons
@@ -451,11 +451,11 @@ CTE.Register(FOLDER, {
           find = HeaderIcon("_bagsBtn"), nav = ICONS_NAV,
           open = Panel("topbar", "Bags Icon") },
         { id = "bags.quickIcon", label = "Quick Actions Icon", element = "bags.main",
-          find = HeaderIcon("_quickBtn"), nav = Nav("EXTRAS", "Quick Actions") },
+          find = HeaderIcon("_quickBtn"), nav = Nav("FEATURES", "Quick Actions") },
         { id = "bags.junkIcon", label = "Junk Icon", element = "bags.main",
-          find = HeaderIcon("_junkBtn"), nav = Nav("EXTRAS", "Junk Marker") },
+          find = HeaderIcon("_junkBtn"), nav = Nav("FEATURES", "Junk Selling") },
         { id = "bags.protectIcon", label = "Protect Icon", element = "bags.main",
-          find = HeaderIcon("_protectBtn"), nav = Nav("EXTRAS", "Protected Items") },
+          find = HeaderIcon("_protectBtn"), nav = Nav("FEATURES", "Item Protection") },
         { id = "bags.keyringIcon", label = "Keyring Icon", element = "bags.main",
           find = HeaderIcon("_keyringBtn"), nav = ICONS_NAV,
           open = Panel("topbar", "Keyring Icon") },
