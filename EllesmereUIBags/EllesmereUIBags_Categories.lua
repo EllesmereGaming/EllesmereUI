@@ -1182,12 +1182,12 @@ end
 -------------------------------------------------------------------------------
 --  Rename / Reorder (user-facing operations)
 -------------------------------------------------------------------------------
-function CategoryManager:RenameCategory(index, newName)
+function CategoryManager:RenameCategory(index, newName, keepGroup)
     local cats = self:GetCategories()
     if not cats[index] then return false end
     if not newName or newName == "" then return false end
     local oldGroup = cats[index].groupName
-    local shouldRegenerate = oldGroup and not self:IsGroupNameCustom(oldGroup)
+    local shouldRegenerate = not keepGroup and oldGroup and not self:IsGroupNameCustom(oldGroup)
     cats[index].name = newName
     if shouldRegenerate then
         self:RegenerateGroupName(oldGroup)
@@ -1475,12 +1475,8 @@ function CategoryManager:KnownUserCatKeys()
 end
 
 -- Remove a user-created category. Unassigns all items in it.
-function CategoryManager:RemoveCustomCategory(catIndex)
-    local cats = self:GetCategories()
-    local cat = cats[catIndex]
-    if not cat or not cat.isUserCreated then return false end
-    local key = cat._defaultName
-
+-- Everything kept under a user category's key outside the category list
+function CategoryManager:ForgetCategoryData(key)
     -- Item assignments and Junk marks' memory of this category
     self:DropAssignments(key)
     local prev = EllesmereUIDB and EllesmereUIDB.bagJunkPrev
@@ -1502,18 +1498,9 @@ function CategoryManager:RemoveCustomCategory(catIndex)
             if next(m) == nil then p[field] = nil end
         end
     end
-
-    local order, keyed = ns.RuleCats.KeyedVisualOrder(BP(), cats, AnyWindowSplits())
-    if order and keyed then
-        order["c:" .. key] = nil
-    elseif order then
-        for i = catIndex, #cats do order[i] = order[i + 1] end
-    end
-    table.remove(cats, catIndex)
-
     -- Its hidden and collapsed List section entries
-    if BP().bagHiddenInAllItems then
-        BP().bagHiddenInAllItems[key] = nil
+    for _, t in ipairs({ BP(), BP().bankOverrides or {} }) do
+        if type(t.bagHiddenInAllItems) == "table" then t.bagHiddenInAllItems[key] = nil end
     end
     -- every character's Hide on This Character
     self:ForgetHiddenOnCharacters(key)
@@ -1526,7 +1513,21 @@ function CategoryManager:RemoveCustomCategory(catIndex)
         end
     end
     self:ForgetCategoryGroupBy(key)
+end
 
+function CategoryManager:RemoveCustomCategory(catIndex)
+    local cats = self:GetCategories()
+    local cat = cats[catIndex]
+    if not cat or not cat.isUserCreated then return false end
+    local key = cat._defaultName
+    self:ForgetCategoryData(key)
+    local order, keyed = ns.RuleCats.KeyedVisualOrder(BP(), cats, AnyWindowSplits())
+    if order and keyed then
+        order["c:" .. key] = nil
+    elseif order then
+        for i = catIndex, #cats do order[i] = order[i + 1] end
+    end
+    table.remove(cats, catIndex)
     self:SaveState()
     return true
 end
@@ -1692,15 +1693,17 @@ local function EachGroupByMap(key, fn)
     end
 end
 
--- A group's group-by follows its name in the bags' map and the bank's own; newName nil drops it
+-- A group's group-by and Hide in All Items follow its name in the bags' maps and the bank's own; newName nil drops them
 function CategoryManager:MoveGroupGroupBy(oldName, newName)
     if oldName == newName then return end
-    EachGroupByMap(GB_GROUP, function(map)
+    local function Move(map)
         local v = map[oldName]
         if v == nil then return end
         map[oldName] = nil
         if newName ~= nil and map[newName] == nil then map[newName] = v end
-    end)
+    end
+    EachGroupByMap(GB_GROUP, Move)
+    EachGroupByMap("bagHiddenInAllItems", Move)
 end
 
 -- Index and category for a user or default key (never a set child or virtual)

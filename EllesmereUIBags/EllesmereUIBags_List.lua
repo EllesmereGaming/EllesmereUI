@@ -918,7 +918,7 @@ function ns.RenderListView(items, opts)
     W.plusItem = nil
     local child = EUI_Bags._scrollChild
     local cats = EUI_CategoryManager:GetCategories()
-    local hidden = opts.allItems and BP().bagHiddenInAllItems or _emptyP
+    local hidden = opts.allItems and W:Cfg("bagHiddenInAllItems") or _emptyP
     local rowW = opts.rowW
     reagentBadgeOn = ns.ReadReagentBadge()
 

@@ -50,13 +50,37 @@ local function CopySet(t)
     return out
 end
 
+-- Show When Empty or Hide When Empty: the opposite of what cat does by default when empty
+function Model.SeedEmpty(p, cat, win)
+    if not ns.SetCategoryEmptyRule then return end
+    local hides
+    if win and ns.InWindow then hides = ns.InWindow(win, ns.HidesWhenEmpty, cat) else hides = ns.HidesWhenEmpty(cat) end
+    p.emptyOK = true
+    p.emptyWant = hides and "show" or "hide"
+    p.empty = p.key ~= nil and ns.CategoryEmptyRule(p.key) == p.emptyWant
+end
+
+-- the fields the editor writes, lists copied
+function Model.CopyState(o)
+    return { name = o.name, icon = o.icon, rule = o.rule, prio = o.prio, block = CopySet(o.block),
+             groupBy = o.groupBy, protect = o.protect, perChar = o.perChar, white = CopySet(o.white),
+             sort = o.sort, color = o.color, empty = o.empty }
+end
+
+local function SameColor(a, b)
+    if not (a and b) then return a == b end
+    return a.r == b.r and a.g == b.g and a.b == b.b
+end
+
 -- seed (new category only): { name, icon }; win: the window whose group-by it edits
 function Model.Pending(mgr, key, seed, win)
     local p
     if key == nil then
         p = { name = seed and seed.name or "", icon = seed and seed.icon or DEFAULT_ICON, rule = "",
               prio = NewPrio(), block = {}, user = true, ruled = true, prioOK = true, gbOK = win ~= nil,
-              protOK = ns.CanProtectCategory ~= nil and ns.CanProtectCategory({}), protect = false }
+              protOK = ns.CanProtectCategory ~= nil and ns.CanProtectCategory({}), protect = false,
+              whiteOK = true, blackOK = true, white = {}, sortOK = ns.SetCategorySort ~= nil }
+        Model.SeedEmpty(p, {}, win)
     else
         local idx, cat = mgr:IndexOf(key)
         if not idx then return nil end
@@ -69,9 +93,24 @@ function Model.Pending(mgr, key, seed, win)
         if p.gbOK then p.groupBy = mgr:OwnGroupBy(win, cat) end
         p.protOK = ns.CanProtectCategory ~= nil and ns.CanProtectCategory(cat)
         p.protect = p.protOK and ns.CategoryProtects(key) or false
+        local lists = mgr:CanAssignToCategory(idx)
+        p.gearOK = lists and key ~= mgr.JUNK_KEY
+        p.perChar = p.gearOK and mgr:IsCategoryPerCharacter(key) or false
+        p.whiteOK, p.blackOK = lists, lists and not cat.isCatchAll
+        p.white = {}
+        if lists then
+            for _, id in ipairs(mgr:AssignedItems(key)) do p.white[id] = true end
+        end
+        p.sortOK = ns.SetCategorySort ~= nil and not (cat.isPinned or cat.isRecent or cat.isVirtual)
+        p.sort = p.sortOK and ns.CategorySort(key) or nil
+        if ns.CategoryColor then
+            local r, g, b = ns.CategoryColor(key)
+            if r then p.color = { r = r, g = g, b = b } end
+        end
+        Model.SeedEmpty(p, cat, win)
     end
-    p.orig = { name = p.name, icon = p.icon, rule = p.rule, prio = p.prio, block = CopySet(p.block),
-               groupBy = p.groupBy, protect = p.protect }
+    p.colorOK = ns.SetCategoryColor ~= nil
+    p.orig = Model.CopyState(p)
     return p
 end
 
@@ -137,56 +176,278 @@ function Model.Check(p)
     return true, rule
 end
 
--- Returns the category key, or nil and the error
-function Model.Commit(mgr, p, win)
-    local ok, err = Model.Check(p)
-    if not ok then return nil, err end
-    local o, key = p.orig, p.key
-    local name = Trim(p.name)
-    local created = key == nil
-    if created then
+-- Writes p's changes since the last write; live, a broken rule or an empty name keeps the last good one
+local ApplyNow
+-- Only a new category, whitelist and per-character changes write account or roster data
+local function TouchesAccount(p)
+    local a = p.applied or p.orig
+    if p.key == nil or not a then return true end
+    if p.gearOK and p.perChar ~= a.perChar then return true end
+    if p.whiteOK then
+        local was = a.white or {}
+        for id in pairs(p.white) do if not was[id] then return true end end
+        for id in pairs(was) do if not p.white[id] then return true end end
+    end
+    return false
+end
+
+function Model.Apply(mgr, p, win, final)
+    local lite = not final and not TouchesAccount(p)
+    local before = Model.Snapshot(lite)
+    local r1, r2 = ApplyNow(mgr, p, win, final)
+    Model.Journal(p, before, lite)
+    return r1, r2
+end
+
+function ApplyNow(mgr, p, win, final)
+    local a = p.applied
+    if not a then a = Model.CopyState(p.orig); p.applied = a end
+    local key, name = p.key, Trim(p.name)
+    if key == nil then
+        if name == "" then return nil end
         local idx = mgr:AddCustomCategory(name)
         local cat = idx and mgr:GetCategories()[idx]
         if not cat then return nil end
         key = cat._defaultName
-        p.key = key
+        p.key, p.created, a.name = key, true, name
         if p.icon ~= nil then mgr:SetCategoryIcon(idx, p.icon) end
+        a.icon = p.icon
     elseif not mgr:IndexOf(key) then
         return nil, EllesmereUI.L("This category no longer exists.")
     end
-    -- The rule first: a rule the manager refuses leaves the category as it was
     if p.ruled then
         local text = Trim(p.rule)
-        if text ~= Trim(o.rule) or (tonumber(p.gv) or 0) > ns.Rules.GRAMMAR then
+        if (text ~= Trim(a.rule) or (final and (tonumber(p.gv) or 0) > ns.Rules.GRAMMAR))
+            and (final or not Model.RuleError(p)) then
             local okR, e = mgr:SetCategoryRule(key, text)
-            if not okR then
-                if created then
-                    mgr:RemoveCustomCategory((mgr:IndexOf(key)))
-                    p.key = nil
-                end
-                return nil, e
-            end
+            if okR then a.rule = text elseif final then return nil, e end
         end
     end
-    if not created then
-        if name ~= o.name then ns.RenameCategoryByKey(key, name) end
-        if p.icon ~= o.icon and p.icon ~= nil then mgr:SetCategoryIcon(mgr:IndexOf(key), p.icon) end
+    -- An auto-named group takes the new name only on Save, so no partial name can merge groups
+    if name ~= "" and name ~= a.name then
+        ns.RenameCategoryByKey(key, name, true)
+        a.name, p.regroupName = name, true
     end
-    if p.user then
-        for id in pairs(p.block) do
-            if not o.block[id] then mgr:SetBlocked(key, id, true) end
-        end
-        for id in pairs(o.block) do
-            if not p.block[id] then mgr:SetBlocked(key, id, false) end
-        end
+    if final and p.regroupName then
+        p.regroupName = nil
+        ns.RegroupRenamed(key)
     end
-    if p.prioOK and p.prio ~= o.prio then mgr:SetCategoryPriority(key, p.prio) end
-    if p.gbOK and win and p.groupBy ~= o.groupBy then
+    if p.icon ~= nil and p.icon ~= a.icon then
+        mgr:SetCategoryIcon(mgr:IndexOf(key), p.icon)
+        a.icon = p.icon
+    end
+    Model.CommitLists(mgr, p, key)
+    if p.prioOK and p.prio ~= a.prio then
+        mgr:SetCategoryPriority(key, p.prio)
+        a.prio = p.prio
+    end
+    if p.gbOK and win and p.groupBy ~= a.groupBy then
         local _, cat = mgr:IndexOf(key)
         mgr:SetGroupBy(win, cat, nil, p.groupBy)
+        a.groupBy, p.regroup = p.groupBy, true
     end
-    if p.protOK and p.protect ~= o.protect then ns.SetCategoryProtects(key, p.protect) end
+    if p.protOK and p.protect ~= a.protect then
+        ns.SetCategoryProtects(key, p.protect)
+        a.protect = p.protect
+    end
+    if p.gearOK and p.perChar ~= a.perChar then
+        mgr:SetCategoryPerCharacter(key, p.perChar)
+        a.perChar = p.perChar
+    end
+    if p.colorOK and not SameColor(p.color, a.color) then
+        local c = p.color
+        if c then ns.SetCategoryColor(key, c.r, c.g, c.b) else ns.SetCategoryColor(key, nil) end
+        a.color = c
+    end
+    if p.sortOK and p.sort ~= a.sort then
+        ns.SetCategorySort(key, p.sort)
+        a.sort = p.sort
+    end
+    if p.emptyOK and p.empty ~= a.empty then
+        ns.SetCategoryEmptyRule(key, p.empty and p.emptyWant or nil)
+        a.empty = p.empty
+    end
     return key
+end
+
+-- Returns the category key, or nil and the error
+function Model.Commit(mgr, p, win)
+    local ok, err = Model.Check(p)
+    if not ok then return nil, err end
+    return Model.Apply(mgr, p, win, true)
+end
+
+-- The whitelist (items assigned to it) and the blacklist since the last write; an item is on one at most
+function Model.CommitLists(mgr, p, key)
+    local a = p.applied
+    local on, off = {}, {}
+    if p.blackOK then
+        for id in pairs(p.block) do if not a.block[id] then on[#on + 1] = id end end
+        for id in pairs(a.block) do if not p.block[id] then off[#off + 1] = id end end
+        if off[1] then mgr:SetBlocked(key, off, false) end
+    end
+    local filed = false
+    if p.whiteOK then
+        for id in pairs(p.white) do
+            if not a.white[id] then mgr:AssignItem(id, key); filed = true end
+        end
+        for id in pairs(a.white) do
+            if not p.white[id] and mgr:GetAssignment(id) == key then mgr:UnassignItem(id); filed = true end
+        end
+    end
+    if on[1] then mgr:SetBlocked(key, on, true) end
+    if filed then mgr:FilingChanged() end
+    a.block, a.white = CopySet(p.block), CopySet(p.white)
+end
+
+-- What the editor may write, as it was when it opened: the category list, its maps, the item filing in every character
+local SNAP_PROFILE = { "bagCategoryState", "bagCategoryOrder", "bagUserCategories", "bagVisualOrder", "bagVisualOrderKeyed",
+    "bagCategoryBlock", "bagCategorySort", "bagEmptyRule", "bagCategoryColor", "bagCategoryProtect",
+    "bagCategoryGroupBy", "bagGroupGroupBy" }
+local SNAP_BANK = { "bagCategoryGroupBy", "bagGroupGroupBy" }
+local SNAP_ACCOUNT = { "bagItemAssignments", "bagJunkPrev", "bagCategoriesPerCharacter", "bagUserCatSeq", "bagItemLists" }
+
+local function Deep(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do out[k] = Deep(x) end
+    return out
+end
+
+local function CopyKeys(from, keys, to)
+    for _, k in ipairs(keys) do to[k] = Deep(from[k]) end
+    return to
+end
+
+-- lite: without the account and roster data
+function Model.Snapshot(lite)
+    local bp, db = ns._bagsInternals.BP(), _G.EllesmereUIDB or {}
+    local snap = { profile = CopyKeys(bp, SNAP_PROFILE, {}), account = lite and {} or CopyKeys(db, SNAP_ACCOUNT, {}), roster = {}, wins = {} }
+    if type(bp.bankOverrides) == "table" then snap.bank = CopyKeys(bp.bankOverrides, SNAP_BANK, {}) end
+    for guid, c in pairs(not lite and EllesmereUI.Chars and EllesmereUI.Chars() or {}) do
+        if type(c) == "table" then snap.roster[guid] = { Deep(c.bagItemAssign) } end
+    end
+    for k, win in pairs(ns.Windows or {}) do snap.wins[k] = { group = win.group, order = Deep(win.visualOrder) } end
+    return snap
+end
+
+local function IsList(t)
+    local n = #t
+    if n == 0 then return false end
+    local c = 0
+    for _ in pairs(t) do c = c + 1 end
+    return c == n
+end
+
+local function Same(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, v in pairs(a) do if not Same(v, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+-- Leaf changes from a to b as { path, old, new }; a list counts as one value
+local function Diff(a, b, path, out)
+    if type(a) == "table" and type(b) == "table" and not IsList(a) and not IsList(b) then
+        for k, v in pairs(a) do
+            path[#path + 1] = k; Diff(v, b[k], path, out); path[#path] = nil
+        end
+        for k, v in pairs(b) do
+            if a[k] == nil then
+                path[#path + 1] = k; Diff(nil, v, path, out); path[#path] = nil
+            end
+        end
+    elseif not Same(a, b) then
+        local copy = {}
+        for i, k in ipairs(path) do copy[i] = k end
+        out[#out + 1] = { copy, Deep(a), Deep(b) }
+    end
+end
+
+local function GetAt(t, path)
+    for _, k in ipairs(path) do
+        if type(t) ~= "table" then return nil end
+        t = t[k]
+    end
+    return t
+end
+
+local function SetAt(t, path, v)
+    for i = 1, #path - 1 do
+        local k = path[i]
+        if type(t[k]) ~= "table" then t[k] = {} end
+        t = t[k]
+    end
+    t[path[#path]] = Deep(v)
+end
+
+-- Records what the editor's own write changed since before (a Snapshot)
+function Model.Journal(p, before, lite)
+    local j = p.journal or {}
+    p.journal = j
+    Diff(before, Model.Snapshot(lite), {}, j)
+end
+
+-- Puts back everything snap holds, then rebuilds the category list and repaints
+function Model.Restore(mgr, snap)
+    local bp, db = ns._bagsInternals.BP(), _G.EllesmereUIDB
+    CopyKeys(snap.profile, SNAP_PROFILE, bp)
+    if db then CopyKeys(snap.account, SNAP_ACCOUNT, db) end
+    if type(bp.bankOverrides) == "table" then CopyKeys(snap.bank or {}, SNAP_BANK, bp.bankOverrides) end
+    for guid, c in pairs(EllesmereUI.Chars and EllesmereUI.Chars() or {}) do
+        local saved = snap.roster[guid]
+        if type(c) == "table" then c.bagItemAssign = saved and Deep(saved[1]) or nil end
+    end
+    for k, win in pairs(ns.Windows or {}) do
+        local w = snap.wins[k]
+        if w then win.group, win.visualOrder = w.group, Deep(w.order) end
+        if win.pools then wipe(win.pools.resortCats); wipe(win.pools.resortGroups) end
+    end
+    if ns.ItemLists then ns.ItemLists.Sync() end
+    mgr:InitCategories()
+    mgr:FilingChanged()
+    mgr:OnJunkChanged()
+end
+
+-- Undoes the editor's own writes (p.journal); a value changed again since, in the bags, stays
+function Model.Rollback(mgr, p, snap)
+    if not (p.applied or p.listsTouched) then return false end
+    local protect = p.key and p.protOK and p.applied and p.applied.protect ~= p.orig.protect
+    if protect and p.created then ns.SetCategoryProtects(p.key, false) end
+    local now, j = Model.Snapshot(), p.journal or {}
+    for i = #j, 1, -1 do
+        local e = j[i]
+        if Same(GetAt(now, e[1]), e[3]) then SetAt(now, e[1], e[2]) end
+    end
+    -- Only the Lists window writes the named lists
+    if p.listsTouched then now.account.bagItemLists = Deep(snap.account.bagItemLists) end
+    Model.Restore(mgr, now)
+    if p.created and p.key then
+        local idx = mgr:IndexOf(p.key)
+        if idx then
+            mgr:RemoveCustomCategory(idx)
+        else
+            -- The restored list no longer has it: what was filed into it meanwhile goes too
+            mgr:ForgetCategoryData(p.key)
+            mgr:FilingChanged()
+        end
+    elseif protect then
+        ns.SetCategoryProtects(p.key, p.orig.protect)
+    end
+    p.applied, p.listsTouched, p.journal = nil, nil, nil
+    if p.created then p.key, p.created = nil, nil end
+    return true
+end
+
+-- an item onto one list of p (white or the blacklist), and off the other
+function Model.SetListed(p, id, white, on)
+    if white then
+        p.white[id] = on or nil
+        if on then p.block[id] = nil end
+    else
+        p.block[id] = on or nil
+        if on then p.white[id] = nil end
+    end
 end
 
 local function Distance(a, b)

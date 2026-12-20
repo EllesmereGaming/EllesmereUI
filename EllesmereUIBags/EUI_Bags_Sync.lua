@@ -16,7 +16,7 @@ ns.SYNC_SECTIONS = {
         "bagShowPinnedItems", "bagPinnedInOneBag", "bagHidePinnedInCategories", "bagDimPinnedInOneBag",
         "bagHideEmptyCategories", "bagHideEmptyInSidebar", "bagHideAddCategory", "bagSplitSetGearBySet",
         "bagSetSectionsSeparate", "bagHideSidebarIconsCollapsed", "bagHoldLayout",
-        "bagDefaultGroupBy", "bagCategoryGroupBy", "bagGroupGroupBy",
+        "bagDefaultGroupBy", "bagCategoryGroupBy", "bagGroupGroupBy", "bagHiddenInAllItems",
     } },
     { key = "grid", label = "Display (Grid / Compact)", keys = {
         "showItemlevelInBags", "itemlevelUseCustomColor", "itemlevelCustomColor",

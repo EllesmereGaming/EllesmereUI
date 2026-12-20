@@ -403,6 +403,7 @@ _dragUpdateFrame:SetScript("OnUpdate", ns.WinScript(function()
 end))
 
 StartSidebarDrag = function(btnSelf, catIdx, catName, catIcon, catIsAtlas)
+    if ns.CategoryMoveBlocked and ns.CategoryMoveBlocked() then return end
     _dragFromCatIdx = catIdx
     _dragSourceBtn = btnSelf
     _dragLastTarget = nil
@@ -689,6 +690,7 @@ end
 -- (nil = outside every group). fromHeader moves fromIdx's whole group
 function ns.DropCategory(fromIdx, fromHeader, mode, target, group, onHeader)
     if _dragFromCatIdx then return end  -- a sidebar drag is running
+    if ns.CategoryMoveBlocked and ns.CategoryMoveBlocked() then return end
     _dragFromCatIdx = fromIdx
     _dragSourceBtn = { _isGroupHeader = fromHeader or false, SetAlpha = function() end }
     _dragDropMode, _dragDropTarget = mode, target
@@ -1066,11 +1068,8 @@ function ns.ViewToggles()
     return list
 end
 
--- Controller cursor: a pad has no middle click and no drag, so while one is in
--- use the category menu also offers unpinning, removing assigned items and
--- moving the entry one place up or down. A move runs the drag's own drop
--- path (StopSidebarDrag) with the neighbour the sidebar shows.
-local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroupMember)
+-- A pad has no middle click: its menu also offers unpinning and removing assigned items
+local function PadCategoryEntries(root, cat, catIdx)
     local rows = {}
 
     -- Pinned Items: every pinned item in the bags, once per pin key.
@@ -1098,7 +1097,7 @@ local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroup
         end
         rows.title = EllesmereUI.L("Unpin Item")
     -- A category items can be assigned to: every item assigned to it.
-    elseif not isGroupHeader and EUI_CategoryManager:CanAssignToCategory(catIdx) then
+    elseif EUI_CategoryManager:CanAssignToCategory(catIdx) then
         local catKey = cat._defaultName
         if catKey then
             for _, itemID in ipairs(EUI_CategoryManager:AssignedItems(catKey)) do
@@ -1113,75 +1112,12 @@ local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroup
         rows.title = EllesmereUI.L("Remove Assigned Item")
     end
 
-    -- Move Up / Move Down against the neighbouring sidebar rows.
-    local me
-    for i = 1, #_sidebarBtns do
-        if _sidebarBtns[i] == btn and btn:IsShown() then me = i; break end
-    end
-    local function Row(j)
-        local b = _sidebarBtns[j]
-        if b and b:IsShown() then return b end
-    end
-    local upTarget, downTarget, moveGroup
-    -- Junk stays last: it never moves (ReorderCategory keeps the rest above it)
-    if me and not cat.noMove and not btn._noMove and not cat.isJunk then
-        local group = cat.groupName
-        if isGroupMember and group then
-            -- Within its own group only
-            local q = Row(me - 1)
-            if q and q._isGroupMember and q._groupName == group then upTarget = q._catIdx end
-            q = Row(me + 1)
-            if q and q._isGroupMember and q._groupName == group then downTarget = q._catIdx + 1 end
-            moveGroup = group
-        else
-            -- A plain category, or a group header moving its whole block past
-            -- the neighbouring entry (a whole group counts as one entry).
-            local j = me - 1
-            while Row(j) and Row(j)._isGroupMember do j = j - 1 end
-            local q = Row(j)
-            if q and q._catIdx > 0 and not q._noMove then upTarget = q._catIdx end
-            j = me + 1
-            while Row(j) and isGroupHeader and Row(j)._isGroupMember and Row(j)._groupName == group do
-                j = j + 1
-            end
-            q = Row(j)
-            if q and q._catIdx > 0 and not q._noMove then
-                if q._isGroupHeader and q._groupName then
-                    local members = EUI_CategoryManager:GetGroupMembers(q._groupName)
-                    if #members > 0 then downTarget = members[#members] + 1 end
-                else
-                    local nextCat = EUI_CategoryManager:GetCategories()[q._catIdx]
-                    if not (nextCat and nextCat.isJunk) then downTarget = q._catIdx + 1 end
-                end
-            end
-        end
-    end
-    local function Move(target)
-        -- The sidebar may have been rebuilt while the menu was open: act only
-        -- when the same row still shows the same category.
-        if EUI_CategoryManager:GetCategories()[catIdx] ~= cat or btn._catIdx ~= catIdx or not btn:IsShown()
-            or (btn._isGroupHeader or false) ~= (isGroupHeader or false) then
-            return
-        end
-        _dragFromCatIdx = catIdx
-        _dragSourceBtn = btn
-        _dragDropMode = "insert"
-        _dragDropTarget = target
-        _dragInsertGroup = moveGroup
-        _dragTargetIsHeader = false
-        StopSidebarDrag()
-    end
-
-    if #rows == 0 and not upTarget and not downTarget then return end
+    if #rows == 0 then return end
     root:CreateDivider()
-    if upTarget then root:CreateButton(EllesmereUI.L("Move Up"), ns.WinLater(function() Move(upTarget) end)) end
-    if downTarget then root:CreateButton(EllesmereUI.L("Move Down"), ns.WinLater(function() Move(downTarget) end)) end
-    if #rows > 0 then
-        local sub = root:CreateButton(rows.title)
-        -- A long list scrolls inside the menu instead of running off screen.
-        if #rows > 20 then sub:SetScrollMode(20 * 20) end
-        for _, r in ipairs(rows) do sub:CreateButton(r.text, ns.WinLater(r.fn)) end
-    end
+    local sub = root:CreateButton(rows.title)
+    -- A long list scrolls inside the menu instead of running off screen.
+    if #rows > 20 then sub:SetScrollMode(20 * 20) end
+    for _, r in ipairs(rows) do sub:CreateButton(r.text, ns.WinLater(r.fn)) end
 end
 
 -------------------------------------------------------------------------------
@@ -1195,17 +1131,27 @@ local function CategoryIndex(key)
 end
 
 -- renames a category by its key without a refresh; false when blank or the same name
-function ns.RenameCategoryByKey(key, newName)
+-- keepGroup: an auto-named group keeps its name (ns.RegroupRenamed gives it the new one later)
+function ns.RenameCategoryByKey(key, newName, keepGroup)
     newName = newName and strtrim(newName) or ""
     local i, list = CategoryIndex(key)
     if not i or newName == "" or newName == list[i].name then return false end
     -- A group named after its members takes the new name: an open one follows it
     local group = list[i].groupName
-    EUI_CategoryManager:RenameCategory(i, newName)
+    EUI_CategoryManager:RenameCategory(i, newName, keepGroup)
     if group and W.group == group and list[i].groupName ~= group then
         W.group = list[i].groupName
     end
     return true
+end
+
+function ns.RegroupRenamed(key)
+    local i, list = CategoryIndex(key)
+    local group = i and list[i].groupName
+    if not group or EUI_CategoryManager:IsGroupNameCustom(group) then return end
+    EUI_CategoryManager:RegenerateGroupName(group)
+    EUI_CategoryManager:SaveState()
+    if W.group == group and list[i].groupName ~= group then W.group = list[i].groupName end
 end
 
 function ns.RenameCategory(key, newName)
@@ -1354,15 +1300,15 @@ local function SetShow(key, value)
     ns.EachWindowFrame("RefreshInventory")
 end
 
--- This window's group-by of cat, or with groupName of a group; "Default" follows the group, then the window
-local function AddGroupBy(root, cat, groupName)
+-- This window's group-by of a group; "Default" follows the window
+local function AddGroupBy(root, groupName)
     local mgr = EUI_CategoryManager
     local sub = root:CreateButton(EllesmereUI.L("Group By"))
     local IsMode = ns.WinLater(function(mode)
-        return mgr:OwnGroupBy(W, cat, groupName) == (mode ~= "default" and mode or nil)
+        return mgr:OwnGroupBy(W, nil, groupName) == (mode ~= "default" and mode or nil)
     end)
     local pick = ns.WinLater(function(mode)
-        if not mgr:SetGroupBy(W, cat, groupName, mode ~= "default" and mode or nil) then return end
+        if not mgr:SetGroupBy(W, nil, groupName, mode ~= "default" and mode or nil) then return end
         ns.Hold.ReleaseAll()
         ns.EachWindowFrame("RefreshInventory")
     end)
@@ -1411,6 +1357,16 @@ function ns.SetCategorySort(key, mode)
     local i, cats = CategoryIndex(key)
     if i then ResortAfterGroupChange({ i }, cats[i].groupName) end
     ns.EachWindowFrame("RefreshInventory")
+end
+
+-- the Sort By choices ("default" is nil), each label in its own color
+ns.SORT_MODES = { "default", "name", "quality", "ilvl", "count" }
+local SORT_COLORS = { default = "ffb3b3b3", name = "ff4dd9c7", quality = "ffc77dff", ilvl = "ff66c2ff", count = "ffff7fae" }
+function ns.SortLabels()
+    local t = { default = EllesmereUI.L("Default"), name = EllesmereUI.L("Name"), quality = EllesmereUI.L("Quality"),
+        ilvl = EllesmereUI.L("Item Level"), count = EllesmereUI.L("Stack Size") }
+    for mode, text in pairs(t) do t[mode] = "|c" .. SORT_COLORS[mode] .. text .. "|r" end
+    return t
 end
 
 -- a category's own rule for when it holds nothing: "show" or "hide", saved by
@@ -1487,168 +1443,269 @@ function ns.RenameGroup(group, newName)
     ns.EachWindowFrame("RefreshInventory")
 end
 
--- a category's or group's menu entries, for the visibility menu's cogs (catIdx:
--- a group's first member for its header). rename and change icon are the
--- cog's own, so a menu opened elsewhere asks for them here (withRename)
-local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGroupMember, withRename, btn, fromPanel)
-    local cats = EUI_CategoryManager:GetCategories()
-    local cat = cats[catIdx]
-    if not cat or cat.isEquipSet or cat.isVirtual then return end
-    do
-        local myGroup = cat.groupName
+-- A divider only between two sections that both have entries
+local function Sections(root)
+    local s, used, gap = {}, false, false
+    local function Put(method)
+        return function(_, ...)
+            if gap and used then root:CreateDivider() end
+            gap, used = false, true
+            return root[method](root, ...)
+        end
+    end
+    s.CreateButton, s.CreateCheckbox, s.CreateRadio = Put("CreateButton"), Put("CreateCheckbox"), Put("CreateRadio")
+    function s.CreateDivider() gap = true end
+    return s
+end
 
-        if not BP().bagHiddenInAllItems then BP().bagHiddenInAllItems = {} end
-        local hiddenSet = BP().bagHiddenInAllItems
+-- the panel's cog shows e.tip; a context menu its tooltip
+local function Tip(e, text)
+    e.tip = text
+    e:SetTooltip(function(tt) tt:AddLine(text, 1, 1, 1, true) end)
+    return e
+end
 
-        if isGroupHeader and myGroup then
-            if withRename then
-                rootDescription:CreateButton(EllesmereUI.L("Rename"), ns.WinLater(function()
-                    EUI:ShowInputPopup({
-                        title = "Rename Group",
-                        message = EllesmereUI.L("Enter a new name for this group:"),
-                        placeholder = EUI_CategoryManager:GroupDisplayName(myGroup),
-                        confirmText = "Rename",
-                        cancelText = "Cancel",
-                        onConfirm = ns.WinLater(function(newName) ns.RenameGroup(myGroup, newName) end),
-                    })
-                end))
-            end
-            rootDescription:CreateButton(EllesmereUI.L("Disband Group"), ns.WinLater(function()
-                local keys = ns.SelectionKeys()
-                ClearGroupOrder(myGroup)
-                EUI_CategoryManager:DisbandGroup(myGroup)
-                ns.RestoreSelections(keys)
-                ns.EachWindowFrame("RefreshInventory")
-            end))
-            local groupHidden = hiddenSet[myGroup]
-            rootDescription:CreateButton(groupHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), ns.WinLater(function()
-                hiddenSet[myGroup] = not groupHidden or nil
-                ns.EachWindowFrame("RefreshInventory")
-            end))
-            if not fromPanel then AddGroupBy(rootDescription, nil, myGroup) end
-        elseif isGroupMember and myGroup then
-            if withRename then
-                rootDescription:CreateButton(EllesmereUI.L("Rename"), ns.WinLater(function()
-                    ns.AskRenameCategory(cat._defaultName)
-                end))
-                rootDescription:CreateButton(EllesmereUI.L("Change Icon"), ns.WinLater(function()
-                    ns.AskCategoryIcon(cat._defaultName)
-                end))
-            end
-            rootDescription:CreateButton(EllesmereUI.Lf("Ungroup %1$s", cat.name), ns.WinLater(function()
-                ClearGroupOrder(myGroup)
-                EUI_CategoryManager:UngroupCategory(catIdx)
-                ns.EachWindowFrame("RefreshInventory")
-            end))
-        else
-            if withRename then
-                rootDescription:CreateButton(EllesmereUI.L("Rename"), ns.WinLater(function()
-                    ns.AskRenameCategory(cat._defaultName)
-                end))
-                rootDescription:CreateButton(EllesmereUI.L("Change Icon"), ns.WinLater(function()
-                    ns.AskCategoryIcon(cat._defaultName)
-                end))
-            end
+-- a move or group entry, disabled with the reason while the Edit popup is open
+local function MoveLock(e)
+    if ns.CategoryMoveLocked and ns.CategoryMoveLocked() then
+        e:SetEnabled(false)
+        Tip(e, EllesmereUI.L("Close the Edit window to move categories."))
+    end
+    return e
+end
 
-            if not cat.noGroup then
-                -- Only categories and groups shown in this window; each list shows only when it has an entry
-                local winKey = W.key
-                local groupSub
-                for ci, other in ipairs(cats) do
-                    if ci ~= catIdx and not other.groupName and not other.noGroup
-                        and not EUI_CategoryManager:IsCategoryOff(other, winKey) then
-                        groupSub = groupSub or rootDescription:CreateButton(EllesmereUI.L("Create Group With"))
-                        groupSub:CreateButton(other.name, ns.WinLater(function()
-                            EUI_CategoryManager:GroupCategories({ catIdx, ci })
-                            ns.EachWindowFrame("RefreshInventory")
-                        end))
-                    end
+local function Changed()
+    ns.EachWindowFrame("RefreshInventory")
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
+end
+
+local NO_DROP = {}
+-- this window's sidebar rows in order (a group: header, then members), without the empty ones it hides but the menu's own
+local function OrderRows(selfIdx, selfGroup)
+    local mgr, winKey = EUI_CategoryManager, W.key
+    local cats = mgr:GetCategories()
+    local dropped = W.sidebarDroppedRev == mgr._rev and W.sidebarDropped or NO_DROP
+    local rows, seen = {}, {}
+    for ci, c in ipairs(cats) do
+        local g = c.groupName
+        if g then
+            if not seen[g] then
+                seen[g] = true
+                local members, on = mgr:GetGroupMembers(g), {}
+                for _, mi in ipairs(members) do
+                    if not mgr:IsCategoryOff(cats[mi], winKey) and (not dropped[mi] or mi == selfIdx) then on[#on + 1] = mi end
                 end
-
-                local addSub
-                for _, gn in ipairs(EUI_CategoryManager:GetGroupNames()) do
-                    if EUI_CategoryManager:FirstOnMember(gn, winKey) then
-                        addSub = addSub or rootDescription:CreateButton(EllesmereUI.L("Add to Group"))
-                        addSub:CreateButton(EUI_CategoryManager:GroupDisplayName(gn), ns.WinLater(function()
-                            EUI_CategoryManager:AddToGroup(catIdx, gn)
-                            ns.EachWindowFrame("RefreshInventory")
-                        end))
-                    end
+                if dropped["group:" .. g] and g ~= selfGroup then on = {} end
+                if on[1] then
+                    rows[#rows + 1] = { group = g, idx = members[1], last = members[#members] }
+                    for _, mi in ipairs(on) do rows[#rows + 1] = { group = g, idx = mi, member = true } end
                 end
             end
-
-            -- Equip-set children fold into their anchor in All Items
-            if not cat.noMove and not cat.isEquipSet then
-                local catKey = cat._defaultName
-                local catHidden = hiddenSet[catKey]
-                rootDescription:CreateButton(catHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), ns.WinLater(function()
-                    hiddenSet[catKey] = not catHidden or nil
-                    ns.EachWindowFrame("RefreshInventory")
-                end))
-            end
+        elseif not (c.isEquipSet or c.isPinned or c.isRecent or mgr:IsCategoryOff(c, winKey)
+            or (winKey ~= "bags" and (c.isReagentBag or c.isSpecialBag or c.isKeyring))
+            or (dropped[ci] and ci ~= selfIdx)) then
+            rows[#rows + 1] = { idx = ci, noMove = c.noMove or c.isVirtual, junk = c.isJunk }
         end
+    end
+    return rows
+end
 
-        if not isGroupHeader and ns.AddRuleMenuEntries then ns.AddRuleMenuEntries(rootDescription, cat) end
+-- the drop index one row up and one row down (nil where it can't go), and the group a member stays in
+local function MoveTargets(cat, catIdx, isGroupHeader)
+    if cat.noMove or cat.isJunk or cat.isVirtual or cat.isEquipSet then return end
+    local group = cat.groupName
+    local member = group ~= nil and not isGroupHeader
+    local rows, me = OrderRows(catIdx, group)
+    for j, r in ipairs(rows) do
+        if (isGroupHeader and r.group == group and not r.member) or (not isGroupHeader and r.idx == catIdx
+            and (r.member or false) == member) then
+            me = j
+            break
+        end
+    end
+    if not me then return end
+    local up, down
+    if member then
+        local q = rows[me - 1]
+        if q and q.member and q.group == group then up = q.idx end
+        q = rows[me + 1]
+        if q and q.member and q.group == group then down = q.idx + 1 end
+        return up, down, group
+    end
+    local j = me - 1
+    while rows[j] and rows[j].member do j = j - 1 end
+    local q = rows[j]
+    if q and not q.noMove then up = q.idx end
+    j = me + 1
+    while isGroupHeader and rows[j] and rows[j].member do j = j + 1 end
+    q = rows[j]
+    if q and not q.noMove then
+        if q.group and not q.member then down = q.last + 1 elseif not q.junk then down = q.idx + 1 end
+    end
+    return up, down
+end
 
-        -- Gear per character: the category's gear differs per character
-        if not isGroupHeader and EUI_CategoryManager:CanAssignToCategory(catIdx)
-            and cat._defaultName ~= EUI_CategoryManager.JUNK_KEY then
-            local catKey = cat._defaultName
-            local perChar = EUI_CategoryManager:IsCategoryPerCharacter(catKey)
-            rootDescription:CreateButton(perChar and EllesmereUI.L("Share Gear Across Characters") or EllesmereUI.L("Keep Gear per Character"), ns.WinLater(function()
-                EUI_CategoryManager:SetCategoryPerCharacter(catKey, not perChar)
-                ns.EachWindowFrame("RefreshInventory")
+-- through the sidebar drag's drop, as one drag a row up or down would
+local function AddMoveEntries(root, cat, catIdx, isGroupHeader)
+    local up, down, group = MoveTargets(cat, catIdx, isGroupHeader)
+    local function Move(target)
+        if EUI_CategoryManager:GetCategories()[catIdx] ~= cat then return end
+        ns.DropCategory(catIdx, isGroupHeader, "insert", target, group, false)
+        Changed()
+    end
+    if up then MoveLock(root:CreateButton(EllesmereUI.L("Move Up"), ns.WinLater(function() Move(up) end))) end
+    if down then MoveLock(root:CreateButton(EllesmereUI.L("Move Down"), ns.WinLater(function() Move(down) end))) end
+end
+
+-- Per window, through the Categories sync: synced, the bags and the bank share it
+local function AddAllItemsEntry(root, hiddenKey)
+    local bank = W.key == "bank"
+    local p = bank and ns.BankProfile or BP()
+    local function Hidden() return (W:Cfg("bagHiddenInAllItems") or {})[hiddenKey] == true end
+    local e = root:CreateCheckbox(EllesmereUI.L("Hide in All Items"), Hidden, ns.WinLater(function()
+        local set = {}
+        for k, v in pairs(W:Cfg("bagHiddenInAllItems") or {}) do set[k] = v end
+        set[hiddenKey] = not Hidden() or nil
+        p.bagHiddenInAllItems = next(set) and set or nil
+        Changed()
+    end))
+    if ns.IsBankSynced("categories") then
+        Tip(e, bank and EllesmereUI.L("Also changes the Bags.") or EllesmereUI.L("Also hides it in the bank's All Items."))
+    else
+        Tip(e, bank and EllesmereUI.L("Applies to the bank's All Items only.") or EllesmereUI.L("Applies to the bags' All Items only."))
+    end
+end
+
+local function AddHideEntries(root, cat)
+    local key, winKey = cat._defaultName, W.key
+    if not EUI_CategoryManager:CanHideCategory(cat, winKey) then return end
+    local function Off() return not ns.CategoryShownIn(key, winKey) end
+    Tip(root:CreateCheckbox(EllesmereUI.L("Hide in This Window"), Off, ns.WinLater(function()
+        ns.SetCategoryShownIn(key, winKey, Off())
+        Changed()
+    end)), winKey == "bags" and EllesmereUI.L("Turns this category off in the bags. The bank keeps it.")
+        or EllesmereUI.L("Turns this category off in the bank. The bags keep it."))
+    local function Hidden() return EUI_CategoryManager:IsHiddenOnCharacter(key) end
+    Tip(root:CreateCheckbox(EllesmereUI.L("Hide on This Character"), Hidden, ns.WinLater(function()
+        EUI_CategoryManager:SetHiddenOnCharacter(key, not Hidden())
+        Changed()
+    end)), EllesmereUI.L("Turns this category off on this character only. Your other characters keep it."))
+end
+
+local function AskRenameGroup(group)
+    EUI:ShowInputPopup({
+        title = "Rename Group",
+        message = EllesmereUI.L("Enter a new name for this group:"),
+        placeholder = EUI_CategoryManager:GroupDisplayName(group),
+        confirmText = "Rename",
+        cancelText = "Cancel",
+        onConfirm = ns.WinLater(function(newName) ns.RenameGroup(group, newName) end),
+    })
+end
+
+local function AddGroupHeaderEntries(root, cat, catIdx, opts)
+    local group = cat.groupName
+    root:CreateButton(EllesmereUI.L("Rename"), opts.rename or ns.WinLater(function() AskRenameGroup(group) end))
+    if ns.AddColorEntries then ns.AddColorEntries(root, "group:" .. group, opts.anchor) end
+    AddGroupBy(root, group)
+    root:CreateDivider()
+    AddMoveEntries(root, cat, catIdx, true)
+    root:CreateDivider()
+    AddAllItemsEntry(root, group)
+    root:CreateDivider()
+    MoveLock(root:CreateButton(EllesmereUI.L("Disband Group"), ns.WinLater(function()
+        local keys = ns.SelectionKeys()
+        ClearGroupOrder(group)
+        EUI_CategoryManager:DisbandGroup(group)
+        ns.RestoreSelections(keys)
+        Changed()
+    end)))
+end
+
+local function AddGroupingEntries(root, cats, cat, catIdx, isGroupMember)
+    local myGroup = cat.groupName
+    if isGroupMember then
+        MoveLock(root:CreateButton(EllesmereUI.Lf("Ungroup %1$s", cat.name), ns.WinLater(function()
+            ClearGroupOrder(myGroup)
+            EUI_CategoryManager:UngroupCategory(catIdx)
+            Changed()
+        end)))
+        return
+    end
+    if cat.noGroup then return end
+    -- Only categories and groups shown in this window; each list shows only when it has an entry
+    local winKey = W.key
+    local groupSub
+    for ci, other in ipairs(cats) do
+        if ci ~= catIdx and not other.groupName and not other.noGroup
+            and not EUI_CategoryManager:IsCategoryOff(other, winKey) then
+            groupSub = groupSub or MoveLock(root:CreateButton(EllesmereUI.L("Create Group With")))
+            groupSub:CreateButton(other.name, ns.WinLater(function()
+                EUI_CategoryManager:GroupCategories({ catIdx, ci })
+                Changed()
             end))
         end
-
-        if not isGroupHeader and ns.CanProtectCategory and ns.CanProtectCategory(cat) then
-            local catKey = cat._defaultName
-            local box = rootDescription:CreateCheckbox(EllesmereUI.L("Protect Its Items"),
-                ns.WinLater(function() return ns.CategoryProtects(catKey) end),
-                ns.WinLater(function() ns.SetCategoryProtects(catKey, not ns.CategoryProtects(catKey)) end))
-            box:SetTooltip(function(tip) GameTooltip_AddNormalLine(tip, ns.ProtectCategoryTip()) end)
-        end
-
-        if not (isGroupHeader or fromPanel) and EUI_CategoryManager:CanSetGroupBy(cat) then AddGroupBy(rootDescription, cat) end
-
-        -- Never from a group's header row, which stands for the whole group
-        if not (isGroupHeader or fromPanel) and EUI_CategoryManager:CanHideCategory(cat, W.key) then
-            rootDescription:CreateButton(EllesmereUI.L("Hide in This Window"), ns.WinLater(function()
-                ns.SetCategoryShownIn(cat, W.key, false)
-                ns.EachWindowFrame("RefreshInventory")
+    end
+    local addSub
+    for _, gn in ipairs(EUI_CategoryManager:GetGroupNames()) do
+        if EUI_CategoryManager:FirstOnMember(gn, winKey) then
+            addSub = addSub or MoveLock(root:CreateButton(EllesmereUI.L("Add to Group")))
+            addSub:CreateButton(EUI_CategoryManager:GroupDisplayName(gn), ns.WinLater(function()
+                EUI_CategoryManager:AddToGroup(catIdx, gn)
+                Changed()
             end))
-        end
-        if not isGroupHeader and EUI_CategoryManager:CanDeleteCategory(cat) then
-            rootDescription:CreateButton(EllesmereUI.L("Delete"), ns.WinLater(function()
-                ns.AskDeleteCategory(cat._defaultName)
-            end))
-        end
-
-        -- Controller cursor: unpin / remove / move entries (no middle click or drag on a pad).
-        if btn and EUI.PadInUse() then
-            PadCategoryEntries(rootDescription, btn, cat, catIdx, isGroupHeader, isGroupMember)
         end
     end
 end
 
--- the visibility menu's cog: a category's entries past its rename, change icon, group by and hide
-function ns.AddCategoryMenu(root, catIdx, isGroupHeader)
-    local cat = EUI_CategoryManager:GetCategories()[catIdx]
-    if not cat then return end
-    AddCategoryEntries(root, catIdx, isGroupHeader, not isGroupHeader and cat.groupName ~= nil, false, nil, true)
+local function AddDuplicate(root, key)
+    Tip(root:CreateButton(EllesmereUI.L("Duplicate"), ns.WinLater(function()
+        local i = EUI_CategoryManager:IndexOf(key)
+        if i and EUI_CategoryManager:DuplicateCustomCategory(i) then Changed() end
+    end)), EllesmereUI.L("A copy with the same icon, color, sort, rules and blacklist. Its items stay here."))
 end
 
--- a sidebar row's right click: the whole menu
-local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember)
+local NO_OPTS = {}
+-- The one category menu (sidebar row, panel cog); a header passes its group's first member; opts: anchor, btn, rename
+function ns.AddCategoryMenu(rootDescription, catIdx, isGroupHeader, opts)
+    opts = opts or NO_OPTS
+    local cats = EUI_CategoryManager:GetCategories()
+    local cat = cats[catIdx]
+    if not cat or cat.isEquipSet or cat.isVirtual then return end
+    local root = Sections(rootDescription)
+    if isGroupHeader then
+        if cat.groupName then AddGroupHeaderEntries(root, cat, catIdx, opts) end
+        return
+    end
+    local key = cat._defaultName
+    local isGroupMember = cat.groupName ~= nil
+    if ns.AddRuleMenuEntries then ns.AddRuleMenuEntries(root, cat) end
+    if key:match("^Custom_%d+$") then AddDuplicate(root, key) end
+    root:CreateDivider()
+    AddMoveEntries(root, cat, catIdx, false)
+    root:CreateDivider()
+    AddGroupingEntries(root, cats, cat, catIdx, isGroupMember)
+    root:CreateDivider()
+    if not isGroupMember and not cat.noMove then AddAllItemsEntry(root, key) end
+    AddHideEntries(root, cat)
+    root:CreateDivider()
+    if ns.AddViewOptions then ns.AddViewOptions(root, cat, W) end
+    root:CreateDivider()
+    if cat.isPinned or cat.isRecent then AddViewBoxes(root) end
+    if opts.btn and EUI.PadInUse() then PadCategoryEntries(root, cat, catIdx) end
+    if EUI_CategoryManager:CanDeleteCategory(cat) then
+        root:CreateDivider()
+        root:CreateButton(EllesmereUI.L("Delete"), ns.WinLater(function()
+            ns.AskDeleteCategory(key)
+        end))
+    end
+end
+
+local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader)
     local cat = EUI_CategoryManager:GetCategories()[catIdx]
     if not cat or cat.isEquipSet or cat.isVirtual then return end
     MenuUtil.CreateContextMenu(btn, ns.WinLater(function(_, root)
-        -- Pinned Items and Recent Items: the views menu's boxes come first
-        if cat.isPinned or cat.isRecent then
-            AddViewBoxes(root)
-            root:CreateDivider()
-        end
-        AddCategoryEntries(root, catIdx, isGroupHeader, isGroupMember, true, btn)
+        ns.AddCategoryMenu(root, catIdx, isGroupHeader, { btn = btn, anchor = btn })
     end))
 end
 
@@ -2146,11 +2203,18 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             if entry.isEquipSet then return hideEmpty end
             return ns.DropsWhenEmpty(cats[entry.catIdx])
         end
-        local filtered = {}
+        local filtered, dropped = {}, {}
         for _, entry in ipairs(displayList) do
-            if not Drops(entry) then filtered[#filtered + 1] = entry end
+            if not Drops(entry) then
+                filtered[#filtered + 1] = entry
+            else
+                dropped[entry.isGroupHeader and ("group:" .. entry.groupName) or entry.catIdx] = true
+            end
         end
         displayList = filtered
+        W.sidebarDropped, W.sidebarDroppedRev = dropped, EUI_CategoryManager._rev
+    else
+        W.sidebarDropped = nil
     end
     if W.spec.sidebarExtras then W.spec.sidebarExtras(W, displayList) end
 
@@ -2212,7 +2276,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                             MenuUtil.CreateContextMenu(self, ns.WinLater(BankViewsMenu))
                         end
                     elseif idx > 0 then
-                        ShowCategoryContextMenu(self, idx, self._isGroupHeader, self._isGroupMember)
+                        ShowCategoryContextMenu(self, idx, self._isGroupHeader)
                     elseif idx >= -2 then
                         -- All Items, All Bags (not another addon's view)
                         MenuUtil.CreateContextMenu(self, ns.WinLater(ViewsMenu))

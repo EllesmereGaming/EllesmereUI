@@ -738,6 +738,13 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
     local hideEmpty = W:Cfg("bagHideEmptyCategories") ~= false
     -- W.dragReveal changes only out of combat (ns.SyncDragReveal); in combat the layout keeps it
     local reveal = hideEmpty and W.dragReveal and (InCombatLockdown() or GetCursorInfo() == "item")
+    -- Pinned and Recent Items: their own empty rule, else Hide Empty
+    local function KindDrops(kind)
+        for _, c in ipairs(EUI_CategoryManager:GetCategories()) do
+            if (kind == "pinned" and c.isPinned) or (kind == "recent" and c.isRecent) then return ns.DropsWhenEmpty(c) end
+        end
+        return hideEmpty
+    end
     -- An empty drop target that Hide Empty Categories hides: shows while an item is held
     local function Revealed()
         W.revealable = true
@@ -1060,7 +1067,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 end
             end
         end
-        if showPinnedSlotView and hideEmpty and #pinItems == 0 and not Revealed() then showPinnedSlotView = false end
+        if showPinnedSlotView and #pinItems == 0 and KindDrops("pinned") and not Revealed() then showPinnedSlotView = false end
         if showPinnedSlotView then
             if #pinItems > 0 then pinItems = MergeDuplicates(pinItems) end
             if compactOn then
@@ -1139,14 +1146,14 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 end
             end
         end
-        if showRecentSlotView and showRecent and not (hideEmpty and #recentItems == 0) then
+        if showRecentSlotView and showRecent and not (#recentItems == 0 and KindDrops("recent")) then
             if #recentItems > 0 then
                 recentItems = RecentGainedItems(recentItems)
                 recentItems = MergeDuplicates(recentItems)
                 table.sort(recentItems, RecentCompare)
             end
             if compactOn then
-                ns.CompactBagsSection(EllesmereUI.L("Recent Items"), recentItems, "recent")
+                ns.CompactBagsSection(EllesmereUI.L("Recent Items"), recentItems, "recent", nil, true)
             else
             headerIdx = headerIdx + 1
             local recHdr = GetOrCreateCatHeader(headerIdx)
@@ -1346,7 +1353,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     assignKey = aCat and aCat._defaultName
                 end
                 local kind = (showPinAdd and "pinned") or (alwaysShow and "recent") or nestMode or "flat"
-                ns.CompactBagsSection(tinted, sectionItems, kind, assignKey, nil, nil, reagentSection, holdKey)
+                ns.CompactBagsSection(tinted, sectionItems, kind, assignKey, not drop, nil, reagentSection, holdKey)
                 return
             end
 
@@ -1487,7 +1494,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             curY = curY - (sectionRows * (W.slotSize + W.spacing)) - 6
         end
 
-        local hiddenSet = BP().bagHiddenInAllItems or {}
+        local hiddenSet = W:Cfg("bagHiddenInAllItems") or {}
         -- A category not shown in this window has no section (its items are in the next matching category's)
         local winKey = W.key
         -- Separated set categories (Item Set Gear: By Set, Separate) draw
@@ -1641,13 +1648,13 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     table.sort(sItems, VisualSortCompare)
                     sItems = MergeDuplicates(sItems)
                 end
-            elseif (not kind or hideEmpty and not (kind == "pinned" and Revealed()))
+            elseif (not kind or KindDrops(kind) and not (kind == "pinned" and Revealed()))
                 and not (holdKey and ns.Hold.Cells(W.key, holdKey, 0) > 0) then
                 return
             end
             local n = #sItems
             if compactOn then
-                ns.CompactBagsSection(label, sItems, kind or "flat", nil, nil, hint, nil, holdKey)
+                ns.CompactBagsSection(label, sItems, kind or "flat", nil, true, hint, nil, holdKey)
                 return
             end
             headerIdx = headerIdx + 1

@@ -7,12 +7,13 @@ local I = ns._bagsInternals
 if not I or I.broken then return end
 
 local EUI = EllesmereUI
-local EDIT_W, EDIT_H, H_BUILTIN = 640, 530, 236
-local PAD, CELL, COLS, PREVIEW_TOP, PREVIEW_ROWS, VISUAL_ROWS = 20, 34, 17, 262, 10, 5
-local MAX_BLOCKED = 10
+local EDIT_W, EDIT_H = 640, 530
+local PAD, CELL, COLS, PREVIEW_ROWS, VISUAL_ROWS = 20, 34, 17, 8, 3
+-- a settings row's height; the rule area's preview offset; the built-in note's room
+local BAND, RULE_PREVIEW, NOTE_H, LIST_PAGE = 32, 152, 116, 12
 local BUILDER_TOP, BUILDER_H, VISUAL_EXTRA = 40, 270, 241
 local BAG_KEYS = { "Backpack", "Bag_1", "Bag_2", "Bag_3", "Bag_4", "ReagentBag" }
-local E = { items = {}, ctx = {}, cells = {}, blockCells = {} }
+local E = { items = {}, ctx = {}, cells = {} }
 
 local function Mgr() return _G.EUI_CategoryManager end
 local curWin
@@ -146,15 +147,80 @@ function UI.Shell(name, w, h, dimAlpha, onEscape)
     return dimmer, popup, title
 end
 
+local function RefreshWindows(regroup)
+    if regroup then ns.Hold.ReleaseAll() end
+    ns.EachWindowFrame("RefreshInventory")
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
+end
+
+-- One repaint per frame however many fields change in it
+local function QueueRefresh(regroup)
+    if regroup then E.regroup = true end
+    if E.refreshQueued then return end
+    E.refreshQueued = true
+    C_Timer.After(0, function()
+        E.refreshQueued = false
+        local rg = E.regroup
+        E.regroup = nil
+        RefreshWindows(rg)
+    end)
+end
+
+-- Writes the draft as it changes; a close without Save puts back the state the editor opened on
+local function ApplyLive()
+    local p, mgr = E.p, Mgr()
+    if not (p and mgr) or E.opening or InCombatLockdown() then return end
+    local gb
+    if p.applied then gb = p.applied.groupBy else gb = p.orig.groupBy end
+    if Model.Apply(mgr, p, E.win, false) then
+        QueueRefresh(p.applied.groupBy ~= gb)
+    end
+end
+
+-- Typing waits for a pause
+local function ApplySoon()
+    if E.opening then return end
+    E.liveSeq = (E.liveSeq or 0) + 1
+    local seq = E.liveSeq
+    C_Timer.After(0.3, function()
+        if E.liveSeq == seq then ApplyLive() end
+    end)
+end
+
+local function RollBack(p, snap)
+    local mgr = Mgr()
+    if not (mgr and (p.applied or p.listsTouched)) then return end
+    local function Run()
+        if Model.Rollback(mgr, p, snap) then RefreshWindows(p.regroup) end
+    end
+    if InCombatLockdown() then EllesmereUI.CombatQueue.Defer("bagsRuleEditorRollback", Run) else Run() end
+end
+
 local function Close()
     if not E.dimmer then return end
+    local p, snap = E.p, E.snap
+    E.p, E.opts, E.snap = nil, nil, nil
+    E.liveSeq = (E.liveSeq or 0) + 1
     E.dimmer:Hide()
     E.nameBox:ClearFocus()
     E.ruleBox:ClearFocus()
     if E.builder then E.builder:ClearFocus() end
     GameTooltip:Hide()
     if E.pickHandle then EUI.CloseIconPicker(E.pickHandle) end
-    E.p, E.opts, E.pickHandle = nil, nil, nil
+    local picker = E.colorPicker
+    if picker and picker:IsShown() then picker:Hide() end
+    E.pickHandle, E.colorPicker = nil, nil
+    if p and snap and not p.saved then RollBack(p, snap) end
+end
+
+function ns.CategoryMoveLocked()
+    return E.p ~= nil and E.dimmer ~= nil and E.dimmer:IsShown()
+end
+-- true (and says why) while the Edit popup is open: its Cancel restores whole lists a move would change
+function ns.CategoryMoveBlocked()
+    if not ns.CategoryMoveLocked() then return false end
+    if UIErrorsFrame then UIErrorsFrame:AddMessage(EllesmereUI.L("Close the Edit window to move categories."), 1, 0.1, 0.1) end
+    return true
 end
 
 local function SetSaveEnabled(on)
@@ -329,7 +395,7 @@ local function EnsureItems(mgr)
     Model.Classify(mgr, E.items, GatherItems())
 end
 
-local ApplySize
+local ApplySize, Layout
 
 local function RunPreview()
     E.queued = false
@@ -384,63 +450,128 @@ local function SchedulePreview(reclassify)
     C_Timer.After(0, RunPreview)
 end
 
-local LayoutBlocked
+local LayoutLists
 
-local function Unblock(itemID)
-    if not E.p then return end
-    E.p.block[itemID] = nil
-    GameTooltip:Hide()
-    LayoutBlocked()
-    SchedulePreview()
-end
-
-local function DropBlocked()
+local function ListAdd(white, id)
     local p = E.p
-    local kind, itemID = GetCursorInfo()
-    if not p or kind ~= "item" or not itemID then return end
-    p.block[itemID] = true
-    ClearCursor()
-    LayoutBlocked()
+    if not p or not id then return end
+    Model.SetListed(p, id, white, true)
+    LayoutLists()
     SchedulePreview()
+    ApplyLive()
 end
 
-function LayoutBlocked()
+local function ListDrop(row)
+    local kind, itemID = GetCursorInfo()
+    if kind ~= "item" or not itemID then return false end
+    ClearCursor()
+    ListAdd(row.white, itemID)
+    return true
+end
+
+local function ListRemove(row, itemID)
+    if not E.p then return end
+    Model.SetListed(E.p, itemID, row.white, false)
+    GameTooltip:Hide()
+    LayoutLists()
+    SchedulePreview()
+    ApplyLive()
+end
+
+local function ListAsk(row)
+    if not ns.AskItemIDs then return end
+    ns.AskItemIDs(row.white and EllesmereUI.L("Whitelist") or EllesmereUI.L("Blacklist"), function(ids)
+        for _, id in ipairs(ids) do ListAdd(row.white, id) end
+    end)
+end
+
+local function Hover(b, tip)
+    b:SetScript("OnEnter", function(self) EUI.ShowWidgetTooltip(self, tip) end)
+    b:SetScript("OnLeave", function() EUI.HideWidgetTooltip() end)
+end
+
+-- a list's row: a page of item icons (a right-click takes one off), the page switch, and + to add
+local function BuildListRow(popup, white)
+    local row = CreateFrame("Frame", nil, popup)
+    row:SetSize(EDIT_W - PAD * 2, 24)
+    row:SetFrameLevel(popup:GetFrameLevel() + 5)
+    row.white, row.cells, row.page = white, {}, 0
+    row.lbl = Label(row, white and EllesmereUI.L("Whitelist:") or EllesmereUI.L("Blacklist:"))
+    row.lbl:SetPoint("LEFT", row, "LEFT", 0, 0)
+    row.drop = function() ListDrop(row) end
+    row.remove = function(itemID) ListRemove(row, itemID) end
+    local more = CreateFrame("Button", nil, row)
+    more:SetSize(36, 24)
+    more.text = Label(more, "", 12)
+    more.text:SetPoint("CENTER")
+    more:SetScript("OnClick", function()
+        row.page = row.page + 1
+        LayoutLists()
+    end)
+    Hover(more, EllesmereUI.L("Shows the next items."))
+    row.more = more
+    local add = CreateFrame("Button", nil, row)
+    add:SetSize(24, 24)
+    EUI.SolidTex(add, "BACKGROUND", 1, 1, 1, 0.05):SetAllPoints()
+    EUI.MakeRoundedBorder(add, 1, 1, 1, 0.15)
+    Label(add, "+", 14, 0.7):SetPoint("CENTER")
+    add:SetScript("OnReceiveDrag", row.drop)
+    add:SetScript("OnClick", function() if not ListDrop(row) then ListAsk(row) end end)
+    Hover(add, white and EllesmereUI.L("Items this category always takes. Drop an item here, or click to add item IDs.")
+        or EllesmereUI.L("Items this category never takes. Drop an item here, or click to add item IDs."))
+    row.add = add
+    return row
+end
+
+local function LayoutList(row, x)
+    local p = E.p
     local ids = {}
-    for id in pairs(E.p.block) do ids[#ids + 1] = id end
+    for id in pairs(row.white and p.white or p.block) do ids[#ids + 1] = id end
     table.sort(ids)
+    local pages = math.max(1, math.ceil(#ids / LIST_PAGE))
+    if row.page >= pages then row.page = 0 end
+    local first = row.page * LIST_PAGE
     local prev
-    for i = 1, MAX_BLOCKED do
-        local b = E.blockCells[i]
-        local id = ids[i]
-        if id and not b then
-            b = UI.ItemCell(E.ruleArea, 24, EllesmereUI.L("Right-click to stop ignoring it."), Unblock)
-            E.blockCells[i] = b
+    for i = 1, LIST_PAGE do
+        local id = ids[first + i]
+        local c = row.cells[i]
+        if id and not c then
+            c = UI.ItemCell(row, 24, EllesmereUI.L("Right-click to remove it from the list."), row.remove, row.drop)
+            row.cells[i] = c
         end
-        if b then
-            b.itemID = id
+        if c then
+            c.itemID = id
             if id then
-                b.icon:SetTexture(C_Item.GetItemIconByID(id) or DEFAULT_ICON)
-                b:ClearAllPoints()
-                b:SetPoint("LEFT", prev or E.blockLbl, "RIGHT", prev and 4 or 10, 0)
-                b:Show()
-                prev = b
+                c.icon:SetTexture(C_Item.GetItemIconByID(id) or DEFAULT_ICON)
+                c:ClearAllPoints()
+                if prev then c:SetPoint("LEFT", prev, "RIGHT", 4, 0) else c:SetPoint("LEFT", row, "LEFT", x, 0) end
+                c:Show()
+                prev = c
             else
-                b:Hide()
+                c:Hide()
             end
         end
     end
-    E.blockMore:SetShown(#ids > MAX_BLOCKED)
-    E.blockMore:SetText("+" .. (#ids - MAX_BLOCKED))
-    E.blockMore:ClearAllPoints()
-    E.blockMore:SetPoint("LEFT", prev or E.blockLbl, "RIGHT", 6, 0)
-    E.drop:ClearAllPoints()
-    E.drop:SetPoint("LEFT", #ids > MAX_BLOCKED and E.blockMore or prev or E.blockLbl, "RIGHT", prev and 8 or 10, 0)
+    row.more:SetShown(pages > 1)
+    row.more.text:SetText((row.page + 1) .. "/" .. pages)
+    row.more:ClearAllPoints()
+    row.more:SetPoint("LEFT", prev or row, prev and "RIGHT" or "LEFT", prev and 4 or x, 0)
+    row.add:ClearAllPoints()
+    row.add:SetPoint("LEFT", pages > 1 and row.more or prev or row, (pages > 1 or prev) and "RIGHT" or "LEFT",
+        (pages > 1 or prev) and 6 or x, 0)
+end
+
+function LayoutLists()
+    local p = E.p
+    if not p then return end
+    local x = math.max(E.whiteRow.lbl:GetStringWidth(), E.blackRow.lbl:GetStringWidth()) + 10
+    if p.whiteOK then LayoutList(E.whiteRow, x) end
+    if p.blackOK then LayoutList(E.blackRow, x) end
 end
 
 local function Save()
     local p, opts, mgr = E.p, E.opts or {}, Mgr()
     if not p or not mgr or ns.CategoryEditBlocked() then return end
-    local regroup = p.gbOK and p.groupBy ~= p.orig.groupBy
     local key, err = Model.Commit(mgr, p, E.win)
     if not key then
         if err then
@@ -449,12 +580,10 @@ local function Save()
         end
         return
     end
+    p.saved = true
     local onSave = opts.onSave
     Close()
-    if regroup then
-        ns.Hold.ReleaseAll()
-    end
-    ns.EachWindowFrame("RefreshInventory")
+    RefreshWindows(p.regroup)
     if onSave then onSave(key) end
 end
 
@@ -474,6 +603,7 @@ local function PickIcon()
             icon = ns.NormalizePickedIcon(icon, atlas)
             E.p.icon = icon
             PaintIcon(E.iconTex, icon)
+            ApplyLive()
         end,
     })
 end
@@ -499,38 +629,103 @@ end
 local function BuildPriority(popup)
     return BuildDD(popup, PrioLabels(), { 1, 2, 3, 4, 5 },
         function() return E.p and E.p.prio or NewPrio() end,
-        function(v) if E.p then E.p.prio = v end end)
+        function(v) if E.p then E.p.prio = v; ApplyLive() end end)
+end
+
+local function BuildSort(popup)
+    return BuildDD(popup, ns.SortLabels(), ns.SORT_MODES,
+        function() return E.p and E.p.sort or "default" end,
+        function(v) if E.p then E.p.sort = v ~= "default" and v or nil; ApplyLive() end end)
+end
+
+local function PaintSwatch()
+    local c = E.p and E.p.color
+    E.swatchFill:SetColorTexture(c and c.r or 1, c and c.g or 1, c and c.b or 1, 1)
+end
+
+-- the name's color, as a draft: cancel puts the color it opened on back
+local function PickColor()
+    local p = E.p
+    if not p or InCombatLockdown() then return end
+    EUI:EnsureLoaded()
+    if not EUI.ShowColorPicker then return end
+    local was = p.color
+    local function Set(c)
+        if E.p ~= p then return end
+        p.color = c
+        PaintSwatch()
+        ApplyLive()
+    end
+    EUI:ShowColorPicker({
+        r = was and was.r or 1, g = was and was.g or 1, b = was and was.b or 1,
+        hasOpacity = false,
+        swatchFunc = function()
+            local picker = EUI._colorPickerPopup
+            if picker then
+                local r, g, b = picker:GetColorRGB()
+                Set({ r = r, g = g, b = b })
+            end
+        end,
+        cancelFunc = function() Set(was) end,
+        reset = { color = function() return 1, 1, 1 end, onReset = function() Set(nil) end },
+    }, E.swatch)
+    E.colorPicker = EUI._colorPickerPopup
+end
+
+local function BuildSwatch(popup, anchor)
+    local b = CreateFrame("Button", nil, popup)
+    b:SetSize(18, 18)
+    b:SetPoint("LEFT", anchor, "RIGHT", 10, 0)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    E.swatchFill = b:CreateTexture(nil, "ARTWORK")
+    E.swatchFill:SetAllPoints()
+    EUI.MakeRoundedBorder(b, 1, 1, 1, 0.4, E.swatchFill)
+    b:SetScript("OnClick", function(_, button)
+        if button ~= "RightButton" then return PickColor() end
+        if E.p then
+            E.p.color = nil
+            PaintSwatch()
+            ApplyLive()
+        end
+    end)
+    b:SetScript("OnEnter", function(self)
+        EUI.ShowWidgetTooltip(self, EllesmereUI.L("The color of its name. Right-click to reset it."))
+    end)
+    b:SetScript("OnLeave", function() EUI.HideWidgetTooltip() end)
+    return b
 end
 
 local function BuildGroupBy(popup)
     local values, order = Model.GroupByChoices()
     return BuildDD(popup, values, order,
         function() return E.p and E.p.groupBy or "default" end,
-        function(v) if E.p then E.p.groupBy = v ~= "default" and v or nil end end)
+        function(v) if E.p then E.p.groupBy = v ~= "default" and v or nil; ApplyLive() end end)
 end
 
-local function BuildProtect(popup)
+-- a checkbox for the draft's boolean field
+local function BuildCheck(popup, label, field, tip)
     local b = CreateFrame("Button", nil, popup)
     b:SetHeight(20)
     b:SetFrameLevel(popup:GetFrameLevel() + 5)
     local box, _, _, apply = EUI.BuildCheckboxControl(b, b:GetFrameLevel() + 1, EUI.PP)
     box:SetPoint("LEFT", b, "LEFT", 0, 0)
-    b._lbl = Label(b, EllesmereUI.L("Protect Its Items"))
+    b._lbl = Label(b, label)
     b._lbl:SetPoint("LEFT", box, "RIGHT", 8, 0)
     local hover = false
     function b.Paint()
-        apply(E.p ~= nil and E.p.protect == true, hover)
+        apply(E.p ~= nil and E.p[field] == true, hover)
         b:SetWidth(26 + b._lbl:GetStringWidth())
     end
     b:SetScript("OnClick", function()
         if not E.p then return end
-        E.p.protect = not E.p.protect
+        E.p[field] = not E.p[field]
         b.Paint()
+        ApplyLive()
     end)
     b:SetScript("OnEnter", function(self)
         hover = true
         b.Paint()
-        EUI.ShowWidgetTooltip(self, ns.ProtectCategoryTip())
+        EUI.ShowWidgetTooltip(self, tip())
     end)
     b:SetScript("OnLeave", function()
         hover = false
@@ -685,8 +880,8 @@ function ApplySize()
     local p = E.p
     local visual = E.mode == "visual"
     local rows = math.min(E.rows or 1, visual and VISUAL_ROWS or PREVIEW_ROWS)
-    local top = PREVIEW_TOP + (visual and VISUAL_EXTRA or 0)
-    EUI.PanelPP.Size(E.popup, EDIT_W, p and p.ruled and top + rows * CELL + 64 or H_BUILTIN)
+    local top = (E.top or 0) + RULE_PREVIEW + (visual and VISUAL_EXTRA or 0)
+    EUI.PanelPP.Size(E.popup, EDIT_W, p and p.ruled and top + rows * CELL + 64 or (E.top or 0) + NOTE_H)
 end
 
 local function ModeBlock(k)
@@ -703,9 +898,9 @@ local function ApplyMode()
     E.ruleBox:SetShown(not visual)
     if E.builder then E.builder.frame:SetShown(visual) end
     E.errLine:SetPoint("TOPLEFT", visual and E.builder.frame or E.ruleBox, "BOTTOMLEFT", 0, -6)
-    E.blockLbl:SetPoint("TOPLEFT", E.ruleArea, "TOPLEFT", PAD, -116 - dy)
-    E.countLbl:SetPoint("TOPLEFT", E.popup, "TOPLEFT", PAD, -(PREVIEW_TOP - 22) - dy)
-    E.sf:SetPoint("TOPLEFT", E.popup, "TOPLEFT", PAD, -PREVIEW_TOP - dy)
+    local top = (E.top or 0) + RULE_PREVIEW + dy
+    E.countLbl:SetPoint("TOPLEFT", E.popup, "TOPLEFT", PAD, -(top - 22))
+    E.sf:SetPoint("TOPLEFT", E.popup, "TOPLEFT", PAD, -top)
     ApplySize()
     Validate()
 end
@@ -717,6 +912,7 @@ local function OnBuilderChange(ast, ok)
     if ok then p.rule = ast and ns.Rules.ToText(ast) or "" end
     Validate()
     SchedulePreview()
+    ApplySoon()
 end
 
 local function EnsureBuilder()
@@ -761,6 +957,7 @@ local function ResetRule()
     end
     Validate()
     SchedulePreview()
+    ApplyLive()
 end
 
 local function Build()
@@ -781,8 +978,9 @@ local function Build()
     iconBtn:SetScript("OnEnter", function(self) EUI.ShowWidgetTooltip(self, EllesmereUI.L("Change Icon")) end)
     iconBtn:SetScript("OnLeave", function() EUI.HideWidgetTooltip() end)
 
+    E.swatch = BuildSwatch(popup, iconBtn)
     local nameLbl = Label(popup, EllesmereUI.L("Name"))
-    nameLbl:SetPoint("LEFT", iconBtn, "RIGHT", 12, 0)
+    nameLbl:SetPoint("LEFT", E.swatch, "RIGHT", 12, 0)
     E.nameBox = ns.MakeRuleBox(popup, 200, 28, 30)
     E.nameBox:SetPoint("LEFT", nameLbl, "RIGHT", 8, 0)
     E.nameBox:SetPoint("RIGHT", popup, "TOPRIGHT", -(PAD + 130 + 8 + 60 + 16), -65)
@@ -790,6 +988,7 @@ local function Build()
         if E.p then
             E.p.name = self:GetText()
             Validate()
+            ApplySoon()
         end
     end)
 
@@ -802,13 +1001,23 @@ local function Build()
     end)
     E.prioDD:HookScript("OnLeave", function() EUI.HideWidgetTooltip() end)
     E.groupByDD = BuildGroupBy(popup)
-    E.groupByDD:SetPoint("RIGHT", popup, "TOPRIGHT", -PAD, -104)
     E.groupByLbl = Label(popup, EllesmereUI.L("Group By"))
     E.groupByLbl:SetPoint("RIGHT", E.groupByDD, "LEFT", -8, 0)
-    E.protect = BuildProtect(popup)
+    E.sortDD = BuildSort(popup)
+    E.sortLbl = Label(popup, EllesmereUI.L("Sort By"))
+    E.sortLbl:SetPoint("RIGHT", E.sortDD, "LEFT", -8, 0)
+    E.protect = BuildCheck(popup, EllesmereUI.L("Protect Its Items"), "protect", ns.ProtectCategoryTip)
+    E.gear = BuildCheck(popup, EllesmereUI.L("Keep Gear per Character"), "perChar", function()
+        return EllesmereUI.L("Weapons and armor you assign to this category are kept per character. Other items stay shared.")
+    end)
+    E.empty = BuildCheck(popup, "", "empty", function()
+        return E.p and E.p.emptyWant == "show" and EllesmereUI.L("Keeps this category showing while it holds nothing.")
+            or EllesmereUI.L("Takes this category out while it holds nothing.")
+    end)
+    E.whiteRow = BuildListRow(popup, true)
+    E.blackRow = BuildListRow(popup, false)
 
-    E.builtinNote = Label(popup, EllesmereUI.L("Built-in categories match items by fixed rules: only their name, icon, priority and grouping change here."), 12, 0.5)
-    E.builtinNote:SetPoint("TOPLEFT", popup, "TOPLEFT", PAD, -134)
+    E.builtinNote = Label(popup, EllesmereUI.L("Built-in categories match items by fixed rules."), 12, 0.5)
     E.builtinNote:SetWidth(EDIT_W - PAD * 2)
     E.builtinNote:SetJustifyH("LEFT")
 
@@ -841,6 +1050,7 @@ local function Build()
         E.p.rule = Model.Unescape(self:GetText())
         Validate()
         SchedulePreview()
+        ApplySoon()
         if userInput then E.sug.armed = true end
         if E.sug.armed then QueueSuggest() end
     end)
@@ -862,15 +1072,8 @@ local function Build()
     E.reset:SetScript("OnClick", ResetRule)
     E.reset:Hide()
 
-    E.blockLbl = Label(ruleArea, EllesmereUI.L("Blacklist:"))
-    E.blockLbl:SetPoint("TOPLEFT", ruleArea, "TOPLEFT", PAD, -116)
-    E.blockMore = Label(ruleArea, "", 12)
-    E.drop = UI.DropTarget(ruleArea, DropBlocked, EllesmereUI.L("Drop an item here to keep it out of this category."))
-
     E.countLbl = Label(ruleArea, "", 13, 0.8)
-    E.countLbl:SetPoint("TOPLEFT", popup, "TOPLEFT", PAD, -(PREVIEW_TOP - 22))
     local sf = CreateFrame("ScrollFrame", nil, ruleArea)
-    sf:SetPoint("TOPLEFT", popup, "TOPLEFT", PAD, -PREVIEW_TOP)
     sf:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT", -PAD, 64)
     E.sf = sf
     E.child = CreateFrame("Frame", nil, sf)
@@ -889,6 +1092,7 @@ local function Build()
     end)
     E.lists = UI.Button(popup, EllesmereUI.L("Lists..."), false, "BOTTOMLEFT", popup, "BOTTOMLEFT", PAD, 18)
     E.lists:SetScript("OnClick", function()
+        if E.p then E.p.listsTouched = true end
         ns.ShowItemLists(E.popup, E.dimmer, function()
             if not (E.dimmer:IsShown() and E.p) then return end
             if E.mode == "visual" and E.builder then E.builder:Layout() end
@@ -909,8 +1113,59 @@ local function Build()
     local ev = CreateFrame("Frame")
     ev:SetScript("OnEvent", OnDataChanged)
     dimmer:HookScript("OnShow", function() ev:RegisterEvent("BAG_UPDATE_DELAYED") end)
-    dimmer:HookScript("OnHide", function() ev:UnregisterEvent("BAG_UPDATE_DELAYED") end)
+    dimmer:HookScript("OnHide", function()
+        ev:UnregisterEvent("BAG_UPDATE_DELAYED")
+        if E.p then Close() end
+    end)
     dimmer:Hide()
+end
+
+-- below the name: one row each for sort and group by, the checkboxes and each list, when shown
+function Layout(p)
+    local popup, y = E.popup, -88
+    E.groupByLbl:SetShown(p.gbOK)
+    E.groupByDD:SetShown(p.gbOK)
+    E.sortLbl:SetShown(p.sortOK)
+    E.sortDD:SetShown(p.sortOK)
+    if p.gbOK or p.sortOK then
+        E.groupByDD:ClearAllPoints()
+        E.groupByDD:SetPoint("RIGHT", popup, "TOPRIGHT", -PAD, y - BAND / 2)
+        E.sortDD:ClearAllPoints()
+        if p.gbOK then
+            E.sortDD:SetPoint("RIGHT", E.groupByLbl, "LEFT", -24, 0)
+        else
+            E.sortDD:SetPoint("RIGHT", popup, "TOPRIGHT", -PAD, y - BAND / 2)
+        end
+        if E.groupByDD._refreshLabel then E.groupByDD._refreshLabel() end
+        if E.sortDD._refreshLabel then E.sortDD._refreshLabel() end
+        y = y - BAND
+    end
+    local prev
+    for _, c in ipairs({ { E.protect, p.protOK }, { E.gear, p.gearOK }, { E.empty, p.emptyOK } }) do
+        local b, on = c[1], c[2] == true
+        b:SetShown(on)
+        b:ClearAllPoints()
+        if on then
+            if prev then b:SetPoint("LEFT", prev, "RIGHT", 20, 0) else b:SetPoint("LEFT", popup, "TOPLEFT", PAD, y - BAND / 2) end
+            b.Paint()
+            prev = b
+        end
+    end
+    if prev then y = y - BAND end
+    for _, r in ipairs({ { E.whiteRow, p.whiteOK }, { E.blackRow, p.blackOK } }) do
+        local row, on = r[1], r[2] == true
+        row:SetShown(on)
+        row.page = 0
+        if on then
+            row:ClearAllPoints()
+            row:SetPoint("LEFT", popup, "TOPLEFT", PAD, y - BAND / 2)
+            y = y - BAND
+        end
+    end
+    LayoutLists()
+    E.top = -y
+    E.ruleArea:SetPoint("TOPLEFT", popup, "TOPLEFT", 0, y)
+    E.builtinNote:SetPoint("TOPLEFT", popup, "TOPLEFT", PAD, y - 14)
 end
 
 -- catKey nil: a new category. opts: name, icon, onSave(key), visual (open in the builder).
@@ -924,10 +1179,11 @@ function ns.OpenRuleEditor(catKey, opts)
         EUI:EnsureLoaded()
         if not (EUI.BuildDropdownControl and EUI.BuildVisOptsCBDropdown and EUI.BuildSegmentedControl) then return end
     end
+    if E.p then Close() end
     local p = Model.Pending(mgr, catKey, opts, curWin)
     if not p then return end
     if not E.dimmer then Build() end
-    E.p, E.opts, E.win = p, opts, curWin
+    E.p, E.opts, E.win, E.snap, E.opening = p, opts, curWin, Model.Snapshot(), true
 
     E.title:SetText(catKey and EllesmereUI.L("Edit Category") or EllesmereUI.L("New Category"))
     PaintIcon(E.iconTex, p.icon)
@@ -937,22 +1193,11 @@ function ns.OpenRuleEditor(catKey, opts)
     E.prioLbl:SetShown(p.prioOK)
     E.prioDD:SetShown(p.prioOK)
     if E.prioDD._refreshLabel then E.prioDD._refreshLabel() end
-    E.groupByLbl:SetShown(p.gbOK)
-    E.groupByDD:SetShown(p.gbOK)
-    if E.groupByDD._refreshLabel then E.groupByDD._refreshLabel() end
-    E.protect:SetShown(p.protOK)
-    E.protect:ClearAllPoints()
-    -- ruled: right of the Text / Visual switch on the same row
-    E.protect:SetPoint("LEFT", E.popup, "TOPLEFT", p.ruled and 240 or PAD, -104)
-    E.protect.Paint()
+    PaintSwatch()
+    E.empty._lbl:SetText(p.emptyWant == "show" and EllesmereUI.L("Show When Empty") or EllesmereUI.L("Hide When Empty"))
+    Layout(p)
     E.ruleArea:SetShown(p.ruled)
     E.builtinNote:SetShown(not p.ruled)
-    E.blockLbl:SetShown(p.user)
-    E.drop:SetShown(p.user)
-    if not p.user then
-        E.blockMore:Hide()
-        for _, b in ipairs(E.blockCells) do b:Hide() end
-    end
     E.mode, E.builderBad = "text", false
     ApplyMode()
     E.save._resetAnim()
@@ -968,11 +1213,11 @@ function ns.OpenRuleEditor(catKey, opts)
         E.lists:SetPoint("BOTTOMLEFT", E.popup, "BOTTOMLEFT", PAD, 18)
     end
     E.ruleBox:SetText(Model.Escape(p.rule))
+    E.opening = nil
     E.dimmer:SetFrameLevel(100)
     E.dimmer:Show()
     Validate()
     if p.ruled then
-        if p.user then LayoutBlocked() end
         E.countLbl:SetText("")
         SchedulePreview(true)
         if catKey then E.ruleBox:SetFocus() else E.nameBox:SetFocus() end
