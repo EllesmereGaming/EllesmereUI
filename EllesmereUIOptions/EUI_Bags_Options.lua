@@ -24,7 +24,10 @@ local function BagsCtx()
     return {
         win = "bags",
         get = function(k) return db.profile[k] end,
-        set = function(k, v) db.profile[k] = v end,
+        set = function(k, v)
+            db.profile[k] = v
+            if BagsNS.AllowShrink then BagsNS.AllowShrink(BagsNS.Windows.bags) end
+        end,
         refresh = function()
             if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
         end,
@@ -36,7 +39,10 @@ local function BankCtx()
     return {
         win = "bank",
         get = function(k) return BagsNS.BankGet(k) end,
-        set = function(k, v) BagsNS.BankSet(k, v) end,
+        set = function(k, v)
+            BagsNS.BankSet(k, v)
+            if BagsNS.AllowShrink then BagsNS.AllowShrink(BagsNS.Windows.bank) end
+        end,
         refresh = function() BagsNS.RefreshOpenBank() end,
         profile = function() return BagsNS.BankProfile end,
     }

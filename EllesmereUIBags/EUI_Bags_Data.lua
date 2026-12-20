@@ -68,10 +68,10 @@ end
 -- Item panels (mail/trade/AH/vendor/bank/guildbank) take one bag slot at a time; a merged button
 -- only hands over the slot behind it (3 merged mails would mail 1), so duplicates stay unmerged while any panel is open. bagMergeDuplicates disables merging outright.
 local _openItemPanels = {}
--- Returns true when the aggregate state flipped and the bags' view merges
--- (Merge Duplicates, or Recent Items showing picked-up amounts), so the caller
--- can refresh. A view that does not merge paints the same either way: its
--- painted state just follows, so neither this nor OnShow repaints.
+-- Returns true when the aggregate state flipped, so the caller can refresh and
+-- the window may shrink. A view that does not merge (Merge Duplicates off, no
+-- picked-up amounts in Recent Items) paints the same either way: its painted
+-- state just follows, so OnShow does not repaint it.
 -- A panel change ends a held bags layout: then true too.
 local function SetItemPanelOpen(key, open)
     local refresh = ns.Hold and _openItemPanels[key] ~= (open or nil) and ns.Hold.ReleaseHeld(W.key)
@@ -82,8 +82,8 @@ local function SetItemPanelOpen(key, open)
     local merges = W:Cfg("bagMergeDuplicates") ~= false or BP().bagRecentShowGained == true
     if not merges then W.paintedPanelOpen = any end
     -- Unmerged stacks grew the grow-only size; it starts over so the window fits the merged view again
-    if merges then EUI_Bags:ResetLayoutWidths() end
-    return merges or refresh
+    if merges then EUI_Bags:ResetLayoutWidths() else ns.AllowShrink(EUI_Bags) end
+    return true
 end
 
 -- Pre-cache sort fields onto item data tables to avoid API calls in comparator.

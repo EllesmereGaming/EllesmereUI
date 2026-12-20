@@ -1411,6 +1411,7 @@ local function MoveLock(e)
 end
 
 local function Changed()
+    ns.AllowShrink()
     ns.EachWindowFrame("RefreshInventory")
     if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
@@ -2440,7 +2441,10 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     end
 
     if sidebarChild then
-        sidebarChild:SetHeight(math.abs(y) + 4)
+        local h = math.abs(y) + 4
+        -- the category list floors the WoW Forever and Compact height
+        if sidebarChild:GetHeight() ~= h and ns.RequestFit then ns.RequestFit(W) end
+        sidebarChild:SetHeight(h)
     end
 
     -- The one-time "categories can be dragged" tip follows its category row

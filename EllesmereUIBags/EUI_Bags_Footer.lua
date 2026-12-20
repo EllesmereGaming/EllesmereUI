@@ -739,25 +739,14 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     return footerHeight
 end
 
--- Re-lay-out the currency footer and grow/shrink the bag frame by the height delta (a running max under Auto-Size and on WoW Forever); reads the previous height BEFORE UpdateCurrencyDisplays stamps the new one.
+-- Re-lay-out the currency footer and refit the window to its new height
 -- live: a currency update (UpdateCurrencyDisplays)
 local function SyncBagFrameToFooter(live)
-    local prev = EUI_Bags._footerH or FOOTER_H
     local footerH = UpdateCurrencyDisplays(nil, live) or FOOTER_H
-    if footerH == prev then return end
-    if not EUI_Bags:IsVisible() then return end
-    local delta = footerH - prev
-    local autoSize = EUI_Bags.AutoSizeOn()
-    if autoSize or (EUI.IS_FOREVER and not W:Height()) then
-        local newH = EUI_Bags.AutoSizeNext(EUI_Bags:GetHeight() + delta, EUI_Bags._asMaxH or EUI_Bags:GetHeight())
-        EUI_Bags._asMaxH = newH
-        EUI_Bags:SetHeight(newH)
-    elseif W:Height() then
-        -- Grip-set height is the whole window; the content area absorbs it
-        return
-    else
-        EUI_Bags:SetHeight(EUI_Bags:GetHeight() + delta)
-    end
+    local fit = W.fit
+    if not fit or fit.footerH == footerH then return end
+    fit.footerH = footerH
+    if EUI_Bags:IsVisible() then ns.FitHeight(W) end
 end
 
 I.CreateFooter = CreateFooter

@@ -208,6 +208,12 @@ local function Buckets(win, parentKey, buckets, out, itemsField, keyField, subFi
     return out, bucketKeys
 end
 
+-- The window's current pass keeps the hold
+local function Held(win)
+    local s = states and states[win]
+    return active[win] == true and s ~= nil and s.held
+end
+
 -- Ends the hold; returns whether the last pass held (the caller repaints)
 local function Release(win)
     local s = states and states[win]
@@ -253,7 +259,7 @@ end
 ns.Hold = {
     active = active, events = events,
     Key = Key, NONE = NONE, JUNK = JUNK, OTHER = OTHER, NAME = NAME, LABEL = LABEL, GAP = GAP, EMPTY = EMPTY,
-    On = On, BeginPass = BeginPass,
+    On = On, BeginPass = BeginPass, Held = Held,
     Cells = Cells, PlanW = PlanW, LabelW = LabelW, Mode = Mode, Buckets = Buckets, Shows = Shows, Splits = Splits,
     Release = Release, ReleaseAll = ReleaseAll, ReleaseHeld = ReleaseHeld, ReleaseOutgrown = ReleaseOutgrown,
     BeginSort = BeginSort, EndSort = EndSort,

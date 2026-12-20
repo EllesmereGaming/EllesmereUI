@@ -54,11 +54,14 @@ end
 function Window:SetState(name, v)
     BP()[StateKey(self, name)] = v
 end
--- spec.columnsFrom (the bank follows the bags) until resized, and always under Auto-Size, which hides the grip
+-- spec.columnsFrom (the bank follows the bags) until resized; under Auto-Size a resize lasts until the window closes
 function Window:Columns()
     local from = self.spec.columnsFrom
-    if from and self:Cfg("bagAutoSize") == true then return from() or self.defaultColumns end
+    if from and self:FollowsAutoColumns() then return self.autoColumns or from() or self.defaultColumns end
     return self:State("columns") or (from and from()) or self.defaultColumns
+end
+function Window:FollowsAutoColumns()
+    return self.spec.columnsFrom ~= nil and self:Cfg("bagAutoSize") == true and self:Cfg("bagDisplayMode") ~= "list"
 end
 -- The grip-set height, else spec.heightFrom's (the bank follows the bags); nil keeps the normal height
 function Window:Height()

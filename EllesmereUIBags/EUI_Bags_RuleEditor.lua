@@ -149,6 +149,7 @@ end
 
 local function RefreshWindows(regroup)
     if regroup then ns.Hold.ReleaseAll() end
+    ns.AllowShrink()
     ns.EachWindowFrame("RefreshInventory")
     if ns.RepaintVisibility then ns.RepaintVisibility() end
 end

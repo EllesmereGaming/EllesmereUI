@@ -12,15 +12,11 @@ local InBags = ns.InBags
 EUI_Bags = CreateFrame("Frame", "EUI_MainBagFrame", UIParent)
 EUI_Bags:SetToplevel(true)
 EUI_Bags:Hide()
--- Auto-size state: reset on close (next open sizes from its first/active tab);
--- while open it only grows. Also
--- reset by a setting that changes the layout (the options page, the
--- customization panel), before their refresh.
+-- The Compact display's grow-only width (RefreshInventory) and the height's grow-only fit: reset on close, by a
+-- setting that changes the layout and when a merchant opens or closes, before their refresh.
 function EUI_Bags:ResetLayoutWidths()
-    self._asMaxGridW = nil
-    self._asMaxH  = nil
-    -- The Compact display's grow-only width (RefreshInventory)
     self._compactCols, self._compactW = nil, nil
+    if ns.AllowShrink then ns.AllowShrink(self) end
 end
 EUI_Bags:HookScript("OnHide", InBags(function(self)
     -- A close ends the layout hold; a hidden UI (Alt-Z) is not a close
@@ -531,11 +527,6 @@ function EUI_Bags.AutoSizeMaxH()
     local sc = EUI_Bags:GetScale(); if not sc or sc <= 0 then sc = 1 end
     return (UIParent:GetHeight() / sc) * 95 / 100, false
 end
--- Columns and height keep their running max until close (nil before the first refresh).
-function EUI_Bags.AutoSizeNext(size, runningMax)
-    if not runningMax then return size end
-    return math.max(runningMax, size)
-end
 
 local function ApplyBagScale()
     local s = ns.Windows.bags:Cfg("bagScale") or 1
@@ -545,6 +536,8 @@ local function ApplyBagScale()
     -- WoW Forever's keyring popup, once it has been opened (EUI_Bags_Keyring.lua)
     local keyring = EUI_Bags and EUI_Bags._keyringWin
     if keyring then keyring:SetScale(s) end
+    -- the screen cap is in the window's own scale
+    for _, win in pairs(ns.Windows) do ns.RequestFit(win) end
 end
 
 -- Window Scale moved: point offsets are in the window's own scale, so the bag

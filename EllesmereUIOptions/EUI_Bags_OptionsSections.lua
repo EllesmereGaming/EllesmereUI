@@ -249,12 +249,13 @@ function P.layout(ctx)
         end })
     -- The List display has no Auto-Size to Fit (its rows take the grip-set width)
     if not isList then
-        local closeText = bank and "The height it grows to resets when you close the bank." or "The height it grows to resets when you close the bags."
+        local closeText = bank and "It grows at once, and shrinks back when you reopen the bank, finish a drag or change a setting."
+            or "It grows at once, and shrinks back when you reopen the bags, finish a drag, change a setting, or a merchant opens or closes."
         cells[#cells + 1] = Cell({ type="toggle", text="Auto-Size to Fit",
           -- WoW Forever and the Compact display fit the content, with no normal-size floor
           tooltip=(EllesmereUI.IS_FOREVER or G("bagDisplayMode") == "compact")
-              and ("Fits the window's height to the open view; the width stays. " .. closeText)
-              or ("Fits the window's height to the open view, never below your normal size; the width stays. " .. closeText),
+              and ("Fits the window's height to the open view; the resize grip sets the width. " .. closeText)
+              or ("Fits the window's height to the open view, never below your normal size; the resize grip sets the width. " .. closeText),
           getValue=function() return G("bagAutoSize") == true end,
           setValue=function(v)
               S("bagAutoSize", v)

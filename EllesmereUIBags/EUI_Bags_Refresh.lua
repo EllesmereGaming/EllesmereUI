@@ -222,8 +222,7 @@ end
 --  cfg: step, relayoutStep (optional, default step), minCols, minH,
 --  getCols(), getHeight(), save(cols, h), finish(), posKey (the profile key
 --  of the window's saved spot),
---  reset(), inset(px), isLocked(), setLocked(v), hidden() (optional: the
---  window sizes itself, so neither icon shows)
+--  reset(), inset(px), isLocked(), setLocked(v), widthOnly() (optional)
 -------------------------------------------------------------------------------
 do
 -- Art, alphas and the footer text clearance (the lock alone, or the grip with
@@ -271,7 +270,7 @@ local function GripOnUpdate(grip)
     local cols = d.cols + math.floor(dx / step)
     local bucket = math.floor(dx / (cfg.relayoutStep or step))
     local h = math.floor(d.h + (d.y - cy / es) + 0.5)
-    if not d.hFree and math.abs(h - d.h) < GR.DEAD then
+    if d.widthOnly or (not d.hFree and math.abs(h - d.h) < GR.DEAD) then
         h = d.h
     else
         if not d.hFree then
@@ -284,10 +283,10 @@ local function GripOnUpdate(grip)
     if dx == d.lastDX and h == d.lastH then return end
     local relayout = bucket ~= d.lastBucket
     d.lastDX, d.lastBucket, d.lastH = dx, bucket, h
-    cfg.save(cols, h, d.h, d.cols)
+    cfg.save(cols, not d.widthOnly and h or nil, d.h, d.cols)
     if relayout then cfg.finish() end
     -- After the refresh, which sets the snapped size
-    grip:GetParent():SetSize(d.frameW + dx, h)
+    if d.widthOnly then grip:GetParent():SetWidth(d.frameW + dx) else grip:GetParent():SetSize(d.frameW + dx, h) end
 end
 
 local function GripOnMouseDown(grip, button)
@@ -312,6 +311,7 @@ local function GripOnMouseDown(grip, button)
         frameW = frame:GetWidth(),
         maxCols = math.max(cols, cols + math.floor((screenW - right) / cfg.step)),
         maxH = math.max(h, h + math.floor(bottom)),
+        widthOnly = cfg.widthOnly and cfg.widthOnly() or nil,
     }
     frame._resizing = true
     -- Keep the hover look while the cursor runs ahead of the snapped edge
@@ -326,7 +326,12 @@ end
 
 local function GripOnEnter(grip)
     grip:SetAlpha(GR.HOVER)
-    EUI.ShowWidgetTooltip(grip, EllesmereUI.L("Drag to resize. Double-click to reset."))
+    local cfg = grip._cfg
+    if cfg and cfg.widthOnly and cfg.widthOnly() then
+        EUI.ShowWidgetTooltip(grip, EllesmereUI.L("Drag sideways to set the width; Auto-Size sets the height. Double-click to reset."))
+    else
+        EUI.ShowWidgetTooltip(grip, EllesmereUI.L("Drag to resize. Double-click to reset."))
+    end
 end
 
 function GR.GripOnLeave(grip)
@@ -369,14 +374,12 @@ function GR.IconButton(frame, w, h, path)
 end
 
 -- The lock always shows (it also holds the window in place); the grip only
--- while unlocked and the window does not size itself. Runs on every refresh,
--- so it repaints only when that state changes.
+-- while unlocked. Runs on every refresh, so it repaints only when that state changes.
 function ns.UpdateResizeGrip(frame, cfg)
     local grip, lock = frame._resizeGrip, frame._lockBtn
     local locked = cfg.isLocked()
-    local noGrip = locked or (cfg.hidden and cfg.hidden()) or false
-    if lock and frame._gripCfg == cfg and frame._gripLocked == locked and frame._gripNoGrip == noGrip then return end
-    frame._gripCfg, frame._gripLocked, frame._gripNoGrip = cfg, locked, noGrip
+    if lock and frame._gripCfg == cfg and frame._gripLocked == locked then return end
+    frame._gripCfg, frame._gripLocked = cfg, locked
     if not lock then
         lock = GR.IconButton(frame, 13, 17)
         lock:SetScript("OnEnter", ns.WinScript(GR.LockOnEnter))
@@ -388,7 +391,7 @@ function ns.UpdateResizeGrip(frame, cfg)
     lock._icon:SetTexture(locked and GR.LOCKED or GR.UNLOCKED)
     lock:ClearAllPoints()
     local inset = GR.LOCK_INSET
-    if noGrip then
+    if locked then
         if grip then grip:Hide() end
         lock:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -4, 4)
     else
@@ -422,11 +425,13 @@ local LIST_PITCH = 38
 local function RefreshFollowingBank()
     local bank = W.key == "bags" and _G.EUI_BankFrame
     local bw = bank and bank._win
-    if bw and bank:IsVisible() and not (bw:State("columns") and bw:State("height")) then ns.RefreshOpenBank() end
+    if not (bw and bank:IsVisible()) then return end
+    local ownCols = bw.autoColumns or (not bw:FollowsAutoColumns() and bw:State("columns"))
+    if not (ownCols and bw:State("height")) then ns.RefreshOpenBank() end
 end
--- A drag that leaves the height where it began saves none, so a following window keeps following
+-- A drag that leaves the height where it began saves none, so a following window keeps following; nil: a width-only drag
 local function SaveGripHeight(h, startH)
-    if W:State("height") or h ~= startH then W:SetState("height", h) end
+    if h and (W:State("height") or h ~= startH) then W:SetState("height", h) end
 end
 local function NewGripCfgs(win)
     local grid = {
@@ -434,13 +439,22 @@ local function NewGripCfgs(win)
         getCols = function() return W:Columns() end,
         getHeight = function() return math.floor(EUI_Bags:GetHeight() + 0.5) end,
         save = function(cols, h, startH)
-            if W:State("columns") or cols ~= W:Columns() then W:SetState("columns", cols) end
+            if W:FollowsAutoColumns() then
+                W.autoColumns = cols
+            elseif W:State("columns") or cols ~= W:Columns() then
+                W:SetState("columns", cols)
+            end
             SaveGripHeight(h, startH)
             if EUI_Bags._updateThumb then EUI_Bags._updateThumb() end
         end,
         finish = function() EUI_Bags:RefreshInventory(); RefreshFollowingBank() end,
         posKey = win.spec.stateKeys.position,
         reset = function()
+            if W:FollowsAutoColumns() then
+                W.autoColumns = nil
+                EUI_Bags:RefreshInventory()
+                return
+            end
             W:SetState("columns", nil)
             W:SetState("height", nil)
             W:SetState("listWidth", nil)
@@ -453,8 +467,8 @@ local function NewGripCfgs(win)
         end,
         isLocked = function() return W:State("locked") == true end,
         setLocked = function(v) W:SetState("locked", v and true or false) end,
-        -- Auto-Size owns the window size
-        hidden = function() return EUI_Bags.AutoSizeOn() end,
+        -- Auto-Size owns the height
+        widthOnly = function() return EUI_Bags.AutoSizeOn() end,
     }
     -- List display: free width in pixels at the default slot pitch (the slot sliders are Grid and Compact's)
     local list = setmetatable({
@@ -474,7 +488,6 @@ function ns.WindowSlotMetrics(size, gap)
     W.gripCfg.step = size + gap
     W.gripCfg.minCols = math.max(1, math.ceil(8 * 38 / (size + gap)))
     EUI_Bags._compactCols, EUI_Bags._compactW = nil, nil
-    EUI_Bags._asMaxGridW, EUI_Bags._asMaxH = nil, nil
     if W.spec.onSlotMetrics then W.spec.onSlotMetrics(W) end
 end
 
@@ -584,34 +597,68 @@ do
 end
 
 
--- Sizes the window's height to a content height where it fits its content (Auto-Size, and WoW Forever with no
--- grip-set height), on the running max while open. False where the window keeps its fixed or grip-set height.
--- contentH: the live grid's, or the offline panel's while that covers the grid (no live item is laid out under it).
-local function FitWindowHeight(contentH, headerH, footerH, sidebarW)
+-- The window's height from its last layout (W.fit: content height, sidebar width, footer height) and its
+-- header: the only code that sets a window's height. Auto-Size, and WoW Forever with no grip-set height, fit the
+-- content: they grow at once but shrink only at a drag's end (fit.exact) or on the first layout after
+-- ns.AllowShrink (open, a setting, a merchant opening or closing), and not while a Keep Layout hold keeps the pass.
+local function FitNow()
+    local fit = W.fit
+    if not fit then return end
+    local exact, fresh = fit.exact, fit.fresh
+    fit.exact, fit.fresh = nil, nil
+    local allow = fresh and W.fitShrink ~= false and not ns.Hold.Held(W.key)
+    if allow then W.fitShrink = false end
+    local footerH, headerH = fit.footerH or FOOTER_H, EUI_Bags.Header:GetHeight()
     local autoSize = EUI_Bags.AutoSizeOn()
-    -- A grip-set height overrides WoW Forever's grow-only content fit (Auto-Size hides the grip)
-    if not (autoSize or (EUI.IS_FOREVER and not W:Height())) then return false end
+    -- A grip-set height overrides WoW Forever's content fit (under Auto-Size the grip sets only the width)
+    if not (autoSize or (EUI.IS_FOREVER and not W:Height())) then
+        EUI_Bags:SetHeight(W:Height() or (W.fixedHeight + footerH - FOOTER_H))
+        return
+    end
     -- Screen cap (95%); taller content scrolls
     local maxH = EUI_Bags.AutoSizeMaxH()
-    local fitH = contentH + headerH + footerH + 2
-    local neededH
+    local fitH = fit.contentH + headerH + footerH + 2
+    local h
     if EUI.IS_FOREVER or EUI_Bags.IsCompactMode() then
-        -- Fit the content instead of flooring at W.fixedHeight (WoW Forever bags hold far fewer slots, and the Compact
-        -- display packs them tight), never shorter than the category list; on WoW Forever without Auto-Size the
-        -- normal height stays the cap (taller content scrolls).
+        -- Fit the content instead of flooring at W.fixedHeight, never shorter than the category list; on WoW Forever
+        -- without Auto-Size the normal height stays the cap (taller content scrolls).
         if not autoSize then maxH = math.min(maxH, W.fixedHeight + footerH - FOOTER_H) end
         local sbHdr, sbChild = EUI_Bags._sidebarHdr, EUI_Bags._sidebarChild
         local sbH = headerH + footerH + (sbHdr and sbHdr:GetHeight() or 0) + (sbChild and sbChild:GetHeight() or 0)
         -- A hidden sidebar (collapsed, no icon strip) sets no floor
-        if sidebarW == 0 then sbH = 0 end
-        neededH = math.min(math.max(fitH, sbH), maxH)
+        if fit.sidebarW == 0 then sbH = 0 end
+        h = math.min(math.max(fitH, sbH), maxH)
     else
-        -- Cap at the screen first, then floor at W.fixedHeight so the window is never smaller than normal (even on short screens).
-        neededH = math.max(W.fixedHeight, math.min(fitH, maxH))
+        -- Cap at the screen first, then floor at W.fixedHeight so the window is never smaller than normal
+        h = math.max(W.fixedHeight, math.min(fitH, maxH))
     end
-    EUI_Bags._asMaxH = EUI_Bags.AutoSizeNext(neededH, EUI_Bags._asMaxH)
-    EUI_Bags:SetHeight(EUI_Bags._asMaxH)
-    return true
+    if not (exact or allow) then
+        h = math.max(h, math.min(EUI_Bags:GetHeight() or 0, maxH))
+    end
+    EUI_Bags:SetHeight(h)
+end
+
+-- The next layout of win (nil: every window; a frame: its window) may shrink the height
+function ns.AllowShrink(win)
+    for _, w in pairs(ns.Windows) do
+        if win == nil or w == win or w.frame == win then w.fitShrink = true end
+    end
+end
+
+function ns.FitHeight(win)
+    win = win or W
+    win.fitQueued = nil
+    if win.frame and win.fit then ns.InWindow(win, FitNow) end
+end
+
+-- once per frame however many callers ask
+function ns.RequestFit(win)
+    win = win or W
+    if win.fitQueued then return end
+    win.fitQueued = true
+    C_Timer.After(0, function()
+        if win.fitQueued then ns.FitHeight(win) end
+    end)
 end
 
 local function FinishRefresh(curY, gridContentW, sidebarW, capacity, totalCount)
@@ -638,16 +685,7 @@ local function FinishRefresh(curY, gridContentW, sidebarW, capacity, totalCount)
         EUI_Bags._scrollTrack:SetPoint("BOTTOMRIGHT", EUI_Bags.Footer, "TOPRIGHT", rightInset, 0)
     end
 
-    -- Auto-Size and FitWindowHeight track a running max while open.
-    -- Resize grip height: the whole window, footer inside it (so a footer
-    -- re-wrap never moves the bottom edge)
-    local userH = W:Height()
     local totalW = sidebarW + gridContentW
-    local autoSize = EUI_Bags.AutoSizeOn()
-    if autoSize then
-        EUI_Bags._asMaxGridW = EUI_Bags.AutoSizeNext(gridContentW, EUI_Bags._asMaxGridW)
-        totalW = sidebarW + EUI_Bags._asMaxGridW
-    end
 
     if W.spec.itemCount then
         EUI_Bags:SetItemCount(W.spec.itemCount(W))
@@ -666,9 +704,10 @@ local function FinishRefresh(curY, gridContentW, sidebarW, capacity, totalCount)
     local currencyFooterH = UpdateCurrencyDisplays(totalW) or FOOTER_H
 
     EUI_Bags:SetWidth(totalW)
-    if not FitWindowHeight(contentH, headerH, currencyFooterH, sidebarW) then
-        EUI_Bags:SetHeight(userH or (W.fixedHeight + currencyFooterH - FOOTER_H))
-    end
+    local fit = W.fit or {}
+    W.fit = fit
+    fit.contentH, fit.sidebarW, fit.footerH, fit.fresh = contentH, sidebarW, currencyFooterH, true
+    ns.FitHeight(W)
 
     if W.spec.afterRefresh then W.spec.afterRefresh(W) else UpdateBagMoneyDisplay() end
     ns.ApplyWindowBackground(EUI_Bags.bg, EUI_Bags.bgOverlay, W)
@@ -751,7 +790,10 @@ local function SyncDragReveal()
         local f = win.frame
         -- Compact's "+" cells follow the carried item, not only whether one is carried
         if f and f:IsVisible() and (held ~= (win.dragReveal == true) or held and win.plusItem and win.plusItem ~= id) then
+            local ended = not held and win.dragReveal == true
             win.dragReveal = held
+            -- a drag's end is when the height may shrink back
+            if ended and win.fit then win.fit.exact = true end
             if (held and win.revealable) or (not held and (win.revealShown or 0) > 0) then
                 -- A Keep Layout hold survives the pass, as it does an item event's
                 ns.Hold.events[win.key] = true
@@ -760,6 +802,8 @@ local function SyncDragReveal()
                 elseif f.RefreshBank then
                     ns.InWindow(win, f.RefreshBank, f)
                 end
+            elseif ended then
+                ns.RequestFit(win)
             end
         end
     end

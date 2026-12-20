@@ -654,6 +654,7 @@ end
 ns.AskItemIDs = AskItemIDs
 
 local function Refresh()
+    ns.AllowShrink()
     if EUI_Bags:IsVisible() then EUI_Bags:RefreshInventory() end
     ns.RefreshOpenBank()
     Paint()

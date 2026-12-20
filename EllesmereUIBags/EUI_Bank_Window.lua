@@ -606,6 +606,7 @@ end
 function ns.SetBankSectionSynced(section, on)
     local oldScale = ns.BankScale()
     ns.SetBankSynced(section, on)
+    ns.AllowShrink(win)
     ns.ApplyBankWindow(oldScale)
 end
 
@@ -698,7 +699,10 @@ end
 bank:SetScript("OnHide", function()
     bank._compactCols, bank._compactW = nil, nil
     -- A hidden UI (Alt-Z) is not a close: the size stays
-    if not bank:IsShown() then bank:ResetLayoutWidths() end
+    if not bank:IsShown() then
+        bank:ResetLayoutWidths()
+        win.autoColumns = nil
+    end
     ns.Hold.Release("bank")
     local dlg = _G.EUI_BankFrame_TabSettingsMenu
     if dlg then dlg:Hide() end
