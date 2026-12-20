@@ -35,8 +35,8 @@ local BagViewIndexShown = I.BagViewIndexShown
 -------------------------------------------------------------------------------
 -- 0 while collapsed under Hide Sidebar Icons When Collapsed (default off): the
 -- sidebar hides and its expand arrow sits left of the window title.
--- fixed views up top: all items, onebag and multibag while their rows show
--- (the views menu hides them), and one entry per virtual view another addon registered (none: no cost)
+-- fixed views up top: All Items and All Bags while their rows show
+-- (the views menu hides them), and one entry per virtual view another addon registered
 local function FixedViewCount()
     local n = 0
     for i = 1, #BAG_VIEWS do
@@ -892,15 +892,8 @@ function ns.ShowCategoryTip()
     end
 end
 
--------------------------------------------------------------------------------
---  The view switches: All Items, OneBag, MultiBag, Pinned Items and Recent
---  Items, each on while its row shows (the visibility menu's bags section).
---  Pinned Items and Recent Items are their Show switches
---  (bagShowPinnedItems / bagShowRecentItems, as in the options); the three
---  views hide from the sidebar alone (bagHiddenViews), and the last of them
---  that shows cannot be unticked.
--------------------------------------------------------------------------------
-local VIEW_ICONS = { all = 133633, onebag = 133634, multibag = 133635 }
+-- The views menu: the last shown of All Items and All Bags cannot be unticked.
+local VIEW_ICONS = { all = 133633, multibag = 133635 }
 -- The two categories' Show switches, each with the flag its category carries
 local SHOW_SWITCHES = {
     { key = "bagShowPinnedItems", flag = "isPinned", label = "Pinned Items", id = "pinned" },
@@ -911,7 +904,7 @@ local SWITCH_BY_ID = { pinned = SHOW_SWITCHES[1], recent = SHOW_SWITCHES[2] }
 -- the top of the sidebar: the three views and the two categories, in the
 -- order the visibility menu set (bagSidebarOrder). unset: the view the bags
 -- open on, then the other views, pinned and recent
-local TOP_KEYS = { "all", "onebag", "multibag", "pinned", "recent" }
+local TOP_KEYS = { "all", "multibag", "pinned", "recent" }
 local function TopOrder()
     local saved, list, seen = BP().bagSidebarOrder, {}, {}
     if type(saved) == "table" then
@@ -947,8 +940,7 @@ end
 
 -- A view's name, translated where it is drawn
 local function ViewLabel(key)
-    if key == "onebag" then return EllesmereUI.L("OneBag") end
-    if key == "multibag" then return EllesmereUI.L("MultiBag") end
+    if key == "multibag" then return EllesmereUI.L("All Bags") end
     return EllesmereUI.L("All Items")
 end
 
@@ -957,7 +949,7 @@ local function ViewEntry(key, count)
     return { catIdx = BAG_VIEW_INDEX[key], name = ViewLabel(key), icon = VIEW_ICONS[key], count = count }
 end
 
--- A view's box can change while it is hidden or another of the three shows
+-- A view's box can change while it is hidden or the other view shows
 local function ViewBoxEnabled(key)
     if not BagViewShown(key) then return true end
     for i = 1, #BAG_VIEWS do
@@ -989,7 +981,7 @@ local function ToggleViewBox(key)
         if next(hidden) == nil then p.bagHiddenViews = nil end
     end
     -- the open view lost its row (All Items too, when it showed only because
-    -- all three were marked and another view is shown now)
+    -- both were marked and the other view is shown now)
     if not W.group and not BagViewIndexShown(W.sel) then LeaveOpenRow() end
     EUI_Bags:RefreshInventory()
 end
@@ -1007,7 +999,7 @@ local function ToggleShowSwitch(switch)
     EllesmereUI:RefreshPage()
 end
 
--- The five boxes, into a menu (a click keeps the menu open and re-reads them)
+-- The four boxes, into a menu (a click keeps the menu open and re-reads them)
 local function AddViewBoxes(root)
     for i = 1, #BAG_VIEWS do
         local key = BAG_VIEWS[i]
@@ -1026,6 +1018,25 @@ local function AddViewBoxes(root)
     end
 end
 local function ViewsMenu(_, root) AddViewBoxes(root) end
+
+-- The bank's: its two view rows and Pinned Items
+local function BankViewsMenu(_, root)
+    for _, v in ipairs(ns.BankViews(W.bankKind or "char")) do
+        local key = ns.BankViewLayout(v.id)
+        local box = root:CreateCheckbox(v.label, ns.WinLater(function() return ns.WinViewShown(W, key) end),
+            ns.WinLater(function()
+                ns.ToggleWinView(W, key)
+                ns.RefreshOpenBank()
+            end))
+        box:SetEnabled(ns.WinLater(function() return ViewBoxEnabled(key, W) end))
+    end
+    local pinned, cats = SHOW_SWITCHES[1], EUI_CategoryManager:GetCategories()
+    local name
+    for c = 1, #cats do
+        if cats[c].isPinned then name = cats[c].name; break end
+    end
+    root:CreateCheckbox(name or EllesmereUI.L(pinned.label), ns.WinLater(ShowSwitchOn), ns.WinLater(ToggleShowSwitch), pinned)
+end
 
 -- the same five switches for the visibility menu: label, icon, atlas, on,
 -- enabled (false for the last view that shows), toggle, and catKey for
@@ -1300,39 +1311,15 @@ end
 local function RemoveUserCategory(key)
     local idx, cats = DeletableIndex(key)
     if not idx or not cats[idx].isUserCreated then return end
-    -- What is open now, by reference: the indexes shift with the removal
-    local selected = W.sel > 0 and cats[W.sel] or nil
-    local groupMate
-    if W.group then
-        for i = 1, #cats do
-            if i ~= idx and cats[i].groupName == W.group then groupMate = cats[i]; break end
-        end
-    end
+    local keys = ns.SelectionKeys()
     -- Out of its group first: a group left with one member disbands
-    local gone, group = cats[idx], cats[idx].groupName
+    local group = cats[idx].groupName
     if group then
         ClearGroupOrder(group)
         EUI_CategoryManager:UngroupCategory(idx)
     end
     if not EUI_CategoryManager:RemoveCustomCategory(idx) then return end
-    if W.group then
-        -- The open group under the name it has now; once it is gone, the view
-        -- the bags open on
-        local name = groupMate and groupMate.groupName or nil
-        if name ~= W.group then
-            W.group = name
-            if not name then LeaveOpenRow() end
-        end
-    elseif selected == gone then
-        LeaveOpenRow()
-    elseif selected then
-        for i = 1, #cats do
-            if cats[i] == selected then
-                if i ~= W.sel then W.sel = i end
-                break
-            end
-        end
-    end
+    ns.RestoreSelections(keys)
     ns.EachWindowFrame("RefreshInventory")
 end
 
@@ -1402,11 +1389,9 @@ function ns.SetCategoryEmptyRule(key, rule)
     ns.EachWindowFrame("RefreshInventory")
 end
 
--- whether an empty category leaves the sidebar without a rule of its own:
--- not pinned / recent, nor user-made
+-- whether an empty category leaves without a rule of its own: every one while Hide Empty is on
 function ns.HidesWhenEmpty(cat)
-    if not cat or W:Cfg("bagHideEmptyCategories") == false then return false end
-    return (not cat.noMove or cat.isVirtual) and not cat.isUserCreated
+    return cat ~= nil and W:Cfg("bagHideEmptyCategories") ~= false
 end
 
 -- the same, with its rule
@@ -1489,9 +1474,10 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 end))
             end
             rootDescription:CreateButton(EllesmereUI.L("Disband Group"), ns.WinLater(function()
+                local keys = ns.SelectionKeys()
                 ClearGroupOrder(myGroup)
                 EUI_CategoryManager:DisbandGroup(myGroup)
-                if W.group == myGroup then W.group = nil; LeaveOpenRow() end
+                ns.RestoreSelections(keys)
                 ns.EachWindowFrame("RefreshInventory")
             end))
             local groupHidden = hiddenSet[myGroup]
@@ -1577,7 +1563,8 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
         -- Never from a group's header row, which stands for the whole group
         if not (isGroupHeader or fromPanel) and EUI_CategoryManager:CanDisableCategory(cat) then
             rootDescription:CreateButton(EllesmereUI.L("Hide in This Window"), ns.WinLater(function()
-                SetShow(cat._defaultName, ns.CategoryShowWith(cat, W.key, false))
+                ns.SetCategoryShownIn(cat, W.key, false)
+                ns.EachWindowFrame("RefreshInventory")
             end))
             rootDescription:CreateButton(EllesmereUI.L("Delete"), ns.WinLater(function()
                 ns.AskDeleteCategory(cat._defaultName)
@@ -1664,11 +1651,10 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     -- Build display list: { catIdx, name, icon, count, isGroupHeader, groupName, indent }
     local displayList = {}
     local bagsWin = W.key == "bags"
-    local catRows = bagsWin or W:Cfg("bankCategorySidebar") == true
     if W.spec.sidebarViews then
         W.spec.sidebarViews(W, displayList)
         local ci, cat = SwitchCategory(cats, SWITCH_BY_ID.pinned)
-        if catRows and cat and ShowSwitchOn(SWITCH_BY_ID.pinned) and not EUI_CategoryManager:IsCategoryOff(cat, W.key) then
+        if cat and ShowSwitchOn(SWITCH_BY_ID.pinned) and not EUI_CategoryManager:IsCategoryOff(cat, W.key) then
             displayList[#displayList + 1] = { catIdx = ci, name = cat.name, icon = cat.icon or 134400, isAtlas = cat.isAtlas,
                 count = categoryCounts and categoryCounts[ci] or 0, noMove = cat.noMove, isPinned = true,
                 isUserCreated = cat.isUserCreated, top = true }
@@ -1694,7 +1680,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             end
         end
     end
-    -- virtual views (EUI_CategoryManager:RegisterVirtualView), after the three
+    -- virtual views (EUI_CategoryManager:RegisterVirtualView), after the fixed ones
     local views = bagsWin and EUI_CategoryManager:GetViews()
     if views then
         for _, v in ipairs(views) do
@@ -1714,7 +1700,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     -- A category not shown in this window has no row, a group with no member shown no header
     local winKey = W.key
     local renderedGroups = {}
-    for ci, cat in ipairs(catRows and cats or {}) do
+    for ci, cat in ipairs(cats) do
         if cat.groupName then
             if not renderedGroups[cat.groupName] then
                 renderedGroups[cat.groupName] = true
@@ -1775,11 +1761,9 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         end
     end
 
-    -- Hide empty categories (sidebar-only visual, does not affect grouping):
-    -- Hide Empty, or a category's own rule (its cog's
-    -- Show / Hide When Empty). An empty group goes once all its members do.
+    -- Hide in Sidebar: an empty category the items leave out leaves the sidebar too; a group once all its members do
     local hideEmpty = W:Cfg("bagHideEmptyCategories") ~= false
-    if hideEmpty or BP().bagEmptyRule then
+    if ns.HideEmptyInSidebar(W) and (hideEmpty or BP().bagEmptyRule) then
         local function Drops(entry)
             if entry.count ~= 0 or entry.catIdx < 1 then return false end
             if entry.isGroupHeader then
@@ -1852,11 +1836,15 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                 if button == "RightButton" then
                     local idx = self._catIdx
                     if self._view then
-                        if self._tabBag and W.spec.tabMenu then W.spec.tabMenu(W, self._tabBag) end
+                        if self._tabBag then
+                            if W.spec.tabMenu then W.spec.tabMenu(W, self._tabBag) end
+                        elseif W.key == "bank" then
+                            MenuUtil.CreateContextMenu(self, ns.WinLater(BankViewsMenu))
+                        end
                     elseif idx > 0 then
                         ShowCategoryContextMenu(self, idx, self._isGroupHeader, self._isGroupMember)
                     elseif idx >= -2 then
-                        -- All Items, OneBag, MultiBag (not another addon's view)
+                        -- All Items, All Bags (not another addon's view)
                         MenuUtil.CreateContextMenu(self, ns.WinLater(ViewsMenu))
                     end
                     return
@@ -2051,7 +2039,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
 
     -- "+Add Category" button at the bottom of the sidebar
     local hideAddCat = W:Cfg("bagHideAddCategory")
-    if catRows and not collapsed and not hideAddCat then
+    if not collapsed and not hideAddCat then
         if not sidebar._addCatBtn then
             local btn = ns.CreateFrame("Button", nil, sidebarChild or sidebar)
             btn:SetHeight(SIDEBAR_BTN_H)
@@ -2395,7 +2383,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     end
 
     -- The one-time "categories can be dragged" tip follows its category row
-    if catRows and not EllesmereUIDB.bagCategoryTipSeen then ns.ShowCategoryTip() end
+    if not EllesmereUIDB.bagCategoryTipSeen then ns.ShowCategoryTip() end
 end
 
 I.BuildSidebarButtons, I.CreateSidebar = BuildSidebarButtons, CreateSidebar

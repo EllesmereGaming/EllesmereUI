@@ -164,7 +164,7 @@ local function BuildBankPage(parent, yOffset)
           setValue=function() end },
         { type="button", text="Open Customization",
           disabled=function()
-              return not BagsNS.OpenCustomization or db.profile.enhancedBags == false
+              return not BagsNS.OpenCustomization
                   or (BagsNS.PadUIStandDown and BagsNS.PadUIStandDown()) or not BagsNS.BankIconAvailable()
           end,
           disabledTooltip="This option requires EllesmereUI's bags and an open or saved bank.",
@@ -238,59 +238,14 @@ local function BuildBankPage(parent, yOffset)
     _, h = W:SectionHeader(parent, "SIDEBAR", y); y = y - h
 
     _, h = W:DualRow(parent, y,
-        { type="toggle", text="Category Sidebar",
-          tooltip="Lists categories like the bags sidebar, covering your bank and warband together.",
-          getValue=function() return db.profile.bankCategorySidebar == true end,
-          setValue=function(v)
-              db.profile.bankCategorySidebar = v and true or false
-              BagsNS.RefreshOpenBank()
-              EllesmereUI:RefreshPage()
-          end },
         { type="toggle", text="Hide Bank Tabs in Sidebar",
           tooltip=not EllesmereUI.IS_FOREVER and "Tabs can only be renamed or filtered by right-clicking their sidebar entry." or nil,
-          disabled = function() return db.profile.bankCategorySidebar ~= true end,
-          disabledTooltip = "Turn on Category Sidebar first, or the sidebar would have nothing left to navigate with.",
           getValue=function() return db.profile.bankHideTabsInSidebar == true end,
           setValue=function(v)
               db.profile.bankHideTabsInSidebar = v and true or false
               BagsNS.RefreshOpenBank()
-          end }
-    ); y = y - h
-
-    _, h = W:DualRow(parent, y,
-        { type="toggle", text="Hide Empty Slots When Grouped",
-          tooltip="Turn off to keep free slots visible for depositing.",
-          disabled = function()
-              return BagsNS.BankGet("bagDisplayMode") == "list"
-                  or not (BagsNS.BankGet("bagNestByExpansion") or db.profile.bankGroupByCategory)
-          end,
-          disabledTooltip = function()
-              if BagsNS.BankGet("bagDisplayMode") == "list" then
-                  return "The List View never shows empty slots."
-              end
-              return "Turn on Nest by Expansion or Group by Category first; the flat view has nowhere to move empty slots to."
-          end,
-          rawTooltip = true,
-          getValue=function() return db.profile.bankHideEmptyWhenNested == true end,
-          setValue=function(v)
-              db.profile.bankHideEmptyWhenNested = v and true or false
-              BagsNS.RefreshOpenBank()
           end },
-        EllesmereUI.BlankRowCfg()
-    ); y = y - h
-
-    _, h = W:SectionHeader(parent, "GROUPING", y); y = y - h
-
-    _, h = W:DualRow(parent, y,
-        { type="toggle", text="Group by Category",
-          tooltip="Uses the same categories, order and renames as the All Items bag view.",
-          getValue=function() return db.profile.bankGroupByCategory == true end,
-          setValue=function(v)
-              db.profile.bankGroupByCategory = v and true or false
-              BagsNS.RefreshOpenBank()
-              EllesmereUI:RefreshPage()
-          end },
-        EllesmereUI.BlankRowCfg()
+        { type="label", text="" }
     ); y = y - h
 
     -- Account-wide, so a shared profile never moves anyone's gold; no warband bank on WoW Forever
@@ -339,8 +294,8 @@ local function BuildBankPage(parent, yOffset)
         _, h = W:SectionHeader(parent, "OFFLINE BANK", y); y = y - h
         _, h = W:DualRow(parent, y,
             { type="dropdown", text="Offline Bank View",
-              values = { all="All Bank Tabs", onebag="OneBank" },
-              order = { "all", "onebag" },
+              values = { onebag="All Items", all="All Bank Tabs" },
+              order = { "onebag", "all" },
               disabled=function() return not Offline.Enabled() end,
               disabledTooltip="Turn on Offline (Alt) Bags & Bank on the Bags page first.",
               rawTooltip=true,

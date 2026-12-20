@@ -27,10 +27,6 @@ function BagsSource:SectionLabel(bag, filled, total)
     return ns.BagDisplayName(bag) .. " (" .. filled .. " / " .. total .. ")"
 end
 function BagsSource:SectionName(bag) return ns.BagDisplayName(bag) end
-function BagsSource:OneName() return EllesmereUI.L("Main Bags") end
-function BagsSource:OneLabel(filled, total)
-    return EllesmereUI.Lf("Main Bags (%d / %d)", filled, total)
-end
 function BagsSource:Sort(win)
     return ns.InWindow(win, I.BagsSort)
 end
@@ -50,7 +46,6 @@ I.SetWindow(ns.NewWindow({
     sidebarTitle = function() return EllesmereUI.L("Categories") end,
     defaultPoint = { "BOTTOMRIGHT", "BOTTOMRIGHT", -50, 50 },
     onSlotMetrics = function()
-        if EUI_BagsReagent:IsShown() and EUI_BagsReagent.RefreshInventory then EUI_BagsReagent:RefreshInventory() end
         if EUI_BagsWindow:IsShown() and EUI_BagsWindow.RefreshBags then EUI_BagsWindow:RefreshBags() end
     end,
 }))

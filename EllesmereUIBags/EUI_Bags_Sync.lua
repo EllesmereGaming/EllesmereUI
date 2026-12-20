@@ -14,7 +14,7 @@ ns.SYNC_SECTIONS = {
     } },
     { key = "categories", label = "Categories and Grouping", keys = {
         "bagShowPinnedItems", "bagPinnedInOneBag", "bagHidePinnedInCategories", "bagDimPinnedInOneBag",
-        "bagHideEmptyCategories", "bagHideAddCategory", "bagSetSectionsSeparate",
+        "bagHideEmptyCategories", "bagHideEmptyInSidebar", "bagHideAddCategory", "bagSetSectionsSeparate",
         "bagHideSidebarIconsCollapsed", "bagNestByExpansion", "bagHoldLayout",
     } },
     { key = "grid", label = "Display (Grid / Compact)", keys = {
@@ -37,6 +37,16 @@ local SECTION_KEYS, SYNC_KEY_SECTION = {}, {}
 for _, s in ipairs(ns.SYNC_SECTIONS) do
     SECTION_KEYS[s.key] = s.keys
     for _, key in ipairs(s.keys) do SYNC_KEY_SECTION[key] = s.key end
+end
+
+-- win's value of key (win nil: the bags' profile)
+function ns.WinCfg(win, key)
+    if win then return win:Cfg(key) end
+    return BP()[key]
+end
+
+function ns.HideEmptyInSidebar(win)
+    return ns.WinCfg(win, "bagHideEmptyInSidebar") ~= false
 end
 
 function ns.IsBankSynced(section)
@@ -211,7 +221,7 @@ function ns.SetCategoryShow(cat, value)
 end
 
 -- Visible Categories: cat's value with it ticked or unticked in one window; the other window keeps its own
-function ns.CategoryShowWith(cat, winKey, on)
+local function CategoryShowWith(cat, winKey, on)
     local s = SHOW_IN[ns.CategoryShow(cat)]
     local bags, bank = s.bags == true, s.bank == true
     if winKey == "bank" then bank = on and true or false else bags = on and true or false end
@@ -219,5 +229,5 @@ function ns.CategoryShowWith(cat, winKey, on)
 end
 
 function ns.SetCategoryShownIn(cat, winKey, on)
-    ns.SetCategoryShow(cat, ns.CategoryShowWith(cat, winKey, on))
+    ns.SetCategoryShow(cat, CategoryShowWith(cat, winKey, on))
 end

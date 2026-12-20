@@ -1897,8 +1897,8 @@ end
 -------------------------------------------------------------------------------
 --  Virtual views (public API for other addons)
 --
---  A runtime-only entry in the sidebar's top list, next to All Items, OneBag
---  and MultiBag. While it is selected, the bags show the same items grouped
+--  A runtime-only entry in the sidebar's top list, next to All Items and
+--  All Bags. While it is selected, the bags show the same items grouped
 --  the provider's way, each item in one group. Nothing is saved. With no view
 --  registered, each hook costs one nil check. A change repaints the bags once,
 --  on the next frame. A provider cannot register, unregister or ask for a
@@ -2033,7 +2033,7 @@ function CategoryManager:GetViews()
     return _views
 end
 
--- The view behind a selection number (nil for All Items, OneBag, a category...).
+-- The view behind a selection number (nil for All Items, All Bags, a category...).
 function CategoryManager:GetViewByIndex(idx)
     if not _views or not idx or idx > VIEW_FIRST then return nil end
     for _, rec in ipairs(_views) do

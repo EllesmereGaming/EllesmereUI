@@ -159,7 +159,7 @@ local function ListCompare(a, b)
     return a.slot < b.slot
 end
 
--- OneBag / MultiBag: real bag/slot order
+-- All Bags / All Bank Tabs: real bag/slot order
 local function SlotCompare(a, b)
     if a.bag ~= b.bag then return a.bag < b.bag end
     return a.slot < b.slot
@@ -723,9 +723,7 @@ end
 -- Reagent Bag Icon on, read once per RenderListView pass for every RenderRow
 local reagentBadgeOn = false
 
--- dim: a pinned item in a OneBag / MultiBag bag section while Dim Items in
--- OneBag/MultiBag is on (the grid's search-miss alpha). reagentSection: a
--- Reagent Bag section (no Reagent Bag Icon there).
+-- dim: a pinned item dimmed in an All Bags / All Bank Tabs section; reagentSection: no Reagent Bag Icon
 local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSection)
     -- Bags and bank share the column tables at their own row widths: a bank
     -- batch painted after a bags refresh re-lays them out for its width.
@@ -861,7 +859,7 @@ function ns.ResyncListRowLevels()
     end
 end
 
--- Empty bag slot row (OneBag / MultiBag); clicking or dropping an item
+-- Empty bag slot row (All Bags / All Bank Tabs); clicking or dropping an item
 -- places it in that slot.
 local function RenderEmptyRow(btn, cols, d, rowW, x, y, stripe)
     if rowW ~= _lastRowW then LayoutColumns(rowW) end
@@ -924,8 +922,8 @@ end
 -- items: the already-filtered display list. Returns the content height.
 -- opts: rowW, startX, leftX (scroll frame left), topY (header bar top),
 -- allItems (All Items view: honour Hide in All Items), pinned (pinned set:
--- duplicate pinned items into a Pinned section at the top), slotView ("one" =
--- OneBag, "multi" = MultiBag: bag sections in slot order like the grid),
+-- duplicate pinned items into a Pinned section at the top), slotView ("multi"
+-- = All Bags: bag sections in slot order like the grid),
 -- recent (non-nil: a Recent section, EUI_Bags.IsRecentEntry), recentOnly (the
 -- Recent Items tab: every item in that one section, newest first), reagentView
 -- (the Reagent Bag tab's category index for categorized reagents), emptySlots
@@ -938,7 +936,7 @@ function ns.RenderListView(items, opts)
     reagentBadgeOn = ns.ReadReagentBadge()
 
     -- Bucket: section key (category index, "pinned" or "junk") -> sub label -> items.
-    -- Slot views key sections by bag ID (0-5), or "main" for OneBag's bags 0-4.
+    -- Slot views key sections by bag ID (0-5).
     local slotView = opts.slotView
     -- A virtual view (EUI_CategoryManager:RegisterVirtualView): sections by its
     -- groups. Its collapse flags last the session ("Virtual:" keys).
@@ -974,13 +972,6 @@ function ns.RenderListView(items, opts)
         sl[#sl + 1] = d
         b.n = b.n + 1
         b.sell = b.sell + d._lvSell
-    end
-    -- OneBag: a WoW Forever special bag (ns.SpecialBags) keeps a section of
-    -- its own, as the reagent bag does, after Main Bags.
-    local special = slotView == "one" and W.source:Live() and ns.SpecialBags() or nil
-    local function BagKey(bag)
-        if slotView == "one" and bag ~= 5 and not (special and special[bag]) then return "main" end
-        return bag
     end
     local pinnedSet, recentOn = opts.pinned, opts.recent ~= nil
     -- The Recent section is built apart, from the unmerged items, when only some
@@ -1033,9 +1024,8 @@ function ns.RenderListView(items, opts)
                     Add(opts.reagentView, d._lvSub, d)
                 end
             elseif slotView then
-                -- the keyring (bag -1, WoW Forever's Keyring category) is no bag of
-                -- OneBag or MultiBag
-                if (d.bag or 0) >= 0 then Add(BagKey(d.bag), "", d) end
+                -- the keyring (bag -1, WoW Forever's Keyring category) is no bag of All Bags
+                if (d.bag or 0) >= 0 then Add(d.bag, "", d) end
             elseif view then
                 -- a virtual view: the group's position, "Other" (0) after the groups, and
                 -- our own Junk section for what the provider is never offered. As in All
@@ -1072,7 +1062,7 @@ function ns.RenderListView(items, opts)
     end
     if slotView and opts.emptySlots then
         for _, d in ipairs(opts.emptySlots) do
-            local b = GetBucket(BagKey(d.bag))
+            local b = GetBucket(d.bag)
             local sl = b.subs[""]
             if not sl then
                 sl = { label = "" }
@@ -1117,13 +1107,6 @@ function ns.RenderListView(items, opts)
             -- a group's section, or "Other" (the position after the last group)
             local g = view.groups[b.key]
             label, secKey = g and g.name or view.otherName, g and g.key or view.otherKey
-        elseif b.key == "main" then
-            local total = 0
-            for _, bag in ipairs(W.source:MultiContainers()) do
-                if not (special and special[bag]) then total = total + W.source:NumSlots(bag) end
-            end
-            label, secKey = W.source:OneName(), "bagmain"
-            count = "(" .. b.n .. " / " .. total .. ")"
         elseif slotView then
             label, secKey = W.source:SectionName(b.key), "bag" .. b.key
             if W.source.kind == "bags" then

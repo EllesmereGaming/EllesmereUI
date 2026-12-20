@@ -193,6 +193,51 @@ function ns.RefreshOpenBank()
     if bank then bank:RefreshBank() end
 end
 
+-- Every window's open category, or its open group's members, by key: a change to
+-- the category list renumbers them (ns.RestoreSelections puts each window back)
+function ns.SelectionKeys()
+    local cats, keys = EUI_CategoryManager:GetCategories(), {}
+    for _, win in pairs(ns.Windows) do
+        local k = {}
+        if win.group then
+            k.members = {}
+            for _, c in ipairs(cats) do
+                if c.groupName == win.group then k.members[#k.members + 1] = c._defaultName end
+            end
+        elseif (win.sel or 0) > 0 and cats[win.sel] then
+            k.cat = cats[win.sel]._defaultName
+        end
+        keys[win] = k
+    end
+    return keys
+end
+local function OpenDefault(win)
+    win.group = nil
+    ns.InWindow(win, function()
+        if win.spec.openView then win.spec.openView(win) else win.sel = ns.OpenBagViewIndex() end
+    end)
+    local sf = win.frame and win.frame._scrollFrame
+    if sf then sf:SetVerticalScroll(0) end
+end
+-- A window whose category or group is gone opens its default view.
+function ns.RestoreSelections(keys)
+    local cats = EUI_CategoryManager:GetCategories()
+    local at = {}
+    for i, c in ipairs(cats) do if c._defaultName then at[c._defaultName] = i end end
+    for win, k in pairs(keys) do
+        if k.members then
+            local name
+            for _, key in ipairs(k.members) do
+                local i = at[key]
+                if i and cats[i].groupName then name = cats[i].groupName; break end
+            end
+            if name then win.group = name else OpenDefault(win) end
+        elseif k.cat then
+            if at[k.cat] then win.sel = at[k.cat] else OpenDefault(win) end
+        end
+    end
+end
+
 -------------------------------------------------------------------------------
 --  Assign Selection Mode: dim the screen, click an item to assign it to a category (mirrors Pin Selection Mode).
 -------------------------------------------------------------------------------
@@ -452,8 +497,7 @@ EnterAssignSelectMode = function(catKey, junk)
                             -- is tested again for what now lies under the cursor
                             ClearHover()
                             EUI_CategoryManager:ToggleJunk(info.itemID)
-                            EUI_Bags:RefreshInventory()
-                            ns.RefreshOpenBank()
+                            ns.EachWindowFrame("RefreshInventory")
                             self._hoverDirty = true
                         else
                             ClearHover()
@@ -540,8 +584,7 @@ local function BuildButtons()
         if cursorType == "item" and itemID then
             EUI_CategoryManager:ToggleJunk(itemID)
             ClearCursor()
-            EUI_Bags:RefreshInventory()
-            ns.RefreshOpenBank()
+            ns.EachWindowFrame("RefreshInventory")
             return
         end
         -- Controller cursor on screen: mark mode hit-tests the hidden

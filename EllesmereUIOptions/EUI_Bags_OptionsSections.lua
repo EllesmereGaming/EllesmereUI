@@ -122,12 +122,10 @@ function B.layout(parent, y, ctx)
               })
           end }),
         Cell({ type="dropdown", text="Default Selected Bag",
-          values = { all="All Items", onebag="OneBag", multibag="MultiBag" },
-          order  = { "all", "onebag", "multibag" },
+          values = { all="All Items", multibag="All Bags" },
+          order  = { "all", "multibag" },
           getValue=function()
-              local t = G("bagDefaultBagType")
-              if t == "all" or t == "onebag" or t == "multibag" then return t end
-              return G("bagDefaultOneBag") and "onebag" or "all"
+              return G("bagDefaultBagType") == "multibag" and "multibag" or "all" -- legacy until migration: "onebag" reads as All Items
           end,
           setValue=function(v)
               S("bagDefaultBagType", v)
@@ -349,7 +347,7 @@ function B.categories(parent, y, ctx)
     local cells = {}
     local function Add(cfg, only, post) cells[#cells + 1] = Cell(cfg, only, post) end
 
-    Add({ type="toggle", text=EllesmereUI.IS_FOREVER and "Separate Sets in Bank" or "Separate Sets in Bank & Warband Bank",
+    Add({ type="toggle", text=EllesmereUI.IS_FOREVER and "Separate Sets in Bank" or "Separate Sets in Bank & Warbank",
       tooltip="Off nests the sets under Item Set Gear.",
       disabled=function() return G("bagSplitSetGearBySet") ~= true end,
       disabledTooltip="Split Set Gear by Set",
@@ -378,7 +376,7 @@ function B.categories(parent, y, ctx)
     -- keeps no category places to hold)
     if DisplayValue(ctx) ~= "list" then
         Add({ type="toggle", text="Nest by Expansion",
-          tooltip="Only applies to the OneBank views of the Bank and the Warband Bank.",
+          tooltip="Only in the All Items bank views.",
           getValue=function() return G("bagNestByExpansion") == true end,
           setValue=function(v)
               S("bagNestByExpansion", v and true or false)
@@ -388,10 +386,6 @@ function B.categories(parent, y, ctx)
         Add({ type="toggle", text="Keep Layout While Taking Items Out",
           tooltip=bank and "Freed slots stay empty until you close the bank, sort or change the view."
               or "Freed slots stay empty until you close the bags, sort or change the view.",
-          disabled=bank and function()
-              return not (G("bagNestByExpansion") or G("bankGroupByCategory"))
-          end or nil,
-          disabledTooltip=bank and "Turn on Nest by Expansion or Group by Category first." or nil,
           getValue=function() return G("bagHoldLayout") == true end,
           setValue=function(v)
               S("bagHoldLayout", v and true or false)
@@ -654,8 +648,8 @@ function B.extras(parent, y, ctx)
 
     -- Merge Duplicate Items | Reagent Bag Icon (+ inline cog: its size)
     Add({ type="toggle", text="Merge Duplicate Items",
-      tooltip=bank and "Shows copies of an item as one icon. Never merges gear or OneBank and All Bank Tabs slots."
-          or "Shows copies of an item as one icon. Never merges gear or OneBag and MultiBag slots.",
+      tooltip=bank and "Shows copies of an item as one icon. Never merges gear or All Bank Tabs slots."
+          or "Shows copies of an item as one icon. Never merges gear or All Bags slots.",
       getValue=function() return G("bagMergeDuplicates") ~= false end,
       setValue=function(v)
           S("bagMergeDuplicates", v and true or false)
@@ -763,7 +757,6 @@ function B.extras(parent, y, ctx)
       setValue=function(v)
           S("bagQualityBorder", v and true or false)
           if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-          if _G.EUI_BagsReagent and _G.EUI_BagsReagent.RefreshInventory then _G.EUI_BagsReagent:RefreshInventory() end
           if _G.EUI_BagsWindow and _G.EUI_BagsWindow.RefreshBags then _G.EUI_BagsWindow:RefreshBags() end
           BagsNS.RefreshOpenBank()
       end })
@@ -788,9 +781,8 @@ function B.extras(parent, y, ctx)
             "Pins per Character", "Recent Items", "Show Clear Button", "New Items Only",
             "Show Picked-Up Amount", "Split Set Gear by Set", "Separate Sets in Bags",
             "Categorize Reagent Bag Items", "Nest by Expansion", "Group Gear by Slot",
-            "Compact Slot Groups", "Slot Count Format", "Show in Footer", "Protect",
-            -- the client's own: WoW Forever has the keyring and the fifth bag counter
-            EllesmereUI.IS_FOREVER and "Separate 5th Bag Slot Counter" or "Separate Reagent Slots",
+            "Compact Slot Groups", "Slot Count Format", "Show in Footer", "Hide in Sidebar", "Protect",
+            -- the client's own: WoW Forever has the keyring
             EllesmereUI.IS_FOREVER and "Keyring Icon" or nil }) do
             words[#words + 1] = s
             local loc = L(s)
@@ -802,7 +794,7 @@ function B.extras(parent, y, ctx)
     end
     Add({ type="button", text="Open Customization",
       disabled=function()
-          return not BagsNS.OpenCustomization or G("enhancedBags") == false
+          return not BagsNS.OpenCustomization
               or (BagsNS.PadUIStandDown and BagsNS.PadUIStandDown()) or false
       end,
       disabledTooltip="EllesmereUI's bags",
@@ -810,7 +802,7 @@ function B.extras(parent, y, ctx)
 
     -- Stack Splitter | Open Bags with Character Window
     Add({ type="toggle", text="Stack Splitter",
-      tooltip="Replaces Blizzard's split popup in OneBag, MultiBag, the reagent bag, bank and guild bank.",
+      tooltip="Replaces Blizzard's split popup in All Bags, the reagent bag, bank and guild bank.",
       getValue=function() return G("bagStackSplitter") == true end,
       setValue=function(v) S("bagStackSplitter", v and true or false) end }, "bags")
     Add({ type="toggle", text="Open Bags with Character Window",

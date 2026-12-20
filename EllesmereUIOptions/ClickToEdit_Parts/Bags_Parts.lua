@@ -5,9 +5,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EllesmereUIOptions/EUI_ClickToEdit.lua). Only the def table is built at
 --  load; every function in it runs while the mode is on.
 --
---  The bag windows have no Unlock Mode element: the bag window, the reagent
---  bag window, the bank, the Show Bags popup and (WoW Forever) the keyring
---  popup are elements of their own while they show, each opening the row
+--  The bag windows have no Unlock Mode element: the bag window, the bank,
+--  the Show Bags popup and (WoW Forever) the keyring popup are elements of their own while they show, each opening the row
 --  that edits it (the UI Builder's bag window opens the Bags page's Layout).
 --  Their pieces open their own rows: the slot count, the brush and the alt
 --  button by the title, the top bar's icons, the sidebar, the footer's money,
@@ -226,8 +225,7 @@ end
 
 -- A window's item area (the region every slot piece hangs from) and its two
 -- pools: the grid's slots and the list's rows.
-local function ItemArea(frame, ctx)
-    if ctx.key == "bags.reagent" then return frame end
+local function ItemArea(frame)
     return rawget(frame, "_scrollFrame")
 end
 -- The bag window and the bank are windows (rawget(frame, "_win")), each with its own pools.
@@ -236,11 +234,6 @@ local function WinPools(frame)
     return win and win.pools
 end
 local function Pools(ctx)
-    if ctx.key == "bags.reagent" then
-        local ns = NS()
-        local I = ns and ns._bagsInternals
-        return I and rawget(I, "reagentSlots"), nil
-    end
     local pools = WinPools(ctx.frame)
     if not pools then return nil, nil end
     return pools.slots, pools.rows
@@ -436,13 +429,12 @@ local function Footer(frame) return rawget(frame, "Footer") end
 -------------------------------------------------------------------------------
 -- the slot count opens Free Slots at its Slot Count row
 local FREE_COUNT = Panel("free", "Slot Count")
-local SLOT_ELS = { "bags.main", "bags.bank", "bags.reagent" }
+local SLOT_ELS = { "bags.main", "bags.bank" }
 local ROW_ELS = { "bags.main", "bags.bank" }
 
 CTE.Register(FOLDER, {
     elements = {
         { id = "bags.main", label = "Bags", frames = Window("EUI_MainBagFrame"), nav = BAGS_NAV },
-        { id = "bags.reagent", label = "Reagent Bag", frames = Window("EUI_ReagentBagFrame"), nav = SLOT_NAV },
         { id = "bags.bagbar", label = "Show Bags", frames = Window("EUI_BagsWindowFrame"), nav = ICONS_NAV,
           open = Panel("topbar", "Bags Icon") },
         { id = "bags.keyring", label = "Keyring", frames = Window("EUI_BagsKeyringFrame"),
@@ -516,7 +508,7 @@ CTE.Register(FOLDER, {
         { id = "bags.titles", label = "Category Title Size", element = "bags.main",
           find = ItemArea, span = TitleSpan, nav = TITLE_NAV },
 
-        -- Each item slot (the bags, the bank, the reagent bag): its texts,
+        -- Each item slot (the bags and the bank): its texts,
         -- its badges, the slot, an empty slot
         { id = "bags.itemLevel", label = "Item Level", element = SLOT_ELS,
           find = ItemArea, span = SlotSpan(ItemLevelPiece), nav = GridNav("Show Item Level") },

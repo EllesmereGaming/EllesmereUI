@@ -970,7 +970,8 @@ local function Switch(root, text, get, set, tip)
 end
 local function AddPinnedOptions(root)
     local p = WP()
-    Switch(root, EllesmereUI.L("Show in OneBag/MultiBag"),
+    local bank = OnBank()
+    Switch(root, bank and EllesmereUI.L("Show in All Bank Tabs") or EllesmereUI.L("Show in All Bags"),
         function() return p.bagPinnedInOneBag ~= false end,
         function(v) p.bagPinnedInOneBag = v end, SyncTip("categories"))
     Switch(root, EllesmereUI.L("Hide Items in Their Categories"),
@@ -978,7 +979,7 @@ local function AddPinnedOptions(root)
         function(v) p.bagHidePinnedInCategories = v end,
         SyncTip("categories", EllesmereUI.L("Pinned items also leave Recent Items.")))
     if p.bagPinnedInOneBag ~= false then
-        Switch(root, EllesmereUI.L("Dim Items in OneBag/MultiBag"),
+        Switch(root, bank and EllesmereUI.L("Dim Items in All Bank Tabs") or EllesmereUI.L("Dim Items in All Bags"),
             function() return p.bagDimPinnedInOneBag == true end,
             function(v) p.bagDimPinnedInOneBag = v end, SyncTip("categories"))
     end
@@ -1025,12 +1026,6 @@ end
 -- is a look, back on the options page's EXTRAS)
 local function AddReagentOptions(root)
     local p = BP()
-    if not EllesmereUI.IS_FOREVER then
-        Switch(root, EllesmereUI.L("Separate Reagent Slots"),
-            function() return p.bagSeparateReagentSlots == true end,
-            function(v) p.bagSeparateReagentSlots = v end,
-            EllesmereUI.L("Shows the reagent bag's slots in their own section."))
-    end
     Switch(root, EllesmereUI.L("Categorize Reagent Bag Items"),
         function() return p.bagCategorizeReagents == true end,
         function(v) p.bagCategorizeReagents = v end,
@@ -1039,7 +1034,7 @@ end
 
 local function AddRecentOptions(root)
     local p = BP()
-    Switch(root, EllesmereUI.L("Show in OneBag/MultiBag"),
+    Switch(root, EllesmereUI.L("Show in All Bags"),
         function() return p.bagRecentInOneBag == true end,
         function(v) p.bagRecentInOneBag = v end)
     Switch(root, EllesmereUI.L("Show Clear Button"),
@@ -1104,6 +1099,12 @@ local function FillMenu(root, row)
         root:CreateButton(EllesmereUI.L("Remove"), function() ns.RemoveCustomCurrency(-cur) end)
         return
     end
+    if key == "cats:empty" then
+        local p = WP()
+        Switch(root, EllesmereUI.L("Hide in Sidebar"), function() return p.bagHideEmptyInSidebar ~= false end,
+            function(v) p.bagHideEmptyInSidebar = v end, EllesmereUI.L("Also takes empty categories out of the sidebar."))
+        return
+    end
     -- the all items view: a view, not a category, so only its own switches
     if key == "view:all" then
         local p = BP()
@@ -1150,8 +1151,8 @@ local function FillMenu(root, row)
                     -- the setter refreshes the bags itself
                     local e = root:CreateCheckbox(hides and EllesmereUI.L("Show When Empty") or EllesmereUI.L("Hide When Empty"),
                         On, function() ns.SetCategoryEmptyRule(key, not On() and want or nil) end)
-                    e.tip = hides and EllesmereUI.L("Keeps this category in the sidebar while it holds nothing.")
-                        or EllesmereUI.L("Takes this category out of the sidebar while it holds nothing.")
+                    e.tip = hides and EllesmereUI.L("Keeps this category showing while it holds nothing.")
+                        or EllesmereUI.L("Takes this category out while it holds nothing.")
                 end
                 -- off on this character only (its own list): show a category on some characters
                 if CM:CanDisableCategory(c) then
@@ -1783,7 +1784,7 @@ end
 function Changed()
     if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
     ns.RefreshOpenBank()
-    -- the panel's own boxes (the footer's layout repaints only a search, Free Slots and Currencies)
+    -- the panel's own boxes (the footer's layout repaints only a search and Currencies)
     if panel and panel:IsVisible() then Paint() end
     -- the options page, if it's open
     if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
@@ -1858,7 +1859,7 @@ end
 -- free slots, and the slot count's settings written as their defaults
 function RESETS.free(p)
     p.bagFreeSlots = nil
-    p.bagSlotCountFormat, p.bagSlotCountInFooter, p.bagSeparateFifthSlot = "used_total", false, false
+    p.bagSlotCountFormat, p.bagSlotCountInFooter = "used_total", false
     p.bagHideSlotCount = false
 end
 
@@ -2029,7 +2030,7 @@ function ns.PanelRowMenu(root, key)
             function() SetSortToBottom(p.bagSortToBottom ~= true) end)
         e.tip = EllesmereUI.L("Packs items into the last slots, leaving empty ones on top. Not for category views.")
     elseif key == "free:count" then
-        -- this window's slot count: its form, where it shows, and WoW Forever's fifth bag apart
+        -- this window's slot count: its form and where it shows
         local wp = WP()
         local function Is(v) return SlotCountFormat() == v end
         local function Set(v) wp.bagSlotCountFormat = v; Refresh() end
@@ -2037,12 +2038,7 @@ function ns.PanelRowMenu(root, key)
         root:CreateDivider()
         Switch(root, EllesmereUI.L("Show in Footer"), function() return wp.bagSlotCountInFooter == true end,
             function(v) wp.bagSlotCountInFooter = v and true or false end,
-            SyncTip("extras", EllesmereUI.L("Moves the slot count to the bottom-left of the gold bar, including separate reagent or fifth bag counts.")))
-        if EllesmereUI.IS_FOREVER and not OnBank() then
-            Switch(root, EllesmereUI.L("Separate 5th Bag Slot Counter"), function() return p.bagSeparateFifthSlot == true end,
-                function(v) p.bagSeparateFifthSlot = v and true or false end,
-                EllesmereUI.L("Counts the fifth bag apart from your other bags."))
-        end
+            SyncTip("extras", EllesmereUI.L("Moves the slot count from the header to the left of the footer.")))
     end
 end
 
@@ -2056,7 +2052,7 @@ local function ToggleCoin(k)
     Changed()
 end
 
--- the slot count in the bag window's top bar or footer (bagHideSlotCount). On ns:
+-- the bags' main slot count, kept out of the top bar and footer (bagHideSlotCount). On ns:
 -- the panel's build is at Lua 5.1's 60-upvalue limit, and ns is already one of them.
 function ns.ToggleSlotCount()
     local p = BP()
@@ -2064,15 +2060,13 @@ function ns.ToggleSlotCount()
     Refresh()
 end
 
--- a bag type's free slots in the footer (bagFreeSlots, by type key)
-local function ToggleFree(key)
+function ns.ToggleFreeSlots()
     local p = BP()
-    if type(p.bagFreeSlots) ~= "table" then p.bagFreeSlots = {} end
-    p.bagFreeSlots[key] = not p.bagFreeSlots[key] or nil
-    if next(p.bagFreeSlots) == nil then p.bagFreeSlots = nil end
+    if ns.FreeSlotsOn() then p.bagFreeSlots = false else p.bagFreeSlots = nil end
     Changed()
     Paint()
 end
+
 
 -- the footer's per character currency list: new ones go last
 local function ToggleCurrency(id)
@@ -2526,7 +2520,7 @@ Paint = function()
             local start = y
             Put(t.label, t.icon, t.on, nil, t.toggle, nil, t.atlas, not t.enabled, k,
                 { fade = drag and drag.key == k, menuKey = t.catKey or (k == "all" and "view:all" or nil), menuName = t.label,
-                  lockTip = EllesmereUI.L("One of All Items, OneBag and MultiBag always stays shown.") })
+                  lockTip = EllesmereUI.L("All Items or All Bags always stays shown.") })
             bagSlots.h[k], bagSlots.at[k] = start - y, -start
         end
         -- the line in the gap it would land in (none where it is now)
@@ -2572,7 +2566,7 @@ Paint = function()
         local was = nRow
         Put(EllesmereUI.L("Hide Empty"), 133633, wp.bagHideEmptyCategories ~= false, nil,
             ns.ToggleHideEmpty, nil, nil, false, nil,
-            { tip = panel.SyncTip("categories", EllesmereUI.L("Takes empty categories out of the sidebar. A category's own Show When Empty or Hide When Empty wins.")) })
+            { menuKey = "cats:empty", tip = panel.SyncTip("categories", EllesmereUI.L("Hides categories that hold nothing. A category's own Show When Empty or Hide When Empty wins.")) })
         -- the sidebar's Add Category tab, with the tab's own icon (it was on the options page)
         Put(EllesmereUI.L("Hide 'Add Category' Tab"), 134400, wp.bagHideAddCategory == true, nil,
             ns.ToggleHideAddCategory, nil, nil, false, nil, { tip = panel.SyncTip("categories") })
@@ -2661,9 +2655,9 @@ Paint = function()
         Put(EllesmereUI.L("Copper"), COIN_ICONS.copper, not hide.copper, nil, function() ToggleCoin("copper") end, true)
     end
 
-    -- the window's slot count (the bags' box shows or hides it; its menu sets the form), then
-    -- the bag types equipped now, each with its free / total slots (the bags only)
-    if ns.FreeSlotTypes and Section("free", EllesmereUI.L("Free Slots")) then
+    -- the window's slot count: its form and, in the bags, upstream's box for the main count;
+    -- then the bags' Free Slots switch (the bank always shows its count)
+    if ns.FreeSlotsOn and Section("free", EllesmereUI.L("Free Slots")) then
         local was = nRow
         if bank then
             Put(EllesmereUI.L("Slot Count Format"), "bag-main", true, ns.SlotCountLabel(), nil, nil, true, false, nil,
@@ -2672,10 +2666,8 @@ Paint = function()
             Put(EllesmereUI.L("Slot Count"), "bag-main", BP().bagHideSlotCount ~= true, ns.SlotCountLabel(), ns.ToggleSlotCount,
                 nil, true, false, nil, { menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
             LineUnder(was)
-            local shown = BP().bagFreeSlots or NO_OPT
-            for _, t in ipairs(ns.FreeSlotTypes()) do
-                Put(t.label, t.icon, shown[t.key] == true, t.free .. " / " .. t.total, function() ToggleFree(t.key) end)
-            end
+            Put(EllesmereUI.L("Free Slots"), 133633, ns.FreeSlotsOn(), nil, ns.ToggleFreeSlots, nil, nil, false, nil,
+                { tip = EllesmereUI.L("Shows one icon and count per kind of slot: bags, reagent bag, soul bags and the like.") })
         end
     end
 

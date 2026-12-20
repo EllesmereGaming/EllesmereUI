@@ -22,22 +22,45 @@ local sources = { char = ns.BankSource("char"), warband = ns.BankSource("warband
 local win
 
 local function DefaultView()
-    local one
-    if win.sources.char:Live() then one = ns.BankDefaultsToOne() else one = ns.Offline.BankLayout() == "onebag" end
-    return one and "one" or "tabs"
+    local all
+    if win.sources.char:Live() then all = ns.BankDefaultsToAll() else all = ns.Offline.BankLayout() == "onebag" end
+    return all and "all" or "tabs"
 end
 
 local function SelectView(w, view)
     local src = w.sources[w.bankKind]
     src.only = ns.BankViewTab(view)
     w.source, w.view = src, view
-    w.sel, w.group = Tabs.ViewSel(w, view), nil
+    w.sel, w.group = Tabs.ViewSel(view), nil
 end
 
+local BANK_ICON = "Interface\\Icons\\INV_Misc_Bag_10_Blue"
 local function CountText(w)
-    local used, total, src = 0, 0, w.source
-    for _, t in ipairs(src:Tabs()) do total, used = total + t.numSlots, used + Tabs.Used(src, t) end
-    return EllesmereUI.Lf("%d / %d Slots", used, total)
+    local list = {}
+    local kind, src = w.bankKind, w.source
+    local live = src:Live()
+    local forever = EllesmereUI.IS_FOREVER
+    for _, t in ipairs(src:Tabs()) do
+        local fam, bag
+        if forever and live then
+            fam = select(2, C_Container.GetContainerNumFreeSlots(t.bagID))
+        elseif forever and src.TabBag then
+            bag = src:TabBag(t.bagID)
+            fam = bag and bag.id and C_Item.GetItemFamily(bag.id)
+        end
+        local e
+        if fam and fam ~= 0 then
+            local icon, name
+            if bag then icon, name = ns.BagItemLook(bag.id) else icon, name = ns.EquippedBagLook(t.bagID) end
+            e = ns.CapacityEntry(list, "family" .. fam, icon or ns.BAG_ICON, name or t.name)
+        elseif kind == "char" then
+            e = ns.CapacityEntry(list, kind, BANK_ICON, EllesmereUI.L("Bank"))
+        else
+            e = ns.CapacityEntry(list, kind, t.icon or BANK_ICON, EllesmereUI.L("Warband Bank"))
+        end
+        e.total, e.used = e.total + t.numSlots, e.used + Tabs.Used(src, t)
+    end
+    return list
 end
 
 -- The bank the window opens on: the warband one where it is the only one shown
@@ -97,6 +120,7 @@ win = ns.NewWindow({
     searchText = function() return (ActiveSearch()) end,
     bindKeyword = function() return select(2, ActiveSearch()) end,
     headerSwitch = function(w, header, edge) return SyncSwitch(w, header, edge) end,
+    sizeSource = function(w) return w.sources[w.bankKind] end,
     beforeRefresh = function(w)
         Tabs.ClearUsed(w)
         SyncTSM()

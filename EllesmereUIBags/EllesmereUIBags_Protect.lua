@@ -170,7 +170,8 @@ local function OnSellAllJunkClicked()
 end
 
 local function Refresh()
-    if EUI_Bags:IsShown() then EUI_Bags:RefreshInventory() end
+    local bags = ns.Windows.bags.frame
+    if bags:IsShown() then bags:RefreshInventory() end
     ns.RefreshOpenBank()
     -- A protected grey is no longer junk: WoW Forever's Junk Items window too.
     EUI_CategoryManager:OnJunkChanged()

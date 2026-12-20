@@ -42,7 +42,7 @@ local function TradeJustClosed()
 end
 local UpdatePawnArrow, VisualSortCompare = I.UpdatePawnArrow, I.VisualSortCompare
 local CreateHeader, CreateFooter = I.CreateHeader, I.CreateFooter
-local CreateReagentBagUI, GoldLedger = I.CreateReagentBagUI, I.GoldLedger
+local GoldLedger = I.GoldLedger
 local OnGoldChanged, SyncBagFrameToFooter = I.OnGoldChanged, I.SyncBagFrameToFooter
 local CreateInsetBorder, QUEST_BORDER_COLOR = I.CreateInsetBorder, I.QUEST_BORDER_COLOR
 local SetInsetBorderColor = I.SetInsetBorderColor
@@ -174,7 +174,6 @@ local function StartAddon()
 
     EUI_Bags:HookScript("OnHide", ns.WinScript(function()
         PlaySound(SOUNDKIT.IG_BACKPACK_CLOSE)
-        EUI_Bags._closeSoundAt = GetTime()
         -- A tip left up without Okay must not come back with the window (in combat too).
         -- It goes at full alpha with no fade of its own left running: with Relaxed
         -- Animations its alpha at the window's next fade start is the one it keeps
@@ -381,7 +380,6 @@ local function StartAddon()
     CreateFooter()
     CreateSidebar()
     CreateBagScrollFrame()
-    CreateReagentBagUI()
 
     -- Bag overview window
     EUI_BagsWindow:SetSize(280, 80)
@@ -403,56 +401,8 @@ local function StartAddon()
     -- at once, Escape too
     EllesmereUI.RegisterEscapeClose(EUI_BagsWindow, { arrive = true, closeAtOnce = true })
 
-    EUI_BagsReagent:SetSize(320, 300)
-    EUI_BagsReagent:SetPoint("BOTTOMRIGHT", EUI_Bags, "BOTTOMLEFT", -10, 0)
-    EUI_BagsReagent:SetFrameStrata(EUI_Bags:GetFrameStrata())
-    EUI_BagsReagent:SetToplevel(true)
-    EUI_BagsReagent:HookScript("OnShow", ns.WinScript(function(self)
-        -- Relaxed Animations: its layout in this frame waves its slots in
-        if ns._motion then self._waveAt = GetTime() end
-        self:Raise()
-        -- Re-pins the reagent pool too
-        EUI_Bags:RepinIconLevels()
-    end))
-    EUI_BagsReagent:EnableMouse(true)
-    EUI_BagsReagent.bg = EUI_BagsReagent:CreateTexture(nil, "BACKGROUND")
-    EUI_BagsReagent.bg:SetAllPoints()
-    EUI_BagsReagent.bg:SetColorTexture(0.02, 0.02, 0.02, 0.95)
-    if not ns.SkinForeverBagWindow(EUI_BagsReagent, EUI_BagsReagent.bg, nil, true, true) and EUI.PanelPP then
-        EUI.PanelPP.CreateBorder(EUI_BagsReagent, 0.1, 0.1, 0.1, 1, 1, "OVERLAY", 7)
-    end
-
-    -- The detached window shows only the reagent bag (bag 5): it repaints for a
-    -- change there, once a frame. A sort or a loot burst fires BAG_UPDATE for
-    -- every bag it touches, an answer at a time. (The bags' own debounced
-    -- refresh repaints it too, lock changes included.)
-    local reagentQueued = false
-    local function ReagentRepaint()
-        reagentQueued = false
-        if (BP().detachReagentBag or false) and EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
-    end
-    EUI_BagsReagent:RegisterEvent("BAG_UPDATE")
-    EUI_BagsReagent:SetScript("OnEvent", ns.WinScript(function(self, event, bag)
-        if event == "BAG_UPDATE" and bag == 5 and not reagentQueued
-           and (BP().detachReagentBag or false) and EUI_BagsReagent:IsVisible() then
-            reagentQueued = true
-            C_Timer.After(0, ns.WinLater(ReagentRepaint))
-        end
-    end))
-    EllesmereUI.RegisterEscapeClose(EUI_BagsReagent, { arrive = true, closeAtOnce = true })
-    -- The detached reagent bag closed on its own plays the backpack close
-    -- sound. Silent when the main bag closed in the same frame (it already
-    -- played) or when only its parent hid (its own shown flag is still set).
-    EUI_BagsReagent:HookScript("OnHide", ns.WinScript(function(self)
-        if not self:IsShown() and EUI_Bags._closeSoundAt ~= GetTime() then
-            PlaySound(SOUNDKIT.IG_BACKPACK_CLOSE)
-        end
-    end))
-
-    local OriginalToggleAllBags = ToggleAllBags
     local function CloseBags()
         EUI_Bags:Hide()
-        EUI_BagsReagent:Hide()
         if not EllesmereUIDB then EllesmereUIDB = {} end
         EllesmereUIDB.bagsVisible = false
         -- Controller cursor: keep Blizzard's hidden bag frames closed too.
@@ -492,11 +442,6 @@ local function StartAddon()
                 EUI_Bags._doVisualSort()
             end
             EllesmereUIDB.bagsVisible = true
-            local detach = BP().detachReagentBag or false
-            if detach then
-                EUI_BagsReagent:Show()
-                EUI_BagsReagent:RefreshInventory()
-            end
         end
     end
 
@@ -530,11 +475,7 @@ local function StartAddon()
         if GetTime() == _lastToggleTime then return end
         _lastToggleTime = GetTime()
         _visibleBeforeToggle = EUI_Bags:IsVisible()
-        local enhancedEnabled = BP().enhancedBags ~= false
-        if enhancedEnabled then
-            ToggleEUI()
-            if ns.Shards and not _visibleBeforeToggle then ns.Shards.OnToggleOpen() end
-        else if OriginalToggleAllBags then OriginalToggleAllBags() end end
+        ToggleEUI()
     end
 
     -- WoW Forever with the Gamepad interface style at login: Blizzard's own
@@ -1024,8 +965,6 @@ local function StartAddon()
             -- an item-event pass: it may keep the layout hold
             ns.Hold.events.bags = true
             EUI_Bags:RefreshInventory()
-            local detach = BP().detachReagentBag or false
-            if detach and EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
         end
         refreshPending, refreshAgain, refreshDefers = false, false, 0
     end
@@ -1241,7 +1180,7 @@ local function StartAddon()
     local _detectQueued = false
     local function _DetectFlush() _detectQueued = false; DetectNewItems() end
 
-    -- A Blizzard bag sort (MultiBag's Sort) only moves items, never changes
+    -- A Blizzard bag sort (All Bags' Sort) only moves items, never changes
     -- what is carried, and its moves fire bag updates over a second or two:
     -- while one runs (on, until the sort's own end turns it off; sorts can
     -- overlap) those updates run no new-item pass, and one pass runs at its
@@ -1280,9 +1219,6 @@ local function StartAddon()
             if EUI_Bags._refreshPendingCombat then
                 EUI_Bags._refreshPendingCombat = nil
                 if EUI_Bags:IsVisible() then ns.Hold.events.bags = true; EUI_Bags:RefreshInventory() end
-                if EUI_BagsReagent:IsVisible() and EUI_BagsReagent.RefreshInventory then
-                    EUI_BagsReagent:RefreshInventory()
-                end
             end
             return
         end
@@ -1420,11 +1356,6 @@ local function StartAddon()
             if EUI_Bags._pinSelectMode then ExitPinSelectMode() end
             if EUI_Bags._assignSelectMode then ExitAssignSelectMode() end
         end
-        -- Controller cursor: a Back press or a bank close hides the bags
-        -- alone, so the detached reagent window goes with them.
-        if EUI.PadInUse() and not EUI_Bags:IsShown() then
-            EUI_BagsReagent:Hide()
-        end
     end))
 
     EllesmereUI.RegisterEscapeClose(EUI_Bags, { arrive = true, closeAtOnce = true })
@@ -1462,7 +1393,6 @@ loader:SetScript("OnEvent", ns.WinScript(function(self, event)
     C_Timer.After(0.5, ns.WinLater(function()
         StartAddon()
         EUI_Bags:Hide()
-        EUI_BagsReagent:Hide()
     end))
     -- A /reload in combat: the 0.5s start lands after the loading screen, in lockdown, where
     -- the combat guard refuses every slot and the bags would open empty all fight. Timers do

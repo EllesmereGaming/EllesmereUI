@@ -35,32 +35,14 @@ local HEADER_H            = 35
 local FOOTER_H            = 28
 
 -- Invalidate categories after the equipment-set list changes (event or the
--- split-mode toggle). Re-resolves the selection by stable key: the rebuild
--- shifts indices, and "EquipSet:"..setID survives renames; a vanished
--- category/group falls back to the view the bags open on.
+-- split-mode toggle). Every window's selection is re-resolved by stable key:
+-- the rebuild shifts indices, and "EquipSet:"..setID survives renames.
 function EUI_Bags.InvalidateSetCategories()
     local mgr = _G.EUI_CategoryManager
     if not mgr then return end
-    local selKey
-    if W.sel > 0 then
-        local cat = mgr:GetCategories()[W.sel]
-        selKey = cat and cat._defaultName
-    end
+    local keys = ns.SelectionKeys()
     mgr:OnEquipmentSetsChanged()
-    if selKey then
-        local found = ns.OpenBagViewIndex()
-        for i, cat in ipairs(mgr:GetCategories()) do
-            if cat._defaultName == selKey then found = i; break end
-        end
-        W.sel = found
-    end
-    if W.group then
-        local alive = false
-        for _, cat in ipairs(mgr:GetCategories()) do
-            if cat.groupName == W.group then alive = true; break end
-        end
-        if not alive then W.group = nil; W.sel = ns.OpenBagViewIndex() end
-    end
+    ns.RestoreSelections(keys)
 end
 
 -- Visual sort: quality desc > name > itemID > bag > slot; the bag+slot tiebreaker makes output deterministic (Lua 5.1 sort is unstable).
@@ -92,7 +74,7 @@ local _openItemPanels = {}
 -- painted state just follows, so neither this nor OnShow repaints.
 -- A panel change ends a held bags layout: then true too.
 local function SetItemPanelOpen(key, open)
-    local refresh = ns.Hold and _openItemPanels[key] ~= (open or nil) and ns.Hold.ReleaseHeld("bags")
+    local refresh = ns.Hold and _openItemPanels[key] ~= (open or nil) and ns.Hold.ReleaseHeld(W.key)
     _openItemPanels[key] = open or nil
     local any = next(_openItemPanels) ~= nil
     if any == W.itemPanelOpen then return refresh end
@@ -530,7 +512,7 @@ local function MergeDuplicates(items)
                 if not prev._mergedCount then
                     -- First duplicate for this key: swap the winner out for a copy.
                     -- The aggregate cannot live on the winner itself, because the
-                    -- OneBag/MultiBag bag grid paints those same slot tables with no
+                    -- All Bags bag grid paints those same slot tables with no
                     -- merge pass of its own and would show one slot's count inflated
                     -- by its twins. data.info stays shared by reference on purpose.
                     local proxy = AcquireSlotTable()
@@ -768,8 +750,7 @@ end
 -------------------------------------------------------------------------------
 --  Slot pools
 -------------------------------------------------------------------------------
-local reagentSlots = {}
-local bagSlots     = {}
+local bagSlots = {}
 
 -------------------------------------------------------------------------------
 --  Pawn bag upgrade advisor integration
@@ -827,11 +808,10 @@ local function RefreshPawnArrows()
         if ns.Hold then ns.Hold.events.bags = true end
         EUI_Bags:RefreshInventory()
     end
-    if EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
 end
 
 local function RegisterPawnIntegration()
-    if pawnRegistered or BP().enhancedBags == false then return end
+    if pawnRegistered then return end
     if type(PawnRegisterThirdPartyBag) ~= "function"
         or type(PawnShouldItemLinkHaveUpgradeArrow) ~= "function" then return end
 
@@ -851,7 +831,7 @@ I.GetArmorySlotBucket, I.HEADER_H = GetArmorySlotBucket, HEADER_H
 I.GetItemMergeKey = GetItemMergeKey
 I.IsArmoryGearCategory, I.IsGearOnlyGroup = IsArmoryGearCategory, IsGearOnlyGroup
 I.MergeDuplicates = MergeDuplicates
-I.PreCacheSortFields, I.reagentSlots = PreCacheSortFields, reagentSlots
+I.PreCacheSortFields = PreCacheSortFields
 I.RecentGainedItems = RecentGainedItems
 I.RegisterPawnIntegration = RegisterPawnIntegration
 I.ReleaseAllSlotTables, I.ResortAfterGroupChange = ReleaseAllSlotTables, ResortAfterGroupChange

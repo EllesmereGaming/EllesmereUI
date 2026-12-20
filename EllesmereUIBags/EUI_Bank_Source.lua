@@ -9,9 +9,11 @@ local EUI = EllesmereUI
 local ipairs, setmetatable, tonumber = ipairs, setmetatable, tonumber
 local GetNumSlots = C_Container.GetContainerNumSlots
 
-function ns.BankDefaultsToOne()
+function ns.BankDefaultsToAll()
+    local bags = ns.Windows.bags
+    if bags:State("defaultView") == "onebag" then return true end -- legacy until migration: OneBag bags opened One Bank
     if not EUI._GetBagDefaultType then return false end
-    return EUI._GetBagDefaultType(ns.Windows.bags) ~= "all"
+    return EUI._GetBagDefaultType(bags) ~= "all"
 end
 
 local FALLBACK_ICONS = {
@@ -96,6 +98,10 @@ function BankSource:Containers()
     return self.ids
 end
 BankSource.MultiContainers = BankSource.Containers
+function BankSource:AllContainers()
+    if not self.ids then self:Discover() end
+    return self.ids
+end
 function BankSource:NumSlots(bag) return GetNumSlots(bag) end
 function BankSource:Info(bag, slot) return C_Container.GetContainerItemInfo(bag, slot) end
 function BankSource:Link(bag, slot) return C_Container.GetContainerItemLink(bag, slot) end
@@ -108,13 +114,6 @@ end
 function BankSource:SectionLabel(bag, filled)
     return self:SectionName(bag) .. " (" .. filled .. ")"
 end
-function BankSource:OneName()
-    return self.bankKind == "warband" and EllesmereUI.L("Warband Bank") or EllesmereUI.L("Bank")
-end
-function BankSource:OneLabel(filled, total)
-    if self.bankKind == "warband" then return EllesmereUI.Lf("Warband Bank (%1$d / %2$d)", filled, total) end
-    return EllesmereUI.Lf("Bank (%1$d / %2$d)", filled, total)
-end
 
 local sortLocked = false
 function ns.BankSorting() return sortLocked end
@@ -123,7 +122,7 @@ function BankSource:Sort(win)
     sortLocked = true
     PlaySound(SOUNDKIT.UI_BAG_SORTING_01)
     if ns.Hold.BeginSort("bank") then win.frame:RefreshBank() end
-    -- Blizzard's bank cleanup reads the fill direction the MultiBag sort uses; written only while Sort to Bottom is on.
+    -- Blizzard's bank cleanup reads the fill direction the All Bags sort uses; written only while Sort to Bottom is on.
     if I.BP().bagSortToBottom and C_Container.SetSortBagsRightToLeft then
         C_Container.SetSortBagsRightToLeft(false)
     end
@@ -139,7 +138,7 @@ function ns.BankSource(kind)
 end
 ns.BankSourceProto = BankSource
 
-local LAYOUTS = { one = "onebag", tabs = "multibag", all = "all" }
+local LAYOUTS = { tabs = "multibag", all = "all" }
 function ns.BankViewLayout(view)
     if view:find("^tab:") then return "tab" end
     return LAYOUTS[view]
@@ -149,17 +148,16 @@ function ns.BankViewTab(view)
 end
 
 local VIEW_LABELS = {
+    all = function() return EllesmereUI.L("All Items") end,
     tabs = function() return EllesmereUI.L("All Bank Tabs") end,
-    one = function() return EllesmereUI.L("OneBank") end,
 }
-local VIEW_ICONS = { char = { tabs = 413587, one = 1542860 }, warband = { tabs = 1542854, one = 1542854 } }
+local VIEW_ICONS = { char = { all = 1542860, tabs = 413587 }, warband = { all = 1542854, tabs = 1542854 } }
 -- The view rows of one bank (kind "char" or "warband"); both banks share the ids and labels
 function ns.BankViews(kind)
     local icons = VIEW_ICONS[kind] or VIEW_ICONS.char
     local out = {}
     local function Add(id) out[#out + 1] = { id = id, label = VIEW_LABELS[id](), icon = icons[id] } end
-    if ns.BankDefaultsToOne() then Add("one"); Add("tabs")
-    else Add("tabs"); Add("one") end
+    Add("all"); Add("tabs")
     return out
 end
 

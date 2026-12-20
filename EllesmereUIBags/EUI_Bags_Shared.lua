@@ -945,7 +945,7 @@ do
         if not info or info.isLocked or info.itemID ~= d._itemID or not info.stackCount or n >= info.stackCount then return end
         -- Session unmerge mark, written BEFORE the split so the refresh it
         -- triggers already renders the pieces apart (bank items never merge here).
-        if d._window == EUI_Bags or d._window == EUI_BagsReagent then
+        if d._window == EUI_Bags then
             local key = GetItemMergeKey(C_Container.GetContainerItemLink(bag, slot))
             if key then
                 local set = EUI_Bags._unmergedLinks
@@ -1010,8 +1010,6 @@ do
 
         hooksecurefunc(EUI_Bags, "RefreshInventory", ns.WinScript(Validate))
         EUI_Bags:HookScript("OnHide", ns.WinScript(function() WindowHidden(EUI_Bags) end))
-        hooksecurefunc(EUI_BagsReagent, "RefreshInventory", ns.WinScript(Validate))
-        EUI_BagsReagent:HookScript("OnHide", ns.WinScript(function() WindowHidden(EUI_BagsReagent) end))
         local bankFrame = _G.EUI_BankFrame
         if bankFrame then
             hooksecurefunc(bankFrame, "RefreshBank", ns.WinScript(Validate))

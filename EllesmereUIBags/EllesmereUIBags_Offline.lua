@@ -340,12 +340,14 @@ function Offline.Set(key, on)
     Offline.SyncButton()
 end
 
--- The saved bank's view: "onebag" (OneBank) or "all" (All Bank Tabs); unset, the bags' default
+-- The saved bank's view: "onebag" (All Items) or "all" (All Bank Tabs); unset, the bags' default
 function Offline.BankLayout()
     local p = EUI._bagsDB and EUI._bagsDB.profile
     local v = p and p.bagOfflineBankType
     if v ~= "all" and v ~= "onebag" and v ~= "multibag" then
-        v = EUI._GetBagDefaultType and EUI._GetBagDefaultType(ns.Windows.bags)
+        local bags = ns.Windows.bags
+        v = bags:State("defaultView")
+        if v ~= "onebag" then v = EUI._GetBagDefaultType and EUI._GetBagDefaultType(bags) end
     end
     return v == "onebag" and "onebag" or "all"
 end
@@ -498,6 +500,11 @@ OfflineBags.ScanContainers = ns.BagsSourceProto.Containers
 function OfflineBank:BankBags()
     local c = self.kind == "bank" and Offline.Char(self.charKey)
     return c and c.bankBags or nil
+end
+-- the saved bag in bank tab bagID's bag slot, if any
+function OfflineBank:TabBag(bagID)
+    local list = self:BankBags()
+    return list and list[bagID - TAB_BASE.bank] or nil
 end
 -- the free slots of bank tab i, nil when it has none saved
 function OfflineBank:TabFree(i)

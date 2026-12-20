@@ -27,7 +27,7 @@ local EMPTY = Key("", "\30empty")
 local states  -- win -> state, made on the first pass with the hold on
 -- A site that sets a flag refreshes at once (BeginPass consumes it; Release leaves it alone)
 local events = { bags = false, bank = false }   -- win -> the next pass comes from an item event (ns.Hold.events)
-local active = { bags = false, bank = false }  -- win -> this pass records or holds (ns.Hold.active)
+local active = { bags = false, bank = false }  -- win -> its current pass records or holds (ns.Hold.active)
 -- The List display never holds; it is latched until a reload
 local function On(win)
     local w = ns.Windows[win]

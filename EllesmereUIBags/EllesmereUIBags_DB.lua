@@ -49,15 +49,13 @@ local BAGS_DEFAULTS = {
         bagCountFontSize      = 11,
         bagSlotCountFormat    = "used_total",
         bagSlotCountInFooter  = false,
-        bagHideSlotCount      = false,   -- the Slot Count row's box off: no slot count in the bag window's top bar or footer
-        bagSeparateReagentSlots = false,
-        bagSeparateFifthSlot  = false,
+        bagHideSlotCount      = false,   -- the Slot Count row's box off: the bags' main count (not the other kinds) leaves the top bar and footer
         itemlevelFontSize     = 12,
         showItemlevelInBags   = true,
-        showUpgradeIndicator  = true,
         bagShowTrackRank      = false,
         itemlevelUseCustomColor = false,
         bagHideEmptyCategories = true,
+        bagHideEmptyInSidebar = true,
         bagCategorizeReagents = false,
         bagSplitSetGearBySet  = false,
         bagSetSectionsSeparate = false,  -- each set its own section (false = under Item Set Gear)
@@ -75,7 +73,7 @@ local BAGS_DEFAULTS = {
         bagShowRecentItems    = EllesmereUI.IS_FOREVER ~= true,   -- off on WoW Forever
         bagPinnedInOneBag     = true,
         bagHidePinnedInCategories = true,
-        bagDimPinnedInOneBag  = false,   -- Dim Items in OneBag/MultiBag (the Pinned Items cog)
+        bagDimPinnedInOneBag  = false,   -- Dim Items in All Bags / All Bank Tabs (the Pinned Items cog)
         bagRecentInOneBag     = false,
         bagShowRecentClear    = false,
         bagRecentNewOnly      = false,   -- Recent Items: only items not carried before (gear, mail, trade always)
@@ -102,14 +100,10 @@ local BAGS_DEFAULTS = {
         -- Show Coins: the coins the gold summary shows, "gold" | "silver" (gold and silver) |
         -- "copper" (all three); Gold and Silver on WoW Forever
         bagGoldCoins          = (EllesmereUI.IS_FOREVER == true) and "silver" or "gold",
-        -- "all" | "onebag" | "multibag"; MultiBag on WoW Forever
+        -- "all" | "multibag"; All Bags on WoW Forever
         bagDefaultBagType     = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
-        bagDefaultOneBag      = false,   -- legacy; migrated to bagDefaultBagType
         bagNestByExpansion    = false,
-        bankGroupByCategory   = false,
-        bankCategorySidebar   = false,
         bankHideTabsInSidebar = false,
-        bankHideEmptyWhenNested = false,
         bagArmoryGroupBySlot  = false,
         bagCompactArmorySlotGroups = false,
         bagHideAddCategory    = false,
@@ -120,8 +114,6 @@ local BAGS_DEFAULTS = {
         -- bagFrameStrata has no default: unset reads the retired
         -- bagAllowWindowsOverBags (ns.BagFrameStrata)
         bagStackSplitter      = false,
-        detachReagentBag      = false,
-        enhancedBags          = true,
         bagDesaturateJunkItems = false,  -- Junk Item Visuals: grey items and Junk Marker junk, every display
         bagShowJunkCoin       = false,   -- Junk Item Visuals: the coin badge on junk (Grid and Compact)
         bagReagentBadge       = "none",  -- Reagent Bag Icon: badge style key on reagent bag items (Grid, Compact and List), see BAG_REAGENT_BADGES

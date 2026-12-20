@@ -2,8 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Bags_Footer.lua
 --
---  Gold tracking and its tooltip, the footer with the tracked currencies
---  and the reagent bag window.
+--  Gold tracking and its tooltip, and the footer with the tracked currencies.
 --  Reads the earlier Bags files through ns and ns._bagsInternals.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
@@ -355,29 +354,121 @@ local function PositionBagMoney(inset)
     end
 end
 
-function EUI_Bags:SetItemCount(text)
-    local header, footer = self.Header, self.Footer
-    if self._win.key == "bags" and BP().bagHideSlotCount == true then
-        if footer.itemCount then footer.itemCount:Hide() end
-        header.itemCount:SetText("")
-        return
+function ns.FreeSlotsOn()
+    return BP().bagFreeSlots ~= false
+end
+
+local function CapacityCount(used, total, format)
+    if format == "free" then return tostring(total - used) end
+    if format == "free_total" then return (total - used) .. " / " .. total end
+    return used .. " / " .. total
+end
+
+local CAP_ENTRY, CAP_ENTRY_FOOTER, CAP_GAP = "|T%s:14:14:0:0:64:64:5:59:5:59|t %s", "|T%s:17:17:0:1:64:64:5:59:5:59|t %s", "   "
+local CAP_GAP_FOOTER = "  "
+local function CapOnEnter(hb)
+    local e = hb._entry
+    if not e or hb._fs:GetAlpha() == 0 then return end
+    EUI.ShowWidgetTooltip(hb, e.name .. "\n" .. SOFT_GREY
+        .. EllesmereUI.Lf("%1$d of %2$d slots free", e.total - e.used, e.total) .. "|r")
+end
+local function CapOnLeave() EUI.HideWidgetTooltip() end
+
+-- One hover box over each entry's icon and count in fs
+local function SyncCapacityHits(self, fs, entries, gap)
+    local hits = self._capHits
+    if not hits then hits = {}; self._capHits = hits end
+    local n = entries and #entries or 0
+    if n > 0 then
+        local m = self._capMeasure
+        if not m then m = self.Header:CreateFontString(nil, "OVERLAY"); m:Hide(); self._capMeasure = m end
+        local font, size, flags = fs:GetFont()
+        if font then m:SetFont(font, size, flags) end
+        local prefix = ""
+        for i = 1, n do
+            local e = entries[i]
+            local hb = hits[i]
+            if not hb then
+                hb = ns.CreateFrame("Frame", nil, fs:GetParent())
+                hb:EnableMouse(true)
+                hb:SetMouseClickEnabled(false)
+                hb:SetScript("OnEnter", CapOnEnter)
+                hb:SetScript("OnLeave", CapOnLeave)
+                hits[i] = hb
+            end
+            local lead = i > 1 and prefix .. gap or ""
+            m:SetText(lead)
+            local x = i > 1 and m:GetUnboundedStringWidth() or 0
+            prefix = lead .. e.label
+            m:SetText(prefix)
+            hb._entry, hb._fs, hb._x, hb._w = e, fs, x, math.max(1, m:GetUnboundedStringWidth() - x)
+            hb:SetParent(fs:GetParent())
+            hb:ClearAllPoints()
+            hb:SetPoint("LEFT", fs, "LEFT", x, 0)
+            hb:SetSize(hb._w, 16)
+            hb:Show()
+        end
     end
-    if self._win:Cfg("bagSlotCountInFooter") == true then
+    for i = n + 1, #hits do hits[i]:Hide(); hits[i]._entry = nil end
+end
+
+-- The hover boxes stop where a width-capped fs cuts its text off
+local function ClipCapacityHits(self, fs)
+    local w = fs:GetWidth()
+    for _, hb in ipairs(self._capHits or {}) do
+        if hb._entry and hb._fs == fs then
+            local room = w - hb._x
+            hb:SetShown(room >= 8)
+            hb:SetWidth(math.max(1, math.min(hb._w, room)))
+        end
+    end
+end
+
+-- content: a text, or the capacity entries { key, icon, name, used, total }, one per kind of slot
+function EUI_Bags:SetItemCount(content)
+    local header, footer = self.Header, self.Footer
+    local text, entries = content, nil
+    local inFooter = self._win:Cfg("bagSlotCountInFooter") == true
+    local hideMain = self._win.key == "bags" and BP().bagHideSlotCount == true
+    if type(content) == "table" and self._win.key == "bags" and not ns.FreeSlotsOn() then
+        text = ""
+    elseif type(content) == "table" then
+        entries = content
+        if hideMain then
+            entries = {}
+            for _, e in ipairs(content) do
+                if e.key ~= "bags" then entries[#entries + 1] = e end
+            end
+        end
+        local format, parts = self._win:Cfg("bagSlotCountFormat"), {}
+        for i, e in ipairs(entries) do
+            e.label = (inFooter and CAP_ENTRY_FOOTER or CAP_ENTRY):format(tostring(e.icon), CapacityCount(e.used, e.total, format))
+            parts[i] = e.label
+        end
+        text = table.concat(parts, inFooter and CAP_GAP_FOOTER or CAP_GAP)
+    elseif hideMain then
+        text = ""
+    end
+    local fs
+    if inFooter then
         if not footer.itemCount then
             local count = footer:CreateFontString(nil, "OVERLAY")
             SetBagFont(count, 11)
-            count:SetTextColor(header.itemCount:GetTextColor())
+            count:SetTextColor(1, 1, 1)
             count:SetJustifyH("LEFT")
-            count:SetWordWrap(true)
+            count:SetWordWrap(false)
             footer.itemCount = count
         end
         footer.itemCount:SetText(text)
         footer.itemCount:Show()
         header.itemCount:SetText("")
+        fs = footer.itemCount
     else
         if footer.itemCount then footer.itemCount:Hide() end
         header.itemCount:SetText(text)
+        fs = header.itemCount
     end
+    SyncCapacityHits(self, fs, entries, inFooter and CAP_GAP_FOOTER or CAP_GAP)
 end
 
 local function CreateFooter()
@@ -488,42 +579,6 @@ local function PaintCurrency(M, fs, icon, quantity, cID, live)
     return w
 end
 
--- the equipped bags by type: { key, label, icon, free, total }, normal bags
--- first. key is the bag item's "class.subclass" ("1.0": normal, the backpack too)
-local GetInstant = C_Item.GetItemInfoInstant
-function ns.FreeSlotTypes()
-    local list, byKey = {}, {}
-    local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
-    for bag = 0, last do
-        local total = C_Container.GetContainerNumSlots(bag) or 0
-        if total > 0 then
-            local key, label, icon = "1.0", EllesmereUI.L("Bags"), 133633
-            if bag > 0 then
-                local inv = C_Container.ContainerIDToInventoryID(bag)
-                local link = inv and GetInventoryItemLink("player", inv)
-                local _, _, subType, _, tex, classID, subClassID
-                if link then _, _, subType, _, tex, classID, subClassID = GetInstant(link) end
-                if classID and not (classID == 1 and subClassID == 0) then
-                    key, label, icon = classID .. "." .. subClassID, subType, tex
-                end
-            end
-            local t = byKey[key]
-            if not t then
-                t = { key = key, label = label, icon = icon, free = 0, total = 0 }
-                byKey[key] = t
-                list[#list + 1] = t
-            end
-            t.free = t.free + (C_Container.GetContainerNumFreeSlots(bag) or 0)
-            t.total = t.total + total
-        end
-    end
-    table.sort(list, function(a, b)
-        if (a.key == "1.0") ~= (b.key == "1.0") then return a.key == "1.0" end
-        return a.key < b.key
-    end)
-    return list
-end
-
 -- live: a currency update (CURRENCY_DISPLAY_UPDATE), where a gain may count up
 -- A window with its own footer (the bank) has no currency pool: only the slot count lays out
 local NO_POOL = { displays = {}, hitboxes = {} }
@@ -601,53 +656,13 @@ local function UpdateCurrencyDisplays(footerWidth, live)
         else
             count:SetPoint("BOTTOMLEFT", footer, "BOTTOMLEFT", countX, bottomPad)
         end
+        ClipCapacityHits(EUI_Bags, count)
         countHeight = math.max(rowHeight, count:GetStringHeight())
         currencyOffset = countHeight + rowGap
     end
     local currentRow = 0
     local currentX = leftOffset
     local currencyLayout = {}
-
-    -- free slots by bag type (bagFreeSlots, by type key), ahead of the
-    -- currencies. not on an alt's bags: theirs aren't known
-    local freeShown = BP().bagFreeSlots
-    local freePool = pool.free
-    if freePool then for _, d in ipairs(freePool) do d:Hide(); d._hb:Hide() end end
-    if freeShown and not altQty and pool ~= NO_POOL then
-        if not freePool then freePool = {}; pool.free = freePool end
-        local n = 0
-        for _, t in ipairs(ns.FreeSlotTypes()) do
-            if freeShown[t.key] then
-                n = n + 1
-                local d = freePool[n]
-                if not d then
-                    d = footer:CreateFontString(nil, "OVERLAY")
-                    SetBagFont(d, 11)
-                    d:SetTextColor(1, 1, 1)
-                    local hb = ns.CreateFrame("Frame", nil, footer)
-                    hb:SetFrameLevel(footer:GetFrameLevel() + 5)
-                    hb:EnableMouse(true)
-                    hb:SetAllPoints(d)
-                    hb:SetScript("OnEnter", function(self)
-                        EUI.ShowWidgetTooltip(self, self._label .. "\n" .. SOFT_GREY
-                            .. EllesmereUI.Lf("%1$d of %2$d slots free", self._free, self._total) .. "|r")
-                    end)
-                    hb:SetScript("OnLeave", function() EUI.HideWidgetTooltip() end)
-                    d._hb = hb
-                    freePool[n] = d
-                end
-                d:SetText("|T" .. tostring(t.icon) .. ":17:17:0:1:64:64:5:59:5:59|t " .. t.free)
-                d._hb._label, d._hb._free, d._hb._total = t.label, t.free, t.total
-                local w = d:GetStringWidth() + padding
-                if currentX + w > leftOffset + availableWidth and currentX > leftOffset then
-                    currentRow = currentRow + 1
-                    currentX = leftOffset
-                end
-                currencyLayout[#currencyLayout + 1] = { fs = d, row = currentRow, x = currentX }
-                currentX = currentX + w
-            end
-        end
-    end
 
     for i, info in ipairs(tracked) do
         local display = pool.displays[i]
@@ -694,7 +709,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     )
 
     for _, layout in ipairs(currencyLayout) do
-        local display = layout.fs or pool.displays[layout.idx]
+        local display = pool.displays[layout.idx]
         display:ClearAllPoints()
         local rowFromBottom = numRows - 1 - layout.row
         local yPos = rowFromBottom * (rowHeight + rowGap) + currencyOffset
@@ -706,16 +721,12 @@ local function UpdateCurrencyDisplays(footerWidth, live)
         end
         display:Show()
 
-        if layout.fs then
-            display._hb:Show()
-        else
-            local hb = pool.hitboxes[layout.idx]
-            hb:ClearAllPoints()
-            hb:SetPoint("TOPLEFT", display, "TOPLEFT", 0, 2)
-            hb:SetPoint("BOTTOMRIGHT", display, "BOTTOMRIGHT", 0, -2)
-            hb._currencyID = layout.currencyID
-            hb:Show()
-        end
+        local hb = pool.hitboxes[layout.idx]
+        hb:ClearAllPoints()
+        hb:SetPoint("TOPLEFT", display, "TOPLEFT", 0, 2)
+        hb:SetPoint("BOTTOMRIGHT", display, "BOTTOMRIGHT", 0, -2)
+        hb._currencyID = layout.currencyID
+        hb:Show()
     end
 
     footer:SetHeight(footerHeight)
@@ -747,51 +758,7 @@ local function SyncBagFrameToFooter(live)
     end
 end
 
--------------------------------------------------------------------------------
---  Reagent Bag UI
--------------------------------------------------------------------------------
-local function CreateReagentBagUI()
-    if EUI_BagsReagent.Header then return end
-    local header = ns.CreateFrame("Frame", nil, EUI_BagsReagent)
-    header:SetPoint("TOPLEFT", 1, -1)
-    header:SetPoint("TOPRIGHT", -1, -1)
-    header:SetHeight(35)
-    header.bg = header:CreateTexture(nil, "BACKGROUND")
-    header.bg:SetAllPoints()
-    header.bg:SetColorTexture(0, 0, 0, 0.5)
-    header.title = header:CreateFontString(nil, "OVERLAY")
-    SetBagFont(header.title, 13)
-    header.title:SetPoint("LEFT", 15, 0)
-    header.title:SetText(EllesmereUI.L("REAGENTS"))
-    header.title:SetTextColor(1, 1, 1)
-    local close = ns.CreateFrame("Button", nil, header)
-    close:SetSize(20, 20)
-    close:SetPoint("RIGHT", -5, 0)
-    close.icon = close:CreateTexture(nil, "OVERLAY")
-    close.icon:SetAllPoints()
-    close.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
-    close.icon:SetAlpha(0.7)
-    close:SetScript("OnEnter", ns.WinScript(function() close.icon:SetAlpha(0.9) end))
-    close:SetScript("OnLeave", ns.WinScript(function() close.icon:SetAlpha(0.7) end))
-    close:SetScript("OnClick", ns.WinScript(function() EUI_BagsReagent:Hide() end))
-    if ns.BagsForever() then
-        ns.LayoutForeverBagHeader(header, 35)
-        header.bg:Hide()
-        ns.AddForeverBagPortrait(header, EUI.ClientIcon(3622222))
-        ns.SkinForeverBagTitle(header.title)
-        ns.PositionForeverBagClose(close)
-    end
-    -- Controller cursor: Cancel finds the close button.
-    if EUI.PadCP() then EUI_BagsReagent.CloseButton = close end
-    EUI_BagsReagent.Header = header
-    local footer = ns.CreateFrame("Frame", nil, EUI_BagsReagent)
-    footer:SetPoint("BOTTOMLEFT", 1, 1)
-    footer:SetPoint("BOTTOMRIGHT", -1, 1)
-    footer:SetHeight(FOOTER_H)
-    EUI_BagsReagent.Footer = footer
-end
-
-I.CreateFooter, I.CreateReagentBagUI = CreateFooter, CreateReagentBagUI
+I.CreateFooter = CreateFooter
 I.GoldLedger, I.OnGoldChanged = GoldLedger, OnGoldChanged
 I.SyncBagFrameToFooter, I.UpdateBagMoneyDisplay = SyncBagFrameToFooter, UpdateBagMoneyDisplay
 I.UpdateCurrencyDisplays = UpdateCurrencyDisplays
