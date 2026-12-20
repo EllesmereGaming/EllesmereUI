@@ -79,8 +79,8 @@ local HEADER_H = 24
 -- under the header was 5 too much, grouped by zone or not). A list folded
 -- shut leaves the whole header.
 local LIST_TOP = HEADER_H - 5
--- Scrollbar track width; the track stops HEADER_H - LIST_TOP short of the
--- list's bottom, as far as its top is from the header.
+-- Scrollbar track width; the track starts at the list's clip (the header's
+-- bottom) and stops HEADER_H - LIST_TOP short of the list's bottom.
 local BAR_W    = 3
 local BAR_GAP  = 6    -- space kept for the track right of the text
 local OBJ_IND  = 10   -- objective indent
@@ -2598,11 +2598,11 @@ local function ApplyBackground()
     -- Header Line: along the top edge, or with Below Header (topLinePos
     -- "below", this tracker only) on the header's last pixel row, under its
     -- Quests text, inside the frame even while the list is folded shut. The
-    -- list starts above that row, so Render keeps its first row below the
-    -- line while it shows. With the line shown there the header is 4 taller
+    -- list clips frame.listGap (2) under that row, so scrolled text never
+    -- meets the line. With the line shown there the header is 4 taller
     -- (frame.hdrX; owner 2026-11-29: it looked cramped over its line), its
-    -- text and sign centred in it, the line on its new last row and the list
-    -- 4 lower; the heights follow in the render it queues.
+    -- text and sign centred in it, the line on its new last row, the rows 4
+    -- lower and the clip 6; the heights follow in the render it queues.
     local below = c.topLinePos == "below"
     local extra = (below and c.showTopLine ~= false) and 4 or 0
     if frame.topLineBelow ~= below or frame.hdrX ~= extra then
@@ -3261,10 +3261,12 @@ function EQT.InitCustom()
         isHidden = function() return not Cfg("enabled") or EQT.Following() end,
         -- One spot for every spec, like Blizzard's tracker under this key.
         noSpecLayout = true,
-        -- Width, and the height the tracker may grow to: in Unlock Mode the
-        -- frame fills that whole area (Render), so the mover outlines it.
+        -- The list's width (EQT.ListWidth: the Width, capped while the list
+        -- keeps Blizzard's tracker's left edge), and the height the tracker may
+        -- grow to: in Unlock Mode the frame fills that whole area (Render), so
+        -- the mover outlines it.
         getSize  = function()
-            return Cfg("customWidth") or DEF_WIDTH, Cfg("customMaxHeight") or DEF_HEIGHT
+            return EQT.ListWidth(), Cfg("customMaxHeight") or DEF_HEIGHT
         end,
         -- Unlock Mode also calls these with no size, to lay the element out again.
         setWidth = function(_, w)
