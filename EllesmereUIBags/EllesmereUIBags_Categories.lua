@@ -535,37 +535,40 @@ end
 local _setGearLookup = {}
 -- setID -> set name, for the on-item set name label (no API call at stamp time)
 local _setNames = {}
--- WoW Forever: itemID -> setID of the sets' items, refilled each pass
-local _foreverSetItems = {}
+-- itemID -> setID of the sets' items (first set wins), refilled each pass
+local _setItems = {}
+-- The running pass's saved slots belong to this character: they match sets by item ID
+local _setByItem
 
 local function BuildSetGearLookup()
     wipe(_setGearLookup)
     wipe(_setNames)
+    wipe(_setItems)
     -- Names only feed the on-item label; skip the API calls when it's off
     local wantNames = ns.AnyWindowCfg("bagShowSetGearName") == true
     local setIDs = C_EquipmentSet.GetEquipmentSetIDs()
     if not setIDs then return end
     -- WoW Forever crashes the client inside GetItemLocations for some sets:
     -- there the sets' item IDs are matched against the container slots instead.
-    local foreverItems = EllesmereUI.IS_FOREVER and _foreverSetItems
-    if foreverItems then wipe(foreverItems) end
+    local forever = EllesmereUI.IS_FOREVER
     for _, setID in ipairs(setIDs) do
         if wantNames then
             _setNames[setID] = C_EquipmentSet.GetEquipmentSetInfo(setID)
         end
-        local locs = not foreverItems and C_EquipmentSet.GetItemLocations(setID)
-        local ids = foreverItems and C_EquipmentSet.GetItemIDs(setID)
+        local ids = C_EquipmentSet.GetItemIDs(setID)
         if ids then
             for _, itemID in pairs(ids) do
-                if type(itemID) == "number" and itemID > 0 and not foreverItems[itemID] then
-                    foreverItems[itemID] = setID
+                if type(itemID) == "number" and itemID > 0 and not _setItems[itemID] then
+                    _setItems[itemID] = setID
                 end
             end
         end
+        local locs = not forever and C_EquipmentSet.GetItemLocations(setID)
         if locs then
             for _, loc in pairs(locs) do
                 if loc and loc ~= 0 and loc ~= 1 and loc ~= -1 then
                     local data = EquipmentManager_GetLocationData(loc)
+                    -- isBags covers the bank's bags too (isBank)
                     if data.isBags then
                         local key = data.bag * 1000 + data.slot
                         if not _setGearLookup[key] then _setGearLookup[key] = setID end
@@ -574,11 +577,11 @@ local function BuildSetGearLookup()
             end
         end
     end
-    if foreverItems and next(foreverItems) and Enum.BagIndex then
+    if forever and next(_setItems) and Enum.BagIndex then
         -- Every container the client knows (bags, bank, keyring); a closed bank reads empty.
         for _, bag in pairs(Enum.BagIndex) do
             for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-                local setID = foreverItems[C_Container.GetContainerItemID(bag, slot) or 0]
+                local setID = _setItems[C_Container.GetContainerItemID(bag, slot) or 0]
                 if setID then _setGearLookup[bag * 1000 + slot] = setID end
             end
         end
@@ -782,8 +785,10 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
     -- Equipment set gear check: if item is Armor/Weapon AND in an equipment set,
     -- route to its own set's category (split mode; first set wins for items in
     -- several) or the merged "Item Set Gear" category, before normal type matching
-    if bag and slot and (classID == IC_ARMOR or classID == IC_WEAPON) then
-        local setID = _setGearLookup[bag * 1000 + slot]
+    if classID == IC_ARMOR or classID == IC_WEAPON then
+        local setID
+        if bag and slot then setID = _setGearLookup[bag * 1000 + slot]
+        elseif _setByItem and itemID then setID = _setByItem[itemID] end
         if setID then
             local byID = self._setCatIdxBySetID
             local idx = byID and byID[setID]
@@ -843,6 +848,8 @@ function CategoryManager:ClassifyAll(items, separateReagentBag, src, win)
     local offline = src and not src:Live()
     local owner = offline and src:Owner() or nil
     BuildSetGearLookup()
+    -- Equipment sets are per character: only this character's own saved bags and bank use them
+    _setByItem = offline and not owner and src.bankKind ~= "warband" and _setItems or nil
     _classifySpecial = not offline and ns.SpecialBags() or nil
     local cats = self:GetCategories()
     -- Rebuild setID -> index every pass: drag-reorder and custom-category
@@ -908,8 +915,10 @@ function CategoryManager:ClassifyAll(items, separateReagentBag, src, win)
             if offline then bag, slot = bag == 5 and 5 or nil, nil end
             local idx = self:ClassifyItem(data.itemLink, data.info.itemID,
                 bag, slot, data.info.quality, separateReagentBag, owner)
-            if stampNames and not offline then
-                local sid = _setGearLookup[data.bag * 1000 + data.slot]
+            if stampNames then
+                local sid
+                if not offline then sid = _setGearLookup[data.bag * 1000 + data.slot]
+                elseif _setByItem then sid = _setByItem[data.info.itemID] end
                 data._setName = sid and _setNames[sid] or nil
             end
             local id = data.info.itemID
@@ -930,6 +939,7 @@ function CategoryManager:ClassifyAll(items, separateReagentBag, src, win)
     end
 
     _splitPass = false  -- the pass is over: a ClassifyItem call outside one queues no rebuild
+    _setByItem = nil
     return counts, total
 end
 
