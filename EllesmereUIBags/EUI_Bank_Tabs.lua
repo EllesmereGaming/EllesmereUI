@@ -50,14 +50,13 @@ function Tabs.KindAvailable(win, kind)
     return not locked
 end
 
--- A bank view row follows the bags' hidden views; All Items stays when All Bank Tabs hides
-local function ViewRowShown(view)
-    local layout, Shown = ns.BankViewLayout(view), I.BagViewShown
-    if not Shown then return true end
-    if layout == "multibag" then return Shown("multibag") end
-    if layout == "onebag" then return Shown("onebag") or not Shown("multibag") end
-    return true
+-- A bank view row follows the bank's hidden views (both banks share them); All Items stays when All Bank Tabs hides
+function Tabs.ViewRowShown(win, view)
+    local layout = ns.BankViewLayout(view)
+    if layout ~= "all" and layout ~= "multibag" then return true end
+    return ns.WinViewShown(win, layout)
 end
+local ViewRowShown = Tabs.ViewRowShown
 
 -- The view rows of the selected bank while it has tabs
 function Tabs.SidebarViews(win, list)
@@ -68,7 +67,7 @@ function Tabs.SidebarViews(win, list)
     local count = 0
     for _, t in ipairs(tabs) do count = count + Used(src, t) end
     for _, v in ipairs(ns.BankViews(kind)) do
-        if ViewRowShown(v.id) then
+        if ViewRowShown(win, v.id) then
             list[#list + 1] = {
                 catIdx = Tabs.ViewSel(v.id), view = v.id, name = v.label,
                 icon = v.icon, count = count, top = true,
@@ -341,7 +340,7 @@ local function BuildBankBagsWindow(win)
         local maxBags = C_Bank.FetchMaxNumBankTabs(Enum.BankType.Character)
         local bought = live and C_Bank.FetchPurchasedBankTabData(Enum.BankType.Character) or saved or {}
         local nextSlot
-        local z = win:Cfg("bagItemIconZoom") or 0.08
+        local z = 0.08
         local n = 0
         for bagSlot = 2, maxBags do
             n = n + 1

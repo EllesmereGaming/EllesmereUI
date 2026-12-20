@@ -61,7 +61,8 @@ local function Flow(parent, y, ctx, cells)
     local list = {}
     for _, c in ipairs(cells) do
         if c == BLANK then
-            if ctx.win == "bags" then list[#list + 1] = c end
+            -- a BLANK never starts a row
+            if ctx.win == "bags" and #list % 2 == 1 then list[#list + 1] = c end
         elseif not c.only or c.only == ctx.win then
             list[#list + 1] = c
         end
@@ -121,19 +122,6 @@ function B.layout(parent, y, ctx)
                   reload      = true,
               })
           end }),
-        Cell({ type="dropdown", text="Default Selected Bag",
-          values = { all="All Items", multibag="All Bags" },
-          order  = { "all", "multibag" },
-          getValue=function()
-              return G("bagDefaultBagType") == "multibag" and "multibag" or "all" -- the old flat "onebag" reads as All Items
-          end,
-          setValue=function(v)
-              S("bagDefaultBagType", v)
-              if _G.EUI_Bags and _G.EUI_Bags:IsVisible() and _G.EUI_Bags.RefreshInventory then
-                  _G.EUI_Bags:RefreshInventory()
-              end
-              EllesmereUI:RefreshPage()
-          end }, "bags"),
         Cell({ type="slider", text="Window Scale", min=50, max=150, step=5,
           getValue=function() return math.floor((G("bagScale") or 1) * 100 + 0.5) end,
           setValue=function(v)
@@ -141,48 +129,36 @@ function B.layout(parent, y, ctx)
               -- Auto-Size's caps are in the window's scale
               RelayoutSoon()
           end }, nil, function(rgn)
-            -- Anchor to Corner, in every display (on unless turned off), and the corner each window holds (unset = nearest)
+            -- the corner each window grows and shrinks toward (unset = nearest); both on the Bags page
+            if bank then return end
             local p = EllesmereUI._bagsDB.profile
-            local function CornerRow(label, key, anchorOn, tip)
+            local function CornerRow(label, key, tip)
                 return { type="dropdown", label=label, ddWidth=150,
                   tooltip=tip,
                   values={ nearest="Nearest", TOPLEFT="Top Left", TOPRIGHT="Top Right",
                            BOTTOMLEFT="Bottom Left", BOTTOMRIGHT="Bottom Right" },
                   order={ "nearest", "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" },
-                  disabled=function() return not anchorOn() end,
-                  disabledTooltip="Anchor to Corner",
                   get=function() return p[key] or "nearest" end,
                   set=function(v)
                       p[key] = v ~= "nearest" and v or nil
                       BagsNS.WindowCornerChanged()
                   end }
             end
-            local rows = {
-                { type="toggle", label="Anchor to Corner",
-                  tooltip="Windows grow and shrink toward a screen corner: their nearest, or the one set below.",
-                  get=function() return G("bagAnchorCorner") ~= false end,
-                  set=function(v)
-                      S("bagAnchorCorner", v and true or false)
-                      BagsNS.WindowCornerChanged()
-                  end },
-            }
-            if not bank then
-                rows[#rows + 1] = CornerRow("Bags Corner", "bagCornerPoint", function() return G("bagAnchorCorner") ~= false end,
-                    "The corner the bags grow and shrink toward. Nearest picks the screen corner closest to them.")
-                rows[#rows + 1] = CornerRow("Bank Corner", "bankCornerPoint",
-                    function() return BagsNS.BankGet("bagAnchorCorner") ~= false end,
-                    "The corner the bank grows and shrinks toward. Nearest picks the screen corner closest to it.")
-            end
             EllesmereUI.BuildInlineCog(rgn, {
                 title = "Window Options",
-                rows = rows,
+                rows = {
+                    CornerRow("Bags Corner", "bagCornerPoint",
+                        "The corner the bags grow and shrink toward. Nearest picks the screen corner closest to them."),
+                    CornerRow("Bank Corner", "bankCornerPoint",
+                        "The corner the bank grows and shrinks toward. Nearest picks the screen corner closest to it."),
+                },
             })
         end),
         -- Unset reads the retired Allow Windows Over Bags (BagFrameStrata)
         Cell({ type="dropdown", text="Frame Strata",
-          tooltip="Higher strata draw above other windows.",
-          values = EllesmereUI.FRAME_STRATA_LABELS,
-          order = EllesmereUI.FRAME_STRATA_ORDER_BASE,
+          tooltip="Above Other Windows draws the bags and the bank over most other windows.",
+          values = { MEDIUM = "Normal", HIGH = "Above Other Windows" },
+          order = { "MEDIUM", "HIGH" },
           getValue=function() return BagsNS.BagFrameStrata() end,
           setValue=function(v)
               S("bagFrameStrata", v)
@@ -211,41 +187,13 @@ function B.layout(parent, y, ctx)
         cells[#cells + 1] = Cell({ type="toggle", text="Auto-Size to Fit",
           -- WoW Forever and the Compact display fit the content, with no normal-size floor
           tooltip=(EllesmereUI.IS_FOREVER or G("bagDisplayMode") == "compact")
-              and ("Grows the window to fit the open view. " .. closeText)
-              or ("Grows the window to fit the open view, never below your normal size. " .. closeText),
+              and ("Fits the window's height to the open view; the width stays. " .. closeText)
+              or ("Fits the window's height to the open view, never below your normal size; the width stays. " .. closeText),
           getValue=function() return G("bagAutoSize") == true end,
           setValue=function(v)
               S("bagAutoSize", v)
               ResetLayout(ctx)
-              EllesmereUI:RefreshPage()  -- the Auto-Size cog follows it
-          end }, nil, function(rgn)
-            -- Shrink (follow the open view down while open) and Max Height, the
-            -- height cap as a share of the screen. Unset keeps the built-in 95%
-            -- (and, outside WoW Forever and the Compact display, the normal-size
-            -- floor); a set value wins over both.
-            EllesmereUI.BuildInlineCog(rgn, {
-                disabled = function() return G("bagAutoSize") ~= true end,
-                disabledTooltip = "Auto-Size to Fit",
-                title = "Auto-Size Options",
-                rows = {
-                    { type="toggle", label="Shrink",
-                      tooltip="Also shrinks the window when the open view needs less room.",
-                      get=function() return G("bagAutoSizeShrink") == true end,
-                      set=function(v)
-                          -- the bank's own value is never nil: nil follows the bags
-                          S("bagAutoSizeShrink", v and true or (bank and false or nil))
-                          ResetLayout(ctx)
-                      end },
-                    { type="slider", label="Max Height (% of Screen)", min=30, max=95, step=5,
-                      get=function() return G("bagAutoSizeMaxPct") or 95 end,
-                      set=function(v)
-                          -- the top of the range is the built-in cap: nothing saved
-                          S("bagAutoSizeMaxPct", (v < 95 or bank) and v or nil)
-                          RelayoutSoon()  -- the slider fires every step while dragging
-                      end },
-                },
-            })
-        end)
+          end })
     end
     -- background color/opacity and slot background, each window by its own settings
     local function ApplyBackgrounds()
@@ -347,13 +295,6 @@ function B.categories(parent, y, ctx)
     local cells = {}
     local function Add(cfg, only, post) cells[#cells + 1] = Cell(cfg, only, post) end
 
-    -- Category Title Size (also on the Fonts page) | Hide Sidebar Icons When Collapsed
-    Add({ type="slider", text="Category Title Size", min=8, max=16, step=1,
-      getValue=function() return G("bagCatTitleSize") or 11 end,
-      setValue=function(v)
-          S("bagCatTitleSize", v)
-          ctx.refresh()
-      end }, "bags")
     Add({ type="toggle", text="Hide Sidebar Icons When Collapsed",
       tooltip=bank and "Expand the collapsed sidebar from the Bank title." or "Expand the collapsed sidebar from the Inventory title.",
       getValue=function() return G("bagHideSidebarIconsCollapsed") == true end,
@@ -387,8 +328,8 @@ function B.grid(parent, y, ctx)
     local top = y
 
     -- Show Item Level: Never / Default Colors / Custom Colored (+ the Gear
-    -- Track Rank cog and an inline swatch left of it, live only under
-    -- Custom Colored) | Item Level Text Size. A view over the saved keys:
+    -- Track Rank cog outside WoW Forever, which has no upgrade tracks, and an
+    -- inline swatch left of it, live only under Custom Colored). A view over the saved keys:
     -- showItemlevelInBags (false = Never) and itemlevelUseCustomColor
     -- (Custom Colored); viewing the page writes nothing.
     local function IlvlMode()
@@ -413,19 +354,21 @@ function B.grid(parent, y, ctx)
             -- the cog nearest the control (Show Gear Track Rank, live while item
             -- levels show: the rank only renders beside them), then the Custom
             -- Colored swatch left of it
-            EllesmereUI.BuildInlineCog(rgn, {
-                disabled = function() return G("showItemlevelInBags") == false end,
-                disabledTooltip = "Show Item Level",
-                title = "Item Level Options",
-                rows = {
-                    { type="toggle", label="Show Gear Track Rank",
-                      get=function() return G("bagShowTrackRank") or false end,
-                      set=function(v)
-                          S("bagShowTrackRank", v)
-                          ctx.refresh()
-                      end },
-                },
-            })
+            if not EllesmereUI.IS_FOREVER then
+                EllesmereUI.BuildInlineCog(rgn, {
+                    disabled = function() return G("showItemlevelInBags") == false end,
+                    disabledTooltip = "Show Item Level",
+                    title = "Item Level Options",
+                    rows = {
+                        { type="toggle", label="Show Gear Track Rank",
+                          get=function() return G("bagShowTrackRank") or false end,
+                          set=function(v)
+                              S("bagShowTrackRank", v)
+                              ctx.refresh()
+                          end },
+                    },
+                })
+            end
 
             if EllesmereUI._prebuilding then return end
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
@@ -457,71 +400,20 @@ function B.grid(parent, y, ctx)
             EllesmereUI.RegisterWidgetRefresh(UpdateIlvlSwatch)
             EllesmereUI.RegisterWidgetRefresh(updateSwatch)
         end),
-        Cell({ type="slider", text="Item Level Text Size", min=8, max=16, step=1,
-          getValue=function() return G("itemlevelFontSize") or 12 end,
-          setValue=function(v)
-              S("itemlevelFontSize", v)
-              BagsNS.EachWindowFrame("RefreshTextSizes")
-          end }, "bags"),
-
-        -- Show BoE / Warbound Text (+ inline cog: Text Size) | Item Count Text Size
+        -- the text sizes are on the Fonts page
         Cell({ type="toggle", text=EllesmereUI.IS_FOREVER and "Show BoE Text" or "Show BoE / Warbound Text",
           getValue=function() return G("bagDisplayBindType") end,
           setValue=function(v)
               S("bagDisplayBindType", v)
               BagsNS.EachWindowFrame("RefreshInventory")
-              EllesmereUI:RefreshPage()  -- refresh the cog's disabled state
-          end }, nil, function(rgn)
-            if ctx.win == "bank" then return end
-            EllesmereUI.BuildInlineCog(rgn, {
-                chain = false,
-                disabled = function() return not G("bagDisplayBindType") end,
-                disabledTooltip = EllesmereUI.IS_FOREVER and "Show BoE Text" or "Show BoE / Warbound Text",
-                title = EllesmereUI.IS_FOREVER and "BoE Text Options" or "BoE / Warbound Text Options",
-                rows = {
-                    { type="slider", label="Text Size", min=8, max=16, step=1,
-                      get=function() return G("bagBindTypeFontSize") or 11 end,
-                      set=function(v)
-                          S("bagBindTypeFontSize", v)
-                          BagsNS.EachWindowFrame("RefreshTextSizes")
-                      end },
-                },
-            })
-        end),
-        Cell({ type="slider", text="Item Count Text Size", min=8, max=16, step=1,
-          tooltip="Also applies to keystone levels and dungeon abbreviations.",
-          getValue=function() return G("bagCountFontSize") or 11 end,
-          setValue=function(v)
-              S("bagCountFontSize", v)
-              BagsNS.EachWindowFrame("RefreshTextSizes")
-          end }, "bags"),
-
-        -- Show Set Name on Gear (+ inline cog: Text Size; the bags' and the
-        -- bank's slot buttons)
+          end }),
         Cell({ type="toggle", text="Show Set Name on Gear",
           getValue=function() return G("bagShowSetGearName") == true end,
           setValue=function(v)
               S("bagShowSetGearName", v)
               if _G.EUI_Bags and _G.EUI_Bags.UpdateSetEventRegistration then _G.EUI_Bags.UpdateSetEventRegistration() end
               BagsNS.EachWindowFrame("RefreshInventory")
-              EllesmereUI:RefreshPage()  -- refresh the cog's disabled state
-          end }, nil, function(rgn)
-            if ctx.win == "bank" then return end
-            EllesmereUI.BuildInlineCog(rgn, {
-                chain = false,
-                disabled = function() return G("bagShowSetGearName") ~= true end,
-                disabledTooltip = "Show Set Name on Gear",
-                title = "Set Name Text Options",
-                rows = {
-                    { type="slider", label="Text Size", min=7, max=14, step=1,
-                      get=function() return G("bagSetNameFontSize") or 9 end,
-                      set=function(v)
-                          S("bagSetNameFontSize", v)
-                          BagsNS.EachWindowFrame("RefreshTextSizes")
-                      end },
-                },
-            })
-        end),
+          end }),
         BLANK,
     }
     return Flow(parent, y, ctx, cells), top
@@ -538,34 +430,14 @@ function B.list(parent, y, ctx)
     _, h = W:SectionHeader(parent, Sections.HEADERS.list, y); y = y - h
     local top = y
 
-    -- Left Gap | Right Gap | Row Height | Text Size | Round Icons |
-    -- Section Gold Value | Hide Row Stripes, two per row.
+    -- Row Height | Round Icons | Section Gold Value, two per row (List Text Size is on the Fonts page)
     local cells = {
-        Cell({ type="slider", text="Left Gap", min=0, max=50, step=1,
-          getValue=function() return G("bagListGapL") or 15 end,
-          setValue=function(v)
-              S("bagListGapL", v)
-              BagsNS.EachWindowFrame("RefreshInventory")
-          end }),
-        Cell({ type="slider", text="Right Gap", min=0, max=50, step=1,
-          getValue=function() return G("bagListGapR") or 23 end,
-          setValue=function(v)
-              S("bagListGapR", v)
-              BagsNS.EachWindowFrame("RefreshInventory")
-          end }),
         Cell({ type="slider", text="Row Height", min=16, max=32, step=1,
           getValue=function() return G("bagListRowHeight") or 24 end,
           setValue=function(v)
               S("bagListRowHeight", v)
               BagsNS.EachWindowFrame("RefreshInventory")
           end }),
-        -- Also on the Fonts page (List Text Size)
-        Cell({ type="slider", text="Text Size", min=8, max=16, step=1,
-          getValue=function() return G("bagListFontSize") or 11 end,
-          setValue=function(v)
-              S("bagListFontSize", v)
-              BagsNS.EachWindowFrame("RefreshInventory")
-          end }, "bags"),
         Cell({ type="toggle", text="Round Icons",
           getValue=function() return G("bagListRoundIcons") == true end,
           setValue=function(v)
@@ -579,12 +451,7 @@ function B.list(parent, y, ctx)
               S("bagListSectionValue", v and true or false)
               ctx.refresh()
           end }),
-        Cell({ type="toggle", text="Hide Row Stripes",
-          getValue=function() return G("bagListHideStripes") == true end,
-          setValue=function(v)
-              S("bagListHideStripes", v and true or false)
-              BagsNS.EachWindowFrame("RefreshInventory")
-          end }),
+        BLANK,
     }
     return Flow(parent, y, ctx, cells), top
 end
@@ -605,7 +472,7 @@ function B.extras(parent, y, ctx)
     local cells = {}
     local function Add(cfg, only, post) cells[#cells + 1] = Cell(cfg, only, post) end
 
-    -- Merge Duplicate Items | Reagent Bag Icon (+ inline cog: its size)
+    -- Merge Duplicate Items | Reagent Bag Icon (+ inline cog: its size; WoW Forever has no reagent bag)
     Add({ type="toggle", text="Merge Duplicate Items",
       tooltip=bank and "Shows copies of an item as one icon. Never merges gear or All Bank Tabs slots."
           or "Shows copies of an item as one icon. Never merges gear or All Bags slots.",
@@ -616,6 +483,7 @@ function B.extras(parent, y, ctx)
       end })
     local badges = BagsNS.BAG_REAGENT_BADGES
     local reagentBadgeValues, reagentBadgeOrder = { none = "None" }, badges.order
+    local reagentOnly = EllesmereUI.IS_FOREVER and "none" or "bags"
     for key, st in pairs(badges.styles) do reagentBadgeValues[key] = st.label end
     reagentBadgeValues._menuOpts = {
         iconAtlas = function(key)
@@ -634,7 +502,7 @@ function B.extras(parent, y, ctx)
           S("bagReagentBadge", v)
           ctx.refresh()
           EllesmereUI:RefreshPage()  -- the cog's disabled state
-      end }, "bags", function(rgn)
+      end }, reagentOnly, function(rgn)
         EllesmereUI.BuildInlineCog(rgn, {
             disabled = function()
                 local v = G("bagReagentBadge")
@@ -653,28 +521,14 @@ function B.extras(parent, y, ctx)
         })
     end)
 
-    -- Junk Item Visuals | Quality Item Border. The coin badge is drawn only by
-    -- the Grid and Compact displays, so the List display lists Desaturate alone.
-    Add({ type="label", text="Junk Item Visuals" }, nil, function(junkRgn)
-        if EllesmereUI._prebuilding then return end
-        local JUNK_VISUALS = {
-            { key = "bagDesaturateJunkItems", label = "Desaturate" },
-        }
-        if not isList then
-            JUNK_VISUALS[2] = { key = "bagShowJunkCoin", label = "Show Coin Icon" }
-        end
-        local junkDD, junkDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-            junkRgn, 210, junkRgn:GetFrameLevel() + 2, JUNK_VISUALS,
-            function(key) return G(key) == true end,
-            function(key, v)
-                S(key, v and true or false)
-                BagsNS.EachWindowFrame("RefreshInventory")
-            end, nil, 10, nil, nil, nil, { undo = true })
-        PP.Point(junkDD, "RIGHT", junkRgn, "RIGHT", -20, 0)
-        junkRgn._control = junkDD
-        junkRgn._lastInline = nil
-        EllesmereUI.RegisterWidgetRefresh(junkDDRefresh)
-    end)
+    -- Mark Junk Items | Quality Item Border. The coin is drawn only by the Grid and Compact displays.
+    Add({ type="toggle", text="Mark Junk Items",
+      tooltip=isList and "Greys out junk." or "Greys out junk and puts a coin on it.",
+      getValue=function() return G("bagMarkJunkItems") == true end,
+      setValue=function(v)
+          S("bagMarkJunkItems", v and true or false)
+          BagsNS.EachWindowFrame("RefreshInventory")
+      end })
     Add({ type="toggle", text="Quality Item Border",
       tooltip="Not shown on round list icons.",
       getValue=function() return G("bagQualityBorder") ~= false end,
@@ -685,26 +539,61 @@ function B.extras(parent, y, ctx)
           BagsNS.RefreshOpenBank()
       end })
 
-    Add({ type="slider", text="Icon Zoom", min=0, max=0.20, step=0.01,
-      getValue=function() return G("bagItemIconZoom") or 0.08 end,
+    -- Compact Slot Groups, the Grid display only
+    if DisplayValue(ctx) == "grid" then
+        Add({ type="toggle", text="Compact Slot Groups",
+          tooltip="Places smaller slot groups side by side.",
+          getValue=function() return G("bagCompactArmorySlotGroups") == true end,
+          setValue=function(v)
+              S("bagCompactArmorySlotGroups", v and true or false)
+              ResetLayout(ctx)
+          end })
+    end
+
+    -- the bags' header features: each one whole, its icon with it
+    local function Feature(key, text, tip, onByDefault)
+        Add({ type="toggle", text=text, tooltip=tip,
+          getValue=function()
+              if onByDefault then return G(key) ~= false end
+              return G(key) == true
+          end,
+          setValue=function(v)
+              S(key, v and true or false)
+              BagsNS.ApplyBagTopIcon(key)
+          end }, "bags")
+    end
+    Feature("bagShowJunkIcon", "Junk Marker",
+        "A header coin to mark junk, a Junk category, and Sell Junk at merchants.", true)
+    Feature("bagShowProtectIcon", "Protected Items",
+        "Protects items from being sold, destroyed, traded or mailed by mistake.")
+    Feature("bagShowQuickIcon", "Quick Actions",
+        "Dims every item but the ones a spell you know works on. A click casts it.")
+    Add({ type="toggle", text="Sort to Bottom",
+      tooltip="Packs items into the last slots, leaving empty ones on top. Not for category views.",
+      getValue=function() return G("bagSortToBottom") == true end,
+      setValue=function(v) BagsNS.SetSortToBottom(v and true or false) end }, "bags")
+    -- account-wide, on unless turned off: only the off state is stored
+    Add({ type="toggle", text="Pins per Character",
+      tooltip="Each character keeps its own pinned items. Applies to all characters.",
+      getValue=function() return not (EllesmereUIDB and EllesmereUIDB.bagPinsPerCharacter == false) end,
       setValue=function(v)
-          S("bagItemIconZoom", v)
-          if _G.EUI_Bags and _G.EUI_Bags.RefreshIconZoom then _G.EUI_Bags:RefreshIconZoom() end
-          local bankF = _G.EUI_BankFrame
-          if bankF and bankF.RefreshIconZoom then bankF:RefreshIconZoom() end
-      end })
+          if not EllesmereUIDB then return end
+          if v then EllesmereUIDB.bagPinsPerCharacter = nil else EllesmereUIDB.bagPinsPerCharacter = false end
+          BagsNS.EachWindowFrame("RefreshInventory")
+      end }, "bags")
 
     -- search finds the customization panel's settings on this row by their names
     if not bank and EllesmereUI._RegisterSearchEntry then
         local L, words = EllesmereUI.L, {}
-        for _, s in ipairs({ "Customization", "Top Bar Icons", "Bags Icon", "Bank Icon", "Junk Icon", "Protected Items",
-            "Quick Actions Icon", "Sort Icon", "Sort to Bottom", "Money", "Currencies", "Add Currency",
+        for _, s in ipairs({ "Customization", "Top Bar Icons", "Bags Icon", "Bank Icon", "Sort Icon",
+            "Open On", "Default Selected Bag", "All Items", "All Bags", "All Bank Tabs", "Tabs", "Hide Bank Tabs in Sidebar",
+            "Offline Bank View", "Money", "Show Coins", "Gold", "Silver", "Copper", "Gold Summary Coins", "Currencies", "Add Currency",
             "Free Slots", "Slot Count Format", "Show in Footer",
             "Categories", "Hide Empty", "Hide in Sidebar", "Hide 'Add Category' Tab", "Show When Empty", "Hide When Empty",
             "Hide in This Window", "Hide on This Character", "Sort By", "Group By", "Edit Category", "Rule", "Priority",
-            "Blacklist", "Whitelist", "Item Set Gear", "Group Categories By", "Compact Slot Groups",
+            "Blacklist", "Whitelist", "Item Set Gear", "Group Categories By",
             "Pinned Items", "Show in All Bags", "Dim Items in All Bags", "Hide Items in Their Categories",
-            "Pins per Character", "Recent Items", "Show Clear Button", "New Items Only", "Show Picked-Up Amount",
+            "Recent Items", "Show Clear Button", "New Items Only", "Show Picked-Up Amount", "New Category...",
             -- the client's own: WoW Forever has the keyring
             EllesmereUI.IS_FOREVER and "Keyring Icon" or nil }) do
             words[#words + 1] = s
@@ -756,7 +645,7 @@ function B.extras(parent, y, ctx)
     Add({ type="label", text="Auto Open Bags" }, "bags", AutoWindowsDropdown("bagAutoOpenWindows"))
     Add({ type="label", text="Auto Close Bags" }, "bags", AutoWindowsDropdown("bagAutoCloseWindows"))
 
-    -- Gold Tracking and History (+ inline cog: Show Coins, and Factions on WoW Forever)
+    -- Gold Tracking and History (+ inline cog on WoW Forever: Factions; the summary's coins are in the customization panel)
     Add({ type="toggle", text="Gold Tracking and History",
       tooltip="Shows gold from all your characters on hover.",
       getValue=function() return EllesmereUI.GetGoldLedger().IsTracking() end,
@@ -764,28 +653,20 @@ function B.extras(parent, y, ctx)
           EllesmereUI.GetGoldLedger().SetTracking(v)
           EllesmereUI:RefreshPage()  -- the Gold Tracking Options cog follows it
       end }, "bags", function(rgn)
-        local goldRows = {
-            { type="dropdown", label="Show Coins", ddWidth=190,
-              values={ gold="Only Gold", silver="Gold and Silver", copper="Gold, Silver and Copper" },
-              order={ "gold", "silver", "copper" },
-              get=function() return G("bagGoldCoins") end,
-              set=function(v) S("bagGoldCoins", v) end },
-        }
-        if EllesmereUI.IS_FOREVER then
-            goldRows[#goldRows + 1] = { type="dropdown", label="Factions", ddWidth=190,
-                values={ faction="My Faction", all="All Factions" },
-                order={ "faction", "all" },
-                get=function() return EllesmereUI.GetGoldLedger().FactionMode() end,
-                set=function(v) EllesmereUI.GetGoldLedger().SetFactionMode(v) end }
-        end
+        if not EllesmereUI.IS_FOREVER then return end
         EllesmereUI.BuildInlineCog(rgn, {
             disabled = function() return not EllesmereUI.GetGoldLedger().IsTracking() end,
             disabledTooltip = "Gold Tracking and History",
             title = "Gold Tracking Options",
-            rows = goldRows,
+            rows = {
+                { type="dropdown", label="Factions", ddWidth=190,
+                  values={ faction="My Faction", all="All Factions" },
+                  order={ "faction", "all" },
+                  get=function() return EllesmereUI.GetGoldLedger().FactionMode() end,
+                  set=function(v) EllesmereUI.GetGoldLedger().SetFactionMode(v) end },
+            },
         })
     end)
-    cells[#cells + 1] = BLANK
     return Flow(parent, y, ctx, cells), top
 end
 

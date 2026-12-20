@@ -164,7 +164,7 @@ local function CreateHeader()
 
     sort:SetScript("OnEnter", ns.WinScript(function(self)
         self.icon:SetAlpha(1)
-        EUI.ShowWidgetTooltip(self, "Sort Items")
+        EUI.ShowWidgetTooltip(self, EllesmereUI.L("Sort Items"))
     end))
     sort:SetScript("OnLeave", ns.WinScript(function(self)
         self.icon:SetAlpha(0.9)

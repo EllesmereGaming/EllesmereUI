@@ -38,10 +38,11 @@ ns.BagsSourceProto = BagsSource
 
 I.SetWindow(ns.NewWindow({
     key = "bags", frameName = "EUI_Bags", source = ns.BagsSource(),
+    title = function() return EllesmereUI.L("Inventory") end,
     stateKeys = {
         position = "bagsPosition", columns = "bagColumns", height = "bagHeight",
         listWidth = "bagListWidth", sidebarCollapsed = "bagSidebarCollapsed",
-        locked = "bagWindowLocked", defaultView = "bagDefaultBagType",
+        locked = "bagWindowLocked", defaultView = "bagDefaultBagType", hiddenViews = "bagHiddenViews",
     },
     sidebarTitle = function() return EllesmereUI.L("Categories") end,
     defaultPoint = { "BOTTOMRIGHT", "BOTTOMRIGHT", -50, 50 },

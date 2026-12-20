@@ -724,7 +724,7 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
     parent:Show()
     btn:Show()
     btn:SetAlpha(dim and 0.2 or 1)
-    btn._stripe:SetShown(stripe and W:Cfg("bagListHideStripes") ~= true)
+    btn._stripe:SetShown(stripe and true or false)
 
     local info = data.info
     local q = info.quality or 1
@@ -742,10 +742,10 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
             local round = W:Cfg("bagListRoundIcons") == true
             SetRoundIcon(btn, round)
             -- Round: fixed crop past the icon's baked-in border so the circle edge stays clean
-            local z = round and ROUND_ZOOM or (W:Cfg("bagItemIconZoom") or 0.08)
+            local z = round and ROUND_ZOOM or 0.08
             icon:SetTexCoord(z, 1 - z, z, 1 - z)
-            -- Junk Item Visuals' Desaturate greys grey items and Junk Marker junk
-            icon:SetDesaturated(info.isLocked or (W:Cfg("bagDesaturateJunkItems") == true
+            -- Mark Junk Items greys grey items and Junk Marker junk
+            icon:SetDesaturated(info.isLocked or (W:Cfg("bagMarkJunkItems") == true
                 and (q == 0 or EUI_CategoryManager:IsJunk(info.itemID, q))) or false)
             -- Mark mode shows the Junk Marker's coin on the row's icon
             if EUI_Bags._junkMode or btn._junkCoin then
@@ -857,7 +857,7 @@ local function RenderEmptyRow(btn, cols, d, rowW, x, y, stripe)
     parent:Show()
     btn:Show()
     btn:SetAlpha(1)
-    btn._stripe:SetShown(stripe and W:Cfg("bagListHideStripes") ~= true)
+    btn._stripe:SetShown(stripe and true or false)
     btn._lvIcon:Hide()
     for _, fs in pairs(btn._cells) do fs:Hide() end
     if btn.Cooldown then btn.Cooldown:Clear() end

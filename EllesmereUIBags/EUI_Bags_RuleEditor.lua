@@ -279,13 +279,11 @@ local function AddBag(bag, n)
     return n
 end
 
--- The opener's items when it is a live bank, else the bags'; returns the window they show in
+-- The opener's items when it is a live bank (the bank it shows), else the bags'; returns the window they show in
 local function GatherItems()
     local n, win = 0, E.win
     if win and win.key == "bank" and win.source:Live() then
-        for _, list in ipairs(ns.BankBagIDs) do
-            for _, b in ipairs(list) do n = AddBag(b, n) end
-        end
+        for _, b in ipairs(win.source:AllContainers()) do n = AddBag(b, n) end
     else
         local BI = Enum.BagIndex
         for _, k in ipairs(BAG_KEYS) do

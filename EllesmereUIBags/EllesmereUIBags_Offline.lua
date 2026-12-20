@@ -340,18 +340,6 @@ function Offline.Set(key, on)
     Offline.SyncButton()
 end
 
--- The saved bank's view: "onebag" (All Items) or "all" (All Bank Tabs); unset, the bags' default
-function Offline.BankLayout()
-    local p = EUI._bagsDB and EUI._bagsDB.profile
-    local v = p and p.bagOfflineBankType
-    if v ~= "all" and v ~= "onebag" and v ~= "multibag" then
-        local bags = ns.Windows.bags
-        v = bags:State("defaultView")
-        if v ~= "onebag" then v = EUI._GetBagDefaultType and EUI._GetBagDefaultType(bags) end
-    end
-    return v == "onebag" and "onebag" or "all"
-end
-
 -- An alt's roster GUID for a "Name-Realm" key; an unmatched or ambiguous name returns the key, which no entry matches.
 function Offline.RosterKey(key)
     if not key or key == Offline.CurrentKey() then return nil end

@@ -201,17 +201,19 @@ local function PaintJunkCoin(btn, on)
 end
 ns.PaintJunkCoin = PaintJunkCoin
 
+-- Mark Junk Items: greys junk, and coins it; with the Junk Marker off every grey item counts
 local function PaintJunkState(btn, info, markerJunk)
     local quality = info.quality or 1
-    SetItemButtonDesaturated(btn, info.isLocked
-        or (W:Cfg("bagDesaturateJunkItems") == true and (quality == 0 or markerJunk)) or false)
-    PaintJunkCoin(btn, markerJunk and (W:Cfg("bagShowJunkCoin") == true or EUI_Bags._junkMode) or false)
+    local mark = W:Cfg("bagMarkJunkItems") == true
+    SetItemButtonDesaturated(btn, info.isLocked or (mark and (quality == 0 or markerJunk)) or false)
+    PaintJunkCoin(btn, markerJunk and (mark or EUI_Bags._junkMode)
+        or (mark and not junkOn and quality == 0) or false)
 end
 
 -- Reads the Reagent Bag Icon settings for a render pass; true while an icon is chosen.
 local function ReadReagentBadge()
     local p = BP()
-    badgeStyle = REAGENT_BADGES.styles[p.bagReagentBadge]
+    badgeStyle = not EllesmereUI.IS_FOREVER and REAGENT_BADGES.styles[p.bagReagentBadge] or nil
     if not badgeStyle then return false end
     local v = tonumber(p.bagReagentBadgeSize)
     badgeSize = v and math.max(8, math.min(24, math.floor(v + 0.5))) or 12

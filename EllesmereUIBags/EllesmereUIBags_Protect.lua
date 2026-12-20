@@ -14,8 +14,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  without taint: when its confirmation opens, the protected greys it would
 --  sell are named in the chat (EventRegistry, while something is protected).
 --  Protection goes by item ID (every copy), account-wide, in
---  EllesmereUIDB.bagProtectedItems. The Protect Icon (Bag Top Bar Icons, off
---  by default) switches the whole feature, as the Junk Icon does the Junk
+--  EllesmereUIDB.bagProtectedItems. Protected Items (the Bags page's Extras, off
+--  by default) switches the whole feature, as Junk Marker does the Junk
 --  Marker: off, the list is kept for later and nothing reads it. On, the icon
 --  toggles a mode where a click protects or frees an item; Ctrl-right-click
 --  does the same outside the mode, freeing only once confirmed. A protected
@@ -57,7 +57,6 @@ local function Lock()
     end
     return lockAtlas, lockCrop
 end
-ns.ProtectLock = Lock  -- the customization panel's row
 
 local enabled     -- the Protect Icon is on (true or nil)
 local active      -- the mode is on (true or nil)
@@ -73,7 +72,7 @@ local marks  = setmetatable({}, { __mode = "k" })  -- slot button -> lock textur
 local hooked = setmetatable({}, { __mode = "k" })
 local SetActive, StopHover, Place, SyncPainter  -- defined below
 
--- The whole feature is on (the Protect entry of Top Bar Icons).
+-- The whole feature is on (Protected Items on the Bags page).
 local function On() return BP().bagShowProtectIcon == true end
 
 -- The list, while the feature is on.
@@ -208,7 +207,7 @@ local function OnItemTooltip(tooltip, data)
     local id = data.id
     if not id or EUI.IsSecret(id) or not ns.IsItemProtected(id) then return end
     local r, g, b = EUI.GetAccentColor()
-    tooltip:AddLine("|A:" .. (Lock()) .. TIP .. "|a " .. EllesmereUI.L("Protected: never sold or destroyed"), r, g, b)
+    tooltip:AddLine("|A:" .. (Lock()) .. TIP .. "|a " .. EllesmereUI.L("Protected: never sold, destroyed, traded or mailed"), r, g, b)
 end
 
 -------------------------------------------------------------------------------

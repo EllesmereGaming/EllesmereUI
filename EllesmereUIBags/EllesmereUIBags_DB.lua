@@ -38,13 +38,11 @@ end
 local BAGS_DEFAULTS = {
     profile = {
         bagScale              = 1,
-        bagItemIconZoom       = 0.08,
         bagSlotSize           = 34,      -- item slot size, bags and bank
         bagSlotSpacing        = 4,       -- gap between slots
         bagColumns            = 12,
         bagAutoSize           = false,
         bagHoldLayout         = false,
-        bagAnchorCorner       = true,    -- Anchor to Corner (the Window Scale cog), bags and bank
         bagCatTitleSize       = 11,
         bagCountFontSize      = 11,
         bagSlotCountFormat    = "used_total",
@@ -77,7 +75,7 @@ local BAGS_DEFAULTS = {
         bagShowRecentClear    = false,
         bagRecentNewOnly      = false,   -- Recent Items: only items not carried before (gear, mail, trade always)
         bagRecentShowGained   = false,   -- Recent Items: one entry per stackable with the amount picked up
-        -- Top Bar Icons: the header's Show Bags, Junk Marker, Quick Actions, Sort and Keyring icons
+        -- the header's icons: Show Bags, Sort and Keyring (Top Bar Icons), Junk Marker, Quick Actions and Protected Items (the Bags page)
         bagShowBagsIcon       = true,
         bagShowBankIcon       = true,
         bagShowJunkIcon       = true,    -- the Junk Marker: header coin, Junk category, Sell Junk at merchants
@@ -96,11 +94,13 @@ local BAGS_DEFAULTS = {
         bagLockboxMarks       = false,   -- rogues: mark locked boxes by whether lockpicking opens them
         bagConjuredCleanup    = false,   -- mages: mark old conjured food / water, header icon deletes them
         bagSortToBottom       = false,
-        -- Show Coins: the coins the gold summary shows, "gold" | "silver" (gold and silver) |
+        -- Gold Summary Coins (panel, Money): the coins the gold summary shows, "gold" | "silver" (gold and silver) |
         -- "copper" (all three); Gold and Silver on WoW Forever
         bagGoldCoins          = (EllesmereUI.IS_FOREVER == true) and "silver" or "gold",
         -- "all" | "multibag"; All Bags on WoW Forever
         bagDefaultBagType     = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
+        -- the bank's own Open On for both of its banks, "all" | "multibag" (All Bank Tabs); bankHiddenViews: its hidden view rows
+        bankOpenView          = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
         bankHideTabsInSidebar = false,
         bagCompactArmorySlotGroups = false,
         bagHideAddCategory    = false,
@@ -111,8 +111,7 @@ local BAGS_DEFAULTS = {
         -- bagFrameStrata has no default: unset reads the retired
         -- bagAllowWindowsOverBags (ns.BagFrameStrata)
         bagStackSplitter      = false,
-        bagDesaturateJunkItems = false,  -- Junk Item Visuals: grey items and Junk Marker junk, every display
-        bagShowJunkCoin       = false,   -- Junk Item Visuals: the coin badge on junk (Grid and Compact)
+        bagMarkJunkItems      = false,   -- greys junk in every display, and coins it in Grid and Compact
         bagReagentBadge       = "none",  -- Reagent Bag Icon: badge style key on reagent bag items (Grid, Compact and List), see BAG_REAGENT_BADGES
         bagReagentBadgeSize   = 12,      -- Reagent Bag Icon cog: the badge size (8..24; List view draws it at 10/12)
         bagQualityBorder      = true,    -- Quality Item Border, every display
@@ -120,11 +119,8 @@ local BAGS_DEFAULTS = {
         bagBindTypeFontSize   = 11,
         bagDisplayMode        = "grid",  -- "grid" | "list" | "compact" (reload to apply)
         bagListRoundIcons     = false,
-        bagListGapL           = 15,
-        bagListGapR           = 23,
         bagListFontSize       = 11,
         bagListRowHeight      = 24,
-        bagListHideStripes    = false,
         bagListSectionValue   = false,
         bankSyncSections      = {},      -- { [section] = false }: that section is unsynced for the bank; nil = follows the bags
         bankOverrides         = {},      -- the bank's own values, keyed by bag key, for its unsynced sections

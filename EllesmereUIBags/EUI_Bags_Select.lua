@@ -315,11 +315,11 @@ end
 
 -- Mark mode going on or off: the coin on every shown junk item, in the bags
 -- and the open bank (on while the mode is; off again after it, except where
--- Show Coin Icon keeps it on the bag window's grid). One pass per switch.
+-- Mark Junk Items keeps it on the bag window's grid). One pass per switch.
 local function MarkJunkPool(pool, optCoin)
     if not pool then return end
     local marking = EUI_Bags._junkMode
-    local keep = marking or (optCoin and W:Cfg("bagShowJunkCoin") == true)
+    local keep = marking or (optCoin and W:Cfg("bagMarkJunkItems") == true)
     for _, btn in pairs(pool) do
         if (marking or btn._junkCoin) and btn:IsShown() and btn:GetParent():IsShown() then
             local id = keep and C_Container.GetContainerItemID(btn:GetParent():GetID(), btn:GetID())
@@ -560,7 +560,8 @@ local function BuildButtons()
     junk.icon:SetAlpha(0.9)
     junk:SetScript("OnEnter", ns.WinScript(function(self)
         self.icon:SetAlpha(1)
-        EUI.ShowWidgetTooltip(self, EllesmereUI.L("Click items to mark or unmark them as junk."))
+        EUI.ShowWidgetTooltip(self, EUI_Bags._junkMode and EllesmereUI.L("Leave junk marking.")
+            or EllesmereUI.L("Click items to mark or unmark them as junk."))
     end))
     junk:SetScript("OnLeave", ns.WinScript(function(self)
         self.icon:SetAlpha(0.9)

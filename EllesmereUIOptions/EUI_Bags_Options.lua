@@ -50,7 +50,7 @@ local SECTION_LABEL = {
 }
 local SECTION_TIP = {
     categories = EllesmereUI.L("Also covers the bank's Categories section in the customization panel: Hide Empty, Hide in Sidebar, Hide 'Add Category' Tab, Pinned Items, Item Set Gear and Group Categories By."),
-    extras = EllesmereUI.L("Also covers the bank's Top Bar Icons, Slot Count Format and Compact Slot Groups in the customization panel."),
+    extras = EllesmereUI.L("Also covers the bank's Top Bar Icons and Slot Count Format in the customization panel."),
 }
 local SECTION_OF_HEADER = {}
 for key, name in pairs(Sections.HEADERS) do SECTION_OF_HEADER[name] = key end
@@ -235,19 +235,6 @@ local function BuildBankPage(parent, yOffset)
         if y ~= startY then SyncOverlay(parent, s.key, topY, y) end
     end
 
-    _, h = W:SectionHeader(parent, "SIDEBAR", y); y = y - h
-
-    _, h = W:DualRow(parent, y,
-        { type="toggle", text="Hide Bank Tabs in Sidebar",
-          tooltip=not EllesmereUI.IS_FOREVER and "Tabs can only be renamed or filtered by right-clicking their sidebar entry." or nil,
-          getValue=function() return db.profile.bankHideTabsInSidebar == true end,
-          setValue=function(v)
-              db.profile.bankHideTabsInSidebar = v and true or false
-              BagsNS.RefreshOpenBank()
-          end },
-        { type="label", text="" }
-    ); y = y - h
-
     -- Account-wide, so a shared profile never moves anyone's gold; no warband bank on WoW Forever
     local AutoGold = BagsNS and BagsNS.AutoGold
     if AutoGold then
@@ -289,27 +276,6 @@ local function BuildBankPage(parent, yOffset)
         end
     end
 
-    local Offline = BagsNS and BagsNS.Offline
-    if Offline then
-        _, h = W:SectionHeader(parent, "OFFLINE BANK", y); y = y - h
-        _, h = W:DualRow(parent, y,
-            { type="dropdown", text="Offline Bank View",
-              values = { onebag="All Items", all="All Bank Tabs" },
-              order = { "onebag", "all" },
-              disabled=function() return not Offline.Enabled() end,
-              disabledTooltip="Turn on Offline (Alt) Bags & Bank on the Bags page first.",
-              rawTooltip=true,
-              getValue=function() return Offline.BankLayout() end,
-              setValue=function(v)
-                  db.profile.bagOfflineBankType = v
-                  BagsNS.OfflineBankViewChanged()
-                  Offline.SyncButton()
-                  EllesmereUI:RefreshPage()
-              end },
-            EllesmereUI.BlankRowCfg()
-        ); y = y - h
-    end
-
     _, h = W:Spacer(parent, y, 20); y = y - h
     return math.abs(y)
 end
@@ -324,7 +290,8 @@ initFrame:SetScript("OnEvent", function(self)
     EllesmereUI:RegisterModule("EllesmereUIBags", {
         title = "Bags",
         description = "Enhanced inventory system with sidebar categories, item levels, and quality borders.",
-        searchTerms = "bags inventory items slots reagent categories columns sidebar",
+        searchTerms = EllesmereUI.IS_FOREVER and "bags bank inventory items slots categories sidebar junk protect"
+            or "bags bank inventory items slots reagent categories sidebar junk protect",
         pages = { "Bags", "Bank" },
         buildPage = function(pageName, parent, yOffset)
             if pageName == "Bank" then

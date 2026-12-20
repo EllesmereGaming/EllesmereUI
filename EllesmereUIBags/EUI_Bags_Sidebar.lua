@@ -949,15 +949,16 @@ local function ViewEntry(key, count)
     return { catIdx = BAG_VIEW_INDEX[key], name = ViewLabel(key), icon = VIEW_ICONS[key], count = count }
 end
 
--- A view's box can change while it is hidden or the other view shows
-local function ViewBoxEnabled(key)
-    if not BagViewShown(key) then return true end
+-- A view's box can change while it is hidden or the other view shows (win nil: the bags)
+local function ViewBoxEnabled(key, win)
+    if not ns.WinViewShown(win, key) then return true end
     for i = 1, #BAG_VIEWS do
         local other = BAG_VIEWS[i]
-        if other ~= key and BagViewShown(other) then return true end
+        if other ~= key and ns.WinViewShown(win, other) then return true end
     end
     return false
 end
+ns.ViewBoxEnabled = ViewBoxEnabled
 
 -- The open row was just hidden: the bags show the view they open on
 local function LeaveOpenRow()
@@ -965,25 +966,31 @@ local function LeaveOpenRow()
     if EUI_Bags._scrollFrame then EUI_Bags._scrollFrame:SetVerticalScroll(0) end
 end
 
-local function ToggleViewBox(key)
-    local p = BP()
-    local hidden = p.bagHiddenViews
-    if BagViewShown(key) then
-        if not ViewBoxEnabled(key) then return end
-        if type(hidden) ~= "table" then
-            hidden = {}
-            p.bagHiddenViews = hidden
-        end
+-- Hides or shows a view's row in win; a window whose open view lost its row leaves it
+function ns.ToggleWinView(win, key)
+    win = win or ns.Windows.bags
+    local hidden = win:State("hiddenViews")
+    if ns.WinViewShown(win, key) then
+        if not ViewBoxEnabled(key, win) then return end
+        if type(hidden) ~= "table" then hidden = {} end
         hidden[key] = true
     else
         hidden[key] = nil
         -- every view shows again: no table left in the profile
-        if next(hidden) == nil then p.bagHiddenViews = nil end
+        if next(hidden) == nil then hidden = nil end
     end
+    win:SetState("hiddenViews", hidden)
     -- the open view lost its row (All Items too, when it showed only because
     -- both were marked and the other view is shown now)
-    if not W.group and not BagViewIndexShown(W.sel) then LeaveOpenRow() end
+    local bags = ns.Windows.bags
+    if not bags.group and not BagViewIndexShown(bags.sel) then ns.InWindow(bags, LeaveOpenRow) end
+    if ns.BankViewsChanged then ns.BankViewsChanged() end
+end
+
+local function ToggleViewBox(key)
+    ns.ToggleWinView(nil, key)
     EUI_Bags:RefreshInventory()
+    ns.RefreshOpenBank()
 end
 
 local function ShowSwitchOn(switch) return W:Cfg(switch.key) ~= false end

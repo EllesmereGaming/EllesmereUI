@@ -166,19 +166,18 @@ end
 
 -------------------------------------------------------------------------------
 --  Window spot (bags and bank)
---  Anchor to Corner (the Window Scale cog; bagAnchorCorner, on unless turned
---  off): a window holds a screen corner, so when it grows or shrinks with its
+--  A window holds a screen corner, so when it grows or shrinks with its
 --  contents it keeps its margin to that corner's two edges (a window parked
 --  bottom-right grows up and left). The corner is the one nearest the window's
 --  center, or the one Bags Corner / Bank Corner names for it wherever it stands
---  (the same cog; bagCornerPoint / bankCornerPoint, unset = nearest). Such a
---  spot is saved as { point, relativePoint, x, y, corner = true or the corner
---  named }. Off: a drag or the grip pins the window by its top-left corner.
+--  (the Window Scale cog; bagCornerPoint / bankCornerPoint, unset = nearest).
+--  Such a spot is saved as { point, relativePoint, x, y, corner = true or the
+--  corner named }.
 -------------------------------------------------------------------------------
 local CORNER_KEY = { bagsPosition = "bagCornerPoint", bankPosition = "bankCornerPoint" }
 
 function ns.WindowCornerOn()
-    return W:Cfg("bagAnchorCorner") ~= false
+    return true
 end
 
 -- The corner mark a spot saved now for key's window carries (nil with the
@@ -372,7 +371,7 @@ end
 -- icon's crop on every call (retail's keeps it), so the zoom goes back on.
 function ns.SetSlotIcon(btn, texture)
     btn:SetItemButtonTexture(texture)
-    local z = W:Cfg("bagItemIconZoom") or 0.08
+    local z = 0.08
     btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
 end
 
@@ -400,7 +399,7 @@ function ns.SkinItemButton(btn)
 
     ns.SizeSlot(btn)
     if btn.icon then
-        local z = W:Cfg("bagItemIconZoom") or 0.08
+        local z = 0.08
         btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
         btn.icon:ClearAllPoints()
         btn.icon:SetAllPoints(btn)

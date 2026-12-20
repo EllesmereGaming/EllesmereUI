@@ -5165,10 +5165,12 @@ do
     end
 end
 
--- Old category data to today's form, after _BagsBankWindowConvert; true when it changed
+-- Old category data and settings to today's form, after _BagsBankWindowConvert; true when the categories changed
 function EllesmereUI._BagsConvert(b)
     local cats = BagsCategoriesConvert(b)
-    return BagsFiltersConvert(b) or cats
+    local filters = BagsFiltersConvert(b)
+    if EllesmereUI._BagsSettingsCleanupConvert then EllesmereUI._BagsSettingsCleanupConvert(b) end
+    return filters or cats
 end
 
 EllesmereUI.RegisterMigration({
@@ -5317,6 +5319,67 @@ EllesmereUI.RegisterMigration({
     scope       = "global",
     description = "Turn the bag panel's category filters into each category's rule and move a rule's ignored items to the category's blacklist.",
     body = function(ctx) EachBagsProfile(ctx, BagsFiltersConvert) end,
+})
+
+-- Bags settings cleanup: merged, trimmed and fixed-default settings
+do
+    local DEAD_KEYS = {
+        "bagItemIconZoom", "bagListGapL", "bagListGapR", "bagAutoSizeMaxPct", "bagAutoSizeShrink",
+        "bagAnchorCorner", "bagListHideStripes", "bagDesaturateJunkItems", "bagShowJunkCoin",
+        "bagOfflineBankType",
+    }
+    local LOW_STRATA = { BACKGROUND = true, LOW = true, MEDIUM = true }
+    local REAGENT_STYLE = { goldleaf = "goldleaf", goldnugget = "goldnugget", profession = "profession",
+        wqherbalism = "goldleaf", wqmining = "goldnugget" }
+
+    local function Convert(t, overrides)
+        local desat, coin = t.bagDesaturateJunkItems, t.bagShowJunkCoin
+        if overrides then
+            if desat ~= nil or coin ~= nil then t.bagMarkJunkItems = desat == true or coin == true end
+        elseif desat == true or coin == true then
+            if t.bagMarkJunkItems == nil then t.bagMarkJunkItems = true end
+        end
+        local st = t.bagFrameStrata
+        if type(st) == "string" then t.bagFrameStrata = LOW_STRATA[st] and "MEDIUM" or "HIGH" end
+        local rb = t.bagReagentBadge
+        if type(rb) == "string" and rb ~= "none" then t.bagReagentBadge = REAGENT_STYLE[rb] or "profession" end
+        for i = 1, #DEAD_KEYS do t[DEAD_KEYS[i]] = nil end
+    end
+
+    -- The bank's Open On and hidden views start from the bags', once per profile (bankViewsSeeded); an Open On at its default counts as unset
+    local BANK_OPEN_DEFAULT = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all"
+    local function SeedBankViews(b)
+        if b.bankViewsSeeded == true then return end
+        b.bankViewsSeeded = true
+        local open = b.bagDefaultBagType
+        if open ~= nil and (b.bankOpenView == nil or b.bankOpenView == BANK_OPEN_DEFAULT) then
+            b.bankOpenView = open == "multibag" and "multibag" or "all"
+        end
+        local hidden = b.bagHiddenViews
+        if b.bankHiddenViews == nil and type(hidden) == "table" then
+            local own = {}
+            if hidden.all == true then own.all = true end
+            if hidden.multibag == true then own.multibag = true end
+            if next(own) ~= nil then b.bankHiddenViews = own end
+        end
+    end
+    -- Safe on converted data: also runs on every load and profile apply through _BagsConvert
+    function EllesmereUI._BagsSettingsCleanupConvert(b)
+        if type(b) ~= "table" then return end
+        Convert(b)
+        SeedBankViews(b)
+        if type(b.bankOverrides) == "table" then Convert(b.bankOverrides, true) end
+    end
+end
+
+EllesmereUI.RegisterMigration({
+    id          = "bags_settings_cleanup_v1",
+    scope       = "profile",
+    description = "Bags: Desaturate and Show Coin Icon become Mark Junk Items, Frame Strata keeps Medium or High, the dropped Reagent Bag Icon styles take a kept one, the bank's views start from the bags', and the fixed or removed settings' saved values go.",
+    body = function(ctx)
+        local addons = ctx.profile.addons
+        EllesmereUI._BagsSettingsCleanupConvert(type(addons) == "table" and addons.EllesmereUIBags)
+    end,
 })
 
 -- WoW Forever Junk Items: Include White Items became Maximum Quality and Skip

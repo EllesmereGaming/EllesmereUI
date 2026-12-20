@@ -53,9 +53,14 @@ I.FOOTER_MID = ROW_MID
 -- widest text the count shows, its leading digits still), and the write of
 -- goldTo ends the hold: the count's last write and every plain paint.
 local goldShown, goldTo, goldEra
+-- Colorblind mode's money frame writes its coins as text (Blizzard's MoneyFrame_Update)
+local function GoldText(v)
+    local money = EUI_Bags.Money
+    return FormatNumberWithCommas(v) .. (money and money.colorblind and (GOLD_AMOUNT_SYMBOL or "g") or "")
+end
 local function WriteGold(txt, v)
     goldShown = v
-    EUI.WriteCountText(txt, FormatNumberWithCommas(v))
+    EUI.WriteCountText(txt, GoldText(v))
     if v == goldTo then EUI.ReleaseCountText(txt) end
 end
 local function PaintGold(M, txt, gold, live)
@@ -68,7 +73,7 @@ local function PaintGold(M, txt, gold, live)
     if live and goldEra == era and goldShown ~= nil then
         local start = goldShown
         if M.Count(txt, goldShown, gold, WriteGold) then
-            EUI.HoldCountText(txt, FormatNumberWithCommas(gold), FormatNumberWithCommas(start))
+            EUI.HoldCountText(txt, GoldText(gold), GoldText(start))
             goldTo = gold
             WriteGold(txt, start)
             return
@@ -119,7 +124,7 @@ local function UpdateBagMoneyDisplay(event)
                 if M and M.Counting(txt) then M.Settle(txt) end
                 EUI.ReleaseCountText(txt)
                 goldShown = nil
-                EUI.WriteCountText(txt, amount and FormatNumberWithCommas(math.floor(amount / 10000)) or "?")
+                EUI.WriteCountText(txt, amount and GoldText(math.floor(amount / 10000)) or "?")
             end
         end
     end
@@ -147,7 +152,7 @@ local _goldTTRows = {}
 local GOLD_COL_GAP = 20
 local GOLD_ROW_H = 14
 local GOLD_PAD = 8
--- Show Coins (the profile's bagGoldCoins): the summary's coin columns, gold alone, gold and
+-- Gold Summary Coins (the customization panel's Money section; the profile's bagGoldCoins): the summary's coin columns, gold alone, gold and
 -- silver, or gold, silver and copper. A row's texts are [0] its name and [1..3] its coins;
 -- the silver and copper texts are made the first time their column shows.
 local COIN_COLS = { gold = 1, silver = 2, copper = 3 }
@@ -180,7 +185,7 @@ local function GetGoldTooltip()
     local hint = f:CreateFontString(nil, "OVERLAY")
     hint:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
     hint:SetTextColor(1, 0.4, 0.4, 1)
-    hint:SetText(EllesmereUI.L("Ctrl + Right-Click: Reset all data"))
+    hint:SetText(EllesmereUI.L("Ctrl + Right-Click: Reset gold history"))
     f._hint = hint
 
     _goldTT = f
@@ -734,7 +739,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     return footerHeight
 end
 
--- Re-lay-out the currency footer and grow/shrink the bag frame by the height delta (a running max under Auto-Size, unless its Shrink is on, and on WoW Forever); reads the previous height BEFORE UpdateCurrencyDisplays stamps the new one.
+-- Re-lay-out the currency footer and grow/shrink the bag frame by the height delta (a running max under Auto-Size and on WoW Forever); reads the previous height BEFORE UpdateCurrencyDisplays stamps the new one.
 -- live: a currency update (UpdateCurrencyDisplays)
 local function SyncBagFrameToFooter(live)
     local prev = EUI_Bags._footerH or FOOTER_H
@@ -745,9 +750,6 @@ local function SyncBagFrameToFooter(live)
     local autoSize = EUI_Bags.AutoSizeOn()
     if autoSize or (EUI.IS_FOREVER and not W:Height()) then
         local newH = EUI_Bags.AutoSizeNext(EUI_Bags:GetHeight() + delta, EUI_Bags._asMaxH or EUI_Bags:GetHeight())
-        -- Auto-Size's Max Height holds here too (the content area absorbs the rest)
-        local capH, userCap = EUI_Bags.AutoSizeMaxH(not autoSize)
-        if userCap then newH = math.min(newH, capH) end
         EUI_Bags._asMaxH = newH
         EUI_Bags:SetHeight(newH)
     elseif W:Height() then

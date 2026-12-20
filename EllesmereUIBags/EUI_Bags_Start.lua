@@ -133,7 +133,7 @@ end
 local function StartAddon()
     RegisterPawnIntegration()
 
-    -- The view the bags open on: the Default Selected Bag while its sidebar row shows
+    -- The view the bags open on: Open On while its sidebar row shows
     W.sel = ns.OpenBagViewIndex()
 
     GoldLedger.Register("bags", OnGoldChanged)

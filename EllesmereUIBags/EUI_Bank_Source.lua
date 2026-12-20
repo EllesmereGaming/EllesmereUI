@@ -9,13 +9,6 @@ local EUI = EllesmereUI
 local ipairs, setmetatable, tonumber = ipairs, setmetatable, tonumber
 local GetNumSlots = C_Container.GetContainerNumSlots
 
-function ns.BankDefaultsToAll()
-    local bags = ns.Windows.bags
-    if bags:State("defaultView") == "onebag" then return true end -- the old flat OneBag default opens the bank on All Items
-    if not EUI._GetBagDefaultType then return false end
-    return EUI._GetBagDefaultType(bags) ~= "all"
-end
-
 local FALLBACK_ICONS = {
     5524917, 133668, 4641307, 133659, 133656, 348524, 348520,
     133660, 4549238, 5931149, 4549226, 1379173, 348523, 2023244,
@@ -46,7 +39,6 @@ local function EnumBags(prefix)
     return out
 end
 local BAGS_OF = { char = EnumBags("CharacterBankTab_"), warband = EnumBags("AccountBankTab_") }
-ns.BankBagIDs = { BAGS_OF.char, BAGS_OF.warband }
 local function BankType(kind)
     return Enum.BankType and (kind == "warband" and Enum.BankType.Account or Enum.BankType.Character)
 end

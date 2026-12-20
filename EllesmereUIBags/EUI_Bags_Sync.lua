@@ -9,8 +9,8 @@ local function BP() return ns._bagsInternals.BP() end
 ns.SYNC_SECTIONS = {
     { key = "layout", label = "Layout", keys = {
         "bagDisplayMode", "bagScale", "bagSlotSize", "bagSlotSpacing", "bagAutoSize",
-        "bagAutoSizeShrink", "bagAutoSizeMaxPct", "bagBgColor", "bagBgGradientColor",
-        "bagBgGradientEnabled", "bagBgGradientDir", "bagBgOpacity", "bagSlotBgColor", "bagAnchorCorner",
+        "bagBgColor", "bagBgGradientColor", "bagBgGradientEnabled", "bagBgGradientDir", "bagBgOpacity",
+        "bagSlotBgColor",
     } },
     { key = "categories", label = "Categories and Grouping", keys = {
         "bagShowPinnedItems", "bagPinnedInOneBag", "bagHidePinnedInCategories", "bagDimPinnedInOneBag",
@@ -23,13 +23,12 @@ ns.SYNC_SECTIONS = {
         "bagShowTrackRank", "bagDisplayBindType", "bagShowSetGearName",
     } },
     { key = "list", label = "Display (List)", keys = {
-        "bagListGapL", "bagListGapR", "bagListRowHeight", "bagListRoundIcons",
-        "bagListSectionValue", "bagListHideStripes",
+        "bagListRowHeight", "bagListRoundIcons", "bagListSectionValue",
     } },
     { key = "extras", label = "Extras", keys = {
         "bagMergeDuplicates", "bagCompactArmorySlotGroups", "bagQualityBorder",
-        "bagDesaturateJunkItems", "bagShowJunkCoin", "bagShowBagsIcon", "bagShowSortIcon",
-        "bagShowKeyringIcon", "bagItemIconZoom", "bagSlotCountFormat", "bagSlotCountInFooter",
+        "bagMarkJunkItems", "bagShowBagsIcon", "bagShowSortIcon",
+        "bagShowKeyringIcon", "bagSlotCountFormat", "bagSlotCountInFooter",
     } },
 }
 
@@ -167,6 +166,7 @@ end
 function ns.MarkBagsCurrent(p)
     p.bankWindowV = 1
     p.bagCategoriesV = 1
+    p.bankViewsSeeded = true
 end
 
 -- Category visibility, by default name in bagCategoryState: nil shows in both windows.

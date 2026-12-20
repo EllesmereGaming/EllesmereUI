@@ -133,7 +133,7 @@ local function ShowRecentClearButton(hdr, hideBtn)
         cb._fs:SetTextColor(0.5, 0.5, 0.5, 0.7)
         cb:SetScript("OnEnter", ns.WinScript(function(self)
             self._fs:SetTextColor(1, 1, 1, 0.9)
-            EUI.ShowWidgetTooltip(self, "Clears the Recent Items list.")
+            EUI.ShowWidgetTooltip(self, EllesmereUI.L("Clears the Recent Items list."))
         end))
         cb:SetScript("OnLeave", ns.WinScript(function(self)
             self._fs:SetTextColor(0.5, 0.5, 0.5, 0.7)
@@ -474,7 +474,7 @@ function ns.WindowSlotMetrics(size, gap)
     W.gripCfg.step = size + gap
     W.gripCfg.minCols = math.max(1, math.ceil(8 * 38 / (size + gap)))
     EUI_Bags._compactCols, EUI_Bags._compactW = nil, nil
-    EUI_Bags._asCols, EUI_Bags._asMaxGridW, EUI_Bags._asMaxH = nil, nil, nil
+    EUI_Bags._asMaxGridW, EUI_Bags._asMaxH = nil, nil
     if W.spec.onSlotMetrics then W.spec.onSlotMetrics(W) end
 end
 
@@ -591,8 +591,8 @@ local function FitWindowHeight(contentH, headerH, footerH, sidebarW)
     local autoSize = EUI_Bags.AutoSizeOn()
     -- A grip-set height overrides WoW Forever's grow-only content fit (Auto-Size hides the grip)
     if not (autoSize or (EUI.IS_FOREVER and not W:Height())) then return false end
-    -- Screen cap (95%, or Auto-Size's Max Height); taller content scrolls
-    local maxH, userCap = EUI_Bags.AutoSizeMaxH(not autoSize)
+    -- Screen cap (95%); taller content scrolls
+    local maxH = EUI_Bags.AutoSizeMaxH()
     local fitH = contentH + headerH + footerH + 2
     local neededH
     if EUI.IS_FOREVER or EUI_Bags.IsCompactMode() then
@@ -607,9 +607,7 @@ local function FitWindowHeight(contentH, headerH, footerH, sidebarW)
         neededH = math.min(math.max(fitH, sbH), maxH)
     else
         -- Cap at the screen first, then floor at W.fixedHeight so the window is never smaller than normal (even on short screens).
-        -- A Max Height the player set wins over that floor.
         neededH = math.max(W.fixedHeight, math.min(fitH, maxH))
-        if userCap then neededH = math.min(neededH, maxH) end
     end
     EUI_Bags._asMaxH = EUI_Bags.AutoSizeNext(neededH, EUI_Bags._asMaxH)
     EUI_Bags:SetHeight(EUI_Bags._asMaxH)
@@ -640,7 +638,7 @@ local function FinishRefresh(curY, gridContentW, sidebarW, capacity, totalCount)
         EUI_Bags._scrollTrack:SetPoint("BOTTOMRIGHT", EUI_Bags.Footer, "TOPRIGHT", rightInset, 0)
     end
 
-    -- Auto-Size and FitWindowHeight track a running max while open; only Auto-Size's Shrink lets it drop.
+    -- Auto-Size and FitWindowHeight track a running max while open.
     -- Resize grip height: the whole window, footer inside it (so a footer
     -- re-wrap never moves the bottom edge)
     local userH = W:Height()
@@ -660,7 +658,7 @@ local function FinishRefresh(curY, gridContentW, sidebarW, capacity, totalCount)
         if format ~= "free" and format ~= "free_total"
             and W.sel ~= 0 and W.sel ~= -2
             and not EUI_CategoryManager:GetViewByIndex(W.sel) then
-            countText = EllesmereUI.Lf("%d Items", totalCount)
+            countText = totalCount == 1 and EllesmereUI.L("1 Item") or EllesmereUI.Lf("%d Items", totalCount)
         end
         EUI_Bags:SetItemCount(countText)
     end
@@ -1134,68 +1132,6 @@ function EUI_Bags:RefreshInventory()
         wipe(_pendingResortGroups)
     end
 
-    -- Auto-size: pick a column count keeping the window near its base shape (columns grow
-    -- ~sqrt of slot count) while fitting All Items. Grows only, never shrinks while open
-    -- (running max in _asCols, reset on close) unless Auto-Size's Shrink is on; HEIGHT follows rendered content up to the screen cap. Decided BEFORE GetColumns() so the grid renders at this count.
-    if EUI_Bags.AutoSizeOn() then
-        local baseCols = W:Columns()
-        -- tuned at the default 38 px pitch, scaled to the current one
-        local pitch = W.slotSize + W.spacing
-        local BASE_ROWS = 15 * 38 / pitch  -- rows visible at the base (W.fixedHeight) height
-        local HDR = 0.74 * 38 / pitch      -- section-header height in slot-row units (~28/38)
-        -- Every view takes All Items' estimate, so the width never changes with the view
-        local n, S = #tempItems + #emptySlots, 0
-        if categoryCounts then
-            -- Set children fold into their anchor's section: count them as one
-            local sizeCats = EUI_CategoryManager:FoldSetChildren(W) and EUI_CategoryManager:GetCategories() or nil
-            local hasSetChild = false
-            for i, c in pairs(categoryCounts) do
-                if c and c > 0 then
-                    if sizeCats and sizeCats[i] and sizeCats[i].isEquipSet then hasSetChild = true
-                    else S = S + 1 end
-                end
-            end
-            if hasSetChild then S = S + 1 end
-        end
-        if S < 1 then S = 1 end
-        -- A bank tab or warband view sizes as its window's All Items: all its slots, its last section count
-        local sizeSrc = W.spec.sizeSource and W.spec.sizeSource(W) or src
-        if sizeSrc == src and not src.only then
-            W.allItemsS = S
-        elseif sizeSrc.AllContainers then
-            n = 0
-            for _, b in ipairs(sizeSrc:AllContainers()) do n = n + sizeSrc:NumSlots(b) end
-            S = W.allItemsS or S
-        end
-        n = math.max(n, 1)
-        -- Compact: no header rows; each block's gap and part-filled last row
-        -- (about a cell) and the label bands are folded into the cell count
-        -- as an estimate
-        if EUI_Bags.IsCompactMode() then
-            n = (n + S - 1) * (1 + ns.CompactBandHeight() / (W.slotSize + W.spacing))
-            S = 0
-        end
-        local ideal = baseCols
-        -- Only grow when the tab won't fit at the base column count.
-        if math.ceil(n / baseCols) + math.ceil(HDR * S) > BASE_ROWS then
-            -- Cols such that item+header rows keep the base rows:cols slope (grow together):
-            -- solve A*cols^2 - HDR*S*cols - n = 0, where A = BASE_ROWS/baseCols.
-            local A = BASE_ROWS / baseCols
-            local hs = HDR * S
-            ideal = math.ceil((hs + math.sqrt(hs * hs + 4 * A * n)) / (2 * A))
-        end
-        local sbW = GetSidebarWidth()
-        local sc = EUI_Bags:GetScale(); if not sc or sc <= 0 then sc = 1 end
-        local maxGridW = (UIParent:GetWidth() / sc) * 0.95 - sbW - 30
-        local maxCols = math.max(baseCols, math.floor(maxGridW / (W.slotSize + W.spacing)))
-        if ideal < baseCols then ideal = baseCols end
-        if ideal > maxCols then ideal = maxCols end
-        local cols = EUI_Bags.AutoSizeNext(ideal, EUI_Bags._asCols)
-        -- Shrink would reflow the held groups: a held pass keeps the columns
-        if held and EUI_Bags._asCols and cols < EUI_Bags._asCols then cols = EUI_Bags._asCols end
-        EUI_Bags._asCols = cols
-    end
-
     local columns = GetColumns()
     local sidebarW = GetSidebarWidth()
     local headerH = EUI_Bags.Header:GetHeight()
@@ -1229,9 +1165,9 @@ function EUI_Bags:RefreshInventory()
     -- header bar takes the top of the scroll area
     if EUI_Bags.IsListMode() and sf then
         local listH, colHdrH = ns.RenderListView(displayItems, {
-            -- Left / Right Gap: space between the list area edges and the rows
-            rowW = math.max(100, gridW + gridPadX * 2 + scrollbarPad - (W:Cfg("bagListGapL") or 15) - (W:Cfg("bagListGapR") or 23)),
-            startX = W:Cfg("bagListGapL") or 15,
+            -- 15 / 23: space between the list area's left / right edges and the rows
+            rowW = math.max(100, gridW + gridPadX * 2 + scrollbarPad - 15 - 23),
+            startX = 15,
             leftX = sidebarW, topY = -(headerH + 1),
             allItems = isAllItems,
             slotView = W.sel == -2 and "multi" or nil,

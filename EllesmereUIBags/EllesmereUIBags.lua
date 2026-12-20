@@ -13,11 +13,10 @@ EUI_Bags = CreateFrame("Frame", "EUI_MainBagFrame", UIParent)
 EUI_Bags:SetToplevel(true)
 EUI_Bags:Hide()
 -- Auto-size state: reset on close (next open sizes from its first/active tab);
--- while open it only grows, and shrinks too with Auto-Size's Shrink on. Also
+-- while open it only grows. Also
 -- reset by a setting that changes the layout (the options page, the
 -- customization panel), before their refresh.
 function EUI_Bags:ResetLayoutWidths()
-    self._asCols  = nil
     self._asMaxGridW = nil
     self._asMaxH  = nil
     -- The Compact display's grow-only width (RefreshInventory)
@@ -363,11 +362,13 @@ do
     end
 end
 
--- Frame Strata: the layer of the bags and the bank. Unset reads the retired
+-- Frame Strata: the layer of the bags and the bank, MEDIUM or HIGH. Unset reads the retired
 -- Allow Windows Over Bags toggle (off = High), so its choice carries over.
 function ns.BagFrameStrata()
     local p = BP()
-    return p.bagFrameStrata or (p.bagAllowWindowsOverBags == false and "HIGH" or "MEDIUM")
+    local v = p.bagFrameStrata or (p.bagAllowWindowsOverBags == false and "HIGH" or "MEDIUM")
+    if v == "BACKGROUND" or v == "LOW" or v == "MEDIUM" then return "MEDIUM" end
+    return "HIGH"
 end
 
 local layerUpdateFrame = CreateFrame("Frame")
@@ -471,11 +472,13 @@ local BAG_VIEWS = { "all", "multibag" }
 local BAG_VIEW_INDEX = { all = 0, multibag = -2 }
 
 -- A view's sidebar row shows unless the views menu hid it (bagHiddenViews); hiding both shows All Items
-local function BagViewShown(key)
-    local hidden = BP().bagHiddenViews
+local function ViewShownIn(hidden, key)
     if type(hidden) ~= "table" or hidden[key] ~= true then return true end
     return key == "all" and hidden.multibag == true
 end
+local function BagViewShown(key) return ViewShownIn(BP().bagHiddenViews, key) end
+-- The same in win's own views (win nil: the bags)
+function ns.WinViewShown(win, key) return ViewShownIn((win or ns.Windows.bags):State("hiddenViews"), key) end
 -- The same by selection index: false only for a view whose row is hidden
 local function BagViewIndexShown(idx)
     for i = 1, #BAG_VIEWS do
@@ -485,19 +488,18 @@ local function BagViewIndexShown(idx)
     return true
 end
 
--- The view the bags open on: the Default Selected Bag while its row shows, else the first view that shows
--- Exposed on EUI so the bank file matches.
+-- The view win opens on (the bank's for both its banks): its Open On while that row shows, else the first shown
 local function GetDefaultBagType(win)
-    local p = BP()
-    local v = (win or ns.Windows.bags):State("defaultView")
+    win = win or ns.Windows.bags
+    local v, hidden = win:State("defaultView"), win:State("hiddenViews")
     if v ~= "multibag" then v = "all" end -- the old flat "onebag" opens All Items
-    if p.bagHiddenViews == nil or BagViewShown(v) then return v end
+    if ViewShownIn(hidden, v) then return v end
     for i = 1, #BAG_VIEWS do
-        if BagViewShown(BAG_VIEWS[i]) then return BAG_VIEWS[i] end
+        if ViewShownIn(hidden, BAG_VIEWS[i]) then return BAG_VIEWS[i] end
     end
     return "all"
 end
-EUI._GetBagDefaultType = GetDefaultBagType
+ns.OpenViewOf = GetDefaultBagType
 -- Its selection index: where the bags go when the open view or category goes
 function ns.OpenBagViewIndex() return BAG_VIEW_INDEX[GetDefaultBagType()] end
 
@@ -524,21 +526,14 @@ end
 function EUI_Bags.AutoSizeOn()
     return W:Cfg("bagAutoSize") == true and not EUI_Bags.IsListMode()
 end
--- Auto-Size's height cap in the bag window's own scale: the Max Height share of
--- the screen (Auto-Size cog, bagAutoSizeMaxPct), 95% when unset or screenOnly.
--- The second return is true when the player's Max Height applies, so it also
--- wins over the normal-size floor.
-function EUI_Bags.AutoSizeMaxH(screenOnly)
+-- Auto-Size's height cap in the bag window's own scale: 95% of the screen.
+function EUI_Bags.AutoSizeMaxH()
     local sc = EUI_Bags:GetScale(); if not sc or sc <= 0 then sc = 1 end
-    local pct = not screenOnly and W:Cfg("bagAutoSizeMaxPct") or nil
-    return (UIParent:GetHeight() / sc) * (pct or 95) / 100, pct ~= nil
+    return (UIParent:GetHeight() / sc) * 95 / 100, false
 end
--- Auto-Size's Shrink (its cog): the window follows the active tab down as well
--- as up while open. Off: columns and height keep their running max until close.
--- Takes the new size and the running max (nil before the first refresh). WoW
--- Forever's content fit without Auto-Size stays grow-only.
+-- Columns and height keep their running max until close (nil before the first refresh).
 function EUI_Bags.AutoSizeNext(size, runningMax)
-    if not runningMax or (W:Cfg("bagAutoSizeShrink") == true and EUI_Bags.AutoSizeOn()) then return size end
+    if not runningMax then return size end
     return math.max(runningMax, size)
 end
 
@@ -567,7 +562,7 @@ local function RescaleWindow(win, s, savedR)
     -- An unsaved default spot is saved now with its corner, or a reload puts it back at the new scale
     if not pos and f:GetNumPoints() > 0 then
         local point, _, relPoint, x, y = f:GetPoint(1)
-        win:SetState("position", { point = point, relativePoint = relPoint, x = x, y = y, corner = win:Cfg("bagAnchorCorner") ~= false or nil })
+        win:SetState("position", { point = point, relativePoint = relPoint, x = x, y = y, corner = true })
     end
     f:SetScale(s)
 end
@@ -675,10 +670,6 @@ local function GetAccentRGB()
 end
 
 local function GetColumns()
-    -- Auto-size overrides the user's column count with one that keeps the base aspect ratio while fitting the active tab.
-    if EUI_Bags and EUI_Bags._asCols and EUI_Bags.AutoSizeOn() then
-        return EUI_Bags._asCols
-    end
     return W:Columns()
 end
 local function GetCatTitleSize()

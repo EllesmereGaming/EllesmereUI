@@ -22,9 +22,7 @@ local sources = { char = ns.BankSource("char"), warband = ns.BankSource("warband
 local win
 
 local function DefaultView()
-    local all
-    if win.sources.char:Live() then all = ns.BankDefaultsToAll() else all = ns.Offline.BankLayout() == "onebag" end
-    return all and "all" or "tabs"
+    return ns.OpenViewOf(win) == "multibag" and "tabs" or "all"
 end
 
 local function SelectView(w, view)
@@ -89,7 +87,7 @@ win = ns.NewWindow({
     stateKeys = {
         position = "bankPosition", columns = "bankColumns", height = "bankHeight",
         listWidth = "bankListWidth", sidebarCollapsed = "bankSidebarCollapsed",
-        locked = "bankWindowLocked",
+        locked = "bankWindowLocked", defaultView = "bankOpenView", hiddenViews = "bankHiddenViews",
     },
     cfg = ns.BankGet, setCfg = ns.BankSet,
     splitTargets = function(bag) return bank:GetSplitTargetBags(bag) end,
@@ -512,8 +510,11 @@ function ns.ShowOfflineBank(charKey)
     bank:RefreshBank()
 end
 
-function ns.OfflineBankViewChanged()
-    if win and bank:IsShown() and not win.source:Live() then ns.ShowOfflineBank(win.source.charKey) end
+-- The bank's open view lost its row: it shows the view it opens on
+function ns.BankViewsChanged()
+    if win and not ns.BankViewTab(win.view) and not Tabs.ViewRowShown(win, win.view) then
+        SelectView(win, DefaultView())
+    end
 end
 
 function ns.BankIconAvailable()

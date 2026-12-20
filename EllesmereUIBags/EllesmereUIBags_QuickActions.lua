@@ -1,7 +1,7 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EllesmereUIBags_QuickActions.lua
---  Quick Actions (Top Bar Icons, off by default): the header icon toggles a
+--  Quick Actions (the Bags page's Extras, off by default): the header icon toggles a
 --  mode that dims every bag item but the ones a known spell works on, marked
 --  with its icon; a click casts it. Alt-click does the same outside the mode.
 --
@@ -35,7 +35,7 @@ local SCROLLS = {
     [281017] = true, [281018] = true,
 }
 
-local enabled     -- the Quick Actions Icon is on (true or nil)
+local enabled     -- Quick Actions is on (true or nil)
 local active      -- the mode is on (true or nil)
 local hovered     -- the bag slot under the mouse while Alt is watched
 local castBtn     -- the secure button, built on its first use
@@ -358,7 +358,7 @@ end
 function ns.QuickActionsModeOff() SetActive(false) end
 
 -- Called by EUI_Bags:SyncHeaderIcons: places the icon left of prev while the
--- Quick Actions Icon is on, and returns it then.
+-- Quick Actions is on, and returns it then.
 function ns.SyncQuickActionsIcon(prev, gap)
     if W.key ~= "bags" then return nil end
     local on = BP().bagShowQuickIcon == true

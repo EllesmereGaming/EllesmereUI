@@ -255,7 +255,7 @@ local function GetOrCreateBagSlot(idx)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     btn:RegisterForDrag("LeftButton")
     btn.icon = btn:CreateTexture(nil, "ARTWORK")
-    local z = W:Cfg("bagItemIconZoom") or 0.08
+    local z = 0.08
     btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
     btn.icon:SetAllPoints(btn)
     btn.Count = btn:CreateFontString(nil, "OVERLAY")
@@ -328,20 +328,6 @@ local function RefreshTextSizes()
     end
 end
 EUI_Bags.RefreshTextSizes = RefreshTextSizes
-
--------------------------------------------------------------------------------
---  Fast icon-zoom update (options zoom cog): no full RefreshInventory
--------------------------------------------------------------------------------
-local function RefreshIconZoom()
-    local z = W:Cfg("bagItemIconZoom") or 0.08
-    for _, btn in pairs(itemSlots) do
-        if btn.icon then btn.icon:SetTexCoord(z, 1 - z, z, 1 - z) end
-    end
-    for _, btn in pairs(bagSlots) do
-        if btn.icon then btn.icon:SetTexCoord(z, 1 - z, z, 1 - z) end
-    end
-end
-EUI_Bags.RefreshIconZoom = RefreshIconZoom
 
 -------------------------------------------------------------------------------
 --  Bind type text (shared by bags and bank render paths)
