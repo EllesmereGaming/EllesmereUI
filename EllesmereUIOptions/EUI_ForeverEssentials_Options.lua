@@ -77,7 +77,9 @@ initFrame:SetScript("OnEvent", function(self)
         resetScope = "account",
         onReset = function()
             if EllesmereUIDB then
-                EllesmereUIDB.flightTimer = nil
+                -- learned flight times and speed are not settings: they stay
+                local ft = EllesmereUIDB.flightTimer
+                EllesmereUIDB.flightTimer = ft and (ft.times or ft.speed) and { times = ft.times, speed = ft.speed } or nil
                 EllesmereUIDB.threatMeter = nil
                 EllesmereUIDB.lootFeed = nil
                 EllesmereUI.ClearCharField("lootFeedHistory")
