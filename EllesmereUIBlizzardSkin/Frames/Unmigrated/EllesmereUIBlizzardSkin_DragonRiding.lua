@@ -1438,7 +1438,7 @@ end
 -- fill, background and tick masked; the frames and textures are ours). The
 -- EllesmereUI look only: the Blizzard and Classic WoW UI art frames the
 -- column itself. Runs in the paint pass, after the borders; nothing is made
--- while the radius is unset on a set never rounded.
+-- while the radius is unset on a set never rounded. The icon: RoundIcon below.
 local roundOpts = { roots = {}, style = "solid" }
 local roundTex = {}
 -- seamed: the border is drawn, so the seam flags ApplyBordersAll set are live.
@@ -1463,13 +1463,42 @@ local function RoundBar(bar, radius, seamed)
     roundTex[1], roundTex[2], roundTex[3] = nil, nil, nil
 end
 
+-- Whirling Surge icon: icon, swipe and ring round inside its border as the
+-- CDM icons do (RoundAuraCorners), so it needs a Border Size above 0.
+local RoundIcon
+local function RefitIcon(f) RoundIcon(f, f._edrRadius or 0) end
+RoundIcon = function(f, radius)
+    local w, h = f:GetSize()
+    if EllesmereUI.RoundAuraCorners(f, f, f.tex, f.cd, f, radius, w, h, "solid") then
+        if not f._edrRadius then EllesmereUI.RegisterPxReapply(f, RefitIcon) end
+        f._edrRadius = radius
+    elseif f._edrRadius then
+        f._edrRadius = nil
+        EllesmereUI.RegisterPxReapply(f, nil)
+        -- Unrounding clears the swipe; the Blizzard style keeps its own.
+        if f.blizzMasked then f.cd:SetSwipeTexture(BLIZZ_ICON.swipe) end
+    end
+end
+
+-- A border at Element Spacing 0 with two or more frames shown: each touches
+-- another and owns or borrows a shared edge, so the whole HUD stays square.
+local function RadiusBlocked(p, L)
+    return (p.borderThickness or 0) > 0 and p.gap == 0 and #L.rows + (L.icon and 1 or 0) > 1
+end
+-- The options grey the Corner Radius cog on it.
+function ns.EDR_RadiusBlocked(p) return RadiusBlocked(p, ComputeLayout(p)) end
+
 local function RoundBars(S, p, L)
     local radius = (not L.chrome and tonumber(p.cornerRadius)) or 0
     if radius <= 0 and not S.rounded then return end
+    if RadiusBlocked(p, L) then radius = 0 end
     local seamed = (p.borderThickness or 0) > 0
     RoundBar(S.speed, radius, seamed)
-    for i = 1, SKYRIDING_PIPS do RoundBar(S.stack.pips[i], radius, seamed) end
-    for i = 1, SECONDWIND_PIPS do RoundBar(S.sw.pips[i], radius, seamed) end
+    -- Stack Spacing 0: the last pip owns the seam its neighbor dropped, so whole rows stay square.
+    local pipRadius = (seamed and p.stackSpacing == 0) and 0 or radius
+    for i = 1, SKYRIDING_PIPS do RoundBar(S.stack.pips[i], pipRadius, seamed) end
+    for i = 1, SECONDWIND_PIPS do RoundBar(S.sw.pips[i], pipRadius, seamed) end
+    RoundIcon(S.icon, (seamed and S.icon:IsShown()) and radius or 0)
     S.rounded = radius > 0 or nil
 end
 

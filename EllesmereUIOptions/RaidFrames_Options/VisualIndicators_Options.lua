@@ -581,24 +581,25 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
           setValue=function(v) SSet("readyCheckSize", v) end });  y = y - h
     do
         local rgn = rcRow._leftRegion
+        -- Show: a view over the five old toggle keys (each entry reads and
+        -- writes its own key, nothing migrated); unset reads the module default.
+        local STATUS_ICON_DEFAULTS = {
+            showReadyCheck = true, showSummonPending = true, showIncomingRez = true,
+            showInOtherPhase = true, showInOtherParty = false,
+        }
         EllesmereUI.BuildInlineCog(rgn, {
             title = "Status Icon",
             rows = {
-                { type="toggle", label="Show Ready Check",
-                  get=function() return SVal("showReadyCheck", true) end,
-                  set=function(v) SSet("showReadyCheck", v) end },
-                { type="toggle", label="Show Incoming Summon",
-                  get=function() return SVal("showSummonPending", true) end,
-                  set=function(v) SSet("showSummonPending", v) end },
-                { type="toggle", label="Show Incoming Resurrection",
-                  get=function() return SVal("showIncomingRez", true) end,
-                  set=function(v) SSet("showIncomingRez", v) end },
-                { type="toggle", label="Show In Other Phase",
-                  get=function() return SVal("showInOtherPhase", false) end,
-                  set=function(v) SSet("showInOtherPhase", v) end },
-                { type="toggle", label="Show In Other Party",
-                  get=function() return SVal("showInOtherParty", false) end,
-                  set=function(v) SSet("showInOtherParty", v) end },
+                { type="checkdropdown", label="Show", ddWidth=180, undo=true, countLabel=true,
+                  items={
+                      { key = "showReadyCheck",    label = "Ready Check" },
+                      { key = "showSummonPending", label = "Incoming Summon" },
+                      { key = "showIncomingRez",   label = "Incoming Resurrection" },
+                      { key = "showInOtherPhase",  label = "In Other Phase" },
+                      { key = "showInOtherParty",  label = "In Other Party" },
+                  },
+                  get=function(key) return SVal(key, STATUS_ICON_DEFAULTS[key]) and true or false end,
+                  set=function(key, v) SSet(key, v and true or false) end },
                 { type="slider", label="Offset X", min=-50, max=50, step=1,
                   get=function() return SVal("readyCheckOffsetX", 0) end,
                   set=function(v) SSet("readyCheckOffsetX", v) end },

@@ -889,8 +889,8 @@ do
     })
 end
 
--- Bars: the Skyriding HUD's speed bar and pips (one border and radius for
--- all; the HUD's own style key, so a stock look keeps its frame art).
+-- Bars: the Skyriding HUD's speed bar, pips and Whirling Surge icon (one border
+-- and radius for all; the HUD's own style key, so a stock look keeps its frame art).
 do
     local function Profile() local ns = MNS(BSK); return ns and ns.edrDB and ns.edrDB.profile end
     Looks.Register({

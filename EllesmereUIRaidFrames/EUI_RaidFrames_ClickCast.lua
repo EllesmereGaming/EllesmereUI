@@ -1997,6 +1997,7 @@ local function DoRegisterFrame(frame)
             -- being set. The per-frame keyboard setup goes last so a frame binding
             -- wins a key it shares with a hover one on the frame, as clicks do.
             eui_hoverframe = self
+            eui_iconhold = nil
             if not eui_hoveractive then
                 control:RunAttribute("eui_hover_set")
                 eui_hoveractive = true
@@ -2008,6 +2009,15 @@ local function DoRegisterFrame(frame)
             -- the per-frame keyboard teardown. The hover binding itself is left to
             -- the guarded state driver so moving onto a non-EUI frame keeps it;
             -- a hover key the teardown just cleared (shared key) is set again.
+            -- Still inside the rect (an aura icon or other child took the mouse)
+            -- with frame keys to keep: the eui_cc driver checks it ("hold"
+            -- forces a re-check) and tears down on leave.
+            local kbLeave = control:GetAttribute("eui_setup_onleave")
+            if kbLeave and kbLeave ~= "" and self:IsUnderMouse() then
+                eui_iconhold = self
+                control:SetAttribute("state-eui_cc", "hold")
+                return
+            end
             if eui_hoverframe == self then eui_hoverframe = nil end
             control:RunFor(self, control:GetAttribute("eui_setup_onleave"))
             if eui_hoveractive then control:RunAttribute("eui_hover_shared") end
@@ -2104,6 +2114,7 @@ local TIP_ENTER_BODY = [[
     local p = self:GetParent()
     if p then self:SetAttribute("unit", p:GetAttribute("unit")) end
     eui_hoverframe = self
+    eui_iconhold = nil
     if not eui_hoveractive then
         control:RunAttribute("eui_hover_set")
         eui_hoveractive = true
@@ -2516,6 +2527,20 @@ function ns.CC_ApplyBindings()
     if #hoverSetLines > 0 or #kbClearLines > 0 then
         local fbFailsafe = table.concat(kbClearLines, "\n")
         header:SetAttribute("_onstate-eui_cc", [[
+            if newstate == "hold" then return end
+            -- Frame kept over an aura icon (mouseover stays its unit): re-check
+            -- each driver pass; any other unit or none runs its teardown.
+            if eui_iconhold then
+                local f = eui_iconhold
+                if newstate == "on" and f:IsUnderMouse() then
+                    self:SetAttribute("state-eui_cc", "hold")
+                else
+                    eui_iconhold = nil
+                    if eui_hoverframe == f then eui_hoverframe = nil end
+                    self:RunFor(f, self:GetAttribute("eui_setup_onleave"))
+                    if eui_hoveractive then self:RunAttribute("eui_hover_shared") end
+                end
+            end
             if newstate == "on" then
                 if not eui_hoveractive then
                     self:RunAttribute("eui_hover_set")
@@ -2859,7 +2884,13 @@ end
 function ns.CC_Init()
     if ccInitialized then return end
     if not ns.db then return end
-    GetClickCastDB()
+    -- Clique binds clicks on the same frames: while it is loaded, click-casting
+    -- is switched off before anything registers (the options toggle then
+    -- reads off and stays locked until Clique is disabled).
+    local ccDB = GetClickCastDB()
+    if ccDB and ccDB.enabled and C_AddOns.IsAddOnLoaded("Clique") then
+        ccDB.enabled = false
+    end
 
     -- StateTemplate (not BaseTemplate): only it carries the OnAttributeChanged script
     -- (SecureHandler_StateOnAttributeChanged) that dispatches "_onstate-<id>" -- under
@@ -4597,18 +4628,19 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
         centerY = centerY - secH
     end
 
-    -- Row 1: Enable Click Casting (everything else gates on it). Disabled when a
+    -- Row 1: Enable Click Casting (everything else gates on it). Locked while a
     -- conflicting click-cast addon is loaded (checked below) -- both would bind
     -- clicks on the same frames. That addon's loaded state can't change without
-    -- a /reload, so this one-time check is authoritative for the session.
+    -- a /reload, so this one-time check is authoritative for the session. Only
+    -- an off toggle locks (CC_Init switches it off at login): one that still
+    -- reads on stays clickable, so it can always be turned off.
     do
         local row = MakeRow(centerY)
         local lbl = RowLabel(row, "Enable Click Casting")
         local pill = RowToggle(row,
             function() return cc.enabled end,
             function(v) ns.CC_SetEnabled(v); EllesmereUI:RefreshPage(true) end)
-        local cliqueLoaded = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("Clique")
-        if cliqueLoaded then
+        if not cc.enabled and C_AddOns.IsAddOnLoaded("Clique") then
             lbl:SetAlpha(0.4)
             pill:SetAlpha(0.3)
             pill:SetScript("OnClick", nil)  -- non-interactive while the other addon owns clicks

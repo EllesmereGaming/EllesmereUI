@@ -259,8 +259,9 @@ function OwnBig.On(unit, s)
     return (unit == "target" or unit == "focus") and s ~= nil and s.debuffOwnLarger == true
 end
 
+-- Unset: Debuff Size + 8, held to the Own Debuff Size slider's top (70).
 function OwnBig.Size(s)
-    return s.debuffOwnSize or ((s.debuffSize or 22) + 8)
+    return s.debuffOwnSize or math.min(70, (s.debuffSize or 22) + 8)
 end
 
 function OwnBig.Split(chain, s, unit)
@@ -1474,6 +1475,46 @@ local function ResolveLayout(anchor, growth)
     return ia, fp[1], fp[2], fp[3], g[1], g[2]
 end
 
+-- One merged stack (non-boss), named by the element that leads it:
+--   "buffs"   Anchor Buffs with Debuffs: buffs are the debuff stack's first
+--             rows (debuffAnchorBuffs, while Debuff Display has a spot).
+--   "debuffs" Anchor Debuffs with Buffs: debuffs are the buff stack's first
+--             rows (buffAnchorDebuffs, while Buff Display has a spot).
+-- nil = two stacks. The leader adopts the anchor, growth and offsets of the
+-- other element (the owner) and keeps its own size and spacing; the owner's
+-- container rides the leader's far edge, the owner's Spacing Y apart. A
+-- profile holding both flags merges the first way. The options' Display
+-- dropdowns read the same answer (ns.UF_AuraMergeLead).
+local function MergeLead(unit, s)
+    if unit:match("^boss") then return nil end
+    if s.debuffAnchorBuffs == true and (s.debuffAnchor or "none") ~= "none" then return "buffs" end
+    if s.buffAnchorDebuffs == true and s.showBuffs ~= false
+        and (s.buffAnchor or "topleft") ~= "none" then return "debuffs" end
+    return nil
+end
+ns.UF_AuraMergeLead = MergeLead
+
+-- A merged stack whose rows grow away from the frame: the leading cells carry
+-- the owner's row gap + the engine's 1-unit empty floor, so no leading auras =
+-- no gap. 0 = off (also when a negative gap outweighs the floor: the rows then
+-- keep their size). Second return: the leading element (MergeLead).
+local function MergeSlack(unit, s)
+    local lead = MergeLead(unit, s)
+    if not lead then return 0, nil end
+    local a, g, spY
+    if lead == "buffs" then
+        a, g, spY = s.debuffAnchor or "none", s.debuffGrowth, s.debuffSpacingY
+    else
+        a, g, spY = s.buffAnchor or "topleft", s.buffGrowth, s.buffSpacingY
+    end
+    local gY = select(6, ResolveLayout(a, g))
+    local top = (a == "topleft" or a == "topright")
+    local bottom = (a == "bottomleft" or a == "bottomright")
+    if not ((top and gY == "UP") or (bottom and gY == "DOWN")) then return 0, lead end
+    local slack = EllesmereUI.PP.FromPixels(spY or 1) + 1
+    return slack > 0 and slack or 0, lead
+end
+
 -- Column cap from the growth SETTING string: a per-row cap below maxCount
 -- wins; explicit vertical growth = one column; anything else = Max Per Row,
 -- or maxCount while it is unset (what its slider shows). Never unlimited:
@@ -1711,16 +1752,17 @@ end
 -- Whether one element of a unit shows: buffs unless Buff Display is None,
 -- or while a boss Simple Buff Display or Anchor Buffs with Debuffs renders
 -- them; debuffs while Debuff Display is not None or a boss Simple Debuff
--- Display renders them. The one test the build stepper, the reload's group
--- declaration and the config pass share: an element that is off declares no
--- groups (each is an eager engine batch) until a reload sees it on.
+-- Display or Anchor Debuffs with Buffs renders them. The one test the build
+-- stepper, the reload's group declaration and the config pass share: an
+-- element that is off declares no groups (each is an eager engine batch)
+-- until a reload sees it on.
 local function SideOn(unit, base, s)
     if base == "HELPFUL" then
         if s.showBuffs ~= false or BossSimple(unit, base, s) then return true end
-        return s.debuffAnchorBuffs == true and not unit:match("^boss")
-            and (s.debuffAnchor or "none") ~= "none"
+        return MergeLead(unit, s) == "buffs"
     end
-    return (s.debuffAnchor or "none") ~= "none" or (BossSimple(unit, base, s))
+    if (s.debuffAnchor or "none") ~= "none" or BossSimple(unit, base, s) then return true end
+    return MergeLead(unit, s) == "debuffs"
 end
 ns.UF_AuraSideOn = SideOn
 
@@ -2187,17 +2229,20 @@ end
 -- bottom-anchored stack. `container` nil = this display is off; `ia` is its
 -- anchor point and `xOff` its x offset from the frame's corner (the fixed
 -- edge under `ia`), so the block's corner lands on the frame's own edge.
--- Merged buffs ride the debuff anchor with the debuff container below them
--- (above for upward growth); otherwise a bottom-anchored debuff stack wins
--- over a bottom-anchored buff stack. Nothing below: the visible art's bottom.
-local function PointBlizzAuraBlock(frame, unit, s, isBuff, container, ia, xOff, merged, gY)
+-- A merged stack (`lead`, MergeLead) sits at its owner's anchor with the
+-- owner's container past the leading one: below it, above for upward growth.
+-- Otherwise a bottom-anchored debuff stack wins over a bottom-anchored buff
+-- stack. Nothing below: the visible art's bottom.
+local function PointBlizzAuraBlock(frame, unit, s, isBuff, container, ia, xOff, lead, gY)
     if not (CB_FRAME_NAMES[unit] and ns.UF_BlizzAuraBlock and ns.UF_BlizzAuraBlock(frame)) then return end
     local dA, bA = s.debuffAnchor or "none", s.buffAnchor or "topleft"
     local dBottom = (dA == "bottomleft" or dA == "bottomright")
     local bBottom = (bA == "bottomleft" or bA == "bottomright") and s.showBuffs ~= false
     local lowestIsBuff
-    if merged then
+    if lead == "buffs" then
         if dBottom then lowestIsBuff = (gY == "UP") end
+    elseif lead == "debuffs" then
+        if bBottom then lowestIsBuff = (gY ~= "UP") end
     elseif dBottom then
         lowestIsBuff = false
     elseif bBottom then
@@ -2213,12 +2258,12 @@ end
 
 -- Container anchoring: mirrors the legacy element's SetPoint(ia, frame, fp,
 -- ox + userX, oy + castbarPush + userY) with gap = 1.
--- buffContainer (HARMFUL calls only): the unit's buff container, needed by
--- the Anchor Buffs with Debuffs mode below.
+-- other: the unit's container of the other element (debuffs for a HELPFUL
+-- call, buffs for a HARMFUL one), which a merged stack's owner rides.
 -- reanchorOnly (the footprint-watcher re-anchor path): re-run ONLY the geometry --
 -- SetPoint + aura-block point -- and skip the one-time weapon-enchant declaration
 -- below, which must not be re-issued every settle frame (the engine has no unregister).
-local function AnchorContainer(container, frame, unit, base, s, buffContainer, reanchorOnly)
+local function AnchorContainer(container, frame, unit, base, s, other, reanchorOnly)
     local isBuff = (base == "HELPFUL")
 
     -- Boss simple side display: forced side anchoring flush with the frame
@@ -2245,27 +2290,30 @@ local function AnchorContainer(container, frame, unit, base, s, buffContainer, r
     local anchor = Pick(isBuff, s.buffAnchor, s.debuffAnchor)
     if anchor == nil then anchor = Pick(isBuff, "topleft", "none") end
 
-    -- Anchor Buffs with Debuffs (per-unit debuffAnchorBuffs, non-boss):
-    -- buffs adopt the debuff anchor/growth/offsets and become the stack's first rows;
-    -- the debuff container then rides the BUFF CONTAINER's leading edge. The engine
+    -- A merged stack (MergeLead, non-boss): the leading element adopts the
+    -- owner's anchor/growth/offsets and becomes the stack's first rows; the
+    -- owner's container then rides the LEADING CONTAINER's far edge. The engine
     -- re-sizes that container to its rows every layout pass, so the push is
     -- engine-driven -- full rows only, and no aura reads (secret-safe in combat). The
-    -- merge OWNS buff visibility: it renders buffs even with Buff Display at None
-    -- (showBuffs false), which is the state the options auto-select on enable.
-    local merged = s.debuffAnchorBuffs == true and not unit:match("^boss")
-        and (s.debuffAnchor or "none") ~= "none"
-    local mergedBuff = merged and isBuff
-    if mergedBuff then anchor = s.debuffAnchor end
+    -- merge OWNS the leader's visibility: Anchor Buffs with Debuffs renders buffs
+    -- with Buff Display at None (showBuffs false), Anchor Debuffs with Buffs renders
+    -- debuffs with Debuff Display at None -- the states the options store.
+    local lead = MergeLead(unit, s)
+    local leads = (lead == "buffs") == isBuff and lead ~= nil
+    local rides = lead ~= nil and not leads
+    if leads then
+        if isBuff then anchor = s.debuffAnchor else anchor = s.buffAnchor or "topleft" end
+    end
     if anchor == "none" then
         -- Player buffs hidden: the weapon enchants ride this container (see
         -- the declaration below), so ApplyGroupConfig's SetShown(false) takes
         -- them down with it -- nothing to retire here.
-        PointBlizzAuraBlock(frame, unit, s, isBuff, nil, nil, nil, merged, nil)
+        PointBlizzAuraBlock(frame, unit, s, isBuff, nil, nil, nil, lead, nil)
         return anchor
     end
 
     local growth = Pick(isBuff, s.buffGrowth, s.debuffGrowth)
-    if mergedBuff then growth = s.debuffGrowth end
+    if leads then growth = Pick(isBuff, s.debuffGrowth, s.buffGrowth) end
     local ia, fp, ox, oy, gX, gY = ResolveLayout(anchor, growth)
 
     -- Blizzard Style: the frame is the stock box with transparent padding round
@@ -2324,16 +2372,17 @@ local function AnchorContainer(container, frame, unit, base, s, buffContainer, r
 
     local offX = Pick(isBuff, s.buffOffsetX, s.debuffOffsetX) or 0
     local offY = Pick(isBuff, s.buffOffsetY, s.debuffOffsetY) or 0
-    if mergedBuff then
-        offX = s.debuffOffsetX or 0
-        offY = s.debuffOffsetY or 0
+    if leads then
+        offX = Pick(isBuff, s.debuffOffsetX, s.buffOffsetX) or 0
+        offY = Pick(isBuff, s.debuffOffsetY, s.buffOffsetY) or 0
     end
 
     container:ClearAllPoints()
-    if merged and not isBuff and buffContainer then
-        -- Ride the buff container: horizontal side from the layout anchor,
-        -- vertical side from the wrap direction, one debuff line-gap
-        -- between the blocks. Debuffs never share a row with buffs.
+    if rides and other then
+        -- Ride the leading container: horizontal side from the layout anchor,
+        -- vertical side from the wrap direction, one owner line-gap between
+        -- the blocks (this element is the owner: its own Spacing Y). The two
+        -- elements never share a row.
         local PP = EllesmereUI.PP
         local horiz = ""
         if ia:find("LEFT") then horiz = "LEFT" elseif ia:find("RIGHT") then horiz = "RIGHT" end
@@ -2343,10 +2392,12 @@ local function AnchorContainer(container, frame, unit, base, s, buffContainer, r
         else
             vert, relVert, gapSign = "TOP", "BOTTOM", -1
         end
-        local gap = PP.FromPixels(s.debuffSpacingY or 1)
-        container:SetPoint(vert .. horiz, buffContainer, relVert .. horiz, 0, gap * gapSign)
+        local gap = PP.FromPixels(Pick(isBuff, s.buffSpacingY, s.debuffSpacingY) or 1)
+        -- MergeSlack: the leading rows already carry the gap; cancel the empty floor.
+        if MergeSlack(unit, s) > 0 then gap = -1 end
+        container:SetPoint(vert .. horiz, other, relVert .. horiz, 0, gap * gapSign)
         AK.SetContainerAnchor(container, vert .. horiz)
-        PointBlizzAuraBlock(frame, unit, s, isBuff, container, ia, ox + offX, merged, gY)
+        PointBlizzAuraBlock(frame, unit, s, isBuff, container, ia, ox + offX, lead, gY)
     else
         -- Side anchors ("left"/"right") pin the container's vertical CENTER to
         -- the frame's LEFT/RIGHT point -- a center-class axis. An odd-physical-
@@ -2386,49 +2437,54 @@ local function AnchorContainer(container, frame, unit, base, s, buffContainer, r
         end
         container:SetPoint(ia, frame, fp, ox + offX, oy + cbOff + offY)
         AK.SetContainerAnchor(container, ia)
-        PointBlizzAuraBlock(frame, unit, s, isBuff, container, ia, ox + offX, merged, gY)
-        -- Weapon enchants are not auras: the engine's own item-enchantment
-        -- source renders them as a layout group flowed AHEAD of the aura
-        -- groups on this container (see AK.AddItemEnchantmentsToContainer),
-        -- so nothing is anchored and no cells are reserved. They ride the
-        -- broad-content modes (All Buffs or Has Duration), like every other
-        -- generic buff: declared the first time the buff row shows in a broad
-        -- mode (this pass re-runs on a chain change and when the row turns
-        -- on), and -- the engine has no addon-facing unregister -- kept until
-        -- the next /reload should the row or the mode turn off again.
-        if not reanchorOnly and WeaponCells.On(unit, base, s) then
-            local PP = EllesmereUI.PP
-            local w, h = ElementSize(unit, base, s)
-            local gap = PP.FromPixels(s.buffSpacingX or 1)
-            local lineGap = PP.FromPixels(s.buffSpacingY or 1)
-            local placement = CustomAuraContainerItemEnchantmentPlacement
-            local sortMethods = AuraContainerItemEnchantmentSortMethod
-            local sortDirs = AuraContainerSortDirection
-            AK.AddItemEnchantmentsToContainer(container, {
-                style = StyleKey("player", "HELPFUL"),
-                -- Marks the cell as a weapon enchant for the style pass
-                -- (Blizzard Style draws the stock temp-enchant ring on those only).
-                extraInit = AK.EnchantCellInit,
-                hidePermanent = true,
-                -- REVERSE keeps main hand adjacent to the aura run: the
-                -- engine puts the group's first element at the leading edge,
-                -- and Slot order is main hand, off hand, ranged.
-                sortMethod = sortMethods and sortMethods.Slot,
-                sortDirection = sortDirs and sortDirs.Reverse,
-                layout = {
-                    elementWidth = w,
-                    elementHeight = h,
-                    elementSpacing = gap,
-                    lineSpacing = lineGap,
-                    -- No groupSpacing, see the aura groups' layout below.
-                    groupLineSpacing = lineGap,
-                    placement = placement and placement.BeforeAuraGroups,
-                },
-            })
-            -- Only where AK could declare them (it no-ops without the API).
-            if container.AddItemEnchantment and AuraContainerItemEnchantmentSlot then
-                WeaponCells.declared = container
-            end
+        PointBlizzAuraBlock(frame, unit, s, isBuff, container, ia, ox + offX, lead, gY)
+    end
+    -- Weapon enchants are not auras: the engine's own item-enchantment
+    -- source renders them as a layout group flowed AHEAD of the aura
+    -- groups on this container (see AK.AddItemEnchantmentsToContainer),
+    -- so nothing is anchored and no cells are reserved. They ride the
+    -- broad-content modes (All Buffs or Has Duration), like every other
+    -- generic buff: declared the first time the buff row shows in a broad
+    -- mode (this pass re-runs on a chain change and when the row turns
+    -- on), and -- the engine has no addon-facing unregister -- kept until
+    -- the next /reload should the row or the mode turn off again. Under
+    -- Anchor Debuffs with Buffs the buff container rides the debuffs and
+    -- the cells come with it.
+    if not reanchorOnly and WeaponCells.On(unit, base, s) then
+        local PP = EllesmereUI.PP
+        local w, h = ElementSize(unit, base, s)
+        local gap = PP.FromPixels(s.buffSpacingX or 1)
+        local lineGap = PP.FromPixels(s.buffSpacingY or 1)
+        -- Only leading buff rows carry the merge slack.
+        local slack = 0
+        if leads then slack = MergeSlack(unit, s) end
+        local placement = CustomAuraContainerItemEnchantmentPlacement
+        local sortMethods = AuraContainerItemEnchantmentSortMethod
+        local sortDirs = AuraContainerSortDirection
+        AK.AddItemEnchantmentsToContainer(container, {
+            style = StyleKey("player", "HELPFUL"),
+            -- Marks the cell as a weapon enchant for the style pass
+            -- (Blizzard Style draws the stock temp-enchant ring on those only).
+            extraInit = AK.EnchantCellInit,
+            hidePermanent = true,
+            -- REVERSE keeps main hand adjacent to the aura run: the
+            -- engine puts the group's first element at the leading edge,
+            -- and Slot order is main hand, off hand, ranged.
+            sortMethod = sortMethods and sortMethods.Slot,
+            sortDirection = sortDirs and sortDirs.Reverse,
+            layout = {
+                elementWidth = w,
+                elementHeight = h + slack,
+                elementSpacing = gap,
+                lineSpacing = lineGap - slack,
+                -- No groupSpacing, see the aura groups' layout below.
+                groupLineSpacing = lineGap - slack,
+                placement = placement and placement.BeforeAuraGroups,
+            },
+        })
+        -- Only where AK could declare them (it no-ops without the API).
+        if container.AddItemEnchantment and AuraContainerItemEnchantmentSlot then
+            WeaponCells.declared = container
         end
     end
     AK.SetContainerGrowth(container, FlowDir(gX), FlowDir(gY))
@@ -2700,11 +2756,11 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
 
     local simpleOn = BossSimple(unit, base, s)
 
-    -- Anchor Buffs with Debuffs: the merge owns buff visibility (Buff
-    -- Display reads None while the stack renders the buffs), and the buff
-    -- groups wrap like the debuff stack they join.
-    local mergedAB = s.debuffAnchorBuffs == true and not unit:match("^boss")
-        and (s.debuffAnchor or "none") ~= "none"
+    -- A merged stack (MergeLead): the merge owns the leader's visibility (its
+    -- Display reads None while the stack renders it), and the leading groups
+    -- wrap like the owner's stack they join.
+    local lead = MergeLead(unit, s)
+    local leads = (lead == "buffs") == isBuff and lead ~= nil
 
     local shown = SideOn(unit, base, s)
 
@@ -2729,7 +2785,7 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
 
     local growth = Pick(isBuff, s.buffGrowth, s.debuffGrowth)
     if simpleOn then growth = "auto" end
-    if mergedAB and isBuff then growth = s.debuffGrowth end
+    if leads then growth = Pick(isBuff, s.debuffGrowth, s.buffGrowth) end
     local maxPerRow = Pick(isBuff, s.buffMaxPerRow, s.debuffMaxPerRow)
     -- Max Important lets the important links grow past Max Count, so a Max
     -- Per Row between the two caps sizes the row from Max Important (an
@@ -2837,6 +2893,13 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
     -- between the weapon-enchant cells and the first aura -- already sits one
     -- spX away, and groupSpacing would double it.
     local layout = { elementWidth = size, elementHeight = h, elementSpacing = spX, lineSpacing = spY }
+    -- Leading rows of a merged stack: each row carries the owner's gap (see
+    -- MergeSlack), Larger Own Debuffs' rows too.
+    local leadSlack = 0
+    if leads then
+        leadSlack = MergeSlack(unit, s)
+        layout.elementHeight, layout.lineSpacing = h + leadSlack, spY - leadSlack
+    end
 
     -- Active set = "all" (a non-player BUFF element with no classes enabled)
     -- or each chain link. Every other declared group -- disabled classes and
@@ -2947,7 +3010,7 @@ local function ApplyGroupConfig(container, unit, base, s, chain, declared)
                 if not ownLayout then
                     ownLayout = { layoutIndex = 0 }
                     for k, v in pairs(layout) do ownLayout[k] = v end
-                    ownLayout.elementWidth, ownLayout.elementHeight = ownSize, ownH
+                    ownLayout.elementWidth, ownLayout.elementHeight = ownSize, ownH + leadSlack
                 end
                 container:SetAuraGroupLayout(eff, ownLayout)
             else
@@ -3018,6 +3081,8 @@ local function CfgFP(unit, base, s, frame)
         mAB, mAB and s.debuffAnchor or nil, mAB and s.debuffGrowth or nil,
         mAB and s.debuffOffsetX or nil, mAB and s.debuffOffsetY or nil,
         mAB and s.debuffSpacingY or nil,
+        -- The rows' merge slack is pixel-scaled (MergeSlack): its own slot.
+        mAB and MergeSlack(unit, s) or nil,
         CastbarBelowFrame(unit, frame),
         -- (The Resource Bars stack reserve is deliberately NOT in this fingerprint:
         -- AnchorContainer reads it live whenever it runs, and a footprint change is
@@ -3030,6 +3095,14 @@ local function CfgFP(unit, base, s, frame)
         -- include between the two scope links.
         TriListFP(s.debuffExclude), TriListFP(s.debuffInclude),
         TriListFP(s.debuffIncludeAnyCaster), TriListFP(s.debuffIncludeMine))
+    -- Anchor Debuffs with Buffs, marked on BOTH elements only while its flag
+    -- is on, so every other fingerprint stays as it was: the debuff element
+    -- reads the buff anchor set while merged, and either element re-anchors
+    -- when the merge turns on or off (MergeLead) or its slack moves.
+    if s.buffAnchorDebuffs == true then
+        fp = fp .. "|adb" .. FP(MergeLead(unit, s), s.buffAnchor, s.buffGrowth,
+            s.buffOffsetX, s.buffOffsetY, s.buffSpacingY, (MergeSlack(unit, s)))
+    end
     -- Hide Exhaustion (debuffs; nil = on) feeds ApplyGroupConfig's excludes.
     -- Marked only while off, so a default fingerprint stays as it was.
     if not isBuff and s.debuffHideExhaustion == false then fp = fp .. "|lx0" end
@@ -3816,9 +3889,9 @@ function ns.UF_ReloadAuraContainers(frame, unit)
             -- The plain catch-all only for an empty chain: there it is the
             -- group that shows (a non-player buff element, see
             -- ApplyGroupConfig), or, showing nothing, it still gives the
-            -- container the layout aspect the engine requires before a debuff
-            -- container may ride the buff container (Anchor Buffs with
-            -- Debuffs). A chain with links never shows it (Show All's own
+            -- container the layout aspect the engine requires before the other
+            -- container may ride it (a merged stack, MergeLead). A chain with
+            -- links never shows it (Show All's own
             -- "all" link is declared with the chain). Purgeable Buff Glow
             -- splits a hostile unit's buffs into links, so that row declares
             -- its catch-all on the first friendly unit (once per session).
@@ -3844,7 +3917,8 @@ function ns.UF_ReloadAuraContainers(frame, unit)
             local cfgV = CfgFP(unit, base, s, frame)
             if force or st.cfg ~= cfgV then
                 st.cfg = cfgV
-                AnchorContainer(container, frame, unit, base, s, entry.buffs) -- self-skips on anchor "none"
+                -- self-skips on anchor "none"; `other` = the other element's container
+                AnchorContainer(container, frame, unit, base, s, Pick(base == "HELPFUL", entry.debuffs, entry.buffs))
                 ApplyGroupConfig(container, unit, base, s, chain, declared)
             end
         end
@@ -3881,15 +3955,16 @@ do
     end
     -- Cheap re-anchor: only the two player containers' SetPoint offsets change when the
     -- footprint moves, so re-run just AnchorContainer (reanchorOnly -- folds in
-    -- ResourceStackBelowFrame, skips style/chain/group), never a full reload. Buffs first
-    -- so a merged debuff rides a positioned buff container. Self-skips non-bottom anchors.
+    -- ResourceStackBelowFrame, skips style/chain/group), never a full reload. Each call
+    -- names the other container, which a merged stack's owner rides. Self-skips
+    -- non-bottom anchors.
     local function reanchorPlayer()
         local entry = registry.player
         local frame = entry and entry.frame
         if not frame or entry.building then return end
         local s = SettingsFor("player")
         if not s then return end
-        if entry.buffs then AnchorContainer(entry.buffs, frame, "player", "HELPFUL", s, entry.buffs, true) end
+        if entry.buffs then AnchorContainer(entry.buffs, frame, "player", "HELPFUL", s, entry.debuffs, true) end
         if entry.debuffs then AnchorContainer(entry.debuffs, frame, "player", "HARMFUL", s, entry.buffs, true) end
     end
     local pending = false

@@ -257,6 +257,7 @@ function ERF:OnEnable()
     -- instead of staying stale until /reload. Mirrors the reload sequence above.
     _G._ERF_RefreshAll = function()
         if not ns.db then return end
+        if ns.BM2_SyncRankProfile then ns.BM2_SyncRankProfile() end
         -- Profile/view swaps break the same-frame paint-stamp window: the
         -- repaint of the new profile must never dedupe against a paint made
         -- under the old one earlier this frame.
@@ -724,6 +725,8 @@ do
                 AddShown(ns._partyHeader, partyList)
                 local sb = ns._partySelfButton
                 if sb and sb:IsVisible() then partyList[#partyList + 1] = sb end
+                local rs = ns._partyRaidSelfButton
+                if rs and rs:IsVisible() then partyList[#partyList + 1] = rs end
                 partyGroup.pivot = box
                 partyGroups[1] = partyGroup
             end

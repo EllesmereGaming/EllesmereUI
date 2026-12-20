@@ -101,6 +101,7 @@ L["no session is active."] = "nenhuma sessão de saque está ativa."
 L["Not looted yet"] = "Ainda não saqueado"
 L["nothing added from bags - a session is in progress, and only the Loot Master can add to it."] = "nada adicionado das bolsas - há uma sessão de saque em andamento, e só o Líder do saque pode adicionar a ela."
 L["nothing in this session is waiting for your answer."] = "nada nesta sessão de saque aguarda a sua resposta."
+L["Nothing in this session is waiting for your answer."] = "Nada nesta sessão de saque aguarda a sua resposta."
 L["nothing left to start a session with."] = "não resta nada para iniciar uma sessão de saque."
 L["nothing to add - every eligible item in your bags is already queued or in the session."] = "nada a adicionar - todos os itens elegíveis das suas bolsas já estão na fila ou na sessão de saque."
 L["Older entries are removed at login. Imported history is not affected. Bonus rolls are always removed after 90 days."] = "Registros mais antigos são removidos ao entrar. O histórico importado não é afetado. Rolagens de bônus são sempre removidas após 90 dias."
@@ -108,6 +109,8 @@ L["Only the Loot Master can add mid-session"] = "Só o Líder do saque pode adic
 L["only the Loot Master can end the session."] = "só o Líder do saque pode encerrar a sessão de saque."
 L["only the Loot Master can simulate a coin in an active session."] = "só o Líder do saque pode simular uma moeda em uma sessão de saque ativa."
 L["Open Loot"] = "Saque Aberto"
+L["Open Loot Council"] = "Abrir Conselho de Saque"
+L["Open Loot Response"] = "Abrir Resposta de Saque"
 L["Open the council window."] = "Abrir a janela do conselho."
 L["Promote new Loot Master"] = "Promover novo líder do saque"
 L["Promoted for this raid"] = "Promovido para este raide"
@@ -1359,3 +1362,6 @@ L["Requires the loot session to be ended. Every item in it is awarded or removed
 L["Attendance CSV - %d row"] = "CSV de presença - %d linha"
 L["Attendance CSV - %d rows"] = "CSV de presença - %d linhas"
 L["no attendance to export"] = "nenhuma presença para exportar"
+
+-- == Simple Loot Council: boss kill auto-start notice ==
+L["A boss kill now starts a loot session automatically when you are the Loot Master. You can switch \"Automatically start session on boss kill\" off in Settings."] = "Agora, derrotar um chefe inicia automaticamente uma sessão de saque quando você é o Líder do saque. Você pode desativar \"Iniciar a sessão automaticamente ao derrotar um chefe\" nas Configurações."

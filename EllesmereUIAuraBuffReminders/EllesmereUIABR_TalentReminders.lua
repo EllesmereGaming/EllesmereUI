@@ -442,9 +442,10 @@ local function Refresh()
 
     if not db then return end
 
-    -- Suppress while dead, mounted+flying, or in vehicle
+    -- Suppress while dead, mounted+flying, on a taxi (the main reminders' state) or in vehicle
     if UnitIsDeadOrGhost("player") or IsResting()
-        or (IsMounted() and IsFlying()) or UnitInVehicle("player") then
+        or (IsMounted() and IsFlying()) or UnitInVehicle("player")
+        or (_G._EABR_OnTaxi and _G._EABR_OnTaxi()) then
         HideIcons()
         return
     end

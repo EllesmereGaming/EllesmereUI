@@ -5,7 +5,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  one of the class's stance bar pages (EllesmereUI.CLASS_PAGING_STATES, the
 --  same macro conditions the action bars page on), optionally shifting the
 --  icons after it. For stance-paged keys, where the icon should follow what
---  the key casts on each page.
+--  the key casts on each page. A druid also gets Humanoid Form (no form at
+--  all), a state of the CDM's alone: it pages nothing on the action bars, so
+--  it lives in EXTRA_STATES below, never in CLASS_PAGING_STATES.
 --
 --  Stored per spell like every per-spell setting (chains over the Apply to Bar
 --  tiers): stanceBarHide = "<mode>:<state id>", mode in, inShift, out or
@@ -14,7 +16,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  It runs as one more hide reason in the cooldown-state evaluator
 --  (ArmCdStateEval): the hidden alpha, Shift Icons and re-evaluation are that
 --  evaluator's. A page change fires UPDATE_BONUS_ACTIONBAR (UPDATE_STEALTH for
---  Prowl), which the usable/form watch re-arms on while an icon uses it.
+--  Prowl), and a form change UPDATE_SHAPESHIFT_FORM (Travel Form and the other
+--  forms with no page fire no page event), which the usable/form watch
+--  re-arms on while an icon uses it.
 --
 --  Cost: nothing until some saved spell has the setting. ns._cdmAnyStanceBar
 --  is set once by RescanStanceBarFlag at setup, or by the menu on first use
@@ -29,6 +33,29 @@ local MODES = {
     outShift   = { inside = false, shift = true },
 }
 
+-- The CDM's own states beside the paging pages, listed first.
+local EXTRA_STATES = {
+    DRUID = { { id = "humanoid", macro = "[noform]", label = "Humanoid Form" } },
+}
+
+-- The states a class's Stance Bar hide offers (the menu and Parse), or nil.
+local _states = {}
+function ns.CdmStanceStates(classToken)
+    local list = _states[classToken]
+    if list == nil then
+        list = false
+        local base = EllesmereUI.CLASS_PAGING_STATES[classToken]
+        local extra = EXTRA_STATES[classToken]
+        if base or extra then
+            list = {}
+            for _, st in ipairs(extra or {}) do list[#list + 1] = st end
+            for _, st in ipairs(base or {}) do list[#list + 1] = st end
+        end
+        _states[classToken] = list
+    end
+    return list or nil
+end
+
 -- value -> { inside, shift, macro } (false when the value is not one of ours
 -- or names a state this class does not have).
 local _parsed = {}
@@ -39,7 +66,7 @@ local function Parse(value)
     p = false
     local mode, id = value:match("^(%a+):([%w_]+)$")
     local m = mode and MODES[mode]
-    local states = m and EllesmereUI.CLASS_PAGING_STATES[select(2, UnitClass("player"))]
+    local states = m and ns.CdmStanceStates(select(2, UnitClass("player")))
     if states then
         for _, st in ipairs(states) do
             if st.id == id then

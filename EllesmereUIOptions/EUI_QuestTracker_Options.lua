@@ -124,6 +124,20 @@ initFrame:SetScript("OnEvent", function(self)
         -- (progress colors, the tracking tools): greyed there with the rest.
         local EUI_ONLY = (not FOREVER) and Off or nil
 
+        -- On one of Blizzard's preset Edit Mode layouts the EUI tracker follows
+        -- Blizzard's tracker and Unlock Mode cannot move it (EQT.Following,
+        -- retail only): a warning at the top of its page. Built while that
+        -- holds as the page is built; its text empties once the preset is left.
+        if EUI_TAB and EQT.Following() == true then
+            local presetTip = EllesmereUI.L("Your Edit Mode layout is a Blizzard preset.") .. "\n"
+                .. EllesmereUI.L("Copy it in Edit Mode to move the quest tracker with Unlock Mode.")
+            y = y - 14
+            y = EllesmereUI.BuildNoteRow(parent, y, function()
+                return EQT.Following() == true and presetTip or ""
+            end, { warn = true })
+            y = y - 10
+        end
+
         -- Drag instructions (centered, above settings), Blizzard's page only: the
         -- EUI tracker always stays on screen (owner 2026-11-29). Wrapped in a
         -- Frame so the search system collects it as an orphan and auto-hides it
@@ -765,11 +779,30 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="slider", text="Width",
                   min = wMin, max = wMax, step = 1,
                   disabled=Off, disabledTooltip=OFF_TIP,
+                  -- Only while the list keeps Blizzard's tracker's left edge and
+                  -- the room from there is below the Width (EQT.ListWidth, retail),
+                  -- with the way out: copy a preset layout, or move the list.
+                  tooltip=function()
+                      if Off() or EQT.ListWidth() >= (Cfg("customWidth") or 260) then return nil end
+                      local tip = EllesmereUI.L("Limited to the space between Blizzard's quest tracker and the screen edge.") .. "\n"
+                      if EQT.Following() == true then
+                          return tip .. EllesmereUI.L("Your Edit Mode layout is a Blizzard preset.") .. "\n"
+                              .. EllesmereUI.L("Copy it in Edit Mode to move the quest tracker with Unlock Mode.")
+                      end
+                      return tip .. EllesmereUI.L("Move the quest tracker in Unlock Mode to use its full width.")
+                  end,
                   getValue=function() return Cfg("customWidth") or 260 end,
                   setValue=function(v) Set("customWidth", v); ApplySize() end },
                 { type="slider", text="Max Height",
                   min = hMin, max = hMax, step = 1,
-                  disabled=Off, disabledTooltip=OFF_TIP,
+                  -- On a preset Edit Mode layout the list takes Blizzard's
+                  -- tracker's height (EQT.Following, retail).
+                  disabled=function() return Off() or EQT.Following() == true end,
+                  disabledTooltip=function()
+                      if not Off() and EQT.Following() == true then return "Controlled in Blizzard Edit Mode" end
+                      return OFF_TIP
+                  end,
+                  rawTooltip=function() return not Off() and EQT.Following() == true end,
                   getValue=function() return Cfg("customMaxHeight") or 450 end,
                   setValue=function(v) Set("customMaxHeight", v); ApplySize() end })
             y = y - h

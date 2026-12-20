@@ -295,6 +295,20 @@ local function FvTankSync(on)
     end
 end
 
+-- Pure PvP: arenas, and battlegrounds whose NPCs keep no threat (every one but
+-- AV 30, IoC 628 and Ashran 1191), where nameplate threat colors and Threat %
+-- stay off. Read with the zone (RefreshThreatCache hands over its own
+-- GetInstanceInfo read), so the flag refreshers ask a cached answer.
+do
+    local PVP_THREAT_BGS = { [30] = true, [628] = true, [1191] = true }
+    local purePvP = false
+    function ns.NP_NotePvPZone(instanceType, instanceID)
+        purePvP = instanceType == "arena"
+            or (instanceType == "pvp" and not PVP_THREAT_BGS[tonumber(instanceID) or 0]) or false
+    end
+    function ns.NP_InPurePvP() return purePvP end
+end
+
 -- Show Threat Colors (threatColorMode): "always" (Group or Pet) colors every plate that
 -- has threat data, "alwaysSolo" (Always) too and drops the group-or-pet rule for damage
 -- dealers and healers (ThreatShared), "instances" colors only inside threat content (the
@@ -304,15 +318,17 @@ end
 -- one field read; re-derived by RefreshThreatCache (zone, role, spec), RefreshAllSettings
 -- (profile and override swaps), OnEnable and the options setter. An unknown saved value
 -- reads as the default. Arms the Forever tank watcher with it, and the pet listener while
--- a pet can still change the answer.
+-- a pet can still change the answer. Off in pure PvP (ns.NP_InPurePvP).
 ns._npThreatColorsOn = false
 function ns.NP_RefreshThreatColorFlag()
+    local purePvP = ns.NP_InPurePvP()
     local mode = p and p.threatColorMode
     if mode ~= "never" and mode ~= "instances" and mode ~= "always" and mode ~= "alwaysSolo" then
         mode = defaults.threatColorMode
     end
-    threatAll = mode == "alwaysSolo"
-    ns._npThreatColorsOn = (threatAll or mode == "always" or (mode == "instances" and _inThreatContent)) and true or false
+    threatAll = not purePvP and mode == "alwaysSolo"
+    ns._npThreatColorsOn = not purePvP
+        and (threatAll or mode == "always" or (mode == "instances" and _inThreatContent)) and true or false
     PetSync(ns._npThreatColorsOn and not threatAll)
     FvTankSync(ns._npThreatColorsOn)
 end
@@ -320,8 +336,9 @@ end
 local function RefreshThreatCache()
     ns._otherTanksDirty = true
     -- Zone: party/raid instances and delves (difficultyID 204) are threat-relevant
-    local _, instanceType, difficultyID = GetInstanceInfo()
+    local _, instanceType, difficultyID, _, _, _, _, instanceID = GetInstanceInfo()
     difficultyID = tonumber(difficultyID) or 0
+    ns.NP_NotePvPZone(instanceType, instanceID)
     -- Dungeon-only flag for the "Mini Enemies" trash color (instanceType "party"; excludes
     -- raids/delves/open world). Cached so the per-plate color path costs one field read.
     ns._inDungeon = (instanceType == "party")
@@ -345,6 +362,7 @@ local function RefreshThreatCache()
     end
     _isTankRole = PlayerTankVerdict()
     ns.NP_RefreshThreatColorFlag()
+    ns.NP_RefreshThreatPctFlag()
 end
 
 -- Threat-content zone verdict (party/raid instances, delves). The classification icon's
@@ -355,7 +373,8 @@ end
 
 -------------------------------------------------------------------------------
 --  Quest Mob Detection: C_TooltipInfo scans unit tooltips for quest objective lines. Cached
---  per unit; invalidated on QUEST_LOG_UPDATE and NAME_PLATE_UNIT_REMOVED.
+--  per unit (cleared on NAME_PLATE_UNIT_REMOVED) and per mob GUID (kept across plate
+--  re-adds); both invalidated on QUEST_LOG_UPDATE, settings changes and zone changes.
 -------------------------------------------------------------------------------
 local questMobCache = {}
 local questObjectiveTypeCache = {}
@@ -420,6 +439,18 @@ do
     -- The settings both caches were built under (ScanState); a call under other settings
     -- wipes them first, so a cache never answers for settings it was not built with.
     local built, builtType
+    -- The same mob back in view (a camera turn re-adds its plate) takes its saved answer
+    -- instead of a new tooltip scan: kept by GUID while the GUID reads plain, wiped with the
+    -- unit cache (settings, quest log, zone change) and once GUID_MAX mobs are saved.
+    local guidQuest, guidText, guidType, guidN = {}, {}, {}, 0
+    local GUID_MAX = 512
+    local function WipeGuids()
+        wipe(guidQuest)
+        wipe(guidText)
+        wipe(guidType)
+        guidN = 0
+    end
+    ns.NP_WipeQuestGuids = WipeGuids
     -- 1 while the Quest Objective Text element is on (the scan reads the objective text).
     -- In instanced content, plus 2 while a consumer may show the result there (the Quest
     -- Indicator, the quest mob health color or the Quest Objective Text, each with its Show
@@ -441,6 +472,7 @@ do
         if st ~= built or typeOn ~= builtType then
             wipe(questMobCache)
             wipe(ns._questObjText)
+            WipeGuids()
             if typeOn then
                 wipe(questObjectiveTypeCache)
                 wipe(ns._questObjType)
@@ -457,6 +489,20 @@ do
             return false
         end
 
+        local wantText = (st % 2) == 1
+        local wantType = wantText and typeOn
+        local guid = UnitGUID(unit)
+        if issecretvalue and issecretvalue(guid) then guid = nil end -- tested before any compare
+        if guid then
+            local q = guidQuest[guid]
+            if q ~= nil then
+                questMobCache[unit] = q
+                if wantText then ns._questObjText[unit] = guidText[guid] end
+                if wantType then ns._questObjType[unit] = guidType[guid] end
+                return q
+            end
+        end
+
         local info = C_TooltipInfo.GetUnit(unit)
         if not (info and info.lines) then
             questMobCache[unit] = false
@@ -465,8 +511,6 @@ do
 
         local LT = Enum.TooltipDataLineType
         local onQuest = C_QuestLog and C_QuestLog.IsOnQuest
-        local wantText = (st % 2) == 1
-        local wantType = wantText and typeOn
         if wantType then ns._questObjType[unit] = nil end
         local questID  -- id carried by the most recent QuestTitle line
         local isQuest, objText = false, nil
@@ -522,6 +566,13 @@ do
         if wantText then
             ns._questObjText[unit] = isQuest and objText or nil
         end
+        if guid then
+            if guidN >= GUID_MAX then WipeGuids() end
+            guidQuest[guid] = isQuest
+            guidN = guidN + 1
+            if wantText then guidText[guid] = ns._questObjText[unit] end
+            if wantType then guidType[guid] = ns._questObjType[unit] end
+        end
         return isQuest
     end
 end
@@ -547,6 +598,7 @@ end
 function ns.RefreshQuestObjective()
     wipe(questMobCache)
     wipe(ns._questObjText)
+    ns.NP_WipeQuestGuids()
     ns._questObjectiveTypeEnabled = p and p.showQuestObjectiveTypeIcon == true or false
     ns.InvalidateQuestObjectiveTypeCache()
     for _, plate in pairs(ns.plates) do
@@ -556,26 +608,46 @@ function ns.RefreshQuestObjective()
     end
 end
 
--- Invalidate quest cache on quest log changes (throttled to avoid
--- recoloring all plates on every QUEST_LOG_UPDATE burst).
-local questCacheWatcher = CreateFrame("Frame")
-questCacheWatcher:RegisterEvent("QUEST_LOG_UPDATE")
-ns._questDirty = false
-questCacheWatcher:SetScript("OnEvent", function()
-    wipe(questMobCache)
-    wipe(ns._questObjText)
-    ns.InvalidateQuestObjectiveTypeCache()
-    if not ns._questDirty then
-        ns._questDirty = true
-        C_Timer.After(0.5, function()
-            ns._questDirty = false
-            for _, plate in pairs(ns.plates) do
+-- Invalidate quest caches on quest log changes. A burst collapses into one refresh half a
+-- second later, spread over frames (REFRESH_PER_FRAME plates each): every plate rescans its
+-- tooltip after a quest update, and a room full of plates must not do that in one frame.
+do
+    local REFRESH_PER_FRAME = 4
+    local queue = {}
+    local runner = CreateFrame("Frame")
+    runner:Hide()
+    runner:SetScript("OnUpdate", function(self)
+        for _ = 1, REFRESH_PER_FRAME do
+            local plate = table.remove(queue)
+            if not plate then break end
+            -- Released since it was queued: nothing to repaint.
+            if plate.unit then
                 plate:UpdateHealthColor()
                 plate:UpdateClassification()
             end
-        end)
+        end
+        if #queue == 0 then self:Hide() end
+    end)
+    local function QueueRefresh()
+        ns._questDirty = false
+        wipe(queue)
+        for _, plate in pairs(ns.plates) do queue[#queue + 1] = plate end
+        runner:Show()
     end
-end)
+    local questCacheWatcher = CreateFrame("Frame")
+    questCacheWatcher:RegisterEvent("QUEST_LOG_UPDATE")
+    ns._questDirty = false
+    questCacheWatcher:SetScript("OnEvent", function()
+        wipe(questMobCache)
+        wipe(ns._questObjText)
+        ns.NP_WipeQuestGuids()
+        ns.InvalidateQuestObjectiveTypeCache()
+        if not ns._questDirty then
+            ns._questDirty = true
+            C_Timer.After(0.5, QueueRefresh)
+        end
+    end)
+end
 
 local function _C(key)
     return (p and p[key]) or defaults[key]
@@ -875,7 +947,10 @@ end
 function ns.ResolveThreatColor(unit, status)
     ns._threatOkA = 1
     if not ns._npThreatColorsOn then return end
-    if type(status) == "nil" then status = UnitThreatSituation("player", unit) end
+    if type(status) == "nil" then
+        if UnitIsPlayer(unit) or UnitPlayerControlled(unit) then return end
+        status = UnitThreatSituation("player", unit)
+    end
     if not status then return end
     local db = p or defaults
     if not _isTankRole then
@@ -1002,8 +1077,16 @@ local function GetReactionColor(unit, castSeen)
     -- A non-tank's threat colors apply (in a group, or solo with a pet out: ThreatShared).
     local threatShared = false
     -- Show Threat Colors (Never / Instances / Always): one cached field read.
+    -- Players and player-controlled pets/vehicles never take PvE threat colors
+    -- (UnitThreatSituation returns 0 on engaged enemy players, which otherwise
+    -- hits tankNoAggro before step 6's class colors whenever _isTankRole is true).
+    local isPlayer  -- UnitIsPlayer, read once: here or at step 6
     if ns._npThreatColorsOn then
-        local status = UnitThreatSituation("player", unit)
+        isPlayer = UnitIsPlayer(unit)
+        local status
+        if not isPlayer and not UnitPlayerControlled(unit) then
+            status = UnitThreatSituation("player", unit)
+        end
         ns._reactionThreatStatus = status or false
         if status then
             isThreatUnit = true
@@ -1133,7 +1216,8 @@ local function GetReactionColor(unit, castSeen)
         return ResolveNeutralColor(unit)
     end
     -- 6. Enemy player class colors
-    if UnitIsPlayer(unit) and UnitCanAttack("player", unit) then
+    if isPlayer == nil then isPlayer = UnitIsPlayer(unit) end
+    if isPlayer and UnitCanAttack("player", unit) then
         -- Enemy Players Use Enemy Color (opt-in): the step 11 fallback color, skipping the
         -- mob-type steps so a mana user is not painted Spell Casters.
         if db.enemyPlayerEnemyColor then

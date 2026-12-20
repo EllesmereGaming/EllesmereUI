@@ -175,6 +175,7 @@ function EABR:OnEnable()
     -- Talent reminder migration handled by EllesmereUIABR_TalentReminders.lua
 
     _G._EABR_RequestRefresh = RequestRefresh
+    _G._EABR_OnTaxi = I.OnTaxi
     _G._EABR_ApplyIconBorder = EABR.ApplyIconBorder
     _G._EABR_ApplyAllIconBorders = EABR.ApplyAllIconBorders
     _G._EABR_HideAllIcons = HideAllIcons
@@ -541,6 +542,13 @@ function EABR.StartSleepProgress(instanceID)
     mainFrame:RegisterEvent("PLAYER_LOGOUT")
 end
 
+-- Taxi flights hide reminders (Refresh). UnitOnTaxi is still false at takeoff's
+-- PLAYER_CONTROL_LOST, so a flight-map click under 5 s old marks the flight.
+local _taxiClicked
+hooksecurefunc("TakeTaxiNode", function() _taxiClicked = GetTime() end)
+mainFrame:RegisterEvent("PLAYER_CONTROL_LOST")
+mainFrame:RegisterEvent("PLAYER_CONTROL_GAINED")
+
 local consumableItemLevels, consumableItemPending, consumableItemFailed
 
 mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
@@ -680,6 +688,23 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
         return
     end
 
+    if e == "PLAYER_CONTROL_LOST" then
+        local clicked = _taxiClicked
+        _taxiClicked = nil
+        if not clicked or GetTime() - clicked >= 5 then return end
+        EABR._onTaxi = true
+        RequestRefresh(); BeaconRefresh()
+        if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
+        return
+    end
+    if e == "PLAYER_CONTROL_GAINED" then
+        if not EABR._onTaxi then return end
+        EABR._onTaxi = nil
+        RequestRefresh(); BeaconRefresh()
+        if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
+        return
+    end
+
     if e == "PLAYER_DEAD" then
         -- Inky Blackness (and other buffs) drop on death; refresh so aura-based reminders re-evaluate and reappear once lost.
         RequestRefresh()
@@ -687,6 +712,12 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
     end
 
     if e == "PLAYER_ENTERING_WORLD" then
+        -- A flight ended by a loading screen may never send PLAYER_CONTROL_GAINED.
+        if EABR._onTaxi and not UnitOnTaxi("player") then
+            EABR._onTaxi = nil
+            BeaconRefresh()
+            if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
+        end
         wipe(_dismissedUntilLoad)
         if EABR.FOREVER then EABR.FvInvalidateCampStats() end
         -- Preserve the last known targeted-aura state across loading screens;

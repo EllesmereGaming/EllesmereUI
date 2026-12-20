@@ -232,6 +232,7 @@ K.lastAvgIlvl = nil
 local ICON_DEFAULTS = {
     gold        = { 0.886, 0.675, 0.478 },  -- E2AC7A
     bags        = { 0.886, 0.675, 0.478 },  -- E2AC7A, same bag art as gold
+    lootmethod  = { 0.886, 0.675, 0.478 },  -- E2AC7A, same bag art as gold
     travel      = { 0.596, 0.804, 0.961 },  -- 98CDF5
     currency    = { 0.886, 0.675, 0.478 },  -- E2AC7A
     greatvault  = { 0.569, 0.502, 1 },  -- 9180FF
@@ -257,6 +258,7 @@ local ICON_ART = {
     audio      = { custom = MEDIA .. "audio.png",           wow = "Interface\\Common\\VoiceChat-Speaker" },
     bags       = { custom = MM .. "menu-bags.png",          wow = "Interface\\Buttons\\Button-Backpack-Up" },
     gold       = { custom = MM .. "menu-bags.png",          wow = "Interface\\MoneyFrame\\UI-GoldIcon" },
+    lootmethod = { custom = MM .. "menu-bags.png",          wow = "Interface\\GroupFrame\\UI-Group-MasterLooter" },
     ilvl       = { custom = MM .. "menu-character.png",     wow = "Interface\\Icons\\INV_Chest_Chain" },
     location   = { custom = MM .. "menu-map.png",           wow = "Interface\\Icons\\INV_Misc_Map09" },
     coords     = { custom = MEDIA .. "coordinates.png",     wow = "Interface\\Icons\\INV_Misc_Spyglass_02" },
@@ -553,6 +555,41 @@ function K.CountPaint(r, key, final, fmt)
         -- Ends on its last write: the text just painted.
         M.Settle(fs)
     end
+end
+
+-- The context menu's side for a block on barCtx's bar (ShowContextMenu opts):
+-- below a bar in the top half of the screen, above one in the bottom half, at
+-- the cursor on a vertical bar.
+local MENU_BELOW, MENU_ABOVE = { below = true }, { above = true }
+function K.MenuOpts(barCtx)
+    if barCtx.IsVertical() then return nil end
+    return barCtx.IsBarAtTop() and MENU_BELOW or MENU_ABOVE
+end
+
+-- Hide When Solo (settings.hideSolo): outside a group the block's content
+-- hides, so GetAutoLength reports 0 and the solver drops the slot. Show and
+-- Hide wait out lockdown (refresh runs once combat ends). Returns collapsed
+-- (the caller stops painting: here the tooltip hides and the bar relays out)
+-- and hid (the content hid just now).
+function K.SoloCollapse(inst, s, deferKey, refresh, owner)
+    local content = inst.content
+    local collapsed = s.hideSolo == true and not IsInGroup()
+    local hid = false
+    if content:IsShown() == collapsed then
+        if InCombatLockdown() then
+            ns.DeferUntilOOC(deferKey, refresh)
+        elseif collapsed then
+            content:Hide()
+            hid = true
+        else
+            content:Show()
+        end
+    end
+    if collapsed then
+        ns.Tip_Hide(owner)
+        MaybeRelayout(inst)
+    end
+    return collapsed, hid
 end
 
 K.ICON_GAP             = ICON_GAP

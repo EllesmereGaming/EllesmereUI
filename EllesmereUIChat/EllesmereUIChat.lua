@@ -1577,6 +1577,35 @@ function ECHAT.SeatStockBackground(cf)
     if ok then d.stockSeated = true end
 end
 
+-- Blizzard's frame owns the link targets, our view draws the text, so both
+-- must hold the same font. Blizzard re-fonts its frame alone: its
+-- UPDATE_CHAT_WINDOWS handler raw-sets the stored size (the event can come
+-- again once the server settings arrive, and SkinPass compares the file
+-- only), and so does the tab menu. Every SyncChatFrameState caller (event
+-- passes, the login heal, the follower) re-fonts both from per-window
+-- storage when they differ.
+function ECHAT.SyncWindowFonts()
+    if not ns._chatWins or not ECHAT.EngineSetFrameFont or not ECHAT.EngineApplyFontTo
+        or InCombatLockdown() then return end
+    for cf, win in pairs(ns._chatWins) do
+        local view = win.smf
+        if view and cf:IsShown() and view:IsShown() then
+            local file, height = cf:GetFont()
+            local viewFile, viewHeight = view:GetFont()
+            if not (issecretvalue and (issecretvalue(file) or issecretvalue(height)
+                or issecretvalue(viewFile) or issecretvalue(viewHeight)))
+                and file and viewFile and height and viewHeight
+                and (height ~= viewHeight or file ~= viewFile) then
+                -- Compare the active alphabet but never feed its height back
+                -- into the font family. Both layers use per-window storage.
+                local id = cf:GetID()
+                ECHAT.EngineSetFrameFont(cf, id, GetFont(), GetFrameFontSize(id), GetOutlineFlag())
+                ECHAT.EngineApplyFontTo(cf)
+            end
+        end
+    end
+end
+
 -- State sync for what the panels lost by no longer being chat frame children,
 -- plus two Blizzard buttons hidden by alpha: Blizzard fades ButtonFrame /
 -- ScrollToBottomButton back in on hover (UIFrameFadeIn drives only their
@@ -1587,6 +1616,7 @@ end
 -- passes. The stack-hidden gate keeps the shown-follow from re-showing
 -- panels the full-hide put away.
 function ECHAT.SyncChatFrameState()
+    ECHAT.SyncWindowFonts()
     if ECHAT.SuppressChatEditModeSelection then ECHAT.SuppressChatEditModeSelection() end
     EnsureChatClampInsets()
     -- Size drift self-heal: Edit Mode's late layout passes can re-rect the

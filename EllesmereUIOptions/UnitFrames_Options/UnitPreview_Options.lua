@@ -3999,46 +3999,92 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 local simpleParentPt = (simpleMode == "right") and "TOPRIGHT" or "TOPLEFT"
                 local simpleEdgeSign = (simpleMode == "right") and 1 or -1
                 local anchorKey = justH .. am.pt .. am.ox .. am.oy .. dx .. dy .. debuffSize .. debuffH .. (useSimpleBossAnchor and "S" or "N") .. simpleMode .. dOffX .. "gx" .. debuffGapX .. "gy" .. debuffGapY .. "z" .. (as.debuffIconZoom or 0.07)
-                for i, df in ipairs(debuffIcons) do
-                    if i <= visibleDebuffCount then
-                        if df._anchorKey ~= anchorKey then
-                            PP.Size(df, debuffSize, debuffH)
-                            if df._iconTex then ns.SetAuraIconCrop(df._iconTex, debuffCrop, debuffSize, debuffH, as.debuffIconZoom or 0.07) end
-                            df:ClearAllPoints()
-                            if i == 1 then
-                                if useSimpleBossAnchor then
-                                    PP.Point(df, simpleIconPt, bossSimpleAnchorFrame, simpleParentPt, simpleEdgeSign * debuffGapX + dOffX, dOffY)
-                                else
-                                    -- Left/Right center on barArea only, not pf (which
-                                    -- includes the cast bar), as on the real frames.
-                                    PP.Point(df, justH, (dAnc == "left" or dAnc == "right") and barArea or pf, am.pt, am.ox, am.oy)
-                                end
-                            else
-                                if useSimpleBossAnchor then
-                                    PP.Point(df, simpleIconPt, debuffIcons[1], simpleIconPt, simpleEdgeSign * (i - 1) * (debuffSize + debuffGapX), 0)
-                                else
-                                    PP.Point(df, justH, debuffIcons[1], justH, dx * (i - 1), dy * (i - 1))
-                                end
+                -- Larger Own Debuffs (target / focus): the first two samples stand for yours,
+                -- at the own size and first, lined up on the frame side as the live container
+                -- pins its edge to the frame (bottoms above it, tops below it, centers beside).
+                local ownN, ownH, colH = 0, nil, nil
+                local ownSize = (unitKey == "target" or unitKey == "focus") and s.debuffOwnLarger == true
+                    and (s.debuffOwnSize or math.min(70, (s.debuffSize or 22) + 8)) or nil
+                if ownSize then
+                    ownN = math.min(2, visibleDebuffCount)
+                    ownH = ns.GetAuraCropHeight(debuffCrop, ownSize, as.debuffCropPercent)
+                end
+                if ownN > 0 then
+                    local under = (dAnc == "bottomleft" or dAnc == "bottomright")
+                    local pt = under and ((dAnc == "bottomright") and "TOPRIGHT" or "TOPLEFT") or justH
+                    local oy1 = under and (am.oy + debuffH) or am.oy
+                    local vertical = (gDir == "up" or gDir == "down")
+                    local ownKey = anchorKey .. "own" .. ownN .. ":" .. ownSize .. ":" .. ownH .. pt
+                    local along = 0
+                    for i, df in ipairs(debuffIcons) do
+                        if i <= visibleDebuffCount then
+                            local w = (i <= ownN) and ownSize or debuffSize
+                            local h = (i <= ownN) and ownH or debuffH
+                            if df._anchorKey ~= ownKey then
+                                PP.Size(df, w, h)
+                                if df._iconTex then ns.SetAuraIconCrop(df._iconTex, debuffCrop, w, h, as.debuffIconZoom or 0.07) end
+                                df:ClearAllPoints()
+                                if i == 1 then
+                                    PP.Point(df, pt, (dAnc == "left" or dAnc == "right") and barArea or pf, am.pt, am.ox, oy1)
+                                elseif gDir == "left" then PP.Point(df, pt, debuffIcons[1], pt, -along, 0)
+                                elseif gDir == "up" then PP.Point(df, pt, debuffIcons[1], pt, 0, along)
+                                elseif gDir == "down" then PP.Point(df, pt, debuffIcons[1], pt, 0, -along)
+                                else PP.Point(df, pt, debuffIcons[1], pt, along, 0) end
+                                df._anchorKey = ownKey
                             end
-                            df._anchorKey = anchorKey
+                            along = along + (vertical and (h + debuffGapY) or (w + debuffGapX))
+                            if not df:IsShown() then df:Show() end
+                        else
+                            if df:IsShown() then df:Hide() end
                         end
-                        if not df:IsShown() then df:Show() end
-                    else
-                        if df:IsShown() then df:Hide() end
                     end
+                    colH = along
+                else
+                    for i, df in ipairs(debuffIcons) do
+                        if i <= visibleDebuffCount then
+                            if df._anchorKey ~= anchorKey then
+                                PP.Size(df, debuffSize, debuffH)
+                                if df._iconTex then ns.SetAuraIconCrop(df._iconTex, debuffCrop, debuffSize, debuffH, as.debuffIconZoom or 0.07) end
+                                df:ClearAllPoints()
+                                if i == 1 then
+                                    if useSimpleBossAnchor then
+                                        PP.Point(df, simpleIconPt, bossSimpleAnchorFrame, simpleParentPt, simpleEdgeSign * debuffGapX + dOffX, dOffY)
+                                    else
+                                        -- Left/Right center on barArea only, not pf (which
+                                        -- includes the cast bar), as on the real frames.
+                                        PP.Point(df, justH, (dAnc == "left" or dAnc == "right") and barArea or pf, am.pt, am.ox, am.oy)
+                                    end
+                                else
+                                    if useSimpleBossAnchor then
+                                        PP.Point(df, simpleIconPt, debuffIcons[1], simpleIconPt, simpleEdgeSign * (i - 1) * (debuffSize + debuffGapX), 0)
+                                    else
+                                        PP.Point(df, justH, debuffIcons[1], justH, dx * (i - 1), dy * (i - 1))
+                                    end
+                                end
+                                df._anchorKey = anchorKey
+                            end
+                            if not df:IsShown() then df:Show() end
+                        else
+                            if df:IsShown() then df:Hide() end
+                        end
+                    end
+
                 end
 
                 -- Reserve debuff height only for top/bottom anchors; Left/Right
                 -- columns grow sideways and need no vertical room.
                 local debuffGap2 = 1
                 if dAnc == "topleft" or dAnc == "topright" or dAnc == "bottomleft" or dAnc == "bottomright" then
-                    debuffExtra = debuffH + debuffGap2 + 2
+                    debuffExtra = ((ownN > 0) and math.max(debuffH, ownH) or debuffH) + debuffGap2 + 2
                 end
                 -- The stack's lowest visible icon edge below the art (a
                 -- downward column adds its rows), for the cast bar under it.
                 if dAnc == "bottomleft" or dAnc == "bottomright" then
                     debuffDrop = debuffH + debuffGapY - dOffY
                     if gDir == "down" then debuffDrop = debuffDrop + (visibleDebuffCount - 1) * (debuffH + debuffGapY) end
+                    if ownN > 0 then
+                        debuffDrop = ((gDir == "down") and colH or math.max(debuffH, ownH) + debuffGapY) - dOffY
+                    end
                 end
                 -- Reserve Y-offset overflow beyond the footprint (see the buff block).
                 if dAnc == "topleft" or dAnc == "topright" then

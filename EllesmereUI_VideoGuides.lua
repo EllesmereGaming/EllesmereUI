@@ -50,6 +50,7 @@ EllesmereUI.MIDNIGHT_VIDEO_URL = "https://youtu.be/JadIGEr4Ixc"
 -- it, and each leaves its link out while it is empty.
 EllesmereUI.RELEASE10_VIDEO_URL = "https://youtu.be/RLZhGV07UMY"
 
+
 -------------------------------------------------------------------------------
 --  EllesmereUI.BuildCopyLink(parent, opts): a link to copy, the way the 12.1
 --  launch video showed one. A dark well holds a read-only box with the URL in

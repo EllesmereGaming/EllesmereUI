@@ -1192,14 +1192,18 @@ end
 -- maxTip = this tooltip wherever that can happen: not the player's buffs
 -- (their filters merge into one group) nor the pet (one group per element).
 -- The boss rows in MiniFrames_Options.lua use it too.
+-- joined (optional fn) + joinedTip: true while this element joins the other's
+-- stack (Anchor to Debuffs / Anchor to Buffs), whose growth it then takes, so
+-- Growth Direction greys with joinedTip (a whole sentence).
 ns.UFO_MAX_COUNT_TOOLTIP = "More than this can show with some filters."
-function ns.UFO_AuraSettingsRows(kind, get, set, maxMax, maxDefault, afterMax, maxTip)
+function ns.UFO_AuraSettingsRows(kind, get, set, maxMax, maxDefault, afterMax, maxTip, joined, joinedTip)
     local env = ns._UFO_OptEnv
     local growthKey, perRowKey, cropKey = kind .. "Growth", kind .. "MaxPerRow", kind .. "CropIcons"
     local cropPctKey = kind .. "CropPercent"
     local maxKey = (kind == "buff") and "maxBuffs" or "maxDebuffs"
     local rows = {
         { type="dropdown", label="Growth Direction", values=env.buffGrowthValues, order=env.buffGrowthOrder,
+          disabled=joined, disabledTooltip=joined and joinedTip or nil, rawTooltip=joined and true or nil,
           get=function() return get(growthKey, "auto") end,
           set=function(v) set(growthKey, v) end },
         { type="slider", label="Max Count", min=1, max=maxMax, step=1,
@@ -1238,15 +1242,20 @@ function ns.UFO_MaxImportantRow(getS, apply, maxMax, maxDefault)
 end
 
 -- Position (the Size cog): Offset X / Y and the physical-pixel-perfect gaps
--- between icons (Spacing X = columns, Spacing Y = rows).
-function ns.UFO_AuraPositionRows(kind, get, set)
+-- between icons (Spacing X = columns, Spacing Y = rows). joined / joinedTip
+-- as in UFO_AuraSettingsRows: a joining element takes the other's offsets,
+-- so Offset X / Y grey; its spacing still applies.
+function ns.UFO_AuraPositionRows(kind, get, set, joined, joinedTip)
     local offXKey, offYKey = kind .. "OffsetX", kind .. "OffsetY"
     local spXKey, spYKey = kind .. "SpacingX", kind .. "SpacingY"
+    local tip, raw = joined and joinedTip or nil, joined and true or nil
     return {
         { type="slider", label="Offset X", min=-1500, max=1500, step=1,
+          disabled=joined, disabledTooltip=tip, rawTooltip=raw,
           get=function() return get(offXKey, 0) end,
           set=function(v) set(offXKey, v) end },
         { type="slider", label="Offset Y", min=-1500, max=1500, step=1,
+          disabled=joined, disabledTooltip=tip, rawTooltip=raw,
           get=function() return get(offYKey, 0) end,
           set=function(v) set(offYKey, v) end },
         { type="slider", pixel=true, label="Spacing X", min=-1, max=10, step=1,
@@ -1276,19 +1285,42 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -------------------------------------------------------------------
     sharedBuffDebuffHeader, h = W:SectionHeader(parent, "BUFFS AND DEBUFFS", y); y = y - h
 
+    -- The merged stacks, read from the runtime's own test: Anchor to Debuffs
+    -- (buffs lead the debuff stack) and Anchor to Buffs (debuffs lead the
+    -- buff stack); the first wins should both flags be set.
+    local function BuffsLead(s)
+        return ns.UF_AuraMergeLead(optState.selectedUnit, s) == "buffs"
+    end
+    local function DebuffsLead(s)
+        return ns.UF_AuraMergeLead(optState.selectedUnit, s) == "debuffs"
+    end
+    -- A Display at a spot of its own (not None, not merged into the other).
+    local function BuffsPlaced(s)
+        return s.showBuffs ~= false and not BuffsLead(s) and SValSupported("buffAnchor", "topleft") ~= "none"
+    end
+    local function DebuffsPlaced()
+        return SValSupported("debuffAnchor", "bottomleft") ~= "none"
+    end
+    -- The joining element's Growth Direction and Offset X / Y grey while merged.
+    local function BuffsJoined() return BuffsLead(UNIT_DB_MAP[optState.selectedUnit]()) end
+    local function DebuffsJoined() return DebuffsLead(UNIT_DB_MAP[optState.selectedUnit]()) end
+    local BUFFS_JOINED_TIP = "Set by the debuff stack while Buff Display is Anchor to Debuffs."
+    local DEBUFFS_JOINED_TIP = "Set by the buff stack while Debuff Display is Anchor to Buffs."
+
     -- When Buff/Debuff Display is "none", everything in that column is disabled.
     local function BuffDisabled()
         local s = UNIT_DB_MAP[optState.selectedUnit]()
         if not s then return false end
         -- Anchor Buffs with Debuffs renders buffs inside the debuff stack, so
         -- buff appearance settings stay live while Buff Display reads None (visibility belongs to the merge toggle).
-        if s.debuffAnchorBuffs and SValSupported("debuffAnchor", "bottomleft") ~= "none" then
-            return false
-        end
+        if BuffsLead(s) then return false end
         return s.showBuffs == false
     end
     local function DebuffDisabled()
-        return SValSupported("debuffAnchor", "bottomleft") == "none"
+        local s = UNIT_DB_MAP[optState.selectedUnit]()
+        -- Anchor Debuffs with Buffs: the same, Debuff Display storing None.
+        if s and DebuffsLead(s) then return false end
+        return not DebuffsPlaced()
     end
 
     -- Buff Display gains "Anchor to Debuffs" -- a pure VIEW over the same stored
@@ -1314,8 +1346,9 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     local sharedAddRow2
     sharedAddRow2, h = W:DualRow(parent, y,
         { type="dropdown", text="Buff Display", values=buffDispValues, order=buffDispOrder,
+          -- Needs debuffs at a spot of their own (not None, not Anchor to Buffs).
           itemDisabled=function(v)
-              return v == "anchor_debuffs" and DebuffDisabled()
+              return v == "anchor_debuffs" and not DebuffsPlaced()
           end,
           itemDisabledTooltip=function(v)
               if v == "anchor_debuffs" then return "Requires a Debuff Display" end
@@ -1324,9 +1357,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
               local s = UNIT_DB_MAP[optState.selectedUnit]()
               -- Active merge presents as its own display choice; an inert merge
               -- (Debuff Display None) falls through to the truthful None readout.
-              if s.debuffAnchorBuffs and SValSupported("debuffAnchor", "bottomleft") ~= "none" then
-                  return "anchor_debuffs"
-              end
+              if BuffsLead(s) then return "anchor_debuffs" end
               if s.showBuffs == false then return "none" end
               return SValSupported("buffAnchor", "topleft")
           end,
@@ -1342,6 +1373,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                       -- merge owns visibility, Buff Display stores None.
                       s.debuffAnchorBuffs = true
                       s.showBuffs = false
+                      s.buffAnchorDebuffs = nil
                   elseif v == "none" then
                       s.showBuffs = false
                       s.debuffAnchorBuffs = nil
@@ -1413,7 +1445,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     do
         local leftRgn = sharedAddRow2._leftRegion
         local buffCogRows = ns.UFO_AuraSettingsRows("buff", SValSupported, SSetSupported, 40, 4, nil,
-            optState.selectedUnit ~= "player" and ns.UFO_MAX_COUNT_TOOLTIP or nil)
+            optState.selectedUnit ~= "player" and ns.UFO_MAX_COUNT_TOOLTIP or nil, BuffsJoined, BUFFS_JOINED_TIP)
         buffCogRows[#buffCogRows + 1] = { type="slider", label="Icon Zoom", min=0, max=0.20, step=0.01,
               -- The stock styles draw the whole icon (zoom 0); the active
               -- style's name is the requirement noun the widget wraps.
@@ -1440,7 +1472,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         local rightRgn = sharedAddRow2._rightRegion
         EllesmereUI.BuildInlineCog(rightRgn, { disabled = BuffDisabled, disabledTooltip = "Buff Display",
             title = "Buff Position",
-            rows = ns.UFO_AuraPositionRows("buff", SValSupported, SSetSupported),
+            rows = ns.UFO_AuraPositionRows("buff", SValSupported, SSetSupported, BuffsJoined, BUFFS_JOINED_TIP),
         })
     end
 
@@ -1509,11 +1541,38 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     end
     end   -- close Buff row 2 hidden-while-None gate
 
+    -- Debuff Display gains "Anchor to Buffs", the mirror of Buff Display's
+    -- "Anchor to Debuffs": a view over buffAnchorDebuffs=true + debuffAnchor="none"
+    -- (the merge owns debuff visibility, Debuff Display stores None).
+    local debuffDispValues = { ["anchor_buffs"] = "Anchor to Buffs" }
+    for k, v in pairs(buffAnchorValues) do debuffDispValues[k] = v end
+    local debuffDispOrder = {}
+    for i = 1, #buffAnchorOrder do debuffDispOrder[i] = buffAnchorOrder[i] end
+    debuffDispOrder[#debuffDispOrder + 1] = "anchor_buffs"
+    debuffDispValues._menuOpts = {
+        onItemHover = function(key, item)
+            if key == "anchor_buffs" and item then
+                EllesmereUI.ShowWidgetTooltip(item, "Debuffs join the buff stack as its first rows; buffs continue on the next row and move as debuff rows change.")
+            end
+        end,
+        onItemLeave = function(key)
+            if key == "anchor_buffs" then EllesmereUI.HideWidgetTooltip() end
+        end,
+    }
+
     -- Debuffs: Location | Icon Size + inline directions cog (X/Y)
     local sharedAddRow3
     sharedAddRow3, h = W:DualRow(parent, y,
-        { type="dropdown", text="Debuff Display", values=buffAnchorValues, order=buffAnchorOrder,
+        { type="dropdown", text="Debuff Display", values=debuffDispValues, order=debuffDispOrder,
+          -- Needs buffs at a spot of their own (not None, not Anchor to Debuffs).
+          itemDisabled=function(v)
+              return v == "anchor_buffs" and not BuffsPlaced(UNIT_DB_MAP[optState.selectedUnit]())
+          end,
+          itemDisabledTooltip=function(v)
+              if v == "anchor_buffs" then return "Requires a Buff Display" end
+          end,
           getValue=function()
+              if DebuffsLead(UNIT_DB_MAP[optState.selectedUnit]()) then return "anchor_buffs" end
               return SValSupported("debuffAnchor", "bottomleft")
           end,
           -- DependentSetValue: the Debuff Duration/Stack row (and, together
@@ -1522,7 +1581,16 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
           setValue=EllesmereUI.DependentSetValue(
               function() return not DebuffDisabled() end,
               function(v)
-                  SwapAuraSlot(UNIT_DB_MAP[optState.selectedUnit](), "debuffAnchor", v)
+                  local s = UNIT_DB_MAP[optState.selectedUnit]()
+                  if v == "anchor_buffs" then
+                      s.buffAnchorDebuffs = true
+                      s.debuffAnchor = "none"
+                      s.debuffAnchorBuffs = nil
+                  else
+                      -- A spot of its own (or None) leaves the merged mode.
+                      s.buffAnchorDebuffs = nil
+                      SwapAuraSlot(s, "debuffAnchor", v)
+                  end
                   ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage()
               end) },
         { type="slider", text="Debuff Size", min=10, max=70, step=1,
@@ -1539,7 +1607,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                 function() ReloadAndUpdate(); UpdatePreview() end, 20, 20)
         end
         local debuffCogRows = ns.UFO_AuraSettingsRows("debuff", SValSupported, SSetSupported, 20, 20, maxImpRow,
-            ns.UFO_MAX_COUNT_TOOLTIP)
+            ns.UFO_MAX_COUNT_TOOLTIP, DebuffsJoined, DEBUFFS_JOINED_TIP)
         debuffCogRows[#debuffCogRows + 1] = { type="slider", label="Icon Zoom", min=0, max=0.20, step=0.01,
               -- The stock styles draw the whole icon (zoom 0); the active
               -- style's name is the requirement noun the widget wraps.
@@ -1583,12 +1651,13 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Larger Own Debuffs)
     do
         local rightRgn = sharedAddRow3._rightRegion
-        local debuffPosRows = ns.UFO_AuraPositionRows("debuff", SValSupported, SSetSupported)
+        local debuffPosRows = ns.UFO_AuraPositionRows("debuff", SValSupported, SSetSupported, DebuffsJoined, DEBUFFS_JOINED_TIP)
         local unitKey = optState.selectedUnit
         if unitKey == "target" or unitKey == "focus" then
-            local function OwnSizeDefault() return SValSupported("debuffSize", 22) + 8 end
+            -- Unset: Debuff Size + 8, held to the slider's top (the runtime's OwnBig.Size).
+            local function OwnSizeDefault() return math.min(70, SValSupported("debuffSize", 22) + 8) end
             debuffPosRows[#debuffPosRows + 1] = { type="toggle", label="Larger Own Debuffs",
-                tooltip="Shows debuffs cast by you larger than debuffs from others, ahead of them.",
+                tooltip="Shows your own debuffs larger and first.",
                 get=function() return SValSupported("debuffOwnLarger", false) == true end,
                 set=function(v) SSetSupported("debuffOwnLarger", v or nil) end }
             debuffPosRows[#debuffPosRows + 1] = { type="slider", label="Own Debuff Size", min=10, max=70, step=1,

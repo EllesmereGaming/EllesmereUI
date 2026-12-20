@@ -43,7 +43,8 @@ local function HeaderIcon(field)
 end
 
 local BAGS_NAV = { module = FOLDER, page = "Bags", section = "LAYOUT", highlight = "Bag Style" }
-local ICONS_NAV = { module = FOLDER, page = "Bags", section = "EXTRAS", highlight = "Top Bar Icons" }
+-- the header icons live in the customization panel: its row on the page
+local ICONS_NAV = { module = FOLDER, page = "Bags", section = "EXTRAS", highlight = "Open Customization" }
 
 CTE.Register(FOLDER, {
     elements = {

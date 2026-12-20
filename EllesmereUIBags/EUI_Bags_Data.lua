@@ -125,7 +125,20 @@ do
     local cache = {}
     local cacheCount = 0
     PreCacheSortFields = function(items)
+        -- each item's category Sort By (bagCategorySort, by category key)
+        local sortMap = BP().bagCategorySort
+        local cats = sortMap and EUI_CategoryManager and EUI_CategoryManager:GetCategories()
+        -- _sortPos keeps the order strict while a Sort By is set: gear without
+        -- one shares the first gear category's place, the rest keep their own
+        local gearPos
+        if cats then
+            for i = 1, #cats do
+                if IsGearCategory(i) then gearPos = i; break end
+            end
+        end
         for _, d in ipairs(items) do
+            local c = cats and d.categoryIndex and cats[d.categoryIndex]
+            d._sortMode = c and sortMap[c._defaultName] or nil
             if d.itemLink and not d._sortCached then
                 local c = cache[d.itemLink]
                 if not c then
@@ -158,11 +171,33 @@ do
                 d._sortGear = d.categoryIndex and IsGearCategory(d.categoryIndex) or false
                 if c.complete then d._sortCached = true end
             end
+            d._sortPos = cats and (d._sortGear and not d._sortMode and gearPos or d.categoryIndex or 9999) or nil
         end
     end
 end
 
+local function StackOf(d) return d._mergedCount or (d.info and d.info.stackCount) or 1 end
+
 local function VisualSortCompare(a, b)
+    -- Sort By set somewhere: places first, then the category's own order
+    -- among its items (in a shared place the category with one goes first)
+    local mode = a._sortMode
+    if a._sortPos and b._sortPos then
+        if a._sortPos ~= b._sortPos then return a._sortPos < b._sortPos end
+        if (mode == nil) ~= (b._sortMode == nil) then return mode ~= nil end
+    end
+    if mode and a.categoryIndex == b.categoryIndex then
+        if mode == "name" then
+            if a._sortName ~= b._sortName then return a._sortName < b._sortName end
+        elseif mode == "quality" then
+            if a._sortQuality ~= b._sortQuality then return a._sortQuality > b._sortQuality end
+        elseif mode == "ilvl" then
+            if a._sortIlvl ~= b._sortIlvl then return a._sortIlvl > b._sortIlvl end
+        elseif mode == "count" then
+            local ac, bc = StackOf(a), StackOf(b)
+            if ac ~= bc then return ac > bc end
+        end
+    end
     -- Gear sort: track (descending) > ilvl (descending) -- only for gear categories
     if a._sortGear and b._sortGear then
         if a._sortTrackRank ~= b._sortTrackRank then return a._sortTrackRank > b._sortTrackRank end

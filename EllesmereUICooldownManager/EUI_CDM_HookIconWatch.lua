@@ -149,25 +149,29 @@ local function PlayCdReadySound(fd, key, liveSid, sid, bk, src)
 end
 
 -- Expiry edge of our own: Blizzard runs TriggerAvailableAlert only for items with a
--- Blizzard alert set. A Cooldown widget of ours at alpha 0 (shown, so it ticks), set
--- while armed; its done re-evaluates. Charge spells keep the SPELL_UPDATE_CHARGES edge.
+-- Blizzard alert set. A Cooldown widget of ours at alpha 0 (shown, so it ticks), built
+-- once per icon by each user: the ready sound (below) and Hide Active State's grey
+-- (ArmHideActiveExpiry in HookDecorate). Charge spells keep the SPELL_UPDATE_CHARGES edge.
+local function NewCdExpiryWidget(onDone)
+    local w = CreateFrame("Cooldown", nil, UIParent)
+    w:SetSize(1, 1)
+    w:SetPoint("TOPLEFT")
+    w:SetAlpha(0)
+    w:EnableMouse(false)
+    w:SetDrawSwipe(false)
+    w:SetDrawEdge(false)
+    w:SetDrawBling(false)
+    w:SetHideCountdownNumbers(true)
+    w:SetScript("OnCooldownDone", onDone)
+    return w
+end
+
 local EvalCdReadySound
 local function PushCdReadyExpiry(frame, fd, liveSid, isCharge)
     if not C_Spell.GetSpellCooldownDuration or isCharge then return end
     local w = fd._cdReadyExpiry
     if not w then
-        w = CreateFrame("Cooldown", nil, UIParent)
-        w:SetSize(1, 1)
-        w:SetPoint("TOPLEFT")
-        w:SetAlpha(0)
-        w:EnableMouse(false)
-        w:SetDrawSwipe(false)
-        w:SetDrawEdge(false)
-        w:SetDrawBling(false)
-        w:SetHideCountdownNumbers(true)
-        w:SetScript("OnCooldownDone", function()
-            EvalCdReadySound(frame, fd)
-        end)
+        w = NewCdExpiryWidget(function() EvalCdReadySound(frame, fd) end)
         fd._cdReadyExpiry = w
     end
     -- The spell's own cooldown, GCD left out: a widget fed the GCD could end at a GCD's
@@ -1440,7 +1444,7 @@ end
 do
     local watch = setmetatable({}, { __mode = "k" })  -- icon frame -> the spell ID it was watched with
     local eventFrame, flushFrame
-    local usableOn, formOn, auraOn, stanceOn, unitAuraOn = false, false, false, false, false
+    local usableOn, formOn, auraOn, stanceOn, unitAuraOn, shapeshiftOn = false, false, false, false, false, false
     -- Hidden Until Castable: icon frame -> its last "cannot cast" answer, and
     -- the icons whose answer flipped since the last pass.
     local powerWatch = setmetatable({}, { __mode = "k" })
@@ -1512,12 +1516,18 @@ do
             -- page; the form's own aura returning still fires UNIT_AURA. In an
             -- unchanged form only an exception aura counts, while auraOn.
             if form then
-                eventFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
                 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
             else
-                eventFrame:UnregisterEvent("UPDATE_SHAPESHIFT_FORM")
                 eventFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")
             end
+        end
+        -- A form change: Hidden Outside Form/Stance, and the stance bar (a
+        -- druid's Humanoid Form, and forms with no page, turn no page).
+        local shapeshift = form or stanceOn
+        if shapeshift ~= shapeshiftOn then
+            shapeshiftOn = shapeshift
+            if shapeshift then eventFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+            else eventFrame:UnregisterEvent("UPDATE_SHAPESHIFT_FORM") end
         end
         -- The stance bar too, for a WoW Forever druid (ns.CdmStanceBarFormAura).
         local unitAura = form or (stanceOn and ns.CdmStanceBarFormAura == true)
@@ -2020,5 +2030,5 @@ ns.ApplyOnlyNumbers = ApplyOnlyNumbers
 I._smHookedIcons, I.ApplyCustomIcon = _smHookedIcons, ApplyCustomIcon
 I.ApplyOnlyNumbers, I.ArmCdStateEval = ApplyOnlyNumbers, ArmCdStateEval
 I.SwiftmendEnabled, I.TryHookSwiftmend = SwiftmendEnabled, TryHookSwiftmend
-I.ApplyResourceTint = ApplyResourceTint
+I.ApplyResourceTint, I.NewCdExpiryWidget = ApplyResourceTint, NewCdExpiryWidget
 I.broken = false

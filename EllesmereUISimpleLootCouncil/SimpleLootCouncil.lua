@@ -412,7 +412,16 @@ end
 local dumpFrame
 
 
-local function ShowDump(title, text, count)
+
+local function DumpClosedBy(owner)
+    if owner and dumpFrame and dumpFrame:IsShown() and dumpFrame.owner == owner then
+        dumpFrame:Hide()
+        return true
+    end
+end
+
+
+local function ShowDump(title, text, count, owner)
     if not dumpFrame then
         local S, P = addon.Style, addon.Pixel
         local f = S.Window("SimpleLootCouncilDumpFrame", "dump", 700, 480, title)
@@ -464,6 +473,7 @@ local function ShowDump(title, text, count)
         dumpFrame = f
     end
 
+    dumpFrame.owner = owner
     dumpFrame.count:SetText(count or "")
     dumpFrame.count:SetShown(count ~= nil)
     dumpFrame.hint:ClearAllPoints()
@@ -475,7 +485,7 @@ local function ShowDump(title, text, count)
     dumpFrame.Title:SetText(title)
     addon.Pixel.AfterLayout(dumpFrame.ClampTitle)
     dumpFrame.edit:SetText(text)
-    if not dumpFrame:IsShown() then dumpFrame:RestorePosition() end
+    if not dumpFrame:IsShown() then dumpFrame:PlaceCentred() end
     dumpFrame:Show()
 end
 
@@ -485,7 +495,10 @@ end
 
 
 
-function addon.ShowHistoryCSV(scope)
+
+function addon.ShowHistoryCSV(scope, fromButton)
+    local owner = fromButton and ("historyCSV:" .. (scope or "all")) or nil
+    if DumpClosedBy(owner) then return end
     local count = addon.History:CountForScope(scope)
     if count == 0 then
         Print(scope == "slc"
@@ -505,11 +518,13 @@ function addon.ShowHistoryCSV(scope)
     title = addon.Locale.Format(title, count, count)
     local S = addon.Style
     if S.PrideActive() then title = S.PrideText(title) end
-    ShowDump(title, addon.History:ToCSV(scope))
+    ShowDump(title, addon.History:ToCSV(scope), nil, owner)
 end
 
 
-function addon.ShowAttendanceCSV()
+function addon.ShowAttendanceCSV(fromButton)
+    local owner = fromButton and "attendanceCSV" or nil
+    if DumpClosedBy(owner) then return end
     local text, count = addon.Attendance:ExportCSV()
     if count == 0 then
         Print(T["no attendance to export"])
@@ -521,7 +536,7 @@ function addon.ShowAttendanceCSV()
     }, count, count)
     local S = addon.Style
     if S.PrideActive() then title = S.PrideText(title) end
-    ShowDump(title, text)
+    ShowDump(title, text, nil, owner)
 end
 
 

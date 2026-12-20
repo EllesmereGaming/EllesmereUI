@@ -590,10 +590,14 @@ end
 
 -- fkey -> entry index over the conditional store (parallel to _fkeyIndex,
 -- never merged into it: EntryOwning stays spec-only by definition).
+-- Remembers the store it was built from: a profile swap hands out another one.
 Cond._fkeyIndex = nil
+Cond._fkeyIndexStore = nil
 function Cond.RebuildIndex()
     Cond._fkeyIndex = {}
-    for _, e in ipairs(Cond.GetStore() or {}) do
+    local store = Cond.GetStore()
+    Cond._fkeyIndexStore = store
+    for _, e in ipairs(store or {}) do
         if e.values and e.values.default then
             for fkey in pairs(e.values.default) do
                 Cond._fkeyIndex[fkey] = e
@@ -602,7 +606,7 @@ function Cond.RebuildIndex()
     end
 end
 function Cond.EntryOwning(fkey)
-    if not Cond._fkeyIndex then Cond.RebuildIndex() end
+    if not Cond._fkeyIndex or Cond.GetStore() ~= Cond._fkeyIndexStore then Cond.RebuildIndex() end
     return Cond._fkeyIndex[fkey]
 end
 

@@ -362,6 +362,11 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         -- Unified user-customizable background (shared with EUI custom tooltips via GetTooltipBg); re-applied each call so a settings change shows immediately.
         GetFFD(tt).bg:SetColorTexture(EllesmereUI.GetTooltipBg())
         GetFFD(tt).bg:Show()
+        -- The clicked-link tooltip's close button wears the window skins' X (once per button, the engine's
+        -- frame data). The engine file loads after this one: looked up at call time.
+        if tt.CloseButton and ns.WSkin and ns.WSkin.CloseButton then
+            ns.WSkin.CloseButton(tt.CloseButton)
+        end
         -- Border size/color (Blizz UI Enhanced > Blizzard Tooltip > Border), same reapply-every-call pattern; size 0 hides the border.
         local _, _, _, _, legacySize = EllesmereUI.GetTooltipBorder()
         if _ttRound(tt, legacySize) then

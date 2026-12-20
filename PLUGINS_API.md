@@ -92,7 +92,7 @@ every other module that can't be overridden.
 
 ## Reference
 
-`EllesmereUI.PLUGIN_API_VERSION` is `10`. The API only ever grows; existing
+`EllesmereUI.PLUGIN_API_VERSION` is `11`. The API only ever grows; existing
 functions and fields will not change. Version 2 added
 `EllesmereUI.GetCDMIconsForSpell`, version 3 `EllesmereUI.RequestCDMRepopulate`,
 version 4 `EllesmereUI.GetCDMRepopulateStatus`, version 5
@@ -109,7 +109,8 @@ version 6 `EllesmereUI.RegisterMerchantItemCallback` and
 more [font helpers](#fonts), [client flags](#client-flags),
 [UI helpers](#ui-helpers) and [data helpers](#data-helpers), version 10
 `MC.IsHidden` and `MC.SetHidden` of
-[`EllesmereUI.MailContacts`](#ellesmereuimailcontacts).
+[`EllesmereUI.MailContacts`](#ellesmereuimailcontacts), version 11
+[`EllesmereUI.ProfessionTabs`](#ellesmereuiprofessiontabs).
 
 ### `EllesmereUI.RegisterPlugin(id, spec)` -> `boolean`
 
@@ -420,6 +421,68 @@ f:SetScript("OnEvent", function()
         EllesmereUI.RegisterMerchantItemCallback("MyAddon", Mark)
     end
 end)
+```
+
+### `EllesmereUI.ProfessionTabs`
+
+For addons that add a tab to the profession window (a craft queue, a recipe
+guide, a shopping list). Blizzard Skins+ draws the window's profession tabs
+itself on retail, and on WoW Forever when the player turns on **Title Row
+Tabs**: in the title row, or in a column beside the window while the window is
+minimized or the row has no room. Register here and your tab is drawn with
+them, after the professions, in the same style. On WoW Forever without Title
+Row Tabs, Blizzard's own side tabs stay where Blizzard puts them, and your
+addon keeps its own tab as before.
+
+- `PT.RegisterTab(key, spec)` -> `boolean`
+  - `key`: a unique string, your addon's folder name or one key per tab.
+  - `spec.text`: the tab's label, a string or a function returning one.
+    A function that returns `nil` or `""` leaves the tab out.
+  - `spec.onClick(key, mouseButton)`: the tab was clicked (`"LeftButton"` or
+    `"RightButton"`). The tabs are laid out again after it.
+  - `spec.isSelected()` (optional): `true` draws the tab as selected. Your
+    tab is selected on its own terms: a profession tab can be selected too.
+  - `spec.isShown()` (optional): `false` leaves the tab out.
+  - Returns `false` for a bad argument or a taken `key`.
+- `PT.UnregisterTab(key)` -> `boolean`
+- `PT.IsHosting()` -> `boolean`: `true` while EUI draws the profession tabs,
+  so your tab shows among them. While it is `false`, show your own tab.
+- `PT.IsInTitleRow()` -> `boolean`: `true` while they stand in the title row
+  (`false` in the side column).
+- `PT.Refresh()`: your label, selection or shown state changed. The tabs are
+  laid out again on the next frame.
+- `PT.RegisterLayoutCallback(fn)` -> `boolean`: `fn(isHosting, isInTitleRow)`
+  runs after every layout of the tabs.
+
+Every function you hand over is called safely: an error goes to the error
+handler and does not stop the tabs. The tabs are laid out when the window
+opens, when the profession changes and after `PT.Refresh()`, never while the
+window is closed. `isHosting` is known once the window has loaded
+(`Blizzard_Professions`); before that, `PT.IsHosting()` is `false`.
+
+`EllesmereUI.ProfessionTabs` exists only while the Blizzard Skins+ module
+(`EllesmereUIBlizzardSkin`) is loaded, on retail and WoW Forever, so test for
+it first. Register at `PLAYER_LOGIN`, or list `EllesmereUIBlizzardSkin` in
+your TOC's `## OptionalDeps`.
+
+```lua
+local function Register()
+    local PT = EllesmereUI and EllesmereUI.ProfessionTabs
+    if not PT then return end
+    PT.RegisterTab("MyAddon", {
+        text = "Queue",
+        onClick = function() MyAddon:ToggleQueue() end,
+        isSelected = function() return MyAddon:IsQueueShown() end,
+    })
+    -- Hide your own tab while EUI draws yours.
+    PT.RegisterLayoutCallback(function(isHosting)
+        MyAddon.SideTab:SetShown(not isHosting)
+    end)
+end
+
+local f = CreateFrame("Frame")
+f:RegisterEvent("PLAYER_LOGIN")
+f:SetScript("OnEvent", Register)
 ```
 
 ### `EllesmereUI.MailContacts`

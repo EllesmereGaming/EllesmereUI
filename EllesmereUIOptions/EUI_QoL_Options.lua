@@ -378,8 +378,9 @@ local function BuildSelfCombatTextSection(parent, y)
     local sctRow4
     sctRow4, h = W:DualRow(parent, y,
         sctToggle("Show Power Gains", "power"),
-        EllesmereUI.BlankRowCfg());  y = y - h
+        sctToggle("Show Spell Alerts", "alert"));  y = y - h
     sctSwatch(sctRow4._leftRegion, "power", "powerColor", "Show Power Gains")
+    sctSwatch(sctRow4._rightRegion, "alert", "alertColor", "Show Spell Alerts")
 
     return y
 end
@@ -1029,29 +1030,25 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
-        -- Level Up Toast PAUSED (owner 2026-12-01, coming back later): its file
-        -- is commented out of the QoL TOC. To bring it back, uncomment this
-        -- block, the Forever half and the retail row below, the reset lines in
-        -- onReset and the 10.0 What's New card.
         -- Level Up Toast (EllesmereUIQoL_LevelUp.lua): ticking it plays a
         -- preview. On WoW Forever it takes the /cd row's right half, which the
         -- AH filter leaves empty there; on retail it opens a row of its own.
-        -- local levelUpCfg = { type="toggle", text="Level Up Toast",
-        --     tooltip="Replaces Blizzard's level-up banner.",
-        --     -- On by default: unset reads on, only Off is saved (false).
-        --     getValue=function()
-        --         return not (EllesmereUIDB and EllesmereUIDB.levelUpToast == false)
-        --     end,
-        --     setValue=function(v)
-        --         if not EllesmereUIDB then EllesmereUIDB = {} end
-        --         if v then EllesmereUIDB.levelUpToast = nil else EllesmereUIDB.levelUpToast = false end
-        --         if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
-        --         if v and EllesmereUI._previewLevelUpToast then EllesmereUI._previewLevelUpToast() end
-        --     end }
+        local levelUpCfg = { type="toggle", text="Level Up Toast",
+            tooltip="Replaces Blizzard's level-up banner.",
+            -- On by default: unset reads on, only Off is saved (false).
+            getValue=function()
+                return not (EllesmereUIDB and EllesmereUIDB.levelUpToast == false)
+            end,
+            setValue=function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                if v then EllesmereUIDB.levelUpToast = nil else EllesmereUIDB.levelUpToast = false end
+                if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
+                if v and EllesmereUI._previewLevelUpToast then EllesmereUI._previewLevelUpToast() end
+            end }
 
         -- Type /cd to open Blizzard CDM | AH Current Expansion Only (retail) or
-        -- a blank half (WoW Forever, where the AH filter's runtime block does
-        -- not exist; the Level Up Toast's place while it is paused).
+        -- the Level Up Toast (WoW Forever, where the AH filter's runtime block
+        -- does not exist).
         _, h = W:DualRow(parent, y,
             -- Cooldown Manager registers /cd at load from this key, so a change reloads
             { type="toggle", text="Type /cd to open Blizzard CDM", undoReload=true,
@@ -1071,8 +1068,7 @@ initFrame:SetScript("OnEvent", function(self)
                       reload      = true,
                   })
               end },
-            -- Level Up Toast paused: EllesmereUI.IS_FOREVER and levelUpCfg or
-            EllesmereUI.IS_FOREVER and EllesmereUI.BlankRowCfg() or
+            EllesmereUI.IS_FOREVER and levelUpCfg or
             { type="toggle", text="AH Current Expansion Only",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.ahCurrentExpansion or false
@@ -1083,10 +1079,9 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         );  y = y - h
 
-        -- Level Up Toast paused (retail's own row):
-        -- if not EllesmereUI.IS_FOREVER then
-        --     _, h = W:DualRow(parent, y, levelUpCfg, EllesmereUI.BlankRowCfg());  y = y - h
-        -- end
+        if not EllesmereUI.IS_FOREVER then
+            _, h = W:DualRow(parent, y, levelUpCfg, EllesmereUI.BlankRowCfg());  y = y - h
+        end
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -2439,6 +2434,20 @@ initFrame:SetScript("OnEvent", function(self)
         else
             _, h = W:DualRow(parent, y, autoKeyCfg, announceCfg);  y = y - h
             noteRow, h = W:DualRow(parent, y, quickCfg, persistCfg);  y = y - h
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Keystone Window Buttons",
+                  tooltip="Adds Ready Check and 10-second Countdown buttons to the keystone window.",
+                  getValue=function()
+                      return EllesmereUIDB and EllesmereUIDB.keystoneGroupButtons or false
+                  end,
+                  setValue=function(v)
+                      if not EllesmereUIDB then EllesmereUIDB = {} end
+                      EllesmereUIDB.keystoneGroupButtons = v
+                      if EllesmereUI._applyKeystoneGroupButtons then
+                          EllesmereUI._applyKeystoneGroupButtons()
+                      end
+                  end },
+                EllesmereUI.BlankRowCfg());  y = y - h
         end
 
         if noteRow then
@@ -2575,7 +2584,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local knownItemsCfg = {
             type="toggle", text="Tint Known Items",
-            tooltip="Tints already-known recipes, mounts, toys, cosmetics, and collected pets in bags, bank, vendors, guild bank, and the auction house.",
+            tooltip="Colors recipes, mounts, toys, cosmetics and pets you already know or own, in bags, banks, vendors and the auction house.",
             getValue=function()
                 return EllesmereUIDB and EllesmereUIDB.tintKnownItems == true
             end,
@@ -2590,14 +2599,7 @@ initFrame:SetScript("OnEvent", function(self)
             tooltip = "Known Item Tint Color",
             disabled = knownItemsOff,
             disabledTooltip = "Tint Known Items",
-            getValue = function()
-                if EllesmereUI.GetKnownItemsColor then
-                    return EllesmereUI.GetKnownItemsColor()
-                end
-                local c = EllesmereUIDB and EllesmereUIDB.tintKnownItemsColor
-                if c then return c.r, c.g, c.b end
-                return 0.05, 0.85, 0.65
-            end,
+            getValue = function() return EllesmereUI._GetKnownItemsColor() end,
             setValue = function(r, g, b)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.tintKnownItemsColor = { r = r, g = g, b = b }
@@ -2606,6 +2608,67 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             end,
         } }
+
+        -- Hide Unusable Item Tint: a checkbox dropdown over every recorded
+        -- character (the parent's roster, as the Mail Alt List's Shown
+        -- Characters: a header per realm, this one first). A checked
+        -- character's bags and bank draw no red tint on items it cannot use
+        -- (EllesmereUI_KnownItems.lua; Bags asks it). Greyed without Bags.
+        local function bagsOff()
+            return not (EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIBags)
+        end
+        local hideTintCfg = {
+            type="dropdown", text="Hide Unusable Item Tint",
+            tooltip="Characters whose bags and bank show no red tint on items they cannot use.",
+            disabled=bagsOff, disabledTooltip="Bags",
+            values={ __placeholder="..." }, order={ "__placeholder" },
+            getValue=function() return "__placeholder" end, setValue=function() end,
+        }
+        local function hideTintChars()
+            local list = {}
+            for guid, c in pairs(EllesmereUI.Chars() or {}) do
+                if type(c) == "table" and type(c.name) == "string" then
+                    list[#list + 1] = { guid = guid, name = c.name, realm = c.realm or c.realmKey or "", class = c.class }
+                end
+            end
+            local own = EllesmereUI.RealmGroupName() or ""
+            table.sort(list, function(a, b)
+                if a.realm ~= b.realm then
+                    if a.realm == own then return true end
+                    if b.realm == own then return false end
+                    return strcmputf8i(a.realm, b.realm) < 0
+                end
+                if a.name ~= b.name then return strcmputf8i(a.name, b.name) < 0 end
+                return a.guid < b.guid
+            end)
+            return list
+        end
+        local function hideTintItems()
+            local items, lastRealm = {}, nil
+            for _, e in ipairs(hideTintChars()) do
+                if e.realm ~= lastRealm then
+                    lastRealm = e.realm
+                    items[#items + 1] = { isHeader = true, label = e.realm }
+                end
+                local c = EllesmereUI.GetClassColor(e.class)
+                items[#items + 1] = { key = e.guid, label = EllesmereUI.HexColor(c.r, c.g, c.b) .. e.name .. "|r" }
+            end
+            return items
+        end
+        -- The checkbox dropdown in place of the row's placeholder; a long
+        -- roster gets the search box.
+        local function buildHideTintDropdown(rgn)
+            if EllesmereUI._prebuilding then return end
+            if rgn._control then rgn._control:Hide() end
+            local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 210, rgn:GetFrameLevel() + 2, hideTintItems,
+                EllesmereUI._IsUnusableTintHidden, EllesmereUI._SetUnusableTintHidden, nil, 10,
+                #hideTintChars() > 12, nil, nil,
+                { undo = true, countLabel = true, disabled = bagsOff, disabledTooltip = "Bags" })
+            EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
+            rgn._control = dd
+            rgn._lastInline = nil
+            EllesmereUI.RegisterWidgetRefresh(refresh)
+        end
 
         -- Bonus Roll Confirmation. Not offered on WoW Forever: no bonus rolls
         -- there, so the row is not built and the runtime block does not exist.
@@ -2653,10 +2716,14 @@ initFrame:SetScript("OnEvent", function(self)
             })
             EllesmereUI.BuildInlineSwatches(bonusRollRow._rightRegion, knownItemsSwatch)
         end
+        local hideTintRow
+        hideTintRow, h = W:DualRow(parent, y, hideTintCfg, EllesmereUI.BlankRowCfg());  y = y - h
+        buildHideTintDropdown(hideTintRow._leftRegion)
         else
             local knownItemsRow
-            knownItemsRow, h = W:DualRow(parent, y, knownItemsCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            knownItemsRow, h = W:DualRow(parent, y, knownItemsCfg, hideTintCfg);  y = y - h
             EllesmereUI.BuildInlineSwatches(knownItemsRow._leftRegion, knownItemsSwatch)
+            buildHideTintDropdown(knownItemsRow._rightRegion)
         end -- not IS_FOREVER
 
         -- Keys, Logs & Brez sections live at the bottom of this page (the
@@ -2676,7 +2743,7 @@ initFrame:SetScript("OnEvent", function(self)
     if not EllesmereUI.IS_FOREVER then
         pages[#pages + 1] = PAGE_UPGCALC
     end
-    local searchTerms = { "brez", "bres", "battle res", "combat res", "cursor", "macro", "fps", "logging", "combat log", "warcraft logs", "upgrade", "ilvl", "item level", "crest", "upgrade calculator", "upgrade tooltips", "tooltip", "shifter", "move", "drag", "position", "demodal", "drift", "combat alert", "enter combat", "leave combat", "in combat", "combat text", "combat notification", "transform", "transforms", "costume", "disguise", "chef's hat", "noggenfogger", "target distance", "distance to target", "range text", "yard", "yards", "movement", "mobility", "gap closer", "blink", "gateway", "warlock gateway", "control shard", "time spiral", "free movement", "raid tools", "raid", "pull timer", "pull", "ready check", "role check", "raid marker", "target marker", "world marker", "flare", "disband", "convert to raid", "countdown" }
+    local searchTerms = { "brez", "bres", "battle res", "combat res", "cursor", "macro", "fps", "logging", "combat log", "warcraft logs", "upgrade", "ilvl", "item level", "crest", "upgrade calculator", "upgrade tooltips", "tooltip", "shifter", "move", "drag", "position", "demodal", "drift", "combat alert", "enter combat", "leave combat", "in combat", "combat text", "combat notification", "transform", "transforms", "costume", "disguise", "chef's hat", "noggenfogger", "target distance", "distance to target", "range text", "yard", "yards", "movement", "mobility", "gap closer", "blink", "gateway", "warlock gateway", "control shard", "time spiral", "free movement", "raid tools", "raid", "pull timer", "pull", "ready check", "role check", "raid marker", "target marker", "world marker", "flare", "disband", "convert to raid", "countdown", "red tint", "unusable" }
     -- Terms for features WoW Forever does not have (the Battle Res indicator)
     -- are dropped there, so a sidebar search for them does not list this
     -- module; retail keeps the full list.
@@ -2776,6 +2843,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.skipCinematicsAuto = false
                 EllesmereUIDB.autoFillDelete = false
                 EllesmereUIDB.autoInsertKeystone = false
+                EllesmereUIDB.keystoneGroupButtons = false
                 EllesmereUIDB.instanceResetAnnounce = false
                 EllesmereUIDB.instanceResetAnnounceMsg = ""
                 EllesmereUIDB.quickSignup = false
@@ -2792,6 +2860,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.bonusRollOnly = true
                 EllesmereUIDB.tintKnownItems = false
                 EllesmereUIDB.tintKnownItemsColor = nil
+                EllesmereUI._ClearUnusableTintHidden()
                 EllesmereUIDB.autoOpenContainersExcludeWarbound = true
                 EllesmereUIDB.autoOpenContainersHoldCappedArtisanPayouts = false
                 EllesmereUIDB.autoRepairGuild = false
@@ -2820,9 +2889,8 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.hideAlertToastsLoot = nil
                 EllesmereUIDB.hideAlertToastsAchievements = nil
                 EllesmereUIDB.hideAlertToastsHousing = nil
-                -- Level Up Toast paused (its saved pick is kept for its return):
-                -- EllesmereUIDB.levelUpToast = nil
-                -- if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
+                EllesmereUIDB.levelUpToast = nil
+                if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
                 EllesmereUIDB.announceGroupDeaths = false
                 EllesmereUIDB.groupDeathTextSize = nil
                 EllesmereUIDB.groupDeathRoleIcon = nil
@@ -2933,6 +3001,7 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._applyAutoGossip then EllesmereUI._applyAutoGossip() end
             if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
             if EllesmereUI._applyInstanceResetAnnounce then EllesmereUI._applyInstanceResetAnnounce() end
+            if EllesmereUI._applyKeystoneGroupButtons then EllesmereUI._applyKeystoneGroupButtons() end
             if EllesmereUI._applyAutoOpenContainers then EllesmereUI._applyAutoOpenContainers() end
             if EllesmereUI._ShutdownShifter then EllesmereUI._ShutdownShifter() end
             if _G._EUI_AutoLogging_Check then _G._EUI_AutoLogging_Check() end

@@ -548,7 +548,9 @@ local function StartAddon()
         _lastToggleTime = GetTime()
         _visibleBeforeToggle = EUI_Bags:IsVisible()
         local enhancedEnabled = BP().enhancedBags ~= false
-        if enhancedEnabled then ToggleEUI()
+        if enhancedEnabled then
+            ToggleEUI()
+            if ns.Shards and not _visibleBeforeToggle then ns.Shards.OnToggleOpen() end
         else if OriginalToggleAllBags then OriginalToggleAllBags() end end
     end
 

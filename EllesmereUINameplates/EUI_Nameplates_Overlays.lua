@@ -594,6 +594,7 @@ ns._npTgapOn = false
 
 function ns.NP_RefreshThreatPctFlag()
     ns._npTptOn = EllesmereUI.IS_FOREVER == true and p ~= nil and p.threatPctEnabled == true
+        and not ns.NP_InPurePvP()
     ns._npTgapOn = ns._npTptOn and p.threatPctMode == "gap"
 end
 
@@ -639,12 +640,13 @@ end
 -- the target's plate is painted once per frame by the gap flush (gapNow),
 -- the gap standing in for the percent while its values read plainly.
 function ns.NP_UpdateThreatPct(plate, unit, gapNow)
-    if ns._npTgapOn and plate._isTarget and not gapNow then
+    local blocked = not ns._npTptOn or UnitIsPlayer(unit) or UnitPlayerControlled(unit)
+    if not blocked and ns._npTgapOn and plate._isTarget and not gapNow then
         ns.NP_RequestThreatGap(plate)
         return
     end
     local show = false
-    if ns._npTptOn then
+    if not blocked then
         local isTanking, status, pct = UnitDetailedThreatSituation("player", unit)
         if type(pct) == "number" then
             ns.ApplyThreatPctPos(plate)

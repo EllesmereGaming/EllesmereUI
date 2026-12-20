@@ -219,14 +219,13 @@ ns.UF_KITS.classic = {
 -- fully opaque shows the groove between its health and power tracks through
 -- the taller bar, so the art goes on cut as the classic sheet does
 -- (UF_PaintArtCut). Keyed by the file the client draws for the atlas, 1x and
--- 2x (the WoW Forever look draws its own player and target art, and the
--- retail sheet for the rare target), then by atlas name. In the atlas's 1x
--- pixels (w x h; the 2x art scales with it): rows t..b-1 -- the groove plus
--- the soft shadow the 2x art draws round it -- take the track rows from src
--- instead, on the bars' side of column x; the portrait ring's side (left of
--- x when ringLeft) keeps its own rows. Every row next to a piece's edge is
--- plain track, so a scaled draw that samples one row past an edge never
--- picks up the groove.
+-- 2x (the WoW Forever look draws its own player and target art), then by
+-- atlas name. In the atlas's 1x pixels (w x h; the 2x art scales with it):
+-- rows t..b-1 -- the groove plus the soft shadow the 2x art draws round it --
+-- take the track rows from src instead, on the bars' side of column x; the
+-- portrait ring's side (left of x when ringLeft) keeps its own rows. Every
+-- row next to a piece's edge is plain track, so a scaled draw that samples
+-- one row past an edge never picks up the groove.
 do
     local retail = {
         ["UI-HUD-UnitFrame-Player-PortraitOn"]      = { w = 198, h = 71, t = 44, b = 51, src = 36, x = 68, ringLeft = true },
@@ -312,6 +311,9 @@ function ns.UF_ForeverKit()
     M.name = { point = "TOPLEFT", x = 44, y = -6, w = 68, justify = "CENTER" }
     -- The Forever small art ends above the box's bottom (its ring's lowest row).
     M.vis = { l = 2, r = 2, t = 2, b = 5 }
+    -- The rare atlas still draws the retail art, whose shape this layout does
+    -- not fit: rares keep the Forever art, marked by the silver dragon.
+    T.artRare = nil
     T.boss.silver = "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Silver-Winged"
     T.boss.silverRare = true
     T.boss.pos = { winged = { 11, -4 }, silver = { 8, -7 }, gold = { 0, 1 } }

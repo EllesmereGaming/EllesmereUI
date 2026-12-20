@@ -834,6 +834,8 @@ function NameplateFrame:UpdateRaidIcon()
 end
 function NameplateFrame:ApplyTarget()
     if not self.unit then return end
+    -- A waiting minor enemy (NameplateFrame:AurasWait) binds its auras once targeted.
+    if self._aurasWait then self:CheckWaitingAuras() end
     local isTarget = UnitIsUnit(self.unit, "target")
     local flip = (self._isTarget == true) ~= (isTarget == true)
     -- The hash line is painted by the health pass from this cached flag, so a

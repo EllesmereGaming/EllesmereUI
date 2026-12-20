@@ -28,6 +28,9 @@ local KEY_COL = { key = "best", title = EllesmereUI.L("Key"), w = 36 }
 local COLS_BASE = { SPEC_COL, ROLE_COL, ILVL_COL }
 local COLS_KEYS = { SPEC_COL, ROLE_COL, ILVL_COL, RATING_COL, KEY_COL }
 local COLS_PVP = { SPEC_COL, ROLE_COL, ILVL_COL, RATING_COL }
+-- the Hide Applicant Info setting that drops each column (and its tooltip line)
+local HIDE_KEY = { [SPEC_COL] = "streamerSpec", [ILVL_COL] = "streamerIlvl", [RATING_COL] = "streamerRating",
+    [KEY_COL] = "streamerKey" }
 
 local Secret = EllesmereUI.IsSecret
 local function Readable(t) return type(t) == "table" and not Secret(t) and not (canaccesstable and not canaccesstable(t)) end
@@ -42,6 +45,8 @@ local empowered = false
 local rowH, btnSize, btnRoom, iconPx = 36, 20, 50, 21
 local layoutKey
 local scrollPx = 0
+-- set while Paint rebuilds the rows: list can run ahead of blocks then
+local painting = false
 
 -- the applicant list runs whenever the module does
 function ns.ApplicantListOn() return ns.Enabled() end
@@ -264,6 +269,12 @@ local function LineMenu(line)
     })
 end
 
+-- a hidden field also leaves the tooltip (Class Names, Rating and Key raider.io's
+-- lines too), unless the user keeps the game's own tooltip (Hide in Tooltip off)
+local function TipHides(key)
+    return ns.OwnListGet("streamerTooltip") and ns.OwnListGet(key) and true or false
+end
+
 -- blizzard's would show what's hidden, this one only has what's still allowed
 local function PrivateTooltip(line, id)
     local k = line.memberIdx
@@ -273,22 +284,25 @@ local function PrivateTooltip(line, id)
     if cc then r, g, b = cc.r, cc.g, cc.b end
     GameTooltip:SetOwner(line, "ANCHOR_NONE")
     GameTooltip:SetPoint("BOTTOMLEFT", line, "TOPLEFT", 105, 0)
-    local shown = ns.OwnListGet("streamerNames") and localClass or name
+    local shown = TipHides("streamerNames") and localClass or name
     GameTooltip:SetText(shown or " ", r, g, b)
-    if not ns.OwnListGet("streamerSpec") and type(specID) == "number" and specID > 0 then
+    if not TipHides("streamerSpec") and type(specID) == "number" and specID > 0 then
         local specName = select(2, GetSpecializationInfoByID(specID))
         if specName then GameTooltip:AddLine(specName, 1, 1, 1) end
     end
     local gear = entryActivity and entryActivity.isPvpActivity and pvpIlvl or ilvl
-    if type(gear) == "number" then
+    if not TipHides("streamerIlvl") and type(gear) == "number" then
         GameTooltip:AddDoubleLine(ITEM_LEVEL_ABBR or "iLvl", math.floor(gear), 1, 0.82, 0, 1, 1, 1)
     end
-    if not ns.OwnListGet("streamerRating") and baseCols == COLS_KEYS and type(score) == "number" then
+    if not TipHides("streamerRating") and baseCols == COLS_KEYS and type(score) == "number" then
         GameTooltip:AddDoubleLine(RATING or "Rating", score, 1, 0.82, 0, 1, 1, 1)
+    end
+    if not TipHides("streamerKey") and baseCols == COLS_KEYS then
+        GameTooltip:AddDoubleLine(KEY_COL.title, KeyText(C_LFGList.GetApplicantBestDungeonScore(id, k)), 1, 0.82, 0, 1, 1, 1)
     end
     local info = C_LFGList.GetApplicantInfo(id)
     local comment = Readable(info) and info.comment
-    if not ns.OwnListGet("streamerNote") and type(comment) == "string" and not Secret(comment) and comment ~= "" then
+    if not TipHides("streamerNote") and type(comment) == "string" and not Secret(comment) and comment ~= "" then
         GameTooltip:AddLine(" ")
         local fc = LFG_LIST_COMMENT_FONT_COLOR
         GameTooltip:AddLine(string.format(LFG_LIST_COMMENT_FORMAT or "%s", comment), fc and fc.r or 0.6, fc and fc.g or 0.6, fc and fc.b or 0.6, true)
@@ -297,72 +311,140 @@ local function PrivateTooltip(line, id)
 end
 
 -------------------------------------------------------------------------------
---  raider.io: its lines on the hover tooltip, and its full profile next to the
---  window while shift is held (its own side panel only follows blizzard's
---  rows). public api only, nothing happens without raider.io
+--  raider.io: its lines on the hover tooltip, and a full profile beside it
+--  (yours, or the applicant's while a modifier is held), as raider.io does on
+--  blizzard's rows (its hooks only see those) and by its settings; nothing
+--  happens without raider.io
 -------------------------------------------------------------------------------
-local rioApi, rioTip, rioWatch, rioLine
+local rioApi, rioTip, rioWatch, rioLine, rioQueued, rioFaded, rioFadedAlpha
 local function Rio()
     if rioApi == nil then rioApi = _G.RaiderIO or false end
     return rioApi and type(rioApi.ShowProfile) == "function" and rioApi or nil
 end
 
+-- one of raider.io's settings (its saved table falls back to its defaults)
+local function RioCfg(key, default)
+    local c = _G.RaiderIO_Config
+    local v = nil
+    if type(c) == "table" then v = c[key] end
+    if v == nil then return default end
+    return v
+end
+
+-- raider.io's profile preset, which it does not export: name header, keys,
+-- best runs by dungeon, raids. ShowProfile reads a number
+-- over 3 after the realm as these options
+local RIO_PROFILE = 16 + 32 + 128 + 8 + 512 + 1024 + 2048 + 4096 + 8192
+
 -- the hovered applicant's name and realm, nil when hidden or unreadable
 local function RioWho(line)
-    if ns.OwnListGet("streamerNames") or ns.OwnListGet("streamerRating") then return end
+    if TipHides("streamerNames") or TipHides("streamerRating") or TipHides("streamerKey") then return end
     local id = line:GetParent().applicantID
     if not id or Secret(id) then return end
-    local full, class = C_LFGList.GetApplicantMemberInfo(id, line.memberIdx)
+    local full = C_LFGList.GetApplicantMemberInfo(id, line.memberIdx)
     if type(full) ~= "string" or Secret(full) or full == "" then return end
     local name, realm = strsplit("-", full, 2)
-    return name, realm or GetNormalizedRealmName(), not Secret(class) and class or nil
+    return name, realm or GetNormalizedRealmName()
 end
 
 local function RioLines(line)
     local api = Rio()
+    if not (api and RioCfg("enableLFGTooltips", true)) then return end
     local name, realm = RioWho(line)
-    if not (api and name and GameTooltip:IsOwned(line)) then return end
+    if not (name and GameTooltip:IsOwned(line)) then return end
     local ok, altered = pcall(api.ShowProfile, GameTooltip, name, realm)
     if ok and altered then GameTooltip:Show() end
 end
 
-local function RioPanel()
-    local api, name, realm, class = Rio(), nil, nil, nil
-    if rioLine and rioLine:IsVisible() and IsShiftKeyDown() then name, realm, class = RioWho(rioLine) end
-    if not (api and name) then
-        if rioTip then rioTip:Hide() end
-        return
+-- raider.io's own panel (yours, by the window) goes see-through while ours
+-- shows, as it gives way to the applicant on blizzard's rows
+local function RioPanelHide()
+    if rioTip then rioTip:Hide() end
+    if rioFaded then
+        rioFaded:SetAlpha(rioFadedAlpha or 1)
+        rioFaded, rioFadedAlpha = nil, nil
     end
-    rioTip = rioTip or CreateFrame("GameTooltip", "EllesmereUIGroupFinderRioTip", UIParent, "SharedTooltipTemplate")
-    local anchor = PVEFrame or AV
-    rioTip:SetOwner(anchor, "ANCHOR_NONE")
-    rioTip:ClearAllPoints()
-    rioTip:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, 0)
-    local cc = class and EUI.GetClassColor(class)
-    rioTip:SetText(name, cc and cc.r or 1, cc and cc.g or 1, cc and cc.b or 1)
-    local ok, altered = pcall(api.ShowProfile, rioTip, name, realm)
-    if ok and altered then rioTip:Show() else rioTip:Hide() end
 end
 
--- shift is only watched while an applicant is hovered
+-- whose profile the panel shows, by raider.io's own rule: with its defaults
+-- yours, the applicant's while a modifier is held
+local function RioShowsYours()
+    if not RioCfg("enableProfileModifier", true) then return false end
+    return RioCfg("inverseProfileModifier", false) == (RioCfg("alwaysExtendTooltip", false) or IsModifierKeyDown())
+end
+
+local function RioPanel()
+    rioQueued = nil
+    local api, line, name, realm = Rio(), rioLine, nil, nil
+    local on = RioCfg("enableLFGTooltips", true) and RioCfg("showRaiderIOProfile", true)
+    if on and line and line:IsVisible() and GameTooltip:IsOwned(line) then name, realm = RioWho(line) end
+    if not (api and name) then return RioPanelHide() end
+    if RioShowsYours() then
+        if RioCfg("hidePersonalRaiderIOProfile", false) then return RioPanelHide() end
+        name, realm = "player", nil
+    end
+    if not rioTip then
+        rioTip = CreateFrame("GameTooltip", "EllesmereUIGroupFinderRioTip", UIParent, "SharedTooltipTemplate")
+        rioTip:SetClampedToScreen(true)
+    end
+    -- the owner has no OnEnter, so raider.io redraws it in place on shift
+    rioTip:SetOwner(PVEFrame or AV, "ANCHOR_NONE")
+    rioTip:ClearAllPoints()
+    rioTip:SetPoint("TOPLEFT", GameTooltip, "TOPRIGHT", 2, 0)
+    rioTip:SetFrameStrata(GameTooltip:GetFrameStrata())
+    local ok, altered
+    if realm then
+        ok, altered = pcall(api.ShowProfile, rioTip, name, realm, RIO_PROFILE)
+    else
+        ok, altered = pcall(api.ShowProfile, rioTip, name, RIO_PROFILE)
+    end
+    if not (ok and altered) then return RioPanelHide() end
+    rioTip:Show()
+    -- every pass: raider.io can show its panel again mid-hover, at full alpha
+    local own = _G.RaiderIO_ProfileTooltip
+    if own and own:IsShown() then
+        if own ~= rioFaded then rioFaded, rioFadedAlpha = own, own:GetAlpha() end
+        if own:GetAlpha() ~= 0 then own:SetAlpha(0) end
+    end
+end
+
+-- next frame: the hover tooltip is built and sized by then, and on a
+-- modifier raider.io redraws it by calling the row's OnEnter again; ours
+-- waits until it's done
+local function RioQueue()
+    if rioQueued then return end
+    rioQueued = true
+    C_Timer.After(0, RioPanel)
+end
+
+-- modifiers are only watched while an applicant is hovered
 local function RioEnter(line)
     if not Rio() then return end
     rioLine = line
     if not rioWatch then
         rioWatch = CreateFrame("Frame")
-        rioWatch:SetScript("OnEvent", RioPanel)
+        rioWatch:SetScript("OnEvent", RioQueue)
     end
     rioWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
-    RioPanel()
+    RioQueue()
 end
 
 local function RioLeave()
     rioLine = nil
     if rioWatch then rioWatch:UnregisterEvent("MODIFIER_STATE_CHANGED") end
-    if rioTip then rioTip:Hide() end
+    RioPanelHide()
 end
 
 local PvTip  -- the settings preview's tooltip (below)
+
+-- a hide setting blizzard's tooltip would give away: a column's, the note or names
+local function TipHidesAny()
+    if TipHides("streamerNote") or TipHides("streamerNames") then return true end
+    for _, key in pairs(HIDE_KEY) do
+        if TipHides(key) then return true end
+    end
+    return false
+end
 
 -- blizzard's own applicant tooltip unless something's hidden
 local function LineEnter(line)
@@ -370,8 +452,7 @@ local function LineEnter(line)
     local id = line:GetParent().applicantID
     -- values can go secret between repaints, the next one hands over to blizzard's list
     if not (id and LFGListApplicantMember_OnEnter) or AnySecret() then return end
-    if ns.OwnListGet("streamerNote") or ns.OwnListGet("streamerNames")
-        or ns.OwnListGet("streamerRating") or ns.OwnListGet("streamerSpec") then
+    if TipHidesAny() then
         PrivateTooltip(line, id)
     else
         pcall(LFGListApplicantMember_OnEnter, line)
@@ -478,7 +559,7 @@ local function MakeLine(b, k)
         end)
         rb:SetScript("OnLeave", function(self)
             self:GetParent():UnlockHighlight()
-            GameTooltip_Hide()
+            LineLeave()
         end)
         l.roles[i] = rb
     end
@@ -518,7 +599,7 @@ local function MakeBlock(i, parent, store)
     end)
     b.noteHit:SetScript("OnLeave", function()
         for _, l in ipairs(b.lines) do l:UnlockHighlight() end
-        GameTooltip_Hide()
+        LineLeave()
     end)
     b.decline = SquareButton(b, "groupfinder-icon-redx", Decline)
     b.invite = SquareButton(b, "groupfinder-icon-greencheckmark", Invite)
@@ -874,7 +955,8 @@ end
 --  the list
 -------------------------------------------------------------------------------
 local function Position()
-    if not active then return end
+    -- a size change mid paint (a GetWidth resolving the layout) waits for Paint's own call
+    if not active or painting then return end
     local height = body:GetHeight() or 0
     local total = 0
     for i = 1, #list do total = total + blocks[i].h + GAP end
@@ -1030,12 +1112,16 @@ end
 -- the listing's columns minus what streamer mode hides
 local visibleCols = {}
 VisibleCols = function(base, out)
-    local noSpec, noRating = ns.OwnListGet("streamerSpec"), ns.OwnListGet("streamerRating")
-    if not (noSpec or noRating) then return base end
+    local any = false
+    for _, key in pairs(HIDE_KEY) do
+        if ns.OwnListGet(key) then any = true end
+    end
+    if not any then return base end
     out = out or visibleCols
     wipe(out)
     for _, col in ipairs(base) do
-        if not ((noSpec and col == SPEC_COL) or (noRating and col == RATING_COL)) then
+        local key = HIDE_KEY[col]
+        if not (key and ns.OwnListGet(key)) then
             out[#out + 1] = col
         end
     end
@@ -1063,6 +1149,7 @@ local function Paint()
     btnSize = math.max(18, math.min(rowH - 8, 24))
     btnRoom = btnSize * 2 + GAP + 8
     iconPx = ns.OwnListIconSize(rowH)
+    painting = true
     Collect()
     -- role is only as wide as the applicants need, the name takes the rest
     local most = MostRoles(list)
@@ -1090,6 +1177,7 @@ local function Paint()
         blocks[i]:Hide()
     end
     empty:SetShown(#list == 0)
+    painting = false
     Position()
 end
 
@@ -1384,7 +1472,7 @@ local PREVIEW = {
     counts = function() return PV_COUNTS end,
 }
 
--- what the settings allow: name or class, spec, item level, rating, the note
+-- what the settings allow: name or class, spec, item level, rating, key, the note
 PvTip = function(line)
     local id = line:GetParent().applicantID
     local name, class, localClass, _, ilvl, _, _, _, _, _, _, score, _, _, _, specID = PREVIEW.member(id, line.memberIdx)
@@ -1392,15 +1480,20 @@ PvTip = function(line)
     local cc = EUI.GetClassColor(class)
     GameTooltip:SetOwner(line, "ANCHOR_NONE")
     GameTooltip:SetPoint("BOTTOMLEFT", line, "TOPLEFT", 105, 0)
-    GameTooltip:SetText(ns.OwnListGet("streamerNames") and localClass or name, cc.r, cc.g, cc.b)
-    local specName = not ns.OwnListGet("streamerSpec") and select(2, GetSpecializationInfoByID(specID))
+    GameTooltip:SetText(TipHides("streamerNames") and localClass or name, cc.r, cc.g, cc.b)
+    local specName = not TipHides("streamerSpec") and select(2, GetSpecializationInfoByID(specID))
     GameTooltip:AddLine(specName and (specName .. " " .. localClass) or localClass, 1, 1, 1)
-    GameTooltip:AddDoubleLine(ITEM_LEVEL_ABBR or "iLvl", math.floor(ilvl), 1, 0.82, 0, 1, 1, 1)
-    if score and not ns.OwnListGet("streamerRating") then
+    if not TipHides("streamerIlvl") then
+        GameTooltip:AddDoubleLine(ITEM_LEVEL_ABBR or "iLvl", math.floor(ilvl), 1, 0.82, 0, 1, 1, 1)
+    end
+    if score and not TipHides("streamerRating") then
         GameTooltip:AddDoubleLine(RATING or "Rating", score, 1, 0.82, 0, 1, 1, 1)
     end
+    if score and not TipHides("streamerKey") then
+        GameTooltip:AddDoubleLine(KEY_COL.title, KeyText(PREVIEW.best(id, line.memberIdx)), 1, 0.82, 0, 1, 1, 1)
+    end
     local comment = PREVIEW.info(id).comment
-    if comment ~= "" and line.memberIdx == 1 and not ns.OwnListGet("streamerNote") then
+    if comment ~= "" and line.memberIdx == 1 and not TipHides("streamerNote") then
         GameTooltip:AddLine(" ")
         local fc = LFG_LIST_COMMENT_FONT_COLOR
         GameTooltip:AddLine(string.format(LFG_LIST_COMMENT_FORMAT or "%s", comment), fc and fc.r or 0.6, fc and fc.g or 0.6, fc and fc.b or 0.6, true)

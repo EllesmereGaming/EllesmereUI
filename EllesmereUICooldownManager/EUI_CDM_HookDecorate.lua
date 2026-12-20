@@ -27,6 +27,7 @@ local HideBlizzardDecorations = I.HideBlizzardDecorations
 local WatchMaxStacksFrame, ApplyCustomIcon = I.WatchMaxStacksFrame, I.ApplyCustomIcon
 local ApplyOnlyNumbers, ArmCdStateEval = I.ApplyOnlyNumbers, I.ArmCdStateEval
 local TryHookSwiftmend, ApplyResourceTint = I.TryHookSwiftmend, I.ApplyResourceTint
+local NewCdExpiryWidget = I.NewCdExpiryWidget
 -- 12.2 ACCESS [CooldownViewer items]: every hook below on a Blizzard item, its
 -- Cooldown or its icon texture returns at once while the item refuses our
 -- calls (ns.CdmSkip, which owes the lift's refresh); the parked-icon watch and
@@ -109,6 +110,29 @@ local function RestoreViewerAnchors(viewer)
     if next(viewerPending) == nil then viewerRestore:Hide() end
 end
 viewerRestore:SetScript("OnUpdate", function() RestoreViewerAnchors() end)
+
+-- Blizzard repaints at a cooldown's end only for items with a CDM alert. Hide Active
+-- State arms a hidden expiry widget instead; its end re-runs the desaturation a frame later.
+local function ArmHideActiveExpiry(frame, fd, effID)
+    if not C_Spell.GetSpellCooldownDuration then return end
+    local w = fd._haExpiry
+    if not w then
+        -- The cooldown read can still say active on the end frame: wait one frame.
+        local wait = CreateFrame("Frame")
+        wait:Hide()
+        wait:SetScript("OnUpdate", function(self)
+            self:Hide()
+            -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+            if IS_122 and ns.CdmSkip(frame) then return end
+            if fd._hideActiveOverriding and fd.tex then fd.tex:SetDesaturated(false) end
+        end)
+        w = NewCdExpiryWidget(function() wait:Show() end)
+        fd._haExpiry = w
+    end
+    -- The spell's own cooldown, GCD left out; a zero duration clears the widget.
+    local dur = C_Spell.GetSpellCooldownDuration(effID, true)
+    if dur then w:SetCooldownFromDurationObject(dur, true) end
+end
 
 -------------------------------------------------------------------------------
 --  DecorateFrame
@@ -1276,6 +1300,11 @@ local function DecorateFrame(frame, barData)
                 -- already answers the castable-proc case. Such a guard can turn
                 -- greying off but never on, so an icon whose cooldown lives on
                 -- the override could never grey -- do not reintroduce one.
+                -- Only the Hide Active State window wants the end edge (its wait checks the
+                -- same flag); charge spells keep their own SPELL_UPDATE_CHARGES edges.
+                if onRealCD and fd._hideActiveOverriding and not isChargeSpell then
+                    ArmHideActiveExpiry(frame, fd, effID2)
+                end
                 fd.tex:SetDesaturated(onRealCD or false)
                 fd._isProcessingOverride = false
             end

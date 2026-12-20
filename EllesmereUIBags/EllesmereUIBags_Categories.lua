@@ -20,6 +20,7 @@ local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 
 -- Enum.ItemClass numeric IDs (locale-independent)
 local IC = Enum.ItemClass
+local KEYRING = Enum.BagIndex and Enum.BagIndex.Keyring  -- -1 on both clients; only wow forever has keys in it
 local IC_CONSUMABLE    = IC.Consumable       -- 0
 local IC_CONTAINER     = IC.Container        -- 1
 local IC_WEAPON        = IC.Weapon           -- 2
@@ -117,6 +118,13 @@ if EUI_CLIENT_FOREVER then
         name = "Special Bags", types = {}, isSpecialBag = true, noGroup = true,
         appendLast = true, icon = "Interface\\Icons\\INV_Misc_Bag_EnchantedRunecloth",
     }
+    -- the keyring's keys, shown only while bagShowKeyring is on (IsCategoryOff)
+    if KEYRING then
+        DEFAULT_CATEGORIES[#DEFAULT_CATEGORIES + 1] = {
+            name = "Keyring", types = {}, isKeyring = true, noGroup = true,
+            appendLast = true, icon = "Interface\\Icons\\INV_Misc_Key_03",
+        }
+    end
     for i = #DEFAULT_CATEGORIES, 1, -1 do
         if DEFAULT_CATEGORIES[i].name == "Housing" then
             table.remove(DEFAULT_CATEGORIES, i)
@@ -304,6 +312,7 @@ function CategoryManager:InitCategories()
                 isSetGear         = def.isSetGear,
                 isReagentBag      = def.isReagentBag,
                 isSpecialBag      = def.isSpecialBag,
+                isKeyring         = def.isKeyring,
                 isJunk            = def.isJunk,
                 isPinned          = def.isPinned,
                 isRecent          = def.isRecent,
@@ -617,6 +626,52 @@ end
 -- or ask for a repaint from inside its own classify call
 local _asking = false
 
+-- a category's blacklist (profile bagCategoryBlock: key -> { [itemID] = true }):
+-- those items skip it. callers test blk first, so no blacklist costs no call
+local function Blocked(blk, cat, itemID)
+    local s = cat and blk[cat._defaultName]
+    return s and s[itemID] or false
+end
+
+-- a custom category's rules (profile bagCategoryRules: key -> rule),
+-- every one set must hold: ilvlMin / ilvlMax (gear only), quality (set of
+-- qualities), bind ("boe": not bound yet, "warbound"), expansion, classID with
+-- subClassID, name (contains, any case)
+local ruleLoc = ItemLocation and ItemLocation:CreateEmpty()
+local function RuleMatch(r, itemLink, bag, slot, quality)
+    if r.quality then
+        if quality == nil then quality = select(3, C_Item.GetItemInfo(itemLink)) end
+        if not (quality and r.quality[quality]) then return false end
+    end
+    if r.classID then
+        local _, _, _, _, _, classID, subClassID = GetItemInfoInstant(itemLink)
+        if classID ~= r.classID or (r.subClassID and subClassID ~= r.subClassID) then return false end
+    end
+    local at = ruleLoc and bag and slot
+    if at then ruleLoc:SetBagAndSlot(bag, slot) end
+    if r.ilvlMin or r.ilvlMax then
+        if not C_Item.IsEquippableItem(itemLink) then return false end
+        local lvl = at and C_Item.DoesItemExist(ruleLoc) and C_Item.GetCurrentItemLevel(ruleLoc)
+        lvl = lvl or C_Item.GetDetailedItemLevelInfo(itemLink)
+        if not lvl or (r.ilvlMin and lvl < r.ilvlMin) or (r.ilvlMax and lvl > r.ilvlMax) then return false end
+    end
+    if r.name or r.bind or r.expansion then
+        local name, _, _, _, _, _, _, _, _, _, _, _, _, bindType, expansion = C_Item.GetItemInfo(itemLink)
+        if not name then return false end
+        if r.name and not name:lower():find(r.name:lower(), 1, true) then return false end
+        if r.expansion and expansion ~= r.expansion then return false end
+        if r.bind then
+            local bound = at and C_Item.IsBound and C_Item.DoesItemExist(ruleLoc) and C_Item.IsBound(ruleLoc)
+            local warbound = bindType == 7 or bindType == 8 or bindType == 9
+                or (at and not bound and C_Item.IsBoundToAccountUntilEquip
+                    and C_Item.DoesItemExist(ruleLoc) and C_Item.IsBoundToAccountUntilEquip(ruleLoc))
+            if r.bind == "warbound" and not warbound then return false end
+            if r.bind == "boe" and (bindType ~= 2 or bound or warbound) then return false end
+        end
+    end
+    return true
+end
+
 -- Classify a single item. Returns category index (1-based) or nil for empty slots.
 -- bag/slot are needed for C_Container.GetContainerItemQuestInfo; quality is
 -- optional (resolved from the link when nil); owner: the roster key whose
@@ -625,10 +680,17 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
     if not itemLink then return nil end
 
     local cats = self:GetCategories()
+    local p = BP()
+    local blk = itemID and p.bagCategoryBlock
 
-    if bag == 5 and (separateReagentBag or BP().bagCategorizeReagents ~= true) then
+    if bag == 5 and (separateReagentBag or p.bagCategorizeReagents ~= true) then
         for i, cat in ipairs(cats) do
             if cat.isReagentBag then return i end
+        end
+    end
+    if bag == KEYRING then
+        for i, cat in ipairs(cats) do
+            if cat.isKeyring then return i end
         end
     end
     -- A WoW Forever special bag's items always go to Special Bags
@@ -647,6 +709,17 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
         if assignedKey then
             for i, cat in ipairs(cats) do
                 if cat._defaultName == assignedKey then return i end
+            end
+        end
+    end
+
+    -- custom categories' rules, in list order (nothing to check without any)
+    local rules = p.bagCategoryRules
+    if rules and next(rules) then
+        for i, cat in ipairs(cats) do
+            local r = rules[cat._defaultName]
+            if r and next(r) and not (blk and Blocked(blk, cat, itemID)) and RuleMatch(r, itemLink, bag, slot, quality) then
+                return i
             end
         end
     end
@@ -672,7 +745,7 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
     -- scan runs only while some category carries one (see InitCategories).
     if itemID and self._hasItemIDCats then
         for i, cat in ipairs(cats) do
-            if cat.itemIDs and cat.itemIDs[itemID] then return i end
+            if cat.itemIDs and cat.itemIDs[itemID] and not (blk and Blocked(blk, cat, itemID)) then return i end
         end
     end
 
@@ -680,7 +753,7 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
     if itemID and ITEM_TYPE_OVERRIDES[itemID] then
         local overrideClassID = ITEM_TYPE_OVERRIDES[itemID]
         for i, cat in ipairs(cats) do
-            if cat.types then
+            if cat.types and not (blk and Blocked(blk, cat, itemID)) then
                 for _, t in ipairs(cat.types) do
                     if t == overrideClassID then return i end
                 end
@@ -693,7 +766,7 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
         local questInfo = C_Container.GetContainerItemQuestInfo(bag, slot)
         if questInfo and (questInfo.isQuestItem or questInfo.questID) then
             for i, cat in ipairs(cats) do
-                if cat.types then
+                if cat.types and not (blk and Blocked(blk, cat, itemID)) then
                     for _, t in ipairs(cat.types) do
                         if t == IC_QUEST then return i end
                     end
@@ -704,7 +777,7 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
 
     -- Grey items go to Junk (no index while the Junk Marker is off); explicit
     -- assignments and quest items are resolved above.
-    if self._junkCatIdx then
+    if self._junkCatIdx and not (blk and Blocked(blk, cats[self._junkCatIdx], itemID)) then
         if quality == nil then quality = select(3, C_Item.GetItemInfo(itemLink)) end
         -- A protected grey is never sold, so it is not junk (EllesmereUIBags_Protect.lua).
         if quality == 0 and not ns.IsItemProtected(itemID) then return self._junkCatIdx end
@@ -728,19 +801,19 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
         if setID then
             local byID = self._setCatIdxBySetID
             local idx = byID and byID[setID]
-            if idx then return idx end
+            if idx and not (blk and Blocked(blk, cats[idx], itemID)) then return idx end
             if _splitPass then QueueSetCategoryRebuild(self) end
             for i, cat in ipairs(cats) do
                 -- Anchor explicitly: children are isSetGear too, and cats order
                 -- can put them first after the anchor is drag-reordered
-                if cat.isSetGear and not cat.isEquipSet then return i end
+                if cat.isSetGear and not cat.isEquipSet and not (blk and Blocked(blk, cat, itemID)) then return i end
             end
         end
     end
 
     -- Walk categories and check if item classID + equip slot matches
     for i, cat in ipairs(cats) do
-        if cat.types and #cat.types > 0 and not cat.isSetGear then
+        if cat.types and #cat.types > 0 and not cat.isSetGear and not (blk and Blocked(blk, cat, itemID)) then
             local typeMatch = false
             for _, t in ipairs(cat.types) do
                 if t == classID then typeMatch = true; break end
@@ -808,19 +881,23 @@ function CategoryManager:ClassifyAll(items, separateReagentBag)
 
     -- Disabled categories: items route to catch-all instead (keyed by _defaultName)
     local disabledCats = BP().bagDisabledCategories
+    -- Hide on This Character: this character's own off list
+    local charHidden = self:CharHiddenList()
     local catchAllIdx
     wipe(_claDisabledIdxSet)
     local disabledIdxSet
-    if disabledCats then
+    if disabledCats or charHidden then
         disabledIdxSet = _claDisabledIdxSet
         for i, cat in ipairs(cats) do
             if cat.isCatchAll then catchAllIdx = i end
-            if cat._defaultName and disabledCats[cat._defaultName] then
+            local key = cat._defaultName
+            if key and ((disabledCats and disabledCats[key])
+                or (charHidden and charHidden[key] and self:CanDisableCategory(cat))) then
                 disabledIdxSet[i] = true
             end
             -- Disabling the "Item Set Gear" anchor disables its set children too,
             -- or split mode would silently bypass the user's choice.
-            if cat.isEquipSet and disabledCats["Item Set Gear"] then
+            if cat.isEquipSet and disabledCats and disabledCats["Item Set Gear"] then
                 disabledIdxSet[i] = true
             end
         end
@@ -1103,6 +1180,30 @@ function CategoryManager:AddCustomCategory(name)
     return catchIdx
 end
 
+-- Copy a user-created category: its icon, color, sort, empty rule, rules and
+-- blacklist (not its items: an item is assigned to one category). Returns the
+-- new category index.
+function CategoryManager:DuplicateCustomCategory(catIndex)
+    local cat = self:GetCategories()[catIndex]
+    if not (cat and cat.isUserCreated) then return nil end
+    local idx = self:AddCustomCategory(EllesmereUI.Lf("%1$s (Copy)", cat.name))
+    if not idx then return nil end
+    local new = self:GetCategories()[idx]
+    new.icon, new.isAtlas = cat.icon, cat.isAtlas
+    local from, to = cat._defaultName, new._defaultName
+    local p = BP()
+    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule", "bagCategoryRules", "bagCategoryBlock" }) do
+        local m = p[field]
+        local v = type(m) == "table" and m[from]
+        if v ~= nil then
+            m[to] = type(v) == "table" and CopyTable(v) or v
+        end
+    end
+    self:FilingChanged()
+    self:SaveState()
+    return idx
+end
+
 -- Remove a user-created category. Unassigns all items in it.
 function CategoryManager:RemoveCustomCategory(catIndex)
     local cats = self:GetCategories()
@@ -1117,6 +1218,23 @@ function CategoryManager:RemoveCustomCategory(catIndex)
     if prev then
         for itemID, pKey in pairs(prev) do
             if pKey == key then prev[itemID] = nil end
+        end
+    end
+    local p = BP()
+    if p.bagCategoryBlock then
+        p.bagCategoryBlock[key] = nil
+        if next(p.bagCategoryBlock) == nil then p.bagCategoryBlock = nil end
+    end
+    if p.bagCategoryRules then
+        p.bagCategoryRules[key] = nil
+        if next(p.bagCategoryRules) == nil then p.bagCategoryRules = nil end
+    end
+    -- its key comes back on the next new category: that one starts plain
+    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule" }) do
+        local m = p[field]
+        if type(m) == "table" then
+            m[key] = nil
+            if next(m) == nil then p[field] = nil end
         end
     end
 
@@ -1138,6 +1256,8 @@ function CategoryManager:RemoveCustomCategory(catIndex)
     if BP().bagHiddenInAllItems then
         BP().bagHiddenInAllItems[key] = nil
     end
+    -- every character's Hide on This Character
+    self:ForgetHiddenOnCharacters(key)
     local collapsed = BP().bagListCollapsed
     if collapsed then
         collapsed[key] = nil
@@ -1162,16 +1282,76 @@ end
 function CategoryManager:CanDisableCategory(cat)
     if not cat then return false end
     return not (cat.isCatchAll or cat.isPinned or cat.isRecent or cat.isReagentBag
-        or cat.isSpecialBag or cat.isEquipSet or cat.isVirtual)
+        or cat.isSpecialBag or cat.isKeyring or cat.isEquipSet or cat.isVirtual)
 end
 
 -- A category that is turned off (dc: bagDisabledCategories, nil = none) shows
 -- nowhere; its items go to the catch-all (ClassifyAll). The set children are
 -- off with the Item Set Gear anchor.
 function CategoryManager:IsCategoryOff(cat, dc)
-    if not dc or not cat then return false end
-    if cat.isEquipSet then return dc["Item Set Gear"] and true or false end
-    return (dc[cat._defaultName] and self:CanDisableCategory(cat)) and true or false
+    if cat and cat.isKeyring then return BP().bagShowKeyring ~= true end
+    if not cat then return false end
+    if cat.isEquipSet then return dc and dc["Item Set Gear"] and true or false end
+    if not self:CanDisableCategory(cat) then return false end
+    if dc and dc[cat._defaultName] then return true end
+    return self:IsHiddenOnCharacter(cat._defaultName)
+end
+
+-- Hide on This Character (the category's cog): off on this character only.
+-- Kept in the roster, never in a profile or an export: bagCatHidden =
+-- { [profile name] = { [category key] = true } }, by profile because a
+-- Custom_N key names another category in another profile. A character that
+-- never hid one has no field: the read stops there.
+function CategoryManager:CharHiddenList(create)
+    local root
+    if create then
+        root = EllesmereUI.CharData("bagCatHidden", true)
+    elseif self._hidRev == self.filingRev then
+        -- asked by every IsCategoryOff of a pass: the roster read is kept until
+        -- the next filing change (a mark, a forget, the module reset), and only
+        -- once the character is known (an unread entry asks again)
+        root = self._hidRoot or nil
+    else
+        local entry = EllesmereUI.CharEntry()
+        root = entry and entry.bagCatHidden
+        if type(root) ~= "table" then root = nil end
+        if entry then self._hidRev, self._hidRoot = self.filingRev, root or false end
+    end
+    if not root then return nil end
+    local prof = EllesmereUI.GetActiveProfileName()
+    local t = root[prof]
+    if type(t) ~= "table" then
+        if not create then return nil end
+        t = {}
+        root[prof] = t
+    end
+    return t
+end
+
+-- Every character's list for the active profile: key = one category's mark
+-- (a removed category: its key comes back on the next new one), nil = all of
+-- them (the Categories reset, the module reset)
+function CategoryManager:ForgetHiddenOnCharacters(key)
+    local prof = EllesmereUI.GetActiveProfileName()
+    for _, root in pairs(EllesmereUI.CharFieldMap("bagCatHidden")) do
+        local t = type(root) == "table" and root[prof]
+        if type(t) == "table" then
+            if key ~= nil then t[key] = nil end
+            if key == nil or next(t) == nil then root[prof] = nil end
+        end
+    end
+    self:FilingChanged()
+end
+
+function CategoryManager:IsHiddenOnCharacter(key)
+    local t = self:CharHiddenList()
+    return t ~= nil and key ~= nil and t[key] == true
+end
+
+function CategoryManager:SetHiddenOnCharacter(key, hidden)
+    local t = self:CharHiddenList(hidden)
+    if t then t[key] = hidden or nil end
+    self:FilingChanged()
 end
 
 -- The first member of a group that is on (its index and category); nil when
@@ -1510,7 +1690,7 @@ function CategoryManager:CanAssignToCategory(catIndex)
     local cats = self:GetCategories()
     local cat = cats[catIndex]
     if not cat then return false end
-    if cat.isPinned or cat.isRecent or cat.isReagentBag or cat.isSpecialBag then return false end
+    if cat.isPinned or cat.isRecent or cat.isReagentBag or cat.isSpecialBag or cat.isKeyring then return false end
     if cat.isEquipSet then return false end  -- membership comes from the set itself
     if cat.isVirtual then return false end   -- ... or from its provider
     return true
@@ -1528,14 +1708,30 @@ function CategoryManager:IsJunkMarkerEnabled()
 end
 
 -- Marked, or grey and not filed in another category (a grey quest item files as
--- a quest item, so it is never junk unmarked). quality and owner are optional
+-- a quest item, so it is never junk unmarked), nor on Junk's Blacklist. quality and owner are optional
 -- (owner as in ClassifyItem).
+-- Bumped by every write of a filing input no other CategoryManager method
+-- sees (the customization panel's rules and blacklists, Hide on This
+-- Character, a duplicated or removed category's copies): the offline views'
+-- classify memo keys on it (DisabledKey, EllesmereUIBags_OfflineView.lua)
+CategoryManager.filingRev = 0
+function CategoryManager:FilingChanged() self.filingRev = self.filingRev + 1 end
+
+-- On Junk's Blacklist (the customization panel): never junk unmarked, and the
+-- greys seller (Auto Sell Junk with the Junk Marker off) skips it too
+function CategoryManager:IsJunkBlocked(itemID)
+    local blk = BP().bagCategoryBlock
+    blk = blk and blk[self.JUNK_KEY]
+    return blk ~= nil and blk[itemID] == true
+end
+
 function CategoryManager:IsJunk(itemID, quality, owner)
     if not self:IsJunkMarkerEnabled() or not itemID then return false end
     if ns.IsItemProtected(itemID) then return false end  -- never sold (EllesmereUIBags_Protect.lua)
     local assigned = self:GetAssignment(itemID, owner)
     if assigned == self.JUNK_KEY then return true end
     if assigned then return false end  -- filed into some other category
+    if self:IsJunkBlocked(itemID) then return false end
     if quality == nil then quality = select(3, C_Item.GetItemInfo(itemID)) end
     return quality == 0 and select(6, GetItemInfoInstant(itemID)) ~= IC_QUEST
 end

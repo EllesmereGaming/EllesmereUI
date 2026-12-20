@@ -170,7 +170,8 @@ local ABSORB_STYLE_ALPHA = {
 
 -- Role icon definitions per style. _isTexture = true -> values are file paths
 -- (SetTexture); otherwise atlas names (SetAtlas).
-local ROLE_MEDIA = "Interface\\AddOns\\EllesmereUIRaidFrames\\Media\\"
+-- The suite's shared role art.
+local ROLE_MEDIA = "Interface\\AddOns\\EllesmereUI\\media\\icons\\roles\\"
 local ROLE_ICON_STYLES = {
     modern = {
         _isTexture = true,
@@ -642,7 +643,7 @@ local defaults = {
         showReadyCheck   = true,
         showSummonPending = true,
         showIncomingRez  = true,
-        showInOtherPhase = false,
+        showInOtherPhase = true,
         showInOtherParty = false,
         readyCheckSize   = 20,
         readyCheckPosition = "center",  -- "topleft", "top", "topright", "left", "center", "right", "bottomleft", "bottom"
@@ -820,6 +821,7 @@ local defaults = {
         partyFrameWidth   = 125,
         partyFrameHeight  = 60,
         partyShowWhenSolo = false,
+        partyShowSelfInRaid = false,  -- your own party-style frame while in a raid
         partySmallRaid    = false,  -- raid under 10 players: group 1 as party frames, others hidden
         partyShowTargets  = false,  -- opt-in secure target buttons beside party frames
         -- Party target frames (Party tab PARTY TARGETS section): party only, one value under

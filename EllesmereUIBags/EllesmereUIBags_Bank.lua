@@ -2914,8 +2914,8 @@ function EUI_Bank:RefreshBank()
                     and EUI._BagsItemUnusable(bagID, slot, link, info.itemID)
                 if unusable then
                     btn.icon:SetVertexColor(1, 0.1, 0.1)
-                elseif EUI.IsItemKnown and EUI.IsItemKnown(info.itemID, link) then
-                    local kc = EUI.KNOWN_ITEM_COLOR
+                elseif EUI._IsItemKnown(info.itemID, link) then
+                    local kc = EUI._KNOWN_ITEM_COLOR
                     btn.icon:SetVertexColor(kc.r, kc.g, kc.b)
                 else
                     btn.icon:SetVertexColor(1, 1, 1)
@@ -3668,9 +3668,9 @@ function BuildBankSidebar()
         -- and lends its group no icon
         local dc = BP().bagDisabledCategories
         for _, cat in ipairs(cats) do
-            -- Pinned / Recent / Reagent Bag / Special Bags are bag-side concepts with
+            -- Pinned / Recent / Reagent Bag / Special Bags / Keyring are bag-side concepts with
             -- no bank equivalent; ClassifyItem never routes bank items to them anyway.
-            if not (cat.isPinned or cat.isRecent or cat.isReagentBag or cat.isSpecialBag) then
+            if not (cat.isPinned or cat.isRecent or cat.isReagentBag or cat.isSpecialBag or cat.isKeyring) then
                 if cat.groupName then
                     if not renderedGroups[cat.groupName] then
                         renderedGroups[cat.groupName] = true
@@ -3881,6 +3881,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
         -- Auto-open bags alongside bank if not already visible
         if EUI_Bags and not EUI_Bags:IsVisible() and ns.BagAutoWindowOn("bagAutoOpenWindows", "bank") then
+            ns._bagsInternals.ApplyBagScale()  -- Window Scale, as the bag key's open path
             EUI_Bags:Show()
             if EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
             EUI_Bank._autoOpenedBags = true

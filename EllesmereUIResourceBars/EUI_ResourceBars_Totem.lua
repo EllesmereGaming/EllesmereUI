@@ -83,6 +83,14 @@ local function GetCooldownNumberFS(cd)
     return nil
 end
 
+-- Blizzard's own order: TotemFrameMixin:Update gives each shown button its
+-- place (layoutIndex: Earth, Fire, Water, Air for a Shaman). The children come
+-- in the pool's order, and a released button returns for whichever totem is
+-- next, so that order follows which totems went down first.
+local function ByLayoutIndex(a, b)
+    return (a.layoutIndex or 0) < (b.layoutIndex or 0)
+end
+
 local function LayoutTotemBar()
     if not totemBarFrame or not TotemFrame then return end
     local tb = GetTotemSettings()
@@ -136,6 +144,7 @@ local function LayoutTotemBar()
     end
     -- Trim stale entries
     for i = count + 1, #buttons do buttons[i] = nil end
+    if count > 1 then table.sort(buttons, ByLayoutIndex) end
 
     -- CENTER grow: re-anchor TotemFrame so the icon group is centred. `total` is
     -- the group's VISUAL extent (iconSize/spacing are screen units), but SetPoint
@@ -250,8 +259,9 @@ local function LayoutTotemBar()
             overlay = CreateFrame("Frame", nil, btn)
             _totemBorderOverlays[btn] = overlay
         end
-        -- "Show Behind": +3 in front of the icon, level-1 behind it.
-        overlay:SetFrameLevel(tb.borderBehind and math.max(0, btn:GetFrameLevel() - 1) or (btn:GetFrameLevel() + 3))
+        -- "Show Behind": +8 in front of the icon (above its cooldown, which WoW
+        -- Forever's Red When Out of Range lifts by up to 7 in combat), level-1 behind it.
+        overlay:SetFrameLevel(tb.borderBehind and math.max(0, btn:GetFrameLevel() - 1) or (btn:GetFrameLevel() + 8))
         overlay:ClearAllPoints()
         overlay:SetAllPoints(btn.Icon or btn)
         overlay:Show()
@@ -288,6 +298,10 @@ local function LayoutTotemBar()
     for btn, overlay in pairs(_totemBorderOverlays) do
         if not _totemActiveSet[btn] then overlay:Hide() end
     end
+
+    -- WoW Forever Shamans: Red When Out of Range repaints the buttons Blizzard
+    -- just dealt (EUI_ResourceBars_ForeverTotemRange.lua; nil elsewhere).
+    if ns.TR_Paint then ns.TR_Paint(buttons) end
 
     local maxButtons = 5
     local maxDim = iconSize * maxButtons + spacing * (maxButtons - 1)
@@ -334,6 +348,8 @@ local function RestoreTotemButtons()
             local tex, mask = icon.Texture, icon.TextureMask
             if tex then
                 tex:SetTexCoord(0, 1, 0, 1)
+                -- Red When Out of Range's tint (WoW Forever) off the icon.
+                tex:SetVertexColor(1, 1, 1)
                 if mask then
                     pcall(tex.RemoveMaskTexture, tex, mask)
                     tex:AddMaskTexture(mask)
@@ -361,6 +377,9 @@ end
 local function BuildTotemBar()
     local tb = GetTotemSettings()
     if not tb then return end
+    -- WoW Forever Shamans: Red When Out of Range runs only while the bar is on
+    -- for the class (EUI_ResourceBars_ForeverTotemRange.lua; nil elsewhere).
+    if ns.TR_Sync then ns.TR_Sync(tb, ActiveForClass(tb)) end
 
     if not ActiveForClass(tb) then
         if totemBarFrame then

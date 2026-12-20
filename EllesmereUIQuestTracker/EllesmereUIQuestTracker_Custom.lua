@@ -22,6 +22,26 @@ local HEIGHT_MIN, HEIGHT_MAX = 100, 1200
 -- Its Unlock Mode element: the key Blizzard's tracker has when this one is off.
 local UNLOCK_KEY = "EQT_Tracker"
 
+-- Retail, following Blizzard's tracker (a preset) or never moved: the list keeps its left
+-- edge on that tracker's, so it is no wider than the room to the screen's right edge.
+function EQT.ListWidth()
+    local w = Cfg("customWidth") or DEF_WIDTH
+    if EllesmereUI.IS_FOREVER == true then return w end
+    local left = EQT.BlizzardPanel()
+    if not left then return w end
+    left = math.floor(left + 0.5)
+    local placed = Cfg("customDock") == true or EllesmereUI.IsUnlockAnchored(UNLOCK_KEY)
+    if placed and not EQT.Following() then
+        -- Placed on that tracker while Edit Mode's column holds it (a new layout): it
+        -- cannot dock there before a reload, so the list keeps that left edge too.
+        local p, otf = Cfg("customPos"), _G.ObjectiveTrackerFrame
+        local onIt = p and p.x and p.point and p.point:sub(-4) == "LEFT" and (p.relPoint or p.point):sub(-4) == "LEFT"
+            and math.abs(p.x - left) < 1
+        if not (onIt and otf.IsInDefaultPosition and otf:IsInDefaultPosition()) then return w end
+    end
+    return math.min(w, math.max(WIDTH_MIN, math.floor(UIParent:GetWidth() - left)))
+end
+
 -- Defaults, merged into the module's table before its DB is made at login.
 -- Whether this tracker is used at all has no default here: the loader's
 -- ns.CustomTrackerWanted decides it from the profile's style and pick.
@@ -55,11 +75,13 @@ end
 
 local PAD      = 8
 local HEADER_H = 24
--- The list's top, 5 above the header's bottom (owner 2026-11-27: the gap
+-- The rows' top, 5 above the header's bottom (owner 2026-11-27: the gap
 -- under the header was 5 too much, grouped by zone or not). A list folded
 -- shut leaves the whole header.
 local LIST_TOP = HEADER_H - 5
-local BAR_W    = 3    -- scrollbar track width
+-- Scrollbar track width; the track starts at the list's clip (the header's
+-- bottom) and stops HEADER_H - LIST_TOP short of the list's bottom.
+local BAR_W    = 3
 local BAR_GAP  = 6    -- space kept for the track right of the text
 local OBJ_IND  = 10   -- objective indent
 local FOCUS_GAP = 6   -- focus button to title
@@ -305,6 +327,12 @@ local function AcquireLine(kind, id, text, x, y, width, key)
         l.dashW = nil  -- a timer bar's indent, measured in this font
         l.signW = nil  -- a zone header's sign box, measured in this font
     end
+    -- A retail pop-up row lets clicks through to Blizzard's block (Sections).
+    if l.noClick then
+        l.noClick = nil
+        l:SetMouseClickEnabled(true)
+        if l.popBand then l.popBand:Hide(); l.popIcon:Hide() end
+    end
     -- A zone header's sign after its name; the name wraps short of it.
     local nameW = width
     if kind == "zone" then
@@ -529,10 +557,11 @@ local function UpdateThumb()
     track:SetShown(BarVisible())
     local cur = math.min(scroll:GetVerticalScroll(), range)
     scroll:SetVerticalScroll(cur)
-    local thumbH = math.max(20, viewH * viewH / contentH)
+    local barH = math.max(viewH - (HEADER_H - LIST_TOP), 0)
+    local thumbH = math.min(barH, math.max(20, barH * viewH / contentH))
     thumb:SetHeight(thumbH)
     thumb:ClearAllPoints()
-    thumb:SetPoint("TOP", track, "TOP", 0, -(viewH - thumbH) * cur / range)
+    thumb:SetPoint("TOP", track, "TOP", 0, -(barH - thumbH) * cur / range)
 end
 
 local function ScrollTo(v)
@@ -540,6 +569,8 @@ local function ScrollTo(v)
     HideOverlay()
     UpdateThumb()
     SyncItems()
+    -- Retail's pop-up rows: Blizzard's block over each is checked again (_Kept.lua).
+    if EQT.popupsListed then EQT.KeptPopupsDirty() end
 end
 
 -------------------------------------------------------------------------------
@@ -567,16 +598,22 @@ function ART.Atlas(tex, atlas, size)
     if info then tex:SetSize(info.width * size / 20, info.height * size / 20) end
 end
 
+-- Blizzard's map pin per quest type (POIButton): the atlas name part.
+ART.POI = { campaign = "Campaign", legendary = "Legendary", important = "Important",
+    meta = "Wrapper", recurring = "Recurring" }
+
 -- Map Style's two layers, made the first time a button draws it.
-function ART.Map(b, complete, focused, size)
+-- kind: the quest's type key (EDGE.Type), nil for a plain quest.
+function ART.Map(b, complete, focused, size, kind)
     if not b.disc then
         b.disc = b:CreateTexture(nil, "BACKGROUND")
         b.disc:SetPoint("CENTER")
         b.mark = b:CreateTexture(nil, "ARTWORK")
         b.mark:SetPoint("CENTER")
     end
-    ART.Atlas(b.disc, focused and "UI-QuestPoi-QuestNumber-SuperTracked" or "UI-QuestPoi-QuestNumber", size)
-    ART.Atlas(b.mark, complete and "UI-QuestIcon-TurnIn-Normal"
+    local poi = "UI-QuestPoi" .. (ART.POI[kind] or "")
+    ART.Atlas(b.disc, poi .. (focused and "-QuestNumber-SuperTracked" or "-QuestNumber"), size)
+    ART.Atlas(b.mark, complete and (kind and poi .. "-QuestBangTurnIn" or "UI-QuestIcon-TurnIn-Normal")
         or (focused and "Quest-In-Progress-Icon-Brown" or "Quest-In-Progress-Icon-yellow"), size)
 end
 
@@ -762,18 +799,39 @@ local function FocusButton(line)
     hl:SetBlendMode("ADD")
     b:SetScript("OnClick", function(self) ToggleFocus(self.id) end)
     b:SetScript("OnEnter", function(self) self.hl:Show(); UpdateHover(); FocusOnEnter(self) end)
-    -- A focused typed quest keeps the glow (glowFocus, ShowFocusButton).
-    b:SetScript("OnLeave", function(self) self.hl:SetShown(self.glowFocus == true); UpdateHover(); EllesmereUI.HideWidgetTooltip() end)
+    b:SetScript("OnLeave", function(self) self.hl:Hide(); UpdateHover(); EllesmereUI.HideWidgetTooltip() end)
     line.focus = b
     return b
 end
 
+-- A typed quest's art (EDGE.Type) on tex, for an icon of this size.
+function ART.Type(tex, typeAtlas, typeScale, typeBox, size)
+    local d = (size - 2) * typeScale
+    local info = typeBox and C_Texture.GetAtlasInfo(typeAtlas)
+    local file = info and (info.file or info.filename)
+    if file and info.width > 0 and info.height > 0 then
+        -- The box is cut from the atlas's file with the file's own coords:
+        -- coords set after SetAtlas count inside the atlas's square, so
+        -- the crop never goes through SetAtlas.
+        local l, t = info.leftTexCoord, info.topTexCoord
+        local u, v = (info.rightTexCoord - l) / info.width, (info.bottomTexCoord - t) / info.height
+        tex:SetTexture(file, nil, nil, "TRILINEAR")
+        tex:SetTexCoord(l + u * typeBox[1], l + u * typeBox[3], t + v * typeBox[2], t + v * typeBox[4])
+        tex:SetSize(d * (typeBox[3] - typeBox[1]) / info.width, d * (typeBox[4] - typeBox[2]) / info.height)
+    else
+        tex:SetTexCoord(0, 1, 0, 1)
+        tex:SetAtlas(typeAtlas, false, "TRILINEAR", true)
+        tex:SetSize(d, d)
+    end
+end
+
 -- typeAtlas: a typed quest's art (EDGE.Type), drawn in place of the style's;
 -- typeBox: the part of it to draw (EDGE.ART's fourth entry), nil = all of it.
-local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeScale, typeBox)
+-- typeKey: the type's key; Map Style draws that type's map pin instead.
+local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeScale, typeBox, typeKey)
     local b = FocusButton(line)
     local style = Cfg("customQuestIcons")
-    local dynamic, map = style == "dynamic" and not typeAtlas, style == "map" and not typeAtlas
+    local dynamic, map = style == "dynamic" and not typeAtlas, style == "map"
     -- Not Dynamic: the focused quest takes its own art (a focus change renders
     -- the list, SUPER_TRACKING_CHANGED).
     local focused = not dynamic and questID == C_SuperTrack.GetSuperTrackedQuestID()
@@ -810,29 +868,12 @@ local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeSca
         end
         -- An atlas drawn before keeps its coords under SetTexture.
         if not typeAtlas then b.ring:SetTexCoord(0, 1, 0, 1) end
-        -- Type art has no focused look of its own: the focused quest keeps the
-        -- inner glow (hover shows it too).
-        b.glowFocus = (typeAtlas and focused) and true or false
-        if b.glowFocus then b.hl:Show() elseif not b:IsMouseOver() then b.hl:Hide() end
-        if typeAtlas then
-            local d = (size - 2) * typeScale
-            local info = typeBox and C_Texture.GetAtlasInfo(typeAtlas)
-            local file = info and (info.file or info.filename)
-            if file and info.width > 0 and info.height > 0 then
-                -- The box is cut from the atlas's file with the file's own coords:
-                -- coords set after SetAtlas count inside the atlas's square, so
-                -- the crop never goes through SetAtlas.
-                local l, t = info.leftTexCoord, info.topTexCoord
-                local u, v = (info.rightTexCoord - l) / info.width, (info.bottomTexCoord - t) / info.height
-                b.ring:SetTexture(file, nil, nil, "TRILINEAR")
-                b.ring:SetTexCoord(l + u * typeBox[1], l + u * typeBox[3], t + v * typeBox[2], t + v * typeBox[4])
-                b.ring:SetSize(d * (typeBox[3] - typeBox[1]) / info.width, d * (typeBox[4] - typeBox[2]) / info.height)
-            else
-                b.ring:SetAtlas(typeAtlas, false, "TRILINEAR", true)
-                b.ring:SetSize(d, d)
-            end
+        -- Type art has no focused look (owner 2026-12-16: no focus glow on it);
+        -- the inner glow is the hover's alone.
+        if typeAtlas and not map then
+            ART.Type(b.ring, typeAtlas, typeScale, typeBox, size)
         elseif map then
-            ART.Map(b, complete, focused, size)
+            ART.Map(b, complete, focused, size, typeKey)
         elseif complete then
             b.ring:SetTexture(dynamic and Ring.COMPLETE or (focused and ART.completeFocused or ART.complete),
                 nil, nil, "TRILINEAR")
@@ -1178,7 +1219,9 @@ end
 
 -- The Professions section, after the quests. Its bag and currency events
 -- (reagent counts) are registered only while a recipe is tracked.
-local function AddRecipes(y, width, titleX, objX, collapsed, zr, zg, zb)
+-- rise: where the list's first row starts, taken by a Professions header that
+-- opens the list (the quests folded, or none listed), as a section's is.
+local function AddRecipes(y, width, titleX, objX, collapsed, zr, zg, zb, rise)
     local list, recrafts = C_TradeSkillUI.GetRecipesTracked(false), C_TradeSkillUI.GetRecipesTracked(true)
     local any = (list[1] or recrafts[1]) ~= nil
     if any ~= recipeEvents then
@@ -1193,7 +1236,7 @@ local function AddRecipes(y, width, titleX, objX, collapsed, zr, zg, zb)
     end
     nameWait = false
     if any then
-        if y > 0 then y = y + 6 end
+        if y > 0 then y = y + 6 elseif rise then y = rise end
         local shut = collapsed[RECIPE_COLLAPSED]
         local l, h = AcquireLine("zone", RECIPE_KEY, PROFESSIONS_TRACKER_HEADER_PROFESSION, 0, y, width)
         l.text:SetTextColor(zr, zg, zb, 1)
@@ -1454,7 +1497,7 @@ function EDGE.Classify(questID)
     return false
 end
 
--- The quest's type atlas and size factor, nil for a quest with no type.
+-- The quest's type atlas, size factor, box and type key; nil for a quest with no type.
 function EDGE.Type(questID, complete)
     local key = EDGE.cls[questID]
     if key == nil then
@@ -1464,7 +1507,7 @@ function EDGE.Type(questID, complete)
     end
     if not key then return end
     local art = EDGE.ART[key]
-    return complete and art[2] or art[1], art[3], art[4]
+    return complete and art[2] or art[1], art[3], art[4], key
 end
 
 -- A world quest's badge in the title's left icon column (none without one).
@@ -1630,12 +1673,15 @@ end
 local FoldDone   -- below Render
 
 -- shut: the fold closes. line: the zone header or quest title folded, nil for
--- the whole list. Its rows are the last ones when nothing but its own lines
--- follows it (a quest's timer line stays, moving up: not counted as dropped).
+-- the tracker's header (the quests and the world quests). Its rows are the
+-- last ones when nothing but its own lines follows it (a quest's timer line
+-- stays, moving up: not counted as dropped); the header's, when no section or
+-- recipe row follows the quests (frame.questEnd, the last quest row of the
+-- last render).
 local function FoldAsk(line, shut)
     foldAsk, rollUp = true, false
     if not shut then return end
-    if not line then rollUp = true; return end
+    if not line then rollUp = frame.questEnd == used; return end
     local at
     for i = 1, used do
         if lines[i] == line then at = i; break end
@@ -1814,12 +1860,12 @@ do
     -- shows the whole area the tracker may grow into, so its mover and Height
     -- row match what is being set.
     EQT.CustomListHeight = function(y)
-        local maxH = Cfg("customMaxHeight") or DEF_HEIGHT
+        local maxH = EQT.FollowMaxH() or Cfg("customMaxHeight") or DEF_HEIGHT
         local body = y > 0 and (y + PAD) or 0
         local x = frame.hdrX
         if EllesmereUI._unlockActive then return maxH end
         -- Less what retail's kept frames take from the area (keptPush).
-        return math.min(body > 0 and LIST_TOP + x + body or HEADER_H + x, math.max(maxH - frame.keptPush, HEIGHT_MIN))
+        return math.min(HEADER_H + x + (body > 0 and frame.listGap or 0) + body, math.max(maxH - frame.keptPush, HEIGHT_MIN))
     end
 
     -- The end of a fold shut: the render lays out the folded quest.
@@ -1885,14 +1931,17 @@ local function Render()
     end
     local filterEmptied = BuildList()
     local collapsed = CharDB().ctCollapsed
-    local width = (Cfg("customWidth") or DEF_WIDTH) - PAD * 2 - BAR_GAP
+    local width = frame:GetWidth() - PAD * 2 - BAR_GAP
     child:SetWidth(width)
     EQT.HeaderDockBegin()
     used = 0
     headLine = nil
     local y = 0
     local itemSize = (Cfg("titleFontSize") or 12) + 12
-    if not collapsed.all then
+    -- The tracker's header folds the quests and the world quests (web bug
+    -- #785; world quests owner 2026-12-16, in the sections file): the other
+    -- sections and the recipes keep their own headers and folds.
+    do
         local group = Cfg("customGroupByZone")
         -- Focus buttons take a column left of the titles (the Quest Focus choice
         -- is gone and a saved one is never read), unless Quest Icons is None
@@ -1907,12 +1956,9 @@ local function Render()
         -- 0.5x past it is kept clear (the hover glow reaches 0.3x). A quest on the first
         -- row starts that far down, under None too (owner 2026-11-29: the first zone
         -- or quest must not move when the icons are turned off).
-        local focusRise = math.ceil((focusSize - titleSize) / 2 + focusSize * 0.5)
-        -- Below Header's line sits on the header's last row, under the list's
-        -- top: the first row starts below it.
-        if focusRise < HEADER_H - LIST_TOP and Cfg("topLinePos") == "below" and Cfg("showTopLine") ~= false then
-            focusRise = HEADER_H - LIST_TOP
-        end
+        -- The list clips at the header's bottom (listGap under Below Header's line), HEADER_H -
+        -- LIST_TOP + listGap below the rows' top: the first row stays put, text scrolls out under it.
+        local focusRise = math.max(math.ceil((focusSize - titleSize) / 2 + focusSize * 0.5) - (HEADER_H - LIST_TOP) - frame.listGap, 0)
         local objX = math.max(OBJ_IND, titleX)
         local collapseDone = Cfg("customCollapseCompleted")
         local doneOpen = CharDB().ctDoneOpen
@@ -1922,12 +1968,14 @@ local function Render()
         -- whatever the sorting and grouping (no section on WoW Forever).
         y = EQT.AddSections(y, width, titleX, objX, collapsed, "top", focusRise)
         -- Under them, quests no zone groups take a header of their own, folded
-        -- as a zone is; with no world quest listed the list has none.
-        local plainShut
-        if y > 0 and not group and order[1] then
-            y, plainShut = EQT.CustomRows.Header("@quests", TRACKER_HEADER_QUESTS, y, width, collapsed)
+        -- as a zone is; with no world quest listed the list has none. The
+        -- tracker's header folded lists no quest and no quest header.
+        local questsShut = collapsed.all
+        if not questsShut and y > 0 and not group and order[1] then
+            y, questsShut = EQT.CustomRows.Header("@quests", TRACKER_HEADER_QUESTS, y, width, collapsed)
         end
         for _, questID in ipairs(order) do
+            if questsShut then break end
             local zone = zoneOf[questID] or OTHER or "Other"
             if group and zone ~= lastZone then
                 lastZone = zone
@@ -1942,7 +1990,7 @@ local function Render()
                 -- as every quest after it does (a folded zone lists none).
                 y = y + h + 3 + (collapsed["z:" .. zone] and 0 or (Cfg("customQuestSpacing") or 4))
             end
-            if not plainShut and not (group and collapsed["z:" .. zone]) then
+            if not (group and collapsed["z:" .. zone]) then
                 local complete = C_QuestLog.IsComplete(questID) == true
                 local edge, edgeW = EDGE.Want(questID, complete, itemSize)
                 if y == 0 then y = focusRise end
@@ -1984,11 +2032,13 @@ local function Render()
                 y = y + (Cfg("customQuestSpacing") or 4)
             end
         end
+        -- The header's fold rolls up only while nothing follows the quests (FoldAsk).
+        frame.questEnd = used
         -- Retail's other sections (none on WoW Forever), in Blizzard's order:
         -- the tracked kinds before the recipes, the area's bonus objectives
         -- after them.
         y = EQT.AddSections(y, width, titleX, objX, collapsed, false, focusRise)
-        y = AddRecipes(y, width, titleX, objX, collapsed, zr, zg, zb)
+        y = AddRecipes(y, width, titleX, objX, collapsed, zr, zg, zb, focusRise)
         y = EQT.AddSections(y, width, titleX, objX, collapsed, true, focusRise)
     end
     -- A fold rolling up over the rows dropped here keeps them until its end.
@@ -2000,8 +2050,9 @@ local function Render()
         if not l.spanned then SetInsets(l, 0, 0, 0) end
     end
 
+    -- Retail: the quests its log lists, counted by the snapshot (EQT.logListed).
     local _, numQuests = C_QuestLog.GetNumQuestLogEntries()
-    header.count:SetText((numQuests or 0) .. "/" .. C_QuestLog.GetMaxNumQuestsCanAccept())
+    header.count:SetText((EQT.logListed or numQuests or 0) .. "/" .. C_QuestLog.GetMaxNumQuestsCanAccept())
     header.toggle:SetText(collapsed.all and "+" or "-")
     -- The sign's fixed box, once its font gives a width (FitToggle).
     if not header.toggleFit then header.fitToggle() end
@@ -2010,7 +2061,7 @@ local function Render()
     contentH = y
     child:SetHeight(math.max(y, 1))
     local h = EQT.CustomListHeight(y)
-    viewH = math.max(h - LIST_TOP - frame.hdrX - PAD, 0)
+    viewH = math.max(h - HEADER_H - frame.hdrX - frame.listGap - PAD, 0)
     -- A quest opened by the player glides its objectives in (objective folds
     -- above), and a fold glides the height there (folds above).
     if EQT.objFold.ask then EQT.ObjFoldOpen() end
@@ -2040,7 +2091,7 @@ local function Render()
         and not (filterEmptied and Cfg("filterHeaderToggle") == true)
         and C_TradeSkillUI.GetRecipesTracked(false)[1] == nil
         and C_TradeSkillUI.GetRecipesTracked(true)[1] == nil
-        and not EQT.SectionsAny(collapsed.all)
+        and not EQT.SectionsAny()
     if nowEmpty ~= empty then
         empty = nowEmpty
         UpdateVisibility()
@@ -2547,11 +2598,11 @@ local function ApplyBackground()
     -- Header Line: along the top edge, or with Below Header (topLinePos
     -- "below", this tracker only) on the header's last pixel row, under its
     -- Quests text, inside the frame even while the list is folded shut. The
-    -- list starts above that row, so Render keeps its first row below the
-    -- line while it shows. With the line shown there the header is 4 taller
+    -- list clips frame.listGap (2) under that row, so scrolled text never
+    -- meets the line. With the line shown there the header is 4 taller
     -- (frame.hdrX; owner 2026-11-29: it looked cramped over its line), its
-    -- text and sign centred in it, the line on its new last row and the list
-    -- 4 lower; the heights follow in the render it queues.
+    -- text and sign centred in it, the line on its new last row, the rows 4
+    -- lower and the clip 6; the heights follow in the render it queues.
     local below = c.topLinePos == "below"
     local extra = (below and c.showTopLine ~= false) and 4 or 0
     if frame.topLineBelow ~= below or frame.hdrX ~= extra then
@@ -2566,8 +2617,10 @@ local function ApplyBackground()
         frame.topLine:SetPoint("TOPRIGHT", on, "TOPRIGHT", 0, ly)
         if frame.hdrX ~= extra then
             frame.hdrX = extra
+            -- 2 clear under Below Header's line: scrolled text met it after pixel rounding.
+            frame.listGap = extra > 0 and 2 or 0
             header:SetHeight(HEADER_H + extra)
-            scroll:SetPoint("TOPLEFT", PAD, -(LIST_TOP + extra))
+            scroll:SetPoint("TOPLEFT", PAD, -(HEADER_H + extra + frame.listGap))
             Queue()
         end
     end
@@ -2662,13 +2715,16 @@ end
 local function GrowSpot() return Anchored(SavedPos()) end
 
 local function Place()
-    local p = GrowSpot()
+    -- On a preset Edit Mode layout retail's list stands where Blizzard's
+    -- tracker is (_Kept.lua), its saved spot and link set aside.
+    local p = EQT.FollowSpot() or GrowSpot()
     frame:ClearAllPoints()
     -- keptPush: how far retail's kept Blizzard frames reach into the list's
     -- area (0 elsewhere); a tracker that grows down starts under them.
     frame:SetPoint(p.point, UIParent, p.relPoint or p.point, p.x or 0, (p.y or 0) - (GrowsUp() and 0 or frame.keptPush))
-    -- Linked to another element in Unlock Mode: back onto that link.
-    EllesmereUI.ReapplyOwnAnchor(UNLOCK_KEY)
+    -- Linked to another element in Unlock Mode: back onto that link (which
+    -- takes the move under retail's kept frames itself, _Kept.lua).
+    if not EQT.Following() then EllesmereUI.ReapplyOwnAnchor(UNLOCK_KEY) end
     SyncItems()
 end
 
@@ -2715,6 +2771,7 @@ local function BlizzardPanel()
     end
     return (left - padLeft) * s, panelTop * s, (w + padLeft + SKIN_RIGHT) * s, (h - (top - panelTop)) * s
 end
+EQT.BlizzardPanel = BlizzardPanel  -- the spot retail's list follows on a preset layout (_Kept.lua)
 
 -- Takes the spot from Blizzard's tracker, and its width and height while ours
 -- are still the ones a new profile starts on. False while it has no place.
@@ -2749,9 +2806,9 @@ local function ApplySpot()
             evt:UnregisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
         end
     end
-    frame:SetWidth(Cfg("customWidth") or DEF_WIDTH)
+    frame:SetWidth(EQT.ListWidth())
     if EllesmereUI._unlockActive then
-        frame:SetHeight(Cfg("customMaxHeight") or DEF_HEIGHT)
+        frame:SetHeight(EQT.FollowMaxH() or Cfg("customMaxHeight") or DEF_HEIGHT)
     else
         Place()
     end
@@ -2787,6 +2844,7 @@ local function BuildFrame()
     frame:SetWidth(Cfg("customWidth") or DEF_WIDTH)
     frame:SetHeight(HEADER_H)
     frame.hdrX = 0   -- what the header has over HEADER_H (ApplyBackground)
+    frame.listGap = 0  -- space between the header and the list's clip (ApplyBackground)
     frame.keptPush = 0  -- what retail's kept Blizzard frames take from the list's area (Place)
     -- Always on screen (owner 2026-11-29): the saved forceOnScreen is Blizzard's
     -- tracker's alone.
@@ -2848,7 +2906,7 @@ local function BuildFrame()
     header:SetScript("OnLeave", UpdateHover)
 
     scroll = CreateFrame("ScrollFrame", nil, frame)
-    scroll:SetPoint("TOPLEFT", PAD, -LIST_TOP)
+    scroll:SetPoint("TOPLEFT", PAD, -HEADER_H)
     scroll:SetPoint("BOTTOMRIGHT", -PAD, PAD)
     scroll:SetClipsChildren(true)
     scroll:EnableMouseWheel(true)
@@ -2862,7 +2920,7 @@ local function BuildFrame()
     track = CreateFrame("Frame", nil, frame)
     track:SetWidth(BAR_W)
     track:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", 0, 0)
-    track:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", 0, 0)
+    track:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", 0, HEADER_H - LIST_TOP)
     track.bg = track:CreateTexture(nil, "BACKGROUND")
     track.bg:SetAllPoints()
     track.bg:SetColorTexture(1, 1, 1, 0.05)
@@ -2878,7 +2936,7 @@ local function BuildFrame()
     local function OnDrag(self)
         local _, cy = GetCursorPosition()
         local dy = (self.startY - cy) / self:GetEffectiveScale()
-        local free = viewH - self:GetHeight()
+        local free = viewH - (HEADER_H - LIST_TOP) - self:GetHeight()
         if free > 0 then ScrollTo(self.startScroll + dy * MaxScroll() / free) end
     end
     thumb:SetScript("OnMouseDown", function(self)
@@ -3050,16 +3108,20 @@ end
 -- files replace them. All fields: the main chunk is at its local cap.
 -------------------------------------------------------------------------------
 function EQT.AddSections(y) return y end      -- (y, width, titleX, objX, collapsed, where, rise): the next y
-function EQT.SectionsAny() return false end   -- (folded): a section has a row to list
+function EQT.SectionsAny() return false end   -- this render placed a section's row
 function EQT.KindHeader() end                 -- (kind, id): Blizzard's block header button for a row
 function EQT.HeaderOpen() return true end     -- (header): the game lets a secure click reach it
 function EQT.RetailBlocked() return false end -- hidden by a rule Blizzard's own tracker follows
 function EQT.KeptVisible() end                -- (shown): the kept frames follow the tracker
 function EQT.KeptDirty() end                  -- the kept frames or the list's area changed: measured again
+function EQT.KeptPopupsDirty() end            -- only Blizzard's pop-up blocks over their rows (a scroll)
 function EQT.KeptSweep() end                  -- (module): a muted module of Blizzard's placed a block
 function EQT.KeptLook() end                   -- the header look or the background's paint changed
 function EQT.InitRetail() end                 -- the end of InitCustom
 function EQT.QuestGroup() end                 -- (questID): a group of its own under Group Quests by Zone
+function EQT.Following() return false end     -- the list follows Blizzard's tracker (a preset layout)
+function EQT.FollowSpot() end                 -- the list's spot while it follows (a point), else nil
+function EQT.FollowMaxH() end                 -- its max height while it follows, else nil
 EQT.cardKinds = { quest = true }              -- row kinds whose hover shows the quest card
 
 -- The row pool for those files, laid out as the recipes are (AddRecipes).
@@ -3139,6 +3201,24 @@ EQT.CustomRows = {
         SpanRows(first, x, width, y)
         return y + (Cfg("customQuestSpacing") or 4)
     end,
+    -- A typed quest's art (EDGE.Type) on tex at a focus button's size; false for none.
+    -- tex.iconAtlas / tex.iconSize: what it shows (a caller drawing another atlas on it sets them too).
+    TypeIcon = function(tex, questID, complete, size)
+        local atlas, scale, box = EDGE.Type(questID, complete)
+        if not atlas then return false end
+        if tex.iconAtlas ~= atlas or tex.iconSize ~= size then
+            tex.iconAtlas, tex.iconSize = atlas, size
+            ART.Type(tex, atlas, scale, box, size)
+        end
+        return true
+    end,
+    -- Whether a title row's whole click area (Span) shows inside the list's view.
+    InView = function(l)
+        if not (l.spanH and l:IsVisible()) then return false end
+        local top, st, sb = l:GetTop(), scroll:GetTop(), scroll:GetBottom()
+        if not (top and st and sb) then return false end
+        return top <= st + 0.5 and top - l.spanH >= sb - 0.5
+    end,
 }
 
 function EQT.InitCustom()
@@ -3176,18 +3256,22 @@ function EQT.InitCustom()
         group    = "Quest Tracker",
         order    = 560,
         getFrame = function() return frame end,
-        isHidden = function() return not Cfg("enabled") end,
+        -- Following Blizzard's tracker (a preset layout, _Kept.lua) its spot is
+        -- Edit Mode's: Unlock Mode shows the Blizzard-owned overlay instead.
+        isHidden = function() return not Cfg("enabled") or EQT.Following() end,
         -- One spot for every spec, like Blizzard's tracker under this key.
         noSpecLayout = true,
-        -- Width, and the height the tracker may grow to: in Unlock Mode the
-        -- frame fills that whole area (Render), so the mover outlines it.
+        -- The list's width (EQT.ListWidth: the Width, capped while the list
+        -- keeps Blizzard's tracker's left edge), and the height the tracker may
+        -- grow to: in Unlock Mode the frame fills that whole area (Render), so
+        -- the mover outlines it.
         getSize  = function()
-            return Cfg("customWidth") or DEF_WIDTH, Cfg("customMaxHeight") or DEF_HEIGHT
+            return EQT.ListWidth(), Cfg("customMaxHeight") or DEF_HEIGHT
         end,
         -- Unlock Mode also calls these with no size, to lay the element out again.
         setWidth = function(_, w)
             if w then EQT.Set("customWidth", Clamp(math.floor(w + 0.5), WIDTH_MIN, WIDTH_MAX)) end
-            frame:SetWidth(Cfg("customWidth") or DEF_WIDTH)
+            frame:SetWidth(EQT.ListWidth())
             Queue()
         end,
         setHeight = function(_, h)
@@ -3206,8 +3290,12 @@ function EQT.InitCustom()
         applyPos = Place,
         -- Moved down under retail's kept Blizzard frames (keptPush), the list
         -- does not stand on its saved spot: outside a session Unlock Mode's
-        -- position passes leave it to Place.
-        isPositionHeld = function() return frame.keptPush ~= 0 end,
+        -- position passes leave it to Place. A linked list is never held: its
+        -- link places it, the move folded in. Following Blizzard's tracker
+        -- it is always held, its link too.
+        isPositionHeld = function()
+            return EQT.Following() or (frame.keptPush ~= 0 and not EllesmereUI.IsUnlockAnchored(UNLOCK_KEY))
+        end,
     }) }, "EllesmereUIQuestTracker")
 
     -- Unlock Mode outlines the whole area the tracker may fill; a closed
@@ -3222,11 +3310,12 @@ function EQT.InitCustom()
             -- back onto its own spot: the mover follows the frame.
             if frame.keptPush ~= 0 then
                 frame.keptPush = 0
-                local p = GrowSpot()
+                local p = EQT.FollowSpot() or GrowSpot()
                 frame:ClearAllPoints()
                 frame:SetPoint(p.point, UIParent, p.relPoint or p.point, p.x or 0, p.y or 0)
+                if not EQT.Following() then EllesmereUI.ReapplyOwnAnchor(UNLOCK_KEY) end
             end
-            frame:SetHeight(Cfg("customMaxHeight") or DEF_HEIGHT)
+            frame:SetHeight(EQT.FollowMaxH() or Cfg("customMaxHeight") or DEF_HEIGHT)
         else
             Place()
         end

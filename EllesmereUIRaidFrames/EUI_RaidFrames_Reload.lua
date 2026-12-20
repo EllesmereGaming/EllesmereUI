@@ -45,6 +45,30 @@ function ns.RF_TierSizeScale(w, h, baseW, baseH)
     return math.max(math.min(scale, 1.5), 0.7)
 end
 
+-- Custom Icon Scale's two percentages (unset 100) as scales, held between 0.4
+-- and 2.0. The raid sizes (below) and the party frames
+-- (ns._UpdatePartyIndicatorScale) both take it.
+function ns.RF_CustomIconScales(bmPct, indPct)
+    return Clamp((tonumber(bmPct) or 100) / 100, 0.4, 2.0),
+        Clamp((tonumber(indPct) or 100) / 100, 0.4, 2.0)
+end
+
+-- Resolve (bmScale, indicatorScale) for a raid size tier override `ov`
+-- (nil = base 20-man tier). Shared by live ReloadFrames and the raid preview.
+function ns.RF_ResolveTierScales(s, ov)
+    if ov and ov.customIconScale then
+        return ns.RF_CustomIconScales(ov.bmScale, ov.indicatorScale)
+    end
+    local sizeScale = 1
+    if ov then
+        local baseW = s.frameWidth or 72
+        local baseH = s.frameHeight or 46
+        sizeScale = ns.RF_TierSizeScale(ov.width or baseW, ov.height or baseH, baseW, baseH)
+    end
+    return (s.autoResizeTrackedBuffs ~= false) and sizeScale or 1,
+        s.autoResizeIndicators and sizeScale or 1
+end
+
 -- skipButtons (login window only): run the layout/tier/proxy machinery but
 -- skip the per-button restyle loop -- the insecure styling bodies run in the
 -- deferred login pass, which then calls this again in full.
@@ -75,19 +99,9 @@ local function ReloadFrames(skipButtons)
     local bw = PixelSnap(ns._activeSizeW or s.frameWidth or 72)
     local bh = PixelSnap(ns._activeSizeH or s.frameHeight or 46)
 
-    -- Auto-resize indicators: scale factor based on active tier vs base 20-man
-    -- Read base dimensions from raw db.profile (not proxy, which returns active tier)
-    local sizeScale = 1
-    if ns._activeSizeW and ns._activeSizeH then
-        sizeScale = ns.RF_TierSizeScale(ns._activeSizeW, ns._activeSizeH,
-            db.profile.frameWidth or 72, db.profile.frameHeight or 46)
-    end
-    -- Auto Resize Icons (two independent checkboxes): Tracked Buffs gates the
-    -- Buff Manager scale; Indicators & Auras gates indicator/aura/text sizes.
-    -- Tracked Buffs defaults on (nil treated as on) to preserve the prior
-    -- hardcoded always-on behavior.
-    ns._bmScale = (db.profile.autoResizeTrackedBuffs ~= false) and sizeScale or 1
-    ns._indicatorScale = db.profile.autoResizeIndicators and sizeScale or 1
+    -- Auto-resize or per-tier custom icon scale for active raid tier vs base 20-man.
+    -- Read base dimensions from raw db.profile (not proxy, which returns active tier).
+    ns._bmScale, ns._indicatorScale = ns.RF_ResolveTierScales(db.profile, ns._activeTierOverride)
     if ns._RefreshProxyModes then ns._RefreshProxyModes() end
 
     -- Mode flips (Merge Groups toggle, profile swaps) can need a header set
@@ -703,43 +717,34 @@ ns._RFTierTopLeft = function(tw, th, unitGrowth, groupGrowth, ox, oy, centered)
     return bl + (ox or 0) + kx, bt + (oy or 0) + ky
 end
 
--- Resolve the active size tier bucket and its override table, cascading
--- toward 20 (10 falls back to 15, 30 falls back to 25). The single copy of
--- the cascade -- _GetRaidSizeFrameDimensions, ReloadFrames and
--- _ApplyTierOffset all route through here. Returns tier, override; the
--- override is nil for the base 20 tier or when none is defined.
+-- Resolve the active size tier bucket and its override table (below 20 the
+-- 10 falls back to the 15; above 20 the largest added size whose switch point
+-- is reached). The single copy -- _GetRaidSizeFrameDimensions, ReloadFrames
+-- and _ApplyTierOffset all route through here. Returns tier, override; the
+-- override is nil for the base 20 tier or when none applies.
 ns._RFResolveTierOverride = function(numMembers)
     local overrides = db.profile.raidSizeOverrides
     if not overrides or not numMembers or numMembers <= 0 then return 20, nil end
     -- User-tunable switch boundaries (per-tier cog sliders): the LOWER tiers
     -- store the highest count they COVER (sizeCap), the UPPER tiers the
-    -- count they ENGAGE at (sizeMin). Absent keys reproduce the classic
-    -- cascade exactly (10/15/20, 25 engaging at 21, 30 at 26, 40 at 31), so
-    -- profiles that never touch the sliders resolve byte-identically.
-    local o10, o15, o25, o30, o40 = overrides[10], overrides[15], overrides[25], overrides[30], overrides[40]
+    -- count they ENGAGE at (sizeMin). Absent keys take the classic points
+    -- (10 / 15, 25 engaging at 21, 30 at 26, 40 at 31).
+    local o10, o15 = overrides[10], overrides[15]
     local b10 = (o10 and o10.sizeCap) or 10
     local b15 = (o15 and o15.sizeCap) or 15
-    local b25 = (o25 and o25.sizeMin) or 21
-    local b30 = (o30 and o30.sizeMin) or 26
-    local b40 = (o40 and o40.sizeMin) or 31
-    local tier
-    if numMembers <= b10 then    tier = 10
-    elseif numMembers <= b15 then tier = 15
-    elseif numMembers < b25 then tier = 20
-    elseif numMembers < b30 then tier = 25
-    elseif numMembers < b40 then tier = 30
-    else                         tier = 40
+    if numMembers <= b10 or numMembers <= b15 then
+        local tier = numMembers <= b10 and 10 or 15
+        return tier, overrides[tier] or (tier == 10 and o15) or nil
     end
-    if tier == 20 then return 20, nil end
-    local ov
-    if tier < 20 then
-        ov = overrides[tier] or (tier == 10 and overrides[15]) or nil
-    else
-        ov = overrides[tier]
-        if not ov and tier == 30 then ov = overrides[25] end
-        if not ov and tier == 40 then ov = overrides[30] or overrides[25] end
-    end
-    return tier, ov or nil
+    -- Upper tiers: the LARGEST added size whose switch point the group has
+    -- reached. A size that was never added has no switch point, so the sizes
+    -- around it carry on (the 25 Man covers what an absent 30 Man would), and
+    -- sliders that cross never drop a group back to the 20 Man layout.
+    local o40, o30, o25 = overrides[40], overrides[30], overrides[25]
+    if o40 and numMembers >= (o40.sizeMin or 31) then return 40, o40 end
+    if o30 and numMembers >= (o30.sizeMin or 26) then return 30, o30 end
+    if o25 and numMembers >= (o25.sizeMin or 21) then return 25, o25 end
+    return 20, nil
 end
 
 -- Inverse of the corner scheme, for the unlock mover SAVE path only. The framework
