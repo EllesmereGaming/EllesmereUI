@@ -137,21 +137,23 @@ function ns.BankRoutePreClick(self, button)
     if button ~= "RightButton" or W.key ~= "bags" then return end
     local bank = _G.EUI_BankFrame
     if not bank or not bank:IsVisible() or not bank._win.source:Live() then return end
-    local targetBag = bank:GetSelectedTabBagID()
-    if not targetBag then return end
     local srcBag = self:GetParent():GetID()
     local srcSlot = self:GetID()
     if not srcBag or not srcSlot or srcSlot == 0 then return end
-    local info = C_Container.GetContainerItemInfo(srcBag, srcSlot)
-    if not info then return end
-    bank:QueueTransfer(srcBag, srcSlot)
-    _bankRouted[self] = true
+    if not C_Container.GetContainerItemInfo(srcBag, srcSlot) then return end
+    if bank:GetSelectedTabBagID() then
+        bank:QueueTransfer(srcBag, srcSlot)
+        _bankRouted[self] = true
+    else
+        _bankRouted[self] = bank:DepositInto(srcBag, srcSlot)
+    end
 end
 function ns.BankRouteOnClick(self, button)
-    if button == "RightButton" and _bankRouted[self] then
-        _bankRouted[self] = nil
-        ClearCursor()
-    end
+    local routed = button == "RightButton" and _bankRouted[self]
+    if not routed then return end
+    _bankRouted[self] = nil
+    ClearCursor()
+    if routed ~= true then C_Container.UseContainerItem(self:GetParent():GetID(), self:GetID(), nil, routed) end
 end
 function ns.WinSplitTargets(bag)
     local f = W.spec.splitTargets
@@ -752,7 +754,8 @@ do
 
     -- Overrides info.isFiltered for the active expression; no-op when none is active.
     function EUI_Bags.ApplyBindKeyword(info, bag, slot)
-        local q = EUI_Bags._bindKeyword
+        local q = W.spec.bindKeyword
+        if q then q = q() else q = EUI_Bags._bindKeyword end
         if not q or not info then return end
         local match = false
         loc:SetBagAndSlot(bag, slot)

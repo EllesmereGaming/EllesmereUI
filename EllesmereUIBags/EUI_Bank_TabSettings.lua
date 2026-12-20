@@ -258,7 +258,7 @@ local function EnsureBankTabConfigFrame()
 
         local displayName = tabData.name
         if self.bankType == Enum.BankType.Account then
-            local prefix = EllesmereUI.L("Warbank") .. " "
+            local prefix = EllesmereUI.L("Warband Bank") .. " "
             local prefix_len = #prefix
             if strsub(tabData.name, 1, prefix_len) == prefix then
                 displayName = strsub(tabData.name, prefix_len + 1)

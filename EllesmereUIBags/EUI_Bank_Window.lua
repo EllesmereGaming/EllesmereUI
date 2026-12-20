@@ -24,27 +24,29 @@ local win
 local function DefaultView()
     local one
     if win.sources.char:Live() then one = ns.BankDefaultsToOne() else one = ns.Offline.BankLayout() == "onebag" end
-    local view = one and "one" or "tabs"
-    if win.warbandOnly then view = "w:" .. view end
-    return view
+    return one and "one" or "tabs"
 end
 
 local function SelectView(w, view)
-    local src = w.sources[ns.BankViewKind(view)]
+    local src = w.sources[w.bankKind]
     src.only = ns.BankViewTab(view)
     w.source, w.view = src, view
     w.sel, w.group = Tabs.ViewSel(w, view), nil
 end
 
 local function CountText(w)
-    local used, total = 0, 0
-    for kind, src in pairs(w.sources) do
-        if Tabs.Shown(w, kind) then
-            for _, t in ipairs(src:Tabs()) do total, used = total + t.numSlots, used + Tabs.Used(src, t) end
-        end
-    end
+    local used, total, src = 0, 0, w.source
+    for _, t in ipairs(src:Tabs()) do total, used = total + t.numSlots, used + Tabs.Used(src, t) end
     return EllesmereUI.Lf("%d / %d Slots", used, total)
 end
+
+-- The bank the window opens on: the warband one where it is the only one shown
+local function OpenKind(w)
+    if not Tabs.KindAvailable(w, "char") and Tabs.KindAvailable(w, "warband") then return "warband" end
+    return "char"
+end
+
+local SwitchBank, SyncSwitch, ActiveSearch
 
 local function RetryRefresh()
     if bank:IsVisible() then ns.Hold.events.bank = true end
@@ -88,6 +90,9 @@ win = ns.NewWindow({
     tabMenu = not EUI.IS_FOREVER and function(w, bagID) if w.source:Live() then Tabs.OpenSettings(w, bagID) end end or nil,
     openView = function(w) SelectView(w, DefaultView()) end,
     itemCount = CountText,
+    searchText = function() return (ActiveSearch()) end,
+    bindKeyword = function() return select(2, ActiveSearch()) end,
+    headerSwitch = function(w, header, edge) return SyncSwitch(w, header, edge) end,
     beforeRefresh = function(w)
         Tabs.ClearUsed(w)
         SyncTSM()
@@ -105,6 +110,7 @@ win = ns.NewWindow({
         bank:UpdateFooterGold()
     end,
     afterRefresh = function(w)
+        SyncSwitch(w)
         if bank._poolShort or bank._refreshPendingCombat then
             bank._poolShort, bank._refreshPendingCombat = nil, nil
             ns.CombatQueue.Defer("bankRetry", RetryRefresh)
@@ -119,11 +125,13 @@ win = ns.NewWindow({
             w.sources = { char = src, warband = ns.OfflineSource(src.charKey, "warband") }
             w.warbandOnly = false
         end
-        for _, s in pairs(w.sources) do s:Discover() end
+        for _, s in pairs(w.sources) do s.only = nil; s:Discover() end
+        if not (w.bankKind and Tabs.KindAvailable(w, w.bankKind)) then w.bankKind = OpenKind(w) end
         SelectView(w, DefaultView())
     end,
 })
 win.sources = sources
+win.bankKind = "char"
 SelectView(win, "tabs")
 
 -- Only methods on the bags frame by now are shared; one added later (StartAddon) runs in the current window
@@ -132,7 +140,7 @@ ns.ShareWindowMethods(ns.Windows.bags, win)
 bank.RefreshBank = bank.RefreshInventory
 bank.RefreshInventory = function(...) return bank.RefreshBank(...) end
 
-function bank:IsWarbandView() return ns.BankViewKind(win.view) == "warband" end
+function bank:IsWarbandView() return win.bankKind == "warband" end
 function bank:GetSplitTargetBags(srcBag)
     local targets = { srcBag }
     for _, src in pairs(sources) do
@@ -143,6 +151,156 @@ function bank:GetSplitTargetBags(srcBag)
         end
     end
     return targets
+end
+
+-- Shows the other bank: its own views, tabs, categories and size
+function SwitchBank(w, kind)
+    if kind == w.bankKind or not Tabs.KindAvailable(w, kind) then return end
+    local view = w.view
+    w.sources[w.bankKind].only = nil
+    w.bankKind = kind
+    if ns.BankViewTab(view) then view = DefaultView() end
+    SelectView(w, view)
+    bank:ResetLayoutWidths()
+    if bank._scrollFrame then bank._scrollFrame:SetVerticalScroll(0) end
+    bank:RefreshBank()
+    local bags = ns.Windows.bags.frame
+    if bags:IsVisible() then bags:RefreshInventory() end
+end
+
+-- The search the bank shows: its own box's, else the bags' (the game's item search is client-wide), with that box's bind keyword
+function ActiveSearch()
+    local text = bank._appliedSearch
+    if text and text ~= "" then return text, bank._bindKeyword end
+    local bags = ns.Windows.bags.frame
+    return bags._appliedSearch or "", bags._bindKeyword
+end
+
+-- The stacks of a bank's every tab that match the search
+local function SearchMatches(src, text)
+    local live = src:Live()
+    if not live then src:SetQuery(text) end
+    local n = 0
+    for _, t in ipairs(src:Tabs()) do
+        local bag = t.bagID
+        for slot = 1, src:NumSlots(bag) do
+            local info = src:Info(bag, slot)
+            if info then
+                if live then bank.ApplyBindKeyword(info, bag, slot) end
+                if not info.isFiltered then n = n + 1 end
+            end
+        end
+    end
+    return n
+end
+
+local KINDS = { "char", "warband" }
+local SWITCH_LABELS = { char = function() return EllesmereUI.L("Bank") end, warband = function() return EllesmereUI.L("Warband") end }
+local SWITCH_H, SWITCH_PAD = 20, 8
+
+local function PaintSwitchButton(b)
+    local on, hover = b._selected, b._hover and b._enabled
+    b.bg:SetColorTexture(1, 1, 1, on and 0.14 or (hover and 0.08 or 0.03))
+    if not b._enabled then b.label:SetTextColor(0.4, 0.4, 0.4)
+    elseif on or hover then b.label:SetTextColor(1, 1, 1)
+    else b.label:SetTextColor(0.65, 0.65, 0.65) end
+end
+
+local function SwitchTip(b)
+    local w = b._win
+    if not b._enabled then
+        if b.kind == "char" and w.warbandOnly then return EllesmereUI.L("This banker opens only the Warband Bank.") end
+        if w.sources[b.kind]:Live() then
+            local reason = C_Bank.FetchBankLockedReason and C_Bank.FetchBankLockedReason(ns.BankTypeOf(b.kind))
+            local why = Enum.BankLockedReason
+            local msg = reason and why and ((reason == why.BankConversionFailed and BANK_LOCKED_REASON_BANK_CONVERSION_FAILED)
+                or (reason == why.BankDisabled and BANK_LOCKED_REASON_BANK_DISABLED)
+                or (reason == why.NoAccountInventoryLock and BANK_LOCKED_REASON_NO_ACCOUNT_INVENTORY_LOCK))
+            if msg then return msg end
+        end
+        return EllesmereUI.L("No saved data for this bank.")
+    end
+    if b._matches then return EllesmereUI.Lf("%1$d matching items", b._matches) end
+end
+
+local function BuildSwitch(w, header)
+    local sw = ns.CreateFrame("Frame", nil, header)
+    sw:SetHeight(SWITCH_H)
+    EUI.MakeBorder(sw, 1, 1, 1, 0.15, EUI.PP)
+    sw.buttons = {}
+    local prev
+    for _, kind in ipairs(KINDS) do
+        local b = ns.CreateFrame("Button", nil, sw)
+        b.kind, b._win = kind, w
+        b:SetHeight(SWITCH_H)
+        b.bg = b:CreateTexture(nil, "BACKGROUND")
+        b.bg:SetAllPoints()
+        b.label = b:CreateFontString(nil, "OVERLAY")
+        b.label:SetFont(I.GetFont(), 11, EUI.GetFontOutlineFlag("bags"))
+        b.label:SetPoint("LEFT", b, "LEFT", SWITCH_PAD, 0)
+        b.label:SetText(SWITCH_LABELS[kind]())
+        b.badge = b:CreateFontString(nil, "OVERLAY")
+        b.badge:SetFont(I.GetFont(), 10, EUI.GetFontOutlineFlag("bags"))
+        b.badge:SetPoint("LEFT", b.label, "RIGHT", 4, 0)
+        local g = EUI.ELLESMERE_GREEN
+        b.badge:SetTextColor(g.r, g.g, g.b)
+        b.badge:Hide()
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 0, 0) else b:SetPoint("LEFT", sw, "LEFT", 0, 0) end
+        b:SetScript("OnEnter", function(self)
+            self._hover = true
+            PaintSwitchButton(self)
+            local tip = SwitchTip(self)
+            if tip then EUI.ShowWidgetTooltip(self, tip) end
+        end)
+        b:SetScript("OnLeave", function(self)
+            self._hover = false
+            PaintSwitchButton(self)
+            EUI.HideWidgetTooltip()
+        end)
+        b:SetScript("OnClick", function(self)
+            if self._enabled then SwitchBank(self._win, self.kind) end
+        end)
+        sw.buttons[#sw.buttons + 1] = b
+        prev = b
+    end
+    return sw
+end
+
+-- The Bank | Warband switch (retail only); returns it while it shows
+function SyncSwitch(w, header, edge)
+    if EUI.IS_FOREVER then return nil end
+    local sw = w.bankSwitch
+    if header then
+        if not sw then
+            sw = BuildSwitch(w, header)
+            w.bankSwitch = sw
+        end
+        sw:ClearAllPoints()
+        sw:SetPoint("RIGHT", edge, "LEFT", -10, 0)
+        sw:Show()
+    end
+    if not sw then return nil end
+    local search = ActiveSearch()
+    local width = 0
+    for _, b in ipairs(sw.buttons) do
+        b._selected = b.kind == w.bankKind
+        b._enabled = Tabs.KindAvailable(w, b.kind)
+        local n = (search ~= "" and not b._selected and b._enabled) and SearchMatches(w.sources[b.kind], search) or 0
+        b._matches = n > 0 and n or nil
+        b.badge:SetText(n > 0 and tostring(n) or "")
+        b.badge:SetShown(n > 0)
+        local bw = b.label:GetStringWidth() + SWITCH_PAD * 2
+        if n > 0 then bw = bw + b.badge:GetStringWidth() + 4 end
+        b:SetWidth(bw)
+        width = width + bw
+        PaintSwitchButton(b)
+    end
+    if width ~= sw._width then
+        sw._width = width
+        sw:SetWidth(width)
+        if not header and bank._hdrEdge == sw then bank:FitHeaderText() end
+    end
+    return sw
 end
 
 if not _G.Addon_GetBankType then
@@ -156,7 +314,7 @@ if not _G.Addon_GetBankType then
 end
 if not _G.Addon_SetBankType then _G.Addon_SetBankType = function() end end
 
--- Right-click deposits from the bags: into the selected tab, or any warband tab in a warband view
+-- Right-click deposits from the bags: into the selected tab, else the game's deposit into the selected bank
 local queue, allocated, transferFrame = {}, {}, nil
 local function WipeTransferState()
     wipe(queue)
@@ -180,15 +338,43 @@ local function FindSlot(bags, itemID, stackOnly)
 end
 local function TransferTargets()
     local tab = ns.BankViewTab(win.view)
-    if tab then return { tab } end
-    if ns.BankViewKind(win.view) ~= "warband" then return nil end
-    local ids = {}
-    for i, t in ipairs(sources.warband:Tabs()) do ids[i] = t.bagID end
-    return ids
+    return tab and { tab } or nil
 end
 function bank:GetSelectedTabBagID()
-    local t = TransferTargets()
-    return t and t[1]
+    return ns.BankViewTab(win.view)
+end
+function bank:DepositBankType()
+    if EUI.IS_FOREVER or ns.BankViewTab(win.view) or not win.source:Live() then return nil end
+    return ns.BankTypeOf(win.bankKind)
+end
+StaticPopupDialogs.EUI_BANK_DEPOSIT_NO_REFUND = {
+    text = END_REFUND, button1 = OKAY, button2 = CANCEL,
+    OnAccept = function(_, data)
+        if data and bank:IsVisible() and C_Bank.CanUseBank(data.bankType) then
+            C_Container.UseContainerItem(data.bag, data.slot, nil, data.bankType)
+        end
+    end,
+    timeout = 0, whileDead = true, hideOnEscape = true,
+}
+-- Holds the item on the cursor so Blizzard's click finds it locked; returns the bank type to deposit into at the click's end, or true for none
+function bank:DepositInto(bag, slot)
+    local bankType = self:DepositBankType()
+    if not bankType then return end
+    -- Blizzard's own click deposits into the bank its hidden frame has open
+    if BankFrame and BankFrame.GetActiveBankType and BankFrame:GetActiveBankType() == bankType then return end
+    -- A held spell, coin or item would leave Blizzard's click depositing into its own bank
+    if GetCursorInfo() then ClearCursor() end
+    C_Container.PickupContainerItem(bag, slot)
+    if InCombatLockdown() then
+        if UIErrorsFrame then UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1.0, 0.3, 0.3, 1.0) end
+        return true
+    end
+    local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
+    if bankType == Enum.BankType.Account and C_Item.CanBeRefunded and C_Item.CanBeRefunded(loc) then
+        StaticPopup_Show("EUI_BANK_DEPOSIT_NO_REFUND", nil, nil, { bag = bag, slot = slot, bankType = bankType })
+        return true
+    end
+    return bankType
 end
 local function ProcessTransfer(srcBag, srcSlot)
     local loc = ItemLocation:CreateFromBagAndSlot(srcBag, srcSlot)
@@ -339,8 +525,11 @@ function OpenBank()
     win.warbandOnly = C_PlayerInteractionManager
         and C_PlayerInteractionManager.IsInteractingWithNpcOfType(Enum.PlayerInteractionType.AccountBanker) or false
     for _, src in pairs(sources) do src:Discover() end
-    if win.warbandOnly or not win.opened then
+    local kind = OpenKind(win)
+    if kind ~= win.bankKind or not win.opened then
         win.opened = true
+        win.bankKind = kind
+        sources.char.only, sources.warband.only = nil, nil
         SelectView(win, DefaultView())
     end
     ShowWindow()

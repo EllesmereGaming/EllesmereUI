@@ -802,7 +802,7 @@ function EUI_Bags:RefreshInventory()
     local fifthApart = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
     -- the option read first: an off pass makes no Hold call
     local holdOn = live and W:Cfg("bagHoldLayout") == true and ns.Hold.On(W.key)
-    if not live then src:SetQuery(EUI_Bags._appliedSearch) end
+    if not live then src:SetQuery(W.spec.searchText and W.spec.searchText() or EUI_Bags._appliedSearch) end
 
     for _, bag in ipairs(src.ScanContainers and src:ScanContainers() or src:Containers()) do
         local numSlots = src:NumSlots(bag)

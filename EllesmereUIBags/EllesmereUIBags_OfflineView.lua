@@ -170,7 +170,9 @@ local function SyncTitle(win, title, count)
     lead[1], lead[2] = nil, nil
     if cog then lead[1] = cog end
     if on then lead[#lead + 1] = p.btn end
-    if on then
+    if win.bankKind == "warband" then
+        title:SetText(EllesmereUI.L("Warband Bank"))
+    elseif on then
         -- this character's name from the game: reading it from Syndicator would rebuild its lists
         local key = AltKey(win)
         local c = key and Offline.Char(key)

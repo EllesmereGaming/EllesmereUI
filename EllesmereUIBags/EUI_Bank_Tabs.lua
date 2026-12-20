@@ -36,11 +36,20 @@ function Tabs.ClearUsed(win)
         for _, t in ipairs(src:Tabs()) do t.used = nil end
     end
 end
-function Tabs.Shown(win, kind) return not (win.warbandOnly and kind == "char") end
-
 local function CanBuy(bankType)
     return C_Bank and C_Bank.CanPurchaseBankTab and C_Bank.HasMaxBankTabs and bankType
         and C_Bank.CanPurchaseBankTab(bankType) and not C_Bank.HasMaxBankTabs(bankType)
+end
+
+-- Whether the window can show a bank: at a Warband-only banker only the warband one, offline only one with saved data
+function Tabs.KindAvailable(win, kind)
+    local src = win.sources[kind]
+    if not src then return false end
+    if not src:Live() then return src:Has() end
+    if kind == "char" then return not win.warbandOnly end
+    local locked = C_Bank and C_Bank.FetchBankLockedReason and Enum.BankType
+        and C_Bank.FetchBankLockedReason(Enum.BankType.Account) ~= nil
+    return not locked
 end
 
 -- A bank view row follows the bags' hidden views; All Items stays when All Bank Tabs hides
@@ -52,22 +61,19 @@ local function ViewRowShown(view)
     return true
 end
 
--- The view rows: each bank kind's rows while it has tabs (the warband set only on a warband banker)
+-- The view rows of the selected bank while it has tabs
 function Tabs.SidebarViews(win, list)
-    local counts = {}
-    for _, v in ipairs(ns.BankViews()) do
-        local kind = ns.BankViewKind(v.id)
-        local src = win.sources[kind]
-        local tabs = src:Tabs()
-        if #tabs > 0 and Tabs.Shown(win, kind) and ViewRowShown(v.id) then
-            if not counts[kind] then
-                local n = 0
-                for _, t in ipairs(tabs) do n = n + Used(src, t) end
-                counts[kind] = n
-            end
+    local kind = win.bankKind
+    local src = win.sources[kind]
+    local tabs = src:Tabs()
+    if #tabs == 0 then return end
+    local count = 0
+    for _, t in ipairs(tabs) do count = count + Used(src, t) end
+    for _, v in ipairs(ns.BankViews(kind)) do
+        if ViewRowShown(v.id) then
             list[#list + 1] = {
                 catIdx = Tabs.ViewSel(win, v.id), view = v.id, name = v.label,
-                icon = v.icon, count = counts[kind], top = true,
+                icon = v.icon, count = count, top = true,
             }
         end
     end
@@ -75,25 +81,21 @@ end
 
 function Tabs.SidebarExtras(win, list)
     if win:Cfg("bankHideTabsInSidebar") == true and win:Cfg("bankCategorySidebar") == true then return end
-    for _, kind in ipairs({ "char", "warband" }) do
-        local src = win.sources[kind]
-        if Tabs.Shown(win, kind) then
-            local prefix = kind == "warband" and "w:" or ""
-            for n, t in ipairs(src:Tabs()) do
-                list[#list + 1] = {
-                    catIdx = -2, view = prefix .. "tab:" .. t.bagID, tabBag = t.bagID, name = t.name,
-                    icon = t.icon or (kind == "warband" and 1542854 or 133652), count = Used(src, t),
-                    divAbove = n == 1,
-                }
-            end
-            local bankType = ns.BankTypeOf(kind)
-            if src:Live() and CanBuy(bankType) then
-                list[#list + 1] = {
-                    catIdx = -100, purchase = bankType, icon = 133784,
-                    name = EllesmereUI.L(kind == "warband" and "Buy Warbank Tab" or "Buy Bank Tab"),
-                }
-            end
-        end
+    local kind = win.bankKind
+    local src = win.sources[kind]
+    for n, t in ipairs(src:Tabs()) do
+        list[#list + 1] = {
+            catIdx = -2, view = "tab:" .. t.bagID, tabBag = t.bagID, name = t.name,
+            icon = t.icon or (kind == "warband" and 1542854 or 133652), count = Used(src, t),
+            divAbove = n == 1,
+        }
+    end
+    local bankType = ns.BankTypeOf(kind)
+    if src:Live() and Tabs.KindAvailable(win, kind) and CanBuy(bankType) then
+        list[#list + 1] = {
+            catIdx = -100, purchase = bankType, icon = 133784,
+            name = EllesmereUI.L(kind == "warband" and "Buy Warband Bank Tab" or "Buy Bank Tab"),
+        }
     end
 end
 

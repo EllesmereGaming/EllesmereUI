@@ -669,6 +669,8 @@ function EUI_Bags:SyncHeaderIcons()
         bankBtn:SetShown(bankOn)
         if bankOn then edge = bankBtn end
     end
+    local switch = W.spec.headerSwitch and W.spec.headerSwitch(W, bags:GetParent(), edge)
+    if switch then edge = switch end
     if W.key == "bags" then
         -- Delete Extra Soul Shards (WoW Forever warlocks), off by default
         local shard = ns.SyncShardIcon and ns.SyncShardIcon(edge)

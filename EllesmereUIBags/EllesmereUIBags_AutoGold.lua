@@ -43,7 +43,7 @@ local function Balance()
         if C_Bank.CanDepositMoney(bankType) then
             C_Bank.DepositMoney(bankType, diff)
             if AutoGold.ChatEnabled() then
-                Announce(EllesmereUI.Lf("Deposited %1$s to the Warband bank.", Coins(diff)))
+                Announce(EllesmereUI.Lf("Deposited %1$s to the Warband Bank.", Coins(diff)))
             end
         end
     elseif diff < 0 and C_Bank.CanWithdrawMoney(bankType) then
@@ -52,7 +52,7 @@ local function Balance()
         if amount > 0 then
             C_Bank.WithdrawMoney(bankType, amount)
             if AutoGold.ChatEnabled() then
-                Announce(EllesmereUI.Lf("Withdrew %1$s from the Warband bank.", Coins(amount)))
+                Announce(EllesmereUI.Lf("Withdrew %1$s from the Warband Bank.", Coins(amount)))
             end
         end
     end

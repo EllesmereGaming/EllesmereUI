@@ -417,7 +417,7 @@ function Source:Discover()
                 or (warband and EllesmereUI.Lf("Tab %1$d", i) or EllesmereUI.Lf("Bank Tab %1$d", i))
             tabs[#tabs + 1] = {
                 bagID = bagID, numSlots = t.size, icon = ns.BankTabIcon(bagID, t.icon),
-                name = warband and (EllesmereUI.L("Warbank") .. " " .. name) or name,
+                name = warband and (EllesmereUI.L("Warband Bank") .. " " .. name) or name,
                 shortName = warband and name or nil, depositFlags = 0, isWarband = warband,
             }
             ids[#ids + 1] = bagID

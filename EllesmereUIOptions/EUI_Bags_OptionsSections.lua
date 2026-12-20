@@ -322,7 +322,7 @@ function B.layout(parent, y, ctx)
         cells[#cells + 1] = Cell({ type="toggle", text="Offline (Alt) Bags & Bank",
           tooltip=EllesmereUI.IS_FOREVER
               and "Shows your other characters' bags, bank and gold from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and the Bank icon in the bags header for their bank, from anywhere. Applies to all characters."
-              or "Shows your other characters' bags, bank and gold, and the Warband bank, from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and the Bank icon in the bags header for their bank or the warband bank, from anywhere. Applies to all characters.",
+              or "Shows your other characters' bags, bank and gold, and the Warband Bank, from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and the Bank icon in the bags header for their bank or the Warband Bank, from anywhere. Applies to all characters.",
           disabled=function() return not Offline.Available() end,
           disabledTooltip="This option requires the addon \"Syndicator\" to track all your character's bags. Please install it to enable this setting.",
           rawTooltip=true,
@@ -346,7 +346,7 @@ function B.categories(parent, y, ctx)
     local cells = {}
     local function Add(cfg, only, post) cells[#cells + 1] = Cell(cfg, only, post) end
 
-    Add({ type="toggle", text=EllesmereUI.IS_FOREVER and "Separate Sets in Bank" or "Separate Sets in Bank & Warbank",
+    Add({ type="toggle", text=EllesmereUI.IS_FOREVER and "Separate Sets in Bank" or "Separate Sets in Bank & Warband Bank",
       tooltip="Off nests the sets under Item Set Gear.",
       disabled=function() return G("bagSplitSetGearBySet") ~= true end,
       disabledTooltip="Split Set Gear by Set",
@@ -375,7 +375,7 @@ function B.categories(parent, y, ctx)
     -- keeps no category places to hold)
     if DisplayValue(ctx) ~= "list" then
         Add({ type="toggle", text="Nest by Expansion",
-          tooltip="Only applies to the OneBank and OneWarbank views.",
+          tooltip="Only applies to the OneBank views of the Bank and the Warband Bank.",
           getValue=function() return G("bagNestByExpansion") == true end,
           setValue=function(v)
               S("bagNestByExpansion", v and true or false)

@@ -67,7 +67,7 @@ local function Discover(kind)
             else name = (td and td.name) or EllesmereUI.Lf("Bank Tab %1$d", data and i or #tabs + 1) end
             tabs[#tabs + 1] = {
                 bagID = bagID, numSlots = numSlots, icon = ns.BankTabIcon(bagID, td and td.icon),
-                name = warband and (EllesmereUI.L("Warbank") .. " " .. name) or name, shortName = warband and name or nil,
+                name = warband and (EllesmereUI.L("Warband Bank") .. " " .. name) or name, shortName = warband and name or nil,
                 depositFlags = (td and td.depositFlags) or 0, isWarband = warband,
             }
         end
@@ -141,32 +141,25 @@ ns.BankSourceProto = BankSource
 
 local LAYOUTS = { one = "onebag", tabs = "multibag", all = "all" }
 function ns.BankViewLayout(view)
-    view = view:gsub("^w:", "")
     if view:find("^tab:") then return "tab" end
     return LAYOUTS[view]
 end
-function ns.BankViewKind(view)
-    return view:find("^w:") and "warband" or "char"
-end
 function ns.BankViewTab(view)
-    return tonumber(view:match("tab:(%d+)$"))
+    return tonumber(view:match("^tab:(%d+)$"))
 end
 
 local VIEW_LABELS = {
     tabs = function() return EllesmereUI.L("All Bank Tabs") end,
     one = function() return EllesmereUI.L("OneBank") end,
-    ["w:tabs"] = function() return EllesmereUI.L("All Warbank Tabs") end,
-    ["w:one"] = function() return EllesmereUI.L("OneWarbank") end,
 }
-local VIEW_ICONS = { tabs = 413587, one = 1542860, ["w:tabs"] = 1542854, ["w:one"] = 1542854 }
-function ns.BankViews()
-    local oneFirst = ns.BankDefaultsToOne()
+local VIEW_ICONS = { char = { tabs = 413587, one = 1542860 }, warband = { tabs = 1542854, one = 1542854 } }
+-- The view rows of one bank (kind "char" or "warband"); both banks share the ids and labels
+function ns.BankViews(kind)
+    local icons = VIEW_ICONS[kind] or VIEW_ICONS.char
     local out = {}
-    local function Add(id) out[#out + 1] = { id = id, label = VIEW_LABELS[id](), icon = VIEW_ICONS[id] } end
-    for _, prefix in ipairs(EUI.IS_FOREVER and { "" } or { "", "w:" }) do
-        if oneFirst then Add(prefix .. "one"); Add(prefix .. "tabs")
-        else Add(prefix .. "tabs"); Add(prefix .. "one") end
-    end
+    local function Add(id) out[#out + 1] = { id = id, label = VIEW_LABELS[id](), icon = icons[id] } end
+    if ns.BankDefaultsToOne() then Add("one"); Add("tabs")
+    else Add("tabs"); Add("one") end
     return out
 end
 
