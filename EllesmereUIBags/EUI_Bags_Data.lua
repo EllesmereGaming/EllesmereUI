@@ -99,6 +99,8 @@ local function SetItemPanelOpen(key, open)
     W.itemPanelOpen = any
     local merges = W:Cfg("bagMergeDuplicates") ~= false or BP().bagRecentShowGained == true
     if not merges then W.paintedPanelOpen = any end
+    -- Unmerged stacks grew the grow-only size; it starts over so the window fits the merged view again
+    if merges then EUI_Bags:ResetLayoutWidths() end
     return merges or refresh
 end
 
