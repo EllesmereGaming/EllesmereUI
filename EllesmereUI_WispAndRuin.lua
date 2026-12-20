@@ -18,8 +18,7 @@ local SHEET = "Interface\\AddOns\\EllesmereUIWispAndRuin\\Media\\shared\\veilkin
 
 -- EllesmereUIDB.wispAndRuin. enabled: the switch. flight, rested, world: the
 -- places the button shows in. Without a default: pos (where Unlock Mode put
--- the button) and suspended (a game waits to be resumed, kept here so the
--- button can say so without loading the game's own saved data).
+-- the button) and suspended (a game waits to be resumed).
 local DEFAULTS = { enabled = false, flight = true, rested = true, world = false }
 local UNLOCK_KEY = "WispAndRuin"
 local SIZE = 34                                                       -- the button, a square
@@ -84,8 +83,7 @@ local function Place()
     entry:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, x, y)
 end
 
--- The button: Veilkin, with a dot while a game waits. Built the first time it
--- shows or Unlock Mode asks for it.
+-- Build the Veilkin button when shown or requested by Unlock Mode.
 local function Build()
     if not entry then
         entry = CreateFrame("Button", nil, UIParent)
@@ -105,11 +103,6 @@ local function Build()
         eyes:SetAllPoints()
         eyes:SetTexCoord(0, 0.25, 0.5, 0.75)
         eyes:SetVertexColor(0.961, 0.953, 0.859)
-        local green = EllesmereUI.ELLESMERE_GREEN
-        entry.dot = entry:CreateTexture(nil, "OVERLAY")
-        entry.dot:SetSize(7, 7)
-        entry.dot:SetPoint("TOPRIGHT", -3, -3)
-        entry.dot:SetColorTexture(green.r, green.g, green.b, 1)
         entry:SetScript("OnClick", Open)
         entry:SetScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, "Wisp & Ruin") end)
         entry:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
@@ -132,7 +125,6 @@ local function ShowEntry()
     if show then Build() end
     if not entry then return end
     entry:SetShown(show)
-    entry.dot:SetShown(Get("suspended") == true)
 end
 
 -- The first time the switch is on: the flight map hook, and the button's
@@ -206,7 +198,6 @@ EllesmereUI._WispAndRuinStub = {
     Get = Get, Cfg = Cfg, Apply = Apply, Open = Open,
     SetSuspended = function(on)
         Cfg().suspended = on or nil
-        if entry then entry.dot:SetShown(on) end
     end,
     -- The module's reset: the settings and the button's place as new. The mark
     -- of a waiting game stays, and the game's own saved data is never touched.

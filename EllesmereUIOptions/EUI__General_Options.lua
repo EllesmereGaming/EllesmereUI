@@ -326,6 +326,17 @@ end
 -------------------------------------------------------------------------------
 EllesmereUI._WHATSNEW_PATCHES = {
     {
+        -- A mini patch: no hero cards and no thank-you line.
+        version = "10.2.2",
+        mini = true,
+        fixes = {
+            { module = "Minimap", text = "The Addon Buttons flyout no longer opens empty after a loading screen or after another addon loads." },
+            { module = "Quest Tracker", text = "Scrolled quests in the EUI Quest Tracker no longer show inside its header." },
+            { module = "Quest Tracker", retail = true, text = "A wide EUI Quest Tracker and the Delve or bonus objective panel now share one background (a list you have not moved stays within the space beside Blizzard's tracker), and the list moves back up when a Delve or event ends." },
+            { module = "Localization", text = "Korean and Traditional Chinese translations updated." },
+        },
+    },
+    {
         version = "10.2.1",
         thanks = true,
         heroes = {},
@@ -967,40 +978,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Cooldown Manager", retail = true, ptr = true, text = "Buff durations no longer disappear in combat outside instances on the 12.2 PTR." },
             { module = "Cooldown Manager", forever = true, text = "Frigid Power Glow now explains when Show Glows Only in Combat keeps it hidden outside combat." },
             { module = "Localization", text = "Brazilian Portuguese, Spanish and Traditional Chinese translations updated." },
-        },
-    },
-    {
-        -- A mini patch: no hero cards and no thank-you line.
-        version = "10.1",
-        mini = true,
-        features = {
-            {
-                -- No setting row: the own-drawn icons and bars, 12.2 PTR only (behind EllesmereUI.IS_122).
-                module = "Cooldown Manager",
-                retail = true,
-                ptr    = true,
-                title  = "Now Works on the 12.2 PTR",
-                desc   = "Cooldowns, buffs, Tracking Bars and totems now work on the 12.2 PTR, Mythic+ and raids included, with every per-spell setting kept",
-            },
-        },
-        fixes = {
-            { module = "Appearance", text = "The Window Skins row says it follows only the corner radius, and the Windows preview shows the Window Skins' own border." },
-            { module = "Bags", text = "Another character's bags no longer shrink to a thin strip when the sidebar is closed, under Auto-Size with the Compact display and on WoW Forever." },
-            { module = "Blizzard Skins+", text = "The Auction House search box and Filter button borders no longer stretch into tall strips after another addon hides the auction house and brings it back." },
-            { module = "Blizzard Skins+", text = "Window Skins borders now round with the window's Corner Radius from the first open, and Corner Radius is grayed out on border styles that cannot round." },
-            { module = "Blizzard Skins+", forever = true, text = "The Auction House Bid button no longer overlaps Buyout, the bid's copper box takes the window skin, and its silver and copper coins show again." },
-            { module = "Cooldown Manager", text = "Audio Effect on CD Ready now plays when the cooldown ends, and only once." },
-            { module = "Cooldown Manager", text = "Keybinds no longer show another macro's key when two macros share a name." },
-            { module = "Forever Essentials", forever = true, text = "Loot Feed amounts no longer run past the frame, and silver and copper line up from row to row." },
-            { module = "General", retail = true, ptr = true, text = "Several errors on the 12.2 PTR are fixed." },
-            { module = "Nameplates", text = "The class resource border's Thickness now works on Circle, Diamond, Hexagon and Shield pips." },
-            { module = "Nameplates", forever = true, text = "Units 10 or more levels above you now show their level instead of ?? on nameplates, unit frames, raid frames and tooltips." },
-            { module = "Player Aura Bars", forever = true, text = "The Debuffs bar's preview shows real debuff icons instead of question marks." },
-            { module = "Quest Tracker", forever = true, text = "Current Zone Only and the Zone sort now go by the quests in your own zone, and a quest stays listed after its local objective is done until you leave the zone." },
-            { module = "Quest Tracker", forever = true, text = "With Show Toggle on Quests Header on, the header stays when the filters hide every quest, and clicking a quest only the EUI tracker lists opens its Quest Details." },
-            { module = "Quickdraw", text = "Menus opened while holding right-click to turn the camera can now be used, and the camera keeps turning after the menu closes while the button is still held." },
-            { module = "Quickdraw", text = "Macro entries now show the cooldown and charges of what they cast." },
-            { module = "Localization", text = "Brazilian Portuguese, German, Korean, Spanish and Traditional Chinese translations updated." },
         },
     },
 }

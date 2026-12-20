@@ -475,6 +475,8 @@ local function ShowWidgetTooltip(label, text, opts)
     end
     -- text may be a function for dynamic text; resolved after suppression checks so it isn't called when nothing will show.
     if type(text) == "function" then text = text() end
+    -- No text and no footer (a tip that applies only some of the time): no empty box.
+    if (text == nil or text == "") and not (opts and opts.footer) then return end
     local tt = GetTooltipFrame()
     tooltipOwner[1] = label
     local MAX_W = 250
