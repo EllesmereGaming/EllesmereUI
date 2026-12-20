@@ -923,9 +923,11 @@ function ns.QueueBarGlowRebind(event, slot)
         if not ((now and glowedAbilities[now]) or (was and glowedAbilities[was])) then return end
     elseif REBIND_PAGE_EVENTS[event] then
         -- The page edge rebinds once the page is applied; the event only does
-        -- it without Action Bars. A bar built since arming is hooked here.
+        -- it without Action Bars. A bar built since arming is hooked here, and
+        -- still runs one rebind for the page edge that fired before the hook.
+        local hadMain = rebindEdgeHooked.EABBar_MainBar
         HookRebindPageEdges()
-        if rebindEdgeHooked.EABBar_MainBar then return end
+        if hadMain then return end
     end
     rebindFlush:Show()
 end
@@ -968,9 +970,9 @@ local function SetupOverlays()
     -- Where a count can hide, the game's gates for these entries (built, kept
     -- or released; UpdateOverlayVisuals below takes their masks).
     if ns.BarGlowStackGate_Set then ns.BarGlowStackGate_Set(stackWants) end
-    -- A gated spell whose buff is already up has no count until the buff
-    -- tick's next full pass: ask for one (no data keeps an At Stacks glow off).
-    if stackSids then ns._acGen = (ns._acGen or 0) + 1 end
+    -- Any glow whose buff is already up at login (or a gated spell needing
+    -- its count) waits on the buff tick's next full pass: ask for one now.
+    if stackSids or next(glowSids) ~= nil then ns._acGen = (ns._acGen or 0) + 1 end
     -- A hero-talent-gated glow exists: talent changes re-run the glow pass.
     ns._barGlowAnyHero = anyHero
     -- A Glow When Usable entry exists: its own cooldown / usability edges listen.
@@ -1196,4 +1198,10 @@ end
 -- Called once during CDMFinishSetup
 function ns.InitBarGlows()
     SetupOverlays()
+    UpdateOverlayVisuals()
+    -- If Action Bars had not built its main bar yet when CDM initialized,
+    -- rebind on the next frame once login paging/stances have settled.
+    if ns._barGlowRebindOn and rebindFlush and not rebindEdgeHooked.EABBar_MainBar then
+        rebindFlush:Show()
+    end
 end

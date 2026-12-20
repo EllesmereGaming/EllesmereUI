@@ -85,6 +85,10 @@ local _scratch_cdFrames = {}    -- CD/utility: barKey -> {frame, frame, ...}
 -- Phase 4 sweep must leave these alone rather than park them offscreen.
 local _scratch_unresolved = {}
 
+-- Monotonic generation for per-bar spell/buff order caches so bars with no
+-- active frames during one reanchor still rebuild their cache on the next pass.
+local _spellOrderGen = 0
+
 local function _sortByLayoutIndex(a, b)
     return (a.layoutIndex or 0) < (b.layoutIndex or 0)
 end
@@ -950,6 +954,10 @@ local function CollectAndReanchor()
         ns._cdmBuffOrderDirty = nil
         ns.ReconcileBuffDisplayOrder()
     end
+    if ns._spellOrderDirty then
+        _spellOrderGen = _spellOrderGen + 1
+        ns._spellOrderDirty = false
+    end
     for barKey, list in pairs(barLists) do
         local barData = barDataByKey[barKey]
         if barData and barData.enabled and barData.barType ~= "custom_buff" then
@@ -970,10 +978,11 @@ local function CollectAndReanchor()
                 local isDefaultBuffs = (barKey == "buffs")
                 local buffOrder
                 if useBuffOrder then
-                    if not ns._spellOrderDirty and container._cachedBuffOrder then
+                    if container._cachedBuffOrder and container._cachedBuffOrderGen == _spellOrderGen then
                         buffOrder = container._cachedBuffOrder
                     else
                         if not container._cachedBuffOrder then container._cachedBuffOrder = {} end
+                        container._cachedBuffOrderGen = _spellOrderGen
                         buffOrder = container._cachedBuffOrder
                         wipe(buffOrder)
                         local sdOrder = ns.GetBarSpellData(barKey)
@@ -1336,13 +1345,14 @@ local function CollectAndReanchor()
                 -- must check cooldownID. Cached alongside the maps -- the cache-hit
                 -- path never re-walks the list.
                 local spellOrder, hostedOrder, hasCdKeys
-                if not ns._spellOrderDirty and container._cachedSpellOrder then
+                if container._cachedSpellOrder and container._cachedSpellOrderGen == _spellOrderGen then
                     spellOrder = container._cachedSpellOrder
                     hostedOrder = container._cachedHostedOrder
                     hasCdKeys = container._cachedSpellOrderCdKeys
                 else
                     if not container._cachedSpellOrder then container._cachedSpellOrder = {} end
                     if not container._cachedHostedOrder then container._cachedHostedOrder = {} end
+                    container._cachedSpellOrderGen = _spellOrderGen
                     spellOrder = container._cachedSpellOrder
                     hostedOrder = container._cachedHostedOrder
                     hasCdKeys = false
@@ -2324,7 +2334,7 @@ local function CollectAndReanchor()
         end
     end
 
-    ns._spellOrderDirty = false  -- spell order caches are now valid
+    -- _spellOrderGen already advanced at the start of Phase 2 when dirty.
 
     -- Re-apply proc glows for any active procs (picks up per-spell settings)
     if ns.ScanExistingProcGlows then ns.ScanExistingProcGlows() end

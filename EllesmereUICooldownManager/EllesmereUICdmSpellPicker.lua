@@ -1411,7 +1411,7 @@ end
 --- Stable display-order key for a Blizzard-tracked buff (cooldownID) or custom.
 local function BuffDisplayStableKey(sid, cdID)
     if type(cdID) == "number" then return "c" .. cdID end
-    if type(sid) == "number" and sid > 0 then return "s" .. sid end
+    if type(sid) == "number" and (sid > 0 or sid <= -100) then return "s" .. sid end
     return nil
 end
 ns.BuffDisplayStableKey = BuffDisplayStableKey
@@ -1420,7 +1420,7 @@ ns.BuffDisplayStableKey = BuffDisplayStableKey
 local function SpellIdsForBuffOrderKey(key)
     if type(key) ~= "string" then return nil end
     local pfx, num = string.sub(key, 1, 1), tonumber(string.sub(key, 2))
-    if not num or num <= 0 then return nil end
+    if not num or (num <= 0 and num > -100) then return nil end
     if pfx == "s" then return num end
     if pfx == "c" and C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCooldownInfo then
         local info = C_CooldownViewer.GetCooldownViewerCooldownInfo(num)
@@ -1875,9 +1875,37 @@ function ns.ResolveBuffDisplaySortIndex(entry, buffOrder, isDefaultBuffs)
     local cdKey = ef and ef.cooldownID and BuffDisplayStableKey(nil, ef.cooldownID)
     if cdKey and buffOrder[cdKey] then return buffOrder[cdKey] end
     local canon = ef and ns.GetCanonicalSpellIDForFrame and ns.GetCanonicalSpellIDForFrame(ef)
-    return (canon and buffOrder[canon])
+    local hit = (canon and buffOrder[canon])
         or (entry.spellID and buffOrder[entry.spellID])
         or (entry.baseSpellID and buffOrder[entry.baseSpellID])
+    if hit then return hit end
+    local fc = ef and ns._ecmeFC and ns._ecmeFC[ef]
+    if fc then
+        if fc.slotBase and buffOrder[fc.slotBase] then return buffOrder[fc.slotBase] end
+        if fc.linkedSpellIDs then
+            for i = 1, #fc.linkedSpellIDs do
+                local lid = fc.linkedSpellIDs[i]
+                if lid and buffOrder[lid] then return buffOrder[lid] end
+            end
+        end
+        if fc.slotLinked then
+            for i = 1, #fc.slotLinked do
+                local lid = fc.slotLinked[i]
+                if lid and buffOrder[lid] then return buffOrder[lid] end
+            end
+        end
+    end
+    if EllesmereUI.IS_FOREVER then
+        local probe = canon or entry.spellID or entry.baseSpellID
+        if type(probe) == "number" and probe > 0 then
+            for k, idx in pairs(buffOrder) do
+                if type(k) == "number" and k > 0 and IsVariantOf(k, probe) then
+                    return idx
+                end
+            end
+        end
+    end
+    return nil
 end
 
 --- Default buffs bar DISPLAY-ORDER reorder helpers. assignedSpells is shared
