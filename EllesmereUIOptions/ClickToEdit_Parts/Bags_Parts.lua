@@ -454,8 +454,6 @@ CTE.Register(FOLDER, {
           find = HeaderIcon("_quickBtn"), nav = Nav("FEATURES", "Quick Actions") },
         { id = "bags.junkIcon", label = "Junk Icon", element = "bags.main",
           find = HeaderIcon("_junkBtn"), nav = Nav("FEATURES", "Junk Selling") },
-        { id = "bags.protectIcon", label = "Protect Icon", element = "bags.main",
-          find = HeaderIcon("_protectBtn"), nav = Nav("FEATURES", "Item Protection") },
         { id = "bags.keyringIcon", label = "Keyring Icon", element = "bags.main",
           find = HeaderIcon("_keyringBtn"), nav = ICONS_NAV,
           open = Panel("topbar", "Keyring Icon") },

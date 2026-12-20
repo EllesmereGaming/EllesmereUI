@@ -287,8 +287,6 @@ function SetActive(on)
     on = on and true or false
     if on == (active or false) or (on and InCombatLockdown()) then return end
     active = on or nil
-    -- One mode at a time: Protected Items' catcher would cover the same slots.
-    if on and ns.ProtectModeOff then ns.ProtectModeOff() end
     StopHover()
     HideCast()
     if on then
@@ -353,9 +351,6 @@ local function SyncEnabled(on)
         wipe(slots)
     end
 end
-
--- Ends the mode (Protected Items turning its own on).
-function ns.QuickActionsModeOff() SetActive(false) end
 
 -- Called by EUI_Bags:SyncHeaderIcons: places the icon left of prev while the
 -- Quick Actions is on, and returns it then.

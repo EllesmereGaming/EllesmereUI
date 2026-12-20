@@ -672,9 +672,7 @@ function EUI_Bags:SyncHeaderIcons()
     -- Quick Actions (EllesmereUIBags_QuickActions.lua), off by default
     local quick = ns.SyncQuickActionsIcon(prev, gap)
     if quick then prev, gap = quick, 6 end
-    -- Protected Items (EllesmereUIBags_Protect.lua), off by default
-    local protect = ns.SyncProtectIcon and ns.SyncProtectIcon(prev, gap)
-    if protect then prev, gap = protect, 6 end
+    if ns.SyncProtection then ns.SyncProtection() end
     local junkOn = EUI_CategoryManager:IsJunkMarkerEnabled()
     if junkOn and not self._junkBtn then BuildButtons() end
     if self._junkBtn then

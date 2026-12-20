@@ -569,7 +569,7 @@ function P.features(ctx)
         end)
     end
     Feature("bagShowProtectIcon", "Item Protection",
-        "Protects items from being sold, destroyed, traded or mailed by mistake.")
+        "Protects items from being sold, destroyed, traded or mailed by mistake. Ctrl + Right-Click an item to protect it.")
     Feature("bagShowQuickIcon", "Quick Actions",
         "Dims every item but the ones a spell you know works on. A click casts it.")
 

@@ -16,14 +16,13 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Protection goes by item ID (every copy), account-wide, in
 --  EllesmereUIDB.bagProtectedItems. Item Protection (the Bags page's Features, off
 --  by default) switches the whole feature, as Junk Marker does the Junk
---  Marker: off, the list is kept for later and nothing reads it. On, the icon
---  toggles a mode where a click protects or frees an item; Ctrl-right-click
---  does the same outside the mode, freeing only once confirmed. A protected
+--  Marker: off, the list is kept for later and nothing reads it. On,
+--  Ctrl-right-click protects an item, or frees it once confirmed. A protected
 --  item carries a lock. A category's Protect Its Items (profile
 --  bagCategoryProtect) protects what the slot's window files into it.
 --
---  Taint: one plain button of our own goes over the hovered slot (in the
---  mode, while Ctrl is held, or on a protected item a click would lose) and
+--  Taint: one plain button of our own goes over the hovered slot (while
+--  Ctrl is held, or on a protected item a click would lose) and
 --  takes its clicks, out of combat only. Slots only get OnEnter / OnLeave
 --  hooks; marks live on btn._textOverlay. The delete guard only reads the
 --  cursor and calls ClearCursor.
@@ -45,7 +44,7 @@ local DISENCHANT = 13262
 -- has it, else the quest-sharing padlock both clients' action buttons use.
 -- MARK is the part of the Forever art an item shows: the padlock, widened to
 -- the 15:17 of the item's quarter so it is not stretched. Resolved once.
-local LOCK_W, LOCK_H, TIP = 15, 15, ":16:16"
+local TIP = ":16:16"
 local MARK_L, MARK_R, MARK_T, MARK_B = 0.123, 0.877, 0.056, 0.907
 local lockAtlas, lockCrop
 local function Lock()
@@ -59,8 +58,7 @@ local function Lock()
     return lockAtlas, lockCrop
 end
 
-local enabled     -- the Protect Icon is on (true or nil)
-local active      -- the mode is on (true or nil)
+local enabled     -- Item Protection is on (true or nil)
 local painting    -- the painter is registered (true or nil)
 local hovered     -- the bag slot under the mouse
 local catcher     -- our click catcher, built on its first use
@@ -71,7 +69,7 @@ local hideHooked, tipHooked
 local slots  = setmetatable({}, { __mode = "k" })  -- slot button -> { bag, slot }
 local marks  = setmetatable({}, { __mode = "k" })  -- slot button -> lock texture
 local hooked = setmetatable({}, { __mode = "k" })
-local SetActive, StopHover, Place, SyncPainter  -- defined below
+local StopHover, Place, SyncPainter  -- defined below
 
 -- The whole feature is on (Protected Items on the Bags page).
 local function On() return BP().bagShowProtectIcon == true end
@@ -392,10 +390,8 @@ local function CatcherOnEnter(self)
     local info = ItemAt(self.owner)
     local prot = info and ns.IsItemProtected(info.itemID)
     local hint
-    if active then
-        hint = prot and EllesmereUI.L("Click: stop protecting it.") or EllesmereUI.L("Click: protect it.")
-    elseif enabled and IsControlKeyDown() then
-        hint = prot and EllesmereUI.L("Ctrl-right-click: stop protecting it.") or EllesmereUI.L("Ctrl-right-click: protect it.")
+    if enabled and IsControlKeyDown() then
+        hint = prot and EllesmereUI.L("Ctrl + Right-Click: stop protecting it.") or EllesmereUI.L("Ctrl + Right-Click: protect it.")
     end
     if hint then
         local r, g, b = EUI.GetAccentColor()
@@ -414,13 +410,11 @@ local function CatcherOnClick(self, button)
     local info = ItemAt(self.owner)
     if not (info and info.itemID) then return HideCatcher() end
     local id, prot = info.itemID, ns.IsItemProtected(info.itemID)
-    local ctrl = not active and enabled and IsControlKeyDown()
+    local ctrl = enabled and IsControlKeyDown()
     local s = slots[self.owner]
     if ctrl and button ~= "RightButton" then
         -- Ctrl-click's own action (the Dressing Room)
         HandleModifiedItemClick(info.hyperlink, s and ItemLocation:CreateFromBagAndSlot(s.bag, s.slot))
-    elseif active then
-        SetProtected(id, not prot)
     elseif ctrl then
         if prot then
             ConfirmFree(id, info.hyperlink)
@@ -463,7 +457,7 @@ end
 -- Whether the catcher belongs over this slot now.
 local function Wants(btn)
     if not slots[btn] or InCombatLockdown() then return false end
-    if active or (enabled and IsControlKeyDown()) then return true end
+    if enabled and IsControlKeyDown() then return true end
     if not Threat() then return false end
     local info, s = ItemAt(btn), slots[btn]
     return info ~= nil and ns.IsItemProtected(info.itemID, s.bag, s.slot)
@@ -496,21 +490,19 @@ local function OnEvent(_, event)
             StopHover()
         end
     else  -- PLAYER_REGEN_DISABLED fires before the lockdown
-        SetActive(false)
         HideCatcher()
         StopHover()
     end
 end
 
--- Combat is watched while the mode is on or a slot is hovered; Ctrl and
--- targeting (Disenchant cast with the mouse on a slot) only then.
+-- Combat, Ctrl and targeting (Disenchant cast with the mouse on a slot) are watched while a slot is hovered
 local function SyncEvents()
     if not events then
-        if not (active or hovered) then return end
+        if not hovered then return end
         events = ns.CreateFrame("Frame")
         events:SetScript("OnEvent", ns.WinScript(OnEvent))
     end
-    if active or hovered then
+    if hovered then
         events:RegisterEvent("PLAYER_REGEN_DISABLED")
     else
         events:UnregisterEvent("PLAYER_REGEN_DISABLED")
@@ -647,7 +639,6 @@ function SyncPainter()
         if not hideHooked then
             hideHooked = true
             EUI_Bags:HookScript("OnHide", ns.WinScript(function()
-                SetActive(false)
                 HideCatcher()
                 StopHover()
             end))
@@ -663,101 +654,13 @@ function SyncPainter()
     end
 end
 
--------------------------------------------------------------------------------
---  The mode and its header icon
--------------------------------------------------------------------------------
-local function SyncIconLook()
-    local b = EUI_Bags._protectBtn
-    if not b then return end
-    if active then
-        b.icon:SetVertexColor(EUI.GetAccentColor())
-    else
-        b.icon:SetVertexColor(1, 1, 1)
-    end
-end
-
-function SetActive(on)
-    on = on and true or false
-    if on == (active or false) or (on and InCombatLockdown()) then return end
-    active = on or nil
-    -- One mode at a time: Quick Actions' catcher would cover the same slots.
-    if on and ns.QuickActionsModeOff then ns.QuickActionsModeOff() end
-    HideCatcher()
-    SyncEvents()
-    SyncIconLook()
-end
-
-local function BuildIcon()
-    local b = ns.CreateFrame("Button", nil, EUI_Bags._bagsBtn:GetParent())
-    b:SetSize(22, 22)
-    b:SetAlpha(0.9)
-    -- A round medallion like the coin and the brush beside it, built as the
-    -- Keyring Icon is: the lock on a dark disc inside the bag slots' gold rim
-    -- (bag-border), drawn 24 px as the coin is. The rim's ring sits 1 px up and
-    -- left of its art's centre (a drop shadow fills the bottom right), so the
-    -- disc and the lock are centred on the ring, not on the button.
-    local disc = b:CreateTexture(nil, "BACKGROUND")
-    disc:SetColorTexture(0.26, 0.23, 0.2)
-    disc:SetSize(18, 18)
-    disc:SetPoint("CENTER", -1, 1)
-    local mask = b:CreateMaskTexture()
-    mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    mask:SetAllPoints(disc)
-    disc:AddMaskTexture(mask)
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetAtlas((Lock()))
-    b.icon:SetSize(LOCK_W, LOCK_H)
-    b.icon:SetPoint("CENTER", -1, 1)
-    local rim = b:CreateTexture(nil, "OVERLAY")
-    rim:SetAtlas("bag-border")
-    rim:SetSize(24, 24)
-    rim:SetPoint("CENTER")
-    b:SetScript("OnEnter", ns.WinScript(function(self)
-        self:SetAlpha(1)
-        EUI.ShowWidgetTooltip(self, active and EllesmereUI.L("Leave Item Protection.")
-            or EllesmereUI.L("Protects items from being sold, destroyed, traded or mailed by mistake: click items while this mode is on, or Ctrl-right-click them."))
-    end))
-    b:SetScript("OnLeave", ns.WinScript(function(self)
-        self:SetAlpha(0.9)
-        EUI.HideWidgetTooltip()
-    end))
-    b:SetScript("OnClick", ns.WinScript(function()
-        EUI.HideWidgetTooltip()
-        -- An item on the cursor: protect or free that one.
-        local cursorType, itemID = GetCursorInfo()
-        if cursorType == "item" and itemID and not InCombatLockdown() then
-            SetProtected(itemID, not ns.IsItemProtected(itemID))
-            ClearCursor()
-            return
-        end
-        SetActive(not active)
-    end))
-    -- A double-click is one press.
-    b:SetScript("OnDoubleClick", ns.WinScript(function() end))
-    EUI_Bags._protectBtn = b
-end
-
--- Ends the mode (Quick Actions turning its own on).
-function ns.ProtectModeOff() SetActive(false) end
-
--- Called by EUI_Bags:SyncHeaderIcons: places the icon left of prev while the
--- Protect Icon is on, and returns it then.
-function ns.SyncProtectIcon(prev, gap)
+-- Called by EUI_Bags:SyncHeaderIcons: follows the Item Protection switch
+function ns.SyncProtection()
     local on = On()
     if on ~= (enabled or false) then
         enabled = on or nil
-        if not on then
-            SetActive(false)
-            HideCatcher()
-        end
+        if not on then HideCatcher() end
         SyncEvents()
     end
     SyncPainter()
-    if on and not EUI_Bags._protectBtn then BuildIcon() end
-    local b = EUI_Bags._protectBtn
-    if not b then return nil end
-    b:ClearAllPoints()
-    b:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
-    b:SetShown(on)
-    return on and b or nil
 end
