@@ -1324,9 +1324,6 @@ initFrame:SetScript("OnEvent", function(self)
                     { type="slider", label="Icon Size", min=12, max=36, step=1,
                       get=function() local m = MinimapDB(); return (m and m.queueIconSize) or 30 end,
                       set=function(v) local m = MinimapDB(); if m then m.queueIconSize = v; RefreshMinimap() end end },
-                    { type="slider", label="Background Opacity", min=0, max=100, step=1,
-                      get=function() local m = MinimapDB(); return (m and m.queueBgAlpha) or 80 end,
-                      set=function(v) local m = MinimapDB(); if m then m.queueBgAlpha = v; RefreshMinimap() end end },
                     { type="slider", label="Border Size", min=0, max=4, step=1,
                       get=function() local m = MinimapDB(); return (m and m.queueBorderSize) or 1 end,
                       set=function(v) local m = MinimapDB(); if m then m.queueBorderSize = v; RefreshMinimap() end end },
@@ -1351,17 +1348,17 @@ initFrame:SetScript("OnEvent", function(self)
                       m.queueBorderColor = { r = r, g = g, b = b, a = a or 1 }
                       RefreshMinimap()
                   end },
-                { tooltip = "Background Color", hasAlpha = false,
-                  getValue = function()
-                      local c = MinimapDB() and MinimapDB().queueBgColor
-                      if c then return c.r, c.g, c.b, 1 end
-                      return 0.06, 0.06, 0.06, 1
-                  end,
-                  setValue = function(r, g, b)
-                      local m = MinimapDB(); if not m then return end
-                      m.queueBgColor = { r = r, g = g, b = b }
-                      RefreshMinimap()
-                  end },
+                { tooltip = "Background Color", hasAlpha = true,
+               getValue = function()
+                   local c = MinimapDB() and MinimapDB().queueBgColor
+                   if c then return c.r, c.g, c.b, c.a or 0.8 end
+                   return 0.06, 0.06, 0.06, 0.8
+               end,
+               setValue = function(r, g, b, a)
+                   local m = MinimapDB(); if not m then return end
+                   m.queueBgColor = { r = r, g = g, b = b, a = a or 0.8 }
+                   RefreshMinimap()
+               end },
             }, {
                 size = 18,
                 disabled = QueueSkinOff,

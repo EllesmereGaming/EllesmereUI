@@ -1451,7 +1451,6 @@ function EBS._ApplyQueueButtonSkin()
 
     local btnSize = p.queueBtnSize or 30
     local iconSize = p.queueIconSize or 30
-    local bgAlpha = (p.queueBgAlpha or 80) / 100
     local bs = p.queueBorderSize or 1
     local radius = p.queueCornerRadius or 0
 
@@ -1512,9 +1511,9 @@ function EBS._ApplyQueueButtonSkin()
 
     local bgc = p.queueBgColor
     if bgc then
-        ffd.qBg:SetColorTexture(bgc.r, bgc.g, bgc.b, bgAlpha)
+         ffd.qBg:SetColorTexture(bgc.r, bgc.g, bgc.b, bgc.a or 0.8)
     else
-        ffd.qBg:SetColorTexture(0.06, 0.06, 0.06, bgAlpha)
+        ffd.qBg:SetColorTexture(0.06, 0.06, 0.06, 0.8)
     end
 
     ffd.qIcon:SetSize(iconSize, iconSize)
