@@ -457,6 +457,7 @@ local function ApplyRangeLook(row, cfg)
     if row._blizzBarBg then row._blizzBarBg:SetAlpha(frameAlpha) end
     if row._classicArt then row._classicArt:SetAlpha(frameAlpha) end
     row._clip:SetAlpha(alpha)
+    if row._queueIcon then row._queueIcon:SetAlpha(alpha) end
     if oor then
         row._tag:SetTextColor(1, 0.1, 0.1, 1)
         row._time:SetTextColor(1, 0.1, 0.1, 1)
@@ -1061,7 +1062,7 @@ local function ApplyRowIcon(row, cfg)
     if not row._def.queue then return end
     local pos = cfg.queueIcon
     local q = (pos == "center" or pos == "right") and S.queued
-    local tex = q and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(q.id)
+    local tex = q and C_Spell.GetSpellTexture(q.id)
     local icon = row._queueIcon
     local x, y = -4 + (cfg.timeX or 0), cfg.timeY or 0
     if not tex then
@@ -1074,6 +1075,8 @@ local function ApplyRowIcon(row, cfg)
     if not icon then
         icon = row._textFrame:CreateTexture(nil, "ARTWORK")
         icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        -- Out of range it dims with the row (ApplyRangeLook keeps it after).
+        icon:SetAlpha(row._clip:GetAlpha())
         row._queueIcon = icon
     end
     local size = math.max(1, row:GetHeight() - 2)

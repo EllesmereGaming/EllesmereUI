@@ -834,24 +834,12 @@ function E.SnapshotTextSlot(db, slotKey)
     }
 end
 
--- The health parts each health text shows: two showing one of them repeat it.
-local SHOWS = {
-    healthPercent = { pct = true }, healthPercentNoSign = { pct = true }, healthNumber = { num = true },
-    healthPctNum = { pct = true, num = true }, healthNumPct = { pct = true, num = true },
-    healthPctNumDash = { pct = true, num = true }, healthNumPctDash = { pct = true, num = true },
-    healthNumMax = { num = true, max = true },
-}
--- Same text type: one plate font string (Custom has one per position), or a
--- repeated health part (Health # in Health # / Max #).
+-- Same text type: one plate font string (the names; Health % and every combined
+-- health text). Custom has one per position, so it never matches; Health # beside
+-- a combined health text draws on two and stays allowed.
 local function SameTextType(a, b)
     local fa = ns.NP_ElementFSKey(a)
-    if fa and fa == ns.NP_ElementFSKey(b) then return true end
-    local sa, sb = SHOWS[a], SHOWS[b]
-    if not (sa and sb) then return false end
-    for part in pairs(sa) do
-        if sb[part] then return true end
-    end
-    return false
+    return fa ~= nil and fa == ns.NP_ElementFSKey(b)
 end
 -- The other text position showing element's text type (nil when none).
 function E.TextSlotTakenBy(db, slotKey, element)

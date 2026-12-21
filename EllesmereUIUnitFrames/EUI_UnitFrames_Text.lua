@@ -350,10 +350,16 @@ local function MakePctTrim(scale, fractionDivisor)
     curve:SetType(Enum.LuaCurveType.Linear)
     curve:AddPoint(0.0, 0.5)
     curve:AddPoint(1.0, scale + 0.5)
+    local bp = 0
+    -- 12.2 CHANGE [AbbreviateNumbers breakpoints]: 12.2 errors on a breakpoint of 0
+    -- (RequiresRestrictedAbbreviationBreakpoints). The smallest positive one (the
+    -- Number Format's below-1 row) keeps every curve value, 0.5 up, on this row as 0
+    -- does on live; 1 would print values under 1 raw.
+    if EllesmereUI.IS_122 == true then bp = 1e-9 end
     return {
         curve = curve,
         cfg = { breakpointData = {
-            { breakpoint = 0, abbreviation = "", significandDivisor = 1, fractionDivisor = fractionDivisor, abbreviationIsGlobal = false },
+            { breakpoint = bp, abbreviation = "", significandDivisor = 1, fractionDivisor = fractionDivisor, abbreviationIsGlobal = false },
         } },
     }
 end

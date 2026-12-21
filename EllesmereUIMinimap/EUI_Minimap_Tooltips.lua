@@ -20,7 +20,8 @@ I.moEvaluateSetters[#I.moEvaluateSetters + 1] = function(v) MO_Evaluate = v end
 
 -------------------------------------------------------------------------------
 --  Friends Online indicator: guild, BNet favorites and BNet/character friends on
---  hover. Zero background work -- all data is read live when the tooltip opens.
+--  hover. No background work: the data is read when the tooltip opens, the hover
+--  asks the server for fresh guild / friend zones, and only the open tooltip listens.
 -------------------------------------------------------------------------------
 local FRIENDS_ATLAS = "housefinder_neighborhood-friends-icon"
 
@@ -333,8 +334,37 @@ local function GetFriendsTT()
     EBS._friendsTT = f
     f:HookScript("OnShow", function() if MO_Evaluate then MO_Evaluate() end end)
     f:HookScript("OnHide", function() if MO_Evaluate then MO_Evaluate() end end)
+    -- Fresh guild/friend zones arrive after the hover asked for them: one redraw on
+    -- the next frame per burst of updates (hidden until an update shows it), while
+    -- hovered, not while fading out or with the row menu open.
+    local refresh = CreateFrame("Frame")
+    refresh:Hide()
+    refresh:SetScript("OnEvent", function(self) self:Show() end)
+    refresh:SetScript("OnUpdate", function(self)
+        self:Hide()
+        if not _fttMenuOpen and FTTHovered() then ShowFriendsTooltip(_fttOwner) end
+    end)
+    f:HookScript("OnShow", function()
+        refresh:RegisterEvent("GUILD_ROSTER_UPDATE")
+        refresh:RegisterEvent("FRIENDLIST_UPDATE")
+    end)
+    f:HookScript("OnHide", function()
+        refresh:UnregisterAllEvents()
+        refresh:Hide()
+    end)
     _friendsTT = f
     return f
+end
+
+-- Guild and character-friend zones are cached until asked for: ask at most
+-- once per 10 s, out of combat; the reply redraws the open tooltip.
+local _fttLastAsk = 0
+local function FTTRequestZones()
+    local now = GetTime()
+    if InCombatLockdown() or (now - _fttLastAsk) < 10 then return end
+    _fttLastAsk = now
+    if IsInGuild() then C_GuildInfo.GuildRoster() end
+    if C_FriendList.IsLegacyFriendSystemEnabled() then C_FriendList.ShowFriends() end
 end
 
 -- Hangs the tooltip from its button on the grow side and stretches its mouse
@@ -454,6 +484,7 @@ function ShowFriendsTooltip(anchor)
     -- No minimap tooltip while Click to Edit Anything is on.
     if EllesmereUI._clickToEditActive then return end
     CancelFTTHide()
+    FTTRequestZones()
     local guild, favorites, friends = GatherOnlineFriends()
     local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
     -- Opt-in: one section per community with someone online (EllesmereUI_Communities.lua).

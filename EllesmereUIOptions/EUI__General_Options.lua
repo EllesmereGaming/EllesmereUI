@@ -219,7 +219,7 @@ end
 -- BEGIN GENERATED DONORS
 EllesmereUI._LEGENDS = {
     donors = {
-        "Thias", "StickyMittens", "Xeno", "Delasteve",
+        "Thias", "StickyMittens", "Xeno", "delasteve",
         "Toxik", "Lily", "Pelleas", "Khardi",
         "Kulia", "GamingGrammers", "Cartridgebros", "Ani",
         "Lurn", "fizzle_crunk", "Kalamazi", "Tzahal",
@@ -239,23 +239,24 @@ EllesmereUI._LEGENDS.staff = {
         "Tzahal", "Spaze", "Terrible", "Mohkan", "Groukh",
         "Freschi", "Twilight", "Bierbauch",
     } },
-    { group = "Major Bugfix/Feature Contributors", members = {
-        "Glyalith", "Derek", "JuJu", "Kneeul", "Kiri",
-        "Stoley", "Stormspren", "Xanax", "DNL",
-        "Svart", "Nnoggie",
-        "Filpet96", "Snsei987", "JensBaumannDev", "Absol3m",
-        "SamJin98", "RedAces", "liamcooper", "uNBEx", "natty",
-        "Ricoder92", "0x963D", "Barbiero", "Lyrex", "Delasteve",
-        "andybergon", "TF0rd", "Stanzilla", "Caedis", "PapaPixels",
-        "ericellb", "takiguru", "Laxxzz", "defnotjec", "Zankyo",
-        "Hasenburg", "eXhausted", "thoriphes", "jlauner", "msromike",
-        "cassidymichael", "jixinliu666", "Cawfee", "Jetro974", "RoakStatic",
-        "zanthor", "denis-makula", "brokencrown", "Tzahal", "Aelexe",
-        "grant-shoemaker", "mariusch", "Nialoshaar", "lkshrk", "PeluxGit",
-        "tekert", "friberg1991", "steakbbq", "suhteevah", "kk-on-gh",
-        "marco-bic", "nizar-zouaoui", "tester617", "Zac", "Delwing",
-        "galaxai", "derpyburp", "Omar-Kurdi", "manaste", "shawnsquire",
-        "tidewarden",
+    -- Most merged pull requests first (all of the person's GitHub accounts),
+    -- ties to the latest merge, as the website's contributors page orders them.
+    { group = "Major Code Contributors", members = {
+        "Glyalith", "Svart", "JuJu", "Barbiero", "Derek",
+        "Stoley", "suhteevah", "lkshrk", "Nnoggie", "Laxxzz",
+        "Jetro974", "Filpet96", "PapaPixels", "Caedis", "Tzahal",
+        "Snsei987", "RedAces", "Cawfee", "DNL", "delasteve",
+        "Nialoshaar", "Kneeul", "Absol3m", "Stormspren", "SamJin98",
+        "ericellb", "Kiri", "JensBaumannDev", "uNBEx", "Stanzilla",
+        "andybergon", "Delwing", "liamcooper", "friberg1991", "tekert",
+        "defnotjec", "natty", "Zankyo", "kk-on-gh", "grant-shoemaker",
+        "Ricoder92", "0x963D", "takiguru", "Lyrex", "derpyburp",
+        "tester617", "nizar-zouaoui", "mariusch", "RoakStatic", "zanthor",
+        "shawnsquire", "denis-makula", "Aelexe", "tidewarden", "Omar-Kurdi",
+        "marco-bic", "Zac", "msromike", "Hasenburg", "eXhausted",
+        "thoriphes", "TF0rd", "manaste", "galaxai", "steakbbq",
+        "PeluxGit", "brokencrown", "cassidymichael", "jixinliu666", "jlauner",
+        "Xanax",
     } },
     { group = "Multi-language Support Contributors", members = {
         "LoChinAn", "Crazyyoungs", "Barbiero", "Dlarge", "labrie75",
@@ -327,6 +328,75 @@ end
 EllesmereUI._WHATSNEW_PATCHES = {
     {
         -- A mini patch: no hero cards and no thank-you line.
+        version = "10.2.3",
+        mini = true,
+        features = {
+            {
+                -- Click to Edit Anything over the bags and bank (both clients). The mode is no settings
+                -- page, so the card is static.
+                module = "Bags",
+                title  = "Click to Edit Anything",
+                desc   = "Click to Edit Anything reaches almost every piece of the bags and bank, and pieces set in the Customization panel open it at their section",
+            },
+            {
+                -- The Slot Count row of Free Slots sits in the customization panel; the card opens the
+                -- Open Customization button in EXTRAS on the Bags page (both clients; PR #4062).
+                module = "Bags",
+                title  = "Hide Slot Count",
+                desc   = "The bag window's slot count can be hidden: untick Slot Count in the Customization panel's Free Slots section",
+                nav    = { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Open Customization" },
+            },
+            {
+                -- The Sparkles row (its kinds and Longer Interact Reach in its cog) in GENERAL on the
+                -- General page (WoW Forever; PR #4048).
+                module = "Forever Essentials",
+                forever = true,
+                title  = "Herb & Ore Sparkles",
+                desc   = "Herbs, Ore, Skinnable Corpses and Corpses with Loot replace Gathering Resources, each with its own color, and Longer Interact Reach makes them sparkle from up to 60 yards",
+                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIForeverEssentials", page = "General", section = "GENERAL", highlight = "Sparkles" } or nil,
+            },
+            {
+                -- Self Cast Without Target on a Mouseover binding, on the HoverCast page (both clients; PR #4046).
+                module = "Raid & Party Frames",
+                title  = "Self Cast Without Target",
+                desc   = "A Click Casting Mouseover heal can cast on you when no friendly unit is under the mouse: turn on Self Cast Without Target on the binding",
+                nav    = { module = "EllesmereUIRaidFrames", page = "HoverCast" },
+            },
+            {
+                -- Queued Attack Icon in the Attack State row's cog, DISPLAY on the Swing Timer page (WoW Forever; PR #4051).
+                module = "Resource Bars",
+                forever = true,
+                title  = "Queued Attack Icon",
+                desc   = "The swing timer can show the queued Heroic Strike, Cleave, Maul or Raptor Strike's icon on the Main Hand bar, in the middle or at the right end (Attack State cog)",
+                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIResourceBars", page = "Swing Timer", section = "DISPLAY", highlight = "Attack State" } or nil,
+            },
+            {
+                -- Simple Loot Council 1.5.0 (both clients; it ships off). While it is off the card offers
+                -- to switch it on (enable); once on, the link opens its first page.
+                module = "Simple Loot Council",
+                enable = true,
+                title  = "Tier Column",
+                desc   = "The council window shows how many pieces of the item's tier set each candidate owns, worn or in their bags, and marks a piece that completes a set bonus",
+                nav    = { module = "EllesmereUISimpleLootCouncil", page = "Loot and Sessions" },
+            },
+        },
+        fixes = {
+            { module = "Forever Essentials", forever = true, text = "The Flight Timer saves each route's flight time and learns the flight speed again after a normal landing, and Reset Forever Essentials keeps the learned times." },
+            { module = "Group Finder", retail = true, text = "The What's New links for Hide Item Level and Key and Raider.IO Profile on Hover now open the Premade Search tab, where those settings are." },
+            { module = "Minimap", text = "The Friends Online tooltip shows guild members' and friends' current zones without a reload, and updates while it is open." },
+            { module = "Nameplates", text = "Core Text Positions no longer lets two positions pick texts that share one nameplate text (such as Health % beside Health # / Max #, where one of them vanished): picking one removes the other with a note saying why, and the preview shows what the nameplate shows." },
+            { module = "Nameplates", text = "The Important Cast Glow and Cast Targets You Glow show on all four sides again with Wrap Border Around Castbar on." },
+            { module = "Quest Tracker", retail = true, text = "World quest icons in the EUI Quest Tracker sit on Blizzard's world quest pin under the Blizzard and Map Style Quest Icons, with the elite dragon and the low-time clock, and the focused quest's pin is highlighted." },
+            { module = "Raid & Party Frames", text = "The Click Casting binding options scroll when they are taller than the window, so the last rows can be reached." },
+            { module = "Raid & Party Frames", text = "When a Spec or Conditional Override with its own Buff Manager starts or stops applying, the Buff Manager settings now show the indicator in use, and edits there change the frames again." },
+            { module = "Raid & Party Frames", text = "The Real preview now follows a raid size's X / Y Offset and growth corner when your override group has its own Unlock Mode layout, and in Default Editing Mode it draws the sizes your spec's group uses." },
+            { module = "Spec Overrides", text = "The Settings Overrides popup's card tooltips open beside the popup, so a long spec list no longer covers the cards." },
+            { module = "Unit Frames", retail = true, ptr = true, text = "Health percent text with Hide Trailing Zeros no longer errors on the 12.2 PTR." },
+            { module = "Localization", text = "Spanish and Korean translations updated." },
+        },
+    },
+    {
+        -- A mini patch: no hero cards and no thank-you line.
         version = "10.2.2",
         mini = true,
         fixes = {
@@ -381,20 +451,20 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIForeverEssentials", page = "General", section = "WORLD MAP", highlight = "Show Current Biome" } or nil,
             },
             {
-                -- Hide Applicant Info (and its Hide in Tooltip cog) in APPLICANT LIST on the Mythic+ Tracker page (retail; PRs #4021, #4037).
+                -- Hide Applicant Info (and its Hide in Tooltip cog) in APPLICANT LIST on the Premade Search page (retail; PRs #4021, #4037).
                 module = "Group Finder",
                 retail = true,
                 title  = "Hide Item Level and Key",
                 desc   = "Hide Applicant Info can also hide applicants' item level and best key, and its new Hide in Tooltip option keeps the game's own hover tooltip unchanged",
-                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIGroupFinder", page = "Mythic+ Tracker", section = "APPLICANT LIST", highlight = "Hide Applicant Info" } or nil,
+                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIGroupFinder", page = "Premade Search", section = "APPLICANT LIST", highlight = "Hide Applicant Info" } or nil,
             },
             {
-                -- Automatic with Raider.IO loaded; links to APPLICANT LIST on the Mythic+ Tracker page (retail; PR #4038).
+                -- Automatic with Raider.IO loaded; links to APPLICANT LIST on the Premade Search page (retail; PR #4038).
                 module = "Group Finder",
                 retail = true,
                 title  = "Raider.IO Profile on Hover",
                 desc   = "With Raider.IO loaded, hovering an applicant shows a Raider.IO profile beside the tooltip: yours, or the applicant's while a modifier is held, as on Blizzard's own list",
-                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIGroupFinder", page = "Mythic+ Tracker", section = "APPLICANT LIST" } or nil,
+                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIGroupFinder", page = "Premade Search", section = "APPLICANT LIST" } or nil,
             },
             {
                 -- The Name Color row's cog in FRIENDLY PLAYERS on the Friendly Plates page (both clients; PR #4022).
@@ -958,26 +1028,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Raid & Party Frames", retail = true, ptr = true, text = "The Health Bar Color indicator shows its color again on the 12.2 PTR instead of white." },
             { module = "Raid & Party Frames", forever = true, text = "Raid frames now show groups 7 and 8, so 40-player raids show in full." },
             { module = "Localization", text = "Korean translations updated." },
-        },
-    },
-    {
-        -- A mini patch: no hero cards and no thank-you line.
-        version = "10.1.1",
-        mini = true,
-        features = {
-            {
-                module = "Raid & Party Frames",
-                title  = "Heal Prediction on Pets",
-                desc   = "Heal Prediction can now show on pet frames too: pick Players, Pets or both",
-                nav    = { module = "EllesmereUIRaidFrames", page = "Frames", section = "HEALTH BAR", highlight = "Heal Prediction" },
-            },
-        },
-        fixes = {
-            { module = "Blizzard Skins+", forever = true, text = "The World Refresh Timer no longer shows Blizzard's backdrop when it is already up at login." },
-            { module = "Blizzard Skins+", forever = true, text = "The Equipment Manager's icon picker no longer crops its icons to the center and follows the character sheet's Icon Zoom." },
-            { module = "Cooldown Manager", retail = true, ptr = true, text = "Buff durations no longer disappear in combat outside instances on the 12.2 PTR." },
-            { module = "Cooldown Manager", forever = true, text = "Frigid Power Glow now explains when Show Glows Only in Combat keeps it hidden outside combat." },
-            { module = "Localization", text = "Brazilian Portuguese, Spanish and Traditional Chinese translations updated." },
         },
     },
 }

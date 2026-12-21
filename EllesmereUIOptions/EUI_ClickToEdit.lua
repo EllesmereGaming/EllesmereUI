@@ -103,6 +103,7 @@ local S = {
     list = {},                          -- the Unlock Mode element records collected
     all = {},                           -- every element record of one test (reused)
     stack = {},                         -- items under the cursor, smallest first (reused)
+    under = {},                         -- the element records under the cursor in one test (reused)
     rects = setmetatable({}, WEAK),     -- object -> measured rect
     auto = setmetatable({}, WEAK),      -- element frame -> its regions (the audit's walk)
     frameSet = setmetatable({}, WEAK),  -- element frame -> its record
@@ -859,10 +860,27 @@ ZKids = function(z, depth, ok, ...)
     end
 end
 
+-- The toplevel frame obj draws with (itself or a parent, K.OWN_UP up), or nil.
+local function IsToplevelOf(f) return f:IsToplevel() end
+local function ToplevelOf(obj)
+    local p = obj
+    for _ = 1, K.OWN_UP do
+        local ok, top = pcall(IsToplevelOf, p)
+        if ok and top == true then return p end
+        local okP, q = pcall(GetParentOf, p)
+        if not okP or type(q) ~= "table" or q == UIParent then return nil end
+        p = q
+    end
+    return nil
+end
+
 -- The top of obj's tree for record t (an element, or a detached part with
 -- the frame it draws on), kept 2 s per epoch: levels rarely change. Never
 -- below the record's floor: a frame of its tree that took the mouse above the
--- walk's top (FocusCovers), kept for the session.
+-- walk's top (FocusCovers), kept for the session. A toplevel frame (a bags
+-- window) draws over every frame of its strata that is not toplevel, whatever
+-- the levels, so a tree that tops out in its toplevel frame's strata answers
+-- the next strata up, level 0 (t.zRaised: the strata it was raised from).
 local Z = { rank = 0, level = 0, n = 0 }
 local function ZOf(t, obj, now)
     local r, l
@@ -871,6 +889,12 @@ local function ZOf(t, obj, now)
     else
         Z.rank, Z.level, Z.n = 0, 0, 0
         ZWalk(obj, Z, 0)
+        t.zRaised = nil
+        local top = ToplevelOf(obj)
+        if top and Z.rank < #STRATA and ZRank(top) == Z.rank then
+            t.zRaised = Z.rank
+            Z.rank, Z.level = Z.rank + 1, 0
+        end
         t.zEp, t.zAt, t.zr, t.zl = S.ep, now, Z.rank, Z.level
         r, l = Z.rank, Z.level
     end
@@ -1030,6 +1054,9 @@ end
 -------------------------------------------------------------------------------
 local RANK = { focus = 0, part = 1, element = 2 }
 local function ByArea(a, b)
+    -- An element hidden under a raised window (HitTest) comes last.
+    local ao, bo = a.occ == true, b.occ == true
+    if ao ~= bo then return bo end
     if a.area ~= b.area then return a.area < b.area end
     return RANK[a.kind] < RANK[b.kind]
 end
@@ -1118,17 +1145,31 @@ end
 -- did not reach it (K.Z_CAP frames, K.DEPTH levels: a quest title's click
 -- button in Blizzard's tracker; the EUI tracker's quest overlay, on a layer
 -- under UIParent): it becomes the record's floor and the box goes above it at
--- once (S.zr / S.zl).
+-- once (S.zr / S.zl). Over a raised tree (ZOf: a toplevel window) levels
+-- order nothing in the strata it was raised from, so a frame of another owner
+-- that holds the mouse there over the tree's root, which takes the mouse
+-- itself, is drawn above it and covers.
+local function MouseOn(f) return f:IsMouseEnabled() end
 local function FocusCovers(zr, zl, item)
     local hl = F.hl
-    if hl:IsShown() and hl:IsMouseMotionFocus() then return false end
+    -- The box holds the cursor only while it is the FIRST focus: a frame
+    -- above it that passes mouse motion on makes it a motion focus too. So
+    -- a new item always asks (its first ask lifts the box over such a frame
+    -- of its own); the boxed item asks nothing while the box has the motion.
+    if S.hlItem == item and hl:IsShown() and hl:IsMouseMotionFocus() then return false end
     local foci = GetMouseFoci()
     local f = type(foci) == "table" and foci[1] or nil
+    if f == hl then return false end
     if type(f) ~= "table" or S.own[f] or f == rawget(_G, "WorldFrame") then return false end
     local r, lv = ZRank(f)
     if not r then return false end
-    if not (r > zr or (r == zr and lv > zl)) then return false end
     local t, root, elem = ZOwner(item)
+    if not (r > zr or (r == zr and lv > zl)) then
+        if not (t and t.zRaised == r and type(root) == "table") then return false end
+        local ok, on = pcall(MouseOn, root)
+        if not (ok and on == true) then return false end
+        return not OwnFocus(f, root, elem)
+    end
     if t and OwnFocus(f, root, elem) then
         t.zFloorR, t.zFloorL = r, lv
         S.zr, S.zl = r, lv
@@ -1191,27 +1232,44 @@ end
 -- cursor and the top one's parts under it, smallest first, an icon the mouse
 -- focus found (FocusItem) before them all. S.zr / S.zl: the top of the draw
 -- order under the cursor (every element there, and a detached part's own frame).
+-- A raised window there (ZOf: a toplevel window, the bags) hides every element
+-- drawn below it that is not of its own tree (a meter window beneath the
+-- bags): such an element is never the top one, and comes last in the stack.
 local function HitTest(x, y)
     local now = GetTime()
     local all, n = Gather(now)
-    local stack = S.stack
+    local stack, under = S.stack, S.under
     for i = #stack, 1, -1 do stack[i] = nil end
+    for i = #under, 1, -1 do under[i] = nil end
     local fit = FocusItem(now)
     if fit then stack[1] = fit end
-    local best, bestArea
     local zr, zl = 1, 0
+    local raised
     for i = 1, n do
         local rec = all[i]
         local e = RectOf(rec.frame, now, nil, SelfAlpha(rec))
         if e.ok and x >= e.l and x <= e.r and y >= e.b and y <= e.t then
-            if ElemOffered(rec) then
-                rec.area = e.area
-                stack[#stack + 1] = rec
-            end
-            if not bestArea or e.area < bestArea then best, bestArea = rec, e.area end
+            rec.area, rec.occ = e.area, false
+            under[#under + 1] = rec
+            if ElemOffered(rec) then stack[#stack + 1] = rec end
             local r, l = ZOf(rec, rec.frame, now)
+            rec.hzr, rec.hzl = r, l
             if r > zr or (r == zr and l > zl) then zr, zl = r, l end
+            if rec.zRaised and (not raised or r > raised.hzr or (r == raised.hzr and l > raised.hzl)) then
+                raised = rec
+            end
         end
+    end
+    local best, bestArea
+    for i = 1, #under do
+        local rec = under[i]
+        if raised and rec ~= raised then
+            local r, l = rec.hzr, rec.hzl
+            if (r < raised.hzr or (r == raised.hzr and l < raised.hzl)) and not InTree(rec.frame, raised.frame) then
+                rec.occ = true
+            end
+        end
+        if not rec.occ and (not bestArea or rec.area < bestArea) then best, bestArea = rec, rec.area end
     end
     if best then
         if best ~= S.top then
@@ -1257,9 +1315,29 @@ end
 -------------------------------------------------------------------------------
 --  Clicks, keys and events
 -------------------------------------------------------------------------------
+-- A part, or a registered element, whose settings live in its module's own
+-- window (the bags' customization panel) opens them there: open(ctx) answers
+-- true when it did; else the options panel opens at its link.
+local function OpenerOf(item)
+    if item.kind == "part" then return item.part.open, item.elem.ctx end
+    if item.kind == "element" then
+        local def = item.ctx and item.ctx.def
+        return def and def.open, item.ctx
+    end
+    return nil
+end
+
 -- A click opens the item's settings (the panel where the player left it).
 local function OpenSettings(item)
     if not item then return end
+    local open, ctx = OpenerOf(item)
+    if type(open) == "function" then
+        local ok, done = pcall(open, ctx)
+        if ok and done == true then
+            Invalidate()
+            return
+        end
+    end
     local m, p, sec, hl, pre = NavOf(item)
     if not (m and p) then return end
     EUI:NavigateToElementSettings(m, p, sec, pre, hl)

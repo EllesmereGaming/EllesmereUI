@@ -522,7 +522,8 @@ end
 local cardsPopup
 
 -- Card tooltips sit beside the popup, top-aligned with the card: a long spec
--- list must not cover the cards. 14 = the row's 10px inset + a 4px gap.
+-- list must not cover the cards. 14 = the row's 10-unit inset plus a 4-unit gap
+-- (4 px at a pixel-perfect UI scale; other UI scales and Window Scale change it).
 local CARD_TIP_ANCHOR = { anchorPoint = "TOPLEFT", anchorTo = "TOPRIGHT", anchorX = 14 }
 
 -- Card rows are pooled by position on the popup (parent._cards; parent._cardN is the
