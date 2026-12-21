@@ -1293,7 +1293,81 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
         end
+       -- Skin Queue Status Button (+ swatches: bg/border color + cog: size, icon, opacity, border, radius, pulse)
+        do
+            local function QueueSkinOff()
+                local m = MinimapDB()
+                return not (m and m.skinQueueButton)
+            end
+            local queueRow
+            queueRow, h = W:DualRow(parent, y,
+                { type="toggle", text="Skin Queue Status Button",
+                  tooltip="Replaces Blizzard's LFG eye with a clean icon and customizable background and border.",
+                  getValue=function() local m = MinimapDB(); return m and m.skinQueueButton or false end,
+                  setValue=function(v)
+                      local m = MinimapDB(); if not m then return end
+                      m.skinQueueButton = v and true or false
+                      RefreshMinimap()
+                      EllesmereUI:RefreshPage()
+                  end },
+                { type="label", text="" }
+            );  y = y - h
 
+            EllesmereUI.BuildInlineCog(queueRow._leftRegion, {
+                disabled = QueueSkinOff,
+                disabledTooltip = "Skin Queue Status Button",
+                title = "Queue Status Button",
+                rows = {
+                    { type="slider", label="Button Size", min=20, max=48, step=1,
+                      get=function() local m = MinimapDB(); return (m and m.queueBtnSize) or 30 end,
+                      set=function(v) local m = MinimapDB(); if m then m.queueBtnSize = v; RefreshMinimap() end end },
+                    { type="slider", label="Icon Size", min=12, max=36, step=1,
+                      get=function() local m = MinimapDB(); return (m and m.queueIconSize) or 30 end,
+                      set=function(v) local m = MinimapDB(); if m then m.queueIconSize = v; RefreshMinimap() end end },
+                    { type="slider", label="Background Opacity", min=0, max=100, step=1,
+                      get=function() local m = MinimapDB(); return (m and m.queueBgAlpha) or 80 end,
+                      set=function(v) local m = MinimapDB(); if m then m.queueBgAlpha = v; RefreshMinimap() end end },
+                    { type="slider", label="Border Size", min=0, max=4, step=1,
+                      get=function() local m = MinimapDB(); return (m and m.queueBorderSize) or 1 end,
+                      set=function(v) local m = MinimapDB(); if m then m.queueBorderSize = v; RefreshMinimap() end end },
+                    EllesmereUI.AuraRadiusRow(
+                        function() local m = MinimapDB(); return (m and m.queueCornerRadius) or 0 end,
+                        function(v) local m = MinimapDB(); if m then m.queueCornerRadius = v; RefreshMinimap() end end),
+                    { type="toggle", label="Pulse Animation",
+                      get=function() local m = MinimapDB(); return not m or m.queuePulse ~= false end,
+                      set=function(v) local m = MinimapDB(); if m then m.queuePulse = v and true or false; RefreshMinimap() end end },
+                },
+            })
+
+            EllesmereUI.BuildInlineSwatches(queueRow._leftRegion, {
+                { tooltip = "Border Color", hasAlpha = true,
+                  getValue = function()
+                      local c = MinimapDB() and MinimapDB().queueBorderColor
+                      if c then return c.r, c.g, c.b, c.a or 1 end
+                      return 0, 0, 0, 1
+                  end,
+                  setValue = function(r, g, b, a)
+                      local m = MinimapDB(); if not m then return end
+                      m.queueBorderColor = { r = r, g = g, b = b, a = a or 1 }
+                      RefreshMinimap()
+                  end },
+                { tooltip = "Background Color", hasAlpha = false,
+                  getValue = function()
+                      local c = MinimapDB() and MinimapDB().queueBgColor
+                      if c then return c.r, c.g, c.b, 1 end
+                      return 0.06, 0.06, 0.06, 1
+                  end,
+                  setValue = function(r, g, b)
+                      local m = MinimapDB(); if not m then return end
+                      m.queueBgColor = { r = r, g = g, b = b }
+                      RefreshMinimap()
+                  end },
+            }, {
+                size = 18,
+                disabled = QueueSkinOff,
+                disabledTooltip = "Skin Queue Status Button",
+            })
+        end
         -- Show Blizzard Elements | Scroll to Zoom
         local blizzElements = {
             { key = "calendar",   label = "Calendar",       hideKey = "hideGameTime" },
