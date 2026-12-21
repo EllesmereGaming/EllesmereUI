@@ -14259,3 +14259,31 @@ L["The Addon Buttons flyout no longer opens empty after a loading screen or afte
 L["Scrolled quests in the EUI Quest Tracker no longer show inside its header."] = "엘스미어UI 퀘스트 추적기에서 스크롤된 퀘스트가 제목 표시줄 안쪽으로 겹쳐 보이던 문제를 수정했습니다."
 L["A wide EUI Quest Tracker and the Delve or bonus objective panel now share one background (a list you have not moved stays within the space beside Blizzard's tracker), and the list moves back up when a Delve or event ends."] = "넓은 엘스미어UI 퀘스트 추적기와 구렁 또는 추가 목표 패널이 하나의 배경을 공유하며(이동하지 않은 목록은 블리자드 추적기 옆 공간에 유지됨), 구렁이나 이벤트가 끝나면 목록이 다시 위로 올라옵니다."
 L["Korean and Traditional Chinese translations updated."] = "한국어 및 중국어 번체 번역이 업데이트되었습니다."
+
+-- ============================================================================
+-- v10.2.3 패치 노트 (Patch Notes v10.2.3)
+-- ============================================================================
+-- 주요 기능 (Features)
+L["Click to Edit Anything reaches almost every piece of the bags and bank, and pieces set in the Customization panel open it at their section"] = "'클릭하여 모두 편집'이 가방과 은행의 거의 모든 요소를 지원하며, 사용자 설정 패널에서 다루는 요소는 해당 섹션으로 바로 열립니다"
+L["Hide Slot Count"] = "가방 칸 수 숨기기"
+L["The bag window's slot count can be hidden: untick Slot Count in the Customization panel's Free Slots section"] = "사용자 설정 패널의 '남은 칸' 섹션에서 '가방 칸 수' 체크를 해제해 가방 창의 칸 수를 숨길 수 있습니다"
+L["Herb & Ore Sparkles"] = "약초 및 광석 반짝임"
+L["Herbs, Ore, Skinnable Corpses and Corpses with Loot replace Gathering Resources, each with its own color, and Longer Interact Reach makes them sparkle from up to 60 yards"] = "'채집 자원' 대신 개별 색상을 지정할 수 있는 '약초', '광석', '무두질 가능한 시체', '전리품이 있는 시체' 옵션이 추가되었으며, '상호작용 거리 확장'으로 최대 60미터 거리에서도 반짝이도록 표시합니다"
+L["A Click Casting Mouseover heal can cast on you when no friendly unit is under the mouse: turn on Self Cast Without Target on the binding"] = "단축키에서 '대상 없을 때 자신에게 시전'을 켜면 마우스 아래에 아군이 없을 때 클릭 시전 마우스오버 치유 주문을 자신에게 시전합니다"
+L["The swing timer can show the queued Heroic Strike, Cleave, Maul or Raptor Strike's icon on the Main Hand bar, in the middle or at the right end (Attack State cog)"] = "스윙 초읽기의 '공격 상태' 톱니바퀴 설정에서 주장비 바의 가운데 또는 오른쪽 끝에 예약된 영웅의 일격, 회전베기, 후려치기, 랩터의 일격 아이콘을 표시할 수 있습니다"
+L["Tier Column"] = "티어 열"
+L["The council window shows how many pieces of the item's tier set each candidate owns, worn or in their bags, and marks a piece that completes a set bonus"] = "위원회 창에서 각 후보가 해당 아이템의 티어 세트를 착용 중이거나 가방에 몇 부위 보유했는지 표시하고, 세트 효과를 완성하는 부위를 강조합니다"
+
+-- 수정 사항 (Fixes)
+L["The Flight Timer saves each route's flight time and learns the flight speed again after a normal landing, and Reset Forever Essentials keeps the learned times."] = "'비행 시간'이 정상 착륙 후 각 경로의 비행 시간과 비행 속도를 다시 학습해 저장하며, Forever Essentials를 초기화해도 학습된 시간은 유지됩니다."
+L["The What's New links for Hide Item Level and Key and Raider.IO Profile on Hover now open the Premade Search tab, where those settings are."] = "새 소식의 '아이템 레벨 및 단수 숨기기' 및 '마우스 오버 시 Raider.IO 프로필 표시' 링크가 이제 해당 설정이 있는 '파티 찾기 확장' 탭으로 열립니다."
+L["The Friends Online tooltip shows guild members' and friends' current zones without a reload, and updates while it is open."] = "'접속한 친구' 툴팁이 UI를 다시 불러오지 않아도 길드원과 친구의 현재 지역을 표시하며, 열려 있는 동안에도 갱신됩니다."
+L["Core Text Positions no longer lets two positions pick texts that share one nameplate text (such as Health % beside Health # / Max #, where one of them vanished): picking one removes the other with a note saying why, and the preview shows what the nameplate shows."] = "핵심 텍스트 위치에서 동일한 이름표 텍스트를 공유하는 두 항목(예: 생명력 %와 생명력 # / 최대 #)을 함께 선택해 하나가 사라지던 문제를 수정했습니다. 하나를 고르면 이유 안내와 함께 다른 쪽이 해제되며, 미리보기에도 실제 이름표와 동일하게 표시됩니다."
+L["The Important Cast Glow and Cast Targets You Glow show on all four sides again with Wrap Border Around Castbar on."] = "'시전바 테두리로 둘러싸기'가 켜져 있을 때 '중요한 시전 시 반짝임'과 '나를 대상으로 한 시전 반짝임'이 네 면 모두에 다시 표시됩니다."
+L["World quest icons in the EUI Quest Tracker sit on Blizzard's world quest pin under the Blizzard and Map Style Quest Icons, with the elite dragon and the low-time clock, and the focused quest's pin is highlighted."] = "엘스미어UI 퀘스트 추적기의 '퀘스트 아이콘'을 '블리자드' 또는 '지도 스타일'로 설정하면 전역 퀘스트 아이콘이 정예 용 장식 및 마감 임박 시계와 함께 블리자드 전역 퀘스트 핀 위에 표시되며, 집중 추적 중인 퀘스트의 핀이 강조됩니다."
+L["The Click Casting binding options scroll when they are taller than the window, so the last rows can be reached."] = "클릭 시전 단축키 설정이 창보다 길 때 스크롤할 수 있어 마지막 항목까지 확인할 수 있습니다."
+L["When a Spec or Conditional Override with its own Buff Manager starts or stops applying, the Buff Manager settings now show the indicator in use, and edits there change the frames again."] = "별도의 강화 효과 관리자를 사용하는 전문화 또는 조건부 재정의가 적용되거나 해제될 때 강화 효과 관리자 설정에 현재 사용 중인 표시기가 표시되며, 수정 사항도 프레임에 다시 정상 반영됩니다."
+L["The Real preview now follows a raid size's X / Y Offset and growth corner when your override group has its own Unlock Mode layout, and in Default Editing Mode it draws the sizes your spec's group uses."] = "재정의 그룹이 별도의 잠금 해제 모드 배치를 가질 때 실제 미리보기가 공격대 규모의 X/Y 오프셋과 확장 모서리를 따르며, '기본 편집 모드'에서는 해당 전문화 그룹이 사용하는 크기를 표시합니다."
+L["The Settings Overrides popup's card tooltips open beside the popup, so a long spec list no longer covers the cards."] = "'설정 재정의' 팝업의 카드 툴팁이 팝업 옆에 열려 긴 전문화 목록이 카드를 가리지 않습니다."
+L["Health percent text with Hide Trailing Zeros no longer errors on the 12.2 PTR."] = "12.2 PTR에서 '소수점 끝의 0 숨기기'를 켠 생명력 백분율 텍스트가 오류를 일으키던 문제를 수정했습니다."
+L["Spanish and Korean translations updated."] = "스페인어 및 한국어 번역이 업데이트되었습니다."
