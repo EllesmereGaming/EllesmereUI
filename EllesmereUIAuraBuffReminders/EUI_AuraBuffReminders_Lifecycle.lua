@@ -549,6 +549,30 @@ hooksecurefunc("TakeTaxiNode", function() _taxiClicked = GetTime() end)
 mainFrame:RegisterEvent("PLAYER_CONTROL_LOST")
 mainFrame:RegisterEvent("PLAYER_CONTROL_GAINED")
 
+-- EABR._onTaxi is "takeoff" until UnitOnTaxi reads true, then "air". The
+-- player's UNIT_FLAGS, watched only while it is set, sees the taxi flag clear.
+local taxiWatch
+local function TaxiEnded()
+    EABR._onTaxi = nil
+    if taxiWatch then taxiWatch:UnregisterEvent("UNIT_FLAGS") end
+    RequestRefresh(); BeaconRefresh()
+    if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
+end
+function EABR.TaxiMark(state)
+    EABR._onTaxi = state
+    if not taxiWatch then
+        taxiWatch = CreateFrame("Frame")
+        taxiWatch:SetScript("OnEvent", function()
+            if UnitOnTaxi("player") then
+                EABR._onTaxi = "air"
+            elseif EABR._onTaxi == "air" then
+                TaxiEnded()
+            end
+        end)
+    end
+    taxiWatch:RegisterUnitEvent("UNIT_FLAGS", "player")
+end
+
 local consumableItemLevels, consumableItemPending, consumableItemFailed
 
 mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
@@ -692,16 +716,18 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
         local clicked = _taxiClicked
         _taxiClicked = nil
         if not clicked or GetTime() - clicked >= 5 then return end
-        EABR._onTaxi = true
+        EABR.TaxiMark("takeoff")
         RequestRefresh(); BeaconRefresh()
         if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
         return
     end
     if e == "PLAYER_CONTROL_GAINED" then
         if not EABR._onTaxi then return end
-        EABR._onTaxi = nil
-        RequestRefresh(); BeaconRefresh()
-        if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
+        -- UnitOnTaxi can still read true here; the taxi watch ends the flight then.
+        if UnitOnTaxi("player") then
+            EABR._onTaxi = "air"; return
+        end
+        TaxiEnded()
         return
     end
 
@@ -713,11 +739,7 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
 
     if e == "PLAYER_ENTERING_WORLD" then
         -- A flight ended by a loading screen may never send PLAYER_CONTROL_GAINED.
-        if EABR._onTaxi and not UnitOnTaxi("player") then
-            EABR._onTaxi = nil
-            BeaconRefresh()
-            if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
-        end
+        if EABR._onTaxi and not UnitOnTaxi("player") then TaxiEnded() end
         wipe(_dismissedUntilLoad)
         if EABR.FOREVER then EABR.FvInvalidateCampStats() end
         -- Preserve the last known targeted-aura state across loading screens;
