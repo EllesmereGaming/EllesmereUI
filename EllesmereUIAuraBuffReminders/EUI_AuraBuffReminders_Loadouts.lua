@@ -2200,8 +2200,13 @@ function API.AddLoadout(gear, talent, acts)
     return ok, why, key
 end
 -- An Edit's Save: the loadout lo of bucket key gives way to the new picks,
--- added as any loadout is. Refused picks put it back where it was.
+-- added as any loadout is. Refused picks put it back where it was, and so is
+-- a spec (WoW Forever: spec group) changed since the Edit, unless its talent
+-- pick names the bucket: the loadout stays in its own card.
 function API.ReplaceLoadout(key, lo, gear, talent, acts)
+    if key ~= SHARED_BUCKET and not TalentBucket(talent) and key ~= BucketKey() then
+        return false, "specchanged"
+    end
     local store = Store(false)
     local list = store and store[key]
     local index
@@ -2305,6 +2310,9 @@ local function Init()
         SetGen("gearEnabled", true)
         SetGen("talentEnabled", true)
     end
+    -- The boss list is read only while the journal is not loaded, and other addons
+    -- load it as early as PLAYER_ENTERING_WORLD: read it here, at PLAYER_LOGIN.
+    if ns.LoadoutBosses and Gen("enabled") then ns.LoadoutBosses.List() end
     UpdateRequestEvents()
 end
 EVENT_HANDLERS.PLAYER_LOGIN = function()

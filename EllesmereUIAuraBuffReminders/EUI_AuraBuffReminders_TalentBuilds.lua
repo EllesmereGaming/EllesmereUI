@@ -823,7 +823,8 @@ end)
 exporter:SetScript("OnEvent", function(self, event, a1)
     if issecretvalue(a1) then return end
     if event == "TRAIT_CONFIG_CREATED" then
-        if not (a1 and a1.type == Enum.TraitConfigType.Combat) then return end
+        -- Only the copy itself: a loadout of your own made meanwhile keeps its name.
+        if not (a1 and a1.type == Enum.TraitConfigType.Combat and a1.name == self.madeName) then return end
         self.newID = a1.ID
         if not C_ClassTalents.IsConfigPopulated(a1.ID) then return end
     elseif a1 == nil or a1 ~= self.newID then
@@ -837,6 +838,9 @@ end)
 
 function TB.ExportToBlizzard(build)
     if pending then return Tell(false, EllesmereUI.L("A build is already being applied.")) end
+    if exporter:IsEventRegistered("TRAIT_CONFIG_CREATED") then
+        return Tell(false, EllesmereUI.L("A build is already being copied."))
+    end
     if InCombatLockdown() then return Tell(false, ERR_NOT_IN_COMBAT) end
     if TalentsShown() then return Tell(false, EllesmereUI.L("Close the Talents window first: it would load the new loadout.")) end
     if build.specID ~= CurrentSpecID() then
@@ -862,10 +866,18 @@ function TB.ExportToBlizzard(build)
     end
     local entries = Entries(build.str, activeID)
     if not entries then return Tell(false, LOADOUT_ERROR_BAD_STRING) end
-    exporter.newID, exporter.name, exporter.loadoutName = nil, build.name, name
+    exporter.newID, exporter.name, exporter.loadoutName, exporter.madeName = nil, build.name, name, MadeName(build)
     exporter:RegisterEvent("TRAIT_CONFIG_CREATED")
     exporter:RegisterEvent("TRAIT_CONFIG_UPDATED")
-    local ok, err = C_ClassTalents.ImportLoadout(activeID, entries, MadeName(build), build.str)
+    -- A copy the client never confirms stops waiting, so the next one is not refused for good.
+    local token = {}
+    exporter.token = token
+    C_Timer.After(COMMIT_TIMEOUT, function()
+        if exporter.token ~= token or not exporter:IsEventRegistered("TRAIT_CONFIG_CREATED") then return end
+        exporter:UnregisterAllEvents()
+        TB.Rollback()
+    end)
+    local ok, err = C_ClassTalents.ImportLoadout(activeID, entries, exporter.madeName, build.str)
     if not ok then
         exporter:UnregisterAllEvents()
         TB.Rollback()

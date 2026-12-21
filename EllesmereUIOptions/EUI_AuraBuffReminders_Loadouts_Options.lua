@@ -507,6 +507,7 @@ local REFUSALS = {
     nochar     = "Your character's data is not ready yet. Try again in a moment.",
     ridinggear = "Riding needs a gear set.",
     gone       = "That loadout is no longer there.",
+    specchanged = "Your spec changed since you clicked Edit. Switch back to save this loadout.",
 }
 
 function ns._BuildLoadoutPage(_, parent, yOffset)

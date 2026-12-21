@@ -13,27 +13,23 @@ ns.LoadoutBosses = B
 
 local EMPTY = {}
 local list            -- read once a session
-local journalOf = {}  -- dungeon encounter ID (ENCOUNTER_END's) -> journal encounter ID
 -- shortcut: kills are heard, not read (whether C_EncounterJournal.IsEncounterComplete
 -- follows the lockout is undocumented), so a reload or a late join forgets
 -- earlier kills; read the client's state once it is known to follow the instance.
-local kills, visit, last = {}, nil, nil
+local kills, visit, last = {}, nil, nil  -- kills: by ENCOUNTER_END's dungeon encounter ID
 
 -- This season's raids' bosses in journal order: { key, label, raid,
--- journalInstance, encounterID }. The journal's last tier is "Current
--- Season", so raids a season adds appear without a list to update. Its world
--- bosses entry (no difficulties) is left out: no raid instance holds them.
+-- journalInstance, encounterID, dungeonEncounterID }. The journal's last tier
+-- is "Current Season", so raids a season adds appear without a list to update.
+-- Its world bosses entry (no difficulties) is left out: no raid instance holds them.
+-- Read only while Blizzard_EncounterJournal is not loaded, since selecting a
+-- tier or raid would move the loaded journal; once loaded, it is empty and
+-- read again at the next need (Loadouts.lua reads it at login).
 function B.List()
     if list then return list end
+    if C_AddOns.IsAddOnLoaded("Blizzard_EncounterJournal") then return EMPTY end
     local out = {}
     local tier, difficulty = EJ_GetCurrentTier(), EJ_GetDifficulty()
-    -- Selecting a raid can change the difficulty, and the loaded journal answers
-    -- that by selecting its own instance again (EncounterJournal_Refresh), so
-    -- every raid would read its bosses: it does not hear the scan, nor the
-    -- restore below, which puts back the very state it shows.
-    local ej = EncounterJournal
-    local muted = ej and ej:IsEventRegistered("EJ_DIFFICULTY_UPDATE")
-    if muted then ej:UnregisterEvent("EJ_DIFFICULTY_UPDATE") end
     EJ_SelectTier(EJ_GetNumTiers())
     local r = 1
     local journalInstance, raid, _, _, _, _, _, _, _, difficulties = EJ_GetInstanceByIndex(r, true)
@@ -44,8 +40,8 @@ function B.List()
             local i = 1
             local name, _, id, _, _, _, dungeonEncounterID = EJ_GetEncounterInfoByIndex(i, journalInstance)
             while id and id > 0 do
-                out[#out + 1] = { key = "e:" .. id, label = name, raid = raid, journalInstance = journalInstance, encounterID = id }
-                if dungeonEncounterID then journalOf[dungeonEncounterID] = id end
+                out[#out + 1] = { key = "e:" .. id, label = name, raid = raid, journalInstance = journalInstance,
+                    encounterID = id, dungeonEncounterID = dungeonEncounterID }
                 i = i + 1
                 name, _, id, _, _, _, dungeonEncounterID = EJ_GetEncounterInfoByIndex(i, journalInstance)
             end
@@ -53,15 +49,9 @@ function B.List()
         r = r + 1
         journalInstance, raid, _, _, _, _, _, _, _, difficulties = EJ_GetInstanceByIndex(r, true)
     end
-    -- The selection is the journal's own: put back what it shows.
     if tier then EJ_SelectTier(tier) end
-    if ej and ej.instanceID then
-        EJ_SelectInstance(ej.instanceID)
-        if ej.encounterID then EJ_SelectEncounter(ej.encounterID) end
-    end
     if difficulty and EJ_GetDifficulty() ~= difficulty then EJ_SetDifficulty(difficulty) end
-    if muted then ej:RegisterEvent("EJ_DIFFICULTY_UPDATE") end
-    list = out
+    if #out > 0 then list = out end -- an empty read is tried again
     return out
 end
 
@@ -82,32 +72,30 @@ function B.Ahead(ctx)
     local mapID = C_Map.GetBestMapForUnit("player")
     local here = mapID and C_EncounterJournal.GetEncountersOnMap(mapID) or EMPTY
     local journalInstance = ctx.instanceID and C_EncounterJournal.GetInstanceForGameMap(ctx.instanceID)
-    if last and kills[tonumber(last:sub(3))] then last = nil end
+    if last and kills[last.dungeonEncounterID] then last = nil end
     for _, boss in ipairs(B.List()) do
-        if boss.journalInstance == journalInstance and not kills[boss.encounterID] then
+        if boss.journalInstance == journalInstance and not kills[boss.dungeonEncounterID] then
             for _, e in ipairs(here) do
                 if e.encounterID == boss.encounterID then
-                    last = boss.key
-                    return last
+                    last = boss
+                    return boss.key
                 end
             end
         end
     end
-    return last
+    return last and last.key
 end
 
 -- True when the boss ahead is not the one the last read found.
 function B.Changed(ctx)
-    local before = last
+    local before = last and last.key
     return B.Ahead(ctx) ~= before
 end
 
 -- A boss of this raid died (ENCOUNTER_END's dungeon encounter ID).
 function B.Killed(ctx, dungeonEncounterID)
     Visit(ctx)
-    B.List()
-    local id = journalOf[dungeonEncounterID]
-    if id then kills[id] = true end
+    kills[dungeonEncounterID] = true
 end
 
 -- The boss's name (the client's) for an "e:<id>" key, or nil.
