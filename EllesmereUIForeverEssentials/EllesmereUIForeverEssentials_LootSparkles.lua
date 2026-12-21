@@ -17,7 +17,9 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  (EllesmereUIDB.lootSparklesSoftOff, not exported, until the box is toggled
 --  again). Under the Gamepad interface style Gathering Resources stands down:
 --  Blizzard_Gamepad sets temporary values on these CVars there, which a hold
---  would keep as the "before" values and put back as the player's own.
+--  would keep as the "before" values and put back as the player's own, so
+--  nothing writes them while that style is on: the holds stay as they are and
+--  go back, or carry on, once it ends.
 -------------------------------------------------------------------------------
 local _, module = ...
 
@@ -140,6 +142,7 @@ local plateShown, kindShown
 local HoldSoft
 local writing          -- one of our own CVar writes is running: its CVAR_UPDATE is ours
 local changed          -- soft interact CVars something else changed this frame, the verdict waiting: name = true
+local heldAt = {}      -- soft interact CVars held now: name = the value held
 
 -- What the cog asks for, and whether it runs: never under the Gamepad
 -- interface style (EllesmereUI.PadGamepadUI), where the game borrows the
@@ -329,8 +332,9 @@ local function Refresh()
     end
 end
 
--- A write of ours: the CVAR_UPDATE it fires runs inside the call, so the flag
--- tells it from the player's own change.
+-- A CVar write of this module's: the CVAR_UPDATE it fires runs inside the
+-- call, so the flag tells it from the player's own change. Fishing's session
+-- holds write through it too: they share the owner and SoftTargetInteract.
 local function Write(fn, ...)
     writing = true
     local ok, res = pcall(fn, ...)
@@ -341,12 +345,14 @@ local function Write(fn, ...)
     end
     return res
 end
+module.OwnCVarWrite = Write
 
 -- The player changed this CVar while we held it, or before we could: it is
 -- theirs, and stays so until the box is toggled again. The hold ends with no
 -- write, and its saved value is forgotten.
 local function Yield(name)
     local db = EllesmereUIDB
+    heldAt[name] = nil
     EllesmereUI.DropHold(name, OWNER)
     local was = db.lootSparklesSoftWas
     if was then
@@ -363,12 +369,15 @@ end
 
 -- One frame after the change: the Gamepad interface style reads right only
 -- then, and its own writes (Blizzard_Gamepad's temporary values) are not the
--- player's.
+-- player's. A held CVar still at the value held was not changed.
 local function Verdict()
     local names = changed
     changed = nil
     if not (names and EllesmereUIDB and SoftOn()) then return end
-    for name in pairs(names) do Yield(name) end
+    for name in pairs(names) do
+        local held = heldAt[name]
+        if held == nil or C_CVar.GetCVar(name) ~= held then Yield(name) end
+    end
     HoldSoft()
 end
 
@@ -379,6 +388,10 @@ function HoldSoft()
     local db = EllesmereUIDB
     local on = SoftOn()
     if not on and not db.lootSparklesSoftWas then return end
+    -- Under the Gamepad interface style the game has its own temporary values
+    -- on these CVars: nothing is held or put back until the style ends
+    -- (ApplySoft keeps watching it while a value waits).
+    if EllesmereUI.PadGamepadUI() then return end
     if InCombatLockdown() then
         EllesmereUI.CombatQueue.Defer("LootSparklesSoft", HoldSoft)
         return
@@ -402,8 +415,11 @@ function HoldSoft()
                     end
                     if was[name] == nil then was[name] = cur end
                 end
+                was = db.lootSparklesSoftWas
+                heldAt[name] = was and was[name] ~= nil and want or nil
             elseif was and was[name] ~= nil then
                 local before = was[name]
+                heldAt[name] = nil
                 was[name] = nil
                 if next(was) == nil then db.lootSparklesSoftWas = nil end
                 if cur ~= before then
@@ -446,15 +462,16 @@ local function ApplySoft()
         changed = nil
         Stop()
     end
-    if SoftWanted() then
-        -- the interface style changes: stand down, or start again
-        EllesmereUI.WatchPad(OWNER, ApplySoft)
-    else
-        EllesmereUI.UnwatchPad(OWNER)
-        -- Toggled off: what the player changed is no longer kept apart.
-        db.lootSparklesSoftOff = nil
-    end
+    -- Toggled off: what the player changed is no longer kept apart.
+    if not SoftWanted() then db.lootSparklesSoftOff = nil end
     HoldSoft()
+    -- The interface style changes: stand down, or start again. Also watched
+    -- with the box off while a held value waits for the style to end.
+    if SoftWanted() or db.lootSparklesSoftWas then
+        EllesmereUI.WatchPad("lootSparklesSoft", ApplySoft)
+    else
+        EllesmereUI.UnwatchPad("lootSparklesSoft")
+    end
 end
 
 -------------------------------------------------------------------------------

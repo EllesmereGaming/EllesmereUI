@@ -2315,7 +2315,9 @@ local SHEET_BAR_STEADY_IDLE, SHEET_BAR_STEADY_HOVER = 0.25, 0.5
 -- no quest could be picked from an NPC offering several. A hooked frame's
 -- click state is put back as it was read.
 function ns.ForeverSteadyBar(bar, area, ...)
-    if not (bar and area) or GetFFD(bar).steadyBar then return GetFFD(bar).steadyBar end
+    if not bar then return end
+    local made = GetFFD(bar).steadyBar
+    if made or not area then return made end
     local track = bar.Track
     local thumb = track and track.Thumb
     local function Update()

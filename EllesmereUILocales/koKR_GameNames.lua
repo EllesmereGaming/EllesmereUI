@@ -31,7 +31,8 @@ G["Hakkari Thorium Vein"] = "학카리 토륨 광맥"
 G["Silverleaf"] = "은엽수 덤불"
 G["Mageroyal"] = "마법초"
 
--- Biome wording in item effects (Biome Gear Button); "|" separates.
+-- Biome wording in item effects (Biome Gear Button): lowercase pieces found inside the game's
+-- effect lines, not names; "|" separates. A leading space keeps a piece to a word's start.
 G["BiomeText:Forest"] = "숲|초원"
 G["BiomeText:Marsh"] = "습지|늪"
 G["BiomeText:Wasteland"] = "황무지"

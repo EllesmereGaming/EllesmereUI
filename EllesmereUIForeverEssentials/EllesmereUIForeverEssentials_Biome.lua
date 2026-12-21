@@ -21,8 +21,6 @@ local F = module.Feature("biomeLine", {
     offsetY = -16,
 })
 
-local CreateFrame = EllesmereUI._Pool.CreateFrame
-
 -- Each biome's text color, by its area group: light tones that stay apart.
 local COLORS = {
     [9161] = "7ee04f", -- Forest and Grassland: leaf green
@@ -105,7 +103,7 @@ local function Update()
 end
 
 local function Style()
-    EllesmereUI.ApplyModuleFont(text, EllesmereUI.GetFontPath("essentials"), F.Get("size"), "essentials", "OUTLINE")
+    EllesmereUI.ApplyModuleFont(text, EllesmereUI.GetFontPath("essentials"), F.Get("size"), "essentials")
     line:SetSize(1, F.Get("size"))
     line:ClearAllPoints()
     line:SetPoint("TOP", Minimap, "BOTTOM", F.Get("offsetX"), F.Get("offsetY"))
@@ -135,11 +133,6 @@ function module.CurrentBiomes()
     return current, biomes, COLORS
 end
 
-EllesmereUI._Biome = {
-    Cfg = F.Cfg,
-    Get = F.Get,
-    Apply = Apply,
-    Update = function() if line and F.Enabled() then Update() end end,
-}
+EllesmereUI._Biome = { Cfg = F.Cfg, Get = F.Get, Apply = Apply }
 
 F.Start(Apply)

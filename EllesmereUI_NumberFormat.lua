@@ -44,6 +44,11 @@ local BreakUpLargeNumbers = BreakUpLargeNumbers
 local format = string.format
 local CreateAbbreviateConfig = CreateAbbreviateConfig
 
+-- Values below 1 get one decimal; the client rejects breakpoint 0 and prints unmatched values raw.
+local function SubOneRow()
+    return { breakpoint = 1e-9, abbreviation = "", significandDivisor = 0.1, fractionDivisor = 10, abbreviationIsGlobal = false }
+end
+
 -- English/default breakpoint table -- there's no locale-agnostic "generic"
 -- abbreviation, K/M/B is just what English (and every locale without its own
 -- entry below) uses. One table fits every caller: an unreached breakpoint
@@ -55,6 +60,7 @@ local function EnglishBreakpoints()
         { breakpoint = 1000000,    abbreviation = "M", significandDivisor = 10000,    fractionDivisor = 100, abbreviationIsGlobal = false },
         { breakpoint = 1000,       abbreviation = "K", significandDivisor = 100,      fractionDivisor = 10,  abbreviationIsGlobal = false },
         { breakpoint = 1,          abbreviation = "",  significandDivisor = 1,        fractionDivisor = 1,   abbreviationIsGlobal = false },
+        SubOneRow(),
     }
 end
 
@@ -74,6 +80,7 @@ local function CJKBreakpoints(g)
         { breakpoint = 10000,     abbreviation = g[2], significandDivisor = 100,     fractionDivisor = 100, abbreviationIsGlobal = false },
         { breakpoint = 1000,      abbreviation = g[1], significandDivisor = 100,     fractionDivisor = 10,  abbreviationIsGlobal = false },
         { breakpoint = 1,         abbreviation = "",   significandDivisor = 1,       fractionDivisor = 1,   abbreviationIsGlobal = false },
+        SubOneRow(),
     }
 end
 
@@ -111,7 +118,7 @@ function EllesmereUI.LocaleHasNumberAbbreviation(localeCode)
 end
 
 -- rows (largest first) -> a new list without the tiers below threshold, bar the
--- plain one (breakpoint 1 or 0). When nothing then starts AT threshold, the
+-- plain ones (breakpoint 1 and the row below 1). When nothing then starts AT threshold, the
 -- largest dropped tier moves up to start there, keeping its divisors: at 10,000
 -- the English K tier still reads 12345 as "12.3K", while the CJK thousands tier
 -- just goes (the wan tier already starts at 10,000). A moved row is edited in
@@ -264,6 +271,7 @@ local function BuildRows(precision, glyphs, lower)
         end
     end
     rows[#rows + 1] = { breakpoint = 1, abbreviation = "", significandDivisor = 1, fractionDivisor = 1, abbreviationIsGlobal = false }
+    rows[#rows + 1] = SubOneRow()
     return rows
 end
 

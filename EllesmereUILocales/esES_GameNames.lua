@@ -33,7 +33,8 @@ G["Firebloom"] = "Flor de fuego"
 G["Purple Lotus"] = "Loto cárdeno"
 G["Plaguebloom"] = "flor de peste"
 
--- Biome wording in item effects (Biome Gear Button); "|" separates.
+-- Biome wording in item effects (Biome Gear Button): lowercase pieces found inside the game's
+-- effect lines, not names; "|" separates. A leading space keeps a piece to a word's start.
 G["BiomeText:Forest"] = "bosque|pradera"
 G["BiomeText:Marsh"] = "marisma|pantano"
 G["BiomeText:Wasteland"] = "ramo"

@@ -2083,11 +2083,17 @@ local function BuildSliderCore(parent, trackW, trackH, thumbSz, inputW, inputH, 
 
     -- Re-entrancy guard: ClearFocus() below fires OnEditFocusLost, which re-enters CommitInput and would double the refresh sweep.
     local committingInput = false
+    -- Typed into since it took focus. A box left untouched (clicked into, then
+    -- Escape or a click elsewhere) and a box cancelled with Escape write
+    -- nothing: a setter that writes several targets (the Appearance page's
+    -- set-alls) would otherwise apply the shown value to all of them.
+    local boxEdited = false
 
     local function CommitInput()
         if committingInput then return end
         committingInput = true
-        local raw = tonumber(valBox:GetText())
+        local raw = boxEdited and tonumber(valBox:GetText())
+        boxEdited = false
         local changed = false
         if raw then
             raw = math.max(minVal, math.min(maxVal, raw))
@@ -2113,9 +2119,10 @@ local function BuildSliderCore(parent, trackW, trackH, thumbSz, inputW, inputH, 
     end
 
     valBox:SetScript("OnEnterPressed", function() CommitInput() end)
-    valBox:SetScript("OnEscapePressed", function() valBox:SetText(FormatVal(currentVal)); valBox:ClearFocus() end)
+    valBox:SetScript("OnEscapePressed", function() boxEdited = false; valBox:SetText(FormatVal(currentVal)); valBox:ClearFocus() end)
     valBox:SetScript("OnEditFocusLost", function() CommitInput(); valBox:SetTextColor(TEXT_DIM_R, TEXT_DIM_G, TEXT_DIM_B, TEXT_DIM_A) end)
-    valBox:SetScript("OnEditFocusGained", function() valBox:SetTextColor(1, 1, 1, 1); valBox:HighlightText() end)
+    valBox:SetScript("OnEditFocusGained", function() boxEdited = false; valBox:SetTextColor(1, 1, 1, 1); valBox:HighlightText() end)
+    valBox:SetScript("OnTextChanged", function(_, userInput) if userInput then boxEdited = true end end)
     -- EditBox can fail to render SetText text right after becoming visible; nudging cursor position forces a re-render.
     valBox:SetScript("OnShow", function()
         if not valBox:HasFocus() then

@@ -23,7 +23,8 @@ G["Ooze Covered Thorium Vein"] = "Filón de torio cubierto de moco"
 G["Rich Thorium Vein"] = "Filón de torio enriquecido"
 G["Ooze Covered Rich Thorium Vein"] = "Filón de torio enriquecido cubierto de moco"
 
--- Biome wording in item effects (Biome Gear Button); "|" separates.
+-- Biome wording in item effects (Biome Gear Button): lowercase pieces found inside the game's
+-- effect lines, not names; "|" separates. A leading space keeps a piece to a word's start.
 G["BiomeText:Forest"] = "bosque|pradera"
 G["BiomeText:Marsh"] = "marisma|pantano"
 G["BiomeText:Wasteland"] = "ramo"

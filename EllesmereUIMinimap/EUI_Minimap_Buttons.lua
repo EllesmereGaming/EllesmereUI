@@ -380,6 +380,8 @@ local function HideAllMinimapButtons()
             if flyoutOpen and btn:GetParent() == flyoutPanel then
                 -- Button is visible in the flyout grid; leave it alone
             else
+                -- Hiding a button parked in the closed flyout: the next open must re-show it.
+                if flyoutPanel and btn:GetParent() == flyoutPanel then InvalidateFlyout() end
                 HideMinimapChild(btn)
             end
         end

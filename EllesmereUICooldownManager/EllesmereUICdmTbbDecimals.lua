@@ -1068,7 +1068,7 @@ local function PaintTwin(rec, cfg, bar)
     -- by number (the twin's geometry is restricted in combat).
     local ticks = rec.ticks
     if full then
-        rec.tickHost:SetFrameLevel(base + 5)
+        rec.tickHost:SetFrameLevel(base + 6)
         ns.ApplyTBBTickMarks(sb, cfg, ticks, isVert, rec.tickHost, fw, fh)
     else
         for i = 1, #ticks do ticks[i]:Hide() end
@@ -1097,7 +1097,7 @@ local function PaintTwin(rec, cfg, bar)
     bh:ClearAllPoints()
     bh:SetPoint("CENTER", root, "CENTER", 0, 0)
     bh:SetSize(w, h)
-    bh:SetFrameLevel(cfg.borderBehind and (base + 1) or (base + 6))
+    bh:SetFrameLevel(cfg.borderBehind and (base + 1) or (base + 7))
     if bSz > 0 then
         local textureKey = cfg.borderTexture or "solid"
         -- The bar's border color mode (ns.TBBBorderRGB); the eight-slice set
@@ -1211,7 +1211,8 @@ local function InitTwin(rec, button, cfg, bar)
     spark:SetSnapToPixelGrid(false)
     spark:SetTexelSnappingBias(0)
     rec.sparkHost, rec.spark = sh, spark
-    -- Made after the spark host: it wins their tie at base+5, as on the bar.
+    -- Tick host: a level of its own above the spark host (base+6, the border
+    -- at base+7): cousins at one level have no reliable draw order.
     local tk = CreateFrame("Frame", nil, root)
     tk:SetAllPoints(sb)
     rec.tickHost, rec.ticks = tk, {}

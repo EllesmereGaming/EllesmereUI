@@ -1577,8 +1577,13 @@ function ECHAT.SeatStockBackground(cf)
     if ok then d.stockSeated = true end
 end
 
--- A late window restore can change the font behind Blizzard's link targets
--- without emitting UPDATE_CHAT_WINDOWS or updating the visible copy.
+-- Blizzard's frame owns the link targets, our view draws the text, so both
+-- must hold the same font. Blizzard re-fonts its frame alone: its
+-- UPDATE_CHAT_WINDOWS handler raw-sets the stored size (the event can come
+-- again once the server settings arrive, and SkinPass compares the file
+-- only), and so does the tab menu. Every SyncChatFrameState caller (event
+-- passes, the login heal, the follower) re-fonts both from per-window
+-- storage when they differ.
 function ECHAT.SyncWindowFonts()
     if not ns._chatWins or not ECHAT.EngineSetFrameFont or not ECHAT.EngineApplyFontTo
         or InCombatLockdown() then return end

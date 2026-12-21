@@ -12,7 +12,9 @@ if not EllesmereUI or EllesmereUI.IS_FOREVER then return end
 --  are left out of the totals. The icons take the DISPLAY section's look.
 --  The buff the player can cast is cast by a click on its icon: a secure
 --  button of its own over the icon, placed out of combat and hidden in combat.
---  Nothing listens while the option is off.
+--  Unit events are read only while the row is active and out of combat, a
+--  UNIT_AURA only when its payload can change a count. Nothing listens while
+--  the option is off.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local I = ns._abrInternals
@@ -20,7 +22,7 @@ if not I or I.broken then return end
 
 local EABR, RAID_BUFFS, isSecret = I.EABR, I.RAID_BUFFS, I.isSecret
 local _unitInRange = I._unitInRange
-local floor, max, format = math.floor, math.max, string.format
+local floor, max = math.floor, math.max
 
 local GAP = 4
 local TIP_NAMES = 12
@@ -32,14 +34,16 @@ local icons = {}
 local stats = {}        -- [buffIndex] = { have, total, caster, missing = { unit, ... } }
 local unread = {}       -- [buffIndex] = true while the buff reads secret
 local state = {}        -- [unit] = { [buffIndex] = true / false }, nil = not counted
+local found = {}        -- [unit] = { [auraInstanceID] = true } for the raid buffs a counted member has
 local class = {}        -- [unit] = class token of a connected member
 local dirty = {}
 local units, slot = nil, {}
+local BUFF_IDS          -- [spellID] = true for every raid buff ID, built with the frame
 local started, enabled, active, watching = false, false, false, false
 local flushPending, rosterDirty, frozen, combat = false, false, false, false
 local blocked, liftHooked = false, false
-local castBtn
-local layoutMask, layoutW, layoutH, layoutCast, layoutShown, posPending
+local castBtn, castHolder
+local layoutMask, layoutW, layoutH, posPending
 local CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 local tipLines = {}
 local TIP_OPTS = { anchorPoint = "TOP", anchorTo = "BOTTOM", anchorY = -4, justify = "LEFT" }
@@ -80,10 +84,17 @@ local function ReadSecrecy()
     end
 end
 
-local function HasAny(unit, ids)
+-- Notes the instance found in `seen`, so the UNIT_AURA probe knows its removal.
+local function HasAny(unit, ids, seen)
     for i = 1, #ids do
         local ok, aura = pcall(C_UnitAuras.GetUnitAuraBySpellID, unit, ids[i])
-        if ok and aura ~= nil then return true end
+        if ok and aura ~= nil then
+            if not isSecret(aura) then
+                local iid = aura.auraInstanceID
+                if iid ~= nil and not isSecret(iid) then seen[iid] = true end
+            end
+            return true
+        end
     end
     return false
 end
@@ -93,7 +104,8 @@ local function Counted(unit)
 end
 
 local function ReadUnit(unit)
-    local st = state[unit]
+    local st, seen = state[unit], found[unit]
+    if seen then wipe(seen) end
     if not (UnitExists(unit) and UnitIsConnected(unit)) then
         class[unit] = nil
         if st then wipe(st) end
@@ -104,12 +116,44 @@ local function ReadUnit(unit)
     if not st then st = {}; state[unit] = st end
     wipe(st)
     if not Counted(unit) then return end
+    if not seen then seen = {}; found[unit] = seen end
     for k = 1, #RAID_BUFFS do
         local buff = RAID_BUFFS[k]
         if not unread[k] and EABR.UnitBenefits(unit, buff.benefit) then
-            st[k] = HasAny(unit, buff.buffIDs)
+            st[k] = HasAny(unit, buff.buffIDs, seen)
         end
     end
+end
+
+-- True when a UNIT_AURA payload can change a count: a raid buff added, or the
+-- removal of an instance ReadUnit found. A payload that cannot be read counts
+-- as a change. A secret aura is skipped: a counted buff never reads secret
+-- (ReadSecrecy hides any buff with a secret ID).
+local function AuraRelevant(unit, info)
+    if info == nil or isSecret(info) then return true end
+    local full = info.isFullUpdate
+    if full ~= nil and (isSecret(full) or full) then return true end
+    local added = info.addedAuras
+    if added ~= nil then
+        if isSecret(added) then return true end
+        for i = 1, #added do
+            local aura = added[i]
+            if aura ~= nil and not isSecret(aura) then
+                local id = aura.spellId
+                if id ~= nil and not isSecret(id) and BUFF_IDS[id] then return true end
+            end
+        end
+    end
+    local removed = info.removedAuraInstanceIDs
+    local seen = found[unit]
+    if removed ~= nil and seen and next(seen) then
+        if isSecret(removed) then return true end
+        for i = 1, #removed do
+            local iid = removed[i]
+            if iid ~= nil and not isSecret(iid) and seen[iid] then return true end
+        end
+    end
+    return false
 end
 
 local function CollectUnits()
@@ -125,7 +169,10 @@ local function CollectUnits()
     end
     for i = 1, n do slot[list[i]] = true end
     for unit in pairs(state) do
-        if not slot[unit] then wipe(state[unit]); class[unit] = nil end
+        if not slot[unit] then
+            wipe(state[unit]); class[unit] = nil
+            if found[unit] then wipe(found[unit]) end
+        end
     end
 end
 
@@ -153,10 +200,8 @@ local function ApplyPosition()
     local pos = p and p.pos
     local cx, cy = (pos and pos.centerX) or 0, (pos and pos.centerY) or 260
     local PP = EllesmereUI.PP
-    if PP and PP.SnapCenterForDim then
-        cx = PP.SnapCenterForDim(cx, frame:GetWidth())
-        cy = PP.SnapCenterForDim(cy, frame:GetHeight())
-    end
+    cx = PP.SnapCenterForDim(cx, frame:GetWidth())
+    cy = PP.SnapCenterForDim(cy, frame:GetHeight())
     frame:ClearAllPoints()
     frame:SetPoint("CENTER", UIParent, "CENTER", cx, cy)
 end
@@ -165,30 +210,32 @@ local function ShowTip(self)
     local s = stats[self.index]
     if not s then return end
     local buff = RAID_BUFFS[self.index]
+    local p = P()
+    local CC, ColorText = EllesmereUI.COLOR_CODES, EllesmereUI.ColorText
     wipe(tipLines)
-    tipLines[1] = "|cffffffff" .. _G._EABR_SpellName(buff.castSpell, buff.name) .. "|r"
+    tipLines[1] = CC.WHITE .. _G._EABR_SpellName(buff.castSpell, buff.name) .. "|r"
     if not s.caster then
-        tipLines[2] = "|cff999999" .. EllesmereUI.L("No one in the group can cast this.") .. "|r"
+        tipLines[2] = CC.DIM .. EllesmereUI.L("No one in the group can cast this.") .. "|r"
     elseif #s.missing == 0 then
-        tipLines[2] = "|cff4dff66" .. EllesmereUI.L("Everyone has it.") .. "|r"
+        local c = p.colorFull
+        tipLines[2] = ColorText(EllesmereUI.L("Everyone has it."), c.r, c.g, c.b)
     else
-        tipLines[2] = "|cffffd133" .. EllesmereUI.L("Missing:") .. "|r"
+        local c = p.colorPart
+        tipLines[2] = ColorText(EllesmereUI.L("Missing:"), c.r, c.g, c.b)
         local shown = 0
         for i = 1, #s.missing do
             if shown == TIP_NAMES then break end
             local unit = s.missing[i]
             local name = UnitName(unit)
             if name ~= nil and not isSecret(name) then
-                local c = class[unit] and EllesmereUI.GetClassColor(class[unit])
-                if c then
-                    name = format("|cff%02x%02x%02x%s|r", floor(c.r * 255 + 0.5), floor(c.g * 255 + 0.5), floor(c.b * 255 + 0.5), name)
-                end
+                c = class[unit] and EllesmereUI.GetClassColor(class[unit])
+                if c then name = ColorText(name, c.r, c.g, c.b) end
                 tipLines[#tipLines + 1] = name
                 shown = shown + 1
             end
         end
         if #s.missing > shown then
-            tipLines[#tipLines + 1] = "|cff999999" .. EllesmereUI.Lf("+%d more", #s.missing - shown) .. "|r"
+            tipLines[#tipLines + 1] = CC.DIM .. EllesmereUI.Lf("+%d more", #s.missing - shown) .. "|r"
         end
     end
     local footer
@@ -211,11 +258,12 @@ local function CastIndex()
     end
 end
 
+-- The holder's visibility driver is registered only while the button shows
+-- (PlaceCast): a registered driver is evaluated every 0.2 s.
 local function BuildCast()
-    local holder = CreateFrame("Frame", nil, UIParent)
-    RegisterStateDriver(holder, "visibility", "[combat] hide; show")
-    castBtn = CreateFrame("Button", "EllesmereUIRaidBuffOverviewCast", holder, "SecureActionButtonTemplate")
-    castBtn:SetFrameStrata("MEDIUM")
+    castHolder = CreateFrame("Frame", nil, UIParent)
+    castBtn = CreateFrame("Button", "EllesmereUIRaidBuffOverviewCast", castHolder, "SecureActionButtonTemplate")
+    castBtn:Hide()
     castBtn:SetFrameLevel(20)
     castBtn:RegisterForClicks("LeftButtonDown", "LeftButtonUp")
     castBtn:SetAttribute("type1", "spell")
@@ -230,6 +278,10 @@ local function BuildCast()
     castBtn:SetScript("OnLeave", HideTip)
 end
 
+-- Runs on every Render and when Unlock Mode closes. The button hangs from
+-- UIParent (an anchor to the overview would make the overview protected),
+-- from its center like the overview, so a UI scale or window size change
+-- moves both alike. Written only when the spot, size, spell or strata changed.
 local function PlaceCast()
     if InCombatLockdown() then
         CombatQueue.Defer("cast", PlaceCast)
@@ -240,17 +292,38 @@ local function PlaceCast()
     local x, y
     if b and b:IsShown() then x, y = b.icon:GetCenter() end
     if not x then
-        if castBtn then castBtn:Hide() end
+        if castBtn and castBtn:IsShown() then
+            castBtn:Hide()
+            UnregisterStateDriver(castHolder, "visibility")
+        end
         return
     end
     if not castBtn then BuildCast() end
     local s = b.icon:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    castBtn.index = k
-    castBtn:SetAttribute("spell1", RAID_BUFFS[k].castSpell)
-    castBtn:SetSize(b.icon:GetWidth() * s, b.icon:GetHeight() * s)
+    local ux, uy = UIParent:GetCenter()
+    local w, h = b.icon:GetWidth() * s, b.icon:GetHeight() * s
+    x, y = x * s - ux, y * s - uy
+    local strata = frame:GetFrameStrata()
+    local shown = castBtn:IsShown()
+    if shown and castBtn.index == k and castBtn._x == x and castBtn._y == y
+        and castBtn._w == w and castBtn._h == h and castBtn._strata == strata then return end
+    if castBtn.index ~= k then
+        castBtn.index = k
+        castBtn:SetAttribute("spell1", RAID_BUFFS[k].castSpell)
+    end
+    castBtn._x, castBtn._y, castBtn._w, castBtn._h = x, y, w, h
+    castBtn:SetSize(w, h)
     castBtn:ClearAllPoints()
-    castBtn:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x * s, y * s)
-    castBtn:Show()
+    castBtn:SetPoint("CENTER", UIParent, "CENTER", x, y)
+    if castBtn._strata ~= strata then
+        castBtn._strata = strata
+        castBtn:SetFrameStrata(strata)
+        castBtn:SetFrameLevel(20)
+    end
+    if not shown then
+        RegisterStateDriver(castHolder, "visibility", "[combat] hide; show")
+        castBtn:Show()
+    end
 end
 
 local function MakeIcon(k)
@@ -272,8 +345,12 @@ end
 
 local function Build()
     if frame then return end
+    BUFF_IDS = {}
+    for k = 1, #RAID_BUFFS do
+        local ids = RAID_BUFFS[k].buffIDs
+        for i = 1, #ids do BUFF_IDS[ids[i]] = true end
+    end
     frame = CreateFrame("Frame", "EllesmereUIRaidBuffOverview", UIParent)
-    frame:SetFrameStrata("MEDIUM")
     frame:Hide()
     for k = 1, #RAID_BUFFS do MakeIcon(k) end
     EABR._overviewIcons = icons
@@ -289,6 +366,12 @@ local function Metrics(p)
     return w, h, fontSize, w + 10, h + 2 + fontSize
 end
 
+-- The Text Size the count text draws at, for the options slider.
+_G._EABR_OverviewCountSize = function()
+    local _, _, fontSize = Metrics(P())
+    return fontSize
+end
+
 local function Style()
     local d = D()
     local p = P()
@@ -297,6 +380,8 @@ local function Style()
     local font = I.ResolveFontPath(p and p.countFont)
     local ox, oy = (p and p.countX) or 0, (p and p.countY) or 0
     local tips = not d or d.showTooltips ~= false
+    frame:SetFrameStrata((d and d.frameStrata) or "MEDIUM")
+    I.SetCachedOutline(nil)   -- a Fonts page change reaches Sync before the module's own pass clears it
     for k = 1, #icons do
         local b = icons[k]
         b:SetSize(cellW, cellH)
@@ -313,10 +398,6 @@ local function Style()
     end
     layoutMask = nil
 end
-
-local COLOR_FULL = { r = 0.3, g = 1, b = 0.4 }
-local COLOR_PART = { r = 1, g = 0.82, b = 0.2 }
-local COLOR_NONE = { r = 1, g = 0.3, b = 0.3 }
 
 local function Render()
     local p = P()
@@ -339,11 +420,11 @@ local function Render()
                 b:SetAlpha(1)
                 local c
                 if s.have >= s.total then
-                    c = p.colorFull or COLOR_FULL
+                    c = p.colorFull
                 elseif s.have == 0 then
-                    c = p.colorNone or COLOR_NONE
+                    c = p.colorNone
                 else
-                    c = p.colorPart or COLOR_PART
+                    c = p.colorPart
                 end
                 b.count:SetTextColor(c.r, c.g, c.b)
             end
@@ -367,17 +448,11 @@ local function Render()
     end
     if posPending and not EllesmereUI._unlockActive then
         posPending = false
-        moved = true
         ApplyPosition()
     end
-    local shown = n > 0 and not (frozen and p.hideInCombat)
     frame:SetAlpha(frozen and FROZEN_ALPHA or 1)
-    frame:SetShown(shown)
-    local cast = CastIndex()
-    if moved or shown ~= layoutShown or cast ~= layoutCast then
-        layoutShown, layoutCast = shown, cast
-        PlaceCast()
-    end
+    frame:SetShown(n > 0 and not (frozen and p.hideInCombat))
+    PlaceCast()
 end
 
 local function Flush()
@@ -470,7 +545,7 @@ local function SetActive(on)
         ev:UnregisterEvent("CHALLENGE_MODE_START")
         Watch(false)
         if frame then frame:Hide() end
-        layoutMask, layoutShown = nil, false
+        layoutMask = nil
         PlaceCast()
     end
 end
@@ -491,10 +566,13 @@ local function Sync()
     if not on then return end
     local d = D()
     local shape, crop = d and d.iconShape, d and d.iconCropPercent
-    local tips = d and d.showTooltips
+    local tips, strata = d and d.showTooltips, d and d.frameStrata
+    local fontPath = I.ResolveFontPath(p.countFont)
+    local outline, shadow = EllesmereUI.GetFontOutlineFlag("auraBuff"), EllesmereUI.GetFontUseShadow("auraBuff")
     local restyle = applied.iconSize ~= p.iconSize or applied.countPos ~= p.countPos
         or applied.shape ~= shape or applied.crop ~= crop
-        or applied.font ~= p.countFont or applied.size ~= p.countSize
+        or applied.font ~= fontPath or applied.outline ~= outline or applied.shadow ~= shadow
+        or applied.size ~= p.countSize or applied.strata ~= strata
         or applied.x ~= p.countX or applied.y ~= p.countY or applied.tips ~= tips
     local repaint = restyle or applied.showIn ~= p.showIn or applied.hideComplete ~= p.hideComplete
         or applied.showUnavailable ~= p.showUnavailable or applied.hideInCombat ~= p.hideInCombat
@@ -506,8 +584,9 @@ local function Sync()
     end
     applied.iconSize, applied.showIn, applied.hideComplete = p.iconSize, p.showIn, p.hideComplete
     applied.showUnavailable, applied.hideInCombat, applied.countPos = p.showUnavailable, p.hideInCombat, p.countPos
-    applied.shape, applied.crop, applied.tips = shape, crop, tips
-    applied.font, applied.size, applied.x, applied.y = p.countFont, p.countSize, p.countX, p.countY
+    applied.shape, applied.crop, applied.tips, applied.strata = shape, crop, tips, strata
+    applied.font, applied.outline, applied.shadow = fontPath, outline, shadow
+    applied.size, applied.x, applied.y = p.countSize, p.countX, p.countY
     applied.full, applied.part, applied.none = p.colorFull, p.colorPart, p.colorNone
     local want = WantActive(p)
     if want ~= active then
@@ -519,7 +598,14 @@ local function Sync()
 end
 
 local function RegisterUnlock()
-    if not EllesmereUI.RegisterUnlockElements or not EllesmereUI.MakeUnlockElement then return end
+    -- Unlock Mode saves while it is still open (savePos applies nothing then)
+    -- and its drag moved the overview, so the button follows at the close.
+    EllesmereUI:RegisterUnlockModeListener("EABR_RaidBuffOverview", function(open)
+        if open or not active then return end
+        posPending = false
+        ApplyPosition()
+        PlaceCast()
+    end)
     EllesmereUI:RegisterUnlockElements({
         EllesmereUI.MakeUnlockElement({
             key = "EABR_RaidBuffOverview",
@@ -564,14 +650,14 @@ local function RegisterUnlock()
     })
 end
 
-ev:SetScript("OnEvent", function(_, event, unit)
-    if event == "UNIT_AURA" or event == "UNIT_IN_RANGE_UPDATE" then
-        if not slot[unit] then return end
+ev:SetScript("OnEvent", function(_, event, unit, info)
+    if event == "UNIT_AURA" then
+        if not slot[unit] or not AuraRelevant(unit, info) then return end
         dirty[unit] = true
         Schedule()
-    elseif event == "UNIT_CONNECTION" then
+    elseif event == "UNIT_IN_RANGE_UPDATE" or event == "UNIT_CONNECTION" or event == "UNIT_PHASE" then
         if not slot[unit] then return end
-        rosterDirty = true
+        dirty[unit] = true
         Schedule()
     elseif event == "GROUP_ROSTER_UPDATE" then
         local p = P()
@@ -590,7 +676,7 @@ ev:SetScript("OnEvent", function(_, event, unit)
         combat = false
         Watch(true)
         Schedule()
-    elseif event == "UNIT_PHASE" or event == "READY_CHECK" or event == "CHALLENGE_MODE_START" then
+    elseif event == "READY_CHECK" or event == "CHALLENGE_MODE_START" then
         rosterDirty = true
         Schedule()
     elseif event == "PLAYER_ENTERING_WORLD" then
@@ -598,6 +684,8 @@ ev:SetScript("OnEvent", function(_, event, unit)
             started = true
             ev:UnregisterEvent("PLAYER_ENTERING_WORLD")
             if _G._EABR_RequestRefresh then hooksecurefunc("_EABR_RequestRefresh", Sync) end
+            -- DISPLAY's Frame Strata applies without a refresh.
+            if _G._EABR_ApplyStrata then hooksecurefunc("_EABR_ApplyStrata", Sync) end
             RegisterUnlock()
             Sync()
         end

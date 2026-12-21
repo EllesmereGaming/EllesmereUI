@@ -144,7 +144,8 @@ local function RefreshPreview()
     if ov then
         ns._pvTierSettings, ns._pvTierBmScale = ns.PvTierProxy(s, ov)
     else
-        ns._pvTierSettings, ns._pvTierBmScale = nil, nil
+        -- The 20 Man layout: its own tracked-buff scale, never the live group's.
+        ns._pvTierSettings, ns._pvTierBmScale = nil, (ns.RF_ResolveTierScales(s, nil))
     end
     ns._pvTierOv = ov   -- the size drawn, for the size rows' redraw
     local groupGrowth = (ov and ov.groupGrowth) or s.groupGrowth or "RIGHT"

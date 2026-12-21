@@ -347,43 +347,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         return o.br or o.radius
     end
     local _sbInset
-local CLOSE_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
 
-    local function _ttSkinCloseButton(btn)
-        if not btn or btn:IsForbidden() then return end
-        local d = GetFFD(btn)
-        if not d.closeSkinned then
-            d.closeSkinned = true
-            for i = 1, _select("#", btn:GetRegions()) do
-                local r = _select(i, btn:GetRegions())
-                if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
-                    r:SetAlpha(0)
-                end
-            end
-            for _, fn in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture" }) do
-                local getter = btn[fn]
-                local tex = type(getter) == "function" and getter(btn)
-                if tex and tex.SetAlpha then
-                    tex:SetAlpha(0)
-                end
-            end
-            local tex = btn:CreateTexture(nil, "OVERLAY", nil, 7)
-            tex:SetTexture(CLOSE_ICON)
-            tex:SetSize(12, 12)
-            tex:SetPoint("CENTER", btn, "CENTER", 0, 0)
-            tex:SetVertexColor(0.85, 0.85, 0.85, 1)
-            GetFFD(tex).owned = true
-            d.closeIcon = tex
-
-            btn:HookScript("OnEnter", function()
-                if d.closeIcon then d.closeIcon:SetVertexColor(1, 1, 1, 1) end
-            end)
-            btn:HookScript("OnLeave", function()
-                if d.closeIcon then d.closeIcon:SetVertexColor(0.85, 0.85, 0.85, 1) end
-            end)
-        end
-    end
-        
     local function _ttSkin(tt, _, isEmbedded)
         if not tt or tt:IsForbidden() or not _enabled() then return end
         -- Embedded tooltips (EmbeddedItemTooltip, reward block inside a world-quest tooltip) render INSIDE a parent; skip bg/border to avoid a nested-tooltip look.
@@ -398,10 +362,12 @@ local CLOSE_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
         -- Unified user-customizable background (shared with EUI custom tooltips via GetTooltipBg); re-applied each call so a settings change shows immediately.
         GetFFD(tt).bg:SetColorTexture(EllesmereUI.GetTooltipBg())
         GetFFD(tt).bg:Show()
-        if tt.CloseButton then
-            _ttSkinCloseButton(tt.CloseButton)
+        -- The clicked-link tooltip's close button wears the window skins' X (once per button, the engine's
+        -- frame data). The engine file loads after this one: looked up at call time.
+        if tt.CloseButton and ns.WSkin and ns.WSkin.CloseButton then
+            ns.WSkin.CloseButton(tt.CloseButton)
         end
-         -- Border size/color (Blizz UI Enhanced > Blizzard Tooltip > Border), same reapply-every-call pattern; size 0 hides the border.
+        -- Border size/color (Blizz UI Enhanced > Blizzard Tooltip > Border), same reapply-every-call pattern; size 0 hides the border.
         local _, _, _, _, legacySize = EllesmereUI.GetTooltipBorder()
         if _ttRound(tt, legacySize) then
             EllesmereUI._hideBlizzardConfiguredBorder(tt)
