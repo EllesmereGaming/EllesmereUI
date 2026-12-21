@@ -1095,7 +1095,7 @@ function EllesmereUI._BuildLegendsPage(pageName, parent, yOffset)
     -- Right wall: the team, grouped by role section (green group header,
     -- then dot-bulleted member rows on alternating strips, as the donors).
     local staff = data.staff or {}
-    local staffList, staffFin, staffCard, staffScrollTo = MakeWall(PAD + colW + CARD_GAP, L("EUI STAFF"))
+    local staffList, staffFin, staffCard, staffScrollTo = MakeWall(PAD + colW + CARD_GAP, L("EUI TEAM"))
     local STAFF_ROW_H = 22
     local sy = 0
     local contribY

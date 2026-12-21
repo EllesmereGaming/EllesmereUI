@@ -834,6 +834,22 @@ function E.SnapshotTextSlot(db, slotKey)
     }
 end
 
+-- Same text type: one plate font string (the names; Health % and every combined
+-- health text). Custom has one per position, so it never matches; Health # beside
+-- a combined health text draws on two and stays allowed.
+local function SameTextType(a, b)
+    local fa = ns.NP_ElementFSKey(a)
+    return fa ~= nil and fa == ns.NP_ElementFSKey(b)
+end
+-- The other text position showing element's text type (nil when none).
+function E.TextSlotTakenBy(db, slotKey, element)
+    if not ns.NP_ElementFSKey(element) then return nil end
+    for _, key in ipairs(ns.textSlotKeys) do
+        if key ~= slotKey and SameTextType(element, Value(db, key, "none")) then return key end
+    end
+end
+E.SameTextType = SameTextType
+
 function E.PlanTextSlot(db, slotKey, element)
     if not (db and slotLabels[slotKey] and ENUMS.textElements[element]) then return nil, "invalid" end
     if element ~= "none" and element ~= "custom" then
@@ -850,14 +866,8 @@ function E.PlanTextSlot(db, slotKey, element)
                 end
             end
         end
-        for _, key in ipairs(ns.textSlotKeys) do
-            if key ~= slotKey then
-                local cur = Value(db, key, "none")
-                if cur == element or (IsNameElement(element) and IsNameElement(cur)) then
-                    return nil, "conflict", slotLabels[key] or key
-                end
-            end
-        end
+        local owner = E.TextSlotTakenBy(db, slotKey, element)
+        if owner then return nil, "conflict", slotLabels[owner] or owner end
     end
     local snap = E.SnapshotTextSlot(db, slotKey)
     local prevEl = Value(db, slotKey, "none")

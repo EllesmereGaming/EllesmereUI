@@ -521,6 +521,11 @@ end
 -------------------------------------------------------------------------------
 local cardsPopup
 
+-- Card tooltips sit beside the popup, top-aligned with the card: a long spec
+-- list must not cover the cards. 14 = the row's 10-unit inset plus a 4-unit gap
+-- (4 px at a pixel-perfect UI scale; other UI scales and Window Scale change it).
+local CARD_TIP_ANCHOR = { anchorPoint = "TOPLEFT", anchorTo = "TOPRIGHT", anchorX = 14 }
+
 -- Card rows are pooled by position on the popup (parent._cards; parent._cardN is the
 -- next one RefreshCardsPopup lays out), and every per-card piece is re-applied here.
 local function BuildCardRow(parent, y, opts)
@@ -566,7 +571,7 @@ local function BuildCardRow(parent, y, opts)
     name:SetText(opts.name)
     if opts.tooltip then
         row:SetScript("OnEnter", function(self)
-            EllesmereUI.ShowWidgetTooltip(self, opts.tooltip)
+            EllesmereUI.ShowWidgetTooltip(self, opts.tooltip, CARD_TIP_ANCHOR)
         end)
         row:SetScript("OnLeave", function()
             EllesmereUI.HideWidgetTooltip()

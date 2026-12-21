@@ -140,14 +140,16 @@ local function RefreshPreview()
         end
         if tierCount <= 0 then tierCount = count end
     end
-    local _, ov = ns._RFResolveTierOverride(tierCount)
+    local tier, ov = ns._RFResolveTierOverride(tierCount, s)
     if ov then
         ns._pvTierSettings, ns._pvTierBmScale = ns.PvTierProxy(s, ov)
     else
         -- The 20 Man layout: its own tracked-buff scale, never the live group's.
         ns._pvTierSettings, ns._pvTierBmScale = nil, (ns.RF_ResolveTierScales(s, nil))
     end
-    ns._pvTierOv = ov   -- the size drawn, for the size rows' redraw
+    -- The size drawn, for the size rows' redraw (10 Man draws the 15 Man's table
+    -- while no 10 Man was added).
+    ns._pvTierKey = ov and (s.raidSizeOverrides[tier] == ov and tier or 15) or nil
     local groupGrowth = (ov and ov.groupGrowth) or s.groupGrowth or "RIGHT"
     local unitGrowth  = (ov and ov.unitGrowth) or s.unitGrowth or "DOWN"
     -- The same self-heal the live layout runs, so the preview cannot render a
@@ -368,19 +370,19 @@ local function RefreshPreview()
         -- real-mode preview stranded after a growth change until the panel reopened).
         -- Anchored at the base footprint's top-left so size changes grow down/right
         -- exactly like the real container's _ApplyTierOffset scheme.
+        -- The footprint reads the preview's own settings (the effective values in
+        -- the Default Editing Mode). Editing an override with a custom unlock mode:
+        -- the LAYER's recorded base position, through the same tier corner + offset
+        -- math as live.
         local se = ns._PvSessionElem and ns._PvSessionElem("RF_RaidFrames")
-        local bl, bt = ns._RFBaseTopLeft()
+        local pos = (se and se.point) and se or nil
+        local bl, bt = ns._RFBaseTopLeft(pos, s)
         if bl and ov then
             bl, bt = ns._RFTierTopLeft(totalW, totalH, unitGrowth, groupGrowth,
-                ov.offsetX or 0, ov.offsetY or 0, centered)
+                ov.offsetX or 0, ov.offsetY or 0, centered, pos, s)
         end
         previewContainer:ClearAllPoints()
-        if se and se.point then
-            -- Editing an override with a custom unlock mode: place the
-            -- preview at the LAYER's recorded container position.
-            previewContainer:SetPoint(se.point, UIParent, se.relPoint or se.point,
-                PixelSnap(se.x or 0), PixelSnap(se.y or 0))
-        elseif bl then
+        if bl then
             previewContainer:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", PixelSnap(bl), PixelSnap(bt))
         else
             previewContainer:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -574,7 +576,7 @@ local function HidePreview(skipRestore)
     if not previewActive then return end
     ns.RF_PreviewCompact(nil, nil, false)
     SetPreviewActive(false)
-    ns._pvTierSettings, ns._pvTierOv, ns._pvTierBmScale = nil, nil, nil
+    ns._pvTierSettings, ns._pvTierKey, ns._pvTierBmScale = nil, nil, nil
     ns._previewInitialized = false
     previewRoles._randomized = nil  -- re-randomize on next preview open
     previewRoles._hpalPick = nil    -- re-roll the hpal Legends next open

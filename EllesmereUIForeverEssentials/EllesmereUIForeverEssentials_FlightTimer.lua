@@ -563,10 +563,10 @@ local Repace
 
 local function UpdateText()
     if GetTime() - flight.takeoff > 2 and not UnitOnTaxi("player") then
-        -- Landing edge missed (PLAYER_CONTROL_GAINED is the precise one): end the
-        -- flight here instead of running on, but learn nothing from a late read.
-        flight.early = true
-        Land()
+        -- Off the taxi: land at the stamped control edge, else learn nothing
+        -- from this late read (the edge was missed).
+        if not flight.landedAt then flight.early = true end
+        Land(flight.landedAt)
     elseif flight.eta then
         Repace(flight)
         local elapsed = GetTime() - flight.start
@@ -692,10 +692,11 @@ end
 -- (LearnRoute). And the shared speed, moved a quarter of the way toward what
 -- the flight measured: a flight more than a third off the estimate is treated
 -- as bad data, not a speed, and a server-boosted one is not a normal speed.
--- Both exclude Frequent Flier so every character can share them.
-Land = function()
+-- Both exclude Frequent Flier so every character can share them. `at` is the
+-- landing time (nil: now).
+Land = function(at)
     local fl = flight
-    local secs = GetTime() - fl.takeoff
+    local secs = (at or GetTime()) - fl.takeoff
     if not fl.early and secs > 1 then
         if fl.yards and not fl.boosted then
             local measured = fl.yards / secs / fl.mult
@@ -720,8 +721,9 @@ local function OnEvent(_, event)
             StartFlight(pending.yards, pending.points, pending.key)
         end
         pending = nil
-    elseif event == "PLAYER_CONTROL_GAINED" then
-        if flight and not UnitOnTaxi("player") then Land() end
+    elseif event == "PLAYER_CONTROL_GAINED" and flight then
+        -- The game can still report the taxi here: stamp it, UpdateText lands.
+        if UnitOnTaxi("player") then flight.landedAt = GetTime() else Land() end
     end
 end
 

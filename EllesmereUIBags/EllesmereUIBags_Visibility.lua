@@ -1767,6 +1767,7 @@ function RESETS.money(p) p.bagHideCoins = nil; ns.ApplyCoins(MONEY) end
 function RESETS.free(p)
     p.bagFreeSlots = nil
     p.bagSlotCountFormat, p.bagSlotCountInFooter, p.bagSeparateFifthSlot = "used_total", false, false
+    p.bagHideSlotCount = false
 end
 
 -- currencies: back to the ones the game tracks, in its order (custom ones stay listed, off)
@@ -1923,6 +1924,14 @@ local function ToggleCoin(k)
     if AnyHidden() then Hook() end
     ns.ApplyCoins(MONEY)
     Changed()
+end
+
+-- the slot count in the bag window's top bar or footer (bagHideSlotCount). On ns:
+-- the panel's build is at Lua 5.1's 60-upvalue limit, and ns is already one of them.
+function ns.ToggleSlotCount()
+    local p = BP()
+    p.bagHideSlotCount = p.bagHideSlotCount ~= true
+    Refresh()
 end
 
 -- a bag type's free slots in the footer (bagFreeSlots, by type key)
@@ -2086,6 +2095,53 @@ StopCurDrag = function(drop)
         return
     end
     Paint()
+end
+
+-- Click to Edit Anything's link into the panel (ns.ShowCustomizationSection):
+-- the section it opened (a key of Paint's Section calls) and the row in it
+-- (a label, or a currency's id), outlined as the options page outlines a
+-- linked setting until the panel closes or the next link. Rows are pooled, so
+-- every paint finds the outline's place again by those keys.
+local focus = {}
+local focusHL
+local function PlaceFocus()
+    local f = focusHL
+    if not (f and focus.key) then return end
+    local hi, head
+    for i = 1, #heads do
+        local h = heads[i]
+        if h:IsShown() and h.key == focus.key then hi, head = i, h; break end
+    end
+    if not head then f:Hide(); return end
+    local nextHead = heads[hi + 1]
+    if nextHead and not nextHead:IsShown() then nextHead = nil end
+    local row, want = nil, focus.row
+    if want ~= nil then
+        local wantL = type(want) == "string" and EllesmereUI.L(want) or nil
+        local top, stop = head:GetTop(), nextHead and nextHead:GetTop()
+        for i = 1, #rows do
+            local r = rows[i]
+            local rt = r:IsShown() and r:GetTop()
+            if rt and top and rt < top and (not stop or rt > stop) then
+                local text = r.label:GetText()
+                if (type(want) == "number" and r.curID == want) or (wantL and (text == wantL or text == want)) then
+                    row = r
+                    break
+                end
+            end
+        end
+    end
+    f:ClearAllPoints()
+    if row then
+        f:SetPoint("TOPLEFT", row, "TOPLEFT", 2, 0)
+        f:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -2, 0)
+    else
+        f:SetPoint("TOPLEFT", head, "TOPLEFT", 2, 0)
+        f:SetPoint("BOTTOMRIGHT", nextHead or panel.body, nextHead and "TOPRIGHT" or "BOTTOMRIGHT", -2, 4)
+    end
+    f:SetFrameLevel(panel.body:GetFrameLevel() + 20)
+    f:Show()
+    return row or head, row ~= nil
 end
 
 Paint = function()
@@ -2460,7 +2516,7 @@ Paint = function()
         Put(EllesmereUI.L("Copper"), COIN_ICONS.copper, not hide.copper, nil, function() ToggleCoin("copper") end, true)
     end
 
-    -- the bags' slot count (no box: always shown; its menu sets the form), then
+    -- the bags' slot count (its box shows or hides it; its menu sets the form), then
     -- the bag types equipped now, each with its free / total slots
     if ns.FreeSlotTypes and Section("free", EllesmereUI.L("Free Slots")) then
         local was = nRow
@@ -2468,8 +2524,8 @@ Paint = function()
         for _, f in ipairs(SLOT_COUNT_FORMATS) do
             if f[1] == fmt then fmt = EllesmereUI.L(f[2]) end
         end
-        Put(EllesmereUI.L("Slot Count Format"), "bag-main", true, fmt, nil, nil, true, false, nil,
-            { nobox = true, menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
+        Put(EllesmereUI.L("Slot Count"), "bag-main", BP().bagHideSlotCount ~= true, fmt, ns.ToggleSlotCount, nil, true, false, nil,
+            { menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
         LineUnder(was)
         local shown = BP().bagFreeSlots or NO_OPT
         for _, t in ipairs(ns.FreeSlotTypes()) do
@@ -2542,6 +2598,8 @@ Paint = function()
     panel.body:SetHeight(-y + 6)
     bodyRest = -y + 6 - menuH
     panel.scroll:Clamp()
+    -- through the panel: Paint is at Lua 5.1's 60 upvalues
+    panel.placeFocus()
 end
 
 -------------------------------------------------------------------------------
@@ -2712,6 +2770,7 @@ local function Build()
     end)
     scroll:SetScript("OnSizeChanged", function(self) self:Clamp() end)
     panel.scroll, panel.body = scroll, body
+    panel.placeFocus = PlaceFocus  -- a link's outline (ns.ShowCustomizationSection)
     panel:SetScript("OnShow", function()
         tabsDue = true
         Paint()
@@ -2724,6 +2783,9 @@ local function Build()
         StopDrag(false)
         StopCatDrag(false)
         StopCurDrag(false)
+        -- a link's outline lasts until the panel closes
+        focus.key, focus.row = nil, nil
+        if focusHL then focusHL:Hide() end
         search:SetText("")
         search:ClearFocus()
         if self:IsShown() and not EUI_Bags:IsShown() then
@@ -2760,6 +2822,52 @@ function ns.OpenCustomization()
     return true
 end
 
+-- The outline fades in as the options page's does (to 0.5 in 0.3 s); its
+-- OnUpdate runs only while it fades.
+local function FadeFocus(self, elapsed)
+    self.t = self.t + elapsed
+    if self.t >= 0.3 then
+        self:SetAlpha(0.5)
+        self:SetScript("OnUpdate", nil)
+        return
+    end
+    self:SetAlpha(0.5 * self.t / 0.3)
+end
+
+-- Click to Edit Anything's link to a setting of the panel: the panel opens
+-- (the bags first) at section key, open, unfiltered and scrolled to, with the
+-- section outlined, or only its row named by row (a label, or a currency's
+-- id). No key: the panel opens as it was. False when the bags cannot open.
+function ns.ShowCustomizationSection(key, row)
+    if not ns.OpenCustomization() then return false end
+    if not key then return true end
+    local p = BP()
+    if type(p.bagVisOpen) ~= "table" then p.bagVisOpen = {} end
+    p.bagVisOpen[key] = true
+    CloseMenu(true)
+    if not focusHL then
+        focusHL = CreateFrame("Frame", nil, panel.body)
+        local c = EllesmereUI.ELLESMERE_GREEN
+        EUI.PanelPP.CreateBorder(focusHL, c.r, c.g, c.b, 1, 1, "OVERLAY", 7)
+        focusHL:Hide()
+    end
+    focus.key, focus.row = key, row
+    -- the search box repaints as it clears; a filter would hide the section
+    if panel.search:GetText() ~= "" then panel.search:SetText("") end
+    Paint()
+    local target, isRow = PlaceFocus()
+    if target then
+        -- a row keeps its section header in view above it
+        local off = panel.body:GetTop() - target:GetTop()
+        panel.scroll:SetVerticalScroll(math.max(off - (isRow and SEC_H or 0), 0))
+        panel.scroll:Clamp()
+        focusHL.t = 0
+        focusHL:SetAlpha(0)
+        focusHL:SetScript("OnUpdate", FadeFocus)
+    end
+    return true
+end
+
 function ns.CustomizeButton(header)
     if not button then
         button = ns.SmallIconButton(header, "Interface\\AddOns\\EllesmereUIBags\\Media\\customize.png", nil, function() return EllesmereUI.L("Customization") end, function()
@@ -2770,6 +2878,8 @@ function ns.CustomizeButton(header)
     end
     return button
 end
+-- Click to Edit Anything reads the brush (nil until built)
+function ns.BuiltCustomizeButton() return button end
 
 -- every footer layout: one sync a frame later, once the footer has its new
 -- height. a whole paint only while a section showing counts is open (free
