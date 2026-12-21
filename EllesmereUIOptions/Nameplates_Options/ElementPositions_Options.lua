@@ -834,6 +834,34 @@ function E.SnapshotTextSlot(db, slotKey)
     }
 end
 
+-- The health parts each health text shows: two showing one of them repeat it.
+local SHOWS = {
+    healthPercent = { pct = true }, healthPercentNoSign = { pct = true }, healthNumber = { num = true },
+    healthPctNum = { pct = true, num = true }, healthNumPct = { pct = true, num = true },
+    healthPctNumDash = { pct = true, num = true }, healthNumPctDash = { pct = true, num = true },
+    healthNumMax = { num = true, max = true },
+}
+-- Same text type: one plate font string (Custom has one per position), or a
+-- repeated health part (Health # in Health # / Max #).
+local function SameTextType(a, b)
+    local fa = ns.NP_ElementFSKey(a)
+    if fa and fa == ns.NP_ElementFSKey(b) then return true end
+    local sa, sb = SHOWS[a], SHOWS[b]
+    if not (sa and sb) then return false end
+    for part in pairs(sa) do
+        if sb[part] then return true end
+    end
+    return false
+end
+-- The other text position showing element's text type (nil when none).
+function E.TextSlotTakenBy(db, slotKey, element)
+    if not ns.NP_ElementFSKey(element) then return nil end
+    for _, key in ipairs(ns.textSlotKeys) do
+        if key ~= slotKey and SameTextType(element, Value(db, key, "none")) then return key end
+    end
+end
+E.SameTextType = SameTextType
+
 function E.PlanTextSlot(db, slotKey, element)
     if not (db and slotLabels[slotKey] and ENUMS.textElements[element]) then return nil, "invalid" end
     if element ~= "none" and element ~= "custom" then
@@ -850,14 +878,8 @@ function E.PlanTextSlot(db, slotKey, element)
                 end
             end
         end
-        for _, key in ipairs(ns.textSlotKeys) do
-            if key ~= slotKey then
-                local cur = Value(db, key, "none")
-                if cur == element or (IsNameElement(element) and IsNameElement(cur)) then
-                    return nil, "conflict", slotLabels[key] or key
-                end
-            end
-        end
+        local owner = E.TextSlotTakenBy(db, slotKey, element)
+        if owner then return nil, "conflict", slotLabels[owner] or owner end
     end
     local snap = E.SnapshotTextSlot(db, slotKey)
     local prevEl = Value(db, slotKey, "none")

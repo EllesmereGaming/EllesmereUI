@@ -369,18 +369,17 @@ local function RefreshPreview()
         -- Anchored at the base footprint's top-left so size changes grow down/right
         -- exactly like the real container's _ApplyTierOffset scheme.
         local se = ns._PvSessionElem and ns._PvSessionElem("RF_RaidFrames")
-        local bl, bt = ns._RFBaseTopLeft()
+        -- Editing an override with a custom unlock mode: the LAYER's recorded base
+        -- position, through the same tier corner + offset math as live.
+        local pos, ps
+        if se and se.point then pos, ps = se, s end
+        local bl, bt = ns._RFBaseTopLeft(pos, ps)
         if bl and ov then
             bl, bt = ns._RFTierTopLeft(totalW, totalH, unitGrowth, groupGrowth,
-                ov.offsetX or 0, ov.offsetY or 0, centered)
+                ov.offsetX or 0, ov.offsetY or 0, centered, pos, ps)
         end
         previewContainer:ClearAllPoints()
-        if se and se.point then
-            -- Editing an override with a custom unlock mode: place the
-            -- preview at the LAYER's recorded container position.
-            previewContainer:SetPoint(se.point, UIParent, se.relPoint or se.point,
-                PixelSnap(se.x or 0), PixelSnap(se.y or 0))
-        elseif bl then
+        if bl then
             previewContainer:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", PixelSnap(bl), PixelSnap(bt))
         else
             previewContainer:SetPoint("CENTER", UIParent, "CENTER", 0, 0)

@@ -2342,8 +2342,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         end
         if selectedIndicator then
             local found = false
+            -- Rebind by id: a layer swap replaces the tables but keeps the ids.
             for _, ind in ipairs(specIndicators) do
-                if ind.id == selectedIndicator.id then found = true; break end
+                if ind.id == selectedIndicator.id then selectedIndicator = ind; found = true; break end
             end
             if not found then selectedIndicator = specIndicators[1] or nil end
         end
