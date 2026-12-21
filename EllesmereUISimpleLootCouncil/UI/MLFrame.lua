@@ -435,6 +435,9 @@ local SIM_W = 72
 local UPGRADE_W = 96
 
 
+local TIER_W = 64
+
+
 
 local ROLL_W = 62
 
@@ -468,12 +471,12 @@ local FRAME_RIGHT_GAP = 5
 
 
 
-local TABLE_W = NAME_W + RESPONSE_W + UPGRADE_W + VOTES_W + ROLL_W + NOTE_W
+local TABLE_W = NAME_W + RESPONSE_W + UPGRADE_W + TIER_W + VOTES_W + ROLL_W + NOTE_W
     + ACTIONS_W + WISHLIST_W + SIM_W
 
 
 
-CM.DROPPED_W = UPGRADE_W + WISHLIST_W + SIM_W
+CM.DROPPED_W = UPGRADE_W + TIER_W + WISHLIST_W + SIM_W
 
 
 CM.RAIL_GAP_V = 10
@@ -593,6 +596,7 @@ function MLFrame:FitTextWidths()
     NAME_W     = Widest(addon.Locale.Upper(T["Name"]),     NAME_W,     10)
     RESPONSE_W = Widest(addon.Locale.Upper(T["Response"]), RESPONSE_W, 10)
     UPGRADE_W  = Widest(addon.Locale.Upper(T["Upgrade"]),  UPGRADE_W,  10)
+    TIER_W     = Widest(addon.Locale.Upper(T["Tier"]),     TIER_W,     10)
     VOTES_W    = Widest(addon.Locale.Upper(T["Votes"]),    VOTES_W,    10)
     ROLL_W     = Widest(addon.Locale.Upper(T["Roll"]),     ROLL_W,     10)
     NOTE_W     = Widest(addon.Locale.Upper(T["Note"]),     NOTE_W,     10)
@@ -617,9 +621,9 @@ function MLFrame:FitTextWidths()
     probe:SetText("")
     probe:Hide()
 
-    TABLE_W = NAME_W + RESPONSE_W + UPGRADE_W + VOTES_W + ROLL_W + NOTE_W
+    TABLE_W = NAME_W + RESPONSE_W + UPGRADE_W + TIER_W + VOTES_W + ROLL_W + NOTE_W
         + ACTIONS_W + WISHLIST_W + SIM_W
-    CM.DROPPED_W = UPGRADE_W + WISHLIST_W + SIM_W
+    CM.DROPPED_W = UPGRADE_W + TIER_W + WISHLIST_W + SIM_W
 end
 
 
@@ -729,6 +733,182 @@ local function CellLeave(self)
         S.HideTextTooltip()
     end
     Tbl.LeaveRow(self:GetParent())
+end
+
+
+
+
+
+
+
+function CM.TierFor(row)
+    local c = row.candidate
+    if not (c and selectedSet and addon.Loot.TierFor) then return nil end
+    local classFile = addon.Player:Get(row.name).classFile
+    if not classFile then return nil end
+    local byClass = selectedSet.tierBy
+    if not byClass then
+        byClass = {}
+        selectedSet.tierBy = byClass
+    end
+    local tier = byClass[classFile]
+    if tier == nil then
+        tier = addon.Loot.TierFor(selectedSet.itemID, classFile, selectedSet.setID,
+            selectedSet.equipLoc, addon.IsForever) or false
+        byClass[classFile] = tier
+    end
+    if not tier then return nil end
+    return tier, addon.Gear.TierState(tier, c.tierWorn, c.tierBags, c.setCount, c.setID)
+end
+
+
+
+
+local TIER_GLOW_RINGS = { { radius = 1, alpha = 0.45 }, { radius = 2, alpha = 0.225 } }
+function CM.SetTierGlow(cell, on)
+    local glow = cell.TierGlow
+    if not on then
+        if glow and glow.on then
+            glow.on = false
+            glow.group:Stop()
+            glow:Hide()
+        end
+        return
+    end
+    if not glow then
+        glow = CreateFrame("Frame", nil, cell)
+        glow:SetFrameLevel(math.max(0, cell:GetFrameLevel() - 1))
+        glow:SetAllPoints(cell)
+        glow.copies = {}
+        for _, ring in ipairs(TIER_GLOW_RINGS) do
+            for step = 0, 7 do
+                local angle = step * math.pi / 4
+                local copy = glow:CreateFontString(nil, "ARTWORK")
+                copy:SetFontObject(cell.Text:GetFontObject())
+                copy:SetPoint("CENTER", cell.Text, "CENTER",
+                    ring.radius * math.cos(angle), ring.radius * math.sin(angle))
+                copy.alpha = ring.alpha
+                glow.copies[#glow.copies + 1] = copy
+            end
+        end
+        glow.group = glow:CreateAnimationGroup()
+        glow.group:SetLooping("BOUNCE")
+        local fade = glow.group:CreateAnimation("Alpha")
+        fade:SetFromAlpha(0.15)
+        fade:SetToAlpha(1)
+        fade:SetDuration(0.7)
+
+        glow:SetScript("OnShow", function(self)
+            if self.on then self.group:Play() end
+        end)
+        glow:Hide()
+        cell.TierGlow = glow
+    end
+    local text = cell.Text:GetText() or ""
+    if glow.text ~= text then
+        glow.text = text
+        local r, g, b = S.Unpack(S.color.text)
+        for _, copy in ipairs(glow.copies) do
+            copy:SetText(text)
+            copy:SetTextColor(r, g, b, copy.alpha)
+        end
+    end
+    if not glow.on then
+        glow.on = true
+        glow:Show()
+        glow.group:Play()
+    end
+end
+
+
+
+local function TierColour(state)
+    if state == "top" then return CM.HAND_MAIN end
+    if state == "bonus" then return CM.HAND_OFF end
+    if state == "full" then return S.color.textFaint end
+    if state == "filled" then return S.color.dangerText end
+    return S.color.text
+end
+
+local TIER_VERDICT = addon.Locale.Texts{
+    gain = T["Adds a piece, but no new bonus"],
+    full = T["They already have the full set, worn or in their bags"],
+    unknown = T["Their SLC is older: which slots they fill is unknown"],
+}
+
+local function TierTooltip(self)
+    Tbl.HoverRow(self:GetParent())
+    local row = self.tierRow
+    if not row then return end
+    local tier, state, owned, bags = CM.TierFor(row)
+    if not state then return end
+    local lines = { S.Colorize(S.color.accent, addon.Locale.SectionTitle(T["Tier Set"])) }
+    local setName = C_Item.GetItemSetInfo(tier.setID)
+    if setName and not addon.IsSecret(setName) and setName ~= "" then
+        lines[#lines + 1] = setName
+    end
+    lines[#lines + 1] = addon.Locale.SectionTitle(T["  Pieces equipped"]) .. " "
+        .. tostring(owned - (bags or 0))
+    if bags and bags > 0 then
+        lines[#lines + 1] = addon.Locale.SectionTitle(T["  Pieces in their bags"])
+            .. " " .. tostring(bags)
+    end
+    local verdict
+    if state == "filled" then
+        verdict = T["They already have this slot, worn or in their bags"]
+    elseif state == "top" or state == "bonus" then
+        verdict = addon.Locale.Format(T["Completes their %d-piece bonus"], owned + 1)
+    else
+        verdict = TIER_VERDICT[state]
+    end
+    lines[#lines + 1] = S.Colorize(TierColour(state), verdict)
+    self.slcTip = true
+
+    S.TextTooltip(self, table.concat(lines, "\n"), self:GetParent(), true, self.Text, true)
+end
+
+function CM.TierColumn()
+    return {
+        key = "tier", title = T["Tier"], width = TIER_W, justify = "CENTER",
+        sub = true, font = S.fontNumLarge, subFont = S.fontNumHint,
+
+        prepare = function(rows)
+            for _, row in ipairs(rows) do
+                local _, state, owned = CM.TierFor(row)
+                row.tierKey = addon.Gear.TierSortKey(state, owned)
+            end
+        end,
+        compare = function(a, b)
+            local ka, kb = a.tierKey or math.huge, b.tierKey or math.huge
+            if ka == kb then return 0 end
+            return ka < kb and -1 or 1
+        end,
+        sortNext = "upgrade",
+        render = function(cell, row)
+            local _, state, owned, bags = CM.TierFor(row)
+            if not state then
+                cell.Text:SetText("")
+                cell.Sub:SetText("")
+                CM.SetTierGlow(cell, false)
+            else
+                cell.Text:SetText(addon.Locale.Format(T["%dpc"], owned))
+                local colour = TierColour(state)
+                cell.Text:SetTextColor(S.Unpack(colour))
+                cell.Sub:SetText(bags > 0 and addon.Locale.Format(T["%d in bags"], bags) or "")
+                cell.Sub:SetTextColor(S.Unpack(S.color.textFaint))
+                CM.SetTierGlow(cell, state == "top" or state == "bonus")
+            end
+
+            if not cell.tierHooked then
+                cell.tierHooked = true
+                cell:EnableMouse(true)
+                cell:SetScript("OnEnter", TierTooltip)
+                cell:SetScript("OnLeave", CellLeave)
+                cell:SetScript("OnMouseUp", CellMouseUp)
+            end
+            cell.tierRow = row
+        end,
+    }
 end
 
 
@@ -950,15 +1130,6 @@ local function BuildColumns(forCompact)
                 local g1, g2, diff
                 if c then g1, g2, diff = addon.Gear:ComparedFor(CM.selectedEquipLoc, c) end
 
-
-                local setMatch = c and selectedSet and (
-                    (selectedSet.isToken and c.setID ~= nil)
-                    or (selectedSet.setID ~= nil and c.setID == selectedSet.setID))
-
-                local setText, reachesBonus
-                if setMatch then
-                    setText, reachesBonus = addon.Gear.SetProgress(c.setCount, c.setReplaces)
-                end
                 local replaced
                 local stacked = CM.DualUpgrade(cell, c)
 
@@ -988,13 +1159,9 @@ local function BuildColumns(forCompact)
                     end
                 end
 
+
                 if stacked then
                     cell.Sub:SetText("")
-                elseif setText then
-
-                    cell.Sub:SetText(setText)
-                    cell.Sub:SetTextColor(S.Unpack(reachesBonus
-                        and S.color.accent or S.color.textFaint))
                 elseif diff then
 
                     cell.Sub:SetText(replaced
@@ -1040,17 +1207,6 @@ local function BuildColumns(forCompact)
                             lines[#lines + 1] = addon.Locale.SectionTitle(T["Average equipped"])
                                 .. " " .. tostring(data.ilvl)
                         end
-
-                        local ctx = self.setCtx
-                        if ctx and ctx.match and data.setCount then
-                            local setName = ctx.setID
-                                and C_Item.GetItemSetInfo(ctx.setID)
-                            lines[#lines + 1] = S.Colorize(S.color.accent,
-                                addon.Locale.SectionTitle(T["Tier Set"]))
-                            if setName then lines[#lines + 1] = setName end
-                            lines[#lines + 1] = addon.Locale.SectionTitle(T["  Pieces equipped"])
-                                .. " " .. tostring(data.setCount)
-                        end
                         self.slcTip = true
                         S.TextTooltip(self, table.concat(lines, "\n"), self:GetParent(), true)
                     end)
@@ -1059,15 +1215,9 @@ local function BuildColumns(forCompact)
                     cell:SetScript("OnMouseUp", CellMouseUp)
                 end
                 cell.gear = c
-                local ctx = cell.setCtx
-                if not ctx then
-                    ctx = {}
-                    cell.setCtx = ctx
-                end
-                ctx.match = setMatch and true or false
-                ctx.setID = c and c.setID or nil
             end,
         },
+        CM.TierColumn(),
         {
             key = "votes", title = T["Votes"], width = VOTES_W, justify = "CENTER",
             font = S.fontNumHint,
@@ -1313,7 +1463,8 @@ local function BuildColumns(forCompact)
 
     if forCompact then
         for i = #columns, 1, -1 do
-            if columns[i].key == "upgrade" then table.remove(columns, i) end
+            local key = columns[i].key
+            if key == "upgrade" or key == "tier" then table.remove(columns, i) end
         end
         return ResolveSortChain(columns)
     end
@@ -1322,7 +1473,7 @@ local function BuildColumns(forCompact)
         return ResolveSortChain(columns)
     end
 
-    InsertAfter(columns, "upgrade", {
+    InsertAfter(columns, "tier", {
         key = "wishlist", title = T["Wishlist"], width = WISHLIST_W, justify = "CENTER",
 
         font = S.fontHint,
@@ -2317,6 +2468,7 @@ local function PaintFeatured(item)
                 itemID = itemID,
                 isToken = isToken,
                 setID = not isToken and select(16, C_Item.GetItemInfo(item.link)) or nil,
+                equipLoc = CM.selectedEquipLoc,
             }
         end
     end
