@@ -698,11 +698,12 @@ local CUSTOMIZATION_WORDS = { "Customization", "Views", "Top Bar Icons", "Bags I
     "Protect Its Items", "Hide in All Items", "Keep Gear per Character", "Duplicate",
     "Blacklist", "Whitelist", "Item Set Gear", "Group Categories By",
     "Pinned Items", "Show in All Bags", "Hide Items in Their Categories",
-    "Recent Items", "Show Clear Button", "New Items Only", "Show Picked-Up Amount", "New Category..." }
+    "Recent Items", "Show Clear Button", "New Items Only", "Show Picked-Up Amount", "New Category...",
+    "Item Lists", "New List...", "Edit List..." }
 
 function Sections.CustomizationNote(bank)
-    if bank then return EllesmereUI.L("Views, categories, top bar icons and the footer are set in Customization.") end
-    return EllesmereUI.L("Views, categories, top bar icons, the footer and currencies are set in Customization.")
+    if bank then return EllesmereUI.L("Views, categories, item lists, top bar icons and the footer are set in Customization.") end
+    return EllesmereUI.L("Views, categories, item lists, top bar icons, the footer and currencies are set in Customization.")
 end
 
 -- Centered note lines over a page's first row; returns the new y

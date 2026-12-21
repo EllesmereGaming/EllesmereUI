@@ -407,7 +407,7 @@ local SNAP_PROFILE = { "bagCategoryState", "bagCategoryOrder", "bagUserCategorie
     "bagRecentShowGained", "bagSplitSetGearBySet", "bagSetSectionsSeparate" }
 local SNAP_BANK = { "bagCategoryGroupBy", "bagGroupGroupBy", "bagHidePinnedInCategories", "bagPinnedInOneBag",
     "bagSplitSetGearBySet", "bagSetSectionsSeparate" }
-local SNAP_ACCOUNT = { "bagItemAssignments", "bagJunkPrev", "bagCategoriesPerCharacter", "bagUserCatSeq", "bagItemLists" }
+local SNAP_ACCOUNT = { "bagItemAssignments", "bagJunkPrev", "bagCategoriesPerCharacter", "bagUserCatSeq" }
 
 local function Deep(v)
     if type(v) ~= "table" then return v end
@@ -511,9 +511,49 @@ function Model.Restore(mgr, snap)
     mgr:OnJunkChanged()
 end
 
--- Undoes the editor's own writes (p.journal); a value changed again since, in the bags, stays
-function Model.Rollback(mgr, p, snap)
-    if not (p.applied or p.listsTouched) then return false end
+-- The undo record of the list edits made through the popup's own list editor (ns.ItemLists.Undo)
+function Model.ListSession(p)
+    p.lists = p.lists or {}
+    return p.lists
+end
+
+-- The open Edit popup's draft; a list rename while it is open maps its rule, live writes and undo record
+Model.open = nil
+
+local function MapRules(v, map, key)
+    if type(v) == "string" then return key == "rule" and ns.Rules.MapValues(v, "list", map) or v end
+    if type(v) == "table" then
+        for k, x in pairs(v) do v[k] = MapRules(x, map, k) end
+    end
+    return v
+end
+
+-- Runs while the old name still parses; returns Model.onDraftRule when the draft's rule changed
+local function MapApplied(p, map)
+    for _, e in ipairs(p.journal or {}) do
+        local key = e[1][#e[1]]
+        e[2], e[3] = MapRules(e[2], map, key), MapRules(e[3], map, key)
+    end
+    local a = p.applied
+    if a and type(a.rule) == "string" then a.rule = ns.Rules.MapValues(a.rule, "list", map) end
+end
+
+-- Model.rolling: a closed editor whose Rollback waits for combat's end
+function Model.ListRenaming(map)
+    if Model.rolling and Model.rolling ~= Model.open then MapApplied(Model.rolling, map) end
+    local p = Model.open
+    if not p then return nil end
+    MapApplied(p, map)
+    if type(p.rule) ~= "string" then return nil end
+    local text = ns.Rules.MapValues(p.rule, "list", map)
+    if text == p.rule then return nil end
+    p.rule = text
+    return Model.onDraftRule
+end
+
+-- Undoes the editor's own writes (p.journal, p.lists); a value changed again since, in the bags or the panel, stays
+function Model.Rollback(mgr, p)
+    if not (p.applied or (p.lists and next(p.lists))) then return false end
     local protect = p.key and p.protOK and p.applied and p.applied.protect ~= p.orig.protect
     if protect and p.created then ns.SetCategoryProtects(p.key, false) end
     local now, j = Model.Snapshot(), p.journal or {}
@@ -521,8 +561,6 @@ function Model.Rollback(mgr, p, snap)
         local e = j[i]
         if Same(GetAt(now, e[1]), e[3]) then SetAt(now, e[1], e[2]) end
     end
-    -- Only the Lists window writes the named lists
-    if p.listsTouched then now.account.bagItemLists = Deep(snap.account.bagItemLists) end
     Model.Restore(mgr, now)
     local a = p.applied
     if a then
@@ -543,7 +581,8 @@ function Model.Rollback(mgr, p, snap)
     elseif protect then
         ns.SetCategoryProtects(p.key, p.orig.protect)
     end
-    p.applied, p.listsTouched, p.journal = nil, nil, nil
+    if p.lists and ns.ItemLists then ns.ItemLists.Undo(p.lists) end
+    p.applied, p.lists, p.journal = nil, nil, nil
     if p.created then p.key, p.created = nil, nil end
     return true
 end

@@ -188,19 +188,22 @@ local function ApplySoon()
     end)
 end
 
-local function RollBack(p, snap)
+local function RollBack(p)
     local mgr = Mgr()
-    if not (mgr and (p.applied or p.listsTouched)) then return end
+    if not (mgr and (p.applied or (p.lists and next(p.lists)))) then return end
     local function Run()
-        if Model.Rollback(mgr, p, snap) then RefreshWindows(p.regroup) end
+        if Model.rolling == p then Model.rolling = nil end
+        if Model.Rollback(mgr, p) then RefreshWindows(p.regroup) end
     end
-    if InCombatLockdown() then EllesmereUI.CombatQueue.Defer("bagsRuleEditorRollback", Run) else Run() end
+    if not InCombatLockdown() then return Run() end
+    Model.rolling = p
+    EllesmereUI.CombatQueue.Defer("bagsRuleEditorRollback", Run)
 end
 
 local function Close()
     if not E.dimmer then return end
-    local p, snap = E.p, E.snap
-    E.p, E.opts, E.snap = nil, nil, nil
+    local p = E.p
+    E.p, E.opts, Model.open = nil, nil, nil
     E.liveSeq = (E.liveSeq or 0) + 1
     E.dimmer:Hide()
     E.nameBox:ClearFocus()
@@ -211,7 +214,7 @@ local function Close()
     local picker = E.colorPicker
     if picker and picker:IsShown() then picker:Hide() end
     E.pickHandle, E.colorPicker = nil, nil
-    if p and snap and not p.saved then RollBack(p, snap) end
+    if p and not p.saved then RollBack(p) end
 end
 
 function ns.CategoryMoveLocked()
@@ -966,6 +969,19 @@ local function ResetRule()
     ApplyLive()
 end
 
+-- a list rename rewrote the draft's rule
+function Model.onDraftRule()
+    local p = E.p
+    if not (p and E.dimmer and E.dimmer:IsShown()) then return end
+    if E.mode == "visual" and E.builder then
+        E.builderBad = not E.builder:SetAST(ns.Rules.Parse(p.rule))
+    else
+        E.ruleBox:SetText(Model.Escape(p.rule))
+    end
+    Validate()
+    SchedulePreview()
+end
+
 local function Build()
     local dimmer, popup
     dimmer, popup, E.title = UI.Shell("EUIBagsRuleEditor", EDIT_W, EDIT_H, 0.2, Close)
@@ -1131,13 +1147,13 @@ local function Build()
     end)
     E.lists = UI.Button(popup, EllesmereUI.L("Lists..."), false, "BOTTOMLEFT", popup, "BOTTOMLEFT", PAD, 18)
     E.lists:SetScript("OnClick", function()
-        if E.p then E.p.listsTouched = true end
+        if not E.p then return end
         ns.ShowItemLists(E.popup, E.dimmer, function()
             if not (E.dimmer:IsShown() and E.p) then return end
             if E.mode == "visual" and E.builder then E.builder:Layout() end
             Validate()
             SchedulePreview()
-        end)
+        end, nil, Model.ListSession(E.p))
     end)
     E.lists:SetScript("OnEnter", function(self)
         EUI.ShowWidgetTooltip(self, EllesmereUI.L("Named item lists that rules can test with the list field."))
@@ -1250,7 +1266,8 @@ function ns.OpenRuleEditor(catKey, opts)
     local p = Model.Pending(mgr, catKey, opts, curWin)
     if not p then return end
     if not E.dimmer then Build() end
-    E.p, E.opts, E.win, E.snap, E.opening = p, opts, curWin, Model.Snapshot(), true
+    E.p, E.opts, E.win, E.opening = p, opts, curWin, true
+    Model.open = p
 
     if p.group then
         E.title:SetText(EllesmereUI.L("Edit Group"))

@@ -732,6 +732,13 @@ local function FillMenu(root, row)
         root:CreateButton(EllesmereUI.L("Remove"), function() ns.RemoveCustomCurrency(-cur) end)
         return
     end
+    local lname = key:match("^list:(.+)$")
+    if lname then
+        root:CreateButton(EllesmereUI.L("Edit List..."), function() ns.ShowItemLists(panel, panel, Paint, lname) end)
+        root:CreateButton(EllesmereUI.L("Rename..."), function() ns.ItemLists.AskRename(lname, Paint) end)
+        root:CreateButton(EllesmereUI.L("Delete"), function() ns.ItemLists.AskDelete(lname, Paint) end)
+        return
+    end
     if key == "cats:empty" then
         local p = WP()
         Switch(root, EllesmereUI.L("Hide in Sidebar"), function() return p.bagHideEmptyInSidebar ~= false end,
@@ -892,6 +899,22 @@ local function OptRow(i)
     return o
 end
 
+-- an item dropped on a list row joins the list, said in the error frame
+local function AddToList(name, id, link)
+    local res = ns.ItemLists.AddItem(name, id)
+    if not res then return end
+    local what = link or (C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or ("#" .. id)
+    local msg
+    if res == "added" then
+        msg = EllesmereUI.Lf("Added %1$s to %2$s.", what, name)
+    elseif res == "have" then
+        msg = EllesmereUI.Lf("%1$s is already in %2$s.", what, name)
+    else
+        msg = EllesmereUI.Lf("%1$s is full.", name)
+    end
+    if UIErrorsFrame then UIErrorsFrame:AddMessage(msg, 1, 0.82, 0) end
+end
+
 local function Row(i)
     if rows[i] then return rows[i] end
     local b = CreateFrame("Button", nil, panel.body)
@@ -947,7 +970,12 @@ local function Row(i)
     -- no hover while a row is dragged: only its copy is lit
     b:SetScript("OnEnter", function(self)
         if Dragging() then return end
-        self.hl:SetColorTexture(1, 1, 1, 0.06)
+        if self.listName and GetCursorInfo() == "item" then
+            local ar, ag, ab = EUI.GetAccentColor()
+            self.hl:SetColorTexture(ar, ag, ab, 0.25)
+        else
+            self.hl:SetColorTexture(1, 1, 1, 0.06)
+        end
         -- a locked row says why it stays on; some rows say what they do
         if self.lockTip and EUI.ShowWidgetTooltip then EUI.ShowWidgetTooltip(self, self.lockTip) end
     end)
@@ -958,8 +986,14 @@ local function Row(i)
     -- an item on the cursor goes in the row's category (a group's: its first
     -- member that's on), as on the bag sidebar
     local function TakeDrop(self)
-        local kind, id = GetCursorInfo()
+        local kind, id, link = GetCursorInfo()
         if kind ~= "item" or not id then return end
+        if self.listName then
+            AddToList(self.listName, id, link)
+            ClearCursor()
+            Paint()
+            return true
+        end
         -- add currency: the dropped item becomes one
         if self.addDrop then
             ns.AddCustomCurrency({ id })
@@ -985,10 +1019,15 @@ local function Row(i)
         return true
     end
     b:SetScript("OnReceiveDrag", TakeDrop)
-    b:SetScript("OnClick", function(self)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:SetScript("OnClick", function(self, button)
+        if button == "RightButton" then
+            if self.listName then RowMenu(self) end
+            return
+        end
         if dragEndAt == GetTime() or TakeDrop(self) then return end
         -- a row with settings: its box toggles, the rest of it opens them
-        if self.menuKey and not (self.box:IsShown() and self.box:IsMouseOver(4, -4, -4, 4)) then
+        if self.menuKey and not self.listName and not (self.box:IsShown() and self.box:IsMouseOver(4, -4, -4, 4)) then
             RowMenu(self)
             return
         end
@@ -1682,6 +1721,27 @@ local function PutGroupBy(Put, wp)
           tip = SyncTip("categories", EllesmereUI.L("Splits each category's items under sub-headers. A category or a group can set its own.")) })
 end
 
+-- the Lists section: the account's item lists, each opening the list editor and taking dropped items
+local LIST_ICON = "Interface\\Icons\\INV_Scroll_03"
+local function OpenList(row) ns.ShowItemLists(panel, panel, Paint, row.listName) end
+local function NewList() ns.ItemLists.AskNew(function(l) Paint(); ns.ShowItemLists(panel, panel, Paint, l.name) end) end
+local function PutLists(Put, Section)
+    local IL = ns.ItemLists
+    if not IL or not Section("lists", EllesmereUI.L("Item Lists"), EllesmereUI.L("Drop Items to Add")) then return end
+    local all = not panel.query or panel.match(EllesmereUI.L("Item Lists"))
+    for _, l in ipairs(IL.All()) do
+        if all or panel.match(l.name) then
+            Put(l.name, LIST_ICON, true, tostring(IL.Count(l)), OpenList, nil, nil, false, nil,
+                { keep = true, nobox = true, menuKey = "list:" .. l.name, menuName = l.name, listName = l.name,
+                  tip = EllesmereUI.L("Click to edit the list. Drop an item here to add it.") })
+        end
+    end
+    if all then
+        Put(EllesmereUI.L("New List..."), "Interface\\PaperDollInfoFrame\\Character-Plus", false, nil, NewList, true, nil, false, nil,
+            { keep = true, nobox = true, tip = EllesmereUI.L("Creates a named item list that rules can test with the list field.") })
+    end
+end
+
 Paint = function()
     if not (panel and panel:IsVisible()) then return end
     -- the title bar matches the bags' header
@@ -1807,6 +1867,7 @@ Paint = function()
         row.menuKey, row.menuName, row.menuGroup = opt.menuKey, opt.menuName, opt.menuGroup
         row.lockTip = (locked and opt.lockTip) or opt.tip
         row.addDrop = opt.addDrop
+        row.listName = opt.listName
         local menu = opt.menuKey ~= nil
         row.dots:SetShown(menu)
         row.amount:SetPoint("RIGHT", menu and row.dots or row.box, "LEFT", menu and -2 or -8, 0)
@@ -2048,6 +2109,8 @@ Paint = function()
         panel:SetScript("OnUpdate", nil)
         HideDragMarks()
     end
+
+    PutLists(Put, Section)
 
     -- the header's icons (Bag Top Bar Icons)
     if ns.TopBarRows and Section("topbar", EllesmereUI.L("Top Bar Icons")) then
