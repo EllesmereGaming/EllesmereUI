@@ -94,6 +94,8 @@ local function RestoreViewerAnchors(viewer)
                 if a then
                     frame:ClearAllPoints()
                     frame:SetPoint(a[1], a[2], a[3], a[4], a[5])
+                    -- A Glow at Stacks twin follows (EUI_CDM_StackGlowTwin.lua).
+                    if ns.StackGlowTwin_Follow then ns.StackGlowTwin_Follow(frame) end
                 elseif fd and fd.decorated and not fd._isBuffViewerFrame then
                     -- Match LayoutCDMBar's anchor keyword so a later claim replaces it.
                     fd._parkGuard = true
