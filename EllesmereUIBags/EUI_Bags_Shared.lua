@@ -12,6 +12,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
+local W, EUI_Bags
+I.OnSetWindow(function(v) W = v; EUI_Bags = v.frame end)
 
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local EUI = EllesmereUI
@@ -19,10 +21,6 @@ local EUI = EllesmereUI
 local BP, GetFont, SetBagFont = I.BP, I.GetFont, I.SetBagFont
 local GetItemMergeKey = I.GetItemMergeKey
 
--- Shared state: one copy per file. A write goes through the Set<Name>
--- function of ns._bagsInternals, which hands the value to every copy.
-local selectedCategoryIndex = I.selectedCategoryIndex
-I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCategoryIndex = v end
 
 -------------------------------------------------------------------------------
 --  Inset border helper (1 physical pixel inside frame edge)
@@ -121,7 +119,7 @@ local function SetInsetBorderThickness(btn, px)
 end
 
 -------------------------------------------------------------------------------
---  Shared with the bank (EllesmereUIBags_Bank.lua loads after this file) via ns
+--  Shared with the later Bags files via ns
 -------------------------------------------------------------------------------
 ns.CreateInsetBorder = CreateInsetBorder
 ns.SetBagFont = SetBagFont
@@ -158,7 +156,7 @@ end
 -- Blizzard's XML, a fixed level that never follows their window: under a window
 -- raised past it (High starts at 100) the window takes the clicks. So each one
 -- sits at its window's level + 9: the template's own 10 over a window at level 1,
--- under Compact's drop zones (window + 22). The text overlay (+3, above the
+-- under the "+" overlays (window + 99). The text overlay (+3, above the
 -- cooldown swipe) and the warbank dim (+6) are fixed levels too and move with it.
 local function PinItemButtonLevel(btn, level)
     btn:SetFrameLevel(level)
@@ -168,19 +166,18 @@ end
 
 -------------------------------------------------------------------------------
 --  Window spot (bags and bank)
---  Anchor to Corner (the Window Scale cog; bagAnchorCorner, on unless turned
---  off): a window holds a screen corner, so when it grows or shrinks with its
+--  A window holds a screen corner, so when it grows or shrinks with its
 --  contents it keeps its margin to that corner's two edges (a window parked
 --  bottom-right grows up and left). The corner is the one nearest the window's
 --  center, or the one Bags Corner / Bank Corner names for it wherever it stands
---  (the same cog; bagCornerPoint / bankCornerPoint, unset = nearest). Such a
---  spot is saved as { point, relativePoint, x, y, corner = true or the corner
---  named }. Off: a drag or the grip pins the window by its top-left corner.
+--  (the Window Scale cog; bagCornerPoint / bankCornerPoint, unset = nearest).
+--  Such a spot is saved as { point, relativePoint, x, y, corner = true or the
+--  corner named }.
 -------------------------------------------------------------------------------
 local CORNER_KEY = { bagsPosition = "bagCornerPoint", bankPosition = "bankCornerPoint" }
 
 function ns.WindowCornerOn()
-    return BP().bagAnchorCorner ~= false
+    return true
 end
 
 -- The corner mark a spot saved now for key's window carries (nil with the
@@ -249,33 +246,38 @@ function ns.SettleWindowPos(frame, key)
     local pos = BP()[key]
     local mark = CornerMark(key)
     if (pos and pos.corner or nil) == mark or (not pos and mark == true) then return end
-    C_Timer.After(0, function()
+    C_Timer.After(0, ns.WinLater(function()
         if BP()[key] ~= pos or not frame:IsShown() or InCombatLockdown() then return end
         if (pos and pos.corner or nil) ~= CornerMark(key) then ns.SaveWindowPos(frame, key) end
-    end)
+    end))
 end
 
 -- The switch was flipped or another corner named: an open window takes the new
 -- form on the next frame, a closed one at its next open.
 function ns.WindowCornerChanged()
-    local bank = _G.EUI_BankFrame
-    if EUI_Bags:IsShown() then ns.SettleWindowPos(EUI_Bags, "bagsPosition") end
-    if bank and bank:IsShown() then ns.SettleWindowPos(bank, "bankPosition") end
+    for _, win in pairs(ns.Windows) do
+        local f = win.frame
+        if f and f:IsShown() then ns.InWindow(win, ns.SettleWindowPos, f, win.spec.stateKeys.position) end
+    end
 end
 
 -- background color/opacity for bags and bank: the texture fades with the
 -- opacity, the tint on top takes the color, or its Gradient (bagBgGradientEnabled
 -- / Dir / Color, off by default) from that color to the Gradient color
-function ns.ApplyWindowBackground(bg, overlay)
+function ns.ApplyWindowBackground(bg, overlay, win)
     if not (bg and overlay) then return end
-    local p = BP()
-    local o = (p.bagBgOpacity or 100) / 100
-    local c = p.bagBgColor
+    win = win or W
+    local function Get(key)
+        if win then return win:Cfg(key) end
+        return BP()[key]
+    end
+    local o = (Get("bagBgOpacity") or 100) / 100
+    local c = Get("bagBgColor")
     bg:SetAlpha(o)
     local r, g, b, a = c and c.r or 0, c and c.g or 0, c and c.b or 0, c and c.a or 0.25
-    if p.bagBgGradientEnabled then
-        local gc = p.bagBgGradientColor
-        EUI.Gradient.Solid(overlay, p.bagBgGradientDir or "HORIZONTAL", r, g, b, a,
+    if Get("bagBgGradientEnabled") then
+        local gc = Get("bagBgGradientColor")
+        EUI.Gradient.Solid(overlay, Get("bagBgGradientDir") or "HORIZONTAL", r, g, b, a,
             gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, gc and gc.a or a)
     else
         EUI.Gradient.Solid(overlay, nil, r, g, b, a)
@@ -318,7 +320,7 @@ local slotBgs = setmetatable({}, { __mode = "k" })
 function ns.PaintSlotBackground(tex, alpha)
     tex._slotBgAlpha = alpha
     slotBgs[tex] = true
-    local c = BP().bagSlotBgColor
+    local c = W:Cfg("bagSlotBgColor")
     if c then
         tex:SetVertexColor(c.r, c.g, c.b)
         tex:SetAlpha(alpha * (c.a or 1))
@@ -365,26 +367,11 @@ function ns.UnmaskItemButton(btn)
     DropMask(btn:GetPushedTexture(), m)
 end
 
--- An item-level label's color by the Bags settings: the custom color, else the
--- upgrade track's, else the crafted track's, else the quality's. The bank's
--- slots and the offline bags and banks paint through it.
-function ns.ItemLevelColor(link, quality)
-    local p = BP()
-    local color = p.itemlevelUseCustomColor and p.itemlevelCustomColor
-    if not color and link and EUI.GetUpgradeTrack then
-        local rank, trackColor = EUI.GetUpgradeTrack(link)
-        color = rank and rank ~= "" and trackColor or EUI.GetCraftedTrackColor(link)
-    end
-    if color then return color.r, color.g, color.b end
-    local r, g, b = C_Item.GetItemQualityColor(quality)
-    return r, g, b
-end
-
 -- An item's icon on a slot. WoW Forever's SetItemButtonTexture resets the
 -- icon's crop on every call (retail's keeps it), so the zoom goes back on.
 function ns.SetSlotIcon(btn, texture)
     btn:SetItemButtonTexture(texture)
-    local z = BP().bagItemIconZoom or 0.08
+    local z = 0.08
     btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
 end
 
@@ -403,10 +390,8 @@ end
 -- Flat look for a ContainerFrameItemButtonTemplate slot, plus the text overlay
 -- (above the cooldown swipe) with Count, ItemLevelText and BindTypeText.
 -- Methods only: writing properties onto Blizzard template sub-objects taints.
--- opts: anchorIcon (re-anchor icon to the button), cooldownFont (restyle the
--- cooldown text), flatHighlight (bank: 8% white highlight, with highlight and
--- pushed textures looked up by template field first). Returns the overlay.
-function ns.SkinItemButton(btn, opts)
+-- Returns the overlay.
+function ns.SkinItemButton(btn)
     if btn.NewItemTexture then btn.NewItemTexture:Hide(); btn.NewItemTexture:SetAlpha(0) end
     if btn.BattlepayItemTexture then btn.BattlepayItemTexture:Hide(); btn.BattlepayItemTexture:SetAlpha(0) end
     if btn.flash then btn.flash:Hide(); btn.flash:SetAlpha(0) end
@@ -414,23 +399,13 @@ function ns.SkinItemButton(btn, opts)
 
     ns.SizeSlot(btn)
     if btn.icon then
-        local z = BP().bagItemIconZoom or 0.08
+        local z = 0.08
         btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
-        if opts.anchorIcon then
-            btn.icon:ClearAllPoints()
-            btn.icon:SetAllPoints(btn)
-        end
+        btn.icon:ClearAllPoints()
+        btn.icon:SetAllPoints(btn)
     end
 
-    local ht, pt
-    if opts.flatHighlight then
-        ht = btn.HighlightTexture or btn:GetHighlightTexture()
-        if ht then ht:SetTexture(nil); ht:SetColorTexture(1, 1, 1, 0.08) end
-        pt = btn.PushedTexture or btn:GetPushedTexture()
-    else
-        ht = btn:GetHighlightTexture()
-        pt = btn:GetPushedTexture()
-    end
+    local ht, pt = btn:GetHighlightTexture(), btn:GetPushedTexture()
     if ht then ht:ClearAllPoints(); ht:SetAllPoints(btn) end
     if pt then
         pt:SetAtlas(nil)
@@ -452,7 +427,7 @@ function ns.SkinItemButton(btn, opts)
     end
     ns.UnmaskItemButton(btn)
 
-    if opts.cooldownFont and btn.Cooldown then
+    if btn.Cooldown then
         local cdText = btn.Cooldown:GetRegions()
         if cdText and cdText.SetFont then
             EllesmereUI.ApplyIconTextFont(cdText, GetFont(), 11, "bags")
@@ -462,7 +437,7 @@ function ns.SkinItemButton(btn, opts)
     CreateInsetBorder(btn, true)
     SetInsetBorderColor(btn, 0.25, 0.25, 0.25, 1)
 
-    local textOverlay = CreateFrame("Frame", nil, btn)
+    local textOverlay = ns.CreateFrame("Frame", nil, btn)
     textOverlay:SetAllPoints()
     textOverlay:SetFrameLevel(btn:GetFrameLevel() + 3)
     btn._textOverlay = textOverlay
@@ -472,7 +447,7 @@ function ns.SkinItemButton(btn, opts)
     local countFS = btn.Count
     if countFS then
         countFS:SetParent(textOverlay)
-        EllesmereUI.ApplyIconTextFont(countFS, fontPath, BP().bagCountFontSize or 11, "bags")
+        EllesmereUI.ApplyIconTextFont(countFS, fontPath, W:Cfg("bagCountFontSize") or 11, "bags")
         countFS:ClearAllPoints()
         countFS:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
     end
@@ -483,7 +458,7 @@ function ns.SkinItemButton(btn, opts)
         btn.ItemLevelText:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
         btn.ItemLevelText:SetTextColor(1, 1, 1, 1)
     end
-    btn.ItemLevelText:SetFont(fontPath, BP().itemlevelFontSize or 12, outline)
+    btn.ItemLevelText:SetFont(fontPath, W:Cfg("itemlevelFontSize") or 12, outline)
     btn.ItemLevelText:SetText("")
 
     -- Bind Type text (bottom-left)
@@ -492,7 +467,7 @@ function ns.SkinItemButton(btn, opts)
         btn.BindTypeText:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 1, 2)
         btn.BindTypeText:SetTextColor(1, 1, 1, 1)
     end
-    btn.BindTypeText:SetFont(fontPath, BP().bagBindTypeFontSize or 11, outline)
+    btn.BindTypeText:SetFont(fontPath, W:Cfg("bagBindTypeFontSize") or 11, outline)
     btn.BindTypeText:SetText("")
     return textOverlay
 end
@@ -512,15 +487,15 @@ do
         EUI.HideWidgetTooltip()
     end
     function ns.SidebarArrowButton(parent, tip)
-        local btn = CreateFrame("Button", nil, parent)
+        local btn = ns.CreateFrame("Button", nil, parent)
         btn:SetSize(12, 12)
         btn._icon = btn:CreateTexture(nil, "OVERLAY")
         btn._icon:SetAllPoints()
         btn._icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-left.png")
         btn._icon:SetAlpha(0.4)
         btn._tip = tip
-        btn:SetScript("OnEnter", ArrowOnEnter)
-        btn:SetScript("OnLeave", ArrowOnLeave)
+        btn:SetScript("OnEnter", ns.WinScript(ArrowOnEnter))
+        btn:SetScript("OnLeave", ns.WinScript(ArrowOnLeave))
         return btn
     end
 end
@@ -528,7 +503,7 @@ end
 -- Sidebar header: label + collapse arrow for the profile flag dbKey. The
 -- caller's OnClick flips the flag, then calls the returned UpdateArrow.
 function ns.CreateSidebarHeader(sidebar, label, dbKey)
-    local hdr = CreateFrame("Frame", nil, sidebar)
+    local hdr = ns.CreateFrame("Frame", nil, sidebar)
     hdr:SetHeight(24)
     hdr:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 0, 0)
     hdr:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", 0, 0)
@@ -559,16 +534,13 @@ end
 
 -- Item-grid scrollbar: a 4px thumb in a 16px hit strip; the caller anchors the
 -- returned track. Scrolls instantly, not smoothed (so not AttachSmoothScrollbar).
--- clamp: pull the scroll back into range on every update (content may have
--- shrunk). rawWheel: the wheel reads sf's scroll range directly rather than the
--- thumb metrics, which give up when the track is too short for a thumb.
 local SCROLLBAR_HIT_W = 16  -- invisible hit area width
-function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
+function ns.AttachGridScrollbar(host, sf)
     local SCROLLBAR_W = 4   -- thumb width
     local SCROLL_STEP = 40  -- pixels per mouse wheel tick
     local THUMB_MIN_H = 20  -- minimum thumb height
 
-    local track = CreateFrame("Button", nil, host)
+    local track = ns.CreateFrame("Button", nil, host)
     track:SetWidth(SCROLLBAR_HIT_W)
     track:SetFrameLevel(sf:GetFrameLevel() + 5)
 
@@ -601,11 +573,9 @@ function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
     end
 
     local function UpdateThumb()
-        if clamp then
-            local range = sf:GetVerticalScrollRange() or 0
-            local cur = sf:GetVerticalScroll()
-            if cur > range then sf:SetVerticalScroll(range) end
-        end
+        local range = sf:GetVerticalScrollRange() or 0
+        local cur = sf:GetVerticalScroll()
+        if cur > range then sf:SetVerticalScroll(range) end
         local pct, thumbH, maxTravel = GetScrollMetrics()
         if not pct then
             thumb:Hide()
@@ -621,27 +591,21 @@ function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
 
     -- On the scroll frame and on host (items might not cover the full area)
     local function OnWheel(_, delta)
-        local scrollRange
-        if rawWheel then
-            scrollRange = sf:GetVerticalScrollRange()
-            if scrollRange and scrollRange <= 0 then scrollRange = nil end
-        else
-            scrollRange = select(4, GetScrollMetrics())
-        end
+        local scrollRange = select(4, GetScrollMetrics())
         if not scrollRange then return end
         local cur = sf:GetVerticalScroll()
         local newVal = math.max(0, math.min(scrollRange, cur - delta * SCROLL_STEP))
         sf:SetVerticalScroll(newVal)
         UpdateThumb()
     end
-    sf:SetScript("OnMouseWheel", OnWheel)
+    sf:SetScript("OnMouseWheel", ns.WinScript(OnWheel))
     host:EnableMouseWheel(true)
-    host:SetScript("OnMouseWheel", OnWheel)
+    host:SetScript("OnMouseWheel", ns.WinScript(OnWheel))
 
     -- Thumb dragging (dragUpdate must be declared before OnMouseDown uses it)
-    local dragUpdate = CreateFrame("Frame")
+    local dragUpdate = ns.CreateFrame("Frame")
     dragUpdate:Hide()
-    dragUpdate:SetScript("OnUpdate", function(self)
+    dragUpdate:SetScript("OnUpdate", ns.WinScript(function(self)
         if not _isDragging then self:Hide(); return end
         if not IsMouseButtonDown("LeftButton") then
             _isDragging = false; self:Hide()
@@ -657,10 +621,10 @@ function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
         local newPct = math.max(0, math.min(1, _dragStartPct + deltaPct))
         sf:SetVerticalScroll(newPct * scrollRange)
         UpdateThumb()
-    end)
+    end))
 
     track:RegisterForDrag("LeftButton")
-    track:SetScript("OnMouseDown", function(_, button)
+    track:SetScript("OnMouseDown", ns.WinScript(function(_, button)
         if button ~= "LeftButton" then return end
         local pct, thumbH, maxTravel, scrollRange = GetScrollMetrics()
         if not pct then return end
@@ -688,16 +652,16 @@ function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
             _dragStartPct = clickPct
             dragUpdate:Show()
         end
-    end)
+    end))
 
-    track:SetScript("OnMouseUp", function()
+    track:SetScript("OnMouseUp", ns.WinScript(function()
         _isDragging = false
-    end)
+    end))
 
-    track:SetScript("OnEnter", function() thumb:SetColorTexture(1, 1, 1, 0.4) end)
-    track:SetScript("OnLeave", function()
+    track:SetScript("OnEnter", ns.WinScript(function() thumb:SetColorTexture(1, 1, 1, 0.4) end))
+    track:SetScript("OnLeave", ns.WinScript(function()
         if not _isDragging then thumb:SetColorTexture(1, 1, 1, 0.25) end
-    end)
+    end))
 
     -- Controller cursor (a pad has no wheel): one-notch step buttons at the
     -- track ends, a visible track, a thumb that follows every scroll (the
@@ -720,9 +684,9 @@ function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
             padDown:SetFrameLevel(track:GetFrameLevel() + 1)
             padUp:SetPoint("TOP", track, "TOP", 0, 0)
             padDown:SetPoint("BOTTOM", track, "BOTTOM", 0, 0)
-            hooksecurefunc(trackBg, "Show", PadSteps)
-            hooksecurefunc(trackBg, "Hide", PadSteps)
-            sf:HookScript("OnVerticalScroll", function() UpdateThumb() end)
+            hooksecurefunc(trackBg, "Show", ns.WinScript(PadSteps))
+            hooksecurefunc(trackBg, "Hide", ns.WinScript(PadSteps))
+            sf:HookScript("OnVerticalScroll", ns.WinScript(function() UpdateThumb() end))
             EUI.PadHint(track, "nodeignore")
         end
         if on == padOn then return end
@@ -743,16 +707,16 @@ do
     local ARROW_DOWN = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-down3.png"
 
     local function MakeStep(parent, size, icon, onClick)
-        local b = CreateFrame("Button", nil, parent)
+        local b = ns.CreateFrame("Button", nil, parent)
         b:SetSize(size, size)
         local t = b:CreateTexture(nil, "OVERLAY")
         t:SetSize(size - 4, size - 4)
         t:SetPoint("CENTER", b, "CENTER", 0, 0)
         t:SetTexture(icon)
         b:SetAlpha(0.5)
-        b:SetScript("OnEnter", function(self) self:SetAlpha(0.9) end)
-        b:SetScript("OnLeave", function(self) self:SetAlpha(0.5) end)
-        b:SetScript("OnClick", onClick)
+        b:SetScript("OnEnter", ns.WinScript(function(self) self:SetAlpha(0.9) end))
+        b:SetScript("OnLeave", ns.WinScript(function(self) self:SetAlpha(0.5) end))
+        b:SetScript("OnClick", ns.WinScript(onClick))
         b:Hide()
         return b
     end
@@ -789,8 +753,8 @@ do
             hdr._padSteps = st
             -- The rebuild sets the list height; the window can resize it too.
             local function Update() SidebarStepsUpdate(st) end
-            hooksecurefunc(child, "SetHeight", Update)
-            sf:HookScript("OnSizeChanged", Update)
+            hooksecurefunc(child, "SetHeight", ns.WinScript(Update))
+            sf:HookScript("OnSizeChanged", ns.WinScript(Update))
         end
         st.on = on and true or false
         SidebarStepsUpdate(st)
@@ -884,7 +848,7 @@ do
     -- destination are skipped for the rest of the job.
     local function Later()
         local this = job
-        C_Timer.After(0.05, function() if job == this then StepJob() end end)
+        C_Timer.After(0.05, ns.WinLater(function() if job == this then StepJob() end end))
     end
 
     -- One split per server round trip: issue, wait for the source stack to
@@ -956,7 +920,7 @@ do
     end
 
     local function MakeButton(parent, w, h, label, PP)
-        local b = CreateFrame("Button", nil, parent)
+        local b = ns.CreateFrame("Button", nil, parent)
         b:SetSize(w, h)
         local bg = b:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
@@ -967,8 +931,8 @@ do
         fs:SetPoint("CENTER", 0, 0)
         fs:SetTextColor(1, 1, 1, 0.9)
         fs:SetText(label)
-        b:SetScript("OnEnter", function() bg:SetColorTexture(0.2, 0.2, 0.2, 1) end)
-        b:SetScript("OnLeave", function() bg:SetColorTexture(0.15, 0.15, 0.15, 1) end)
+        b:SetScript("OnEnter", ns.WinScript(function() bg:SetColorTexture(0.2, 0.2, 0.2, 1) end))
+        b:SetScript("OnLeave", ns.WinScript(function() bg:SetColorTexture(0.15, 0.15, 0.15, 1) end))
         return b
     end
 
@@ -980,7 +944,7 @@ do
         if not info or info.isLocked or info.itemID ~= d._itemID or not info.stackCount or n >= info.stackCount then return end
         -- Session unmerge mark, written BEFORE the split so the refresh it
         -- triggers already renders the pieces apart (bank items never merge here).
-        if d._window == EUI_Bags or d._window == EUI_BagsReagent then
+        if d._window == EUI_Bags then
             local key = GetItemMergeKey(C_Container.GetContainerItemLink(bag, slot))
             if key then
                 local set = EUI_Bags._unmergedLinks
@@ -1023,8 +987,8 @@ do
             close.icon:SetAllPoints()
             close.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
             close.icon:SetAlpha(0.7)
-            close:SetScript("OnEnter", function() close.icon:SetAlpha(0.9) end)
-            close:SetScript("OnLeave", function() close.icon:SetAlpha(0.7) end)
+            close:SetScript("OnEnter", ns.WinScript(function() close.icon:SetAlpha(0.9) end))
+            close:SetScript("OnLeave", ns.WinScript(function() close.icon:SetAlpha(0.7) end))
         end,
     }
 
@@ -1033,24 +997,22 @@ do
             name = "EUI_BagsStackSplitFrame", width = 206, height = 94,
             title = EllesmereUI.L("Split Stack"), editWidth = 56, maxLetters = 5,
             skin = SKIN,
-            onEnter = function() DoSplit(IsAltKeyDown()) end,
+            onEnter = ns.WinLater(function() DoSplit(IsAltKeyDown()) end),
             buttons = {
                 { key = "split", label = EllesmereUI.L("Split"), width = 88, height = 24,
-                  point = "BOTTOMLEFT", onClick = function() DoSplit(false) end, primary = true },
+                  point = "BOTTOMLEFT", onClick = ns.WinLater(function() DoSplit(false) end), primary = true },
                 { key = "auto", label = EllesmereUI.L("Auto Split"), width = 88, height = 24,
-                  point = "BOTTOMRIGHT", onClick = function() DoSplit(true) end,
+                  point = "BOTTOMRIGHT", onClick = ns.WinLater(function() DoSplit(true) end),
                   tooltip = EllesmereUI.L("Split this stack into empty slots repeatedly until only the chosen amount or less remains. Alt+Enter does the same.") },
             },
         })
 
-        hooksecurefunc(EUI_Bags, "RefreshInventory", Validate)
-        EUI_Bags:HookScript("OnHide", function() WindowHidden(EUI_Bags) end)
-        hooksecurefunc(EUI_BagsReagent, "RefreshInventory", Validate)
-        EUI_BagsReagent:HookScript("OnHide", function() WindowHidden(EUI_BagsReagent) end)
+        hooksecurefunc(EUI_Bags, "RefreshInventory", ns.WinScript(Validate))
+        EUI_Bags:HookScript("OnHide", ns.WinScript(function() WindowHidden(EUI_Bags) end))
         local bankFrame = _G.EUI_BankFrame
         if bankFrame then
-            hooksecurefunc(bankFrame, "RefreshBank", Validate)
-            bankFrame:HookScript("OnHide", function() WindowHidden(bankFrame) end)
+            hooksecurefunc(bankFrame, "RefreshBank", ns.WinScript(Validate))
+            bankFrame:HookScript("OnHide", ns.WinScript(function() WindowHidden(bankFrame) end))
         end
         return d
     end
@@ -1064,8 +1026,8 @@ do
         -- land and a plain Split places its stack instead. Everywhere else the
         -- Stack Splitter setting decides whether the dialog replaces the popup.
         -- A virtual view (EUI_CategoryManager:RegisterVirtualView) draws no empty slots either.
-        local placeOnce = (window == EUI_Bags and (selectedCategoryIndex >= 0
-            or EUI_CategoryManager:GetViewByIndex(selectedCategoryIndex) ~= nil))
+        local placeOnce = (window == EUI_Bags and (W.sel >= 0
+            or EUI_CategoryManager:GetViewByIndex(W.sel) ~= nil))
         if not placeOnce and BP().bagStackSplitter ~= true then return end
         local maxStack = EUI.StackSplitFor(owner)
         if not maxStack then return end
@@ -1094,13 +1056,13 @@ do
         if not gb or not gb.Columns then return end
         for _, column in ipairs(gb.Columns) do
             for _, b in ipairs(column.Buttons) do
-                b:HookScript("PostClick", function(self)
+                b:HookScript("PostClick", ns.WinScript(function(self)
                     EUI_Bags.ShowStackSplitter(self, { GetCurrentGuildBankTab() }, gb, guildOps)
-                end)
+                end))
             end
         end
-        hooksecurefunc(gb, "Update", Validate)
-        gb:HookScript("OnHide", function() WindowHidden(gb) end)
+        hooksecurefunc(gb, "Update", ns.WinScript(Validate))
+        gb:HookScript("OnHide", ns.WinScript(function() WindowHidden(gb) end))
     end
     if EventUtil and EventUtil.ContinueOnAddOnLoaded then
         EventUtil.ContinueOnAddOnLoaded("Blizzard_GuildBankUI", HookGuildBank)

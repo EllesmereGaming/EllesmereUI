@@ -149,13 +149,15 @@ local function ScanConjured()
         end
     end
     -- a protected stack (Protected Items) is never old: never offered for deletion
-    for i = 1, n do
-        local f = pool[i]
-        if f.c.level < best[f.c.kind] and not ns.IsItemProtected(f.id) then
-            old[f.id] = true
-            stacks[#stacks + 1] = f
+    ns.ProtectSweep(function()
+        for i = 1, n do
+            local f = pool[i]
+            if f.c.level < best[f.c.kind] and not ns.IsItemProtected(f.id, f.bag, f.slot) then
+                old[f.id] = true
+                stacks[#stacks + 1] = f
+            end
         end
-    end
+    end)
     return #stacks
 end
 -- one scan a frame, however many ask
@@ -347,7 +349,7 @@ function ns.SyncConjuredIcon(prev)
 end
 
 -------------------------------------------------------------------------------
---  the options page's rows (EUI_Bags_Options.lua, CLASS TOOLS): "pet", "lock",
+--  the options page's rows (EUI_Bags_OptionsSections.lua, CLASS TOOLS): "pet", "lock",
 --  "conj". Settable on any class (a profile can be shared); each acts on its own
 -------------------------------------------------------------------------------
 local ClassTools = {}

@@ -448,13 +448,13 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
                     unlisted = unlisted + hiddenRows
                 end
             end
-            -- Warbank rides the character list as its final row, no separator under a single realm:
+            -- The Warband Bank rides the character list as its final row, no separator under a single realm:
             -- it reads as one more entry. Under several realms a blank line sets it apart, since it
             -- belongs to none of them. Live when readable, otherwise the ledger's last known balance.
             local wbank = GL.WarbandMoney()
             if wbank and wbank > 0 then
                 if realmCount > 1 then ns.Tip_AddLine(" ") end
-                ns.Tip_AddColumns(EllesmereUI.L("Warbank"), ns.MoneyTokens(wbank, sm, ci, true), 1, 0.82, 0)
+                ns.Tip_AddColumns(EllesmereUI.L("Warband Bank"), ns.MoneyTokens(wbank, sm, ci, true), 1, 0.82, 0)
                 total = total + wbank
             end
             ns.Tip_AddLine(" ")

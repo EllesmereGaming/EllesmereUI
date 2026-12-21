@@ -38,30 +38,24 @@ end
 local BAGS_DEFAULTS = {
     profile = {
         bagScale              = 1,
-        bagItemIconZoom       = 0.08,
         bagSlotSize           = 34,      -- item slot size, bags and bank
         bagSlotSpacing        = 4,       -- gap between slots
         bagColumns            = 12,
         bagAutoSize           = false,
         bagHoldLayout         = false,
-        bagAnchorCorner       = true,    -- Anchor to Corner (the Window Scale cog), bags and bank
         bagCatTitleSize       = 11,
         bagCountFontSize      = 11,
         bagSlotCountFormat    = "used_total",
         bagSlotCountInFooter  = false,
-        bagHideSlotCount      = false,   -- the Slot Count row's box off: no slot count in the bag window's top bar or footer
-        bagSeparateReagentSlots = false,
-        bagSeparateFifthSlot  = false,
+        bagHideSlotCount      = false,   -- the Slot Count row's box off: the bags' main count (not the other kinds) leaves the top bar and footer
         itemlevelFontSize     = 12,
         showItemlevelInBags   = true,
-        showUpgradeIndicator  = true,
         bagShowTrackRank      = false,
         itemlevelUseCustomColor = false,
         bagHideEmptyCategories = true,
-        bagCategorizeReagents = false,
+        bagHideEmptyInSidebar = true,
         bagSplitSetGearBySet  = false,
-        bagSetSectionsSeparate = false,  -- bags: each set its own section
-        bankSetSectionsSeparate = true,  -- bank: each set its own section (false = under Item Set Gear)
+        bagSetSectionsSeparate = false,  -- each set its own section (false = under Item Set Gear)
         bagShowSetGearName    = false,
         bagSetNameFontSize    = 9,
         bagMergeDuplicates    = true,    -- every display
@@ -76,16 +70,17 @@ local BAGS_DEFAULTS = {
         bagShowRecentItems    = EllesmereUI.IS_FOREVER ~= true,   -- off on WoW Forever
         bagPinnedInOneBag     = true,
         bagHidePinnedInCategories = true,
-        bagDimPinnedInOneBag  = false,   -- Dim Items in OneBag/MultiBag (the Pinned Items cog)
+        bagHideRecentInCategories = true,
         bagRecentInOneBag     = false,
         bagShowRecentClear    = false,
         bagRecentNewOnly      = false,   -- Recent Items: only items not carried before (gear, mail, trade always)
         bagRecentShowGained   = false,   -- Recent Items: one entry per stackable with the amount picked up
-        -- Top Bar Icons: the header's Show Bags, Junk Marker, Quick Actions, Sort and Keyring icons
+        -- the header's icons: Show Bags, Sort and Keyring (Top Bar Icons), Junk Marker, Quick Actions and Protected Items (the Bags page)
         bagShowBagsIcon       = true,
+        bagShowBankIcon       = true,
         bagShowJunkIcon       = true,    -- the Junk Marker: header coin, Junk category, Sell Junk at merchants
         bagShowQuickIcon      = false,   -- Quick Actions: dim all but items a spell works on; click or Alt-click casts it
-        bagShowProtectIcon    = false,   -- Protected Items, the whole feature; click (in its mode) or Ctrl-right-click protects an item
+        bagShowProtectIcon    = false,   -- Protected Items, the whole feature; Ctrl-right-click protects an item
         bagShowSortIcon       = true,
         bagShowKeyringIcon    = true,    -- WoW Forever only: opens the keyring above the icon
         bagShowKeyring        = false,   -- WoW Forever only: the Keyring category in the bags
@@ -99,22 +94,14 @@ local BAGS_DEFAULTS = {
         bagLockboxMarks       = false,   -- rogues: mark locked boxes by whether lockpicking opens them
         bagConjuredCleanup    = false,   -- mages: mark old conjured food / water, header icon deletes them
         bagSortToBottom       = false,
-        -- Show Coins: the coins the gold summary shows, "gold" | "silver" (gold and silver) |
+        -- Gold Summary Coins (panel, Money): the coins the gold summary shows, "gold" | "silver" (gold and silver) |
         -- "copper" (all three); Gold and Silver on WoW Forever
         bagGoldCoins          = (EllesmereUI.IS_FOREVER == true) and "silver" or "gold",
-        -- "all" | "onebag" | "multibag"; MultiBag on WoW Forever
+        -- "all" | "multibag"; All Bags on WoW Forever
         bagDefaultBagType     = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
-        bagDefaultOneBag      = false,   -- legacy; migrated to bagDefaultBagType
-        bagNestByExpansion    = false,
-        bankNestByExpansion   = false,
-        bankGroupByCategory   = false,
-        bankCategorySidebar   = false,
+        -- the bank's own Open On for both of its banks, "all" | "multibag" (All Bank Tabs); bankHiddenViews: its hidden view rows
+        bankOpenView          = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
         bankHideTabsInSidebar = false,
-        bankHideEmptyWhenNested = false,
-        bankHoldLayout        = false,
-        bankListView          = false,  -- reload to apply
-        bankCompactView       = false,  -- reload to apply; bankListView wins when both are set
-        bagArmoryGroupBySlot  = false,
         bagCompactArmorySlotGroups = false,
         bagHideAddCategory    = false,
         bagBgOpacity          = 100,     -- background opacity for bags and bank (bagBgColor / bagSlotBgColor: nil = default)
@@ -124,10 +111,7 @@ local BAGS_DEFAULTS = {
         -- bagFrameStrata has no default: unset reads the retired
         -- bagAllowWindowsOverBags (ns.BagFrameStrata)
         bagStackSplitter      = false,
-        detachReagentBag      = false,
-        enhancedBags          = true,
-        bagDesaturateJunkItems = false,  -- Junk Item Visuals: grey items and Junk Marker junk, every display
-        bagShowJunkCoin       = false,   -- Junk Item Visuals: the coin badge on junk (Grid and Compact)
+        bagMarkJunkItems      = false,   -- greys junk in every display, and coins it in Grid and Compact
         bagReagentBadge       = "none",  -- Reagent Bag Icon: badge style key on reagent bag items (Grid, Compact and List), see BAG_REAGENT_BADGES
         bagReagentBadgeSize   = 12,      -- Reagent Bag Icon cog: the badge size (8..24; List view draws it at 10/12)
         bagQualityBorder      = true,    -- Quality Item Border, every display
@@ -135,15 +119,11 @@ local BAGS_DEFAULTS = {
         bagBindTypeFontSize   = 11,
         bagDisplayMode        = "grid",  -- "grid" | "list" | "compact" (reload to apply)
         bagListRoundIcons     = false,
-        bagListSplitArmor     = false,
-        bagListSplitWeapons   = false,
-        bagListSplitProfessions = false,
-        bagListGapL           = 15,
-        bagListGapR           = 23,
         bagListFontSize       = 11,
         bagListRowHeight      = 24,
-        bagListHideStripes    = false,
         bagListSectionValue   = false,
+        bankSyncSections      = {},      -- { [section] = false }: that section is unsynced for the bank; nil = follows the bags
+        bankOverrides         = {},      -- the bank's own values, keyed by bag key, for its unsynced sections
     },
 }
 local db = EllesmereUI.Lite.NewDB("EllesmereUIBagsDB", BAGS_DEFAULTS)
@@ -156,26 +136,11 @@ initFrame:SetScript("OnEvent", function(self)
 
     if not EllesmereUIDB then EllesmereUIDB = {} end
     local p = db.profile
+    if EllesmereUI._BagsConvert(p) and _G.EUI_CategoryManager then _G.EUI_CategoryManager:InitCategories() end
 
-    -- The bank grouping dropdowns were replaced by two toggles. Convert the
-    -- short-lived string keys once, then drop them.
-    if p.bankGroupBy ~= nil then
-        if p.bankGroupBy == "category" then
-            p.bankGroupByCategory = true
-        elseif p.bankGroupBy == "expansion" then
-            p.bankNestByExpansion = true
-        end
-        p.bankGroupBy = nil
-        p.bankSubGroupBy = nil
-    end
-
-    -- Default disabled categories: Housing and Quest Items off by default
-    if EllesmereUIDB.bagDisabledCategoriesSeeded == nil then
-        EllesmereUIDB.bagDisabledCategoriesSeeded = true
-        if not p.bagDisabledCategories then p.bagDisabledCategories = {} end
-        p.bagDisabledCategories["Housing"] = true
-        p.bagDisabledCategories["Quest Items"] = true
-    end
+    -- Housing and Quest Items start hidden; seeded after the groups, which only seed an empty state
+    local seedHidden = EllesmereUIDB.bagDisabledCategoriesSeeded == nil
+    EllesmereUIDB.bagDisabledCategoriesSeeded = true
 
     -- Default category groups and order
     if not EllesmereUIDB.bagDefaultGroupsSeeded then
@@ -189,20 +154,18 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
     end
-    -- Migrate old numeric-keyed disabled categories to name-keyed
-    if p.bagDisabledCategories and _G.EUI_CategoryManager then
-        local dc = p.bagDisabledCategories
-        local cats = _G.EUI_CategoryManager:GetCategories()
-        local migrated = {}
-        local changed = false
-        for k, v in pairs(dc) do
-            if type(k) == "number" then
-                if cats[k] then migrated[cats[k]._defaultName] = v end
-                changed = true
-            else
-                migrated[k] = v
-            end
-        end
-        if changed then p.bagDisabledCategories = migrated end
+    if seedHidden then
+        for _, name in ipairs({ "Housing", "Quest Items" }) do ns.SetCategoryShow(name, "none") end
     end
+    -- Numeric hidden categories the migration left, named by the category list
+    local dc = p.bagDisabledCategories
+    if type(dc) == "table" and _G.EUI_CategoryManager then
+        local cats = _G.EUI_CategoryManager:GetCategories()
+        p.bagDisabledCategories = nil
+        for k, v in pairs(dc) do
+            local name = type(k) == "number" and cats[k] and cats[k]._defaultName or k
+            if v and type(name) == "string" and ns.CategoryShow(name) == "both" then ns.SetCategoryShow(name, "none") end
+        end
+    end
+    ns.MarkBagsCurrent(p)
 end)

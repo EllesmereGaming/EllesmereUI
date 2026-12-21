@@ -504,6 +504,7 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
     do
         local _r = setValue
         setValue = function(...)
+            if ddBtn._draft then return _r(...) end
             local u = EllesmereUI._UndoBegin(ddBtn, getValue, _r, "dropdown", values)
             -- Spec Overrides auto-capture (see BuildToggleControl): dropdown button sits inside the host slot's region.
             local snap = EllesmereUI._SOAttribution(ddBtn)

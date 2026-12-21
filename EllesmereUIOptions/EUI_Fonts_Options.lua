@@ -937,13 +937,14 @@ local function TileBags(parent, y, W, tile)
     _, h = W:DualRow(parent, y, ModuleOutlineCfg(tile.folder, tile.display),
         size("Category Title Size", "bagCatTitleSize", 8, 16, 11, function()
             if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+            if _G.EUI_BankFrame and _G.EUI_BankFrame.RefreshBank then _G.EUI_BankFrame:RefreshBank() end
         end));  y = y - h
     _, h = W:DualRow(parent, y,
         size("Item Count Text Size", "bagCountFontSize", 8, 16, 11, TextSizes),
         size("Item Level Text Size", "itemlevelFontSize", 8, 16, 12, TextSizes));  y = y - h
     _, h = W:DualRow(parent, y,
         size("Set Name Text Size", "bagSetNameFontSize", 7, 14, 9, TextSizes),
-        size("BoE / Warbound Text Size", "bagBindTypeFontSize", 8, 16, 11, TextSizes));  y = y - h
+        size(EllesmereUI.IS_FOREVER and "BoE Text Size" or "BoE / Warbound Text Size", "bagBindTypeFontSize", 8, 16, 11, TextSizes));  y = y - h
     _, h = W:DualRow(parent, y,
         size("List Text Size", "bagListFontSize", 8, 16, 11, function()
             if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end

@@ -11,21 +11,22 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
+local W, EUI_Bags, itemSlots
+I.OnSetWindow(function(v) W, EUI_Bags, itemSlots = v, v.frame, v.pools.slots end)
 
 local GetItemInfo = C_Item.GetItemInfo
 local EUI = EllesmereUI
 
 local _bankRouted, BP, GetFont, IsGearItem = I._bankRouted, I.BP, I.GetFont, I.IsGearItem
 local NormalizePinKey, PinnedItems, bagSlots = I.NormalizePinKey, I.PinnedItems, I.bagSlots
-local itemSlots, reagentSlots = I.itemSlots, I.reagentSlots
 local CreateInsetBorder, SetInsetBorderColor = I.CreateInsetBorder, I.SetInsetBorderColor
 
 -------------------------------------------------------------------------------
 --  Drag-to-drop: template handles pickup, we handle drop on mouse release
 -------------------------------------------------------------------------------
-local _itemDragFrame = CreateFrame("Frame")
+local _itemDragFrame = ns.CreateFrame("Frame")
 _itemDragFrame:Hide()
-_itemDragFrame:SetScript("OnUpdate", function(self)
+_itemDragFrame:SetScript("OnUpdate", ns.WinScript(function(self)
     if IsMouseButtonDown("LeftButton") then return end
     self:Hide()
     -- Blizzard's OnReceiveDrag (bars/equipment) fires BEFORE OnUpdate in the same
@@ -34,7 +35,7 @@ _itemDragFrame:SetScript("OnUpdate", function(self)
     -- Cursor into each button's OWN coordinate space: GetRect() is in effective-scale
     -- units, so divide by btn:GetEffectiveScale() (not UIParent's -- matches only at scale 1.0).
     local rawCx, rawCy = GetCursorPosition()
-    for _, btn in pairs(itemSlots) do
+    for _, btn in pairs(W.source:Live() and itemSlots or {}) do
         if btn:IsShown() and btn:GetParent():IsShown() then
             local es = btn:GetEffectiveScale()
             local cx, cy = rawCx / es, rawCy / es
@@ -50,7 +51,7 @@ _itemDragFrame:SetScript("OnUpdate", function(self)
         end
     end
     local bankFrame = _G.EUI_BankFrame
-    local bankSlots = bankFrame and bankFrame._bankSlots
+    local bankSlots = bankFrame and bankFrame._win.source:Live() and bankFrame._win.pools.slots
     if bankSlots and bankFrame:IsVisible() then
         for _, btn in pairs(bankSlots) do
             if btn:IsShown() and btn:GetParent():IsShown() then
@@ -69,7 +70,7 @@ _itemDragFrame:SetScript("OnUpdate", function(self)
         end
     end
     -- Not over a bag/bank slot: leave item on cursor (bars/equipment already handled by OnReceiveDrag).
-end)
+end))
 
 -------------------------------------------------------------------------------
 --  Slot Factory
@@ -132,127 +133,83 @@ ns.SlotMiddleClick = SlotMiddleClick
 -- clicks don't collide). State lives in an EXTERNAL weak table, never on the frame: PreClick
 -- custom keys taint the secure chain -> ADDON_ACTION_FORBIDDEN. Shared by grid slots and list rows.
 function ns.BankRoutePreClick(self, button)
-    if button ~= "RightButton" then return end
+    if button ~= "RightButton" or W.key ~= "bags" then return end
     local bank = _G.EUI_BankFrame
-    if not bank or not bank:IsVisible() then return end
-    local targetBag = bank:GetSelectedTabBagID()
-    if not targetBag then return end
+    if not bank or not bank:IsVisible() or not bank._win.source:Live() then return end
     local srcBag = self:GetParent():GetID()
     local srcSlot = self:GetID()
     if not srcBag or not srcSlot or srcSlot == 0 then return end
-    local info = C_Container.GetContainerItemInfo(srcBag, srcSlot)
-    if not info then return end
-    bank:QueueTransfer(srcBag, srcSlot)
-    _bankRouted[self] = true
+    if not C_Container.GetContainerItemInfo(srcBag, srcSlot) then return end
+    if bank:GetSelectedTabBagID() then
+        bank:QueueTransfer(srcBag, srcSlot)
+        _bankRouted[self] = true
+    else
+        _bankRouted[self] = bank:DepositInto(srcBag, srcSlot)
+    end
 end
 function ns.BankRouteOnClick(self, button)
-    if button == "RightButton" and _bankRouted[self] then
-        _bankRouted[self] = nil
-        ClearCursor()
-    end
+    local routed = button == "RightButton" and _bankRouted[self]
+    if not routed then return end
+    _bankRouted[self] = nil
+    ClearCursor()
+    if routed ~= true then C_Container.UseContainerItem(self:GetParent():GetID(), self:GetID(), nil, routed) end
+end
+function ns.WinSplitTargets(bag)
+    local f = W.spec.splitTargets
+    if f then return f(bag) end
+    return ns.SplitTargetBags(bag)
 end
 
-local function GetOrCreateReagentSlot(idx)
-    if reagentSlots[idx] then return reagentSlots[idx] end
-    -- Never create a secure button during combat (taint). See GetOrCreateSlot.
-    if InCombatLockdown() then EUI_Bags._poolShort = true; return nil end
-
-    local slotParent = CreateFrame("Frame", nil, EUI_BagsReagent)
-    ns.SizeSlot(slotParent)
-    local btn = CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
-    ns.PinItemButton(btn, EUI_BagsReagent)
-    btn:SetAllPoints(slotParent)
-    btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    btn:RegisterForDrag("LeftButton")
-
-    -- Methods only: writing properties onto Blizzard template sub-objects taints
-    if btn.NewItemTexture then btn.NewItemTexture:Hide(); btn.NewItemTexture:SetAlpha(0) end
-    if btn.BattlepayItemTexture then btn.BattlepayItemTexture:Hide(); btn.BattlepayItemTexture:SetAlpha(0) end
-    if btn.flash then btn.flash:Hide(); btn.flash:SetAlpha(0) end
-    if btn.newitemglowAnim then btn.newitemglowAnim:Stop() end
-
-    ns.SizeSlot(btn)
-    if btn.icon then
-        local z = BP().bagItemIconZoom or 0.08
-        btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
-        btn.icon:ClearAllPoints()
-        btn.icon:SetAllPoints(btn)
-    end
-
-    local ht = btn:GetHighlightTexture()
-    if ht then ht:ClearAllPoints(); ht:SetAllPoints(btn) end
-    local pt = btn:GetPushedTexture()
-    if pt then
-        pt:SetAtlas(nil)
-        pt:SetTexture("Interface\\AddOns\\EllesmereUIBags\\Media\\highlight-3.png")
-        pt:SetTexCoord(0, 1, 0, 1)
-        pt:ClearAllPoints(); pt:SetAllPoints(btn)
-        pt:SetVertexColor(0.973, 0.839, 0.604, 1)
-    end
-
-    if btn.NormalTexture then btn.NormalTexture:SetAlpha(0) end
-    if btn.IconBorder then btn.IconBorder:SetAlpha(0) end
-
-    if btn.icon and btn.IconMask then
-        btn.icon:RemoveMaskTexture(btn.IconMask)
-        btn.IconMask:Hide()
-        btn.IconMask:SetTexture(nil)
-        btn.IconMask:ClearAllPoints()
-        btn.IconMask:SetSize(0.001, 0.001)
-    end
-    ns.UnmaskItemButton(btn)
-
-    if btn.Cooldown then
-        local cdText = btn.Cooldown:GetRegions()
-        if cdText and cdText.SetFont then
-            EllesmereUI.ApplyIconTextFont(cdText, GetFont(), 11, "bags")
-        end
-    end
-
-    CreateInsetBorder(btn, true)
-    SetInsetBorderColor(btn, 0.25, 0.25, 0.25, 1)
-
-    -- Text overlay: above the cooldown swipe, so counts and item levels stay visible
-    local textOverlay = CreateFrame("Frame", nil, btn)
-    textOverlay:SetAllPoints()
-    textOverlay:SetFrameLevel(btn:GetFrameLevel() + 3)
-    btn._textOverlay = textOverlay
-
-    local countFS = btn.Count
-    if countFS then
-        countFS:SetParent(textOverlay)
-        EllesmereUI.ApplyIconTextFont(countFS, GetFont(), BP().bagCountFontSize or 11, "bags")
-        countFS:ClearAllPoints()
-        countFS:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
-    end
-
-    if not btn.ItemLevelText then
-        btn.ItemLevelText = textOverlay:CreateFontString(nil, "OVERLAY", nil, 7)
-        btn.ItemLevelText:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
-        btn.ItemLevelText:SetTextColor(1, 1, 1, 1)
-    end
-    local fontSize = BP().itemlevelFontSize or 12
-    btn.ItemLevelText:SetFont(STANDARD_TEXT_FONT, fontSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
-    btn.ItemLevelText:SetText("")
-
-    btn:HookScript("PostClick", function(self)
-        EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(5), EUI_BagsReagent)
-    end)
-
-    reagentSlots[idx] = btn
+local function DisplayLink(btn)
+    return W.source:Link(btn:GetParent():GetID(), btn:GetID())
+end
+local function DisplayOnEnter(self)
+    local link = DisplayLink(self)
+    if not link then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetHyperlink(link)
+    GameTooltip:Show()
+end
+local function DisplayOnClick(self)
+    local link = DisplayLink(self)
+    if link then HandleModifiedItemClick(link) end
+end
+local DISPLAY_METHODS = {
+    SetItemButtonTexture = function(self, tex) self.icon:SetTexture(tex) end,
+    SetItemButtonCount = function(self, n)
+        local c = self.Count
+        if n and n > 1 then c:SetText(n); c:Show() else c:SetText(""); c:Hide() end
+    end,
+    SetItemButtonDesaturated = function(self, v) self.icon:SetDesaturated(v) end,
+    SetItemButtonQuality = function() end,
+}
+-- A plain item button for a source that is not live: tooltip and modified clicks, no container actions.
+function ns.NewDisplayButton(parent)
+    local btn = ns.CreateFrame("Button", nil, parent)
+    btn._display = true
+    btn.icon = btn:CreateTexture(nil, "BORDER")
+    btn.icon:SetAllPoints()
+    btn.Count = btn:CreateFontString(nil, "ARTWORK")
+    I.SetBagFont(btn.Count, 11)
+    btn.Count:Hide()
+    local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.08)
+    for k, fn in pairs(DISPLAY_METHODS) do btn[k] = fn end
+    btn.UpdateTooltip = ns.WinScript(DisplayOnEnter)
+    btn:RegisterForClicks("LeftButtonUp")
+    btn:SetScript("OnEnter", btn.UpdateTooltip)
+    btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    btn:SetScript("OnClick", ns.WinScript(DisplayOnClick))
     return btn
 end
 
--- Builds the secure item-button pools up to the current bag sizes (main pool = bags 0-5,
--- reagent pool = bag 5), creating only the slots that do not exist yet and hiding only
--- those. Stops at the first slot the combat guard refuses, or once msBudget (ms, optional)
--- is spent; either way EUI_Bags._poolShort stays set so combat end tops the pool up.
--- Returns true when both pools are complete. Callers: the loading-screen pass on a
--- /reload in combat, StartAddon, and PLAYER_REGEN_ENABLED.
+-- Tops the slot pool up within msBudget ms; true once complete
 function EUI_Bags:WarmSlotPool(msBudget)
+    if not W.source:Live() then return true end
     local t0 = msBudget and debugprofilestop()
     local total = 0
-    for bag = 0, 5 do
+    for _, bag in ipairs(W.source:Containers()) do
         total = total + (C_Container.GetContainerNumSlots(bag) or 0)
     end
     -- the keyring's slots while its category is on (wow forever)
@@ -286,65 +243,201 @@ function EUI_Bags:WarmSlotPool(msBudget)
             end
         end
     end
-    for i = 1, (C_Container.GetContainerNumSlots(5) or 0) do
-        if not reagentSlots[i] then
-            local b = GetOrCreateReagentSlot(i)
-            if not b then EUI_Bags._poolShort = true; return false end
-            b:GetParent():Hide()
-            if t0 and debugprofilestop() - t0 > msBudget then
-                EUI_Bags._poolShort = true
-                return false
+    return true
+end
+
+local function CursorItem()
+    local cursorType, itemID = GetCursorInfo()
+    if cursorType == "item" then return itemID end
+end
+
+-- The grey click hints under an equipped bag's slot tooltip
+function ns.BagSlotHints()
+    return "\n|cff999999" .. EllesmereUI.L("Right-click: Empty Bag or Unequip") .. "\n" .. EllesmereUI.L("Left-click or drag: pick up the bag") .. "|r"
+end
+
+function ns.CursorHoldsBag()
+    local itemID = CursorItem()
+    local equipLoc = itemID and select(4, C_Item.GetItemInfoInstant(itemID))
+    return equipLoc == "INVTYPE_BAG" or equipLoc == "INVTYPE_QUIVER"
+end
+
+-- The container of the bag on the cursor (an equipped bag or a WoW Forever bank bag), else nil
+function ns.CursorBagContainer()
+    if not ns.CursorHoldsBag() then return nil end
+    local loc = C_Cursor.GetCursorItem()
+    if not loc then
+        -- no cursor location: the equipped bag whose slot the pickup locked
+        local id = CursorItem()
+        for bag = 1, 5 do
+            local inv = C_Container.ContainerIDToInventoryID(bag)
+            if IsInventoryItemLocked(inv) and GetInventoryItemID("player", inv) == id then return bag end
+        end
+        return nil
+    end
+    if loc.IsEquipmentSlot and loc:IsEquipmentSlot() then
+        local inv = loc:GetEquipmentSlot()
+        for bag = 1, 5 do
+            if C_Container.ContainerIDToInventoryID(bag) == inv then return bag end
+        end
+    elseif loc:IsBagAndSlot() then
+        local b, s = loc:GetBagAndSlot()
+        local tabs = Enum.BagIndex.Characterbanktab
+        if tabs and b == tabs then return Enum.BagIndex.CharacterBankTab_1 + s - 1 end
+    end
+end
+
+local BAG_TARGETS, BAG_UNEQUIP_TARGETS = { 0, 1, 2, 3, 4, 5 }, { 0, 1, 2, 3, 4 }
+local function BagMenuContext(bagID)
+    return {
+        key = "bags", bag = bagID, targets = BAG_TARGETS, unequipTargets = BAG_UNEQUIP_TARGETS,
+        pickupBag = function() PickupBagFromSlot(C_Container.ContainerIDToInventoryID(bagID)) end,
+    }
+end
+for bag = 1, 5 do ns.Mover.SetBagContext(bag, function() return BagMenuContext(bag) end) end
+
+-- The empty live slot under the cursor in win: bag, slot
+local function UnderCursor(f)
+    local rawCx, rawCy = GetCursorPosition()
+    local es = f:GetEffectiveScale()
+    local cx, cy = rawCx / es, rawCy / es
+    local l, b, w, h = f:GetRect()
+    return l and b and cx >= l and cx <= l + w and cy >= b and cy <= b + h
+end
+
+local function EmptySlotUnderCursor(win)
+    for _, pool in ipairs({ win.pools.slots, win.pools.rows or {} }) do
+        for _, btn in pairs(pool) do
+            if not btn._display and btn:IsVisible() and UnderCursor(btn) then
+                local bag, slot = btn:GetParent():GetID(), btn:GetID()
+                if slot > 0 and not C_Container.GetContainerItemInfo(bag, slot) then return bag, slot end
+                return nil
             end
         end
     end
-    return true
+end
+
+-- the category of the assign "+" cell under the cursor in win, else nil
+local function AssignCellUnderCursor(win)
+    local pool = win.pools.assignOverlays
+    for i = 1, pool and pool.used or 0 do
+        local ov = pool[i]
+        if ov and ov._assignCatKey and ov:IsVisible() and UnderCursor(ov) then return ov._assignCatKey end
+    end
+end
+
+-- While a bag that can move is on the cursor, a layer over win's items takes the drop: on an empty slot, else the first free one
+function ns.SyncBagDropLayer(win)
+    local f = win.frame
+    local sf = f and f._scrollFrame
+    local on = sf and win.bagDropTargets and f:IsVisible() and win.source:Live() and ns.CursorBagContext() ~= nil
+    local layer = f and f._bagDropLayer
+    if not on then
+        if layer then layer:Hide() end
+        return
+    end
+    if not layer then
+        layer = ns.CreateFrame("Frame", nil, f)
+        layer:EnableMouse(true)
+        layer:EnableMouseWheel(true)
+        layer:SetScript("OnMouseWheel", function(_, delta)
+            local wheel = sf:GetScript("OnMouseWheel")
+            if wheel then wheel(sf, delta) end
+        end)
+        local function Drop()
+            local targets = win.bagDropTargets()
+            if not targets then return end
+            local pin = f._pinOverlayBtn
+            if pin and pin:IsVisible() and UnderCursor(pin) then ns.InWindow(win, ns.PinCursorItem); return end
+            local catKey = AssignCellUnderCursor(win)
+            if catKey then ns.InWindow(win, ns.AssignCursorItem, catKey); return end
+            ns.DropCursorBag(targets, EmptySlotUnderCursor(win))
+        end
+        layer:SetScript("OnReceiveDrag", Drop)
+        layer:SetScript("OnMouseUp", function(_, button) if button == "LeftButton" then Drop() end end)
+        f._bagDropLayer = layer
+    end
+    layer:SetFrameLevel(f:GetFrameLevel() + 50)
+    layer:ClearAllPoints()
+    layer:SetAllPoints(sf)
+    layer:Show()
+end
+
+-- The cursor item into bagID's first free slot; false when the cursor holds no item.
+function ns.PutCursorItemInBag(bagID)
+    if not CursorItem() then return false end
+    local n = C_Container.GetContainerNumSlots(bagID)
+    for slot = 1, n do
+        if not C_Container.GetContainerItemInfo(bagID, slot) then
+            C_Container.PickupContainerItem(bagID, slot)
+            return true
+        end
+    end
+    if n > 0 and UIErrorsFrame and ERR_BAG_FULL then UIErrorsFrame:AddMessage(ERR_BAG_FULL, 1, 0.1, 0.1) end
+    return n > 0
 end
 
 local function GetOrCreateBagSlot(idx)
     if bagSlots[idx] then return bagSlots[idx] end
-    local slotParent = CreateFrame("Frame", nil, EUI_BagsWindow)
+    local slotParent = ns.CreateFrame("Frame", nil, EUI_BagsWindow)
     ns.SizeSlot(slotParent)
-    local btn = CreateFrame("Button", nil, slotParent)
+    local btn = ns.CreateFrame("Button", nil, slotParent)
     btn:SetAllPoints(slotParent)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     btn:RegisterForDrag("LeftButton")
     btn.icon = btn:CreateTexture(nil, "ARTWORK")
-    local z = BP().bagItemIconZoom or 0.08
+    local z = 0.08
     btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
     btn.icon:SetAllPoints(btn)
     btn.Count = btn:CreateFontString(nil, "OVERLAY")
-    EllesmereUI.ApplyIconTextFont(btn.Count, GetFont(), BP().bagCountFontSize or 11, "bags")
+    EllesmereUI.ApplyIconTextFont(btn.Count, GetFont(), W:Cfg("bagCountFontSize") or 11, "bags")
     btn.Count:SetPoint("BOTTOMRIGHT", -2, 2)
     btn.Count:SetTextColor(1, 1, 1)
     CreateInsetBorder(btn, true)
     SetInsetBorderColor(btn, 0.25, 0.25, 0.25, 1)
 
-    -- Drag-and-drop: equip a bag into this slot, or swap it with the
-    -- equipped bag on the cursor
-    local function TrySwapBag(self)
-        if InCombatLockdown() then return end
-        if not CursorHasItem() then return end
+    local function TrySwapBag(self, button)
+        if not W.source:Live() then return end
         local bagID = self:GetID()
-        if bagID == 0 then return end  -- can't replace backpack
-        PutItemInBag(C_Container.ContainerIDToInventoryID(bagID))
+        local equipped = bagID ~= 0 and C_Container.GetContainerNumSlots(bagID) > 0
+        if button and equipped and not GetCursorInfo() then
+            if button == "RightButton" then
+                ns.OpenBagSlotMenu(self, BagMenuContext(bagID))
+            elseif InCombatLockdown() then
+                if UIErrorsFrame and ERR_NOT_IN_COMBAT then UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1, 0.1, 0.1) end
+            else
+                PickupBagFromSlot(C_Container.ContainerIDToInventoryID(bagID))
+            end
+            return
+        end
+        -- An empty bag slot leaves the item to the game, which says it does not go there
+        if bagID ~= 0 and (ns.CursorHoldsBag() or (CursorItem() and C_Container.GetContainerNumSlots(bagID) == 0)) then
+            if not InCombatLockdown() then
+                PutItemInBag(C_Container.ContainerIDToInventoryID(bagID))
+            elseif UIErrorsFrame and ERR_NOT_IN_COMBAT then
+                UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1, 0.1, 0.1)
+            end
+            return
+        end
+        ns.PutCursorItemInBag(bagID)
     end
-    btn:SetScript("OnReceiveDrag", TrySwapBag)
-    btn:HookScript("OnClick", TrySwapBag)
+    btn:SetScript("OnReceiveDrag", ns.WinScript(function(self) TrySwapBag(self) end))
+    btn:HookScript("OnClick", ns.WinScript(TrySwapBag))
     -- Drag an equipped bag out of its slot (drop it on another slot to swap)
-    btn:SetScript("OnDragStart", function(self)
+    btn:SetScript("OnDragStart", ns.WinScript(function(self)
         if InCombatLockdown() then return end
         local bagID = self:GetID()
         if bagID == 0 then return end  -- the backpack can't be moved
         PickupBagFromSlot(C_Container.ContainerIDToInventoryID(bagID))
-    end)
+    end))
 
     -- Tooltip: bag name + used/total slots (computed live on hover)
-    btn:SetScript("OnEnter", function(self)
+    btn:SetScript("OnEnter", ns.WinScript(function(self)
         SetInsetBorderColor(self, 1, 1, 1, 1)
         local bagIdx = self:GetID()
         local bName
         if bagIdx == 0 then
-            bName = "Backpack"
+            bName = EllesmereUI.L("Backpack")
         else
             local bLink = GetInventoryItemLink("player", C_Container.ContainerIDToInventoryID(bagIdx))
             bName = bLink and GetItemInfo(bLink) or EUI.Lf("Bag %1$d", bagIdx)
@@ -353,12 +446,13 @@ local function GetOrCreateBagSlot(idx)
         local bFree = C_Container.GetContainerNumFreeSlots(bagIdx)
         local tip = bName
         if bTotal > 0 then tip = tip .. "  (" .. (bTotal - bFree) .. "/" .. bTotal .. ")" end
+        if bagIdx ~= 0 and bTotal > 0 and W.source:Live() then tip = tip .. ns.BagSlotHints() end
         EUI.ShowWidgetTooltip(self, tip)
-    end)
-    btn:SetScript("OnLeave", function(self)
+    end))
+    btn:SetScript("OnLeave", ns.WinScript(function(self)
         SetInsetBorderColor(self, self._bdrR, self._bdrG, self._bdrB, 1)
         EUI.HideWidgetTooltip()
-    end)
+    end))
 
     bagSlots[idx] = btn
     return btn
@@ -369,40 +463,19 @@ end
 -------------------------------------------------------------------------------
 local function RefreshTextSizes()
     local fontPath = GetFont()
-    local countSize = BP().bagCountFontSize or 11
-    local ilvlSize = BP().itemlevelFontSize or 12
-    local bindTypeSize = BP().bagBindTypeFontSize or 11
+    local countSize = W:Cfg("bagCountFontSize") or 11
+    local ilvlSize = W:Cfg("itemlevelFontSize") or 12
+    local bindTypeSize = W:Cfg("bagBindTypeFontSize") or 11
     for _, btn in pairs(itemSlots) do
         if btn.Count then EllesmereUI.ApplyIconTextFont(btn.Count, fontPath, countSize, "bags") end
         if btn.ItemLevelText then btn.ItemLevelText:SetFont(fontPath, ilvlSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
         if btn.KeystoneText then btn.KeystoneText:SetFont(fontPath, countSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
         if btn.KeystoneDungeonText then btn.KeystoneDungeonText:SetFont(fontPath, math.max(countSize - 2, 7), (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
         if btn.BindTypeText then btn.BindTypeText:SetFont(fontPath, bindTypeSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-        if btn.SetNameText then btn.SetNameText:SetFont(fontPath, BP().bagSetNameFontSize or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-    end
-    for _, btn in pairs(reagentSlots) do
-        if btn.Count then EllesmereUI.ApplyIconTextFont(btn.Count, fontPath, countSize, "bags") end
-        if btn.ItemLevelText then btn.ItemLevelText:SetFont(STANDARD_TEXT_FONT, ilvlSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
+        if btn.SetNameText then btn.SetNameText:SetFont(fontPath, W:Cfg("bagSetNameFontSize") or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
     end
 end
 EUI_Bags.RefreshTextSizes = RefreshTextSizes
-
--------------------------------------------------------------------------------
---  Fast icon-zoom update (options zoom cog): no full RefreshInventory
--------------------------------------------------------------------------------
-local function RefreshIconZoom()
-    local z = BP().bagItemIconZoom or 0.08
-    for _, btn in pairs(itemSlots) do
-        if btn.icon then btn.icon:SetTexCoord(z, 1 - z, z, 1 - z) end
-    end
-    for _, btn in pairs(reagentSlots) do
-        if btn.icon then btn.icon:SetTexCoord(z, 1 - z, z, 1 - z) end
-    end
-    for _, btn in pairs(bagSlots) do
-        if btn.icon then btn.icon:SetTexCoord(z, 1 - z, z, 1 - z) end
-    end
-end
-EUI_Bags.RefreshIconZoom = RefreshIconZoom
 
 -------------------------------------------------------------------------------
 --  Bind type text (shared by bags and bank render paths)
@@ -433,6 +506,8 @@ end
 do
     local BIND_KEYWORDS = { bop = true, boe = true, wue = true, boa = true, soulbound = true,
                            warbound = true }
+    local Rules = ns.Rules
+    local searchRule, searchRuleFor, searchCtx = nil, false, {}
 
     -- Bind expressions: terms joined with and / or / not (also & | !) and
     -- parentheses, not > and > or; terms side by side mean and. A term is a
@@ -633,13 +708,45 @@ do
         end
         if EUI_Bags._appliedSearch ~= holdSearch then
             holdSearch = EUI_Bags._appliedSearch
-            ns.Hold.Release("bags")
-            ns.Hold.Release("bank")
+            ns.Hold.ReleaseAll()
         end
         if EUI_Bags:IsVisible() then ns.Hold.events.bags = true; EUI_Bags:RefreshInventory() end
-        if BP().detachReagentBag and EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
         if bank and bank:IsVisible() then ns.Hold.events.bank = true end
         ns.RefreshOpenBank()
+    end
+
+    -- Plain searches stay the game's: only field syntax, once a rule category exists
+    local function CompileSearch(text)
+        local CM = _G.EUI_CategoryManager
+        if not (CM and CM._hasRuleCats and text and text:find("[:<>]")) then return nil end
+        local ok, rule = pcall(Rules.Compile, text)
+        return ok and rule or nil
+    end
+
+    local repaintQueued = false
+    local function QueueSearchRepaint()
+        if repaintQueued then return end
+        repaintQueued = true
+        C_Timer.After(0, function()
+            repaintQueued = false
+            if searchWatch then OnSearchUpdate(searchWatch) end
+        end)
+    end
+
+    -- Recompiled when the first rule category appears or the last one goes
+    local function CurrentSearchRule()
+        local CM = _G.EUI_CategoryManager
+        local has = CM ~= nil and CM._hasRuleCats == true
+        if has ~= searchRuleFor then
+            searchRuleFor = has
+            local before = searchRule
+            searchRule = not EUI_Bags._bindKeyword and CompileSearch(EUI_Bags._appliedSearch) or nil
+            if searchRule ~= before then
+                holdSearch = nil
+                QueueSearchRepaint()
+            end
+        end
+        return searchRule
     end
 
     -- The game's item search is client-wide and has no getter, so this is its
@@ -647,14 +754,32 @@ do
     -- that same text has nothing to change or repaint.
     function EUI_Bags.SetSearchText(text)
         EUI_Bags._bindKeyword = ParseBindQuery(text)
+        local CM = _G.EUI_CategoryManager
+        searchRuleFor = CM ~= nil and CM._hasRuleCats == true
+        searchRule = not EUI_Bags._bindKeyword and CompileSearch(text) or nil
         EUI_Bags._appliedSearch = text
         if not searchWatch then
-            searchWatch = CreateFrame("Frame")
-            searchWatch:SetScript("OnEvent", OnSearchUpdate)
+            searchWatch = ns.CreateFrame("Frame")
+            -- OnSearchUpdate repaints both windows from the bags' side, whichever window searched first
+            searchWatch._win = ns.Windows.bags
+            searchWatch:SetScript("OnEvent", ns.WinScript(OnSearchUpdate))
         end
         searchWatch:RegisterEvent("INVENTORY_SEARCH_UPDATE")
         C_Container.SetItemSearch(text)
     end
+
+    -- The rule a search box text compiles to, when it is not a bind expression
+    ns.SearchRule = CurrentSearchRule
+    ns.OnRuleCatsToggled = CurrentSearchRule
+
+    Rules.OnChanged(function(reason)
+        if not (CurrentSearchRule() and ns.RulesRepaintWanted(reason)) then return end
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer("bagsSearchRepaint", QueueSearchRepaint)
+        else
+            QueueSearchRepaint()
+        end
+    end)
 
     -- Text changes of a search box (the bags and the bank each have one):
     -- typing applies SEARCH_DEBOUNCE seconds after the last keystroke, so a
@@ -669,7 +794,7 @@ do
         local function flush()
             local wait = lastKeyAt + SEARCH_DEBOUNCE - GetTime()
             if wait > 0 then
-                C_Timer.After(wait, flush)
+                C_Timer.After(wait, ns.WinLater(flush))
                 return
             end
             armed = false
@@ -681,7 +806,7 @@ do
                 lastKeyAt = GetTime()
                 if not armed then
                     armed = true
-                    C_Timer.After(SEARCH_DEBOUNCE, flush)
+                    C_Timer.After(SEARCH_DEBOUNCE, ns.WinLater(flush))
                 end
                 return
             end
@@ -698,8 +823,17 @@ do
 
     -- Overrides info.isFiltered for the active expression; no-op when none is active.
     function EUI_Bags.ApplyBindKeyword(info, bag, slot)
-        local q = EUI_Bags._bindKeyword
-        if not q or not info then return end
+        local q = W.spec.bindKeyword
+        if q then q = q() else q = EUI_Bags._bindKeyword end
+        if not info then return end
+        if not q then
+            local rule = info.isFiltered and CurrentSearchRule()
+            if rule then
+                Rules.Context(searchCtx, info.hyperlink, info.itemID, bag, slot, info.quality, nil, info)
+                info.isFiltered = Rules.SearchFiltered(rule, searchCtx, true)
+            end
+            return
+        end
         local match = false
         loc:SetBagAndSlot(bag, slot)
         if C_Item.DoesItemExist(loc) then
@@ -720,7 +854,7 @@ end
 -- display), else the neutral grey an unknown quality gets.
 function ns.QualityBorderColor(quality)
     local c
-    if BP().bagQualityBorder ~= false then
+    if W:Cfg("bagQualityBorder") ~= false then
         if ns.BagsForever() and ColorManager and ColorManager.GetColorDataForBagItemQuality then
             c = ColorManager.GetColorDataForBagItemQuality(quality)
         else
@@ -735,7 +869,7 @@ end
 --  Third-party item overlay icons (opt-in extension point for compatibility bridges with addons like CanIMogIt)
 -------------------------------------------------------------------------------
 -- Public API (other addons call it): updateFn(btn, data) runs for every
--- painted slot in the bags, the reagent bag and the bank, grid slots and List
+-- painted slot in the bags and the bank, grid slots and List
 -- view rows alike. btn is our secure container item button: keep state off it
 -- (parent frames to btn._textOverlay, which covers the item icon, and track
 -- them in your own table), never touch it from a click handler.
@@ -753,7 +887,9 @@ function EUI_Bags.UnregisterItemOverlayIcon(name)
 end
 
 function EUI_Bags.RunItemOverlays(btn, data)
-    local fns = EUI_Bags.itemOverlayIcons
+    -- painters may act on data.bag/slot, which on a display button are another character's
+    if btn._display then return end
+    local fns = _G.EUI_Bags.itemOverlayIcons
     if next(fns) == nil then return end
     for _, fn in pairs(fns) do
         securecallfunction(fn, btn, data)
@@ -761,5 +897,4 @@ function EUI_Bags.RunItemOverlays(btn, data)
 end
 
 I._itemDragFrame, I.GetOrCreateBagSlot = _itemDragFrame, GetOrCreateBagSlot
-I.GetOrCreateReagentSlot = GetOrCreateReagentSlot
 I.broken = false

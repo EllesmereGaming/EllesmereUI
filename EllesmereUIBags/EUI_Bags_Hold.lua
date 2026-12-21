@@ -11,11 +11,9 @@ local I = ns._bagsInternals
 if not I or I.broken then return end
 I.broken = true
 
-local BP = I.BP
 local wipe, pairs, ipairs = wipe, pairs, ipairs
 local tinsert, ceil = table.insert, math.ceil
 
-local OPTION_KEY = { bags = "bagHoldLayout", bank = "bankHoldLayout" }
 
 -- A child's key is Key(parent, child). EUI's own key parts start with a byte below 32 (no name
 -- has one): JUNK, OTHER (Other, or no group key), NAME, LABEL, GAP, EMPTY (bank Empty Slots)
@@ -29,12 +27,11 @@ local EMPTY = Key("", "\30empty")
 local states  -- win -> state, made on the first pass with the hold on
 -- A site that sets a flag refreshes at once (BeginPass consumes it; Release leaves it alone)
 local events = { bags = false, bank = false }   -- win -> the next pass comes from an item event (ns.Hold.events)
-local active = { bags = false }  -- this bags pass records or holds (ns.Hold.active; the bank reads BankHold.on)
+local active = { bags = false, bank = false }  -- win -> its current pass records or holds (ns.Hold.active)
 -- The List display never holds; it is latched until a reload
 local function On(win)
-    local key = OPTION_KEY[win]
-    local p = BP()
-    if p[key] ~= true then return false end
+    local w = ns.Windows[win]
+    if not w or w:Cfg("bagHoldLayout") ~= true then return false end
     if win == "bags" then return not EUI_Bags.IsListMode() end
     local bank = _G.EUI_BankFrame
     return not (bank and bank.IsListMode())
@@ -73,7 +70,7 @@ local function BeginPass(win, totals)
     local event = events[win]
     events[win] = false
     local s = states and states[win]
-    if win == "bags" then active.bags = totals ~= nil end  -- the bank reads BankHold.on
+    active[win] = totals ~= nil
     if totals == nil then
         if s and s.started then Reset(s) end
         return false
@@ -174,6 +171,18 @@ end
 
 local NONE = {}  -- the items of a held bucket that emptied (read only)
 
+-- Whether a bucket draws: it has items, or it is a held bucket that emptied
+local function Shows(bucketItems) return #bucketItems > 0 or bucketItems == NONE end
+
+-- Whether buckets draw as a split: two or more of them show
+local function Splits(buckets)
+    local shown = 0
+    for b = 1, #buckets do
+        if Shows(buckets[b].items) then shown = shown + 1 end
+    end
+    return shown > 1
+end
+
 -- A section's buckets in held order, into out (may be buckets), and their keys (reused by the
 -- next call): Key(parentKey, b[keyField] or b[keyField][subField]), keyField default sortKey.
 -- An emptied held bucket comes back as its last bucket (fresh each pass) with NONE items.
@@ -197,6 +206,12 @@ local function Buckets(win, parentKey, buckets, out, itemsField, keyField, subFi
         out[i] = b
     end
     return out, bucketKeys
+end
+
+-- The window's current pass keeps the hold
+local function Held(win)
+    local s = states and states[win]
+    return active[win] == true and s ~= nil and s.held
 end
 
 -- Ends the hold; returns whether the last pass held (the caller repaints)
@@ -236,12 +251,17 @@ local function EndSort(win)
     if s and s.suspended > 0 then s.suspended = s.suspended - 1 end
 end
 
+local function ReleaseAll()
+    Release("bags")
+    Release("bank")
+end
+
 ns.Hold = {
     active = active, events = events,
     Key = Key, NONE = NONE, JUNK = JUNK, OTHER = OTHER, NAME = NAME, LABEL = LABEL, GAP = GAP, EMPTY = EMPTY,
-    On = On, BeginPass = BeginPass,
-    Cells = Cells, PlanW = PlanW, LabelW = LabelW, Mode = Mode, Buckets = Buckets,
-    Release = Release, ReleaseHeld = ReleaseHeld, ReleaseOutgrown = ReleaseOutgrown,
+    On = On, BeginPass = BeginPass, Held = Held,
+    Cells = Cells, PlanW = PlanW, LabelW = LabelW, Mode = Mode, Buckets = Buckets, Shows = Shows, Splits = Splits,
+    Release = Release, ReleaseAll = ReleaseAll, ReleaseHeld = ReleaseHeld, ReleaseOutgrown = ReleaseOutgrown,
     BeginSort = BeginSort, EndSort = EndSort,
 }
 

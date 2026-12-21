@@ -10,17 +10,15 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
+local W, EUI_Bags
+I.OnSetWindow(function(v) W = v; EUI_Bags = v.frame end)
 
 local EUI = EllesmereUI
 
-local BP, GetFont, SetBagFont, HEADER_H = I.BP, I.GetFont, I.SetBagFont, I.HEADER_H
+local GetFont, SetBagFont, HEADER_H = I.GetFont, I.SetBagFont, I.HEADER_H
 local PreCacheSortFields, SaveCategoryOrder = I.PreCacheSortFields, I.SaveCategoryOrder
-local VisualSortCompare, GetItemMergeKey = I.VisualSortCompare, I.GetItemMergeKey
+local VisualSortCompare = I.VisualSortCompare
 
--- Shared state: one copy per file. A write goes through the Set<Name>
--- function of ns._bagsInternals, which hands the value to every copy.
-local selectedCategoryIndex = I.selectedCategoryIndex
-I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCategoryIndex = v end
 
 -------------------------------------------------------------------------------
 --  UI Components -- Header
@@ -36,35 +34,7 @@ function EUI_Bags:FitHeaderText()
     local title, count = hdr.title, hdr.itemCount
     local tl, el = title:GetLeft(), edge:GetLeft()
     if not (tl and el) then return end
-    local first, second = (count:GetText() or ""):match("^([^\n]+)\n(.+)$")
-    if first and not hdr.slotLines then
-        hdr.slotLines = {}
-        for i = 1, 2 do
-            local line = hdr:CreateFontString(nil, "OVERLAY")
-            SetBagFont(line, 11)
-            line:SetWordWrap(false)
-            line:SetJustifyH("LEFT")
-            hdr.slotLines[i] = line
-        end
-    end
-    if hdr.slotLines then
-        hdr.slotLines[1]:Hide()
-        hdr.slotLines[2]:Hide()
-    end
-    -- the count's full width (two capacity lines: the wider one)
-    local cw
-    if first then
-        local r, g, b = count:GetTextColor()
-        for i = 1, 2 do
-            local line = hdr.slotLines[i]
-            line:SetFont(count:GetFont())
-            line:SetTextColor(r, g, b, 1)
-            line:SetText(i == 1 and first or second)
-        end
-        cw = math.max(hdr.slotLines[1]:GetUnboundedStringWidth(), hdr.slotLines[2]:GetUnboundedStringWidth())
-    else
-        cw = (count:GetText() or "") ~= "" and count:GetUnboundedStringWidth() or 0
-    end
+    local cw = (count:GetText() or "") ~= "" and count:GetUnboundedStringWidth() or 0
     local room = el - 12 - tl
     local tw = title:GetUnboundedStringWidth()
     local keep = cw > 0 and room - cw - 8 or room
@@ -77,25 +47,49 @@ function EUI_Bags:FitHeaderText()
     end
     title:SetWidth(tw + 1)
     local countRoom = room - tw - 8
-    if first then
-        local _, size = count:GetFont()
-        for i = 1, 2 do
-            local line = hdr.slotLines[i]
-            line:SetPoint("LEFT", title, "RIGHT", 8, i == 1 and size / 2 or -size / 2)
-            line:SetWidth(math.max(math.min(line:GetUnboundedStringWidth() + 1, countRoom), 1))
-            line:SetShown(countRoom >= 16)
-        end
-        count:SetAlpha(0)
-        return
-    end
     count:SetWidth(math.max(math.min(count:GetUnboundedStringWidth() + 1, countRoom), 1))
     count:SetAlpha(countRoom >= 16 and 1 or 0)
+end
+
+-- A header icon in the bag slot style (Keyring, Show Bank): a 19 px glyph in the gold bag rim
+local function RimOnEnter(self)
+    self.icon:SetAlpha(1)
+    if self.rim then self.rim:SetAlpha(1) end
+    EUI.ShowWidgetTooltip(self, self._tip())
+end
+local function RimOnLeave(self)
+    self.icon:SetAlpha(0.9)
+    if self.rim then self.rim:SetAlpha(0.9) end
+    EUI.HideWidgetTooltip()
+end
+local function RimOnClick(self)
+    EUI.HideWidgetTooltip()
+    self._onClick(self)
+end
+function ns.HeaderRimIcon(parent, tip, onClick)
+    local b = ns.CreateFrame("Button", nil, parent)
+    b:SetSize(24, 24)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(19, 19)
+    b.icon:SetPoint("CENTER")
+    b.icon:SetAlpha(0.9)
+    if C_Texture.GetAtlasInfo("bag-border") then
+        b.rim = b:CreateTexture(nil, "OVERLAY")
+        b.rim:SetAllPoints()
+        b.rim:SetAtlas("bag-border")
+        b.rim:SetAlpha(0.9)
+    end
+    b._tip, b._onClick = tip, onClick
+    b:SetScript("OnEnter", ns.WinScript(RimOnEnter))
+    b:SetScript("OnLeave", ns.WinScript(RimOnLeave))
+    b:SetScript("OnClick", ns.WinScript(RimOnClick))
+    return b
 end
 
 local function CreateHeader()
     if EUI_Bags.Header then return end
     local forever = ns.BagsForever()
-    local header = CreateFrame("Frame", nil, EUI_Bags)
+    local header = ns.CreateFrame("Frame", nil, EUI_Bags)
     header:SetPoint("TOPLEFT", 1, -1)
     header:SetPoint("TOPRIGHT", -1, -1)
     if forever then
@@ -110,7 +104,7 @@ local function CreateHeader()
     header.title = header:CreateFontString(nil, "OVERLAY")
     SetBagFont(header.title, 13)
     header.title:SetPoint("LEFT", header, "LEFT", 8, 0)
-    header.title:SetText(EllesmereUI.L("Inventory"))
+    header.title:SetText(W.spec.title and W.spec.title() or EllesmereUI.L("Inventory"))
     header.title:SetTextColor(1, 1, 1)
 
     -- Item count (updated by RefreshInventory)
@@ -127,14 +121,14 @@ local function CreateHeader()
     header.itemCount:SetJustifyH("LEFT")
     if not forever then
         local function Fit() EUI_Bags:FitHeaderText() end
-        hooksecurefunc(header.title, "SetText", Fit)
-        hooksecurefunc(header.title, "SetPoint", Fit)
-        hooksecurefunc(header.itemCount, "SetText", Fit)
-        header:HookScript("OnSizeChanged", Fit)
-        header:HookScript("OnShow", Fit)
+        hooksecurefunc(header.title, "SetText", ns.WinScript(Fit))
+        hooksecurefunc(header.title, "SetPoint", ns.WinScript(Fit))
+        hooksecurefunc(header.itemCount, "SetText", ns.WinScript(Fit))
+        header:HookScript("OnSizeChanged", ns.WinScript(Fit))
+        header:HookScript("OnShow", ns.WinScript(Fit))
     end
 
-    local search = CreateFrame("EditBox", "EUI_BagSearchBox", header)
+    local search = ns.CreateFrame("EditBox", W.spec.searchName or "EUI_BagSearchBox", header)
     search:SetSize(160, 22)
     search:SetPoint("RIGHT", -35, 0)
     search:SetFont(GetFont(), 12, EUI.GetFontOutlineFlag("bags"))
@@ -152,7 +146,7 @@ local function CreateHeader()
     placeholder:SetTextColor(0.4, 0.4, 0.4)
     EUI_Bags._searchBox = search
 
-    local sort = CreateFrame("Button", nil, header)
+    local sort = ns.CreateFrame("Button", nil, header)
     sort:SetSize(24, 24)
     sort:SetPoint("RIGHT", search, "LEFT", -13, 0)
     sort.icon = sort:CreateTexture(nil, "OVERLAY")
@@ -162,31 +156,30 @@ local function CreateHeader()
 
     if forever then
         header.bg:Hide()
-        ns.AddForeverBagPortrait(header, "Interface\\Icons\\Inv_misc_bag_08")
+        ns.AddForeverBagPortrait(header, W.spec.portrait or "Interface\\Icons\\Inv_misc_bag_08")
         ns.SkinForeverBagTitle(header.title, header.itemCount)
         sort:ClearAllPoints()
         sort:SetPoint("RIGHT", header, "TOPRIGHT", -9, header._foreverToolsY)
     end
 
-    sort:SetScript("OnEnter", function(self)
+    sort:SetScript("OnEnter", ns.WinScript(function(self)
         self.icon:SetAlpha(1)
-        EUI.ShowWidgetTooltip(self, "Sort Items")
-    end)
-    sort:SetScript("OnLeave", function(self)
+        EUI.ShowWidgetTooltip(self, EllesmereUI.L("Sort Items"))
+    end))
+    sort:SetScript("OnLeave", ns.WinScript(function(self)
         self.icon:SetAlpha(0.9)
         EUI.HideWidgetTooltip()
-    end)
+    end))
 
     local sortLocked = false
-    -- Sorts that move items (OneBag, MultiBag) wait out combat; the other
-    -- views' sort only reorders the display.
+    -- Sorts that move items (All Bags) wait out combat; the other views' sort only reorders the display
     local function SortMovesItems()
-        return selectedCategoryIndex == -1 or selectedCategoryIndex == -2
+        return W.sel == -2
     end
     -- The sort button is clickable only while no sort runs, and where it
     -- moves items only out of combat.
     local function ApplySortEnabled()
-        local on = not sortLocked and not (InCombatLockdown() and SortMovesItems())
+        local on = not sortLocked and W.source:Live() and not (InCombatLockdown() and SortMovesItems())
         sort:EnableMouse(on)
         sort.icon:SetAlpha(on and 0.9 or 0.2)
     end
@@ -194,24 +187,24 @@ local function CreateHeader()
     EUI_Bags._applySortEnabled = ApplySortEnabled
     -- Combat edges only matter while the bags are open; the show edge catches
     -- up on any change while they were closed.
-    local combatWatch = CreateFrame("Frame")
-    combatWatch:SetScript("OnEvent", ApplySortEnabled)
-    EUI_Bags:HookScript("OnShow", function()
+    local combatWatch = ns.CreateFrame("Frame")
+    combatWatch:SetScript("OnEvent", ns.WinScript(ApplySortEnabled))
+    EUI_Bags:HookScript("OnShow", ns.WinScript(function()
         combatWatch:RegisterEvent("PLAYER_REGEN_DISABLED")
         combatWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
         ApplySortEnabled()
-    end)
-    EUI_Bags:HookScript("OnHide", function()
+    end))
+    EUI_Bags:HookScript("OnHide", ns.WinScript(function()
         combatWatch:UnregisterEvent("PLAYER_REGEN_DISABLED")
         combatWatch:UnregisterEvent("PLAYER_REGEN_ENABLED")
-    end)
+    end))
     -- One reusable BAG_UPDATE listener per role. Both phases are strictly
     -- sequential, and a fresh CreateFrame per round leaked frames per click
     -- (frames are never collected). The run token keeps a second sort from
     -- inheriting the first one's callbacks: EndDragDrop can unlock the button
     -- mid-run, and a stale callback clearing the live chain's OnEvent would
     -- strand it with refreshEnabled false (bags frozen until reload).
-    local consolidateFrame, retryFrame, routeFrame
+    local consolidateFrame, routeFrame
     local function LockSort()
         sortLocked = true
         ApplySortEnabled()
@@ -234,7 +227,7 @@ local function CreateHeader()
     -- sound effects back, the bags refreshed) runs while it is still allowed.
     -- Registered only while a physical sort runs, with CVAR_UPDATE (the player
     -- taking the muted sound effects over).
-    local sortCombatStop = CreateFrame("Frame")
+    local sortCombatStop = ns.CreateFrame("Frame")
     -- Seconds a pass's item moves may take to show in a bag update before the
     -- run counts as stuck (ArmBackstop).
     local SORT_STUCK_AFTER = 5
@@ -251,10 +244,9 @@ local function CreateHeader()
     -- registered only during that wait.
     local sortTail
 
-    -- mergeOnly (category views): consolidate partial stacks, fill special and
-    -- reagent bags, then the visual sort.
-    local function DoPhysicalSort(mergeOnly)
-        if InCombatLockdown() or physicalActive then return end  -- confirm popup can outlive the pull
+    -- Category views: consolidate partial stacks, fill special and reagent bags, then the visual sort
+    local function DoPhysicalSort()
+        if InCombatLockdown() or physicalActive then return end
         physicalActive = true
         -- An item held on the cursor would be swapped into the first slot the run
         -- picks up from: put it back where it came from first.
@@ -280,10 +272,6 @@ local function CreateHeader()
         -- lock on one of them is a move of the run still in flight, any other
         -- lock is not the run's (a trade, a mail attachment).
         local touched = {}
-        -- Slots whose item a bag refused this run (a retail profession bag takes
-        -- only its trade's items): the item keeps its slot from then on and is
-        -- not offered again (each refused place is an error message).
-        local refusedAt = {}
         -- Max stack size per itemID, read once per run; uncached item data
         -- reads nil and is asked again.
         local maxStackByID = {}
@@ -312,13 +300,12 @@ local function CreateHeader()
         local function ArmBackstop(f, token)
             local wait = {}
             f._wait = wait
-            C_Timer.After(SORT_STUCK_AFTER, function()
+            C_Timer.After(SORT_STUCK_AFTER, ns.WinLater(function()
                 if f._runToken ~= token or f._wait ~= wait then return end
                 StopWaiting(consolidateFrame)
                 StopWaiting(routeFrame)
-                StopWaiting(retryFrame)
                 FinishSort()
-            end)
+            end))
         end
 
         -- True while an item of bags bagMin..bagMax is locked: a move still in
@@ -355,38 +342,15 @@ local function CreateHeader()
             f:RegisterEvent("BAG_UPDATE")
             f:RegisterEvent("BAG_UPDATE_DELAYED")
             ArmBackstop(f, token)
-            f:SetScript("OnEvent", function(_, event)
+            f:SetScript("OnEvent", ns.WinScript(function(_, event)
                 if f._runToken ~= token or f._settle ~= settle then return end
                 if event == "BAG_UPDATE_DELAYED" and not AnyLocked(bagMin, bagMax) then
                     Go()
                 elseif event == "BAG_UPDATE" and not timer then
                     timer = true
-                    C_Timer.After(SORT_SETTLE_AFTER, Go)
+                    C_Timer.After(SORT_SETTLE_AFTER, ns.WinLater(Go))
                 end
-            end)
-        end
-
-        -- A sort pass that found only moves waiting on this run's own locked
-        -- items (their answers came later than the settle): calls go() once
-        -- none of those slots (slots: bag, slot pairs) is locked any more. No
-        -- event at all: the backstop.
-        local function WaitUnlocked(f, token, slots, go)
-            local settle = {}
-            f._settle = settle
-            f:RegisterEvent("ITEM_LOCK_CHANGED")
-            f:RegisterEvent("BAG_UPDATE_DELAYED")
-            ArmBackstop(f, token)
-            f:SetScript("OnEvent", function()
-                if f._runToken ~= token or f._settle ~= settle then return end
-                for i = 1, #slots, 2 do
-                    local info = C_Container.GetContainerItemInfo(slots[i], slots[i + 1])
-                    if info and info.isLocked then return end
-                end
-                f._settle = nil
-                f._wait = nil
-                f:UnregisterAllEvents()
-                go()
-            end)
+            end))
         end
 
         -----------------------------------------------------------------------
@@ -405,7 +369,7 @@ local function CreateHeader()
                 -- A WoW Forever special bag's stacks merge only with each other
                 -- (a key of their own), so nothing leaves or enters the bag.
                 local special = ns.SpecialBags()
-                for bag = 0, 5 do
+                for _, bag in ipairs(W.source:Containers()) do
                     local numSlots = C_Container.GetContainerNumSlots(bag)
                     for slot = 1, numSlots do
                         local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -468,7 +432,7 @@ local function CreateHeader()
             end
 
             local consolidateRetry = 0
-            if not consolidateFrame then consolidateFrame = CreateFrame("Frame") end
+            if not consolidateFrame then consolidateFrame = ns.CreateFrame("Frame") end
             local runToken = {}
             consolidateFrame._runToken = runToken
             local function NextPass()
@@ -483,304 +447,6 @@ local function CreateHeader()
             WaitSettled(consolidateFrame, runToken, 0, 5, NextPass)
         end
 
-        -----------------------------------------------------------------------
-        --  Phase 2: Sort
-        -----------------------------------------------------------------------
-        -- Two ranges, each sorted to its own order and never trading items:
-        -- bags 0-4 as one list (a WoW Forever special bag adds no slots: the
-        -- passes leave it alone, RouteSpecial fills and packs it before them),
-        -- and the reagent bag alone.
-        -- The order: the run's categories in section order, then the visual
-        -- sort, packed at the top (Sort to Bottom: at the bottom).
-        --
-        -- A moved item stays locked until the server answers, so a second move
-        -- from or onto its slot in the same pass fails: a pass sends only moves
-        -- whose slots no other move of it touches. The moves a range needs form
-        -- cycles (each item goes where another one leaves), and a cycle of any
-        -- length is two rounds of disjoint swaps (two reflections). So a range
-        -- is sorted in two passes and the third finds nothing left; both ranges
-        -- move in the same passes. (A walk that moved each item to its slot in
-        -- turn sent moves from slots locked earlier in the same pass: a shift
-        -- of the bags' contents by a new item went one slot per pass and ran
-        -- out of passes with gaps left.)
-        --
-        -- Items that only their bag and slot tell apart (stacks of one item, the
-        -- same gear twice) are one bucket, and any of them fits any of the
-        -- bucket's slots: they never trade places with each other (two stacks
-        -- of one item would merge), and a sorted range stays where it is.
-        local MAX_SORT_PASSES = 15
-        -- Per slot of a pass, both ranges in one list: bag, slot, the bucket it
-        -- holds and the one it wants (an empty slot is bucket -1 in bags 0-4,
-        -- -2 in the reagent bag), locked, itemID, merge key (the link less its
-        -- crafter: GetItemMergeKey).
-        local pBag, pSlot, pCur, pTgt, pLock, pID, pLink = {}, {}, {}, {}, {}, {}, {}
-        -- The pass's swaps (slot pairs, flat), and the moves made of them
-        local swaps, moveFrom, moveTo = {}, {}, {}
-        -- Locked slots of the run's own moves that a pass waited on (bag, slot pairs)
-        local blocked = {}
-        -- Planning scratch, linked lists in arrays (no table per bucket)
-        local waitHead, waitNext, waiting = {}, {}, {}
-        local outHead, outNext = {}, {}
-        local nodeStack, edgeStack, onPath = {}, {}, {}
-        local pair2 = {}
-        local oursBlocked = false
-        -- Per slot of a pass: bag * 1000 + slot
-        local pKey = {}
-        -- Slots a move of the run left holding what they do not want (an item
-        -- part-way through a reflection, or a gap): while one still does, the
-        -- bags are half-way, a shuffle not to be drawn.
-        local strayAt = {}
-
-        local function SortCmp(a, b)
-            if a._sectionOrder ~= b._sectionOrder then return a._sectionOrder < b._sectionOrder end
-            return VisualSortCompare(a, b)
-        end
-
-        -- The first reflection of the cycle list[i0..i1] (each slot holds the
-        -- bucket the slot before it wants): c_k = list[i1 - k] sends its item
-        -- to c_(k+1), so swapping c_k with c_(1-k) now leaves every item one
-        -- swap (c_j with c_(2-j), found by the next pass) from its slot. A
-        -- two-slot cycle is done in this one swap. A cycle with a locked slot
-        -- waits whole, for the run's own lock (noted in blocked).
-        local function AddCycle(list, i0, i1)
-            for i = i0, i1 do
-                local p = list[i]
-                if pLock[p] then
-                    if touched[pBag[p] * 1000 + pSlot[p]] then
-                        oursBlocked = true
-                        blocked[#blocked + 1] = pBag[p]
-                        blocked[#blocked + 1] = pSlot[p]
-                    end
-                    return
-                end
-            end
-            local L = i1 - i0 + 1
-            for k = 0, L - 1 do
-                local m = (1 - k) % L
-                if k < m then
-                    swaps[#swaps + 1] = list[i1 - k]
-                    swaps[#swaps + 1] = list[i1 - m]
-                end
-            end
-        end
-
-        -- The swaps of slots lo..hi: two-slot cycles first (a slot holding x and
-        -- wanting y meets one holding y and wanting x), then the rest, read as
-        -- an edge per slot from the bucket it holds to the one it wants, split
-        -- into cycles that pass each bucket once (no two slots of a cycle hold
-        -- one bucket). Every bucket is held by as many slots as want it, so the
-        -- walk only ends where it began.
-        local function PlanRange(lo, hi)
-            wipe(waitHead)
-            wipe(waiting)
-            wipe(outHead)
-            for p = lo, hi do
-                local x, y = pCur[p], pTgt[p]
-                if x ~= y then
-                    local rk = (y + 8) * 65536 + (x + 8)
-                    local q = waitHead[rk]
-                    if q then
-                        waitHead[rk] = waitNext[q]
-                        waiting[q] = nil
-                        pair2[1], pair2[2] = q, p
-                        AddCycle(pair2, 1, 2)
-                    else
-                        local k = (x + 8) * 65536 + (y + 8)
-                        waitNext[p] = waitHead[k]
-                        waitHead[k] = p
-                        waiting[p] = true
-                    end
-                end
-            end
-            for p = lo, hi do
-                if waiting[p] then
-                    local x = pCur[p]
-                    outNext[p] = outHead[x]
-                    outHead[x] = p
-                end
-            end
-            for p0 = lo, hi do
-                if waiting[p0] then
-                    local node = pCur[p0]
-                    local ns, es = 1, 0
-                    nodeStack[1] = node
-                    onPath[node] = 1
-                    while true do
-                        local e = outHead[node]
-                        if not e then break end
-                        outHead[node] = outNext[e]
-                        waiting[e] = nil
-                        es = es + 1
-                        edgeStack[es] = e
-                        local v = pTgt[e]
-                        local j = onPath[v]
-                        if j then
-                            AddCycle(edgeStack, j, es)
-                            for i = j + 1, ns do onPath[nodeStack[i]] = nil end
-                            ns, es = j, j - 1
-                        else
-                            ns = ns + 1
-                            nodeStack[ns] = v
-                            onPath[v] = ns
-                        end
-                        node = v
-                    end
-                    for i = 1, ns do onPath[nodeStack[i]] = nil end
-                end
-            end
-        end
-
-        -- One pass over both ranges. beforeMoves: called once the pass knows it
-        -- has moves to send, before they go out. Returns "moved" when it sent
-        -- moves, "blocked" when all it found waits on the run's own locked moves
-        -- (their slots in blocked), else false: sorted, or only moves that
-        -- cannot be made are left.
-        local function SortPass(beforeMoves)
-            if InCombatLockdown() then return false end  -- combat started: stop moving items
-            local special = ns.SpecialBags()
-            local items, rangeItems = {}, { {}, {} }
-            local lo, hi = {}, {}
-            local n = 0
-            for r = 1, 2 do
-                lo[r] = n + 1
-                local bagMin = r == 1 and 0 or 5
-                for bag = bagMin, r == 1 and 4 or 5 do
-                    local numSlots = (special and special[bag]) and 0 or C_Container.GetContainerNumSlots(bag)
-                    for slot = 1, numSlots do
-                        local info = C_Container.GetContainerItemInfo(bag, slot)
-                        local key = bag * 1000 + slot
-                        -- An item locked for another reason (a trade, a mail
-                        -- attachment), or one a bag refused, keeps its slot: the
-                        -- range sorts around it.
-                        if not (info and ((info.isLocked and not touched[key]) or refusedAt[key])) then
-                            n = n + 1
-                            pBag[n], pSlot[n], pKey[n] = bag, slot, key
-                            pTgt[n] = -r
-                            if info then
-                                local link = C_Container.GetContainerItemLink(bag, slot)
-                                pLock[n] = info.isLocked or false
-                                pID[n], pLink[n] = info.itemID, GetItemMergeKey(link)
-                                local d = {
-                                    pos = n, bag = bag, slot = slot, info = info,
-                                    itemLink = link,
-                                    -- what an item with no link sorts by
-                                    _sortName = "", _sortQuality = 0, _sortIlvl = 0,
-                                    _sortType = "", _sortTrackRank = 0, _sortGear = false,
-                                }
-                                items[#items + 1] = d
-                                local ri = rangeItems[r]
-                                ri[#ri + 1] = d
-                            else
-                                pLock[n] = false
-                                pID[n], pLink[n] = nil, nil
-                                pCur[n] = -r
-                            end
-                        end
-                    end
-                end
-                hi[r] = n
-            end
-
-            if #items == 0 then return false end
-
-            EUI_CategoryManager:ClassifyAll(items, true)
-            local cats = EUI_CategoryManager:GetCategories()
-            local sectionOrder = {}
-            local ord = 0
-            local doneGroups = {}
-            for ci, cat in ipairs(cats) do
-                if cat.groupName then
-                    if not doneGroups[cat.groupName] then
-                        doneGroups[cat.groupName] = true
-                        ord = ord + 1
-                        local members = EUI_CategoryManager:GetGroupMembers(cat.groupName)
-                        if members then
-                            for _, mi in ipairs(members) do sectionOrder[mi] = ord end
-                        end
-                    end
-                else
-                    ord = ord + 1
-                    sectionOrder[ci] = ord
-                end
-            end
-
-            PreCacheSortFields(items)
-            for _, d in ipairs(items) do
-                d._sectionOrder = sectionOrder[d.categoryIndex] or 9999
-                -- The visual sort's last word is the bag and slot: left to the
-                -- buckets here (the pass keeps each item's slot in pos).
-                d.bag, d.slot = 0, 0
-            end
-
-            wipe(swaps)
-            wipe(blocked)
-            oursBlocked = false
-            local bottom = BP().bagSortToBottom
-            local bucket = 0
-            for r = 1, 2 do
-                local ri = rangeItems[r]
-                local m = #ri
-                if m > 0 then
-                    table.sort(ri, SortCmp)
-                    local first = lo[r] - 1 + (bottom and (hi[r] - lo[r] + 1 - m) or 0)
-                    for k = 1, m do
-                        local d = ri[k]
-                        if k == 1 or SortCmp(ri[k - 1], d) then bucket = bucket + 1 end
-                        pCur[d.pos] = bucket
-                        pTgt[first + k] = bucket
-                    end
-                    PlanRange(lo[r], hi[r])
-                end
-            end
-
-            -- Never a stack onto another stack of the same item (they would
-            -- merge: one merge key, an item that stacks or may); items whose
-            -- links differ past the crafter do not stack and trade places. The
-            -- slot that holds an item is picked up first.
-            local nm = 0
-            for i = 1, #swaps, 2 do
-                local p, q = swaps[i], swaps[i + 1]
-                if not pID[p] then p, q = q, p end
-                local id = pID[p]
-                if id and not (pID[q] == id and pLink[q] == pLink[p] and MaxStackOf(id) ~= 1) then
-                    nm = nm + 1
-                    moveFrom[nm], moveTo[nm] = p, q
-                end
-            end
-            local result = oursBlocked and "blocked" or false
-            if nm == 0 then return result end
-            if beforeMoves then
-                -- A stray slot that now holds what it wants is settled; one that
-                -- does not keeps the bags half-way, and nothing is drawn.
-                local halfway = false
-                for p = 1, n do
-                    local k = pKey[p]
-                    if strayAt[k] then
-                        if pCur[p] ~= pTgt[p] then halfway = true else strayAt[k] = nil end
-                    end
-                end
-                if not halfway then beforeMoves() end
-            end
-            for i = 1, nm do
-                local p, q = moveFrom[i], moveTo[i]
-                C_Container.PickupContainerItem(pBag[p], pSlot[p])
-                C_Container.PickupContainerItem(pBag[q], pSlot[q])
-                if CursorHasItem() then
-                    -- Still held: the bag refused it. Put back; no answer comes.
-                    ClearCursor()
-                    refusedAt[pKey[p]] = true
-                else
-                    touched[pKey[p]] = true
-                    touched[pKey[q]] = true
-                    -- each slot now holds the other's bucket
-                    strayAt[pKey[q]] = pCur[p] ~= pTgt[q] or nil
-                    strayAt[pKey[p]] = pCur[q] ~= pTgt[p] or nil
-                    result = "moved"
-                end
-            end
-            return result
-        end
-
         -- combat: ended at the combat edge, so the bags refresh at once, still
         -- outside the lockdown; the button waits out combat (ApplySortEnabled).
         FinishSort = function(combat)
@@ -792,7 +458,7 @@ local function CreateHeader()
             if combat then
                 EUI_Bags.refreshEnabled = true
                 EUI_Bags:RefreshInventory()
-                C_Timer.After(3, UnlockSort)
+                C_Timer.After(3, ns.WinLater(UnlockSort))
                 return
             end
             -- Repaint and new-item detection come back once nothing is locked: a
@@ -803,10 +469,10 @@ local function CreateHeader()
             local function Done()
                 EUI_Bags.refreshEnabled = true
                 EUI_Bags:RefreshInventory()
-                C_Timer.After(3, UnlockSort)
+                C_Timer.After(3, ns.WinLater(UnlockSort))
             end
             if not AnyLocked(0, 5) then Done(); return end
-            if not sortTail then sortTail = CreateFrame("Frame") end
+            if not sortTail then sortTail = ns.CreateFrame("Frame") end
             -- a later run's end takes the frame over: this one's cap then drops out
             local wait = {}
             sortTail._wait = wait
@@ -817,65 +483,24 @@ local function CreateHeader()
                 sortTail:SetScript("OnEvent", nil)
                 Done()
             end
-            sortTail:SetScript("OnEvent", function()
+            sortTail:SetScript("OnEvent", ns.WinScript(function()
                 if not AnyLocked(0, 5) then End() end
-            end)
+            end))
             sortTail:RegisterEvent("ITEM_LOCK_CHANGED")
             sortTail:RegisterEvent("BAG_UPDATE_DELAYED")
-            C_Timer.After(SORT_TAIL_CAP, End)
-        end
-
-        local function RunSortPasses(onDone)
-            local passes = 0
-            local runToken = {}
-            -- Past the two passes that sort the bags, a pass with moves to send
-            -- first draws the moves made so far, so a long run never looks
-            -- frozen; never while a slot is half-way through a reflection (a
-            -- shuffle, SortPass's strayAt), only the bags as they were with
-            -- items placed. refreshEnabled stays false (no event repaint, no
-            -- new-item detection). An error in it is reported and the pass goes
-            -- on: the run must reach its end, where the bags unfreeze and the
-            -- sound effects come back.
-            local function DrawRound()
-                securecallfunction(EUI_Bags.RefreshInventory, EUI_Bags)
-            end
-            local function NextPass()
-                passes = passes + 1
-                local res = passes <= MAX_SORT_PASSES and SortPass(passes > 2 and DrawRound or nil)
-                if res then
-                    if not retryFrame then retryFrame = CreateFrame("Frame") end
-                    retryFrame._runToken = runToken
-                    if res == "moved" then
-                        WaitSettled(retryFrame, runToken, 0, 5, NextPass)
-                    else
-                        WaitUnlocked(retryFrame, runToken, blocked, NextPass)
-                    end
-                else
-                    if retryFrame then retryFrame:SetScript("OnEvent", nil) end
-                    onDone()
-                end
-            end
-            NextPass()
+            C_Timer.After(SORT_TAIL_CAP, ns.WinLater(End))
         end
 
         -- WoW Forever: the fifth slot's bag family, read once for the run (nil on
         -- retail; ns.FifthSlotFamily is its one reader).
         local fifthFamily = ns.FifthSlotFamily()
-        -- catView: the run comes from All Items or a category view, whose routing
-        -- leaves an item the player assigned to a category where it is (owner
-        -- 2026-12-05); OneBag moves it as before. The category manager, whose
-        -- GetAssignment answers this character's filings (Keep Gear per
-        -- Character included), or nil.
-        local function Assigned(catView)
-            return catView and EUI_CategoryManager or nil
-        end
 
         -- Moves crafting reagents from the main bags into the reagent bag's
         -- free slots, as Blizzard's sort does. Special bags are left alone.
         -- refused: itemIDs the reagent bag turned away this run, skipped from then on.
         -- reagent: itemID -> isCraftingReagent, read once per run (uncached data reads
         -- nil and is asked again on the next pass).
-        -- assigned: Assigned(catView); an item it names stays put.
+        -- assigned: the category manager; an item the player assigned to a category stays put.
         local function RouteReagentsOnce(refused, reagent, assigned)
             if InCombatLockdown() then return false end
             local free = {}
@@ -885,7 +510,7 @@ local function CreateHeader()
             if #free == 0 then return false end
             local special = ns.SpecialBags()
             local nextFree, moved = 1, false
-            for bag = 0, 4 do
+            for _, bag in ipairs(W.source:MultiContainers()) do
                 if not (special and special[bag]) then
                     for slot = 1, C_Container.GetContainerNumSlots(bag) do
                         if nextFree > #free then return moved end
@@ -920,19 +545,19 @@ local function CreateHeader()
             return moved
         end
 
-        local function RouteReagents(onDone, catView)
+        local function RouteReagents(onDone)
             -- WoW Forever: the fifth slot also takes profession bags, which
             -- report a family and refuse most reagents, so such a bag is
             -- skipped; a reagent bag reports none.
             local family = fifthFamily
-            local refused, reagent, assigned = {}, {}, Assigned(catView)
+            local refused, reagent, assigned = {}, {}, EUI_CategoryManager
             if C_Container.GetContainerNumSlots(5) == 0 or (family and family ~= 0)
                or not RouteReagentsOnce(refused, reagent, assigned) then
                 onDone()
                 return
             end
             local passes = 1
-            if not routeFrame then routeFrame = CreateFrame("Frame") end
+            if not routeFrame then routeFrame = ns.CreateFrame("Frame") end
             local runToken = {}
             routeFrame._runToken = runToken
             local function NextPass()
@@ -951,13 +576,12 @@ local function CreateHeader()
         -- items of their family from bags 0-4, as Blizzard's sort does; a bag
         -- nothing went into is packed (to the back under Sort to Bottom). Each
         -- bag's family is ns.SpecialBags()'s value, the fifth's fifthFamily.
-        -- packFifth: a OneBag run sorts bag 5 afterwards, so it is not packed then.
         -- inbound: target key -> source key of this routing's moves. A pass can
         -- start before the last one's answers are in (WaitSettled's timer), and
         -- an empty slot a move is still filling must count as taken: the sort
         -- passes never tidy a special bag, so a second item sent there would
         -- leave a gap.
-        local function RouteSpecialOnce(special, refused, family, assigned, packFifth, inbound)
+        local function RouteSpecialOnce(special, refused, family, assigned, inbound)
             if InCombatLockdown() then return false end
             -- An empty slot is still being filled while its move's source is locked.
             local function Taken(key)
@@ -973,7 +597,7 @@ local function CreateHeader()
             if fifthFamily and fifthFamily ~= 0 then targets[#targets + 1] = 5 end
             table.sort(targets)
             local moved = false
-            local toBottom = BP().bagSortToBottom and true or false
+            local toBottom = W:Cfg("bagSortToBottom") and true or false
             for _, tb in ipairs(targets) do
                 local bagFamily = tb == 5 and fifthFamily or special[tb]
                 local free = {}
@@ -983,7 +607,7 @@ local function CreateHeader()
                     end
                 end
                 local nextFree = 1
-                for bag = 0, 4 do
+                for _, bag in ipairs(W.source:MultiContainers()) do
                     if not special[bag] then
                         for slot = 1, C_Container.GetContainerNumSlots(bag) do
                             if nextFree > #free then break end
@@ -1019,7 +643,7 @@ local function CreateHeader()
                 end
                 -- Once nothing is filled in, pack the bag's items: no gaps left. e walks
                 -- the empties from the packed end, f the items from the other end.
-                if nextFree == 1 and (tb ~= 5 or packFifth) then
+                if nextFree == 1 then
                     local n = C_Container.GetContainerNumSlots(tb)
                     local step = toBottom and -1 or 1
                     local e, f = toBottom and n or 1, toBottom and 1 or n
@@ -1048,25 +672,23 @@ local function CreateHeader()
             return moved
         end
 
-        local function RouteSpecial(onDone, catView)
+        local function RouteSpecial(onDone)
             local special = ns.SpecialBags() or {}
             local fifth = fifthFamily
-            local refused, family, assigned, inbound = {}, {}, Assigned(catView), {}
-            -- A category view's run sorts no bag afterwards: bag 5 is packed then.
-            local packFifth = catView and true or false
+            local refused, family, assigned, inbound = {}, {}, EUI_CategoryManager, {}
             if (not next(special) and not (fifth and fifth ~= 0))
-               or not RouteSpecialOnce(special, refused, family, assigned, packFifth, inbound) then
+               or not RouteSpecialOnce(special, refused, family, assigned, inbound) then
                 onDone()
                 return
             end
             local passes = 1
-            if not routeFrame then routeFrame = CreateFrame("Frame") end
+            if not routeFrame then routeFrame = ns.CreateFrame("Frame") end
             local runToken = {}
             routeFrame._runToken = runToken
             local function NextPass()
                 passes = passes + 1
                 local sp = ns.SpecialBags() or {}
-                if passes <= 3 and RouteSpecialOnce(sp, refused, family, assigned, packFifth, inbound) then
+                if passes <= 3 and RouteSpecialOnce(sp, refused, family, assigned, inbound) then
                     WaitSettled(routeFrame, runToken, 0, 5, NextPass)
                 else
                     routeFrame:SetScript("OnEvent", nil)
@@ -1076,15 +698,11 @@ local function CreateHeader()
             WaitSettled(routeFrame, runToken, 0, 5, NextPass)
         end
 
-        local function RunSort()
-            RouteSpecial(function() RouteReagents(function() RunSortPasses(FinishSort) end) end)
-        end
-
         -- Registered after the mute (CVAR_UPDATE is synchronous: the mute's own
         -- write is never heard, nor, past FinishSort's unregister, the
         -- release's) and before the first pass, which can finish the whole run
         -- at once.
-        sortCombatStop:SetScript("OnEvent", function(_, event, cvar)
+        sortCombatStop:SetScript("OnEvent", ns.WinScript(function(_, event, cvar)
             if event == "CVAR_UPDATE" then
                 if type(cvar) == "string" and cvar:lower() == "sound_enablesfx" then
                     tookOver = true
@@ -1095,17 +713,17 @@ local function CreateHeader()
             end
             StopWaiting(consolidateFrame)
             StopWaiting(routeFrame)
-            StopWaiting(retryFrame)
+            ns.Mover.Cancel("sort_bags")
             FinishSort(true)
-        end)
+        end))
         sortCombatStop:RegisterEvent("PLAYER_REGEN_DISABLED")
         sortCombatStop:RegisterEvent("CVAR_UPDATE")
-        -- mergeOnly: special and reagent bags still fill (an item assigned to a
-        -- category stays put); the display sort saves its order and FinishSort
-        -- refreshes the bags.
-        ConsolidateStacks(mergeOnly and function()
-            RouteSpecial(function() RouteReagents(function() DoVisualSort(true); FinishSort() end, true) end, true)
-        end or RunSort)
+        -- Special and reagent bags still fill; the display sort saves its order and FinishSort refreshes
+        ConsolidateStacks(function()
+            RouteSpecial(function() RouteReagents(function()
+                ns.FillSpecialAfterSort(function() DoVisualSort(true); FinishSort() end)
+            end) end)
+        end)
     end
 
     -- skipRefresh: the caller refreshes the bags (a category sort's merge run).
@@ -1113,7 +731,7 @@ local function CreateHeader()
         -- Sort items per category and save the order
         local cats = EUI_CategoryManager:GetCategories()
         local tempItems = {}
-        for bag = 0, 5 do
+        for _, bag in ipairs(W.source:Containers()) do
             local numSlots = C_Container.GetContainerNumSlots(bag)
             for slot = 1, numSlots do
                 local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -1123,7 +741,7 @@ local function CreateHeader()
                 end
             end
         end
-        EUI_CategoryManager:ClassifyAll(tempItems)
+        EUI_CategoryManager:ClassifyAll(tempItems, nil, W)
 
         local itemsByCat = {}
         for i = 1, #cats do itemsByCat[i] = {} end
@@ -1170,20 +788,22 @@ local function CreateHeader()
 
         if not skipRefresh then EUI_Bags:RefreshInventory() end
         LockSort()
-        C_Timer.After(3, UnlockSort)
+        C_Timer.After(3, ns.WinLater(UnlockSort))
     end
 
-    -- MultiBag sort defers to Blizzard's native sort (insecure-callable, no taint; BAG_UPDATE
+    -- All Bags sort defers to Blizzard's native sort (insecure-callable, no taint; BAG_UPDATE
     -- storm drives our refresh). Sort to Bottom rides their fill direction (right-to-left = start
     -- at backpack = our top), floating free slots to our top. Real Blizzard CVar (also drives their Clean Up); set only while the option is on, re-asserted each sort.
     -- Hold on: a held window repaints without gaps; each click's timer ends its sort (clicks overlap).
     -- The sort's moves skip the new-item pass until its end (EUI_Bags.HoldNewItemPass).
     local function BlizzSortDone()
+        ns.FillSpecialAfterSort()
         UnlockSort()
-        ns.Hold.EndSort("bags")
+        ns.Hold.EndSort(W.key)
         EUI_Bags.HoldNewItemPass(false)
     end
     local function BlizzSortDoneUnheld()
+        ns.FillSpecialAfterSort()
         UnlockSort()
         EUI_Bags.HoldNewItemPass(false)
     end
@@ -1191,55 +811,36 @@ local function CreateHeader()
         if InCombatLockdown() then return end
         PlaySound(SOUNDKIT.UI_BAG_SORTING_01)
         LockSort()
-        local hold = ns.Hold.On("bags")
-        if hold and ns.Hold.BeginSort("bags") then EUI_Bags:RefreshInventory() end
-        if BP().bagSortToBottom and C_Container.SetSortBagsRightToLeft then
+        local hold = ns.Hold.On(W.key)
+        if hold and ns.Hold.BeginSort(W.key) then EUI_Bags:RefreshInventory() end
+        if W:Cfg("bagSortToBottom") and C_Container.SetSortBagsRightToLeft then
             C_Container.SetSortBagsRightToLeft(false)
         end
         C_Container.SortBags()
         -- after the call (its bag updates come later): one that errors leaves no hold behind
         EUI_Bags.HoldNewItemPass(true)
-        C_Timer.After(3, hold and BlizzSortDone or BlizzSortDoneUnheld)
+        C_Timer.After(3, ns.WinLater(hold and BlizzSortDone or BlizzSortDoneUnheld))
     end
 
-    sort:SetScript("OnClick", function()
+    local function BagsSort()
         if sortLocked or (InCombatLockdown() and SortMovesItems()) then return end
-        if selectedCategoryIndex == -1 then
-            if EllesmereUIDB and EllesmereUIDB.bagSortWarningDismissed then
-                DoPhysicalSort()
-            else
-                EUI:ShowConfirmPopup({
-                    title       = "OneBag Sort",
-                    message     = "OneBag sorting will physically reorganize items in your bags. The changes persist even if you disable EllesmereUI Bags.",
-                    confirmText = "Sort",
-                    cancelText  = "Cancel",
-                    checkbox    = "Don't show me again",
-                    onConfirm   = function(dontShowAgain)
-                        if dontShowAgain then
-                            if not EllesmereUIDB then EllesmereUIDB = {} end
-                            EllesmereUIDB.bagSortWarningDismissed = true
-                        end
-                        DoPhysicalSort()
-                    end,
-                })
-            end
-        elseif selectedCategoryIndex == -2 then
+        if W.sel == -2 then
             if EllesmereUIDB and EllesmereUIDB.bagMultiSortWarningDismissed then
                 DoBlizzardSort()
             else
                 EUI:ShowConfirmPopup({
-                    title       = "MultiBag Sort",
-                    message     = "MultiBag uses Blizzard's built-in sorting system, which reorganizes the items in your default Blizzard bags. The changes persist even if you disable EllesmereUI Bags.",
+                    title       = "All Bags Sort",
+                    message     = "All Bags uses Blizzard's built-in sorting system, which reorganizes the items in your default Blizzard bags. The changes persist even if you disable EllesmereUI Bags.",
                     confirmText = "Sort",
                     cancelText  = "Cancel",
                     checkbox    = "Don't show me again",
-                    onConfirm   = function(dontShowAgain)
+                    onConfirm   = ns.WinLater(function(dontShowAgain)
                         if dontShowAgain then
                             if not EllesmereUIDB then EllesmereUIDB = {} end
                             EllesmereUIDB.bagMultiSortWarningDismissed = true
                         end
                         DoBlizzardSort()
-                    end,
+                    end),
                 })
             end
         elseif InCombatLockdown() then
@@ -1251,43 +852,62 @@ local function CreateHeader()
             -- Partial stacks merge first, then the display sort. The run plays the
             -- sort sound itself, on Master: its sound effects mute would cut a
             -- sound played here short.
-            DoPhysicalSort(true)
+            DoPhysicalSort()
         end
-    end)
+    end
+    if W.key == "bags" then I.BagsSort = BagsSort end
+    sort:SetScript("OnClick", ns.WinScript(function() W.source:Sort(W) end))
     EUI_Bags._doVisualSort = DoVisualSort
     EUI_Bags._sortBtn = sort
     ApplySortEnabled()  -- a /reload mid-combat builds the button locked
 
-    local bagsBtn = CreateFrame("Button", nil, header)
+    local bagsBtn = ns.CreateFrame("Button", nil, header)
     bagsBtn:SetSize(24, 24)
     bagsBtn.icon = bagsBtn:CreateTexture(nil, "ARTWORK")
     bagsBtn.icon:SetAllPoints()
     bagsBtn.icon:SetAtlas("bag-main")
     bagsBtn.icon:SetAlpha(0.9)
 
-    bagsBtn:SetScript("OnEnter", function(self)
+    bagsBtn:SetScript("OnEnter", ns.WinScript(function(self)
         self.icon:SetAlpha(1)
-        if not EUI_BagsWindow:IsVisible() and EUI.ShowWidgetTooltip then
-            EUI.ShowWidgetTooltip(self, "Show Bags")
+        local win = W.spec.bagsWindow and W.spec.bagsWindow() or EUI_BagsWindow
+        if not EUI.ShowWidgetTooltip then return end
+        if win:IsVisible() then
+            EUI.ShowWidgetTooltip(self, W.key == "bank" and EllesmereUI.L("Hide Bank Bags") or EllesmereUI.L("Hide Bags"))
+        else
+            EUI.ShowWidgetTooltip(self, W.key == "bank" and EllesmereUI.L("Show Bank Bags") or EllesmereUI.L("Show Bags"))
         end
-    end)
-    bagsBtn:SetScript("OnLeave", function(self)
+    end))
+    bagsBtn:SetScript("OnLeave", ns.WinScript(function(self)
         self.icon:SetAlpha(0.9)
         EUI.HideWidgetTooltip()
-    end)
-    bagsBtn:SetScript("OnClick", function()
-        if EUI_BagsWindow:IsVisible() then
-            EUI_BagsWindow:Hide()
+    end))
+    bagsBtn:SetScript("OnClick", ns.WinScript(function()
+        local win = W.spec.bagsWindow and W.spec.bagsWindow() or EUI_BagsWindow
+        if win:IsVisible() then
+            win:Hide()
         else
             EUI.HideWidgetTooltip()
-            EUI_BagsWindow:Show()
-            EUI_BagsWindow:RefreshBags()
+            win:Show()
+            win:RefreshBags()
         end
-    end)
+    end))
     EUI_Bags._bagsBtn = bagsBtn
+
+    if W.key == "bags" then
+        local bankBtn = ns.HeaderRimIcon(header, function() return EllesmereUI.L("Show Bank") end, function()
+            ns.ToggleBankWindow()
+        end)
+        if C_Texture.GetAtlasInfo("Banker") then
+            bankBtn.icon:SetAtlas("Banker")
+        else
+            bankBtn.icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_10_Blue")
+        end
+        EUI_Bags._bankBtn = bankBtn
+    end
     EUI_Bags:SyncHeaderIcons()  -- places Sort / Show Bags / the coin (built only while on)
 
-    local clear = CreateFrame("Button", nil, search)
+    local clear = ns.CreateFrame("Button", nil, search)
     clear:SetSize(22, 22)
     clear:SetPoint("RIGHT", search, "RIGHT", 0, 0)
     clear.tex = clear:CreateFontString(nil, "OVERLAY")
@@ -1297,49 +917,49 @@ local function CreateHeader()
     clear.tex:SetTextColor(0.8, 0.8, 0.8)
     if forever then ns.SkinForeverBagSearch(search, search.bg, placeholder, clear) end
     clear:Hide()
-    clear:SetScript("OnClick", function() search:SetText(""); search:ClearFocus(); EUI_Bags.ClearSearch() end)
+    clear:SetScript("OnClick", ns.WinScript(function() search:SetText(""); search:ClearFocus(); EUI_Bags.ClearSearch() end))
 
-    search:SetScript("OnEscapePressed", function(self)
+    search:SetScript("OnEscapePressed", ns.WinScript(function(self)
         self:SetText("")
         self:ClearFocus()
         EUI_Bags.ClearSearch()
-    end)
+    end))
     -- SetItemSearch is client-global and the bank reads isFiltered too: the
     -- bags, the reagent bag and an open bank all repaint when the game reports
     -- the search (EUI_Bags.SetSearchText), so both windows show the same filter.
     local searchChanged = EUI_Bags.WatchSearchBox(search, EUI_Bags.SetSearchText)
-    search:SetScript("OnTextChanged", function(self, userInput)
+    search:SetScript("OnTextChanged", ns.WinScript(function(self, userInput)
         local text = self:GetText()
         placeholder:SetShown(text == "")
         clear:SetShown(text ~= "")
         searchChanged(userInput)
-    end)
+    end))
 
-    local close = CreateFrame("Button", nil, header)
+    local close = ns.CreateFrame("Button", nil, header)
     close:SetSize(12, 12)
     close:SetPoint("RIGHT", -9, 0)
     close.icon = close:CreateTexture(nil, "OVERLAY")
     close.icon:SetAllPoints()
     close.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
     close.icon:SetAlpha(0.7)
-    close:SetScript("OnEnter", function() close.icon:SetAlpha(0.9) end)
-    close:SetScript("OnLeave", function() close.icon:SetAlpha(0.7) end)
+    close:SetScript("OnEnter", ns.WinScript(function() close.icon:SetAlpha(0.9) end))
+    close:SetScript("OnLeave", ns.WinScript(function() close.icon:SetAlpha(0.7) end))
     if forever then
         ns.PositionForeverBagClose(close)
     end
-    close:SetScript("OnClick", function()
+    close:SetScript("OnClick", ns.WinScript(function()
+        if W.key ~= "bags" then EUI_Bags:Hide(); return end
         EUI_Bags:Hide()
-        EUI_BagsReagent:Hide()
         if not EllesmereUIDB then EllesmereUIDB = {} end
         EllesmereUIDB.bagsVisible = false
         -- Controller cursor: keep Blizzard's hidden bag frames closed too.
         if EUI.PadInUse() then ns.PadReleaseBlizzBags() end
-    end)
+    end))
     EUI_Bags._closeBtn = close  -- Junk Marker mode lets a click on it through
     -- Controller cursor: Cancel finds each window's close control.
     if EUI.PadCP() then
         EUI_Bags.CloseButton = close
-        EUI_BagsWindow.CloseButton = bagsBtn
+        if W.key == "bags" then EUI_BagsWindow.CloseButton = bagsBtn end
     end
 
     -- Bottom-edge separator (1px physical pixel)

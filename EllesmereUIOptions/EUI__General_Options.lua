@@ -339,12 +339,12 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 desc   = "Click to Edit Anything reaches almost every piece of the bags and bank, and pieces set in the Customization panel open it at their section",
             },
             {
-                -- The Slot Count row of Free Slots sits in the customization panel; the card opens the
-                -- Open Customization button in EXTRAS on the Bags page (both clients; PR #4062).
+                -- The Slot Count row of the Footer sits in the customization panel; the card opens the
+                -- Open Customization button atop the Bags page (both clients; PR #4062).
                 module = "Bags",
                 title  = "Hide Slot Count",
-                desc   = "The bag window's slot count can be hidden: untick Slot Count in the Customization panel's Free Slots section",
-                nav    = { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Open Customization" },
+                desc   = "The bag window's slot count can be hidden: untick Slot Count in the Customization panel's Footer section",
+                nav    = { module = "EllesmereUIBags", page = "Bags", highlight = "Open Customization" },
             },
             {
                 -- The Sparkles row (its kinds and Longer Interact Reach in its cog) in GENERAL on the
@@ -549,11 +549,11 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 nav    = { module = "EllesmereUISimpleLootCouncil", page = "Loot and Sessions" },
             },
             {
-                -- The Open Customization button in EXTRAS on the Bags page (both clients; PR #3941).
+                -- The Open Customization button atop the Bags page (both clients; PR #3941).
                 module = "Bags",
                 title  = "Customization Panel",
                 desc   = "A brush in the bag window's title opens a panel beside your bags for its views, categories, top bar icons, gold and currencies. Several Bags settings moved into it, and WoW Forever adds class tools.",
-                nav    = { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Open Customization" },
+                nav    = { module = "EllesmereUIBags", page = "Bags", highlight = "Open Customization" },
             },
         },
         features = {
@@ -833,14 +833,14 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 module = "Bags",
                 title  = "Offline Compact Display",
                 desc   = "An alt's bags and the offline bank lay out in Compact blocks like the live windows",
-                nav    = { module = "EllesmereUIBags", page = "Bags", section = "LAYOUT", highlight = "Offline (Alt) Bags & Bank" },
+                nav    = { module = "EllesmereUIBags", page = "Bags", section = "FEATURES", highlight = "Offline (Alt) Bags & Bank" },
             },
             {
                 -- The Bags Corner / Bank Corner rows in the Window Scale cog of LAYOUT on the Bags page (both clients; PR #3961).
                 module = "Bags",
                 title  = "Bags and Bank Corner",
                 desc   = "Pick the screen corner the bag and bank windows each grow and shrink toward, wherever they stand",
-                nav    = { module = "EllesmereUIBags", page = "Bags", section = "LAYOUT", highlight = "Window Scale" },
+                nav    = { module = "EllesmereUIBags", page = "Bags", section = "WINDOW", highlight = "Window Scale" },
             },
             {
                 -- The Whisper Sound row's cog in EXTRAS on the Chat page (both clients; PR #3926).
@@ -1017,7 +1017,7 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 forever = true,
                 title   = "Gold by Faction",
                 desc    = "The gold summaries can list only your current faction's characters",
-                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Gold Tracking and History" } or nil,
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBags", page = "Bags", section = "FEATURES", highlight = "Gold Tracking and History" } or nil,
             },
         },
         fixes = {

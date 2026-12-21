@@ -2,8 +2,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Bags_Start.lua
 --
---  StartAddon, the loader and what EllesmereUIBags_Grid.lua, _List, _Compact
---  and _Bank read from ns.
+--  StartAddon, the loader and what EllesmereUIBags_Grid.lua, _List and _Compact
+--  read from ns.
 --  Reads the earlier Bags files through ns and ns._bagsInternals.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
@@ -11,6 +11,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
+local W, EUI_Bags, itemSlots
+I.OnSetWindow(function(v) W, EUI_Bags, itemSlots = v, v.frame, v.pools.slots end)
 
 local EUI = EllesmereUI
 
@@ -18,12 +20,10 @@ local ApplyBagScale, BagsItemUnusable, BP = I.ApplyBagScale, I.BagsItemUnusable,
 local CurrencyOrder, GetAccentRGB = I.CurrencyOrder, I.GetAccentRGB
 local GetCatTitleSize = I.GetCatTitleSize
 local BagViewIndexShown = I.BagViewIndexShown
-local GetFont, SetBagFont, SLOT_SIZE, SPACING = I.GetFont, I.SetBagFont, I.SLOT_SIZE, I.SPACING
+local GetFont, SetBagFont = I.GetFont, I.SetBagFont
 local ApplySavedOrder = I.ApplySavedOrder
-local ArmorySlotGroupingEnabled = I.ArmorySlotGroupingEnabled
 local BuildExpansionBuckets, BuildSlotBuckets = I.BuildExpansionBuckets, I.BuildSlotBuckets
-local GetArmorySlotBucket, IsArmoryGearCategory = I.GetArmorySlotBucket, I.IsArmoryGearCategory
-local IsGearOnlyGroup, itemSlots = I.IsGearOnlyGroup, I.itemSlots
+local GetArmorySlotBucket = I.GetArmorySlotBucket
 local MergeDuplicates, PreCacheSortFields = I.MergeDuplicates, I.PreCacheSortFields
 local RegisterPawnIntegration, SetItemPanelOpen = I.RegisterPawnIntegration, I.SetItemPanelOpen
 local _openItemPanels = I._openItemPanels
@@ -40,7 +40,7 @@ local function TradeJustClosed()
 end
 local UpdatePawnArrow, VisualSortCompare = I.UpdatePawnArrow, I.VisualSortCompare
 local CreateHeader, CreateFooter = I.CreateHeader, I.CreateFooter
-local CreateReagentBagUI, GoldLedger = I.CreateReagentBagUI, I.GoldLedger
+local GoldLedger = I.GoldLedger
 local OnGoldChanged, SyncBagFrameToFooter = I.OnGoldChanged, I.SyncBagFrameToFooter
 local CreateInsetBorder, QUEST_BORDER_COLOR = I.CreateInsetBorder, I.QUEST_BORDER_COLOR
 local SetInsetBorderColor = I.SetInsetBorderColor
@@ -49,49 +49,20 @@ local ExitAssignSelectMode, ExitPinSelectMode = I.ExitAssignSelectMode, I.ExitPi
 local GetOrCreateAssignOverlay = I.GetOrCreateAssignOverlay
 local GetOrCreatePinOverlay = I.GetOrCreatePinOverlay
 local ResetAssignOverlays, CreateSidebar = I.ResetAssignOverlays, I.CreateSidebar
-local _catHeaders, _expSubHeaders = I._catHeaders, I._expSubHeaders
 local CreateBagScrollFrame = I.CreateBagScrollFrame
 local GetOrCreateCatHeader = I.GetOrCreateCatHeader
 local GetOrCreateExpSubHeader = I.GetOrCreateExpSubHeader
 local ShowRecentClearButton = I.ShowRecentClearButton
-local SetSelectedCategoryIndex = I.SetSelectedCategoryIndex
-local SetSelectedGroupName = I.SetSelectedGroupName
-
--- Shared state: one copy per file. A write goes through the Set<Name>
--- function of ns._bagsInternals, which hands the value to every copy.
-local selectedCategoryIndex = I.selectedCategoryIndex
-I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCategoryIndex = v end
-local selectedGroupName
-I.groupNameSetters[#I.groupNameSetters + 1] = function(v) selectedGroupName = v end
-local _anyItemPanelOpen = I._anyItemPanelOpen
-I.anyItemPanelOpenSetters[#I.anyItemPanelOpenSetters + 1] = function(v) _anyItemPanelOpen = v end
-
--- Unmerge state the CURRENT painted layout was built with; the bags OnShow
--- compares against it so a flip while hidden still repaints (closing a
--- mailbox hides both). Written by the earlier files through
--- SetPaintedPanelOpen, read here only.
-local _paintedPanelOpen = false
-I.paintedPanelOpenSetters[#I.paintedPanelOpenSetters + 1] = function(v) _paintedPanelOpen = v end
 
 -------------------------------------------------------------------------------
 --  StartAddon
 -------------------------------------------------------------------------------
-local function StartAddon()
-    RegisterPawnIntegration()
+-- The current window's spot, drag, background and border
+local function BuildWindowFrame()
+    -- Relaxed Animations: a layout in the frame a window showed in fades its slots in as a wave (WaveSlots)
+    EUI_Bags:HookScript("OnShow", function(self) if ns._motion then self._waveAt = GetTime() end end)
 
-    -- The view the bags open on (DB now available): the Default Selected Bag
-    -- while its sidebar row shows (GetDefaultBagType)
-    SetSelectedCategoryIndex(ns.OpenBagViewIndex())
-
-    GoldLedger.Register("bags", OnGoldChanged)
-
-    -- Position: default 50px from the bottom-right corner; a saved spot overrides it
-    if BP().bagsPosition then
-        local pos = BP().bagsPosition
-        EUI_Bags:SetPoint(pos.point, UIParent, pos.relativePoint, pos.x, pos.y)
-    else
-        EUI_Bags:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -50, 50)
-    end
+    W:ApplySpot()
 
     EUI_Bags:SetClampedToScreen(true)
     EUI_Bags:ApplyWindowLayering()
@@ -102,14 +73,14 @@ local function StartAddon()
     local _bagDragging = false
     local _bagDragStartCX, _bagDragStartCY = 0, 0
     local _bagDragStartLeft, _bagDragStartTop = 0, 0
-    local _bagDragFrame = CreateFrame("Frame")
+    local _bagDragFrame = ns.CreateFrame("Frame")
     _bagDragFrame:Hide()
-    _bagDragFrame:SetScript("OnUpdate", function(self)
+    _bagDragFrame:SetScript("OnUpdate", ns.WinScript(function(self)
         if not _bagDragging then self:Hide(); return end
         if not IsMouseButtonDown("LeftButton") then
             _bagDragging = false
             self:Hide()
-            ns.SaveWindowPos(EUI_Bags, "bagsPosition")
+            ns.SaveWindowPos(EUI_Bags, W.spec.stateKeys.position)
             return
         end
         local cx, cy = GetCursorPosition()
@@ -118,14 +89,14 @@ local function StartAddon()
         local newTop = _bagDragStartTop + (cy / es - _bagDragStartCY)
         EUI_Bags:ClearAllPoints()
         EUI_Bags:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", newLeft, newTop)
-    end)
-    EUI_Bags:SetScript("OnMouseDown", function(self, button)
+    end))
+    EUI_Bags:SetScript("OnMouseDown", ns.WinScript(function(self, button)
         self:Raise()
         self:RepinIconLevels()
         -- Locked (the footer's lock icon): the window stays put. Nor does it move
         -- while something is on the cursor: a click on its empty space drops an
         -- item from outside the bags (the OnMouseUp hook below).
-        if button ~= "LeftButton" or BP().bagWindowLocked or GetCursorInfo() then return end
+        if button ~= "LeftButton" or W:State("locked") or GetCursorInfo() then return end
         local cx, cy = GetCursorPosition()
         local es = self:GetEffectiveScale()
         _bagDragStartCX = cx / es
@@ -135,14 +106,14 @@ local function StartAddon()
         if not _bagDragStartLeft or not _bagDragStartTop then return end
         _bagDragging = true
         _bagDragFrame:Show()
-    end)
-    EUI_Bags:SetScript("OnMouseUp", function(_, button)
+    end))
+    EUI_Bags:SetScript("OnMouseUp", ns.WinScript(function(_, button)
         if button == "LeftButton" and _bagDragging then
             _bagDragging = false
             _bagDragFrame:Hide()
-            ns.SaveWindowPos(EUI_Bags, "bagsPosition")
+            ns.SaveWindowPos(EUI_Bags, W.spec.stateKeys.position)
         end
-    end)
+    end))
 
     EUI_Bags.bg = EUI_Bags:CreateTexture(nil, "BACKGROUND", nil, 0)
     EUI_Bags.bg:SetAllPoints()
@@ -157,31 +128,39 @@ local function StartAddon()
     if not ns.SkinForeverBagWindow(EUI_Bags, EUI_Bags.bg, EUI_Bags.bgOverlay, true, true) and EUI.PanelPP then
         EUI.PanelPP.CreateBorder(EUI_Bags, 0.1, 0.1, 0.1, 1, 1, "OVERLAY", 7)
     end
+end
+
+local function StartAddon()
+    RegisterPawnIntegration()
+
+    -- The view the bags open on: Open On while its sidebar row shows
+    W.sel = ns.OpenBagViewIndex()
+
+    GoldLedger.Register("bags", OnGoldChanged)
+
+    BuildWindowFrame()
 
     local PadBagsShown  -- controller cursor show edge (defined below)
 
     -- Blizzard's backpack open/close sounds, played on the frame's show/hide
     -- transitions as Blizzard's container frames do: a Show on an already open
     -- bag fires no OnShow, and the login pre-build never shows the frame.
-    EUI_Bags:HookScript("OnShow", function(self)
-        -- Relaxed Animations: a layout in this frame fades the slots in as a
-        -- wave (EUI_Bags_Refresh.lua, WaveSlots)
-        if ns._motion then self._waveAt = GetTime() end
+    EUI_Bags:HookScript("OnShow", ns.WinScript(function(self)
         self:Raise()
         self:RepinIconLevels()
-        ns.SettleWindowPos(self, "bagsPosition")
+        ns.SettleWindowPos(self, W.spec.stateKeys.position)
         PlaySound(SOUNDKIT.IG_BACKPACK_OPEN)
         -- The open view's sidebar row was hidden meanwhile (another profile):
         -- the bags show the view they open on (the refresh after the show paints it)
-        if not selectedGroupName and BP().bagHiddenViews and not BagViewIndexShown(selectedCategoryIndex) then
-            SetSelectedCategoryIndex(ns.OpenBagViewIndex())
+        if not W.group and BP().bagHiddenViews and not BagViewIndexShown(W.sel) then
+            W.sel = ns.OpenBagViewIndex()
             if self._scrollFrame then self._scrollFrame:SetVerticalScroll(0) end
         end
         -- Repaint if the unmerge state changed while hidden: the flag-flip refresh is gated on
         -- IsVisible, and closing a mailbox hides bags in the same breath so that repaint is thrown away (costs one boolean compare when already matching).
         -- Same for session unmerge marks: the close that hid the bags wiped
         -- them, so a layout painted with marks must merge again on show.
-        if _paintedPanelOpen ~= _anyItemPanelOpen or EUI_Bags._paintedUnmerged then
+        if W.paintedPanelOpen ~= W.itemPanelOpen or EUI_Bags._paintedUnmerged then
             EUI_Bags:RefreshInventory()
         end
         -- Controller cursor: scroll aids and the carried-item drop button,
@@ -189,11 +168,10 @@ local function StartAddon()
         if EUI_Bags._padBuilt or EUI.PadInUse() then PadBagsShown() end
         -- The one-time "categories can be dragged" tip, until its Okay
         if not EllesmereUIDB.bagCategoryTipSeen then ns.ShowCategoryTip() end
-    end)
+    end))
 
-    EUI_Bags:HookScript("OnHide", function()
+    EUI_Bags:HookScript("OnHide", ns.WinScript(function()
         PlaySound(SOUNDKIT.IG_BACKPACK_CLOSE)
-        EUI_Bags._closeSoundAt = GetTime()
         -- A tip left up without Okay must not come back with the window (in combat too).
         -- It goes at full alpha with no fade of its own left running: with Relaxed
         -- Animations its alpha at the window's next fade start is the one it keeps
@@ -208,7 +186,7 @@ local function StartAddon()
             EUI_Bags._searchBox:SetText("")
             EUI_Bags._searchBox:ClearFocus()
         end
-    end)
+    end))
 
     -- An item on the cursor that is not from the player's bags (bank withdrawals, mail, etc.).
     local function CursorItemIsExternal()
@@ -224,11 +202,15 @@ local function StartAddon()
     end
     -- External item: place in first empty bag slot (same as looting), never in
     -- a WoW Forever special bag.
+    local bagsWin = W
+    bagsWin.bagDropTargets = function() return bagsWin.source:Live() and bagsWin.source:MultiContainers() or nil end
     local function PlaceExternalCursorItem()
         if not CursorItemIsExternal() then return end
+        if W.source:Live() and ns.DropCursorBag(W.source:MultiContainers()) then return end
         local special = ns.SpecialBags()
-        for bag = 0, 4 do
-            local numSlots = (special and special[bag]) and 0 or C_Container.GetContainerNumSlots(bag)
+        local from = ns.CursorBagContainer and ns.CursorBagContainer()
+        for _, bag in ipairs(W.source:MultiContainers()) do
+            local numSlots = ((special and special[bag]) or bag == from) and 0 or C_Container.GetContainerNumSlots(bag)
             for slot = 1, numSlots do
                 if not C_Container.GetContainerItemInfo(bag, slot) then
                     C_Container.PickupContainerItem(bag, slot)
@@ -240,18 +222,17 @@ local function StartAddon()
     -- Click or drag release on empty bag window space with an item from
     -- outside the bags (bank, mail, ...) on the cursor: it goes to the first
     -- empty bag slot. An item picked up from the bags stays on the cursor.
-    EUI_Bags:HookScript("OnMouseUp", function(_, button)
+    EUI_Bags:HookScript("OnMouseUp", ns.WinScript(function(_, button)
         if button == "LeftButton" then PlaceExternalCursorItem() end
-    end)
-    EUI_Bags:SetScript("OnReceiveDrag", PlaceExternalCursorItem)
+    end))
+    EUI_Bags:SetScript("OnReceiveDrag", ns.WinScript(PlaceExternalCursorItem))
 
     -- Drop target: while an item from outside the bags is on the cursor, a
     -- catch layer over the item area's empty space takes the same drop and the
     -- window lights its border. The layer sits UNDER the slots, so a drop on a
     -- slot always reaches the slot (stack merges, gear swaps). Whether the
     -- cursor item is from outside is read from its location, cached until the
-    -- cursor or an item lock changes; the Compact display's drop zones read the same cache
-    -- and follow the same watch. The events are registered only while the
+    -- cursor or an item lock changes. The events are registered only while the
     -- bags are open; everything is built on first use.
     local dropBorder, dropCatch
     local hoverFrame, hoverCatch = false, false
@@ -266,22 +247,22 @@ local function StartAddon()
     local function SyncDropBorder()
         local layer = ns.CursorItemExternalCached() and EUI_Bags:IsVisible()
         if layer and not dropCatch then
-            dropCatch = CreateFrame("Frame", nil, EUI_Bags)
+            dropCatch = ns.CreateFrame("Frame", nil, EUI_Bags)
             dropCatch:Hide()
             dropCatch:EnableMouse(true)
             dropCatch:EnableMouseWheel(true)
-            dropCatch:SetScript("OnMouseWheel", function(_, delta)
+            dropCatch:SetScript("OnMouseWheel", ns.WinScript(function(_, delta)
                 local sf = EUI_Bags._scrollFrame
                 local wheel = sf and sf:GetScript("OnMouseWheel")
                 if wheel then wheel(sf, delta) end
-            end)
-            dropCatch:SetScript("OnMouseUp", function(_, button)
+            end))
+            dropCatch:SetScript("OnMouseUp", ns.WinScript(function(_, button)
                 if button == "LeftButton" then PlaceExternalCursorItem() end
-            end)
-            dropCatch:SetScript("OnReceiveDrag", PlaceExternalCursorItem)
-            dropCatch:SetScript("OnEnter", function() hoverCatch = true; SyncDropBorder() end)
-            dropCatch:SetScript("OnLeave", function() hoverCatch = false; SyncDropBorder() end)
-            dropCatch:SetScript("OnHide", function() hoverCatch = false end)
+            end))
+            dropCatch:SetScript("OnReceiveDrag", ns.WinScript(PlaceExternalCursorItem))
+            dropCatch:SetScript("OnEnter", ns.WinScript(function() hoverCatch = true; SyncDropBorder() end))
+            dropCatch:SetScript("OnLeave", ns.WinScript(function() hoverCatch = false; SyncDropBorder() end))
+            dropCatch:SetScript("OnHide", ns.WinScript(function() hoverCatch = false end))
         end
         if dropCatch then
             if layer and not dropCatch:IsShown() then
@@ -294,7 +275,7 @@ local function StartAddon()
         end
         local on = layer and (hoverFrame or hoverCatch)
         if on and not dropBorder then
-            dropBorder = CreateFrame("Frame", nil, EUI_Bags)
+            dropBorder = ns.CreateFrame("Frame", nil, EUI_Bags)
             dropBorder:SetAllPoints()
             dropBorder:SetFrameLevel(EUI_Bags:GetFrameLevel() + 60)
             dropBorder:EnableMouse(false)
@@ -308,31 +289,61 @@ local function StartAddon()
         dropBorder:SetShown(on and true or false)
     end
     EUI_Bags._syncDropTarget = SyncDropBorder
-    EUI_Bags:HookScript("OnEnter", function() hoverFrame = true; SyncDropBorder() end)
-    EUI_Bags:HookScript("OnLeave", function() hoverFrame = false; SyncDropBorder() end)
-    local cursorWatch = CreateFrame("Frame")
-    cursorWatch:SetScript("OnEvent", function(_, event)
+    EUI_Bags:HookScript("OnEnter", ns.WinScript(function() hoverFrame = true; SyncDropBorder() end))
+    EUI_Bags:HookScript("OnLeave", ns.WinScript(function() hoverFrame = false; SyncDropBorder() end))
+    local cursorWatch = ns.CreateFrame("Frame")
+    cursorWatch:SetScript("OnEvent", ns.WinScript(function(_, event)
         extDirty = true
         -- A lock change only matters with an item on the cursor (the pickup's
         -- source slot locks); sorts lock and unlock slots constantly.
         if event == "CURSOR_CHANGED" or GetCursorInfo() == "item" then
             SyncDropBorder()
-            -- The Compact display's drop zones (EllesmereUIBags_Compact.lua)
-            ns.CompactZonesSync()
         end
-    end)
-    EUI_Bags:HookScript("OnShow", function()
-        cursorWatch:RegisterEvent("CURSOR_CHANGED")
-        cursorWatch:RegisterEvent("ITEM_LOCK_CHANGED")
+        if event == "CURSOR_CHANGED" then
+            ns.SyncDragReveal()
+            for _, win in pairs(ns.Windows) do ns.SyncBagDropLayer(win) end
+        end
+    end))
+    -- Registered while the bags or the bank show
+    local watching = {}
+    local function WatchCursor(key, on)
+        watching[key] = on or nil
+        if not on and ns.Windows[key] then ns.Windows[key].dragReveal = false end
+        if next(watching) then
+            cursorWatch:RegisterEvent("CURSOR_CHANGED")
+            cursorWatch:RegisterEvent("ITEM_LOCK_CHANGED")
+        else
+            cursorWatch:UnregisterEvent("CURSOR_CHANGED")
+            cursorWatch:UnregisterEvent("ITEM_LOCK_CHANGED")
+        end
+        -- the cursor can change while the window is closed, with no event to tell it
+        local win = ns.Windows[key]
+        if not win then return end
+        if on then
+            ns.SyncBagDropLayer(win)
+        elseif win.frame and win.frame._bagDropLayer then
+            win.frame._bagDropLayer:Hide()
+        end
+    end
+    EUI_Bags:HookScript("OnShow", ns.WinScript(function()
+        WatchCursor("bags", true)
         extDirty = true
-    end)
-    EUI_Bags:HookScript("OnHide", function()
-        cursorWatch:UnregisterEvent("CURSOR_CHANGED")
-        cursorWatch:UnregisterEvent("ITEM_LOCK_CHANGED")
+    end))
+    EUI_Bags:HookScript("OnHide", ns.WinScript(function()
+        WatchCursor("bags", false)
         hoverFrame = false
         extDirty = true
         SyncDropBorder()
-    end)
+    end))
+    if ns.OnBankBuilt then
+        ns.OnBankBuilt(function()
+            local bank = ns.Windows.bank and ns.Windows.bank.frame
+            if not bank then return end
+            bank:HookScript("OnShow", function() WatchCursor("bank", true) end)
+            bank:HookScript("OnHide", function() WatchCursor("bank", false) end)
+            if bank:IsShown() then WatchCursor("bank", true) end
+        end)
+    end
 
     -- Controller cursor: empty slots take no presses in the All Items and
     -- category views, so an item carried in from the bank or mail gets a
@@ -345,13 +356,13 @@ local function StartAddon()
         local b = EUI_Bags._padPlaceBtn
         local was = b:IsShown()
         b:SetShown(CursorItemIsExternal())
-        if b:IsShown() ~= was and BP().bagSlotCountInFooter == true and BP().bagHideSlotCount ~= true then
+        if b:IsShown() ~= was and W:Cfg("bagSlotCountInFooter") == true and BP().bagHideSlotCount ~= true then
             SyncBagFrameToFooter()
         end
     end
     local function PadPlaceButton()
         local footer = EUI_Bags.Footer
-        local b = CreateFrame("Button", nil, footer)
+        local b = ns.CreateFrame("Button", nil, footer)
         b:SetHeight(22)
         b:SetPoint("BOTTOMLEFT", footer, "BOTTOMLEFT", 8, 5)
         b:SetFrameLevel(footer:GetFrameLevel() + 20)
@@ -366,13 +377,13 @@ local function StartAddon()
         fs:SetTextColor(1, 1, 1, 0.9)
         fs:SetText(EllesmereUI.L("Place in Bags"))
         b:SetWidth(fs:GetStringWidth() + 20)
-        b:SetScript("OnEnter", function() bg:SetColorTexture(0.2, 0.2, 0.2, 1) end)
-        b:SetScript("OnLeave", function() bg:SetColorTexture(0.15, 0.15, 0.15, 1) end)
-        b:SetScript("OnClick", function() PlaceExternalCursorItem() end)
+        b:SetScript("OnEnter", ns.WinScript(function() bg:SetColorTexture(0.2, 0.2, 0.2, 1) end))
+        b:SetScript("OnLeave", ns.WinScript(function() bg:SetColorTexture(0.15, 0.15, 0.15, 1) end))
+        b:SetScript("OnClick", ns.WinScript(function() PlaceExternalCursorItem() end))
         b:Hide()
         EUI_Bags._padPlaceBtn = b
-        local watch = CreateFrame("Frame")
-        watch:SetScript("OnEvent", PadPlaceSync)
+        local watch = ns.CreateFrame("Frame")
+        watch:SetScript("OnEvent", ns.WinScript(PadPlaceSync))
         EUI_Bags._padCursorWatch = watch
     end
     -- Show edge (gated at the call): scroll aids, sidebar steps, drop button.
@@ -380,7 +391,7 @@ local function StartAddon()
         local on = EUI.PadInUse()
         EUI_Bags._padBuilt = true
         if EUI_Bags._scrollTrack then EUI_Bags._scrollTrack.PadSync(on) end
-        ns.PadSidebarSync(EUI_Bags._sidebarHdr, EUI_Bags._sidebarSF, EUI_Bags._sidebarChild, "bagSidebarCollapsed", on)
+        ns.PadSidebarSync(EUI_Bags._sidebarHdr, EUI_Bags._sidebarSF, EUI_Bags._sidebarChild, W.spec.stateKeys.sidebarCollapsed, on)
         local watch = EUI_Bags._padCursorWatch
         if on then
             if not watch then PadPlaceButton(); watch = EUI_Bags._padCursorWatch end
@@ -392,7 +403,7 @@ local function StartAddon()
             local b = EUI_Bags._padPlaceBtn
             local was = b:IsShown()
             b:Hide()
-            if was and BP().bagSlotCountInFooter == true and BP().bagHideSlotCount ~= true then SyncBagFrameToFooter() end
+            if was and W:Cfg("bagSlotCountInFooter") == true and BP().bagHideSlotCount ~= true then SyncBagFrameToFooter() end
         end
     end
 
@@ -400,7 +411,6 @@ local function StartAddon()
     CreateFooter()
     CreateSidebar()
     CreateBagScrollFrame()
-    CreateReagentBagUI()
 
     -- Bag overview window
     EUI_BagsWindow:SetSize(280, 80)
@@ -409,7 +419,7 @@ local function StartAddon()
     EUI_BagsWindow:SetToplevel(true)
     -- Toplevel only raises on a click: opening it brings it forward too, over
     -- a panel (Auction House, bank) raised after the bags.
-    EUI_BagsWindow:HookScript("OnShow", EUI_BagsWindow.Raise)
+    EUI_BagsWindow:HookScript("OnShow", ns.WinScript(EUI_BagsWindow.Raise))
     EUI_BagsWindow:EnableMouse(true)
     EUI_BagsWindow.bg = EUI_BagsWindow:CreateTexture(nil, "BACKGROUND")
     EUI_BagsWindow.bg:SetAllPoints()
@@ -420,58 +430,10 @@ local function StartAddon()
     -- arrive: Relaxed Animations fades the window in as it opens (no code
     -- writes the alpha of the bag windows); closeAtOnce: every close hides it
     -- at once, Escape too
-    EllesmereUI.RegisterEscapeClose(EUI_BagsWindow, { arrive = true, closeAtOnce = true })
+    EllesmereUI.RegisterEscapeClose(EUI_BagsWindow, { arrive = true, closeAtOnce = true, cursorFirst = true })
 
-    EUI_BagsReagent:SetSize(320, 300)
-    EUI_BagsReagent:SetPoint("BOTTOMRIGHT", EUI_Bags, "BOTTOMLEFT", -10, 0)
-    EUI_BagsReagent:SetFrameStrata(EUI_Bags:GetFrameStrata())
-    EUI_BagsReagent:SetToplevel(true)
-    EUI_BagsReagent:HookScript("OnShow", function(self)
-        -- Relaxed Animations: its layout in this frame waves its slots in
-        if ns._motion then self._waveAt = GetTime() end
-        self:Raise()
-        -- Re-pins the reagent pool too
-        EUI_Bags:RepinIconLevels()
-    end)
-    EUI_BagsReagent:EnableMouse(true)
-    EUI_BagsReagent.bg = EUI_BagsReagent:CreateTexture(nil, "BACKGROUND")
-    EUI_BagsReagent.bg:SetAllPoints()
-    EUI_BagsReagent.bg:SetColorTexture(0.02, 0.02, 0.02, 0.95)
-    if not ns.SkinForeverBagWindow(EUI_BagsReagent, EUI_BagsReagent.bg, nil, true, true) and EUI.PanelPP then
-        EUI.PanelPP.CreateBorder(EUI_BagsReagent, 0.1, 0.1, 0.1, 1, 1, "OVERLAY", 7)
-    end
-
-    -- The detached window shows only the reagent bag (bag 5): it repaints for a
-    -- change there, once a frame. A sort or a loot burst fires BAG_UPDATE for
-    -- every bag it touches, an answer at a time. (The bags' own debounced
-    -- refresh repaints it too, lock changes included.)
-    local reagentQueued = false
-    local function ReagentRepaint()
-        reagentQueued = false
-        if (BP().detachReagentBag or false) and EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
-    end
-    EUI_BagsReagent:RegisterEvent("BAG_UPDATE")
-    EUI_BagsReagent:SetScript("OnEvent", function(self, event, bag)
-        if event == "BAG_UPDATE" and bag == 5 and not reagentQueued
-           and (BP().detachReagentBag or false) and EUI_BagsReagent:IsVisible() then
-            reagentQueued = true
-            C_Timer.After(0, ReagentRepaint)
-        end
-    end)
-    EllesmereUI.RegisterEscapeClose(EUI_BagsReagent, { arrive = true, closeAtOnce = true })
-    -- The detached reagent bag closed on its own plays the backpack close
-    -- sound. Silent when the main bag closed in the same frame (it already
-    -- played) or when only its parent hid (its own shown flag is still set).
-    EUI_BagsReagent:HookScript("OnHide", function(self)
-        if not self:IsShown() and EUI_Bags._closeSoundAt ~= GetTime() then
-            PlaySound(SOUNDKIT.IG_BACKPACK_CLOSE)
-        end
-    end)
-
-    local OriginalToggleAllBags = ToggleAllBags
     local function CloseBags()
         EUI_Bags:Hide()
-        EUI_BagsReagent:Hide()
         if not EllesmereUIDB then EllesmereUIDB = {} end
         EllesmereUIDB.bagsVisible = false
         -- Controller cursor: keep Blizzard's hidden bag frames closed too.
@@ -511,11 +473,6 @@ local function StartAddon()
                 EUI_Bags._doVisualSort()
             end
             EllesmereUIDB.bagsVisible = true
-            local detach = BP().detachReagentBag or false
-            if detach then
-                EUI_BagsReagent:Show()
-                EUI_BagsReagent:RefreshInventory()
-            end
         end
     end
 
@@ -528,16 +485,16 @@ local function StartAddon()
         if not frame then return end
         if not characterBagHooksInstalled then
             characterBagHooksInstalled = true
-            frame:HookScript("OnShow", function()
+            frame:HookScript("OnShow", ns.WinScript(function()
                 if BP().bagOpenWithCharacter and not EUI_Bags:IsVisible() then
                     ToggleEUI()
                 end
-            end)
-            frame:HookScript("OnHide", function()
+            end))
+            frame:HookScript("OnHide", ns.WinScript(function()
                 if BP().bagOpenWithCharacter and EUI_Bags:IsVisible() then
                     ToggleEUI()
                 end
-            end)
+            end))
         end
     end
     ns.ToggleBagsWithCharacterFrame()
@@ -549,11 +506,7 @@ local function StartAddon()
         if GetTime() == _lastToggleTime then return end
         _lastToggleTime = GetTime()
         _visibleBeforeToggle = EUI_Bags:IsVisible()
-        local enhancedEnabled = BP().enhancedBags ~= false
-        if enhancedEnabled then
-            ToggleEUI()
-            if ns.Shards and not _visibleBeforeToggle then ns.Shards.OnToggleOpen() end
-        else if OriginalToggleAllBags then OriginalToggleAllBags() end end
+        ToggleEUI()
     end
 
     -- WoW Forever with the Gamepad interface style at login: Blizzard's own
@@ -564,15 +517,15 @@ local function StartAddon()
         local function StyleCheck()
             if not EUI.PadGamepadUI() then ns.PadStyleChanged() end
         end
-        hooksecurefunc("ToggleAllBags", StyleCheck)
-        hooksecurefunc("ToggleBackpack", StyleCheck)
+        hooksecurefunc("ToggleAllBags", ns.InBags(StyleCheck))
+        hooksecurefunc("ToggleBackpack", ns.InBags(StyleCheck))
     else
     ToggleAllBags = SmartToggleBags
     -- Hook ToggleBackpack/ToggleBag via hooksecurefunc (avoids tainting the global)
-    hooksecurefunc("ToggleBackpack", SmartToggleBags)
+    hooksecurefunc("ToggleBackpack", ns.InBags(SmartToggleBags))
 
     -- Hide Blizzard bag frames by reparenting to a hidden container (never write .Show/.Hide onto Blizzard frames -- causes taint).
-    local _blizzBagHidden = CreateFrame("Frame")
+    local _blizzBagHidden = ns.CreateFrame("Frame")
     _blizzBagHidden:Hide()
     -- The same rect as Blizzard's ContainerFrameContainer (all of UIParent):
     -- UpdateContainerFrameAnchors pins the first open bag to its parent, and a
@@ -615,7 +568,7 @@ local function StartAddon()
     ns.BlizzardBagsParked = true
 
     local keyringHooked = setmetatable({}, { __mode = "k" })
-    hooksecurefunc("ToggleBag", function(id)
+    hooksecurefunc("ToggleBag", ns.InBags(function(id)
         if KEYRING and id == KEYRING then
             -- Blizzard just opened or closed it; only an open one comes out.
             local f = ContainerFrameUtil_GetShownFrameForID and ContainerFrameUtil_GetShownFrameForID(KEYRING)
@@ -625,19 +578,19 @@ local function StartAddon()
                     keyringHooked[f] = true
                     -- The frames are shared: once closed (its own shown flag
                     -- clear, not just a hidden UI), any bag it shows next stays hidden.
-                    f:HookScript("OnHide", function(self)
+                    f:HookScript("OnHide", ns.WinScript(function(self)
                         if not self:IsShown() then self:SetParent(_blizzBagHidden) end
-                    end)
+                    end))
                 end
             end
             return
         end
         SmartToggleBags()
-    end)
+    end))
 
     -- Window that auto-opened the bags (merchant, mail, auction house, ...)
     local bagsOpener
-    hooksecurefunc("OpenAllBags", function(frame)
+    hooksecurefunc("OpenAllBags", ns.InBags(function(frame)
         -- Blizzard's OpenBackpack can call ToggleBackpack first, which already
         -- flipped our window this frame: read its state from before that.
         -- (With Relaxed Animations on, the reopen of that flip does not fade
@@ -652,24 +605,24 @@ local function StartAddon()
         end
         if open and not wasVisible then bagsOpener = frame end
         KillBlizzard()
-    end)
+    end))
     -- Close with that window. A close that names no window (frame nil) counts
     -- as the opener's only while the opener no longer shows: MailFrame_Hide
     -- hides the mailbox, then passes an undefined `self` (nil). Any other nil
     -- close leaves the bags alone.
-    hooksecurefunc("CloseAllBags", function(frame)
+    hooksecurefunc("CloseAllBags", ns.InBags(function(frame)
         if not frame and bagsOpener and not bagsOpener:IsShown() then frame = bagsOpener end
         if not frame or frame ~= bagsOpener then return end
         bagsOpener = nil
         if EUI_Bags:IsShown() and ns.BagAutoWindowOn("bagAutoCloseWindows", ns.BagAutoWindowKey(frame)) then
             CloseBags()
         end
-    end)
+    end))
     -- Closed by hand: a later open is the player's, so it stays open.
     -- Alt-Z also fires OnHide but leaves IsShown true.
-    EUI_Bags:HookScript("OnHide", function(self)
+    EUI_Bags:HookScript("OnHide", ns.WinScript(function(self)
         if not self:IsShown() then bagsOpener = nil end
-    end)
+    end))
     end -- not ns.PadUIStandDown()
 
     -- Recent Items: session-only tracking (resets on login/reload)
@@ -789,7 +742,7 @@ local function StartAddon()
     local function TallyItemCounts(track)
         local counts, order = {}, {}
         local n = 0
-        for bag = 0, 5 do
+        for _, bag in ipairs(W.source:Containers()) do
             local numSlots = C_Container.GetContainerNumSlots(bag)
             for slot = 1, numSlots do
                 local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -1009,6 +962,7 @@ local function StartAddon()
     -- Whether a view entry (one bag slot) belongs under Recent Items: its item is
     -- listed and, if only some copies are, the slot holds one of them.
     function EUI_Bags.IsRecentEntry(data)
+        if not W.source:Live() then return false end
         local itemID = data.info and data.info.itemID
         if not (itemID and EUI_Bags._recentItems[itemID]) then return false end
         local set = EUI_Bags._recentCopies[itemID]
@@ -1020,7 +974,7 @@ local function StartAddon()
         return set[guid] == true
     end
 
-    C_Timer.After(1, function() SnapshotKnownIDs() end)
+    C_Timer.After(1, ns.WinLater(function() SnapshotKnownIDs() end))
 
     -- Debounced full refresh: one code path, no stale state. The first paint of a
     -- window stays at 0.1 s. When events kept landing during that window a burst is
@@ -1034,7 +988,7 @@ local function StartAddon()
         if refreshBurst and refreshAgain and refreshDefers < 4 then
             refreshAgain = false
             refreshDefers = refreshDefers + 1
-            C_Timer.After(0.1, FireRefresh)
+            C_Timer.After(0.1, ns.WinLater(FireRefresh))
             return
         end
         refreshBurst = refreshAgain
@@ -1042,8 +996,6 @@ local function StartAddon()
             -- an item-event pass: it may keep the layout hold
             ns.Hold.events.bags = true
             EUI_Bags:RefreshInventory()
-            local detach = BP().detachReagentBag or false
-            if detach and EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
         end
         refreshPending, refreshAgain, refreshDefers = false, false, 0
     end
@@ -1051,10 +1003,10 @@ local function StartAddon()
         if not EUI_Bags.refreshEnabled then return end
         if refreshPending then refreshAgain = true; return end
         refreshPending, refreshAgain, refreshDefers = true, false, 0
-        C_Timer.After(0.1, FireRefresh)
+        C_Timer.After(0.1, ns.WinLater(FireRefresh))
     end
-    -- A watched tooltip finished loading and changed an item's red tint: repaint.
-    EUI_Bags._tintRetry = function()
+    -- Refresh soon, or after combat (tooltip tint and item-data watches)
+    EUI_Bags._refreshSoon = function()
         if InCombatLockdown() then EUI_Bags._refreshPendingCombat = true; return end
         if EUI_Bags:IsVisible() then ScheduleRefresh() end
     end
@@ -1088,7 +1040,7 @@ local function StartAddon()
         cooldownQueued = false
         if not EUI_Bags:IsVisible() then return end
         PaintCooldownPool(itemSlots)
-        if ns.ListRows then PaintCooldownPool(ns.ListRows) end
+        PaintCooldownPool(W.pools.rows)
     end
 
     EUI_Bags:RegisterEvent("BAG_UPDATE")
@@ -1116,13 +1068,13 @@ local function StartAddon()
     EUI_Bags:RegisterEvent("SKILL_LINES_CHANGED")
     -- Using an item that is not consumed changes no slot, so only this event
     -- reports its cooldown. Listened to while the bags show.
-    EUI_Bags:HookScript("OnShow", function(self) self:RegisterEvent("BAG_UPDATE_COOLDOWN") end)
+    EUI_Bags:HookScript("OnShow", ns.WinScript(function(self) self:RegisterEvent("BAG_UPDATE_COOLDOWN") end))
     -- Set created/renamed/deleted: rebuild split categories / refresh name labels.
     -- Registered only while a set feature is on: zero event cost when disabled
     -- (merged-mode routing stays correct without it -- the lookup rebuilds per
     -- classify pass; the event only serves the split children and name labels).
     function EUI_Bags.UpdateSetEventRegistration()
-        if BP().bagSplitSetGearBySet or BP().bagShowSetGearName == true then
+        if ns.AnyWindowCfg("bagSplitSetGearBySet") or ns.AnyWindowCfg("bagShowSetGearName") == true then
             EUI_Bags:RegisterEvent("EQUIPMENT_SETS_CHANGED")
         else
             EUI_Bags:UnregisterEvent("EQUIPMENT_SETS_CHANGED")
@@ -1168,8 +1120,8 @@ local function StartAddon()
                 EUI_Bags:RefreshInventory()
             end
         end
-        frame:HookScript("OnShow", function() flip(true) end)
-        frame:HookScript("OnHide", function() flip(false) end)
+        frame:HookScript("OnShow", ns.WinScript(function() flip(true) end))
+        frame:HookScript("OnHide", ns.WinScript(function() flip(false) end))
         -- Already on the Send Mail tab when hooked (/reload with mailbox open): OnShow already fired, so seed from live state.
         if frame:IsShown() then flip(true) end
     end
@@ -1177,7 +1129,7 @@ local function StartAddon()
 
     -- The saved slot size before the pool is built (out of combat only): a first
     -- bag open in combat could not resize the slots for the whole fight.
-    ns.ApplySlotMetrics()
+    ns.ApplySlotMetrics(W)
     -- Pre-warm the secure item-button pool out of combat: a ContainerFrameItemButtonTemplate created
     -- in lockdown is tainted (UseContainerItem() blocked in M+/Delves), so build every button we could
     -- need up front and let RefreshInventory only position/show clean ones. Slots the loading-screen
@@ -1222,7 +1174,7 @@ local function StartAddon()
     -- Sync our currency list with Blizzard's currency tab: newly checked added, newly
     -- unchecked removed. Currencies added through our dropdown (never in Blizzard's set) are untouched.
     if EventRegistry and EventRegistry.RegisterCallback then
-        EventRegistry:RegisterCallback("TokenFrame.OnTokenWatchChanged", function()
+        EventRegistry:RegisterCallback("TokenFrame.OnTokenWatchChanged", ns.InBags(function()
             if not EllesmereUIDB then return end
             local co = CurrencyOrder()
             if not co then return end
@@ -1247,7 +1199,7 @@ local function StartAddon()
                 SyncBagFrameToFooter()
             end
             EllesmereUI:RefreshPage()
-        end, EUI_Bags)
+        end), EUI_Bags)
     end
 
     -- DetectNewItems: one deferred pass per BAG_UPDATE burst, on the next
@@ -1259,7 +1211,7 @@ local function StartAddon()
     local _detectQueued = false
     local function _DetectFlush() _detectQueued = false; DetectNewItems() end
 
-    -- A Blizzard bag sort (MultiBag's Sort) only moves items, never changes
+    -- A Blizzard bag sort (All Bags' Sort) only moves items, never changes
     -- what is carried, and its moves fire bag updates over a second or two:
     -- while one runs (on, until the sort's own end turns it off; sorts can
     -- overlap) those updates run no new-item pass, and one pass runs at its
@@ -1279,14 +1231,14 @@ local function StartAddon()
             detectSkipped = false
             if not _detectQueued then
                 _detectQueued = true
-                C_Timer.After(0, HeldDetectFlush)
+                C_Timer.After(0, ns.WinLater(HeldDetectFlush))
             end
         end
     end
 
     -- A BAG_UPDATE of a bank container / of the player's bags since the last BAG_UPDATE_DELAYED
     local bankInBatch, bagsInBatch = false, false
-    EUI_Bags:SetScript("OnEvent", function(self, event, interactionType, lockSlot)
+    EUI_Bags:SetScript("OnEvent", ns.WinScript(function(self, event, interactionType, lockSlot)
         if event == "PLAYER_REGEN_ENABLED" then
             -- Combat ended: build any slot the combat guard refused (a /reload in combat, a bag
             -- that grew while locked), shown or not, so the next fight opens a full grid; then
@@ -1298,9 +1250,6 @@ local function StartAddon()
             if EUI_Bags._refreshPendingCombat then
                 EUI_Bags._refreshPendingCombat = nil
                 if EUI_Bags:IsVisible() then ns.Hold.events.bags = true; EUI_Bags:RefreshInventory() end
-                if EUI_BagsReagent:IsVisible() and EUI_BagsReagent.RefreshInventory then
-                    EUI_BagsReagent:RefreshInventory()
-                end
             end
             return
         end
@@ -1313,7 +1262,7 @@ local function StartAddon()
             -- items would flag against the stale frozen baselines the moment
             -- the interaction check reads closed.
             _snapshotReady = false
-            C_Timer.After(0.5, SnapshotKnownIDs)
+            C_Timer.After(0.5, ns.WinLater(SnapshotKnownIDs))
             -- No return: falls through to the ITEM_PANEL_EVENTS handling below.
         end
         if event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
@@ -1323,7 +1272,7 @@ local function StartAddon()
                 or interactionType == Enum.PlayerInteractionType.AccountBanker then
                 -- Same settle-window hold as the legacy branch above.
                 _snapshotReady = false
-                C_Timer.After(0.5, SnapshotKnownIDs)
+                C_Timer.After(0.5, ns.WinLater(SnapshotKnownIDs))
             end
             return
         end
@@ -1335,7 +1284,7 @@ local function StartAddon()
                 -- trade's BAG_UPDATE came before this event.
                 if EUI_Bags.refreshEnabled ~= false and not _detectQueued then
                     _detectQueued = true
-                    C_Timer.After(0, _DetectFlush)
+                    C_Timer.After(0, ns.WinLater(_DetectFlush))
                 end
             end
             -- Tracked even while bags are hidden: the panel that opens them (OpenAllBags) can fire in either order with this event.
@@ -1392,7 +1341,7 @@ local function StartAddon()
                 detectSkipped = true
             else
                 _detectQueued = true
-                C_Timer.After(0, _DetectFlush)
+                C_Timer.After(0, ns.WinLater(_DetectFlush))
             end
         end
         if not EUI_Bags:IsVisible() then return end
@@ -1415,15 +1364,15 @@ local function StartAddon()
         elseif event == "BAG_UPDATE_COOLDOWN" then
             if not cooldownQueued then
                 cooldownQueued = true
-                C_Timer.After(0, PaintCooldowns)
+                C_Timer.After(0, ns.WinLater(PaintCooldowns))
             end
         elseif event == "CURRENCY_DISPLAY_UPDATE" then
             -- true: a gain may count up (Relaxed Animations)
             SyncBagFrameToFooter(true)
         end
-    end)
+    end))
 
-    EUI_Bags:HookScript("OnHide", function()
+    EUI_Bags:HookScript("OnHide", ns.WinScript(function()
         EUI_Bags:UnregisterEvent("BAG_UPDATE_COOLDOWN")
         EUI_BagsWindow:Hide()
         -- Controller cursor: the carried-item watch lives only while the bags are open.
@@ -1438,14 +1387,9 @@ local function StartAddon()
             if EUI_Bags._pinSelectMode then ExitPinSelectMode() end
             if EUI_Bags._assignSelectMode then ExitAssignSelectMode() end
         end
-        -- Controller cursor: a Back press or a bank close hides the bags
-        -- alone, so the detached reagent window goes with them.
-        if EUI.PadInUse() and not EUI_Bags:IsShown() then
-            EUI_BagsReagent:Hide()
-        end
-    end)
+    end))
 
-    EllesmereUI.RegisterEscapeClose(EUI_Bags, { arrive = true, closeAtOnce = true })
+    EllesmereUI.RegisterEscapeClose(EUI_Bags, { arrive = true, closeAtOnce = true, cursorFirst = true })
 end
 
 -------------------------------------------------------------------------------
@@ -1458,9 +1402,9 @@ local WINDOW_WARM_MS = 40
 local function ReleaseStaleSortMute()
     EllesmereUI.ReleaseStaleHold("Sound_EnableSFX", "EllesmereUIBags")
 end
-local loader = CreateFrame("Frame")
+local loader = ns.CreateFrame("Frame")
 loader:RegisterEvent("PLAYER_LOGIN")
-loader:SetScript("OnEvent", function(self, event)
+loader:SetScript("OnEvent", ns.WinScript(function(self, event)
     if event == "PLAYER_ENTERING_WORLD" then
         self:UnregisterEvent("PLAYER_ENTERING_WORLD")
         EUI_Bags:WarmSlotPool(WINDOW_WARM_MS)
@@ -1477,11 +1421,10 @@ loader:SetScript("OnEvent", function(self, event)
         ReleaseStaleSortMute()
     end
     -- Scheduled first, so nothing in the pass below can stop the module from starting.
-    C_Timer.After(0.5, function()
+    C_Timer.After(0.5, ns.WinLater(function()
         StartAddon()
         EUI_Bags:Hide()
-        EUI_BagsReagent:Hide()
-    end)
+    end))
     -- A /reload in combat: the 0.5s start lands after the loading screen, in lockdown, where
     -- the combat guard refuses every slot and the bags would open empty all fight. Timers do
     -- not run during the loading screen, so build the pool here, in it. The guard is
@@ -1493,18 +1436,22 @@ loader:SetScript("OnEvent", function(self, event)
             self:RegisterEvent("PLAYER_ENTERING_WORLD")
         end
     end
-end)
+end))
 
 -------------------------------------------------------------------------------
 --  Shared with EllesmereUIBags_Grid.lua (loads after this file)
 -------------------------------------------------------------------------------
-function ns.GetSelection() return selectedCategoryIndex, selectedGroupName end
-function ns.SetSelection(idx, group) SetSelectedCategoryIndex(idx); SetSelectedGroupName(group) end
-ns.SLOT_SIZE, ns.SPACING = SLOT_SIZE, SPACING
-ns.itemSlots = itemSlots
+function ns.GetSelection() return W.sel, W.group end
+-- The current window's frame, header, footer, sidebar and item area (the bank's; the bags build theirs in StartAddon)
+function ns.BuildWindow()
+    BuildWindowFrame()
+    CreateHeader()
+    CreateFooter()
+    CreateSidebar()
+    CreateBagScrollFrame()
+end
+function ns.SetSelection(idx, group) W.sel = idx; W.group = group end
 ns.itemDragFrame = _itemDragFrame
-ns.catHeaders = _catHeaders
-ns.expSubHeaders = _expSubHeaders
 ns.QUEST_BORDER_COLOR = QUEST_BORDER_COLOR
 ns.BagsItemUnusable = BagsItemUnusable
 ns.GetFont = GetFont
@@ -1529,9 +1476,6 @@ ns.ApplySavedOrder = ApplySavedOrder
 ns.BuildExpansionBuckets = BuildExpansionBuckets
 ns.BuildSlotBuckets = BuildSlotBuckets
 ns.GetArmorySlotBucket = GetArmorySlotBucket
-ns.ArmorySlotGroupingEnabled = ArmorySlotGroupingEnabled
-ns.IsArmoryGearCategory = IsArmoryGearCategory
-ns.IsGearOnlyGroup = IsGearOnlyGroup
 ns.GetOrCreateCatHeader = GetOrCreateCatHeader
 ns.GetOrCreateExpSubHeader = GetOrCreateExpSubHeader
 ns.ShowRecentClearButton = ShowRecentClearButton
@@ -1539,6 +1483,4 @@ ns.GetOrCreatePinOverlay = GetOrCreatePinOverlay
 ns.GetOrCreateAssignOverlay = GetOrCreateAssignOverlay
 ns.ResetAssignOverlays = ResetAssignOverlays
 
--- The start values the copies were built from: nothing may read them again.
-I._anyItemPanelOpen, I.selectedCategoryIndex = nil, nil
 I.broken = false

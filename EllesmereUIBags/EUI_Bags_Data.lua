@@ -12,15 +12,15 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
+local W, EUI_Bags
+I.OnSetWindow(function(v) W = v; EUI_Bags = v.frame end)
 
 local GetItemInfo = C_Item.GetItemInfo
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local EUI = EllesmereUI
 local GetUpgradeTrack = EUI.GetUpgradeTrack
 
-local BP, SetSelectedCategoryIndex = I.BP, I.SetSelectedCategoryIndex
-local SetSelectedGroupName, SetAnyItemPanelOpen = I.SetSelectedGroupName, I.SetAnyItemPanelOpen
-local SetPaintedPanelOpen = I.SetPaintedPanelOpen
+local BP = I.BP
 
 -------------------------------------------------------------------------------
 --  Sidebar constants
@@ -34,83 +34,56 @@ local SIDEBAR_INDENT      = 16
 local HEADER_H            = 35
 local FOOTER_H            = 28
 
--- Runtime state (never persisted; always "All" on load)
-local selectedCategoryIndex = 0  -- 0 = All Items, -1 = OneBag, -2 = MultiBag, >0 = category index
-local selectedGroupName = nil    -- set when a group header is clicked (overrides selectedCategoryIndex)
-I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCategoryIndex = v end
-I.groupNameSetters[#I.groupNameSetters + 1] = function(v) selectedGroupName = v end
-
 -- Invalidate categories after the equipment-set list changes (event or the
--- split-mode toggle). Re-resolves the selection by stable key: the rebuild
--- shifts indices, and "EquipSet:"..setID survives renames; a vanished
--- category/group falls back to the view the bags open on.
+-- split-mode toggle). Every window's selection is re-resolved by stable key:
+-- the rebuild shifts indices, and "EquipSet:"..setID survives renames.
 function EUI_Bags.InvalidateSetCategories()
     local mgr = _G.EUI_CategoryManager
     if not mgr then return end
-    local selKey
-    if selectedCategoryIndex > 0 then
-        local cat = mgr:GetCategories()[selectedCategoryIndex]
-        selKey = cat and cat._defaultName
-    end
+    local keys = ns.SelectionKeys()
     mgr:OnEquipmentSetsChanged()
-    if selKey then
-        local found = ns.OpenBagViewIndex()
-        for i, cat in ipairs(mgr:GetCategories()) do
-            if cat._defaultName == selKey then found = i; break end
-        end
-        SetSelectedCategoryIndex(found)
-    end
-    if selectedGroupName then
-        local alive = false
-        for _, cat in ipairs(mgr:GetCategories()) do
-            if cat.groupName == selectedGroupName then alive = true; break end
-        end
-        if not alive then SetSelectedGroupName(nil); SetSelectedCategoryIndex(ns.OpenBagViewIndex()) end
-    end
+    ns.RestoreSelections(keys)
 end
 
 -- Visual sort: quality desc > name > itemID > bag > slot; the bag+slot tiebreaker makes output deterministic (Lua 5.1 sort is unstable).
 local _trackRank = EUI._TRACK_RANK
 -- Gear category lookup: built lazily, maps catIdx -> true for gear categories
-local _gearCatSet
-I.gearCatSetSetters[#I.gearCatSetSetters + 1] = function(v) _gearCatSet = v end
 local function IsGearCategory(catIdx)
-    if not _gearCatSet then
-        _gearCatSet = {}
+    if not W.gearCatSet then
+        W.gearCatSet = {}
         local cats = EUI_CategoryManager and EUI_CategoryManager:GetCategories()
         if cats then
             for i, cat in ipairs(cats) do
                 if cat.isSetGear
                 or (cat.types and (cat._defaultName == "Armor"
                     or cat._defaultName == "Weapons / Trinkets")) then
-                    _gearCatSet[i] = true
+                    W.gearCatSet[i] = true
                 end
             end
         end
     end
-    return _gearCatSet[catIdx]
+    return W.gearCatSet[catIdx]
 end
 
 -- Item panels (mail/trade/AH/vendor/bank/guildbank) take one bag slot at a time; a merged button
 -- only hands over the slot behind it (3 merged mails would mail 1), so duplicates stay unmerged while any panel is open. bagMergeDuplicates disables merging outright.
 local _openItemPanels = {}
-local _anyItemPanelOpen = false
-I.anyItemPanelOpenSetters[#I.anyItemPanelOpenSetters + 1] = function(v) _anyItemPanelOpen = v end
--- Returns true when the aggregate state flipped and the bags' view merges
--- (Merge Duplicates, or Recent Items showing picked-up amounts), so the caller
--- can refresh. A view that does not merge paints the same either way: its
--- painted state just follows, so neither this nor OnShow repaints.
+-- Returns true when the aggregate state flipped, so the caller can refresh and
+-- the window may shrink. A view that does not merge (Merge Duplicates off, no
+-- picked-up amounts in Recent Items) paints the same either way: its painted
+-- state just follows, so OnShow does not repaint it.
 -- A panel change ends a held bags layout: then true too.
 local function SetItemPanelOpen(key, open)
-    local refresh = ns.Hold and _openItemPanels[key] ~= (open or nil) and ns.Hold.ReleaseHeld("bags")
+    local refresh = ns.Hold and _openItemPanels[key] ~= (open or nil) and ns.Hold.ReleaseHeld(W.key)
     _openItemPanels[key] = open or nil
     local any = next(_openItemPanels) ~= nil
-    if any == _anyItemPanelOpen then return refresh end
-    SetAnyItemPanelOpen(any)
-    local bp = BP()
-    local merges = bp.bagMergeDuplicates ~= false or bp.bagRecentShowGained == true
-    if not merges then SetPaintedPanelOpen(any) end
-    return merges or refresh
+    if any == W.itemPanelOpen then return refresh end
+    W.itemPanelOpen = any
+    local merges = W:Cfg("bagMergeDuplicates") ~= false or BP().bagRecentShowGained == true
+    if not merges then W.paintedPanelOpen = any end
+    -- Unmerged stacks grew the grow-only size; it starts over so the window fits the merged view again
+    if merges then EUI_Bags:ResetLayoutWidths() else ns.AllowShrink(EUI_Bags) end
+    return true
 end
 
 -- Pre-cache sort fields onto item data tables to avoid API calls in comparator.
@@ -224,23 +197,6 @@ end
 -------------------------------------------------------------------------------
 --  Expansion nesting (All Items view): C_Item.GetItemInfo expansionID + labels
 -------------------------------------------------------------------------------
-local EXPANSION_ID_OVERRIDES = {
-    [180653] = 11,
-}
-
-local function GetItemExpansionIDFromLink(itemLink)
-    if not itemLink then return nil end
-    local itemID = tonumber(itemLink:match("item:(%d+)")) or tonumber(itemLink:match("keystone:(%d+)"))
-    if itemID and EXPANSION_ID_OVERRIDES[itemID] then
-        return EXPANSION_ID_OVERRIDES[itemID]
-    end
-    if C_Item and C_Item.GetItemInfo then
-        local _, _, _, _, _, _, _, _, _, _, _, _, _, _, expID = C_Item.GetItemInfo(itemLink)
-        return expID
-    end
-    return select(15, GetItemInfo(itemLink))
-end
-
 -- The game's own name for an expansion ID, in the client's language; the
 -- fallbacks cover an ID this client has no name for.
 local function ExpansionName(id)
@@ -251,36 +207,17 @@ local function ExpansionName(id)
 end
 
 -- sortKey: higher = newer expansion, shown first. Unknown / uncached last.
-local function GetExpansionBucketKeyAndLabel(itemLink)
-    local expID = GetItemExpansionIDFromLink(itemLink)
-    if expID == nil then
-        return -999, (UNKNOWN or EllesmereUI.L("Unknown"))
-    end
-    local id = tonumber(expID)
-    if id == nil then
-        return -999, (UNKNOWN or EllesmereUI.L("Unknown"))
-    end
-    -- Classic-era sentinel from some clients / items
-    if id == 254 or id == 255 then
-        local name = _G["EXPANSION_NAME0"] or EllesmereUI.L("Classic")
-        return 0, name
-    end
+local function ExpansionKey(data)
+    local id, classic = ns.Rules.ExpansionOf(data.itemLink, W.spec.midnightByIlvl ~= false)
+    if id == nil then return -999, (UNKNOWN or EllesmereUI.L("Unknown")) end
+    if classic then return 0, _G["EXPANSION_NAME0"] or EllesmereUI.L("Classic") end
     return id, ExpansionName(id)
 end
 
 local function BuildExpansionBuckets(itemList)
     local byKey = {}
     for _, data in ipairs(itemList) do
-        local sk, label
-        if data.itemLink then
-            local _, _, _, ilvl = GetItemInfo(data.itemLink)
-            if ilvl and ilvl >= 180 then
-                sk, label = 11, ExpansionName(11)
-            end
-        end
-        if not sk then
-            sk, label = GetExpansionBucketKeyAndLabel(data.itemLink)
-        end
+        local sk, label = ExpansionKey(data)
         local b = byKey[sk]
         if not b then
             b = { sortKey = sk, label = label, items = {} }
@@ -301,29 +238,10 @@ local function BuildExpansionBuckets(itemList)
 end
 
 -------------------------------------------------------------------------------
---  Armory slot grouping: equip-slot sub-headers inside gear-only sidebar groups
+--  Equip-slot buckets (group-by Slot)
 -------------------------------------------------------------------------------
 local IC_WEAPON = Enum.ItemClass.Weapon
 local IC_ARMOR  = Enum.ItemClass.Armor
-
-local function IsArmoryGearCategory(cat)
-    if not cat then return false end
-    if cat.isEquipSet then return true end
-    if cat.isSetGear then return true end
-    return cat._defaultName == "Weapons / Trinkets" or cat._defaultName == "Armor"
-end
-
-local function IsGearOnlyGroup(groupName)
-    if not groupName or not EUI_CategoryManager then return false end
-    local members = EUI_CategoryManager:GetGroupMembers(groupName)
-    if not members or #members == 0 then return false end
-    local cats = EUI_CategoryManager:GetCategories()
-    if not cats then return false end
-    for _, mi in ipairs(members) do
-        if not IsArmoryGearCategory(cats[mi]) then return false end
-    end
-    return true
-end
 
 -- Constants hoisted out of the per-item path (built once at load).
 local ARMORY_IDS = {
@@ -355,8 +273,7 @@ local ARMORY_ARMOR_SLOTS = {
 -- Sort key + label for one item's equip slot. Item facts are fetched lazily
 -- (GetItemInfoInstant, local client DB) and cached on the slot table -- the
 -- refresh pre-cache deliberately does not fill them, so this runs only for
--- gear items and only while Group Gear by Slot is on (grid, Compact and the
--- List display's gear categories).
+-- categories grouped by slot.
 local function GetArmorySlotBucket(data)
     local equipSlot = data._equipSlot
     local classID = data._classID
@@ -431,10 +348,124 @@ local function BuildSlotBuckets(itemList)
     return out
 end
 
-local function ArmorySlotGroupingEnabled()
-    if not BP().bagArmoryGroupBySlot then return false end
-    local dc = BP().bagDisabledCategories
-    return not (dc and dc["Armor"])
+
+-- Group-by: a category's items in buckets by one item fact
+do
+    local GroupBy = {}
+    ns.GroupBy = GroupBy
+    local MODES = { "none", "armortype", "slot", "expansion", "quality", "track", "itemtype" }
+    local MODE_SET = {}
+    for _, m in ipairs(MODES) do MODE_SET[m] = true end
+    local OTHER = 1000000
+    local TRACK_ORDER = { Myth = 1, Hero = 2, Champion = 3, Veteran = 4, Adventurer = 5, Explorer = 6 }
+
+    -- nil for an unknown mode, and for Upgrade Track on WoW Forever
+    function GroupBy.Valid(mode)
+        if not MODE_SET[mode] then return nil end
+        if mode == "track" and EUI.IS_FOREVER then return nil end
+        return mode
+    end
+
+    function GroupBy.Modes()
+        local out = {}
+        for _, m in ipairs(MODES) do
+            if GroupBy.Valid(m) then out[#out + 1] = m end
+        end
+        return out
+    end
+
+    local labels
+    function GroupBy.Label(mode)
+        if mode == nil then return EllesmereUI.L("Default") end
+        if not labels then
+            labels = {
+                none = EllesmereUI.L("None"), armortype = EllesmereUI.L("Armor Type"), slot = EllesmereUI.L("Slot"),
+                expansion = EllesmereUI.L("Expansion"), quality = EllesmereUI.L("Quality"),
+                track = EllesmereUI.L("Upgrade Track"), itemtype = EllesmereUI.L("Item Type"),
+            }
+        end
+        return labels[mode] or tostring(mode)
+    end
+
+    local function Other() return OTHER, EllesmereUI.L("Other") end
+
+    -- sortKey (ascending), label
+    local function Key(mode, d)
+        if mode == "slot" then return GetArmorySlotBucket(d) end
+        if mode == "expansion" then
+            local sk, label = ExpansionKey(d)
+            return -sk, label
+        end
+        local link = d.itemLink
+        if not link then return Other() end
+        if mode == "quality" then
+            local q = d.info and d.info.quality
+            if q == nil then
+                local _
+                _, _, q = GetItemInfo(link)
+            end
+            if q == nil then return OTHER, UNKNOWN or EllesmereUI.L("Unknown") end
+            return 10 - q, _G["ITEM_QUALITY" .. q .. "_DESC"] or tostring(q)
+        end
+        if mode == "track" then
+            local key = EUI.GetUpgradeTrackKey and EUI.GetUpgradeTrackKey(link)
+            local rank = key and TRACK_ORDER[key]
+            if not rank then return OTHER, EllesmereUI.L("No Track") end
+            local info = C_Item.GetItemUpgradeInfo and C_Item.GetItemUpgradeInfo(link)
+            return rank, info and info.trackString or key
+        end
+        local _, _, subType, _, _, classID, subclassID = GetItemInfoInstant(link)
+        if classID == nil then return Other() end
+        if (not subType or subType == "") and C_Item.GetItemSubClassInfo then
+            subType = C_Item.GetItemSubClassInfo(classID, subclassID or 0)
+        end
+        if not subType or subType == "" then return Other() end
+        if mode == "armortype" then
+            if classID ~= IC_ARMOR then return Other() end
+            local sub = subclassID or 0
+            if sub >= 1 and sub <= 4 then return sub, subType end
+            return sub == 0 and OTHER - 1 or 100 + sub, subType
+        end
+        return classID * 100 + (subclassID or 0), subType
+    end
+
+    local function ItemTypeBefore(a, b)
+        if (a.sortKey == OTHER) ~= (b.sortKey == OTHER) then return b.sortKey == OTHER end
+        return a.label < b.label
+    end
+    local function KeyBefore(a, b) return a.sortKey < b.sortKey end
+
+    -- { sortKey, label, items } in display order, items in their given order; nil for no split
+    function GroupBy.Buckets(mode, items)
+        if mode == "slot" then return BuildSlotBuckets(items) end
+        if mode == "expansion" then return BuildExpansionBuckets(items) end
+        if not MODE_SET[mode] or mode == "none" then return nil end
+        local byKey, out = {}, {}
+        for _, d in ipairs(items) do
+            local sk, label = Key(mode, d)
+            -- item types merge by name: subclasses of several classes share one
+            local id = mode == "itemtype" and sk ~= OTHER and label or sk
+            local b = byKey[id]
+            if not b then
+                b = { sortKey = sk, label = label, items = {} }
+                byKey[id] = b
+                out[#out + 1] = b
+            end
+            b.items[#b.items + 1] = d
+        end
+        table.sort(out, mode == "itemtype" and ItemTypeBefore or KeyBefore)
+        return out
+    end
+
+    -- A List sub-section: label ("" for none), order (nil sorts by label)
+    function GroupBy.ListSub(mode, d)
+        if not MODE_SET[mode] or mode == "none" then return "", nil end
+        local sk, label = Key(mode, d)
+        if mode == "itemtype" then return label, nil end
+        return label, sk
+    end
+
+    function GroupBy.Splits(mode) return MODE_SET[mode] == true and mode ~= "none" end
 end
 
 -------------------------------------------------------------------------------
@@ -475,26 +506,13 @@ local function GetItemMergeKey(link)
     return (link:gsub("(|Hitem:[^|]-):Player%-%d+%-%x+([:|])", "%1:%2", 1))
 end
 
--- Reagent Bag Icon choices (bagReagentBadge, bagReagentBadgeSize).
+-- Reagent Bag Icon choices (bagReagentBadge, bagReagentBadgeSize). WoW Forever has no reagent bag.
 local REAGENT_BADGES = {
-    order = { "none",
-              "goldleaf", "goldnugget", "goldhammer", "profession",
-              "wqherbalism", "wqmining", "wqskinning", "wqalchemy", "wqtailoring", "wqleatherworking",
-              "wqenchanting", "wqblacksmithing", "wqengineering" },
+    order = { "none", "goldleaf", "goldnugget", "profession" },
     styles = {
-        goldleaf         = { atlas = "Professions_Tracking_Herb", label = "Golden Leaf" },
-        goldnugget       = { atlas = "Professions_Tracking_Ore", label = "Gold Nugget" },
-        goldhammer       = { atlas = "Professions-Crafting-Orders-Icon", label = "Golden Hammer" },
-        profession       = { atlas = "profession", label = "Profession" },
-        wqherbalism      = { atlas = "worldquest-icon-herbalism", label = "Herbalism" },
-        wqmining         = { atlas = "worldquest-icon-mining", label = "Mining" },
-        wqskinning       = { atlas = "worldquest-icon-skinning", label = "Skinning" },
-        wqalchemy        = { atlas = "worldquest-icon-alchemy", label = "Alchemy" },
-        wqtailoring      = { atlas = "worldquest-icon-tailoring", label = "Tailoring" },
-        wqleatherworking = { atlas = "worldquest-icon-leatherworking", label = "Leatherworking" },
-        wqenchanting     = { atlas = "worldquest-icon-enchanting", label = "Enchanting" },
-        wqblacksmithing  = { atlas = "worldquest-icon-blacksmithing", label = "Blacksmithing" },
-        wqengineering    = { atlas = "worldquest-icon-engineering", label = "Engineering" },
+        goldleaf   = { atlas = "Professions_Tracking_Herb", label = "Golden Leaf" },
+        goldnugget = { atlas = "Professions_Tracking_Ore", label = "Gold Nugget" },
+        profession = { atlas = "profession", label = "Profession" },
     },
 }
 ns.BAG_REAGENT_BADGES = REAGENT_BADGES  -- also read by EllesmereUIBags_Grid.lua and the Bags options page
@@ -510,22 +528,25 @@ local _seenReag = {}
 -- writes _mergedCount back onto a canonical slot table, both break.
 -- The result must not outlive the render pass that produced it: the copies come
 -- from the slot pool and are recycled by ReleaseAllSlotTables on the next refresh.
+-- The live bank is only open at the banker, where a merged button would hand over one stack.
+local function HandsOverSlots() return W.itemPanelOpen or (W.key == "bank" and W.source:Live()) end
+
 local function MergeDuplicates(items)
     -- Record what this paint was built with, so the bags OnShow can tell that
     -- the state changed while they were hidden and repaint (see OnShow).
-    SetPaintedPanelOpen(_anyItemPanelOpen)
-    if _anyItemPanelOpen or BP().bagMergeDuplicates == false then return items end
+    W.paintedPanelOpen = W.itemPanelOpen
+    if HandsOverSlots() or W:Cfg("bagMergeDuplicates") == false then return items end
     -- Session-only unmerge marks (EUI_Bags._unmergedLinks, keyed by merge key,
     -- GetItemMergeKey above, not by link: set by the split dialog, wiped when
     -- the bags close, never persisted): a marked item keeps
     -- its real stacks apart so a split's pieces are visible in these views.
     local unmerged = EUI_Bags._unmergedLinks
-    -- Painted-with-marks state, the same job _paintedPanelOpen does: the bags
+    -- Painted-with-marks state, the same job W.paintedPanelOpen does: the bags
     -- OnShow repaints when the marks were wiped by the close that hid them.
     EUI_Bags._paintedUnmerged = (unmerged ~= nil and next(unmerged) ~= nil) or nil
     local seen = {}
     -- Reagent Bag Icon on: reagent bag stacks merge only with each other.
-    local seenReag = REAGENT_BADGES.styles[BP().bagReagentBadge] and wipe(_seenReag) or seen
+    local seenReag = not EUI.IS_FOREVER and REAGENT_BADGES.styles[BP().bagReagentBadge] and wipe(_seenReag) or seen
     local out = {}
     for _, data in ipairs(items) do
         local key = not data._isGear and not IsGearCategory(data.categoryIndex or 0) and GetItemMergeKey(data.itemLink)
@@ -537,7 +558,7 @@ local function MergeDuplicates(items)
                 if not prev._mergedCount then
                     -- First duplicate for this key: swap the winner out for a copy.
                     -- The aggregate cannot live on the winner itself, because the
-                    -- OneBag/MultiBag bag grid paints those same slot tables with no
+                    -- All Bags bag grid paints those same slot tables with no
                     -- merge pass of its own and would show one slot's count inflated
                     -- by its twins. data.info stays shared by reference on purpose.
                     local proxy = AcquireSlotTable()
@@ -570,8 +591,8 @@ end
 local _gainedCarried, _gainedBest = {}, {} -- scratch, wiped per call
 local function RecentGainedItems(items)
     if BP().bagRecentShowGained ~= true then return items end
-    SetPaintedPanelOpen(_anyItemPanelOpen)
-    if _anyItemPanelOpen then return items end
+    W.paintedPanelOpen = W.itemPanelOpen
+    if HandsOverSlots() then return items end
     -- Split marks keep a link's real stacks apart, keyed as in MergeDuplicates.
     local unmerged = EUI_Bags._unmergedLinks
     EUI_Bags._paintedUnmerged = (unmerged ~= nil and next(unmerged) ~= nil) or nil
@@ -619,11 +640,34 @@ local function RecentGainedItems(items)
     return out
 end
 
--- Saved visual order per category/group in BP().bagVisualOrder, keyed by category index
--- (number) or group name (string): an ordered list of "bag:slot" strings; missing items append to the end.
+-- BP().bagVisualOrder["c:"..catKey | "g:"..group] = ordered item IDs; index-keyed until migrated
+local _unreadyOrder = {}
 local function GetVisualOrder()
-    if not BP().bagVisualOrder then BP().bagVisualOrder = {} end
-    return BP().bagVisualOrder
+    -- Only the live bags save an order; another window or source keeps a session one.
+    if W.key ~= "bags" or not W.source:Live() then
+        local holder = W.source:Live() and W or W.source
+        local o = holder.visualOrder
+        if not o then o = {}; holder.visualOrder = o end
+        return o, true
+    end
+    local order, keyed = ns.RuleCats.KeyedVisualOrder(BP(), EUI_CategoryManager:GetCategories(),
+        ns.AnyWindowCfg("bagSplitSetGearBySet") == true)
+    if not order then return _unreadyOrder, true end
+    return order, keyed
+end
+
+-- Category index (number) or group name (string) -> its saved order key
+local function VisualOrderKey(key, keyed)
+    if not keyed then return key end
+    if type(key) == "string" then return "g:" .. key end
+    local cat = EUI_CategoryManager:GetCategories()[key]
+    if not cat then return nil end
+    local k = cat._orderKey
+    if not k then
+        k = "c:" .. cat._defaultName
+        cat._orderKey = k
+    end
+    return k
 end
 
 -- A virtual category's order is kept for the session under its own key: its
@@ -633,11 +677,13 @@ local function OrderFor(key)
     if EUI_CategoryManager:IsVirtual(key) then
         return _virtualOrder, EUI_CategoryManager:GetCategories()[key]._defaultName
     end
-    return GetVisualOrder(), key
+    local order, keyed = GetVisualOrder()
+    return order, VisualOrderKey(key, keyed)
 end
 
 local function SaveCategoryOrder(key, items)
     local order, k = OrderFor(key)
+    if not k then return end
     local list = {}
     for i, data in ipairs(items) do
         list[i] = data.info and data.info.itemID or 0
@@ -647,7 +693,7 @@ end
 
 local function ApplySavedOrder(key, items)
     local order, k = OrderFor(key)
-    local saved = order[k]
+    local saved = k and order[k]
     if not saved or #saved == 0 then return end
 
     -- Build position queues per itemID: each ID maps to its saved positions
@@ -684,8 +730,8 @@ end
 -- Clear saved visual order for a group (called when ungrouping)
 local function ClearGroupOrder(groupName)
     if not groupName then return end
-    local order = GetVisualOrder()
-    order[groupName] = nil
+    local order, keyed = GetVisualOrder()
+    order[VisualOrderKey(groupName, keyed)] = nil
 end
 
 -- Bag snapshot: tracks bag:slot -> itemID between refreshes for swap detection
@@ -747,29 +793,29 @@ local function DetectAndApplySwaps(tempItems, applySwap)
     return false
 end
 
--- Category indices + group names needing re-sort: filled by ResortAfterGroupChange, consumed by RefreshInventory.
-local _pendingResortCats = {}
-local _pendingResortGroups = {}
+-- Category indices + group names needing re-sort, per window (W.pools.resortCats / resortGroups): consumed by RefreshInventory.
+local function MarkResort(catIndices, groupName)
+    local order, keyed = GetVisualOrder()
+    for _, ci in ipairs(catIndices) do
+        local k = VisualOrderKey(ci, keyed)
+        if k then order[k] = nil end
+        W.pools.resortCats[ci] = true
+    end
+    if groupName then
+        order[VisualOrderKey(groupName, keyed)] = nil
+        W.pools.resortGroups[groupName] = true
+    end
+end
 
 -- Invalidate saved order; RefreshInventory does the re-sort on already-scanned items.
 local function ResortAfterGroupChange(catIndices, groupName)
-    local order = GetVisualOrder()
-    for _, ci in ipairs(catIndices) do
-        order[ci] = nil
-        _pendingResortCats[ci] = true
-    end
-    if groupName then
-        order[groupName] = nil
-        _pendingResortGroups[groupName] = true
-    end
+    for _, win in pairs(ns.Windows) do ns.InWindow(win, MarkResort, catIndices, groupName) end
 end
 
 -------------------------------------------------------------------------------
 --  Slot pools
 -------------------------------------------------------------------------------
-local itemSlots    = {}
-local reagentSlots = {}
-local bagSlots     = {}
+local bagSlots = {}
 
 -------------------------------------------------------------------------------
 --  Pawn bag upgrade advisor integration
@@ -814,7 +860,7 @@ UpdatePawnArrow = function(btn, itemLink)
         pawnPending[btn] = itemLink
         if not pawnRetryScheduled then
             pawnRetryScheduled = true
-            C_Timer.After(0, RetryPawnArrows)
+            C_Timer.After(0, ns.WinLater(RetryPawnArrows))
         end
     else
         pawnPending[btn] = nil
@@ -827,11 +873,10 @@ local function RefreshPawnArrows()
         if ns.Hold then ns.Hold.events.bags = true end
         EUI_Bags:RefreshInventory()
     end
-    if EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
 end
 
 local function RegisterPawnIntegration()
-    if pawnRegistered or BP().enhancedBags == false then return end
+    if pawnRegistered then return end
     if type(PawnRegisterThirdPartyBag) ~= "function"
         or type(PawnShouldItemLinkHaveUpgradeArrow) ~= "function" then return end
 
@@ -841,27 +886,20 @@ local function RegisterPawnIntegration()
     })
 end
 
--------------------------------------------------------------------------------
---  Per-category state (for targeted sidebar updates on item count changes)
--------------------------------------------------------------------------------
-local _slotCategories = {}     -- bag*1000+slot -> categoryIndex from last full refresh
-
-I._anyItemPanelOpen, I._openItemPanels = _anyItemPanelOpen, _openItemPanels
-I._pendingResortCats, I._pendingResortGroups = _pendingResortCats, _pendingResortGroups
-I._slotCategories, I.AcquireSlotTable = _slotCategories, AcquireSlotTable
-I.ApplySavedOrder, I.ArmorySlotGroupingEnabled = ApplySavedOrder, ArmorySlotGroupingEnabled
+I._openItemPanels = _openItemPanels
+I.AcquireSlotTable = AcquireSlotTable
+I.ApplySavedOrder = ApplySavedOrder
 I.bagSlots, I.BuildExpansionBuckets = bagSlots, BuildExpansionBuckets
 I.BuildSlotBuckets, I.ClearGroupOrder = BuildSlotBuckets, ClearGroupOrder
 I.DetectAndApplySwaps, I.FOOTER_H = DetectAndApplySwaps, FOOTER_H
 I.GetArmorySlotBucket, I.HEADER_H = GetArmorySlotBucket, HEADER_H
 I.GetItemMergeKey = GetItemMergeKey
-I.IsArmoryGearCategory, I.IsGearOnlyGroup = IsArmoryGearCategory, IsGearOnlyGroup
-I.itemSlots, I.MergeDuplicates = itemSlots, MergeDuplicates
-I.PreCacheSortFields, I.reagentSlots = PreCacheSortFields, reagentSlots
+I.MergeDuplicates = MergeDuplicates
+I.PreCacheSortFields = PreCacheSortFields
 I.RecentGainedItems = RecentGainedItems
 I.RegisterPawnIntegration = RegisterPawnIntegration
 I.ReleaseAllSlotTables, I.ResortAfterGroupChange = ReleaseAllSlotTables, ResortAfterGroupChange
-I.SaveCategoryOrder, I.selectedCategoryIndex = SaveCategoryOrder, selectedCategoryIndex
+I.SaveCategoryOrder = SaveCategoryOrder
 I.SetItemPanelOpen, I.SIDEBAR_BTN_H = SetItemPanelOpen, SIDEBAR_BTN_H
 I.SIDEBAR_ICON_SIZE, I.SIDEBAR_INDENT = SIDEBAR_ICON_SIZE, SIDEBAR_INDENT
 I.SIDEBAR_PAD, I.SIDEBAR_W_COLLAPSED = SIDEBAR_PAD, SIDEBAR_W_COLLAPSED

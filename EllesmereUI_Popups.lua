@@ -654,9 +654,11 @@ function EllesmereUI:ShowConfirmPopup(opts)
     popup._popBgOverlay:SetShown(modern == true)
 
     popup._title:SetText(EllesmereUI.L(opts.title or "Confirm"))
-    popup._msg:SetText(EllesmereUI.L(opts.message or "Are you sure?"))
+    -- rawText: the caller built the message and disclaimer from already translated parts
+    local Text = opts.rawText and function(t) return t end or EllesmereUI.L
+    popup._msg:SetText(Text(opts.message or "Are you sure?"))
     if opts.disclaimer then
-        popup._disclaimer:SetText(EllesmereUI.L(opts.disclaimer))
+        popup._disclaimer:SetText(Text(opts.disclaimer))
         popup._disclaimer:Show()
     else
         popup._disclaimer:SetText("")
