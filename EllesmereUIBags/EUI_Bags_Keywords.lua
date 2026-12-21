@@ -136,7 +136,9 @@ do
         help = EllesmereUI.L("Equipment slot. Separate several with commas.") })
 
     local qNames, qMap = EnumDef(NAMES.quality)
+    -- heirloom (7) has no rank: it sits outside the poor..artifact order
     Define({ id = "quality", kind = "enum", needs = "item", label = EllesmereUI.L("Quality"), values = qNames, map = qMap,
+        rank = { [0] = 0, 1, 2, 3, 4, 5, 6 },
         get = function(ctx)
             local q = ctx.quality
             if q ~= nil then return q end
@@ -144,7 +146,7 @@ do
             return f and f.q
         end,
         group = EllesmereUI.L("Quality"), example = "quality:rare,epic",
-        help = EllesmereUI.L("Item quality. Separate several with commas.") })
+        help = EllesmereUI.L("Item quality. Separate several with commas, or compare: quality>=rare. Heirloom has no place in the order: use quality:heirloom.") })
 end
 
 do
@@ -164,15 +166,17 @@ do
     end
 
     local names, map = EnumDef(EllesmereUI.BAG_RULE_NAMES.expansion)
+    local rank = {}
+    for _, raws in pairs(map) do for _, r in ipairs(raws) do rank[r] = r end end
     Define({ id = "expansion", kind = "enum", raw = true, needs = "item", avail = Retail, label = EllesmereUI.L("Expansion"),
-        values = names, map = map,
+        values = names, map = map, rank = rank,
         get = function(ctx)
             local f = ItemFacts(ctx)
             if not f or f.pet then return nil end
             return Rules.ExpansionOf(ctx.link) or false
         end,
         group = EllesmereUI.L("Item"), example = "expansion:tww,midnight",
-        help = EllesmereUI.L("Expansion the item comes from: classic, tbc, wotlk, cata, mop, wod, legion, bfa, sl, df, tww, midnight.") })
+        help = EllesmereUI.L("Expansion the item comes from: classic, tbc, wotlk, cata, mop, wod, legion, bfa, sl, df, tww, midnight. Compare in release order: expansion>=df.") })
 end
 
 Define({ id = "id", kind = "id", label = EllesmereUI.L("Item ID"),

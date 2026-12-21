@@ -1041,7 +1041,7 @@ Exile's Reach
 Expand
 Expansion
 Expansion %1$d
-Expansion the item comes from: classic, tbc, wotlk, cata, mop, wod, legion, bfa, sl, df, tww, midnight.
+Expansion the item comes from: classic, tbc, wotlk, cata, mop, wod, legion, bfa, sl, df, tww, midnight. Compare in release order: expansion>=df.
 Expected ')' at %1$d.
 Expected ':' and a value at %1$d.
 Experience
@@ -1359,7 +1359,7 @@ Item Set Gear
 Item Type
 Item class, or the game's class number. Separate several with commas.
 Item level: ilvl:600, a range such as ilvl:600-650, or compared with > >= < <=.
-Item quality. Separate several with commas.
+Item quality. Separate several with commas, or compare: quality>=rare. Heirloom has no place in the order: use quality:heirloom.
 Item subclass, such as sword1h, potion or herb, or the game's number: class * 256 + subclass. cloth and leather match both armor and trade goods.
 Items another category takes by its own rule or item types, or by hand assignment, whatever its priority. Renaming that category keeps the rule.
 Its Cooldown Manager spells come from the other game client and will not be imported.

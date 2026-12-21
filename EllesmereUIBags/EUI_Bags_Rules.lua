@@ -115,8 +115,38 @@ local COMPILE = {
 COMPILE.money = COMPILE.num
 COMPILE.id = COMPILE.enum
 
+-- The rank an ordered enum's value compares by (e.rank: raw value -> rank); nil: it has none
+function Rules.RankOf(e, value)
+    local raws = e.map and e.map[value] or { value }
+    return e.rank[raws[1]]
+end
+
+-- an ordered enum compared with one of its values (quality>=epic)
+local function CompileOrdered(e, arg)
+    local get, rank, n, op = e.get, e.rank, Rules.RankOf(e, arg.value), arg.op
+    local test = NumTest({ op = op, n = n })
+    return function(ctx)
+        local v = get(ctx)
+        if not v then return v end
+        local r = rank[v]
+        return r ~= nil and test(r)
+    end
+end
+
 function Rules.CompileField(e, arg)
+    if arg.value ~= nil and e.rank then return CompileOrdered(e, arg) end
     return COMPILE[e.kind](e.get, arg, e.map)
+end
+
+-- The values of an ordered enum that compare, in their order
+function Rules.RankedValues(e)
+    local out = {}
+    if not e.rank then return out end
+    for _, v in ipairs(Rules.Values(e)) do
+        if Rules.RankOf(e, Lower(tostring(v))) ~= nil then out[#out + 1] = v end
+    end
+    table.sort(out, function(a, b) return Rules.RankOf(e, Lower(tostring(a))) < Rules.RankOf(e, Lower(tostring(b))) end)
+    return out
 end
 
 local function Present(e)
@@ -418,6 +448,24 @@ local function Run(s)
         if nx and nx.k == "colon" then
             p = p + 1
             arg, last = values(e)
+        elseif nx and nx.k == "op" and e.rank then
+            if nx.v == "=" or nx.v == "!=" then fail(nx.pos, nx.len, "eq_op", e.id, { nx.v }) end
+            local vt = toks[p + 1]
+            if not vt then unexpected(nil, { "value" }) end
+            local v
+            if vt.k == "ident" or vt.k == "quoted" then
+                for _, name in ipairs(AllValues(e)) do
+                    if Lower(name) == vt.v then v = vt.v break end
+                end
+            elseif e.raw and vt.k == "num" and not (vt.unit or vt.dec) then
+                v = vt.v
+            end
+            if v == nil or Rules.RankOf(e, v) == nil then
+                fail(vt.pos, vt.len, "bad_value", vt.v or vt.raw, Rules.RankedValues(e))
+            end
+            if valueSpots then valueSpots[#valueSpots + 1] = { id = e.id, pos = vt.pos, len = vt.len, v = v } end
+            arg, last = { op = nx.v, value = v }, vt
+            p = p + 2
         elseif nx and nx.k == "op" then
             if not numeric then fail(nx.pos, nx.len, "no_compare", e.id) end
             if nx.v == "=" or nx.v == "!=" then fail(nx.pos, nx.len, "eq_op", e.id, { nx.v }) end
@@ -591,6 +639,11 @@ do
         end
         if arg.lo then return ":" .. Num(e, arg.lo) .. "-" .. Num(e, arg.hi) end
         if arg.op == "=" then return ":" .. Num(e, arg.n) end
+        if arg.op and arg.value ~= nil then
+            local v = arg.value
+            if type(v) == "number" then return arg.op .. Int(v) end
+            return arg.op .. (Bare(v) and v or Quote(v))
+        end
         if arg.op then return arg.op .. Num(e, arg.n) end
         local list, out = arg.values or { arg.text }, {}
         for i, v in ipairs(list) do

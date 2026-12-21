@@ -9,6 +9,10 @@ local NUM_CMPS = { "=", ">", ">=", "<", "<=" }
 local REF_CMPS = { [">"] = true, [">="] = true, ["<"] = true, ["<="] = true }
 
 local function Numeric(kind) return kind == "num" or kind == "money" end
+local function Ranked(P) return P ~= nil and P.e ~= nil and P.e.rank ~= nil end
+-- an enum condition picks from the list unless it compares an ordered field (quality>=epic)
+local function Listed(P, cmp) return P ~= nil and P.values ~= nil and (cmp == "is" or not Ranked(P)) end
+M.Listed = Listed
 
 function M.Label(id)
     local e = ns.Rules.Lookup(id)
@@ -92,6 +96,7 @@ function M.Cmps(P)
         if P.kind == "num" then out[#out + 1] = "range" end
         return out
     end
+    if Ranked(P) then return { "is", ">", ">=", "<", "<=" } end
     return { "is" }
 end
 
@@ -146,7 +151,7 @@ function M.ParseValue(e, cmp, s, ref)
     end
     if s == "" or not e then return false end
     local numeric = Numeric(e.kind)
-    local colon = not numeric or cmp == "=" or cmp == "range"
+    local colon = cmp == "=" or cmp == "range" or not (numeric or e.rank and cmp ~= "is")
     local ok, ast = pcall(ns.Rules.Parse, e.id .. (colon and ":" or cmp) .. s)
     if ok and ast and ast.k == "term" and ast.id == e.id and ast.arg then
         local arg = ast.arg
@@ -175,7 +180,7 @@ end
 
 function M.Reparse(c)
     local P = M.Prop(c.prop)
-    if not P or P.values then return end
+    if not P or Listed(P, c.cmp) then return end
     if not c.text then c.text = M.ValueText(P.e, c.arg) end
     local ok, arg = M.ParseValue(P.e, c.cmp, c.text, c.ref)
     c.bad = not ok
@@ -186,7 +191,7 @@ local function CondAST(c)
     local P = M.Prop(c.prop)
     if not P or c.bad then return nil end
     local arg
-    if P.values then
+    if Listed(P, c.cmp) then
         if not c.values or #c.values == 0 then return nil end
         arg = { values = {} }
         for i, v in ipairs(c.values) do arg.values[i] = v end
@@ -195,6 +200,8 @@ local function CondAST(c)
         arg = c.arg
         if c.ref then
             arg = { op = c.cmp, f = arg.f, ft = arg.ft, ref = c.ref }
+        elseif arg.value ~= nil then
+            arg = { op = c.cmp, value = arg.value }
         elseif Numeric(P.kind) and not arg.lo then
             arg = { op = c.cmp, n = arg.n }
         end
@@ -202,6 +209,22 @@ local function CondAST(c)
     local node = { k = "term", id = P.key, arg = arg }
     if c.neg then node = { k = "not", node } end
     return node
+end
+
+function M.SetCmp(node, cmp)
+    local P = M.Prop(node.prop)
+    node.cmp = cmp
+    if node.ref and not M.CanRef(P, cmp) then node.ref, node.text = nil, "" end
+    if Listed(P, cmp) then
+        node.values = node.values or {}
+        node.bad = false
+    elseif P and P.values and node.text == nil then
+        node.text = node.values and node.values[1] or ""
+    end
+    if P and not Listed(P, cmp) then
+        node.text = M.CleanValue(P.e, cmp, node.text, node.ref)
+        M.Reparse(node)
+    end
 end
 
 -- ast (nil for an empty builder), ok (false while a condition is unfinished)
@@ -230,6 +253,7 @@ local function CondOf(node, neg, byKey)
     local P = byKey[node.id]
     local a = node.arg
     if not P or a == nil then return nil end
+    if a.op and a.value ~= nil and Ranked(P) then return M.Cond(P.key, a.op, nil, a, neg) end
     if P.values then
         local vals = {}
         for i, v in ipairs(a.values or {}) do vals[i] = ns.Rules.Lower(tostring(v)) end
@@ -308,6 +332,10 @@ function M.Hint(e, cmp, ref)
     if e.kind == "money" then return "1g50s" end
     if e.kind == "text" then return EllesmereUI.L("part of the name") end
     if e.kind == "num" then return cmp == "range" and "600-620" or "600" end
+    if e.rank and cmp ~= "is" then
+        local v = ns.Rules.RankedValues(e)
+        return v[math.ceil(#v / 2)] or ""
+    end
     return ""
 end
 
@@ -471,13 +499,7 @@ end
 
 function Builder:SetCmp(node, cmp)
     if not node or node.cmp == cmp then return end
-    local P = M.Prop(node.prop)
-    node.cmp = cmp
-    if node.ref and not M.CanRef(P, cmp) then node.ref, node.text = nil, "" end
-    if P and not P.values then
-        node.text = M.CleanValue(P.e, cmp, node.text, node.ref)
-        M.Reparse(node)
-    end
+    M.SetCmp(node, cmp)
     self:Queue()
     self:Changed()
 end
@@ -667,7 +689,7 @@ function Builder:BindCond(row, node)
     end
 
     row.cmp:SetShown(P ~= nil)
-    local sig = P and P.kind or ""
+    local sig = P and (Ranked(P) and P.key or P.kind) or ""
     if row.cmpSig ~= sig then
         local vals, order = row.cmpValues, row.cmpOrder
         wipe(order)
@@ -680,7 +702,7 @@ function Builder:BindCond(row, node)
     end
     row.cmp._refreshLabel()
 
-    local listed = P ~= nil and P.values ~= nil
+    local listed = Listed(P, node.cmp)
     row.multi:SetShown(listed)
     if listed then row.multiRefresh(true) end
     row.box:SetShown(P ~= nil and not listed)
