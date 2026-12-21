@@ -15300,3 +15300,9 @@ L["The Real preview now follows a raid size's X / Y Offset and growth corner whe
 L["The Settings Overrides popup's card tooltips open beside the popup, so a long spec list no longer covers the cards."] = "Las descripciones de las tarjetas de la ventana Ajustes propios se abren al lado de la ventana, así que una lista larga de especializaciones ya no tapa las tarjetas."
 L["Health percent text with Hide Trailing Zeros no longer errors on the 12.2 PTR."] = "El texto de porcentaje de salud con Ocultar los ceros finales ya no da error en el PTR de la 12.2."
 L["Spanish and Korean translations updated."] = "Traducciones al español y al coreano actualizadas."
+
+-- == Frascos naturales de Forever ==========================================
+L["Flask of Natural Accuracy"] = "Frasco de acierto natural"
+L["Flask of Natural Aggression"] = "Frasco de agresividad natural"
+L["Flask of Natural Precision"] = "Frasco de precisión natural"
+L["Flask of Natural Swiftness"] = "Frasco de presteza natural"
