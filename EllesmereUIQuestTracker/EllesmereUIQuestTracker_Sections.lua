@@ -355,12 +355,14 @@ end
 -- that are not watched first, then the watched ones: in the area, on the map,
 -- by id), as Blizzard's two modules list them.
 -------------------------------------------------------------------------------
--- Time left. A world quest about to expire is read again every 30 s (one
--- pending render at most). A timed scenario step's row and bar are written
+-- Time left. A world quest about to expire is read again every 30 s, and a
+-- render is due when a pin's clock shows (one pending render at most, the
+-- soonest). A timed scenario step's row and bar are written
 -- alone once a second while they show; a render follows only when a timer
 -- ends or its text changes height.
 local wqTick = false             -- this render listed a world quest's time left
-local renderTimer, stepTimer
+local clockWait                  -- seconds until the first pin's clock shows (EDGE.Badge)
+local renderTimer, renderAt, stepTimer
 local timed, timedN = {}, 0      -- this render's timed step rows: { row, step, index }
 
 local function RenderTick()
@@ -406,8 +408,9 @@ local function Task(kind, questID, tracked, y, width, titleX, objX)
     if not numObjectives or not (tracked or inArea) then return y end
     local title = taskName or C_QuestLog.GetTitleForQuestID(questID) or TRACKER_HEADER_OBJECTIVE
     -- The title, narrower beside its quest item button (room, down to itemBottom).
-    local l, first, room, itemBottom
-    l, y, first, room, itemBottom = R.TaskTitle(kind, questID, title, titleX, y, width)
+    local l, first, room, itemBottom, wait
+    l, y, first, room, itemBottom, wait = R.TaskTitle(kind, questID, title, titleX, y, width)
+    if wait and not (clockWait and clockWait <= wait) then clockWait = wait end
     local tr, tg, tb = EQT.GetTitleRGB()
     l.text:SetTextColor(tr, tg, tb, 1)
     anyRows = true
@@ -806,7 +809,7 @@ function EQT.AddSections(y, width, titleX, objX, collapsed, where, rise)
     topRise = rise
     if where == "top" then
         anyRows = false
-        wqTick = false
+        wqTick, clockWait = false, nil
         timedN = 0
         wipe(listed)
         bonusHead, areaTasks = nil, nil
@@ -825,8 +828,14 @@ function EQT.AddSections(y, width, titleX, objX, collapsed, where, rise)
     y = Run(Bonus, y, width, titleX, objX, collapsed)
     areaTasks = nil
     SyncEvents()
-    if wqTick then
-        if not renderTimer then renderTimer = C_Timer.NewTimer(30, RenderTick) end
+    local wait = clockWait and clockWait + 1
+    if wqTick and not (wait and wait < 30) then wait = 30 end
+    if wait then
+        local at = GetTime() + wait
+        if not renderTimer or renderAt > at then
+            if renderTimer then renderTimer:Cancel() end
+            renderTimer, renderAt = C_Timer.NewTimer(wait, RenderTick), at
+        end
     elseif renderTimer then
         renderTimer:Cancel()
         renderTimer = nil
