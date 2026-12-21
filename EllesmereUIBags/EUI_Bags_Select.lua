@@ -10,6 +10,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
+local W, EUI_Bags, _assignOverlays, itemSlots
+I.OnSetWindow(function(v) W, EUI_Bags, _assignOverlays, itemSlots = v, v.frame, v.pools.assignOverlays, v.pools.slots end)
 
 local GetItemInfo = C_Item.GetItemInfo
 local EUI = EllesmereUI
@@ -17,7 +19,7 @@ local EUI = EllesmereUI
 local BP, GetAccentRGB, GetFont, IsGearItem = I.BP, I.GetAccentRGB, I.GetFont, I.IsGearItem
 local IsItemPinned, NormalizePinKey = I.IsItemPinned, I.NormalizePinKey
 local SetBagFont, _openItemPanels, PinnedItems = I.SetBagFont, I._openItemPanels, I.PinnedItems
-local itemSlots, SetInsetBorderColor = I.itemSlots, I.SetInsetBorderColor
+local SetInsetBorderColor = I.SetInsetBorderColor
 local GetInsetBorderStyle, SetInsetBorderThickness = I.GetInsetBorderStyle, I.SetInsetBorderThickness
 
 -------------------------------------------------------------------------------
@@ -44,7 +46,7 @@ do
         EUI.HideWidgetTooltip()
     end
     function ns.CreatePlusButton(parent, tip)
-        local ov = CreateFrame("Button", nil, parent)
+        local ov = ns.CreateFrame("Button", nil, parent)
         ov.bg = ov:CreateTexture(nil, "BACKGROUND")
         ov.bg:SetAllPoints()
         ov.bg:SetColorTexture(0, 0, 0, 0.4)
@@ -54,8 +56,8 @@ do
         ov.plus:SetText("+")
         ov.plus:SetTextColor(1, 1, 1, 0.5)
         ov._plusTip = tip
-        ov:SetScript("OnEnter", PlusOnEnter)
-        ov:SetScript("OnLeave", PlusOnLeave)
+        ov:SetScript("OnEnter", ns.WinScript(PlusOnEnter))
+        ov:SetScript("OnLeave", ns.WinScript(PlusOnLeave))
         ov:RegisterForDrag("LeftButton")
         return ov
     end
@@ -105,8 +107,8 @@ local function GetOrCreatePinOverlay()
     if EUI_Bags._pinOverlayBtn then return OverSlots(EUI_Bags._pinOverlayBtn) end
     local ov = ns.CreatePlusButton(EUI_Bags, ns.PIN_PLUS_TIP)
     ns.SizeSlot(ov)
-    ov:SetScript("OnReceiveDrag", ns.PinCursorItem)
-    ov:SetScript("OnClick", function(self)
+    ov:SetScript("OnReceiveDrag", ns.WinScript(ns.PinCursorItem))
+    ov:SetScript("OnClick", ns.WinScript(function(self)
         -- Click-to-place also pins
         if ns.PinCursorItem() then return end
         -- Controller cursor on screen: select mode hit-tests the hidden
@@ -119,19 +121,17 @@ local function GetOrCreatePinOverlay()
         -- Select modes raise the item grid: out of combat only
         if InCombatLockdown() then return end
         EnterPinSelectMode()
-    end)
+    end))
     ov:Hide()
     EUI_Bags._pinOverlayBtn = ov
     return OverSlots(ov)
 end
 
 -- Assign "+" overlay: click/drag an item to assign to a category; pooled so multiple sections can show one simultaneously.
-local _assignOverlays = {}
-local _assignOverlayIdx = 0
-
 local function GetOrCreateAssignOverlay()
-    _assignOverlayIdx = _assignOverlayIdx + 1
-    if _assignOverlays[_assignOverlayIdx] then return OverSlots(_assignOverlays[_assignOverlayIdx]) end
+    local idx = (_assignOverlays.used or 0) + 1
+    _assignOverlays.used = idx
+    if _assignOverlays[idx] then return OverSlots(_assignOverlays[idx]) end
     local ov = ns.CreatePlusButton(EUI_Bags, ns.ASSIGN_PLUS_TIP)
     ns.SizeSlot(ov)
     local function DoAssign(self)
@@ -150,18 +150,18 @@ local function GetOrCreateAssignOverlay()
             EnterAssignSelectMode(self._assignCatKey)
         end
     end
-    ov:SetScript("OnReceiveDrag", DoAssign)
-    ov:SetScript("OnClick", DoAssign)
+    ov:SetScript("OnReceiveDrag", ns.WinScript(DoAssign))
+    ov:SetScript("OnClick", ns.WinScript(DoAssign))
     ov:Hide()
-    _assignOverlays[_assignOverlayIdx] = ov
+    _assignOverlays[idx] = ov
     return OverSlots(ov)
 end
 
 local function ResetAssignOverlays()
-    for i = 1, _assignOverlayIdx do
+    for i = 1, _assignOverlays.used or 0 do
         _assignOverlays[i]:Hide()
     end
-    _assignOverlayIdx = 0
+    _assignOverlays.used = 0
 end
 
 ExitPinSelectMode = function()
@@ -178,7 +178,7 @@ ExitPinSelectMode = function()
             local fg = ov:CreateAnimationGroup()
             local a = fg:CreateAnimation("Alpha")
             a:SetFromAlpha(1); a:SetToAlpha(0); a:SetDuration(0.15)
-            fg:SetScript("OnFinished", function() ov:Hide(); ov:SetAlpha(1) end)
+            fg:SetScript("OnFinished", ns.WinScript(function() ov:Hide(); ov:SetAlpha(1) end))
             ov._fadeOut = fg
         end
         ov._fadeOut:Play()
@@ -187,8 +187,7 @@ ExitPinSelectMode = function()
     if sf then sf:SetFrameStrata(EUI_Bags:GetFrameStrata()) end
 end
 
--- Repaints an open bank (RefreshBank returns while it is closed), so the
--- search filter and Junk Marker changes show in both windows
+-- Repaints an open bank; RefreshBank returns while it is closed
 function ns.RefreshOpenBank()
     local bank = _G.EUI_BankFrame
     if bank then bank:RefreshBank() end
@@ -223,7 +222,7 @@ local function ExitAssignSelectMode()
                 local fg = ov:CreateAnimationGroup()
                 local a = fg:CreateAnimation("Alpha")
                 a:SetFromAlpha(1); a:SetToAlpha(0); a:SetDuration(0.15)
-                fg:SetScript("OnFinished", function() ov:Hide(); ov:SetAlpha(1) end)
+                fg:SetScript("OnFinished", ns.WinScript(function() ov:Hide(); ov:SetAlpha(1) end))
                 ov._fadeOut = fg
             end
             ov._fadeOut:Play()
@@ -249,15 +248,15 @@ end
 -- withBank (mark mode): the open bank's slots and rows count too, under its
 -- own scroll frame; the bags win where the two windows overlap.
 function ns.SelectSlotUnderCursor(withBank)
-    if ns.OfflineUp and ns.OfflineUp() then return nil end  -- an alt's items aren't real slots
+    if not W.source:Live() then return nil end
     local sf = EUI_Bags._scrollFrame
-    local pool, rows = itemSlots, ns.ListRows
+    local pool, rows = itemSlots, W.pools.rows
     if not (sf and sf:IsMouseOver()) then
         local bank = withBank and _G.EUI_BankFrame
         local bsf = bank and bank:IsShown() and bank._scrollFrame
         if not (bsf and bsf:IsMouseOver()) then return nil end
-        if ns.BankOfflineUp and ns.BankOfflineUp() then return nil end
-        pool, rows = bank._bankSlots, bank._bankRows
+        if not bank._win.source:Live() then return nil end
+        pool, rows = bank._win.pools.slots, bank._win.pools.rows
     end
     local rawCx, rawCy = GetCursorPosition()
     for _ = 1, 2 do
@@ -283,7 +282,7 @@ end
 local function MarkJunkPool(pool, optCoin)
     if not pool then return end
     local marking = EUI_Bags._junkMode
-    local keep = marking or (optCoin and BP().bagShowJunkCoin == true)
+    local keep = marking or (optCoin and W:Cfg("bagShowJunkCoin") == true)
     for _, btn in pairs(pool) do
         if (marking or btn._junkCoin) and btn:IsShown() and btn:GetParent():IsShown() then
             local id = keep and C_Container.GetContainerItemID(btn:GetParent():GetID(), btn:GetID())
@@ -292,26 +291,28 @@ local function MarkJunkPool(pool, optCoin)
     end
 end
 function ns.PaintJunkModeMarks()
-    MarkJunkPool(itemSlots, true)
-    MarkJunkPool(ns.ListRows)
+    if W.source:Live() then
+        MarkJunkPool(itemSlots, true)
+        MarkJunkPool(W.pools.rows)
+    end
     local bank = _G.EUI_BankFrame
-    if bank and bank:IsShown() and not (ns.BankOfflineUp and ns.BankOfflineUp()) then
-        MarkJunkPool(bank._bankSlots)
-        MarkJunkPool(bank._bankRows)
+    if bank and bank:IsShown() and bank._win.source:Live() then
+        MarkJunkPool(bank._win.pools.slots)
+        MarkJunkPool(bank._win.pools.rows)
     end
 end
 
 -- junk: Junk Marker mode -- clicks toggle marks, the mode stays open, and only
 -- the bag window dims (the "+" assign dims the whole screen).
 EnterAssignSelectMode = function(catKey, junk)
-    if ns.OfflineUp and ns.OfflineUp() then return end  -- nothing live to pick while an alt or bank is up
+    if not W.source:Live() then return end
     EUI_Bags._assignSelectMode = true
     EUI_Bags._junkMode = junk or nil
     _assignSelectCatKey = catKey
 
     local cacheKey = junk and "_assignOverlayBag" or "_assignOverlayFull"
     if not EUI_Bags[cacheKey] then
-        local ov = CreateFrame("Frame", nil, junk and EUI_Bags or UIParent)
+        local ov = ns.CreateFrame("Frame", nil, junk and EUI_Bags or UIParent)
         if junk then
             -- The bag's own strata: the item grid rides the scroll frame, raised
             -- to FULLSCREEN_DIALOG below, so only the bag behind the items dims.
@@ -327,10 +328,10 @@ EnterAssignSelectMode = function(catKey, junk)
         ov.bg = ov:CreateTexture(nil, "BACKGROUND")
         ov.bg:SetAllPoints()
         ov.bg:SetColorTexture(0, 0, 0, 0.6)
-        ov:SetScript("OnMouseDown", function() ExitAssignSelectMode() end)
+        ov:SetScript("OnMouseDown", ns.WinScript(function() ExitAssignSelectMode() end))
         -- Escape (and controller Back) ends the mode before closing the bags,
         -- through the escape proxy: the overlay takes no keyboard input
-        EllesmereUI.RegisterEscapeClose(ov, { notOwned = true, onEscape = function() ExitAssignSelectMode() end })
+        EllesmereUI.RegisterEscapeClose(ov, { notOwned = true, onEscape = ns.WinLater(function() ExitAssignSelectMode() end) })
         EUI_Bags[cacheKey] = ov
     end
     EUI_Bags._assignOverlay = EUI_Bags[cacheKey]
@@ -345,7 +346,7 @@ EnterAssignSelectMode = function(catKey, junk)
         local fg = ov:CreateAnimationGroup()
         local a = fg:CreateAnimation("Alpha")
         a:SetFromAlpha(0); a:SetToAlpha(1); a:SetDuration(0.15)
-        fg:SetScript("OnFinished", function() ov:SetAlpha(1) end)
+        fg:SetScript("OnFinished", ns.WinScript(function() ov:SetAlpha(1) end))
         ov._fadeIn = fg
     end
     ov._fadeIn:Play()
@@ -358,12 +359,12 @@ EnterAssignSelectMode = function(catKey, junk)
 
     -- Click catcher with hover highlight
     if not EUI_Bags._assignCatcher then
-        local cf = CreateFrame("Frame", nil, UIParent)
+        local cf = ns.CreateFrame("Frame", nil, UIParent)
         cf:SetFrameStrata("FULLSCREEN_DIALOG")
         cf:SetFrameLevel(500)
         cf:EnableMouse(true)
         -- Combat ends the mode (registered only while it is on)
-        cf:SetScript("OnEvent", function() ExitAssignSelectMode() end)
+        cf:SetScript("OnEvent", ns.WinScript(function() ExitAssignSelectMode() end))
 
         local hoverOv = cf:CreateTexture(nil, "OVERLAY")
         hoverOv:SetColorTexture(1, 1, 1, 0.4)
@@ -387,7 +388,7 @@ EnterAssignSelectMode = function(catKey, junk)
         -- Re-tests only when the cursor or the scroll moved, or on a show
         -- (_hoverDirty); the wheel scrolls under a still cursor
         local lastX, lastY, lastScroll, lastBankScroll
-        cf:SetScript("OnUpdate", function(self)
+        cf:SetScript("OnUpdate", ns.WinScript(function(self)
             local x, y = GetCursorPosition()
             local sf = EUI_Bags._scrollFrame
             local s = sf and sf:GetVerticalScroll() or 0
@@ -414,9 +415,9 @@ EnterAssignSelectMode = function(catKey, junk)
                 hoverOv:Show()
                 hoveredBtn = btn
             end
-        end)
+        end))
 
-        cf:SetScript("OnMouseDown", function(self, button)
+        cf:SetScript("OnMouseDown", ns.WinScript(function(self, button)
             if button == "RightButton" then ClearHover(); ExitAssignSelectMode(); return end
             local junkMode = EUI_Bags._junkMode
             -- Junk Marker: a click on the coin ends the mode, on its release
@@ -469,19 +470,19 @@ EnterAssignSelectMode = function(catKey, junk)
             if junkMode and (EUI_Bags:IsMouseOver() or (bank and bank:IsMouseOver())) then return end
             ClearHover()
             ExitAssignSelectMode()
-        end)
+        end))
 
         -- Junk Marker: the coin's click. In the mode the coin takes no
         -- clicks of its own (they come here whatever its frame level is at
         -- that moment), and the release over it ends the mode.
-        cf:SetScript("OnMouseUp", function(_, button)
+        cf:SetScript("OnMouseUp", ns.WinScript(function(_, button)
             if button ~= "LeftButton" or not EUI_Bags._junkMode then return end
             local coin = EUI_Bags._junkBtn
             if coin and coin:IsShown() and coin:IsMouseOver() then
                 ClearHover()
                 ExitAssignSelectMode()
             end
-        end)
+        end))
 
         cf:SetAllPoints(UIParent)
         cf:Hide()
@@ -512,7 +513,7 @@ do
 local function BuildButtons()
     local header = EUI_Bags._bagsBtn:GetParent()
     -- Placed by SyncHeaderIcons, left of the next shown header icon
-    local junk = CreateFrame("Button", nil, header)
+    local junk = ns.CreateFrame("Button", nil, header)
     junk:SetSize(22, 22)
     -- Our own coin art (the item badge and the Junk category keep the game's
     -- coin). It sits inside a thin margin: drawn 24 px, the coin fills the button
@@ -521,15 +522,15 @@ local function BuildButtons()
     junk.icon:SetSize(24, 24)
     junk.icon:SetPoint("CENTER")
     junk.icon:SetAlpha(0.9)
-    junk:SetScript("OnEnter", function(self)
+    junk:SetScript("OnEnter", ns.WinScript(function(self)
         self.icon:SetAlpha(1)
         EUI.ShowWidgetTooltip(self, EllesmereUI.L("Click items to mark or unmark them as junk."))
-    end)
-    junk:SetScript("OnLeave", function(self)
+    end))
+    junk:SetScript("OnLeave", ns.WinScript(function(self)
         self.icon:SetAlpha(0.9)
         EUI.HideWidgetTooltip()
-    end)
-    junk:SetScript("OnClick", function(self)
+    end))
+    junk:SetScript("OnClick", ns.WinScript(function(self)
         EUI.HideWidgetTooltip()
         -- Mark mode on: the coin ends it
         if EUI_Bags._junkMode then ExitAssignSelectMode(); return end
@@ -550,13 +551,13 @@ local function BuildButtons()
             return
         end
         EnterAssignSelectMode(EUI_CategoryManager.JUNK_KEY, true)
-    end)
+    end))
     -- A double-click is one press: its second click runs this instead of
     -- OnClick, which would end the mode the first click started
-    junk:SetScript("OnDoubleClick", function() end)
+    junk:SetScript("OnDoubleClick", ns.WinScript(function() end))
     EUI_Bags._junkBtn = junk
 
-    local sell = CreateFrame("Button", nil, header)
+    local sell = ns.CreateFrame("Button", nil, header)
     sell:SetPoint("RIGHT", junk, "LEFT", -6, 0)
     local bg = sell:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
@@ -568,18 +569,18 @@ local function BuildButtons()
     sell.label:SetTextColor(0.85, 0.82, 0.55)
     -- Sized to its label (translations run longer)
     sell:SetSize(math.max(58, math.ceil(sell.label:GetStringWidth()) + 14), 18)
-    sell:SetScript("OnEnter", function(self)
+    sell:SetScript("OnEnter", ns.WinScript(function(self)
         self.label:SetTextColor(1, 0.96, 0.66)
         EUI.ShowWidgetTooltip(self, EllesmereUI.L("Sells all your junk items."))
-    end)
-    sell:SetScript("OnLeave", function(self)
+    end))
+    sell:SetScript("OnLeave", ns.WinScript(function(self)
         self.label:SetTextColor(0.85, 0.82, 0.55)
         EUI.HideWidgetTooltip()
-    end)
-    sell:SetScript("OnClick", function()
+    end))
+    sell:SetScript("OnClick", ns.WinScript(function()
         EUI.HideWidgetTooltip()
         EUI_Bags:SellJunk()
-    end)
+    end))
     EUI_Bags._sellJunkBtn = sell
 end
 
@@ -587,19 +588,10 @@ end
 -- (EUI_Bags_Keyring.lua), for players who hide the bag bar. Built on the
 -- first enable, wearing the bag bar keyring button's own glyph.
 local function BuildKeyringButton()
-    local b = CreateFrame("Button", nil, EUI_Bags._bagsBtn:GetParent())
-    b:SetSize(24, 24)
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetSize(19, 19)
-    b.icon:SetPoint("CENTER")
-    b.icon:SetAlpha(0.9)
-    -- The gold rim of the bag slot buttons, matching Show Bags' bag-main art
-    if C_Texture.GetAtlasInfo("bag-border") then
-        b.rim = b:CreateTexture(nil, "OVERLAY")
-        b.rim:SetAllPoints()
-        b.rim:SetAtlas("bag-border")
-        b.rim:SetAlpha(0.9)
-    end
+    -- The client's own word for it, in the client's language
+    local b = ns.HeaderRimIcon(EUI_Bags._bagsBtn:GetParent(), function() return _G.KEYRING or "Keyring" end, function(self)
+        if ns.ToggleKeyringWindow then ns.ToggleKeyringWindow(self) end
+    end)
     local kb = _G.KeyRingButton
     local src = _G.KeyRingButtonIconTexture
     if not (src and src.GetTexture and src:GetTexture()) then
@@ -615,26 +607,11 @@ local function BuildKeyringButton()
         b.icon:SetTexture("Interface\\Buttons\\UI-Button-KeyRing")
         b.icon:SetTexCoord(0, 0.5625, 0, 0.609375)
     end
-    b:SetScript("OnEnter", function(self)
-        self.icon:SetAlpha(1)
-        if self.rim then self.rim:SetAlpha(1) end
-        -- The client's own word for it, in the client's language
-        EUI.ShowWidgetTooltip(self, _G.KEYRING or "Keyring")
-    end)
-    b:SetScript("OnLeave", function(self)
-        self.icon:SetAlpha(0.9)
-        if self.rim then self.rim:SetAlpha(0.9) end
-        EUI.HideWidgetTooltip()
-    end)
-    b:SetScript("OnClick", function(self)
-        EUI.HideWidgetTooltip()
-        if ns.ToggleKeyringWindow then ns.ToggleKeyringWindow(self) end
-    end)
     EUI_Bags._keyringBtn = b
 end
 
 -- The header's icons (Top Bar Icons), right to left from the search box:
--- Sort, Show Bags, Quick Actions, the Junk Marker's coin and WoW Forever's Keyring, each
+-- Sort, Show Bags, Quick Actions, the Junk Marker's coin, WoW Forever's Keyring and Show Bank, each
 -- shown one left of the next shown one; Sell Junk sits left of the coin while a merchant is open, and
 -- mark mode ends when the Junk Marker goes off. Hidden icons keep a point (the
 -- bags overview window hangs from Show Bags). Run at header build, by the
@@ -642,19 +619,18 @@ end
 function EUI_Bags:SyncHeaderIcons()
     local bags = self._bagsBtn
     if not bags then return end
-    local p = BP()
     local prev, gap = self._searchBox, 13
-    local sortOn = p.bagShowSortIcon ~= false
+    local sortOn = W:Cfg("bagShowSortIcon") ~= false
     self._sortBtn:SetShown(sortOn)
     local forever = ns.BagsForever()
     if sortOn or forever then prev, gap = self._sortBtn, 6 end
-    local bagsOn = p.bagShowBagsIcon ~= false
+    local bagsOn = W:Cfg("bagShowBagsIcon") ~= false and (W.key == "bags" or W.spec.bagsWindow() ~= nil)
     bags:ClearAllPoints()
     bags:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
     bags:SetShown(bagsOn)
     if bagsOn then
         prev, gap = bags, 6
-    else
+    elseif W.key == "bags" then
         EUI_BagsWindow:Hide()  -- opened only from Show Bags
     end
     -- Quick Actions (EllesmereUIBags_QuickActions.lua), off by default
@@ -676,7 +652,7 @@ function EUI_Bags:SyncHeaderIcons()
         edge = self._sellJunkBtn:IsShown() and self._sellJunkBtn or self._junkBtn
     end
     -- Keyring (WoW Forever only), on by default
-    local keyOn = EUI.IS_FOREVER == true and p.bagShowKeyringIcon ~= false
+    local keyOn = EUI.IS_FOREVER == true and W:Cfg("bagShowKeyringIcon") ~= false
     if keyOn and not self._keyringBtn then BuildKeyringButton() end
     if self._keyringBtn then
         self._keyringBtn:ClearAllPoints()
@@ -685,15 +661,27 @@ function EUI_Bags:SyncHeaderIcons()
         if keyOn then edge = self._keyringBtn end
     end
     if not keyOn and self._keyringWin then self._keyringWin:Hide() end
-    -- Delete Extra Soul Shards (WoW Forever warlocks), off by default
-    local shard = ns.SyncShardIcon and ns.SyncShardIcon(edge)
-    if shard then edge = shard end
-    -- Low Reagent Warning (WoW Forever), off by default
-    local reagent = ns.SyncReagentIcon and ns.SyncReagentIcon(edge)
-    if reagent then edge = reagent end
-    -- Old Conjured Items (WoW Forever mages), off by default
-    local conj = ns.SyncConjuredIcon and ns.SyncConjuredIcon(edge)
-    if conj then edge = conj end
+    local bankBtn = self._bankBtn
+    if bankBtn then
+        local bankOn = W:Cfg("bagShowBankIcon") ~= false and ns.BankIconAvailable and ns.BankIconAvailable() == true
+        bankBtn:ClearAllPoints()
+        bankBtn:SetPoint("RIGHT", edge, "LEFT", -6, 0)
+        bankBtn:SetShown(bankOn)
+        if bankOn then edge = bankBtn end
+    end
+    local switch = W.spec.headerSwitch and W.spec.headerSwitch(W, bags:GetParent(), edge)
+    if switch then edge = switch end
+    if W.key == "bags" then
+        -- Delete Extra Soul Shards (WoW Forever warlocks), off by default
+        local shard = ns.SyncShardIcon and ns.SyncShardIcon(edge)
+        if shard then edge = shard end
+        -- Low Reagent Warning (WoW Forever), off by default
+        local reagent = ns.SyncReagentIcon and ns.SyncReagentIcon(edge)
+        if reagent then edge = reagent end
+        -- Old Conjured Items (WoW Forever mages), off by default
+        local conj = ns.SyncConjuredIcon and ns.SyncConjuredIcon(edge)
+        if conj then edge = conj end
+    end
     -- The leftmost shown icon bounds the search on Forever and the title on EUI.
     if forever then
         local search, header = self._searchBox, bags:GetParent()
@@ -721,7 +709,7 @@ local function GatherJunkSlots(slots, ids, greys)
     local setGear = EUI_CategoryManager:GetSetGearLookup()
     local pinned = PinnedItems()
     local kept = 0
-    for bag = 0, 5 do
+    for _, bag in ipairs(W.source:Containers()) do
         if not (special and special[bag]) then
             for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
                 local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -811,14 +799,14 @@ function EUI_Bags:SellJunk(force, greys)
         if not InFlight() then return Finish() end
         local f = EUI_Bags._junkSettle
         if not f then
-            f = CreateFrame("Frame")
-            f:SetScript("OnEvent", function(self) self._check() end)
+            f = ns.CreateFrame("Frame")
+            f:SetScript("OnEvent", ns.WinScript(function(self) self._check() end))
             EUI_Bags._junkSettle = f
         end
         f._check = function() if not InFlight() then Finish() end end
         f:RegisterEvent("BAG_UPDATE_DELAYED")
         f:RegisterEvent("ITEM_LOCK_CHANGED")
-        C_Timer.After(2, Finish)
+        C_Timer.After(2, ns.WinLater(Finish))
     end
     local function step()
         local live = (force or _openItemPanels.merchant) and not InCombatLockdown() and not CursorHasItem()
@@ -833,7 +821,7 @@ function EUI_Bags:SellJunk(force, greys)
                 values[i] = ((info.hyperlink and select(11, GetItemInfo(info.hyperlink))) or 0) * (info.stackCount or 1)
                 sent[#sent + 1] = i
                 C_Container.UseContainerItem(bag, slot)
-                C_Timer.After(0.08, step)
+                C_Timer.After(0.08, ns.WinLater(step))
                 return
             end
         end
@@ -844,6 +832,7 @@ end
 
 -- Profile switch: the categories (Junk with them) and the header icons follow the new profile
 function EUI_Bags:OnProfileApplied()
+    ns.MarkBagsCurrent(BP())
     self.InvalidateSetCategories()
     self:SyncHeaderIcons()
     if self:IsShown() then self:RefreshInventory() end
@@ -853,12 +842,12 @@ end
 end -- Junk Marker
 
 EnterPinSelectMode = function()
-    if ns.OfflineUp and ns.OfflineUp() then return end
+    if not W.source:Live() then return end
     EUI_Bags._pinSelectMode = true
 
     -- Dark overlay covers the entire screen including bags
     if not EUI_Bags._pinOverlay then
-        local ov = CreateFrame("Frame", nil, UIParent)
+        local ov = ns.CreateFrame("Frame", nil, UIParent)
         ov:SetFrameStrata("FULLSCREEN_DIALOG")
         ov:SetFrameLevel(0)
         ov:SetAllPoints(UIParent)
@@ -866,10 +855,10 @@ EnterPinSelectMode = function()
         ov.bg = ov:CreateTexture(nil, "BACKGROUND")
         ov.bg:SetAllPoints()
         ov.bg:SetColorTexture(0, 0, 0, 0.6)
-        ov:SetScript("OnMouseDown", function() ExitPinSelectMode() end)
+        ov:SetScript("OnMouseDown", ns.WinScript(function() ExitPinSelectMode() end))
         -- Escape (and controller Back) ends the mode before closing the bags,
         -- through the escape proxy: the overlay takes no keyboard input
-        EllesmereUI.RegisterEscapeClose(ov, { notOwned = true, onEscape = function() ExitPinSelectMode() end })
+        EllesmereUI.RegisterEscapeClose(ov, { notOwned = true, onEscape = ns.WinLater(function() ExitPinSelectMode() end) })
         EUI_Bags._pinOverlay = ov
     end
     local ov = EUI_Bags._pinOverlay
@@ -883,7 +872,7 @@ EnterPinSelectMode = function()
         local fg = ov:CreateAnimationGroup()
         local a = fg:CreateAnimation("Alpha")
         a:SetFromAlpha(0); a:SetToAlpha(1); a:SetDuration(0.15)
-        fg:SetScript("OnFinished", function() ov:SetAlpha(1) end)
+        fg:SetScript("OnFinished", ns.WinScript(function() ov:SetAlpha(1) end))
         ov._fadeIn = fg
     end
     ov._fadeIn:Play()
@@ -896,12 +885,12 @@ EnterPinSelectMode = function()
 
     -- Click catcher above the raised icons: swallows clicks (items aren't used/equipped), then pins whichever icon was clicked.
     if not EUI_Bags._pinCatcher then
-        local cf = CreateFrame("Frame", nil, UIParent)
+        local cf = ns.CreateFrame("Frame", nil, UIParent)
         cf:SetFrameStrata("FULLSCREEN_DIALOG")
         cf:SetFrameLevel(500)
         cf:EnableMouse(true)
         -- Combat ends the mode (registered only while it is on)
-        cf:SetScript("OnEvent", function() ExitPinSelectMode() end)
+        cf:SetScript("OnEvent", ns.WinScript(function() ExitPinSelectMode() end))
 
         -- Hover highlight: accent border (2px) + white overlay
         local pinHoverOv = cf:CreateTexture(nil, "OVERLAY")
@@ -929,7 +918,7 @@ EnterPinSelectMode = function()
         -- Re-tests only when the cursor or the scroll moved, or on a show or a
         -- bag refresh (_hoverDirty); the wheel scrolls under a still cursor
         local lastX, lastY, lastScroll
-        cf:SetScript("OnUpdate", function(self)
+        cf:SetScript("OnUpdate", ns.WinScript(function(self)
             local x, y = GetCursorPosition()
             local sf = EUI_Bags._scrollFrame
             local s = sf and sf:GetVerticalScroll() or 0
@@ -953,9 +942,9 @@ EnterPinSelectMode = function()
                 pinHoverOv:Show()
                 pinHoveredBtn = btn
             end
-        end)
+        end))
 
-        cf:SetScript("OnMouseDown", function(_, button)
+        cf:SetScript("OnMouseDown", ns.WinScript(function(_, button)
             if button == "RightButton" then ClearPinHover(); ExitPinSelectMode(); return end
             local btn = FindBtnUnderCursor()
             if btn then
@@ -978,9 +967,9 @@ EnterPinSelectMode = function()
             end
             ClearPinHover()
             ExitPinSelectMode()
-        end)
+        end))
 
-        cf:SetScript("OnHide", function() ClearPinHover() end)
+        cf:SetScript("OnHide", ns.WinScript(function() ClearPinHover() end))
         EUI_Bags._pinCatcher = cf
     end
     -- Position catcher over the scroll frame area

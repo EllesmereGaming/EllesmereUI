@@ -15,6 +15,11 @@ local ns = select(2, ...)
 -- puts its own in place.
 ns.IsItemProtected = ns.IsItemProtected or function() return false end
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
+local IsItemDataCached = C_Item.IsItemDataCachedByID
+local function DataCached(id, link)
+    if IsItemDataCached then return IsItemDataCached(id) end
+    return C_Item.GetItemInfo(link) ~= nil
+end
 local _emptyP = {}
 local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 
@@ -530,42 +535,40 @@ end
 local _setGearLookup = {}
 -- setID -> set name, for the on-item set name label (no API call at stamp time)
 local _setNames = {}
--- WoW Forever: itemID -> setID of the sets' items, refilled each pass
-local _foreverSetItems = {}
-
--- When the lookup was last built (frame time) and whether it took the names:
--- the bank's label pass reuses a build its own refresh made this frame.
-local _setGearBuiltAt, _setGearBuiltNames = nil, false
+-- itemID -> setID of the sets' items (first set wins), refilled each pass
+local _setItems = {}
+-- The running pass's saved slots belong to this character: they match sets by item ID
+local _setByItem
 
 local function BuildSetGearLookup()
     wipe(_setGearLookup)
     wipe(_setNames)
+    wipe(_setItems)
     -- Names only feed the on-item label; skip the API calls when it's off
-    local wantNames = BP().bagShowSetGearName == true
-    _setGearBuiltAt, _setGearBuiltNames = GetTime(), wantNames
+    local wantNames = ns.AnyWindowCfg("bagShowSetGearName") == true
     local setIDs = C_EquipmentSet.GetEquipmentSetIDs()
     if not setIDs then return end
     -- WoW Forever crashes the client inside GetItemLocations for some sets:
     -- there the sets' item IDs are matched against the container slots instead.
-    local foreverItems = EllesmereUI.IS_FOREVER and _foreverSetItems
-    if foreverItems then wipe(foreverItems) end
+    local forever = EllesmereUI.IS_FOREVER
     for _, setID in ipairs(setIDs) do
         if wantNames then
             _setNames[setID] = C_EquipmentSet.GetEquipmentSetInfo(setID)
         end
-        local locs = not foreverItems and C_EquipmentSet.GetItemLocations(setID)
-        local ids = foreverItems and C_EquipmentSet.GetItemIDs(setID)
+        local ids = C_EquipmentSet.GetItemIDs(setID)
         if ids then
             for _, itemID in pairs(ids) do
-                if type(itemID) == "number" and itemID > 0 and not foreverItems[itemID] then
-                    foreverItems[itemID] = setID
+                if type(itemID) == "number" and itemID > 0 and not _setItems[itemID] then
+                    _setItems[itemID] = setID
                 end
             end
         end
+        local locs = not forever and C_EquipmentSet.GetItemLocations(setID)
         if locs then
             for _, loc in pairs(locs) do
                 if loc and loc ~= 0 and loc ~= 1 and loc ~= -1 then
                     local data = EquipmentManager_GetLocationData(loc)
+                    -- isBags covers the bank's bags too (isBank)
                     if data.isBags then
                         local key = data.bag * 1000 + data.slot
                         if not _setGearLookup[key] then _setGearLookup[key] = setID end
@@ -574,11 +577,11 @@ local function BuildSetGearLookup()
             end
         end
     end
-    if foreverItems and next(foreverItems) and Enum.BagIndex then
+    if forever and next(_setItems) and Enum.BagIndex then
         -- Every container the client knows (bags, bank, keyring); a closed bank reads empty.
         for _, bag in pairs(Enum.BagIndex) do
             for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-                local setID = foreverItems[C_Container.GetContainerItemID(bag, slot) or 0]
+                local setID = _setItems[C_Container.GetContainerItemID(bag, slot) or 0]
                 if setID then _setGearLookup[bag * 1000 + slot] = setID end
             end
         end
@@ -589,20 +592,6 @@ end
 function CategoryManager:GetSetGearLookup()
     BuildSetGearLookup()
     return _setGearLookup
-end
-
--- Bank buttons' set name label: none while off; else the lookup, reusing one
--- built this frame with the names (the bank's own classifying pass builds it
--- right before, once per category run), else built once for this refresh.
-function CategoryManager:PrepareSetNames()
-    if BP().bagShowSetGearName ~= true then return false end
-    if not (_setGearBuiltNames and _setGearBuiltAt == GetTime()) then BuildSetGearLookup() end
-    return true
-end
-
-function CategoryManager:GetSetNameAt(bag, slot)
-    local sid = _setGearLookup[bag * 1000 + slot]
-    return sid and _setNames[sid] or nil
 end
 
 -- Manual overrides: itemID -> classID
@@ -796,8 +785,10 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
     -- Equipment set gear check: if item is Armor/Weapon AND in an equipment set,
     -- route to its own set's category (split mode; first set wins for items in
     -- several) or the merged "Item Set Gear" category, before normal type matching
-    if bag and slot and (classID == IC_ARMOR or classID == IC_WEAPON) then
-        local setID = _setGearLookup[bag * 1000 + slot]
+    if classID == IC_ARMOR or classID == IC_WEAPON then
+        local setID
+        if bag and slot then setID = _setGearLookup[bag * 1000 + slot]
+        elseif _setByItem and itemID then setID = _setByItem[itemID] end
         if setID then
             local byID = self._setCatIdxBySetID
             local idx = byID and byID[setID]
@@ -852,9 +843,14 @@ end
 local _claCounts = {}
 local _claDisabledIdxSet = {}
 
-function CategoryManager:ClassifyAll(items, separateReagentBag)
+-- src: the window's source; an offline one files by its owner's assignments and reads no live slot.
+function CategoryManager:ClassifyAll(items, separateReagentBag, src, win)
+    local offline = src and not src:Live()
+    local owner = offline and src:Owner() or nil
     BuildSetGearLookup()
-    _classifySpecial = ns.SpecialBags()
+    -- Equipment sets are per character: only this character's own saved bags and bank use them
+    _setByItem = offline and not owner and src.bankKind ~= "warband" and _setItems or nil
+    _classifySpecial = not offline and ns.SpecialBags() or nil
     local cats = self:GetCategories()
     -- Rebuild setID -> index every pass: drag-reorder and custom-category
     -- add/remove mutate cats in place without InitCategories, shifting indices.
@@ -903,16 +899,32 @@ function CategoryManager:ClassifyAll(items, separateReagentBag)
         end
     end
 
+    -- Live items without their data yet: asked for, and listed for the window's data watch
+    local missing = src and win and win.dataPending
+    if missing then wipe(missing) end
+    if offline then missing = nil end
+    local answered = missing and win.dataAnswered
+
     -- On-item label stamping gated on its toggle (recycled tables are wiped on
     -- acquire, so no stale _setName survives while it's off)
-    local stampNames = BP().bagShowSetGearName == true
+    local stampNames
+    if win then stampNames = win:Cfg("bagShowSetGearName") == true else stampNames = BP().bagShowSetGearName == true end
     for _, data in ipairs(items) do
         if data.info and data.itemLink then
+            local bag, slot = data.bag, data.slot
+            if offline then bag, slot = bag == 5 and 5 or nil, nil end
             local idx = self:ClassifyItem(data.itemLink, data.info.itemID,
-                data.bag, data.slot, data.info.quality, separateReagentBag)
+                bag, slot, data.info.quality, separateReagentBag, owner)
             if stampNames then
-                local sid = _setGearLookup[data.bag * 1000 + data.slot]
+                local sid
+                if not offline then sid = _setGearLookup[data.bag * 1000 + data.slot]
+                elseif _setByItem then sid = _setByItem[data.info.itemID] end
                 data._setName = sid and _setNames[sid] or nil
+            end
+            local id = data.info.itemID
+            if missing and id and not (answered and answered[id]) and not DataCached(id, data.itemLink) then
+                missing[id] = true
+                C_Item.RequestLoadItemDataByID(id)
             end
             -- Reroute disabled categories to catch-all
             if disabledIdxSet and idx and disabledIdxSet[idx] and catchAllIdx then
@@ -927,6 +939,7 @@ function CategoryManager:ClassifyAll(items, separateReagentBag)
     end
 
     _splitPass = false  -- the pass is over: a ClassifyItem call outside one queues no rebuild
+    _setByItem = nil
     return counts, total
 end
 
@@ -1765,13 +1778,11 @@ function CategoryManager:OnEquipmentSetsChanged()
     self._setCatsRetried = nil
 end
 
--- Split mode: do the set categories fold into Item Set Gear's section? The bags
--- fold them unless separated (off by default), the bank keeps them apart unless
--- that is turned off (on by default, today's bank).
-function CategoryManager:FoldSetChildren(bank)
+-- Split mode: do the set categories fold into Item Set Gear's section? Each window folds them unless separated.
+function CategoryManager:FoldSetChildren(win)
     local p = BP()
     if not p.bagSplitSetGearBySet then return false end
-    if bank then return p.bankSetSectionsSeparate == false end
+    if win then return win:Cfg("bagSetSectionsSeparate") ~= true end
     return p.bagSetSectionsSeparate ~= true
 end
 
@@ -1800,15 +1811,15 @@ end
 local _repaint
 local function QueueRepaint(bagsOnly)
     if not _repaint then
-        _repaint = CreateFrame("Frame")
-        _repaint:SetScript("OnUpdate", function(self)
+        _repaint = ns.CreateFrame("Frame")
+        _repaint:SetScript("OnUpdate", ns.WinScript(function(self)
             self:Hide()
             local bank = self._bank
             self._bank = nil
             local bags = _G.EUI_Bags
             if bags and bags.RefreshInventory then bags:RefreshInventory() end
             if bank and ns.RefreshOpenBank then ns.RefreshOpenBank() end
-        end)
+        end))
     end
     if not bagsOnly then _repaint._bank = true end
     _repaint:Show()
@@ -1833,12 +1844,12 @@ local _setCatsFix
 QueueSetCategoryRebuild = function(mgr)
     if mgr._setCatsRetried then return end
     if not _setCatsFix then
-        _setCatsFix = CreateFrame("Frame")
-        _setCatsFix:SetScript("OnUpdate", function(self)
+        _setCatsFix = ns.CreateFrame("Frame")
+        _setCatsFix:SetScript("OnUpdate", ns.WinScript(function(self)
             self:Hide()
             CategoryListChanged(mgr)
             mgr._setCatsRetried = true
-        end)
+        end))
     end
     _setCatsFix:Show()
 end
@@ -1887,13 +1898,8 @@ end
 -- A provider's answers changed (its data loaded, its rules changed): classify again.
 function CategoryManager:RefreshVirtualCategories()
     if not _virtual or _asking then return end
-    self:OnVirtualAnswersChanged()
     QueueRepaint()
 end
-
--- What RefreshVirtualCategories reports through: the offline views watch this
--- one, so a provider's kept reference to the function above still reaches them.
-function CategoryManager:OnVirtualAnswersChanged() end
 
 -------------------------------------------------------------------------------
 --  Virtual views (public API for other addons)

@@ -4613,6 +4613,17 @@ initFrame:SetScript("OnEvent", function(self, event)
             end
         end
 
+        -- Escape closes frame before peer; only peer moves (down), so no other window changes place.
+        function EllesmereUI.RaiseEscapeClose(frame, peer)
+            local fi, pi
+            for i = 1, #escFrames do
+                if escFrames[i] == frame then fi = i elseif escFrames[i] == peer then pi = i end
+            end
+            if not (fi and pi) or pi < fi then return end
+            table.remove(escFrames, pi)
+            table.insert(escFrames, fi, peer)
+        end
+
         -- The options page pool (EllesmereUI_FramePool.lua) resets a frame it hands
         -- out again to the state of a new frame, which drops the hooks above: the
         -- registration goes with them, so the code that dresses the frame again

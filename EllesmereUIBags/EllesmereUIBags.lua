@@ -6,6 +6,8 @@ if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and E
 local ns = select(2, ...)
 EllesmereUI._ModuleNS["EllesmereUIBags"] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
+function ns.InBags(fn) return function(...) return ns.InWindow(ns.Windows.bags, fn, ...) end end
+local InBags = ns.InBags
 
 EUI_Bags = CreateFrame("Frame", "EUI_MainBagFrame", UIParent)
 EUI_Bags:SetToplevel(true)
@@ -21,13 +23,13 @@ function EUI_Bags:ResetLayoutWidths()
     -- The Compact display's grow-only width (RefreshInventory)
     self._compactCols, self._compactW = nil, nil
 end
-EUI_Bags:HookScript("OnHide", function(self)
+EUI_Bags:HookScript("OnHide", InBags(function(self)
     -- A close ends the layout hold; a hidden UI (Alt-Z) is not a close
     if ns.Hold and not self:IsShown() then ns.Hold.Release("bags") end
     -- WoW Forever and the Compact display size every open to its content: a hidden UI (Alt-Z) is not a close, keep the size.
     if (EllesmereUI.IS_FOREVER or EUI_Bags.IsCompactMode()) and self:IsShown() then return end
     self:ResetLayoutWidths()
-end)
+end))
 
 EUI_BagsReagent = CreateFrame("Frame", "EUI_ReagentBagFrame", UIParent)
 EUI_BagsReagent:Hide()
@@ -48,10 +50,13 @@ EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v)
 end
 
 local SLOT_SIZE, SPACING = 34, 4
+local W
+-- the current window's frame; the global EUI_Bags stays the bags frame
+local EUI_Bags = EUI_Bags
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local IsEquippableItem = C_Item.IsEquippableItem
 
--- Red-tint usability test (shared with the bank module via EUI). Tooltip must come from
+-- Red-tint usability test. Tooltip must come from
 -- the real item, never GetItemByID: scaling gear's bonus IDs lower its required level, but
 -- GetItemByID shows the unscaled base item's level (reads red). Prefer bag slot > link > ID; cache by link, cleared on a level-up or a skill change.
 local _canUseCache = {}
@@ -79,7 +84,7 @@ local function StopWatch()
 end
 local function WatchExpire()
     local left = _watchEnd - GetTime()
-    if left > 0 then C_Timer.After(left, WatchExpire); return end
+    if left > 0 then C_Timer.After(left, InBags(WatchExpire)); return end
     _watchTimer = false
     StopWatch()
 end
@@ -109,7 +114,7 @@ end
 -- Updates only mark what to re-read (an update that names no tooltip marks every
 -- watched item); one pass a frame re-reads the marked items.
 local _recheckList = {}
-_tipWatch:SetScript("OnUpdate", function(self)
+_tipWatch:SetScript("OnUpdate", InBags(function(self)
     self:Hide()
     if GetTime() > _watchEnd then StopWatch(); return end
     if _recheckAll then
@@ -128,10 +133,9 @@ _tipWatch:SetScript("OnUpdate", function(self)
     wipe(_recheckList)
     if not next(_tipItem) then StopWatch() end
     if not changed then return end
-    if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-    if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
-end)
-_tipWatch:SetScript("OnEvent", function(self, _, id)
+    ns.EachWindowFrame("_refreshSoon")
+end))
+_tipWatch:SetScript("OnEvent", InBags(function(self, _, id)
     if id then
         if not _tipItem[id] then return end
         _recheckIDs[id] = true
@@ -139,7 +143,7 @@ _tipWatch:SetScript("OnEvent", function(self, _, id)
         _recheckAll = true
     end
     self:Show()
-end)
+end))
 local function WatchTip(tip, item, bagID, slot, itemLink, itemID)
     local id = tip.dataInstanceID
     if not id then return end
@@ -150,7 +154,7 @@ local function WatchTip(tip, item, bagID, slot, itemLink, itemID)
     _tipItem[id] = { item = item, bagID = bagID, slot = slot, link = itemLink, itemID = itemID, known = known }
     if not _watchTimer then
         _watchTimer = true
-        C_Timer.After(WATCH_SECONDS, WatchExpire)
+        C_Timer.After(WATCH_SECONDS, InBags(WatchExpire))
     end
 end
 function BagsItemUnusable(bagID, slot, itemLink, itemID)
@@ -246,7 +250,7 @@ do
     f:RegisterEvent("SKILL_LINES_CHANGED")
     -- A learned recipe turns its other copies (bank, alts' mail) into "Already known".
     f:RegisterEvent("NEW_RECIPE_LEARNED")
-    f:SetScript("OnEvent", function(_, event)
+    f:SetScript("OnEvent", InBags(function(_, event)
         if event == "SKILL_LINES_CHANGED" and InCombatLockdown() then
             -- A rank gained in a fight (weapon and defense skill, by the dozen while
             -- leveling) can only make an item usable: the unusable answers alone go.
@@ -257,20 +261,18 @@ do
         end
         wipe(_canUseCache)
         StopWatch()
-    end)
+    end))
     EllesmereUI._RegisterKnownItemsChanged(function(colorOnly)
         if not colorOnly then
             wipe(_canUseCache)
             StopWatch()
         end
-        if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-        if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+        ns.EachWindowFrame("_refreshSoon")
     end)
     -- Hide Unusable Item Tint turned on or off for this character: the answers
     -- above stay good (the switch is asked before them), only the paint changes.
     EllesmereUI._RegisterUnusableTintChanged(function()
-        if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-        if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+        ns.EachWindowFrame("_refreshSoon")
     end)
 end
 -- WoW Forever: the player's bags (1-4) that hold one kind of item only --
@@ -317,7 +319,7 @@ do
             return bag == 5 and { 5, 0, 1, 2, 3, 4 } or { 0, 1, 2, 3, 4 }
         end
         local t = (sp[bag] or bag == 5) and { bag } or {}
-        for b = 0, 4 do
+        for _, b in ipairs(W.source:MultiContainers()) do
             if not sp[b] then t[#t + 1] = b end
         end
         return t
@@ -397,8 +399,10 @@ function EUI_Bags:ApplyWindowLayering()
     if sf and not self._assignSelectMode and not self._pinSelectMode then
         sf:SetFrameStrata(strata)
     end
-    local bank = _G.EUI_BankFrame
-    if bank and bank.ApplyWindowLayering then bank:ApplyWindowLayering() end
+    if W == ns.Windows.bags then
+        local bank = ns.Windows.bank
+        if bank and bank.frame.ApplyWindowLayering then bank.frame:ApplyWindowLayering() end
+    end
     self:RepinIconLevels()
 end
 
@@ -407,12 +411,12 @@ end
 -- goes back above the window with them (one nil test while it was never built).
 function EUI_Bags:RepinIconLevels()
     local I = ns._bagsInternals
-    ns.PinItemPool(I.itemSlots, self, "_slotPinLevel")
-    ns.PinItemPool(I.reagentSlots, EUI_BagsReagent, "_slotPinLevel")
+    ns.PinItemPool(W.pools.slots, self, "_slotPinLevel")
+    if W == ns.Windows.bags then ns.PinItemPool(I.reagentSlots, EUI_BagsReagent, "_slotPinLevel") end
     ns.ResyncListRowLevels()
     if ns.RelevelCategoryTip then ns.RelevelCategoryTip() end
 end
-layerUpdateFrame:SetScript("OnEvent", function() EUI_Bags:ApplyWindowLayering() end)
+layerUpdateFrame:SetScript("OnEvent", InBags(function() EUI_Bags:ApplyWindowLayering() end))
 
 -- Tracked currencies are PER CHARACTER: their input feed (Blizzard's currency
 -- tab via the TokenFrame.OnTokenWatchChanged sync below) is per-character, so
@@ -502,9 +506,9 @@ end
 -- convert in ApplyProfileData before DeepMergeDefaults masks it) while its
 -- sidebar row shows, else the first view that shows, in the order above. The
 -- setting itself is never written here. Exposed on EUI so the bank file matches.
-local function GetDefaultBagType()
+local function GetDefaultBagType(win)
     local p = BP()
-    local v = p.bagDefaultBagType
+    local v = (win or ns.Windows.bags):State("defaultView")
     if v ~= "all" and v ~= "onebag" and v ~= "multibag" then
         v = p.bagDefaultOneBag and "onebag" or "all"
     end
@@ -522,25 +526,24 @@ function ns.OpenBagViewIndex() return BAG_VIEW_INDEX[GetDefaultBagType()] end
 -- after the profile loads: switching needs a reload, so only one mode ever
 -- builds frames in a session. nil = profile not loaded yet (nothing latched).
 -- Any other saved value reads as "grid".
-local _listMode
 function EUI_Bags.IsListMode()
-    if _listMode == nil then
+    if W.listMode == nil then
         if not EUI.Lite.IsDBReady() then return nil end
-        local mode = BP().bagDisplayMode
-        _listMode = mode == "list"
-        EUI_Bags._compactMode = mode == "compact"
+        local mode = W:Cfg("bagDisplayMode")
+        W.listMode = mode == "list"
+        W.compactMode = mode == "compact"
     end
-    return _listMode
+    return W.listMode
 end
 -- Compact display (EllesmereUIBags_Compact.lua), on IsListMode's latch
 function EUI_Bags.IsCompactMode()
     if EUI_Bags.IsListMode() == nil then return nil end
-    return EUI_Bags._compactMode
+    return W.compactMode
 end
 -- Auto-Size to Fit: not offered with the List display (its rows take the
 -- grip-set width), so a value saved under another display stays off there
 function EUI_Bags.AutoSizeOn()
-    return BP().bagAutoSize == true and not EUI_Bags.IsListMode()
+    return W:Cfg("bagAutoSize") == true and not EUI_Bags.IsListMode()
 end
 -- Auto-Size's height cap in the bag window's own scale: the Max Height share of
 -- the screen (Auto-Size cog, bagAutoSizeMaxPct), 95% when unset or screenOnly.
@@ -548,7 +551,7 @@ end
 -- wins over the normal-size floor.
 function EUI_Bags.AutoSizeMaxH(screenOnly)
     local sc = EUI_Bags:GetScale(); if not sc or sc <= 0 then sc = 1 end
-    local pct = not screenOnly and BP().bagAutoSizeMaxPct or nil
+    local pct = not screenOnly and W:Cfg("bagAutoSizeMaxPct") or nil
     return (UIParent:GetHeight() / sc) * (pct or 95) / 100, pct ~= nil
 end
 -- Auto-Size's Shrink (its cog): the window follows the active tab down as well
@@ -556,12 +559,13 @@ end
 -- Takes the new size and the running max (nil before the first refresh). WoW
 -- Forever's content fit without Auto-Size stays grow-only.
 function EUI_Bags.AutoSizeNext(size, runningMax)
-    if not runningMax or (BP().bagAutoSizeShrink == true and EUI_Bags.AutoSizeOn()) then return size end
+    if not runningMax or (W:Cfg("bagAutoSizeShrink") == true and EUI_Bags.AutoSizeOn()) then return size end
     return math.max(runningMax, size)
 end
 
 local function ApplyBagScale()
-    local s = BP().bagScale or 1
+    local s = ns.Windows.bags:Cfg("bagScale") or 1
+    local EUI_Bags = _G.EUI_Bags
     if EUI_Bags then EUI_Bags:SetScale(s) end
     if EUI_BagsReagent then EUI_BagsReagent:SetScale(s) end
     if EUI_BagsWindow then EUI_BagsWindow:SetScale(s) end
@@ -573,33 +577,52 @@ end
 -- Window Scale moved: point offsets are in the window's own scale, so the bag
 -- and bank windows' live and saved offsets are rescaled to keep them where
 -- they stand (as Blizzard's EditModeSystemMixin:SetScaleOverride).
-function ns.SetBagScale(s)
-    local p = BP()
-    -- A saved spot is in the scale it was saved at (the setting's); a window's
-    -- live points are in its own scale, which a closed bank may not have taken.
-    local savedR = (p.bagScale or 1) / s
-    p.bagScale = s
-    local function Rescale(key, f)
-        local pos = p[key]
-        if pos then pos.x, pos.y = pos.x * savedR, pos.y * savedR end
-        if not f then return end
-        local r = f:GetScale() / s
-        for i = 1, f:GetNumPoints() do
-            local point, rel, relPoint, x, y = f:GetPoint(i)
-            f:SetPoint(point, rel, relPoint, x * r, y * r)
-        end
-        -- The default spot was never saved: save it, shown or not, or a reload
-        -- puts it back at the new scale. In the form the corner switch asks for,
-        -- so the next show keeps its corner instead of picking one again.
-        if not pos and f:GetNumPoints() > 0 then
-            local point, _, relPoint, x, y = f:GetPoint(1)
-            p[key] = { point = point, relativePoint = relPoint, x = x, y = y, corner = ns.WindowCornerOn() or nil }
-        end
-        f:SetScale(s)
+-- A saved spot keeps the scale it was saved at; live points use the window's own, which a closed bank may lack
+local function RescaleWindow(win, s, savedR)
+    local f, pos = win.frame, win:State("position")
+    if pos then pos.x, pos.y = pos.x * savedR, pos.y * savedR end
+    local r = f:GetScale() / s
+    for i = 1, f:GetNumPoints() do
+        local point, rel, relPoint, x, y = f:GetPoint(i)
+        f:SetPoint(point, rel, relPoint, x * r, y * r)
     end
-    Rescale("bagsPosition", EUI_Bags)
-    Rescale("bankPosition", _G.EUI_BankFrame)
-    ApplyBagScale()
+    -- An unsaved default spot is saved now with its corner, or a reload puts it back at the new scale
+    if not pos and f:GetNumPoints() > 0 then
+        local point, _, relPoint, x, y = f:GetPoint(1)
+        win:SetState("position", { point = point, relativePoint = relPoint, x = x, y = y, corner = win:Cfg("bagAnchorCorner") ~= false or nil })
+    end
+    f:SetScale(s)
+end
+
+local function WindowScale(key)
+    return ns.Windows[key]:Cfg("bagScale") or 1
+end
+
+-- winKey "bank" sets the bank's own scale (its Layout section unsynced); otherwise the bags' and a synced bank's.
+function ns.SetBagScale(s, winKey)
+    local bagsR, bankR = WindowScale("bags") / s, WindowScale("bank") / s
+    local synced = ns.IsBankSynced("layout")
+    if winKey == "bank" then ns.BankSet("bagScale", s) else BP().bagScale = s end
+    if winKey ~= "bank" or synced then
+        RescaleWindow(ns.Windows.bags, s, bagsR)
+        ApplyBagScale()
+    end
+    if winKey == "bank" or synced then RescaleWindow(ns.Windows.bank, s, bankR) end
+end
+
+-- The bank's scale changed with its Layout sync: rescale its spot from the scale it had.
+function ns.RescaleBank(old)
+    local s = WindowScale("bank")
+    if s ~= old then RescaleWindow(ns.Windows.bank, s, old / s) end
+end
+
+function ns.BankScale() return WindowScale("bank") end
+
+-- Puts the live bank where its saved spot says, at its scale (after the profile was restored).
+function ns.ReapplyBankSpot()
+    local win = ns.Windows.bank
+    win.frame:SetScale(WindowScale("bank"))
+    if win:State("position") then win:ApplySpot() end
 end
 
 -- Locale-safe gear detection: GetItemInfo type strings are localized ("Armor" only on enUS), so use GetItemInfoInstant's numeric classID.
@@ -678,10 +701,10 @@ local function GetColumns()
     if EUI_Bags and EUI_Bags._asCols and EUI_Bags.AutoSizeOn() then
         return EUI_Bags._asCols
     end
-    return BP().bagColumns or 12
+    return W:Columns()
 end
 local function GetCatTitleSize()
-    return BP().bagCatTitleSize or 11
+    return W:Cfg("bagCatTitleSize") or 11
 end
 
 -- Abbreviate a dungeon name to initials (skipping connector words); Cyrillic entries cover clients where GetMapUIInfo returns translated names.
@@ -713,14 +736,7 @@ local function AbbrevDungeon(mapID)
     return abbr
 end
 
--- Main-chunk locals of this file the EUI_Bags_*.lua files re-import by name;
--- each of them adds what the files behind it need.
--- categoryIndexSetters and the lists beside it: every file that reads one of
--- these values keeps its own copy and adds a setter here; each place that
--- assigns it writes through the Set<Name> function built below, which runs
--- them all.
--- broken: true while an EUI_Bags_*.lua file loads; a file that fails leaves
--- it set, and the files behind it return at their first lines.
+-- broken stays set when an EUI_Bags_*.lua file fails to load, so the files after it return early.
 EllesmereUI.NewInternals(ns, "_bagsInternals", {
     _bankRouted = _bankRouted, AbbrevDungeon = AbbrevDungeon, ApplyBagScale = ApplyBagScale,
     BAG_VIEW_INDEX = BAG_VIEW_INDEX, BAG_VIEWS = BAG_VIEWS, BagViewShown = BagViewShown,
@@ -731,37 +747,31 @@ EllesmereUI.NewInternals(ns, "_bagsInternals", {
     GetItemLevelAtLocation = GetItemLevelAtLocation, IsGearItem = IsGearItem,
     IsItemPinned = IsItemPinned, NormalizePinKey = NormalizePinKey, PinnedItems = PinnedItems,
     SetBagFont = SetBagFont, SLOT_SIZE = SLOT_SIZE, SPACING = SPACING,
-    categoryIndexSetters = {}, groupNameSetters = {}, gearCatSetSetters = {},
-    anyItemPanelOpenSetters = {}, paintedPanelOpenSetters = {}, slotMetricSetters = {},
+    windowSetters = {},
 }, {
-    SetSelectedCategoryIndex = "categoryIndexSetters",
-    SetSelectedGroupName = "groupNameSetters", SetGearCatSet = "gearCatSetSetters",
-    SetAnyItemPanelOpen = "anyItemPanelOpenSetters",
-    SetPaintedPanelOpen = "paintedPanelOpenSetters",
-    SetSlotMetrics = "slotMetricSetters",
+    SetWindow = "windowSetters",
 })
-
--- slot size and spacing come from the profile. each file that lays out slots
--- keeps its own copy (OnSlotMetrics gets { size, spacing }), and frames made
--- through SizeSlot get resized on a change
-local slotFrames = setmetatable({}, { __mode = "k" })
-function ns.SizeSlot(f)
-    slotFrames[f] = true
-    f:SetSize(SLOT_SIZE, SLOT_SIZE)
-end
-function ns.OnSlotMetrics(fn)
-    local list = ns._bagsInternals.slotMetricSetters
+function ns._bagsInternals.OnSetWindow(fn)
+    local list = ns._bagsInternals.windowSetters
     list[#list + 1] = fn
 end
+ns._bagsInternals.OnSetWindow(function(v) W = v; EUI_Bags = v.frame end)
+
+-- frame -> the window whose slot size it follows
+local slotFrames = setmetatable({}, { __mode = "k" })
+function ns.SizeSlot(f)
+    slotFrames[f] = W
+    f:SetSize(W.slotSize, W.slotSize)
+end
 -- both refreshes call this first; a change made in combat waits for the next one
-function ns.ApplySlotMetrics()
-    local p = BP()
+function ns.ApplySlotMetrics(win)
     -- the sliders' ranges: a hand-edited or imported 0 would divide by zero
-    local size = math.min(math.max(tonumber(p.bagSlotSize) or 34, 24), 56)
-    local gap = math.min(math.max(tonumber(p.bagSlotSpacing) or 4, 0), 12)
-    if (size == SLOT_SIZE and gap == SPACING) or InCombatLockdown() then return end
-    SLOT_SIZE, SPACING = size, gap
-    ns.SLOT_SIZE, ns.SPACING = size, gap
-    for f in pairs(slotFrames) do f:SetSize(size, size) end
-    ns._bagsInternals.SetSlotMetrics({ size, gap })
+    local size = math.min(math.max(tonumber(win:Cfg("bagSlotSize")) or 34, 24), 56)
+    local gap = math.min(math.max(tonumber(win:Cfg("bagSlotSpacing")) or 4, 0), 12)
+    if (size == win.slotSize and gap == win.spacing) or InCombatLockdown() then return end
+    win.slotSize, win.spacing = size, gap
+    for f, owner in pairs(slotFrames) do
+        if owner == win then f:SetSize(size, size) end
+    end
+    if ns.WindowSlotMetrics then ns.InWindow(win, ns.WindowSlotMetrics, size, gap) end
 end

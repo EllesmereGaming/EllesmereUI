@@ -170,6 +170,41 @@ local tabAt, tabOrder = {}, {}
 local tabsDue = true  -- the panel showed since the last scan: CurrencyList scans again
 local Paint  -- below
 
+-- The window the panel opens beside; on the bank, WP() reads and writes through EUI_Bags_Sync.lua
+local PW
+local function PanelWin() return PW or ns.Windows.bags end
+local function OnBank() return PanelWin().key ~= "bags" end
+local function WP() return OnBank() and ns.BankProfile or BP() end
+local function PanelCtx() return PanelWin(), OnBank(), WP() end
+
+-- the bank sync sections the bank panel's blocks follow, by section header
+local SYNC_ORDER = { { "cats", "categories", "Categories" }, { "topbar", "extras", "Top Bar Icons" },
+    { "free", "extras", "Free Slots" } }
+local SYNC_OF_SECTION = {}
+for _, s in ipairs(SYNC_ORDER) do SYNC_OF_SECTION[s[1]] = s[2] end
+local function FollowsBags(section) return OnBank() and ns.IsBankSynced(section) end
+local function SyncTip(section, tip)
+    if not FollowsBags(section) then return tip end
+    local line = EllesmereUI.L("Also changes the Bags.")
+    return tip and (tip .. "\n" .. line) or line
+end
+local function SyncLabel(section)
+    for _, s in ipairs(ns.SYNC_SECTIONS) do
+        if s.key == section then return EllesmereUI.L(s.label) end
+    end
+    return section
+end
+local function PaintStrip()
+    local names = {}
+    for _, s in ipairs(SYNC_ORDER) do
+        if FollowsBags(s[2]) then names[#names + 1] = EllesmereUI.L(s[3]) end
+    end
+    local strip, on = panel.strip, names[1] ~= nil
+    strip:SetShown(on)
+    if on then strip.text:SetText(EllesmereUI.Lf("Follows the Bags: %1$s", table.concat(names, ", "))) end
+    panel.scroll:SetPoint("TOPLEFT", on and strip or panel.header, "BOTTOMLEFT", 0, 0)
+end
+
 -- the sidebar drag's pieces, its green and sizes
 local GREEN = EUI.ELLESMERE_GREEN or { r = 0.047, g = 0.824, b = 0.616 }
 local ghost, insertLine, groupHL
@@ -358,6 +393,8 @@ local function CategoryRows()
     for i, c in ipairs(cats) do
         if c.isPinned or c.isRecent or c.isVirtual or c.isEquipSet then
             -- not listed here
+        elseif OnBank() and (c.isReagentBag or c.isSpecialBag or c.isKeyring) then
+            -- bag-only: the bank never files items there
         elseif c.groupName then
             local g = c.groupName
             if not done[g] then
@@ -502,6 +539,7 @@ local function ToggleCategory(key)
     if CM and CM:IsHiddenOnCharacter(key) then
         CM:SetHiddenOnCharacter(key, false)
         if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
+        ns.RefreshOpenBank()
         return
     end
     -- the keyring's own switch: off by default, so it isn't a bagDisabledCategories entry
@@ -513,6 +551,7 @@ local function ToggleCategory(key)
     if type(p.bagDisabledCategories) ~= "table" then p.bagDisabledCategories = {} end
     p.bagDisabledCategories[key] = not p.bagDisabledCategories[key] or nil
     if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
+    ns.RefreshOpenBank()
     if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
 end
 
@@ -924,6 +963,7 @@ end
 -- pinned and recent items' own switches (they were on the options page)
 local function Refresh()
     if EUI_Bags:IsVisible() then EUI_Bags:RefreshInventory() end
+    ns.RefreshOpenBank()
     Paint()
 end
 local function Switch(root, text, get, set, tip)
@@ -932,18 +972,18 @@ local function Switch(root, text, get, set, tip)
     return e
 end
 local function AddPinnedOptions(root)
-    local p = BP()
+    local p = WP()
     Switch(root, EllesmereUI.L("Show in OneBag/MultiBag"),
         function() return p.bagPinnedInOneBag ~= false end,
-        function(v) p.bagPinnedInOneBag = v end)
+        function(v) p.bagPinnedInOneBag = v end, SyncTip("categories"))
     Switch(root, EllesmereUI.L("Hide Items in Their Categories"),
         function() return p.bagHidePinnedInCategories == true end,
         function(v) p.bagHidePinnedInCategories = v end,
-        EllesmereUI.L("Pinned items also leave Recent Items."))
+        SyncTip("categories", EllesmereUI.L("Pinned items also leave Recent Items.")))
     if p.bagPinnedInOneBag ~= false then
         Switch(root, EllesmereUI.L("Dim Items in OneBag/MultiBag"),
             function() return p.bagDimPinnedInOneBag == true end,
-            function(v) p.bagDimPinnedInOneBag = v end)
+            function(v) p.bagDimPinnedInOneBag = v end, SyncTip("categories"))
     end
     -- account-wide, on unless turned off: only the off state is stored
     Switch(root, EllesmereUI.L("Pins per Character"),
@@ -969,18 +1009,19 @@ local function AddSetGearOptions(root)
             end
             if EUI_Bags.UpdateSetEventRegistration then EUI_Bags.UpdateSetEventRegistration() end
         end,
-        EllesmereUI.L("Gear in several sets goes to the first one."))
+        EllesmereUI.L("Gear in several sets goes to the first one.")
+            .. (OnBank() and ("\n" .. EllesmereUI.L("Also changes the Bags.")) or ""))
     if p.bagSplitSetGearBySet ~= true then return end
-    Switch(root, EllesmereUI.L("Separate Sets in Bags"),
-        function() return p.bagSetSectionsSeparate == true end,
-        function(v) p.bagSetSectionsSeparate = v end)
-    Switch(root, EllesmereUI.IS_FOREVER and EllesmereUI.L("Separate Sets in Bank") or EllesmereUI.L("Separate Sets in Bank & Warbank"),
-        function() return p.bankSetSectionsSeparate ~= false end,
-        function(v)
-            p.bankSetSectionsSeparate = v
-            local bank = _G.EUI_BankFrame
-            if bank and bank.RefreshBank then bank:RefreshBank() end
-        end)
+    if not OnBank() then
+        Switch(root, EllesmereUI.L("Separate Sets in Bags"),
+            function() return p.bagSetSectionsSeparate == true end,
+            function(v) p.bagSetSectionsSeparate = v end)
+    end
+    if OnBank() or not ns.IsBankSynced("categories") then
+        Switch(root, EllesmereUI.IS_FOREVER and EllesmereUI.L("Separate Sets in Bank") or EllesmereUI.L("Separate Sets in Bank & Warband Bank"),
+            function() return ns.BankGet("bagSetSectionsSeparate") == true end,
+            function(v) ns.BankSet("bagSetSectionsSeparate", v) end, SyncTip("categories"))
+    end
 end
 
 -- the reagent bag's switches (they were on the options page; its items' icon
@@ -1101,9 +1142,9 @@ local function FillMenu(root, row)
         for i, c in ipairs(CM:GetCategories()) do
             if c._defaultName == key then
                 if c.isPinned then AddPinnedOptions(root) end
-                if c.isRecent then AddRecentOptions(root) end
+                if c.isRecent and not OnBank() then AddRecentOptions(root) end
                 if c.isSetGear and not c.isEquipSet then AddSetGearOptions(root) end
-                if c.isReagentBag then AddReagentOptions(root) end
+                if c.isReagentBag and not OnBank() then AddReagentOptions(root) end
                 -- the opposite of what it does by default when empty
                 if ns.SetCategoryEmptyRule and not (c.isPinned or c.isRecent) then
                     local hides = ns.HidesWhenEmpty(c)
@@ -1267,7 +1308,7 @@ local function OptRow(i)
     o.x:SetScript("OnLeave", function(self) self.icon:SetAlpha(0.4) end)
     o.x:SetScript("OnClick", function(self)
         local e = self:GetParent().entry
-        if e and e.remove then e.remove() end
+        if e and e.remove then ns.InWindow(PanelWin(), e.remove) end
     end)
     o:SetScript("OnEnter", function(self)
         local e = self.entry
@@ -1293,7 +1334,7 @@ local function OptRow(i)
         local e = self.entry
         local kind, id = GetCursorInfo()
         if not (e and e.drop and kind == "item" and id) then return end
-        e.drop(id)
+        ns.InWindow(PanelWin(), e.drop, id)
         ClearCursor()
         return true
     end
@@ -1306,10 +1347,10 @@ local function OptRow(i)
             local k = e.openKey or e.text
             subOpen[k] = not subOpen[k] or nil
         elseif e.set then
-            e.set(e.data)
+            ns.InWindow(PanelWin(), e.set, e.data)
         else
             if not e.keep then CloseMenu() end
-            if e.fn then e.fn() end
+            if e.fn then ns.InWindow(PanelWin(), e.fn) end
         end
         Paint()
     end)
@@ -1448,6 +1489,7 @@ local function Row(i)
         CM:AssignItem(id, CM:GetCategories()[target]._defaultName)
         ClearCursor()
         if EUI_Bags:IsVisible() then EUI_Bags:RefreshInventory() end
+        ns.RefreshOpenBank()
         Paint()
         return true
     end
@@ -1496,6 +1538,42 @@ local function Head(i)
     h.arrow:SetPoint("RIGHT", -10, 0)
     h.arrow:SetTexture(ARROW)
     h.arrow:SetAlpha(0.4)
+    local link = CreateFrame("Button", nil, h)
+    link:SetSize(12, 12)
+    link:SetPoint("RIGHT", h.arrow, "LEFT", -6, 0)
+    link.icon = link:CreateTexture(nil, "OVERLAY")
+    link.icon:SetAllPoints()
+    link.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\linked.png")
+    link.icon:SetAlpha(0.5)
+    link:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    link:SetScript("OnEnter", function(self)
+        self.icon:SetAlpha(0.9)
+        EUI.ShowWidgetTooltip(self, EllesmereUI.Lf("Follows the Bags (%1$s). Right-click to give the bank its own settings.",
+            SyncLabel(self.section)))
+    end)
+    link:SetScript("OnLeave", function(self)
+        self.icon:SetAlpha(0.5)
+        EUI.HideWidgetTooltip()
+    end)
+    link:SetScript("OnClick", function(self, button)
+        if button == "LeftButton" then
+            local head = self:GetParent()
+            head:GetScript("OnClick")(head, button)
+            return
+        end
+        if not self.section then return end
+        EUI.HideWidgetTooltip()
+        ns.SetBankSectionSynced(self.section, false)
+        if EllesmereUI.InvalidateModulePageCache then EllesmereUI:InvalidateModulePageCache("EllesmereUIBags") end
+        if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage(true) end
+    end)
+    link:Hide()
+    h.link = link
+    function h:SyncChip(key)
+        local s = SYNC_OF_SECTION[key]
+        self.link.section = s and FollowsBags(s) and s or nil
+        self.link:SetShown(self.link.section ~= nil)
+    end
     h:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     h:SetScript("OnEnter", function(self)
         self.hl:SetColorTexture(1, 1, 1, 0.04)
@@ -1699,6 +1777,7 @@ end
 -- the footer and this panel again after a toggle
 function Changed()
     if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
+    ns.RefreshOpenBank()
     -- the panel's own boxes (the footer's layout repaints only a search, Free Slots and Currencies)
     if panel and panel:IsVisible() then Paint() end
     -- the options page, if it's open
@@ -1762,7 +1841,11 @@ function RESETS.cats(p)
     if CM.SaveState then CM:SaveState() end
 end
 
-function RESETS.money(p) p.bagHideCoins = nil; ns.ApplyCoins(MONEY) end
+function RESETS.money(p)
+    p.bagHideCoins = nil
+    ns.ApplyCoins(MONEY)
+    if _G.EUI_BankFrame and _G.EUI_BankFrame.UpdateFooterGold then _G.EUI_BankFrame:UpdateFooterGold() end
+end
 -- free slots, and the slot count's settings written as their defaults
 function RESETS.free(p)
     p.bagFreeSlots = nil
@@ -1783,12 +1866,16 @@ function RESETS.currencies(p)
     p.bagCurrencyMenuOrder = nil
 end
 
-function ns.CanResetSection(key) return RESETS[key] ~= nil end
+function ns.CanResetSection(key) return RESETS[key] ~= nil and not (key == "free" and OnBank()) end
 
 function ns.AskResetSection(key, name)
+    local message = EllesmereUI.Lf("Reset the %1$s section to its default settings?", name or key)
+    if key == "cats" and OnBank() then
+        message = message .. " " .. EllesmereUI.L("This also resets the Bags' categories and every character's hidden categories.")
+    end
     EllesmereUI:ShowConfirmPopup({
         title = EllesmereUI.L("Reset to Default"),
-        message = EllesmereUI.Lf("Reset the %1$s section to its default settings?", name or key),
+        message = message,
         confirmText = "Reset",
         cancelText = "Cancel",
         onConfirm = function()
@@ -1806,14 +1893,28 @@ local SLOT_COUNT_FORMATS = {
     { "used_total", "Used / Total" }, { "free_total", "Free / Total" }, { "free", "Free" },
 }
 local function SlotCountFormat()
-    local v = BP().bagSlotCountFormat
+    local v = WP().bagSlotCountFormat
     return (v == "free_total" or v == "free") and v or "used_total"
+end
+function ns.SlotCountLabel()
+    local fmt = SlotCountFormat()
+    for _, f in ipairs(SLOT_COUNT_FORMATS) do
+        if f[1] == fmt then return EllesmereUI.L(f[2]) end
+    end
 end
 
 -- Bag Top Bar Icons: on unless set false
+local BANK_TOP_ICONS = { bagShowBagsIcon = true, bagShowSortIcon = true, bagShowKeyringIcon = true }
 local function SetTopIcon(key, v)
-    local p = BP()
+    local p = WP()
     p[key] = v and true or false
+    if OnBank() then
+        local f = PanelWin().frame
+        if f.SyncHeaderIcons then f:SyncHeaderIcons() end
+        if ns.IsBankSynced("extras") and EUI_Bags.SyncHeaderIcons then EUI_Bags:SyncHeaderIcons() end
+        if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
+        return
+    end
     if not EUI_Bags.SyncHeaderIcons then return end
     if key == "bagShowJunkIcon" or key == "bagShowProtectIcon" then
         -- the junk category exists only while the junk marker is on, and a
@@ -1826,15 +1927,19 @@ local function SetTopIcon(key, v)
         _G.EUI_CategoryManager:OnJunkChanged()
     else
         EUI_Bags:SyncHeaderIcons()
+        local bank = _G.EUI_BankFrame
+        if BANK_TOP_ICONS[key] and bank and bank._bagsBtn and ns.IsBankSynced("extras") then bank:SyncHeaderIcons() end
     end
     if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
 end
 
 function ns.TopBarRows()
-    local p = BP()
+    local p, bank = WP(), OnBank()
     local list = {
         { "bagShowBagsIcon", EllesmereUI.L("Bags Icon"), "bag-main", true,
-          EllesmereUI.L("Opens the window of your equipped bags.") },
+          bank and EllesmereUI.L("Opens the window of your bank bags.") or EllesmereUI.L("Opens the window of your equipped bags.") },
+        { "bagShowBankIcon", EllesmereUI.L("Bank Icon"), "Banker", true,
+          EllesmereUI.L("Away from a banker, opens the bank you saved on this character.") },
         { "bagShowJunkIcon", EllesmereUI.L("Junk Icon"), "Interface\\AddOns\\EllesmereUIBags\\Media\\gold.png", false,
           EllesmereUI.L("The Junk Marker: a coin to mark junk, a Junk category, and Sell Junk at merchants.") },
         { "bagShowProtectIcon", EllesmereUI.L("Protected Items"), (ns.ProtectLock()), true,
@@ -1842,8 +1947,10 @@ function ns.TopBarRows()
         { "bagShowQuickIcon", EllesmereUI.L("Quick Actions Icon"), "cursor_cast_64", true,
           EllesmereUI.L("Dims every item but the ones a spell you know works on. A click casts it.") },
         { "bagShowSortIcon", EllesmereUI.L("Sort Icon"), "Interface\\AddOns\\EllesmereUIBags\\Media\\clean-up.png", false,
-          EllesmereUI.L("Sorts your bags.") },
+          bank and EllesmereUI.L("Sorts the bank.") or EllesmereUI.L("Sorts your bags.") },
     }
+    -- the bank shows its bags window on WoW Forever only
+    if bank and not EllesmereUI.IS_FOREVER then table.remove(list, 1) end
     if EllesmereUI.IS_FOREVER then
         list[#list + 1] = { "bagShowKeyringIcon", EllesmereUI.L("Keyring Icon"), "Interface\\Icons\\INV_Misc_Key_14", false,
             EllesmereUI.L("Opens your keyring above the icon.") }
@@ -1851,28 +1958,38 @@ function ns.TopBarRows()
     local rows = {}
     for _, e in ipairs(list) do
         local key = e[1]
+        if OnBank() and not BANK_TOP_ICONS[key] then
+            -- not on the bank's header
+        else
         -- protect, quick actions and the keyring are off unless set; the rest on unless set off
         local on
         if key == "bagShowProtectIcon" or key == "bagShowQuickIcon" or key == "bagShowKeyringIcon" then on = p[key] == true else on = p[key] ~= false end
         -- the media icons are drawn whole, not cropped like item icons
-        rows[#rows + 1] = { label = e[2], icon = e[3], atlas = e[4], on = on, tip = e[5], whole = e[3]:find("Media") ~= nil,
+        rows[#rows + 1] = { label = e[2], icon = e[3], atlas = e[4], on = on, tip = SyncTip("extras", e[5]), whole = e[3]:find("Media") ~= nil,
             key = key == "bagShowSortIcon" and "topbar:sort" or nil,
             toggle = function() SetTopIcon(key, not on) end }
+        end
     end
     return rows
 end
 
 -- Hide Empty (on unless set false)
 function ns.ToggleHideEmpty()
-    local p = BP()
+    local p = WP()
     p.bagHideEmptyCategories = p.bagHideEmptyCategories == false
     Refresh()
 end
 
 -- Hide 'Add Category' Tab (off unless set true)
 function ns.ToggleHideAddCategory()
-    local p = BP()
+    local p = WP()
     p.bagHideAddCategory = p.bagHideAddCategory ~= true
+    Refresh()
+end
+
+function ns.ToggleShowPinned()
+    local p = WP()
+    p.bagShowPinnedItems = p.bagShowPinnedItems == false
     Refresh()
 end
 
@@ -1901,15 +2018,16 @@ function ns.PanelRowMenu(root, key)
             function() SetSortToBottom(p.bagSortToBottom ~= true) end)
         e.tip = EllesmereUI.L("Packs items into the last slots, leaving empty ones on top. Not for category views.")
     elseif key == "free:count" then
-        -- the bags' slot count: its form, where it shows, and WoW Forever's fifth bag apart
+        -- this window's slot count: its form, where it shows, and WoW Forever's fifth bag apart
+        local wp = WP()
         local function Is(v) return SlotCountFormat() == v end
-        local function Set(v) p.bagSlotCountFormat = v; Refresh() end
+        local function Set(v) wp.bagSlotCountFormat = v; Refresh() end
         for _, f in ipairs(SLOT_COUNT_FORMATS) do root:CreateRadio(EllesmereUI.L(f[2]), Is, Set, f[1]) end
         root:CreateDivider()
-        Switch(root, EllesmereUI.L("Show in Footer"), function() return p.bagSlotCountInFooter == true end,
-            function(v) p.bagSlotCountInFooter = v and true or false end,
-            EllesmereUI.L("Moves the slot count to the bottom-left of the gold bar, including separate reagent or fifth bag counts."))
-        if EllesmereUI.IS_FOREVER then
+        Switch(root, EllesmereUI.L("Show in Footer"), function() return wp.bagSlotCountInFooter == true end,
+            function(v) wp.bagSlotCountInFooter = v and true or false end,
+            SyncTip("extras", EllesmereUI.L("Moves the slot count to the bottom-left of the gold bar, including separate reagent or fifth bag counts.")))
+        if EllesmereUI.IS_FOREVER and not OnBank() then
             Switch(root, EllesmereUI.L("Separate 5th Bag Slot Counter"), function() return p.bagSeparateFifthSlot == true end,
                 function(v) p.bagSeparateFifthSlot = v and true or false end,
                 EllesmereUI.L("Counts the fifth bag apart from your other bags."))
@@ -1923,6 +2041,7 @@ local function ToggleCoin(k)
     p.bagHideCoins[k] = not p.bagHideCoins[k] or nil
     if AnyHidden() then Hook() end
     ns.ApplyCoins(MONEY)
+    if _G.EUI_BankFrame and _G.EUI_BankFrame.UpdateFooterGold then _G.EUI_BankFrame:UpdateFooterGold() end
     Changed()
 end
 
@@ -2144,15 +2263,27 @@ local function PlaceFocus()
     return row or head, row ~= nil
 end
 
+-- out of Paint, which is near Lua 5.1's 60 upvalues per function
+local function HideSpares(nRow, nHead, nSub, nDiv)
+    for i = nRow + 1, #rows do rows[i]:Hide() end
+    for i = nOpt + 1, #opts do opts[i]:Hide() end
+    for i = nHead + 1, #heads do heads[i]:Hide() end
+    for i = nSub + 1, #subs do subs[i]:Hide() end
+    for i = nDiv + 1, #divs do divs[i]:Hide() end
+end
+
 Paint = function()
     if not (panel and panel:IsVisible()) then return end
     -- the title bar matches the bags' header
-    panel.header:SetHeight(EUI_Bags.Header and EUI_Bags.Header:GetHeight() or 35)
+    local win, bank, wp = PanelCtx()
+    local wf = win.frame
+    panel.header:SetHeight(wf.Header and wf.Header:GetHeight() or 35)
     -- and the footer bar the bags' footer (it grows with wrapped currency rows)
-    panel.footer:SetHeight(EUI_Bags.Footer and EUI_Bags.Footer:GetHeight() or I.FOOTER_H or 28)
-    ns.ApplyWindowBackground(panel.bg, panel.bgOverlay)
+    panel.footer:SetHeight(wf.Footer and wf.Footer:GetHeight() or I.FOOTER_H or 28)
+    ns.ApplyWindowBackground(panel.bg, panel.bgOverlay, win)
+    panel.PaintStrip()
     local r, g, b = EUI.GetAccentColor()
-    local altQty = ns.OfflineAltFooter and ns.OfflineAltFooter()
+    local altQty = ns.OfflineAltFooter and ns.InWindow(win, ns.OfflineAltFooter)
     local hide = BP().bagHideCoins or {}
     local opened = type(BP().bagVisOpen) == "table" and BP().bagVisOpen or {}
     -- one screen pixel at the panel's own scale, so every line is 1px
@@ -2197,7 +2328,7 @@ Paint = function()
             bg:SetColorTexture(0, 0, 0, 0.25)
         end
         local root = NewRec()
-        FillMenu(root, row)
+        ns.InWindow(win, FillMenu, root, row)
         local my = 0
         local function Add(parent, depth)
             for _, e in ipairs(parent:Tidy()) do
@@ -2343,6 +2474,7 @@ Paint = function()
         h.label:SetText(text)
         h.label:SetTextColor(bright and 1 or 0.5, bright and 1 or 0.5, bright and 1 or 0.5, bright and 0.9 or 1)
         h.sub:SetText(sub or "")
+        h:SyncChip(key)
         local open = opened[key]
         if open == nil then open = key == "money" end
         if panel.query then open = true end
@@ -2372,7 +2504,7 @@ Paint = function()
     end
 
     bagSlots = nil
-    if ns.ViewToggles and Section("bags", EllesmereUI.L("Bags"), EllesmereUI.L("Drag to Move")) then
+    if ns.ViewToggles and not bank and Section("bags", EllesmereUI.L("Bags"), EllesmereUI.L("Drag to Move")) then
         local byKey, keys = {}, {}
         for i, t in ipairs(ns.ViewToggles()) do
             byKey[t.key], keys[i] = t, t.key
@@ -2417,14 +2549,6 @@ Paint = function()
         end
     end
 
-    -- the offline bank's row in the bags sidebar
-    if ns.BankRowShown and ns.Offline and ns.Offline.Enabled() and Section("bank", EllesmereUI.L("Bank")) then
-        Put(EllesmereUI.L("Bank"), 133784, ns.BankRowShown(), nil, function()
-            ns.ToggleBankRow()
-            Paint()
-        end)
-    end
-
     catSlots = nil
     if Section("cats", EllesmereUI.L("Categories"), EllesmereUI.L("Drag to Move")) then
         local CM = _G.EUI_CategoryManager
@@ -2435,12 +2559,22 @@ Paint = function()
         catSlots = {}
         -- the switch every category's show / hide when empty overrides
         local was = nRow
-        Put(EllesmereUI.L("Hide Empty"), 133633, BP().bagHideEmptyCategories ~= false, nil,
+        Put(EllesmereUI.L("Hide Empty"), 133633, wp.bagHideEmptyCategories ~= false, nil,
             ns.ToggleHideEmpty, nil, nil, false, nil,
-            { tip = EllesmereUI.L("Takes empty categories out of the sidebar. A category's own Show When Empty or Hide When Empty wins.") })
+            { tip = panel.SyncTip("categories", EllesmereUI.L("Takes empty categories out of the sidebar. A category's own Show When Empty or Hide When Empty wins.")) })
         -- the sidebar's Add Category tab, with the tab's own icon (it was on the options page)
-        Put(EllesmereUI.L("Hide 'Add Category' Tab"), 134400, BP().bagHideAddCategory == true, nil,
-            ns.ToggleHideAddCategory)
+        Put(EllesmereUI.L("Hide 'Add Category' Tab"), 134400, wp.bagHideAddCategory == true, nil,
+            ns.ToggleHideAddCategory, nil, nil, false, nil, { tip = panel.SyncTip("categories") })
+        -- the bank has no views section: its pinned items' switch and options sit here
+        if bank then
+            for _, c in ipairs(CM:GetCategories()) do
+                if c.isPinned then
+                    Put(c.name, c.icon or 134400, wp.bagShowPinnedItems ~= false, nil, ns.ToggleShowPinned,
+                        nil, c.isAtlas, false, nil, { menuKey = c._defaultName, menuName = c.name, tip = panel.SyncTip("categories") })
+                    break
+                end
+            end
+        end
         LineUnder(was)
         local list = CategoryRows()
         -- searching: a group shows with any member that matches, all its members when its name does
@@ -2510,31 +2644,32 @@ Paint = function()
         HideDragMarks()
     end
 
-    if Section("money", EllesmereUI.L("Money")) then
+    if not bank and Section("money", EllesmereUI.L("Money")) then
         Put(EllesmereUI.L("Gold"), COIN_ICONS.gold, not hide.gold, nil, function() ToggleCoin("gold") end, true)
         Put(EllesmereUI.L("Silver"), COIN_ICONS.silver, not hide.silver, nil, function() ToggleCoin("silver") end, true)
         Put(EllesmereUI.L("Copper"), COIN_ICONS.copper, not hide.copper, nil, function() ToggleCoin("copper") end, true)
     end
 
-    -- the bags' slot count (its box shows or hides it; its menu sets the form), then
-    -- the bag types equipped now, each with its free / total slots
+    -- the window's slot count (the bags' box shows or hides it; its menu sets the form), then
+    -- the bag types equipped now, each with its free / total slots (the bags only)
     if ns.FreeSlotTypes and Section("free", EllesmereUI.L("Free Slots")) then
         local was = nRow
-        local fmt = SlotCountFormat()
-        for _, f in ipairs(SLOT_COUNT_FORMATS) do
-            if f[1] == fmt then fmt = EllesmereUI.L(f[2]) end
-        end
-        Put(EllesmereUI.L("Slot Count"), "bag-main", BP().bagHideSlotCount ~= true, fmt, ns.ToggleSlotCount, nil, true, false, nil,
-            { menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
-        LineUnder(was)
-        local shown = BP().bagFreeSlots or NO_OPT
-        for _, t in ipairs(ns.FreeSlotTypes()) do
-            Put(t.label, t.icon, shown[t.key] == true, t.free .. " / " .. t.total, function() ToggleFree(t.key) end)
+        if bank then
+            Put(EllesmereUI.L("Slot Count Format"), "bag-main", true, ns.SlotCountLabel(), nil, nil, true, false, nil,
+                { nobox = true, menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
+        else
+            Put(EllesmereUI.L("Slot Count"), "bag-main", BP().bagHideSlotCount ~= true, ns.SlotCountLabel(), ns.ToggleSlotCount,
+                nil, true, false, nil, { menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
+            LineUnder(was)
+            local shown = BP().bagFreeSlots or NO_OPT
+            for _, t in ipairs(ns.FreeSlotTypes()) do
+                Put(t.label, t.icon, shown[t.key] == true, t.free .. " / " .. t.total, function() ToggleFree(t.key) end)
+            end
         end
     end
 
     curSlots = nil
-    if Section("currencies", EllesmereUI.L("Currencies"), EllesmereUI.L("Drag to Move")) then
+    if not bank and Section("currencies", EllesmereUI.L("Currencies"), EllesmereUI.L("Drag to Move")) then
         local last
         curSlots = {}
         for _, c in ipairs(CurrencyList()) do
@@ -2590,11 +2725,7 @@ Paint = function()
 
     Unwind()
     panel.none:SetShown(panel.query ~= nil and nRow == 0)
-    for i = nRow + 1, #rows do rows[i]:Hide() end
-    for i = nOpt + 1, #opts do opts[i]:Hide() end
-    for i = nHead + 1, #heads do heads[i]:Hide() end
-    for i = nSub + 1, #subs do subs[i]:Hide() end
-    for i = nDiv + 1, #divs do divs[i]:Hide() end
+    HideSpares(nRow, nHead, nSub, nDiv)
     panel.body:SetHeight(-y + 6)
     bodyRest = -y + 6 - menuH
     panel.scroll:Clamp()
@@ -2608,11 +2739,29 @@ end
 --  relaxed animations' windows on; off, it lands at once
 -------------------------------------------------------------------------------
 local slideFrom, slideTo, slideT, slideTime = 0, 0, 0, SLIDE
+local side, placed = "left", nil
 local function Place(x)
     x = EUI.PP.Snap(x)  -- whole pixels, or the text shakes as it moves
+    placed = x
+    local at = side == "right" and OUT - x or x
     panel:ClearAllPoints()
-    panel:SetPoint("TOPLEFT", clip, "TOPLEFT", x, 0)
-    panel:SetPoint("BOTTOMLEFT", clip, "BOTTOMLEFT", x, 0)
+    panel:SetPoint("TOPLEFT", clip, "TOPLEFT", at, 0)
+    panel:SetPoint("BOTTOMLEFT", clip, "BOTTOMLEFT", at, 0)
+end
+-- the window's left, or its right when the left has no room for the panel
+local function Anchor(win)
+    local wf = win.frame
+    local l, r = wf:GetLeft(), wf:GetRight()
+    local screen = UIParent:GetWidth() * UIParent:GetEffectiveScale() / wf:GetEffectiveScale()
+    side = (l and r and l < W + OUT and screen - r > l) and "right" or "left"
+    clip:ClearAllPoints()
+    if side == "right" then
+        clip:SetPoint("TOPLEFT", wf, "TOPRIGHT", 0, 0)
+        clip:SetPoint("BOTTOMLEFT", wf, "BOTTOMRIGHT", 0, 0)
+    else
+        clip:SetPoint("TOPRIGHT", wf, "TOPLEFT", 0, 0)
+        clip:SetPoint("BOTTOMRIGHT", wf, "BOTTOMLEFT", 0, 0)
+    end
 end
 local function SlideStep(_, elapsed)
     slideT = math.min(slideT + elapsed / slideTime, 1)
@@ -2625,9 +2774,14 @@ local function SlideStep(_, elapsed)
     end
 end
 local function Slide(open)
-    local cur = select(4, panel:GetPoint(1)) or (W + OUT)
+    local cur = placed or (W + OUT)
     if open then
-        if not panel:IsShown() then cur = W + OUT; Place(cur); panel:Show() end
+        if not panel:IsShown() then
+            Anchor(PanelWin())
+            cur = W + OUT
+            Place(cur)
+            panel:Show()
+        end
     elseif not panel:IsShown() then
         return
     else
@@ -2650,12 +2804,27 @@ local function Slide(open)
     end
 end
 
+local SEARCH_MIN = 70
+local function SetTitle()
+    local win = PanelWin()
+    local name = win.spec.title and win.spec.title() or EllesmereUI.L("Bags")
+    local title = panel.title
+    title:SetWidth(0)
+    title:SetText(EllesmereUI.Lf("Customization - %1$s", name))
+    title:SetWidth(math.min(title:GetStringWidth() + 1, W - 24 - SEARCH_MIN))
+end
+
+local function OpenBankOptions()
+    EllesmereUI:NavigateToElementSettings("EllesmereUIBags", "Bank", nil, nil, "Use Bag Settings For")
+end
+
 local function Build()
     if panel then return end
     -- the window the panel slides through: left of the bags, their height
-    clip = CreateFrame("Frame", nil, EUI_Bags)
-    clip:SetPoint("TOPRIGHT", EUI_Bags, "TOPLEFT", 0, 0)
-    clip:SetPoint("BOTTOMRIGHT", EUI_Bags, "BOTTOMLEFT", 0, 0)
+    local wf = PanelWin().frame
+    clip = CreateFrame("Frame", nil, wf)
+    clip._win = PanelWin()
+    Anchor(PanelWin())
     clip:SetWidth(W + OUT)
     clip:SetClipsChildren(true)
     panel = CreateFrame("Frame", nil, clip)
@@ -2686,15 +2855,42 @@ local function Build()
     SetFont(title, 13)
     title:SetPoint("LEFT", header, "LEFT", 8, 0)
     title:SetTextColor(1, 1, 1)
-    title:SetText(EllesmereUI.L("Customization"))
+    title:SetWordWrap(false)
+    title:SetJustifyH("LEFT")
     local sep = header:CreateTexture(nil, "ARTWORK")
     sep:SetPoint("BOTTOMLEFT")
     sep:SetPoint("BOTTOMRIGHT")
     sep:SetColorTexture(0.15, 0.15, 0.15, 1)
-    panel.header, panel.sep = header, sep
+    panel.header, panel.sep, panel.title = header, sep, title
+    SetTitle()
+    local strip = CreateFrame("Button", nil, panel)
+    strip:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, 0)
+    strip:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, 0)
+    strip:SetHeight(18)
+    strip.text = strip:CreateFontString(nil, "OVERLAY")
+    SetFont(strip.text, 9)
+    strip.text:SetPoint("LEFT", 8, 0)
+    strip.text:SetPoint("RIGHT", -8, 0)
+    strip.text:SetJustifyH("LEFT")
+    strip.text:SetWordWrap(false)
+    strip.text:SetTextColor(0.6, 0.6, 0.6)
+    strip:SetScript("OnEnter", function(self)
+        self.text:SetTextColor(GREEN.r, GREEN.g, GREEN.b)
+        EUI.ShowWidgetTooltip(self, EllesmereUI.L("Click to choose them in Use Bag Settings For on the Bank page."))
+    end)
+    strip:SetScript("OnLeave", function(self)
+        self.text:SetTextColor(0.6, 0.6, 0.6)
+        EUI.HideWidgetTooltip()
+    end)
+    strip:SetScript("OnClick", OpenBankOptions)
+    strip:Hide()
+    panel.strip = strip
+    -- reached through the panel: the paint is at lua's upvalue limit
+    panel.PaintStrip, panel.SyncTip = PaintStrip, SyncTip
     -- search: filters the rows by name while it holds text (panel.query)
     local search = CreateFrame("EditBox", nil, header)
-    search:SetSize(110, 20)
+    search:SetHeight(20)
+    search:SetPoint("LEFT", title, "RIGHT", 8, 0)
     search:SetPoint("RIGHT", header, "RIGHT", -8, 0)
     search:SetFont(EUI.GetFontPath("bags"), 11, EUI.GetFontOutlineFlag("bags"))
     search:SetAutoFocus(false)
@@ -2729,7 +2925,6 @@ local function Build()
     -- said when nothing matches
     panel.none = panel:CreateFontString(nil, "OVERLAY")
     SetFont(panel.none, 10)
-    panel.none:SetPoint("TOP", header, "BOTTOM", 0, -16)
     panel.none:SetTextColor(0.5, 0.5, 0.5)
     panel.none:SetText(EllesmereUI.L("No Matches"))
     panel.none:Hide()
@@ -2771,6 +2966,7 @@ local function Build()
     scroll:SetScript("OnSizeChanged", function(self) self:Clamp() end)
     panel.scroll, panel.body = scroll, body
     panel.placeFocus = PlaceFocus  -- a link's outline (ns.ShowCustomizationSection)
+    panel.none:SetPoint("TOP", scroll, "TOP", 0, -16)
     panel:SetScript("OnShow", function()
         tabsDue = true
         Paint()
@@ -2788,7 +2984,7 @@ local function Build()
         if focusHL then focusHL:Hide() end
         search:SetText("")
         search:ClearFocus()
-        if self:IsShown() and not EUI_Bags:IsShown() then
+        if self:IsShown() and not PanelWin().frame:IsShown() then
             clip.reopen = slideTo == 0
             clip:SetScript("OnUpdate", nil)
             self:Hide()
@@ -2807,16 +3003,38 @@ end
 --  the cog button, in the header left of the alt button (the title layout
 --  places it: ns.CustomizeButton)
 -------------------------------------------------------------------------------
-local button
+local buttons = {}
 function ns.RepaintVisibility() Paint() end
 
--- the Bags options page's Open Customization row: the bags open first (the
--- panel lives on their window); false when they cannot
-function ns.OpenCustomization()
-    if not EUI_Bags:IsShown() then
-        if ToggleAllBags then ToggleAllBags() end
-        if not EUI_Bags:IsShown() then return false end
+-- the panel moves to win, shut: one panel, beside one window at a time
+local function MoveTo(win)
+    if PanelWin() == win then return end
+    PW = win
+    if not panel then return end
+    clip:SetScript("OnUpdate", nil)
+    panel:Hide()
+    clip.reopen = nil
+    clip:SetParent(win.frame)
+    clip._win = win
+    Anchor(win)
+    slideTo = W + OUT
+    Place(slideTo)
+    SetTitle()
+end
+
+-- an options page's Open Customization row: its window opens first (the bank on its saved data); false when it cannot
+function ns.OpenCustomization(key)
+    local win = ns.Windows[key or "bags"]
+    if not win then return false end
+    if not win.frame:IsShown() then
+        if win.key == "bags" then
+            if ToggleAllBags then ToggleAllBags() end
+        elseif ns.BankIconAvailable() then
+            ns.ShowOfflineBank()
+        end
+        if not win.frame:IsShown() then return false end
     end
+    MoveTo(win)
     Build()
     if not panel:IsShown() or slideTo > 0 then Slide(true) end
     return true
@@ -2868,18 +3086,23 @@ function ns.ShowCustomizationSection(key, row)
     return true
 end
 
-function ns.CustomizeButton(header)
+function ns.CustomizeButton(header, win)
+    win = win or ns.Windows.bags
+    local button = buttons[win]
     if not button then
         button = ns.SmallIconButton(header, "Interface\\AddOns\\EllesmereUIBags\\Media\\customize.png", nil, function() return EllesmereUI.L("Customization") end, function()
+            local moved = PanelWin() ~= win
+            MoveTo(win)
             Build()
-            Slide(not panel:IsShown() or slideTo > 0)
+            Slide(moved or not panel:IsShown() or slideTo > 0)
         end)
         button.icon:SetVertexColor(1, 1, 1)
+        buttons[win] = button
     end
     return button
 end
 -- Click to Edit Anything reads the brush (nil until built)
-function ns.BuiltCustomizeButton() return button end
+function ns.BuiltCustomizeButton() return buttons[ns.Windows.bags] end
 
 -- every footer layout: one sync a frame later, once the footer has its new
 -- height. a whole paint only while a section showing counts is open (free
@@ -2893,7 +3116,8 @@ local function SyncPanel()
     if panel.query or (type(open) == "table" and (open.free or open.currencies)) then
         Paint()
     else
-        panel.footer:SetHeight(EUI_Bags.Footer and EUI_Bags.Footer:GetHeight() or I.FOOTER_H or 28)
+        local wf = PanelWin().frame
+        panel.footer:SetHeight(wf.Footer and wf.Footer:GetHeight() or I.FOOTER_H or 28)
     end
 end
 function ns.SyncVisibilityButton()

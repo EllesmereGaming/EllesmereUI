@@ -194,7 +194,7 @@ local function Sync()
 end
 
 -------------------------------------------------------------------------------
---  the options page's Delete Extra Shards row and its cog (EUI_Bags_Options.lua,
+--  the options page's Delete Extra Shards row and its cog (EUI_Bags_OptionsSections.lua,
 --  CLASS TOOLS)
 -------------------------------------------------------------------------------
 Shards.KEEPS = { 5, 10, 15, 20, 25, 30 }

@@ -1,39 +1,32 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EllesmereUIBags_Compact.lua
---  Compact display (bagDisplayMode = "compact"; bank: bankCompactView): every
+--  Compact display (bagDisplayMode = "compact", the bank's through EUI_Bags_Sync.lua): every
 --  group is a block, a rectangle of whole cells with its icons row-major
 --  inside it. Blocks sit side by side in bands, in group order and BLOCK_GAP
 --  apart; a band is one label band (each block's name above its first
 --  column) plus its tallest block's rows. CompactPack picks the bands and the
 --  block widths: the least height, then the least awkward block shapes
 --  within a grid row of that, then blocks widen into the band's spare width.
---  Shared by the bag window (the grid pass feeds its groups to the collector
---  below, then CompactBagsPlace draws them, with drop zones that assign or
---  pin a carried item) and the bank (RefreshBank re-places its layout entries
---  with CompactSegmentLayout + CompactPack).
+--  Shared by the bag and bank windows: the grid pass feeds its groups to the
+--  collector below, then CompactBagsPlace draws them, with drop zones that
+--  assign or pin a carried item.
 --  At load this file only defines functions, constants and empty work tables:
 --  frames and the pack output are made on the first compact pass, so the Grid
 --  and List displays never build anything here.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
+local W, EUI_Bags, bagLabels
+ns._bagsInternals.OnSetWindow(function(v) W = v; EUI_Bags = v.frame; bagLabels = v.pools.compactLabels end)
 
 local EUI = EllesmereUI
 local _emptyP = {}
 local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 local ceil, floor, max, min = math.ceil, math.floor, math.max, math.min
 
-local SLOT_SIZE, SPACING = ns.SLOT_SIZE, ns.SPACING
-local PITCH = SLOT_SIZE + SPACING
--- Space between two blocks side by side, and the width it adds over plain
--- icon spacing
+-- Space between two blocks side by side
 local BLOCK_GAP = 14
-local GAP_EXTRA = BLOCK_GAP - SPACING
-ns.OnSlotMetrics(function(m)
-    SLOT_SIZE, SPACING = m[1], m[2]
-    PITCH, GAP_EXTRA = SLOT_SIZE + SPACING, BLOCK_GAP - SPACING
-end)
 -- The fewest cells a block takes when another block follows it in its band;
 -- a band's last block takes what it needs
 local MID_MIN_CELLS = 2
@@ -63,21 +56,13 @@ function ns.CompactBandHeight(size)
     return (size or GetCatTitleSize()) + BAND_PAD
 end
 
--- The bank display ("grid" | "list" | "compact") from the bank profile keys:
--- List View keeps its own switch and wins; bankCompactView adds Compact.
-function ns.BankDisplayMode(p)
-    if p.bankListView == true then return "list" end
-    if p.bankCompactView == true then return "compact" end
-    return "grid"
-end
-
 -------------------------------------------------------------------------------
 --  Planner (pure: no game API; allocates nothing once its tables have grown)
 -------------------------------------------------------------------------------
 -- Output tables for CompactPack; the caller keeps one and reuses it. It also
 -- holds that caller's plan memo, so the bag window and the bank never
 -- replan for each other.
-function ns.CompactNewOut()
+local function CompactNewOut()
     return {
         cellX = {}, cellY = {},                 -- per cell, in group order
         groupX = {}, groupY = {}, groupW = {},  -- per group: its block
@@ -146,10 +131,10 @@ local function Awk(g, cols)
 end
 
 -- Width of the band i..j with every block held to k rows: its blocks' cells
--- at PITCH each and its gaps at GAP_EXTRA each (its px width plus SPACING)
+-- at slot pitch each and its gaps at BLOCK_GAP minus the slot spacing each
 local function BandWidth(i, j, k)
-    local w = (j - i) * GAP_EXTRA
-    for m = i, j do w = w + BlockW(m, BandCols(m, k), m == j) * PITCH end
+    local w = (j - i) * (BLOCK_GAP - W.spacing)
+    for m = i, j do w = w + BlockW(m, BandCols(m, k), m == j) * (W.slotSize + W.spacing) end
     return w
 end
 
@@ -172,12 +157,12 @@ end
 -- after round while any block takes one. Widening never adds rows. Leaves
 -- each block's columns in fbCols; returns the band's height and awkwardness.
 local function FitBand(i, j, k)
-    local w, offers = (j - i) * GAP_EXTRA, 0
+    local w, offers = (j - i) * (BLOCK_GAP - W.spacing), 0
     for m = i, j do
         local c = BandCols(m, k)
         fbCols[m] = c
         local last = m == j
-        w = w + BlockW(m, c, last) * PITCH
+        w = w + BlockW(m, c, last) * (W.slotSize + W.spacing)
         local now = Awk(m, c)
         local bestC, bestA = 0, now
         -- A block at 0 has nothing to gain, and none wider than 7 columns
@@ -203,7 +188,7 @@ local function FitBand(i, j, k)
     end
     local spare = pCap - w
     for o = 1, offers do
-        local cost = offCost[o] * PITCH
+        local cost = offCost[o] * (W.slotSize + W.spacing)
         if cost <= spare then
             spare = spare - cost
             fbCols[offG[o]] = offCols[o]
@@ -221,7 +206,7 @@ local function FitBand(i, j, k)
                 if Rows(m, wider) < rows and Awk(m, wider) <= now then
                     -- A block wider for its label (or the band's minimum)
                     -- takes its first columns free
-                    local cost = (BlockW(m, wider, m == j) - BlockW(m, c, m == j)) * PITCH
+                    local cost = (BlockW(m, wider, m == j) - BlockW(m, c, m == j)) * (W.slotSize + W.spacing)
                     if cost <= spare then
                         spare = spare - cost
                         fbCols[m] = wider
@@ -239,7 +224,7 @@ local function FitBand(i, j, k)
         if rows > r then r = rows end
         awk = awk + Awk(m, c)
     end
-    return pBand + r * PITCH, awk
+    return pBand + r * (W.slotSize + W.spacing), awk
 end
 
 -- Adds the candidate plans that open with the band i..j held to k rows: one
@@ -279,12 +264,12 @@ local function Plan(n, out)
     rH[1], rA[1], rW[1], rJ[1] = 0, 0, 0, false
     local rN, kN = 1, 1
     kept[1], keptAt[n + 1], keptN[n + 1] = 1, 1, 1
-    local allowQ = 2 * LOOKS_ROWS * PITCH
+    local allowQ = 2 * LOOKS_ROWS * (W.slotSize + W.spacing)
     for i = n, 1, -1 do
         candN = 0
         -- before: the one-column width of groups i..j-1 as blocks with
         -- another after them, gaps included
-        local kMin, kMax, before = 1, 1, -GAP_EXTRA
+        local kMin, kMax, before = 1, 1, -(BLOCK_GAP - W.spacing)
         for j = i, n do
             local s = pSize[j]
             local need = ceil(s / pColumns)
@@ -292,8 +277,8 @@ local function Plan(n, out)
             if s > kMax then kMax = s end
             -- Stop once even one-column blocks no longer fit (it only grows
             -- with j: the block that was last takes the band's minimum)
-            if j > i and before + GAP_EXTRA + BlockW(j, 1, true) * PITCH > pCap then break end
-            before = before + GAP_EXTRA + BlockW(j, 1) * PITCH
+            if j > i and before + (BLOCK_GAP - W.spacing) + BlockW(j, 1, true) * (W.slotSize + W.spacing) > pCap then break end
+            before = before + (BLOCK_GAP - W.spacing) + BlockW(j, 1) * (W.slotSize + W.spacing)
             -- The fewest rows that fit; a single group takes what full width
             -- needs (at kMax every block is one column wide, which fits here)
             local k = kMin
@@ -372,7 +357,7 @@ end
 -- CompactNewOut; out.contentW: the px width the window gives the grid, see
 -- below) and returns cells, bands, bottomY (6 px below the last band, like a
 -- grid section end).
-function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
+local function CompactPack(size, labelW, n, columns, bandH, startY, out)
     if n < 1 then
         out.contentW = nil
         return 0, 0, startY
@@ -383,7 +368,7 @@ function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
     -- bandH, LOOKS_ROWS and the slot pitch / gap
     local mSize, mLabel = out._mSize, out._mLabel
     local same = out._mN == n and out._mColumns == columns and out._mBandH == bandH
-        and out._mLooks == LOOKS_ROWS and out._mPitch == PITCH and out._mGap == GAP_EXTRA
+        and out._mLooks == LOOKS_ROWS and out._mPitch == (W.slotSize + W.spacing) and out._mGap == (BLOCK_GAP - W.spacing)
     local band = 0
     for g = 1, n do
         local s, lw = size[g], ceil(labelW[g])
@@ -398,9 +383,9 @@ function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
     if band > 0 then band = band + LABEL_BELOW end
     if not same then
         out._mN, out._mColumns, out._mBandH, out._mLooks = n, columns, bandH, LOOKS_ROWS
-        out._mPitch, out._mGap = PITCH, GAP_EXTRA
-        pSize, pColumns, pCap, pBand = mSize, columns, columns * PITCH, band
-        for g = 1, n do pLabel[g] = max(1, ceil((mLabel[g] + 2 * SPACING - BLOCK_GAP) / PITCH)) end
+        out._mPitch, out._mGap = (W.slotSize + W.spacing), (BLOCK_GAP - W.spacing)
+        pSize, pColumns, pCap, pBand = mSize, columns, columns * (W.slotSize + W.spacing), band
+        for g = 1, n do pLabel[g] = max(1, ceil((mLabel[g] + 2 * W.spacing - BLOCK_GAP) / (W.slotSize + W.spacing))) end
         Plan(n, out)
     end
 
@@ -410,18 +395,18 @@ function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
     local groupCols, groupBand, labelRoom = out.groupCols, out.groupBand, out.labelRoom
     local bandTop, bandHeight = out.bandTop, out.bandH
     local pCols, pWidth, pFirst, pLast, pRows = out._pCols, out._pWidth, out._pFirst, out._pLast, out._pRows
-    local rightX = columns * PITCH - SPACING
+    local rightX = columns * (W.slotSize + W.spacing) - W.spacing
     local y, ci, nb, widest = startY, 0, out._pBands, 0
     for b = 1, nb do
-        local h = band + pRows[b] * PITCH
+        local h = band + pRows[b] * (W.slotSize + W.spacing)
         bandTop[b], bandHeight[b] = y, h
         local last, x = pLast[b], 0
         for g = pFirst[b], last do
             local cols, s = pCols[g], size[g]
             local rows = (s > 0) and ceil(s / cols) or 0
-            local w = pWidth[g] * PITCH - SPACING
+            local w = pWidth[g] * (W.slotSize + W.spacing) - W.spacing
             groupX[g], groupY[g] = x, y
-            groupW[g], groupH[g] = w, band + rows * PITCH - SPACING
+            groupW[g], groupH[g] = w, band + rows * (W.slotSize + W.spacing) - W.spacing
             groupCols[g], groupBand[g] = cols, b
             -- A label may run to the next block (less LABEL_PAD); the last
             -- one's room is set below, once the right edge is known
@@ -431,8 +416,8 @@ function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
             for t = 0, s - 1 do
                 local row = floor(t / cols)
                 ci = ci + 1
-                cellX[ci] = x + (t - row * cols) * PITCH
-                cellY[ci] = top - row * PITCH
+                cellX[ci] = x + (t - row * cols) * (W.slotSize + W.spacing)
+                cellY[ci] = top - row * (W.slotSize + W.spacing)
             end
             x = x + w + BLOCK_GAP
         end
@@ -444,82 +429,13 @@ function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
     -- (out.contentW, the width a grid of `columns` would have otherwise).
     -- A band's last label may run to that edge, or a gap past its block.
     local edge = rightX
-    if nb > 0 and rightX - widest > 0 and rightX - widest < PITCH then edge = widest end
-    out.contentW = edge + SPACING
+    if nb > 0 and rightX - widest > 0 and rightX - widest < (W.slotSize + W.spacing) then edge = widest end
+    out.contentW = edge + W.spacing
     for b = 1, nb do
         local g = pLast[b]
         labelRoom[g] = max(edge - groupX[g], groupW[g] + BLOCK_GAP - LABEL_PAD)
     end
     return ci, nb, y - 6
-end
-
--------------------------------------------------------------------------------
---  Bank layout segmentation (pure)
--------------------------------------------------------------------------------
--- Splits a bank layout (header and slot entries as RefreshBank's view builders
--- emit them) into compact groups and compacts it in place: each group keeps
--- one header entry, its label, followed by its slot entries. A group's label
--- joins the names (entry.name, else entry.label) of the headers that open it,
--- outermost first, the innermost by its counted label, entry.label ("Midnight:
--- Armor (8)"). A header with no slots under it is
--- dropped, unless the layout has no slot at all (it then stays as a label-only
--- group); slots before the first header form a group with no label.
--- Fills size[g], labelText[g] (string or false), labelEntry[g] (the kept
--- header entry or false) and returns the group count.
-do
-    local path = {}
-    local function Join(lo, hi)
-        local s
-        for d = lo, hi do
-            local p = path[d]
-            if p then s = s and (s .. ": " .. p) or p end
-        end
-        return s or false
-    end
-    -- The chain's label, its innermost header by that header's counted label
-    local function ChainLabel(lo, hi, last)
-        local inner = path[hi]
-        path[hi] = last.label or inner
-        local s = Join(lo, hi)
-        path[hi] = inner
-        return s
-    end
-
-    function ns.CompactSegmentLayout(layout, size, labelText, labelEntry)
-        local n, w, total = 0, 0, #layout
-        local chainLast, freshMin, curDepth, maxDepth = nil, nil, 0, -1
-        for i = 1, total do
-            local e = layout[i]
-            if e.isHeader then
-                local d = e.depth or 0
-                path[d] = e.name or e.label
-                for k = d + 1, maxDepth do path[k] = nil end
-                if d > maxDepth then maxDepth = d end
-                if not freshMin or d < freshMin then freshMin = d end
-                curDepth, chainLast = d, e
-            else
-                if chainLast then
-                    n = n + 1
-                    size[n], labelText[n], labelEntry[n] = 0, ChainLabel(freshMin, curDepth, chainLast), chainLast
-                    w = w + 1; layout[w] = chainLast
-                    chainLast, freshMin = nil, nil
-                elseif n == 0 then
-                    n = 1
-                    size[1], labelText[1], labelEntry[1] = 0, false, false
-                end
-                size[n] = size[n] + 1
-                w = w + 1; layout[w] = e
-            end
-        end
-        if chainLast and n == 0 then
-            n = 1
-            size[1], labelText[1], labelEntry[1] = 0, ChainLabel(freshMin, curDepth, chainLast), chainLast
-            w = 1; layout[1] = chainLast
-        end
-        for i = w + 1, total do layout[i] = nil end
-        for d = 0, maxDepth do path[d] = nil end
-        return n
-    end
 end
 
 -------------------------------------------------------------------------------
@@ -548,10 +464,10 @@ end
 -- in EUI_Bags_Refresh.lua.
 local PassClicks = ns.PassClicks
 
-function ns.CompactLabel(pool, idx, owner)
+local function CompactLabel(pool, idx, owner)
     local lf = pool[idx]
     if lf then return lf end
-    lf = CreateFrame("Frame", nil, owner)
+    lf = ns.CreateFrame("Frame", nil, owner)
     local fs = lf:CreateFontString(nil, "OVERLAY")
     fs:SetPoint("LEFT", lf, "LEFT", 0, 0)
     fs:SetJustifyH("LEFT")
@@ -566,8 +482,8 @@ function ns.CompactLabel(pool, idx, owner)
     line:SetColorTexture(0.7, 0.7, 0.7, 0.2)
     line:Hide()
     lf._line = line
-    lf:SetScript("OnEnter", LabelOnEnter)
-    lf:SetScript("OnLeave", LabelOnLeave)
+    lf:SetScript("OnEnter", ns.WinScript(LabelOnEnter))
+    lf:SetScript("OnLeave", ns.WinScript(LabelOnLeave))
     -- After the scripts, which can turn mouse input on: the label never takes
     -- clicks, and CompactShowLabel turns motion on per paint
     lf:SetMouseClickEnabled(false)
@@ -579,7 +495,7 @@ function ns.CompactLabel(pool, idx, owner)
 end
 
 -- Sets the label's font and text and returns the text's full width in px.
-function ns.CompactMeasureLabel(lf, text, size)
+local function CompactMeasureLabel(lf, text, size)
     local fs = lf._label
     SetBagFont(fs, size)
     fs:SetText(text)
@@ -592,7 +508,7 @@ end
 -- lineW: the block's width in px; a divider runs from the text end to there,
 -- stopping before the reserved space, when at least LINE_MIN px remain
 -- (nil: no divider).
-function ns.CompactShowLabel(lf, parent, x, y, room, bandH, text, textW, hint, reserveRight, lineW)
+local function CompactShowLabel(lf, parent, x, y, room, bandH, text, textW, hint, reserveRight, lineW)
     -- CompactMeasureLabel set the text this pass; only a caller showing other text re-sets it
     if lf._text ~= text then lf._label:SetText(text); lf._text = text end
     if room < 1 then room = 1 end
@@ -602,7 +518,7 @@ function ns.CompactShowLabel(lf, parent, x, y, room, bandH, text, textW, hint, r
     -- Blocks are sized so a label keeps SPACING before the next block, while
     -- its room keeps LABEL_PAD: a text over by no more than the difference
     -- still shows whole
-    if textW > w and textW <= w + LABEL_PAD - SPACING then w = w + LABEL_PAD - SPACING end
+    if textW > w and textW <= w + LABEL_PAD - W.spacing then w = w + LABEL_PAD - W.spacing end
     if lf:GetParent() ~= parent then lf:SetParent(parent) end
     lf:ClearAllPoints()
     lf:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
@@ -629,7 +545,7 @@ function ns.CompactShowLabel(lf, parent, x, y, room, bandH, text, textW, hint, r
     lf:Show()
 end
 
-function ns.CompactHideLabels(pool, from)
+local function CompactHideLabels(pool, from)
     for i = from, #pool do pool[i]:Hide() end
 end
 
@@ -652,10 +568,7 @@ local gHKey, gCells, holdList
 -- A counted label per group index and what it was made from, so an
 -- unchanged label makes no string
 local lblA, lblB, lblN, lblText = {}, {}, {}, {}
-local bagLabels = {}
-ns.CompactBagLabels = bagLabels  -- read by Click to Edit Anything
-local bagOut
--- Drop zones are never shown in OneBag / MultiBag (read once per pass)
+-- Drop zones are bags-only and never shown in OneBag / MultiBag (read once per pass)
 local zonesOn = false
 
 -- Group g's label: "<a>: <b> (<n>)", or "<b> (<n>)" when a is false
@@ -688,7 +601,7 @@ end
 -- Starts a pass: called by ns.RenderGridView right after its per-pass reset
 function ns.CompactBagsBegin(hold)
     gN, cN = 0, 0
-    zonesOn = ns.GetSelection() >= 0
+    zonesOn = W.key == "bags" and ns.GetSelection() >= 0
     holdOn = hold
     if hold and not gCells then gHKey, gCells, holdList = {}, {}, {} end
 end
@@ -718,7 +631,7 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
             buckets = (kind == "slot") and BuildSlotBuckets(items) or BuildExpansionBuckets(items)
         end
         local keys
-        if hk then buckets, keys = ns.Hold.Buckets("bags", hk, buckets, holdList, "items") end
+        if hk then buckets, keys = ns.Hold.Buckets(W.key, hk, buckets, holdList, "items") end
         local first = true
         for b = 1, #buckets do
             local bucket = buckets[b]
@@ -743,7 +656,7 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
     -- An empty section is dropped, but the Pinned block and an assignable
     -- category stay as a label-only block (a drop target), as does a held one
     if count == 0 and not pin and not assignKey and not keepEmpty
-        and not (hk and ns.Hold.Cells("bags", hk, 0) > 0) then return end
+        and not (hk and ns.Hold.Cells(W.key, hk, 0) > 0) then return end
     AddGroup(name ~= "" and CountLabel(gN + 1, false, name, count) or false, hint, false, clear, zone, assignKey, reagent, hk)
     for j = 1, count do AddCell(items[j]) end
 end
@@ -840,16 +753,16 @@ local function GetZone(i)
     local z = zones[i]
     if z then return z end
     z = ns.CreatePlusButton(EUI_Bags, nil)
-    z:SetScript("OnReceiveDrag", ZoneDrop)
-    z:SetScript("OnClick", ZoneDrop)
+    z:SetScript("OnReceiveDrag", ns.WinScript(ZoneDrop))
+    z:SetScript("OnClick", ns.WinScript(ZoneDrop))
     z:Hide()
     zones[i] = z
     if not zoneHooks then
         -- Installed after StartAddon's hooks, whose show hook marks the
         -- drop target's cache stale before ZonesWindowShown reads it
         zoneHooks = true
-        EUI_Bags:HookScript("OnShow", ZonesWindowShown)
-        EUI_Bags:HookScript("OnHide", ZonesWindowHidden)
+        EUI_Bags:HookScript("OnShow", ns.WinScript(ZonesWindowShown))
+        EUI_Bags:HookScript("OnHide", ns.WinScript(ZonesWindowHidden))
     end
     return z
 end
@@ -866,7 +779,7 @@ local function PlaceZones(child, startX, out, n)
             local h = out.groupH[g]
             -- A block with no icons also takes the empty space below its
             -- label, down to its band's bottom
-            if s == 0 then h = max(out.bandH[out.groupBand[g]] - SPACING, out.labelBand) end
+            if s == 0 then h = max(out.bandH[out.groupBand[g]] - W.spacing, out.labelBand) end
             if z:GetParent() ~= child then z:SetParent(child) end
             -- Above the item buttons and their overlays
             z:SetFrameLevel(child:GetFrameLevel() + 20)
@@ -912,7 +825,7 @@ end
 -- The px width the last pass's layout gives the grid (CompactPack's
 -- out.contentW), or nil for the grid's own width.
 function ns.CompactBagsContentW()
-    return bagOut and bagOut.contentW
+    return W.compactOut and W.compactOut.contentW
 end
 
 -- Lays out and draws the pass's groups from startY down, then their drop
@@ -925,7 +838,7 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
         local text = gLabel[g]
         if text then
             k = k + 1
-            local w = ns.CompactMeasureLabel(ns.CompactLabel(bagLabels, k, EUI_Bags), text, size)
+            local w = CompactMeasureLabel(CompactLabel(bagLabels, k, EUI_Bags), text, size)
             gW[g], gLi[g] = w, k
             -- Recent Items' Clear link is planned into its block's width
             gPlanW[g] = gClear[g] and (w + CLEAR_RESERVE) or w
@@ -941,23 +854,23 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
         for g = 1, n do
             local key, cells = gHKey[g], gSize[g]
             if key then
-                gPlanW[g] = Hold.PlanW("bags", key, gPlanW[g], gLabel[g], size)
-                cells = Hold.Cells("bags", key, cells)
+                gPlanW[g] = Hold.PlanW(W.key, key, gPlanW[g], gLabel[g], size)
+                cells = Hold.Cells(W.key, key, cells)
             end
             gCells[g] = cells
         end
     end
-    ns.CompactHideLabels(bagLabels, k + 1)
+    CompactHideLabels(bagLabels, k + 1)
     if n == 0 then
-        if bagOut then bagOut.contentW = nil end
-        PlaceZones(child, startX, nil, 0)
+        if W.compactOut then W.compactOut.contentW = nil end
+        if W.key == "bags" then PlaceZones(child, startX, nil, 0) end
         return slotIdx, startY
     end
 
-    if not bagOut then bagOut = ns.CompactNewOut() end
-    local out = bagOut
+    if not W.compactOut then W.compactOut = CompactNewOut() end
+    local out = W.compactOut
     local bandH = size + BAND_PAD
-    local _, _, bottomY = ns.CompactPack(sizes, gPlanW, n, columns, bandH, startY, out)
+    local _, _, bottomY = CompactPack(sizes, gPlanW, n, columns, bandH, startY, out)
     local groupX, groupY, groupW = out.groupX, out.groupY, out.groupW
 
     for g = 1, n do
@@ -966,7 +879,7 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
             local lf = bagLabels[li]
             local room = out.labelRoom[g]
             local clear = gClear[g] and room >= CLEAR_MIN_ROOM
-            ns.CompactShowLabel(lf, child, startX + groupX[g], groupY[g], room, bandH,
+            CompactShowLabel(lf, child, startX + groupX[g], groupY[g], room, bandH,
                 gLabel[g], gW[g], gHint[g] or nil, clear and CLEAR_RESERVE or 0, groupW[g])
             if clear then
                 ShowRecentClearButton(lf, nil)
@@ -1009,6 +922,6 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
             end
         end
     end
-    PlaceZones(child, startX, out, n)
+    if W.key == "bags" then PlaceZones(child, startX, out, n) end
     return slotIdx, bottomY
 end

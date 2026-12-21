@@ -347,7 +347,7 @@ function ns.SyncConjuredIcon(prev)
 end
 
 -------------------------------------------------------------------------------
---  the options page's rows (EUI_Bags_Options.lua, CLASS TOOLS): "pet", "lock",
+--  the options page's rows (EUI_Bags_OptionsSections.lua, CLASS TOOLS): "pet", "lock",
 --  "conj". Settable on any class (a profile can be shared); each acts on its own
 -------------------------------------------------------------------------------
 local ClassTools = {}

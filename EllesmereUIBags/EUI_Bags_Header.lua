@@ -10,17 +10,15 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
+local W, EUI_Bags
+I.OnSetWindow(function(v) W = v; EUI_Bags = v.frame end)
 
 local EUI = EllesmereUI
 
-local BP, GetFont, SetBagFont, HEADER_H = I.BP, I.GetFont, I.SetBagFont, I.HEADER_H
+local GetFont, SetBagFont, HEADER_H = I.GetFont, I.SetBagFont, I.HEADER_H
 local PreCacheSortFields, SaveCategoryOrder = I.PreCacheSortFields, I.SaveCategoryOrder
 local VisualSortCompare, GetItemMergeKey = I.VisualSortCompare, I.GetItemMergeKey
 
--- Shared state: one copy per file. A write goes through the Set<Name>
--- function of ns._bagsInternals, which hands the value to every copy.
-local selectedCategoryIndex = I.selectedCategoryIndex
-I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCategoryIndex = v end
 
 -------------------------------------------------------------------------------
 --  UI Components -- Header
@@ -92,10 +90,45 @@ function EUI_Bags:FitHeaderText()
     count:SetAlpha(countRoom >= 16 and 1 or 0)
 end
 
+-- A header icon in the bag slot style (Keyring, Show Bank): a 19 px glyph in the gold bag rim
+local function RimOnEnter(self)
+    self.icon:SetAlpha(1)
+    if self.rim then self.rim:SetAlpha(1) end
+    EUI.ShowWidgetTooltip(self, self._tip())
+end
+local function RimOnLeave(self)
+    self.icon:SetAlpha(0.9)
+    if self.rim then self.rim:SetAlpha(0.9) end
+    EUI.HideWidgetTooltip()
+end
+local function RimOnClick(self)
+    EUI.HideWidgetTooltip()
+    self._onClick(self)
+end
+function ns.HeaderRimIcon(parent, tip, onClick)
+    local b = ns.CreateFrame("Button", nil, parent)
+    b:SetSize(24, 24)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(19, 19)
+    b.icon:SetPoint("CENTER")
+    b.icon:SetAlpha(0.9)
+    if C_Texture.GetAtlasInfo("bag-border") then
+        b.rim = b:CreateTexture(nil, "OVERLAY")
+        b.rim:SetAllPoints()
+        b.rim:SetAtlas("bag-border")
+        b.rim:SetAlpha(0.9)
+    end
+    b._tip, b._onClick = tip, onClick
+    b:SetScript("OnEnter", ns.WinScript(RimOnEnter))
+    b:SetScript("OnLeave", ns.WinScript(RimOnLeave))
+    b:SetScript("OnClick", ns.WinScript(RimOnClick))
+    return b
+end
+
 local function CreateHeader()
     if EUI_Bags.Header then return end
     local forever = ns.BagsForever()
-    local header = CreateFrame("Frame", nil, EUI_Bags)
+    local header = ns.CreateFrame("Frame", nil, EUI_Bags)
     header:SetPoint("TOPLEFT", 1, -1)
     header:SetPoint("TOPRIGHT", -1, -1)
     if forever then
@@ -110,7 +143,7 @@ local function CreateHeader()
     header.title = header:CreateFontString(nil, "OVERLAY")
     SetBagFont(header.title, 13)
     header.title:SetPoint("LEFT", header, "LEFT", 8, 0)
-    header.title:SetText(EllesmereUI.L("Inventory"))
+    header.title:SetText(W.spec.title and W.spec.title() or EllesmereUI.L("Inventory"))
     header.title:SetTextColor(1, 1, 1)
 
     -- Item count (updated by RefreshInventory)
@@ -127,14 +160,14 @@ local function CreateHeader()
     header.itemCount:SetJustifyH("LEFT")
     if not forever then
         local function Fit() EUI_Bags:FitHeaderText() end
-        hooksecurefunc(header.title, "SetText", Fit)
-        hooksecurefunc(header.title, "SetPoint", Fit)
-        hooksecurefunc(header.itemCount, "SetText", Fit)
-        header:HookScript("OnSizeChanged", Fit)
-        header:HookScript("OnShow", Fit)
+        hooksecurefunc(header.title, "SetText", ns.WinScript(Fit))
+        hooksecurefunc(header.title, "SetPoint", ns.WinScript(Fit))
+        hooksecurefunc(header.itemCount, "SetText", ns.WinScript(Fit))
+        header:HookScript("OnSizeChanged", ns.WinScript(Fit))
+        header:HookScript("OnShow", ns.WinScript(Fit))
     end
 
-    local search = CreateFrame("EditBox", "EUI_BagSearchBox", header)
+    local search = ns.CreateFrame("EditBox", W.spec.searchName or "EUI_BagSearchBox", header)
     search:SetSize(160, 22)
     search:SetPoint("RIGHT", -35, 0)
     search:SetFont(GetFont(), 12, EUI.GetFontOutlineFlag("bags"))
@@ -152,7 +185,7 @@ local function CreateHeader()
     placeholder:SetTextColor(0.4, 0.4, 0.4)
     EUI_Bags._searchBox = search
 
-    local sort = CreateFrame("Button", nil, header)
+    local sort = ns.CreateFrame("Button", nil, header)
     sort:SetSize(24, 24)
     sort:SetPoint("RIGHT", search, "LEFT", -13, 0)
     sort.icon = sort:CreateTexture(nil, "OVERLAY")
@@ -162,31 +195,31 @@ local function CreateHeader()
 
     if forever then
         header.bg:Hide()
-        ns.AddForeverBagPortrait(header, "Interface\\Icons\\Inv_misc_bag_08")
+        ns.AddForeverBagPortrait(header, W.spec.portrait or "Interface\\Icons\\Inv_misc_bag_08")
         ns.SkinForeverBagTitle(header.title, header.itemCount)
         sort:ClearAllPoints()
         sort:SetPoint("RIGHT", header, "TOPRIGHT", -9, header._foreverToolsY)
     end
 
-    sort:SetScript("OnEnter", function(self)
+    sort:SetScript("OnEnter", ns.WinScript(function(self)
         self.icon:SetAlpha(1)
         EUI.ShowWidgetTooltip(self, "Sort Items")
-    end)
-    sort:SetScript("OnLeave", function(self)
+    end))
+    sort:SetScript("OnLeave", ns.WinScript(function(self)
         self.icon:SetAlpha(0.9)
         EUI.HideWidgetTooltip()
-    end)
+    end))
 
     local sortLocked = false
     -- Sorts that move items (OneBag, MultiBag) wait out combat; the other
     -- views' sort only reorders the display.
     local function SortMovesItems()
-        return selectedCategoryIndex == -1 or selectedCategoryIndex == -2
+        return W.sel == -1 or W.sel == -2
     end
     -- The sort button is clickable only while no sort runs, and where it
     -- moves items only out of combat.
     local function ApplySortEnabled()
-        local on = not sortLocked and not (InCombatLockdown() and SortMovesItems())
+        local on = not sortLocked and W.source:Live() and not (InCombatLockdown() and SortMovesItems())
         sort:EnableMouse(on)
         sort.icon:SetAlpha(on and 0.9 or 0.2)
     end
@@ -194,17 +227,17 @@ local function CreateHeader()
     EUI_Bags._applySortEnabled = ApplySortEnabled
     -- Combat edges only matter while the bags are open; the show edge catches
     -- up on any change while they were closed.
-    local combatWatch = CreateFrame("Frame")
-    combatWatch:SetScript("OnEvent", ApplySortEnabled)
-    EUI_Bags:HookScript("OnShow", function()
+    local combatWatch = ns.CreateFrame("Frame")
+    combatWatch:SetScript("OnEvent", ns.WinScript(ApplySortEnabled))
+    EUI_Bags:HookScript("OnShow", ns.WinScript(function()
         combatWatch:RegisterEvent("PLAYER_REGEN_DISABLED")
         combatWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
         ApplySortEnabled()
-    end)
-    EUI_Bags:HookScript("OnHide", function()
+    end))
+    EUI_Bags:HookScript("OnHide", ns.WinScript(function()
         combatWatch:UnregisterEvent("PLAYER_REGEN_DISABLED")
         combatWatch:UnregisterEvent("PLAYER_REGEN_ENABLED")
-    end)
+    end))
     -- One reusable BAG_UPDATE listener per role. Both phases are strictly
     -- sequential, and a fresh CreateFrame per round leaked frames per click
     -- (frames are never collected). The run token keeps a second sort from
@@ -234,7 +267,7 @@ local function CreateHeader()
     -- sound effects back, the bags refreshed) runs while it is still allowed.
     -- Registered only while a physical sort runs, with CVAR_UPDATE (the player
     -- taking the muted sound effects over).
-    local sortCombatStop = CreateFrame("Frame")
+    local sortCombatStop = ns.CreateFrame("Frame")
     -- Seconds a pass's item moves may take to show in a bag update before the
     -- run counts as stuck (ArmBackstop).
     local SORT_STUCK_AFTER = 5
@@ -312,13 +345,13 @@ local function CreateHeader()
         local function ArmBackstop(f, token)
             local wait = {}
             f._wait = wait
-            C_Timer.After(SORT_STUCK_AFTER, function()
+            C_Timer.After(SORT_STUCK_AFTER, ns.WinLater(function()
                 if f._runToken ~= token or f._wait ~= wait then return end
                 StopWaiting(consolidateFrame)
                 StopWaiting(routeFrame)
                 StopWaiting(retryFrame)
                 FinishSort()
-            end)
+            end))
         end
 
         -- True while an item of bags bagMin..bagMax is locked: a move still in
@@ -355,15 +388,15 @@ local function CreateHeader()
             f:RegisterEvent("BAG_UPDATE")
             f:RegisterEvent("BAG_UPDATE_DELAYED")
             ArmBackstop(f, token)
-            f:SetScript("OnEvent", function(_, event)
+            f:SetScript("OnEvent", ns.WinScript(function(_, event)
                 if f._runToken ~= token or f._settle ~= settle then return end
                 if event == "BAG_UPDATE_DELAYED" and not AnyLocked(bagMin, bagMax) then
                     Go()
                 elseif event == "BAG_UPDATE" and not timer then
                     timer = true
-                    C_Timer.After(SORT_SETTLE_AFTER, Go)
+                    C_Timer.After(SORT_SETTLE_AFTER, ns.WinLater(Go))
                 end
-            end)
+            end))
         end
 
         -- A sort pass that found only moves waiting on this run's own locked
@@ -376,7 +409,7 @@ local function CreateHeader()
             f:RegisterEvent("ITEM_LOCK_CHANGED")
             f:RegisterEvent("BAG_UPDATE_DELAYED")
             ArmBackstop(f, token)
-            f:SetScript("OnEvent", function()
+            f:SetScript("OnEvent", ns.WinScript(function()
                 if f._runToken ~= token or f._settle ~= settle then return end
                 for i = 1, #slots, 2 do
                     local info = C_Container.GetContainerItemInfo(slots[i], slots[i + 1])
@@ -386,7 +419,7 @@ local function CreateHeader()
                 f._wait = nil
                 f:UnregisterAllEvents()
                 go()
-            end)
+            end))
         end
 
         -----------------------------------------------------------------------
@@ -405,7 +438,7 @@ local function CreateHeader()
                 -- A WoW Forever special bag's stacks merge only with each other
                 -- (a key of their own), so nothing leaves or enters the bag.
                 local special = ns.SpecialBags()
-                for bag = 0, 5 do
+                for _, bag in ipairs(W.source:Containers()) do
                     local numSlots = C_Container.GetContainerNumSlots(bag)
                     for slot = 1, numSlots do
                         local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -468,7 +501,7 @@ local function CreateHeader()
             end
 
             local consolidateRetry = 0
-            if not consolidateFrame then consolidateFrame = CreateFrame("Frame") end
+            if not consolidateFrame then consolidateFrame = ns.CreateFrame("Frame") end
             local runToken = {}
             consolidateFrame._runToken = runToken
             local function NextPass()
@@ -715,7 +748,7 @@ local function CreateHeader()
             wipe(swaps)
             wipe(blocked)
             oursBlocked = false
-            local bottom = BP().bagSortToBottom
+            local bottom = W:Cfg("bagSortToBottom")
             local bucket = 0
             for r = 1, 2 do
                 local ri = rangeItems[r]
@@ -792,7 +825,7 @@ local function CreateHeader()
             if combat then
                 EUI_Bags.refreshEnabled = true
                 EUI_Bags:RefreshInventory()
-                C_Timer.After(3, UnlockSort)
+                C_Timer.After(3, ns.WinLater(UnlockSort))
                 return
             end
             -- Repaint and new-item detection come back once nothing is locked: a
@@ -803,10 +836,10 @@ local function CreateHeader()
             local function Done()
                 EUI_Bags.refreshEnabled = true
                 EUI_Bags:RefreshInventory()
-                C_Timer.After(3, UnlockSort)
+                C_Timer.After(3, ns.WinLater(UnlockSort))
             end
             if not AnyLocked(0, 5) then Done(); return end
-            if not sortTail then sortTail = CreateFrame("Frame") end
+            if not sortTail then sortTail = ns.CreateFrame("Frame") end
             -- a later run's end takes the frame over: this one's cap then drops out
             local wait = {}
             sortTail._wait = wait
@@ -817,12 +850,12 @@ local function CreateHeader()
                 sortTail:SetScript("OnEvent", nil)
                 Done()
             end
-            sortTail:SetScript("OnEvent", function()
+            sortTail:SetScript("OnEvent", ns.WinScript(function()
                 if not AnyLocked(0, 5) then End() end
-            end)
+            end))
             sortTail:RegisterEvent("ITEM_LOCK_CHANGED")
             sortTail:RegisterEvent("BAG_UPDATE_DELAYED")
-            C_Timer.After(SORT_TAIL_CAP, End)
+            C_Timer.After(SORT_TAIL_CAP, ns.WinLater(End))
         end
 
         local function RunSortPasses(onDone)
@@ -843,7 +876,7 @@ local function CreateHeader()
                 passes = passes + 1
                 local res = passes <= MAX_SORT_PASSES and SortPass(passes > 2 and DrawRound or nil)
                 if res then
-                    if not retryFrame then retryFrame = CreateFrame("Frame") end
+                    if not retryFrame then retryFrame = ns.CreateFrame("Frame") end
                     retryFrame._runToken = runToken
                     if res == "moved" then
                         WaitSettled(retryFrame, runToken, 0, 5, NextPass)
@@ -885,7 +918,7 @@ local function CreateHeader()
             if #free == 0 then return false end
             local special = ns.SpecialBags()
             local nextFree, moved = 1, false
-            for bag = 0, 4 do
+            for _, bag in ipairs(W.source:MultiContainers()) do
                 if not (special and special[bag]) then
                     for slot = 1, C_Container.GetContainerNumSlots(bag) do
                         if nextFree > #free then return moved end
@@ -932,7 +965,7 @@ local function CreateHeader()
                 return
             end
             local passes = 1
-            if not routeFrame then routeFrame = CreateFrame("Frame") end
+            if not routeFrame then routeFrame = ns.CreateFrame("Frame") end
             local runToken = {}
             routeFrame._runToken = runToken
             local function NextPass()
@@ -973,7 +1006,7 @@ local function CreateHeader()
             if fifthFamily and fifthFamily ~= 0 then targets[#targets + 1] = 5 end
             table.sort(targets)
             local moved = false
-            local toBottom = BP().bagSortToBottom and true or false
+            local toBottom = W:Cfg("bagSortToBottom") and true or false
             for _, tb in ipairs(targets) do
                 local bagFamily = tb == 5 and fifthFamily or special[tb]
                 local free = {}
@@ -983,7 +1016,7 @@ local function CreateHeader()
                     end
                 end
                 local nextFree = 1
-                for bag = 0, 4 do
+                for _, bag in ipairs(W.source:MultiContainers()) do
                     if not special[bag] then
                         for slot = 1, C_Container.GetContainerNumSlots(bag) do
                             if nextFree > #free then break end
@@ -1060,7 +1093,7 @@ local function CreateHeader()
                 return
             end
             local passes = 1
-            if not routeFrame then routeFrame = CreateFrame("Frame") end
+            if not routeFrame then routeFrame = ns.CreateFrame("Frame") end
             local runToken = {}
             routeFrame._runToken = runToken
             local function NextPass()
@@ -1084,7 +1117,7 @@ local function CreateHeader()
         -- write is never heard, nor, past FinishSort's unregister, the
         -- release's) and before the first pass, which can finish the whole run
         -- at once.
-        sortCombatStop:SetScript("OnEvent", function(_, event, cvar)
+        sortCombatStop:SetScript("OnEvent", ns.WinScript(function(_, event, cvar)
             if event == "CVAR_UPDATE" then
                 if type(cvar) == "string" and cvar:lower() == "sound_enablesfx" then
                     tookOver = true
@@ -1097,7 +1130,7 @@ local function CreateHeader()
             StopWaiting(routeFrame)
             StopWaiting(retryFrame)
             FinishSort(true)
-        end)
+        end))
         sortCombatStop:RegisterEvent("PLAYER_REGEN_DISABLED")
         sortCombatStop:RegisterEvent("CVAR_UPDATE")
         -- mergeOnly: special and reagent bags still fill (an item assigned to a
@@ -1113,7 +1146,7 @@ local function CreateHeader()
         -- Sort items per category and save the order
         local cats = EUI_CategoryManager:GetCategories()
         local tempItems = {}
-        for bag = 0, 5 do
+        for _, bag in ipairs(W.source:Containers()) do
             local numSlots = C_Container.GetContainerNumSlots(bag)
             for slot = 1, numSlots do
                 local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -1170,7 +1203,7 @@ local function CreateHeader()
 
         if not skipRefresh then EUI_Bags:RefreshInventory() end
         LockSort()
-        C_Timer.After(3, UnlockSort)
+        C_Timer.After(3, ns.WinLater(UnlockSort))
     end
 
     -- MultiBag sort defers to Blizzard's native sort (insecure-callable, no taint; BAG_UPDATE
@@ -1193,18 +1226,18 @@ local function CreateHeader()
         LockSort()
         local hold = ns.Hold.On("bags")
         if hold and ns.Hold.BeginSort("bags") then EUI_Bags:RefreshInventory() end
-        if BP().bagSortToBottom and C_Container.SetSortBagsRightToLeft then
+        if W:Cfg("bagSortToBottom") and C_Container.SetSortBagsRightToLeft then
             C_Container.SetSortBagsRightToLeft(false)
         end
         C_Container.SortBags()
         -- after the call (its bag updates come later): one that errors leaves no hold behind
         EUI_Bags.HoldNewItemPass(true)
-        C_Timer.After(3, hold and BlizzSortDone or BlizzSortDoneUnheld)
+        C_Timer.After(3, ns.WinLater(hold and BlizzSortDone or BlizzSortDoneUnheld))
     end
 
-    sort:SetScript("OnClick", function()
+    local function BagsSort()
         if sortLocked or (InCombatLockdown() and SortMovesItems()) then return end
-        if selectedCategoryIndex == -1 then
+        if W.sel == -1 then
             if EllesmereUIDB and EllesmereUIDB.bagSortWarningDismissed then
                 DoPhysicalSort()
             else
@@ -1214,16 +1247,16 @@ local function CreateHeader()
                     confirmText = "Sort",
                     cancelText  = "Cancel",
                     checkbox    = "Don't show me again",
-                    onConfirm   = function(dontShowAgain)
+                    onConfirm   = ns.WinLater(function(dontShowAgain)
                         if dontShowAgain then
                             if not EllesmereUIDB then EllesmereUIDB = {} end
                             EllesmereUIDB.bagSortWarningDismissed = true
                         end
                         DoPhysicalSort()
-                    end,
+                    end),
                 })
             end
-        elseif selectedCategoryIndex == -2 then
+        elseif W.sel == -2 then
             if EllesmereUIDB and EllesmereUIDB.bagMultiSortWarningDismissed then
                 DoBlizzardSort()
             else
@@ -1233,13 +1266,13 @@ local function CreateHeader()
                     confirmText = "Sort",
                     cancelText  = "Cancel",
                     checkbox    = "Don't show me again",
-                    onConfirm   = function(dontShowAgain)
+                    onConfirm   = ns.WinLater(function(dontShowAgain)
                         if dontShowAgain then
                             if not EllesmereUIDB then EllesmereUIDB = {} end
                             EllesmereUIDB.bagMultiSortWarningDismissed = true
                         end
                         DoBlizzardSort()
-                    end,
+                    end),
                 })
             end
         elseif InCombatLockdown() then
@@ -1253,41 +1286,60 @@ local function CreateHeader()
             -- sound played here short.
             DoPhysicalSort(true)
         end
-    end)
+    end
+    if W.key == "bags" then I.BagsSort = BagsSort end
+    sort:SetScript("OnClick", ns.WinScript(function() W.source:Sort(W) end))
     EUI_Bags._doVisualSort = DoVisualSort
     EUI_Bags._sortBtn = sort
     ApplySortEnabled()  -- a /reload mid-combat builds the button locked
 
-    local bagsBtn = CreateFrame("Button", nil, header)
+    local bagsBtn = ns.CreateFrame("Button", nil, header)
     bagsBtn:SetSize(24, 24)
     bagsBtn.icon = bagsBtn:CreateTexture(nil, "ARTWORK")
     bagsBtn.icon:SetAllPoints()
     bagsBtn.icon:SetAtlas("bag-main")
     bagsBtn.icon:SetAlpha(0.9)
 
-    bagsBtn:SetScript("OnEnter", function(self)
+    bagsBtn:SetScript("OnEnter", ns.WinScript(function(self)
         self.icon:SetAlpha(1)
-        if not EUI_BagsWindow:IsVisible() and EUI.ShowWidgetTooltip then
-            EUI.ShowWidgetTooltip(self, "Show Bags")
+        local win = W.spec.bagsWindow and W.spec.bagsWindow() or EUI_BagsWindow
+        if not EUI.ShowWidgetTooltip then return end
+        if win:IsVisible() then
+            EUI.ShowWidgetTooltip(self, W.key == "bank" and EllesmereUI.L("Hide Bank Bags") or EllesmereUI.L("Hide Bags"))
+        else
+            EUI.ShowWidgetTooltip(self, W.key == "bank" and EllesmereUI.L("Show Bank Bags") or EllesmereUI.L("Show Bags"))
         end
-    end)
-    bagsBtn:SetScript("OnLeave", function(self)
+    end))
+    bagsBtn:SetScript("OnLeave", ns.WinScript(function(self)
         self.icon:SetAlpha(0.9)
         EUI.HideWidgetTooltip()
-    end)
-    bagsBtn:SetScript("OnClick", function()
-        if EUI_BagsWindow:IsVisible() then
-            EUI_BagsWindow:Hide()
+    end))
+    bagsBtn:SetScript("OnClick", ns.WinScript(function()
+        local win = W.spec.bagsWindow and W.spec.bagsWindow() or EUI_BagsWindow
+        if win:IsVisible() then
+            win:Hide()
         else
             EUI.HideWidgetTooltip()
-            EUI_BagsWindow:Show()
-            EUI_BagsWindow:RefreshBags()
+            win:Show()
+            win:RefreshBags()
         end
-    end)
+    end))
     EUI_Bags._bagsBtn = bagsBtn
+
+    if W.key == "bags" then
+        local bankBtn = ns.HeaderRimIcon(header, function() return EllesmereUI.L("Show Bank") end, function()
+            ns.ToggleBankWindow()
+        end)
+        if C_Texture.GetAtlasInfo("Banker") then
+            bankBtn.icon:SetAtlas("Banker")
+        else
+            bankBtn.icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_10_Blue")
+        end
+        EUI_Bags._bankBtn = bankBtn
+    end
     EUI_Bags:SyncHeaderIcons()  -- places Sort / Show Bags / the coin (built only while on)
 
-    local clear = CreateFrame("Button", nil, search)
+    local clear = ns.CreateFrame("Button", nil, search)
     clear:SetSize(22, 22)
     clear:SetPoint("RIGHT", search, "RIGHT", 0, 0)
     clear.tex = clear:CreateFontString(nil, "OVERLAY")
@@ -1297,49 +1349,50 @@ local function CreateHeader()
     clear.tex:SetTextColor(0.8, 0.8, 0.8)
     if forever then ns.SkinForeverBagSearch(search, search.bg, placeholder, clear) end
     clear:Hide()
-    clear:SetScript("OnClick", function() search:SetText(""); search:ClearFocus(); EUI_Bags.ClearSearch() end)
+    clear:SetScript("OnClick", ns.WinScript(function() search:SetText(""); search:ClearFocus(); EUI_Bags.ClearSearch() end))
 
-    search:SetScript("OnEscapePressed", function(self)
+    search:SetScript("OnEscapePressed", ns.WinScript(function(self)
         self:SetText("")
         self:ClearFocus()
         EUI_Bags.ClearSearch()
-    end)
+    end))
     -- SetItemSearch is client-global and the bank reads isFiltered too: the
     -- bags, the reagent bag and an open bank all repaint when the game reports
     -- the search (EUI_Bags.SetSearchText), so both windows show the same filter.
     local searchChanged = EUI_Bags.WatchSearchBox(search, EUI_Bags.SetSearchText)
-    search:SetScript("OnTextChanged", function(self, userInput)
+    search:SetScript("OnTextChanged", ns.WinScript(function(self, userInput)
         local text = self:GetText()
         placeholder:SetShown(text == "")
         clear:SetShown(text ~= "")
         searchChanged(userInput)
-    end)
+    end))
 
-    local close = CreateFrame("Button", nil, header)
+    local close = ns.CreateFrame("Button", nil, header)
     close:SetSize(12, 12)
     close:SetPoint("RIGHT", -9, 0)
     close.icon = close:CreateTexture(nil, "OVERLAY")
     close.icon:SetAllPoints()
     close.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
     close.icon:SetAlpha(0.7)
-    close:SetScript("OnEnter", function() close.icon:SetAlpha(0.9) end)
-    close:SetScript("OnLeave", function() close.icon:SetAlpha(0.7) end)
+    close:SetScript("OnEnter", ns.WinScript(function() close.icon:SetAlpha(0.9) end))
+    close:SetScript("OnLeave", ns.WinScript(function() close.icon:SetAlpha(0.7) end))
     if forever then
         ns.PositionForeverBagClose(close)
     end
-    close:SetScript("OnClick", function()
+    close:SetScript("OnClick", ns.WinScript(function()
+        if W.key ~= "bags" then EUI_Bags:Hide(); return end
         EUI_Bags:Hide()
         EUI_BagsReagent:Hide()
         if not EllesmereUIDB then EllesmereUIDB = {} end
         EllesmereUIDB.bagsVisible = false
         -- Controller cursor: keep Blizzard's hidden bag frames closed too.
         if EUI.PadInUse() then ns.PadReleaseBlizzBags() end
-    end)
+    end))
     EUI_Bags._closeBtn = close  -- Junk Marker mode lets a click on it through
     -- Controller cursor: Cancel finds each window's close control.
     if EUI.PadCP() then
         EUI_Bags.CloseButton = close
-        EUI_BagsWindow.CloseButton = bagsBtn
+        if W.key == "bags" then EUI_BagsWindow.CloseButton = bagsBtn end
     end
 
     -- Bottom-edge separator (1px physical pixel)

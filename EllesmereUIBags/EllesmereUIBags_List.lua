@@ -5,11 +5,13 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  with optional subtype sub-sections, and a column header bar on the bag
 --  frame (click = sort, drag = reorder, right-click = add/remove columns).
 --  Mode is latched per session (EUI_Bags.IsListMode): in the Grid and Compact
---  displays nothing here is ever built. The bank's List View (bankListView) reuses the row,
+--  displays nothing here is ever built. The bank's List display reuses the row,
 --  column and header bar pieces via ns.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.SetBagFont) then return end
+local W, EUI_Bags, _rows, _sections
+ns._bagsInternals.OnSetWindow(function(v) W, EUI_Bags, _rows, _sections = v, v.frame, v.pools.rows, v.pools.listSections end)
 
 local EUI = EllesmereUI
 local L = EllesmereUI.L
@@ -19,7 +21,7 @@ local _emptyP = {}
 local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 
 local ROW_H, ICON_SIZE, COL_GAP = 24, 20, 6
-local function RowH() return BP().bagListRowHeight or ROW_H end
+local function RowH() return W:Cfg("bagListRowHeight") or ROW_H end
 local function IconSize() return math.min(ICON_SIZE, RowH() - 4) end
 local COLHDR_H = 20
 local SECTION_H, SUBSECTION_H = 22, 18
@@ -59,7 +61,7 @@ end
 local _lfPath, _lfSize, _lfFlag
 local function ResolveListFont()
     _lfPath = EUI.GetFontPath("bags")
-    _lfSize = BP().bagListFontSize or 11
+    _lfSize = W:Cfg("bagListFontSize") or 11
     _lfFlag = EUI.GetFontOutlineFlag("bags")
 end
 local function SetListFont(fs, size)
@@ -141,9 +143,8 @@ local function StampItem(d)
         d._lvBind = bindType and BIND_ABBR[bindType] and L(BIND_ABBR[bindType]) or ""
     end
     local key = classID and SPLIT_KEY[classID]
-    d._lvSub = (key and BP()[key] and subType) or ""
+    d._lvSub = (key and W:Cfg(key) and subType) or ""
 end
-ns.StampListItem = StampItem
 
 -- Static comparator (no per-refresh closures); _sk/_sa set before each sort.
 local _sk, _sa = "_lvQuality", false
@@ -157,7 +158,6 @@ local function ListCompare(a, b)
     if a.bag ~= b.bag then return a.bag < b.bag end
     return a.slot < b.slot
 end
-ns.ListCompare = ListCompare
 
 -- OneBag / MultiBag: real bag/slot order
 local function SlotCompare(a, b)
@@ -180,8 +180,7 @@ end
 -------------------------------------------------------------------------------
 --  Frame pools
 -------------------------------------------------------------------------------
-local _rows, _sections, _hdrBars = {}, {}, {}
-local _rowsUsed, _sectionsUsed = 0, 0
+local _hdrBars = {}
 
 local function SkinRow(btn)
     -- Methods only on template sub-objects (property writes taint)
@@ -203,14 +202,17 @@ end
 -- nil in combat (a secure button born in lockdown is tainted); callers skip
 -- the row and fill it after combat.
 local _hostRows = {}  -- host -> rows created under it (live column reflow)
-function ns.CreateListRow(host)
-    if InCombatLockdown() then return nil end
-    local slotParent = CreateFrame("Frame", nil, host)
-    local btn = CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
+local function CreateListRow(host, display)
+    if not display and InCombatLockdown() then return nil end
+    local slotParent = ns.CreateFrame("Frame", nil, host)
+    local btn = display and ns.NewDisplayButton(slotParent)
+        or ns.CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
     ns.PinItemButton(btn, host)
     btn:SetAllPoints(slotParent)
-    btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    btn:RegisterForDrag("LeftButton")
+    if not display then
+        btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        btn:RegisterForDrag("LeftButton")
+    end
     SkinRow(btn)
 
     btn._stripe = btn:CreateTexture(nil, "BACKGROUND")
@@ -226,7 +228,7 @@ function ns.CreateListRow(host)
     end
     -- Third-party overlay painters (EUI_Bags.RunItemOverlays) parent to this,
     -- as on the grid slots: here it covers the row's icon.
-    local ov = CreateFrame("Frame", nil, btn)
+    local ov = ns.CreateFrame("Frame", nil, btn)
     ov:SetAllPoints(btn._lvIcon)
     ov:SetFrameLevel(btn:GetFrameLevel() + 3)
     btn._textOverlay = ov
@@ -242,14 +244,18 @@ end
 -- and PLAYER_REGEN_ENABLED replays it, which fills the gap.
 local function GetOrCreateRow(idx)
     if _rows[idx] then return _rows[idx] end
+    if not W.source:Live() then
+        _rows[idx] = CreateListRow(EUI_Bags, true)
+        return _rows[idx]
+    end
     if InCombatLockdown() then EUI_Bags._poolShort = true; return nil end
-    local btn = ns.CreateListRow(EUI_Bags)
-    btn:HookScript("OnMouseUp", ns.SlotMiddleClick)
-    btn:HookScript("PreClick", ns.BankRoutePreClick)
-    btn:HookScript("OnClick", ns.BankRouteOnClick)
-    btn:HookScript("PostClick", function(self)
-        EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
-    end)
+    local btn = CreateListRow(EUI_Bags)
+    btn:HookScript("OnMouseUp", ns.WinScript(ns.SlotMiddleClick))
+    btn:HookScript("PreClick", ns.WinScript(ns.BankRoutePreClick))
+    btn:HookScript("OnClick", ns.WinScript(ns.BankRouteOnClick))
+    btn:HookScript("PostClick", ns.WinScript(function(self)
+        EUI_Bags.ShowStackSplitter(self, ns.WinSplitTargets(self:GetParent():GetID()), EUI_Bags)
+    end))
     _rows[idx] = btn
     return btn
 end
@@ -321,7 +327,7 @@ local function ToggleCollapsed(self)
     if not set then set = {}; p.bagListCollapsed = set end
     if IsShiftKeyDown() and not self._sub then
         local collapse = not IsCollapsed(self._key) or nil
-        for i = 1, _sectionsUsed do
+        for i = 1, W.sectionsUsed do
             local s = _sections[i]
             if not s._sub then SetCollapsed(set, s._key, collapse) end
         end
@@ -333,7 +339,7 @@ end
 
 local function GetOrCreateSection(idx)
     if _sections[idx] then return _sections[idx] end
-    local f = CreateFrame("Button", nil, EUI_Bags)
+    local f = ns.CreateFrame("Button", nil, EUI_Bags)
     f._arrow = f:CreateTexture(nil, "OVERLAY")
     f._arrow:SetSize(8, 8)
     f._arrow:SetTexture(ARROW_TEX)
@@ -349,9 +355,9 @@ local function GetOrCreateSection(idx)
     f._line:SetPoint("LEFT", f._count, "RIGHT", 6, 0)
     f._line:SetPoint("RIGHT", f, "RIGHT", 0, 0)
     f._line:SetColorTexture(0.7, 0.7, 0.7, 0.2)
-    f:SetScript("OnClick", ToggleCollapsed)
-    f:SetScript("OnEnter", function(self) self._label:SetAlpha(1); self._arrow:SetAlpha(1) end)
-    f:SetScript("OnLeave", function(self) self._label:SetAlpha(0.8); self._arrow:SetAlpha(0.6) end)
+    f:SetScript("OnClick", ns.WinScript(ToggleCollapsed))
+    f:SetScript("OnEnter", ns.WinScript(function(self) self._label:SetAlpha(1); self._arrow:SetAlpha(1) end))
+    f:SetScript("OnLeave", ns.WinScript(function(self) self._label:SetAlpha(0.8); self._arrow:SetAlpha(0.6) end))
     f._label:SetAlpha(0.8)
     f._arrow:SetAlpha(0.6)
     _sections[idx] = f
@@ -391,7 +397,6 @@ local function LayoutColumns(rowW)
     end
     return cols
 end
-ns.ListLayoutColumns = LayoutColumns
 
 -------------------------------------------------------------------------------
 --  Column header bar: click sorts, drag reorders, right-click edits columns
@@ -436,7 +441,7 @@ function ns.ListUsesColumn(id)
 end
 
 local function ShowColumnMenu(owner, id)
-    MenuUtil.CreateContextMenu(owner, function(_, root)
+    MenuUtil.CreateContextMenu(owner, ns.WinLater(function(_, root)
         root:CreateTitle(L("Columns"))
         for _, cid in ipairs(COLUMN_ORDER) do
             -- WoW Forever has no upgrade tracks: Track is offered there only
@@ -444,28 +449,28 @@ local function ShowColumnMenu(owner, id)
             if cid ~= "track" or not EUI.IS_FOREVER or IndexOf(GetColumns(), cid) then
                 local def = COLUMNS[cid]
                 root:CreateCheckbox(L(def.menuLabel or def.label),
-                    function() return IndexOf(GetColumns(), cid) ~= nil end,
-                    function() ToggleColumn(cid) end)
+                    ns.WinLater(function() return IndexOf(GetColumns(), cid) ~= nil end),
+                    ns.WinLater(function() ToggleColumn(cid) end))
             end
         end
         root:CreateDivider()
         local at = IndexOf(GetColumns(), id)
         if at and at > 1 then
-            root:CreateButton(L("Move Left"), function() MoveColumn(id, at - 1) end)
+            root:CreateButton(L("Move Left"), ns.WinLater(function() MoveColumn(id, at - 1) end))
         end
         if at and at < #GetColumns() then
-            root:CreateButton(L("Move Right"), function() MoveColumn(id, at + 1) end)
+            root:CreateButton(L("Move Right"), ns.WinLater(function() MoveColumn(id, at + 1) end))
         end
         root:CreateCheckbox(L("Round Icons"),
-            function() return BP().bagListRoundIcons == true end,
-            function() BP().bagListRoundIcons = not BP().bagListRoundIcons; Refresh() end)
-        root:CreateButton(L("Reset Columns"), function()
+            ns.WinLater(function() return W:Cfg("bagListRoundIcons") == true end),
+            ns.WinLater(function() W:SetCfg("bagListRoundIcons", not W:Cfg("bagListRoundIcons")); Refresh() end))
+        root:CreateButton(L("Reset Columns"), ns.WinLater(function()
             BP().bagListColumns = nil
             BP().bagListSortKey = nil
             BP().bagListColWidths = nil
             Refresh()
-        end)
-    end)
+        end))
+    end))
 end
 
 -- Live column drag: once past 6px, the column moves as the cursor crosses
@@ -495,7 +500,7 @@ local function OnHeaderMouseDown(self, button)
     if button ~= "LeftButton" then return end
     self._downX = GetCursorPosition()
     self._dragged = nil
-    self:SetScript("OnUpdate", OnHeaderDragUpdate)
+    self:SetScript("OnUpdate", ns.WinScript(OnHeaderDragUpdate))
 end
 
 local function OnHeaderMouseUp(self, button)
@@ -519,11 +524,12 @@ end
 
 -- Live column reflow: re-place the header buttons and the visible rows'
 -- cells from the current widths, without a bag rescan.
+local UpdateListHeaderBar
 local function ReflowHost(host)
     local bar = _hdrBars[host]
     if not bar or not bar:IsShown() or not bar._rowW then return end
     local cols = LayoutColumns(bar._rowW)
-    ns.UpdateListHeaderBar(host, cols, bar._leftX, bar._topY, bar._startX, bar._noSort)
+    UpdateListHeaderBar(host, cols, bar._leftX, bar._topY, bar._startX, bar._noSort)
     for _, btn in ipairs(_hostRows[host] or _emptyP) do
         if btn:IsVisible() then
             if btn._lvIcon:IsShown() and _colX.icon then
@@ -581,12 +587,12 @@ local function SizerOnMouseDown(self, button)
     self._lastW = self._startW
     self._maxW = self._startW + math.max(0, slack)
     self._startCX = GetCursorPosition() / hdr:GetEffectiveScale()
-    self:SetScript("OnUpdate", SizerOnUpdate)
+    self:SetScript("OnUpdate", ns.WinScript(SizerOnUpdate))
 end
 
 local function GetOrCreateHeaderBtn(bar, id)
     if bar._btns[id] then return bar._btns[id] end
-    local b = CreateFrame("Button", nil, bar)
+    local b = ns.CreateFrame("Button", nil, bar)
     b:SetHeight(COLHDR_H)
     b._colId = id
     b._label = b:CreateFontString(nil, "OVERLAY")
@@ -607,44 +613,41 @@ local function GetOrCreateHeaderBtn(bar, id)
         b._glyph:SetTexture(BAG_GLYPH_TEX)
         b._glyph:SetVertexColor(0.6, 0.6, 0.6)
     end
-    b:SetScript("OnMouseDown", OnHeaderMouseDown)
-    b:SetScript("OnMouseUp", OnHeaderMouseUp)
+    b:SetScript("OnMouseDown", ns.WinScript(OnHeaderMouseDown))
+    b:SetScript("OnMouseUp", ns.WinScript(OnHeaderMouseUp))
     if COLUMNS[id].width and id ~= "icon" then
-        local g = CreateFrame("Button", nil, b)
+        local g = ns.CreateFrame("Button", nil, b)
         g:SetSize(COL_GAP, COLHDR_H)
         local line = g:CreateTexture(nil, "HIGHLIGHT")
         line:SetWidth(EUI.PP.mult)
         line:SetPoint("TOP"); line:SetPoint("BOTTOM")
         line:SetColorTexture(1, 1, 1, 0.6)
-        g:SetScript("OnMouseDown", SizerOnMouseDown)
-        g:SetScript("OnMouseUp", SizerStop)
-        g:SetScript("OnHide", SizerStop)
+        g:SetScript("OnMouseDown", ns.WinScript(SizerOnMouseDown))
+        g:SetScript("OnMouseUp", ns.WinScript(SizerStop))
+        g:SetScript("OnHide", ns.WinScript(SizerStop))
         b._sizer = g
     end
-    b:SetScript("OnEnter", function(self)
+    b:SetScript("OnEnter", ns.WinScript(function(self)
         self._label:SetTextColor(1, 1, 1)
         if self._glyph then self._glyph:SetVertexColor(1, 1, 1) end
         EUI.ShowWidgetTooltip(self, COLUMNS[self._colId].field
             and L("Click to sort. Drag to reorder. Right-click to add or remove columns.")
             or L("Drag to reorder. Right-click to add or remove columns."))
-    end)
-    b:SetScript("OnLeave", function(self)
+    end))
+    b:SetScript("OnLeave", ns.WinScript(function(self)
         self._label:SetTextColor(0.6, 0.6, 0.6)
         if self._glyph then self._glyph:SetVertexColor(0.6, 0.6, 0.6) end
         EUI.HideWidgetTooltip()
-    end)
+    end))
     bar._btns[id] = b
     return b
 end
 
--- the column bar for a window, nil before its first list refresh
-function ns.ListHeaderBar(host) return _hdrBars[host] end
-
 -- One column header bar per host frame (bags, bank). Returns its height.
-function ns.UpdateListHeaderBar(host, cols, leftX, topY, startX, noSort)
+function UpdateListHeaderBar(host, cols, leftX, topY, startX, noSort)
     local bar = _hdrBars[host]
     if not bar then
-        bar = CreateFrame("Frame", nil, host)
+        bar = ns.CreateFrame("Frame", nil, host)
         bar:SetHeight(COLHDR_H)
         bar._btns = {}
         local line = bar:CreateTexture(nil, "ARTWORK")
@@ -705,7 +708,7 @@ function ns.UpdateListHeaderBar(host, cols, leftX, topY, startX, noSort)
 end
 
 -- Sets the ListCompare sort field from the saved header sort.
-function ns.ListSortSetup()
+local function ListSortSetup()
     local sortDef = BP().bagListSortKey and COLUMNS[BP().bagListSortKey]
     if sortDef and sortDef.field then
         _sk, _sa = sortDef.field, BP().bagListSortAsc == true
@@ -739,7 +742,7 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
     parent:Show()
     btn:Show()
     btn:SetAlpha(dim and 0.2 or 1)
-    btn._stripe:SetShown(stripe and BP().bagListHideStripes ~= true)
+    btn._stripe:SetShown(stripe and W:Cfg("bagListHideStripes") ~= true)
 
     local info = data.info
     local q = info.quality or 1
@@ -754,19 +757,19 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
             icon:ClearAllPoints()
             icon:SetPoint("LEFT", btn, "LEFT", cx, 0)
             icon:SetTexture(info.iconFileID)
-            local round = BP().bagListRoundIcons == true
+            local round = W:Cfg("bagListRoundIcons") == true
             SetRoundIcon(btn, round)
             -- Round: fixed crop past the icon's baked-in border so the circle edge stays clean
-            local z = round and ROUND_ZOOM or (BP().bagItemIconZoom or 0.08)
+            local z = round and ROUND_ZOOM or (W:Cfg("bagItemIconZoom") or 0.08)
             icon:SetTexCoord(z, 1 - z, z, 1 - z)
             -- Junk Item Visuals' Desaturate greys grey items and Junk Marker junk
-            icon:SetDesaturated(info.isLocked or (BP().bagDesaturateJunkItems == true
+            icon:SetDesaturated(info.isLocked or (W:Cfg("bagDesaturateJunkItems") == true
                 and (q == 0 or EUI_CategoryManager:IsJunk(info.itemID, q))) or false)
             -- Mark mode shows the Junk Marker's coin on the row's icon
             if EUI_Bags._junkMode or btn._junkCoin then
                 ns.PaintJunkCoin(btn, EUI_Bags._junkMode and EUI_CategoryManager:IsJunk(info.itemID, q) or false)
             end
-            if EUI._BagsItemUnusable(data.bag, data.slot, data.itemLink, info.itemID) then
+            if EUI._BagsItemUnusable(W.source:Live() and data.bag or nil, W.source:Live() and data.slot or nil, data.itemLink, info.itemID) then
                 icon:SetVertexColor(1, 0.1, 0.1)
             elseif EUI._IsItemKnown(info.itemID, data.itemLink) then
                 local kc = EUI._KNOWN_ITEM_COLOR
@@ -777,7 +780,7 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
             icon:Show()
             -- Quality Item Border: square icons only
             local ov = btn._textOverlay
-            if not round and (BP().bagQualityBorder ~= false or ns.BagsForever()) then
+            if not round and (W:Cfg("bagQualityBorder") ~= false or ns.BagsForever()) then
                 if not (ov._brdT or ov._fvSlotBorder) then ns.CreateInsetBorder(ov, true, icon) end
                 local r, g, b = ns.QualityBorderColor(q)
                 ns.SetInsetBorderColor(ov, r, g, b, 1)
@@ -848,12 +851,8 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
     -- Tooltip requery after the slot re-assignment (see RenderButton)
     if GameTooltip:IsOwned(btn) and btn.UpdateTooltip then btn:UpdateTooltip() end
 end
-ns.RenderListRow = RenderRow
 
 -- Mark mode: the row pool it hit-tests
-ns.ListRows = _rows
--- Click to Edit Anything: the section headers it finds the titles in
-ns.ListSections = _sections
 
 -- Re-pins each host's rows (the bags and the bank) after its level moved (ns.PinItemPool)
 function ns.ResyncListRowLevels()
@@ -876,7 +875,7 @@ local function RenderEmptyRow(btn, cols, d, rowW, x, y, stripe)
     parent:Show()
     btn:Show()
     btn:SetAlpha(1)
-    btn._stripe:SetShown(stripe and BP().bagListHideStripes ~= true)
+    btn._stripe:SetShown(stripe and W:Cfg("bagListHideStripes") ~= true)
     btn._lvIcon:Hide()
     for _, fs in pairs(btn._cells) do fs:Hide() end
     if btn.Cooldown then btn.Cooldown:Clear() end
@@ -893,12 +892,11 @@ local function RenderEmptyRow(btn, cols, d, rowW, x, y, stripe)
     EUI_Bags.RunItemOverlays(btn, d)
     if GameTooltip:IsOwned(btn) and btn.UpdateTooltip then btn:UpdateTooltip() end
 end
-ns.ListRowH = RowH
 
 -- Returns the header height and whether the section is collapsed.
 local function PlaceSection(key, label, count, x, y, w, sub)
-    _sectionsUsed = _sectionsUsed + 1
-    local s = GetOrCreateSection(_sectionsUsed)
+    W.sectionsUsed = W.sectionsUsed + 1
+    local s = GetOrCreateSection(W.sectionsUsed)
     s:SetParent(EUI_Bags._scrollChild)
     s:ClearAllPoints()
     s:SetPoint("TOPLEFT", x + (sub and 12 or 0), y)
@@ -979,7 +977,7 @@ function ns.RenderListView(items, opts)
     end
     -- OneBag: a WoW Forever special bag (ns.SpecialBags) keeps a section of
     -- its own, as the reagent bag does, after Main Bags.
-    local special = slotView == "one" and ns.SpecialBags() or nil
+    local special = slotView == "one" and W.source:Live() and ns.SpecialBags() or nil
     local function BagKey(bag)
         if slotView == "one" and bag ~= 5 and not (special and special[bag]) then return "main" end
         return bag
@@ -1099,15 +1097,15 @@ function ns.RenderListView(items, opts)
     end
 
 
-    ns.ListSortSetup()
+    ListSortSetup()
     local rowCompare = slotView and SlotCompare or ListCompare
     local cols = LayoutColumns(rowW)
-    ns.UpdateListHeaderBar(EUI_Bags, cols, opts.leftX, opts.topY, opts.startX, slotView ~= nil)
+    UpdateListHeaderBar(EUI_Bags, cols, opts.leftX, opts.topY, opts.startX, slotView ~= nil)
 
     for _, s in ipairs(_sections) do s:Hide() end
-    _sectionsUsed, _rowsUsed = 0, 0
+    W.sectionsUsed, W.rowsUsed = 0, 0
     local x, y = opts.startX, -4
-    local showValue = BP().bagListSectionValue == true
+    local showValue = W:Cfg("bagListSectionValue") == true
     local rowH = RowH()
 
     for _, b in ipairs(order) do
@@ -1121,20 +1119,22 @@ function ns.RenderListView(items, opts)
             label, secKey = g and g.name or view.otherName, g and g.key or view.otherKey
         elseif b.key == "main" then
             local total = 0
-            for bag = 0, 4 do
-                if not (special and special[bag]) then total = total + C_Container.GetContainerNumSlots(bag) end
+            for _, bag in ipairs(W.source:MultiContainers()) do
+                if not (special and special[bag]) then total = total + W.source:NumSlots(bag) end
             end
-            label, secKey = L("Main Bags"), "bagmain"
+            label, secKey = W.source:OneName(), "bagmain"
             count = "(" .. b.n .. " / " .. total .. ")"
         elseif slotView then
-            label, secKey = ns.BagDisplayName(b.key), "bag" .. b.key
-            count = "(" .. b.n .. " / " .. C_Container.GetContainerNumSlots(b.key) .. ")"
+            label, secKey = W.source:SectionName(b.key), "bag" .. b.key
+            if W.source.kind == "bags" then
+                count = "(" .. b.n .. " / " .. W.source:NumSlots(b.key) .. ")"
+            end
         else label, secKey = ns.TintText(cats[b.key].name, cats[b.key]._defaultName), cats[b.key]._defaultName end
         count = count or ("(" .. b.n .. ")")
         if showValue and b.sell > 0 then count = count .. "  " .. C_CurrencyInfo.GetCoinTextureString(b.sell) end
         local h, collapsed = PlaceSection(secKey, label, count, x, y, rowW, false)
         if secKey == "recent" and BP().bagShowRecentClear == true then
-            local s = _sections[_sectionsUsed]
+            local s = _sections[W.sectionsUsed]
             s._line:SetPoint("RIGHT", ns.ShowRecentClearButton(s), "LEFT", -6, 0)
         end
         y = y - h
@@ -1154,9 +1154,9 @@ function ns.RenderListView(items, opts)
             -- Recent Items: newest pickup first, whatever the column sort
             if not subCollapsed then table.sort(sl, b.key == "recent" and ns.RecentCompare or rowCompare) end
             for i, d in ipairs(subCollapsed and _emptyP or sl) do
-                local btn = GetOrCreateRow(_rowsUsed + 1)
+                local btn = GetOrCreateRow(W.rowsUsed + 1)
                 if btn then  -- nil in combat (see GetOrCreateRow)
-                    _rowsUsed = _rowsUsed + 1
+                    W.rowsUsed = W.rowsUsed + 1
                     btn:GetParent():SetParent(child)
                     if d.info then
                         RenderRow(btn, d, cols, rowW, x, y, i % 2 == 0,
@@ -1170,6 +1170,6 @@ function ns.RenderListView(items, opts)
         end
         y = y - 6
     end
-    for i = _rowsUsed + 1, #_rows do _rows[i]:GetParent():Hide() end
+    for i = W.rowsUsed + 1, #_rows do _rows[i]:GetParent():Hide() end
     return math.abs(y) + 10, COLHDR_H
 end

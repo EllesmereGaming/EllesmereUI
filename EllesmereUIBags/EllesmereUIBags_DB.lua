@@ -60,8 +60,7 @@ local BAGS_DEFAULTS = {
         bagHideEmptyCategories = true,
         bagCategorizeReagents = false,
         bagSplitSetGearBySet  = false,
-        bagSetSectionsSeparate = false,  -- bags: each set its own section
-        bankSetSectionsSeparate = true,  -- bank: each set its own section (false = under Item Set Gear)
+        bagSetSectionsSeparate = false,  -- each set its own section (false = under Item Set Gear)
         bagShowSetGearName    = false,
         bagSetNameFontSize    = 9,
         bagMergeDuplicates    = true,    -- every display
@@ -83,6 +82,7 @@ local BAGS_DEFAULTS = {
         bagRecentShowGained   = false,   -- Recent Items: one entry per stackable with the amount picked up
         -- Top Bar Icons: the header's Show Bags, Junk Marker, Quick Actions, Sort and Keyring icons
         bagShowBagsIcon       = true,
+        bagShowBankIcon       = true,
         bagShowJunkIcon       = true,    -- the Junk Marker: header coin, Junk category, Sell Junk at merchants
         bagShowQuickIcon      = false,   -- Quick Actions: dim all but items a spell works on; click or Alt-click casts it
         bagShowProtectIcon    = false,   -- Protected Items, the whole feature; click (in its mode) or Ctrl-right-click protects an item
@@ -106,14 +106,10 @@ local BAGS_DEFAULTS = {
         bagDefaultBagType     = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
         bagDefaultOneBag      = false,   -- legacy; migrated to bagDefaultBagType
         bagNestByExpansion    = false,
-        bankNestByExpansion   = false,
         bankGroupByCategory   = false,
         bankCategorySidebar   = false,
         bankHideTabsInSidebar = false,
         bankHideEmptyWhenNested = false,
-        bankHoldLayout        = false,
-        bankListView          = false,  -- reload to apply
-        bankCompactView       = false,  -- reload to apply; bankListView wins when both are set
         bagArmoryGroupBySlot  = false,
         bagCompactArmorySlotGroups = false,
         bagHideAddCategory    = false,
@@ -144,6 +140,8 @@ local BAGS_DEFAULTS = {
         bagListRowHeight      = 24,
         bagListHideStripes    = false,
         bagListSectionValue   = false,
+        bankSyncSections      = {},      -- { [section] = false }: that section is unsynced for the bank; nil = follows the bags
+        bankOverrides         = {},      -- the bank's own values, keyed by bag key, for its unsynced sections
     },
 }
 local db = EllesmereUI.Lite.NewDB("EllesmereUIBagsDB", BAGS_DEFAULTS)
@@ -156,18 +154,6 @@ initFrame:SetScript("OnEvent", function(self)
 
     if not EllesmereUIDB then EllesmereUIDB = {} end
     local p = db.profile
-
-    -- The bank grouping dropdowns were replaced by two toggles. Convert the
-    -- short-lived string keys once, then drop them.
-    if p.bankGroupBy ~= nil then
-        if p.bankGroupBy == "category" then
-            p.bankGroupByCategory = true
-        elseif p.bankGroupBy == "expansion" then
-            p.bankNestByExpansion = true
-        end
-        p.bankGroupBy = nil
-        p.bankSubGroupBy = nil
-    end
 
     -- Default disabled categories: Housing and Quest Items off by default
     if EllesmereUIDB.bagDisabledCategoriesSeeded == nil then
@@ -205,4 +191,5 @@ initFrame:SetScript("OnEvent", function(self)
         end
         if changed then p.bagDisabledCategories = migrated end
     end
+    ns.MarkBagsCurrent(p)
 end)

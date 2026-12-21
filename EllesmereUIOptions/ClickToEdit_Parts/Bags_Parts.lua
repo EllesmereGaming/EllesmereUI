@@ -53,7 +53,7 @@ end
 local function Nav(section, row, page)
     return { module = FOLDER, page = page or "Bags", section = section, highlight = row }
 end
-local BAGS_NAV = Nav("LAYOUT", "Bag Style")
+local BAGS_NAV = Nav("LAYOUT", "Bag Display")
 -- What the customization panel holds: its row on the page
 local ICONS_NAV = Nav("EXTRAS", "Open Customization")
 local SLOT_NAV = Nav("LAYOUT", "Slot Size")
@@ -230,18 +230,20 @@ local function ItemArea(frame, ctx)
     if ctx.key == "bags.reagent" then return frame end
     return rawget(frame, "_scrollFrame")
 end
+-- The bag window and the bank are windows (rawget(frame, "_win")), each with its own pools.
+local function WinPools(frame)
+    local win = type(frame) == "table" and rawget(frame, "_win")
+    return win and win.pools
+end
 local function Pools(ctx)
-    if ctx.key == "bags.bank" then
-        local bank = ctx.frame
-        return rawget(bank, "_bankSlots"), rawget(bank, "_bankRows")
-    end
-    local ns = NS()
-    if not ns then return nil, nil end
     if ctx.key == "bags.reagent" then
-        local I = ns._bagsInternals
+        local ns = NS()
+        local I = ns and ns._bagsInternals
         return I and rawget(I, "reagentSlots"), nil
     end
-    return ns.itemSlots, ns.ListRows
+    local pools = WinPools(ctx.frame)
+    if not pools then return nil, nil end
+    return pools.slots, pools.rows
 end
 
 -- The slot under the cursor, found once per hover test (every piece of one
@@ -370,17 +372,17 @@ local function TitleIn(pool, sx, sy, rs)
     end
     return nil
 end
-local function TitleSpan(region, _, x, y)
+local function TitleSpan(region, ctx, x, y)
     if x == nil then return nil end
-    local ns = NS()
-    if not ns then return nil end
+    local pools = WinPools(ctx.frame)
+    if not pools then return nil end
     local rs = ScaleOf(region)
     local sx, sy = x * rs, y * rs
-    local l, b, w, h = TitleIn(ns.catHeaders, sx, sy, rs)
+    local l, b, w, h = TitleIn(pools.headers, sx, sy, rs)
     if l then return l, b, w, h end
-    l, b, w, h = TitleIn(ns.CompactBagLabels, sx, sy, rs)
+    l, b, w, h = TitleIn(pools.compactLabels, sx, sy, rs)
     if l then return l, b, w, h end
-    return TitleIn(ns.ListSections, sx, sy, rs)
+    return TitleIn(pools.listSections, sx, sy, rs)
 end
 
 -- The footer's texts: the tracked currencies, and the free slots by bag type
@@ -446,7 +448,7 @@ CTE.Register(FOLDER, {
         { id = "bags.keyring", label = "Keyring", frames = Window("EUI_BagsKeyringFrame"),
           nav = ICONS_NAV, open = Panel("topbar", "Keyring Icon") },
         { id = "bags.bank", label = "Bank", frames = Window("EUI_BankFrame"),
-          nav = { module = FOLDER, page = "Bank", section = "DISPLAY", highlight = "Bank Display" } },
+          nav = { module = FOLDER, page = "Bank", section = "LAYOUT", highlight = "Bank Display" } },
     },
     parts = {
         -- The top bar's icons
@@ -489,7 +491,7 @@ CTE.Register(FOLDER, {
           find = FooterCount, span = TextExtent, nav = ICONS_NAV,
           open = FREE_COUNT },
         { id = "bags.bankCount", label = "Free Slots", element = "bags.bank",
-          find = function(frame) return rawget(frame, "_headerItemCount") end, span = TextExtent, nav = ICONS_NAV,
+          find = Header("itemCount"), span = TextExtent, nav = ICONS_NAV,
           open = FREE_COUNT },
 
         -- The sidebars
