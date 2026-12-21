@@ -722,6 +722,13 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
                   disabled = stateOff, disabledTooltip = "This option requires an Attack State other than Off.",
                   get = function() local p = DB(); return p and p.swingTimer.queueMainHandOnly == true end,
                   set = function(v) local p = DB(); if not p then return end; p.swingTimer.queueMainHandOnly = v; RefreshST() end },
+                { type = "dropdown", label = "Queued Attack Icon",
+                  tooltip = "Shows the queued attack's icon on the Main Hand bar.",
+                  values = { off = "Off", center = "Center", right = "Right" },
+                  order = { "off", "center", "right" },
+                  disabled = stateOff, disabledTooltip = "This option requires an Attack State other than Off.",
+                  get = function() local p = DB(); return p and p.swingTimer.queueIcon or "off" end,
+                  set = function(v) local p = DB(); if not p then return end; p.swingTimer.queueIcon = v; RefreshST() end },
             },
         })
     end
