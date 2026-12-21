@@ -22,6 +22,25 @@ local MARKER_NAMES, MarkerIcon = I.MARKER_NAMES, I.MarkerIcon
 local RANDOM_FAVORITE_MOUNT, SpecIndexFor = I.RANDOM_FAVORITE_MOUNT, I.SpecIndexFor
 local WORLD_MARKER_ENGINE, SetUsableSlots = I.WORLD_MARKER_ENGINE, I.SetUsableSlots
 
+-- Pings presets save "/ping N", but esES and koKR register no "/ping" alias:
+-- swap each such line for the client's own command when the slot is pushed.
+local LocalizePing
+do
+    local cmd = SLASH_PING1
+    if cmd == "/ping" or SLASH_PING2 == "/ping" then cmd = nil end
+    local function Swap(line)
+        if line:sub(1, 5):lower() == "/ping" and not line:find("^%S", 6) then
+            return cmd .. line:sub(6)
+        end
+        return line
+    end
+    LocalizePing = function(text)
+        if not cmd or not text:lower():find("/ping", 1, true) then return text end
+        local out = ("\n" .. text):gsub("\n([^\n]*)", function(line) return "\n" .. Swap(line) end)
+        return out:sub(2)
+    end
+end
+
 -- Assigned below with the usability filter; EllesmereUIQuickdraw.lua holds
 -- the forward declaration ChildSlots reads through.
 local UsableSlots
@@ -457,7 +476,7 @@ local function ResolveAction(slot, p)
 
     elseif k == "macrotext" then
         if type(slot.macrotext) ~= "string" or slot.macrotext == "" then return nil end
-        return "macro", "macrotext", slot.macrotext, "macro"
+        return "macro", "macrotext", LocalizePing(slot.macrotext), "macro"
 
     elseif k == "mount" then
         -- C_MountJournal.SummonByID is protected, so the mount is summoned
