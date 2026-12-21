@@ -386,6 +386,8 @@ local function DataBarKit(parent)
             end,
         }
     end
+    -- For a list that adds entries of its own (the XP bar's Overlay Texture).
+    K.TexValues, K.TexOrder = dbTexValues, dbTexOrder
     local function RefreshDataBar(bk)
         local f = ns.dataBarFrames and ns.dataBarFrames[bk]
         if f and f._updateFunc then f._updateFunc() end

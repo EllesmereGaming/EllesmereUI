@@ -79,7 +79,7 @@ local addedKey
 --    DISPLAY         Text Size | Text Background, Border Style | Border
 --                    Size (and the offsets of a textured style), Fill
 --                    Style | Rested Color, Background | Bar Texture,
---                    Quest XP Overlay
+--                    Quest XP Overlay | Overlay Texture
 --  While the bar's visibility is Never only the first row is built.
 ---------------------------------------------------------------------------
 
@@ -1342,7 +1342,20 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     end
 
     -- Quest XP Overlay: the completed / incomplete colors as inline swatches
-    -- (green / gold at 60% until set, ns.XPQuestColor), the filters in its cog.
+    -- (green / gold at 60% until set, ns.XPQuestColor), the filters in its cog
+    -- | Overlay Texture: the Bar Texture list led by Same as Bar (unset, the
+    -- overlay draws with the bar's texture; s.questOverlayTexture).
+    local function overlayOff() return _blizzDis() or not S().questOverlay end
+    local function overlayOffTip()
+        if _blizzDis() then return BLIZZ_DIS_TIP end
+        return "Quest XP Overlay"
+    end
+    local ovTexValues = { __bar = "Same as Bar", _menuOpts = K.TexValues._menuOpts }
+    local ovTexOrder = { "__bar", "---" }
+    for _, key in ipairs(K.TexOrder) do
+        if key ~= "---" then ovTexValues[key] = K.TexValues[key] end
+        ovTexOrder[#ovTexOrder + 1] = key
+    end
     local questRow
     questRow, h = W:DualRow(parent, y,
         { type="toggle", text="Quest XP Overlay",
@@ -1353,18 +1366,20 @@ local function BuildXPBarPage(pageName, parent, yOffset)
               ns.ApplyDataBarLayout(XP)
               EllesmereUI:RefreshPage()
           end },
-        EllesmereUI.BlankRowCfg());  y = y - h
+        { type="dropdown", text="Overlay Texture", values=ovTexValues, order=ovTexOrder,
+          disabled=overlayOff, disabledTooltip=overlayOffTip, rawTooltip=_blizzDis,
+          getValue=function() return S().questOverlayTexture or "__bar" end,
+          setValue=function(v)
+              S().questOverlayTexture = v ~= "__bar" and v or nil
+              ns.ApplyDataBarLayout(XP)
+          end });  y = y - h
     if chrome then
         local rgn = questRow._leftRegion
-        local function overlayOff() return _blizzDis() or not S().questOverlay end
         EllesmereUI.BuildInlineCog(rgn, {
             title = "Quest XP Overlay",
             captureRegion = rgn,
             disabled = overlayOff,
-            disabledTooltip = function()
-                if _blizzDis() then return BLIZZ_DIS_TIP end
-                return "Quest XP Overlay"
-            end,
+            disabledTooltip = overlayOffTip,
             rawTooltip = _blizzDis,
             rows = {
                 { type="toggle", label="Completed Quests Only",
@@ -1405,12 +1420,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   S().questOverlayColor = { r = r, g = g, b = b, a = a or 0.6 }
                   ns.ApplyDataBarLayout(XP)
               end },
-        }, { disabled = overlayOff,
-            disabledTooltip = function()
-                if _blizzDis() then return BLIZZ_DIS_TIP end
-                return "Quest XP Overlay"
-            end,
-            rawTooltip = _blizzDis })
+        }, { disabled = overlayOff, disabledTooltip = overlayOffTip, rawTooltip = _blizzDis })
     end
 
     return math.abs(y)

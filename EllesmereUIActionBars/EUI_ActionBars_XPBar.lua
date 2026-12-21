@@ -512,7 +512,9 @@ end
 -- only past the one before it: completed quests from the fill's edge,
 -- incomplete ones from the completed bar's edge. Neither lies under the fill
 -- or under the other, so a see-through fill keeps its own color and each
--- part shows its own. Built on first enable; off, built ones hide.
+-- part shows its own. Overlay Texture (s.questOverlayTexture; unset: the
+-- bar's texture) gives both bars a texture of their own. Built on first
+-- enable; off, built ones hide.
 -- A color, its unset fields at the default (green / gold at 60%); the
 -- options swatches read it too.
 local QUEST_DONE = { r = 0, g = 127/255, b = 0, a = 0.6 }
@@ -618,7 +620,13 @@ function ns.ApplyXPQuestOverlay(frame, s)
         qb, db = NewQuestBar(frame), NewQuestBar(frame)
         frame._questBar, frame._questDoneBar = qb, db
     end
-    local tex = frame._xpArtOn == "frame" and "Interface\\BUTTONS\\WHITE8X8" or ns.ResolveDataBarTexture(s.barTexture)
+    -- A frame art style's fill is flat: so is an overlay that follows the bar.
+    local tex
+    if frame._xpArtOn == "frame" and not s.questOverlayTexture then
+        tex = "Interface\\BUTTONS\\WHITE8X8"
+    else
+        tex = ns.ResolveDataBarTexture(s.questOverlayTexture or s.barTexture)
+    end
     StyleQuestBar(qb, s, tex, 2, false)
     StyleQuestBar(db, s, tex, 3, true)
     frame._questVertical = (s.orientation or "HORIZONTAL") ~= "HORIZONTAL"
