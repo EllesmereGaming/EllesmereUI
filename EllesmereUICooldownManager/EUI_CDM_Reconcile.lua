@@ -236,7 +236,8 @@ function ns.ReseedAssignedSpellsFromLiveIcons(cdUtilOnly, noMark)
             -- Talent Conditions: the frames the reanchor filter dropped from this bar are
             -- present, only hidden. They walk after the live icons, so a hidden spell keeps
             -- (or regains) its slot and its conditions stay reachable from the preview.
-            local tcHidden = ns._cdmAnyTalentCond and ns.TalentCondHiddenFrames(barData.key)
+            local tcHidden = (ns._cdmAnyTalentCond or ns._cdmAnyShowSpec)
+                and ns.TalentCondHiddenFrames(barData.key)
             local nLive = 0
             if icons then while icons[nLive + 1] do nLive = nLive + 1 end end
             local nWalk = nLive + (tcHidden and #tcHidden or 0)

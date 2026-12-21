@@ -826,7 +826,8 @@ local function CollectAndReanchor()
                                     AcquireEntry(ph, sid, sid, ph.layoutIndex)
                             end
                         elseif keeps and type(sid) == "number" and sid > 0 and tags[sid]
-                           and not ns._cdmSpecRebuildStale then
+                           and not ns._cdmSpecRebuildStale
+                           and not ns.SpecShowHiddenID(sid, sdInj, injKey) then
                             -- Kept slot: a placeholder of the custom's own (greyed
                             -- or drawn invisible by the existing passes, like an
                             -- inactive Blizzard buff's), keyed "s"..sid by the sort,
@@ -936,6 +937,9 @@ local function CollectAndReanchor()
     local LayoutCDMBar = ns.LayoutCDMBar
     local RefreshCDMIconAppearance = ns.RefreshCDMIconAppearance
     local ApplyCDMTooltipState = ns.ApplyCDMTooltipState
+
+    -- Talent Spec: buffs set to the other spec group leave their bar here.
+    if ns._cdmAnyShowSpec then ns.BuffSpecFilterPass(barLists, ReleaseEntries) end
 
     ---------------------------------------------------------------------------
     --  PHASE 2: Process BUFF bars (existing flow, plus injected custom frames)
@@ -1298,7 +1302,7 @@ local function CollectAndReanchor()
     -- dropped like an unlearned spell (EllesmereUICdmTalentConditions.lua). A replacement
     -- buff follows its cooldown's conditions. Session-gated: skipped entirely until some
     -- spell has a condition.
-    if ns._cdmAnyTalentCond then ns.TalentCondFilterPass(cdFrames) end
+    if ns._cdmAnyTalentCond or ns._cdmAnyShowSpec then ns.TalentCondFilterPass(cdFrames) end
 
     -- Pre-build claim set for racial/custom spell checks: collect all spellIDs already
     -- claimed by Blizzard frames across all bars. This replaces the O(frames *
@@ -2384,7 +2388,10 @@ local function CollectAndReanchor()
         else
             local efd = hookFrameData[frame]
             if efd then efd._cdmAnchor = nil end
+            -- Talent Spec: a buff hidden in this spec group is parked like any
+            -- other unclaimed icon, not left where Blizzard draws it.
             local vf = frame.viewerFrame
+            if ns._specParked and ns._specParked[frame] then vf = nil end
             if vf == barViewer then
                 -- Bar viewer frame: skip entirely when using Blizzard tracked bars
                 local pp = ECME.db and ECME.db.profile
