@@ -61,9 +61,9 @@ end
 --   hbPrefix   heartbeat key prefix
 --   texture    icon file
 --   interval   heartbeat SECONDS between samples (1 = every tick)
---   sample()   -> current value (number)
+--   sample(hovered) -> current value, optional tooltip detail
 --   suffix()   -> display suffix string
---   tooltip(inst, skipScan)  owned-tooltip builder
+--   tooltip(inst, skipScan, value, detail)  owned-tooltip builder
 --   click(inst, isOverFn)    optional OnClick factory
 local function MakeStatBlock(blockCfg, slot, content, barCtx, opts)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
@@ -187,15 +187,25 @@ local function MakeStatBlock(blockCfg, slot, content, barCtx, opts)
         MaybeRelayout(inst)
     end
 
+    -- Hover can resync the bar without recursively rebuilding its tooltip.
+    function inst:ForceSample(hovered)
+        local v, detail = opts.sample(hovered)
+        local changed = v ~= lastVal
+        if changed then
+            lastVal = v
+            self:Refresh()
+        end
+        return v, detail, changed
+    end
+
     local function Tick()
         tickCount = tickCount + 1
         if tickCount < (opts.interval or 1) then return end
         tickCount = 0
-        local v = opts.sample()
-        if v == lastVal then return end
-        lastVal = v
-        inst:Refresh()
-        if mouseOver then opts.tooltip(inst, true) end
+        local hovered = mouseOver and ns.Tip_IsOwned(content)
+        local v, detail, changed = inst:ForceSample(hovered)
+        -- Another piece can take damage without changing the lowest percent.
+        if hovered and (changed or detail ~= nil) then opts.tooltip(inst, true, v, detail) end
     end
 
     frame:SetScript("OnEnter", function()
@@ -219,11 +229,6 @@ local function MakeStatBlock(blockCfg, slot, content, barCtx, opts)
     local function ForceTick()
         tickCount = (opts.interval or 1) - 1
         Tick()
-    end
-
-    -- Lets a tooltip resync the bar text with what it just sampled.
-    function inst:ForceSample()
-        ForceTick()
     end
 
     -- A sample taken right when an event fires can catch the source before
@@ -535,29 +540,50 @@ ns.BlockFactories.ms = function(blockCfg, slot, content, barCtx)
     return inst
 end
 
+local function SlotRepairCost(slotId)
+    local data = C_TooltipInfo.GetInventoryItem("player", slotId)
+    if issecretvalue(data) or type(data) ~= "table" then return end
+    local cost = data.repairCost
+    if not issecretvalue(cost) and type(cost) == "number" and cost >= 0 then return cost end
+end
+
 ns.BlockFactories.durability = function(blockCfg, slot, content, barCtx)
     -- Same reading as the Chat sidebar's durability icon: the LOWEST percent across equipped slots 1-18.
-    local function SampleDurability()
+    local function SampleDurability(hovered)
         local lowest = 100
+        -- nil when off, false when a damaged slot has no price. Never quote a partial total.
+        local cost
+        if hovered and blockCfg.settings and blockCfg.settings.showRepairCost == true then cost = 0 end
         for slotId = 1, 18 do
             local cur, mx = GetInventoryItemDurability(slotId)
-            if cur and mx and mx > 0 then
+            if issecretvalue(cur) or issecretvalue(mx) then
+                if cost then cost = false end
+            elseif cur and mx and mx > 0 then
                 local pct = cur / mx * 100
                 if pct < lowest then lowest = pct end
+                if cost and cur < mx then
+                    local price = SlotRepairCost(slotId)
+                    cost = price and cost + price or false
+                end
             end
         end
         local pct = floor(lowest)
         K.lastDurabilityPct = pct
-        return pct
+        return pct, cost
     end
 
-    local function DurabilityTooltip(inst)
-        -- Resync the bar text whenever the tooltip opens.
-        if inst then inst:ForceSample() end
-        local ar, ag, ab = 1, 1, 1
+    local function DurabilityTooltip(inst, _, pct, cost)
+        if not pct then pct, cost = inst:ForceSample(true) end
         ns.Tip_Begin(content)
-        ns.Tip_AddDouble("Durability", SampleDurability() .. "%",
-            1, 1, 1, ar, ag, ab)
+        ns.Tip_AddDouble("Durability", pct .. "%", 1, 1, 1, 1, 1, 1)
+        if cost ~= nil then
+            -- With a gold amount (three coin icons) the last icon spills a few pixels
+            -- past its text onto the tooltip's right edge, on both clients; three
+            -- trailing spaces keep it in line. Silver/copper alone fit without them.
+            local pad = (cost and cost >= 10000) and "   " or ""
+            local amount = cost and (ns.FormatMoney(cost, true, true, true) .. pad) or EllesmereUI.L("Unavailable")
+            ns.Tip_AddDouble(EllesmereUI.L("Estimated Repair Cost"), amount, 0.6, 0.6, 0.6, 1, 1, 1)
+        end
         ns.Tip_Show()
     end
 
