@@ -314,13 +314,39 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     end
 
     local LZ, LS = EllesmereUI._LFGZones, EllesmereUI._LootSparkles
-    local function SparkleKind(key, label, tooltip, disabled, disabledTooltip)
+    -- Turning the quest sparkle off reaches the game only after a restart.
+    local function ApplySparkles()
+        local held = LS.QuestHeld()
+        LS.Apply()
+        if held and not LS.QuestHeld() then
+            EllesmereUI:ShowInfoPopup({
+                title = EllesmereUI.L("Sparkles"),
+                content = EllesmereUI.L("Quest items may keep sparkling until you restart the game. /reload is not enough."),
+            })
+        end
+    end
+    local function SparkleKind(key, label, tooltip)
         return { type = "toggle", label = label, tooltip = tooltip,
-            disabled = disabled, disabledTooltip = disabledTooltip,
             get = function() return LS.Get(key) end,
             set = function(v)
                 LS.Cfg()[key] = v
+                ApplySparkles()
+            end }
+    end
+    -- the game borrows the soft interact CVars under the Gamepad interface style
+    local function SparkleColorKind(key, label, tooltip)
+        return { type = "togglecolor", label = label, tooltip = tooltip,
+            disabled = function() return EllesmereUI.PadGamepadUI() end,
+            disabledTooltip = "This option does not work with the Gamepad interface style.",
+            getToggle = function() return LS.KindOn(key) end,
+            setToggle = function(v)
+                LS.Cfg()[key] = v
                 LS.Apply()
+            end,
+            getColor = function() return LS.KindColor(key) end,
+            setColor = function(r, g, b)
+                LS.Cfg()[key .. "Color"] = { r = r, g = g, b = b }
+                LS.Recolor()
             end }
     end
     local sparkleRow
@@ -333,11 +359,11 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
               LZ.Apply()
           end },
         { type = "toggle", text = "Sparkles",
-          tooltip = "Makes quest items and gathering resources sparkle in the world, each picked in its cog.",
+          tooltip = "Makes quest items, herbs, ore and corpses sparkle in the world, each picked in its cog.",
           getValue = function() return LS.Get("enabled") end,
           setValue = function(v)
               LS.Cfg().enabled = v
-              LS.Apply()
+              ApplySparkles()
               EllesmereUI:RefreshPage()  -- the cog's disabled state
           end }
     );  y = y - h
@@ -345,11 +371,14 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         title = "Sparkles",
         rows = {
             SparkleKind("quest", "Quest Items", "Makes lootable quest objects sparkle, like in retail."),
-            SparkleKind("gather", "Gathering Resources",
-                "Makes the herb or ore vein your Interact key would use sparkle, and turns the game's Interact key targeting on.",
-                -- the game borrows the soft interact CVars under that style
-                function() return EllesmereUI.PadGamepadUI() end,
-                "This option does not work with the Gamepad interface style."),
+            SparkleColorKind("herbs", "Herbs",
+                "Makes the herb your Interact key would use sparkle when you know Herbalism. Turns the game's Interact key targeting on."),
+            SparkleColorKind("ore", "Ore",
+                "Makes the ore vein your Interact key would use sparkle when you know Mining. Turns the game's Interact key targeting on."),
+            SparkleColorKind("skin", "Skinnable Corpses",
+                "Makes the corpse your Interact key would use sparkle once its loot is gone and you know Skinning; grey in reach when your skill is too low. Turns the game's Interact key targeting on."),
+            SparkleColorKind("loot", "Corpses with Loot",
+                "Makes the corpse your Interact key would use sparkle while it holds loot for you. Turns the game's Interact key targeting on."),
         },
         disabled = function() return not LS.Get("enabled") end,
         disabledTooltip = "Sparkles",
