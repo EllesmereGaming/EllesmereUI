@@ -506,9 +506,13 @@ end
 
 -- Quest XP Overlay (s.questOverlay): two bars over the fill's own rect,
 -- between the rested bar (ARTWORK 1) and the fill (4): incomplete quests
--- (s.questOverlayColor, gold; ARTWORK 2) under completed ones
--- (s.questOverlayDoneColor, green; ARTWORK 3). Built on first enable; off,
--- built ones hide.
+-- (s.questOverlayColor, gold; ARTWORK 2) and completed ones
+-- (s.questOverlayDoneColor, green; ARTWORK 3). Both fill from the bar's
+-- start, so their texture lines up with the bar's, and a mask shows each
+-- only past the one before it: completed quests from the fill's edge,
+-- incomplete ones from the completed bar's edge. Neither lies under the fill
+-- or under the other, so a see-through fill keeps its own color and each
+-- part shows its own. Built on first enable; off, built ones hide.
 -- A color, its unset fields at the default (green / gold at 60%); the
 -- options swatches read it too.
 local QUEST_DONE = { r = 0, g = 127/255, b = 0, a = 0.6 }
@@ -524,33 +528,103 @@ function ns.XPQuestColor(s, done)
     return c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a
 end
 
+-- A quest bar, hidden until painted, with the mask that cuts off its start.
+-- NEAREST, as the profession fill's reveal: the mask ends on a pixel edge.
+local function NewQuestBar(frame)
+    local qb = CreateFrame("StatusBar", nil, frame)
+    qb:SetAllPoints(frame._bar)
+    qb:Hide()
+    local mask = qb:CreateMaskTexture()
+    mask:SetTexture("Interface\\Buttons\\WHITE8x8",
+        "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
+    qb._mask = mask
+    return qb
+end
+
 local function StyleQuestBar(qb, s, tex, sub, done)
     local orient = s.orientation or "HORIZONTAL"
     qb:SetStatusBarTexture(tex)
-    qb:GetStatusBarTexture():SetDrawLayer("ARTWORK", sub)
+    local fill = qb:GetStatusBarTexture()
+    fill:SetDrawLayer("ARTWORK", sub)
+    -- The mask goes on the fill object the bar holds now.
+    if qb._masked ~= fill then
+        qb._masked = fill
+        fill:AddMaskTexture(qb._mask)
+    end
     qb:SetOrientation(orient)
     qb:SetRotatesTexture(orient ~= "HORIZONTAL")
     qb:SetStatusBarColor(ns.XPQuestColor(s, done))
-    qb:Show()
+end
+
+-- A quest bar's mask from `edge` (the leading edge of the fill before it;
+-- nil: the bar's start) to the bar's end. A fill spans the bar across, so
+-- its far corner places the mask on both axes.
+local function SeatQuestMask(qb, edge, vertical)
+    local mask = qb._mask
+    mask:ClearAllPoints()
+    if not edge then
+        mask:SetAllPoints(qb)
+    elseif vertical then
+        mask:SetPoint("BOTTOMLEFT", edge, "TOPLEFT")
+        mask:SetPoint("TOPRIGHT", qb, "TOPRIGHT")
+    else
+        mask:SetPoint("TOPLEFT", edge, "TOPRIGHT")
+        mask:SetPoint("BOTTOMRIGHT", qb, "BOTTOMRIGHT")
+    end
+end
+
+-- The overlay at these values (frame._xpQuestDone / _xpQuestInc): completed
+-- quest XP ahead of the fill, incomplete quest XP past it. A part with no XP,
+-- or with no room left in the bar, hides: its mask would have no size, and a
+-- bar at the fill's own value would show ahead of a fill that is still
+-- easing up to it. Each mask is seated after its bar's value is set and
+-- again on every paint, on a fill that has a size (at no XP the bar's start
+-- stands in for the fill's edge).
+local function XPPaintQuestOverlay(frame, cur, mx)
+    if not frame._questOn then return end
+    frame._questCur, frame._questMax = cur, mx
+    local qb, db = frame._questBar, frame._questDoneBar
+    local done, inc = frame._xpQuestDone or 0, frame._xpQuestInc or 0
+    local vertical = frame._questVertical
+    local fill = cur > 0 and frame._bar:GetStatusBarTexture() or nil
+    local doneEnd = min(cur + done, mx)
+    if done > 0 and cur < mx then
+        db:SetMinMaxValues(0, mx)
+        db:SetValue(doneEnd)
+        db:Show()
+        SeatQuestMask(db, fill, vertical)
+    else
+        done = 0
+        db:Hide()
+    end
+    if inc > 0 and doneEnd < mx then
+        qb:SetMinMaxValues(0, mx)
+        qb:SetValue(min(doneEnd + inc, mx))
+        qb:Show()
+        SeatQuestMask(qb, done > 0 and db:GetStatusBarTexture() or fill, vertical)
+    else
+        qb:Hide()
+    end
 end
 
 function ns.ApplyXPQuestOverlay(frame, s)
     local qb, db = frame._questBar, frame._questDoneBar
+    frame._questOn = s.questOverlay and true or nil
     if not s.questOverlay then
         if qb then qb:Hide(); db:Hide() end
         return
     end
     if not qb then
-        local bar = frame._bar
-        qb = CreateFrame("StatusBar", nil, frame)
-        qb:SetAllPoints(bar)
-        db = CreateFrame("StatusBar", nil, frame)
-        db:SetAllPoints(bar)
+        qb, db = NewQuestBar(frame), NewQuestBar(frame)
         frame._questBar, frame._questDoneBar = qb, db
     end
     local tex = frame._xpArtOn == "frame" and "Interface\\BUTTONS\\WHITE8X8" or ns.ResolveDataBarTexture(s.barTexture)
     StyleQuestBar(qb, s, tex, 2, false)
     StyleQuestBar(db, s, tex, 3, true)
+    frame._questVertical = (s.orientation or "HORIZONTAL") ~= "HORIZONTAL"
+    -- Seated again at the last painted values: the style pass can change the
+    -- orientation and the fill objects, and a hidden live bar runs no update.
+    if frame._questMax then XPPaintQuestOverlay(frame, frame._questCur, frame._questMax) end
 end
 
 -------------------------------------------------------------------------------
@@ -1367,19 +1441,6 @@ local function XPQuestXP(s)
         end
     end
     return total, done, inc
-end
-
--- The Quest XP Overlay: completed quest XP ahead of the fill, incomplete
--- quest XP past it (built on first enable, ns.ApplyXPQuestOverlay).
-local function XPPaintQuestOverlay(frame, cur, mx)
-    local qb = frame._questBar
-    if not (qb and qb:IsShown()) then return end
-    local done = cur + (frame._xpQuestDone or 0)
-    qb:SetMinMaxValues(0, mx)
-    qb:SetValue(min(done + (frame._xpQuestInc or 0), mx))
-    local db = frame._questDoneBar
-    db:SetMinMaxValues(0, mx)
-    db:SetValue(min(done, mx))
 end
 
 -- QUEST_LOG_UPDATE only shows the hidden scan frame; its one-shot OnUpdate
