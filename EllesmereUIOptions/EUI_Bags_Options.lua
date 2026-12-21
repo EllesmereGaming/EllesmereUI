@@ -17,6 +17,36 @@ local db = EllesmereUI._bagsDB
 -- parent it is the plain CreateFrame.
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
+-- A page's two centered info lines; warn paints the first in gold. Returns the height used.
+local function InfoLabel(parent, y, text1, text2, warn)
+    local fontPath = (EllesmereUI.GetFontPath("bags")) or "Fonts\\FRIZQT__.TTF"
+    local infoFrame = CreateFrame("Frame", nil, parent)
+    infoFrame:SetSize(parent:GetWidth(), 34)
+    infoFrame:SetPoint("TOP", parent, "TOP", 0, y - 10)
+    infoFrame._isSpacer = true
+    local line1 = infoFrame:CreateFontString(nil, "OVERLAY")
+    line1:SetFont(fontPath, 15, "")
+    if warn then line1:SetTextColor(1, 0.82, 0, 1) else line1:SetTextColor(1, 1, 1, 0.75) end
+    line1:SetPoint("TOP", infoFrame, "TOP", 0, 0)
+    line1:SetJustifyH("CENTER")
+    line1:SetText(text1)
+    local line2 = infoFrame:CreateFontString(nil, "OVERLAY")
+    line2:SetFont(fontPath, 15, "")
+    line2:SetTextColor(1, 1, 1, 0.75)
+    line2:SetPoint("TOP", line1, "BOTTOM", 0, -2)
+    line2:SetJustifyH("CENTER")
+    line2:SetText(text2)
+    return 50
+end
+
+-- WoW Forever's Gamepad style: the bags and bank stood down this session.
+local function PadStyleNote(parent, y)
+    local BagsNS = EllesmereUI._ModuleNS["EllesmereUIBags"]
+    if not (BagsNS.PadUIStandDown and BagsNS.PadUIStandDown()) then return 0 end
+    return InfoLabel(parent, y, EllesmereUI.L("Bags and Bank are off under the Gamepad interface style."),
+        EllesmereUI.L("Blizzard's own bags open instead, so the D-pad can navigate them."), true)
+end
+
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
 initFrame:SetScript("OnEvent", function(self)
@@ -43,27 +73,11 @@ initFrame:SetScript("OnEvent", function(self)
                     if bank and bank.RefreshBank then bank:RefreshBank() end
                 end
 
-                -- Info label
-                do
-                    local fontPath = (EllesmereUI.GetFontPath("bags")) or "Fonts\\FRIZQT__.TTF"
-                    local infoFrame = CreateFrame("Frame", nil, parent)
-                    infoFrame:SetSize(parent:GetWidth(), 34)
-                    infoFrame:SetPoint("TOP", parent, "TOP", 0, y - 10)
-                    infoFrame._isSpacer = true
-                    local line1 = infoFrame:CreateFontString(nil, "OVERLAY")
-                    line1:SetFont(fontPath, 15, "")
-                    line1:SetTextColor(1, 1, 1, 0.75)
-                    line1:SetPoint("TOP", infoFrame, "TOP", 0, 0)
-                    line1:SetJustifyH("CENTER")
-                    line1:SetText(EllesmereUI.L("Right-click a tab in the bank sidebar to rename it or set its deposit filters."))
-                    local line2 = infoFrame:CreateFontString(nil, "OVERLAY")
-                    line2:SetFont(fontPath, 15, "")
-                    line2:SetTextColor(1, 1, 1, 0.75)
-                    line2:SetPoint("TOP", line1, "BOTTOM", 0, -2)
-                    line2:SetJustifyH("CENTER")
-                    line2:SetText(EllesmereUI.L("Window scale, icon zoom and item level settings are shared with the Bags page."))
-                    y = y - 50
-                end
+                y = y - PadStyleNote(parent, y)
+
+                y = y - InfoLabel(parent, y,
+                    EllesmereUI.L("Right-click a tab in the bank sidebar to rename it or set its deposit filters."),
+                    EllesmereUI.L("Window scale, icon zoom and item level settings are shared with the Bags page."))
 
                 _, h = W:SectionHeader(parent, "DISPLAY", y); y = y - h
 
@@ -310,6 +324,8 @@ initFrame:SetScript("OnEvent", function(self)
                 return BagDisplayValue() == "list" and BagsNS.BankDisplayMode(db.profile) == "list"
             end
             local NO_SLOT_GRID = "This option requires the Grid or Compact display in the bags or the bank"
+
+            y = y - PadStyleNote(parent, y)
 
             ---------------------------------------------------------------------------
             --  LAYOUT
