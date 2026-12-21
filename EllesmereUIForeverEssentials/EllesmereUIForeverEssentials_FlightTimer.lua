@@ -692,7 +692,8 @@ end
 -- (LearnRoute). And the shared speed, moved a quarter of the way toward what
 -- the flight measured: a flight more than a third off the estimate is treated
 -- as bad data, not a speed, and a server-boosted one is not a normal speed.
--- Both exclude Frequent Flier so every character can share them.
+-- Both exclude Frequent Flier so every character can share them. `at` is the
+-- landing time (nil: now).
 Land = function(at)
     local fl = flight
     local secs = (at or GetTime()) - fl.takeoff
@@ -721,7 +722,7 @@ local function OnEvent(_, event)
         end
         pending = nil
     elseif event == "PLAYER_CONTROL_GAINED" and flight then
-        -- Forever can still report the taxi here: stamp it, UpdateText lands.
+        -- The game can still report the taxi here: stamp it, UpdateText lands.
         if UnitOnTaxi("player") then flight.landedAt = GetTime() else Land() end
     end
 end

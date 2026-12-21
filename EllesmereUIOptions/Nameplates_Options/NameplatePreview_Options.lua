@@ -2256,8 +2256,11 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                 or (element == "healthNumber") and hpNumber
                 or (element == "level") and lvlText
                 or (element == "targetOfTarget") and pf._totFS or hpText
-            -- A font string a saved profile gives two slots goes to the later one, as live.
-            if ns.NP_ElementFSKey(element, slotKey) then hfs:ClearAllPoints() end
+            -- A font string a saved profile gives two slots goes to the one live places
+            -- last: a later bar slot here, but Top, placed first here, is placed last live.
+            local fsKey = ns.NP_ElementFSKey(element, slotKey)
+            if fsKey and not ns.IsNameElement(slotTop) and fsKey == ns.NP_ElementFSKey(slotTop, "textSlotTop") then return end
+            if fsKey then hfs:ClearAllPoints() end
             if element == "healthPercent" or element == "healthPercentNoSign" then
                 SetPVFont(hpText, fontPath, fontSize, npOutline)
                 hpText:SetParent(healthTextFrame)

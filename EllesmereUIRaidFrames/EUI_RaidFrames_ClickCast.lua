@@ -863,6 +863,13 @@ local function HasSelfFallback(b)
     return ns.CC_CanSelfCast(b)
 end
 
+-- The macro builders' test. Off for one rebuild in BuildMacroText when Smart
+-- Rez and the self fallback do not fit the macro cap together.
+local selfFallbackOff = false
+local function WantSelfFallback(b)
+    return not selfFallbackOff and HasSelfFallback(b)
+end
+
 -- Appended after a binding's mouseover lines: /stopmacro ends the press when one
 -- of those lines had a unit to take it, so only one cast ever goes out.
 local function SelfFallbackText(spellBinding, stopConds, oocOnly, guard)
@@ -934,7 +941,7 @@ local function BuildReactionMacroText(binding, guard)
     AddAction(binding.friendlyAction, "help")
     AddAction(binding.harmfulAction, "harm")
     if #lines == 0 then return nil end
-    if HasSelfFallback(binding) then
+    if WantSelfFallback(binding) then
         lines[#lines + 1] = SelfFallbackText(binding.friendlyAction,
             "[@mouseover,help][@mouseover,harm]", binding.oocOnly, guard)
     end
@@ -1094,7 +1101,7 @@ local function BuildBaseMacroText(binding)
                 AddReactionLine("help", false)
                 AddReactionLine("harm", true)
                 if #lines == 0 then return nil end
-                if HasSelfFallback(binding) then
+                if WantSelfFallback(binding) then
                     lines[#lines + 1] = SelfFallbackText(binding,
                         "[@mouseover,help][@mouseover,harm]", binding.oocOnly, guard)
                 end
@@ -1123,7 +1130,7 @@ local function BuildBaseMacroText(binding)
             return nil
         end
         local line = SpellCastLine(binding, "[" .. table.concat(conds, ",") .. guard .. "]")
-        if line and HasSelfFallback(binding) then
+        if line and WantSelfFallback(binding) then
             local fallback = SelfFallbackText(binding, "[@mouseover,help]", binding.oocOnly, guard)
             if fallback then line = line .. "\n" .. fallback end
         end
@@ -1268,8 +1275,9 @@ end
 -- Wraps base macrotext with Smart Rez: when binding.smartRez is set, dynamic-rez
 -- /cast lines are prepended (they fail their [dead] condition on a living unit,
 -- so the macro falls through to the normal action). Every result fits the
--- macro cap: the clears go first, then Smart Rez's combat rez item, then Smart
--- Rez itself, never the binding's own action.
+-- macro cap: the clears go first, then Smart Rez's combat rez item, then the
+-- Self Cast Without Target fallback, then Smart Rez itself, never the binding's
+-- own action.
 local function BuildMacroText(binding)
     local hover = binding.hovercast and true or false
     local plain = BuildBaseMacroText(binding)
@@ -1301,13 +1309,33 @@ local function BuildMacroText(binding)
     -- The richest form that fits: clears on every line, then on the action
     -- only, then none, then without the combat rez item.
     local rezText = table.concat(rez, "\n")
-    local text = FitMacro(Join(AddTargetingClears(rezText), cleared), hover)
-        or FitMacro(Join(rezText, cleared), hover)
-        or FitMacro(Join(rezText, plain), hover)
-    if not text and rezItemID then
-        local spells = BuildRezLines(binding, guard, false, true)
-        if spells and #spells > 0 then
-            text = FitMacro(Join(table.concat(spells, "\n"), plain), hover)
+    local function RezFit(p, c)
+        local t = FitMacro(Join(AddTargetingClears(rezText), c), hover)
+            or FitMacro(Join(rezText, c), hover)
+            or FitMacro(Join(rezText, p), hover)
+        if not t and rezItemID then
+            local spells = BuildRezLines(binding, guard, false, true)
+            if spells and #spells > 0 then
+                t = FitMacro(Join(table.concat(spells, "\n"), p), hover)
+            end
+        end
+        return t
+    end
+    local text = RezFit(plain, cleared)
+    -- Self Cast Without Target and Smart Rez over the cap together: the rez
+    -- lines stay and the self fallback goes (the press then casts nothing on
+    -- you), as Smart Rez kept its lines on this key before the option.
+    if not text and HasSelfFallback(binding) then
+        selfFallbackOff = true
+        local ok, p = pcall(BuildBaseMacroText, binding)
+        selfFallbackOff = false
+        if ok then
+            if not p and binding.type == "spell" then
+                p = SpellCastLine(binding, "[@mouseover,exists,nodead" .. guard .. "]")
+            end
+            if p then
+                text = RezFit(p, binding.type ~= "macro" and AddTargetingClears(p) or p)
+            end
         end
     end
     return text or base
@@ -2581,6 +2609,11 @@ function ns.CC_ApplyBindings()
     -- active from an in-progress hover, stuck firing until /reload.
     header._ccClearScript = "self:ClearBindings()\neui_hoveractive = false"
 
+    -- Self-cast keys are bound before the driver registers: registering resolves
+    -- it at once, and its "on" pass then gives a key a Frames binding shares
+    -- back to the frame under the cursor.
+    if hoverAlways ~= "" then header:Execute(hoverAlways) end
+
     if #hoverSetLines > 0 or #kbClearLines > 0 then
         local fbFailsafe = table.concat(kbClearLines, "\n")
         header:SetAttribute("_onstate-eui_cc", [[
@@ -2626,7 +2659,6 @@ function ns.CC_ApplyBindings()
         header:SetAttribute("state-eui_cc", nil)
         RegisterStateDriver(header, "eui_cc", "[@mouseover,exists] on; off")
     end
-    if hoverAlways ~= "" then header:Execute(hoverAlways) end
 
     lastBindingCount = #bindings
     lastHoverCount = hi
@@ -4611,6 +4643,8 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
     centerFrame:SetFrameLevel(centerScroll:GetFrameLevel() + 1)
     centerScroll:SetScrollChild(centerFrame)
     local function CenterWheel(_, delta)
+        -- Shift + wheel steps the Window Scale, as over the rest of the panel.
+        if EllesmereUI._ShiftWheelScale(delta) then return end
         local s = centerScroll:GetVerticalScroll()
         local mx = max(0, centerFrame:GetHeight() - centerScroll:GetHeight())
         centerScroll:SetVerticalScroll(max(0, min(mx, s - delta * 30)))

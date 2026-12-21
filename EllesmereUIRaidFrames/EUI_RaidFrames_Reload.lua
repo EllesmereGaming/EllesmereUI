@@ -722,9 +722,10 @@ end
 -- 10 falls back to the 15; above 20 the largest added size whose switch point
 -- is reached). The single copy -- _GetRaidSizeFrameDimensions, ReloadFrames
 -- and _ApplyTierOffset all route through here. Returns tier, override; the
--- override is nil for the base 20 tier or when none applies.
-ns._RFResolveTierOverride = function(numMembers)
-    local overrides = db.profile.raidSizeOverrides
+-- override is nil for the base 20 tier or when none applies. settings: a settings
+-- table to read instead of the live profile (the preview's effective view).
+ns._RFResolveTierOverride = function(numMembers, settings)
+    local overrides = (settings or db.profile).raidSizeOverrides
     if not overrides or not numMembers or numMembers <= 0 then return 20, nil end
     -- User-tunable switch boundaries (per-tier cog sliders): the LOWER tiers
     -- store the highest count they COVER (sizeCap), the UPPER tiers the

@@ -119,7 +119,11 @@ end
 
 -- Wrap Border Around Castbar's border covers the glow's edges: sit above it (offset 5/6
 -- lands on +2/+3), on the custom single frame's MEDIUM strata when that one wraps.
+-- With no wrap, an overlay never moved keeps the seat EnsureCastGlowOverlay gave it.
 local function SeatCastGlowOverlay(self, ov, levelOffset)
+    local wrapped = self._wrapActive or self._cbWrapActive
+    if not (wrapped or ov._seated) then return end
+    ov._seated = wrapped or nil
     local strata, lvl = self.cast:GetFrameStrata(), self.cast:GetFrameLevel() + levelOffset
     local piece = (self._wrapActive and self.castWrapRegion)
         or (self._cbWrapActive and self._cbWrapMode == "split" and self._cbWrapLower)

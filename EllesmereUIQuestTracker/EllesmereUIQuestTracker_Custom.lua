@@ -1439,7 +1439,9 @@ end
 -- Blizzard lays its tracker out a frame after the event (dirtiable): after each
 -- layout, a listed quest whose button came or went renders the list again.
 EDGE.drawn = {}  -- questID -> whether Blizzard's button was found at the last render
-function EDGE.Begin() wipe(EDGE.drawn) end
+-- The focused quest, read once per render by the first world quest pin.
+EDGE.super, EDGE.superRead = nil, false
+function EDGE.Begin() wipe(EDGE.drawn); EDGE.superRead = false end
 
 function EDGE.Check()
     EDGE.gen = EDGE.gen + 1
@@ -1511,10 +1513,10 @@ function EDGE.Type(questID, complete)
     return complete and art[2] or art[1], art[3], art[4], key
 end
 
--- Blizzard's low-time clock on a world quest pin: true when due, else the
--- seconds until it is (nil: never).
-function EDGE.ClockDue(questID)
-    if not QuestUtils_ShouldDisplayExpirationWarning(questID) then return end
+-- Blizzard's low-time clock on a world quest pin (info: its tag info): true
+-- when due, else the seconds until it is (nil: never).
+function EDGE.ClockDue(questID, info)
+    if not (info and info.displayExpiration) then return end
     local left = C_TaskQuest.GetQuestTimeLeftSeconds(questID)
     if not left or left <= 0 then return end
     local short = C_QuestInfoSystem.GetQuestHasShortExpirationWarning(questID)
@@ -1537,7 +1539,11 @@ function EDGE.Badge(l, kind, questID, x)
     -- quest disc, the icon, the dragon frame of an elite and the low-time clock.
     local style = Cfg("customQuestIcons")
     local pin = style == "blizzard" or style == "map"
-    local focused = pin and questID == C_SuperTrack.GetSuperTrackedQuestID()
+    local focused = false
+    if pin then
+        if not EDGE.superRead then EDGE.super, EDGE.superRead = C_SuperTrack.GetSuperTrackedQuestID(), true end
+        focused = questID == EDGE.super
+    end
     local elite = pin and info.isElite or false
     -- Centred where a quest's focus button is; painted again only on a change.
     local font = Cfg("titleFontSize") or 12
@@ -1575,7 +1581,7 @@ function EDGE.Badge(l, kind, questID, x)
     if not l.badgeDisc then return end
     l.badgeDisc:SetShown(pin)
     l.badgeDragon:SetShown(elite)
-    local due = pin and EDGE.ClockDue(questID)
+    local due = pin and EDGE.ClockDue(questID, info)
     l.badgeClock:SetShown(due == true)
     if due ~= true then return due or nil end
 end

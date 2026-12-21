@@ -2,7 +2,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_WispAndRuin_Options.lua
 --  Wisp & Ruin's settings page: the game's switch, the places its button
---  shows in, and a way in. The settings are kept by the game's resident side
+--  shows in, a way in, how large its window is drawn and how large its
+--  button. The settings are kept by the game's resident side
 --  in the parent (EllesmereUI_WispAndRuin.lua); the game itself is a
 --  load-on-demand addon, and this page never loads it.
 --  DEFERRED: body runs on first EllesmereUI:EnsureLoaded() call, not at load.
@@ -62,10 +63,26 @@ EllesmereUI._deferredInits[#EllesmereUI._deferredInits + 1] = function()
             EllesmereUI.RegisterWidgetRefresh(iconRefresh)
         end
 
+        -- The window's size in percent: 100 is 860 of the screen's pixels across its playfield, 200 its
+        -- paintings pixel for pixel (the resident side keeps it; the game's own gear has Auto and five sizes).
         _, h = W:DualRow(parent, y,
             { type="labeledButton", text="Wisp & Ruin", buttonText="Open", width=90,
               disabled=WispOff, disabledTooltip="Enable Wisp & Ruin",
               onClick=WR.Open },
+            { type="slider", text="Window Size", min=100, max=200, step=1,
+              tooltip="How large the game's window is drawn. At 200 its art is pixel for pixel; a window larger than your screen is fitted to it. Ctrl + mouse wheel over the window changes it too, outside a fight, and the gear in the window has Auto.",
+              disabled=WispOff, disabledTooltip="Enable Wisp & Ruin",
+              getValue=function() return math.floor(WR.Size() * 100 + 0.5) end,
+              setValue=function(v) WR.SetSize(v / 100) end }
+        );  y = y - h
+
+        -- The button's size in percent of its own (the resident side keeps it).
+        _, h = W:DualRow(parent, y,
+            { type="slider", text="Icon Size", min=100, max=200, step=1,
+              tooltip="How large the game's icon is drawn.",
+              disabled=WispOff, disabledTooltip="Enable Wisp & Ruin",
+              getValue=function() return math.floor(WR.IconScale() * 100 + 0.5) end,
+              setValue=function(v) WR.SetIconScale(v / 100) end },
             EllesmereUI.BlankRowCfg()
         );  y = y - h
 

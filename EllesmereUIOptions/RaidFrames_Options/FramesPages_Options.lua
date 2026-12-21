@@ -648,8 +648,7 @@ local function BuildMainPage(pageName, parent, yOffset)
         local CLOSE_ICON    = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
         -- The raid preview redraws while it draws this size (Preview Size).
         local function RedrawTierPreview(tier)
-            local ovs = db.profile.raidSizeOverrides
-            if ovs and ns._pvTierOv and ns._pvTierOv == ovs[tier] and ns.previewActive() then
+            if ns._pvTierKey == tier and ns.previewActive() then
                 ns.ShowPreview()
                 if ns._pvBuffTicker then ns.StopPvBuffTicker(); ns.StartPvBuffTicker() end
             end

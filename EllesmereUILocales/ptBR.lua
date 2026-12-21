@@ -5851,7 +5851,7 @@ L["class"] = "classe"
 L["classes"] = "classes"
 
 -- == General Options / Donor Wall ==============================================
-L["EUI STAFF"] = "EQUIPE EUI"
+L["EUI TEAM"] = "EQUIPE EUI"
 L["Thank you for making EllesmereUI possible."] = "Obrigado por tornar a EllesmereUI possível."
 L["Thank you to all who support EllesmereUI and its incredible support team!"] = "Obrigado a todos que apoiam a EllesmereUI e sua incrível equipe de suporte!"
 
@@ -8059,6 +8059,8 @@ L["Enchant Text"] = "Texto de Encantamento"
 L["Enter a valid debuff spell ID."] = "Insira um ID de feitiço de debuff válido."
 L["Every profile on this account is deleted. Export any profile you want to keep first."] = "Todos os perfis desta conta serão excluídos. Exporte antes qualquer perfil que queira manter."
 L["Every text is already shown."] = "Todos os textos já estão exibidos."
+L["Text Positions"] = "Posições de Texto"
+L["The same type of text cannot show in more than one position, so it was removed from the other one. Use Custom to show both."] = "O mesmo tipo de texto não pode aparecer em mais de uma posição, então ele foi removido da outra. Use Personalizado para mostrar os dois."
 L["Every text position is full."] = "Todas as posições de texto estão ocupadas."
 L["Extra Border Size"] = "Tamanho Extra da Borda"
 L["Frame Strata Settings"] = "Configurações de Camada do Quadro"
@@ -10186,6 +10188,7 @@ L["Shows total time played, not time at this level."] = "Mostra o tempo total jo
 L["Shows your raid group number in its own movable frame. Position it in Unlock Mode."] = "Mostra o número do seu grupo de raide em um quadro móvel próprio. Posicione-o no Modo de Desbloqueio."
 L["Slim Square"] = "Quadrado Fino"
 L["Slot Count Format"] = "Formato da Contagem de Espaços"
+L["Slot Count"] = "Contagem de Espaços"
 L["Show in Footer"] = "Mostrar no Rodapé"
 L["Moves the slot count to the bottom-left of the gold bar, including separate reagent or fifth bag counts."] = "Move a contagem de espaços para o canto inferior esquerdo da barra de ouro, incluindo as contagens separadas de reagentes ou da 5ª bolsa."
 L["Smart (3 Digits)"] = "Inteligente (3 Dígitos)"
@@ -12349,6 +12352,8 @@ L["Makes the herb your Interact key would use sparkle when you know Herbalism. T
 L["Makes the ore vein your Interact key would use sparkle when you know Mining. Turns the game's Interact key targeting on."] = "Faz cintilar o veio de minério que a sua tecla de Interagir usaria quando você conhece Mineração. Ativa a seleção de alvo da tecla de Interagir do jogo."
 L["Makes the corpse your Interact key would use sparkle once its loot is gone and you know Skinning; grey in reach when your skill is too low. Turns the game's Interact key targeting on."] = "Faz cintilar o cadáver que a sua tecla de Interagir usaria depois que o saque acaba, quando você conhece Esfolamento; cinza ao alcance quando a sua perícia é baixa demais. Ativa a seleção de alvo da tecla de Interagir do jogo."
 L["Makes the corpse your Interact key would use sparkle while it holds loot for you. Turns the game's Interact key targeting on."] = "Faz cintilar o cadáver que a sua tecla de Interagir usaria enquanto ele tiver saque para você. Ativa a seleção de alvo da tecla de Interagir do jogo."
+L["Longer Interact Reach"] = "Alcance de Interação Maior"
+L["Sparkles show from up to 60 yards away. Your Interact key also targets anything that far, and object nameplates show that far while you move."] = "Os cintilados aparecem a até 60 metros. Sua tecla de Interagir também seleciona qualquer coisa a essa distância, e as placas de nome de objetos aparecem a essa distância enquanto você se move."
 L["Missing Color"] = "Cor de Ausente"
 L["Missing:"] = "Faltando:"
 L["No one in the group can cast this."] = "Ninguém no grupo pode lançar isto."
@@ -12420,3 +12425,11 @@ L["In another stance or form, glows whenever the ability is off cooldown."] = "E
 L["CLASS TOOLS"] = "FERRAMENTAS DE CLASSE"
 L["Pet Food Marks"] = "Marcas de comida de ajudante"
 L["Lockbox Marks"] = "Marcas de cofres trancados"
+
+-- == Raid & Party Frames: Click Casting Self Cast Without Target (PR #4046) ==
+L["Self Cast Without Target"] = "Lançar em si mesmo sem alvo"
+L["When the mouse is over an enemy or no unit at all, this key casts the spell on yourself. Whatever else the key is bound to no longer fires."] = "Quando o mouse está sobre um inimigo ou sobre nenhuma unidade, esta tecla lança o feitiço em você. O que mais estiver vinculado à tecla deixa de funcionar."
+
+-- == Resource Bars: Swing Timer Queued Attack Icon (WoW Forever, PR #4051) ==
+L["Queued Attack Icon"] = "Ícone do Ataque na Fila"
+L["Shows the queued attack's icon on the Main Hand bar."] = "Mostra o ícone do ataque na fila na barra da mão principal."

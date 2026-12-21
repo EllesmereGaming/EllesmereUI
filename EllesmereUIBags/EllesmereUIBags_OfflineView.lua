@@ -1180,6 +1180,8 @@ bagsView.goldRef = function() return EUI_Bags.Money end
 function ns.OfflineUp() return bagsView.mode ~= nil end
 -- an alt's bank is up over the live bank: the live slots under it are not the ones shown
 function ns.BankOfflineUp() return bankView.mode ~= nil end
+-- Click to Edit Anything reads the alt buttons (nil until built): the bags' and the bank's
+function ns.AltButtons() return bagsView.pick and bagsView.pick.btn, bankView.pick and bankView.pick.btn end
 
 -- runs after every bags refresh: covers the item area while bank is picked or
 -- an alt is showing, hidden otherwise. sidebarW is the sidebar's width.

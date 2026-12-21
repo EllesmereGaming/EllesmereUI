@@ -253,6 +253,9 @@ local function Release(set)
         module.OwnCVarWrite(EllesmereUI.ReleaseCVar, name, value, "EllesmereUIForeverEssentials")
     end
     held[set] = nil
+    -- Sparkles leaves the soft interact CVars a session holds alone: its holds
+    -- and hand-backs wait for this.
+    if set == "reel" then module.SoftHoldsAgain() end
 end
 
 -------------------------------------------------------------------------------

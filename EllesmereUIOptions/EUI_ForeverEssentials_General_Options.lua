@@ -379,6 +379,15 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
                 "Makes the corpse your Interact key would use sparkle once its loot is gone and you know Skinning; grey in reach when your skill is too low. Turns the game's Interact key targeting on."),
             SparkleColorKind("loot", "Corpses with Loot",
                 "Makes the corpse your Interact key would use sparkle while it holds loot for you. Turns the game's Interact key targeting on."),
+            { type = "toggle", label = "Longer Interact Reach",
+              tooltip = "Sparkles show from up to 60 yards away. Your Interact key also targets anything that far, and object nameplates show that far while you move.",
+              disabled = function() return EllesmereUI.PadGamepadUI() end,
+              disabledTooltip = "This option does not work with the Gamepad interface style.",
+              get = function() return LS.Get("reach") end,
+              set = function(v)
+                  LS.Cfg().reach = v
+                  LS.Apply()
+              end },
         },
         disabled = function() return not LS.Get("enabled") end,
         disabledTooltip = "Sparkles",

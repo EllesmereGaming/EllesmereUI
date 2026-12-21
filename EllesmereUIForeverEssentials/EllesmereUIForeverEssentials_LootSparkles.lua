@@ -12,11 +12,13 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --      the cursor the game would show (GatherHerbs, Mine, Skin) and need their
 --      profession; a corpse in reach that your Skinning is too low for shows
 --      grey. Corpses with loot: the game's loot check, minus the corpses
---      looted since (loot window sources). Soft targeting looks up to 60
---      yards, and while you move out of combat object nameplates show that
---      far too (nameplateGameObjectMaxDistance, EllesmereUIDB.lootSparklesPlateWas).
---  Account-wide soft interact CVars are held through HoldCVar while
---  any of those four is on (see SOFT_CVARS); EllesmereUIDB.lootSparklesSoftWas
+--      looted since (loot window sources, heard only while that kind is on).
+--    Longer Interact Reach (off): soft targeting looks up to 60 yards, and
+--      while you move out of combat object nameplates show that far too
+--      (nameplateGameObjectMaxDistance, EllesmereUIDB.lootSparklesPlateWas).
+--  Account-wide soft interact CVars are held through HoldCVar while any of
+--  those four is on and can show on this character (herbs, ore and skinnable
+--  corpses need their profession; see SOFT_CVARS); EllesmereUIDB.lootSparklesSoftWas
 --  (not exported) keeps the values put back. The player's change wins: a soft
 --  interact CVar changed by anything but our own write is theirs from then on
 --  (EllesmereUIDB.lootSparklesSoftOff, not exported, until the box is toggled
@@ -29,7 +31,7 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 local _, module = ...
 
 -- Settings live in EllesmereUIDB.lootSparkles; unset keys read these.
-local F = module.Feature("lootSparkles", { enabled = false, quest = true, herbs = true, ore = true, skin = false, loot = false })
+local F = module.Feature("lootSparkles", { enabled = false, quest = true, herbs = true, ore = true, skin = false, loot = false, reach = false })
 
 local OWNER = "EllesmereUIForeverEssentials"
 
@@ -85,14 +87,15 @@ end)
 -------------------------------------------------------------------------------
 local UNIT = "softinteract"
 -- Name, value held. The first one first: the others read whether it is ours.
+-- reach = true: held only while Longer Interact Reach is on.
 -- The others (target = true) put an icon or a nameplate (the marker hangs on
 -- it) on any target: held while the target is one of the kinds on; on
 -- any other target, held at "0" when soft interact is on only because of us,
 -- else not held.
 local SOFT_CVARS = {
     { "SoftTargetInteract", "3" },
-    { "SoftTargetInteractRange", "60" },
-    { "SoftTargetInteractOnlyInRange", "0" },
+    { "SoftTargetInteractRange", "60", reach = true },
+    { "SoftTargetInteractOnlyInRange", "0", reach = true },
     { "SoftTargetIconGameObject", "1", target = true },
     { "SoftTargetIconInteract", "1", target = true },
     { "SoftTargetNameplateInteract", "1", target = true },
@@ -101,9 +104,15 @@ local SOFT_NAME = {}  -- CVAR_UPDATE names, lower case = the name above
 for i = 1, #SOFT_CVARS do SOFT_NAME[SOFT_CVARS[i][1]:lower()] = SOFT_CVARS[i][1] end
 local SOFT_EVENTS = {
     "PLAYER_SOFT_INTERACT_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "CVAR_UPDATE",
-    "LOOT_OPENED", "LOOT_CLOSED",
+}
+-- Corpses with Loot only: the corpses looted since they died.
+local LOOT_EVENTS = { "LOOT_OPENED", "LOOT_CLOSED" }
+-- Longer Interact Reach only: the object nameplates' distance while moving.
+local REACH_EVENTS = {
     "PLAYER_STARTED_MOVING", "PLAYER_STOPPED_MOVING", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
 }
+local IS_REACH_EVENT = {}
+for i = 1, #REACH_EVENTS do IS_REACH_EVENT[REACH_EVENTS[i]] = true end
 
 -- The game's cursor name (the atlas cursor_<name>_<size>, lower case) = what
 -- the object is; an object under any other cursor gets nothing.
@@ -115,18 +124,28 @@ local COLORS = {
     loot = { 1, 0.82, 0.2 },
 }
 local GREY = { 0.62, 0.62, 0.62 }
-local SKILL_LINES = { herbs = 182, ore = 186, skin = 393 }  -- Herbalism, Mining, Skinning
+-- The gathering professions known, as bits (LINE_BIT summed): nil until read,
+-- read again on SKILL_LINES_CHANGED (heard while a kind that needs one is on).
+local LINE_BIT = { [182] = 1, [186] = 2, [393] = 4 }  -- Herbalism, Mining, Skinning
+local KIND_BIT = { herbs = 1, ore = 2, skin = 4 }
+local knownBits
+
+local function Bit(index)
+    if not index then return 0 end
+    return LINE_BIT[select(7, GetProfessionInfo(index))] or 0
+end
+
+-- GetProfessions leaves a nil for an empty slot.
+local function ReadKnown()
+    local a, b, c, d, e = GetProfessions()
+    return Bit(a) + Bit(b) + Bit(c) + Bit(d) + Bit(e)
+end
 
 local function KnowsProfession(kind)
-    local line = SKILL_LINES[kind]
-    if not line then return true end
-    -- GetProfessions leaves a nil for an empty slot, so no ipairs
-    local slots = { GetProfessions() }
-    for i = 1, 5 do
-        local index = slots[i]
-        if index and select(7, GetProfessionInfo(index)) == line then return true end
-    end
-    return false
+    local bit = KIND_BIT[kind]
+    if not bit then return true end
+    if not knownBits then knownBits = ReadKnown() end
+    return knownBits % (bit * 2) >= bit
 end
 
 -- Herbs and Ore started as one "gather" box: unset, they follow it when it was set.
@@ -187,11 +206,26 @@ local writing          -- one of our own CVar writes is running: its CVAR_UPDATE
 local changed          -- soft interact CVars something else changed this frame, the verdict waiting: name = true
 local heldAt = {}      -- soft interact CVars held now: name = the value held
 
--- What the cog asks for, and whether it runs: never under the Gamepad
--- interface style (EllesmereUI.PadGamepadUI), where the game borrows the
--- soft interact CVars itself.
-local function SoftWanted()
+-- A kind the cog turns on that can show on this character: herbs, ore and
+-- skinnable corpses need their profession.
+local function KindLive(kind)
+    return KindOn(kind) and KnowsProfession(kind)
+end
+
+-- What the cog asks for, whether this character can show it or not.
+local function SoftAsked()
     return F.Enabled() and (KindOn("herbs") or KindOn("ore") or KindOn("skin") or KindOn("loot"))
+end
+
+-- What the cog asks for that can show here, and whether it runs: never under
+-- the Gamepad interface style (EllesmereUI.PadGamepadUI), where the game
+-- borrows the soft interact CVars itself.
+local function SoftWanted()
+    return F.Enabled() and (KindLive("herbs") or KindLive("ore") or KindLive("skin") or KindOn("loot"))
+end
+
+local function ReachOn()
+    return F.Get("reach") == true
 end
 
 local function SoftOn()
@@ -264,6 +298,8 @@ local function HasLoot(unit)
 end
 
 local function NoteLootSources()
+    -- in no client's API docs: a client without it marks nothing looted
+    if not GetLootSourceInfo then return end
     lootSources = {}
     for i = 1, GetNumLootItems() do
         local sources = { GetLootSourceInfo(i) }
@@ -512,13 +548,21 @@ function HoldSoft()
         EllesmereUI.CombatQueue.Defer("LootSparklesSoft", HoldSoft)
         return
     end
+    -- A Fishing session holding one of these CVars (another value: the
+    -- bobber's reach) owns it until the session ends; its release asks again
+    -- (module.SoftHoldsAgain).
+    local fishing = db.fishing
+    local session = fishing and fishing.held and fishing.held.reel
     for i = 1, #SOFT_CVARS do
-        local name, want = SOFT_CVARS[i][1], SOFT_CVARS[i][2]
+        local entry = SOFT_CVARS[i]
+        local name, want = entry[1], entry[2]
         local off = db.lootSparklesSoftOff
-        if not ((off and off[name]) or (changed and changed[name])) then
+        if not ((off and off[name]) or (changed and changed[name]) or (session and session[name] ~= nil)) then
             local cur = C_CVar.GetCVar(name)
             local was = db.lootSparklesSoftWas
-            if SOFT_CVARS[i].target and not iconWanted then
+            if entry.reach and not ReachOn() then
+                want = nil
+            elseif entry.target and not iconWanted then
                 want = was and was[SOFT_CVARS[1][1]] ~= nil and "0" or nil
             end
             if on and want then
@@ -548,9 +592,11 @@ function HoldSoft()
     end
 end
 
--- Object nameplates out to the soft target's reach while you move out of
--- combat; standing still or fighting, your own distance is back.
+-- Longer Interact Reach: object nameplates out to the soft target's reach
+-- while you move out of combat; standing still or fighting, your own distance
+-- is back.
 local PLATE_CVAR, PLATE_FAR = "nameplateGameObjectMaxDistance", 60
+local PLATE_NAME = PLATE_CVAR:lower()  -- as CVAR_UPDATE may name it
 
 local function PlateReach()
     local db = EllesmereUIDB
@@ -558,7 +604,7 @@ local function PlateReach()
     local cur = C_CVar.GetCVar(PLATE_CVAR)
     -- InCombatLockdown is still false during PLAYER_REGEN_DISABLED
     local fighting = InCombatLockdown() or UnitAffectingCombat("player")
-    if SoftOn() and IsPlayerMoving() and not fighting then
+    if SoftOn() and ReachOn() and IsPlayerMoving() and not fighting then
         if cur and (tonumber(cur) or 0) < PLATE_FAR then
             if db.lootSparklesPlateWas == nil then db.lootSparklesPlateWas = cur end
             Write(EllesmereUI.HoldCVar, PLATE_CVAR, tostring(PLATE_FAR), OWNER)
@@ -579,28 +625,28 @@ local function PlateReach()
     end
 end
 
-local REACH_EVENTS = {
-    PLAYER_STARTED_MOVING = true, PLAYER_STOPPED_MOVING = true,
-    PLAYER_REGEN_DISABLED = true, PLAYER_REGEN_ENABLED = true,
-}
-
 softEv:SetScript("OnEvent", function(_, event, arg)
-    if REACH_EVENTS[event] then
+    if IS_REACH_EVENT[event] then
         PlateReach()
     elseif event == "LOOT_OPENED" then
         NoteLootSources()
     elseif event == "LOOT_CLOSED" then
         MarkLooted()
         Refresh()
-    elseif event == "CVAR_UPDATE" and type(arg) == "string" and arg:lower() == PLATE_CVAR:lower() then
-        -- Your own change while raised is the distance put back later.
-        local db = EllesmereUIDB
-        if not writing and db and db.lootSparklesPlateWas ~= nil then
-            db.lootSparklesPlateWas = C_CVar.GetCVar(PLATE_CVAR)
-            PlateReach()
-        end
     elseif event == "CVAR_UPDATE" then
-        local name = type(arg) == "string" and SOFT_NAME[arg:lower()]
+        local low = type(arg) == "string" and arg:lower()
+        if low == PLATE_NAME then
+            -- Your own change while raised is yours: the hold ends with no
+            -- write, and the next time you start moving raises from it.
+            local db = EllesmereUIDB
+            if not writing and db and db.lootSparklesPlateWas ~= nil
+                and C_CVar.GetCVar(PLATE_CVAR) ~= tostring(PLATE_FAR) then
+                db.lootSparklesPlateWas = nil
+                EllesmereUI.DropHold(PLATE_CVAR, OWNER)
+            end
+            return
+        end
+        local name = low and SOFT_NAME[low]
         if name and not writing then
             if not changed then
                 changed = {}
@@ -617,11 +663,45 @@ softEv:SetScript("OnEvent", function(_, event, arg)
     end
 end)
 
-local function ApplySoft()
+local function Listen(list, on)
+    for i = 1, #list do
+        if on then softEv:RegisterEvent(list[i]) else softEv:UnregisterEvent(list[i]) end
+    end
+end
+
+local profEv = CreateFrame("Frame")
+local profWatched  -- SKILL_LINES_CHANGED registered
+local applied      -- ApplySoft has run: a Fishing session's release may ask for the holds again
+local ApplySoft
+
+-- Herbalism, Mining or Skinning learned or dropped: the holds follow. The
+-- event also comes on every skill-up, so only a change of the three acts.
+profEv:SetScript("OnEvent", function()
+    local bits = ReadKnown()
+    if bits ~= knownBits then
+        knownBits = bits
+        ApplySoft()
+    end
+end)
+
+ApplySoft = function()
     local db = EllesmereUIDB
     if not db then return end
+    applied = true
+    local profKinds = F.Enabled() and (KindOn("herbs") or KindOn("ore") or KindOn("skin")) or false
+    if profKinds ~= (profWatched == true) then
+        profWatched = profKinds
+        if profKinds then
+            knownBits = nil
+            profEv:RegisterEvent("SKILL_LINES_CHANGED")
+        else
+            profEv:UnregisterEvent("SKILL_LINES_CHANGED")
+        end
+    end
     if SoftOn() then
-        for i = 1, #SOFT_EVENTS do softEv:RegisterEvent(SOFT_EVENTS[i]) end
+        Listen(SOFT_EVENTS, true)
+        Listen(LOOT_EVENTS, KindOn("loot"))
+        Listen(REACH_EVENTS, ReachOn())
         Refresh()
     else
         softEv:UnregisterAllEvents()
@@ -630,7 +710,15 @@ local function ApplySoft()
     end
     PlateReach()
     -- Toggled off: what the player changed is no longer kept apart.
-    if not SoftWanted() then db.lootSparklesSoftOff = nil end
+    local off = db.lootSparklesSoftOff
+    if not SoftAsked() then
+        db.lootSparklesSoftOff = nil
+    elseif off and not ReachOn() then
+        for i = 1, #SOFT_CVARS do
+            if SOFT_CVARS[i].reach then off[SOFT_CVARS[i][1]] = nil end
+        end
+        if next(off) == nil then db.lootSparklesSoftOff = nil end
+    end
     HoldSoft()
     -- The interface style changes: stand down, or start again. Also watched
     -- with the box off while a held value waits for the style to end.
@@ -639,6 +727,12 @@ local function ApplySoft()
     else
         EllesmereUI.UnwatchPad("lootSparklesSoft")
     end
+end
+
+-- A Fishing session's release: the soft interact CVars it held are this
+-- file's to hold or put back again.
+module.SoftHoldsAgain = function()
+    if applied then HoldSoft() end
 end
 
 -------------------------------------------------------------------------------

@@ -653,6 +653,7 @@ local gHKey, gCells, holdList
 -- unchanged label makes no string
 local lblA, lblB, lblN, lblText = {}, {}, {}, {}
 local bagLabels = {}
+ns.CompactBagLabels = bagLabels  -- read by Click to Edit Anything
 local bagOut
 -- Drop zones are never shown in OneBag / MultiBag (read once per pass)
 local zonesOn = false
