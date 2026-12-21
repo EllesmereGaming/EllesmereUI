@@ -333,8 +333,30 @@ local function GetFriendsTT()
     EBS._friendsTT = f
     f:HookScript("OnShow", function() if MO_Evaluate then MO_Evaluate() end end)
     f:HookScript("OnHide", function() if MO_Evaluate then MO_Evaluate() end end)
+    -- Fresh guild/friend zones arrive after the hover asked for them: redraw while
+    -- hovered, not while fading out or with the row menu open.
+    local refresh = CreateFrame("Frame")
+    refresh:SetScript("OnEvent", function()
+        if not _fttMenuOpen and FTTHovered() then ShowFriendsTooltip(_fttOwner) end
+    end)
+    f:HookScript("OnShow", function()
+        refresh:RegisterEvent("GUILD_ROSTER_UPDATE")
+        refresh:RegisterEvent("FRIENDLIST_UPDATE")
+    end)
+    f:HookScript("OnHide", function() refresh:UnregisterAllEvents() end)
     _friendsTT = f
     return f
+end
+
+-- Guild and character-friend zones are cached until asked for; the server
+-- allows one ask per ~10 s, and the reply redraws the open tooltip.
+local _fttLastAsk = 0
+local function FTTRequestZones()
+    local now = GetTime()
+    if InCombatLockdown() or (now - _fttLastAsk) < 10 then return end
+    _fttLastAsk = now
+    if IsInGuild() then C_GuildInfo.GuildRoster() end
+    if C_FriendList.IsLegacyFriendSystemEnabled() then C_FriendList.ShowFriends() end
 end
 
 -- Hangs the tooltip from its button on the grow side and stretches its mouse
@@ -454,6 +476,7 @@ function ShowFriendsTooltip(anchor)
     -- No minimap tooltip while Click to Edit Anything is on.
     if EllesmereUI._clickToEditActive then return end
     CancelFTTHide()
+    FTTRequestZones()
     local guild, favorites, friends = GatherOnlineFriends()
     local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
     -- Opt-in: one section per community with someone online (EllesmereUI_Communities.lua).
