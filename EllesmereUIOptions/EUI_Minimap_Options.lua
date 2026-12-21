@@ -604,7 +604,46 @@ initFrame:SetScript("OnEvent", function(self)
                             "borderUseClassColor", "useClassColor")
                     end,
                 }) }
-
+        -- Inline Corner Radius cog on Border Size (Square shape + Solid/Glow/Shadow)
+        do
+            local rows = {
+                EllesmereUI.AuraRadiusRow(
+                    function() local m = MinimapDB(); return (m and m.borderCornerRadius) or 0 end,
+                    function(v)
+                        local m = MinimapDB(); if not m then return end
+                        m.borderCornerRadius = v
+                        RefreshMinimap()
+                    end),
+            }
+            EllesmereUI.RoundedCornerRows(rows,
+                function() local m = MinimapDB(); return m and m.borderCornerSides end,
+                function(v)
+                    local m = MinimapDB(); if not m then return end
+                    m.borderCornerSides = v
+                    RefreshMinimap()
+                end)
+            EllesmereUI.BuildInlineCog(borderRow._rightRegion, {
+                title = "Corner Radius",
+                tip = "Corner Radius",
+                disabled = function()
+                    if EllesmereUI.BlizzStyle.Get("minimap") or ns.MinimapFvSquare() then return true end
+                    if not ShapeUsesRectLayout() then return true end
+                    local m = MinimapDB()
+                    return not EllesmereUI.RoundedStyleOK((m and m.borderTexture) or "solid")
+                end,
+                disabledTooltip = function()
+                    if EllesmereUI.BlizzStyle.Get("minimap") or ns.MinimapFvSquare() then
+                        return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("minimap"), "disabled")
+                    end
+                    if not ShapeUsesRectLayout() then
+                        return "This option requires the Square or Rectangular shape."
+                    end
+                    return "This option requires the Solid, Glow or Shadow border style."
+                end,
+                rawTooltip = true,
+                rows = rows,
+            })
+        end
         -- Inline accent + class + custom color swatches on the Border Size
         -- slider, left of them the Gradient. Modes are mutually exclusive:
         -- class > accent > custom. Dimmed while the Gradient is on; a click then
