@@ -339,12 +339,12 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 desc   = "Click to Edit Anything reaches almost every piece of the bags and bank, and pieces set in the Customization panel open it at their section",
             },
             {
-                -- The Slot Count row of Free Slots sits in the customization panel; the card opens the
-                -- Open Customization button in EXTRAS on the Bags page (both clients; PR #4062).
+                -- The Slot Count row of the Footer sits in the customization panel; the card opens the
+                -- Open Customization button atop the Bags page (both clients; PR #4062).
                 module = "Bags",
                 title  = "Hide Slot Count",
-                desc   = "The bag window's slot count can be hidden: untick Slot Count in the Customization panel's Free Slots section",
-                nav    = { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Open Customization" },
+                desc   = "The bag window's slot count can be hidden: untick Slot Count in the Customization panel's Footer section",
+                nav    = { module = "EllesmereUIBags", page = "Bags", highlight = "Open Customization" },
             },
             {
                 -- The Sparkles row (its kinds and Longer Interact Reach in its cog) in GENERAL on the
