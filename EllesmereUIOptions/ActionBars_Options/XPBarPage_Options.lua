@@ -87,9 +87,10 @@ local addedKey
 --  Header preview: the XP bar as the live bar draws it (ns.StyleDataBarFrame,
 --  ns.PaintXPFill and ns.PaintXPText on a frame of its own, never the live
 --  bar) at sample values: 62% XP, 20% rested, and for the Quest XP Overlay 5%
---  completed and 10% incomplete. Shown while the bar is ours and not Never;
---  ns.ApplyDataBarLayout repaints it. Built once and hung into each new
---  header (a header rebuild drops frames the page pool does not own).
+--  completed and 10% incomplete (none under Completed Quests Only). Shown
+--  while the bar is ours and not Never; ns.ApplyDataBarLayout repaints it.
+--  Built once and hung into each new header (a header rebuild drops frames
+--  the page pool does not own).
 --  The same code draws the Reputation Bar's on WoW Forever's Menu, Bags &
 --  Rep Bars page (ns.ABO_DataBarPreview): each preview has its own pv.
 ---------------------------------------------------------------------------
@@ -164,7 +165,8 @@ end
 -- the style pass reads it).
 local function XPPreviewStyle(f, s)
     ns.StyleDataBarFrame(f, s)
-    f._xpQuestXP, f._xpQuestDone, f._xpQuestInc = PV_QDONE, PV_QDONE, PV_QINC
+    -- Completed Quests Only leaves the incomplete part out, as on the live bar.
+    f._xpQuestXP, f._xpQuestDone, f._xpQuestInc = PV_QDONE, PV_QDONE, s.questOverlayCompleted and 0 or PV_QINC
     ns.PaintXPFill(f, s, PV_CUR, PV_MAX, PV_RESTED)
     ns.PaintXPText(f, s, nil, PV_CUR, PV_MAX, PV_RESTED, UnitLevel("player"))
 end
