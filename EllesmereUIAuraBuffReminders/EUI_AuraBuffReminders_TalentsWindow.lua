@@ -361,8 +361,15 @@ local function Create(tf)
         Queue()
     end)
     -- Blizzard refreshes its Apply button on every change to unapplied talents,
-    -- Undo included (which fires no TRAIT_CONFIG_UPDATED): the marks follow too.
-    hooksecurefunc(tf, "UpdateConfigButtonsState", function() if btn:IsVisible() then Queue() end end)
+    -- Undo included (which fires no TRAIT_CONFIG_UPDATED), but also on every
+    -- player aura and combat change: re-read only when unapplied talents come or go.
+    local hadChanges
+    hooksecurefunc(tf, "UpdateConfigButtonsState", function(self)
+        local has = self:HasAnyConfigChanges()
+        if has == hadChanges then return end
+        hadChanges = has
+        if btn:IsVisible() then Queue() end
+    end)
 
     -- Right of Blizzard's Reset/Undo button (anchored to it, never moving it).
     warn = CreateFrame("Frame", nil, btn)
