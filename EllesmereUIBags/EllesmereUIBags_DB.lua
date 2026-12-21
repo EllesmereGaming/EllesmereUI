@@ -49,6 +49,7 @@ local BAGS_DEFAULTS = {
         bagCountFontSize      = 11,
         bagSlotCountFormat    = "used_total",
         bagSlotCountInFooter  = false,
+        bagHideSlotCount      = false,   -- the Slot Count row's box off: no slot count in the bag window's top bar or footer
         bagSeparateReagentSlots = false,
         bagSeparateFifthSlot  = false,
         itemlevelFontSize     = 12,

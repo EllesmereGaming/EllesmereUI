@@ -970,7 +970,7 @@ local function PaintCount(v)
             -- height: lay it out again (only when the text changed) and keep the
             -- panel's bottom on the footer's top
             local fc = EUI_Bags.Footer and EUI_Bags.Footer.itemCount
-            local relayout = BP().bagSlotCountInFooter == true
+            local relayout = BP().bagSlotCountInFooter == true and BP().bagHideSlotCount ~= true
                 and not (fc and fc:IsShown() and fc:GetText() == v.countText)
             EUI_Bags:SetItemCount(v.countText)
             if relayout then

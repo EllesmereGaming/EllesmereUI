@@ -1767,6 +1767,7 @@ function RESETS.money(p) p.bagHideCoins = nil; ns.ApplyCoins(MONEY) end
 function RESETS.free(p)
     p.bagFreeSlots = nil
     p.bagSlotCountFormat, p.bagSlotCountInFooter, p.bagSeparateFifthSlot = "used_total", false, false
+    p.bagHideSlotCount = false
 end
 
 -- currencies: back to the ones the game tracks, in its order (custom ones stay listed, off)
@@ -1923,6 +1924,14 @@ local function ToggleCoin(k)
     if AnyHidden() then Hook() end
     ns.ApplyCoins(MONEY)
     Changed()
+end
+
+-- the slot count in the bag window's top bar or footer (bagHideSlotCount). On ns:
+-- the panel's build is at Lua 5.1's 60-upvalue limit, and ns is already one of them.
+function ns.ToggleSlotCount()
+    local p = BP()
+    p.bagHideSlotCount = p.bagHideSlotCount ~= true
+    Refresh()
 end
 
 -- a bag type's free slots in the footer (bagFreeSlots, by type key)
@@ -2460,7 +2469,7 @@ Paint = function()
         Put(EllesmereUI.L("Copper"), COIN_ICONS.copper, not hide.copper, nil, function() ToggleCoin("copper") end, true)
     end
 
-    -- the bags' slot count (no box: always shown; its menu sets the form), then
+    -- the bags' slot count (its box shows or hides it; its menu sets the form), then
     -- the bag types equipped now, each with its free / total slots
     if ns.FreeSlotTypes and Section("free", EllesmereUI.L("Free Slots")) then
         local was = nRow
@@ -2468,8 +2477,8 @@ Paint = function()
         for _, f in ipairs(SLOT_COUNT_FORMATS) do
             if f[1] == fmt then fmt = EllesmereUI.L(f[2]) end
         end
-        Put(EllesmereUI.L("Slot Count Format"), "bag-main", true, fmt, nil, nil, true, false, nil,
-            { nobox = true, menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
+        Put(EllesmereUI.L("Slot Count"), "bag-main", BP().bagHideSlotCount ~= true, fmt, ns.ToggleSlotCount, nil, true, false, nil,
+            { menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
         LineUnder(was)
         local shown = BP().bagFreeSlots or NO_OPT
         for _, t in ipairs(ns.FreeSlotTypes()) do
