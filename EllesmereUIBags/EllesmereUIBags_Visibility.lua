@@ -2125,8 +2125,11 @@ end
 function RESETS.cats(p)
     local CM = _G.EUI_CategoryManager
     if not CM then return end
-    local before = {}
-    for i, c in ipairs(CM:GetCategories()) do before[i] = c._defaultName end
+    local before, groupsBefore = {}, {}
+    for i, c in ipairs(CM:GetCategories()) do
+        before[i] = c._defaultName
+        if c.groupName then groupsBefore[c.groupName] = true end
+    end
     if type(p.bagCategoryState) ~= "table" then p.bagCategoryState = {} end
     for _, st in pairs(p.bagCategoryState) do
         if type(st) == "table" then st.groupName, st.groupNameCustom = nil, nil end
@@ -2160,6 +2163,7 @@ function RESETS.cats(p)
         end
         p.bagVisualOrder = moved
     end
+    CM:ForgetGoneGroups(groupsBefore)
     if CM.SaveState then CM:SaveState() end
 end
 

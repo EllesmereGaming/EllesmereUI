@@ -61,6 +61,13 @@ local SLOT_SIZE, SPACING = 34, 4
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local IsEquippableItem = C_Item.IsEquippableItem
 
+-- An item's red tint may have changed: both windows repaint while they show
+local function TintRetry()
+    if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
+    local bank = _G.EUI_BankFrame
+    if bank and bank._tintRetry then bank._tintRetry() end
+end
+
 -- Red-tint usability test (shared with the bank module via EUI). Tooltip must come from
 -- the real item, never GetItemByID: scaling gear's bonus IDs lower its required level, but
 -- GetItemByID shows the unscaled base item's level (reads red). Prefer bag slot > link > ID; cache by link, cleared on a level-up or a skill change.
@@ -138,8 +145,7 @@ _tipWatch:SetScript("OnUpdate", function(self)
     wipe(_recheckList)
     if not next(_tipItem) then StopWatch() end
     if not changed then return end
-    if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-    if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+    TintRetry()
 end)
 _tipWatch:SetScript("OnEvent", function(self, _, id)
     if id then
@@ -273,14 +279,12 @@ do
             wipe(_canUseCache)
             StopWatch()
         end
-        if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-        if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+        TintRetry()
     end)
     -- Hide Unusable Item Tint turned on or off for this character: the answers
     -- above stay good (the switch is asked before them), only the paint changes.
     EllesmereUI._RegisterUnusableTintChanged(function()
-        if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-        if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+        TintRetry()
     end)
 end
 -- WoW Forever: the player's bags (1-4) that hold one kind of item only --

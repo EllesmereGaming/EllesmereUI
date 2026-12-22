@@ -1539,34 +1539,15 @@ end
 -------------------------------------------------------------------------------
 --  Events: Open/Close Bank
 -------------------------------------------------------------------------------
--- Debounced refresh (many BAG_UPDATE/PLAYERBANKSLOTS_CHANGED fire rapidly): 0.1 s
--- after the first event. While a bank sort runs, its stream of moves would repaint
--- ten times a second for the whole sort: after the first paint, a window in which
--- events kept landing re-arms on the trailing edge instead (at most four 0.1 s
--- deferrals), as the bags' refresh does in a burst, so the sort still shows its
--- progress about twice a second and is painted once more when it settles.
-local bankRefreshPending, bankRefreshAgain, bankRefreshDefers, bankRefreshBurst = false, false, 0, false
-local function FireBankRefresh()
-    if bankSortLocked and bankRefreshBurst and bankRefreshAgain and bankRefreshDefers < 4 then
-        bankRefreshAgain = false
-        bankRefreshDefers = bankRefreshDefers + 1
-        C_Timer.After(0.1, FireBankRefresh)
-        return
-    end
-    bankRefreshBurst = bankRefreshAgain and bankSortLocked
-    bankRefreshPending, bankRefreshAgain, bankRefreshDefers = false, false, 0
+-- Debounced refresh (many BAG_UPDATE/PLAYERBANKSLOTS_CHANGED fire rapidly)
+local ScheduleBankRefresh = ns.RefreshTimer(function()
     if EUI_Bank:IsVisible() then
         -- an item-event pass: it may hold
         ns.Hold.events.bank = true
         EUI_Bank:RefreshBank()
         if RefreshBankBags then RefreshBankBags() end
     end
-end
-local function ScheduleBankRefresh()
-    if bankRefreshPending then bankRefreshAgain = true; return end
-    bankRefreshPending, bankRefreshAgain, bankRefreshDefers = true, false, 0
-    C_Timer.After(0.1, FireBankRefresh)
-end
+end)
 -- The debounced refresh for other files (the bags' EQUIPMENT_SETS_CHANGED), shown only.
 EUI_Bank.ScheduleRefresh = function()
     if EUI_Bank:IsVisible() then ScheduleBankRefresh() end

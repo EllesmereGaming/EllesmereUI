@@ -1026,22 +1026,9 @@ local function StartAddon()
 
     C_Timer.After(1, function() SnapshotKnownIDs() end)
 
-    -- Debounced full refresh: one code path, no stale state. The first paint of a
-    -- window stays at 0.1 s. When events kept landing during that window a burst is
-    -- under way, so the NEXT windows re-arm on the trailing edge instead (at most
-    -- four 0.1 s deferrals): a loot or vendor burst that fires BAG_UPDATE every few
-    -- frames rebuilds about twice a second and once more after it settles, instead
-    -- of ten times a second for the whole burst. An isolated event is untouched.
-    local refreshPending, refreshAgain, refreshDefers, refreshBurst = false, false, 0, false
+    -- Debounced full refresh: one code path, no stale state
     EUI_Bags.refreshEnabled = true
-    local function FireRefresh()
-        if refreshBurst and refreshAgain and refreshDefers < 4 then
-            refreshAgain = false
-            refreshDefers = refreshDefers + 1
-            C_Timer.After(0.1, FireRefresh)
-            return
-        end
-        refreshBurst = refreshAgain
+    local ArmRefresh, RefreshPending = ns.RefreshTimer(function()
         if EUI_Bags:IsVisible() then
             -- an item-event pass: it may keep the layout hold
             ns.Hold.events.bags = true
@@ -1049,13 +1036,9 @@ local function StartAddon()
             local detach = BP().detachReagentBag or false
             if detach and EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
         end
-        refreshPending, refreshAgain, refreshDefers = false, false, 0
-    end
+    end)
     local function ScheduleRefresh()
-        if not EUI_Bags.refreshEnabled then return end
-        if refreshPending then refreshAgain = true; return end
-        refreshPending, refreshAgain, refreshDefers = true, false, 0
-        C_Timer.After(0.1, FireRefresh)
+        if EUI_Bags.refreshEnabled then ArmRefresh() end
     end
     -- A watched tooltip finished loading and changed an item's red tint: repaint.
     EUI_Bags._tintRetry = function()
@@ -1407,7 +1390,7 @@ local function StartAddon()
                 if bankOnlyBatch then return end
                 -- A refresh the batch's own BAG_UPDATE armed already lands after
                 -- it; re-arming would mark every single change as a burst.
-                if refreshPending then return end
+                if RefreshPending() then return end
             end
             if not EUI_Bags.refreshEnabled then return end
             if EUI_Bags._unlockSort then EUI_Bags._unlockSort() end

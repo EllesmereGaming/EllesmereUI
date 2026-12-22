@@ -25,6 +25,34 @@ local selectedCategoryIndex = I.selectedCategoryIndex
 I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCategoryIndex = v end
 
 -------------------------------------------------------------------------------
+--  Debounced window refresh
+-------------------------------------------------------------------------------
+-- A refresh runs 0.1 s after the first event. When events kept landing during
+-- that window a burst is under way, so the NEXT windows re-arm on the trailing
+-- edge instead (at most four 0.1 s deferrals): a loot, vendor or sort burst that
+-- fires every few frames repaints about twice a second and once more after it
+-- settles, instead of ten times a second. An isolated event is untouched.
+-- Returns the function that asks for one, and one telling whether one is due
+function ns.RefreshTimer(run)
+    local pending, again, defers, burst = false, false, 0, false
+    local function Fire()
+        if burst and again and defers < 4 then
+            again, defers = false, defers + 1
+            C_Timer.After(0.1, Fire)
+            return
+        end
+        burst = again
+        run()
+        pending, again, defers = false, false, 0
+    end
+    return function()
+        if pending then again = true; return end
+        pending, again, defers = true, false, 0
+        C_Timer.After(0.1, Fire)
+    end, function() return pending end
+end
+
+-------------------------------------------------------------------------------
 --  Inset border helper (1 physical pixel inside frame edge)
 -------------------------------------------------------------------------------
 local FV_SLOT_FRAME = "Interface\\Buttons\\UI-Quickslot2"
