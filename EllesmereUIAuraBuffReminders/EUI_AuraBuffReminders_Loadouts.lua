@@ -510,10 +510,7 @@ end
 -- Gear sets
 -- -----------------------------------------------------------------------------
 
-local function GetEquipmentSetIDs()
-    local ok, ids = pcall(C_EquipmentSet.GetEquipmentSetIDs)
-    if ok and type(ids) == "table" then return ids end
-end
+local GetEquipmentSetIDs, GetEquipmentSetIDByName = ns.SavedLoadouts.SetIDs, ns.SavedLoadouts.SetIDByName
 
 -- A populated catalog can prove that a name is missing. An empty catalog is
 -- not evidence of readiness; pending lookups wait for equipment/bag events.
@@ -524,19 +521,6 @@ local function EquipmentCacheReady(allowEmpty)
     -- IDs present but names not yet populated is also "warming up"
     local name = C_EquipmentSet.GetEquipmentSetInfo(ids[1])
     return name ~= nil
-end
-
-local function GetEquipmentSetIDByName(setName)
-    if not setName or setName == "" then return nil end
-
-    local wanted = tostring(setName):lower()
-    for _, setID in ipairs(GetEquipmentSetIDs() or NO_ENTRIES) do
-        local name = C_EquipmentSet.GetEquipmentSetInfo(setID)
-        if name and name:lower() == wanted then
-            return setID, name
-        end
-    end
-    return nil
 end
 
 -- setID, name, isEquipped, numItems, numEquipped, numLost for a set name.
@@ -1012,10 +996,10 @@ function API.FollowLoadout(by, configID)
     return id and SL.Get(id) or nil, #ids
 end
 
--- False when no spec of the class has it, nil while a spec's list can't be
--- read.
+-- False when no spec of the class has it, nil while the lists can't be read
+-- or are all still empty, as at login.
 local function ConfigSpec(configID)
-    local unknown = false
+    local unknown, any = false, false
     for _, spec in ipairs(GetSpecList()) do
         local ok, ids = pcall(C_ClassTalents.GetConfigIDsBySpecID, spec.id)
         if not ok or type(ids) ~= "table" then
@@ -1023,10 +1007,11 @@ local function ConfigSpec(configID)
         else
             for i = 1, #ids do
                 if ids[i] == configID then return spec.id end
+                any = true
             end
         end
     end
-    if unknown or #GetSpecList() == 0 then return nil end
+    if unknown or not any then return nil end
     return false
 end
 
@@ -1818,16 +1803,26 @@ end
 
 local QueueAutoCheck -- forward, defined below
 
+-- Checks the place of key again, if you are still there.
+function Switch.Recheck(key)
+    if AutomationLive() and key == BuildAutoInstanceKey(GetCurrentInstanceContext()) then QueueAutoCheck() end
+end
+function Switch.RecheckAfterCombat(key)
+    CombatQueue.Defer("recheck", function() Switch.Recheck(key) end)
+end
+
 function Switch.SpecIcon(specID)
     for _, s in ipairs(GetSpecList()) do
         if s.id == specID then return s.icon end
     end
 end
 
+function Runes.Any(saved) return type(saved) == "table" and next(saved) ~= nil end
+
 -- Saved runes as the prompt shows them: their icons, or a plain name when a
 -- locked Folio can't describe them. Nothing when none are saved.
 function Runes.ForPrompt(saved)
-    if type(saved) ~= "table" or not next(saved) then return nil end
+    if not Runes.Any(saved) then return nil end
     local list = ns.Folio.ConfigID() and ns.Folio.Describe(saved) or NO_ENTRIES
     if #list > 0 then return list end
     return nil, EllesmereUI.L("Omnium Folio")
@@ -1867,9 +1862,7 @@ local function ShowSwapPrompt(where, setName, talentStored, onYes, toSpec, runes
             if preview.again then preview.again() end
             return
         end
-        CombatQueue.Defer("swapPrompt", function()
-            if AutomationLive() and key == BuildAutoInstanceKey(GetCurrentInstanceContext()) then QueueAutoCheck() end
-        end)
+        Switch.RecheckAfterCombat(key)
     end
     local handle
     handle = ns.LoadoutPrompt.Show({
@@ -1913,7 +1906,7 @@ end
 -- In combat the runes wait, and only go on afterwards if this talent loadout
 -- is still active.
 function Runes.ApplyFor(specID, configID, saved, name)
-    if type(saved) ~= "table" or not next(saved) or not Runes.Live() or KeystoneRunning() then return end
+    if not Runes.Any(saved) or not Runes.Live() or KeystoneRunning() then return end
     if InCombatLockdown() then
         CombatQueue.Defer("folioRunes", function()
             local ok, now = pcall(C_ClassTalents.GetLastSelectedSavedConfigID, specID)
@@ -1928,7 +1921,7 @@ end
 -- A place's runes go on whatever Runes Follow Talents says. In combat they
 -- wait, and only go on afterwards in the same spec.
 function Runes.ApplyPlace(saved, specID)
-    if IS_FOREVER or type(saved) ~= "table" or not next(saved) or not Gen("enabled") or KeystoneRunning() then return end
+    if IS_FOREVER or not Runes.Any(saved) or not Gen("enabled") or KeystoneRunning() then return end
     if InCombatLockdown() then
         CombatQueue.Defer("folioRunes", function()
             if GetCurrentSpecID() == specID then Runes.ApplyPlace(saved, specID) end
@@ -1964,7 +1957,7 @@ function Runes.OnFolioUpdate(configID)
 end
 -- Never true while the Folio is locked.
 function Runes.Differ(saved)
-    if IS_FOREVER or type(saved) ~= "table" or not next(saved) then return false end
+    if IS_FOREVER or not Runes.Any(saved) then return false end
     local configID = ns.Folio.ConfigID()
     if not configID then return false end
     return #Rules.RuneChanges(saved, ns.Folio.ReadNodes(configID)) > 0
@@ -2218,13 +2211,6 @@ local function RaidBossCheck(ctx)
     end
     if raidDismissed then return true end
     local key, where = BuildAutoInstanceKey(ctx), ctx.name
-    -- Combat closes the picker or keeps it from opening, so we ask again
-    -- afterwards.
-    local function AfterCombat()
-        CombatQueue.Defer("raidBossPicker", function()
-            if AutomationLive() and key == BuildAutoInstanceKey(GetCurrentInstanceContext()) then QueueAutoCheck() end
-        end)
-    end
     local shown = ns.LoadoutPrompt.Show({
         title = EllesmereUI.L("Raid Loadout"),
         subtitle = where,
@@ -2236,39 +2222,48 @@ local function RaidBossCheck(ctx)
             local lo = choices[i].lo
             raidPick = { instanceID = instanceID, lo = lo }
             -- The click confirms the spec change too. The whole
-            -- loadout goes on whatever Auto-Swap is set to.
-            local talent = lo.talent
-            local spec, talentID = talent and tonumber(talent.specID), talent and tonumber(talent.configID)
-            if spec and spec ~= GetCurrentSpecID() and not Switch.TalentMissing(talentID) then
-                local gear = lo.gear and not Switch.GearMissing(lo.gear) and lo.gear or nil
-                local runes = type(lo.runes) == "table" and next(lo.runes) ~= nil and lo.runes or nil
-                Runes.loadedID = lo.id
-                API.SwitchToTalentLoadout(spec, talentID, gear, runes)
-                return
+            -- loadout goes on whatever Auto-Swap is set to, and a
+            -- check only covers what it is set to.
+            local spec, talentID = lo.talent and lo.talent.specID, lo.talent and lo.talent.configID
+            local partly = not (Gen("gearEnabled") and Gen("talentEnabled"))
+            if (partly or (spec and spec ~= GetCurrentSpecID())) and not Switch.TalentMissing(talentID) then
+                API.SwitchToLoadout(lo.id)
+            else
+                CheckAndSwap(nil, true)
             end
-            CheckAndSwap(nil, true)
         end,
         onDismiss = function(why)
-            if why == "combat" then AfterCombat() return end
+            if why == "combat" then Switch.RecheckAfterCombat(key) return end
             if why ~= "user" and why ~= "escape" then return end
             raidDismissed = true
             Announce(EllesmereUI.Lf("Swap skipped for %s.", where))
         end,
     })
-    if not shown then AfterCombat() end
+    -- Combat keeps it from opening.
+    if not shown then Switch.RecheckAfterCombat(key) end
     return true
 end
 
--- At login the game's lists can still be empty, so nothing counts as missing
--- until they have loaded.
+-- Nothing counts as missing until the game's lists have loaded.
 function Switch.TalentMissing(configID)
     configID = tonumber(configID)
-    if not configID or ConfigSpec(configID) ~= false then return false end
-    for _, spec in ipairs(GetSpecList()) do
-        local ok, ids = pcall(C_ClassTalents.GetConfigIDsBySpecID, spec.id)
-        if ok and type(ids) == "table" and #ids > 0 then return true end
-    end
-    return false
+    return configID ~= nil and ConfigSpec(configID) == false
+end
+-- A talent loadout deleted and made again has a new ID. The saved loadouts on
+-- it find it by its name, unless two in that spec share the name.
+function Switch.Relink()
+    local changed = API.Saved.Relink(function(lo)
+        if not (lo.specID and lo.talentName) or not Switch.TalentMissing(lo.configID) then return nil end
+        local wanted, found = tostring(lo.talentName):lower(), nil
+        for _, talents in ipairs(API.ListTalentLoadoutsForSpec(lo.specID)) do
+            if talents.name:lower() == wanted then
+                if found then return nil end
+                found = talents.configID
+            end
+        end
+        return found
+    end)
+    if changed then RequestRefresh() end
 end
 function Switch.GearMissing(setName)
     return setName ~= nil and EquipmentCacheReady(true) and not GetSetInfoByName(setName) or false
@@ -2300,7 +2295,7 @@ function Switch.Enter(ctx, setName, talentStored, confirmed, pickedHere)
         API.Say(EllesmereUI.Lf("Loadout %s is missing %s; the rest still swaps.", Hi(lo and lo.name or "?"),
             table.concat(missing, ", ")), "warning")
     end
-    local loRunes = lo and type(lo.runes) == "table" and next(lo.runes) ~= nil and lo.runes or nil
+    local loRunes = lo and Runes.Any(lo.runes) and lo.runes or nil
     local runes = Gen("talentEnabled") and loRunes or nil
     local current = GetCurrentSpecID()
     local pickSpec = loTalent and tonumber(loTalent.specID) or nil
@@ -2348,6 +2343,7 @@ CheckAndSwap = function(gearOnly, confirmed)
     -- This check expresses new intent, including the absence of an assignment.
     -- Cancel an older request before resolving the new context.
     if pickedHere then CloseSwapPrompt() else CancelRequests() end
+    Switch.Relink()
     if not confirmed and RaidBossCheck(ctx) then return end
 
     local setName, gearSource, gearKey, talentStored, talentSource, talentKey
@@ -2415,7 +2411,10 @@ CheckAndSwap = function(gearOnly, confirmed)
         end
     end
 
+    -- The game refuses runes while items move, so they go on before the gear.
+    -- If the talents have to change, both wait for them.
     local talentsFirst = not IS_FOREVER and TalentNeedsSwap(talentStored)
+    if not talentsFirst then Runes.ApplyPlace(placeRunes, GetCurrentSpecID()) end
     if setName and not gearAfterSwitch and not talentsFirst then
         TryEquipSet(BeginRequest("gear", setName, SourceLabel(ctx, gearSource, gearKey)))
     end
@@ -2428,14 +2427,12 @@ CheckAndSwap = function(gearOnly, confirmed)
         -- once the talents land, even while Auto-Swap leaves gear
         -- alone. With none here, the linked set follows.
         request.placeGear = setName or (not IS_FOREVER and (GetAssignedSetForContext(ctx))) or nil
-        -- If the talents have to change, the runes wait for them.
         if talentsFirst then
-            request.placeRunes, placeRunes = placeRunes, nil
+            request.placeRunes = placeRunes
             if setName then Switch.HoldGear(request, setName, SourceLabel(ctx, gearSource, gearKey)) end
         end
         TryLoadTalentLoadout(request)
     end
-    if placeRunes then Runes.ApplyPlace(placeRunes, GetCurrentSpecID()) end
 end
 
 -- One automatic check per frame: the latest request wins, and CancelRequests
@@ -2675,11 +2672,7 @@ EVENT_HANDLERS.ENCOUNTER_END = function(_, encounterID, _, _, _, success)
     RB.NoteKill(ctx.instanceID, encounterID)
     raidPick, raidDismissed = nil, nil
     local key = BuildAutoInstanceKey(ctx)
-    local function Recheck()
-        if not AutomationLive() or key ~= BuildAutoInstanceKey(GetCurrentInstanceContext()) then return end
-        QueueAutoCheck()
-    end
-    if InCombatLockdown() then CombatQueue.Defer("raidBossKill", Recheck) else Recheck() end
+    if InCombatLockdown() then Switch.RecheckAfterCombat(key) else Switch.Recheck(key) end
 end
 
 -- The game refuses talents while items move or settle, so a swap's gear waits
@@ -2753,9 +2746,17 @@ function Switch.SpecInterrupted(why, combat)
         combat = combat or InCombatLockdown() })
 end
 
+-- A pick's gear replaces gear still waiting to go on. One already moving has
+-- to finish first.
+function Switch.ReplaceGear(placeGear)
+    if placeGear and not Switch.GearMoving() then FinishRequest(requests.gear, true) end
+end
 -- The player picked this loadout, so the place's own swap asks before
--- undoing it.
-function Switch.PlaceGear(placeGear)
+-- undoing it. The runes go first, since the game refuses them while items
+-- move.
+function Switch.PlaceGear(placeGear, placeRunes)
+    Runes.ApplyPlace(placeRunes, GetCurrentSpecID())
+    Switch.ReplaceGear(placeGear)
     -- The prompt or picker named this gear, so it goes on whatever
     -- Auto-Swap is set to.
     if placeGear and GearNeedsSwap(placeGear) then
@@ -2770,18 +2771,16 @@ end
 function Switch.Applied(picked)
     Switch.landing = nil
     HideSpecChangeWarning()
-    Switch.PlaceGear(picked.placeGear)
+    Switch.PlaceGear(picked.placeGear, picked.placeRunes)
     Switch.Trace(true, ("spec landed on %s: no talent load, its gear follows"):format(tostring(ConfigName(picked.configID))))
-    OnLoadoutActive("manager", picked.specID, picked.configID, picked.placeGear, picked.placeRunes)
+    OnLoadoutActive("manager", picked.specID, picked.configID)
     -- Without this the settle watch would take the loadout for a new one
     -- and send a second equip over this one.
     settleSpecID = picked.specID
 end
 function Switch.Load(specID, configID, placeGear, placeRunes, afterSpec)
     Switch.landing = nil
-    -- This gear replaces one still waiting to go on. One already moving has
-    -- to finish first.
-    if placeGear and not Switch.GearMoving() then FinishRequest(requests.gear, true) end
+    Switch.ReplaceGear(placeGear)
     playerPickedPlace = BuildPlaceKey(GetCurrentInstanceContext())
     local stored = StoreTalentLoadout({ configID = configID, name = ConfigName(configID), specID = specID })
     local request = BeginRequest("talent", stored, EllesmereUI.L("your pick"))
@@ -3060,6 +3059,7 @@ EVENT_HANDLERS.EQUIPMENT_SETS_CHANGED = function()
 end
 
 local function OnTalentCatalog(event, configID)
+    if event == "TRAIT_CONFIG_LIST_UPDATED" or event == "TRAIT_CONFIG_CREATED" then Switch.Relink() end
     if event == "TRAIT_CONFIG_UPDATED" then Runes.OnFolioUpdate(configID) end
     QueueLoadoutSettle()
     if Switch.landing and event == "TRAIT_CONFIG_LIST_UPDATED" then Switch.landing.listLoaded = true end
@@ -3363,6 +3363,7 @@ function API.SetPageShown(shown)
     if pageShown == shown then return end
     pageShown = shown
     if shown and Switch.migrating then API._MigrateSaved(true) end
+    if shown then Switch.Relink() end
     UpdateRequestEvents()
 end
 
@@ -3519,6 +3520,7 @@ function API.LoadoutActive(id)
     if IS_FOREVER or not (lo and lo.configID and lo.specID) then return false end
     return Rules.LoadoutActive(lo.specID, GetCurrentSpecID(), API.ActiveTalentConfig(lo.specID), lo.configID) and true or false
 end
+function API.Relink() Switch.Relink() end
 -- Both are false while the game's lists are still loading.
 function API.SavedTalentMissing(configID) return not IS_FOREVER and Switch.TalentMissing(configID) or false end
 function API.SavedGearMissing(setName) return not IS_FOREVER and Switch.GearMissing(setName) or false end
@@ -3537,10 +3539,11 @@ function API.SwitchToTalentLoadout(specID, configID, placeGear, placeRunes)
     local step = Rules.SwitchStep({
         inCombat = InCombatLockdown(), currentSpecID = current, targetSpecID = specID,
         activeConfigID = API.ActiveTalentConfig(current),
-        targetConfigID = configID,
+        targetConfigID = configID, loading = requests.talent ~= nil,
     })
     Switch.Trace(true, ("Switch: spec %s -> %s, config %s -> %s"):format(tostring(current), tostring(specID),
         tostring(configID), tostring(step)))
+    if step ~= "combat" then Switch.Drop("a newer pick") end
     if step == "load" then
         Switch.Load(specID, configID, placeGear, placeRunes)
     elseif step == "spec" then
@@ -3564,9 +3567,10 @@ function API.SwitchToTalentLoadout(specID, configID, placeGear, placeRunes)
     end
     return step
 end
--- Loads the talents, then the gear and runes. A gear-only loadout just
--- equips. Returns "gear", "failed" or Rules.SwitchStep's answer.
+-- Loads the talents, then the runes and gear. A gear-only loadout skips the
+-- talents. Returns "gear", "failed" or Rules.SwitchStep's answer.
 function API.SwitchToLoadout(id)
+    Switch.Relink()
     local lo = API.Saved and API.Saved.Get(id)
     if IS_FOREVER or not lo then return "failed" end
     Runes.loadedID = id
@@ -3575,15 +3579,12 @@ function API.SwitchToLoadout(id)
         if not lo.gear then return "failed" end
         if InCombatLockdown() then return "combat" end
         Switch.Trace(true, ("Switch: gear-only loadout %s, set %s"):format(tostring(lo.name), tostring(lo.gear)))
-        Switch.PlaceGear(lo.gear)
+        Switch.PlaceGear(lo.gear, lo.runes)
         return "gear"
     end
     local step = API.SwitchToTalentLoadout(specID, lo.configID, lo.gear, lo.runes)
     -- No load comes when its talents are already on.
-    if step == "active" then
-        Switch.PlaceGear(lo.gear)
-        if lo.runes then Runes.ApplyPlace(lo.runes, specID) end
-    end
+    if step == "active" then Switch.PlaceGear(lo.gear, lo.runes) end
     return step
 end
 function API.SetRunesFollowTalents(value)
@@ -3638,14 +3639,10 @@ function API.SetSwapMode(mode)
     SetGen("gearEnabled", m[1])
     SetGen("talentEnabled", m[2])
     SetGen("askBeforeSwap", m[3])
-    -- A channel switched off ends its automatic request; leaving Ask closes
-    -- an open prompt without swapping (the next swap runs on its own).
-    for _, kind in ipairs(REQUEST_KINDS) do
-        local request = requests[kind]
-        if request and not Gen(kind == "gear" and "gearEnabled" or "talentEnabled") then
-            FinishRequest(request)
-        end
-    end
+    -- A channel switched off ends its automatic request, and RequestIsCurrent
+    -- does that. Leaving Ask closes an open prompt without swapping, and the
+    -- next swap runs on its own.
+    for _, kind in ipairs(REQUEST_KINDS) do RequestIsCurrent(requests[kind]) end
     if not m[3] then CloseSwapPrompt() end
     if not wasLive and AutomationLive() then NoteCurrentPlace() end
     UpdateRequestEvents()

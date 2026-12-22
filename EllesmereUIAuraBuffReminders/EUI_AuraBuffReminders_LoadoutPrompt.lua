@@ -3,8 +3,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EUI_AuraBuffReminders_LoadoutPrompt.lua  --  Loadout Manager prompt
 --  The window that asks before a swap, on entry anywhere. A raid whose
 --  bosses need different loadouts gets a table, a row to click for each.
---  Every other place has one loadout, shown as a line per part (spec, loadout, gear set, runes)
---  above Not now and a Swap button. Both clients.
+--  Every other place has one loadout, shown as a line per part (spec,
+--  loadout, gear set, runes) above Not now and a Swap button. Both clients.
 --  EUI_AuraBuffReminders_Loadouts.lua decides when to ask.
 -------------------------------------------------------------------------------
 local _, ns = ...
@@ -395,8 +395,3 @@ end
 function P.Close(handle)
     if handle == nil or handle == pickerOpts then Close(nil) end
 end
-
-function P.IsOpen(handle)
-    return handle ~= nil and handle == pickerOpts and picker ~= nil and picker:IsShown()
-end
-

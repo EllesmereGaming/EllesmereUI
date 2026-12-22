@@ -82,17 +82,18 @@ end
 -- Equipment Manager sets
 -- -----------------------------------------------------------------------------
 
-local function SetIDs()
+-- Nil when the game can't list them. This and SetIDByName also work on
+-- WoW Forever.
+function SL.SetIDs()
     local ok, ids = pcall(C_EquipmentSet.GetEquipmentSetIDs)
     if ok and type(ids) == "table" then return ids end
-    return {}
 end
 
 -- The Equipment Manager ignores case.
 function SL.SetIDByName(name)
     if type(name) ~= "string" or name == "" then return nil end
     local wanted = name:lower()
-    for _, setID in ipairs(SetIDs()) do
+    for _, setID in ipairs(SL.SetIDs() or {}) do
         local setName = C_EquipmentSet.GetEquipmentSetInfo(setID)
         if setName and setName:lower() == wanted then return setID, setName end
     end
@@ -102,7 +103,7 @@ end
 -- Names in use, matched in any case.
 local function TakenNames()
     local lower = {}
-    for _, setID in ipairs(SetIDs()) do
+    for _, setID in ipairs(SL.SetIDs() or {}) do
         local setName = C_EquipmentSet.GetEquipmentSetInfo(setID)
         if setName then lower[setName:lower()] = true end
     end
@@ -111,18 +112,39 @@ local function TakenNames()
     end })
 end
 
--- setID nil makes a new set called newName. Returns true, or nil with
+local function MarkIgnored(slots)
+    C_EquipmentSet.ClearIgnoredSlotsForSave()
+    for slot, ignored in pairs(slots) do
+        if ignored then C_EquipmentSet.IgnoreSlotForSave(slot) end
+    end
+end
+
+-- The game leaves the slots marked as ignored out of the set it saves. An
+-- open character screen has marks of its own, so we put those back.
+local function SaveIgnoring(slots, save, ...)
+    local before = {}
+    for slot = INVSLOT_FIRST_EQUIPPED, INVSLOT_LAST_EQUIPPED do
+        before[slot] = C_EquipmentSet.IsSlotIgnoredForSave(slot)
+    end
+    MarkIgnored(slots)
+    save(...)
+    MarkIgnored(before)
+end
+
+-- setID nil makes a new set called newName, without shirt and tabard as the
+-- character screen does. Returns true, or nil with
 -- "combat" or "full".
 function SL.WriteWorn(setID, newName, icon)
     if IS_FOREVER then return end
     if InCombatLockdown() then return nil, "combat" end
     if setID then
-        C_EquipmentSet.SaveEquipmentSet(setID)
+        SaveIgnoring(C_EquipmentSet.GetIgnoredSlots(setID) or {}, C_EquipmentSet.SaveEquipmentSet, setID)
         return true
     end
     local maxSets = MAX_EQUIPMENT_SETS_PER_PLAYER
-    if maxSets and #SetIDs() >= maxSets then return nil, "full" end
-    C_EquipmentSet.CreateEquipmentSet(newName, icon or FALLBACK_ICON)
+    if maxSets and #(SL.SetIDs() or {}) >= maxSets then return nil, "full" end
+    SaveIgnoring({ [INVSLOT_BODY] = true, [INVSLOT_TABARD] = true },
+        C_EquipmentSet.CreateEquipmentSet, newName, icon or FALLBACK_ICON)
     return true
 end
 
@@ -213,6 +235,30 @@ function SL.Edit(id, fields)
     if not lo or type(fields) ~= "table" then return end
     Apply(lo, fields)
     Edited()
+end
+
+-- For runes the player changed. They match what is on, so unlike an edit this
+-- leaves a swap and its prompt alone.
+function SL.SaveRunes(id, runes)
+    local lo = SL.Get(id)
+    if not lo then return end
+    Apply(lo, { runes = runes })
+    local api = ns.Loadouts
+    if api and api._Redraw then api._Redraw() end
+end
+
+-- find returns the new ID of a loadout's talents, or nil to keep the one it
+-- has. Returns true when any changed.
+function SL.Relink(find)
+    local changed = false
+    for _, lo in pairs(not IS_FOREVER and List() or {}) do
+        local id = type(lo) == "table" and lo.configID and find(lo)
+        if id then
+            lo.configID = id
+            changed = true
+        end
+    end
+    return changed
 end
 
 -- Every place that picked it picks nothing afterwards.

@@ -40,6 +40,7 @@ end
 local function ActiveConfig()
     local spec = LM.GetCurrentSpecID()
     if not spec then return nil, "noloadout" end
+    LM.Relink()
     local configID = LM.ActiveTalentConfig(spec)
     if StarterActive(configID) then return nil, "starter" end
     if not configID then return nil, "noloadout" end
@@ -65,7 +66,7 @@ end
 
 -- For a rune the player changes with the loadout on.
 function LM.SaveRunes(lo, runes)
-    Write("Update Loadout", true, function() SL.Edit(lo.id, { runes = runes }) end)
+    Write("Update Loadout", true, function() SL.SaveRunes(lo.id, runes) end)
     Changed()
 end
 
@@ -257,7 +258,7 @@ end
 
 -------------------------------------------------------------------------------
 --  The talent panel's button, between the search box and Apply Changes.
---  Nothing is built or hooked until the Loadout Manager and Save Loadout
+--  Nothing is built until the Loadout Manager and Save Loadout
 --  Button are both on.
 -------------------------------------------------------------------------------
 local button, buttonLabel
@@ -288,7 +289,10 @@ local function CreateButton()
     local talents = PlayerSpellsFrame and PlayerSpellsFrame.TalentsFrame
     local dropdown = talents and talents.LoadSystem and talents.LoadSystem.Dropdown
     if button or not dropdown then return end
-    button = CreateFrame("Button", nil, talents)
+    -- Blizzard hides the loadout dropdown while you inspect someone, and
+    -- as its child the button goes with it.
+    button = CreateFrame("Button", nil, talents.LoadSystem)
+    button:Hide()
     -- Sits on the row of the search box and Apply Changes, or under the
     -- dropdown where either is missing. The plain dark button was hard
     -- to see on the bar, so this uses the accent style.
@@ -329,12 +333,11 @@ local function CreateButton()
         EllesmereUI.ShowWidgetTooltip(self, tip)
     end)
     button:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-    talents:HookScript("OnShow", function()
-        if not Enabled() then return end
+    button:SetScript("OnShow", function()
         for _, event in ipairs(WATCH_EVENTS) do watcher:RegisterEvent(event) end
         UpdateButton()
     end)
-    talents:HookScript("OnHide", function() watcher:UnregisterAllEvents() end)
+    button:SetScript("OnHide", function() watcher:UnregisterAllEvents() end)
 end
 
 -- Blizzard's talent screen loads on demand. We only wait for it while both
@@ -345,13 +348,7 @@ function LM._OnEnabled()
     local loaded = C_AddOns.IsAddOnLoaded("Blizzard_PlayerSpells")
     if on and not loaded then loader:RegisterEvent("ADDON_LOADED") else loader:UnregisterEvent("ADDON_LOADED") end
     if on and loaded then CreateButton() end
-    if not button then return end
-    button:SetShown(on)
-    watcher:UnregisterAllEvents()
-    if on and button:GetParent():IsVisible() then
-        for _, event in ipairs(WATCH_EVENTS) do watcher:RegisterEvent(event) end
-    end
-    UpdateButton()
+    if button then button:SetShown(on) end
 end
 loader:SetScript("OnEvent", function(_, _, addon)
     if addon == "Blizzard_PlayerSpells" then LM._OnEnabled() end

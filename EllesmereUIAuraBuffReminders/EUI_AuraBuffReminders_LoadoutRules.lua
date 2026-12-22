@@ -191,11 +191,12 @@ function R.RuneRows(nodes)
 end
 
 -- "combat" and "active" do nothing. "spec" changes spec first, and "load"
--- loads the loadout.
+-- loads the loadout. With another load on its way, the loadout you have on
+-- has to be loaded again.
 function R.SwitchStep(o)
     if o.inCombat then return "combat" end
     if o.currentSpecID ~= o.targetSpecID then return "spec" end
-    if o.activeConfigID ~= nil and o.activeConfigID == o.targetConfigID then return "active" end
+    if not o.loading and o.activeConfigID ~= nil and o.activeConfigID == o.targetConfigID then return "active" end
     return "load"
 end
 
@@ -282,8 +283,6 @@ function R.IsDelve(kind, delveDifficulty, inProgress)
     return kind == "scenario" and delveDifficulty and true or false
 end
 
--- An unknown preview target answers "preview help". Anything else unknown
--- opens the tab.
 -- The places /elm preview shows, in the order preview all steps through them.
 local RETAIL_PREVIEWS = { "dungeon", "raid", "delve", "arena", "battleground", "timewalking", "world", "spec" }
 local FOREVER_PREVIEWS = { "dungeon", "raid", "pvp", "world", "riding" }
@@ -294,6 +293,8 @@ for _, list in ipairs({ RETAIL_PREVIEWS, FOREVER_PREVIEWS }) do
 end
 function R.PreviewKinds(forever) return forever and FOREVER_PREVIEWS or RETAIL_PREVIEWS end
 
+-- An unknown preview target answers "preview help". Anything else unknown
+-- opens the tab.
 function R.SlashCommand(msg)
     local words = {}
     for w in tostring(msg or ""):lower():gmatch("%S+") do words[#words + 1] = w end

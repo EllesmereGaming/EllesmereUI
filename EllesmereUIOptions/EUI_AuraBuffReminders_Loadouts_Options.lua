@@ -625,8 +625,7 @@ do
     -- Rebuilds the page once, next frame. Off the page its cached copy
     -- goes stale instead.
     local queued
-    LM._Edited = function(...)
-        engineEdited(...)
+    function LM._Redraw()
         if queued then return end
         queued = true
         C_Timer.After(0, function()
@@ -637,6 +636,10 @@ do
                 EllesmereUI:InvalidatePageCache()
             end
         end)
+    end
+    LM._Edited = function(...)
+        engineEdited(...)
+        LM._Redraw()
     end
 
     -- Read once per frame, so a rename in the game shows at the next
