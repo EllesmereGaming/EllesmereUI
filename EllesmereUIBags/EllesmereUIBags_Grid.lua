@@ -856,9 +856,12 @@ local function HeaderText(text, n, level, cat, folded)
     if folded or counts == "both" or counts == level then text = text .. " (" .. n .. ")" end
     return text
 end
--- a group shows its first category's icon, as in the sidebar
+-- a group's icon as HeaderIcon takes one: its own, else its first category's
 local function GroupIconCat(group)
-    return EUI_CategoryManager:GetCategories()[EUI_CategoryManager:GetGroupMembers(group)[1]]
+    local first = EUI_CategoryManager:GetCategories()[EUI_CategoryManager:GetGroupMembers(group)[1]]
+    if not BP().bagGroupIcon then return first end
+    local icon, isAtlas = EUI_CategoryManager:GroupIcon(group, first)
+    return { icon = icon, isAtlas = isAtlas }
 end
 
 -- whether the window laid out folds the set categories into Item Set Gear
