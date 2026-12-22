@@ -492,9 +492,9 @@ local function ApplyDrop()
         local targetCat = cats[dropTarget]
         local targetGroup = targetCat and targetCat.groupName
 
-        if targetCat then
-            -- Group-to-group is always allowed (old group may disband, that's fine).
-            -- On its own group's header a member stays in and moves to the bottom
+        if targetCat and not (isHeader and fromGroup == targetGroup) then
+            -- A member onto its own group's header only moves to the group's end.
+            -- Group-to-group is always allowed (old group may disband, that's fine)
             if fromGroup and fromGroup ~= targetGroup then
                 ClearGroupOrder(fromGroup)
                 EUI_CategoryManager:UngroupCategory(_dragFromCatIdx)

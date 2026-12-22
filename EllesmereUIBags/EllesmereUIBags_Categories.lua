@@ -1237,17 +1237,25 @@ function CategoryManager:CreateGroup(catIndex, name)
     return true
 end
 
--- a group's icon, color, Group by Expansion and Group by Gear Slot choices ("group:" ..
--- its name) follow a rename, and go with the group (newName nil)
-local function MoveGroupNest(oldName, newName)
+-- What a profile keeps for a group: by "group:" .. its name (icon, color, Group by
+-- Expansion and Gear Slot, its folded All Items section) or by its name alone
+-- (Group by Category, its folded sidebar row, Hide in All Items, its item order).
+-- It follows a rename, and goes with the group (newName nil)
+local GROUP_FIELDS = {
+    bagNestByExpansionOverride = "group:", bagGearSlotOverride = "group:", bagGroupIcon = "group:",
+    bagCategoryColor = "group:", bagListCollapsed = "group:",
+    bagSplitGroupOverride = "", bagCollapsedGroups = "", bagHiddenInAllItems = "", bagVisualOrder = "",
+}
+local function MoveGroupData(oldName, newName)
     local p = BP()
-    for _, field in ipairs({ "bagNestByExpansionOverride", "bagGearSlotOverride", "bagGroupIcon", "bagCategoryColor" }) do
-        local o = p[field]
-        local v = o and o["group:" .. oldName]
+    for field, prefix in pairs(GROUP_FIELDS) do
+        local m = p[field]
+        local v
+        if type(m) == "table" then v = m[prefix .. oldName] end
         if v ~= nil then
-            o["group:" .. oldName] = nil
-            if newName then o["group:" .. newName] = v end
-            if next(o) == nil then p[field] = nil end
+            m[prefix .. oldName] = nil
+            if newName then m[prefix .. newName] = v end
+            if next(m) == nil then p[field] = nil end
         end
     end
 end
@@ -1266,34 +1274,6 @@ function CategoryManager:AddToGroup(catIndex, groupName)
     self:SaveState()
 end
 
--- a group's collapsed sidebar row (bagCollapsedGroups, by name) follows a
--- rename, and goes with the group (newName nil)
-local function MoveGroupCollapse(oldName, newName)
-    local p = BP()
-    -- and its folded All Items section (bagListCollapsed, "group:<name>")
-    local f = p.bagListCollapsed
-    if f and f["group:" .. oldName] then
-        f["group:" .. oldName] = nil
-        if newName then f["group:" .. newName] = true end
-    end
-    local m = p.bagCollapsedGroups
-    if not (m and m[oldName]) then return end
-    m[oldName] = nil
-    if newName then m[newName] = true end
-    if next(m) == nil then p.bagCollapsedGroups = nil end
-end
-
--- a group's Group by Category (bagSplitGroupOverride) follows its name
-local function MoveGroupSplit(oldName, newName)
-    local p = BP()
-    local o = p.bagSplitGroupOverride
-    local v = o and o[oldName]
-    if v == nil then return end
-    o[oldName] = nil
-    if newName then o[newName] = v end
-    if next(o) == nil then p.bagSplitGroupOverride = nil end
-end
-
 -- Remove a category from its group.
 function CategoryManager:UngroupCategory(catIndex)
     local cats = self:GetCategories()
@@ -1305,15 +1285,12 @@ function CategoryManager:UngroupCategory(catIndex)
     for i, cat in ipairs(cats) do
         if cat.groupName == oldGroup then remaining[#remaining + 1] = i end
     end
-    if #remaining == 0 or (#remaining == 1 and not wasCustom) then
-        -- No member left, or only 1 in a group named after its members: it
-        -- disbands (as DisbandGroup)
-        if remaining[1] then cats[remaining[1]].groupName = nil end
-        local hidden = BP().bagHiddenInAllItems
-        if hidden then hidden[oldGroup] = nil end
-        MoveGroupNest(oldGroup)
-        MoveGroupCollapse(oldGroup)
-        MoveGroupSplit(oldGroup)
+    if #remaining == 0 then
+        MoveGroupData(oldGroup)
+    elseif #remaining == 1 and not wasCustom then
+        -- Only 1 member left: a group named after its members disbands
+        cats[remaining[1]].groupName = nil
+        MoveGroupData(oldGroup)
     elseif not wasCustom then
         self:RegenerateGroupName(oldGroup)
     end
@@ -1327,16 +1304,19 @@ function CategoryManager:DisbandGroup(groupName)
     for _, cat in ipairs(cats) do
         if cat.groupName == groupName then cat.groupName = nil end
     end
-    local hidden = BP().bagHiddenInAllItems
-    if hidden then hidden[groupName] = nil end
-    MoveGroupNest(groupName)
-    MoveGroupCollapse(groupName)
-    MoveGroupSplit(groupName)
+    MoveGroupData(groupName)
     self:SaveState()
 end
 
--- Rename a group (updates all members, its Hide in All Items setting, color and
--- item order).
+-- Drops what the profile keeps for the groups in names (name -> true) that no
+-- category is in any more
+function CategoryManager:ForgetGoneGroups(names)
+    for name in pairs(names) do
+        if not self:GetGroupMembers(name)[1] then MoveGroupData(name) end
+    end
+end
+
+-- Rename a group (updates all members and moves what the profile keeps for it).
 function CategoryManager:RenameGroup(oldName, newName)
     if not newName or newName == "" then return end
     local cats = self:GetCategories()
@@ -1344,26 +1324,15 @@ function CategoryManager:RenameGroup(oldName, newName)
     for _, cat in ipairs(cats) do
         if cat.groupName == oldName then cat.groupName = newName end
     end
-    -- A shown group also clears a mark left under the new name; joining a group
-    -- of that name keeps that group's setting
+    -- What an older group left under the new name goes first; joining a group of
+    -- that name keeps that group's Hide in All Items
     local hidden = BP().bagHiddenInAllItems
-    if hidden then
-        if not joins then hidden[newName] = hidden[oldName] end
+    if not joins then
+        MoveGroupData(newName)
+    elseif hidden then
         hidden[oldName] = nil
     end
-    -- The same for the color and the item order; joining a group of that name
-    -- without one keeps that group's
-    local colors, order = BP().bagCategoryColor, BP().bagVisualOrder
-    local oldKey, newKey = "group:" .. oldName, "group:" .. newName
-    if colors and (colors[oldKey] or not joins) then
-        colors[newKey], colors[oldKey] = colors[oldKey], nil
-    end
-    if order and (order[oldName] or not joins) then
-        order[newName], order[oldName] = order[oldName], nil
-    end
-    MoveGroupNest(oldName, newName)
-    MoveGroupCollapse(oldName, newName)
-    MoveGroupSplit(oldName, newName)
+    MoveGroupData(oldName, newName)
     self:SaveState()
 end
 
