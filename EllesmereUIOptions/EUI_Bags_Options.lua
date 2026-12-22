@@ -982,8 +982,8 @@ initFrame:SetScript("OnEvent", function(self)
                     "Enabled Categories", "Hide Categories with 0 Items", "Hide 'Add Category' Tab",
                     "Show Pinned Items", "Pins per Character", "Show Recent Items", "New Items Only",
                     "Show Picked-Up Amount", "Split Set Gear by Set", "Separate Sets in Bags",
-                    "Categorize Reagent Bag Items", "Nest by Expansion", "Group Gear by Slot",
-                    "Compact Slot Groups", "Slot Count Format", "Show in Footer", "Protect",
+                    "Categorize Reagent Bag Items", "Nest by Expansion", "Split Groups by Category", "Group Gear by Slot",
+                    "Compact Sub-Sections", "Slot Count Format", "Show in Footer", "Protect",
                     -- the client's own: WoW Forever has the keyring and the fifth bag counter
                     EllesmereUI.IS_FOREVER and "Separate 5th Bag Slot Counter" or "Separate Reagent Slots",
                     EllesmereUI.IS_FOREVER and "Keyring" or nil }) do

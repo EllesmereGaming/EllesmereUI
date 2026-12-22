@@ -1797,19 +1797,23 @@ end
 -------------------------------------------------------------------------------
 --  Expansion nesting (OneBank / OneWarbank)
 --  Bucket logic follows EUI_Bags_Data.lua, with one deliberate difference: the
---  bags side forces every item of ilvl >= 180 into Midnight before reading the
---  real expansion ID. A bank holds years of gear, so that misfiles most of it --
+--  bags side forces every item of ilvl >= 180 into the current expansion
+--  before reading the real expansion ID. A bank holds years of gear, so that
+--  misfiles most of it --
 --  here the expansion ID from C_Item.GetItemInfo always wins.
 -------------------------------------------------------------------------------
+-- the keystone files under the expansion the game runs (its dungeons rotate
+-- with each season), on retail and WoW Forever alike
 local EXPANSION_ID_OVERRIDES = {
-    [180653] = 11,
+    [180653] = "current",
 }
 
 local function GetItemExpansionIDFromLink(itemLink)
     if not itemLink then return nil end
     local itemID = tonumber(itemLink:match("item:(%d+)")) or tonumber(itemLink:match("keystone:(%d+)"))
-    if itemID and EXPANSION_ID_OVERRIDES[itemID] then
-        return EXPANSION_ID_OVERRIDES[itemID]
+    local over = itemID and EXPANSION_ID_OVERRIDES[itemID]
+    if over then
+        return over == "current" and ns.CurrentExpansion() or over
     end
     if C_Item and C_Item.GetItemInfo then
         local _, _, _, _, _, _, _, _, _, _, _, _, _, _, expID = C_Item.GetItemInfo(itemLink)
