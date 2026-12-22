@@ -501,6 +501,14 @@ ns.BAG_REAGENT_BADGES = REAGENT_BADGES  -- also read by EllesmereUIBags_Grid.lua
 -- Reagent bag keys of one MergeDuplicates call while a Reagent Bag Icon is on (reused)
 local _seenReag = {}
 
+-- Whether a split keeps this slot out of its item's merged stack (marks:
+-- EUI_Bags._unmergedLinks). By merge key: the slots its pieces were placed in,
+-- or true for every stack, when a piece went to the cursor.
+local function KeptApart(marks, key, data)
+    local m = marks and key and marks[key]
+    return m == true or (m and m[data.bag * 1000 + data.slot]) or false
+end
+
 -- Merge duplicate non-gear items within an already-ordered list.
 -- Must run AFTER ApplySavedOrder so the first occurrence in visual order wins.
 -- Returns a new list; the caller's tables are NEVER modified. A merged winner is
@@ -517,8 +525,8 @@ local function MergeDuplicates(items)
     if _anyItemPanelOpen or BP().bagMergeDuplicates == false then return items end
     -- Session-only unmerge marks (EUI_Bags._unmergedLinks, keyed by merge key,
     -- GetItemMergeKey above, not by link: set by the split dialog, wiped when
-    -- the bags close, never persisted): a marked item keeps
-    -- its real stacks apart so a split's pieces are visible in these views.
+    -- the bags close or are sorted, never persisted): a split's pieces stay
+    -- apart, so they are visible in these views.
     local unmerged = EUI_Bags._unmergedLinks
     -- Painted-with-marks state, the same job _paintedPanelOpen does: the bags
     -- OnShow repaints when the marks were wiped by the close that hid them.
@@ -529,7 +537,7 @@ local function MergeDuplicates(items)
     local out = {}
     for _, data in ipairs(items) do
         local key = not data._isGear and not IsGearCategory(data.categoryIndex or 0) and GetItemMergeKey(data.itemLink)
-        if key and not (unmerged and unmerged[key]) then
+        if key and not KeptApart(unmerged, key, data) then
             local into = data.bag == 5 and seenReag or seen
             local idx = into[key]
             if idx then
@@ -546,7 +554,14 @@ local function MergeDuplicates(items)
                     out[idx] = proxy
                     prev = proxy
                 end
-                prev._mergedCount = prev._mergedCount + (data.info.stackCount or 1)
+                local sum = prev._mergedCount + (data.info.stackCount or 1)
+                -- A click acts on the one slot behind the button, and a stack of
+                -- 1 cannot be split: a bigger one stands in for it.
+                if (prev.info.stackCount or 1) == 1 and (data.info.stackCount or 1) > 1 then
+                    wipe(prev)
+                    for k, v in pairs(data) do prev[k] = v end
+                end
+                prev._mergedCount = sum
             else
                 out[#out + 1] = data
                 into[key] = #out
@@ -556,6 +571,37 @@ local function MergeDuplicates(items)
         end
     end
     return out
+end
+
+-- The stacks MergeDuplicates shows as one with this slot ({ bag, slot, count,
+-- locked } each) and their sum; nil when it stands alone.
+local function MergedStacks(bag, slot)
+    if _anyItemPanelOpen or BP().bagMergeDuplicates == false then return nil end
+    local key = GetItemMergeKey(C_Container.GetContainerItemLink(bag, slot))
+    local marks = EUI_Bags._unmergedLinks
+    if not key or KeptApart(marks, key, { bag = bag, slot = slot }) then return nil end
+    -- the reagent bag's stacks merge with the bags' only when they share a
+    -- category and show no icon of their own
+    local first, last = 0, 5
+    if BP().bagCategorizeReagents ~= true or REAGENT_BADGES.styles[BP().bagReagentBadge] then
+        if bag == 5 then first = 5 else last = 4 end
+    end
+    local itemID = C_Container.GetContainerItemID(bag, slot)
+    local list, sum = {}, 0
+    for b = first, last do
+        for s = 1, C_Container.GetContainerNumSlots(b) do
+            local info = C_Container.GetContainerItemInfo(b, s)
+            if info and info.itemID == itemID and GetItemMergeKey(C_Container.GetContainerItemLink(b, s)) == key then
+                local st = { bag = b, slot = s, count = info.stackCount or 1, locked = info.isLocked }
+                if not KeptApart(marks, key, st) then
+                    list[#list + 1] = st
+                    sum = sum + st.count
+                end
+            end
+        end
+    end
+    if #list < 2 then return nil end
+    return list, sum
 end
 
 -- Recent Items "Show Picked-Up Amount" (bagRecentShowGained): a post-pass over
@@ -572,7 +618,7 @@ local function RecentGainedItems(items)
     if BP().bagRecentShowGained ~= true then return items end
     SetPaintedPanelOpen(_anyItemPanelOpen)
     if _anyItemPanelOpen then return items end
-    -- Split marks keep a link's real stacks apart, keyed as in MergeDuplicates.
+    -- A split's pieces stay apart, as in MergeDuplicates.
     local unmerged = EUI_Bags._unmergedLinks
     EUI_Bags._paintedUnmerged = (unmerged ~= nil and next(unmerged) ~= nil) or nil
     if not EUI_Bags._paintedUnmerged then unmerged = nil end
@@ -583,7 +629,7 @@ local function RecentGainedItems(items)
     wipe(carried); wipe(best)
     for _, d in ipairs(items) do
         local id = d.info and d.info.itemID
-        if id and gained[id] and not (unmerged and unmerged[GetItemMergeKey(d.itemLink) or false]) then
+        if id and gained[id] and not (unmerged and KeptApart(unmerged, GetItemMergeKey(d.itemLink), d)) then
             carried[id] = (carried[id] or 0) + (d._mergedCount or d.info.stackCount or 1)
             local b = best[id]
             local n = d.info.stackCount or 1
@@ -599,7 +645,7 @@ local function RecentGainedItems(items)
     for _, d in ipairs(items) do
         local id = d.info and d.info.itemID
         local c = id and carried[id]
-        if c and not (unmerged and unmerged[GetItemMergeKey(d.itemLink) or false]) then
+        if c and not (unmerged and KeptApart(unmerged, GetItemMergeKey(d.itemLink), d)) then
             local src = best[id]
             if src then
                 best[id] = nil
@@ -857,6 +903,7 @@ I.GetArmorySlotBucket, I.HEADER_H = GetArmorySlotBucket, HEADER_H
 I.GetItemMergeKey = GetItemMergeKey
 I.IsArmoryGearCategory, I.IsGearOnlyGroup = IsArmoryGearCategory, IsGearOnlyGroup
 I.itemSlots, I.MergeDuplicates = itemSlots, MergeDuplicates
+I.MergedStacks = MergedStacks
 I.PreCacheSortFields, I.reagentSlots = PreCacheSortFields, reagentSlots
 I.RecentGainedItems = RecentGainedItems
 I.RegisterPawnIntegration = RegisterPawnIntegration
