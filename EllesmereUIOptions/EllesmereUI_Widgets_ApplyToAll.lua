@@ -186,19 +186,16 @@ local ma = { rows = {} }
 
 local function MakeMultiApplyRow(menu, fontPath)
     local row = CreateFrame("Button", nil, menu)
-    row:SetHeight(28)
     row:SetFrameLevel(menu:GetFrameLevel() + 2)
 
     local box = CreateFrame("Frame", nil, row)
-    box:SetSize(16, 16)
-    box:SetPoint("LEFT", row, "LEFT", 10, 0)
+    row._box = box
     local boxBg = box:CreateTexture(nil, "BACKGROUND")
     boxBg:SetAllPoints()
     boxBg:SetColorTexture(0.114, 0.106, 0.099, 1)
     row._boxBrd = EllesmereUI.MakeRoundedBorder(box, 0.4, 0.4, 0.4, 0.6, boxBg)
 
     local chk = box:CreateTexture(nil, "ARTWORK")
-    PP.SetInside(chk, box, 2, 2)
     EllesmereUI.RoundBody(box, chk, 2)
     row._chk = chk
 
@@ -227,11 +224,13 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
     -- Build a stable cache key from the element keys list
     local cacheKey = table.concat(keys, "|")
 
-    local ITEM_H = 28
-    local APPLY_H = 29   -- 10% smaller than the 32px footer button height
-    local PAD = 6
+    local ITEM_H = PP.Scale(28)
+    local APPLY_H = PP.Scale(29)   -- 10% smaller than the 32px footer button height
+    local PAD = PP.Scale(6)
+    local PX = PP.mult   -- one physical pixel
+    local BOX = PP.Scale(16)
     local menuW = 180
-    local menuH = PAD + APPLY_H + 2 + #keys * ITEM_H + PAD
+    local menuH = PAD + APPLY_H + 2 * PX + #keys * ITEM_H + PAD
 
     -- Controller cursor loaded: the one gate for everything controller-only below.
     local padCP = EllesmereUI.PadCP()
@@ -254,9 +253,6 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
 
         -- "Apply" button at top -- styled like the footer Reset/Reload buttons (white, muted, fade hover)
         local applyRow = CreateFrame("Button", nil, menu)
-        applyRow:SetHeight(APPLY_H)
-        applyRow:SetPoint("TOPLEFT", menu, "TOPLEFT", PAD, -PAD)
-        applyRow:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -PAD, -PAD)
         applyRow:SetFrameLevel(menu:GetFrameLevel() + 2)
 
         local DB_BG = EllesmereUI.DARK_BG
@@ -303,9 +299,6 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
 
         -- Separator line below Apply button
         local sep = menu:CreateTexture(nil, "ARTWORK")
-        sep:SetHeight(1)
-        sep:SetPoint("TOPLEFT", applyRow, "BOTTOMLEFT", 0, -1)
-        sep:SetPoint("TOPRIGHT", applyRow, "BOTTOMRIGHT", 0, -1)
         sep:SetColorTexture(1, 1, 1, 0.08)
 
         -- Click-outside-to-close
@@ -336,19 +329,28 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
             EllesmereUI.TrackOverlay(menu)
         end
 
-        ma.menu, ma.applyRow, ma.applyBg, ma.applyBrd, ma.applyLbl, ma.blocker =
-            menu, applyRow, applyBg, applyBrd, applyLbl, blocker
+        ma.menu, ma.applyRow, ma.applyBg, ma.applyBrd, ma.applyLbl, ma.blocker, ma.sep =
+            menu, applyRow, applyBg, applyBrd, applyLbl, blocker, sep
     end
     ma.anchor, ma.padCP = anchorFrame, padCP
     local applyRow, applyBg, applyBrd, applyLbl = ma.applyRow, ma.applyBg, ma.applyBrd, ma.applyLbl
     local DB_BG = EllesmereUI.DARK_BG
     local blocker = ma.blocker
 
-    PP.Size(menu, menuW, menuH)
+    -- Row, box and button sizes in whole pixels, set on each open: the Window
+    -- Scale may have changed since the last one.
+    menu:SetScale(EllesmereUI.GetPopupScale() or 1)
+    PP.Width(menu, menuW)
+    menu:SetHeight(menuH)
     menu:ClearAllPoints()
     menu:SetPoint("TOPLEFT", anchorFrame, "BOTTOMLEFT", 0, -2)
-    local ppScale = EllesmereUI.GetPopupScale() or 1
-    menu:SetScale(ppScale)
+    EllesmereUI.SeatDropdownMenu(menu)   -- its corner on a whole pixel, as every list
+    applyRow:SetHeight(APPLY_H)
+    applyRow:SetPoint("TOPLEFT", menu, "TOPLEFT", PAD, -PAD)
+    applyRow:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -PAD, -PAD)
+    PP.Height(ma.sep, 1)
+    ma.sep:SetPoint("TOPLEFT", applyRow, "BOTTOMLEFT", 0, -PX)
+    ma.sep:SetPoint("TOPRIGHT", applyRow, "BOTTOMRIGHT", 0, -PX)
     ma.resetApplyHover()
 
     -- Reset the checked state to all-true on every open. Intentionally NOT carried over between opens: a prior per-operation deselection must never silently persist to another source unit or another sync icon (e.g. a stale exclusion could make a Bar Background sync from Target/Focus silently skip the Player frame).
@@ -383,8 +385,9 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
     end
 
     -- Checkbox rows
-    local yOff = -(PAD + APPLY_H + 3)
+    local yOff = -(PAD + APPLY_H + 3 * PX)
     local rows = ma.rows
+    local BOX_Y = EllesmereUI.PP.SnapForES((ITEM_H - BOX) / 2, menu:GetEffectiveScale())
     for i, key in ipairs(keys) do
         local isCurrent = (key == currentKey)
         local row = rows[i]
@@ -393,8 +396,12 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
             rows[i] = row
         end
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", menu, "TOPLEFT", 1, yOff)
-        row:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -1, yOff)
+        row:SetPoint("TOPLEFT", menu, "TOPLEFT", PX, yOff)
+        row:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -PX, yOff)
+        row:SetHeight(ITEM_H)
+        row._box:SetSize(BOX, BOX)
+        row._box:SetPoint("TOPLEFT", row, "TOPLEFT", PP.Scale(10), -BOX_Y)
+        PP.SetInside(row._chk, row._box, 2, 2)
         row:SetFrameLevel(menu:GetFrameLevel() + 2)
         row:Show()
 
