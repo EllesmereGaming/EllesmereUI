@@ -244,6 +244,7 @@ local function StartAddon()
         if button == "LeftButton" then PlaceExternalCursorItem() end
     end)
     EUI_Bags:SetScript("OnReceiveDrag", PlaceExternalCursorItem)
+    ns.PlaceExternalCursorItem = PlaceExternalCursorItem  -- a folding header's label (Grid)
 
     -- Drop target: while an item from outside the bags is on the cursor, a
     -- catch layer over the item area's empty space takes the same drop and the
@@ -319,16 +320,19 @@ local function StartAddon()
             SyncDropBorder()
             -- The Compact display's drop zones (EllesmereUIBags_Compact.lua)
             ns.CompactZonesSync()
+            if BP().bagPlusCells == "drag" then ns.SyncPlusCells() end
         end
     end)
     EUI_Bags:HookScript("OnShow", function()
         cursorWatch:RegisterEvent("CURSOR_CHANGED")
         cursorWatch:RegisterEvent("ITEM_LOCK_CHANGED")
+        ns.WatchPlusKey()
         extDirty = true
     end)
     EUI_Bags:HookScript("OnHide", function()
         cursorWatch:UnregisterEvent("CURSOR_CHANGED")
         cursorWatch:UnregisterEvent("ITEM_LOCK_CHANGED")
+        ns.WatchPlusKey(true)
         hoverFrame = false
         extDirty = true
         SyncDropBorder()
@@ -398,8 +402,8 @@ local function StartAddon()
 
     CreateHeader()
     CreateFooter()
-    CreateSidebar()
-    CreateBagScrollFrame()
+    CreateSidebar(EUI_Bags)
+    CreateBagScrollFrame(EUI_Bags)
     CreateReagentBagUI()
 
     -- Bag overview window
@@ -1022,22 +1026,9 @@ local function StartAddon()
 
     C_Timer.After(1, function() SnapshotKnownIDs() end)
 
-    -- Debounced full refresh: one code path, no stale state. The first paint of a
-    -- window stays at 0.1 s. When events kept landing during that window a burst is
-    -- under way, so the NEXT windows re-arm on the trailing edge instead (at most
-    -- four 0.1 s deferrals): a loot or vendor burst that fires BAG_UPDATE every few
-    -- frames rebuilds about twice a second and once more after it settles, instead
-    -- of ten times a second for the whole burst. An isolated event is untouched.
-    local refreshPending, refreshAgain, refreshDefers, refreshBurst = false, false, 0, false
+    -- Debounced full refresh: one code path, no stale state
     EUI_Bags.refreshEnabled = true
-    local function FireRefresh()
-        if refreshBurst and refreshAgain and refreshDefers < 4 then
-            refreshAgain = false
-            refreshDefers = refreshDefers + 1
-            C_Timer.After(0.1, FireRefresh)
-            return
-        end
-        refreshBurst = refreshAgain
+    local ArmRefresh, RefreshPending = ns.RefreshTimer(function()
         if EUI_Bags:IsVisible() then
             -- an item-event pass: it may keep the layout hold
             ns.Hold.events.bags = true
@@ -1045,13 +1036,9 @@ local function StartAddon()
             local detach = BP().detachReagentBag or false
             if detach and EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
         end
-        refreshPending, refreshAgain, refreshDefers = false, false, 0
-    end
+    end)
     local function ScheduleRefresh()
-        if not EUI_Bags.refreshEnabled then return end
-        if refreshPending then refreshAgain = true; return end
-        refreshPending, refreshAgain, refreshDefers = true, false, 0
-        C_Timer.After(0.1, FireRefresh)
+        if EUI_Bags.refreshEnabled then ArmRefresh() end
     end
     -- A watched tooltip finished loading and changed an item's red tint: repaint.
     EUI_Bags._tintRetry = function()
@@ -1403,7 +1390,7 @@ local function StartAddon()
                 if bankOnlyBatch then return end
                 -- A refresh the batch's own BAG_UPDATE armed already lands after
                 -- it; re-arming would mark every single change as a burst.
-                if refreshPending then return end
+                if RefreshPending() then return end
             end
             if not EUI_Bags.refreshEnabled then return end
             if EUI_Bags._unlockSort then EUI_Bags._unlockSort() end
@@ -1500,6 +1487,11 @@ end)
 -------------------------------------------------------------------------------
 function ns.GetSelection() return selectedCategoryIndex, selectedGroupName end
 function ns.SetSelection(idx, group) SetSelectedCategoryIndex(idx); SetSelectedGroupName(group) end
+-- the bags window's selection for the shared layout code, which asks the
+-- window it lays out (each window keeps its own): its view or category index
+-- and group, and the view it opens on
+EUI_Bags.GetSelection, EUI_Bags.SetSelection = ns.GetSelection, ns.SetSelection
+function EUI_Bags.OpenViewIndex() return ns.OpenBagViewIndex() end
 ns.SLOT_SIZE, ns.SPACING = SLOT_SIZE, SPACING
 ns.itemSlots = itemSlots
 ns.itemDragFrame = _itemDragFrame

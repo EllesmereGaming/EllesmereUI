@@ -63,7 +63,7 @@ local TITLE_NAV = Nav("CATEGORIES", "Category Title Size")
 local COLLAPSED_NAV = Nav("CATEGORIES", "Hide Sidebar Icons When Collapsed")
 local JUNK_NAV = Nav("EXTRAS", "Junk Item Visuals")
 local BADGE_NAV = Nav("EXTRAS", "Reagent Bag Icon")
-local BANK_SIDEBAR_NAV = Nav("SIDEBAR", "Category Sidebar", "Bank")
+local BANK_SIDEBAR_NAV = Nav("LAYOUT", "Hide Bank Tabs in Sidebar", "Bank")
 local WARBAND_NAV = Nav("WARBAND GOLD", "Auto Deposit/Withdraw", "Bank")
 
 -- A row of a display section: offered only while the page builds it.
