@@ -174,12 +174,17 @@ initFrame:SetScript("OnEvent", function(self)
                           getValue=function() return Offline.BankLayout() end,
                           setValue=function(v)
                               db.profile.bagOfflineBankType = v
+                              -- the bar's per-bank picks give way to the new default
+                              db.profile.bagOfflineBankViews = nil
                               Offline.SyncButton()
                               EllesmereUI:RefreshPage()
                           end },
                         { type="toggle", text="Show Empty Slots",
                           tooltip="Show empty slots in their saved positions in OneBag and MultiBag.",
-                          disabled=function() return not Offline.Enabled() or Offline.BankLayout() == "all" end,
+                          disabled=function()
+                              return not Offline.Enabled()
+                                  or Offline.BankLayout("bank") == "all" and Offline.BankLayout("warband") == "all"
+                          end,
                           disabledTooltip=function()
                               if not Offline.Enabled() then
                                   return "Turn on Offline (Alt) Bags & Bank on the Bags page first."

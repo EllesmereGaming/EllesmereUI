@@ -356,6 +356,22 @@ local function TabButton(v, text, key)
     return b
 end
 
+-- The bags' offline Bank: a view button (All Items, One, All Tabs) sets the
+-- view of the bank it shows, each remembered on its own (bagOfflineBankViews:
+-- "bank" / "warband" -> "all" | "onebag" | "multibag"; BankLayout reads it)
+local function ViewButton(v, text, key)
+    local b = TabButton(v, text, key)
+    b:SetScript("OnClick", function()
+        local p = BP()
+        if type(p.bagOfflineBankViews) ~= "table" then p.bagOfflineBankViews = {} end
+        p.bagOfflineBankViews[TabKind(v)] = key
+        Repaint(v)
+    end)
+    b:SetScript("OnEnter", function(self) if not self.on then self.text:SetTextColor(1, 1, 1) end end)
+    b:SetScript("OnLeave", function(self) if not self.on then self.text:SetTextColor(0.6, 0.6, 0.6) end end)
+    return b
+end
+
 local function PaintTabs(v)
     local r, g, b = EUI.GetAccentColor()
     local kind = TabKind(v)
@@ -400,6 +416,19 @@ local function Build(v)
         if prev then t:SetPoint("LEFT", prev, "RIGHT", 0, 0) else t:SetPoint("LEFT", 6, 0) end
         v.tabs[#v.tabs + 1] = t
         prev = t
+    end
+    -- the bags' offline Bank: the shown bank's view, after the bank buttons
+    -- (PaintViews places them after the last one that shows)
+    if v == bagsView then
+        v.views = {}
+        local views = { { EllesmereUI.L("All Items"), "all" }, { EllesmereUI.L("One"), "onebag" },
+            { EllesmereUI.L("All Tabs"), "multibag" } }
+        for _, d in ipairs(views) do
+            local t = ViewButton(v, d[1], d[2])
+            if prev then t:SetPoint("LEFT", prev, "RIGHT", 0, 0) else t:SetPoint("LEFT", 6, 0) end
+            v.views[#v.views + 1] = t
+            prev = t
+        end
     end
 
     -- gold looks like the bags footer's (SmallMoneyFrameTemplate, 11pt)
@@ -749,14 +778,43 @@ local function Group(items, categoryIndex)
 end
 
 -- The offline bank's view in the bags window ("all" | "onebag" | "multibag"):
+-- for kind ("bank" | "warband"), the one its bar's view buttons picked; else
 -- the one picked on the Bank page, else the view the bags open on (their
 -- Default Selected Bag), read live so it follows that setting.
-local function BankLayout()
-    local v = BP().bagOfflineBankType
-    if v == "all" or v == "onebag" or v == "multibag" then return v end
+local function Layout(v) return v == "all" or v == "onebag" or v == "multibag" end
+local function BankLayout(kind)
+    local per = BP().bagOfflineBankViews
+    local v = kind and type(per) == "table" and per[kind]
+    if Layout(v) then return v end
+    v = BP().bagOfflineBankType
+    if Layout(v) then return v end
     return EUI._GetBagDefaultType and EUI._GetBagDefaultType() or "all"
 end
 Offline.BankLayout = BankLayout
+
+-- the view buttons: shown with the bank, the shown bank's view lit, placed
+-- after the last bank button that shows
+local function PaintViews(v)
+    if not v.views then return end
+    local show = v.mode == "bank"
+    local layout = BankLayout((TabKind(v)))
+    local r, g, b = EUI.GetAccentColor()
+    local last
+    for _, t in ipairs(v.tabs) do
+        if t:IsShown() then last = t end
+    end
+    for i, t in ipairs(v.views) do
+        t.on = t.key == layout
+        t.text:SetTextColor(t.on and 1 or 0.6, t.on and 1 or 0.6, t.on and 1 or 0.6)
+        t.line:SetColorTexture(r, g, b, 1)
+        t.line:SetShown(t.on)
+        t:SetShown(show)
+        if i == 1 then
+            t:ClearAllPoints()
+            if last then t:SetPoint("LEFT", last, "RIGHT", 16, 0) else t:SetPoint("LEFT", v.bar, "LEFT", 6, 0) end
+        end
+    end
+end
 
 local function BankSlotGroups(list, items, layout, showEmpty)
     local groups, empties = {}, {}
@@ -1040,7 +1098,7 @@ local function Signature(v, list, src, query)
         tostring(color.r), tostring(color.g), tostring(color.b),
         tostring(p.showItemlevelInBags), tostring(p.bagQualityBorder), tostring(p.bagCatTitleSize),
         tostring(p.bankSidebarCollapsed), tostring(p.bankHideTabsInSidebar), tostring(p.bankCategorySidebar),
-        tostring(p.bagOfflineBankShowEmpty), BankLayout(),
+        tostring(p.bagOfflineBankShowEmpty), BankLayout((TabKind(v))),
         tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b,
         tostring(CompactOn(v)), GridKey())
 end
@@ -1090,6 +1148,7 @@ Paint = function(v, force)
     end
     v.sig = sig
     PaintTabs(v)
+    PaintViews(v)
     PaintGold(v, Gold(v))
 
     local width = v.panel:GetWidth()
@@ -1103,7 +1162,7 @@ Paint = function(v, force)
     local sel, selGroup = ns.GetSelection()
     local slotView = v.mode == "bags" and (sel == -1 or sel == -2)
     if list then
-        local layout = v == bagsView and v.mode == "bank" and BankLayout()
+        local layout = v == bagsView and v.mode == "bank" and BankLayout((TabKind(v)))
         local groups
         if slotView then
             groups = AltSlotGroups(list, items, sel == -2, query == "")
