@@ -116,6 +116,7 @@ local BAGS_DEFAULTS = {
         bankCompactView       = false,  -- reload to apply; bankListView wins when both are set
         bagArmoryGroupBySlot  = false,
         bagCompactArmorySlotGroups = false,  -- Compact Sub-Sections
+        bagFillRowPads        = true,   -- Fill Rows With Empty Slots
         bagSplitGroupsByCategory = false,
         bagHideAddCategory    = false,
         bagBgOpacity          = 100,     -- background opacity for bags and bank (bagBgColor / bagSlotBgColor: nil = default)

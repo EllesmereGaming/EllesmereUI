@@ -783,7 +783,9 @@ end
 -- Categories it shows only in the Pinned block.
 -- The zones register no events: the bag window's cursor watch (StartAddon,
 -- registered only while the window shows) calls ns.CompactZonesSync on every
--- cursor change and on every lock change under a held item.
+-- cursor change and on every lock change under a held item, and
+-- ns.SyncPlusCells on every Shift change with Show + Cells on While Holding
+-- Shift, where the zones show only while Shift is held (on Never, not at all).
 local zones = {}
 local zoneN = 0                         -- zones placed by the last pass
 local zoneItem, zoneItemKey = {}, {}    -- item IDs in the last pass's assign blocks, and their category
@@ -792,8 +794,8 @@ local zoneHeld = {}                     -- categories whose blocks hold the curs
 local zoneHooks = false                 -- the window's show / hide hooks, installed with the first zone
 local zoneDirty = true                  -- zones placed, or the window shown, since the last sync
 -- The cursor item the zones were last synced to, its link, and whether it
--- came from outside the bags
-local syncedID, syncedLink, syncedExt
+-- came from outside the bags; whether Show + Cells hid them all
+local syncedID, syncedLink, syncedExt, syncedOff
 
 -- Shows each placed zone that takes the cursor item, hides the others
 local function SyncZones()
@@ -804,12 +806,14 @@ local function SyncZones()
     -- dropped: no zone takes it (the drop target's bag scan in StartAddon,
     -- cached until the cursor or an item lock changes)
     local ext = itemID and ns.CursorItemExternalCached() or false
-    -- Memo inputs: the cursor item, its link and ext, and zoneDirty for the
+    local mode = BP().bagPlusCells
+    local off = mode == "never" or (mode == "shift" and not IsShiftKeyDown())
+    -- Memo inputs: the cursor item, its link, ext and off, and zoneDirty for the
     -- zones and their blocks (pins and assignments refresh, which places the
     -- zones again)
-    if not zoneDirty and itemID == syncedID and link == syncedLink and ext == syncedExt then return end
-    zoneDirty, syncedID, syncedLink, syncedExt = false, itemID, link, ext
-    if ext then itemID = nil end
+    if not zoneDirty and itemID == syncedID and link == syncedLink and ext == syncedExt and off == syncedOff then return end
+    zoneDirty, syncedID, syncedLink, syncedExt, syncedOff = false, itemID, link, ext, off
+    if ext or off then itemID = nil end
     local pinned = false
     if itemID then
         wipe(zoneHeld)
