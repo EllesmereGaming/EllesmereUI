@@ -295,6 +295,7 @@ local GetFFD = I.GetFFD
         -- Minimum on-screen height for plate-hosted covers, cached from the
         -- setting (0 = off). Seeded at login, re-read only when the cog writes it.
         minPx = 0,
+        radius = 0,
     }
 
     local NAMED_CONTAINERS = {
@@ -454,6 +455,29 @@ local GetFFD = I.GetFFD
         if v > MAX_MIN_BAR_PX then return MAX_MIN_BAR_PX end
         return v
     end
+local function ReadCornerRadius()
+        local v = EllesmereUIDB and EllesmereUIDB.blizzWinCornerRadius
+        local maxR = (EllesmereUI and EllesmereUI.ROUNDED_MAX_RADIUS) or 12
+        if type(v) ~= "number" or v <= 0 then return 0 end
+        if v > maxR then return maxR end
+        return v
+    end
+
+    local function ApplyCoverRadius(c)
+        local r = HUD.radius or 0
+        c.euiRadius = r
+        local d = GetFFD(c)
+        if d.thinEdges then
+            for i = 1, #d.thinEdges do d.thinEdges[i]:SetShown(r == 0) end
+        end
+        if r > 0 and EllesmereUI.RoundCorners then
+            EllesmereUI.RoundCorners(c, r)
+            d.rounded = true
+        elseif d.rounded and EllesmereUI.RoundCorners then
+            EllesmereUI.RoundCorners(c, 0)
+            d.rounded = nil
+        end
+    end
 
     -- Scale factor that lifts a plate cover to the floor; 1 = leave it alone
     -- (floor off, panel bar, or plate at readable scale).
@@ -546,6 +570,7 @@ local GetFFD = I.GetFFD
         -- call was about the THEMED accent border, which is heavy on a 15px
         -- bar; a 1px black edge is what actually defines it.
         ThinBorder(c)
+        ApplyCoverRadius(c)
 
         return c
     end
@@ -568,7 +593,7 @@ local GetFFD = I.GetFFD
     -- "Revered" looked clean -- because that is the only part reaching past the
     -- cover's bottom edge. Hiding a FontString is the same alpha write as a
     -- texture: no value, no layout, no Lua field.
-    local ART = { "BGLeft", "BGRight", "BGCenter", "BorderLeft", "BorderRight",
+    local ART = { "BG", "BGLeft", "BGRight", "BGCenter", "BorderLeft", "BorderRight",
                   "BorderCenter", "Spark", "BackgroundGlow",
                   "GlowLeft", "GlowRight", "GlowCenter", "Label" }
     -- Plate art on the widget FRAME (the bar's parent), outside the bar's own
@@ -580,8 +605,10 @@ local GetFFD = I.GetFFD
     -- Local copy: KidsOf is declared further down, and a `local function` is
     -- not in scope for code written above it -- the reference would resolve to
     -- a nil global and the pcall around it would swallow the failure silently.
-    local function BarKids(f) return { f:GetChildren() } end
+local function BarKids(f) return { f:GetChildren() } end
     local function HideBarArt(bar)
+        local okF, fill = SafeRead(bar, "GetStatusBarTexture")
+        if okF and fill then pcall(fill.SetAlpha, fill, 0) end
         for i = 1, #ART do
             local okT, t = pcall(HUDGet, bar, ART[i])
             if okT and t then pcall(t.SetAlpha, t, 0) end
@@ -699,6 +726,9 @@ local GetFFD = I.GetFFD
             c.euiPad = pad
             c.euiES = es
             AnchorCover(c, bar, pad)
+        end
+        if c.euiRadius ~= HUD.radius then
+            ApplyCoverRadius(c)
         end
 
         if not c:IsShown() then c:Show() end
@@ -1038,6 +1068,14 @@ local GetFFD = I.GetFFD
             EllesmereUI._HUDWidgetSetMinSize = function()
                 HUD.minPx = ReadMinPx()
                 Refresh()
+            end
+            HUD.radius = ReadCornerRadius()
+            local W = WS()
+            if W and W.OnStylesChanged then
+                W.OnStylesChanged(function()
+                    HUD.radius = ReadCornerRadius()
+                    Refresh()
+                end)
             end
             -- Looks redundant next to PLAYER_ENTERING_WORLD, which follows
             -- login and does the same two calls. Kept because it makes the

@@ -19459,3 +19459,94 @@ WSkin.RegisterWindow({
     apply = FC.Apply,
 })
 end
+-------------------------------------------------------------------------------
+--  PvP Scoreboard (PVPMatchScoreboard & PVPMatchResults, Blizzard_PVPMatch)
+-------------------------------------------------------------------------------
+do
+local function SkinMatchTabs(tabGroup)
+    if not tabGroup or tabGroup:IsForbidden() then return end
+    local tabs = {}
+    for _, child in ipairs({ tabGroup:GetChildren() }) do
+        if child and child.GetObjectType and child:GetObjectType() == "Button" then
+            WSkin.Tab(child)
+            tabs[#tabs + 1] = child
+        end
+    end
+    if #tabs > 0 then WSkin.NormalizeTabRow(tabs) end
+end
+
+local function SkinMatchCommon(frame, content)
+    WSkin.Shell("pvpscoreboard", frame)
+    WSkin.CommonChrome(frame)
+    if frame.NineSlice then WSkin.FadeNineSlice(frame.NineSlice) end
+    if frame.Bg and frame.Bg.SetAlpha then frame.Bg:SetAlpha(0) end
+    if frame.CloseButton then WSkin.CloseButton(frame.CloseButton) end
+
+    if content then
+        WSkin.FadeRegions(content)
+        WSkin.Register(content, true)
+        if content.Inset then WSkin.Inset(content.Inset) end
+        if content.inset then WSkin.Inset(content.inset) end
+
+        local sb = content.ScrollBar or content.scrollBar
+        if sb then WSkin.ScrollBar(sb) end
+
+        local tc = content.TabContainer or content.tabContainer
+        if tc then
+            WSkin.FadeRegions(tc)
+            WSkin.Register(tc, true)
+            SkinMatchTabs(tc.TabGroup or tc.tabGroup)
+        end
+
+        local cats = content.ScrollCategories or content.scrollCategories
+        if cats then
+            WSkin.FadeRegions(cats)
+            WSkin.Register(cats, true)
+        end
+    end
+end
+
+local function Skin_PVPScoreboard()
+    local sb = _G.PVPMatchScoreboard
+    if sb and not sb:IsForbidden() then
+        SkinMatchCommon(sb, sb.Content)
+        WSkin.HookShow(sb, WSkin.Debounce(function()
+            if sb:IsVisible() then
+                SkinMatchCommon(sb, sb.Content)
+                WSkin.Restrip("pvpscoreboard")
+                WSkin.UpdateAllTabs()
+            end
+        end))
+    end
+
+    local res = _G.PVPMatchResults
+    if res and not res:IsForbidden() then
+        SkinMatchCommon(res, res.content)
+        if res.overlay and res.overlay.SetAlpha then res.overlay:SetAlpha(0) end
+        local bc = res.buttonContainer
+        if bc then
+            for _, key in ipairs({ "leaveButton", "requeueButton" }) do
+                if bc[key] then
+                    WSkin.Button(bc[key])
+                    WSkin.WhiteButtonLabel(bc[key])
+                end
+            end
+        end
+        WSkin.HookShow(res, WSkin.Debounce(function()
+            if res:IsVisible() then
+                SkinMatchCommon(res, res.content)
+                WSkin.Restrip("pvpscoreboard")
+                WSkin.UpdateAllTabs()
+            end
+        end))
+    end
+end
+
+Skin_PVPScoreboard = WSkin.WindowCallback("pvpscoreboard", Skin_PVPScoreboard)
+
+WSkin.RegisterWindow({
+    key = "pvpscoreboard",
+    addons = { Blizzard_PVPMatch = true },
+    apply = Skin_PVPScoreboard,
+})
+end

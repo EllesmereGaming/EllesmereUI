@@ -1150,6 +1150,80 @@ local function UpdatePVPCategorySelection()
     end
 end
 
+
+-- Flat EUI card for PvP queue buttons (Random BG, Epic BG, Skirmish, Brawl, Rated brackets).
+local function SkinPVPQueueButton(btn)
+    if not btn or btn:IsForbidden() then return end
+    local d = GetFFD(btn)
+    local keep = {}
+    if btn.Reward then keep[btn.Reward] = true end
+    if d.bg then keep[d.bg] = true end
+    if d.hover then keep[d.hover] = true end
+
+    FadeRegions(btn, keep)
+    for _, g in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }) do
+        local t = btn[g] and btn[g](btn)
+        if t and not keep[t] then
+            if t.SetAtlas then t:SetAtlas("") end
+            if t.SetTexture then t:SetTexture("") end
+            t:SetAlpha(0)
+        end
+    end
+    if btn.Border and btn.Border.SetAlpha then btn.Border:SetAlpha(0) end
+    if btn.SelectedTexture then
+        btn.SelectedTexture:SetColorTexture(1, 1, 1, 0.08)
+        btn.SelectedTexture:ClearAllPoints()
+        btn.SelectedTexture:SetAllPoints(btn)
+    end
+
+    if not d.pvpCard then
+        d.pvpCard = true
+        local bg = SolidTex(btn, "BACKGROUND", Theme.bgR, Theme.bgG, Theme.bgB, Theme.bgA)
+        bg:SetAllPoints(btn)
+        d.bg = bg
+        AddBorder(btn)
+        local hover = SolidTex(btn, "HIGHLIGHT", 1, 1, 1, 0.06)
+        hover:SetAllPoints(btn)
+        d.hover = hover
+        keep[bg] = true
+        keep[hover] = true
+        Register(btn, keep)
+    end
+end
+
+-- Role checkboxes (Tank / Healer / DPS) on Honor, Conquest and Training Grounds frames.
+local function SkinPVPRoleList(roleList)
+    if not roleList or roleList:IsForbidden() then return end
+    for _, key in ipairs({ "TankIcon", "HealerIcon", "DPSIcon" }) do
+        local icon = roleList[key]
+        if icon and icon.checkButton then
+            SkinCheckbox(icon.checkButton)
+        end
+    end
+end
+
+-- Top Conquest progress bar on PvP sub-frames.
+local function SkinPVPConquestBar(bar)
+    if not bar or bar:IsForbidden() then return end
+    local d = GetFFD(bar)
+    if d.skinned then return end
+    d.skinned = true
+    local keep = {}
+    if bar.Reward then keep[bar.Reward] = true end
+    local fill = bar.GetStatusBarTexture and bar:GetStatusBarTexture()
+    if fill then keep[fill] = true end
+    FadeRegions(bar, keep)
+    if bar.Border and bar.Border.SetAlpha then bar.Border:SetAlpha(0) end
+    if bar.Background and bar.Background.SetAlpha then bar.Background:SetAlpha(0) end
+    if bar.SetStatusBarTexture and ns.WSkin and ns.WSkin.ApplyBarFill then
+        ns.WSkin.ApplyBarFill(bar, true)
+    end
+    local trough = SolidTex(bar, "BACKGROUND", 0.10, 0.10, 0.10, 0.9, -1)
+    trough:SetAllPoints(bar)
+    d.bg = trough
+    AddBorder(bar)
+end
+
 local function Skin_PVP()
     local pvp = _G.PVPUIFrame
     if not pvp then return end
@@ -1170,13 +1244,19 @@ local function Skin_PVP()
     local pq = _G.PVPQueueFrame
     if pq then
         SkinPanel(pq, { noBg = true, noBorder = true })
+        if pq.HonorInset then
+            FadeInset(pq.HonorInset)
+            if pq.HonorInset.Background and pq.HonorInset.Background.SetAlpha then
+                pq.HonorInset.Background:SetAlpha(0)
+            end
+        end
         for i = 1, 4 do
             local b = PVPCategoryButton(i)
             if b then SkinCategoryButton(b, { keepRing = true, onSelect = UpdatePVPCategorySelection }) end
         end
         UpdatePVPCategorySelection()
     end
-    -- Casual (Honor) panel.
+    -- Casual (Honor / Quick Match) panel.
     local hf = _G.HonorFrame
     if hf then
         SkinPanel(hf, { noBg = true, noBorder = true })
@@ -1184,10 +1264,20 @@ local function Skin_PVP()
         if inset then FadeInset(inset) end
         if hf.QueueButton then SkinButton(hf.QueueButton); LiftButton(hf.QueueButton) end
         if hf.TypeDropdown then SkinDropdown(hf.TypeDropdown) end
+        SkinPVPRoleList(hf.RoleList)
+        SkinPVPConquestBar(hf.ConquestBar)
         local sfr = hf.SpecificScrollBox or hf.SpecificFrame
         local sb = (sfr and sfr.ScrollBar) or hf.ScrollBar
         if sb then SkinScrollBar(sb) end
-        if hf.BonusFrame then SkinPanel(hf.BonusFrame, { noBg = true, noBorder = true }) end
+        local bf = hf.BonusFrame
+        if bf then
+            SkinPanel(bf, { noBg = true, noBorder = true })
+            if bf.ShadowOverlay and bf.ShadowOverlay.SetAlpha then bf.ShadowOverlay:SetAlpha(0) end
+            if bf.WorldBattlesTexture and bf.WorldBattlesTexture.SetAlpha then bf.WorldBattlesTexture:SetAlpha(0) end
+            for _, k in ipairs({ "RandomBGButton", "RandomEpicBGButton", "Arena1Button", "BrawlButton", "BrawlButton2" }) do
+                if bf[k] then SkinPVPQueueButton(bf[k]) end
+            end
+        end
     end
     -- Rated (Conquest) panel.
     local cf = _G.ConquestFrame
@@ -1195,7 +1285,13 @@ local function Skin_PVP()
         SkinPanel(cf, { noBg = true, noBorder = true })
         local inset = cf.Inset or _G.ConquestFrameInset
         if inset then FadeInset(inset) end
+        if cf.ShadowOverlay and cf.ShadowOverlay.SetAlpha then cf.ShadowOverlay:SetAlpha(0) end
         if cf.JoinButton then SkinButton(cf.JoinButton); LiftButton(cf.JoinButton) end
+        SkinPVPRoleList(cf.RoleList)
+        SkinPVPConquestBar(cf.ConquestBar)
+        for _, k in ipairs({ "RatedSoloShuffle", "Arena2v2", "Arena3v3", "RatedBG", "RatedBGBlitz" }) do
+            if cf[k] then SkinPVPQueueButton(cf[k]) end
+        end
     end
     -- Training Grounds panel (PvP practice queue; mirrors the Honor panel).
     local tg = _G.TrainingGroundsFrame
@@ -1205,6 +1301,8 @@ local function Skin_PVP()
         if inset then FadeInset(inset) end
         if tg.QueueButton then SkinButton(tg.QueueButton); LiftButton(tg.QueueButton) end
         if tg.TypeDropdown then SkinDropdown(tg.TypeDropdown) end
+        SkinPVPRoleList(tg.RoleList)
+        SkinPVPConquestBar(tg.ConquestBar)
         local spec = tg.SpecificTrainingGroundList
         if spec then
             SkinPanel(spec, { noBg = true, noBorder = true })
@@ -1214,10 +1312,14 @@ local function Skin_PVP()
         local bonus = tg.BonusTrainingGroundList
         if bonus then
             SkinPanel(bonus, { noBg = true, noBorder = true })
-            -- Leftover scenic art the panel sweep does not reach by region.
             if bonus.ShadowOverlay and bonus.ShadowOverlay.SetAlpha then bonus.ShadowOverlay:SetAlpha(0) end
             if bonus.WorldBattlesTexture and bonus.WorldBattlesTexture.SetAlpha then bonus.WorldBattlesTexture:SetAlpha(0) end
-            if bonus.RandomTrainingGroundButton then SkinButton(bonus.RandomTrainingGroundButton) end
+            for _, child in ipairs({ bonus:GetChildren() }) do
+                if child and child.GetObjectType and child:GetObjectType() == "Button"
+                   and (child.SelectedTexture or child.Reward or child.Title) then
+                    SkinPVPQueueButton(child)
+                end
+            end
         end
     end
 end
@@ -1237,6 +1339,12 @@ local function InstallPVPHooks()
     end
     if _G.PVPQueueFrame_ShowFrame then
         hooksecurefunc("PVPQueueFrame_ShowFrame", Restrip)
+    end
+    if _G.HonorFrameBonusFrame_Update then
+        hooksecurefunc("HonorFrameBonusFrame_Update", Skin_PVP)
+    end
+    if _G.ConquestFrame_Update then
+        hooksecurefunc("ConquestFrame_Update", Skin_PVP)
     end
 end
 

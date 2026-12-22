@@ -346,6 +346,288 @@ do
     end)
 end
 
+-------------------------------------------------------------------------------
+--  PvP Queue Ready Popup (PVPReadyDialog): same dark skin + queue timer bar.
+-------------------------------------------------------------------------------
+do
+    local function ApplyPopupBorderAndRadius(frame, bgTex, clipFrame)
+        local db = EllesmereUIDB
+        local style = (db and db.popupMenuBorderTexture) or "solid"
+        local radius = math.max(0, tonumber(db and db.popupMenuBorderCornerRadius) or 0)
+        local cb
+        if EllesmereUI._applyBlizzardConfiguredBorder then
+            cb = EllesmereUI._applyBlizzardConfiguredBorder(frame, "popupMenu", 1)
+            if cb then cb:Show() end
+        end
+        local d = GetFFD(frame)
+        if radius > 0 and EllesmereUI.RoundedStyleOK and EllesmereUI.RoundedStyleOK(style) then
+            EllesmereUI.RoundCorners(frame, radius, {
+                roots = clipFrame and { clipFrame } or {},
+                textures = { bgTex },
+                border = cb,
+                clip = clipFrame,
+                style = style,
+            })
+            d.rounded = true
+        elseif d.rounded then
+            EllesmereUI.RoundCorners(frame, 0)
+            d.rounded = nil
+        end
+    end
+
+local function UpdatePVPQueueTimer(dialog)
+        local d = GetFFD(dialog)
+        if EllesmereUIDB and EllesmereUIDB.showQueueTimer == false then
+            if d.timerBar then d.timerBar:Hide() end
+            return
+        end
+
+        local QT = EllesmereUI.QUEUE_TIMER or { TEXT_SIZE = 11, BAR_HEIGHT = 12, TEXT_OFFSET_Y = 0, TEXT_R = 1, TEXT_G = 1, TEXT_B = 1 }
+        local barH = (EllesmereUIDB and EllesmereUIDB.queueTimerBarHeight) or QT.BAR_HEIGHT
+        local textSize = (EllesmereUIDB and EllesmereUIDB.queueTimerTextSize) or QT.TEXT_SIZE
+        local textOffY = (EllesmereUIDB and EllesmereUIDB.queueTimerTextOffsetY) or QT.TEXT_OFFSET_Y
+        local tc = EllesmereUIDB and EllesmereUIDB.queueTimerTextColor
+        local tr, tg, tb = (tc and tc.r) or QT.TEXT_R, (tc and tc.g) or QT.TEXT_G, (tc and tc.b) or QT.TEXT_B
+
+        if not d.timerBar then
+            local host = CreateFrame("Frame", nil, dialog)
+            host:SetPoint("TOPLEFT", dialog, "BOTTOMLEFT", 0, -4)
+            host:SetPoint("TOPRIGHT", dialog, "BOTTOMRIGHT", 0, -4)
+            host:SetFrameLevel(dialog:GetFrameLevel() + 2)
+
+            local bg = host:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints()
+            bg:SetColorTexture(0.08, 0.08, 0.08, 0.92)
+            host.bg = bg
+
+            local clip = CreateFrame("Frame", nil, host)
+            clip:SetClipsChildren(true)
+            clip:SetAllPoints(host)
+            clip:SetFrameLevel(host:GetFrameLevel() + 1)
+            host.clip = clip
+
+            local bar = CreateFrame("StatusBar", nil, clip)
+            bar:SetAllPoints(clip)
+            bar:SetMinMaxValues(0, 1)
+            host.bar = bar
+
+            local textFrame = CreateFrame("Frame", nil, host)
+            textFrame:SetAllPoints(host)
+            textFrame:SetFrameLevel(host:GetFrameLevel() + 6)
+            local fs = textFrame:CreateFontString(nil, "OVERLAY")
+            host.text = fs
+
+            if C_DurationUtil and C_DurationUtil.CreateDuration and C_DurationUtil.CreateDurationTextBinding then
+                host.dur = C_DurationUtil.CreateDuration()
+                local binding = C_DurationUtil.CreateDurationTextBinding()
+                binding:SetFontString(fs)
+                binding:SetDuration(host.dur)
+                if EllesmereUI.AuraKit and EllesmereUI.AuraKit.GetDurationFormatter then
+                    local fmt = EllesmereUI.AuraKit.GetDurationFormatter(false, 360)
+                    if fmt then binding:SetFormatter(fmt) end
+                end
+                binding:SetEnabled(false)
+                host.binding = binding
+            end
+
+            d.timerBar = host
+        end
+
+        local host = d.timerBar
+        local bar = host.bar
+        host:SetHeight(barH)
+
+        -- Follow Window Skins global Bar Style and Bar Color
+        if ns.WSkin and ns.WSkin.ApplyBarFill then
+            ns.WSkin.ApplyBarFill(bar, true)
+        else
+            bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+            local EG = EllesmereUI.ELLESMERE_GREEN or { r = 0.047, g = 0.824, b = 0.616 }
+            bar:SetStatusBarColor(EG.r, EG.g, EG.b, 0.95)
+        end
+
+        -- Match popup border and corner radius
+        ApplyPopupBorderAndRadius(host, host.bg, host.clip)
+
+        local fontPath = (EllesmereUI.GetFontPath and EllesmereUI.GetFontPath("blizzardSkin")) or STANDARD_TEXT_FONT
+        host.text:SetFont(fontPath, textSize, "OUTLINE")
+        host.text:SetTextColor(tr, tg, tb, 1)
+        host.text:ClearAllPoints()
+        host.text:SetPoint("CENTER", host, "CENTER", 0, textOffY)
+
+        -- Smooth engine-driven countdown
+        local idx = dialog.activeIndex
+        local rem = idx and GetBattlefieldPortExpiration and GetBattlefieldPortExpiration(idx) or 0
+        if rem > 0 and host.dur and bar.SetTimerDuration then
+            host.dur:SetTimeFromEnd(GetTime() + rem, rem)
+            bar:SetTimerDuration(host.dur, Enum.StatusBarInterpolation.Immediate, Enum.StatusBarTimerDirection.RemainingTime)
+            if host.binding then host.binding:SetEnabled(true) end
+            host:Show()
+        else
+            if host.binding then host.binding:SetEnabled(false) end
+            host:Hide()
+        end
+    end
+
+    local function SkinPVPReadyDialog()
+        local dialog = _G.PVPReadyDialog
+        if not dialog or dialog:IsForbidden() then return end
+        if EllesmereUIDB and EllesmereUIDB.reskinQueuePopup == false then return end
+
+        local RS = EllesmereUI.RESKIN
+        local _PP = EllesmereUI and EllesmereUI.PP
+        local d = GetFFD(dialog)
+
+        if not d.skinned then
+            d.skinned = true
+            if dialog.Bg then dialog.Bg:SetAlpha(0) end
+            if dialog.BG then dialog.BG:SetAlpha(0) end
+            if dialog.NineSlice then dialog.NineSlice:SetAlpha(0) end
+            if dialog.Border then dialog.Border:SetAlpha(0) end
+            if dialog.background then dialog.background:SetAlpha(0) end
+            if dialog.filigree then dialog.filigree:SetAlpha(0) end
+            if dialog.bottomArt then dialog.bottomArt:SetAlpha(0) end
+
+            local bg = dialog:CreateTexture(nil, "BACKGROUND", nil, -8)
+            bg:SetAllPoints()
+            bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
+            GetFFD(bg).owned = true
+            d.bg = bg
+        end
+
+        ApplyPopupBorderAndRadius(dialog, d.bg)
+        UpdatePVPQueueTimer(dialog)
+
+        -- Top-right close button (Ellesmere white X)
+        local closeBtn = _G.PVPReadyDialogCloseButton or dialog.CloseButton or dialog.closeButton
+        if closeBtn and ns.WSkin and ns.WSkin.CloseButton then
+            ns.WSkin.CloseButton(closeBtn)
+        end
+
+        local function _accentOn()
+            return EllesmereUI._getPopupMenuElementMode() ~= "native"
+        end
+        for _, btnName in ipairs({ "enterButton", "leaveButton" }) do
+            local btn = dialog[btnName]
+            if btn then
+                local regions = { btn:GetRegions() }
+                for j = 1, #regions do
+                    local r = regions[j]
+                    if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned and r ~= btn:GetFontString() then
+                        r:SetAlpha(0)
+                    end
+                end
+                if btn.Left then btn.Left:SetAlpha(0) end
+                if btn.Middle then btn.Middle:SetAlpha(0) end
+                if btn.Right then btn.Right:SetAlpha(0) end
+                if not GetFFD(btn).skinned then
+                    GetFFD(btn).skinned = true
+                    for _, texKey in ipairs({ "Left", "Middle", "Right" }) do
+                        local tex = btn[texKey]
+                        if tex and tex.SetAlpha then
+                            hooksecurefunc(tex, "SetAlpha", function(self, a)
+                                if a > 0 then self:SetAlpha(0) end
+                            end)
+                        end
+                    end
+                    local er, eg, eb = EllesmereUI._getPopupMenuButtonTextColor()
+                    local EG = { r = er, g = eg, b = eb }
+                    local useAccent = _accentOn() and EG
+                    local btnBg = btn:CreateTexture(nil, "BACKGROUND", nil, -6)
+                    btnBg:SetAllPoints()
+                    btnBg:SetColorTexture(0.1, 0.1, 0.1, 0.8)
+                    GetFFD(btnBg).owned = true
+                    if _PP and _PP.CreateBorder then
+                        if useAccent then
+                            _PP.CreateBorder(btn, EG.r, EG.g, EG.b, 0.5, 1, "OVERLAY", 7)
+                        else
+                            _PP.CreateBorder(btn, 1, 1, 1, RS.BRD_ALPHA, 1, "OVERLAY", 7)
+                        end
+                    end
+                end
+                local er, eg, eb = EllesmereUI._getPopupMenuButtonTextColor()
+                local EG = { r = er, g = eg, b = eb }
+                local useAccent = _accentOn() and EG
+                local fs = btn:GetFontString()
+                if fs and useAccent then
+                    fs:SetTextColor(EG.r, EG.g, EG.b, 1)
+                end
+            end
+        end
+    end
+
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:RegisterEvent("ADDON_LOADED")
+    f:SetScript("OnEvent", function(self)
+        if _G.PVPReadyDialog then
+            self:UnregisterAllEvents()
+            _G.PVPReadyDialog:HookScript("OnShow", SkinPVPReadyDialog)
+        end
+    end)
+
+-------------------------------------------------------------------------------
+--  Return to Graveyard button (GhostFrame): matches Blizzard Popups & Menus.
+-------------------------------------------------------------------------------
+    local function SkinGhostFrame()
+        local gf = _G.GhostFrame
+        if not gf or gf:IsForbidden() then return end
+        if EllesmereUIDB and EllesmereUIDB.reskinPopupsMenus == false then return end
+
+        local RS = EllesmereUI.RESKIN
+        local d = GetFFD(gf)
+        if not d.skinned then
+            d.skinned = true
+            for _, texName in ipairs({
+                "GhostFrameLeft", "GhostFrameMiddle", "GhostFrameRight",
+                "GhostFrameLeftHighlight", "GhostFrameMiddleHighlight", "GhostFrameRightHighlight",
+            }) do
+                local t = _G[texName]
+                if t and t.SetAlpha then t:SetAlpha(0) end
+            end
+            local regions = { gf:GetRegions() }
+            for i = 1, #regions do
+                local r = regions[i]
+                if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
+                    r:SetAlpha(0)
+                end
+            end
+
+            local bg = gf:CreateTexture(nil, "BACKGROUND", nil, -6)
+            bg:SetAllPoints()
+            bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
+            GetFFD(bg).owned = true
+            d.bg = bg
+
+            local hover = gf:CreateTexture(nil, "HIGHLIGHT")
+            hover:SetAllPoints()
+            hover:SetColorTexture(1, 1, 1, 0.08)
+            GetFFD(hover).owned = true
+        end
+
+        ApplyPopupBorderAndRadius(gf, d.bg)
+
+        local icon = _G.GhostFrameContentsFrameIcon
+        if icon and icon.SetTexCoord then
+            icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        end
+        local text = _G.GhostFrameContentsFrameText
+        if text and text.SetTextColor then
+            text:SetTextColor(1, 1, 1, 1)
+        end
+    end
+
+    local gfEv = CreateFrame("Frame")
+    gfEv:RegisterEvent("PLAYER_LOGIN")
+    gfEv:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        if _G.GhostFrame then
+            _G.GhostFrame:HookScript("OnShow", SkinGhostFrame)
+            if _G.GhostFrame:IsShown() then SkinGhostFrame() end
+        end
+    end)
+end
+
 -- The pause menu (GameMenuFrame) is a window pack with a Window Skins card
 -- of its own (EllesmereUIBlizzardSkin_WindowPacks.lua, Game Menu).
 

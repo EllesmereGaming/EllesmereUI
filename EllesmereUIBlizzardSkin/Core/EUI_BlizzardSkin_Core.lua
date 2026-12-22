@@ -72,6 +72,7 @@ local WINDOW_ENABLE_KEYS = {
     trade           = "reskinTrade",
     flagcarrier     = "reskinFlagCarriers",
     flightmap       = "reskinFlightMap",
+    pvpscoreboard   = "reskinPVPScoreboard",
 }
 -- WoW Forever's own windows: the bag bar, Progress Legacy, Pet Stable, keyring and world refresh timer skins exist only there.
 if EllesmereUI.IS_FOREVER then
@@ -88,7 +89,7 @@ end
 -- import from a build before the card and the first visit of every look all
 -- leave them off; their card writes true or false. Enable keys are read and
 -- written through EnabledValue / OnValue, never `~= false` / `= nil` directly.
-local STOCK_WINDOWS = { flagcarrier = true }
+local STOCK_WINDOWS = { flagcarrier = true, pvpscoreboard = true }
 local function EnabledValue(winKey, v)
     if STOCK_WINDOWS[winKey] then return v == true end
     return v ~= false
