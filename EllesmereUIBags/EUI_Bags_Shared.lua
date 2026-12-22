@@ -1049,7 +1049,7 @@ do
         EUI_BagsReagent:HookScript("OnHide", function() WindowHidden(EUI_BagsReagent) end)
         local bankFrame = _G.EUI_BankFrame
         if bankFrame then
-            hooksecurefunc(bankFrame, "RefreshBank", Validate)
+            hooksecurefunc(bankFrame, "RefreshInventory", Validate)
             bankFrame:HookScript("OnHide", function() WindowHidden(bankFrame) end)
         end
         return d
