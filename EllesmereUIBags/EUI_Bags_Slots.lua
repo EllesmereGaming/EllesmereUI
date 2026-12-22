@@ -23,6 +23,26 @@ local CreateInsetBorder, SetInsetBorderColor = I.CreateInsetBorder, I.SetInsetBo
 -------------------------------------------------------------------------------
 --  Drag-to-drop: template handles pickup, we handle drop on mouse release
 -------------------------------------------------------------------------------
+-- Puts the cursor's item in the slot of pool under it; whether one was there.
+-- Cursor into each button's OWN coordinate space: GetRect() is in effective-scale
+-- units, so divide by btn:GetEffectiveScale() (not UIParent's -- matches only at scale 1.0).
+local function DropOnSlot(pool)
+    local rawCx, rawCy = GetCursorPosition()
+    for _, btn in pairs(pool) do
+        if btn:IsShown() and btn:GetParent():IsShown() then
+            local es = btn:GetEffectiveScale()
+            local cx, cy = rawCx / es, rawCy / es
+            local l, b, w, h = btn:GetRect()
+            if l and b and cx >= l and cx <= l + w and cy >= b and cy <= b + h then
+                local slot = btn:GetID()
+                if slot > 0 then C_Container.PickupContainerItem(btn:GetParent():GetID(), slot) end
+                return true
+            end
+        end
+    end
+    return false
+end
+
 local _itemDragFrame = CreateFrame("Frame")
 _itemDragFrame:Hide()
 _itemDragFrame:SetScript("OnUpdate", function(self)
@@ -31,43 +51,9 @@ _itemDragFrame:SetScript("OnUpdate", function(self)
     -- Blizzard's OnReceiveDrag (bars/equipment) fires BEFORE OnUpdate in the same
     -- frame; if it consumed the item, GetCursorInfo returns nil.
     if GetCursorInfo() ~= "item" then return end
-    -- Cursor into each button's OWN coordinate space: GetRect() is in effective-scale
-    -- units, so divide by btn:GetEffectiveScale() (not UIParent's -- matches only at scale 1.0).
-    local rawCx, rawCy = GetCursorPosition()
-    for _, btn in pairs(itemSlots) do
-        if btn:IsShown() and btn:GetParent():IsShown() then
-            local es = btn:GetEffectiveScale()
-            local cx, cy = rawCx / es, rawCy / es
-            local l, b, w, h = btn:GetRect()
-            if l and b and cx >= l and cx <= l + w and cy >= b and cy <= b + h then
-                local destBag = btn:GetParent():GetID()
-                local destSlot = btn:GetID()
-                if destSlot > 0 then
-                    C_Container.PickupContainerItem(destBag, destSlot)
-                end
-                return
-            end
-        end
-    end
+    if DropOnSlot(itemSlots) then return end
     local bankFrame = _G.EUI_BankFrame
-    local bankSlots = bankFrame and bankFrame._bankSlots
-    if bankSlots and bankFrame:IsVisible() then
-        for _, btn in pairs(bankSlots) do
-            if btn:IsShown() and btn:GetParent():IsShown() then
-                local es = btn:GetEffectiveScale()
-                local cx, cy = rawCx / es, rawCy / es
-                local l, b, w, h = btn:GetRect()
-                if l and b and cx >= l and cx <= l + w and cy >= b and cy <= b + h then
-                    local destBag = btn:GetParent():GetID()
-                    local destSlot = btn:GetID()
-                    if destSlot > 0 then
-                        C_Container.PickupContainerItem(destBag, destSlot)
-                    end
-                    return
-                end
-            end
-        end
-    end
+    if bankFrame and bankFrame._bankSlots and bankFrame:IsVisible() then DropOnSlot(bankFrame._bankSlots) end
     -- Not over a bag/bank slot: leave item on cursor (bars/equipment already handled by OnReceiveDrag).
 end)
 
@@ -150,6 +136,21 @@ function ns.BankRouteOnClick(self, button)
         _bankRouted[self] = nil
         ClearCursor()
     end
+end
+
+-- The bags' own clicks on a new item button, grid slot or list row (each
+-- window hooks its own: win.HookSlot): a right click deposits into the open
+-- bank's tab, a middle click pins, and a shift-click on a stack opens the split
+-- dialog (always in the All Items and category views, which draw no empty
+-- slots for Blizzard's cursor split to land in; the Stack Splitter setting
+-- extends it to the rest)
+function EUI_Bags.HookSlot(btn)
+    btn:HookScript("PreClick", ns.BankRoutePreClick)
+    btn:HookScript("OnClick", ns.BankRouteOnClick)
+    btn:HookScript("OnMouseUp", SlotMiddleClick)
+    btn:HookScript("PostClick", function(self)
+        EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
+    end)
 end
 
 local function GetOrCreateReagentSlot(idx)
@@ -243,6 +244,26 @@ local function GetOrCreateReagentSlot(idx)
     return btn
 end
 
+-- Builds the item buttons a window lacks up to total (the grid's, or the List
+-- display's rows), hidden. False when combat stopped it or msBudget ms from t0
+-- ran out, with win._poolShort set
+function ns.WarmButtons(win, total, t0, msBudget)
+    if win.IsListMode() then return ns.WarmListRows(win, total, t0, msBudget) end
+    local slots = win._itemSlots
+    for i = 1, total do
+        if not slots[i] then
+            local b = ns.GetOrCreateSlot(i, win)
+            if not b then return false end  -- combat: it set _poolShort
+            b:GetParent():Hide()
+            if t0 and debugprofilestop() - t0 > msBudget then
+                win._poolShort = true
+                return false
+            end
+        end
+    end
+    return true
+end
+
 -- Builds the secure item-button pools up to the current bag sizes (main pool = bags 0-5,
 -- reagent pool = bag 5), creating only the slots that do not exist yet and hiding only
 -- those. Stops at the first slot the combat guard refuses, or once msBudget (ms, optional)
@@ -272,20 +293,8 @@ function EUI_Bags:WarmSlotPool(msBudget)
         if EUI_Bags._recentItems then
             for _ in pairs(EUI_Bags._recentItems) do total = total + 1 end
         end
-        if not ns.WarmListRows(total, t0, msBudget) then return false end
-    else
-        for i = 1, total do
-            if not itemSlots[i] then
-                local b = ns.GetOrCreateSlot(i)
-                if not b then EUI_Bags._poolShort = true; return false end
-                b:GetParent():Hide()
-                if t0 and debugprofilestop() - t0 > msBudget then
-                    EUI_Bags._poolShort = true
-                    return false
-                end
-            end
-        end
     end
+    if listMode ~= nil and not ns.WarmButtons(EUI_Bags, total, t0, msBudget) then return false end
     for i = 1, (C_Container.GetContainerNumSlots(5) or 0) do
         if not reagentSlots[i] then
             local b = GetOrCreateReagentSlot(i)
@@ -367,40 +376,40 @@ end
 -------------------------------------------------------------------------------
 --  Fast font size update (options sliders): no full RefreshInventory
 -------------------------------------------------------------------------------
+-- one window's buttons (the bank's too)
+function ns.SizeSlotText(pool)
+    local p, fontPath = BP(), GetFont()
+    local outline = EllesmereUI.SlugFlag("OUTLINE, SLUG") or "OUTLINE, SLUG"
+    local countSize = p.bagCountFontSize or 11
+    local function Size(fs, size) if fs then fs:SetFont(fontPath, size, outline) end end
+    for _, btn in pairs(pool) do
+        if btn.Count then EllesmereUI.ApplyIconTextFont(btn.Count, fontPath, countSize, "bags") end
+        Size(btn.ItemLevelText, p.itemlevelFontSize or 12)
+        Size(btn.KeystoneText, countSize)
+        Size(btn.KeystoneDungeonText, math.max(countSize - 2, 7))
+        Size(btn.BindTypeText, p.bagBindTypeFontSize or 11)
+        Size(btn.SetNameText, p.bagSetNameFontSize or 9)
+    end
+end
 local function RefreshTextSizes()
-    local fontPath = GetFont()
-    local countSize = BP().bagCountFontSize or 11
-    local ilvlSize = BP().itemlevelFontSize or 12
-    local bindTypeSize = BP().bagBindTypeFontSize or 11
-    for _, btn in pairs(itemSlots) do
-        if btn.Count then EllesmereUI.ApplyIconTextFont(btn.Count, fontPath, countSize, "bags") end
-        if btn.ItemLevelText then btn.ItemLevelText:SetFont(fontPath, ilvlSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-        if btn.KeystoneText then btn.KeystoneText:SetFont(fontPath, countSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-        if btn.KeystoneDungeonText then btn.KeystoneDungeonText:SetFont(fontPath, math.max(countSize - 2, 7), (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-        if btn.BindTypeText then btn.BindTypeText:SetFont(fontPath, bindTypeSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-        if btn.SetNameText then btn.SetNameText:SetFont(fontPath, BP().bagSetNameFontSize or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-    end
-    for _, btn in pairs(reagentSlots) do
-        if btn.Count then EllesmereUI.ApplyIconTextFont(btn.Count, fontPath, countSize, "bags") end
-        if btn.ItemLevelText then btn.ItemLevelText:SetFont(STANDARD_TEXT_FONT, ilvlSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-    end
+    ns.SizeSlotText(itemSlots)
+    ns.SizeSlotText(reagentSlots)
 end
 EUI_Bags.RefreshTextSizes = RefreshTextSizes
 
 -------------------------------------------------------------------------------
 --  Fast icon-zoom update (options zoom cog): no full RefreshInventory
 -------------------------------------------------------------------------------
-local function RefreshIconZoom()
+function ns.ZoomSlotIcons(pool)
     local z = BP().bagItemIconZoom or 0.08
-    for _, btn in pairs(itemSlots) do
+    for _, btn in pairs(pool) do
         if btn.icon then btn.icon:SetTexCoord(z, 1 - z, z, 1 - z) end
     end
-    for _, btn in pairs(reagentSlots) do
-        if btn.icon then btn.icon:SetTexCoord(z, 1 - z, z, 1 - z) end
-    end
-    for _, btn in pairs(bagSlots) do
-        if btn.icon then btn.icon:SetTexCoord(z, 1 - z, z, 1 - z) end
-    end
+end
+local function RefreshIconZoom()
+    ns.ZoomSlotIcons(itemSlots)
+    ns.ZoomSlotIcons(reagentSlots)
+    ns.ZoomSlotIcons(bagSlots)
 end
 EUI_Bags.RefreshIconZoom = RefreshIconZoom
 

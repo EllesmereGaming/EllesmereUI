@@ -329,6 +329,7 @@ function CategoryManager:InitCategories()
             if def.isSetGear and BP().bagSplitSetGearBySet then
                 local setIDs = C_EquipmentSet.GetEquipmentSetIDs()
                 if setIDs then
+                    local anchor = cats[#cats]
                     local sets = {}
                     for _, setID in ipairs(setIDs) do
                         local sname, sicon = C_EquipmentSet.GetEquipmentSetInfo(setID)
@@ -344,6 +345,7 @@ function CategoryManager:InitCategories()
                             isSetGear    = true,   -- keeps gear sorting/type-walk exclusion
                             isEquipSet   = true,
                             equipSetID   = s.id,
+                            setAnchor    = anchor,  -- a set has no menu: its Group by settings are the anchor's
                             noGroup      = true,
                         }
                     end
@@ -533,16 +535,11 @@ local _setNames = {}
 -- WoW Forever: itemID -> setID of the sets' items, refilled each pass
 local _foreverSetItems = {}
 
--- When the lookup was last built (frame time) and whether it took the names:
--- the bank's label pass reuses a build its own refresh made this frame.
-local _setGearBuiltAt, _setGearBuiltNames = nil, false
-
 local function BuildSetGearLookup()
     wipe(_setGearLookup)
     wipe(_setNames)
     -- Names only feed the on-item label; skip the API calls when it's off
     local wantNames = BP().bagShowSetGearName == true
-    _setGearBuiltAt, _setGearBuiltNames = GetTime(), wantNames
     local setIDs = C_EquipmentSet.GetEquipmentSetIDs()
     if not setIDs then return end
     -- WoW Forever crashes the client inside GetItemLocations for some sets:
@@ -591,20 +588,6 @@ function CategoryManager:GetSetGearLookup()
     return _setGearLookup
 end
 
--- Bank buttons' set name label: none while off; else the lookup, reusing one
--- built this frame with the names (the bank's own classifying pass builds it
--- right before, once per category run), else built once for this refresh.
-function CategoryManager:PrepareSetNames()
-    if BP().bagShowSetGearName ~= true then return false end
-    if not (_setGearBuiltNames and _setGearBuiltAt == GetTime()) then BuildSetGearLookup() end
-    return true
-end
-
-function CategoryManager:GetSetNameAt(bag, slot)
-    local sid = _setGearLookup[bag * 1000 + slot]
-    return sid and _setNames[sid] or nil
-end
-
 -- Manual overrides: itemID -> classID
 local ITEM_TYPE_OVERRIDES = {
     [180653] = IC_MISC,
@@ -633,10 +616,51 @@ local function Blocked(blk, cat, itemID)
     return s and s[itemID] or false
 end
 
--- a custom category's rules (profile bagCategoryRules: key -> rule),
--- every one set must hold: ilvlMin / ilvlMax (gear only), quality (set of
--- qualities), bind ("boe": not bound yet, "warbound"), expansion, classID with
--- subClassID, name (contains, any case)
+-- a rule's names ({ text, how }, any case): how "starts", "ends", "exact"
+-- (the whole name) or nil (contains)
+local function NameHit(lname, n)
+    local t = n.text:lower()
+    if n.how == "starts" then return lname:sub(1, #t) == t end
+    if n.how == "ends" then return t == "" or lname:sub(-#t) == t end
+    if n.how == "exact" then return lname == t end
+    return lname:find(t, 1, true) ~= nil
+end
+local function NamesMatch(names, every, lname)
+    for _, n in ipairs(names) do
+        if NameHit(lname, n) ~= (every == true) then return not every end
+    end
+    return every == true
+end
+
+-- an expansion condition's "current": the expansion the server runs now, so
+-- it moves to the next one on its launch
+local function CurrentExpansion()
+    if GetServerExpansionLevel then return GetServerExpansionLevel() end
+    return LE_EXPANSION_LEVEL_CURRENT
+end
+-- the same "current" for Group by Expansion (EUI_Bags_Data.lua, the bank's)
+ns.CurrentExpansion = CurrentExpansion
+
+-- an item's expansion as a rule compares it: some clients and items mark
+-- Classic 254 or 255 (as Nest by Expansion reads them), WoW Forever's current one
+function ns.ItemExpansion(id)
+    if id == 254 or id == 255 then return 0 end
+    return id
+end
+
+-- whether an item is bound, and whether it is warbound (until equipped too).
+-- loc: its location, when it has one
+function ns.ItemBinding(bindType, loc)
+    local bound = loc and C_Item.IsBound and C_Item.IsBound(loc)
+    local warbound = bindType == 7 or bindType == 8 or bindType == 9
+        or (loc and not bound and C_Item.IsBoundToAccountUntilEquip and C_Item.IsBoundToAccountUntilEquip(loc))
+    return bound, warbound
+end
+
+-- one rule (a condition group): every one set must hold: ilvlMin / ilvlMax
+-- (gear only), quality (set of qualities), bind ("boe": not bound yet,
+-- "warbound"), expansion (or "current"), classID with subClassID, names (any of them, or
+-- every one with namesAll), name (the older single contains)
 local ruleLoc = ItemLocation and ItemLocation:CreateEmpty()
 local function RuleMatch(r, itemLink, bag, slot, quality)
     if r.quality then
@@ -655,21 +679,240 @@ local function RuleMatch(r, itemLink, bag, slot, quality)
         lvl = lvl or C_Item.GetDetailedItemLevelInfo(itemLink)
         if not lvl or (r.ilvlMin and lvl < r.ilvlMin) or (r.ilvlMax and lvl > r.ilvlMax) then return false end
     end
-    if r.name or r.bind or r.expansion then
+    if r.name or r.names or r.bind or r.expansion then
         local name, _, _, _, _, _, _, _, _, _, _, _, _, bindType, expansion = C_Item.GetItemInfo(itemLink)
         if not name then return false end
         if r.name and not name:lower():find(r.name:lower(), 1, true) then return false end
-        if r.expansion and expansion ~= r.expansion then return false end
+        if r.names and r.names[1] and not NamesMatch(r.names, r.namesAll, name:lower()) then return false end
+        local want = r.expansion
+        if want == "current" then want = CurrentExpansion() end
+        if want and ns.ItemExpansion(expansion) ~= want then return false end
         if r.bind then
-            local bound = at and C_Item.IsBound and C_Item.DoesItemExist(ruleLoc) and C_Item.IsBound(ruleLoc)
-            local warbound = bindType == 7 or bindType == 8 or bindType == 9
-                or (at and not bound and C_Item.IsBoundToAccountUntilEquip
-                    and C_Item.DoesItemExist(ruleLoc) and C_Item.IsBoundToAccountUntilEquip(ruleLoc))
+            local bound, warbound = ns.ItemBinding(bindType, at and C_Item.DoesItemExist(ruleLoc) and ruleLoc)
             if r.bind == "warbound" and not warbound then return false end
             if r.bind == "boe" and (bindType ~= 2 or bound or warbound) then return false end
         end
     end
     return true
+end
+
+-- whether a rule holds a condition (a subclass without its class, or an empty
+-- quality or name list, is none: such a rule would match every item)
+local function HasConditions(r)
+    return r.ilvlMin ~= nil or r.ilvlMax ~= nil or (r.quality ~= nil and next(r.quality) ~= nil)
+        or r.bind ~= nil or r.expansion ~= nil or r.classID ~= nil
+        or r.name ~= nil or (r.names ~= nil and r.names[1] ~= nil)
+end
+
+-- a custom category's rule set (profile bagCategoryRuleSets: key -> set): all
+-- (one rule), any and none (lists of rules). An item files here when it
+-- matches all, one of any, and none of none; all or any must hold something.
+-- A key with only the older bagCategoryRules (one rule) has it as its all
+local legacySets = setmetatable({}, { __mode = "k" })
+local function RuleSet(p, key)
+    local sets = p.bagCategoryRuleSets
+    local set = sets and sets[key]
+    if set then return set end
+    local r = p.bagCategoryRules
+    r = r and r[key]
+    if not (r and HasConditions(r)) then return nil end
+    set = legacySets[r]
+    if not set then
+        set = { all = r }
+        legacySets[r] = set
+    end
+    return set
+end
+
+-- true when the item matches, and the Match Any Of rule it matched (nil: none)
+local function SetMatch(set, itemLink, bag, slot, quality)
+    local held, anyHit = false, nil
+    local all = set.all
+    if all and HasConditions(all) then
+        if not RuleMatch(all, itemLink, bag, slot, quality) then return false end
+        held = true
+    end
+    if set.any then
+        local some, hit = false, false
+        for i, r in ipairs(set.any) do
+            if HasConditions(r) then
+                some = true
+                if RuleMatch(r, itemLink, bag, slot, quality) then hit = i; break end
+            end
+        end
+        if some and not hit then return false end
+        held = held or some
+        anyHit = hit or nil
+    end
+    if not held then return false end
+    if set.none then
+        for _, r in ipairs(set.none) do
+            if HasConditions(r) and RuleMatch(r, itemLink, bag, slot, quality) then return false end
+        end
+    end
+    return true, anyHit
+end
+
+-- whether an item matches a category's rule set, and the index of the Match
+-- Any Of rule it matched (nil when it held by Must Match All alone)
+function CategoryManager:RuleSetMatch(key, itemLink, bag, slot)
+    local set = RuleSet(BP(), key)
+    if not set then return false end
+    return SetMatch(set, itemLink, bag, slot)
+end
+
+function CategoryManager:CurrentExpansion()
+    return CurrentExpansion()
+end
+
+-- a category's rule set (nil: none), the older single rule as its all
+function CategoryManager:RuleSet(key)
+    return RuleSet(BP(), key)
+end
+
+-- Priority (profile bagCategoryPriority: key -> true; the panel's Advanced):
+-- these get the first pick of an item, before any other category's rules. An
+-- equipment set's category follows Item Set Gear; one turned off has none
+local function First(self, pri, cat)
+    return pri[(cat.setAnchor or cat)._defaultName] == true
+        and not self:IsCategoryOff(cat, BP().bagDisabledCategories)
+end
+
+-- The built-in category an item belongs to, or nil for the catch-all.
+-- pri: only the categories with Priority are asked
+local function BuiltIn(self, cats, blk, itemLink, itemID, bag, slot, quality, pri)
+    -- Fixed item lists (Forever camp items) win over item-class matching; the
+    -- scan runs only while some category carries one (see InitCategories).
+    if itemID and self._hasItemIDCats then
+        for i, cat in ipairs(cats) do
+            if cat.itemIDs and cat.itemIDs[itemID] and (not pri or First(self, pri, cat)) and not (blk and Blocked(blk, cat, itemID)) then return i end
+        end
+    end
+
+    -- Check manual overrides first
+    if itemID and ITEM_TYPE_OVERRIDES[itemID] then
+        local overrideClassID = ITEM_TYPE_OVERRIDES[itemID]
+        for i, cat in ipairs(cats) do
+            if cat.types and (not pri or First(self, pri, cat)) and not (blk and Blocked(blk, cat, itemID)) then
+                for _, t in ipairs(cat.types) do
+                    if t == overrideClassID then return i end
+                end
+            end
+        end
+    end
+
+    -- Check quest status via dedicated API (catches "begins a quest" items too)
+    if bag and slot then
+        local questInfo = C_Container.GetContainerItemQuestInfo(bag, slot)
+        if questInfo and (questInfo.isQuestItem or questInfo.questID) then
+            for i, cat in ipairs(cats) do
+                if cat.types and (not pri or First(self, pri, cat)) and not (blk and Blocked(blk, cat, itemID)) then
+                    for _, t in ipairs(cat.types) do
+                        if t == IC_QUEST then return i end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Grey items go to Junk (no index while the Junk Marker is off); explicit
+    -- assignments and quest items are resolved above. Another category's Priority
+    -- does not take them: Sell Junk sells them.
+    if self._junkCatIdx and not (blk and Blocked(blk, cats[self._junkCatIdx], itemID)) then
+        if quality == nil then quality = select(3, C_Item.GetItemInfo(itemLink)) end
+        -- A protected grey is never sold, so it is not junk (EllesmereUIBags_Protect.lua).
+        if quality == 0 and not ns.IsItemProtected(itemID) then
+            return (not pri or First(self, pri, cats[self._junkCatIdx])) and self._junkCatIdx or nil
+        end
+    end
+
+    -- Get classID + equip slot via GetItemInfoInstant (locale-safe numeric IDs)
+    local _, _, _, equipSlot, _, classID = GetItemInfoInstant(itemLink)
+    if not classID then
+        -- Item data not available; the catch-all for now
+        return nil
+    end
+
+    -- Equipment set gear check: if item is Armor/Weapon AND in an equipment set,
+    -- route to its own set's category (split mode; first set wins for items in
+    -- several) or the merged "Item Set Gear" category, before normal type matching
+    if bag and slot and (classID == IC_ARMOR or classID == IC_WEAPON) then
+        local setID = _setGearLookup[bag * 1000 + slot]
+        if setID then
+            local byID = self._setCatIdxBySetID
+            local idx = byID and byID[setID]
+            if idx and (not pri or First(self, pri, cats[idx])) and not (blk and Blocked(blk, cats[idx], itemID)) then return idx end
+            if _splitPass then QueueSetCategoryRebuild(self) end
+            for i, cat in ipairs(cats) do
+                -- Anchor explicitly: children are isSetGear too, and cats order
+                -- can put them first after the anchor is drag-reordered
+                if cat.isSetGear and not cat.isEquipSet and (not pri or First(self, pri, cat)) and not (blk and Blocked(blk, cat, itemID)) then return i end
+            end
+        end
+    end
+
+    -- Walk categories and check if item classID + equip slot matches
+    for i, cat in ipairs(cats) do
+        if cat.types and #cat.types > 0 and not cat.isSetGear and (not pri or First(self, pri, cat)) and not (blk and Blocked(blk, cat, itemID)) then
+            local typeMatch = false
+            for _, t in ipairs(cat.types) do
+                if t == classID then typeMatch = true; break end
+            end
+
+            -- equipSlots: match items of OTHER types that have these equip slots
+            -- (e.g. trinkets are classID Armor but equipSlot "INVTYPE_TRINKET")
+            if not typeMatch and cat.equipSlots and equipSlot then
+                for _, es in ipairs(cat.equipSlots) do
+                    if es == equipSlot then typeMatch = true; break end
+                end
+            end
+
+            -- excludeEquipSlots: reject items that match the classID but have excluded equip slots
+            if typeMatch and cat.excludeEquipSlots and equipSlot then
+                for _, es in ipairs(cat.excludeEquipSlots) do
+                    if es == equipSlot then typeMatch = false; break end
+                end
+            end
+
+            if typeMatch then return i end
+        end
+    end
+    return nil
+end
+
+-- where a category stands in the list (an equipment set's: at Item Set Gear)
+local function Place(cats, idx)
+    local anchor = cats[idx].setAnchor
+    if anchor then
+        for i, cat in ipairs(cats) do if cat == anchor then return i end end
+    end
+    return idx
+end
+
+-- whether a built-in category has Priority: without one, no item needs the
+-- built-in rules asked twice
+local function BuiltInHasPriority(self, cats, pri)
+    for _, cat in ipairs(cats) do
+        if not cat.isUserCreated and First(self, pri, cat) then return true end
+    end
+    return false
+end
+
+-- The category with Priority that takes an item: the first in the list whose
+-- rules match, or the built-in one if that stands above it
+local function PriorityPick(self, cats, p, blk, itemLink, itemID, bag, slot, quality, pri)
+    local own
+    for i, cat in ipairs(cats) do
+        local set = cat.isUserCreated and First(self, pri, cat) and RuleSet(p, cat._defaultName)
+        if set and not (blk and Blocked(blk, cat, itemID)) and SetMatch(set, itemLink, bag, slot, quality) then
+            own = i
+            break
+        end
+    end
+    if not BuiltInHasPriority(self, cats, pri) then return own end
+    local built = BuiltIn(self, cats, blk, itemLink, itemID, bag, slot, quality, pri)
+    if own and built then return Place(cats, built) < own and built or own end
+    return own or built
 end
 
 -- Classify a single item. Returns category index (1-based) or nil for empty slots.
@@ -713,12 +956,19 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
         end
     end
 
+    -- the categories with Priority, before every other one's rules
+    local pri = p.bagCategoryPriority
+    if pri and next(pri) then
+        local idx = PriorityPick(self, cats, p, blk, itemLink, itemID, bag, slot, quality, pri)
+        if idx then return idx end
+    end
+
     -- custom categories' rules, in list order (nothing to check without any)
-    local rules = p.bagCategoryRules
-    if rules and next(rules) then
+    local sets, rules = p.bagCategoryRuleSets, p.bagCategoryRules
+    if (sets and next(sets)) or (rules and next(rules)) then
         for i, cat in ipairs(cats) do
-            local r = rules[cat._defaultName]
-            if r and next(r) and not (blk and Blocked(blk, cat, itemID)) and RuleMatch(r, itemLink, bag, slot, quality) then
+            local set = RuleSet(p, cat._defaultName)
+            if set and not (blk and Blocked(blk, cat, itemID)) and SetMatch(set, itemLink, bag, slot, quality) then
                 return i
             end
         end
@@ -741,108 +991,39 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
         if claimed then return claimed end
     end
 
-    -- Fixed item lists (Forever camp items) win over item-class matching; the
-    -- scan runs only while some category carries one (see InitCategories).
-    if itemID and self._hasItemIDCats then
-        for i, cat in ipairs(cats) do
-            if cat.itemIDs and cat.itemIDs[itemID] and not (blk and Blocked(blk, cat, itemID)) then return i end
-        end
-    end
-
-    -- Check manual overrides first
-    if itemID and ITEM_TYPE_OVERRIDES[itemID] then
-        local overrideClassID = ITEM_TYPE_OVERRIDES[itemID]
-        for i, cat in ipairs(cats) do
-            if cat.types and not (blk and Blocked(blk, cat, itemID)) then
-                for _, t in ipairs(cat.types) do
-                    if t == overrideClassID then return i end
-                end
-            end
-        end
-    end
-
-    -- Check quest status via dedicated API (catches "begins a quest" items too)
-    if bag and slot then
-        local questInfo = C_Container.GetContainerItemQuestInfo(bag, slot)
-        if questInfo and (questInfo.isQuestItem or questInfo.questID) then
-            for i, cat in ipairs(cats) do
-                if cat.types and not (blk and Blocked(blk, cat, itemID)) then
-                    for _, t in ipairs(cat.types) do
-                        if t == IC_QUEST then return i end
-                    end
-                end
-            end
-        end
-    end
-
-    -- Grey items go to Junk (no index while the Junk Marker is off); explicit
-    -- assignments and quest items are resolved above.
-    if self._junkCatIdx and not (blk and Blocked(blk, cats[self._junkCatIdx], itemID)) then
-        if quality == nil then quality = select(3, C_Item.GetItemInfo(itemLink)) end
-        -- A protected grey is never sold, so it is not junk (EllesmereUIBags_Protect.lua).
-        if quality == 0 and not ns.IsItemProtected(itemID) then return self._junkCatIdx end
-    end
-
-    -- Get classID + equip slot via GetItemInfoInstant (locale-safe numeric IDs)
-    local _, _, _, equipSlot, _, classID = GetItemInfoInstant(itemLink)
-    if not classID then
-        -- Item data not available; classify as catch-all for now
-        for i, cat in ipairs(cats) do
-            if cat.isCatchAll then return i end
-        end
-        return #cats
-    end
-
-    -- Equipment set gear check: if item is Armor/Weapon AND in an equipment set,
-    -- route to its own set's category (split mode; first set wins for items in
-    -- several) or the merged "Item Set Gear" category, before normal type matching
-    if bag and slot and (classID == IC_ARMOR or classID == IC_WEAPON) then
-        local setID = _setGearLookup[bag * 1000 + slot]
-        if setID then
-            local byID = self._setCatIdxBySetID
-            local idx = byID and byID[setID]
-            if idx and not (blk and Blocked(blk, cats[idx], itemID)) then return idx end
-            if _splitPass then QueueSetCategoryRebuild(self) end
-            for i, cat in ipairs(cats) do
-                -- Anchor explicitly: children are isSetGear too, and cats order
-                -- can put them first after the anchor is drag-reordered
-                if cat.isSetGear and not cat.isEquipSet and not (blk and Blocked(blk, cat, itemID)) then return i end
-            end
-        end
-    end
-
-    -- Walk categories and check if item classID + equip slot matches
-    for i, cat in ipairs(cats) do
-        if cat.types and #cat.types > 0 and not cat.isSetGear and not (blk and Blocked(blk, cat, itemID)) then
-            local typeMatch = false
-            for _, t in ipairs(cat.types) do
-                if t == classID then typeMatch = true; break end
-            end
-
-            -- equipSlots: match items of OTHER types that have these equip slots
-            -- (e.g. trinkets are classID Armor but equipSlot "INVTYPE_TRINKET")
-            if not typeMatch and cat.equipSlots and equipSlot then
-                for _, es in ipairs(cat.equipSlots) do
-                    if es == equipSlot then typeMatch = true; break end
-                end
-            end
-
-            -- excludeEquipSlots: reject items that match the classID but have excluded equip slots
-            if typeMatch and cat.excludeEquipSlots and equipSlot then
-                for _, es in ipairs(cat.excludeEquipSlots) do
-                    if es == equipSlot then typeMatch = false; break end
-                end
-            end
-
-            if typeMatch then return i end
-        end
-    end
+    local idx = BuiltIn(self, cats, blk, itemLink, itemID, bag, slot, quality)
+    if idx then return idx end
 
     -- No match: use catch-all category
     for i, cat in ipairs(cats) do
         if cat.isCatchAll then return i end
     end
     return #cats
+end
+
+function CategoryManager:HasPriority(key)
+    local pri = BP().bagCategoryPriority
+    return pri ~= nil and pri[key] == true
+end
+
+function CategoryManager:SetPriority(key, on)
+    ns.SetKeyed("bagCategoryPriority", key, on and true or nil)
+    self:FilingChanged()
+end
+
+-- For an item a custom category's rules took (idx): the built-in category that
+-- would take it with Priority on, or nil
+function CategoryManager:PriorityWouldTake(idx, itemLink, itemID, bag, slot, quality)
+    local cats = self:GetCategories()
+    local p = BP()
+    local built = BuiltIn(self, cats, itemID and p.bagCategoryBlock, itemLink, itemID, bag, slot, quality)
+    if not built then return nil end
+    local at = Place(cats, built)
+    local cat = cats[at]
+    if not self:CanDisableCategory(cat) or self:IsCategoryOff(cat, p.bagDisabledCategories)
+        or self:HasPriority(cat._defaultName) then return nil end
+    if at > idx and self:HasPriority(cats[idx]._defaultName) then return nil end
+    return cat
 end
 
 -- Classify all items and return counts per category + total.
@@ -974,6 +1155,12 @@ end
 -------------------------------------------------------------------------------
 --  Grouping
 -------------------------------------------------------------------------------
+-- A group's name from its members': "A & B", "A, B, & C"
+local function JoinNames(names)
+    if #names < 3 then return table.concat(names, " & ") end
+    return table.concat(names, ", ", 1, #names - 1) .. ", & " .. names[#names]
+end
+
 -- Group two or more categories together under a shared name.
 function CategoryManager:GroupCategories(indices, groupName)
     local cats = self:GetCategories()
@@ -983,15 +1170,7 @@ function CategoryManager:GroupCategories(indices, groupName)
         for _, idx in ipairs(indices) do
             if cats[idx] then names[#names + 1] = cats[idx].name end
         end
-        if #names == 2 then
-            groupName = names[1] .. " & " .. names[2]
-        elseif #names >= 3 then
-            local last = names[#names]
-            names[#names] = nil
-            groupName = table.concat(names, ", ") .. ", & " .. last
-        else
-            groupName = "Group"
-        end
+        groupName = #names >= 2 and JoinNames(names) or "Group"
     end
     for _, idx in ipairs(indices) do
         if cats[idx] then
@@ -1000,6 +1179,53 @@ function CategoryManager:GroupCategories(indices, groupName)
         end
     end
     self:SaveState()
+end
+
+-- Put one category in a group of its own with a name the player chose; a name
+-- a group has already joins that group.
+function CategoryManager:CreateGroup(catIndex, name)
+    name = name and strtrim(name) or ""
+    local cat = self:GetCategories()[catIndex]
+    if name == "" or not cat or cat.noGroup then return false end
+    for _, gn in ipairs(self:GetGroupNames()) do
+        if gn == name or self:GroupDisplayName(gn) == name then
+            self:AddToGroup(catIndex, gn)
+            return true
+        end
+    end
+    cat.groupName, cat.groupNameCustom = name, true
+    self:SaveState()
+    return true
+end
+
+-- One entry of a keyed profile table (nil clears it); an empty table is not kept
+function ns.SetKeyed(field, key, v)
+    local p = BP()
+    local m = type(p[field]) == "table" and p[field] or {}
+    m[key] = v
+    p[field] = next(m) ~= nil and m or nil
+end
+
+-- What a profile keeps for a group: by "group:" .. its name (icon, color, Group by
+-- Expansion and Gear Slot, its folded All Items section) or by its name alone
+-- (Group by Category, its folded sidebar row, Hide in All Items, its item order).
+-- It follows a rename, and goes with the group (newName nil)
+local GROUP_FIELDS = {
+    bagNestByExpansionOverride = "group:", bagGearSlotOverride = "group:", bagGroupIcon = "group:",
+    bagCategoryColor = "group:", bagListCollapsed = "group:",
+    bagSplitGroupOverride = "", bagCollapsedGroups = "", bagHiddenInAllItems = "", bagVisualOrder = "",
+}
+local function MoveGroupData(oldName, newName)
+    local p = BP()
+    for field, prefix in pairs(GROUP_FIELDS) do
+        local m = p[field]
+        local v
+        if type(m) == "table" then v = m[prefix .. oldName] end
+        if v ~= nil then
+            if newName then m[prefix .. newName] = v end
+            ns.SetKeyed(field, prefix .. oldName, nil)
+        end
+    end
 end
 
 -- Add a category to an existing group.
@@ -1028,10 +1254,11 @@ function CategoryManager:UngroupCategory(catIndex)
         if cat.groupName == oldGroup then remaining[#remaining + 1] = i end
     end
     if #remaining == 0 then
-        -- No members left, nothing to do
-    elseif #remaining == 1 then
-        -- Only 1 member left, auto-disband
+        MoveGroupData(oldGroup)
+    elseif #remaining == 1 and not wasCustom then
+        -- Only 1 member left: a group named after its members disbands
         cats[remaining[1]].groupName = nil
+        MoveGroupData(oldGroup)
     elseif not wasCustom then
         self:RegenerateGroupName(oldGroup)
     end
@@ -1044,7 +1271,16 @@ function CategoryManager:DisbandGroup(groupName)
     for _, cat in ipairs(cats) do
         if cat.groupName == groupName then cat.groupName = nil end
     end
+    MoveGroupData(groupName)
     self:SaveState()
+end
+
+-- Drops what the profile keeps for the groups in names (name -> true) that no
+-- category is in any more
+function CategoryManager:ForgetGoneGroups(names)
+    for name in pairs(names) do
+        if not self:GetGroupMembers(name)[1] then MoveGroupData(name) end
+    end
 end
 
 -- Rename a group (updates all members).
@@ -1054,7 +1290,22 @@ function CategoryManager:RenameGroup(oldName, newName)
     for _, cat in ipairs(cats) do
         if cat.groupName == oldName then cat.groupName = newName end
     end
+    MoveGroupData(oldName, newName)
     self:SaveState()
+end
+
+-- A group's icon and whether it is an atlas: its own (profile bagGroupIcon,
+-- by "group:" .. its name), else cat's, the category it is shown by
+function CategoryManager:GroupIcon(groupName, cat)
+    local m = BP().bagGroupIcon
+    local icon = m and m["group:" .. groupName]
+    if icon then return icon, IconIsAtlas(icon) end
+    if cat then return cat.icon, cat.isAtlas end
+end
+
+-- icon: nil goes back to the category's
+function CategoryManager:SetGroupIcon(groupName, icon)
+    ns.SetKeyed("bagGroupIcon", "group:" .. groupName, icon)
 end
 
 -- Built-in group names stay English in saved data (they are group keys);
@@ -1099,15 +1350,8 @@ function CategoryManager:RegenerateGroupName(groupName)
     for _, cat in ipairs(cats) do
         if cat.groupName == groupName then names[#names + 1] = cat.name end
     end
-    local newName
-    if #names == 2 then
-        newName = names[1] .. " & " .. names[2]
-    elseif #names >= 3 then
-        local last = names[#names]
-        newName = table.concat(names, ", ", 1, #names - 1) .. ", & " .. last
-    else
-        return
-    end
+    if #names < 2 then return end
+    local newName = JoinNames(names)
     if newName ~= groupName then
         self:RenameGroup(groupName, newName)
         self:SetGroupNameCustom(newName, false)
@@ -1156,19 +1400,18 @@ function CategoryManager:AddCustomCategory(name)
 
     BP().bagUserCategories[#BP().bagUserCategories + 1] = { key = key, name = name }
 
-    -- Insert into runtime list before catch-all. The saved item orders are
-    -- keyed by category index: every later category's order moves up with it.
+    -- Last in the runtime list, above only what always ends it (Junk, then
+    -- other addons' categories). The saved item orders are keyed by category
+    -- index: every later category's order moves up with it.
     local cats = self:GetCategories()
-    local catchIdx = #cats + 1
-    for i, c in ipairs(cats) do
-        if c.isCatchAll then catchIdx = i; break end
-    end
+    local at = #cats + 1
+    while at > 1 and (cats[at - 1].isJunk or cats[at - 1].isVirtual) do at = at - 1 end
     local order = BP().bagVisualOrder
     if order then
-        for i = #cats, catchIdx, -1 do order[i + 1] = order[i] end
-        order[catchIdx] = nil
+        for i = #cats, at, -1 do order[i + 1] = order[i] end
+        order[at] = nil
     end
-    table.insert(cats, catchIdx, {
+    table.insert(cats, at, {
         _defaultName  = key,
         name          = name,
         types         = {},
@@ -1177,12 +1420,18 @@ function CategoryManager:AddCustomCategory(name)
         isUserCreated = true,
     })
     self:SaveState()
-    return catchIdx
+    return at
 end
 
--- Copy a user-created category: its icon, color, sort, empty rule, rules and
--- blacklist (not its items: an item is assigned to one category). Returns the
--- new category index.
+-- what a profile keeps by a user-created category's key, items and lists aside
+local CATEGORY_FIELDS = {
+    "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagGearSlotOverride", "bagEmptyRule",
+    "bagCategoryRules", "bagCategoryRuleSets", "bagCategoryBlock", "bagCategoryPriority",
+}
+
+-- Copy a user-created category: its icon, color, sort, Group by choices,
+-- empty rule, rules and blacklist (not its items: an item is assigned to one
+-- category). Returns the new category index.
 function CategoryManager:DuplicateCustomCategory(catIndex)
     local cat = self:GetCategories()[catIndex]
     if not (cat and cat.isUserCreated) then return nil end
@@ -1192,9 +1441,10 @@ function CategoryManager:DuplicateCustomCategory(catIndex)
     new.icon, new.isAtlas = cat.icon, cat.isAtlas
     local from, to = cat._defaultName, new._defaultName
     local p = BP()
-    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule", "bagCategoryRules", "bagCategoryBlock" }) do
+    for _, field in ipairs(CATEGORY_FIELDS) do
         local m = p[field]
-        local v = type(m) == "table" and m[from]
+        local v
+        if type(m) == "table" then v = m[from] end
         if v ~= nil then
             m[to] = type(v) == "table" and CopyTable(v) or v
         end
@@ -1221,21 +1471,9 @@ function CategoryManager:RemoveCustomCategory(catIndex)
         end
     end
     local p = BP()
-    if p.bagCategoryBlock then
-        p.bagCategoryBlock[key] = nil
-        if next(p.bagCategoryBlock) == nil then p.bagCategoryBlock = nil end
-    end
-    if p.bagCategoryRules then
-        p.bagCategoryRules[key] = nil
-        if next(p.bagCategoryRules) == nil then p.bagCategoryRules = nil end
-    end
     -- its key comes back on the next new category: that one starts plain
-    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule" }) do
-        local m = p[field]
-        if type(m) == "table" then
-            m[key] = nil
-            if next(m) == nil then p[field] = nil end
-        end
+    for _, field in ipairs(CATEGORY_FIELDS) do
+        if p[field] then ns.SetKeyed(field, key, nil) end
     end
 
     -- Remove from runtime list. The saved item orders are keyed by category
