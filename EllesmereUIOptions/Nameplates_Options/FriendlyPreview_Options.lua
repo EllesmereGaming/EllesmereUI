@@ -413,6 +413,10 @@ local function Update(building)
     local env = ns._NPO_OptEnv
     local DBVal = env.DBVal
     local nameOnly = DBVal("friendlyNameOnly") ~= false
+    -- The NPC sample takes Friendly NPC Style when it picks a style.
+    local npcStyle = ns.FriendlyNPCStyle(env.DB())
+    local npcNameOnly = nameOnly
+    if npcStyle then npcNameOnly = npcStyle == "nameonly" end
     local playersOn = DBVal("showFriendlyPlayers") ~= false
     local pl, npc = S.player, S.npc
     -- What each sample is previewing: the entry whose eye is on, or nil for the
@@ -427,7 +431,7 @@ local function Update(building)
     pl:SetScale(scale)
     npc:SetScale(scale)
     local block = math.max(PaintPlayer(pl, env.DB, DBVal, nameOnly, pKey, env.optState.showStatusTagPreview),
-        PaintNPC(npc, DBVal, nameOnly, env.optState.showNPCMarkerPreview, nKey)) * scale
+        PaintNPC(npc, DBVal, npcNameOnly, env.optState.showNPCMarkerPreview, nKey)) * scale
     SyncOverlays(pl)
     SyncOverlays(npc)
     local H = math.max(MIN_H, math.ceil(PAD + block + PAD))

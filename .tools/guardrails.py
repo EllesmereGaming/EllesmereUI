@@ -2138,7 +2138,8 @@ def _prebuilding_test(cond):
 COG_CALLS = ("BuildInlineCog", "AttachInline", "AttachToggleCog", "AttachFrameSourceCog",
              "BuildHashCog", "MakeTextColoringInline", "AddSectionSoundCog",
              "BuildRestedIndicatorCog", "OrientCog", "TextCog",
-             "BuildStatReminderCog", "DressScrollsSlot", "DressElixirsSlot")
+             "BuildStatReminderCog", "DressScrollsSlot", "DressElixirsSlot",
+             "BuildPlateOffsetCog")
 
 
 def hidden_cog_calls(tokens):

@@ -95,6 +95,16 @@ local function NameOnlyLookNow()
     return IsNameOnlyMode() or (ns._partyOnly == true and not ns._partyOnlyHide)
 end
 
+-- Friendly NPCs and pets follow the players' style unless Friendly NPC Style
+-- gives them the other one. ns._npcStyle is that other style ("nameonly" or
+-- "plate") and nil while they follow, worked out once per
+-- ns.UpdateFriendlyNameplateSystem pass as the two flags above are.
+local function NPCNameOnlyNow()
+    local style = ns._npcStyle
+    if style then return style == "nameonly" end
+    return IsNameOnlyMode()
+end
+
 local function IsFriendlyNPCEnabled()
     local fp = FP()
     return fp and (fp.showFriendlyNPCs == true)
@@ -150,7 +160,7 @@ local UpdateRecentGroupMembers = ns.Allied.UpdateRecentGroupMembers
 local NPC_COLOR_R, NPC_COLOR_G, NPC_COLOR_B = 0, 1, 0
 
 -- Bar & name color for full-plate friendly NPCs. User-customizable via the inline
--- swatch on "Show Friendly NPC Nameplates"; defaults to the green NPC_COLOR. Only used
+-- swatch on "Friendly NPC Style"; defaults to the green NPC_COLOR. Only used
 -- in full-plate mode -- name-only NPCs have their own colors in the NPC cog.
 local function GetFriendlyNPCColor()
     local fp = FP()
@@ -776,7 +786,7 @@ end
 --   the enemy system's unless we already parked it.
 local function RefreshNPCOverlay(nameplate, unit)
     if not nameplate or not unit then return end
-    if not IsNameOnlyMode() or UnitIsPlayer(unit) then return end
+    if not NPCNameOnlyNow() or UnitIsPlayer(unit) then return end
     -- "Ours" means the park is in place right now, not that we once parked this
     -- base: the driver hands a stale park back on the base's next add (see the
     -- OnNamePlateAdded hook), so a claim with no park behind it is dropped here,
@@ -888,13 +898,30 @@ local function ReleaseUnclaimedNPCOverlays()
     end
 end
 
+-- The NPCs' Name Only look is over: our names come off every plate we hold.
+-- toBars: the NPCs take the health bar plates, so Blizzard's frame stays parked
+-- where the add hook parks it (friendly NPC plates shown), and an NPC the
+-- game does not name gets no stock plate back. Otherwise the plates go back.
+local function ReleaseAllNPCOverlays(toBars)
+    local keepParked = toBars and IsFriendlyNPCEnabled()
+    for nameplate in pairs(suppressedNPCPlates) do
+        local unit = GetNamePlateUnitToken(nameplate)
+        if keepParked and unit and not UnitCanAttack("player", unit) then
+            suppressedNPCPlates[nameplate] = nil
+            HideNPCOverlay(nameplate)
+        else
+            RestoreNPCNameplate(nameplate, unit)
+        end
+    end
+end
+
 -- A raid marker going on or off re-decides the plates it can affect: while Show
 -- Marked NPCs is on, a marked NPC is shown -- name and marker -- even with its
 -- nameplate toggle off and Blizzard's own filter against it; a plate we already
 -- hold takes the new marker either way. RAID_TARGET_UPDATE is a user action, so
 -- this sweep costs nothing while markers are left alone.
 function ns.RefreshMarkedNPCOverlays()
-    if not IsNameOnlyMode() then return end
+    if not NPCNameOnlyNow() then return end
     local plates = C_NamePlate.GetNamePlates()
     if not plates then return end
     local fp = FP()
@@ -911,11 +938,11 @@ function ns.RefreshMarkedNPCOverlays()
     end
 end
 
--- Whether anything here can paint at all: the Name Only style plus one of the
--- two nameplate toggles. Cheap enough for the hover and target paths to ask
+-- Whether anything here can paint at all: the NPCs' Name Only look plus one of
+-- the two nameplate toggles. Cheap enough for the hover and target paths to ask
 -- before walking anything.
 function ns.FriendlyOverlayActive()
-    if not IsNameOnlyMode() then return false end
+    if not NPCNameOnlyNow() then return false end
     local fp = FP()
     return fp ~= nil and (fp.showFriendlyNPCs == true or fp.showFriendlyPets == true)
 end
@@ -2071,6 +2098,19 @@ hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
         return
     end
 
+    -- Friendly NPC Style apart from the players': an NPC or pet takes its own
+    -- look here, and the players' paths below never see it. Name Only hands the
+    -- plate to RefreshNPCOverlay; Nameplate parks Blizzard's plate as below.
+    local npcStyle = ns._npcStyle
+    if npcStyle and not UnitIsPlayer(unit) then
+        if npcStyle == "nameonly" then
+            RefreshNPCOverlay(nameplate, unit)
+        elseif nameplate and IsFriendlyNPCEnabled() then
+            SuppressBlizzardUF(unit, nameplate)
+        end
+        return
+    end
+
     -- Health-bar mode: full UF suppression for players (and NPCs if enabled)
     if IsFriendlyEnabled() then
         -- Suppress Blizzard's default plate for players and ALL enabled friendly
@@ -2702,6 +2742,16 @@ local function TryAddFriendlyPlate(unit)
     end
     if UnitCanAttack("player", unit) then return end
     if UnitIsUnit(unit, "player") then return end
+    -- Friendly NPC Style apart from the players': only one of the two kinds is
+    -- on health bar plates ("plate" the NPCs and pets, "nameonly" the players).
+    local npcStyle = ns._npcStyle
+    if npcStyle then
+        if UnitIsPlayer(unit) then
+            if npcStyle == "plate" then return end
+        elseif npcStyle == "nameonly" then
+            return
+        end
+    end
     -- Skip non-player units unless friendly NPC plates are enabled (and the unit
     -- isn't filtered out by Blizzard's "NPC Names" setting).
     if not UnitIsPlayer(unit) and not IsFriendlyNPCShownForUnit(unit) then return end
@@ -3269,7 +3319,7 @@ local function FriendlySystemKey()
     if not fp then return "" end
     return (IsFriendlyEnabled() and "b" or "-") .. (IsNameOnlyMode() and "n" or "-")
         .. (fp.friendlyNameOnly ~= false and "1" or "0")
-        .. (fp.showFriendlyNPCs == true and "1" or "0")
+        .. (fp.showFriendlyNPCs == true and "1" or "0") .. (fp.friendlyNPCStyle or "-")
         .. (fp.friendlyPlatePartyOnly == true and "1" or "0") .. (fp.friendlyOthers == "hidden" and "h" or "-")
         .. tostring(ns.FriendlyNameClassCVar(fp)) .. tostring(ns.FriendlyRealmCVar(fp))
 end
@@ -3364,6 +3414,21 @@ function ns.UpdateFriendlyNameplateSystem()
     local partyOnlyWas = ns._partyOnly == true
     ns._partyOnly = fpo ~= nil and ns.FriendlyPartyOnlyNow(fpo)
     ns._partyOnlyHide = ns._partyOnly and ns.FriendlyOthersHiddenNow(fpo)
+    -- Friendly NPC Style, likewise: the NPCs' and pets' own style while it differs
+    -- from the players', and which of the two looks they take.
+    local npcBars, npcNames = shouldEnable, nameOnly
+    local npcStyleWas = ns._npcStyle
+    local npcStyle = ns.FriendlyNPCStyle(fpo)
+    if npcStyle == "nameonly" and shouldEnable then
+        npcBars, npcNames = false, true
+    elseif npcStyle == "plate" and nameOnly then
+        npcBars, npcNames = true, false
+    else
+        npcStyle = nil
+    end
+    ns._npcStyle = npcStyle
+    -- The health bar plates are in use by the players, or by the NPCs alone.
+    local barsOn = shouldEnable or npcBars
 
     -- Re-derive the subtitle font (login profile load, profile switches,
     -- slug toggles). Value-memoized, near-free when unchanged.
@@ -3444,21 +3509,44 @@ function ns.UpdateFriendlyNameplateSystem()
     -- Name Only: a plate we no longer hold goes back to Blizzard now, so turning
     -- a nameplate toggle off never leaves a plate parked with nobody asking for it
     -- (the CVar pass above can take a plate away a frame later).
-    if nameOnly and next(suppressedNPCPlates) ~= nil then ReleaseUnclaimedNPCOverlays() end
+    if npcNames and next(suppressedNPCPlates) ~= nil then ReleaseUnclaimedNPCOverlays() end
 
-    if shouldEnable and not friendlyEnabled then
-        -- Switching TO health-bar mode
-        RestoreFriendlyFontOverride()               -- undo any font override
+    if barsOn and not friendlyEnabled then
+        -- Switching TO health-bar mode (the players, or the NPCs alone)
+        if shouldEnable then RestoreFriendlyFontOverride() end   -- undo any font override
         -- Clean up any name-only NPC overlays. The player name-only text
         -- needs no teardown: full-plate mode suppresses the Blizzard UF
         -- entirely, so its FontString is not rendered.
-        for np in pairs(suppressedNPCPlates) do
-            local u = GetNamePlateUnitToken(np)
-            RestoreNPCNameplate(np, u)
-        end
+        if not npcNames then ReleaseAllNPCOverlays(true) end
         friendlyEnabled = true
         RegisterFriendlyManager()
-        -- Pick up any nameplates already visible.
+    elseif barsOn and friendlyEnabled then
+        -- Friendly NPC Style moved the players or the NPCs between the two looks
+        -- while the other kind keeps its bars: the plates and names of the old
+        -- look come off here, and the sweeps below draw the new one.
+        if npcStyle ~= npcStyleWas then
+            for unit in pairs(friendlyPlates) do
+                local keep = npcBars
+                if UnitIsPlayer(unit) then keep = shouldEnable end
+                if not keep then ns.RemoveFriendlyPlate(unit) end
+            end
+            if shouldEnable then RestoreFriendlyFontOverride() end
+            if not npcNames then ReleaseAllNPCOverlays(true) end
+        end
+    elseif not barsOn and friendlyEnabled then
+        -- Switching FROM health-bar mode
+        friendlyEnabled = false
+        UnregisterFriendlyManager()
+        ClearAllFriendlyPlates()
+        -- Clean up any leftover NPC overlays from name-only mode (the NPCs may
+        -- have been on Name Only all along: those names stay)
+        if not npcNames then ReleaseAllNPCOverlays() end
+    end
+    if barsOn then
+        -- Pick up the nameplates already visible: all of them on a switch to the
+        -- bars, and the kind a settings change just put on them. The friendly
+        -- registry and the client's list together, as the client's can leave
+        -- friendly player plates out.
         local units = {}
         if ns.pendingUnits then
             for unit, _ in pairs(ns.pendingUnits) do
@@ -3474,26 +3562,6 @@ function ns.UpdateFriendlyNameplateSystem()
         end
         for unit, _ in pairs(units) do
             TryAddFriendlyPlate(unit)
-        end
-    elseif shouldEnable and friendlyEnabled then
-        -- Already in health-bar mode -- re-sweep to pick up NPC plates that
-        -- may have been skipped (e.g. user just toggled showFriendlyNPCs on)
-        local allPlates = C_NamePlate.GetNamePlates()
-        if allPlates then
-            for _, nameplate in ipairs(allPlates) do
-                local unit = GetNamePlateUnitToken(nameplate)
-                if unit then TryAddFriendlyPlate(unit) end
-            end
-        end
-    elseif not shouldEnable and friendlyEnabled then
-        -- Switching FROM health-bar mode
-        friendlyEnabled = false
-        UnregisterFriendlyManager()
-        ClearAllFriendlyPlates()
-        -- Clean up any leftover NPC overlays from name-only mode
-        for np in pairs(suppressedNPCPlates) do
-            local u = GetNamePlateUnitToken(np)
-            RestoreNPCNameplate(np, u)
         end
     end
 
@@ -3514,8 +3582,8 @@ function ns.UpdateFriendlyNameplateSystem()
         local realm = ns.FriendlyRealmCVar(_fp)
         if realm then pcall(EllesmereUI.SetCVar, "nameplateShowFriendlyRealmName", realm, "EllesmereUINameplates") end
     end
-    if nameOnly and showFriendly then
-        ApplyFriendlyFontOverride()
+    if (nameOnly and showFriendly) or npcNames then
+        if nameOnly then ApplyFriendlyFontOverride() end
         -- (nameplate sizing handled by Blizzard in name-only mode)
         -- Sweep name-only plates. NPCs: suppress health bars and color names green,
         -- gated per-unit so Blizzard's "NPC Names" filter is respected -- widgets-only
@@ -3662,7 +3730,7 @@ initFrame:SetScript("OnEvent", function(self, event, unit)
             -- Name-only NPC sweep: park the health bars and draw our names.
             -- Per-unit gate respects Blizzard's "NPC Names" filter (skip
             -- widgets-only NPCs); attackable plates are the enemy system's.
-            if IsNameOnlyMode() then
+            if NPCNameOnlyNow() then
                 local allPlates = C_NamePlate.GetNamePlates()
                 if allPlates then
                     for _, nameplate in ipairs(allPlates) do
@@ -3686,7 +3754,7 @@ end)
 --  These wrap the new overlay system so the main file doesn't need to change.
 -------------------------------------------------------------------------------
 function ns.TryColorFriendlyNPCName(unit, nameplate)
-    if IsNameOnlyMode() and not UnitIsPlayer(unit) then
+    if NPCNameOnlyNow() and not UnitIsPlayer(unit) then
         local overlay = npcOverlays[nameplate]
         if overlay and overlay.unit then
             ApplyOverlayStyle(overlay, overlay.unit)
@@ -3695,7 +3763,7 @@ function ns.TryColorFriendlyNPCName(unit, nameplate)
 end
 
 function ns.TrySuppressNPCHealthBar(unit, nameplate)
-    if nameplate and IsNameOnlyMode() and not UnitIsPlayer(unit) then
+    if nameplate and NPCNameOnlyNow() and not UnitIsPlayer(unit) then
         RefreshNPCOverlay(nameplate, unit)
     end
 end
