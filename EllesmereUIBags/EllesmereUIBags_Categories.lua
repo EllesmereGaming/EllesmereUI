@@ -1205,6 +1205,23 @@ function CategoryManager:GroupCategories(indices, groupName)
     self:SaveState()
 end
 
+-- Put one category in a group of its own with a name the player chose; a name
+-- a group has already joins that group.
+function CategoryManager:CreateGroup(catIndex, name)
+    name = name and strtrim(name) or ""
+    local cat = self:GetCategories()[catIndex]
+    if name == "" or not cat or cat.noGroup then return false end
+    for _, gn in ipairs(self:GetGroupNames()) do
+        if gn == name or self:GroupDisplayName(gn) == name then
+            self:AddToGroup(catIndex, gn)
+            return true
+        end
+    end
+    cat.groupName, cat.groupNameCustom = name, true
+    self:SaveState()
+    return true
+end
+
 -- a group's icon, color, Group by Expansion and Group by Gear Slot choices ("group:" ..
 -- its name) follow a rename, and go with the group (newName nil)
 local function MoveGroupNest(oldName, newName)
@@ -1277,8 +1294,8 @@ function CategoryManager:UngroupCategory(catIndex)
         MoveGroupNest(oldGroup)
         MoveGroupCollapse(oldGroup)
         MoveGroupSplit(oldGroup)
-    elseif #remaining == 1 then
-        -- Only 1 member left, auto-disband
+    elseif #remaining == 1 and not wasCustom then
+        -- Only 1 member left: a group named after its members disbands
         cats[remaining[1]].groupName = nil
         MoveGroupNest(oldGroup)
         MoveGroupCollapse(oldGroup)

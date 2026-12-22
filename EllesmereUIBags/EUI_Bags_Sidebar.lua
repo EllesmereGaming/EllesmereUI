@@ -1762,6 +1762,20 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 -- A turned-off category shows nowhere, a group whose members are
                 -- all off neither; each list shows only when it has an entry
                 local dc = BP().bagDisabledCategories
+                rootDescription:CreateButton(EllesmereUI.L("Create Group"), function()
+                    local key = cat._defaultName
+                    EUI:ShowInputPopup({
+                        title = "Create Group",
+                        message = EllesmereUI.L("Enter a name for this group:"),
+                        placeholder = cat.name,
+                        confirmText = "Create",
+                        cancelText = "Cancel",
+                        onConfirm = function(name)
+                            local i = CategoryIndex(key)
+                            if i and EUI_CategoryManager:CreateGroup(i, name) then ns.RepaintShared() end
+                        end,
+                    })
+                end)
                 local groupSub
                 for ci, other in ipairs(cats) do
                     if ci ~= catIdx and not other.groupName and not other.noGroup
