@@ -118,6 +118,9 @@ local BAGS_DEFAULTS = {
         bagCompactArmorySlotGroups = false,  -- Compact Sub-Sections
         bagFillRowPads        = true,   -- Fill Rows With Empty Slots
         bagSplitGroupsByCategory = false,
+        bagCategoryHeaders    = "above",  -- a split group's names: "above" or "beside" the items
+        bagHeaderCounts       = "both",  -- "both", "group", "category" or "none"
+        bagHeaderIcons        = "none",  -- the same choices
         bagHideAddCategory    = false,
         bagBgOpacity          = 100,     -- background opacity for bags and bank (bagBgColor / bagSlotBgColor: nil = default)
         bagWindowLocked       = false,   -- footer lock icon: no resizing or moving

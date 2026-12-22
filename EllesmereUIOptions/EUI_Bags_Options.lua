@@ -800,7 +800,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end }
                 local splitSlot = #listSlots + 1
                 listSlots[splitSlot] = { type="label", text="Split by Type",
-                  tooltip="Groups checked kinds under sub-headers. Group Gear by Slot overrides it for gear." }
+                  tooltip="Groups checked kinds under sub-headers. Group by Gear Slot overrides it for gear." }
                 listSlots[#listSlots + 1] = { type="toggle", text="Hide Row Stripes",
                   getValue=function() return db.profile.bagListHideStripes == true end,
                   setValue=function(v)
@@ -948,8 +948,8 @@ initFrame:SetScript("OnEvent", function(self)
                     "Enabled Categories", "Hide Categories with 0 Items", "Hide 'Add Category' Tab",
                     "Show Pinned Items", "Pins per Character", "Show Recent Items", "New Items Only",
                     "Show Picked-Up Amount", "Split Set Gear by Set", "Separate Sets in Bags",
-                    "Categorize Reagent Bag Items", "Nest by Expansion", "Split Groups by Category", "Group Gear by Slot",
-                    "Compact Sub-Sections", "Slot Count Format", "Show in Footer", "Protect",
+                    "Categorize Reagent Bag Items", "Group by Category", "Group by Expansion", "Group by Gear Slot",
+                    "Compact Sub-Sections", "Category Headers", "Header Counts", "Header Icons", "Slot Count Format", "Show in Footer", "Protect",
                     -- the client's own: WoW Forever has the keyring and the fifth bag counter
                     EllesmereUI.IS_FOREVER and "Separate 5th Bag Slot Counter" or "Separate Reagent Slots",
                     EllesmereUI.IS_FOREVER and "Keyring" or nil }) do

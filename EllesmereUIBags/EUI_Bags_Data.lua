@@ -337,7 +337,7 @@ local ARMORY_ARMOR_SLOTS = {
 -- Sort key + label for one item's equip slot. Item facts are fetched lazily
 -- (GetItemInfoInstant, local client DB) and cached on the slot table -- the
 -- refresh pre-cache deliberately does not fill them, so this runs only for
--- gear items and only while Group Gear by Slot is on (grid, Compact and the
+-- gear items and only while Group by Gear Slot is on (grid, Compact and the
 -- List display's gear categories).
 local function GetArmorySlotBucket(data)
     local equipSlot = data._equipSlot
@@ -411,6 +411,29 @@ local function BuildSlotBuckets(itemList)
         end
     end
     return out
+end
+
+-- How a section's items split: "exp", "slot", or "both" (slots inside each
+-- expansion: every bucket carries its expansion as band)
+function ns.BuildSubSections(items, how)
+    if how == "slot" then return BuildSlotBuckets(items) end
+    local exps = BuildExpansionBuckets(items)
+    if how ~= "both" then
+        for _, e in ipairs(exps) do e.isExp = true end
+        return exps
+    end
+    local out = {}
+    for _, e in ipairs(exps) do
+        for _, b in ipairs(BuildSlotBuckets(e.items)) do
+            b.band, b.sortKey = e.label, e.sortKey .. "/" .. b.sortKey
+            out[#out + 1] = b
+        end
+    end
+    return out
+end
+-- slot, exp: whether each is on
+function ns.SubSectionMode(slot, exp)
+    return slot and (exp and "both" or "slot") or exp and "exp" or "flat"
 end
 
 local function ArmorySlotGroupingEnabled()

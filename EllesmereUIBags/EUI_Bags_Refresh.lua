@@ -247,8 +247,8 @@ end
 --  cfg: step, relayoutStep (optional, default step), minCols, minH,
 --  getCols(), getHeight(), save(cols, h), finish(), posKey (the profile key
 --  of the window's saved spot),
---  reset(), inset(px), isLocked(), setLocked(v), hidden() (optional: the
---  window sizes itself, so neither icon shows)
+--  reset(), inset(px), isLocked(), setLocked(v), widthOnly() (optional: the
+--  window picks its own height, so a drag sets the width alone)
 -------------------------------------------------------------------------------
 do
 -- Art, alphas and the footer text clearance (the lock alone, or the grip with
@@ -285,14 +285,16 @@ local function GripOnUpdate(grip)
     local cols = d.cols + math.floor(dx / step)
     local bucket = math.floor(dx / (cfg.relayoutStep or step))
     local h = math.floor(d.h + (d.y - cy / es) + 0.5)
-    h = math.max(cfg.minH, math.min(d.maxH, h))
+    h = d.widthOnly and d.h or math.max(cfg.minH, math.min(d.maxH, h))
     if dx == d.lastDX and h == d.lastH then return end
     local relayout = bucket ~= d.lastBucket
     d.lastDX, d.lastBucket, d.lastH = dx, bucket, h
     cfg.save(cols, h)
     if relayout then cfg.finish() end
     -- After the refresh, which sets the snapped size
-    grip:GetParent():SetSize(d.frameW + dx, h)
+    local frame = grip:GetParent()
+    frame:SetWidth(d.frameW + dx)
+    if not d.widthOnly then frame:SetHeight(h) end
 end
 
 local function GripOnMouseDown(grip, button)
@@ -315,6 +317,7 @@ local function GripOnMouseDown(grip, button)
     grip._drag = {
         x = cx / es, y = cy / es, cols = cols, h = h, lastBucket = 0, lastDX = 0, lastH = h,
         frameW = frame:GetWidth(),
+        widthOnly = cfg.widthOnly and cfg.widthOnly() or false,
         maxCols = math.max(cols, cols + math.floor((screenW - right) / cfg.step)),
         maxH = math.max(h, h + math.floor(bottom)),
     }
@@ -331,7 +334,10 @@ end
 
 local function GripOnEnter(grip)
     grip:SetAlpha(GR.HOVER)
-    EUI.ShowWidgetTooltip(grip, EllesmereUI.L("Drag to resize. Double-click to reset."))
+    local cfg = grip._cfg
+    EUI.ShowWidgetTooltip(grip, cfg.widthOnly and cfg.widthOnly()
+        and EllesmereUI.L("Drag to set the width. Double-click to let Auto-Size pick it.")
+        or EllesmereUI.L("Drag to resize. Double-click to reset."))
 end
 
 function GR.GripOnLeave(grip)
@@ -374,14 +380,13 @@ function GR.IconButton(frame, w, h, path)
 end
 
 -- The lock always shows (it also holds the window in place); the grip only
--- while unlocked and the window does not size itself. Runs on every refresh,
--- so it repaints only when that state changes.
+-- while unlocked. Runs on every refresh, so it repaints only when that state
+-- changes.
 function ns.UpdateResizeGrip(frame, cfg)
     local grip, lock = frame._resizeGrip, frame._lockBtn
     local locked = cfg.isLocked()
-    local noGrip = locked or (cfg.hidden and cfg.hidden()) or false
-    if lock and frame._gripCfg == cfg and frame._gripLocked == locked and frame._gripNoGrip == noGrip then return end
-    frame._gripCfg, frame._gripLocked, frame._gripNoGrip = cfg, locked, noGrip
+    if lock and frame._gripCfg == cfg and frame._gripLocked == locked then return end
+    frame._gripCfg, frame._gripLocked = cfg, locked
     if not lock then
         lock = GR.IconButton(frame, 13, 17)
         lock:SetScript("OnEnter", GR.LockOnEnter)
@@ -393,7 +398,7 @@ function ns.UpdateResizeGrip(frame, cfg)
     lock._icon:SetTexture(locked and GR.LOCKED or GR.UNLOCKED)
     lock:ClearAllPoints()
     local inset = GR.LOCK_INSET
-    if noGrip then
+    if locked then
         if grip then grip:Hide() end
         lock:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -4, 4)
     else
@@ -424,9 +429,17 @@ end -- resize grip
 
 local _bagGripCfg = {
     step = SLOT_SIZE + SPACING, minCols = 8, minH = 300,
-    getCols = function() return BP().bagColumns or 12 end,
+    getCols = function()
+        return EUI_Bags.AutoSizeOn() and EUI_Bags._asCols or BP().bagColumns or 12
+    end,
     getHeight = function() return math.floor(EUI_Bags:GetHeight() + 0.5) end,
     save = function(cols, h)
+        if EUI_Bags.AutoSizeOn() then
+            -- Auto-Size keeps this width and fits the height
+            BP().bagAutoSizeColumns = cols
+            EUI_Bags:ResetLayoutWidths()
+            return
+        end
         BP().bagColumns, BP().bagHeight = cols, h
         if EUI_Bags._updateThumb then EUI_Bags._updateThumb() end
     end,
@@ -434,15 +447,20 @@ local _bagGripCfg = {
     posKey = "bagsPosition",
     reset = function()
         local p = BP()
-        p.bagColumns, p.bagHeight, p.bagListWidth = nil, nil, nil
+        if EUI_Bags.AutoSizeOn() then
+            p.bagAutoSizeColumns = nil
+            EUI_Bags:ResetLayoutWidths()
+        else
+            p.bagColumns, p.bagHeight, p.bagListWidth = nil, nil, nil
+        end
         EUI_Bags:RefreshInventory()
     end,
     -- The gold display sits in the footer's bottom-right corner
     inset = I.PositionBagMoney,
     isLocked = function() return BP().bagWindowLocked == true end,
     setLocked = function(v) BP().bagWindowLocked = v and true or false end,
-    -- Auto-Size owns the window size
-    hidden = function() return EUI_Bags.AutoSizeOn() end,
+    -- Auto-Size owns the height
+    widthOnly = function() return EUI_Bags.AutoSizeOn() end,
 }
 
 -- List display: free width (rows have no cell grid), saved in pixels. It keeps
@@ -600,7 +618,7 @@ local FIXED_H = 650
 -- win: the window being laid out (its frame, which carries its header, footer and scroll frame)
 local function FitWindowHeight(win, contentH, headerH, footerH, sidebarW)
     local autoSize = win.AutoSizeOn()
-    -- A grip-set height overrides WoW Forever's grow-only content fit (Auto-Size hides the grip)
+    -- A grip-set height overrides WoW Forever's grow-only content fit (under Auto-Size the grip sets no height)
     if not (autoSize or (EUI.IS_FOREVER and not BP()[win.prefs.height])) then return false end
     -- Screen cap (95%, or Auto-Size's Max Height); taller content scrolls
     local maxH, userCap = win.AutoSizeMaxH(not autoSize)
@@ -876,7 +894,7 @@ local function RefreshWindow(win)
                     local loc = _slotLoc
                     -- Slot-grouping fields (_equipSlot/_classID/_subclassID) are NOT
                     -- pre-cached here: GetArmorySlotBucket fetches them lazily, only
-                    -- for gear items and only while Group Gear by Slot is on, so the
+                    -- for gear items and only while Group by Gear Slot is on, so the
                     -- feature costs nothing on the refresh path when disabled.
                     d._giQuality = q
                     d._giBindType = bindType
@@ -1263,7 +1281,9 @@ local function RefreshWindow(win)
         local maxCols = math.max(baseCols, math.floor(maxGridW / (SLOT_SIZE + SPACING)))
         if ideal < baseCols then ideal = baseCols end
         if ideal > maxCols then ideal = maxCols end
-        local cols = win.AutoSizeNext(ideal, win._asCols)
+        -- the width the player set with the grip
+        local fixed = BP().bagAutoSizeColumns
+        local cols = fixed and math.min(fixed, maxCols) or win.AutoSizeNext(ideal, win._asCols)
         -- Shrink would reflow the held groups: a held pass keeps the columns
         if held and win._asCols and cols < win._asCols then cols = win._asCols end
         win._asCols = cols

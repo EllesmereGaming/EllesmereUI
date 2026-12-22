@@ -1479,15 +1479,50 @@ function ns.SetCategorySort(key, mode)
     ns.RepaintShared()
 end
 
--- whether a section of All Bags nests by expansion: its own choice, saved by
--- its key (bagNestByExpansionOverride; a group's key is "group:" .. its name),
--- else All Bags' Nest by Expansion. a grouped category takes its group's
+-- Group by Expansion for a section of All Bags: the category's own choice
+-- (bagNestByExpansionOverride, by key), else its group's ("group:" .. its
+-- name), else All Bags'. key nil: a group drawn as one list
 function ns.NestByExpansion(key, group)
     local p = BP()
     local o = p.bagNestByExpansionOverride
-    local v = o and o[group and "group:" .. group or key]
+    local v = o and key and o[key]
+    if v == nil and o and group then v = o["group:" .. group] end
     if v == nil then return p.bagNestByExpansion == true end
     return v
+end
+
+-- Group by Gear Slot, the same way (bagGearSlotOverride). All Bags' own
+-- reaches only the gear categories, and groups of nothing else. inherited:
+-- leave out the category's own choice (or, with cat nil, the group's). An
+-- equipment set follows Item Set Gear (setAnchor)
+function ns.GroupByGearSlot(cat, group, inherited)
+    if cat and cat.setAnchor then
+        cat = cat.setAnchor
+        group = group or cat.groupName
+    end
+    local o = BP().bagGearSlotOverride
+    if o then
+        local v
+        if cat and not inherited then v = o[cat._defaultName] end
+        if v == nil and group and (cat or not inherited) then v = o["group:" .. group] end
+        if v ~= nil then return v end
+    end
+    if not ns.ArmorySlotGroupingEnabled() then return false end
+    if cat then return ns.IsArmoryGearCategory(cat) end
+    return ns.IsGearOnlyGroup(group)
+end
+
+function ns.GearSlotChoice(key)
+    local o = BP().bagGearSlotOverride
+    return o and o[key]
+end
+
+function ns.SetGearSlot(key, v)
+    local p = BP()
+    if type(p.bagGearSlotOverride) ~= "table" then p.bagGearSlotOverride = {} end
+    p.bagGearSlotOverride[key] = v
+    if next(p.bagGearSlotOverride) == nil then p.bagGearSlotOverride = nil end
+    ns.RepaintShared()
 end
 
 -- a key's own choice: true, false, or nil for Default
@@ -1505,7 +1540,7 @@ function ns.SetNestByExpansion(key, v)
 end
 
 -- whether All Bags shows a group's categories as sub-sections: its own choice,
--- saved by its name (bagSplitGroupOverride), else Split Groups by Category
+-- saved by its name (bagSplitGroupOverride), else Group by Category
 function ns.SplitGroup(group)
     local p = BP()
     local o = p.bagSplitGroupOverride
@@ -1620,8 +1655,10 @@ end
 
 -- a category's or group's menu entries, for the visibility menu's cogs (catIdx:
 -- a group's first member for its header). rename and change icon are the
--- cog's own, so a menu opened elsewhere asks for them here (withRename)
-local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGroupMember, withRename, btn)
+-- cog's own, so a menu opened elsewhere asks for them here (withRename).
+-- view, items: where the cog wants the entries for how it shows and what it holds
+local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGroupMember, withRename, btn, view, items)
+    view, items = view or rootDescription, items or rootDescription
     local cats = EUI_CategoryManager:GetCategories()
     local cat = cats[catIdx]
     if not cat or cat.isEquipSet or cat.isVirtual then return end
@@ -1645,7 +1682,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 end)
             end
             local folded = ns.IsGroupCollapsed(myGroup)
-            rootDescription:CreateButton(folded and EllesmereUI.L("Expand Group") or EllesmereUI.L("Collapse Group"), function()
+            view:CreateButton(folded and EllesmereUI.L("Expand Group") or EllesmereUI.L("Collapse Group"), function()
                 ns.SetGroupCollapsed(myGroup, not folded)
             end)
             rootDescription:CreateButton(EllesmereUI.L("Disband Group"), function()
@@ -1654,7 +1691,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 ns.RepaintShared()
             end)
             local groupHidden = hiddenSet[myGroup]
-            rootDescription:CreateButton(groupHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
+            view:CreateButton(groupHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
                 hiddenSet[myGroup] = not groupHidden or nil
                 ns.RepaintShared()
             end)
@@ -1716,7 +1753,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 and not (cat.isReagentBag and BP().bagCategorizeReagents == true) then
                 local catKey = cat._defaultName
                 local catHidden = hiddenSet[catKey]
-                rootDescription:CreateButton(catHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
+                view:CreateButton(catHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
                     hiddenSet[catKey] = not catHidden or nil
                     ns.RepaintShared()
                 end)
@@ -1728,7 +1765,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
             and cat._defaultName ~= EUI_CategoryManager.JUNK_KEY then
             local catKey = cat._defaultName
             local perChar = EUI_CategoryManager:IsCategoryPerCharacter(catKey)
-            rootDescription:CreateButton(perChar and EllesmereUI.L("Share Gear Across Characters") or EllesmereUI.L("Keep Gear per Character"), function()
+            items:CreateButton(perChar and EllesmereUI.L("Share Gear Across Characters") or EllesmereUI.L("Keep Gear per Character"), function()
                 EUI_CategoryManager:SetCategoryPerCharacter(catKey, not perChar)
                 EUI_Bags:RefreshInventory()
                 ns.RefreshOpenBank()
@@ -1751,10 +1788,10 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
 end
 
 -- the visibility menu's cog: a category's entries past its rename and change icon
-function ns.AddCategoryMenu(root, catIdx, isGroupHeader)
+function ns.AddCategoryMenu(root, catIdx, isGroupHeader, view, items)
     local cat = EUI_CategoryManager:GetCategories()[catIdx]
     if not cat then return end
-    AddCategoryEntries(root, catIdx, isGroupHeader, not isGroupHeader and cat.groupName ~= nil, false)
+    AddCategoryEntries(root, catIdx, isGroupHeader, not isGroupHeader and cat.groupName ~= nil, false, nil, view, items)
 end
 
 -- a sidebar row's right click: the whole menu

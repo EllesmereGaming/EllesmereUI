@@ -1019,9 +1019,15 @@ function ns.RenderListView(win, items, opts)
     -- nothing there (no Pinned or Recent sections on that tab)
     local mainLoop = not (opts.recentOnly and recentItems and not pinnedSet)
     if mainLoop and not slotView then items = ns.MergeDuplicates(items) end
-    -- Group Gear by Slot: the gear categories' sub-sections are equip slots,
+    -- Group by Gear Slot: a category's sub-sections are equip slots,
     -- in place of Split by Type
-    local gearSlots = not slotView and ns.ArmorySlotGroupingEnabled()
+    local bySlot = {}  -- [category index] = whether it is on
+    local function BySlot(ci, cat)
+        if slotView then return false end
+        local v = bySlot[ci]
+        if v == nil then v = ns.GroupByGearSlot(cat, cat.groupName); bySlot[ci] = v end
+        return v
+    end
     for _, d in ipairs(mainLoop and items or _emptyP) do
         local ci = d.categoryIndex
         local cat = ci and cats[ci]
@@ -1068,7 +1074,7 @@ function ns.RenderListView(win, items, opts)
                 local key = (junkOn and cat.isJunk or (not junkOn and d._lvQuality == 0)) and "junk" or ci
                 if key == "junk" then
                     Add(key, "", d)
-                elseif gearSlots and ns.IsArmoryGearCategory(cat) then
+                elseif BySlot(ci, cat) then
                     local sk, label = ns.GetArmorySlotBucket(d)
                     Add(key, label, d, sk)
                 else

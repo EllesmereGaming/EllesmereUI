@@ -235,18 +235,21 @@ end
 
 -- Paints the placed pin and assign cells for the current mode, cursor and
 -- Shift; a layout drawn without them (or with them) for another state lays
--- out again (ns.plusLaidOut: what the last Grid pass placed)
+-- out again (win._plusLaidOut: whether the window's last Grid pass placed its
+-- "+" cells, nil when its view has none)
 function ns.SyncPlusCells()
     ns.WatchPlusKey()  -- the option or the profile may have changed
     ns.CompactZonesSync()
     local on = ns.PlusCellsOn()
-    if ns.plusLaidOut ~= nil and ns.plusLaidOut ~= ns.PlusCellsPlaced() then
-        ns.plusLaidOut = nil
-        for _, w in ipairs(ns.Windows or { EUI_Bags }) do
-            if w:IsVisible() and w.RefreshInventory then w:RefreshInventory() end
+    local placed, again = ns.PlusCellsPlaced(), false
+    for _, w in ipairs(ns.Windows) do
+        if w._plusLaidOut ~= nil and w._plusLaidOut ~= placed then
+            w._plusLaidOut = nil
+            again = true
+            if w:IsVisible() then w:RefreshInventory() end
         end
-        return
     end
+    if again then return end  -- those passes came through here
     for _, pool in pairs(_assignPools) do
         for i = 1, pool.n do PlusLook(pool[i], on) end
     end

@@ -329,6 +329,7 @@ function CategoryManager:InitCategories()
             if def.isSetGear and BP().bagSplitSetGearBySet then
                 local setIDs = C_EquipmentSet.GetEquipmentSetIDs()
                 if setIDs then
+                    local anchor = cats[#cats]
                     local sets = {}
                     for _, setID in ipairs(setIDs) do
                         local sname, sicon = C_EquipmentSet.GetEquipmentSetInfo(setID)
@@ -344,6 +345,7 @@ function CategoryManager:InitCategories()
                             isSetGear    = true,   -- keeps gear sorting/type-walk exclusion
                             isEquipSet   = true,
                             equipSetID   = s.id,
+                            setAnchor    = anchor,  -- a set has no menu: its Group by settings are the anchor's
                             noGroup      = true,
                         }
                     end
@@ -655,7 +657,7 @@ local function CurrentExpansion()
     if GetServerExpansionLevel then return GetServerExpansionLevel() end
     return LE_EXPANSION_LEVEL_CURRENT
 end
--- the same "current" for Nest by Expansion (EUI_Bags_Data.lua, the bank's)
+-- the same "current" for Group by Expansion (EUI_Bags_Data.lua, the bank's)
 ns.CurrentExpansion = CurrentExpansion
 
 -- one rule (a condition group): every one set must hold: ilvlMin / ilvlMax
@@ -1107,16 +1109,19 @@ function CategoryManager:GroupCategories(indices, groupName)
     self:SaveState()
 end
 
--- a group's Nest by Expansion (bagNestByExpansionOverride, "group:" .. its
--- name) follows a rename, and goes with the group (newName nil)
+-- a group's Group by Expansion and Group by Gear Slot choices ("group:" .. its
+-- name) follow a rename, and go with the group (newName nil)
 local function MoveGroupNest(oldName, newName)
     local p = BP()
-    local o = p.bagNestByExpansionOverride
-    local v = o and o["group:" .. oldName]
-    if v == nil then return end
-    o["group:" .. oldName] = nil
-    if newName then o["group:" .. newName] = v end
-    if next(o) == nil then p.bagNestByExpansionOverride = nil end
+    for _, field in ipairs({ "bagNestByExpansionOverride", "bagGearSlotOverride" }) do
+        local o = p[field]
+        local v = o and o["group:" .. oldName]
+        if v ~= nil then
+            o["group:" .. oldName] = nil
+            if newName then o["group:" .. newName] = v end
+            if next(o) == nil then p[field] = nil end
+        end
+    end
 end
 
 -- Add a category to an existing group.
@@ -1150,7 +1155,7 @@ local function MoveGroupCollapse(oldName, newName)
     if next(m) == nil then p.bagCollapsedGroups = nil end
 end
 
--- a group's Split by Category (bagSplitGroupOverride) follows its name
+-- a group's Group by Category (bagSplitGroupOverride) follows its name
 local function MoveGroupSplit(oldName, newName)
     local p = BP()
     local o = p.bagSplitGroupOverride
@@ -1336,7 +1341,7 @@ function CategoryManager:AddCustomCategory(name)
     return catchIdx
 end
 
--- Copy a user-created category: its icon, color, sort, Nest by Expansion,
+-- Copy a user-created category: its icon, color, sort, Group by choices,
 -- empty rule, rules and blacklist (not its items: an item is assigned to one
 -- category). Returns the new category index.
 function CategoryManager:DuplicateCustomCategory(catIndex)
@@ -1348,7 +1353,7 @@ function CategoryManager:DuplicateCustomCategory(catIndex)
     new.icon, new.isAtlas = cat.icon, cat.isAtlas
     local from, to = cat._defaultName, new._defaultName
     local p = BP()
-    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagEmptyRule", "bagCategoryRules", "bagCategoryRuleSets", "bagCategoryBlock" }) do
+    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagGearSlotOverride", "bagEmptyRule", "bagCategoryRules", "bagCategoryRuleSets", "bagCategoryBlock" }) do
         local m = p[field]
         local v
         if type(m) == "table" then v = m[from] end
@@ -1390,7 +1395,7 @@ function CategoryManager:RemoveCustomCategory(catIndex)
         end
     end
     -- its key comes back on the next new category: that one starts plain
-    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagEmptyRule" }) do
+    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagGearSlotOverride", "bagEmptyRule" }) do
         local m = p[field]
         if type(m) == "table" then
             m[key] = nil
