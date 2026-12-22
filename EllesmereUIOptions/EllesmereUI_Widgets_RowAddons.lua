@@ -141,8 +141,7 @@ function CogDot.Mark(id)
     end
     for b in pairs(CogDot.live) do
         if b._euiCogId == id then
-            b._euiCogPulse:Stop()
-            b._euiCogNote:Hide()
+            CogDot.Off(b)
         end
     end
 end
@@ -175,6 +174,7 @@ function CogDot.Fit(L, k)
         t:ClearAllPoints()
         t:SetPoint("TOPLEFT", layer, "TOPLEFT", x, (2 - i) * step - y)
     end
+    if not L.note then return end
     -- Its outer edge reaches as far past the column's left edge as the same
     -- spot to the right would past its right edge, so the rounding mirrors.
     -- Kept inside the button, which a small cog's rounded sizes can leave.
@@ -190,6 +190,52 @@ function CogDot.Fit(L, k)
     ring:SetSize(n, n)
     ring:ClearAllPoints()
     ring:SetPoint("CENTER", note, "CENTER")
+end
+
+-- The notification dot and its pulse ring, built the first time the cog shows
+-- the dot (an edit, a search hit): most cogs never do. Placed by a full fit.
+function CogDot.Make(btn)
+    local L = btn._euiCogLayer
+    local layer = L._frame
+    local ring = layer:CreateTexture(nil, "OVERLAY")
+    local note = layer:CreateTexture(nil, "OVERLAY", nil, 1)
+    L.note, L.ring = note, ring
+    local r, g, b = EllesmereUI.GetAccentColor()
+    note:SetVertexColor(r, g, b, 1)
+    ring:SetVertexColor(r, g, b, 1)
+    ring:SetAlpha(0)
+    -- Keyed by the textures: the page pool forgets the entries when it resets them.
+    EllesmereUI.RegAccent({ type = "vertex", obj = note })
+    EllesmereUI.RegAccent({ type = "vertex", obj = ring })
+    local pulse = ring:CreateAnimationGroup()
+    local grow = pulse:CreateAnimation("Scale")
+    grow:SetScaleFrom(1, 1)
+    grow:SetScaleTo(2.6, 2.6)
+    grow:SetOrigin("CENTER", 0, 0)
+    grow:SetDuration(0.9)
+    grow:SetSmoothing("OUT")
+    local fade = pulse:CreateAnimation("Alpha")
+    fade:SetFromAlpha(0.7)
+    fade:SetToAlpha(0)
+    fade:SetDuration(0.9)
+    fade:SetSmoothing("OUT")
+    pulse:SetLooping("REPEAT")
+    pulse:SetScript("OnLoop", CogDot.PulseLoop)
+    btn._euiCogNote, btn._euiCogPulse = note, pulse
+    L.wp = nil
+    L:Fit()
+end
+
+-- The dot and its pulse off; nothing to do on a cog that never showed it.
+function CogDot.Off(btn)
+    if not btn._euiCogNote then return end
+    btn._euiCogPulse:Stop()
+    btn._euiCogNote:Hide()
+end
+
+function CogDot.Shown(btn)
+    local note = btn._euiCogNote
+    return note ~= nil and note:IsShown()
 end
 
 -- The pulse: a ring of the dot's color grows from it and fades, three times.
@@ -215,7 +261,7 @@ function CogDot.Edited(id)
     for b in pairs(CogDot.live) do
         if b._euiCogId == id and b._euiCogState then
             b._euiCogState()
-            if b._euiCogNote:IsShown() and b:IsVisible() then
+            if CogDot.Shown(b) and b:IsVisible() then
                 up = true
                 CogDot.Pulse(b)
             end
@@ -231,8 +277,7 @@ function CogDot.PanelClosed()
     local edited = CogDot.edited
     for b in pairs(CogDot.live) do
         if edited[b._euiCogId] then
-            b._euiCogPulse:Stop()
-            b._euiCogNote:Hide()
+            CogDot.Off(b)
         end
     end
     wipe(edited)
@@ -254,7 +299,7 @@ end
 -- tip with it, unseen: the next change shows it again. A pulse stops with it.
 local function CogHidden(self)
     if self == cogTipCog then HideCogTip() end
-    self._euiCogPulse:Stop()
+    if self._euiCogPulse then self._euiCogPulse:Stop() end
     if self._euiSearchHit then
         self._euiSearchHit = nil
         self._euiCogState()
@@ -287,7 +332,7 @@ local function LightCog(btn, on)
     btn._euiSearchLit = on or nil
     if not btn._euiCogState then return end
     btn._euiCogState()
-    if on and btn._euiCogNote:IsShown() and btn:IsVisible() then CogDot.Pulse(btn) end
+    if on and CogDot.Shown(btn) and btn:IsVisible() then CogDot.Pulse(btn) end
 end
 
 local function LightIfHighlighted(btn)
@@ -596,48 +641,25 @@ local function BuildInlineCog(rgn, opts)
     PP.Point(btn, "RIGHT", opts.anchorTo or (opts.chain ~= false and rgn._lastInline) or rgn._control or rgn, opts.relPoint or "LEFT", -(opts.gap or 8), 0)
     if opts.chain ~= false then rgn._lastInline = btn end
     btn:SetFrameLevel(rgn:GetFrameLevel() + 5)
-    local tex, L, note, id, hostCfg
+    local tex, L, id, hostCfg
     if paint then
         tex = btn:CreateTexture(nil, "OVERLAY")
         tex:SetTexture(opts.icon)
         tex:SetAllPoints()
         btn._icon = tex
     else
-        -- The three dots, the notification dot and its pulse ring: white and
-        -- accent art on a pixel layer, placed in whole pixels (CogDot.Fit).
+        -- The three dots: white art on a pixel layer, placed in whole pixels
+        -- (CogDot.Fit); the notification dot joins them when it first shows
+        -- (CogDot.Make).
         L = EllesmereUI.MakePixelLayer(btn, CogDot.Fit)
         local layer = L._frame
         L[1] = layer:CreateTexture(nil, "ARTWORK")
         L[2] = layer:CreateTexture(nil, "ARTWORK")
         L[3] = layer:CreateTexture(nil, "ARTWORK")
-        local ring = layer:CreateTexture(nil, "OVERLAY")
-        note = layer:CreateTexture(nil, "OVERLAY", nil, 1)
-        L.note, L.ring = note, ring
-        local r, g, b = EllesmereUI.GetAccentColor()
-        note:SetVertexColor(r, g, b, 1)
-        ring:SetVertexColor(r, g, b, 1)
-        ring:SetAlpha(0)
-        -- Keyed by the textures: the page pool forgets the entries when it resets them.
-        EllesmereUI.RegAccent({ type = "vertex", obj = note })
-        EllesmereUI.RegAccent({ type = "vertex", obj = ring })
-        local pulse = ring:CreateAnimationGroup()
-        local grow = pulse:CreateAnimation("Scale")
-        grow:SetScaleFrom(1, 1)
-        grow:SetScaleTo(2.6, 2.6)
-        grow:SetOrigin("CENTER", 0, 0)
-        grow:SetDuration(0.9)
-        grow:SetSmoothing("OUT")
-        local fade = pulse:CreateAnimation("Alpha")
-        fade:SetFromAlpha(0.7)
-        fade:SetToAlpha(0)
-        fade:SetDuration(0.9)
-        fade:SetSmoothing("OUT")
-        pulse:SetLooping("REPEAT")
-        pulse:SetScript("OnLoop", CogDot.PulseLoop)
         L:Fit()
         id = CogDot.Id(CogDot.Key(rgn, opts))
         hostCfg = rgn._cfg
-        btn._euiCogId, btn._euiCogNote, btn._euiCogPulse = id, note, pulse
+        btn._euiCogId, btn._euiCogLayer = id, L
         -- The options search marks it (MarkSearchCog) after jumping to one of its rows,
         -- and the page's own search finds its rows (EllesmereUI._InlineCogMatch).
         btn._euiSearchKey = searchKey
@@ -695,8 +717,12 @@ local function BuildInlineCog(rgn, opts)
             -- shows on its setting (LightCog), opened before or not.
             if not hit then btn._euiSearchLit = nil end
             if hit and btn._euiSearchLit and not off then dot = true end
-            note:SetShown(dot)
-            if not dot then btn._euiCogPulse:Stop() end
+            if dot then
+                if not btn._euiCogNote then CogDot.Make(btn) end
+                btn._euiCogNote:Show()
+            else
+                CogDot.Off(btn)
+            end
         end
         if block then block:SetShown(off and true or false) end
     end

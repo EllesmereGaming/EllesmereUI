@@ -3060,8 +3060,8 @@ EllesmereUI.CreatePreviewHitOverlay = function(element, navigate, key, isText, f
     if opts and opts.parent then btn:SetParent(opts.parent) end
     btn:SetFrameLevel(frameLevelOverride or (anchor:GetFrameLevel() + 20))
     btn:RegisterForClicks("LeftButtonDown")
-    local c = EllesmereUI.ELLESMERE_GREEN
-    local hlBase, hlCont, brd
+    -- The hover border is drawn on the first hover (most are never hovered).
+    local hlBase, hlCont, hlTarget, brd
     if style and style.container then
         if opts and opts.hlBehindText then
             hlBase = CreateFrame("Frame", nil, element)
@@ -3073,14 +3073,18 @@ EllesmereUI.CreatePreviewHitOverlay = function(element, navigate, key, isText, f
         hlCont = CreateFrame("Frame", nil, hlBase)
         hlCont:SetAllPoints()
         hlCont:SetFrameLevel(hlBase:GetFrameLevel() + 1)
-        brd = EllesmereUI.PP.CreateBorder(hlCont, c.r, c.g, c.b, 1, 2, "OVERLAY", 7)
+        hlTarget = hlCont
     else
-        local hlTarget = (opts and opts.hlBehindText) and element or (opts and opts.hlAnchor) or btn
-        brd = EllesmereUI.PP.CreateBorder(hlTarget, c.r, c.g, c.b, 1, 2, "OVERLAY", 7)
+        hlTarget = (opts and opts.hlBehindText) and element or (opts and opts.hlAnchor) or btn
     end
-    brd:Hide()
-    btn:SetScript("OnEnter", function() brd:Show() end)
-    btn:SetScript("OnLeave", function() brd:Hide() end)
+    btn:SetScript("OnEnter", function()
+        if not brd then
+            local c = EllesmereUI.ELLESMERE_GREEN
+            brd = EllesmereUI.PP.CreateBorder(hlTarget, c.r, c.g, c.b, 1, 2, "OVERLAY", 7)
+        end
+        brd:Show()
+    end)
+    btn:SetScript("OnLeave", function() if brd then brd:Hide() end end)
     btn:SetScript("OnMouseDown", function() navigate(key) end)
     local sw = opts and opts.showWith
     if sw then
