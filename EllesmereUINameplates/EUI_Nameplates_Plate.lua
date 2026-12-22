@@ -997,6 +997,15 @@ function NameplateFrame:CheckWaitingAuras()
     if ns.DebuffColors_Attach then ns.DebuffColors_Attach(self, unit) end
 end
 
+-- The game keeps a dead mob's nameplate up while it is your interact target:
+-- our empty bar hides there, what others hang on the nameplate stays.
+function NameplateFrame:HideOnCorpse()
+    local unit = self.unit
+    if not unit or not UnitIsDeadOrGhost(unit) or UnitIsPlayer(unit) then return end
+    if C_NamePlate.GetNamePlateForUnit("softinteract") ~= self.nameplate then return end
+    self._corpseHidden = true
+    self:Hide()
+end
 function NameplateFrame:SetUnit(unit, nameplate)
     -- A settings pass running this again on a live plate (ns.RefreshAllSettings) keeps a
     -- bound plate bound; only an add or a waiting plate asks AurasWait.
@@ -1008,6 +1017,8 @@ function NameplateFrame:SetUnit(unit, nameplate)
     self:SetPoint("CENTER", nameplate, "CENTER", 0, GetHitboxYShift())
     self:SetFrameLevel(nameplate:GetFrameLevel() + 1)
     self:Show()
+    self._corpseHidden = nil
+    self:HideOnCorpse()
     -- Recycled/fresh plate: forget any prior eased scale so the first ApplyScale snaps instead of growing in from a stale one.
     self._curScale = nil
     ns._scaleAnim[self] = nil
