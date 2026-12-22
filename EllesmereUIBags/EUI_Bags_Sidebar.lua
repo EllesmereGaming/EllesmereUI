@@ -1353,6 +1353,12 @@ local function AddItemIcons(lead, seen, idx, cat)
     end
 end
 
+-- A bare texture name from the picker's game list is a file under Interface\Icons
+local function IconFile(icon)
+    if type(icon) == "string" and not icon:find("\\", 1, true) then return "Interface\\Icons\\" .. icon end
+    return icon
+end
+
 -- The picker lists a default category's own icon first (picking it goes back
 -- to it), then the icons of the category's items.
 function ns.AskCategoryIcon(key)
@@ -1387,11 +1393,48 @@ function ns.AskCategoryIcon(key)
         onPick = function(icon)
             local i = CategoryIndex(key)
             if not i then return end
-            -- A bare texture name from the game's list is a file under Interface\Icons
-            if type(icon) == "string" and not (atlas and atlas[icon]) and not icon:find("\\", 1, true) then
-                icon = "Interface\\Icons\\" .. icon
-            end
+            if not (atlas and atlas[icon]) then icon = IconFile(icon) end
             if EUI_CategoryManager:SetCategoryIcon(i, icon) then ns.RepaintShared() end
+        end,
+    })
+end
+
+-- A group's icon: the picker lists its categories' icons first. The first one
+-- is what it shows without its own; picking that goes back to it.
+function ns.AskGroupIcon(group)
+    local CM = EUI_CategoryManager
+    local cats, members = CM:GetCategories(), CM:GetGroupMembers(group)
+    if not members[1] then return end
+    local _, first = CM:FirstOnMember(group, BP().bagDisabledCategories)
+    first = first or cats[members[1]]
+    local lead, seen, atlas = {}, {}, {}
+    local function Add(cat)
+        local icon = cat.icon or 134400
+        if cat.isAtlas then atlas[icon] = true else icon = EllesmereUI.ClientIcon(icon) end
+        if seen[icon] then return end
+        seen[icon] = true
+        lead[#lead + 1] = icon
+    end
+    Add(first)
+    for _, mi in ipairs(members) do Add(cats[mi]) end
+    local current, isAtlas = CM:GroupIcon(group, first)
+    EllesmereUI.ShowIconPicker({
+        title = EllesmereUI.L("Change Icon"),
+        subtitle = EllesmereUI.Lf("Choose an icon for %1$s. Its categories' icons come first. Pick the first one to go back to the default.",
+            CM:GroupDisplayName(group)),
+        current = isAtlas and current or EllesmereUI.ClientIcon(current or 134400),
+        lead = lead,
+        atlas = atlas,
+        customID = true,
+        onPick = function(icon)
+            if not CM:GetGroupMembers(group)[1] then return end
+            if icon == lead[1] then
+                icon = nil
+            elseif not atlas[icon] then
+                icon = IconFile(icon)
+            end
+            CM:SetGroupIcon(group, icon)
+            ns.RepaintShared()
         end,
     })
 end
@@ -1645,11 +1688,6 @@ function ns.RenameGroup(group, newName)
         EUI_CategoryManager:RenameGroup(group, newName)
         EUI_CategoryManager:SetGroupNameCustom(newName, true)
     end)
-    -- its color follows the new name
-    local colors = BP().bagCategoryColor
-    if colors and colors["group:" .. group] then
-        colors["group:" .. newName], colors["group:" .. group] = colors["group:" .. group], nil
-    end
     ns.RepaintShared()
 end
 
@@ -1680,6 +1718,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                         onConfirm = function(newName) ns.RenameGroup(myGroup, newName) end,
                     })
                 end)
+                rootDescription:CreateButton(EllesmereUI.L("Change Icon"), function() ns.AskGroupIcon(myGroup) end)
             end
             local folded = ns.IsGroupCollapsed(myGroup)
             view:CreateButton(folded and EllesmereUI.L("Expand Group") or EllesmereUI.L("Collapse Group"), function()
@@ -1936,26 +1975,29 @@ function ns.ToggleNewCategoryPopup(win, anchor)
         local ICONS_PER_ROW = 7
         local iconBtns = {}
         popup._selectedIcon = ICON_IDS[1]
-        popup._customMode = false
 
         local ar, ag, ab = GetAccentRGB()
         local bPx = (PP and PP.mult or 1) * 2
 
-        -- Helper: update selection highlight across grid + custom
+        -- Shows the pick: beside the ID box, and marked in the grid or, when it is
+        -- none of those, there
         local function UpdateSelection()
-            for _, ob in ipairs(iconBtns) do ob._border:Hide() end
-            if popup._customBorder then popup._customBorder:Hide() end
-            if popup._customMode then
-                if popup._customBorder then popup._customBorder:Show() end
-            else
-                for _, ob in ipairs(iconBtns) do
-                    if ob._iconID == popup._selectedIcon then
-                        ob._border:Show(); break
-                    end
-                end
+            local listed = false
+            for _, ob in ipairs(iconBtns) do
+                local on = ob._iconID == popup._selectedIcon
+                ob._border:SetShown(on)
+                listed = listed or on
             end
+            popup._customBorder:SetShown(not listed)
+            popup._prevTex:SetTexture(popup._selectedIcon)
         end
         popup._updateSelection = UpdateSelection
+        -- A pick from the grid or the picker empties the ID box
+        local function PickIcon(icon)
+            popup._customEB:SetText("")
+            popup._selectedIcon = icon
+            UpdateSelection()
+        end
 
         for idx, iconID in ipairs(ICON_IDS) do
             local ib = CreateFrame("Button", nil, popup)
@@ -1984,12 +2026,7 @@ function ns.ToggleNewCategoryPopup(win, anchor)
             bRight:SetPoint("TOPRIGHT"); bRight:SetPoint("BOTTOMRIGHT"); bRight:SetWidth(bPx)
             border:Hide()
             ib._border = border
-            ib:SetScript("OnClick", function(s)
-                popup._selectedIcon = s._iconID
-                popup._customMode = false
-                popup._prevTex:SetTexture(s._iconID)
-                UpdateSelection()
-            end)
+            ib:SetScript("OnClick", function(s) PickIcon(s._iconID) end)
             ib:SetScript("OnEnter", function(s) s._tex:SetAlpha(1) end)
             ib:SetScript("OnLeave", function(s) s._tex:SetAlpha(0.85) end)
             ib._tex:SetAlpha(0.85)
@@ -2044,18 +2081,45 @@ function ns.ToggleNewCategoryPopup(win, anchor)
         customEB:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
         customEB:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
         customEB:SetScript("OnTextChanged", function(s)
-            local txt = s:GetText()
-            local id = tonumber(txt)
-            if txt and txt ~= "" and id and id > 0 then
+            local id = tonumber(s:GetText())
+            if id and id > 0 then
                 popup._selectedIcon = id
-                popup._customMode = true
-                prevTex:SetTexture(id)
-            else
-                popup._customMode = false
+                UpdateSelection()
             end
-            UpdateSelection()
         end)
         popup._customEB = customEB
+
+        -- All Icons: the suite's icon picker, these icons first, then the game's
+        local allBtn = CreateFrame("Button", nil, popup)
+        allBtn:SetSize(102, 22)
+        allBtn:SetPoint("LEFT", customEB, "RIGHT", 8, 0)
+        local aBg = allBtn:CreateTexture(nil, "BACKGROUND")
+        aBg:SetAllPoints()
+        aBg:SetColorTexture(0.15, 0.15, 0.15, 1)
+        if PP and PP.CreateBorder then PP.CreateBorder(allBtn, 0.25, 0.25, 0.25, 1) end
+        local aLbl = allBtn:CreateFontString(nil, "OVERLAY")
+        SetBagFont(aLbl, 11)
+        aLbl:SetPoint("LEFT", 4, 0)
+        aLbl:SetPoint("RIGHT", -4, 0)
+        aLbl:SetWordWrap(false)
+        aLbl:SetTextColor(1, 1, 1, 0.9)
+        aLbl:SetText(EllesmereUI.L("All Icons"))
+        allBtn:SetScript("OnEnter", function() aBg:SetColorTexture(0.2, 0.2, 0.2, 1) end)
+        allBtn:SetScript("OnLeave", function() aBg:SetColorTexture(0.15, 0.15, 0.15, 1) end)
+        allBtn:SetScript("OnClick", function()
+            -- a focused box would take the picker's Escape
+            popup._nameEB:ClearFocus()
+            customEB:ClearFocus()
+            popup._picker = EllesmereUI.ShowIconPicker({
+                title = EllesmereUI.L("New Custom Category"),
+                current = popup._selectedIcon,
+                lead = ICON_IDS,
+                customID = true,
+                onPick = function(icon) PickIcon(IconFile(icon)) end,
+            })
+        end)
+        -- the picker goes with the popup
+        popup:SetScript("OnHide", function() EllesmereUI.CloseIconPicker(popup._picker) end)
 
         local createBtn = CreateFrame("Button", nil, popup)
         createBtn:SetSize(220, 26)
@@ -2154,8 +2218,6 @@ function ns.ToggleNewCategoryPopup(win, anchor)
     popup._nameEB:SetText("")
     popup._customEB:SetText("")
     popup._selectedIcon = popup._iconIDs[1]
-    popup._customMode = false
-    popup._prevTex:SetTexture(popup._iconIDs[1])
     popup._updateSelection()
     popup._anchor = anchor
     -- Controller cursor: Cancel finds Add Category, which toggles the popup closed.
@@ -2268,9 +2330,10 @@ local function BuildSidebarButtons(win, categoryCounts, totalCount)
                 end
                 if firstCat then
                     local folded = ns.IsGroupCollapsed(cat.groupName)
+                    local icon, isAtlas = EUI_CategoryManager:GroupIcon(cat.groupName, firstCat)
                     displayList[#displayList + 1] = {
                         catIdx = members[1], name = EUI_CategoryManager:GroupDisplayName(cat.groupName),
-                        icon = firstCat.icon or 134400, isAtlas = firstCat.isAtlas,
+                        icon = icon or 134400, isAtlas = isAtlas,
                         count = groupCount, isGroupHeader = true, groupName = cat.groupName,
                         isUserCreated = groupHasUserCreated, isCollapsed = folded,
                     }

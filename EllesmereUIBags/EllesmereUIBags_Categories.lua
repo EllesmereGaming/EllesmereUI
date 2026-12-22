@@ -1119,11 +1119,11 @@ function CategoryManager:GroupCategories(indices, groupName)
     self:SaveState()
 end
 
--- a group's Group by Expansion and Group by Gear Slot choices ("group:" .. its
--- name) follow a rename, and go with the group (newName nil)
+-- a group's icon, color, Group by Expansion and Group by Gear Slot choices ("group:" ..
+-- its name) follow a rename, and go with the group (newName nil)
 local function MoveGroupNest(oldName, newName)
     local p = BP()
-    for _, field in ipairs({ "bagNestByExpansionOverride", "bagGearSlotOverride" }) do
+    for _, field in ipairs({ "bagNestByExpansionOverride", "bagGearSlotOverride", "bagGroupIcon", "bagCategoryColor" }) do
         local o = p[field]
         local v = o and o["group:" .. oldName]
         if v ~= nil then
@@ -1226,6 +1226,23 @@ function CategoryManager:RenameGroup(oldName, newName)
     MoveGroupCollapse(oldName, newName)
     MoveGroupSplit(oldName, newName)
     self:SaveState()
+end
+
+-- A group's icon and whether it is an atlas: its own (profile bagGroupIcon,
+-- by "group:" .. its name), else cat's, the category it is shown by
+function CategoryManager:GroupIcon(groupName, cat)
+    local m = BP().bagGroupIcon
+    local icon = m and m["group:" .. groupName]
+    if icon then return icon, IconIsAtlas(icon) end
+    if cat then return cat.icon, cat.isAtlas end
+end
+
+-- icon: nil goes back to the category's
+function CategoryManager:SetGroupIcon(groupName, icon)
+    local p = BP()
+    local m = p.bagGroupIcon or {}
+    m["group:" .. groupName] = icon
+    p.bagGroupIcon = next(m) and m or nil
 end
 
 -- Built-in group names stay English in saved data (they are group keys);

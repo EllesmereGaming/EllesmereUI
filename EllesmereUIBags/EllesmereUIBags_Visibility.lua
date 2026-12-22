@@ -472,7 +472,10 @@ local function StartCatDrag(r)
     if Dragging() then return end
     if r.cat.isJunk and not r.header then return end  -- junk stays last
     cdrag = { src = r, dkey = "none" }
-    ShowGhost(r.cat.icon, r.cat.isAtlas, r.header and _G.EUI_CategoryManager:GroupDisplayName(r.group) or r.cat.name)
+    local CM = _G.EUI_CategoryManager
+    local icon, isAtlas = r.cat.icon, r.cat.isAtlas
+    if r.header then icon, isAtlas = CM:GroupIcon(r.group, r.cat) end
+    ShowGhost(icon, isAtlas, r.header and CM:GroupDisplayName(r.group) or r.cat.name)
     panel:SetScript("OnUpdate", CatStep)
     Paint()
 end
@@ -1593,6 +1596,7 @@ local function FillMenu(root, row)
         end
         root:CreateButton(EllesmereUI.L("Rename"), function() StartRename(key, name) end)
         if group then
+            root:CreateButton(EllesmereUI.L("Change Icon"), function() ns.AskGroupIcon(group) end)
             AddColorEntries(root, key, row)
             AddGroupByOptions(view, key, group)
             local first = CM:GetGroupMembers(group)[1]
@@ -2865,7 +2869,8 @@ Paint = function()
                 local fade = src and (SameRow(src, row) or (src.header and row.group == src.group))
                 if row.header then
                     local gname = CM:GroupDisplayName(row.group)
-                    Put(gname, c.icon or 134400, true, nil, noop, nil, c.isAtlas, false, nil,
+                    local icon, isAtlas = CM:GroupIcon(row.group, c)
+                    Put(gname, icon or 134400, true, nil, noop, nil, isAtlas, false, nil,
                         { keep = true, nobox = true, fade = fade, catRow = row, menuKey = "group:" .. row.group,
                           menuName = gname, menuGroup = row.group })
                 else
