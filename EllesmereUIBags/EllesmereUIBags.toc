@@ -30,6 +30,7 @@ EllesmereUIBags_Grid.lua
 EllesmereUIBags_List.lua
 EllesmereUIBags_Compact.lua
 EllesmereUIBags_Bank.lua
+EllesmereUIBags_BankWindow.lua
 EllesmereUIBags_QuickActions.lua
 EUI_Bags_Keyring.lua
 EUI_Bags_Shards.lua

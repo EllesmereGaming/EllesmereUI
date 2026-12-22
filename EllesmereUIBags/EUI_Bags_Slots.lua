@@ -56,7 +56,7 @@ _itemDragFrame:SetScript("OnUpdate", function(self)
     local bankFrame = _G.EUI_BankFrame
     local bankSlots = bankFrame and bankFrame._bankSlots
     -- An alt's bank covers the live slots, which keep their rects under it: no drop there.
-    if bankSlots and bankFrame:IsVisible() and bankFrame._scrollFrame:IsMouseOver()
+    if bankSlots and bankFrame:IsVisible() and bankFrame._scrollFrame and bankFrame._scrollFrame:IsMouseOver()
         and not (ns.BankOfflineUp and ns.BankOfflineUp()) then
         for _, btn in pairs(bankSlots) do
             if btn:IsShown() and btn:GetParent():IsShown() then
@@ -221,6 +221,21 @@ do
     end
 end
 
+-- The bags' own clicks on a new item button, grid slot or list row (each
+-- window hooks its own: win.HookSlot): a right click deposits into the open
+-- bank's tab, a middle click pins, and a shift-click on a stack opens the split
+-- dialog (always in the All Items and category views, which draw no empty
+-- slots for Blizzard's cursor split to land in; the Stack Splitter setting
+-- extends it to the rest)
+function EUI_Bags.HookSlot(btn)
+    btn:HookScript("PreClick", ns.BankRoutePreClick)
+    btn:HookScript("OnClick", ns.BankRouteOnClick)
+    btn:HookScript("OnMouseUp", SlotMiddleClick)
+    btn:HookScript("PostClick", function(self)
+        EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
+    end)
+end
+
 local function GetOrCreateReagentSlot(idx)
     if reagentSlots[idx] then return reagentSlots[idx] end
     -- Never create a secure button during combat (taint). See GetOrCreateSlot.
@@ -348,6 +363,26 @@ local function MostButtons(slots, keyring)
         items + math.min(slots - items, RECENT_LIMIT) + recents + plus)
 end
 
+-- Builds the item buttons a window lacks up to total (the grid's, or the List
+-- display's rows), hidden. False when combat stopped it or msBudget ms from t0
+-- ran out, with win._poolShort set
+function ns.WarmButtons(win, total, t0, msBudget)
+    if win.IsListMode() then return ns.WarmListRows(win, total, t0, msBudget) end
+    local slots = win._itemSlots
+    for i = 1, total do
+        if not slots[i] then
+            local b = ns.GetOrCreateSlot(i, win)
+            if not b then return false end  -- combat: it set _poolShort
+            b:GetParent():Hide()
+            if t0 and debugprofilestop() - t0 > msBudget then
+                win._poolShort = true
+                return false
+            end
+        end
+    end
+    return true
+end
+
 -- Builds the secure item-button pools (main pool = what the views can draw of bags 0-5,
 -- reagent pool = bag 5), creating only the slots that do not exist yet and hiding only
 -- those. Stops at the first slot the combat guard refuses, or once msBudget (ms, optional)
@@ -370,23 +405,8 @@ function EUI_Bags:WarmSlotPool(msBudget, slotsOnly)
     -- (profile not loaded yet) builds neither and retries at combat end.
     local listMode = EUI_Bags.IsListMode()
     if listMode ~= nil and not slotsOnly then total = MostButtons(total, keyring) end
-    if listMode == nil then
-        EUI_Bags._poolShort = true
-    elseif listMode then
-        if not ns.WarmListRows(total, t0, msBudget) then return false end
-    else
-        for i = 1, total do
-            if not itemSlots[i] then
-                local b = ns.GetOrCreateSlot(i)
-                if not b then EUI_Bags._poolShort = true; return false end
-                b:GetParent():Hide()
-                if t0 and debugprofilestop() - t0 > msBudget then
-                    EUI_Bags._poolShort = true
-                    return false
-                end
-            end
-        end
-    end
+    if listMode == nil then EUI_Bags._poolShort = true end
+    if listMode ~= nil and not ns.WarmButtons(EUI_Bags, total, t0, msBudget) then return false end
     for i = 1, (C_Container.GetContainerNumSlots(5) or 0) do
         if not reagentSlots[i] then
             local b = GetOrCreateReagentSlot(i)
