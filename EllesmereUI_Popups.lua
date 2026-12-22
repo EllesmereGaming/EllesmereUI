@@ -469,6 +469,67 @@ local function ShowPopupCheckbox(popup, label, y)
     popup._cbRow:Show()
 end
 
+-- Choice row of the input popup (opts.choices { { value, label } }, opts.choice
+-- the one picked first): a button per choice, the picked one (popup._choice)
+-- in the accent. Made on first use, centered y under the input.
+local function ShowPopupChoices(popup, choices, choice, y)
+    local row = popup._choiceRow
+    if not row then
+        row = CreateFrame("Frame", nil, popup)
+        row:SetHeight(22)
+        row:SetFrameLevel(popup:GetFrameLevel() + 2)
+        row._btns = {}
+        row._paint = function()
+            local acc = ELLESMERE_GREEN
+            for _, b in ipairs(row._btns) do
+                if b._value ~= nil and b._value == popup._choice then
+                    b._bg:SetColorTexture(acc.r, acc.g, acc.b, 0.35)
+                    b._label:SetTextColor(1, 1, 1, 1)
+                else
+                    b._bg:SetColorTexture(0, 0, 0, 0.35)
+                    b._label:SetTextColor(TEXT_DIM.r, TEXT_DIM.g, TEXT_DIM.b, TEXT_DIM.a)
+                end
+            end
+        end
+        popup._choiceRow = row
+    end
+    popup._choice = choice
+    local x = 0
+    for i, c in ipairs(choices) do
+        local b = row._btns[i]
+        if not b then
+            b = CreateFrame("Button", nil, row)
+            b:SetHeight(22)
+            b._bg = SolidTex(b, "BACKGROUND", 0, 0, 0, 0.35)
+            b._bg:SetAllPoints()
+            b._label = MakeFont(b, 11, nil, 1, 1, 1, 1)
+            b._label:SetPoint("CENTER")
+            b:SetScript("OnClick", function(self)
+                popup._choice = self._value
+                row._paint()
+            end)
+            row._btns[i] = b
+        end
+        b._value = c.value
+        b._label:SetText(c.label)
+        local w = math.ceil(b._label:GetStringWidth()) + 16
+        b:SetWidth(w)
+        b:ClearAllPoints()
+        b:SetPoint("LEFT", row, "LEFT", x, 0)
+        b:Show()
+        x = x + w + 4
+    end
+    for i = #choices + 1, #row._btns do
+        row._btns[i]:Hide()
+        row._btns[i]._value = nil
+    end
+    row:SetWidth(math.max(1, x - 4))
+    row:ClearAllPoints()
+    row:SetPoint("TOP", popup._inputFrame, "BOTTOM", 0, y)
+    row:Show()
+    row._paint()
+end
+
 local function CreateConfirmPopup()
     if confirmPopup then return confirmPopup end
 
@@ -1041,7 +1102,9 @@ end
 --          the input and keeps the popup open. checkbox (a label) adds a box above the
 --          buttons, unchecked on each show; onConfirm then receives its state second.
 --          money swaps the text box for gold/silver/copper boxes, onConfirm
---          then gets the total in copper.
+--          then gets the total in copper. choices { { value, label } } adds a row
+--          of buttons under the input, one picked (choice first); onConfirm then
+--          receives the picked value third.
 -------------------------------------------------------------------------------
 local MONEY_ICONS = {
     "Interface\\MoneyFrame\\UI-GoldIcon",
@@ -1384,7 +1447,14 @@ function EllesmereUI:ShowInputPopup(opts)
             if popup._closePicker then popup._closePicker() end
             local shown, cb = popup._handle, popup._onConfirmCb
             if cb then
-                if popup._cbRow:IsShown() then cb(txt, popup._cbChecked) else cb(txt) end
+                local choice = popup._choiceRow and popup._choiceRow:IsShown() and popup._choice
+                if choice ~= nil and choice ~= false then
+                    cb(txt, popup._cbRow:IsShown() and popup._cbChecked or nil, choice)
+                elseif popup._cbRow:IsShown() then
+                    cb(txt, popup._cbChecked)
+                else
+                    cb(txt)
+                end
             end
             if popup._handle == shown then dimmer:Hide() end
         end
@@ -1757,6 +1827,17 @@ function EllesmereUI:ShowInputPopup(opts)
     popup._cancelBtn._resetAnim()
     popup._confirmBtn._resetAnim()
 
+    -- Optional choice row under the input (and a preview block). It takes the
+    -- space the popup leaves under the input, so the popup grows by less.
+    local choiceH = 0
+    if opts.choices then
+        ShowPopupChoices(popup, opts.choices, opts.choice, -8 - belowH)
+        belowH = belowH + 30
+        choiceH = -30
+    elseif popup._choiceRow then
+        popup._choiceRow:Hide()
+    end
+
     -- The validate status line sits under the input (and a preview block); the
     -- blocks below it move down by its height.
     local statusH = opts.validate and 16 or 0
@@ -1822,7 +1903,7 @@ function EllesmereUI:ShowInputPopup(opts)
         popup._scaleWarnLabel:Hide()
     end
 
-    popup:SetHeight(194 + math.max(0, (opts.inputHeight or 28) - 28) + extraH + warnH + scaleWarnH + belowH + cbH)
+    popup:SetHeight(194 + math.max(0, (opts.inputHeight or 28) - 28) + extraH + warnH + scaleWarnH + belowH + cbH + choiceH)
     popup._brd:Fit()
 
     popup._cancelBtn:SetScript("OnClick", function()
