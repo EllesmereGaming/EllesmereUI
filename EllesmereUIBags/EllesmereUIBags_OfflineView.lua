@@ -11,7 +11,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  each view is a panel over the window's item area. the bags lay out no live
 --  items under it, the bank's just fade out (alpha only, the secure buttons
 --  never move). the bags call ns.OfflinePanel after every refresh, the bank
---  hooks RefreshBank, and a paint only happens when something it shows moved.
+--  hooks its RefreshInventory, and a paint only happens when something it shows moved.
 --  our item buttons are display only and never touch a real slot, so it's all
 --  safe in combat. hover for tooltips, shift-click links, ctrl-click previews,
 --  and the window's search filters it too.
@@ -266,9 +266,9 @@ local function SyncTitle(v, title, count)
     end
     local p = v.pick
     if p then p.btn:SetShown(on) end
-    -- the bags' customization cog leads, the alt button after it
+    -- the customization cog leads, the alt button after it
     local hdr = title:GetParent()
-    local cog = v == bagsView and ns.CustomizeButton and ns.CustomizeButton(hdr)
+    local cog = ns.CustomizeButton and ns.CustomizeButton(hdr)
     -- runs on every refresh: one kept list per view, never a new table
     local lead = v.lead
     if not lead then lead = {}; v.lead = lead end
@@ -1099,7 +1099,7 @@ local function RunSoon(v)
     v.force = nil
     if not (v.panel and v.panel:IsVisible()) then return end
     -- an alt's sidebar counts come from these same items: just the sidebar, not a full refresh
-    if v == bagsView and AltKey(v) then I.BuildSidebarButtons(ns.OfflineCounts()) end
+    if v == bagsView and AltKey(v) then I.BuildSidebarButtons(EUI_Bags, ns.OfflineCounts()) end
     local fitH = v.fitH
     Paint(v, f)
     -- the bags: a content-fit window follows items that took another height
@@ -1350,14 +1350,16 @@ if EUI_Bank then
     SyncBank = function()
         if not EUI_Bank:IsShown() then return end
         if not Offline.Enabled() then
-            if bankView.pick or bankView.mode then
-                SyncTitle(bankView, EUI_Bank._headerTitle, EUI_Bank._headerItemCount)
-                Place(bankView, nil)
-            end
+            -- the title row still places the customization cog
+            SyncTitle(bankView, EUI_Bank._headerTitle, EUI_Bank._headerItemCount)
+            if bankView.mode then Place(bankView, nil) end
             return
         end
         SyncTitle(bankView, EUI_Bank._headerTitle, EUI_Bank._headerItemCount)
         local sf, list = EUI_Bank._scrollFrame, EUI_Bank._sidebarSF
+        -- the shared item area comes with the bank's first refresh, after its
+        -- OnShow: that refresh syncs again (the RefreshInventory hook)
+        if not sf then return end
         if not bankView.side and list then
             bankView.side = CreateFrame("Frame", nil, EUI_Bank)
             bankView.side:EnableMouse(true)
@@ -1381,7 +1383,7 @@ if EUI_Bank then
         Place(bankView, AltKey(bankView) and "bank" or nil, left or 0, -(top or -30), bottom or 30)
     end
 
-    hooksecurefunc(EUI_Bank, "RefreshBank", SyncBank)
+    hooksecurefunc(EUI_Bank, "RefreshInventory", SyncBank)
     EUI_Bank:HookScript("OnShow", SyncBank)
     EUI_Bank:HookScript("OnHide", function()
         if EUI_Bank:IsShown() then return end

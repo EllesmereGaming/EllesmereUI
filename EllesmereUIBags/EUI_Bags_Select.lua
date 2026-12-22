@@ -88,15 +88,15 @@ function ns.AssignCursorItem(catKey)
     if cursorType ~= "item" or not itemID or not catKey then return false end
     EUI_CategoryManager:AssignItem(itemID, catKey)
     ClearCursor()
-    EUI_Bags:RefreshInventory()
+    ns.RepaintShared()
     return true
 end
 
 -- The "+" overlays lie over an empty slot's item button and its overlays (the
 -- window's level + 9 to + 15, ns.PinItemButton), so each placement levels them
 -- from the window's current level: 100 over a window at level 1
-local function OverSlots(ov)
-    ov:SetFrameLevel(EUI_Bags:GetFrameLevel() + 99)
+local function OverSlots(ov, win)
+    ov:SetFrameLevel((win or EUI_Bags):GetFrameLevel() + 99)
     return ov
 end
 
@@ -126,12 +126,16 @@ local function GetOrCreatePinOverlay()
 end
 
 -- Assign "+" overlay: click/drag an item to assign to a category; pooled so multiple sections can show one simultaneously.
-local _assignOverlays = {}
+-- One pool per window (the bags, the bank): a pass hides and reuses only its own window's.
+local _assignPools = {}  -- win -> its overlays (n: how many its last pass placed)
+local _assignOverlays = { n = 0 }  -- the window being laid out's pool
 local _assignOverlayIdx = 0
+local _assignWin  -- that window
 
 local function GetOrCreateAssignOverlay()
     _assignOverlayIdx = _assignOverlayIdx + 1
-    if _assignOverlays[_assignOverlayIdx] then return OverSlots(_assignOverlays[_assignOverlayIdx]) end
+    _assignOverlays.n = _assignOverlayIdx
+    if _assignOverlays[_assignOverlayIdx] then return OverSlots(_assignOverlays[_assignOverlayIdx], _assignWin) end
     local ov = ns.CreatePlusButton(EUI_Bags, ns.ASSIGN_PLUS_TIP)
     ns.SizeSlot(ov)
     local function DoAssign(self)
@@ -154,14 +158,17 @@ local function GetOrCreateAssignOverlay()
     ov:SetScript("OnClick", DoAssign)
     ov:Hide()
     _assignOverlays[_assignOverlayIdx] = ov
-    return OverSlots(ov)
+    return OverSlots(ov, _assignWin)
 end
 
-local function ResetAssignOverlays()
-    for i = 1, _assignOverlayIdx do
-        _assignOverlays[i]:Hide()
-    end
-    _assignOverlayIdx = 0
+-- A window's pass starts: its pool's overlays hide, and the pass fills that pool
+local function ResetAssignOverlays(win)
+    win = win or EUI_Bags
+    local pool = _assignPools[win]
+    if not pool then pool = { n = 0 }; _assignPools[win] = pool end
+    for i = 1, pool.n do pool[i]:Hide() end
+    pool.n = 0
+    _assignOverlays, _assignOverlayIdx, _assignWin = pool, 0, win
 end
 
 ExitPinSelectMode = function()
@@ -192,6 +199,22 @@ end
 function ns.RefreshOpenBank()
     local bank = _G.EUI_BankFrame
     if bank then bank:RefreshBank() end
+end
+
+-- whether the open bank shows the Warband's side (the bags then dim what it
+-- cannot take)
+function ns.WarbandShown()
+    local bank = _G.EUI_BankFrame
+    return bank and bank:IsVisible() and bank.IsWarbandView and bank:IsWarbandView() and true or false
+end
+
+-- a change to what the bags and the bank share (the categories, their groups,
+-- order, collapse, filing and looks): repaint both windows and an open
+-- customization panel
+function ns.RepaintShared()
+    EUI_Bags:RefreshInventory()
+    ns.RefreshOpenBank()
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
 
 -------------------------------------------------------------------------------
@@ -231,6 +254,11 @@ local function ExitAssignSelectMode()
     end
     local sf = EUI_Bags._scrollFrame
     if sf then sf:SetFrameStrata(EUI_Bags:GetFrameStrata()) end
+    local bank = _G.EUI_BankFrame
+    if bank and bank._assignRaised then
+        bank._assignRaised = nil
+        bank._scrollFrame:SetFrameStrata(bank:GetFrameStrata())
+    end
     -- The coins mark mode put on junk items go
     if wasJunk then ns.PaintJunkModeMarks() end
     -- The coin goes back into the header's layer and takes its own clicks again
@@ -246,8 +274,8 @@ end
 -- only over the scroll frame (rows scrolled out of view stay shown under the
 -- header, the footer or outside the window; the scroll frame only clips them).
 -- Cursor / each button's OWN effective scale: GetRect() is in button units.
--- withBank (mark mode): the open bank's slots and rows count too, under its
--- own scroll frame; the bags win where the two windows overlap.
+-- withBank (mark and assign modes): the open bank's slots and rows count too,
+-- under its own scroll frame; the bags win where the two windows overlap.
 function ns.SelectSlotUnderCursor(withBank)
     if ns.OfflineUp and ns.OfflineUp() then return nil end  -- an alt's items aren't real slots
     local sf = EUI_Bags._scrollFrame
@@ -353,6 +381,12 @@ EnterAssignSelectMode = function(catKey, junk)
     -- Raise scroll frame above overlay
     local sf = EUI_Bags._scrollFrame
     if sf then sf:SetFrameStrata("FULLSCREEN_DIALOG") end
+    -- Assigning takes the open bank's items too (Junk Marker leaves the bank undimmed)
+    local bank = not junk and _G.EUI_BankFrame
+    if bank and bank:IsShown() and bank._scrollFrame then
+        bank._scrollFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+        bank._assignRaised = true
+    end
 
     local FindBtnUnderCursor = ns.SelectSlotUnderCursor
 
@@ -391,13 +425,12 @@ EnterAssignSelectMode = function(catKey, junk)
             local x, y = GetCursorPosition()
             local sf = EUI_Bags._scrollFrame
             local s = sf and sf:GetVerticalScroll() or 0
-            local junkMode = EUI_Bags._junkMode
-            local bsf = junkMode and _G.EUI_BankFrame and _G.EUI_BankFrame._scrollFrame
+            local bsf = _G.EUI_BankFrame and _G.EUI_BankFrame._scrollFrame
             local bs = bsf and bsf:GetVerticalScroll() or 0
             if x == lastX and y == lastY and s == lastScroll and bs == lastBankScroll and not self._hoverDirty then return end
             lastX, lastY, lastScroll, lastBankScroll = x, y, s, bs
             self._hoverDirty = nil
-            local btn = FindBtnUnderCursor(junkMode)
+            local btn = FindBtnUnderCursor(true)
             if btn == hoveredBtn then return end
             ClearHover()
             if btn and btn.icon and btn.icon:IsShown() then
@@ -438,7 +471,7 @@ EnterAssignSelectMode = function(catKey, junk)
                 bank._closeBtn:Click()
                 return
             end
-            local btn = FindBtnUnderCursor(junkMode)
+            local btn = FindBtnUnderCursor(true)
             if btn then
                 local bagID = btn:GetParent():GetID()
                 local slotID = btn:GetID()
@@ -458,7 +491,7 @@ EnterAssignSelectMode = function(catKey, junk)
                             ClearHover()
                             EUI_CategoryManager:AssignItem(info.itemID, _assignSelectCatKey)
                             ExitAssignSelectMode()
-                            EUI_Bags:RefreshInventory()
+                            ns.RepaintShared()
                         end
                         return
                     end

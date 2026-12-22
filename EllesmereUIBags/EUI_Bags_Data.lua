@@ -18,8 +18,7 @@ local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local EUI = EllesmereUI
 local GetUpgradeTrack = EUI.GetUpgradeTrack
 
-local BP, SetSelectedCategoryIndex = I.BP, I.SetSelectedCategoryIndex
-local SetSelectedGroupName, SetAnyItemPanelOpen = I.SetSelectedGroupName, I.SetAnyItemPanelOpen
+local BP, SetAnyItemPanelOpen = I.BP, I.SetAnyItemPanelOpen
 local SetPaintedPanelOpen = I.SetPaintedPanelOpen
 
 -------------------------------------------------------------------------------
@@ -34,39 +33,16 @@ local SIDEBAR_INDENT      = 16
 local HEADER_H            = 35
 local FOOTER_H            = 28
 
--- Runtime state (never persisted; always "All" on load)
-local selectedCategoryIndex = 0  -- 0 = All Items, -1 = OneBag, -2 = MultiBag, >0 = category index
-local selectedGroupName = nil    -- set when a group header is clicked (overrides selectedCategoryIndex)
-I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCategoryIndex = v end
-I.groupNameSetters[#I.groupNameSetters + 1] = function(v) selectedGroupName = v end
+-- Runtime state (never persisted; always "All" on load): 0 = All Items,
+-- -1 = OneBag, -2 = MultiBag, >0 = category index
+I.selectedCategoryIndex = 0
 
 -- Invalidate categories after the equipment-set list changes (event or the
--- split-mode toggle). Re-resolves the selection by stable key: the rebuild
--- shifts indices, and "EquipSet:"..setID survives renames; a vanished
--- category/group falls back to the view the bags open on.
+-- split-mode toggle): the rebuild shifts indices, "EquipSet:"..setID survives
+-- renames
 function EUI_Bags.InvalidateSetCategories()
     local mgr = _G.EUI_CategoryManager
-    if not mgr then return end
-    local selKey
-    if selectedCategoryIndex > 0 then
-        local cat = mgr:GetCategories()[selectedCategoryIndex]
-        selKey = cat and cat._defaultName
-    end
-    mgr:OnEquipmentSetsChanged()
-    if selKey then
-        local found = ns.OpenBagViewIndex()
-        for i, cat in ipairs(mgr:GetCategories()) do
-            if cat._defaultName == selKey then found = i; break end
-        end
-        SetSelectedCategoryIndex(found)
-    end
-    if selectedGroupName then
-        local alive = false
-        for _, cat in ipairs(mgr:GetCategories()) do
-            if cat.groupName == selectedGroupName then alive = true; break end
-        end
-        if not alive then SetSelectedGroupName(nil); SetSelectedCategoryIndex(ns.OpenBagViewIndex()) end
-    end
+    if mgr then ns.KeepSelections(function() mgr:OnEquipmentSetsChanged() end) end
 end
 
 -- Visual sort: quality desc > name > itemID > bag > slot; the bag+slot tiebreaker makes output deterministic (Lua 5.1 sort is unstable).
@@ -224,15 +200,18 @@ end
 -------------------------------------------------------------------------------
 --  Expansion nesting (All Items view): C_Item.GetItemInfo expansionID + labels
 -------------------------------------------------------------------------------
+-- the keystone files under the expansion the game runs (its dungeons rotate
+-- with each season), on retail and WoW Forever alike
 local EXPANSION_ID_OVERRIDES = {
-    [180653] = 11,
+    [180653] = "current",
 }
 
 local function GetItemExpansionIDFromLink(itemLink)
     if not itemLink then return nil end
     local itemID = tonumber(itemLink:match("item:(%d+)")) or tonumber(itemLink:match("keystone:(%d+)"))
-    if itemID and EXPANSION_ID_OVERRIDES[itemID] then
-        return EXPANSION_ID_OVERRIDES[itemID]
+    local over = itemID and EXPANSION_ID_OVERRIDES[itemID]
+    if over then
+        return over == "current" and ns.CurrentExpansion() or over
     end
     if C_Item and C_Item.GetItemInfo then
         local _, _, _, _, _, _, _, _, _, _, _, _, _, _, expID = C_Item.GetItemInfo(itemLink)
@@ -274,8 +253,11 @@ local function BuildExpansionBuckets(itemList)
         local sk, label
         if data.itemLink then
             local _, _, _, ilvl = GetItemInfo(data.itemLink)
-            if ilvl and ilvl >= 180 then
-                sk, label = 11, ExpansionName(11)
+            -- retail's item levels: 180 and up is the current expansion's gear
+            -- (WoW Forever's scale differs, so its items keep their own ID)
+            if ilvl and ilvl >= 180 and not EllesmereUI.IS_FOREVER then
+                local cur = ns.CurrentExpansion()
+                sk, label = cur, ExpansionName(cur)
             end
         end
         if not sk then
@@ -440,10 +422,19 @@ end
 -------------------------------------------------------------------------------
 --  Slot data table pool (avoids ~200 table allocations per refresh)
 -------------------------------------------------------------------------------
+-- Each window keeps the tables its last pass handed out (win._slotTables, n
+-- = how many): one window's pass never recycles what the other still shows.
+-- _active: the list of the window being laid out (ns.UseSlotTables)
 local _slotPool = {}
 local _slotPoolN = 0
-local _activeSlotTables = {}
-local _activeSlotN = 0
+EUI_Bags._slotTables = { n = 0 }
+local _active = EUI_Bags._slotTables
+
+local function UseSlotTables(win)
+    if not win._slotTables then win._slotTables = { n = 0 } end
+    _active = win._slotTables
+end
+ns.UseSlotTables = UseSlotTables
 
 local function AcquireSlotTable()
     local t
@@ -455,18 +446,23 @@ local function AcquireSlotTable()
     else
         t = {}
     end
-    _activeSlotN = _activeSlotN + 1
-    _activeSlotTables[_activeSlotN] = t
+    local a = _active
+    a.n = a.n + 1
+    a[a.n] = t
     return t
 end
 
-local function ReleaseAllSlotTables()
-    for i = 1, _activeSlotN do
+-- win: the window starting a pass (its tables go back to the pool; the pass's
+-- new ones are its own)
+local function ReleaseAllSlotTables(win)
+    UseSlotTables(win)
+    local a = _active
+    for i = 1, a.n do
         _slotPoolN = _slotPoolN + 1
-        _slotPool[_slotPoolN] = _activeSlotTables[i]
-        _activeSlotTables[i] = nil
+        _slotPool[_slotPoolN] = a[i]
+        a[i] = nil
     end
-    _activeSlotN = 0
+    a.n = 0
 end
 
 local function GetItemMergeKey(link)
@@ -688,21 +684,23 @@ local function ClearGroupOrder(groupName)
     order[groupName] = nil
 end
 
--- Bag snapshot: tracks bag:slot -> itemID between refreshes for swap detection
-local _bagSnapshot = {}
-
-local function TakeBagSnapshot(tempItems)
-    wipe(_bagSnapshot)
+-- Bag snapshot: tracks bag:slot -> itemID between refreshes for swap
+-- detection, one per window (win._snapshot)
+local function TakeBagSnapshot(tempItems, win)
+    local snap = win._snapshot
+    if snap then wipe(snap) else snap = {}; win._snapshot = snap end
     for _, d in ipairs(tempItems) do
         if d.info and d.info.itemID then
-            _bagSnapshot[d.bag * 1000 + d.slot] = d.info.itemID
+            snap[d.bag * 1000 + d.slot] = d.info.itemID
         end
     end
 end
 
--- Detect manual item swaps; with applySwap, also updates the saved visual order. Returns true if a swap was detected.
-local function DetectAndApplySwaps(tempItems, applySwap)
-    if not next(_bagSnapshot) then return false end
+-- Detect manual item swaps in the window's containers since its last pass;
+-- with applySwap, also updates the saved visual order. Returns true if a swap was detected.
+local function DetectAndApplySwaps(tempItems, applySwap, win)
+    local _bagSnapshot = win._snapshot
+    if not (_bagSnapshot and next(_bagSnapshot)) then return false end
 
     local current = {}
     for _, d in ipairs(tempItems) do
@@ -768,6 +766,7 @@ end
 --  Slot pools
 -------------------------------------------------------------------------------
 local itemSlots    = {}
+EUI_Bags._itemSlots = itemSlots  -- the bags' pool (each window keeps its own)
 local reagentSlots = {}
 local bagSlots     = {}
 
@@ -861,7 +860,7 @@ I.PreCacheSortFields, I.reagentSlots = PreCacheSortFields, reagentSlots
 I.RecentGainedItems = RecentGainedItems
 I.RegisterPawnIntegration = RegisterPawnIntegration
 I.ReleaseAllSlotTables, I.ResortAfterGroupChange = ReleaseAllSlotTables, ResortAfterGroupChange
-I.SaveCategoryOrder, I.selectedCategoryIndex = SaveCategoryOrder, selectedCategoryIndex
+I.SaveCategoryOrder = SaveCategoryOrder
 I.SetItemPanelOpen, I.SIDEBAR_BTN_H = SetItemPanelOpen, SIDEBAR_BTN_H
 I.SIDEBAR_ICON_SIZE, I.SIDEBAR_INDENT = SIDEBAR_ICON_SIZE, SIDEBAR_INDENT
 I.SIDEBAR_PAD, I.SIDEBAR_W_COLLAPSED = SIDEBAR_PAD, SIDEBAR_W_COLLAPSED
