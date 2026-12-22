@@ -8,6 +8,16 @@ EllesmereUI._ModuleNS["EllesmereUIBags"] = ns  -- LOD options files read this mo
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 
 EUI_Bags = CreateFrame("Frame", "EUI_MainBagFrame", UIParent)
+-- its name for the shared layout code (the layout hold keys its passes by it)
+EUI_Bags.key = "bags"
+-- the profile keys of the settings each window keeps for itself
+EUI_Bags.prefs = {
+    sidebarCollapsed = "bagSidebarCollapsed", position = "bagsPosition",
+    columns = "bagColumns", height = "bagHeight", listWidth = "bagListWidth",
+    hold = "bagHoldLayout",
+}
+-- every window the shared layout code draws
+ns.Windows = { EUI_Bags }
 EUI_Bags:SetToplevel(true)
 EUI_Bags:Hide()
 -- Auto-size state: reset on close (next open sizes from its first/active tab);
@@ -673,12 +683,14 @@ local function GetAccentRGB()
     return 0.047, 0.824, 0.616
 end
 
-local function GetColumns()
+-- win: the window (the bags when nil); each keeps its own column count
+local function GetColumns(win)
+    win = win or EUI_Bags
     -- Auto-size overrides the user's column count with one that keeps the base aspect ratio while fitting the active tab.
-    if EUI_Bags and EUI_Bags._asCols and EUI_Bags.AutoSizeOn() then
-        return EUI_Bags._asCols
+    if win._asCols and win.AutoSizeOn() then
+        return win._asCols
     end
-    return BP().bagColumns or 12
+    return BP()[win.prefs.columns] or win.defaultColumns or 12
 end
 local function GetCatTitleSize()
     return BP().bagCatTitleSize or 11
