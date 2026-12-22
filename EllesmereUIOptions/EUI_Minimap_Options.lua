@@ -748,16 +748,22 @@ initFrame:SetScript("OnEvent", function(self)
             end
             return n < 2
         end
+        local function GroupingOff()
+            local m = MinimapDB(); return m and m.groupAddonButtons == false or false
+        end
         local ungroupRow
         ungroupRow, h = W:DualRow(parent, y,
             { type="dropdown", text="Ungroup Minimap Buttons",
               values = { __placeholder = "..." }, order = { "__placeholder" },
-              disabled = TooFewButtons,
-              disabledTooltip = "This option requires 2 or more minimap buttons.",
-              rawTooltip = true,
+              disabled = function() return GroupingOff() or TooFewButtons() end,
+              disabledTooltip = function()
+                  if GroupingOff() then return "Group Minimap Buttons" end
+                  return "This option requires 2 or more minimap buttons."
+              end,
               getValue = function() return "__placeholder" end,
               setValue = function() end },
             { type="slider", text="In-Group Button Size", min=14, max=40, step=1,
+              disabled=GroupingOff, disabledTooltip="Group Minimap Buttons",
               getValue=function() local m = MinimapDB(); return m and m.addonBtnSize or 24 end,
               setValue=function(v)
                 local m = MinimapDB(); if not m then return end
@@ -867,7 +873,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- The checkbox dropdown has no disabled state of its own: grey it and
             -- block clicks; the row's disabled overlay shows the requirement.
             local function ApplyUngroupDisabled()
-                local off = TooFewButtons()
+                local off = GroupingOff() or TooFewButtons()
                 cbDD:SetAlpha(off and 0.3 or 1)
                 cbDD:EnableMouse(not off)
             end
@@ -1179,6 +1185,20 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI.RegisterWidgetRefresh(UpdateResetVis)
             end
         end
+
+        -- Group Minimap Buttons: off, every addon button stands on the button row.
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Group Minimap Buttons",
+              tooltip="Off keeps every addon button on the button row instead of in the group.",
+              getValue=function() return not GroupingOff() end,
+              setValue=function(v)
+                local m = MinimapDB(); if not m then return end
+                m.groupAddonButtons = v
+                FullRebuildMinimap()
+                EllesmereUI:RefreshPage()
+              end },
+            EllesmereUI.BlankRowCfg()
+        );  y = y - h
 
         y = y - 10
 

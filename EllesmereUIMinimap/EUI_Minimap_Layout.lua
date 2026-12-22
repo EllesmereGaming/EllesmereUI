@@ -1207,6 +1207,7 @@ local function LayoutIndicatorFrames(minimap, p, circleMode)
         end
         local mp = EBS.db and EBS.db.profile.minimap
         local ungrouped = {}
+        EBS._DropTakenButtons()
         for _, btn in ipairs(cachedAddonButtons) do
             if _addonVisible[btn] ~= false and IsUngrouped(btn) then
                 local name = btn:GetName()
@@ -1215,7 +1216,10 @@ local function LayoutIndicatorFrames(minimap, p, circleMode)
                 ungrouped[#ungrouped + 1] = { btn = btn, order = order }
             end
         end
-        table.sort(ungrouped, function(a, b) return a.order < b.order end)
+        table.sort(ungrouped, function(a, b)
+            if a.order ~= b.order then return a.order < b.order end
+            return a.btn:GetName() < b.btn:GetName()
+        end)
         for idx, entry in ipairs(ungrouped) do
             local btn = entry.btn
             -- Restore from flyout if needed
