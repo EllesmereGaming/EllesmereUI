@@ -353,7 +353,13 @@ _dragUpdateFrame:SetScript("OnUpdate", function()
             -- Resolve actual target index: "above N" = N, "below N" = N+1
             -- Exception: "below header" = same gap as "above first member" = N (not N+1)
             local resolvedTarget = target
-            if mode == "below" then
+            -- a collapsed group shows no members: below its header is after the group
+            local pastGroup = mode == "below" and targetBtn and targetBtn._isGroupHeader
+                and ns.IsGroupCollapsed(targetBtn._groupName)
+            if pastGroup then
+                local members = EUI_CategoryManager:GetGroupMembers(targetBtn._groupName)
+                resolvedTarget = (members[#members] or target) + 1
+            elseif mode == "below" then
                 if targetBtn and targetBtn._isGroupHeader then
                     resolvedTarget = target
                 else
@@ -374,7 +380,7 @@ _dragUpdateFrame:SetScript("OnUpdate", function()
             -- Determine if insert position is inside a group
             local insideGroup = nil
             local fromNoGroup = cats[_dragFromCatIdx] and cats[_dragFromCatIdx].noGroup
-            local posInGroup = targetBtn and targetCat and targetCat.groupName
+            local posInGroup = not pastGroup and targetBtn and targetCat and targetCat.groupName
                 and (targetBtn._isGroupMember or (targetBtn._isGroupHeader and mode == "below"))
             if posInGroup then
                 if fromNoGroup then
@@ -399,7 +405,7 @@ _dragUpdateFrame:SetScript("OnUpdate", function()
                 _dragInsertGroup = nil
             else
                 _dragDropTarget = resolvedTarget
-                _dragTargetIsHeader = targetBtn and targetBtn._isGroupHeader or false
+                _dragTargetIsHeader = not pastGroup and targetBtn and targetBtn._isGroupHeader or false
                 _dragInsertGroup = insideGroup
 
                 if target and line then
@@ -1261,6 +1267,7 @@ function ns.RenameCategory(key, newName)
     end
     EUI_Bags:RefreshInventory()
     ns.RefreshOpenBank()
+    -- an open customization panel shows the new name
     if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
 
@@ -1478,6 +1485,69 @@ function ns.SetCategorySort(key, mode)
     EUI_Bags:RefreshInventory()
 end
 
+-- whether a section of All Bags nests by expansion: its own choice, saved by
+-- its key (bagNestByExpansionOverride; a group's key is "group:" .. its name),
+-- else All Bags' Nest by Expansion. a grouped category takes its group's
+function ns.NestByExpansion(key, group)
+    local p = BP()
+    local o = p.bagNestByExpansionOverride
+    local v = o and o[group and "group:" .. group or key]
+    if v == nil then return p.bagNestByExpansion == true end
+    return v
+end
+
+-- a key's own choice: true, false, or nil for Default
+function ns.NestByExpansionChoice(key)
+    local o = BP().bagNestByExpansionOverride
+    return o and o[key]
+end
+
+function ns.SetNestByExpansion(key, v)
+    local p = BP()
+    if type(p.bagNestByExpansionOverride) ~= "table" then p.bagNestByExpansionOverride = {} end
+    p.bagNestByExpansionOverride[key] = v
+    if next(p.bagNestByExpansionOverride) == nil then p.bagNestByExpansionOverride = nil end
+    EUI_Bags:RefreshInventory()
+end
+
+-- whether All Bags shows a group's categories as sub-sections: its own choice,
+-- saved by its name (bagSplitGroupOverride), else Split Groups by Category
+function ns.SplitGroup(group)
+    local p = BP()
+    local o = p.bagSplitGroupOverride
+    local v = o and o[group]
+    if v == nil then return p.bagSplitGroupsByCategory == true end
+    return v
+end
+
+-- a group's own choice: true, false, or nil for Default
+function ns.SplitGroupChoice(group)
+    local o = BP().bagSplitGroupOverride
+    return o and o[group]
+end
+
+function ns.SetSplitGroup(group, v)
+    local p = BP()
+    if type(p.bagSplitGroupOverride) ~= "table" then p.bagSplitGroupOverride = {} end
+    p.bagSplitGroupOverride[group] = v
+    if next(p.bagSplitGroupOverride) == nil then p.bagSplitGroupOverride = nil end
+    EUI_Bags:RefreshInventory()
+end
+
+-- a group whose members the sidebar hides, saved by its name (bagCollapsedGroups)
+function ns.IsGroupCollapsed(group)
+    local m = group and BP().bagCollapsedGroups
+    return m and m[group] == true or false
+end
+
+function ns.SetGroupCollapsed(group, collapse)
+    local p = BP()
+    if type(p.bagCollapsedGroups) ~= "table" then p.bagCollapsedGroups = {} end
+    p.bagCollapsedGroups[group] = collapse or nil
+    if next(p.bagCollapsedGroups) == nil then p.bagCollapsedGroups = nil end
+    EUI_Bags:RefreshInventory()
+end
+
 -- a category's own rule for when it holds nothing: "show" or "hide", saved by
 -- its key (bagEmptyRule). nil follows Hide Empty, which keeps
 -- user-made categories anyway
@@ -1578,6 +1648,10 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                     })
                 end)
             end
+            local folded = ns.IsGroupCollapsed(myGroup)
+            rootDescription:CreateButton(folded and EllesmereUI.L("Expand Group") or EllesmereUI.L("Collapse Group"), function()
+                ns.SetGroupCollapsed(myGroup, not folded)
+            end)
             rootDescription:CreateButton(EllesmereUI.L("Disband Group"), function()
                 ClearGroupOrder(myGroup)
                 EUI_CategoryManager:DisbandGroup(myGroup)
@@ -1839,14 +1913,15 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     end
                 end
                 if firstCat then
+                    local folded = ns.IsGroupCollapsed(cat.groupName)
                     displayList[#displayList + 1] = {
                         catIdx = members[1], name = EUI_CategoryManager:GroupDisplayName(cat.groupName),
                         icon = firstCat.icon or 134400, isAtlas = firstCat.isAtlas,
                         count = groupCount, isGroupHeader = true, groupName = cat.groupName,
-                        isUserCreated = groupHasUserCreated,
+                        isUserCreated = groupHasUserCreated, isCollapsed = folded,
                     }
-                    -- Indented members (hidden when collapsed)
-                    if not collapsed then
+                    -- Indented members (hidden when the sidebar or the group is collapsed)
+                    if not collapsed and not folded then
                         for _, mi in ipairs(members) do
                             local mc = cats[mi]
                             if not EUI_CategoryManager:IsCategoryOff(mc, dc) then
@@ -1939,6 +2014,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                 if _dragFromCatIdx then return end
                 local isSel = (self._isGroupHeader and self._groupName == selectedGroupName)
                     or (not self._isGroupHeader and self._catIdx == selectedCategoryIndex and not selectedGroupName)
+                    or self._holdsSel
                 if not isSel then self._bg:SetColorTexture(1, 1, 1, 0.06) end
                 if (BP().bagSidebarCollapsed) and EUI.ShowWidgetTooltip then
                     EUI.ShowWidgetTooltip(self, (self._catName or "?") .. (self._catCount and (" (" .. self._catCount .. ")") or ""))
@@ -1947,6 +2023,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             btn:SetScript("OnLeave", function(self)
                 local isSel = (self._isGroupHeader and self._groupName == selectedGroupName)
                     or (not self._isGroupHeader and self._catIdx == selectedCategoryIndex and not selectedGroupName)
+                    or self._holdsSel
                 if not isSel then self._bg:SetColorTexture(1, 1, 1, 0) end
                 EUI.HideWidgetTooltip()
             end)
@@ -2048,11 +2125,15 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     -- placed below under the top block's last row; hidden when nothing follows it
     sidebar._catDivider:Hide()
 
+    -- the open category, whose collapsed group's header shows it selected
+    local openCat = not selectedGroupName and selectedCategoryIndex > 0
+        and EUI_CategoryManager:GetCategories()[selectedCategoryIndex]
     for i, entry in ipairs(displayList) do
         local btn = _sidebarBtns[i]
         local isSelected
         if entry.isGroupHeader then
             isSelected = (entry.groupName == selectedGroupName)
+                or (entry.isCollapsed and openCat and openCat.groupName == entry.groupName) or false
         else
             isSelected = (not selectedGroupName and entry.catIdx == selectedCategoryIndex)
         end
@@ -2068,6 +2149,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         btn._noMove = entry.noMove or false
         btn._isEquipSet = entry.isEquipSet or false
         btn._isPinned = entry.isPinned or false
+        btn._holdsSel = entry.isGroupHeader and isSelected and entry.groupName ~= selectedGroupName
 
         btn:SetParent(sidebarChild or sidebar)
         btn:ClearAllPoints()
@@ -2113,6 +2195,18 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             btn._count:Show()
             btn._count:SetText(entry.count and tostring(entry.count) or "")
         end
+        local showExpand = entry.isCollapsed and not collapsed
+        if showExpand and not btn._expand then
+            btn._expand = ns.SidebarArrowButton(btn, EllesmereUI.L("Expand Group"))
+            btn._expand._icon:SetRotation(math.pi)
+            btn._expand:SetPoint("RIGHT", btn, "RIGHT", -30, 0)
+            btn._expand:SetScript("OnClick", function(self)
+                local g = self:GetParent()._groupName
+                if g then ns.SetGroupCollapsed(g, false) end
+            end)
+        end
+        if btn._expand then btn._expand:SetShown(showExpand) end
+        btn._label:SetPoint("RIGHT", btn, "RIGHT", showExpand and -46 or -30, 0)
 
         if isSelected then
             btn._indicator:SetColorTexture(ar, ag, ab, 1)

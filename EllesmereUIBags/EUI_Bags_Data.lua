@@ -224,15 +224,18 @@ end
 -------------------------------------------------------------------------------
 --  Expansion nesting (All Items view): C_Item.GetItemInfo expansionID + labels
 -------------------------------------------------------------------------------
+-- the keystone files under the expansion the game runs (its dungeons rotate
+-- with each season), on retail and WoW Forever alike
 local EXPANSION_ID_OVERRIDES = {
-    [180653] = 11,
+    [180653] = "current",
 }
 
 local function GetItemExpansionIDFromLink(itemLink)
     if not itemLink then return nil end
     local itemID = tonumber(itemLink:match("item:(%d+)")) or tonumber(itemLink:match("keystone:(%d+)"))
-    if itemID and EXPANSION_ID_OVERRIDES[itemID] then
-        return EXPANSION_ID_OVERRIDES[itemID]
+    local over = itemID and EXPANSION_ID_OVERRIDES[itemID]
+    if over then
+        return over == "current" and ns.CurrentExpansion() or over
     end
     if C_Item and C_Item.GetItemInfo then
         local _, _, _, _, _, _, _, _, _, _, _, _, _, _, expID = C_Item.GetItemInfo(itemLink)
@@ -274,8 +277,11 @@ local function BuildExpansionBuckets(itemList)
         local sk, label
         if data.itemLink then
             local _, _, _, ilvl = GetItemInfo(data.itemLink)
-            if ilvl and ilvl >= 180 then
-                sk, label = 11, ExpansionName(11)
+            -- retail's item levels: 180 and up is the current expansion's gear
+            -- (WoW Forever's scale differs, so its items keep their own ID)
+            if ilvl and ilvl >= 180 and not EllesmereUI.IS_FOREVER then
+                local cur = ns.CurrentExpansion()
+                sk, label = cur, ExpansionName(cur)
             end
         end
         if not sk then
