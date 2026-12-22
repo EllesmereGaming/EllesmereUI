@@ -92,92 +92,29 @@ initFrame:SetScript("OnEvent", function(self)
                     EllesmereUI.BlankRowCfg()
                 ); y = y - h
 
-                _, h = W:SectionHeader(parent, "GROUPING", y); y = y - h
-
-                -- Nest by Expansion | Group by Category
-                _, h = W:DualRow(parent, y,
-                    { type="toggle", text="Nest by Expansion",
-                      tooltip="Only applies to the OneBank and OneWarbank views.",
-                      getValue=function() return db.profile.bankNestByExpansion == true end,
-                      setValue=function(v)
-                          db.profile.bankNestByExpansion = v and true or false
-                          RefreshBank()
-                          EllesmereUI:RefreshPage()
-                      end },
-                    { type="toggle", text="Group by Category",
-                      tooltip="Uses the same categories, order and renames as the All Items bag view.",
-                      getValue=function() return db.profile.bankGroupByCategory == true end,
-                      setValue=function(v)
-                          db.profile.bankGroupByCategory = v and true or false
-                          RefreshBank()
-                          EllesmereUI:RefreshPage()
-                      end }
-                ); y = y - h
-
+                -- The bank lays out like the bags (EllesmereUIBags_BankWindow.lua),
+                -- by their categories, groups and grouping settings; it keeps its own
+                -- Keep Layout and the tab rows in its sidebar
+                _, h = W:SectionHeader(parent, "LAYOUT", y); y = y - h
                 _, h = W:DualRow(parent, y,
                     { type="toggle", text="Keep Layout While Taking Items Out",
                       tooltip="Freed slots stay empty until you close the bank, sort or change the view.",
-                      disabled = function()
-                          return db.profile.bankListView == true
-                              or not (db.profile.bankNestByExpansion or db.profile.bankGroupByCategory)
-                      end,
-                      disabledTooltip = function()
-                          if db.profile.bankListView == true then
-                              return "This option requires the Grid or Compact bank display."
-                          end
-                          return "Turn on Nest by Expansion or Group by Category first."
-                      end,
-                      rawTooltip = true,
+                      disabled = function() return db.profile.bankListView == true end,
+                      disabledTooltip = "This option requires the Grid or Compact bank display.",
                       getValue=function() return db.profile.bankHoldLayout == true end,
                       setValue=function(v)
                           db.profile.bankHoldLayout = v and true or false
                           RefreshBank()
                       end },
-                    EllesmereUI.BlankRowCfg()
-                ); y = y - h
-
-                _, h = W:SectionHeader(parent, "SIDEBAR", y); y = y - h
-
-                _, h = W:DualRow(parent, y,
-                    { type="toggle", text="Category Sidebar",
-                      tooltip="Lists categories like the bags sidebar, covering your bank and warband together.",
-                      getValue=function() return db.profile.bankCategorySidebar == true end,
-                      setValue=function(v)
-                          db.profile.bankCategorySidebar = v and true or false
-                          RefreshBank()
-                          EllesmereUI:RefreshPage()
-                      end },
+                    -- on with the old Category Sidebar's switch, as it took effect before (TabsShown)
                     { type="toggle", text="Hide Bank Tabs in Sidebar",
                       tooltip="Tabs can only be renamed or filtered by right-clicking their sidebar entry.",
-                      disabled = function() return db.profile.bankCategorySidebar ~= true end,
-                      disabledTooltip = "Turn on Category Sidebar first, or the sidebar would have nothing left to navigate with.",
-                      getValue=function() return db.profile.bankHideTabsInSidebar == true end,
+                      getValue=function() return db.profile.bankHideTabsInSidebar == true and db.profile.bankCategorySidebar == true end,
                       setValue=function(v)
                           db.profile.bankHideTabsInSidebar = v and true or false
+                          if v then db.profile.bankCategorySidebar = true end
                           RefreshBank()
                       end }
-                ); y = y - h
-
-                _, h = W:DualRow(parent, y,
-                    { type="toggle", text="Hide Empty Slots When Grouped",
-                      tooltip="Turn off to keep free slots visible for depositing.",
-                      disabled = function()
-                          return db.profile.bankListView == true
-                              or not (db.profile.bankNestByExpansion or db.profile.bankGroupByCategory)
-                      end,
-                      disabledTooltip = function()
-                          if db.profile.bankListView == true then
-                              return "The List View never shows empty slots."
-                          end
-                          return "Turn on Nest by Expansion or Group by Category first; the flat view has nowhere to move empty slots to."
-                      end,
-                      rawTooltip = true,
-                      getValue=function() return db.profile.bankHideEmptyWhenNested == true end,
-                      setValue=function(v)
-                          db.profile.bankHideEmptyWhenNested = v and true or false
-                          RefreshBank()
-                      end },
-                    EllesmereUI.BlankRowCfg()
                 ); y = y - h
 
                 -- auto deposit/withdraw (not on wow forever: no warband bank there).
@@ -550,7 +487,7 @@ initFrame:SetScript("OnEvent", function(self)
                     title = "Auto-Size Options",
                     rows = {
                         { type="toggle", label="Shrink",
-                          tooltip="Also shrinks the window when the active tab needs less room.",
+                          tooltip="Also shrinks the window when the active tab needs less room, below its normal size, down to the category list's height.",
                           get=function() return db.profile.bagAutoSizeShrink == true end,
                           set=function(v)
                               db.profile.bagAutoSizeShrink = v and true or nil
@@ -748,9 +685,38 @@ initFrame:SetScript("OnEvent", function(self)
                               if bank and bank.RefreshBank then bank:RefreshBank() end
                               EllesmereUI:RefreshPage()  -- refresh the cog's disabled state
                           end },
-                        -- nest by expansion: on the all items row's cog in the bags' visibility menu
-                        EllesmereUI.BlankRowCfg()
+                        -- the pin and add-to-category "+" cells; hidden ones keep their place
+                        { type="dropdown", text="Show + Cells",
+                          values={ always = "Always", shift = "While Holding Shift", drag = "Only While Dragging", never = "Never" },
+                          order={ "always", "shift", "drag", "never" },
+                          tooltip="When the + cells (pin an item, add an item to a category) show. While Holding Shift hides them while you drag an item too, until you hold Shift. Never leaves them out, with no empty slot in their place.",
+                          getValue=function() return db.profile.bagPlusCells or "always" end,
+                          setValue=function(v)
+                              db.profile.bagPlusCells = v ~= "always" and v or nil
+                              local BagsNS = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS["EllesmereUIBags"]
+                              if BagsNS and BagsNS.SyncPlusCells then BagsNS.SyncPlusCells() end
+                              EllesmereUI:RefreshPage()  -- the cog's disabled state
+                          end }
                     ); y = y - h
+
+                    -- Inline cog on Show + Cells: whether a hidden cell gives up its room
+                    EllesmereUI.BuildInlineCog(setNameRow._rightRegion, {
+                        disabled = function()
+                            local mode = db.profile.bagPlusCells
+                            return mode ~= "shift" and mode ~= "drag"
+                        end,
+                        disabledTooltip = "Show + Cells set to While Holding Shift or Only While Dragging",
+                        title = "+ Cell Options",
+                        rows = {
+                            { type="toggle", label="Close Up While Hidden",
+                              tooltip="A hidden + cell takes no room, and the items move to make room when it shows (Shift, or an item picked up). Off, it stays as an empty slot, so nothing moves.",
+                              get=function() return db.profile.bagPlusCellsCollapse == true end,
+                              set=function(v)
+                                  db.profile.bagPlusCellsCollapse = v and true or nil
+                                  if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                              end },
+                        },
+                    })
 
                     -- Inline cog (RESIZE) on Show Set Name on Gear: text size
                     do
@@ -834,7 +800,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end }
                 local splitSlot = #listSlots + 1
                 listSlots[splitSlot] = { type="label", text="Split by Type",
-                  tooltip="Groups checked kinds under sub-headers. Group Gear by Slot overrides it for gear." }
+                  tooltip="Groups checked kinds under sub-headers. Group by Gear Slot overrides it for gear." }
                 listSlots[#listSlots + 1] = { type="toggle", text="Hide Row Stripes",
                   getValue=function() return db.profile.bagListHideStripes == true end,
                   setValue=function(v)
@@ -982,8 +948,8 @@ initFrame:SetScript("OnEvent", function(self)
                     "Enabled Categories", "Hide Categories with 0 Items", "Hide 'Add Category' Tab",
                     "Show Pinned Items", "Pins per Character", "Show Recent Items", "New Items Only",
                     "Show Picked-Up Amount", "Split Set Gear by Set", "Separate Sets in Bags",
-                    "Categorize Reagent Bag Items", "Nest by Expansion", "Group Gear by Slot",
-                    "Compact Slot Groups", "Slot Count Format", "Show in Footer", "Protect",
+                    "Categorize Reagent Bag Items", "Group by Category", "Group by Expansion", "Group by Gear Slot",
+                    "Compact Sub-Sections", "Category Headers", "Header Counts", "Header Icons", "Slot Count Format", "Show in Footer", "Protect",
                     -- the client's own: WoW Forever has the keyring and the fifth bag counter
                     EllesmereUI.IS_FOREVER and "Separate 5th Bag Slot Counter" or "Separate Reagent Slots",
                     EllesmereUI.IS_FOREVER and "Keyring" or nil }) do
