@@ -877,7 +877,7 @@ do
         ownerBag = function(owner) return owner:GetParent():GetID() end,
         info     = C_Container.GetContainerItemInfo,
         numSlots = C_Container.GetContainerNumSlots,
-        -- Read at the call: the bank hooks it (AskRefundDrop).
+        -- Read at the call: the bank (AskRefundDrop) and Recent Items (EUI_Bags_Start.lua) hook it.
         split    = function(bag, slot, n) C_Container.SplitContainerItem(bag, slot, n) end,
         pickup   = C_Container.PickupContainerItem,
     }
