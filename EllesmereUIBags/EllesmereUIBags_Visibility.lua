@@ -1394,6 +1394,10 @@ local function AddRecentOptions(root)
     Switch(root, EllesmereUI.L("Show Clear Button"),
         function() return p.bagShowRecentClear == true end,
         function(v) p.bagShowRecentClear = v end)
+    Switch(root, EllesmereUI.L("Hide When Empty"),
+        function() return p.bagRecentHideEmpty == true end,
+        function(v) p.bagRecentHideEmpty = v end,
+        EllesmereUI.L("Shows Recent Items only while it has items."))
     Switch(root, EllesmereUI.L("New Items Only"),
         function() return p.bagRecentNewOnly == true end,
         function(v)
