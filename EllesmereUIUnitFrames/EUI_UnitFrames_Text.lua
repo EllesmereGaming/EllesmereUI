@@ -1167,25 +1167,30 @@ do
         [P.name] = "id", [P.level] = "id", [P.levelcol] = "id", [P.levelcolall] = "id",
         [P.group] = "roster",
     }
-    -- A world boss reads as an elite, as the Border Color overrides and the game's
-    -- own nameplate classification show it.
-    local CLASSIFICATION_SUFFIX = { elite = "+", worldboss = "+", rare = "R", rareelite = "R+" }
-    local CLASSIFICATION_LABEL = { elite = "Elite", worldboss = "Elite", rare = "Rare", rareelite = "Rare Elite" }
-    local function ReadClassification(unit)
-        local classification = UnitClassification(unit)
-        if issecretvalue(classification) then return "" end
-        return classification or ""
-    end
-    P.classification = function(unit, classification)
-        local label = CLASSIFICATION_LABEL[classification or ReadClassification(unit)]
-        return label and EllesmereUI.L(label) or ""
-    end
-    P.classificationabbr = function(unit, classification)
-        return CLASSIFICATION_SUFFIX[classification or ReadClassification(unit)] or ""
-    end
+    local ReadClassification = EllesmereUI.TextTags.ReadClassification
+    P.classification = EllesmereUI.TextTags.Classification
+    P.classificationabbr = EllesmereUI.TextTags.ClassificationAbbr
     PIECE_READS[P.classification] = "classification"
     PIECE_READS[P.classificationabbr] = "classification"
 
+    local function ColoredClass(source, friendly)
+        local function coloredClass(unit, classification)
+            local label = source(unit, classification)
+            if label == "" then return "" end
+            local level = P.level(unit)
+            if issecretvalue(level) or level == "" then return label end
+            return EllesmereUI.ColorText(label, EllesmereUI.GetLevelColor(unit, level == "??" and -1 or level, friendly))
+        end
+        PIECE_READS[coloredClass] = "classification"
+        return coloredClass
+    end
+    local coloredClasses = {}
+    for i = 1, 2 do
+        coloredClasses[i] = {
+            [P.classification] = ColoredClass(P.classification, i == 2),
+            [P.classificationabbr] = ColoredClass(P.classificationabbr, i == 2),
+        }
+    end
     local classifiedLevelPieces = {}
     local function LevelPiece(settings)
         local colored = settings and settings.levelDifficultyColor
@@ -1245,7 +1250,7 @@ do
         ["healabsorb"] = P.healabsorbtag, ["healabsorb:abr"] = P.healabsorbshorttag,
         ["name"] = P.name, ["name:first"] = P.namefirst, ["name:last"] = P.namelast, ["name:abbr"] = P.nameabbr,
         ["target"] = P.tgtname, ["target:first"] = P.tgtfirst, ["target:last"] = P.tgtlast, ["target:abbr"] = P.tgtabbr,
-        ["level"] = P.level, ["group"] = P.group,
+        ["level"] = P.level, ["level:diff"] = P.levelcol, ["group"] = P.group,
         ["classification"] = P.classification, ["classification:abbr"] = P.classificationabbr,
     })
     ns.UF_TextTags = TAG_CATALOG
@@ -1259,7 +1264,15 @@ do
             local keys, map, pieces = parsed.keys, TAG_CATALOG.map, {}
             for i = 1, #keys do
                 local key = keys[i]
-                pieces[i] = key == "level" and LevelPiece(settings) or map[key]
+                local diff = parsed.has["level:diff"]
+                local auto = parsed.has.level and settings and settings.levelDifficultyColor
+                if (diff or auto) and (key == "classification" or key == "classification:abbr") then
+                    local source = map[key]
+                    local friendly = not diff and settings and settings.levelDifficultyColorFriendly
+                    pieces[i] = coloredClasses[friendly and 2 or 1][source]
+                else
+                    pieces[i] = key == "level" and LevelPiece(settings) or map[key]
+                end
             end
             -- Static (identity repaints only) unless a tag reads a value.
             local static = true

@@ -995,6 +995,9 @@ do
         ["target:first"] = TargetShaped("first"), ["target:last"] = TargetShaped("last"),
         ["target:abbr"] = TargetShaped("abbr"),
         ["level"] = function(u) return ns.GetUnitLevelText(u) end,
+        -- Ignore the slot key passed as argument two by NP_PaintCustom.
+        ["classification"] = function(u) return TT.Classification(u) end,
+        ["classification:abbr"] = function(u) return TT.ClassificationAbbr(u) end,
         ["level:diff"] = function(u) return ns.GetUnitLevelText(u, "diff") end,
     }
     local CAT = TT.Bind(TT.UNIT, P)
@@ -1017,7 +1020,19 @@ do
         if not c then
             local keys = parsed.keys
             c = { fmt = parsed.fmt, n = #keys, reads = parsed.reads, has = parsed.has, parsed = parsed }
-            for i = 1, c.n do c[i] = P[keys[i]] end
+            for i = 1, c.n do
+                local key = keys[i]
+                local piece = P[key]
+                if parsed.has["level:diff"] and (key == "classification" or key == "classification:abbr") then
+                    c[i] = function(unit)
+                        local label = piece(unit)
+                        if label == "" then return "" end
+                        return EllesmereUI.ColorText(label, ns.NP_UnitLevelColor(unit))
+                    end
+                else
+                    c[i] = piece
+                end
+            end
             compiled[parsed] = c
         end
         return c
