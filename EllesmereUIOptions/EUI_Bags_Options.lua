@@ -92,92 +92,29 @@ initFrame:SetScript("OnEvent", function(self)
                     EllesmereUI.BlankRowCfg()
                 ); y = y - h
 
-                _, h = W:SectionHeader(parent, "GROUPING", y); y = y - h
-
-                -- Nest by Expansion | Group by Category
-                _, h = W:DualRow(parent, y,
-                    { type="toggle", text="Nest by Expansion",
-                      tooltip="Only applies to the OneBank and OneWarbank views.",
-                      getValue=function() return db.profile.bankNestByExpansion == true end,
-                      setValue=function(v)
-                          db.profile.bankNestByExpansion = v and true or false
-                          RefreshBank()
-                          EllesmereUI:RefreshPage()
-                      end },
-                    { type="toggle", text="Group by Category",
-                      tooltip="Uses the same categories, order and renames as the All Items bag view.",
-                      getValue=function() return db.profile.bankGroupByCategory == true end,
-                      setValue=function(v)
-                          db.profile.bankGroupByCategory = v and true or false
-                          RefreshBank()
-                          EllesmereUI:RefreshPage()
-                      end }
-                ); y = y - h
-
+                -- The bank lays out like the bags (EllesmereUIBags_BankWindow.lua),
+                -- by their categories, groups and grouping settings; it keeps its own
+                -- Keep Layout and the tab rows in its sidebar
+                _, h = W:SectionHeader(parent, "LAYOUT", y); y = y - h
                 _, h = W:DualRow(parent, y,
                     { type="toggle", text="Keep Layout While Taking Items Out",
                       tooltip="Freed slots stay empty until you close the bank, sort or change the view.",
-                      disabled = function()
-                          return db.profile.bankListView == true
-                              or not (db.profile.bankNestByExpansion or db.profile.bankGroupByCategory)
-                      end,
-                      disabledTooltip = function()
-                          if db.profile.bankListView == true then
-                              return "This option requires the Grid or Compact bank display."
-                          end
-                          return "Turn on Nest by Expansion or Group by Category first."
-                      end,
-                      rawTooltip = true,
+                      disabled = function() return db.profile.bankListView == true end,
+                      disabledTooltip = "This option requires the Grid or Compact bank display.",
                       getValue=function() return db.profile.bankHoldLayout == true end,
                       setValue=function(v)
                           db.profile.bankHoldLayout = v and true or false
                           RefreshBank()
                       end },
-                    EllesmereUI.BlankRowCfg()
-                ); y = y - h
-
-                _, h = W:SectionHeader(parent, "SIDEBAR", y); y = y - h
-
-                _, h = W:DualRow(parent, y,
-                    { type="toggle", text="Category Sidebar",
-                      tooltip="Lists categories like the bags sidebar, covering your bank and warband together.",
-                      getValue=function() return db.profile.bankCategorySidebar == true end,
-                      setValue=function(v)
-                          db.profile.bankCategorySidebar = v and true or false
-                          RefreshBank()
-                          EllesmereUI:RefreshPage()
-                      end },
+                    -- on with the old Category Sidebar's switch, as it took effect before (TabsShown)
                     { type="toggle", text="Hide Bank Tabs in Sidebar",
                       tooltip="Tabs can only be renamed or filtered by right-clicking their sidebar entry.",
-                      disabled = function() return db.profile.bankCategorySidebar ~= true end,
-                      disabledTooltip = "Turn on Category Sidebar first, or the sidebar would have nothing left to navigate with.",
-                      getValue=function() return db.profile.bankHideTabsInSidebar == true end,
+                      getValue=function() return db.profile.bankHideTabsInSidebar == true and db.profile.bankCategorySidebar == true end,
                       setValue=function(v)
                           db.profile.bankHideTabsInSidebar = v and true or false
+                          if v then db.profile.bankCategorySidebar = true end
                           RefreshBank()
                       end }
-                ); y = y - h
-
-                _, h = W:DualRow(parent, y,
-                    { type="toggle", text="Hide Empty Slots When Grouped",
-                      tooltip="Turn off to keep free slots visible for depositing.",
-                      disabled = function()
-                          return db.profile.bankListView == true
-                              or not (db.profile.bankNestByExpansion or db.profile.bankGroupByCategory)
-                      end,
-                      disabledTooltip = function()
-                          if db.profile.bankListView == true then
-                              return "The List View never shows empty slots."
-                          end
-                          return "Turn on Nest by Expansion or Group by Category first; the flat view has nowhere to move empty slots to."
-                      end,
-                      rawTooltip = true,
-                      getValue=function() return db.profile.bankHideEmptyWhenNested == true end,
-                      setValue=function(v)
-                          db.profile.bankHideEmptyWhenNested = v and true or false
-                          RefreshBank()
-                      end },
-                    EllesmereUI.BlankRowCfg()
                 ); y = y - h
 
                 -- auto deposit/withdraw (not on wow forever: no warband bank there).

@@ -398,8 +398,8 @@ local function StartAddon()
 
     CreateHeader()
     CreateFooter()
-    CreateSidebar()
-    CreateBagScrollFrame()
+    CreateSidebar(EUI_Bags)
+    CreateBagScrollFrame(EUI_Bags)
     CreateReagentBagUI()
 
     -- Bag overview window
@@ -1500,6 +1500,11 @@ end)
 -------------------------------------------------------------------------------
 function ns.GetSelection() return selectedCategoryIndex, selectedGroupName end
 function ns.SetSelection(idx, group) SetSelectedCategoryIndex(idx); SetSelectedGroupName(group) end
+-- the bags window's selection for the shared layout code, which asks the
+-- window it lays out (each window keeps its own): its view or category index
+-- and group, and the view it opens on
+EUI_Bags.GetSelection, EUI_Bags.SetSelection = ns.GetSelection, ns.SetSelection
+function EUI_Bags.OpenViewIndex() return ns.OpenBagViewIndex() end
 ns.SLOT_SIZE, ns.SPACING = SLOT_SIZE, SPACING
 ns.itemSlots = itemSlots
 ns.itemDragFrame = _itemDragFrame
