@@ -28,14 +28,25 @@ I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCatego
 -- Fits the title and item count between their start and the leftmost header icon
 -- (SyncHeaderIcons). the count keeps its width while the title can still show
 -- MIN_TITLE of itself (a long "Name's Inventory" truncates instead); past that the
--- count truncates first, then the title, both with "...".
+-- count truncates first, then the title, both with "...". In a window too narrow
+-- for the icons, the search box (they hang from its left edge) narrows first, so
+-- they stay clear of the buttons that end 8 px before the title.
 local MIN_TITLE = 60
+local SEARCH_W, MIN_SEARCH_W = 160, 60
 function EUI_Bags:FitHeaderText()
     local hdr, edge = self.Header, self._hdrEdge
     if not (hdr and edge) then return end
     local title, count = hdr.title, hdr.itemCount
     local tl, el = title:GetLeft(), edge:GetLeft()
     if not (tl and el) then return end
+    local search = self._searchBox
+    local sw = search:GetWidth()
+    local over = tl - 2 - (el - (SEARCH_W - sw))  -- how far they overlap at full width
+    local want = math.max(MIN_SEARCH_W, math.min(SEARCH_W, SEARCH_W - over))
+    if math.abs(want - sw) > 0.1 then
+        search:SetWidth(want)
+        el = el + sw - want
+    end
     local first, second = (count:GetText() or ""):match("^([^\n]+)\n(.+)$")
     if first and not hdr.slotLines then
         hdr.slotLines = {}
@@ -135,7 +146,7 @@ local function CreateHeader()
     end
 
     local search = CreateFrame("EditBox", "EUI_BagSearchBox", header)
-    search:SetSize(160, 22)
+    search:SetSize(SEARCH_W, 22)
     search:SetPoint("RIGHT", -35, 0)
     search:SetFont(GetFont(), 12, EUI.GetFontOutlineFlag("bags"))
     search:SetAutoFocus(false)
