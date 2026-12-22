@@ -244,6 +244,7 @@ local function StartAddon()
         if button == "LeftButton" then PlaceExternalCursorItem() end
     end)
     EUI_Bags:SetScript("OnReceiveDrag", PlaceExternalCursorItem)
+    ns.PlaceExternalCursorItem = PlaceExternalCursorItem  -- a folding header's label (Grid)
 
     -- Drop target: while an item from outside the bags is on the cursor, a
     -- catch layer over the item area's empty space takes the same drop and the
@@ -319,16 +320,19 @@ local function StartAddon()
             SyncDropBorder()
             -- The Compact display's drop zones (EllesmereUIBags_Compact.lua)
             ns.CompactZonesSync()
+            if BP().bagPlusCells == "drag" then ns.SyncPlusCells() end
         end
     end)
     EUI_Bags:HookScript("OnShow", function()
         cursorWatch:RegisterEvent("CURSOR_CHANGED")
         cursorWatch:RegisterEvent("ITEM_LOCK_CHANGED")
+        ns.WatchPlusKey()
         extDirty = true
     end)
     EUI_Bags:HookScript("OnHide", function()
         cursorWatch:UnregisterEvent("CURSOR_CHANGED")
         cursorWatch:UnregisterEvent("ITEM_LOCK_CHANGED")
+        ns.WatchPlusKey(true)
         hoverFrame = false
         extDirty = true
         SyncDropBorder()
@@ -398,8 +402,8 @@ local function StartAddon()
 
     CreateHeader()
     CreateFooter()
-    CreateSidebar()
-    CreateBagScrollFrame()
+    CreateSidebar(EUI_Bags)
+    CreateBagScrollFrame(EUI_Bags)
     CreateReagentBagUI()
 
     -- Bag overview window
@@ -1500,6 +1504,11 @@ end)
 -------------------------------------------------------------------------------
 function ns.GetSelection() return selectedCategoryIndex, selectedGroupName end
 function ns.SetSelection(idx, group) SetSelectedCategoryIndex(idx); SetSelectedGroupName(group) end
+-- the bags window's selection for the shared layout code, which asks the
+-- window it lays out (each window keeps its own): its view or category index
+-- and group, and the view it opens on
+EUI_Bags.GetSelection, EUI_Bags.SetSelection = ns.GetSelection, ns.SetSelection
+function EUI_Bags.OpenViewIndex() return ns.OpenBagViewIndex() end
 ns.SLOT_SIZE, ns.SPACING = SLOT_SIZE, SPACING
 ns.itemSlots = itemSlots
 ns.itemDragFrame = _itemDragFrame
