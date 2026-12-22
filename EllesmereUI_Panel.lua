@@ -2115,7 +2115,7 @@ local function BuildSidebar()
     do
         local artFile = CLASS_ART_MAP[playerClass] or "warrior.png"
         local classArt = sidebar:CreateTexture(nil, "BACKGROUND", nil, -1)
-        classArt:SetTexture(ICONS_PATH .. "sidebar\\class-accent\\" .. artFile)
+        classArt:SetTexture(ICONS_PATH .. "class-accent\\" .. artFile)
         classArt:SetSize(156, 145)
         classArt:SetPoint("BOTTOM", sidebar, "BOTTOM", 10, 200)
         classArt:SetAlpha(1)
