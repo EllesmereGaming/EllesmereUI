@@ -1453,7 +1453,7 @@ function ns.AskDeleteCategory(key)
     local catchAll = EUI_CategoryManager:GetCatchAll()
     EUI:ShowConfirmPopup({
         title = "Delete Category",
-        message = EllesmereUI.Lf("Are you sure you want to delete \"%1$s\"? Its items move to \"%2$s\". You can turn it back on in the Categories section of the bags' customization panel.",
+        message = EllesmereUI.Lf("Are you sure you want to delete \"%1$s\"? Its items move to \"%2$s\". You can turn it back on in the Turned Off Categories section of the bags' customization panel.",
             cat.name, catchAll and catchAll.name or EllesmereUI.L("Miscellaneous")),
         confirmText = "Delete",
         cancelText = "Cancel",
@@ -1767,8 +1767,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
             local perChar = EUI_CategoryManager:IsCategoryPerCharacter(catKey)
             items:CreateButton(perChar and EllesmereUI.L("Share Gear Across Characters") or EllesmereUI.L("Keep Gear per Character"), function()
                 EUI_CategoryManager:SetCategoryPerCharacter(catKey, not perChar)
-                EUI_Bags:RefreshInventory()
-                ns.RefreshOpenBank()
+                ns.RepaintShared()
             end)
         end
 

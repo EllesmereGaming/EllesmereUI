@@ -660,6 +660,22 @@ end
 -- the same "current" for Group by Expansion (EUI_Bags_Data.lua, the bank's)
 ns.CurrentExpansion = CurrentExpansion
 
+-- an item's expansion as a rule compares it: some clients and items mark
+-- Classic 254 or 255 (as Nest by Expansion reads them), WoW Forever's current one
+function ns.ItemExpansion(id)
+    if id == 254 or id == 255 then return 0 end
+    return id
+end
+
+-- whether an item is bound, and whether it is warbound (until equipped too).
+-- loc: its location, when it has one
+function ns.ItemBinding(bindType, loc)
+    local bound = loc and C_Item.IsBound and C_Item.IsBound(loc)
+    local warbound = bindType == 7 or bindType == 8 or bindType == 9
+        or (loc and not bound and C_Item.IsBoundToAccountUntilEquip and C_Item.IsBoundToAccountUntilEquip(loc))
+    return bound, warbound
+end
+
 -- one rule (a condition group): every one set must hold: ilvlMin / ilvlMax
 -- (gear only), quality (set of qualities), bind ("boe": not bound yet,
 -- "warbound"), expansion (or "current"), classID with subClassID, names (any of them, or
@@ -689,15 +705,9 @@ local function RuleMatch(r, itemLink, bag, slot, quality)
         if r.names and r.names[1] and not NamesMatch(r.names, r.namesAll, name:lower()) then return false end
         local want = r.expansion
         if want == "current" then want = CurrentExpansion() end
-        -- some clients and items mark Classic 254 or 255 (as Nest by
-        -- Expansion reads them): Classic, WoW Forever's current expansion
-        if expansion == 254 or expansion == 255 then expansion = 0 end
-        if want and expansion ~= want then return false end
+        if want and ns.ItemExpansion(expansion) ~= want then return false end
         if r.bind then
-            local bound = at and C_Item.IsBound and C_Item.DoesItemExist(ruleLoc) and C_Item.IsBound(ruleLoc)
-            local warbound = bindType == 7 or bindType == 8 or bindType == 9
-                or (at and not bound and C_Item.IsBoundToAccountUntilEquip
-                    and C_Item.DoesItemExist(ruleLoc) and C_Item.IsBoundToAccountUntilEquip(ruleLoc))
+            local bound, warbound = ns.ItemBinding(bindType, at and C_Item.DoesItemExist(ruleLoc) and ruleLoc)
             if r.bind == "warbound" and not warbound then return false end
             if r.bind == "boe" and (bindType ~= 2 or bound or warbound) then return false end
         end
@@ -1317,19 +1327,18 @@ function CategoryManager:AddCustomCategory(name)
 
     BP().bagUserCategories[#BP().bagUserCategories + 1] = { key = key, name = name }
 
-    -- Insert into runtime list before catch-all. The saved item orders are
-    -- keyed by category index: every later category's order moves up with it.
+    -- Last in the runtime list, above only what always ends it (Junk, then
+    -- other addons' categories). The saved item orders are keyed by category
+    -- index: every later category's order moves up with it.
     local cats = self:GetCategories()
-    local catchIdx = #cats + 1
-    for i, c in ipairs(cats) do
-        if c.isCatchAll then catchIdx = i; break end
-    end
+    local at = #cats + 1
+    while at > 1 and (cats[at - 1].isJunk or cats[at - 1].isVirtual) do at = at - 1 end
     local order = BP().bagVisualOrder
     if order then
-        for i = #cats, catchIdx, -1 do order[i + 1] = order[i] end
-        order[catchIdx] = nil
+        for i = #cats, at, -1 do order[i + 1] = order[i] end
+        order[at] = nil
     end
-    table.insert(cats, catchIdx, {
+    table.insert(cats, at, {
         _defaultName  = key,
         name          = name,
         types         = {},
@@ -1338,7 +1347,7 @@ function CategoryManager:AddCustomCategory(name)
         isUserCreated = true,
     })
     self:SaveState()
-    return catchIdx
+    return at
 end
 
 -- Copy a user-created category: its icon, color, sort, Group by choices,
