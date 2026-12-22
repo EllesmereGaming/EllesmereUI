@@ -535,16 +535,11 @@ local _setNames = {}
 -- WoW Forever: itemID -> setID of the sets' items, refilled each pass
 local _foreverSetItems = {}
 
--- When the lookup was last built (frame time) and whether it took the names:
--- the bank's label pass reuses a build its own refresh made this frame.
-local _setGearBuiltAt, _setGearBuiltNames = nil, false
-
 local function BuildSetGearLookup()
     wipe(_setGearLookup)
     wipe(_setNames)
     -- Names only feed the on-item label; skip the API calls when it's off
     local wantNames = BP().bagShowSetGearName == true
-    _setGearBuiltAt, _setGearBuiltNames = GetTime(), wantNames
     local setIDs = C_EquipmentSet.GetEquipmentSetIDs()
     if not setIDs then return end
     -- WoW Forever crashes the client inside GetItemLocations for some sets:
@@ -591,20 +586,6 @@ end
 function CategoryManager:GetSetGearLookup()
     BuildSetGearLookup()
     return _setGearLookup
-end
-
--- Bank buttons' set name label: none while off; else the lookup, reusing one
--- built this frame with the names (the bank's own classifying pass builds it
--- right before, once per category run), else built once for this refresh.
-function CategoryManager:PrepareSetNames()
-    if BP().bagShowSetGearName ~= true then return false end
-    if not (_setGearBuiltNames and _setGearBuiltAt == GetTime()) then BuildSetGearLookup() end
-    return true
-end
-
-function CategoryManager:GetSetNameAt(bag, slot)
-    local sid = _setGearLookup[bag * 1000 + slot]
-    return sid and _setNames[sid] or nil
 end
 
 -- Manual overrides: itemID -> classID
@@ -1026,10 +1007,7 @@ function CategoryManager:HasPriority(key)
 end
 
 function CategoryManager:SetPriority(key, on)
-    local p = BP()
-    local pri = p.bagCategoryPriority or {}
-    pri[key] = on and true or nil
-    p.bagCategoryPriority = next(pri) and pri or nil
+    ns.SetKeyed("bagCategoryPriority", key, on and true or nil)
     self:FilingChanged()
 end
 
@@ -1177,6 +1155,12 @@ end
 -------------------------------------------------------------------------------
 --  Grouping
 -------------------------------------------------------------------------------
+-- A group's name from its members': "A & B", "A, B, & C"
+local function JoinNames(names)
+    if #names < 3 then return table.concat(names, " & ") end
+    return table.concat(names, ", ", 1, #names - 1) .. ", & " .. names[#names]
+end
+
 -- Group two or more categories together under a shared name.
 function CategoryManager:GroupCategories(indices, groupName)
     local cats = self:GetCategories()
@@ -1186,15 +1170,7 @@ function CategoryManager:GroupCategories(indices, groupName)
         for _, idx in ipairs(indices) do
             if cats[idx] then names[#names + 1] = cats[idx].name end
         end
-        if #names == 2 then
-            groupName = names[1] .. " & " .. names[2]
-        elseif #names >= 3 then
-            local last = names[#names]
-            names[#names] = nil
-            groupName = table.concat(names, ", ") .. ", & " .. last
-        else
-            groupName = "Group"
-        end
+        groupName = #names >= 2 and JoinNames(names) or "Group"
     end
     for _, idx in ipairs(indices) do
         if cats[idx] then
@@ -1222,6 +1198,14 @@ function CategoryManager:CreateGroup(catIndex, name)
     return true
 end
 
+-- One entry of a keyed profile table (nil clears it); an empty table is not kept
+function ns.SetKeyed(field, key, v)
+    local p = BP()
+    local m = type(p[field]) == "table" and p[field] or {}
+    m[key] = v
+    p[field] = next(m) ~= nil and m or nil
+end
+
 -- What a profile keeps for a group: by "group:" .. its name (icon, color, Group by
 -- Expansion and Gear Slot, its folded All Items section) or by its name alone
 -- (Group by Category, its folded sidebar row, Hide in All Items, its item order).
@@ -1238,9 +1222,8 @@ local function MoveGroupData(oldName, newName)
         local v
         if type(m) == "table" then v = m[prefix .. oldName] end
         if v ~= nil then
-            m[prefix .. oldName] = nil
             if newName then m[prefix .. newName] = v end
-            if next(m) == nil then p[field] = nil end
+            ns.SetKeyed(field, prefix .. oldName, nil)
         end
     end
 end
@@ -1322,10 +1305,7 @@ end
 
 -- icon: nil goes back to the category's
 function CategoryManager:SetGroupIcon(groupName, icon)
-    local p = BP()
-    local m = p.bagGroupIcon or {}
-    m["group:" .. groupName] = icon
-    p.bagGroupIcon = next(m) and m or nil
+    ns.SetKeyed("bagGroupIcon", "group:" .. groupName, icon)
 end
 
 -- Built-in group names stay English in saved data (they are group keys);
@@ -1370,15 +1350,8 @@ function CategoryManager:RegenerateGroupName(groupName)
     for _, cat in ipairs(cats) do
         if cat.groupName == groupName then names[#names + 1] = cat.name end
     end
-    local newName
-    if #names == 2 then
-        newName = names[1] .. " & " .. names[2]
-    elseif #names >= 3 then
-        local last = names[#names]
-        newName = table.concat(names, ", ", 1, #names - 1) .. ", & " .. last
-    else
-        return
-    end
+    if #names < 2 then return end
+    local newName = JoinNames(names)
     if newName ~= groupName then
         self:RenameGroup(groupName, newName)
         self:SetGroupNameCustom(newName, false)
@@ -1450,6 +1423,12 @@ function CategoryManager:AddCustomCategory(name)
     return at
 end
 
+-- what a profile keeps by a user-created category's key, items and lists aside
+local CATEGORY_FIELDS = {
+    "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagGearSlotOverride", "bagEmptyRule",
+    "bagCategoryRules", "bagCategoryRuleSets", "bagCategoryBlock", "bagCategoryPriority",
+}
+
 -- Copy a user-created category: its icon, color, sort, Group by choices,
 -- empty rule, rules and blacklist (not its items: an item is assigned to one
 -- category). Returns the new category index.
@@ -1462,7 +1441,7 @@ function CategoryManager:DuplicateCustomCategory(catIndex)
     new.icon, new.isAtlas = cat.icon, cat.isAtlas
     local from, to = cat._defaultName, new._defaultName
     local p = BP()
-    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagGearSlotOverride", "bagEmptyRule", "bagCategoryRules", "bagCategoryRuleSets", "bagCategoryBlock", "bagCategoryPriority" }) do
+    for _, field in ipairs(CATEGORY_FIELDS) do
         local m = p[field]
         local v
         if type(m) == "table" then v = m[from] end
@@ -1492,24 +1471,9 @@ function CategoryManager:RemoveCustomCategory(catIndex)
         end
     end
     local p = BP()
-    if p.bagCategoryBlock then
-        p.bagCategoryBlock[key] = nil
-        if next(p.bagCategoryBlock) == nil then p.bagCategoryBlock = nil end
-    end
-    for _, field in ipairs({ "bagCategoryRules", "bagCategoryRuleSets" }) do
-        local m = p[field]
-        if m then
-            m[key] = nil
-            if next(m) == nil then p[field] = nil end
-        end
-    end
     -- its key comes back on the next new category: that one starts plain
-    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagGearSlotOverride", "bagEmptyRule", "bagCategoryPriority" }) do
-        local m = p[field]
-        if type(m) == "table" then
-            m[key] = nil
-            if next(m) == nil then p[field] = nil end
-        end
+    for _, field in ipairs(CATEGORY_FIELDS) do
+        if p[field] then ns.SetKeyed(field, key, nil) end
     end
 
     -- Remove from runtime list. The saved item orders are keyed by category

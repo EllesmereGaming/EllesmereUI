@@ -42,9 +42,6 @@ local SetGearCatSet, SetPaintedPanelOpen = I.SetGearCatSet, I.SetPaintedPanelOpe
 local _anyItemPanelOpen = I._anyItemPanelOpen
 I.anyItemPanelOpenSetters[#I.anyItemPanelOpenSetters + 1] = function(v) _anyItemPanelOpen = v end
 
-local _lastCatCounts = {}      -- category counts from last full refresh
-local _lastTotalCount = 0      -- total item count from last full refresh
-
 -- RefreshInventory's per-item reads. One location is reused for every slot
 -- (CreateFromBagAndSlot builds a new mixin table per call). An item link names
 -- one exact item, bonus IDs included, so its quality, bind type, gear flag and
@@ -1060,10 +1057,6 @@ local function RefreshWindow(win)
 
     -- 3. Update sidebar
     BuildSidebarButtons(win, categoryCounts, totalCount)
-
-    -- Cache counts for partial refresh
-    _lastCatCounts = categoryCounts
-    _lastTotalCount = totalCount
 
     -- 4. Filter items by selected category/group + search
     local isRecentView = recentCatIdx and selectedCategoryIndex == recentCatIdx

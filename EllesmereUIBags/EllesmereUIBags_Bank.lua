@@ -30,7 +30,6 @@ end
 -------------------------------------------------------------------------------
 local SLOT_SIZE, SPACING = ns.SLOT_SIZE, ns.SPACING
 ns.OnSlotMetrics(function(m) SLOT_SIZE, SPACING = m[1], m[2] end)
-local HEADER_H    = 35
 local FOOTER_H    = 32
 local SIDEBAR_W   = 160
 local SIDEBAR_W_COLLAPSED = 32
@@ -205,7 +204,7 @@ EUI_Bank._flatBorder = EUI.MakeBorder(EUI_Bank, 1, 1, 1, 0.15, EUI.PP)._frame
 local header = CreateFrame("Frame", nil, EUI_Bank)
 header:SetPoint("TOPLEFT", EUI_Bank, "TOPLEFT", 0, 0)
 header:SetPoint("TOPRIGHT", EUI_Bank, "TOPRIGHT", 0, 0)
-header:SetHeight(HEADER_H)
+header:SetHeight(35)
 local hdrBg = header:CreateTexture(nil, "BACKGROUND", nil, 1)
 hdrBg:SetAllPoints(); hdrBg:SetColorTexture(0, 0, 0, 0.5)
 
@@ -1466,47 +1465,16 @@ local function DiscoverBankTabs()
     EUI_Bank._allTabs = _allTabs
 end
 
--- Fast font size update for bank slots (mirrors bags RefreshTextSizes)
-local function RefreshBankTextSizes()
-    local countSize = BP().bagCountFontSize or 11
-    local ilvlSize = BP().itemlevelFontSize or 12
-    local bindTypeSize = BP().bagBindTypeFontSize or 11
-    for _, btn in pairs(EUI_Bank._bankSlots or _emptyP) do
-        if btn.Count then EllesmereUI.ApplyIconTextFont(btn.Count, GetFont(), countSize, "bags") end
-        if btn.ItemLevelText then btn.ItemLevelText:SetFont(GetFont(), ilvlSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-        if btn.BindTypeText then btn.BindTypeText:SetFont(GetFont(), bindTypeSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-        if btn.SetNameText then btn.SetNameText:SetFont(GetFont(), BP().bagSetNameFontSize or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-    end
-end
-EUI_Bank.RefreshTextSizes = RefreshBankTextSizes
-
--- Fast icon-zoom update for bank slots (mirrors bags RefreshIconZoom)
-local function RefreshBankIconZoom()
-    local z = BP().bagItemIconZoom or 0.08
-    for _, btn in pairs(EUI_Bank._bankSlots or _emptyP) do
-        if btn.icon then btn.icon:SetTexCoord(z, 1 - z, z, 1 - z) end
-    end
-end
-EUI_Bank.RefreshIconZoom = RefreshBankIconZoom
+function EUI_Bank.RefreshTextSizes() ns.SizeSlotText(EUI_Bank._bankSlots or _emptyP) end
+function EUI_Bank.RefreshIconZoom() ns.ZoomSlotIcons(EUI_Bank._bankSlots or _emptyP) end
 
 -------------------------------------------------------------------------------
 --  Refresh
 -------------------------------------------------------------------------------
+-- the grip's fixed parts; BankWindow's adds the size it reads and saves
 local _bankGripCfg = {
     step = SLOT_SIZE + SPACING, minCols = 8, minH = 300,
-    getCols = GetBankColumns,
-    getHeight = GetBankHeight,
-    save = function(cols, h)
-        BP().bankColumns, BP().bankHeight = cols, h
-        if EUI_Bank._updateThumb then EUI_Bank._updateThumb() end
-    end,
-    finish = function() EUI_Bank:RefreshBank() end,
     posKey = "bankPosition",
-    reset = function()
-        local p = BP()
-        p.bankColumns, p.bankHeight, p.bankListWidth = nil, nil, nil
-        EUI_Bank:RefreshBank()
-    end,
     -- The warband gold text sits at the footer's right edge
     inset = function(px)
         local wg = EUI_Bank._warbandGoldText
@@ -1780,7 +1748,6 @@ loader:SetScript("OnEvent", function(self)
         header:SetPoint("TOPLEFT", EUI_Bank, "TOPLEFT", 1, -1)
         header:SetPoint("TOPRIGHT", EUI_Bank, "TOPRIGHT", -1, -1)
         ns.LayoutForeverBagHeader(header)
-        HEADER_H = header:GetHeight() + 1
         hdrBg:Hide()
         header.separator:Hide()
 

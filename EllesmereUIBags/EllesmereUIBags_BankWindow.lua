@@ -24,7 +24,6 @@ local _emptyP = {}
 local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 
 local W = _G.EUI_BankFrame
-W._shared = true  -- EUI_Bank:RefreshBank comes here
 W.key = "bank"
 -- one of the windows a shared change keeps its selection in (a category
 -- drag, a group's rename or disband)
@@ -164,12 +163,12 @@ end
 -------------------------------------------------------------------------------
 local VIEW_KEYS = { "bank:all", "bank:one", "bank:tabs", "bank:wall", "bank:wone", "bank:wtabs" }
 local VIEWS = {
-    ["bank:all"]   = { row = 0, label = "Bank", icon = 413587 },
-    ["bank:one"]   = { row = -1, label = "OneBank", icon = 1542860 },
-    ["bank:tabs"]  = { row = -2, label = "All Bank Tabs", icon = 413587 },
-    ["bank:wall"]  = { row = WARBAND_ROW, label = "Warband", icon = 1542854, warband = true },
-    ["bank:wone"]  = { row = WARBAND_ROW - 1, label = "OneWarbank", icon = 1542854, warband = true },
-    ["bank:wtabs"] = { row = WARBAND_ROW - 2, label = "All Warbank Tabs", icon = 1542854, warband = true },
+    ["bank:all"]   = { row = 0, icon = 413587 },
+    ["bank:one"]   = { row = -1, icon = 1542860 },
+    ["bank:tabs"]  = { row = -2, icon = 413587 },
+    ["bank:wall"]  = { row = WARBAND_ROW, icon = 1542854, warband = true },
+    ["bank:wone"]  = { row = WARBAND_ROW - 1, icon = 1542854, warband = true },
+    ["bank:wtabs"] = { row = WARBAND_ROW - 2, icon = 1542854, warband = true },
 }
 -- the names, translated where they are drawn
 local VIEW_LABELS = {
@@ -181,11 +180,6 @@ local VIEW_LABELS = {
     ["bank:wtabs"] = function() return L("All Warbank Tabs") end,
 }
 
--- Default Bag View: OneBag or MultiBag open the One view, All Items All Items
-local function OpensOnOne()
-    return EUI._GetBagDefaultType and EUI._GetBagDefaultType() ~= "all"
-end
-
 local function ViewOrder()
     local list, seen = {}, {}
     local saved = BP().bankViewOrder
@@ -193,7 +187,7 @@ local function ViewOrder()
         for _, k in ipairs(saved) do
             if VIEWS[k] and not seen[k] then seen[k] = true; list[#list + 1] = k end
         end
-    elseif OpensOnOne() then
+    elseif ns.BankDefaultsToOne() then
         list = { "bank:one", "bank:all", "bank:tabs", "bank:wone", "bank:wall", "bank:wtabs" }
         for _, k in ipairs(list) do seen[k] = true end
     end

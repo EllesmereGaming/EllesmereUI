@@ -165,48 +165,11 @@ local function EnsureGroupHighlight()
     return hl
 end
 
--- Compute insert position from cursor Y relative to visible sidebar buttons (skips hidden/empty categories).
-local function ComputeDropTarget()
-    local sidebar = SW._sidebar
-    if not sidebar then return nil end
-    local scale = sidebar:GetEffectiveScale()
-    local _, cy = GetCursorPosition()
-    local sidebarTop = sidebar:GetTop() * scale
-    local localY = (sidebarTop - cy) / scale
-
-    -- offset past the sidebar header and the fixed views
-    localY = localY - 24 - FixedViewCount() * (SIDEBAR_BTN_H + SIDEBAR_PAD)
-
-    if localY < 0 then return 1 end
-
-    -- Walk visible category buttons to find which slot the cursor is over
-    local cats = EUI_CategoryManager:GetCategories()
-    local visIdx = 0
-    local lastVisibleCatIdx = 1
-    for i = 1, #cats do
-        local isVisible = false
-        for _, btn in ipairs(SW._sidebarBtns) do
-            if btn:IsShown() and btn._catIdx == i then
-                isVisible = true
-                break
-            end
-        end
-        if isVisible then
-            visIdx = visIdx + 1
-            lastVisibleCatIdx = i
-            local slotTop = (visIdx - 1) * (SIDEBAR_BTN_H + SIDEBAR_PAD)
-            local slotMid = slotTop + (SIDEBAR_BTN_H + SIDEBAR_PAD) / 2
-            if localY < slotMid then return i end
-        end
-    end
-    return lastVisibleCatIdx
-end
-
 -- Compute drop zone: which button the cursor is over and which zone (above/group/below).
 -- Returns: targetCatIdx, mode ("above", "below", "group"), targetBtn
 local function ComputeDropZone()
     -- Sidebar buttons carry the sidebar's effective scale, so divide the cursor by that
-    -- (not UIParent's) to match btn:GetTop()/GetBottom() -- UIParent math picks the wrong row at scale != 100%. Mirrors ComputeDropTarget above.
+    -- (not UIParent's) to match btn:GetTop()/GetBottom() -- UIParent math picks the wrong row at scale != 100%.
     local sidebar = SW._sidebar
     local scale = (sidebar and sidebar:GetEffectiveScale()) or UIParent:GetEffectiveScale()
     local _, cy = GetCursorPosition()
@@ -473,6 +436,12 @@ StartSidebarDrag = function(btnSelf, catIdx, catName, catIcon, catIsAtlas)
     _dragUpdateFrame:Show()
 end
 
+local function IndexOf(cats, cat)
+    for i, c in ipairs(cats) do
+        if c == cat then return i end
+    end
+end
+
 -- The drop's change to the categories' order and groups
 local function ApplyDrop()
     local cats = EUI_CategoryManager:GetCategories()
@@ -499,10 +468,7 @@ local function ApplyDrop()
                 -- Move to bottom of group
                 local groupMembers = EUI_CategoryManager:GetGroupMembers(targetGroup)
                 local lastMemberIdx = groupMembers[#groupMembers]
-                local curFromIdx
-                for i, cat in ipairs(cats) do
-                    if cat == fromCat then curFromIdx = i; break end
-                end
+                local curFromIdx = IndexOf(cats, fromCat)
                 if curFromIdx and lastMemberIdx then
                     local dest = lastMemberIdx + 1
                     if dest > #cats + 1 then dest = #cats + 1 end
@@ -511,22 +477,11 @@ local function ApplyDrop()
                     end
                 end
                 -- Add to group (already in position); re-find index after the move
-                for i, cat in ipairs(cats) do
-                    if cat == fromCat then
-                        EUI_CategoryManager:AddToGroup(i, targetGroup)
-                        break
-                    end
-                end
+                EUI_CategoryManager:AddToGroup(IndexOf(cats, fromCat), targetGroup)
             else
                 -- Create new group: move dragged category to right after target first
-                local curFromIdx
-                for i, cat in ipairs(cats) do
-                    if cat == fromCat then curFromIdx = i; break end
-                end
-                local curTargetIdx
-                for i, cat in ipairs(cats) do
-                    if cat == targetCat then curTargetIdx = i; break end
-                end
+                local curFromIdx = IndexOf(cats, fromCat)
+                local curTargetIdx = IndexOf(cats, targetCat)
                 if curFromIdx and curTargetIdx and curFromIdx ~= curTargetIdx then
                     -- Place after target so target stays first in the new group
                     local dest = curTargetIdx + 1
@@ -534,11 +489,7 @@ local function ApplyDrop()
                     EUI_CategoryManager:ReorderCategory(curFromIdx, dest)
                 end
                 -- Re-find indices after move
-                local idx1, idx2
-                for i, cat in ipairs(cats) do
-                    if cat == targetCat then idx1 = i end
-                    if cat == fromCat then idx2 = i end
-                end
+                local idx1, idx2 = IndexOf(cats, targetCat), IndexOf(cats, fromCat)
                 if idx1 and idx2 then
                     EUI_CategoryManager:GroupCategories({ idx1, idx2 })
                 end
@@ -1514,10 +1465,7 @@ function ns.CategorySort(key)
 end
 
 function ns.SetCategorySort(key, mode)
-    local p = BP()
-    if type(p.bagCategorySort) ~= "table" then p.bagCategorySort = {} end
-    p.bagCategorySort[key] = mode
-    if next(p.bagCategorySort) == nil then p.bagCategorySort = nil end
+    ns.SetKeyed("bagCategorySort", key, mode)
     local i, cats = CategoryIndex(key)
     if i then ResortAfterGroupChange({ i }, cats[i].groupName) end
     ns.RepaintShared()
@@ -1562,10 +1510,7 @@ function ns.GearSlotChoice(key)
 end
 
 function ns.SetGearSlot(key, v)
-    local p = BP()
-    if type(p.bagGearSlotOverride) ~= "table" then p.bagGearSlotOverride = {} end
-    p.bagGearSlotOverride[key] = v
-    if next(p.bagGearSlotOverride) == nil then p.bagGearSlotOverride = nil end
+    ns.SetKeyed("bagGearSlotOverride", key, v)
     ns.RepaintShared()
 end
 
@@ -1576,10 +1521,7 @@ function ns.NestByExpansionChoice(key)
 end
 
 function ns.SetNestByExpansion(key, v)
-    local p = BP()
-    if type(p.bagNestByExpansionOverride) ~= "table" then p.bagNestByExpansionOverride = {} end
-    p.bagNestByExpansionOverride[key] = v
-    if next(p.bagNestByExpansionOverride) == nil then p.bagNestByExpansionOverride = nil end
+    ns.SetKeyed("bagNestByExpansionOverride", key, v)
     ns.RepaintShared()
 end
 
@@ -1600,10 +1542,7 @@ function ns.SplitGroupChoice(group)
 end
 
 function ns.SetSplitGroup(group, v)
-    local p = BP()
-    if type(p.bagSplitGroupOverride) ~= "table" then p.bagSplitGroupOverride = {} end
-    p.bagSplitGroupOverride[group] = v
-    if next(p.bagSplitGroupOverride) == nil then p.bagSplitGroupOverride = nil end
+    ns.SetKeyed("bagSplitGroupOverride", group, v)
     ns.RepaintShared()
 end
 
@@ -1614,10 +1553,7 @@ function ns.IsGroupCollapsed(group)
 end
 
 function ns.SetGroupCollapsed(group, collapse)
-    local p = BP()
-    if type(p.bagCollapsedGroups) ~= "table" then p.bagCollapsedGroups = {} end
-    p.bagCollapsedGroups[group] = collapse or nil
-    if next(p.bagCollapsedGroups) == nil then p.bagCollapsedGroups = nil end
+    ns.SetKeyed("bagCollapsedGroups", group, collapse or nil)
     ns.RepaintShared()
 end
 
@@ -1630,10 +1566,7 @@ function ns.CategoryEmptyRule(key)
 end
 
 function ns.SetCategoryEmptyRule(key, rule)
-    local p = BP()
-    if type(p.bagEmptyRule) ~= "table" then p.bagEmptyRule = {} end
-    p.bagEmptyRule[key] = rule
-    if next(p.bagEmptyRule) == nil then p.bagEmptyRule = nil end
+    ns.SetKeyed("bagEmptyRule", key, rule)
     ns.RepaintShared()
 end
 
@@ -1662,10 +1595,7 @@ end
 -- nil r clears it. the bags repaint once per frame while the picker drags
 local colorQueued
 function ns.SetCategoryColor(key, r, g, b)
-    local p = BP()
-    if type(p.bagCategoryColor) ~= "table" then p.bagCategoryColor = {} end
-    p.bagCategoryColor[key] = r and { r = r, g = g, b = b } or nil
-    if next(p.bagCategoryColor) == nil then p.bagCategoryColor = nil end
+    ns.SetKeyed("bagCategoryColor", key, r and { r = r, g = g, b = b } or nil)
     if colorQueued then return end
     colorQueued = true
     C_Timer.After(0, function()
@@ -1858,16 +1788,6 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
             root:CreateDivider()
         end
         AddCategoryEntries(root, catIdx, isGroupHeader, isGroupMember, true, btn)
-    end)
-end
-
--- the bank sidebar's category rows: the same menu (the pad's move entries
--- are for the bags' own rows, so they are left out)
-function ns.ShowCategoryMenu(owner, catIdx, isGroupHeader, isGroupMember)
-    local cat = EUI_CategoryManager:GetCategories()[catIdx]
-    if not cat or cat.isEquipSet or cat.isVirtual then return end
-    MenuUtil.CreateContextMenu(owner, function(_, root)
-        AddCategoryEntries(root, catIdx, isGroupHeader, isGroupMember, true)
     end)
 end
 
