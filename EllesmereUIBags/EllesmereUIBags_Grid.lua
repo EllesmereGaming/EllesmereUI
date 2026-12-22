@@ -922,11 +922,40 @@ local function NameColumnWidth(cats, size)
     return math.ceil(widest) + NAME_INDENT + 9
 end
 
--- A held block of n items keeps its cells: padFn(n, count) pads the rest; returns the cells
-local function HoldPads(padFn, key, n)
-    local cells = ns.Hold.Cells(W.key, key, n)
-    if cells > n then padFn(n, cells - n) end
-    return cells
+-- expansion names are a little lighter than the slot names under them
+local function ExpText(name) return "|cffa6a6a6" .. name .. "|r" end
+local function BucketText(bucket) return bucket.isExp and ExpText(bucket.label) or bucket.label end
+-- a "both" bucket's expansion line: its name and its buckets' item count
+local function BandText(buckets, k, last)
+    local b, n = buckets[k].band, 0
+    while k <= last and buckets[k].band == b do n = n + #buckets[k].items; k = k + 1 end
+    return HeaderText(ExpText(b), n, "category")
+end
+
+-- The hint of Pinned Items or Recent Items (kind "pinned" or "recent")
+local function QuickHint(kind)
+    if kind == "pinned" then return EllesmereUI.L("Middle Click to Add or Remove") end
+    if kind == "recent" then return EllesmereUI.L("Extra quickview display, your items are also in their category") end
+end
+
+-- Their header's extras: the hint while its label is hovered, the Hide link
+-- (it turns dbKey off), and left of it for Recent Items the opt-in Clear link
+-- while there is something to clear
+local function QuickHeader(hdr, kind, dbKey)
+    ns.SetHeaderHint(hdr, QuickHint(kind))
+    local hide = GetHeaderHideButton(hdr)
+    hide._dbKey = dbKey
+    hide._tooltip = kind == "pinned" and "Hides Pinned Items. Re-show in settings." or "Hides Recent Items. Re-show in settings."
+    hide:ClearAllPoints()
+    hide:SetPoint("RIGHT", hdr, "RIGHT", 0, 0)
+    hide:Show()
+    local anchor = hide
+    if kind == "recent" and BP().bagShowRecentClear == true and W._recentItems and next(W._recentItems) then
+        anchor = ShowRecentClearButton(hdr, hide)
+    end
+    hdr._line:ClearAllPoints()
+    hdr._line:SetPoint("LEFT", hdr._hint, "RIGHT", 6, 0)
+    hdr._line:SetPoint("RIGHT", anchor, "LEFT", -6, 0)
 end
 
 -------------------------------------------------------------------------------
@@ -1030,8 +1059,32 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
         end
     end
 
-    -- cells: a held block's cell count (items, then pads), else #blockItems
-    local function RenderItemBlock(blockItems, reagentSection, cells)
+    -- A "+": a regular empty slot after n cells of a block at (x, y), its overlay
+    -- on top. key: the category it assigns to, or true for the pin one. Returns
+    -- whether it is there (in combat no slot can be made: a later pass adds it)
+    local function PlaceCellPlus(key, n, x, y, span)
+        slotIdx = slotIdx + 1
+        local slot = GetOrCreateSlot(slotIdx)
+        if not slot then return false end
+        slot:GetParent():SetParent(child)
+        RenderButton(slot, { bag = 0, slot = 0 }, slotIdx, n % span, math.floor(n / span), x, y, columns)
+        local overlay
+        if key == true then
+            overlay = GetOrCreatePinOverlay()
+        else
+            overlay = GetOrCreateAssignOverlay()
+            overlay._assignCatKey = key
+        end
+        overlay:SetParent(child)
+        overlay:ClearAllPoints()
+        overlay:SetAllPoints(slot)
+        overlay:Show()
+        return true
+    end
+
+    -- A block of items in full rows. cells: a held block's cell count (items,
+    -- then pads), else #blockItems; plus: its "+" (PlaceCellPlus' key), or nil
+    local function RenderItemBlock(blockItems, reagentSection, cells, plus)
         local n = #blockItems
         for j, data in ipairs(blockItems) do
             slotIdx = slotIdx + 1
@@ -1047,6 +1100,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             RenderEmptyPad(n, cells - n)
             n = cells
         end
+        if Plus(plus) and PlaceCellPlus(plus, n, startX, curY, columns) then n = n + 1 end
         local remainder = n % columns
         local padCount
         if n == 0 then
@@ -1065,6 +1119,25 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
         curY = curY - (blockRows * (SLOT_SIZE + SPACING))
     end
 
+    -- A section of its own: held, its cells as at the hold's start
+    local function RenderSectionBlock(items, holdKey, plus, reagentSection)
+        RenderItemBlock(items, reagentSection, holdOn and ns.Hold.Cells(W.key, holdKey, #items), plus)
+        curY = curY - 6
+    end
+
+    -- The pass's header idx at the current height, curY moved under it
+    local function PlaceHeader(idx, text)
+        local hdr = GetOrCreateCatHeader(idx)
+        hdr:SetParent(child)
+        hdr:ClearAllPoints()
+        hdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
+        hdr:SetWidth(gridW)
+        hdr._label:SetText(text)
+        hdr:Show()
+        curY = curY - 22
+        return hdr
+    end
+
     -- The assign "+" after a block RenderItemBlock drew (cells: its cells): on
     -- the items' last row, else on a row of its own
     local function PlaceAssignAfter(cells, key)
@@ -1073,19 +1146,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
         if remainder ~= 0 or cells == 0 then
             curY = curY + (SLOT_SIZE + SPACING)
         end
-        slotIdx = slotIdx + 1
-        local assignSlot = GetOrCreateSlot(slotIdx)
-        if assignSlot then
-            assignSlot:GetParent():SetParent(child)
-            RenderButton(assignSlot, { bag = 0, slot = 0 }, slotIdx,
-                remainder, 0, startX, curY, columns)
-            local overlay = GetOrCreateAssignOverlay()
-            overlay._assignCatKey = key
-            overlay:SetParent(child)
-            overlay:ClearAllPoints()
-            overlay:SetAllPoints(assignSlot)
-            overlay:Show()
-        end
+        PlaceCellPlus(key, remainder, startX, curY, columns)
         curY = curY - (SLOT_SIZE + SPACING)
     end
 
@@ -1093,15 +1154,6 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
     -- group's categories) side by side. Reuses the existing slot, sub-header,
     -- empty-pad, and assignment pools; only the coordinates differ from the
     -- full-row path. A bucket's own assignKey and reagent win over the args.
-    -- expansion names are a little lighter than the slot names under them
-    local function ExpText(name) return "|cffa6a6a6" .. name .. "|r" end
-    local function BucketText(bucket) return bucket.isExp and ExpText(bucket.label) or bucket.label end
-    -- a "both" bucket's expansion line: its name and its buckets' item count
-    local function BandText(buckets, k, last)
-        local b, n = buckets[k].band, 0
-        while k <= last and buckets[k].band == b do n = n + #buckets[k].items; k = k + 1 end
-        return HeaderText(ExpText(b), n, "category")
-    end
     local RenderCompactBuckets
     if not compactOn and BP().bagCompactArmorySlotGroups then
         RenderCompactBuckets = function(buckets, subHeaderIdx, assignCatKey, reagentSection)
@@ -1281,22 +1333,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 end
 
                 if bucket._assignKey then
-                    slotIdx = slotIdx + 1
-                    local assignSlot = GetOrCreateSlot(slotIdx)
-                    if assignSlot then
-                        assignSlot:GetParent():SetParent(child)
-                        local itemIndex = (holdOn and holdCells[bucket] or #bucket.items) + 1
-                        local col = (itemIndex - 1) % span
-                        local row = math.floor((itemIndex - 1) / span)
-                        RenderButton(assignSlot, { bag = 0, slot = 0 }, slotIdx, col, row,
-                            startX + x, itemTop, columns)
-                        local overlay = GetOrCreateAssignOverlay()
-                        overlay._assignCatKey = bucket._assignKey
-                        overlay:SetParent(child)
-                        overlay:ClearAllPoints()
-                        overlay:SetAllPoints(assignSlot)
-                        overlay:Show()
-                    end
+                    PlaceCellPlus(bucket._assignKey, holdOn and holdCells[bucket] or #bucket.items, startX + x, itemTop, span)
                 end
             end
 
@@ -1531,64 +1568,8 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 ns.CompactBagsSection(EllesmereUI.L("Pinned Items"), pinItems, "pinned")
             else
             headerIdx = headerIdx + 1
-            local pinHdr = GetOrCreateCatHeader(headerIdx)
-            pinHdr:SetParent(child)
-            pinHdr:ClearAllPoints()
-            pinHdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-            pinHdr:SetWidth(columns * (SLOT_SIZE + SPACING))
-            pinHdr._label:SetText(EllesmereUI.L("Pinned Items"))
-            ns.SetHeaderHint(pinHdr, EllesmereUI.L("Middle Click to Add or Remove"))
-            local pinHide = GetHeaderHideButton(pinHdr)
-            pinHide._dbKey = "bagPinnedInOneBag"
-            pinHide._tooltip = "Hides Pinned Items. Re-show in settings."
-            pinHdr._hideBtn:ClearAllPoints()
-            pinHdr._hideBtn:SetPoint("RIGHT", pinHdr, "RIGHT", 0, 0)
-            pinHdr._hideBtn:Show()
-            pinHdr._line:ClearAllPoints()
-            pinHdr._line:SetPoint("LEFT", pinHdr._hint, "RIGHT", 6, 0)
-            pinHdr._line:SetPoint("RIGHT", pinHdr._hideBtn, "LEFT", -6, 0)
-            pinHdr:Show()
-            curY = curY - 22
-
-            for j, data in ipairs(pinItems) do
-                slotIdx = slotIdx + 1
-                local btn = GetOrCreateSlot(slotIdx)
-                if btn then  -- nil during combat (avoids minting tainted secure buttons)
-                    btn:GetParent():SetParent(child)
-                    local col = (j - 1) % columns
-                    local row = math.floor((j - 1) / columns)
-                    RenderButton(btn, data, slotIdx, col, row, startX, curY, columns)
-                end
-            end
-            local pinItemCount = #pinItems
-            if holdOn then pinItemCount = HoldPads(RenderEmptyPad, ns.Hold.LABEL .. EllesmereUI.L("Pinned Items"), pinItemCount) end
-            if Plus(true) then
-                local pinIdx = pinItemCount + 1
-                slotIdx = slotIdx + 1
-                local pinSlot = GetOrCreateSlot(slotIdx)
-                if pinSlot then  -- nil during combat (avoids minting tainted secure buttons)
-                    pinSlot:GetParent():SetParent(child)
-                    local col = (pinIdx - 1) % columns
-                    local row = math.floor((pinIdx - 1) / columns)
-                    RenderButton(pinSlot, { bag = 0, slot = 0 }, slotIdx, col, row, startX, curY, columns)
-                    local ov = GetOrCreatePinOverlay()
-                    ov:SetParent(child)
-                    ov:ClearAllPoints()
-                    ov:SetAllPoints(pinSlot)
-                    ov:Show()
-                    pinItemCount = pinItemCount + 1
-                end
-            end
-            -- Pad remaining slots in last row
-            local pinRemainder = pinItemCount % columns
-            local pinPadCount = pinRemainder == 0 and 0 or (columns - pinRemainder)
-            if pinItemCount == 0 then pinPadCount = columns end
-            if pinPadCount > 0 and fillRows then
-                RenderEmptyPad(pinItemCount, pinPadCount)
-            end
-            local pinTotal = pinItemCount + pinPadCount
-            local pinRows = math.ceil(pinTotal / columns)
-            curY = curY - (pinRows * (SLOT_SIZE + SPACING)) - 6
+            QuickHeader(PlaceHeader(headerIdx, EllesmereUI.L("Pinned Items")), "pinned", "bagPinnedInOneBag")
+            RenderSectionBlock(pinItems, ns.Hold.LABEL .. EllesmereUI.L("Pinned Items"), true)
             end -- compact vs grid
         end
 
@@ -1618,51 +1599,8 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 ns.CompactBagsSection(EllesmereUI.L("Recent Items"), recentItems, "recent")
             else
             headerIdx = headerIdx + 1
-            local recHdr = GetOrCreateCatHeader(headerIdx)
-            recHdr:SetParent(child)
-            recHdr:ClearAllPoints()
-            recHdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-            recHdr:SetWidth(columns * (SLOT_SIZE + SPACING))
-            recHdr._label:SetText(EllesmereUI.L("Recent Items"))
-            ns.SetHeaderHint(recHdr, EllesmereUI.L("Extra quickview display, your items are also in their category"))
-            local recHide = GetHeaderHideButton(recHdr)
-            recHide._dbKey = "bagRecentInOneBag"
-            recHide._tooltip = "Hides Recent Items. Re-show in settings."
-            recHdr._hideBtn:ClearAllPoints()
-            recHdr._hideBtn:SetPoint("RIGHT", recHdr, "RIGHT", 0, 0)
-            recHdr._hideBtn:Show()
-            local recLineAnchor = recHdr._hideBtn
-            if BP().bagShowRecentClear == true
-               and W._recentItems and next(W._recentItems) then
-                recLineAnchor = ShowRecentClearButton(recHdr, recHdr._hideBtn)
-            end
-            recHdr._line:ClearAllPoints()
-            recHdr._line:SetPoint("LEFT", recHdr._hint, "RIGHT", 6, 0)
-            recHdr._line:SetPoint("RIGHT", recLineAnchor, "LEFT", -6, 0)
-            recHdr:Show()
-            curY = curY - 22
-
-            for j, data in ipairs(recentItems) do
-                slotIdx = slotIdx + 1
-                local btn = GetOrCreateSlot(slotIdx)
-                if btn then  -- nil during combat (avoids minting tainted secure buttons)
-                    btn:GetParent():SetParent(child)
-                    local col = (j - 1) % columns
-                    local row = math.floor((j - 1) / columns)
-                    RenderButton(btn, data, slotIdx, col, row, startX, curY, columns)
-                end
-            end
-            local recItemCount = #recentItems
-            if holdOn then recItemCount = HoldPads(RenderEmptyPad, ns.Hold.LABEL .. EllesmereUI.L("Recent Items"), recItemCount) end
-            local recRemainder = recItemCount % columns
-            local recPadCount = recRemainder == 0 and 0 or (columns - recRemainder)
-            if recItemCount == 0 then recPadCount = columns end
-            if recPadCount > 0 and fillRows then
-                RenderEmptyPad(recItemCount, recPadCount)
-            end
-            local recTotal = recItemCount + recPadCount
-            local recRows = math.ceil(recTotal / columns)
-            curY = curY - (recRows * (SLOT_SIZE + SPACING)) - 6
+            QuickHeader(PlaceHeader(headerIdx, EllesmereUI.L("Recent Items")), "recent", "bagRecentInOneBag")
+            RenderSectionBlock(recentItems, ns.Hold.LABEL .. EllesmereUI.L("Recent Items"))
             end -- compact vs grid
         end
 
@@ -1825,11 +1763,6 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
 
             headerIdx = headerIdx + 1
-            local hdr = GetOrCreateCatHeader(headerIdx)
-            hdr:SetParent(child)
-            hdr:ClearAllPoints()
-            hdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-            hdr:SetWidth(gridW)
             -- Foldable: a category not in a group, or a group (its members fold with it)
             local collapseKey = tintCat and not showPinAdd and not alwaysShow
                 and (tintCat.groupName == sectionName and "group:" .. sectionName or tintCat._defaultName) or nil
@@ -1844,123 +1777,28 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     if c._defaultName == tintKey then iconCat = c; break end
                 end
             end
-            hdr._label:SetText(HeaderText(tinted, itemCount, "group", iconCat, collapsed))
+            local hdr = PlaceHeader(headerIdx, HeaderText(tinted, itemCount, "group", iconCat, collapsed))
             if collapseKey then ShowCollapseButton(hdr, collapseKey, collapsed) end
-            -- Pinned / Recent: their hint shows while the label is hovered
             if showPinAdd then
-                ns.SetHeaderHint(hdr, EllesmereUI.L("Middle Click to Add or Remove"))
+                QuickHeader(hdr, "pinned", "bagShowPinnedItems")
             elseif alwaysShow then
-                ns.SetHeaderHint(hdr, EllesmereUI.L("Extra quickview display, your items are also in their category"))
+                QuickHeader(hdr, "recent", "bagShowRecentItems")
             end
-            -- Hide button for Pinned / Recent sections
-            if showPinAdd or alwaysShow then
-                GetHeaderHideButton(hdr)
-                hdr._hideBtn._dbKey = showPinAdd and "bagShowPinnedItems" or "bagShowRecentItems"
-                hdr._hideBtn._tooltip = showPinAdd and "Hides Pinned Items. Re-show in settings." or "Hides Recent Items. Re-show in settings."
-                hdr._hideBtn:ClearAllPoints()
-                hdr._hideBtn:SetPoint("RIGHT", hdr, "RIGHT", 0, 0)
-                hdr._hideBtn:Show()
-                -- Recent Items only, opt-in: "Clear" left of "Hide", and only when
-                -- there is something to clear.
-                local lineAnchor = hdr._hideBtn
-                if alwaysShow and not showPinAdd
-                   and BP().bagShowRecentClear == true
-                   and W._recentItems and next(W._recentItems) then
-                    lineAnchor = ShowRecentClearButton(hdr, hdr._hideBtn)
-                end
-                hdr._line:ClearAllPoints()
-                hdr._line:SetPoint("LEFT", hdr._hint, "RIGHT", 6, 0)
-                hdr._line:SetPoint("RIGHT", lineAnchor, "LEFT", -6, 0)
-            end
-            hdr:Show()
-            curY = curY - 22
             if collapsed then curY = curY - 4; return end
             if nested then ShiftGrid(1) end
 
+            -- a category that takes assigned items has the "+" for it
+            local aCat = assignCatIdx and EUI_CategoryManager:CanAssignToCategory(assignCatIdx) and cats[assignCatIdx]
             if how ~= "flat" then
                 local buckets = BuildSubSections(sectionItems, how)
                 if holdOn then HoldBuckets(buckets, holdKey) end
                 if #buckets > 0 then
-                    local aCat = assignCatIdx and EUI_CategoryManager:CanAssignToCategory(assignCatIdx)
-                        and cats[assignCatIdx]
                     expSubIdx = RenderBuckets(buckets, expSubIdx, aCat and aCat._defaultName, reagentSection)
                     return nested
                 end
             end
 
-            for j, data in ipairs(sectionItems) do
-                slotIdx = slotIdx + 1
-                local btn = GetOrCreateSlot(slotIdx)
-                if btn then
-                    btn:GetParent():SetParent(child)
-                    local col = (j - 1) % columns
-                    local row = math.floor((j - 1) / columns)
-                    RenderButton(btn, data, slotIdx, col, row, startX, curY, columns, nil, reagentSection)
-                end
-            end
-            if holdOn then itemCount = HoldPads(RenderEmptyPad, holdKey, itemCount) end
-
-            -- Pin "+" button: a regular empty slot with a "+" overlay on top
-            if Plus(showPinAdd) then
-                local pinIdx = itemCount + 1
-                slotIdx = slotIdx + 1
-                local pinSlot = GetOrCreateSlot(slotIdx)
-                if pinSlot then
-                    pinSlot:GetParent():SetParent(child)
-                    local col = (pinIdx - 1) % columns
-                    local row = math.floor((pinIdx - 1) / columns)
-                    RenderButton(pinSlot, { bag = 0, slot = 0 }, slotIdx, col, row, startX, curY, columns)
-                    local ov = GetOrCreatePinOverlay()
-                    ov:SetParent(child)
-                    ov:ClearAllPoints()
-                    ov:SetAllPoints(pinSlot)
-                    ov:Show()
-                    itemCount = itemCount + 1
-                end
-            end
-
-            -- Assign "+" button: for categories that accept item assignments
-            if Plus(assignCatIdx and EUI_CategoryManager:CanAssignToCategory(assignCatIdx)) then
-                local cats = EUI_CategoryManager:GetCategories()
-                local aCat = cats[assignCatIdx]
-                if aCat then
-                    local aIdx = itemCount + 1
-                    slotIdx = slotIdx + 1
-                    -- GetOrCreateSlot returns nil in combat lockdown (a slot born in combat is tainted); skip, PLAYER_REGEN_ENABLED replays the refresh.
-                    local aSlot = GetOrCreateSlot(slotIdx)
-                    if aSlot then
-                        aSlot:GetParent():SetParent(child)
-                        local col = (aIdx - 1) % columns
-                        local row = math.floor((aIdx - 1) / columns)
-                        RenderButton(aSlot, { bag = 0, slot = 0 }, slotIdx, col, row, startX, curY, columns)
-                        local aOv = GetOrCreateAssignOverlay()
-                        aOv._assignCatKey = aCat._defaultName
-                        aOv:SetParent(child)
-                        aOv:ClearAllPoints()
-                        aOv:SetAllPoints(aSlot)
-                        aOv:Show()
-                        itemCount = itemCount + 1
-                    end
-                end
-            end
-
-            local remainder = itemCount % columns
-            local padCount
-            if itemCount == 0 then
-                padCount = columns
-            elseif remainder == 0 then
-                padCount = 0
-            else
-                padCount = columns - remainder
-            end
-            -- Filler pads are cosmetic (the "+" assign/pin button is the only real slot); NEVER clamp to #emptySlots or they vanish when bags are full.
-            if padCount > 0 and fillRows then
-                RenderEmptyPad(itemCount, padCount)
-            end
-
-            local totalInSection = itemCount + math.max(padCount, 0)
-            local sectionRows = math.ceil(totalInSection / columns)
-            curY = curY - (sectionRows * (SLOT_SIZE + SPACING)) - 6
+            RenderSectionBlock(sectionItems, holdKey, showPinAdd or aCat and aCat._defaultName, reagentSection)
             return nested
         end
         local function RenderSection(...)
@@ -2022,18 +1860,11 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
 
             headerIdx = headerIdx + 1
-            local hdr = GetOrCreateCatHeader(headerIdx)
-            hdr:SetParent(child)
-            hdr:ClearAllPoints()
-            hdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-            hdr:SetWidth(gridW)
             -- folded: the header alone, as RenderSection's
             local folded = ns.SectionCollapsed("group:" .. group)
-            hdr._label:SetText(HeaderText(ns.TintText(EUI_CategoryManager:GroupDisplayName(group), "group:" .. group),
+            local hdr = PlaceHeader(headerIdx, HeaderText(ns.TintText(EUI_CategoryManager:GroupDisplayName(group), "group:" .. group),
                 #merged, "group", ShowsIcons("group") and GroupIconCat(group), folded))
             ShowCollapseButton(hdr, "group:" .. group, folded)
-            hdr:Show()
-            curY = curY - 22
             if folded then
                 curY = curY - 4
                 return true
@@ -2299,7 +2130,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
         -- One section. kind: "pinned" / "recent" (EUI's own: its hint, Hide link, the pin
         -- "+" cell and the Clear link, as in All Items) or nil (a group). key: a group's
         -- hold key (its view key, JUNK for Junk; Other has none).
-        local function RenderViewSection(label, sItems, kind, hint, key)
+        local function RenderViewSection(label, sItems, kind, key)
             local holdKey = holdOn and (kind and ns.Hold.LABEL .. label or key or ns.Hold.OTHER .. label)
             if #sItems > 0 then
                 if kind == "recent" then
@@ -2314,90 +2145,32 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             elseif not kind and not (holdKey and ns.Hold.Cells(W.key, holdKey, 0) > 0) then
                 return
             end
-            local n = #sItems
             if compactOn then
-                ns.CompactBagsSection(label, sItems, kind or "flat", nil, nil, hint, nil, holdKey)
+                ns.CompactBagsSection(label, sItems, kind or "flat", nil, nil, QuickHint(kind), nil, holdKey)
                 return
             end
             headerIdx = headerIdx + 1
-            local hdr = GetOrCreateCatHeader(headerIdx)
-            hdr:SetParent(child)
-            hdr:ClearAllPoints()
-            hdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-            hdr:SetWidth(gridW)
-            hdr._label:SetText(HeaderText(label, n, "group"))
-            if kind then
-                ns.SetHeaderHint(hdr, hint)
-                GetHeaderHideButton(hdr)
-                hdr._hideBtn._dbKey = kind == "pinned" and "bagShowPinnedItems" or "bagShowRecentItems"
-                hdr._hideBtn._tooltip = kind == "pinned" and "Hides Pinned Items. Re-show in settings."
-                    or "Hides Recent Items. Re-show in settings."
-                hdr._hideBtn:ClearAllPoints()
-                hdr._hideBtn:SetPoint("RIGHT", hdr, "RIGHT", 0, 0)
-                hdr._hideBtn:Show()
-                local lineAnchor = hdr._hideBtn
-                if kind == "recent" and BP().bagShowRecentClear == true
-                   and W._recentItems and next(W._recentItems) then
-                    lineAnchor = ShowRecentClearButton(hdr, hdr._hideBtn)
-                end
-                hdr._line:ClearAllPoints()
-                hdr._line:SetPoint("LEFT", hdr._hint, "RIGHT", 6, 0)
-                hdr._line:SetPoint("RIGHT", lineAnchor, "LEFT", -6, 0)
-            end
-            hdr:Show()
-            curY = curY - 22
-            for j, data in ipairs(sItems) do
-                slotIdx = slotIdx + 1
-                local btn = GetOrCreateSlot(slotIdx)
-                if btn then  -- nil during combat (avoids minting tainted secure buttons)
-                    btn:GetParent():SetParent(child)
-                    local col = (j - 1) % columns
-                    local row = math.floor((j - 1) / columns)
-                    RenderButton(btn, data, slotIdx, col, row, startX, curY, columns)
-                end
-            end
-            local cells = holdOn and HoldPads(RenderEmptyPad, holdKey, n) or n
-            if Plus(kind == "pinned") then
-                -- The pin "+" cell, a regular empty slot with the "+" overlay on top
-                slotIdx = slotIdx + 1
-                local pinSlot = GetOrCreateSlot(slotIdx)
-                if pinSlot then
-                    pinSlot:GetParent():SetParent(child)
-                    RenderButton(pinSlot, { bag = 0, slot = 0 }, slotIdx, cells % columns, math.floor(cells / columns),
-                        startX, curY, columns)
-                    local ov = GetOrCreatePinOverlay()
-                    ov:SetParent(child)
-                    ov:ClearAllPoints()
-                    ov:SetAllPoints(pinSlot)
-                    ov:Show()
-                    cells = cells + 1
-                end
-            end
-            local remainder = cells % columns
-            local padCount = cells == 0 and columns or (remainder == 0 and 0 or columns - remainder)
-            -- Cosmetic filler pads (see the group view)
-            if padCount > 0 and fillRows then RenderEmptyPad(cells, padCount) end
-            curY = curY - (math.ceil((cells + padCount) / columns) * (SLOT_SIZE + SPACING)) - 6
+            local hdr = PlaceHeader(headerIdx, HeaderText(label, #sItems, "group"))
+            if kind then QuickHeader(hdr, kind, kind == "pinned" and "bagShowPinnedItems" or "bagShowRecentItems") end
+            RenderSectionBlock(sItems, holdKey, kind == "pinned")
         end
         -- Same switches as All Items: Show Pinned Items / Show Recent Items
         if #byGroup[-1] > 0 or (view.keepPinned and showPinned and pinnedSet) then
-            RenderViewSection(EllesmereUI.L("Pinned Items"), byGroup[-1], "pinned",
-                EllesmereUI.L("Middle Click to Add or Remove"))
+            RenderViewSection(EllesmereUI.L("Pinned Items"), byGroup[-1], "pinned")
         end
         if #byGroup[-2] > 0 or (view.keepRecent and BP().bagShowRecentItems ~= false and W._recentItems) then
-            RenderViewSection(EllesmereUI.L("Recent Items"), byGroup[-2], "recent",
-                EllesmereUI.L("Extra quickview display, your items are also in their category"))
+            RenderViewSection(EllesmereUI.L("Recent Items"), byGroup[-2], "recent")
         end
         for g = 1, nGroups + 1 do
             RenderViewSection(g <= nGroups and groups[g].name or view.otherName, byGroup[g <= nGroups and g or 0],
-                nil, nil, holdOn and g <= nGroups and groups[g].key)
+                nil, holdOn and g <= nGroups and groups[g].key)
         end
         -- What Sell Junk sells stays ours: the Junk section, under the Junk category's name
         -- (junk exists only while the Junk Marker is on, when this refresh's classify pass
         -- has found that category); a held Junk block stays once sold
         if #byGroup[-3] > 0 or holdOn then
             local junkCat = EUI_CategoryManager:GetCategories()[EUI_CategoryManager._junkCatIdx]
-            RenderViewSection(junkCat and junkCat.name or EUI_CategoryManager.JUNK_KEY, byGroup[-3], nil, nil, holdOn and ns.Hold.JUNK)
+            RenderViewSection(junkCat and junkCat.name or EUI_CategoryManager.JUNK_KEY, byGroup[-3], nil, holdOn and ns.Hold.JUNK)
         end
     else
         if selectedGroupName then
@@ -2480,15 +2253,8 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                         memberNest and "slot" or "flat", aKey, nil, nil, nil, holdKey)
                 else
                 headerIdx = headerIdx + 1
-                local hdr = GetOrCreateCatHeader(headerIdx)
-                hdr:SetParent(child)
-                hdr:ClearAllPoints()
-                hdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-                hdr:SetWidth(gridW)
-                hdr._label:SetText(HeaderText(memberCat and ns.TintText(memberCat.name, memberCat._defaultName) or "?",
+                PlaceHeader(headerIdx, HeaderText(memberCat and ns.TintText(memberCat.name, memberCat._defaultName) or "?",
                     #memberItems, "category", memberCat))
-                hdr:Show()
-                curY = curY - 22
 
                 if memberNest then
                     local buckets = BuildSubSections(memberItems, "slot")
@@ -2497,53 +2263,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     expSubIdx = RenderBuckets(buckets, expSubIdx,
                         showAssign and memberCat and memberCat._defaultName)
                 else
-                for j, data in ipairs(memberItems) do
-                    slotIdx = slotIdx + 1
-                    local btn = GetOrCreateSlot(slotIdx)
-                    if btn then
-                        btn:GetParent():SetParent(child)
-                        local col = (j - 1) % columns
-                        local row = math.floor((j - 1) / columns)
-                        RenderButton(btn, data, slotIdx, col, row, startX, curY, columns)
-                    end
-                end
-
-                -- Assign "+" per member sub-section in group view, after held pads
-                local memberItemCount = #memberItems
-                if holdOn then memberItemCount = HoldPads(RenderEmptyPad, holdKey, memberItemCount) end
-                if Plus(EUI_CategoryManager:CanAssignToCategory(mi)) then
-                    local aIdx = memberItemCount + 1
-                    slotIdx = slotIdx + 1
-                    local aSlot = GetOrCreateSlot(slotIdx)
-                    if aSlot then  -- nil during combat (avoids minting tainted secure buttons)
-                        aSlot:GetParent():SetParent(child)
-                        local col = (aIdx - 1) % columns
-                        local row = math.floor((aIdx - 1) / columns)
-                        RenderButton(aSlot, { bag = 0, slot = 0 }, slotIdx, col, row, startX, curY, columns)
-                        local aOv = GetOrCreateAssignOverlay()
-                        aOv._assignCatKey = memberCat._defaultName
-                        aOv:SetParent(child)
-                        aOv:ClearAllPoints()
-                        aOv:SetAllPoints(aSlot)
-                        aOv:Show()
-                        memberItemCount = memberItemCount + 1
-                    end
-                end
-
-                local remainder = memberItemCount % columns
-                local padCount
-                if memberItemCount == 0 then padCount = columns
-                elseif remainder == 0 then padCount = 0
-                else padCount = columns - remainder end
-                -- Cosmetic filler pads -- never clamp to free bag slots (see above).
-                if padCount > 0 and fillRows then
-                    RenderEmptyPad(memberItemCount, padCount)
-                end
-
-                local totalInSection = memberItemCount + math.max(padCount, 0)
-                local sectionRows = math.ceil(totalInSection / columns)
-                curY = curY - (sectionRows * (SLOT_SIZE + SPACING)) - 6
-
+                    RenderSectionBlock(memberItems, holdKey, EUI_CategoryManager:CanAssignToCategory(mi) and memberCat._defaultName)
                 end -- slot nest vs flat grid
 
                 end -- compact vs grid
@@ -2564,6 +2284,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 if selCat and selCat.isRecent then table.sort(displayItems, RecentCompare) end
             end
             local headerName = selCat and selCat.name
+            local quick = selCat and (selCat.isPinned and "pinned" or selCat.isRecent and "recent")
             if headerName then
                 local headerIdx = 1
                 local hdr = GetOrCreateCatHeader(headerIdx)
@@ -2590,19 +2311,8 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
 
                 -- Compact draws the name as the group's label instead
                 if not compactOn then
-                hdr:SetParent(child)
-                hdr:ClearAllPoints()
-                hdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-                hdr:SetWidth(gridW)
-                hdr._label:SetText(ns.TintText(headerName, selCat._defaultName) .. " (" .. #displayItems .. ")")
-                -- Pinned / Recent: their hint shows while the label is hovered
-                if selCat and selCat.isPinned then
-                    ns.SetHeaderHint(hdr, EllesmereUI.L("Middle Click to Add or Remove"))
-                elseif selCat and selCat.isRecent then
-                    ns.SetHeaderHint(hdr, EllesmereUI.L("Extra quickview display, your items are also in their category"))
-                end
-                hdr:Show()
-                curY = curY - 22
+                PlaceHeader(headerIdx, ns.TintText(headerName, selCat._defaultName) .. " (" .. #displayItems .. ")")
+                ns.SetHeaderHint(hdr, QuickHint(quick))
                 end -- grid header
             end
 
@@ -2621,14 +2331,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                    and EUI_CategoryManager:CanAssignToCategory(selectedCategoryIndex) then
                     aKey = selCat._defaultName
                 end
-                -- The grid header's Pinned / Recent hint, on the label's hover
-                local hint
-                if selCat and selCat.isPinned then
-                    hint = EllesmereUI.L("Middle Click to Add or Remove")
-                elseif selCat and selCat.isRecent then
-                    hint = EllesmereUI.L("Extra quickview display, your items are also in their category")
-                end
-                ns.CompactBagsSection(selCat and ns.TintText(headerName, selCat._defaultName) or headerName or "", displayItems, useSlotNest and "slot" or "flat", aKey, true, hint, selCat and selCat.isReagentBag, holdKey)
+                ns.CompactBagsSection(selCat and ns.TintText(headerName, selCat._defaultName) or headerName or "", displayItems, useSlotNest and "slot" or "flat", aKey, true, QuickHint(quick), selCat and selCat.isReagentBag, holdKey)
             elseif useSlotNest then
                 local expSubIdx = 0
                 local buckets = BuildSubSections(displayItems, "slot")
@@ -2639,35 +2342,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 expSubIdx = RenderBuckets(buckets, expSubIdx,
                     showAssign and selCat and selCat._defaultName)
             else
-            for i, data in ipairs(displayItems) do
-                slotIdx = slotIdx + 1
-                local btn = GetOrCreateSlot(slotIdx)
-                if btn then
-                    btn:GetParent():SetParent(child)
-                    local col = (i - 1) % columns
-                    local row = math.floor((i - 1) / columns)
-                    RenderButton(btn, data, slotIdx, col, row, startX, curY, columns, nil, selCat and selCat.isReagentBag)
-                end
-            end
-            if holdOn then itemCount = HoldPads(RenderEmptyPad, holdKey, itemCount) end
-
-            local remainder = itemCount % columns
-            local padCount
-            if itemCount == 0 then
-                padCount = columns
-            elseif remainder == 0 then
-                padCount = 0
-            else
-                padCount = columns - remainder
-            end
-            -- Cosmetic filler pads -- never clamp to free bag slots (see above).
-            if padCount > 0 and fillRows then
-                RenderEmptyPad(itemCount, padCount)
-            end
-
-            local totalItems = itemCount + math.max(padCount, 0)
-            local gridRows = math.ceil(totalItems / columns)
-            curY = curY - (gridRows * (SLOT_SIZE + SPACING))
+                RenderItemBlock(displayItems, selCat and selCat.isReagentBag, holdOn and ns.Hold.Cells(W.key, holdKey, itemCount))
             end -- slot nest vs flat grid
         end
     end
