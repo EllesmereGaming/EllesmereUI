@@ -317,6 +317,15 @@ end
 local function SetCollapsed(set, key, v)
     if key:find("^Virtual:") then _virtualCollapsed[key] = v else set[key] = v end
 end
+-- The Grid display folds its All Items sections on the same state (a group's
+-- key: "group:<name>")
+ns.SectionCollapsed = IsCollapsed
+function ns.SetSectionCollapsed(key, v)
+    local p = BP()
+    local set = p.bagListCollapsed
+    if not set then set = {}; p.bagListCollapsed = set end
+    SetCollapsed(set, key, v or nil)
+end
 local function ToggleCollapsed(self)
     local p = BP()
     local set = p.bagListCollapsed

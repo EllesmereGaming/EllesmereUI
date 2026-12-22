@@ -1137,6 +1137,12 @@ end
 -- rename, and goes with the group (newName nil)
 local function MoveGroupCollapse(oldName, newName)
     local p = BP()
+    -- and its folded All Items section (bagListCollapsed, "group:<name>")
+    local f = p.bagListCollapsed
+    if f and f["group:" .. oldName] then
+        f["group:" .. oldName] = nil
+        if newName then f["group:" .. newName] = true end
+    end
     local m = p.bagCollapsedGroups
     if not (m and m[oldName]) then return end
     m[oldName] = nil

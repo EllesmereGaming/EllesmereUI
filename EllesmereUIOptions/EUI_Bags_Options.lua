@@ -487,7 +487,7 @@ initFrame:SetScript("OnEvent", function(self)
                     title = "Auto-Size Options",
                     rows = {
                         { type="toggle", label="Shrink",
-                          tooltip="Also shrinks the window when the active tab needs less room.",
+                          tooltip="Also shrinks the window when the active tab needs less room, below its normal size, down to the category list's height.",
                           get=function() return db.profile.bagAutoSizeShrink == true end,
                           set=function(v)
                               db.profile.bagAutoSizeShrink = v and true or nil
@@ -685,9 +685,38 @@ initFrame:SetScript("OnEvent", function(self)
                               if bank and bank.RefreshBank then bank:RefreshBank() end
                               EllesmereUI:RefreshPage()  -- refresh the cog's disabled state
                           end },
-                        -- nest by expansion: on the all items row's cog in the bags' visibility menu
-                        EllesmereUI.BlankRowCfg()
+                        -- the pin and add-to-category "+" cells; hidden ones keep their place
+                        { type="dropdown", text="Show + Cells",
+                          values={ always = "Always", shift = "While Holding Shift", drag = "Only While Dragging", never = "Never" },
+                          order={ "always", "shift", "drag", "never" },
+                          tooltip="When the + cells (pin an item, add an item to a category) show. While Holding Shift hides them while you drag an item too, until you hold Shift. Never leaves them out, with no empty slot in their place.",
+                          getValue=function() return db.profile.bagPlusCells or "always" end,
+                          setValue=function(v)
+                              db.profile.bagPlusCells = v ~= "always" and v or nil
+                              local BagsNS = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS["EllesmereUIBags"]
+                              if BagsNS and BagsNS.SyncPlusCells then BagsNS.SyncPlusCells() end
+                              EllesmereUI:RefreshPage()  -- the cog's disabled state
+                          end }
                     ); y = y - h
+
+                    -- Inline cog on Show + Cells: whether a hidden cell gives up its room
+                    EllesmereUI.BuildInlineCog(setNameRow._rightRegion, {
+                        disabled = function()
+                            local mode = db.profile.bagPlusCells
+                            return mode ~= "shift" and mode ~= "drag"
+                        end,
+                        disabledTooltip = "Show + Cells set to While Holding Shift or Only While Dragging",
+                        title = "+ Cell Options",
+                        rows = {
+                            { type="toggle", label="Close Up While Hidden",
+                              tooltip="A hidden + cell takes no room, and the items move to make room when it shows (Shift, or an item picked up). Off, it stays as an empty slot, so nothing moves.",
+                              get=function() return db.profile.bagPlusCellsCollapse == true end,
+                              set=function(v)
+                                  db.profile.bagPlusCellsCollapse = v and true or nil
+                                  if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                              end },
+                        },
+                    })
 
                     -- Inline cog (RESIZE) on Show Set Name on Gear: text size
                     do

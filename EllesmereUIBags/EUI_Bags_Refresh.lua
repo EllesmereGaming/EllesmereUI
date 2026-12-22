@@ -606,10 +606,11 @@ local function FitWindowHeight(win, contentH, headerH, footerH, sidebarW)
     local maxH, userCap = win.AutoSizeMaxH(not autoSize)
     local fitH = contentH + headerH + footerH + 2
     local neededH
-    if EUI.IS_FOREVER or win.IsCompactMode() then
-        -- Fit the content instead of flooring at FIXED_H (WoW Forever bags hold far fewer slots, and the Compact
-        -- display packs them tight), never shorter than the category list; on WoW Forever without Auto-Size the
-        -- normal height stays the cap (taller content scrolls).
+    if EUI.IS_FOREVER or win.IsCompactMode() or (autoSize and win == EUI_Bags and BP().bagAutoSizeShrink == true) then
+        -- Fit the content instead of flooring at FIXED_H (WoW Forever bags hold far fewer slots, the Compact
+        -- display packs them tight, and Auto-Size's Shrink follows the content down: a folded section),
+        -- never shorter than the category list; on WoW Forever without Auto-Size the normal height stays the
+        -- cap (taller content scrolls).
         if not autoSize then maxH = math.min(maxH, FIXED_H + footerH - FOOTER_H) end
         local sbHdr, sbChild = win._sidebarHdr, win._sidebarChild
         local sbH = headerH + footerH + (sbHdr and sbHdr:GetHeight() or 0) + (sbChild and sbChild:GetHeight() or 0)
@@ -659,7 +660,7 @@ local function FinishRefresh(win, curY, gridContentW, sidebarW, regularUsed, reg
     end
 
     -- 6. Size frame. Default: fixed height, dynamic width. Auto-size: height grows to fit content
-    -- (no vertical scroll), width follows column count; both track a running max while open (never shrink mid-session, unless Auto-Size's Shrink is on), floored at FIXED_H and capped at the screen (or Auto-Size's Max Height).
+    -- (no vertical scroll), width follows column count; both track a running max while open (never shrink mid-session, unless Auto-Size's Shrink is on), floored at FIXED_H (unless Shrink fits the height) and capped at the screen (or Auto-Size's Max Height).
     -- WoW Forever, and Auto-Size with the Compact display: height fits the content on that running max, with no FIXED_H floor (FitWindowHeight).
     -- Resize grip height: the whole window, footer inside it (so a footer
     -- re-wrap never moves the bottom edge)
@@ -1334,6 +1335,7 @@ local function RefreshWindow(win)
     end
 
     local curY = ns.RenderGridView(win, liveItems, displayItems, liveEmpty, child, columns, gridW, gridPadX, showPinned, pinnedSet)
+    ns.SyncPlusCells()  -- the "+" cells it placed: shown or plain (Show + Cells)
 
     -- Compact: the window drops the remainder its widest band leaves short of
     -- the columns, less than a cell (ns.CompactBagsContentW). While open it

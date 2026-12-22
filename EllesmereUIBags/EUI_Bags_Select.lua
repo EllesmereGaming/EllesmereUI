@@ -34,6 +34,7 @@ ns.PIN_PLUS_TIP = "Pin an Item"
 ns.ASSIGN_PLUS_TIP = "Assign an item to this category"
 do
     local function PlusOnEnter(self)
+        if self._plusOff then return end  -- looks like an empty slot (ns.SyncPlusCells)
         self._hover = true
         self.plus:SetTextColor(1, 1, 1, 1)
         EUI.ShowWidgetTooltip(self, self._plusTip)
@@ -100,13 +101,27 @@ local function OverSlots(ov, win)
     return ov
 end
 
+-- A press or drop on a hidden "+" cell (ns.PlusCellsOn) pins and assigns
+-- nothing. It acts as the empty space it looks like: in the bags, an item from
+-- outside goes to a free slot, any other stays on the cursor.
+local function HiddenPlusPress(self)
+    if ns.PlusCellsOn() then return false end
+    if self:GetParent() == EUI_Bags._scrollChild and ns.PlaceExternalCursorItem then
+        ns.PlaceExternalCursorItem()
+    end
+    return true
+end
+
 -- Pin "+" overlay: a click-catcher frame placed over a regular empty slot
 local function GetOrCreatePinOverlay()
     if EUI_Bags._pinOverlayBtn then return OverSlots(EUI_Bags._pinOverlayBtn) end
     local ov = ns.CreatePlusButton(EUI_Bags, ns.PIN_PLUS_TIP)
     ns.SizeSlot(ov)
-    ov:SetScript("OnReceiveDrag", ns.PinCursorItem)
+    ov:SetScript("OnReceiveDrag", function(self)
+        if not HiddenPlusPress(self) then ns.PinCursorItem() end
+    end)
     ov:SetScript("OnClick", function(self)
+        if HiddenPlusPress(self) then return end
         -- Click-to-place also pins
         if ns.PinCursorItem() then return end
         -- Controller cursor on screen: select mode hit-tests the hidden
@@ -139,6 +154,7 @@ local function GetOrCreateAssignOverlay()
     local ov = ns.CreatePlusButton(EUI_Bags, ns.ASSIGN_PLUS_TIP)
     ns.SizeSlot(ov)
     local function DoAssign(self)
+        if HiddenPlusPress(self) then return end
         if ns.AssignCursorItem(self._assignCatKey) then return end
         -- No cursor item: enter assign select mode (like pin select)
         if self._assignCatKey then
@@ -169,6 +185,73 @@ local function ResetAssignOverlays(win)
     for i = 1, pool.n do pool[i]:Hide() end
     pool.n = 0
     _assignOverlays, _assignOverlayIdx, _assignWin = pool, 0, win
+end
+
+-- Show + Cells (bagPlusCells): nil = always, "shift" = while Shift is held,
+-- "drag" = only while the cursor holds an item, "never". With "shift" an item on the
+-- cursor does not show them, so a split stack is not assigned by accident. A
+-- hidden cell keeps its place and its mouse (the slot button under it never
+-- takes the click) and looks like an empty slot; with Close Up While Hidden
+-- (bagPlusCellsCollapse) the layout leaves it out and lays out again when it
+-- shows. "never" always leaves it out.
+function ns.PlusCellsOn()
+    local mode = BP().bagPlusCells
+    if mode == "shift" then return IsShiftKeyDown() and true or false end
+    if mode == "drag" then return GetCursorInfo() == "item" end
+    return mode ~= "never"
+end
+
+local function PlusLook(ov, on)
+    ov._plusOff = (not on) or nil
+    ov.plus:SetShown(on)
+    ov.bg:SetShown(on)
+    if not on then ns.EndPlusHover(ov) end
+end
+
+-- Whether the layout places the "+" cells: shown, or hidden in their room
+function ns.PlusCellsPlaced()
+    local p = BP()
+    if p.bagPlusCells == "never" then return false end
+    return p.bagPlusCellsCollapse ~= true or ns.PlusCellsOn()
+end
+
+-- Listens for Shift only in While Holding Shift with the bags open (closing:
+-- from their OnHide)
+local plusKeyWatch
+function ns.WatchPlusKey(closing)
+    local want = not closing and BP().bagPlusCells == "shift" and EUI_Bags:IsVisible()
+    if want then
+        if not plusKeyWatch then
+            plusKeyWatch = CreateFrame("Frame")
+            plusKeyWatch:SetScript("OnEvent", function(_, _, key)
+                if key == "LSHIFT" or key == "RSHIFT" then ns.SyncPlusCells() end
+            end)
+        end
+        plusKeyWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
+    elseif plusKeyWatch then
+        plusKeyWatch:UnregisterEvent("MODIFIER_STATE_CHANGED")
+    end
+end
+
+-- Paints the placed pin and assign cells for the current mode, cursor and
+-- Shift; a layout drawn without them (or with them) for another state lays
+-- out again (ns.plusLaidOut: what the last Grid pass placed)
+function ns.SyncPlusCells()
+    ns.WatchPlusKey()  -- the option or the profile may have changed
+    ns.CompactZonesSync()
+    local on = ns.PlusCellsOn()
+    if ns.plusLaidOut ~= nil and ns.plusLaidOut ~= ns.PlusCellsPlaced() then
+        ns.plusLaidOut = nil
+        for _, w in ipairs(ns.Windows or { EUI_Bags }) do
+            if w:IsVisible() and w.RefreshInventory then w:RefreshInventory() end
+        end
+        return
+    end
+    for _, pool in pairs(_assignPools) do
+        for i = 1, pool.n do PlusLook(pool[i], on) end
+    end
+    local pin = EUI_Bags._pinOverlayBtn
+    if pin then PlusLook(pin, on) end
 end
 
 ExitPinSelectMode = function()
