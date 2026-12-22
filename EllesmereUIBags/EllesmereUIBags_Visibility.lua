@@ -1288,7 +1288,7 @@ local function ItemTags(tip)
     local CM = _G.EUI_CategoryManager
     local cat = owner._catIdx and CM:GetCategories()[owner._catIdx]
     if not cat then return end
-    local why
+    local why, would
     local itemID = C_Item.GetItemInfoInstant(link)
     if itemID and CM:GetAssignment(itemID) == cat._defaultName then
         why = EllesmereUI.L("Assigned by hand")
@@ -1301,6 +1301,10 @@ local function ItemTags(tip)
         else
             why = EllesmereUI.L("Built-in category")
         end
+        if hit then would = CM:PriorityWouldTake(owner._catIdx, link, itemID, bag, slot, quality) end
+        if CM:HasPriority((cat.setAnchor or cat)._defaultName) then
+            why = why .. " (" .. EllesmereUI.L("Priority") .. ")"
+        end
     end
     -- the category in its color, else the accent
     local cr, cg, cb = ns.CategoryColor(cat._defaultName)
@@ -1308,6 +1312,9 @@ local function ItemTags(tip)
     tip:AddLine(" ")
     tip:AddLine(EllesmereUI.Lf("Matches %1$s", EllesmereUI.HexColor(cr, cg, cb) .. cat.name .. "|r"), 1, 1, 1)
     tip:AddLine("   " .. why, 0.6, 0.6, 0.6)
+    if would then
+        tip:AddLine("   " .. EllesmereUI.Lf("%1$s would take this with Priority on.", would.name), 0.6, 0.6, 0.6)
+    end
 end
 local tagsHooked = false
 local function HookItemTags()
@@ -1672,6 +1679,16 @@ local function FillMenu(root, row)
                 end
                 if key:match("^Custom_%d+$") then AddRules(items, key) end
                 if ns.AddCategoryMenu then ns.AddCategoryMenu(last, i, false, view, items) end
+                if CM:CanDisableCategory(c) then
+                    local function On() return CM:HasPriority(key) end
+                    local adv = items:CreateButton(EllesmereUI.L("Advanced"))
+                    adv.openKey = "advanced"
+                    local e = adv:CreateCheckbox(EllesmereUI.L("Priority"), On, function()
+                        CM:SetPriority(key, not On())
+                        ns.RepaintShared()
+                    end)
+                    e.tip = EllesmereUI.L("Gets the first pick of the items that belong here, before other categories' rules. Items assigned by hand stay put.")
+                end
                 break
             end
         end
