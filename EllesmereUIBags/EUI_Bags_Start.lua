@@ -822,7 +822,40 @@ local function StartAddon()
         return counts, order
     end
 
+    -- Splitting a stack only moves items, but the source's count drops a moment
+    -- before the new stack shows, and a pass in between would list the item as
+    -- new once it does. itemID -> { n = amount split off, low, at = the count and
+    -- time of the pass that saw the drop }. Not back within SPLIT_GRACE seconds:
+    -- it left the bags (sold, deleted).
+    local SPLIT_GRACE = 2
+    local _splits = {}
+    hooksecurefunc(C_Container, "SplitContainerItem", function(bag, slot, n)
+        if type(bag) ~= "number" or bag < 0 or bag > 5 then return end
+        local info = C_Container.GetContainerItemInfo(bag, slot)
+        if not (info and info.itemID and n) then return end
+        local old = _splits[info.itemID]
+        -- Auto Split: the piece before may still be on its way
+        _splits[info.itemID] = { n = (old and old.at and old.n or 0) + n }
+    end)
+
+    -- The known count to compare with, and true while a split's piece is on its way
+    local function SplitKnown(itemID, count, known)
+        local split = _splits[itemID]
+        if not split then return known end
+        if split.at and GetTime() - split.at > SPLIT_GRACE then
+            _splits[itemID] = nil
+            return split.low
+        end
+        if count < known and count >= known - split.n then
+            split.low, split.at = count, split.at or GetTime()
+            return known, true
+        end
+        if split.at or count ~= known then _splits[itemID] = nil end
+        return known
+    end
+
     local function SnapshotKnownIDs()
+        wipe(_splits)
         local track = CopiesOn(BP())
         _knownItemCounts = TallyItemCounts(track)
         if track then SeedGUIDs() else wipe(_knownItemGUIDs) end
@@ -915,7 +948,7 @@ local function StartAddon()
         end
         for _, itemID in ipairs(order) do
             local count = counts[itemID]
-            local known = _knownItemCounts[itemID] or 0
+            local known, splitting = SplitKnown(itemID, count, _knownItemCounts[itemID] or 0)
             -- the item's GUID set: nil if it stacks or was not read, false if a
             -- copy has no GUID or its max stack is not known yet
             local cur
@@ -958,7 +991,7 @@ local function StartAddon()
                 local gained = EUI_Bags._recentGained[itemID]
                 EUI_Bags._recentGained[itemID] = (known == 0 or gained == nil) and (count - known) or (gained + count - known)
             end
-            if not atMail or count > known then
+            if not splitting and (not atMail or count > known) then
                 _knownItemCounts[itemID] = count
             end
             if cur ~= nil then
@@ -974,7 +1007,8 @@ local function StartAddon()
         -- A picked-up amount never exceeds what is carried (used, sold, banked).
         for itemID, gained in pairs(EUI_Bags._recentGained) do
             local carried = counts[itemID] or 0
-            if gained > carried then
+            local split = _splits[itemID]
+            if gained > carried and not (split and split.at) then
                 EUI_Bags._recentGained[itemID] = carried > 0 and carried or nil
             end
         end
