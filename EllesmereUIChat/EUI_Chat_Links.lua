@@ -30,8 +30,13 @@ local function StripUIEscapes(text)
     text = text:gsub("|K.-|k", "")            -- secret value placeholders
     text = text:gsub("|n", "\n")              -- newlines
     text = text:gsub("||", "|")               -- escaped pipes
-    -- Keep |cXXXXXXXX and |r color codes so the copy popup preserves colors
-    return text
+    -- Keep |cXXXXXXXX and |r color codes so the copy popup preserves colors.
+    -- The lines share one edit box: a color left open here would tint the rest.
+    local open = 0
+    for code in text:gmatch("|([cr])") do
+        open = code == "c" and open + 1 or max(0, open - 1)
+    end
+    return text .. ("|r"):rep(open)
 end
 
 -- Read all messages from the active window on demand. The primary source is
