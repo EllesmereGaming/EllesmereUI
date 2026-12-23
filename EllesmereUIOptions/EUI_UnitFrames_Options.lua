@@ -2260,7 +2260,7 @@ initFrame:SetScript("OnEvent", function(self)
         healAbsorbBarGradientEnabled = { player=true, target=true, focus=true },
         healAbsorbBarGradientDir     = { player=true, target=true, focus=true },
         healAbsorbBarGradientColor   = { player=true, target=true, focus=true },
-        showBuffs            = { player=true, target=true, focus=true },
+        showBuffs            = { player=true, target=true, focus=true, targettarget=true, focustarget=true, pet=true },
         combatIndicatorStyle   = { player=true, target=true },
         combatIndicatorColor   = { player=true, target=true },
         combatIndicatorCustomColor = { player=true, target=true },
@@ -2293,9 +2293,9 @@ initFrame:SetScript("OnEvent", function(self)
         factionIndicatorTimerSize   = { player=true },
         factionIndicatorTimerX      = { player=true },
         factionIndicatorTimerY      = { player=true },
-        buffAnchor          = { player=true, target=true, focus=true },
-        buffGrowth           = { player=true, target=true, focus=true },
-        maxBuffs             = { player=true, target=true, focus=true },
+        buffAnchor          = { player=true, target=true, focus=true, targettarget=true, focustarget=true, pet=true },
+        buffGrowth           = { player=true, target=true, focus=true, targettarget=true, focustarget=true, pet=true },
+        maxBuffs             = { player=true, target=true, focus=true, targettarget=true, focustarget=true, pet=true },
         showPlayerCastbar    = { player=true },
         showPlayerCastIcon   = { player=true },
         playerCastbarIconInWidth = { player=true },
@@ -2487,12 +2487,6 @@ initFrame:SetScript("OnEvent", function(self)
         if key == "barVisibility" or key == "visibilityMatch" or key:sub(1, 1) == "_" then return false end
         -- A Retail pet has no power bar, so power keys skip copies involving it.
         if groupUnits == MINI_GROUP_ORDER and not ns.UF_PetHasPower and key:find("[Pp]ower") then return false end
-        -- The pet's buffs and debuffs stay with the pet: the other small frames
-        -- have none, so a copy either way would only clear or plant aura keys.
-        if groupUnits == MINI_GROUP_ORDER and (key:find("^buff") or key:find("^debuff")
-            or key == "showBuffs" or key == "maxBuffs" or key == "maxDebuffs" or key == "auraSource") then
-            return false
-        end
         local sup = UNIT_SUPPORTS[key]
         if sup then
             for _, u in ipairs(groupUnits) do
@@ -3195,19 +3189,16 @@ initFrame:SetScript("OnEvent", function(self)
             if pv._hpFS and pv._hpFS:IsShown() then CreateHitOverlay(pv._hpFS, "healthText", true, textLevel) end
             if pv._extraFS and pv._extraFS:IsShown() then CreateHitOverlay(pv._extraFS, "extraText", true, textLevel) end
             if pv._centerFS and pv._centerFS:IsShown() then CreateHitOverlay(pv._centerFS, "centerText", true, textLevel) end
-            -- The pet's buff/debuff icons -> Buffs / Debuffs Location. Every icon,
-            -- so one shown later stays clickable without a header rebuild (the
-            -- other mini frames show none).
-            if selectedMiniUnit == "pet" then
-                if pv._buffIcons then
-                    for i = 1, #pv._buffIcons do
-                        if pv._buffIcons[i] then CreateHitOverlay(pv._buffIcons[i], "buffIcon", false, baseLevel) end
-                    end
+            -- Buff/debuff icons -> Buffs / Debuffs Location. Every icon, so one
+            -- shown later stays clickable without a header rebuild.
+            if pv._buffIcons then
+                for i = 1, #pv._buffIcons do
+                    if pv._buffIcons[i] then CreateHitOverlay(pv._buffIcons[i], "buffIcon", false, baseLevel) end
                 end
-                if pv._debuffIcons then
-                    for i = 1, #pv._debuffIcons do
-                        if pv._debuffIcons[i] then CreateHitOverlay(pv._debuffIcons[i], "debuffIcon", false, baseLevel) end
-                    end
+            end
+            if pv._debuffIcons then
+                for i = 1, #pv._debuffIcons do
+                    if pv._debuffIcons[i] then CreateHitOverlay(pv._debuffIcons[i], "debuffIcon", false, baseLevel) end
                 end
             end
         end

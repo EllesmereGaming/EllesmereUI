@@ -411,17 +411,17 @@ local function CreateTargetAuras(frame, unit)
     return ns.UF_CreateAuraContainers(frame, unit or "target")
 end
 
--- Pet frame buffs and debuffs are opt-in: the containers are built once one of
+-- Mini frame buffs and debuffs are opt-in: the containers are built once one of
 -- the two is on -- at spawn, and on every reload pass (EUI_UnitFrames_OptionsSetup.lua),
 -- where the options setters, profile switches and Spec and Conditional
 -- Overrides land. Same settings view and on/off test as the container runtime.
-function ns.UF_EnsurePetAuras(frame)
-    frame = frame or (ns.frames and ns.frames.pet)
-    if not frame or ns.GetUnitFrameSource("pet") ~= "eui" then return end
-    local s = ns.UF_AuraSettings("pet")
+function ns.UF_EnsureMiniAuras(unit, frame)
+    frame = frame or (ns.frames and ns.frames[unit])
+    if not frame or ns.GetUnitFrameSource(unit) ~= "eui" then return end
+    local s = ns.UF_AuraSettings(unit)
     if not s then return end
-    if ns.UF_AuraSideOn("pet", "HELPFUL", s) or ns.UF_AuraSideOn("pet", "HARMFUL", s) then
-        CreateTargetAuras(frame, "pet")
+    if ns.UF_AuraSideOn(unit, "HELPFUL", s) or ns.UF_AuraSideOn(unit, "HARMFUL", s) then
+        CreateTargetAuras(frame, unit)
     end
 end
 
@@ -1136,7 +1136,7 @@ local function StyleSimpleFrame(frame, unit)
     local function ApplyTextPositions(s) ApplyFrameTextPositions(frame, unit, s, "none", 100) end
     ApplyTextPositions(settings)
     frame._applyTextPositions = ApplyTextPositions
-    if unit == "pet" then ns.UF_EnsurePetAuras(frame) end
+    ns.UF_EnsureMiniAuras(unit, frame)
     -- Pet cast bar: built only while on, so it costs nothing otherwise.
     if unit == "pet" and settings.showCastbar == true then
         frame.Castbar = CreateCastBar(frame, unit, settings)

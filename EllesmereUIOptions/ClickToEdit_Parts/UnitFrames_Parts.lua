@@ -74,9 +74,9 @@ local OUT = {
       power = true, portrait = true, btb = true, auras = true },
     { id = "uf.out.pet", frame = "pet", label = "Pet", unit = "pet", page = PAGE_MINI, power = true, auras = true, happy = true },
     { id = "uf.out.targettarget", frame = "targettarget", label = "Target of Target", unit = "targettarget",
-      page = PAGE_MINI, power = true },
+      page = PAGE_MINI, power = true, auras = true },
     { id = "uf.out.focustarget", frame = "focustarget", label = "Focus Target", unit = "focustarget",
-      page = PAGE_MINI, power = true },
+      page = PAGE_MINI, power = true, auras = true },
 }
 for i = 1, 5 do
     OUT[#OUT + 1] = { id = "uf.out.boss" .. i, frame = "boss" .. i, label = "Boss Frames", unit = "boss",
@@ -134,6 +134,7 @@ local TARGET = { "target", "uf.out.target" }
 local PLAYER_TARGET = { "player", "target", "uf.out.player", "uf.out.target" }
 local TARGET_FOCUS = { "target", "focus", "uf.out.target", "uf.out.focus" }
 local PET = { "pet", "uf.out.pet" }
+local MINI = { "pet", "targettarget", "focustarget", "uf.out.pet", "uf.out.targettarget", "uf.out.focustarget" }
 local CLASS_RESOURCE = { "player", "classPower", "uf.out.player" }
 local CASTS = { "playerCastbar", "targetCastbar", "focusCastbar" }
 local BOSS_EXTRA = { "boss2", "boss3", "boss4", "boss5" }
@@ -718,7 +719,8 @@ end
 -- container holds it: a unit frame's buff or debuff container, or a Player
 -- Aura Bars bar. Each answer is built once per unit and side (per bar for
 -- Player Aura Bars, its name read again each time) and kept.
-local AURA_UNIT_LABEL = { player = "Player", target = "Target", focus = "Focus", pet = "Pet" }
+local AURA_UNIT_LABEL = { player = "Player", target = "Target", focus = "Focus", pet = "Pet",
+    targettarget = "Target of Target", focustarget = "Focus Target" }
 local auraInfo = {}
 
 local function UnitAuraInfo(unit, isBuff)
@@ -733,7 +735,7 @@ local function UnitAuraInfo(unit, isBuff)
     local boss = unit:find("^boss") ~= nil
     local label = boss and "Boss Frames" or AURA_UNIT_LABEL[unit]
     if not label then return nil end
-    local page = boss and PAGE_BOSS or (unit == "pet" and PAGE_MINI or PAGE_MAIN)
+    local page = boss and PAGE_BOSS or PAGE_OF[unit]
     info = { label = label, part = isBuff and "Buffs" or "Debuffs" }
     info.nav = function()
         local row
@@ -896,9 +898,9 @@ CTE.Register(FOLDER, {
         Part({ id = "uf.boss.simpleDebuffs", label = "Simple Debuff Display", element = BOSS,
           find = BossAura("debuffs", false, true),
           nav = Nav("BUFFS AND DEBUFFS", "Simple Debuff Display") }),
-        Part({ id = "uf.pet.buffs", label = "Buffs", element = PET, find = Aura("buffs"),
+        Part({ id = "uf.mini.buffs", label = "Buffs", element = MINI, find = Aura("buffs"),
           nav = Nav("BUFFS AND DEBUFFS", "Buffs Location") }),
-        Part({ id = "uf.pet.debuffs", label = "Debuffs", element = PET, find = Aura("debuffs"),
+        Part({ id = "uf.mini.debuffs", label = "Debuffs", element = MINI, find = Aura("debuffs"),
           nav = Nav("BUFFS AND DEBUFFS", "Debuffs Location") }),
 
         -- The Absorb Bar and Heal Absorb Bar strips: their drawn fill.

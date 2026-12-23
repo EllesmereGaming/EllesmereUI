@@ -126,13 +126,11 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
 
     side = side or "left"
 
-    -- Mini frames (ToT/FoT/Pet) have no cast bar or auras at runtime, except
-    -- the pet's opt-in buffs and debuffs. Their EUI-look power bar is drawn
+    -- Mini frames (ToT/FoT/Pet) preview no cast bar. Their EUI-look power bar is drawn
     -- (ToT/FoT, and the pet on WoW Forever); stock styles paint their own.
     local isMiniPreview = (unitKey == "targettarget" or unitKey == "focustarget" or unitKey == "pet")
     local noPowerPreview = isMiniPreview
         and not (ns.UF_MiniHasPower(unitKey) and not ResolveBlizzPreview(unitKey, settings))
-    local noDebuffPreview = isMiniPreview and unitKey ~= "pet"
     local noCastbarPreview = isMiniPreview
 
     local hasPortraitSupport = (settings.showPortrait ~= nil or settings.portraitMode ~= nil)
@@ -1638,7 +1636,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             stackText:Hide()
             df._stackText = stackText
             debuffIcons[i] = df
-            if noDebuffPreview or (settings.debuffAnchor or "bottomleft") == "none" then df:Hide() end
+            if (settings.debuffAnchor or "bottomleft") == "none" then df:Hide() end
         end
     end
 
@@ -2316,15 +2314,15 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         pf._previewScale = (pf._previewBaseScale or pf._previewScale or 1)
             * (blizzG and pf._blizzScale(s) or 1)
 
-        -- The aura settings the live containers read: the pet's through its
+        -- The aura settings the live containers read: a mini frame's through its
         -- Copy Auras From view (its own size, crop and placement, the source
         -- frame's look), every other unit's own table.
         local as = s
-        if unitKey == "pet" then as = ns.UF_AuraSettings("pet") or s end
+        if isMiniPreview then as = ns.UF_AuraSettings(unitKey) or s end
 
         -- Apply after the preview's icon sizes and fit scale settle.
         local applyPreviewAuraBorder
-        if unitKey == "player" or unitKey == "target" or unitKey == "focus" or unitKey == "boss" or unitKey == "pet" then
+        do
             -- Blizzard Style: the live frames draw no custom aura border, so
             -- the preview keeps the plain 1px edge and hides it too.
             local blizzAura = blizzG ~= nil
@@ -3916,7 +3914,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         -- Debuff Display forces Left anchor + frame-height-matched size; must
         -- match the live runtime override.
         local debuffExtra = 0
-        if #debuffIcons > 0 and not noDebuffPreview then
+        if #debuffIcons > 0 then
             local dAnc = s.debuffAnchor or "bottomleft"
             local effectiveDebuffSize = s.debuffSize or 22
             local simpleMode = (unitKey == "boss") and ns.GetBossSimpleDebuffMode(s) or "none"
@@ -4104,7 +4102,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         -- preview icons (mirrors the live boss aura buttons); sizing and visibility
         -- follow the boss aura settings so those controls live-update here.
         do
-            local showExtras = (unitKey == "boss") and not noDebuffPreview
+            local showExtras = (unitKey == "boss")
             local showCDText, cdTextSize, cdTOffX, cdTOffY, stackTextSize, stackTextPosition, stackTOffX, stackTOffY, cdTextColor, stackTextColor
             if showExtras then
                 if ns.GetBossSimpleDebuffMode(s) ~= "none" then
