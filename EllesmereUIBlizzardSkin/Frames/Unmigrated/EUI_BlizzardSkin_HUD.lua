@@ -1907,6 +1907,8 @@ local function ApplyLossOfControl()
 
         if f.AbilityName then
             pcall(f.AbilityName.SetAlpha, f.AbilityName, showText and 1 or 0)
+            if f.AbilityName.SetShown then pcall(f.AbilityName.SetShown, f.AbilityName, showText) end
+            if not showText and f.AbilityName.Hide then pcall(f.AbilityName.Hide, f.AbilityName) end
             LOC_SetCrispFont(f.AbilityName, textSize > 0 and textSize or 16, tr, tg, tb, "locTextOutline")
             local nAnchor = LOC_Get("locTextAnchor", "BOTTOM")
             local nx = tonumber(LOC_Get("locTextX", 0)) or 0
@@ -1944,6 +1946,8 @@ local function ApplyLossOfControl()
         end
         if f.AbilityName then
             pcall(f.AbilityName.SetAlpha, f.AbilityName, showText and 1 or 0)
+            if f.AbilityName.SetShown then pcall(f.AbilityName.SetShown, f.AbilityName, showText) end
+            if not showText and f.AbilityName.Hide then pcall(f.AbilityName.Hide, f.AbilityName) end
             LOC_SetCrispFont(f.AbilityName, textSize, tr, tg, tb, "locTextOutline")
         end
     end
@@ -1998,19 +2002,23 @@ local function InstallLossOfControl()
     if not f or (f.IsForbidden and f:IsForbidden()) then return end
 
     local d = GetFFD(f)
-    if not d.locHooked then
+if not d.locHooked then
         d.locHooked = true
+        local function DeferredApply()
+            ApplyLossOfControl()
+            if C_Timer then C_Timer.After(0, ApplyLossOfControl) end
+        end
         if type(f.SetUpDisplay) == "function" then
-            pcall(hooksecurefunc, f, "SetUpDisplay", ApplyLossOfControl)
+            pcall(hooksecurefunc, f, "SetUpDisplay", DeferredApply)
         end
         if type(_G.LossOfControlFrame_SetUpDisplay) == "function" then
-            pcall(hooksecurefunc, "LossOfControlFrame_SetUpDisplay", ApplyLossOfControl)
+            pcall(hooksecurefunc, "LossOfControlFrame_SetUpDisplay", DeferredApply)
         end
         if type(_G.LossOfControlFrame_Update) == "function" then
-            pcall(hooksecurefunc, "LossOfControlFrame_Update", ApplyLossOfControl)
+            pcall(hooksecurefunc, "LossOfControlFrame_Update", DeferredApply)
         end
         if f.HookScript then
-            pcall(f.HookScript, f, "OnShow", ApplyLossOfControl)
+            pcall(f.HookScript, f, "OnShow", DeferredApply)
         end
     end
 
