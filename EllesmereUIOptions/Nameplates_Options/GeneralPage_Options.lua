@@ -202,7 +202,7 @@ local function BuildGeneralPage(pageName, parent, yOffset)
     -----------------------------------------------------------------------
     _, h = W:SectionHeader(parent, SECTION_AURA, y);  y = y - h
 
-    local maxDbfOriginal = DBVal("maxDebuffs") or defaults.maxDebuffs
+ local maxDbfOriginal = DBVal("maxDebuffs") or defaults.maxDebuffs
     local maxDbfPendingPopup
     local maxDbfCfg =
         { type="slider", text="Max Debuffs", min=1, max=10, step=1,
@@ -231,8 +231,17 @@ local function BuildGeneralPage(pageName, parent, yOffset)
                 end)
             end
           end }
+
+local maxBuffsCfg =
+        { type="slider", text="Max Buffs", min=1, max=12, step=1,
+          getValue=function() return DBVal("maxBuffs") or defaults.maxBuffs or 8 end,
+          setValue=function(v)
+            DB().maxBuffs = v
+            RefreshAllAuras()
+          end }
+
     local debuffRow1
-        debuffRow1, h = W:DualRow(parent, y, maxDbfCfg,
+    debuffRow1, h = W:DualRow(parent, y, maxDbfCfg,
         { type="toggle", text="Show Buff / Debuff Tooltips",
           tooltip="The plate behind a hovered icon will not highlight or take mouseover targeting.",
           getValue=function() return DBVal("showAuraTooltips") == true end,
@@ -240,6 +249,8 @@ local function BuildGeneralPage(pageName, parent, yOffset)
             DB().showAuraTooltips = v
             if ns.NPC_ReloadAll then ns.NPC_ReloadAll() end
           end });  y = y - h
+
+    _, h = W:DualRow(parent, y, maxBuffsCfg, EllesmereUI.BlankRowCfg());  y = y - h
 
     local GO = EllesmereUI.GlowOptions
 
