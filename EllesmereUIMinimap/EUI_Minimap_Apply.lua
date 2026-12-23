@@ -465,6 +465,10 @@ local function ApplyMinimap()
                 if ab then ab.AB_ForeverEyeRelayout() end
             end
         end
+        -- Zone Text Style None: no empty top bar. Alpha, not Hide: the bar's
+        -- buttons and the map's hover test still use the frame.
+        local _, zoneMode = GetElementModes(p)
+        GetFFD(minimap).blizzHeader:SetAlpha(zoneMode == "none" and 0 or 1)
         if GetFFD(minimap).borderHost then GetFFD(minimap).borderHost:Hide() end
         if GetFFD(minimap).circBorder then GetFFD(minimap).circBorder:Hide() end
         if GetFFD(minimap).texCircBorder then GetFFD(minimap).texCircBorder:Hide() end
