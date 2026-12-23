@@ -1429,10 +1429,9 @@ initFrame:SetScript("OnEvent", function(self)
         else
             hudRow, h = W:DualRow(parent, y, widgetCfg, queueCfg);  y = y - h
             queueRow, h = W:DualRow(parent, y, timerCfg, timerBarsCfg);  y = y - h
-            _, h = W:DualRow(parent, y, locCfg, EllesmereUI.BlankRowCfg());  y = y - h
-            _, h = W:DualRow(parent, y, vehicleLeaveCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            _, h = W:DualRow(parent, y, vehicleLeaveCfg, locCfg);  y = y - h
             widgetRgn = hudRow and hudRow._leftRegion
-            queueRgn = queueRow and queueRow._rightRegion
+            queueRgn = hudRow and hudRow._rightRegion
             timerRgn = queueRow and queueRow._leftRegion
         end
 
@@ -1570,6 +1569,10 @@ initFrame:SetScript("OnEvent", function(self)
             end
             local function apply()
                 if EllesmereUI._TimerBarsRefresh then EllesmereUI._TimerBarsRefresh() end
+            end
+            local function Set(key, v)
+                EllesmereUIDB[key] = v
+                apply()
             end
             local function GetColor(key, default)
                 local c = EllesmereUIDB[key] or default
@@ -1818,15 +1821,6 @@ initFrame:SetScript("OnEvent", function(self)
                   setValue=function(v) Set("locHideGlow", v and true or false) end }
             );  y = y - h
 
-            _, h = W:DualRow(parent, y,
-                { type="slider", text="Scale",
-                  tooltip="Scales the Loss of Control frame.",
-                  min=0.5, max=2.0, step=0.05,
-                  getValue=function() return tonumber(Get("locScale", 1.0)) or 1.0 end,
-                  setValue=function(v) Set("locScale", v) end },
-                EllesmereUI.BlankRowCfg()
-            );  y = y - h
-
             local locIconRow
             locIconRow, h = W:DualRow(parent, y,
                 { type="toggle", text="Icon Style",
@@ -1962,6 +1956,16 @@ initFrame:SetScript("OnEvent", function(self)
                 })
             end
         end
+
+                    _, h = W:DualRow(parent, y,
+                { type="slider", text="Scale",
+                  tooltip="Scales the Loss of Control frame.",
+                  min=0.5, max=2.0, step=0.05,
+                  getValue=function() return tonumber(Get("locScale", 1.0)) or 1.0 end,
+                  setValue=function(v) Set("locScale", v) end },
+                EllesmereUI.BlankRowCfg()
+            );  y = y - h
+
         return math.abs(y)
     end
 
