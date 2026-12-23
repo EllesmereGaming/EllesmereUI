@@ -172,7 +172,7 @@ local function ForeverCatalogue()
                 [1008] = { class = "MAGE", alts = { 8455, 10169, 10170 } },  -- Amplify Magic
                 [604] = { class = "MAGE", alts = { 8450, 8451, 10173, 10174 } },  -- Dampen Magic
             },
-            -- Aura spell ids of the vanilla flasks, elixirs, potions, food and
+            -- Aura spell ids of the flasks, elixirs, potions, food and
             -- drink. Flasks, protection potions, Free Action and Limited
             -- Invulnerability are checked by default; the rest start unchecked.
             consumables = {
@@ -185,6 +185,10 @@ local function ForeverCatalogue()
                 [17628] = { class = "ALL" },  -- Flask of Supreme Power
                 [17627] = { class = "ALL" },  -- Flask of Distilled Wisdom
                 [17629] = { class = "ALL" },  -- Flask of Chromatic Resistance
+                [1293740] = { class = "ALL" },  -- Flask of Natural Accuracy
+                [1293741] = { class = "ALL" },  -- Flask of Natural Aggression
+                [1293742] = { class = "ALL" },  -- Flask of Natural Precision
+                [1293743] = { class = "ALL" },  -- Flask of Natural Swiftness
                 [17538] = { class = "ALL", disabled = true },  -- Elixir of the Mongoose
                 [17539] = { class = "ALL", disabled = true },  -- Greater Arcane Elixir
                 [11474] = { class = "ALL", disabled = true },  -- Elixir of Shadow Power
