@@ -118,6 +118,7 @@ EllesmereUI.VIS_OPT_ITEMS = {
 EllesmereUI.VIS_OPT_KEYS = {
     "visOnlyInstances", "visHideInstances",
     "visOnlyDungeons", "visHideDungeons",
+    "visOnlyMythicPlus", "visHideMythicPlus",
     "visHideHousing", "visOnlyHousing",
     "visHideMounted", "visOnlyMounted",
     "visHideDragonriding", "visOnlySkyriding",
@@ -160,6 +161,26 @@ function EllesmereUI.IsInDungeon()
     local _, iType = GetInstanceInfo()
     if iType ~= "party" then return false end
     return not (C_Garrison and C_Garrison.IsOnGarrisonMap and C_Garrison.IsOnGarrisonMap())
+end
+
+-- Mythic+ axis probe: from the start of a key until the player leaves the dungeon.
+-- Runs only for a set lane, so the first call is what registers the key events.
+do
+    local keyEvents
+    function EllesmereUI.IsInMythicPlus()
+        if EllesmereUI.IS_FOREVER then return false end
+        if not keyEvents then
+            keyEvents = CreateFrame("Frame")
+            keyEvents:SetScript("OnEvent", function() EllesmereUI.FireVisEdge() end)
+            keyEvents:RegisterEvent("CHALLENGE_MODE_START")
+            keyEvents:RegisterEvent("CHALLENGE_MODE_RESET")
+            keyEvents:RegisterEvent("PLAYER_DIFFICULTY_CHANGED")
+        end
+        if C_ChallengeMode.IsChallengeModeActive() then return true end
+        -- A finished key is no longer active, but keeps the keystone difficulty (8).
+        local _, iType, difficultyID = GetInstanceInfo()
+        return iType == "party" and difficultyID == 8
+    end
 end
 
 -- Delve probe for the Hide in Delves rules: a delve in progress that is not a Lair.
@@ -257,6 +278,13 @@ function EllesmereUI.CheckVisibilityOptionsNonMacro(opts, skipMountAxis)
         local inDungeon = EllesmereUI.IsInDungeon()
         if opts.visOnlyDungeons and not inDungeon then return true end
         if opts.visHideDungeons and inDungeon then return true end
+    end
+
+    -- Mythic+ axis: Only Show in Mythic+ / Hide in Mythic+ share one probe.
+    if opts.visOnlyMythicPlus or opts.visHideMythicPlus then
+        local inKey = EllesmereUI.IsInMythicPlus()
+        if opts.visOnlyMythicPlus and not inKey then return true end
+        if opts.visHideMythicPlus and inKey then return true end
     end
 
     -- Hide in Housing
@@ -410,6 +438,8 @@ EllesmereUI.VIS_OPT_AXES = {
       probe = function() return EllesmereUI.IsInInstancedContent() end },
     { show = "visOnlyDungeons", hide = "visHideDungeons", luaOnly = true,
       probe = function() return EllesmereUI.IsInDungeon() end },
+    { show = "visOnlyMythicPlus", hide = "visHideMythicPlus", luaOnly = true,
+      probe = function() return EllesmereUI.IsInMythicPlus() end },
     { show = "visOnlyHousing", hide = "visHideHousing", luaOnly = true,
       probe = function()
           return (C_Housing and C_Housing.IsInsideHouseOrPlot
