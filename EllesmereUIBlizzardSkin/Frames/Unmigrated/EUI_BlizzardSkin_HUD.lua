@@ -1616,6 +1616,9 @@ end
 local function LOC_SetCrispFont(fs, size, r, g, b, outlineKey)
     if not fs or (fs.IsForbidden and fs:IsForbidden()) or not fs.GetFont then return end
     local curPath, curSize = fs:GetFont()
+    -- Clear secret font reads so we never compare or branch on secret values.
+    if _isSecretV and curPath ~= nil and _isSecretV(curPath) then curPath = nil end
+    if _isSecretV and curSize ~= nil and _isSecretV(curSize) then curSize = nil end
     local fontPath = (EllesmereUI.GetFontPath and EllesmereUI.GetFontPath()) or curPath or STANDARD_TEXT_FONT
     local outline = outlineKey and LOC_ResolveOutline(outlineKey) or ""
     local targetSize = (type(size) == "number" and size > 0) and size or curSize
