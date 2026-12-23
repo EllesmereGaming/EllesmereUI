@@ -784,15 +784,9 @@ end
 
 local function GateOK()
     if not EnabledForClass() then return false end
-    -- Both spellings are live in this codebase (the options pages use the
-    -- C_ namespace, the modules the globals); take whichever answers.
-    local idx = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization
-        and C_SpecializationInfo.GetSpecialization())
-        or (GetSpecialization and GetSpecialization())
+    local idx = C_SpecializationInfo.GetSpecialization()
     if not idx then return false end
-    local specID = (C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo
-        and C_SpecializationInfo.GetSpecializationInfo(idx))
-        or (GetSpecializationInfo and GetSpecializationInfo(idx))
+    local specID = C_SpecializationInfo.GetSpecializationInfo(idx)
     if specID ~= ARCANE_SPEC_ID then return false end
     if C_ClassTalents and C_ClassTalents.GetActiveHeroTalentSpec then
         local ok, tree = pcall(C_ClassTalents.GetActiveHeroTalentSpec)

@@ -2378,7 +2378,7 @@ end
 function EllesmereUI.UnitEffectiveRole(unit)
     local isPlayer = UnitIsUnit(unit, "player")
     if not issecretvalue(isPlayer) and isPlayer then
-        local spec = GetSpecialization and GetSpecialization()
+        local spec = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
         local role = spec and GetSpecializationRole and GetSpecializationRole(spec)
         if role then return role end
     end

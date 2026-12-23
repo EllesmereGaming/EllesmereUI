@@ -179,10 +179,10 @@ initFrame:SetScript("OnEvent", function(self)
     --- Collect all potential preview icons for the player's class/spec
     local function CollectPreviewIcons()
         local icons = {}
-        if FOREVER then return icons end  -- no preview on WoW Forever (and the spec lookups below are retail-only globals)
+        if FOREVER then return icons end  -- no preview on WoW Forever (and no specs for the lookups below)
         local _, playerClass = UnitClass("player")
-        local specIdx = GetSpecialization()
-        local specID = specIdx and GetSpecializationInfo(specIdx) or nil
+        local specIdx = C_SpecializationInfo.GetSpecialization()
+        local specID = specIdx and C_SpecializationInfo.GetSpecializationInfo(specIdx) or nil
         local rb = RDB()
         local au = ADB()
         local co = CDB()

@@ -142,7 +142,7 @@ local SetupReadyCheckManaWarning = function()
         end
         -- READY_CHECK (only fires when out of combat AND in raid)
         if not EABR.RCWEnabled() then return end
-        local spec = GetSpecialization and GetSpecialization()
+        local spec = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
         if not spec then return end
         local role = GetSpecializationRole(spec)
         if role ~= "HEALER" then return end

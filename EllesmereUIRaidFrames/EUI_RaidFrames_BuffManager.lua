@@ -326,9 +326,9 @@ local function CurrentSpecKey()
         local spec = SPEC_BY_ID[sid]
         return spec and spec.key or nil
     end
-    local specIdx = GetSpecialization and GetSpecialization()
+    local specIdx = C_SpecializationInfo.GetSpecialization()
     if not specIdx then return nil end
-    local specID = GetSpecializationInfo and GetSpecializationInfo(specIdx)
+    local specID = C_SpecializationInfo.GetSpecializationInfo(specIdx)
     if not specID then return nil end
     -- Borrow specs resolve to the spec they reuse, so options + lookup tables operate on that shared configuration.
     local borrow = BORROW_SPECS[specID]
@@ -2290,8 +2290,8 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         -- player sees everything their spec actually renders. The shared
         -- bucket stays one dropdown pick away.
         if landKey == "nonhealer" then
-            local specIdx = GetSpecialization and GetSpecialization()
-            local sid = specIdx and GetSpecializationInfo and GetSpecializationInfo(specIdx)
+            local specIdx = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
+            local sid = specIdx and C_SpecializationInfo.GetSpecializationInfo(specIdx)
             if sid then landKey = "spec" .. sid end
         end
         selectedSpecKey = landKey

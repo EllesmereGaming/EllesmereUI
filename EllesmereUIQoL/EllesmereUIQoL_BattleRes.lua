@@ -538,7 +538,7 @@ end
 
 -- Re-read encounter and keystone state directly (zone-in, or events re-registered).
 function ns.RefreshInstanceState(st)
-    st.inEncounter = IsEncounterInProgress() or false
+    st.inEncounter = C_InstanceEncounter.IsEncounterInProgress() or false
     if st.inEncounter then
         local _, instanceType = GetInstanceInfo()
         st.encounterIsRaid = (instanceType == "raid")

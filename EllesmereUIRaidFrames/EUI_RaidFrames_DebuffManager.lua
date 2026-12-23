@@ -3641,8 +3641,8 @@ function ns.DM_CurrentSpecBaseOff()
     local dm = DM()
     local st = dm and dm.specTiles
     if not st then return false end
-    local idx = GetSpecialization and GetSpecialization()
-    local sid = idx and GetSpecializationInfo and GetSpecializationInfo(idx) or nil
+    local idx = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
+    local sid = idx and C_SpecializationInfo.GetSpecializationInfo(idx) or nil
     if EllesmereUI.IS_FOREVER then sid = ns.DM_ForeverSpecID() end
     local b = sid and st["spec" .. sid] or nil
     return (b and b.baseOff) and true or false
@@ -3700,8 +3700,8 @@ end
 function ns.DM_ActiveTiles()
     local dm = DM()
     if not dm then return nil end
-    local idx = GetSpecialization and GetSpecialization()
-    local sid = idx and GetSpecializationInfo and GetSpecializationInfo(idx) or nil
+    local idx = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
+    local sid = idx and C_SpecializationInfo.GetSpecializationInfo(idx) or nil
     if EllesmereUI.IS_FOREVER then sid = ns.DM_ForeverSpecID() end
     return UnionFor(dm, sid)
 end

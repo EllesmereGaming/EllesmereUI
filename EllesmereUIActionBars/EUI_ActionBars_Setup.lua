@@ -1296,7 +1296,7 @@ function EAB:FinishSetup()
     local asbSlotFilled = {}
     self:RegisterEvent("ACTIONBAR_SLOT_CHANGED", function(_, _, slot)
         if slot and slot ~= 0 then
-            local filled = HasAction(slot) and true or false
+            local filled = C_ActionBar.HasAction(slot) and true or false
             if asbSlotFilled[slot] == filled then return end
             asbSlotFilled[slot] = filled
         end

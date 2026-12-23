@@ -663,7 +663,7 @@ local function CaptureBlizzardDefaults()
                 local hasAny = false
                 for i = 1, numToCheck do
                     local btn = _G[info.blizzBtnPrefix .. i]
-                    if btn and btn.action and HasAction(btn.action) then
+                    if btn and btn.action and C_ActionBar.HasAction(btn.action) then
                         hasAny = true
                         break
                     end

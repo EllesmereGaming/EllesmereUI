@@ -162,7 +162,7 @@ function EllesmereUI.RunCDMSpellExportFlow(activeName, exportFn)
             and EllesmereUIDB.spellAssignments.profiles[activeName].specProfiles
         local n = EllesmereUI.IS_FOREVER and 0 or ((GetNumSpecializations and GetNumSpecializations()) or 0)
         for i = 1, n do
-            local specID = GetSpecializationInfo and GetSpecializationInfo(i)
+            local specID = C_SpecializationInfo.GetSpecializationInfo(i)
             if specID then
                 local key = tostring(specID)
                 local d = sp and sp[key]

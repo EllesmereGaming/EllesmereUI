@@ -247,7 +247,7 @@ end
 -- Stored on _procState rather than as a file-level local.
 _procState.GetButtonSpellID = function(btn)
     local slot = GetButtonActionSlot(btn)
-    if not slot or not HasAction or not HasAction(slot) then return nil end
+    if not slot or not C_ActionBar.HasAction(slot) then return nil end
     local actionType, id, subType = GetActionInfo(slot)
     if actionType == "spell" then
         return id
@@ -257,7 +257,7 @@ _procState.GetButtonSpellID = function(btn)
         elseif subType == "item" then
             return nil
         end
-        local macroName = GetActionText(slot)
+        local macroName = C_ActionBar.GetActionText(slot)
         local macroIndex = macroName and GetMacroIndexByName(macroName)
         if macroIndex and macroIndex > 0 then
             if GetMacroItem and GetMacroItem(macroIndex) then
@@ -1344,7 +1344,7 @@ function EAB:RefreshChargeRechargeNumbers()
                     local chargeCd = btn.chargeCooldown
                     if chargeCd then
                         local action = btn:GetAttribute("action")
-                        local ok = action and HasAction(action)
+                        local ok = action and C_ActionBar.HasAction(action)
                         ns.UpdateChargeNumbersVisibility(btn, chargeCd,
                             ok and C_ActionBar.GetActionCooldown(action) or nil,
                             ok and C_ActionBar.GetActionCharges(action) or nil)

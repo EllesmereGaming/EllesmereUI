@@ -145,10 +145,8 @@ local function ResolveOverride(sid)
         local ov = C_Spell.GetOverrideSpell(sid)
         if ov and ov ~= 0 and ov ~= sid then return ov end
     end
-    if FindSpellOverrideByID then
-        local ov = FindSpellOverrideByID(sid)
-        if ov and ov ~= 0 and ov ~= sid then return ov end
-    end
+    local ov = C_SpellBook.FindSpellOverrideByID(sid)
+    if ov and ov ~= 0 and ov ~= sid then return ov end
     return sid
 end
 
@@ -803,7 +801,7 @@ local function GetPreviewIcons()
     for slot = 1, 120 do
         local actionType, id = GetActionInfo(slot)
         if actionType == "spell" and id and id > 0 then
-            local tex = GetActionTexture(slot)
+            local tex = C_ActionBar.GetActionTexture(slot)
             if tex then
                 -- Deduplicate
                 local dup = false

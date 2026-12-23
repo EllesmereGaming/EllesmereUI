@@ -95,7 +95,7 @@ local function ReadSlot(slot)
     id = Plain(id) or Plain(id, "string")
     if not (kind and PICKUP[kind]) or id == nil then return false end
     if kind == "macro" then
-        id = Plain(GetActionText(slot), "string")
+        id = Plain(C_ActionBar.GetActionText(slot), "string")
         if not id or id == "" then return false end
     end
     return kind .. ":" .. id

@@ -779,7 +779,7 @@ local function OnEvent(self, event, arg1, ...)
         -- ENCOUNTER_START already fired and will not fire again), so "Out of Boss
         -- Combat" keeps suppressing; otherwise this clears a stale flag from a
         -- missed ENCOUNTER_END so tooltips are not stuck hidden.
-        ns._inBossCombat = (IsEncounterInProgress and IsEncounterInProgress()) or false
+        ns._inBossCombat = C_InstanceEncounter.IsEncounterInProgress() or false
         -- 3D party portraits: a world transition can reset a model at the
         -- same guid.
         if ns._ptModelEv and ns.RF_PtRepaintAll then ns.RF_PtRepaintAll("PLAYER_ENTERING_WORLD") end

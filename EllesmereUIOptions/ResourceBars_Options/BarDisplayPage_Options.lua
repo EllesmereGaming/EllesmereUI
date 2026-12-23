@@ -1025,7 +1025,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
         local classAlts = SPEC_POWER_ALTS[playerClass]
         -- Retail only: WoW Forever has no specs (see the druid row below).
         if classAlts and not EllesmereUI.IS_FOREVER then
-            local spec = GetSpecialization and GetSpecialization()
+            local spec = C_SpecializationInfo.GetSpecialization()
             local data = spec and classAlts[spec]
             if data then
                 local ptValues = { ["default"] = data[1], ["alt"] = data[2], ["always"] = data[3] }
@@ -1041,7 +1041,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                       -- Augmentation, which want three different power types).
                       -- classAlts stays index-keyed, it is already per class.
                       getValue = function()
-                          local s = GetSpecialization and GetSpecialization()
+                          local s = C_SpecializationInfo.GetSpecialization()
                           if not s or not classAlts[s] then return "default" end
                           local sid = C_SpecializationInfo
                               and C_SpecializationInfo.GetSpecializationInfo(s)
@@ -1053,7 +1053,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                           return "default"
                       end,
                       setValue = function(v)
-                          local s = GetSpecialization and GetSpecialization()
+                          local s = C_SpecializationInfo.GetSpecialization()
                           if not s then return end
                           local sid = C_SpecializationInfo
                               and C_SpecializationInfo.GetSpecializationInfo(s)
@@ -1073,7 +1073,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                     { type="label", text="" }); y = y - h
 
                 local function UpdatePowerTypeRow()
-                    local s = GetSpecialization and GetSpecialization()
+                    local s = C_SpecializationInfo.GetSpecialization()
                     if s and classAlts[s] then
                         powerTypeRow:Show()
                     else

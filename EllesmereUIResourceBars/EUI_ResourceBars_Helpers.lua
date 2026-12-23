@@ -115,8 +115,8 @@ ns.ERB_SimpleOverrideOverlay = function(parent, topY, botY, sectionKey)
 	ov:SetScript("OnLeave", function() olbl:SetTextColor(1, 1, 1, 0.7) end)
 	ov:SetScript("OnClick", function()
 		local p = DB(); if not p then return end
-		local idx = GetSpecialization and GetSpecialization()
-		local cur = idx and C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo(idx)
+		local idx = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
+		local cur = idx and C_SpecializationInfo.GetSpecializationInfo(idx)
 		if cur then p.advancedSelectedSpec = cur end
 		p.barDisplayMode = "advanced"
 		EllesmereUI:RefreshPage(true)

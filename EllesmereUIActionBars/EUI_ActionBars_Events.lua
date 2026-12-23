@@ -95,12 +95,7 @@ end
 -- args instead of allocating a closure per call (runs in the
 -- ACTIONBAR_SLOT_CHANGED storm path). On ns.
 ns._TintUsableIcon = function(icon, action)
-    local isUsable, noMana
-    if C_ActionBar and C_ActionBar.IsUsableAction then
-        isUsable, noMana = C_ActionBar.IsUsableAction(action)
-    elseif IsUsableAction then
-        isUsable, noMana = IsUsableAction(action)
-    end
+    local isUsable, noMana = C_ActionBar.IsUsableAction(action)
     if isUsable then
         icon:SetVertexColor(1, 1, 1)
     elseif noMana then
@@ -186,13 +181,13 @@ function ns.RepaintAssistIcons(suggestedSpell)
                     local fd = btn and ns._eabFD[btn]
                     if fd and fd.assistSpin then
                         local action = btn.GetAttribute and btn:GetAttribute("action") or btn.action
-                        if action and HasAction(action) and C_ActionBar
+                        if action and C_ActionBar.HasAction(action)
                            and C_ActionBar.IsAssistedCombatAction
                            and C_ActionBar.IsAssistedCombatAction(action) then
                             found = found + 1
                             local icon = btn.icon or btn.Icon
                             if icon then
-                                icon:SetTexture(tex or GetActionTexture(action))
+                                icon:SetTexture(tex or C_ActionBar.GetActionTexture(action))
                                 icon:SetShown(true)
                             end
                             -- This button's cooldown/charges mirror the suggested
@@ -278,7 +273,7 @@ function ns.RefreshAssistCooldowns(suggestedSpell)
                     local fd = btn and ns._eabFD[btn]
                     if fd and fd.assistSpin then
                         local action = btn.GetAttribute and btn:GetAttribute("action") or btn.action
-                        if action and HasAction(action) and C_ActionBar
+                        if action and C_ActionBar.HasAction(action)
                            and C_ActionBar.IsAssistedCombatAction
                            and C_ActionBar.IsAssistedCombatAction(action) then
                             ns.PaintAssistCooldown(btn, suggestedSpell)
@@ -440,7 +435,7 @@ function EAB_VTABLE.ForceButtonRefresh(btn, action)
     if not action then return end
     -- Whether the slot holds anything: its icon shows only then, and only then
     -- is its count read.
-    local filled = HasAction(action)
+    local filled = C_ActionBar.HasAction(action)
     local icon = btn.icon or btn.Icon
     if icon then
         -- Stamp the icon texture-delta memo with what we actually paint:
@@ -449,7 +444,7 @@ function EAB_VTABLE.ForceButtonRefresh(btn, action)
         -- spell override can resolve late (zone in/out on a hero talent),
         -- making this paint the BASE texture; left unstamped, the memo
         -- diverges and the SPELL_UPDATE_ICON heal wrong-skips the repaint.
-        local tex = GetActionTexture(action)
+        local tex = C_ActionBar.GetActionTexture(action)
         icon:SetTexture(tex)
         EFD(btn).lastIconTex = tex
         -- Blizzard's Update() HIDES the icon region for empty slots and only
@@ -676,7 +671,7 @@ ns.ApplyBarDormancy = function(key, dormant)
             ReRegisterButtonEvents(btn, "action")
         end
         local a = btn:GetAttribute("action")
-        if a and HasAction(a) then
+        if a and C_ActionBar.HasAction(a) then
             -- Icon/count/name/cooldown/desat/usable in one existing helper.
             EAB_VTABLE.ForceButtonRefresh(btn, a)
         end
@@ -861,7 +856,7 @@ do
             if not icon then return end
             if not action then
                 action = btn:GetAttribute("action")
-                if not action or not HasAction(action) then return end
+                if not action or not C_ActionBar.HasAction(action) then return end
             end
             if cdInfo == nil then
                 cdInfo = C_ActionBar.GetActionCooldown(action)
@@ -894,10 +889,10 @@ do
                         and type(cur) == "number" and cur > 0 then
                         banked = true
                     end
-                elseif not useRealCurve and GetActionCount and MountedNow() then
+                elseif not useRealCurve and MountedNow() then
                     -- Mounted-only: the count shape exists only for vigor
                     -- abilities, so dismounted repaints skip the probe.
-                    local cnt = GetActionCount(action)
+                    local cnt = C_ActionBar.GetActionUseCount(action)
                     if not (issecretvalue and issecretvalue(cnt))
                         and type(cnt) == "number" and cnt > 0 then
                         banked = true
@@ -1018,7 +1013,7 @@ do
         -- through the duration-object sink.
         local function PushButtonCooldown(btn, visOn, ci, gDur)
             local action = btn:GetAttribute("action")
-            if not action or not HasAction(action) then return end
+            if not action or not C_ActionBar.HasAction(action) then return end
             local fd = EFD(btn)
             -- Assist host: its slot cooldown mirrors whatever the engine is
             -- suggesting at the instant it is read, so a slot-fed push here can
@@ -1155,8 +1150,8 @@ do
             if subType == "assistedcombat" then
                 local icon = btn.icon or btn.Icon -- same member resolution as ForceButtonRefresh
                 if icon then
-                    icon:SetTexture(GetActionTexture(action))
-                    icon:SetShown(HasAction(action))
+                    icon:SetTexture(C_ActionBar.GetActionTexture(action))
+                    icon:SetShown(C_ActionBar.HasAction(action))
                 end
             else
                 -- Slot CONTENTS changed while slot number stayed (spec swap,
@@ -1169,7 +1164,7 @@ do
                 mfd.usableState = nil
                 -- (An emptied slot's count is blank already: the forced refresh
                 -- above writes it.)
-                local filled = HasAction(action)
+                local filled = C_ActionBar.HasAction(action)
                 -- Blizzard icon background follows slot contents: no per-button
                 -- OnEvent sees this event, so a vacated slot kept its
                 -- background hidden. Raw read (not EFD()): don't allocate
@@ -1249,7 +1244,7 @@ do
             -- move charge visuals: recharge swipe, count text, charge-aware desat.
             for _, btn in ipairs(walkBtns) do
                 local action = btn:GetAttribute("action")
-                if action and HasAction(action) then
+                if action and C_ActionBar.HasAction(action) then
                     local fd = EFD(btn)
                     -- Unconditional fetch: fires only on charge ticks, and
                     -- this branch is the SOLE owner of charge visuals.
@@ -1345,8 +1340,8 @@ do
         -- SPELL_UPDATE_ICON fast path; on ns.
         ns._cdIconHeal = function(btn)
             local action = btn:GetAttribute("action")
-            if action and HasAction(action) then
-                local tex = GetActionTexture(action)
+            if action and C_ActionBar.HasAction(action) then
+                local tex = C_ActionBar.GetActionTexture(action)
                 local fd = EFD(btn)
                 if fd.lastIconTex ~= tex then
                     fd.lastIconTex = tex
@@ -1372,8 +1367,8 @@ do
                                     ufd.usableState = nil
                                 else
                                 local action = btn:GetAttribute("action")
-                                if action and HasAction(action) then
-                                    local isUsable, notEnoughMana = IsUsableAction(action)
+                                if action and C_ActionBar.HasAction(action) then
+                                    local isUsable, notEnoughMana = C_ActionBar.IsUsableAction(action)
                                     -- Tri-state memo: USABLE storms with every
                                     -- resource change while chain-casting;
                                     -- unchanged buttons skip the vertex push.
@@ -1538,7 +1533,7 @@ do
                                 local list = CdTakeTable()
                                 for _, btn in ipairs(btns) do
                                     local a = btn:GetAttribute("action")
-                                    if a and HasAction(a) then
+                                    if a and C_ActionBar.HasAction(a) then
                                         list[#list + 1] = btn
                                         local aType, aID, aSub = GetActionInfo(a)
                                         -- Spell lookups only for spell slots (nothing
@@ -1869,7 +1864,7 @@ do
                 local loc = btn.lossOfControlCooldown
                 if not loc then return end
                 local action = btn:GetAttribute("action")
-                local info = action and HasAction(action) and GetLoCInfo(action)
+                local info = action and C_ActionBar.HasAction(action) and GetLoCInfo(action)
                 if info and info.isActive then
                     local fd = EFD(btn)
                     StyleLoC(btn, loc, fd)
@@ -2331,7 +2326,7 @@ do
                                 if list2 then
                                     for _, b2 in ipairs(list2) do
                                         local a2 = b2:GetAttribute("action")
-                                        if a2 and HasAction(a2) and b2.Count then
+                                        if a2 and C_ActionBar.HasAction(a2) and b2.Count then
                                             -- Guard before coercing: same
                                             -- ordering fix as the charge-tick
                                             -- handler; the `or ""` was ahead of
@@ -2548,7 +2543,7 @@ do
                                 local chargeCd = btn.chargeCooldown
                                 if chargeCd then
                                     local action = btn:GetAttribute("action")
-                                    local ok = action and HasAction(action)
+                                    local ok = action and C_ActionBar.HasAction(action)
                                     ns.UpdateChargeNumbersVisibility(btn, chargeCd,
                                         ok and C_ActionBar.GetActionCooldown(action) or nil,
                                         ok and C_ActionBar.GetActionCharges(action) or nil)
@@ -2654,15 +2649,15 @@ do
                                     -- Classic WoW UI: a third such channel, the slot ring
                                     -- vs empty-slot art (one field read on every other look).
                                     if ufd.classicArt then
-                                        ns.AB_ClassicSlotRing(btn, infreqAction and HasAction(infreqAction))
+                                        ns.AB_ClassicSlotRing(btn, infreqAction and C_ActionBar.HasAction(infreqAction))
                                     end
                                 end
                                 if ufd.rangeTinted then
                                     ufd.usableState = nil
                                 else
                                 local action = btn:GetAttribute("action")
-                                if action and HasAction(action) then
-                                    local isUsable, notEnoughMana = IsUsableAction(action)
+                                if action and C_ActionBar.HasAction(action) then
+                                    local isUsable, notEnoughMana = C_ActionBar.IsUsableAction(action)
                                     -- Same tri-state memo as the USABLE branch.
                                     local ustate = (isUsable and 1) or (notEnoughMana and 2) or 3
                                     if ufd.usableState ~= ustate then
