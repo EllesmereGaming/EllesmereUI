@@ -1799,7 +1799,12 @@ initFrame:SetScript("OnEvent", function(self)
 
             _, h = W:SectionHeader(parent, "LOSS OF CONTROL", y);  y = y - h
             if EllesmereUI._LossOfControlPreviewAttach then
-             y = EllesmereUI._LossOfControlPreviewAttach(parent, y)
+                local ok, nextY = pcall(EllesmereUI._LossOfControlPreviewAttach, parent, y)
+                if ok and type(nextY) == "number" then
+                    y = nextY
+                else
+                    y = y - 128
+                end
             end
 
             _, h = W:DualRow(parent, y,
