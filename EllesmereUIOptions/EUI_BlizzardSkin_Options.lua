@@ -5934,7 +5934,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.windowSkinStyleSlots = nil
                 EllesmereUIDB.reskinWidgetBars = nil
                 EllesmereUIDB.widgetBarMinSize = nil
-                EllesmereUIDB.widgetBarCornerRadius = nil
                 EllesmereUIDB.reskinExtraActionButton = nil
                 EllesmereUIDB.reskinTimerBars = nil
                 EllesmereUIDB.timerBarsTexture = nil

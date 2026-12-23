@@ -2309,7 +2309,7 @@ do
         "gossipQuestTextScale", "questBlizzardStyling", "mapQuestLogBlizzardStyling",
         "reskinDelves", "reskinSocialUI",
         "reskinQueueStatus", "reskinDelvePicker", "reskinPlayerChoice",
-        "reskinTrade", "reskinFlagCarriers", "reskinItemText", "reskinFlightMap",
+        "reskinTrade", "reskinFlagCarriers", "reskinPVPScoreboard", "reskinItemText", "reskinFlightMap",
         -- The per-look window slots ride with the enables they describe.
         "windowSkinStyleSlots",
         "blizzWindowSkinStyles", "blizzWindowModernDefault", "blizzWindowBackground",

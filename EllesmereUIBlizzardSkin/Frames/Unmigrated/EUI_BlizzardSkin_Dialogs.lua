@@ -510,6 +510,7 @@ local function UpdatePVPQueueTimer(dialog)
         for _, btnName in ipairs({ "enterButton", "leaveButton" }) do
             local btn = dialog[btnName]
             if btn then
+                local bd = GetFFD(btn)
                 local regions = { btn:GetRegions() }
                 for j = 1, #regions do
                     local r = regions[j]
@@ -520,8 +521,8 @@ local function UpdatePVPQueueTimer(dialog)
                 if btn.Left then btn.Left:SetAlpha(0) end
                 if btn.Middle then btn.Middle:SetAlpha(0) end
                 if btn.Right then btn.Right:SetAlpha(0) end
-                if not GetFFD(btn).skinned then
-                    GetFFD(btn).skinned = true
+                if not bd.skinned then
+                    bd.skinned = true
                     for _, texKey in ipairs({ "Left", "Middle", "Right" }) do
                         local tex = btn[texKey]
                         if tex and tex.SetAlpha then
@@ -530,27 +531,39 @@ local function UpdatePVPQueueTimer(dialog)
                             end)
                         end
                     end
-                    local er, eg, eb = EllesmereUI._getPopupMenuButtonTextColor()
-                    local EG = { r = er, g = eg, b = eb }
-                    local useAccent = _accentOn() and EG
                     local btnBg = btn:CreateTexture(nil, "BACKGROUND", nil, -6)
                     btnBg:SetAllPoints()
-                    btnBg:SetColorTexture(0.1, 0.1, 0.1, 0.8)
                     GetFFD(btnBg).owned = true
-                    if _PP and _PP.CreateBorder then
-                        if useAccent then
-                            _PP.CreateBorder(btn, EG.r, EG.g, EG.b, 0.5, 1, "OVERLAY", 7)
-                        else
-                            _PP.CreateBorder(btn, 1, 1, 1, RS.BRD_ALPHA, 1, "OVERLAY", 7)
-                        end
-                    end
+                    bd.btnBg = btnBg
                 end
+
+                local bgC = (EllesmereUIDB and EllesmereUIDB.popupMenuButtonBackgroundColor) or { r = 0.1, g = 0.1, b = 0.1, a = 0.8 }
+                bd.btnBg:SetColorTexture(bgC.r, bgC.g, bgC.b, bgC.a)
+
+                local cb
+                if EllesmereUI._applyBlizzardConfiguredBorder then
+                    cb = EllesmereUI._applyBlizzardConfiguredBorder(btn, "popupMenuButton", 1)
+                    if cb then cb:Show() end
+                end
+
+                local rounded = not EllesmereUIDB or EllesmereUIDB.roundedButtons ~= false
+                local btnStyle = (EllesmereUIDB and EllesmereUIDB.popupMenuButtonBorderTexture) or "solid"
+                if rounded and EllesmereUI.RoundCorners and EllesmereUI.RoundedStyleOK and EllesmereUI.RoundedStyleOK(btnStyle) then
+                    EllesmereUI.RoundCorners(btn, 4, {
+                        textures = { bd.btnBg },
+                        border = cb,
+                        style = btnStyle,
+                    })
+                    bd.rounded = true
+                elseif bd.rounded and EllesmereUI.RoundCorners then
+                    EllesmereUI.RoundCorners(btn, 0)
+                    bd.rounded = nil
+                end
+
                 local er, eg, eb = EllesmereUI._getPopupMenuButtonTextColor()
-                local EG = { r = er, g = eg, b = eb }
-                local useAccent = _accentOn() and EG
                 local fs = btn:GetFontString()
-                if fs and useAccent then
-                    fs:SetTextColor(EG.r, EG.g, EG.b, 1)
+                if fs and _accentOn() and er then
+                    fs:SetTextColor(er, eg, eb, 1)
                 end
             end
         end
