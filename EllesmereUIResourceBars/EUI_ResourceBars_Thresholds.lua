@@ -14,7 +14,6 @@ I.broken = true
 
 local format = string.format
 local UnitClass, GetShapeshiftFormID = UnitClass, GetShapeshiftFormID
-local IsPlayerSpell = IsPlayerSpell
 
 local ERB, GetPrimaryPowerType = I.ERB, I.GetPrimaryPowerType
 local GetSpecialization, PT = I.GetSpecialization, I.PT
@@ -114,7 +113,7 @@ local FORM_THRESHOLD_KEY = { [PT.MANA] = "mana", [PT.RAGE] = "rage", [PT.ENERGY]
 
 -- Spec ID and talent-gate state only change on spec/talent events, but
 -- ResolveThresholdSpecEntry runs hot (~60fps via the Ironfur bar), so both are
--- cached to keep GetSpecialization/IsPlayerSpell/IsSpellKnown out of the frame
+-- cached to keep GetSpecialization/C_SpellBook calls out of the frame
 -- loop; InvalidateThresholdCaches clears them on those events. The entry list is
 -- still re-scanned live each call, so options edits apply immediately.
 local _thrSpecID              -- nil = unknown, false = resolved-to-none, number = specID
@@ -138,8 +137,8 @@ _G._ERB_ResolveSpecIDCached = ResolveSpecIDCached
 local function IsTalentGateActive(gate)
     local v = _talentGateCache[gate]
     if v == nil then
-        v = ((IsPlayerSpell and IsPlayerSpell(gate))
-            or (IsSpellKnown and IsSpellKnown(gate))) and true or false
+        v = C_SpellBook.IsSpellKnown(gate)
+            or C_SpellBook.IsSpellInSpellBook(gate, Enum.SpellBookSpellBank.Player, false)
         _talentGateCache[gate] = v
     end
     return v

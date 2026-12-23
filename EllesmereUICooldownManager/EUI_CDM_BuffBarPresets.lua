@@ -255,8 +255,8 @@ local function EffectiveIconSpellID(cfg)
         if type(ov) == "number" and ov > 0 and ov ~= sid then return ov end
     end
     -- Saved the override form, now untalented: the saved form is no longer known but its captured base is, so show the base form's icon.
-    if cfg.baseSpellID and cfg.baseSpellID > 0 and IsPlayerSpell
-       and not IsPlayerSpell(sid) and IsPlayerSpell(cfg.baseSpellID) then
+    if cfg.baseSpellID and cfg.baseSpellID > 0
+       and not C_SpellBook.IsSpellKnown(sid) and C_SpellBook.IsSpellKnown(cfg.baseSpellID) then
         return cfg.baseSpellID
     end
     return sid

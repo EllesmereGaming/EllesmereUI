@@ -314,7 +314,7 @@ end
 ns.RefreshFocusCastProxyUnit = RefreshFocusCastProxyUnit
 
 function ns.IsSpellInPlayerBook(id, includeOverrides)
-    if IsPlayerSpell and IsPlayerSpell(id) then return true end
+    if C_SpellBook.IsSpellKnown(id) then return true end
     if C_SpellBook and C_SpellBook.IsSpellKnownOrInSpellBook
         and C_SpellBook.IsSpellKnownOrInSpellBook(id, Enum.SpellBookSpellBank.Player, includeOverrides ~= false) then
         return true
@@ -327,7 +327,7 @@ end
 -- the spellbook behind it is per-spec, so the id stays correct for the spec that set it -- clearing it
 -- here would destroy that setting the first time the player logged in on another spec. Asks the
 -- SPELLBOOK, never a class/spec table (a hardcoded list goes stale on a patch). Pet-bank interrupts
--- (a Warlock's Axe Toss, a Hunter's pet kick) are legitimate picks IsPlayerSpell cannot see, so
+-- (a Warlock's Axe Toss, a Hunter's pet kick) are legitimate picks IsSpellKnown cannot see, so
 -- check both banks. Returning the resolved id (not a boolean) is the point: a talent swap moves an
 -- interrupt between base and override forms while the stored id stays put; answering "known" but leaving the caller the un-castable form would feed the readiness gate an id that is never on cooldown.
 function ns.ResolveCastableInterrupt(sid)

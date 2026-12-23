@@ -704,12 +704,9 @@ function ns.ReconcileAssignedSpellDrops(barKey)
             local shown = displayed[id] or displayed[NormalizeToBase(id)]
                           or displayed[ResolveToLive(id)]
                           or (displayedNames ~= nil and displayedNames[RankName(id) or false] == true)
-            -- IsPlayerSpell is guarded (nil in some contexts): if
-            -- unavailable, `have` is falsy so the spell is treated as
-            -- untalented (kept unless the catalog says otherwise).
-            local have = IsPlayerSpell and (IsPlayerSpell(id)
-                         or IsPlayerSpell(NormalizeToBase(id))
-                         or IsPlayerSpell(ResolveToLive(id)))
+            local have = C_SpellBook.IsSpellKnown(id)
+                         or C_SpellBook.IsSpellKnown(NormalizeToBase(id))
+                         or C_SpellBook.IsSpellKnown(ResolveToLive(id))
             local tracked = false
             if shown then
                 keep = true

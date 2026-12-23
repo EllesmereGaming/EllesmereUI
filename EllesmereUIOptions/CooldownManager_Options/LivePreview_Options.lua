@@ -1637,7 +1637,7 @@ local function BuildCDMLivePreview(parent, yOff)
         -- desaturated so it's obvious they aren't currently talented.
         -- CD/utility bars only: buff-family lists come from live pools
         -- (always learned), and custom-buff / focuskick ids are arbitrary
-        -- spell ids IsPlayerSpell can't vouch for.
+        -- spell ids IsSpellKnown can't vouch for.
         local unlearnedSet
         -- Talent Conditions (same CD/utility gate): assigned id -> "on" (conditions
         -- hold) / "off" (not met: renders dimmed like an unlearned spell, so it can
@@ -1648,7 +1648,7 @@ local function BuildCDMLivePreview(parent, yOff)
         -- game until shown there; it renders dimmed and its tooltip says why.
         local blizzHiddenSet
         if bd.key ~= "buffs" and not isBuffBar and not isCustomBuffBar
-           and not isFocusKick and IsPlayerSpell then
+           and not isFocusKick then
             if ns._cdmAnyTalentCond then
                 tcSet = ns.TalentCondPreviewSet(bd.key, tracked)
             end
@@ -1666,9 +1666,9 @@ local function BuildCDMLivePreview(parent, yOff)
                    and not (cdursUn and cdursUn[id])
                    and not (sdursUn and sdursUn[id])
                    and not (groupsUn and groupsUn[id]) then
-                    if not (IsPlayerSpell(id)
-                        or IsPlayerSpell(NormalizeToBase(id))
-                        or IsPlayerSpell(ResolveToLive(id))) then
+                    if not (C_SpellBook.IsSpellKnown(id)
+                        or C_SpellBook.IsSpellKnown(NormalizeToBase(id))
+                        or C_SpellBook.IsSpellKnown(ResolveToLive(id))) then
                         unlearnedSet = unlearnedSet or {}
                         unlearnedSet[id] = true
                     else

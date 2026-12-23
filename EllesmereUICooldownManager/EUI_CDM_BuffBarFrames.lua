@@ -287,8 +287,8 @@ local function StableCooldownSpellID(cfg)
     local sid = cfg and cfg.spellID
     if type(sid) ~= "number" or sid <= 0 then return nil end
     local base = cfg.baseSpellID
-    if type(base) == "number" and base > 0 and IsPlayerSpell
-       and not IsPlayerSpell(sid) and IsPlayerSpell(base) then
+    if type(base) == "number" and base > 0
+       and not C_SpellBook.IsSpellKnown(sid) and C_SpellBook.IsSpellKnown(base) then
         return base
     end
     return sid

@@ -362,17 +362,17 @@ do
     -- The token is equally blind to talent dispels: a shaman's poison removal is
     -- Poison Cleansing Totem, so Poison never passes for them. Raid Frames applies
     -- the same rule to its group-wide dispel slots (EUI_RaidFrames_AuraContainers.lua).
-    -- Cached: IsPlayerSpell can lag both addon load and the trait event that
+    -- Cached: IsSpellKnown can lag both addon load and the trait event that
     -- announces a change; the shaman watcher in EUI_UnitFrames_AuraContainers.lua
     -- calls UF_RefreshPoisonTotem on trait and spellbook events and reloads the
     -- dispel slots when it reports a flip.
     local POISON_CLEANSING_TOTEM = 383013
     local _, ufPlayerClass = UnitClass("player")
     local poisonTotemKnown = ufPlayerClass == "SHAMAN"
-        and IsPlayerSpell(POISON_CLEANSING_TOTEM) or false
+        and C_SpellBook.IsSpellKnown(POISON_CLEANSING_TOTEM) or false
     function ns.UF_RefreshPoisonTotem()
         local known = ufPlayerClass == "SHAMAN"
-            and IsPlayerSpell(POISON_CLEANSING_TOTEM) or false
+            and C_SpellBook.IsSpellKnown(POISON_CLEANSING_TOTEM) or false
         if known == poisonTotemKnown then return false end
         poisonTotemKnown = known
         return true

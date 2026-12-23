@@ -867,7 +867,7 @@ function ns.EnumerateCDMSettingsCatalog(wantSet)
             local sid
             if info then
                 local ovr = info.overrideSpellID
-                if ovr and ovr > 0 and IsPlayerSpell and IsPlayerSpell(ovr) then
+                if ovr and ovr > 0 and C_SpellBook.IsSpellKnown(ovr) then
                     sid = ovr
                 else
                     sid = info.spellID
@@ -1000,7 +1000,7 @@ function ns.GetCDMSpellsForBar(barKey, includeUntalented)
                     local tex  = C_Spell.GetSpellTexture(ce.sid)
                     if name then
                         local known = false
-                        if IsPlayerSpell and IsPlayerSpell(ce.sid) then known = true end
+                        if C_SpellBook.IsSpellKnown(ce.sid) then known = true end
                         spells[#spells + 1] = {
                             cdID        = ce.cdID,
                             spellID     = ce.sid,
@@ -1038,7 +1038,7 @@ function ns.GetCDMSpellsForBar(barKey, includeUntalented)
                     local tex  = C_Spell.GetSpellTexture(ce.sid)
                     if name then
                         local known = false
-                        if IsPlayerSpell and IsPlayerSpell(ce.sid) then known = true end
+                        if C_SpellBook.IsSpellKnown(ce.sid) then known = true end
                         spells[#spells + 1] = {
                             cdID        = ce.cdID,
                             spellID     = ce.sid,

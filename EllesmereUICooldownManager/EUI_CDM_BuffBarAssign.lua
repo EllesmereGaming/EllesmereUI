@@ -821,7 +821,7 @@ function ns.GetTrackedBarSpells(includeUntalented)
                     seen[ce.sid] = true
                     local nm = ResolveName(ce.sid)
                     if nm then
-                        local known = (IsPlayerSpell and IsPlayerSpell(ce.sid)) and true or false
+                        local known = C_SpellBook.IsSpellKnown(ce.sid)
                         local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(ce.sid)
                         extra = extra + 1
                         result[#result + 1] = {

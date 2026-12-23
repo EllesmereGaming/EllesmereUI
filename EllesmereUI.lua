@@ -574,7 +574,7 @@ function EllesmereUI.CreatePortalFlyout(opts)
     local function RefreshPortalButtons()
         for _, btn in ipairs(portalBtns) do
             local spellID = btn.spellID
-            local known = IsPlayerSpell(spellID)
+            local known = C_SpellBook.IsSpellKnown(spellID)
             if btn._lastKnown ~= known then
                 btn._lastKnown = known
                 btn.icon:SetDesaturated(not known)
@@ -2759,7 +2759,7 @@ do
     function EllesmereUI.ResolveHearthSlot(noAstralRecall)
         local _, cls = UnitClass("player")
         local isShaman = not noAstralRecall
-            and cls == "SHAMAN" and IsPlayerSpell(SHAMAN_ASTRAL_RECALL)
+            and cls == "SHAMAN" and C_SpellBook.IsSpellKnown(SHAMAN_ASTRAL_RECALL)
 
         if isShaman and InProtectedInstance() then
             local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(SHAMAN_ASTRAL_RECALL)
