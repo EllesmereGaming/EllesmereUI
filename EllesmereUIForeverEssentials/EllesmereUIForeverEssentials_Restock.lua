@@ -5,7 +5,8 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  Restock at Vendors: opening a merchant buys your class reagents, water and
 --  ammo back up to the amount set for your class. Water and ammo count every
 --  item of their kind and buy the best one your level can use among those the
---  merchant sells (ammo: arrows or bullets, by the equipped weapon). Only
+--  merchant sells (ammo: arrows or bullets, by the equipped weapon); Best
+--  Rank Only buys and counts nothing below your level's best rank. Only
 --  goods sold for gold, within Gold per Visit and your money. Holding Shift
 --  while the merchant opens skips it.
 --  One purchase at a time, the next once the bags show the last; the merchant
@@ -16,8 +17,9 @@ local floor, min, max, ceil = math.floor, math.min, math.max, math.ceil
 
 -- Settings live in EllesmereUIDB.restock:
 --   enabled, maxSpend (gold per merchant visit)
---   classes  { [classFile] = { [key] = { on = true, keep = n } } }: key is an
---            entry's itemID or group key; unset reads off at the entry's keep
+--   classes  { [classFile] = { [key] = { on = true, keep = n, best = true } } }:
+--            key is an entry's itemID or group key; unset reads off at the
+--            entry's keep; best (Best Rank Only) is for water and ammo
 local DEFAULTS = { enabled = false, maxSpend = 20 }
 local F = module.Feature("restock", DEFAULTS)
 local Get, Enabled = F.Get, F.Enabled
@@ -26,13 +28,16 @@ local Get, Enabled = F.Get, F.Enabled
 --  Goods
 -------------------------------------------------------------------------------
 -- A group lists { itemID, required level } from worst to best; extra items
--- count toward it but are never bought (conjured water).
+-- count toward it but are never bought (conjured, crafted or rarely sold).
 local WATER = { key = "water", label = "Water", keep = 40, max = 200, step = 5,
     items = { {159, 1}, {1179, 5}, {1205, 15}, {1708, 25}, {1645, 35}, {8766, 45} },
-    extra = { 5350, 2288, 2136, 3772, 8077, 8078, 8079 } }
+    extra = { {5350, 1}, {2288, 5}, {2136, 15}, {3772, 25}, {8077, 35}, {8078, 45}, {8079, 55}, {231778, 55},
+        {17404, 5}, {252027, 5}, {19299, 15}, {17405, 25}, {19300, 35}, {13724, 45}, {13813, 45}, {19318, 55} } }
 local AMMO = { key = "ammo", label = "Ammo", keep = 1000, max = 3000, step = 100 }
-local ARROWS  = { {2512, 1}, {2515, 10}, {3030, 25}, {11285, 40} }
-local BULLETS = { {2516, 1}, {2519, 10}, {3033, 25}, {11284, 40} }
+local ARROWS = { items = { {2512, 1}, {2515, 10}, {3030, 25}, {11285, 40} },
+    extra = { {19316, 51}, {274387, 60} } }
+local BULLETS = { items = { {2516, 1}, {2519, 10}, {3033, 25}, {11284, 40} },
+    extra = { {8067, 5}, {8068, 15}, {8069, 30}, {10512, 37}, {10513, 44}, {19317, 51}, {15997, 52}, {274388, 60} } }
 
 local function Item(id, label, keep)
     return { key = id, id = id, label = label, keep = keep, max = 200, step = 1 }
@@ -83,6 +88,11 @@ local function Keep(class, entry)
     return s and s.keep or entry.keep
 end
 
+local function BestOnly(class, entry)
+    local s = Setting(class, entry)
+    return s ~= nil and s.best == true
+end
+
 local function SetEntry(class, entry, field, v)
     local cfg = F.Cfg()
     cfg.classes = cfg.classes or {}
@@ -120,8 +130,8 @@ end
 
 -- Ammo follows the equipped bow, crossbow or gun; nothing without one, or
 -- while the game uses no ammo.
-local function GroupItems(entry)
-    if entry ~= AMMO then return entry.items end
+local function Group(entry)
+    if entry ~= AMMO then return entry end
     if not AmmoUsed() then return nil end
     local id = GetInventoryItemID("player", INVSLOT_RANGED)
     if not id then return nil end
@@ -133,19 +143,27 @@ local function GroupItems(entry)
 end
 
 -- How many the bags hold, and the item to buy when the merchant sells one.
-local function Holding(entry, sold, level)
+-- best: only your level's best rank is bought, and only it or better counts.
+local function Holding(entry, sold, level, best)
     if entry.id then
         return C_Item.GetItemCount(entry.id), sold[entry.id] and entry.id
     end
-    local items = GroupItems(entry)
-    if not items then return 0, nil end
-    local have, pick = 0, nil
-    for _, it in ipairs(items) do
-        have = have + C_Item.GetItemCount(it[1])
-        if sold[it[1]] and level >= it[2] then pick = it[1] end
+    local group = Group(entry)
+    if not group then return 0, nil end
+    local have, pick, rank = 0, nil, 0
+    for _, it in ipairs(group.items) do
+        if level >= it[2] and (best or sold[it[1]]) then pick, rank = it[1], it[2] end
     end
-    for _, id in ipairs(entry.extra or NONE) do have = have + C_Item.GetItemCount(id) end
-    return have, pick
+    local function Count(list)
+        for _, it in ipairs(list) do
+            if not best or (it[2] >= rank and it[2] <= level) then
+                have = have + C_Item.GetItemCount(it[1])
+            end
+        end
+    end
+    Count(group.items)
+    Count(group.extra)
+    return have, sold[pick] and pick
 end
 
 local queue, head = {}, 0   -- purchases: { index, id, n, unit } (unit: copper per item)
@@ -171,7 +189,7 @@ local function Plan()
     local short
     for _, entry in ipairs(goods) do
         if Wanted(class, entry) then
-            local have, id = Holding(entry, sold, level)
+            local have, id = Holding(entry, sold, level, BestOnly(class, entry))
             local need = Keep(class, entry) - have
             local index = id and need > 0 and sold[id]
             local info = index and C_MerchantFrame.GetItemInfo(index)
@@ -336,6 +354,7 @@ EllesmereUI._Restock = {
     ClassGoods = ClassGoods,
     Wanted = Wanted,
     Keep = Keep,
+    BestOnly = BestOnly,
     SetEntry = SetEntry,
     Name = Name,
     AmmoUsed = AmmoUsed,

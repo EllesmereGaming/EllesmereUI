@@ -1032,13 +1032,14 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             -- No Ammo row while the game uses no ammo.
             if entry.key ~= "ammo" or RS.AmmoUsed() then
                 local name = RS.Name(entry)
-                _, h = W:DualRow(parent, y,
+                local goodRow
+                goodRow, h = W:DualRow(parent, y,
                     { type = "toggle", text = name,
                       tooltip = TIPS[entry.key] or classTip,
                       getValue = function() return RS.Wanted(class, entry) end,
                       setValue = function(v)
                           RS.SetEntry(class, entry, "on", v)
-                          EllesmereUI:RefreshPage()  -- Keep in Bags' disabled state
+                          EllesmereUI:RefreshPage()  -- Keep in Bags' and the cog's disabled state
                       end },
                     { type = "slider", text = "Keep in Bags",
                       tooltip = "Buys up to this many.",
@@ -1048,6 +1049,19 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
                       getValue = function() return RS.Keep(class, entry) end,
                       setValue = function(v) RS.SetEntry(class, entry, "keep", v) end }
                 );  y = y - h
+                if entry.key == "water" or entry.key == "ammo" then
+                    EllesmereUI.BuildInlineCog(goodRow._leftRegion, {
+                        title = name,
+                        rows = {
+                            { type = "toggle", label = "Best Rank Only",
+                              tooltip = "Skips vendors without your level's best rank. Lower ranks don't count toward Keep in Bags.",
+                              get = function() return RS.BestOnly(class, entry) end,
+                              set = function(v) RS.SetEntry(class, entry, "best", v) end },
+                        },
+                        disabled = function() return not RS.Wanted(class, entry) end,
+                        disabledTooltip = name,
+                    })
+                end
             end
         end
     end
