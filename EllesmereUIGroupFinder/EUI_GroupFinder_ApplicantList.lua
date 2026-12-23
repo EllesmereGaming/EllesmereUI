@@ -386,6 +386,9 @@ local function RioPanel()
     if not rioTip then
         rioTip = CreateFrame("GameTooltip", "EllesmereUIGroupFinderRioTip", UIParent, "SharedTooltipTemplate")
         rioTip:SetClampedToScreen(true)
+        -- raider.io asks every tooltip it drew on for its unit when a modifier changes;
+        -- this template lacks the method it checks, and without it raider.io errors
+        rioTip.IsTooltipType = function() return false end
     end
     -- the owner has no OnEnter, so raider.io redraws it in place on shift
     rioTip:SetOwner(PVEFrame or AV, "ANCHOR_NONE")
