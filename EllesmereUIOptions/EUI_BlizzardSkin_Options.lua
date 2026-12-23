@@ -1955,7 +1955,7 @@ initFrame:SetScript("OnEvent", function(self)
                       setValue = SetColor("locTextColor") },
                 })
             end
-        end
+        
 
                     _, h = W:DualRow(parent, y,
                 { type="slider", text="Scale",
@@ -1965,6 +1965,7 @@ initFrame:SetScript("OnEvent", function(self)
                   setValue=function(v) Set("locScale", v) end },
                 EllesmereUI.BlankRowCfg()
             );  y = y - h
+        end
 
         return math.abs(y)
     end
