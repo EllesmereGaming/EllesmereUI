@@ -1766,7 +1766,7 @@ initFrame:SetScript("OnEvent", function(self)
         --  through EllesmereUI._LossOfControlRefresh; turning it off needs a
         --  reload.
         -----------------------------------------------------------------------
-if EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true then
+        if EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true then
             local function Get(key, default)
                 local v = EllesmereUIDB[key]
                 if v == nil then return default end
@@ -1774,6 +1774,7 @@ if EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true then
             end
             local function apply()
                 if EllesmereUI._LossOfControlRefresh then EllesmereUI._LossOfControlRefresh() end
+                if EllesmereUI._LossOfControlPreviewRefresh then EllesmereUI._LossOfControlPreviewRefresh() end
             end
             local function Set(key, v)
                 EllesmereUIDB[key] = v
@@ -1797,6 +1798,9 @@ if EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true then
             local anchorOrder  = { "CENTER", "TOP", "BOTTOM", "LEFT", "RIGHT" }
 
             _, h = W:SectionHeader(parent, "LOSS OF CONTROL", y);  y = y - h
+            if EllesmereUI._LossOfControlPreviewAttach then
+             y = EllesmereUI._LossOfControlPreviewAttach(parent, y)
+            end
 
             _, h = W:DualRow(parent, y,
                 { type="toggle", text="Hide Background",
