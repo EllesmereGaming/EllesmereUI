@@ -688,9 +688,10 @@ local function CreateHeader()
             local sectionOrder = {}
             local ord = 0
             local doneGroups = {}
+            local dc = BP().bagDisabledCategories
             for ci, cat in ipairs(cats) do
                 if cat.groupName then
-                    if not doneGroups[cat.groupName] then
+                    if not doneGroups[cat.groupName] and not EUI_CategoryManager:IsCategoryOff(cat, dc) then
                         doneGroups[cat.groupName] = true
                         ord = ord + 1
                         local members = EUI_CategoryManager:GetGroupMembers(cat.groupName)

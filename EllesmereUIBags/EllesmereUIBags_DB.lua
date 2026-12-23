@@ -106,16 +106,18 @@ local BAGS_DEFAULTS = {
         bagDefaultBagType     = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
         bagDefaultOneBag      = false,   -- legacy; migrated to bagDefaultBagType
         bagNestByExpansion    = false,
-        bankNestByExpansion   = false,
-        bankGroupByCategory   = false,
         bankCategorySidebar   = false,
         bankHideTabsInSidebar = false,
-        bankHideEmptyWhenNested = false,
         bankHoldLayout        = false,
         bankListView          = false,  -- reload to apply
         bankCompactView       = false,  -- reload to apply; bankListView wins when both are set
         bagArmoryGroupBySlot  = false,
-        bagCompactArmorySlotGroups = false,
+        bagCompactArmorySlotGroups = false,  -- Compact Sub-Sections
+        bagFillRowPads        = true,   -- Fill Rows With Empty Slots
+        bagSplitGroupsByCategory = false,
+        bagCategoryHeaders    = "above",  -- a split group's names: "above" or "beside" the items
+        bagHeaderCounts       = "both",  -- "both", "group", "category" or "none"
+        bagHeaderIcons        = "none",  -- the same choices
         bagHideAddCategory    = false,
         bagBgOpacity          = 100,     -- background opacity for bags and bank (bagBgColor / bagSlotBgColor: nil = default)
         bagWindowLocked       = false,   -- footer lock icon: no resizing or moving
@@ -156,18 +158,6 @@ initFrame:SetScript("OnEvent", function(self)
 
     if not EllesmereUIDB then EllesmereUIDB = {} end
     local p = db.profile
-
-    -- The bank grouping dropdowns were replaced by two toggles. Convert the
-    -- short-lived string keys once, then drop them.
-    if p.bankGroupBy ~= nil then
-        if p.bankGroupBy == "category" then
-            p.bankGroupByCategory = true
-        elseif p.bankGroupBy == "expansion" then
-            p.bankNestByExpansion = true
-        end
-        p.bankGroupBy = nil
-        p.bankSubGroupBy = nil
-    end
 
     -- Default disabled categories: Housing and Quest Items off by default
     if EllesmereUIDB.bagDisabledCategoriesSeeded == nil then

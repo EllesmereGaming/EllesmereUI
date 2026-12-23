@@ -38,15 +38,9 @@ local SetGearCatSet, SetPaintedPanelOpen = I.SetGearCatSet, I.SetPaintedPanelOpe
 
 -- Shared state: one copy per file. A write goes through the Set<Name>
 -- function of ns._bagsInternals, which hands the value to every copy.
-local selectedCategoryIndex = I.selectedCategoryIndex
-I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCategoryIndex = v end
-local selectedGroupName
-I.groupNameSetters[#I.groupNameSetters + 1] = function(v) selectedGroupName = v end
+-- (the selection is the window's: win.GetSelection)
 local _anyItemPanelOpen = I._anyItemPanelOpen
 I.anyItemPanelOpenSetters[#I.anyItemPanelOpenSetters + 1] = function(v) _anyItemPanelOpen = v end
-
-local _lastCatCounts = {}      -- category counts from last full refresh
-local _lastTotalCount = 0      -- total item count from last full refresh
 
 -- RefreshInventory's per-item reads. One location is reused for every slot
 -- (CreateFromBagAndSlot builds a new mixin table per call). An item link names
@@ -61,10 +55,16 @@ local _linkFacts, _linkFactsN = {}, 0
 --  Category header pool (for "All Items" view)
 -------------------------------------------------------------------------------
 local _catHeaders = {}  -- pool of header frames
+-- each window keeps its own headers (both can be open at once); these are the bags'
+EUI_Bags._catHeaders = _catHeaders
 
-local function GetOrCreateCatHeader(idx)
-    if _catHeaders[idx] then return _catHeaders[idx] end
-    local f = CreateFrame("Frame", nil, EUI_Bags)
+-- win: the window whose pool to take from (the bags when nil)
+local function GetOrCreateCatHeader(idx, win)
+    win = win or EUI_Bags
+    local pool = win._catHeaders
+    if pool[idx] then return pool[idx] end
+    local f = CreateFrame("Frame", nil, win)
+    f._win = win
     f:SetHeight(20)
     f._label = f:CreateFontString(nil, "OVERLAY")
     SetBagFont(f._label, 11)
@@ -87,7 +87,7 @@ local function GetOrCreateCatHeader(idx)
     if ns.BagsForever() then
         ns.SetForeverBagSectionColors(f._label, f._line)
     end
-    _catHeaders[idx] = f
+    pool[idx] = f
     return f
 end
 
@@ -170,35 +170,40 @@ end
 
 -- Indented subheaders under a category (expansion names) for All Items nesting
 local _expSubHeaders = {}
+EUI_Bags._expSubHeaders = _expSubHeaders
 
-local function GetOrCreateExpSubHeader(idx)
-    if _expSubHeaders[idx] then return _expSubHeaders[idx] end
-    local f = CreateFrame("Frame", nil, EUI_Bags)
+local function GetOrCreateExpSubHeader(idx, win)
+    win = win or EUI_Bags
+    local pool = win._expSubHeaders
+    if pool[idx] then return pool[idx] end
+    local f = CreateFrame("Frame", nil, win)
     f:SetHeight(16)
     f._label = f:CreateFontString(nil, "OVERLAY")
     SetBagFont(f._label, 9)
     f._label:SetPoint("LEFT", f, "LEFT", 0, 0)
     f._label:SetTextColor(0.55, 0.55, 0.55)
     f._label:SetJustifyH("LEFT")
-    _expSubHeaders[idx] = f
+    pool[idx] = f
     return f
 end
 
 -------------------------------------------------------------------------------
 --  Scroll Frame + Scrollbar for item grid
 -------------------------------------------------------------------------------
-local function CreateBagScrollFrame()
-    if EUI_Bags._scrollFrame then return end
+-- win: the window to give an item area (its frames go on it: _scrollFrame,
+-- _scrollChild, _scrollTrack, _scrollThumb, _updateThumb)
+local function CreateBagScrollFrame(win)
+    if win._scrollFrame then return end
 
-    local sidebarW = GetSidebarWidth()
-    local headerH = EUI_Bags.Header:GetHeight()
+    local sidebarW = GetSidebarWidth(win)
+    local headerH = win.Header:GetHeight()
     local rightInset = ns.BagsForever() and -7 or -1
-    EUI_Bags._scrollRightInset = rightInset
+    win._scrollRightInset = rightInset
 
     -- ScrollFrame: fills between header, footer, and sidebar
-    local sf = CreateFrame("ScrollFrame", nil, EUI_Bags)
-    sf:SetPoint("TOPLEFT", EUI_Bags, "TOPLEFT", sidebarW, -(headerH + 1))
-    sf:SetPoint("BOTTOMRIGHT", EUI_Bags.Footer, "TOPRIGHT", rightInset, 0)
+    local sf = CreateFrame("ScrollFrame", nil, win)
+    sf:SetPoint("TOPLEFT", win, "TOPLEFT", sidebarW, -(headerH + 1))
+    sf:SetPoint("BOTTOMRIGHT", win.Footer, "TOPRIGHT", rightInset, 0)
     sf:EnableMouseWheel(true)
 
     -- Scroll child: tall frame that holds all items
@@ -209,15 +214,15 @@ local function CreateBagScrollFrame()
     sf:SetScrollChild(child)
 
     -- Track (always visible)
-    local track, thumb, UpdateThumb = ns.AttachGridScrollbar(EUI_Bags, sf, true, false)
-    track:SetPoint("TOPRIGHT", EUI_Bags, "TOPRIGHT", rightInset, -(headerH + 1))
-    track:SetPoint("BOTTOMRIGHT", EUI_Bags.Footer, "TOPRIGHT", rightInset, 0)
+    local track, thumb, UpdateThumb = ns.AttachGridScrollbar(win, sf, true, false)
+    track:SetPoint("TOPRIGHT", win, "TOPRIGHT", rightInset, -(headerH + 1))
+    track:SetPoint("BOTTOMRIGHT", win.Footer, "TOPRIGHT", rightInset, 0)
 
-    EUI_Bags._scrollFrame = sf
-    EUI_Bags._scrollChild = child
-    EUI_Bags._scrollTrack = track
-    EUI_Bags._scrollThumb = thumb
-    EUI_Bags._updateThumb = UpdateThumb
+    win._scrollFrame = sf
+    win._scrollChild = child
+    win._scrollTrack = track
+    win._scrollThumb = thumb
+    win._updateThumb = UpdateThumb
 end
 
 -------------------------------------------------------------------------------
@@ -239,8 +244,8 @@ end
 --  cfg: step, relayoutStep (optional, default step), minCols, minH,
 --  getCols(), getHeight(), save(cols, h), finish(), posKey (the profile key
 --  of the window's saved spot),
---  reset(), inset(px), isLocked(), setLocked(v), hidden() (optional: the
---  window sizes itself, so neither icon shows)
+--  reset(), inset(px), isLocked(), setLocked(v), widthOnly() (optional: the
+--  window picks its own height, so a drag sets the width alone)
 -------------------------------------------------------------------------------
 do
 -- Art, alphas and the footer text clearance (the lock alone, or the grip with
@@ -277,14 +282,16 @@ local function GripOnUpdate(grip)
     local cols = d.cols + math.floor(dx / step)
     local bucket = math.floor(dx / (cfg.relayoutStep or step))
     local h = math.floor(d.h + (d.y - cy / es) + 0.5)
-    h = math.max(cfg.minH, math.min(d.maxH, h))
+    h = d.widthOnly and d.h or math.max(cfg.minH, math.min(d.maxH, h))
     if dx == d.lastDX and h == d.lastH then return end
     local relayout = bucket ~= d.lastBucket
     d.lastDX, d.lastBucket, d.lastH = dx, bucket, h
     cfg.save(cols, h)
     if relayout then cfg.finish() end
     -- After the refresh, which sets the snapped size
-    grip:GetParent():SetSize(d.frameW + dx, h)
+    local frame = grip:GetParent()
+    frame:SetWidth(d.frameW + dx)
+    if not d.widthOnly then frame:SetHeight(h) end
 end
 
 local function GripOnMouseDown(grip, button)
@@ -307,6 +314,7 @@ local function GripOnMouseDown(grip, button)
     grip._drag = {
         x = cx / es, y = cy / es, cols = cols, h = h, lastBucket = 0, lastDX = 0, lastH = h,
         frameW = frame:GetWidth(),
+        widthOnly = cfg.widthOnly and cfg.widthOnly() or false,
         maxCols = math.max(cols, cols + math.floor((screenW - right) / cfg.step)),
         maxH = math.max(h, h + math.floor(bottom)),
     }
@@ -323,7 +331,10 @@ end
 
 local function GripOnEnter(grip)
     grip:SetAlpha(GR.HOVER)
-    EUI.ShowWidgetTooltip(grip, EllesmereUI.L("Drag to resize. Double-click to reset."))
+    local cfg = grip._cfg
+    EUI.ShowWidgetTooltip(grip, cfg.widthOnly and cfg.widthOnly()
+        and EllesmereUI.L("Drag to set the width. Double-click to let Auto-Size pick it.")
+        or EllesmereUI.L("Drag to resize. Double-click to reset."))
 end
 
 function GR.GripOnLeave(grip)
@@ -366,14 +377,13 @@ function GR.IconButton(frame, w, h, path)
 end
 
 -- The lock always shows (it also holds the window in place); the grip only
--- while unlocked and the window does not size itself. Runs on every refresh,
--- so it repaints only when that state changes.
+-- while unlocked. Runs on every refresh, so it repaints only when that state
+-- changes.
 function ns.UpdateResizeGrip(frame, cfg)
     local grip, lock = frame._resizeGrip, frame._lockBtn
     local locked = cfg.isLocked()
-    local noGrip = locked or (cfg.hidden and cfg.hidden()) or false
-    if lock and frame._gripCfg == cfg and frame._gripLocked == locked and frame._gripNoGrip == noGrip then return end
-    frame._gripCfg, frame._gripLocked, frame._gripNoGrip = cfg, locked, noGrip
+    if lock and frame._gripCfg == cfg and frame._gripLocked == locked then return end
+    frame._gripCfg, frame._gripLocked = cfg, locked
     if not lock then
         lock = GR.IconButton(frame, 13, 17)
         lock:SetScript("OnEnter", GR.LockOnEnter)
@@ -385,7 +395,7 @@ function ns.UpdateResizeGrip(frame, cfg)
     lock._icon:SetTexture(locked and GR.LOCKED or GR.UNLOCKED)
     lock:ClearAllPoints()
     local inset = GR.LOCK_INSET
-    if noGrip then
+    if locked then
         if grip then grip:Hide() end
         lock:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -4, 4)
     else
@@ -416,9 +426,17 @@ end -- resize grip
 
 local _bagGripCfg = {
     step = SLOT_SIZE + SPACING, minCols = 8, minH = 300,
-    getCols = function() return BP().bagColumns or 12 end,
+    getCols = function()
+        return EUI_Bags.AutoSizeOn() and EUI_Bags._asCols or BP().bagColumns or 12
+    end,
     getHeight = function() return math.floor(EUI_Bags:GetHeight() + 0.5) end,
     save = function(cols, h)
+        if EUI_Bags.AutoSizeOn() then
+            -- Auto-Size keeps this width and fits the height
+            BP().bagAutoSizeColumns = cols
+            EUI_Bags:ResetLayoutWidths()
+            return
+        end
         BP().bagColumns, BP().bagHeight = cols, h
         if EUI_Bags._updateThumb then EUI_Bags._updateThumb() end
     end,
@@ -426,15 +444,20 @@ local _bagGripCfg = {
     posKey = "bagsPosition",
     reset = function()
         local p = BP()
-        p.bagColumns, p.bagHeight, p.bagListWidth = nil, nil, nil
+        if EUI_Bags.AutoSizeOn() then
+            p.bagAutoSizeColumns = nil
+            EUI_Bags:ResetLayoutWidths()
+        else
+            p.bagColumns, p.bagHeight, p.bagListWidth = nil, nil, nil
+        end
         EUI_Bags:RefreshInventory()
     end,
     -- The gold display sits in the footer's bottom-right corner
     inset = I.PositionBagMoney,
     isLocked = function() return BP().bagWindowLocked == true end,
     setLocked = function(v) BP().bagWindowLocked = v and true or false end,
-    -- Auto-Size owns the window size
-    hidden = function() return EUI_Bags.AutoSizeOn() end,
+    -- Auto-Size owns the height
+    widthOnly = function() return EUI_Bags.AutoSizeOn() end,
 }
 
 -- List display: free width (rows have no cell grid), saved in pixels. It keeps
@@ -448,6 +471,8 @@ local _bagListGripCfg = setmetatable({
         if EUI_Bags._updateThumb then EUI_Bags._updateThumb() end
     end,
 }, { __index = _bagGripCfg })
+-- each window sizes by its own grip settings (these are the bags')
+EUI_Bags.gripCfg, EUI_Bags.listGripCfg = _bagGripCfg, _bagListGripCfg
 -- a new slot size: grow-only widths start over, and the detached reagent
 -- window and bag bar lay out again (the main refresh does the rest)
 ns.OnSlotMetrics(function(m)
@@ -553,14 +578,14 @@ do
         win._waveLast = now
         if not frames then frames, delays = {}, {} end
         n, vTop, vBottom, waveNow = 0, nil, nil, now
-        if win == EUI_Bags then
-            local sf = EUI_Bags._scrollFrame
+        if win._itemSlots then
+            local sf = win._scrollFrame
             if not sf then return end
             vTop, vBottom = sf:GetTop(), sf:GetBottom()
             if not (vTop and vBottom) then return end
-            AddHolders(itemSlots)
-            AddHolders(ns.ListRows)
-            local pads = EUI_Bags._emptyPads
+            AddHolders(win._itemSlots)
+            AddHolders(win._listRows)
+            local pads = win._emptyPads
             if pads then
                 for i = 1, #pads do Add(pads[i]) end
             end
@@ -587,20 +612,22 @@ local FIXED_H = 650
 -- Sizes the window's height to a content height where it fits its content (Auto-Size, and WoW Forever with no
 -- grip-set height), on the running max while open. False where the window keeps its fixed or grip-set height.
 -- contentH: the live grid's, or the offline panel's while that covers the grid (no live item is laid out under it).
-local function FitWindowHeight(contentH, headerH, footerH, sidebarW)
-    local autoSize = EUI_Bags.AutoSizeOn()
-    -- A grip-set height overrides WoW Forever's grow-only content fit (Auto-Size hides the grip)
-    if not (autoSize or (EUI.IS_FOREVER and not BP().bagHeight)) then return false end
+-- win: the window being laid out (its frame, which carries its header, footer and scroll frame)
+local function FitWindowHeight(win, contentH, headerH, footerH, sidebarW)
+    local autoSize = win.AutoSizeOn()
+    -- A grip-set height overrides WoW Forever's grow-only content fit (under Auto-Size the grip sets no height)
+    if not (autoSize or (EUI.IS_FOREVER and not BP()[win.prefs.height])) then return false end
     -- Screen cap (95%, or Auto-Size's Max Height); taller content scrolls
-    local maxH, userCap = EUI_Bags.AutoSizeMaxH(not autoSize)
+    local maxH, userCap = win.AutoSizeMaxH(not autoSize)
     local fitH = contentH + headerH + footerH + 2
     local neededH
-    if EUI.IS_FOREVER or EUI_Bags.IsCompactMode() then
-        -- Fit the content instead of flooring at FIXED_H (WoW Forever bags hold far fewer slots, and the Compact
-        -- display packs them tight), never shorter than the category list; on WoW Forever without Auto-Size the
-        -- normal height stays the cap (taller content scrolls).
+    if EUI.IS_FOREVER or win.IsCompactMode() or (autoSize and win == EUI_Bags and BP().bagAutoSizeShrink == true) then
+        -- Fit the content instead of flooring at FIXED_H (WoW Forever bags hold far fewer slots, the Compact
+        -- display packs them tight, and Auto-Size's Shrink follows the content down: a folded section),
+        -- never shorter than the category list; on WoW Forever without Auto-Size the normal height stays the
+        -- cap (taller content scrolls).
         if not autoSize then maxH = math.min(maxH, FIXED_H + footerH - FOOTER_H) end
-        local sbHdr, sbChild = EUI_Bags._sidebarHdr, EUI_Bags._sidebarChild
+        local sbHdr, sbChild = win._sidebarHdr, win._sidebarChild
         local sbH = headerH + footerH + (sbHdr and sbHdr:GetHeight() or 0) + (sbChild and sbChild:GetHeight() or 0)
         -- A hidden sidebar (collapsed, no icon strip) sets no floor
         if sidebarW == 0 then sbH = 0 end
@@ -611,22 +638,23 @@ local function FitWindowHeight(contentH, headerH, footerH, sidebarW)
         neededH = math.max(FIXED_H, math.min(fitH, maxH))
         if userCap then neededH = math.min(neededH, maxH) end
     end
-    EUI_Bags._asMaxH = EUI_Bags.AutoSizeNext(neededH, EUI_Bags._asMaxH)
-    EUI_Bags:SetHeight(EUI_Bags._asMaxH)
+    win._asMaxH = win.AutoSizeNext(neededH, win._asMaxH)
+    win:SetHeight(win._asMaxH)
     return true
 end
 
 -- The offline panel's items took another height between refreshes (item data that landed, a change of the
 -- character it shows): the window follows.
 function ns.FitBagsToOffline(offlineH)
-    FitWindowHeight(offlineH, EUI_Bags.Header:GetHeight(), EUI_Bags._footerH or FOOTER_H, GetSidebarWidth())
+    FitWindowHeight(EUI_Bags, offlineH, EUI_Bags.Header:GetHeight(), EUI_Bags._footerH or FOOTER_H, GetSidebarWidth())
 end
 
-local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
+local function FinishRefresh(win, curY, gridContentW, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
+    local selectedCategoryIndex = win.GetSelection()
     -- In combat the sort button's lock depends on the view just painted.
-    if InCombatLockdown() and EUI_Bags._applySortEnabled then EUI_Bags._applySortEnabled() end
-    local sf, child = EUI_Bags._scrollFrame, EUI_Bags._scrollChild
-    local headerH = EUI_Bags.Header:GetHeight()
+    if InCombatLockdown() and win._applySortEnabled then win._applySortEnabled() end
+    local sf, child = win._scrollFrame, win._scrollChild
+    local headerH = win.Header:GetHeight()
     local contentH = math.abs(curY) + 10
     if child then child:SetHeight(contentH) end
 
@@ -635,31 +663,31 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
         sf:SetVerticalScroll(math.min(sf:GetVerticalScroll(), sf:GetVerticalScrollRange()))
     end
     C_Timer.After(0, function()
-        if EUI_Bags._updateThumb then EUI_Bags._updateThumb() end
+        if win._updateThumb then win._updateThumb() end
     end)
 
     -- Update scroll track left position to match sidebar
-    if EUI_Bags._scrollTrack then
-        EUI_Bags._scrollTrack:ClearAllPoints()
-        local rightInset = EUI_Bags._scrollRightInset
-        EUI_Bags._scrollTrack:SetPoint("TOPRIGHT", EUI_Bags, "TOPRIGHT", rightInset, -(headerH + 1))
-        EUI_Bags._scrollTrack:SetPoint("BOTTOMRIGHT", EUI_Bags.Footer, "TOPRIGHT", rightInset, 0)
+    if win._scrollTrack then
+        win._scrollTrack:ClearAllPoints()
+        local rightInset = win._scrollRightInset
+        win._scrollTrack:SetPoint("TOPRIGHT", win, "TOPRIGHT", rightInset, -(headerH + 1))
+        win._scrollTrack:SetPoint("BOTTOMRIGHT", win.Footer, "TOPRIGHT", rightInset, 0)
     end
 
     -- 6. Size frame. Default: fixed height, dynamic width. Auto-size: height grows to fit content
-    -- (no vertical scroll), width follows column count; both track a running max while open (never shrink mid-session, unless Auto-Size's Shrink is on), floored at FIXED_H and capped at the screen (or Auto-Size's Max Height).
+    -- (no vertical scroll), width follows column count; both track a running max while open (never shrink mid-session, unless Auto-Size's Shrink is on), floored at FIXED_H (unless Shrink fits the height) and capped at the screen (or Auto-Size's Max Height).
     -- WoW Forever, and Auto-Size with the Compact display: height fits the content on that running max, with no FIXED_H floor (FitWindowHeight).
     -- Resize grip height: the whole window, footer inside it (so a footer
     -- re-wrap never moves the bottom edge)
-    local userH = BP().bagHeight
+    local userH = BP()[win.prefs.height]
     local totalW = sidebarW + gridContentW
-    local autoSize = EUI_Bags.AutoSizeOn()
+    local autoSize = win.AutoSizeOn()
     if autoSize then
-        EUI_Bags._asMaxGridW = EUI_Bags.AutoSizeNext(gridContentW, EUI_Bags._asMaxGridW)
-        totalW = sidebarW + EUI_Bags._asMaxGridW
+        win._asMaxGridW = win.AutoSizeNext(gridContentW, win._asMaxGridW)
+        totalW = sidebarW + win._asMaxGridW
     end
 
-    if EUI_Bags.Header and EUI_Bags.Header.itemCount then
+    if win.Header and win.Header.itemCount then
         -- Optional capacity formats count physical slots, not filtered items.
         local format = BP().bagSlotCountFormat
         -- Retail: Separate Reagent Slots, the reagent bag on a second line.
@@ -683,48 +711,55 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
         else
             countText = FormatSlots(regularUsed + reagentUsed, regularTotal + reagentTotal, false, format)
         end
-        EUI_Bags:SetItemCount(countText)
+        win:SetItemCount(countText)
     end
 
-    local currencyFooterH = UpdateCurrencyDisplays(totalW) or FOOTER_H
-
-    EUI_Bags:SetWidth(totalW)
-    if not FitWindowHeight(contentH, headerH, currencyFooterH, sidebarW) then
-        EUI_Bags:SetHeight(userH or (FIXED_H + currencyFooterH - FOOTER_H))
+    -- the window's footer: the bags' currencies, or its own (win.LayoutFooter:
+    -- returns its height)
+    local currencyFooterH
+    if win == EUI_Bags then
+        currencyFooterH = UpdateCurrencyDisplays(totalW) or FOOTER_H
+    else
+        currencyFooterH = win.LayoutFooter and win.LayoutFooter(totalW) or FOOTER_H
     end
 
-    UpdateBagMoneyDisplay()
-    ns.ApplyWindowBackground(EUI_Bags.bg, EUI_Bags.bgOverlay)
+    win:SetWidth(totalW)
+    if not FitWindowHeight(win, contentH, headerH, currencyFooterH, sidebarW) then
+        win:SetHeight(userH or win.defaultHeight or (FIXED_H + currencyFooterH - FOOTER_H))
+    end
+
+    if win == EUI_Bags then UpdateBagMoneyDisplay() end
+    ns.ApplyWindowBackground(win.bg, win.bgOverlay)
     -- View may have changed under a held item (catch layer on / off)
-    if EUI_Bags._syncDropTarget and GetCursorInfo() == "item" then EUI_Bags._syncDropTarget() end
-    ns.UpdateResizeGrip(EUI_Bags, EUI_Bags.IsListMode() and _bagListGripCfg or _bagGripCfg)
+    if win._syncDropTarget and GetCursorInfo() == "item" then win._syncDropTarget() end
+    ns.UpdateResizeGrip(win, win.IsListMode() and win.listGripCfg or win.gripCfg)
     -- the offline bank panel goes over the items (bank picked, or an alt); its
     -- items, not the grid it covers, are then what a content fit sizes to
-    local offlineH = ns.OfflinePanel and ns.OfflinePanel(sidebarW)
-    if offlineH then FitWindowHeight(offlineH, headerH, currencyFooterH, sidebarW) end
+    local offlineH = win == EUI_Bags and ns.OfflinePanel and ns.OfflinePanel(sidebarW)
+    if offlineH then FitWindowHeight(win, offlineH, headerH, currencyFooterH, sidebarW) end
     -- Relaxed Animations: the bags just showed, so their slots wave in
-    if ns._motion and EUI_Bags._waveAt == GetTime() then WaveSlots(EUI_Bags) end
+    if ns._motion and win._waveAt == GetTime() then WaveSlots(win) end
 end
 
 -- A turned-off category (Enabled Categories, or Delete on a default one) shows
 -- nowhere: while it is open, or a group whose members are all off, the bags
 -- show the view they open on. Costs one category lookup per refresh (a walk of
 -- the list while a group is open), nothing while no category is off.
-local function LeaveTurnedOff()
+local function LeaveTurnedOff(win)
     local dc = BP().bagDisabledCategories
     if not dc then return end
     local mgr = EUI_CategoryManager
+    local selectedCategoryIndex, selectedGroupName = win.GetSelection()
     if selectedGroupName then
         if mgr:FirstOnMember(selectedGroupName, dc) then return end
-        I.SetSelectedGroupName(nil)
     elseif selectedCategoryIndex > 0 then
         local cat = mgr:GetCategories()[selectedCategoryIndex]
         if not (cat and mgr:IsCategoryOff(cat, dc)) then return end
     else
         return
     end
-    I.SetSelectedCategoryIndex(ns.OpenBagViewIndex())
-    if EUI_Bags._scrollFrame then EUI_Bags._scrollFrame:SetVerticalScroll(0) end
+    win.SetSelection(win.OpenViewIndex(), nil)
+    if win._scrollFrame then win._scrollFrame:SetVerticalScroll(0) end
 end
 
 -- Item totals of the gathered items (bags 0-5) for the hold's put-in check
@@ -738,49 +773,25 @@ local function HoldBagTotals(tempItems)
     end
     return holdTotals
 end
-local holdWasOn = false  -- the last pass ran the hold: an off pass drops its recording
 
-function EUI_Bags:RefreshInventory()
-    if not EUI_Bags:IsVisible() then return end
-    ns.ApplySlotMetrics()
-    LeaveTurnedOff()
-
-    -- A select mode's hover box sits on a button this refresh may refill: put
-    -- that button's border back now and re-test the hover after
-    local hoverCatcher = EUI_Bags._assignCatcher
-    if hoverCatcher and hoverCatcher:IsShown() then hoverCatcher._clearHover(); hoverCatcher._hoverDirty = true end
-    hoverCatcher = EUI_Bags._pinCatcher
-    if hoverCatcher and hoverCatcher:IsShown() then hoverCatcher._clearHover(); hoverCatcher._hoverDirty = true end
-
-    -- Refreshing during combat (bags opened mid-fight in M+/Delves) is safe: moving already-created
-    -- buttons taints nothing; only CREATING a secure ContainerFrameItemButtonTemplate in lockdown
-    -- poisons it (UseContainerItem() -> ADDON_ACTION_FORBIDDEN). GetOrCreateSlot returns nil in combat (pre-warmed pool makes this rare); PLAYER_REGEN_ENABLED replays a full refresh for anything skipped.
-    if InCombatLockdown() then EUI_Bags._refreshPendingCombat = true end
-
-    -- Category indices shift when the list rebuilds (split-mode set categories
-    -- come and go); rebuilt below on first IsGearCategory call, so never stale.
-    SetGearCatSet(nil)
-
-    C_NewItems.ClearAll()
-
-    -- 1. Gather items from all bags (0-4 + reagent bag 5)
-    ReleaseAllSlotTables()
-    local tempItems = {}
-    local emptySlots = {}
-    local regularUsed, regularTotal = 0, 0
-    local reagentUsed, reagentTotal = 0, 0
+-- one pass over a window: gather, classify, then lay out its sidebar and items.
+-- win.key names it to the layout hold; win._holdWasOn: its last pass ran the
+-- hold, so an off pass drops the recording
+-- The bags' containers, in order: each { bag, kind }. kind: "bag" (counts in
+-- the footer's bag space), "reagent" (counts apart), "special" (counts in
+-- neither) or "keyring" (its items only, no empty slots). Each window lists its
+-- own (win.Containers); the gather below reads whatever it lists.
+local _bagContainers = {}
+function EUI_Bags.Containers()
     local special = ns.SpecialBags()
     -- Separate 5th Bag Slot Counter: the fifth bag counts apart whatever it holds.
     local fifthApart = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
-    -- the option read first: an off pass makes no Hold call
-    local holdOn = BP().bagHoldLayout == true and ns.Hold.On("bags")
-
     -- the keyring after the bags while its category is on (wow forever)
     local keyring = KEYRING and BP().bagShowKeyring == true
+    local n = 0
     for b = 0, keyring and 6 or 5 do
         local bag = b == 6 and KEYRING or b
-        local numSlots = C_Container.GetContainerNumSlots(bag)
-        local restricted = (special and special[bag]) or b == 6
+        local restricted = special and special[bag]
         if bag == 5 and EllesmereUI.IS_FOREVER and not fifthApart then
             -- The fifth slot is the reagent bag slot, so a bag that takes
             -- materials counts there: a reagent bag (family 0) and a profession
@@ -789,17 +800,70 @@ function EUI_Bags:RefreshInventory()
             local family = ns.FifthSlotFamily()
             restricted = family == 1 or family == 2 or family == 4
         end
-        if bag == 5 and not restricted then
+        n = n + 1
+        local c = _bagContainers[n] or {}
+        _bagContainers[n] = c
+        c.bag = bag
+        c.kind = (b == 6 and "keyring") or (restricted and "special") or (bag == 5 and "reagent") or "bag"
+    end
+    for i = n + 1, #_bagContainers do _bagContainers[i] = nil end
+    return _bagContainers
+end
+
+local function RefreshWindow(win)
+    if not win:IsVisible() then return end
+    ns.ApplySlotMetrics()
+    LeaveTurnedOff(win)
+    -- the window's own selection: its view (0 All Items, -1 one block, -2 one
+    -- section per container, more for its own) or a category, and a group
+    local selectedCategoryIndex, selectedGroupName = win.GetSelection()
+    -- the bags' own extras: the Pinned Items, Recent Items and Reagent Bag
+    -- shortcuts, the select modes, new-item glows and the offline views
+    local isBags = win == EUI_Bags
+    local warbandShown = isBags and C_Bank and ns.WarbandShown()
+
+    -- A select mode's hover box sits on a button this refresh may refill: put
+    -- that button's border back now and re-test the hover after
+    local hoverCatcher = isBags and EUI_Bags._assignCatcher
+    if hoverCatcher and hoverCatcher:IsShown() then hoverCatcher._clearHover(); hoverCatcher._hoverDirty = true end
+    hoverCatcher = isBags and EUI_Bags._pinCatcher
+    if hoverCatcher and hoverCatcher:IsShown() then hoverCatcher._clearHover(); hoverCatcher._hoverDirty = true end
+
+    -- Refreshing during combat (bags opened mid-fight in M+/Delves) is safe: moving already-created
+    -- buttons taints nothing; only CREATING a secure ContainerFrameItemButtonTemplate in lockdown
+    -- poisons it (UseContainerItem() -> ADDON_ACTION_FORBIDDEN). GetOrCreateSlot returns nil in combat (pre-warmed pool makes this rare); PLAYER_REGEN_ENABLED replays a full refresh for anything skipped.
+    if InCombatLockdown() then win._refreshPendingCombat = true end
+
+    -- Category indices shift when the list rebuilds (split-mode set categories
+    -- come and go); rebuilt below on first IsGearCategory call, so never stale.
+    SetGearCatSet(nil)
+
+    if isBags then C_NewItems.ClearAll() end
+
+    -- 1. Gather items from the window's containers (the bags': 0-4 + reagent bag 5)
+    ReleaseAllSlotTables(win)
+    local tempItems = {}
+    local emptySlots = {}
+    local regularUsed, regularTotal = 0, 0
+    local reagentUsed, reagentTotal = 0, 0
+    local special = ns.SpecialBags()
+    -- the option read first: an off pass makes no Hold call
+    local holdOn = BP()[win.prefs.hold] == true and ns.Hold.On(win.key)
+
+    for _, c in ipairs(win.Containers()) do
+        local bag, kind = c.bag, c.kind
+        local numSlots = C_Container.GetContainerNumSlots(bag)
+        if kind == "reagent" then
             reagentTotal = numSlots
-        elseif not restricted then
+        elseif kind == "bag" then
             regularTotal = regularTotal + numSlots
         end
         for slot = 1, numSlots do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if info then
-                if bag == 5 and not restricted then
+                if kind == "reagent" then
                     reagentUsed = reagentUsed + 1
-                elseif not restricted then
+                elseif kind == "bag" then
                     regularUsed = regularUsed + 1
                 end
                 local itemLink = C_Container.GetContainerItemLink(bag, slot)
@@ -827,19 +891,19 @@ function EUI_Bags:RefreshInventory()
                     local loc = _slotLoc
                     -- Slot-grouping fields (_equipSlot/_classID/_subclassID) are NOT
                     -- pre-cached here: GetArmorySlotBucket fetches them lazily, only
-                    -- for gear items and only while Group Gear by Slot is on, so the
+                    -- for gear items and only while Group by Gear Slot is on, so the
                     -- feature costs nothing on the refresh path when disabled.
                     d._giQuality = q
                     d._giBindType = bindType
                     -- Track rank + cooldown: only for types that need them
                     d._isGear = isGear
                     -- The List view's iLvl column always needs the real level
-                    d._giIlvl = isGear and (BP().showItemlevelInBags ~= false or EUI_Bags.IsListMode())
+                    d._giIlvl = isGear and (BP().showItemlevelInBags ~= false or win.IsListMode())
                         and GetItemLevelAtLocation(loc, itemLink) or nil
                     -- Upgrade tracks: the grid's item level color and rank; the
                     -- List view only while its Track column shows or sorts.
                     if isGear and GetUpgradeTrack
-                        and (not EUI_Bags.IsListMode() or ns.ListUsesColumn("track")) then
+                        and (not win.IsListMode() or ns.ListUsesColumn("track")) then
                         local rankText, trackColor
                         if facts and facts.trackText then
                             rankText, trackColor = facts.trackText, facts.trackColor
@@ -856,9 +920,9 @@ function EUI_Bags:RefreshInventory()
                             d._giTrackColor = EUI.GetCraftedTrackColor(itemLink)
                         end
                     end
-                    -- Warbound check (warbank dim overlay) + WuE bind check (gear only, when bind-type text is enabled).
+                    -- Warbound check (the bags' warbank dim, while it shows) + WuE bind check (gear only, when bind-type text is enabled).
                     if loc and C_Item.DoesItemExist(loc) then
-                        if C_Bank and C_Bank.IsItemAllowedInBankType then
+                        if warbandShown and C_Bank.IsItemAllowedInBankType then
                             d._isWarbound = C_Bank.IsItemAllowedInBankType(Enum.BankType.Account, loc)
                         end
                         if isGear and not info.isBound and BP().bagDisplayBindType then
@@ -887,7 +951,7 @@ function EUI_Bags:RefreshInventory()
                     d._isQuest, d._isQuestStarter = ns.GetSlotQuestFlags(bag, slot)
                 end
                 tempItems[#tempItems + 1] = d
-            elseif b ~= 6 then
+            elseif kind ~= "keyring" then
                 local d = AcquireSlotTable()
                 d.bag = bag; d.slot = slot
                 emptySlots[#emptySlots + 1] = d
@@ -897,24 +961,24 @@ function EUI_Bags:RefreshInventory()
 
     -- 1b. Detect manual item swaps and update saved visual order
     local isAllItems = selectedCategoryIndex == 0 and not selectedGroupName
-    local swapDetected = DetectAndApplySwaps(tempItems, isAllItems)
-    TakeBagSnapshot(tempItems)
+    local swapDetected = DetectAndApplySwaps(tempItems, isAllItems, win)
+    TakeBagSnapshot(tempItems, win)
 
     -- Only an item-event pass with no put-in holds
     local held = false
     if holdOn then
-        holdWasOn = true
-        held = ns.Hold.BeginPass("bags", HoldBagTotals(tempItems))
-    elseif holdWasOn then
-        holdWasOn = false
-        ns.Hold.BeginPass("bags")
+        win._holdWasOn = true
+        held = ns.Hold.BeginPass(win.key, HoldBagTotals(tempItems))
+    elseif win._holdWasOn then
+        win._holdWasOn = false
+        ns.Hold.BeginPass(win.key)
     end
 
     -- Show blocked-swap tooltip in category/group views (not All Items, not OneBag)
     if swapDetected and not isAllItems and selectedCategoryIndex ~= -1 and selectedCategoryIndex ~= -2 then
         if EUI.ShowWidgetTooltip then
             -- Controller cursor: the pointer may be hidden, so anchor to the window.
-            EUI.ShowWidgetTooltip(EUI_Bags, "Positions can only be changed\nin the All Items, OneBag, or MultiBag views", (not EUI.PadInUse()) and { anchor = "cursor" } or nil)
+            EUI.ShowWidgetTooltip(win, "Positions can only be changed\nin the All Items, OneBag, or MultiBag views", (not EUI.PadInUse()) and { anchor = "cursor" } or nil)
             C_Timer.After(3, function()
                 EUI.HideWidgetTooltip()
             end)
@@ -924,12 +988,12 @@ function EUI_Bags:RefreshInventory()
     -- 2. Classify all items and get counts
     local categoryCounts, totalCount = EUI_CategoryManager:ClassifyAll(tempItems)
 
-    -- 2a. Snapshot slot->category mapping for partial refresh
-    local categorizeReagents = BP().bagCategorizeReagents == true
+    -- 2a. Snapshot slot->category mapping for partial refresh (the bags')
+    local categorizeReagents = isBags and BP().bagCategorizeReagents == true
     local reagentCount = 0
-    wipe(_slotCategories)
+    if isBags then wipe(_slotCategories) end
     for _, data in ipairs(tempItems) do
-        if data.categoryIndex and data.bag and data.slot then
+        if isBags and data.categoryIndex and data.bag and data.slot then
             _slotCategories[data.bag * 1000 + data.slot] = data.categoryIndex
             if categorizeReagents and data.bag == 5 then reagentCount = reagentCount + 1 end
         end
@@ -945,8 +1009,8 @@ function EUI_Bags:RefreshInventory()
             if categorizeReagents and cat.isReagentBag then reagentCatIdx = i end
         end
     end
-    local showPinned = BP().bagShowPinnedItems ~= false
-    local pinnedSet = PinnedItems()
+    local showPinned = isBags and BP().bagShowPinnedItems ~= false
+    local pinnedSet = isBags and PinnedItems() or nil
     local hidePinned = BP().bagHidePinnedInCategories == true
     -- Dim Items in OneBag/MultiBag: in those views (-1 / -2), while the Pinned
     -- Items quickview shows there, a pinned item is drawn dimmed in its bag
@@ -973,10 +1037,10 @@ function EUI_Bags:RefreshInventory()
         categoryCounts[pinnedCatIdx] = pinnedCount
     end
     local recentCount = 0
-    local showRecent = BP().bagShowRecentItems ~= false
-    if recentCatIdx and EUI_Bags._recentItems and showRecent then
+    local showRecent = isBags and BP().bagShowRecentItems ~= false
+    if recentCatIdx and win._recentItems and showRecent then
         for _, data in ipairs(tempItems) do
-            if not data._pinnedOnly and EUI_Bags.IsRecentEntry(data) then
+            if not data._pinnedOnly and win.IsRecentEntry(data) then
                 recentCount = recentCount + 1
             end
         end
@@ -986,17 +1050,13 @@ function EUI_Bags:RefreshInventory()
     if reagentCatIdx then categoryCounts[reagentCatIdx] = reagentCount end
 
     -- 2c. viewing an alt: the sidebar counts their bags instead
-    local altView = ns.OfflineAlt and ns.OfflineAlt()
+    local altView = isBags and ns.OfflineAlt and ns.OfflineAlt()
     if altView then categoryCounts, totalCount = ns.OfflineCounts() end
     -- an alt or the offline bank view: its panel takes the item area
-    local offlineUp = altView or (ns.Offline and ns.Offline.Enabled() and selectedCategoryIndex == ns.OFFLINE_BANK_VIEW)
+    local offlineUp = altView or (isBags and ns.Offline and ns.Offline.Enabled() and selectedCategoryIndex == ns.OFFLINE_BANK_VIEW)
 
     -- 3. Update sidebar
-    BuildSidebarButtons(categoryCounts, totalCount)
-
-    -- Cache counts for partial refresh
-    _lastCatCounts = categoryCounts
-    _lastTotalCount = totalCount
+    BuildSidebarButtons(win, categoryCounts, totalCount)
 
     -- 4. Filter items by selected category/group + search
     local isRecentView = recentCatIdx and selectedCategoryIndex == recentCatIdx
@@ -1009,7 +1069,7 @@ function EUI_Bags:RefreshInventory()
         -- split-mode set children; a group keeps them when they are separated too.
         local function AddSetChildren(anchorIdx, inGroup)
             if not BP().bagSplitSetGearBySet then return end
-            if not inGroup and not EUI_CategoryManager:FoldSetChildren() then return end
+            if not inGroup and not EUI_CategoryManager:FoldSetChildren(not isBags) then return end
             if not (cats[anchorIdx] and cats[anchorIdx].isSetGear and not cats[anchorIdx].isEquipSet) then return end
             for i, c in ipairs(cats) do
                 if c.isEquipSet then filterSet[i] = true end
@@ -1034,7 +1094,7 @@ function EUI_Bags:RefreshInventory()
         if offlineUp then
             show = false  -- the offline panel covers these
         elseif isRecentView then
-            show = EUI_Bags._recentItems and EUI_Bags.IsRecentEntry(data)
+            show = win._recentItems and win.IsRecentEntry(data)
         elseif isPinnedView then
             show = data.info and data.info.itemID and pinnedSet and IsItemPinned(pinnedSet, data.itemLink, data.info.itemID)
         elseif reagentView then
@@ -1061,7 +1121,7 @@ function EUI_Bags:RefreshInventory()
         -- then). An item whose link has not loaded is not offered either and stays
         -- unstamped (_vg nil): it is not drawn, as in All Items.
         local keepPin = view.keepPinned and showPinned and pinnedSet or nil
-        local keepRec = view.keepRecent and showRecent and EUI_Bags._recentItems ~= nil
+        local keepRec = view.keepRecent and showRecent and win._recentItems ~= nil
         local junkCat = EUI_CategoryManager:GetCategories()[EUI_CategoryManager._junkCatIdx or 0]
         local junkSection = not (junkCat and EUI_CategoryManager:IsCategoryOff(junkCat, BP().bagDisabledCategories))
         for _, data in ipairs(displayItems) do
@@ -1076,7 +1136,7 @@ function EUI_Bags:RefreshInventory()
                     or EUI_CategoryManager:ClassifyView(view, link, itemID, data.bag, data.slot, quality)
                 data._vgPin = keepPin and itemID and IsItemPinned(keepPin, link, itemID) or nil
                 data._vgOnly = data._vgPin and data._pinnedOnly or nil
-                data._vgRec = keepRec and not data._pinnedOnly and EUI_Bags.IsRecentEntry(data) or nil
+                data._vgRec = keepRec and not data._pinnedOnly and win.IsRecentEntry(data) or nil
             else
                 data._vg, data._vgJunk, data._vgPin, data._vgOnly, data._vgRec = nil, nil, nil, nil, nil
             end
@@ -1084,7 +1144,8 @@ function EUI_Bags:RefreshInventory()
     end
 
     -- 4b. Pending resort: sort + save order for categories invalidated by group changes (reuses already-scanned tempItems, no bag re-scan).
-    if next(_pendingResortCats) or next(_pendingResortGroups) then
+    -- The bags' pass only: the saved order is of the bags' items, so the bank leaves it pending for them.
+    if isBags and (next(_pendingResortCats) or next(_pendingResortGroups)) then
         local cats = EUI_CategoryManager:GetCategories()
         local itemsByCat = {}
         for _, data in ipairs(tempItems) do
@@ -1125,8 +1186,8 @@ function EUI_Bags:RefreshInventory()
     -- Auto-size: pick a column count keeping the window near its base shape (columns grow
     -- ~sqrt of slot count) while fitting the active tab. Grows only, never shrinks while open
     -- (running max in _asCols, reset on close) unless Auto-Size's Shrink is on; HEIGHT follows rendered content up to the screen cap. Decided BEFORE GetColumns() so the grid renders at this count.
-    if EUI_Bags.AutoSizeOn() then
-        local baseCols = BP().bagColumns or 12
+    if win.AutoSizeOn() then
+        local baseCols = BP()[win.prefs.columns] or 12
         -- tuned at the default 38 px pitch, scaled to the current one
         local pitch = SLOT_SIZE + SPACING
         local BASE_ROWS = 15 * 38 / pitch  -- rows visible at the base (FIXED_H) height
@@ -1137,7 +1198,7 @@ function EUI_Bags:RefreshInventory()
         if selectedCategoryIndex > 0 and not selectedGroupName then
             n = (categoryCounts and categoryCounts[selectedCategoryIndex]) or #tempItems
             -- The anchor view folds in its set children's items; count them too
-            if EUI_CategoryManager:FoldSetChildren() then
+            if EUI_CategoryManager:FoldSetChildren(not isBags) then
                 local szCats = EUI_CategoryManager:GetCategories()
                 local selCat = szCats[selectedCategoryIndex]
                 if selCat and selCat.isSetGear and not selCat.isEquipSet and categoryCounts then
@@ -1153,7 +1214,7 @@ function EUI_Bags:RefreshInventory()
             S = 0
             if categoryCounts then
                 -- Set children fold into their anchor's section: count them as one
-                local sizeCats = EUI_CategoryManager:FoldSetChildren() and EUI_CategoryManager:GetCategories() or nil
+                local sizeCats = EUI_CategoryManager:FoldSetChildren(not isBags) and EUI_CategoryManager:GetCategories() or nil
                 local hasSetChild = false
                 for i, c in pairs(categoryCounts) do
                     if i ~= reagentCatIdx and c and c > 0 then
@@ -1172,10 +1233,17 @@ function EUI_Bags:RefreshInventory()
             S = #view.groups + 1 + (view.keepPinned and 1 or 0) + (view.keepRecent and 1 or 0)
                 + (EUI_CategoryManager:IsJunkMarkerEnabled() and 1 or 0)
         elseif selectedCategoryIndex == -2 then
-            -- MultiBag: one section per bag that has slots (+ reagent)
+            -- MultiBag: one section per container that has slots (+ reagent)
             n = #tempItems + #emptySlots
             S = 0
-            for bag = 0, 5 do if C_Container.GetContainerNumSlots(bag) > 0 then S = S + 1 end end
+            local _, sectionOf = ns.SlotSectionKeys(win, true)
+            local counted = {}
+            for bag, key in pairs(sectionOf) do
+                if not counted[key] and C_Container.GetContainerNumSlots(bag) > 0 then
+                    counted[key] = true
+                    S = S + 1
+                end
+            end
             if S < 1 then S = 1 end
         else
             -- OneBag / group view: a few sections (pinned/recent/main/reagent,
@@ -1187,7 +1255,7 @@ function EUI_Bags:RefreshInventory()
         -- Compact: no header rows; each block's gap and part-filled last row
         -- (about a cell) and the label bands are folded into the cell count
         -- as an estimate
-        if EUI_Bags.IsCompactMode() then
+        if win.IsCompactMode() then
             n = (n + S - 1) * (1 + ns.CompactBandHeight() / (SLOT_SIZE + SPACING))
             S = 0
         end
@@ -1200,36 +1268,38 @@ function EUI_Bags:RefreshInventory()
             local hs = HDR * S
             ideal = math.ceil((hs + math.sqrt(hs * hs + 4 * A * n)) / (2 * A))
         end
-        local sbW = GetSidebarWidth()
-        local sc = EUI_Bags:GetScale(); if not sc or sc <= 0 then sc = 1 end
+        local sbW = GetSidebarWidth(win)
+        local sc = win:GetScale(); if not sc or sc <= 0 then sc = 1 end
         local maxGridW = (UIParent:GetWidth() / sc) * 0.95 - sbW - 30
         local maxCols = math.max(baseCols, math.floor(maxGridW / (SLOT_SIZE + SPACING)))
         if ideal < baseCols then ideal = baseCols end
         if ideal > maxCols then ideal = maxCols end
-        local cols = EUI_Bags.AutoSizeNext(ideal, EUI_Bags._asCols)
+        -- the width the player set with the grip
+        local fixed = BP().bagAutoSizeColumns
+        local cols = fixed and math.min(fixed, maxCols) or win.AutoSizeNext(ideal, win._asCols)
         -- Shrink would reflow the held groups: a held pass keeps the columns
-        if held and EUI_Bags._asCols and cols < EUI_Bags._asCols then cols = EUI_Bags._asCols end
-        EUI_Bags._asCols = cols
+        if held and win._asCols and cols < win._asCols then cols = win._asCols end
+        win._asCols = cols
     end
 
-    local columns = GetColumns()
-    local sidebarW = GetSidebarWidth()
-    local headerH = EUI_Bags.Header:GetHeight()
+    local columns = GetColumns(win)
+    local sidebarW = GetSidebarWidth(win)
+    local headerH = win.Header:GetHeight()
     local gridPadX = 10
     local gridW = columns * (SLOT_SIZE + SPACING)
     -- List rows take the grip-set width (List has no Auto-Size), by default the default pitch's
-    if EUI_Bags.IsListMode() then
-        gridW = BP().bagListWidth or columns * LIST_PITCH
+    if win.IsListMode() then
+        gridW = BP()[win.prefs.listWidth] or columns * LIST_PITCH
     end
     local scrollbarPad = SCROLLBAR_HIT_W + 2
 
     -- Update scroll frame left edge to track sidebar width
-    local sf = EUI_Bags._scrollFrame
-    local child = EUI_Bags._scrollChild
+    local sf = win._scrollFrame
+    local child = win._scrollChild
     if sf then
         sf:ClearAllPoints()
-        sf:SetPoint("TOPLEFT", EUI_Bags, "TOPLEFT", sidebarW, -(headerH + 1))
-        sf:SetPoint("BOTTOMRIGHT", EUI_Bags.Footer, "TOPRIGHT", EUI_Bags._scrollRightInset, 0)
+        sf:SetPoint("TOPLEFT", win, "TOPLEFT", sidebarW, -(headerH + 1))
+        sf:SetPoint("BOTTOMRIGHT", win.Footer, "TOPRIGHT", win._scrollRightInset, 0)
     end
     if child then
         child:SetWidth(gridW + gridPadX * 2 + scrollbarPad)
@@ -1239,7 +1309,7 @@ function EUI_Bags:RefreshInventory()
     -- (slot views and an unmerged list never reach MergeDuplicates). The unmerge
     -- state is set again by whichever merge helper runs in this paint.
     SetPaintedPanelOpen(_anyItemPanelOpen)
-    EUI_Bags._paintedUnmerged = nil
+    win._paintedUnmerged = nil
 
     -- no live items laid out under the offline panel (select modes would hit them)
     local liveItems, liveEmpty = tempItems, emptySlots
@@ -1247,8 +1317,8 @@ function EUI_Bags:RefreshInventory()
 
     -- List display (latched per session): rows replace the grid; the column
     -- header bar takes the top of the scroll area
-    if EUI_Bags.IsListMode() and sf then
-        local listH, colHdrH = ns.RenderListView(displayItems, {
+    if win.IsListMode() and sf then
+        local listH, colHdrH = ns.RenderListView(win, displayItems, {
             -- Left / Right Gap: space between the list area edges and the rows
             rowW = math.max(100, gridW + gridPadX * 2 + scrollbarPad - (BP().bagListGapL or 15) - (BP().bagListGapR or 23)),
             startX = BP().bagListGapL or 15,
@@ -1261,7 +1331,7 @@ function EUI_Bags:RefreshInventory()
             -- Same rule as the grid's Recent Items section
             recent = (showRecent and (view and view.keepRecent
                 or not view and (isAllItems or (selectedCategoryIndex < 0 and BP().bagRecentInOneBag == true))))
-                and EUI_Bags._recentItems or nil,
+                and win._recentItems or nil,
             -- The Recent Items tab: its items in one newest-first section
             recentOnly = isRecentView or nil,
             reagentView = reagentView,
@@ -1272,37 +1342,40 @@ function EUI_Bags:RefreshInventory()
                 or not view and (isAllItems or (selectedCategoryIndex < 0 and BP().bagPinnedInOneBag ~= false))))
                 and pinnedSet or nil,
         })
-        sf:SetPoint("TOPLEFT", EUI_Bags, "TOPLEFT", sidebarW, -(headerH + 1 + colHdrH))
-        FinishRefresh(-(listH + colHdrH), gridW + gridPadX * 2 + scrollbarPad + 2, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
+        sf:SetPoint("TOPLEFT", win, "TOPLEFT", sidebarW, -(headerH + 1 + colHdrH))
+        FinishRefresh(win, -(listH + colHdrH), gridW + gridPadX * 2 + scrollbarPad + 2, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
         return
     end
 
-    local curY = ns.RenderGridView(liveItems, displayItems, liveEmpty, child, columns, gridW, gridPadX, showPinned, pinnedSet)
+    local curY = ns.RenderGridView(win, liveItems, displayItems, liveEmpty, child, columns, gridW, gridPadX, showPinned, pinnedSet)
+    ns.SyncPlusCells()  -- the "+" cells it placed: shown or plain (Show + Cells)
 
     -- Compact: the window drops the remainder its widest band leaves short of
     -- the columns, less than a cell (ns.CompactBagsContentW). While open it
     -- only grows back, so a refresh never pulls the edge in under the cursor;
     -- a new column count, or a close, starts over.
-    if EUI_Bags.IsCompactMode() then
+    if win.IsCompactMode() then
         local w = ns.CompactBagsContentW()
         if w and w < gridW then
-            if EUI_Bags._compactCols ~= columns then
-                EUI_Bags._compactCols, EUI_Bags._compactW = columns, w
-            elseif w > (EUI_Bags._compactW or 0) then
-                EUI_Bags._compactW = w
+            if win._compactCols ~= columns then
+                win._compactCols, win._compactW = columns, w
+            elseif w > (win._compactW or 0) then
+                win._compactW = w
             end
-            gridW = EUI_Bags._compactW
+            gridW = win._compactW
         else
-            EUI_Bags._compactCols, EUI_Bags._compactW = columns, gridW
+            win._compactCols, win._compactW = columns, gridW
         end
         if child then child:SetWidth(gridW + gridPadX * 2 + scrollbarPad) end
     end
 
-    FinishRefresh(curY, gridW + gridPadX * 2 + scrollbarPad + 2, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
+    FinishRefresh(win, curY, gridW + gridPadX * 2 + scrollbarPad + 2, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
 
     -- A held group outgrew its cells: lay out once more without the hold
-    if held and ns.Hold.ReleaseOutgrown("bags") then EUI_Bags:RefreshInventory() end
+    if held and ns.Hold.ReleaseOutgrown(win.key) then win:RefreshInventory() end
 end
+
+function EUI_Bags:RefreshInventory() return RefreshWindow(self) end
 
 -------------------------------------------------------------------------------
 --  Reagent Bag Refresh
@@ -1440,4 +1513,5 @@ I._catHeaders, I._expSubHeaders = _catHeaders, _expSubHeaders
 I.CreateBagScrollFrame, I.GetOrCreateCatHeader = CreateBagScrollFrame, GetOrCreateCatHeader
 I.GetOrCreateExpSubHeader = GetOrCreateExpSubHeader
 I.ShowRecentClearButton = ShowRecentClearButton
+I.RefreshWindow = RefreshWindow
 I.broken = false
