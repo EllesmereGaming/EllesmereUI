@@ -2049,6 +2049,19 @@ local function LOC_PreviewFontPath()
     return STANDARD_TEXT_FONT
 end
 
+local LOC_PREVIEW_DURATION = 6.0
+local LOC_PREVIEW_START_OFFSET = 2.5
+
+local function LOC_RestartPreviewCooldown(cd, duration, startOffset)
+    if not cd or not cd.SetCooldown then return end
+    local dur = duration or LOC_PREVIEW_DURATION
+    local offset = startOffset or 0
+    local now = GetTime()
+    cd._locDur = dur
+    cd._locStart = now - offset
+    pcall(cd.SetCooldown, cd, cd._locStart, dur)
+end
+
 local function LOC_CreatePreviewFrame(parent)
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(320, 92)
@@ -2079,9 +2092,13 @@ local function LOC_CreatePreviewFrame(parent)
 
     local cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
     cd:SetAllPoints(icon)
-    if cd.SetCooldown then
-        pcall(cd.SetCooldown, cd, GetTime() - 2.5, 6)
+    if cd.SetHideCountdownNumbers then
+        pcall(cd.SetHideCountdownNumbers, cd, true)
     end
+    if cd.SetDrawBling then
+        pcall(cd.SetDrawBling, cd, false)
+    end
+    LOC_RestartPreviewCooldown(cd, LOC_PREVIEW_DURATION, LOC_PREVIEW_START_OFFSET)
     f.Cooldown = cd
 
     local fontPath = LOC_PreviewFontPath()
@@ -2194,6 +2211,9 @@ local function LOC_RefreshPreviewHost(host)
     end
 
     if p.Cooldown then
+        if p.Cooldown.SetHideCountdownNumbers then
+            pcall(p.Cooldown.SetHideCountdownNumbers, p.Cooldown, true)
+        end
         p.Cooldown:SetDrawSwipe(not hideSwipe)
         p.Cooldown:SetDrawEdge(not hideSwipe)
         p.Cooldown:SetSwipeColor(0, 0, 0, hideSwipe and 0 or 0.8)
@@ -2221,6 +2241,45 @@ EllesmereUI._LossOfControlPreviewAttach = function(parent, y)
 
     EllesmereUI._locPreviewHost = host
     pcall(LOC_RefreshPreviewHost, host)
+    local function StopPreviewTicker()
+        if host._locTicker then
+            host._locTicker:Cancel()
+            host._locTicker = nil
+        end
+    end
+
+    local function StartPreviewTicker()
+        StopPreviewTicker()
+        if not C_Timer or not C_Timer.NewTicker then return end
+        host._locTicker = C_Timer.NewTicker(0.1, function()
+            if not host:IsShown() or not host._preview then
+                StopPreviewTicker()
+                return
+            end
+            local pv = host._preview
+            local cd = pv.Cooldown
+            if not cd or not cd._locStart then return end
+
+            local dur = cd._locDur or LOC_PREVIEW_DURATION
+            local elapsed = GetTime() - cd._locStart
+            if elapsed >= dur then
+                LOC_RestartPreviewCooldown(cd, dur, 0)
+                elapsed = 0
+            end
+
+            if LOC_Get("locShowTimer", true) ~= false and pv.TimeLeft and pv.TimeLeft.NumberText then
+                local rem = math.max(0.1, dur - elapsed)
+                pv.TimeLeft.NumberText:SetText(string.format("%.1f", rem))
+            end
+        end)
+    end
+
+    host:SetScript("OnShow", function()
+        LOC_RefreshPreviewHost(host)
+        StartPreviewTicker()
+    end)
+    host:SetScript("OnHide", StopPreviewTicker)
+    StartPreviewTicker()
     return y - 128
 end
 
