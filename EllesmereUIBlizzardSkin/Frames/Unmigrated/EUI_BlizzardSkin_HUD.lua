@@ -2049,7 +2049,7 @@ local function BuildLOCPreviewFrame(parent)
 
     local icon = f:CreateTexture(nil, "ARTWORK", nil, 0)
     icon:SetSize(48, 48)
-    icon:SetTexture(132298) -- Kidney Shot / stun-lignende ikon til forhåndsvisning
+    icon:SetTexture(132298) -- Kidney Shot icon for the preview
     f.Icon = icon
 
     local cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
