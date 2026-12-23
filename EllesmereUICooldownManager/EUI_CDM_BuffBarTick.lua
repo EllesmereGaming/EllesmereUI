@@ -518,6 +518,8 @@ function ns.UpdateTrackedBuffBarTimers()
                 if content then
                     local linked = ns.CDM_LinkedAuraBarFull
                     bar._linkedFull = linked and linked(blzChild) or nil
+                    local recast = ns.CDM_RecastBarFull
+                    bar._fillFull = bar._linkedFull or (recast and recast(blzChild)) or nil
                 end
 
                 -- Stacks (gated)
@@ -574,10 +576,10 @@ function ns.UpdateTrackedBuffBarTimers()
                             -- A frame that paired after the last sync: ask for its time twin.
                             ns.TBBStackTwin_Ask(bar)
                         end
-                    elseif bar._linkedFull then
+                    elseif bar._fillFull then
                         -- Blizzard's time left over the full duration, not over the
                         -- refreshed aura's duration (its time left: a full bar).
-                        sb:SetMinMaxValues(0, bar._linkedFull)
+                        sb:SetMinMaxValues(0, bar._fillFull)
                         if smooth then
                             sb:SetValue(blizzBar:GetValue(), smooth)
                         else

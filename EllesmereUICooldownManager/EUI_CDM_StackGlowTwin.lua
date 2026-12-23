@@ -273,7 +273,7 @@ local function Build(rec, ids, include, lo, hi, fmt)
         point = { "CENTER", proxy, "CENTER", 0, 0 },
         slots = { {
             key = "glow",
-            filter = { "HELPFUL" },
+            filter = ns.CdmPlayerAuraFilter,
             candidateFilters = { includeSpellIDs = include },
             style = STYLE,
             extraInit = function(button, d)

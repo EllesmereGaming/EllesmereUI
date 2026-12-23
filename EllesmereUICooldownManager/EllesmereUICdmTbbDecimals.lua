@@ -187,6 +187,22 @@ local function GetPlainFormatter()
     return plainFormatter or nil
 end
 
+-- A Stack Based Bar's count reads 1 at one stack, as the tick writes it: given
+-- no formatter, the game leaves it blank there. Built once; false = rejected.
+local stackFormatter
+local function GetStackFormatter()
+    if stackFormatter ~= nil then return stackFormatter or nil end
+    stackFormatter = false
+    local SU, R = C_StringUtil, Enum.NumericRuleFormatRounding
+    if not (SU and SU.CreateNumericRuleFormatter and R) then return nil end
+    local f = SU.CreateNumericRuleFormatter()
+    if pcall(f.SetBreakpoints, f, {
+        { threshold = 0, format = "1",  rounding = R.Down },
+        { threshold = 2, format = "%d", rounding = R.Down, step = 1 },
+    }) then stackFormatter = f end
+    return stackFormatter or nil
+end
+
 -- Variant expansion for one stored spell id: the live aura can come up under
 -- the talent override (or base) form of the id the config captured.
 local function AddVariants(include, sid)
@@ -276,6 +292,11 @@ local function StackFill(cfg)
     return (cfg.stackBasedBar and cfg.trackType ~= "cooldown"
         and cfg.stackThresholdMaxEnabled) and true or false
 end
+
+-- Player slots also see the auras the game keeps off the buff frames, as
+-- Blizzard's item does (WoW Forever's Arcane Blast). Shared with the glow twins.
+local PLAYER_HELP = { "HELPFUL", "INCLUDE_NAME_PLATE_ONLY" }
+ns.CdmPlayerAuraFilter = PLAYER_HELP
 
 -- A time twin that reads the target (an entry whose aura lands on another
 -- unit): the player's own debuff there, or the player's own buff when the
@@ -1267,9 +1288,12 @@ local function InitTwin(rec, button, cfg, bar)
             rec.bound = true
         end
     end
-    -- 12.2 CHANGE [aura application count] (AK.SetApplicationCountSafe)
-    if EllesmereUI.IS_122 == true then pcall(AK.SetApplicationCountSafe, button, rec.stacksFS)
-    else pcall(button.SetApplicationCount, button, rec.stacksFS, {}) end
+    local countFmt = rec.stack and GetStackFormatter()
+    if not (countFmt and pcall(button.SetApplicationCount, button, rec.stacksFS, { formatter = countFmt })) then
+        -- 12.2 CHANGE [aura application count] (AK.SetApplicationCountSafe)
+        if EllesmereUI.IS_122 == true then pcall(AK.SetApplicationCountSafe, button, rec.stacksFS)
+        else pcall(button.SetApplicationCount, button, rec.stacksFS, {}) end
+    end
     rec.button = button
     if rec.partial and twinOf[bar] == rec then
         if rec.bound then bar._tbbEngineFS = rec.timerFS end
@@ -1553,7 +1577,7 @@ local function BuildTwin(e, bar, cfg)
     local strata = bar:GetFrameStrata()
     proxy:SetFrameStrata(strata)
     rec.strata, rec.buildStrata = strata, strata
-    Fill(rec, e.unit or "player", e.filter or { "HELPFUL" })
+    Fill(rec, e.unit or "player", e.filter or PLAYER_HELP)
     -- Blizzard's bar reads the player, then the target: a stack twin whose aura can
     -- be on another unit (Shatter: Freezing) gets a second set of slots there.
     if e.alt and e.partial and e.stack and not e.timeFill and not e.unit then
