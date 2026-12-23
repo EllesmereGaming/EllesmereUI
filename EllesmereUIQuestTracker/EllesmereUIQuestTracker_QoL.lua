@@ -28,9 +28,7 @@ local function InstallSplashFrameFix()
     sf:SetScript("OnHide", function(frame)
         local fromGameMenu = frame.screenInfo and frame.screenInfo.gameMenuRequest
         frame.screenInfo = nil
-        if C_TalkingHead_SetConversationsDeferred then
-            C_TalkingHead_SetConversationsDeferred(false)
-        end
+        C_TalkingHead.SetConversationsDeferred(false)
         if _G.AlertFrame and _G.AlertFrame.SetAlertsEnabled then
             _G.AlertFrame:SetAlertsEnabled(true, "splashFrame")
         end

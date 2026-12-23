@@ -140,7 +140,7 @@ _quickKeybindState.BindMacroInput = function(input)
         -- path below (which clears both old keys before setting the new one).
         if old1 then SetBinding(old1, nil, context) end
         if old2 then SetBinding(old2, nil, context) end
-        _quickKeybindState.SetOutput(KEY_UNBOUND)
+        _quickKeybindState.SetOutput(nil)
         _quickKeybindState.SetMacroButtonTooltip(button)
         return
     end
