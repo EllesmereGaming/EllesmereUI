@@ -387,7 +387,7 @@ local function CategoryRows()
                 local first = members[1]
                 if first then
                     list[#list + 1] = { header = true, group = g, idx = first, cat = cats[first],
-                        first = first, last = all[#all] or first }
+                        first = first, last = members[#members] }
                     for _, mi in ipairs(members) do
                         list[#list + 1] = { idx = mi, cat = cats[mi], group = g, member = true }
                     end

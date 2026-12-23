@@ -1593,12 +1593,22 @@ function CategoryManager:SetHiddenOnCharacter(key, hidden)
 end
 
 -- The first member of a group that is on (its index and category); nil when
--- every member is off, and a group like that shows nowhere either
+-- every member is off, and a group like that shows nowhere either. The group
+-- shows at this one's place: a member that is off doesn't hold it
 function CategoryManager:FirstOnMember(groupName, dc)
     local cats = self:GetCategories()
     for i = 1, #cats do
         local c = cats[i]
         if c.groupName == groupName and not self:IsCategoryOff(c, dc) then return i, c end
+    end
+end
+
+-- The last one that is on (its index)
+function CategoryManager:LastOnMember(groupName, dc)
+    local cats = self:GetCategories()
+    for i = #cats, 1, -1 do
+        local c = cats[i]
+        if c.groupName == groupName and not self:IsCategoryOff(c, dc) then return i end
     end
 end
 

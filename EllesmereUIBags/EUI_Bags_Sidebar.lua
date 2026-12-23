@@ -328,8 +328,7 @@ _dragUpdateFrame:SetScript("OnUpdate", function()
             local pastGroup = mode == "below" and targetBtn and targetBtn._isGroupHeader
                 and ns.IsGroupCollapsed(targetBtn._groupName)
             if pastGroup then
-                local members = EUI_CategoryManager:GetGroupMembers(targetBtn._groupName)
-                resolvedTarget = (members[#members] or target) + 1
+                resolvedTarget = (EUI_CategoryManager:LastOnMember(targetBtn._groupName, BP().bagDisabledCategories) or target) + 1
             elseif mode == "below" then
                 if targetBtn and targetBtn._isGroupHeader then
                     resolvedTarget = target
@@ -502,24 +501,16 @@ local function ApplyDrop()
         local dropGroupChanges = (_dragInsertGroup or false) ~= (fromGroupName or false)
         if target ~= _dragFromCatIdx or dropGroupChanges then
             if isHeader and fromGroup then
-                -- Group header drag: move ALL members as a block, using raw dropTarget (not the -1 adjusted target).
-                local rawTarget = dropTarget
+                -- Group header drag: move ALL members as a block to the drop's
+                -- place. Members that are off can sit apart from the rest
                 local members = EUI_CategoryManager:GetGroupMembers(fromGroup)
-                local minIdx = members[1]
-                local blockSize = #members
-                if rawTarget < minIdx or rawTarget > minIdx + blockSize - 1 then
-                    local removed = {}
-                    for m = #members, 1, -1 do
-                        removed[#removed + 1] = table.remove(cats, members[m])
+                if #members > 0 then
+                    local insertAt, ordered = dropTarget, {}
+                    for _, mi in ipairs(members) do
+                        ordered[#ordered + 1] = cats[mi]
+                        if mi < dropTarget then insertAt = insertAt - 1 end
                     end
-                    local ordered = {}
-                    for r = #removed, 1, -1 do ordered[#ordered + 1] = removed[r] end
-                    local insertAt
-                    if rawTarget > minIdx then
-                        insertAt = rawTarget - blockSize
-                    else
-                        insertAt = rawTarget
-                    end
+                    for m = #members, 1, -1 do table.remove(cats, members[m]) end
                     if insertAt < 1 then insertAt = 1 end
                     if insertAt > #cats + 1 then insertAt = #cats + 1 end
                     -- Virtual categories stay the tail and Junk stays last (as in ReorderCategory)
@@ -536,10 +527,11 @@ local function ApplyDrop()
             elseif fromGroup then
                 -- Grouped member dragged to insert position
                 local members = EUI_CategoryManager:GetGroupMembers(fromGroup)
-                local minIdx, maxIdx = members[1], members[#members]
+                local minIdx = EUI_CategoryManager:FirstOnMember(fromGroup, BP().bagDisabledCategories)
 
+                -- outside every group, only the place over its own header is still its group's
                 local inGroup = (_dragInsertGroup == fromGroup)
-                    or (not _dragInsertGroup and target >= minIdx and target <= maxIdx)
+                    or (not _dragInsertGroup and target == minIdx)
                 if inGroup and target ~= _dragFromCatIdx then
                     -- Check if trying to move above the group (target == minIdx from the header button, not the first member)
                     if target == minIdx and _dragFromCatIdx ~= minIdx and #members >= 2 and _dragTargetIsHeader then
@@ -1131,8 +1123,8 @@ local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroup
             q = Row(j)
             if q and q._catIdx > 0 and not q._noMove then
                 if q._isGroupHeader and q._groupName then
-                    local members = EUI_CategoryManager:GetGroupMembers(q._groupName)
-                    if #members > 0 then downTarget = members[#members] + 1 end
+                    local last = EUI_CategoryManager:LastOnMember(q._groupName, BP().bagDisabledCategories)
+                    if last then downTarget = last + 1 end
                 else
                     local nextCat = EUI_CategoryManager:GetCategories()[q._catIdx]
                     if not (nextCat and nextCat.isJunk) then downTarget = q._catIdx + 1 end
@@ -2245,7 +2237,7 @@ local function BuildSidebarButtons(win, categoryCounts, totalCount)
         if not ownBags and (cat.isReagentBag or cat.isSpecialBag or cat.isKeyring) then
             -- no row
         elseif cat.groupName then
-            if not renderedGroups[cat.groupName] then
+            if not renderedGroups[cat.groupName] and not EUI_CategoryManager:IsCategoryOff(cat, dc) then
                 renderedGroups[cat.groupName] = true
                 -- Group header: sum counts of its members (+ set children on the anchor)
                 local members = EUI_CategoryManager:GetGroupMembers(cat.groupName)
@@ -2267,7 +2259,7 @@ local function BuildSidebarButtons(win, categoryCounts, totalCount)
                     local folded = ns.IsGroupCollapsed(cat.groupName)
                     local icon, isAtlas = EUI_CategoryManager:GroupIcon(cat.groupName, firstCat)
                     displayList[#displayList + 1] = {
-                        catIdx = members[1], name = EUI_CategoryManager:GroupDisplayName(cat.groupName),
+                        catIdx = ci, name = EUI_CategoryManager:GroupDisplayName(cat.groupName),
                         icon = icon or 134400, isAtlas = isAtlas,
                         count = groupCount, isGroupHeader = true, groupName = cat.groupName,
                         isUserCreated = groupHasUserCreated, isCollapsed = folded,
@@ -2401,7 +2393,7 @@ local function BuildSidebarButtons(win, categoryCounts, totalCount)
                 if self._isPinned and ns.PinCursorItem() then return end
                 -- Drag-to-sidebar: if the cursor holds an item, assign it to this
                 -- category; a group's header files it in the group's first member
-                -- that is on (the header row's own index stays its first member)
+                -- that is on
                 if self._catIdx and self._catIdx > 0 then
                     local cursorType, cursorItemID = GetCursorInfo()
                     if cursorType == "item" and cursorItemID then

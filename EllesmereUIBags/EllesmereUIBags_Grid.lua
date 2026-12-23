@@ -856,9 +856,9 @@ local function HeaderText(text, n, level, cat, folded)
     if folded or counts == "both" or counts == level then text = text .. " (" .. n .. ")" end
     return text
 end
--- a group's icon as HeaderIcon takes one: its own, else its first category's
+-- a group's icon as HeaderIcon takes one: its own, else its first category's that is on
 local function GroupIconCat(group)
-    local first = EUI_CategoryManager:GetCategories()[EUI_CategoryManager:GetGroupMembers(group)[1]]
+    local _, first = EUI_CategoryManager:FirstOnMember(group, BP().bagDisabledCategories)
     if not BP().bagGroupIcon then return first end
     local icon, isAtlas = EUI_CategoryManager:GroupIcon(group, first)
     return { icon = icon, isAtlas = isAtlas }
@@ -2003,7 +2003,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     end
                 end
             elseif cat.groupName then
-                if not renderedGroups[cat.groupName] then
+                if not renderedGroups[cat.groupName] and not EUI_CategoryManager:IsCategoryOff(cat, dc) then
                     renderedGroups[cat.groupName] = true
                     if not hiddenSet[cat.groupName] then
                         local members = EUI_CategoryManager:GetGroupMembers(cat.groupName)
