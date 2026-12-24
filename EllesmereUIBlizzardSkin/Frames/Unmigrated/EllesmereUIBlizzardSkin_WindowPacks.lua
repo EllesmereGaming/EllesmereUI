@@ -13138,7 +13138,24 @@ local function StyleMapGainCard(entry, isXP, width)
         -- Blizzard writes the bare amount on each display.
         local amount = name:GetText()
         if amount and not issecretvalue(amount) and amount ~= "" and amount ~= d.mapXPText then
-            d.mapXPText = EllesmereUI.Lf("%s XP", amount)
+            local text = EllesmereUI.Lf("%s XP", amount)
+            if EllesmereUIDB and EllesmereUIDB.mapQuestXPPercent == true
+                and not (IsPlayerAtEffectiveMaxLevel and IsPlayerAtEffectiveMaxLevel()) then
+                local rewardXP, levelXP = GetQuestLogRewardXP(), UnitXPMax("player")
+                if not issecretvalue(rewardXP) and not issecretvalue(levelXP)
+                    and type(rewardXP) == "number" and rewardXP > 0
+                    and type(levelXP) == "number" and levelXP > 0 then
+                    local percent = ("%.1f"):format(100 * rewardXP / levelXP):gsub("%.", DECIMAL_SEPERATOR or ".")
+                    local currentXP = UnitXP("player")
+                    if not issecretvalue(currentXP) and type(currentXP) == "number"
+                        and currentXP + rewardXP >= levelXP then
+                        text = EllesmereUI.Lf("%s (%s%%, %s)", text, percent, EllesmereUI.L("Level Up"))
+                    else
+                        text = EllesmereUI.Lf("%s (%s%%)", text, percent)
+                    end
+                end
+            end
+            d.mapXPText = text
             name:SetText(d.mapXPText)
         end
     end
