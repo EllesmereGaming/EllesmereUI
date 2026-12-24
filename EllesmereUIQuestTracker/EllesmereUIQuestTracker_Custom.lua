@@ -3121,6 +3121,7 @@ end
 local FIGHT_STATIC = {
     visOnlyInstances = true, visHideInstances = true,
     visOnlyDungeons  = true, visHideDungeons  = true,
+    visOnlyMythicPlus = true, visHideMythicPlus = true,
     visOnlyHousing   = true, visHideHousing   = true,
     visOnlyResting   = true, visHideResting   = true,
 }
