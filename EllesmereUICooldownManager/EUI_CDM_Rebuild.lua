@@ -986,6 +986,7 @@ BuildAllCDMBars = function()
     ns.RescanCustomIconFlag()     -- set the per-spell Custom Icon gate (once) before refresh
     ns.RescanActiveGlowFlag()     -- set the Active State Glow gate (once) before refresh
     ns.RescanTalentCondFlag()     -- set the Talent Conditions gate (once) before refresh
+    ns.RescanShowSpecFlag()       -- same for Talent Spec
     ns.RescanStanceBarFlag()      -- set the Stance Bar gate (once) before refresh
     -- WoW Forever: the Swing Timer swipe gate (EUI_CDM_ForeverSwingSweep.lua).
     if ns.RescanSwingSweepFlag then ns.RescanSwingSweepFlag() end

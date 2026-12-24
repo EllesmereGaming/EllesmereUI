@@ -49,7 +49,10 @@ function ns.CdmStanceStates(classToken)
         if base or extra then
             list = {}
             for _, st in ipairs(extra or {}) do list[#list + 1] = st end
-            for _, st in ipairs(base or {}) do list[#list + 1] = st end
+            -- A state with no macro (Forever Moonkin) pages by slot, not condition.
+            for _, st in ipairs(base or {}) do
+                if st.macro then list[#list + 1] = st end
+            end
         end
         _states[classToken] = list
     end

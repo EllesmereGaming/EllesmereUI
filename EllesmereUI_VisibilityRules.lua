@@ -79,8 +79,9 @@ EllesmereUI.CLASS_PAGING_STATES = {
 if EllesmereUI.IS_FOREVER == true then
     local states = EllesmereUI.CLASS_PAGING_STATES
     table.insert(states.WARRIOR, { id = "berserker", macro = "[bonusbar:3]", label = "Berserker Stance" })
-    for i = #states.DRUID, 1, -1 do
-        if states.DRUID[i].id == "moonkin" then table.remove(states.DRUID, i) end
+    -- No bonus bar here: paged by its stance bar slot (ForeverFormClauses), picked page only.
+    for _, st in ipairs(states.DRUID) do
+        if st.id == "moonkin" then st.macro = nil end
     end
     -- Shadowform has no bonus bar here, so it is matched by form (its only stance
     -- bar slot) and pages only on a picked page: no default page is added.

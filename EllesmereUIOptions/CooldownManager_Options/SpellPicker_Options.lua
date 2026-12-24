@@ -5203,6 +5203,28 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     AddTalentConditionsRow(spellID, ss, EnsureSS)
                 end
 
+                -- Talent Spec (WoW Forever dual spec; per spell ONLY, no apply strip):
+                -- the one spec group the icon shows in. Buff bars take any entry,
+                -- cd/util bars what Talent Conditions take.
+                if EllesmereUI.IS_FOREVER and not isHostedBuff and not (bd and bd.isGhostBar)
+                   and (isBuffBar or (type(spellID) == "number" and spellID > 0
+                        and not ((ns._myRacialsSet and ns._myRacialsSet[spellID])
+                                 or (sd.customSpellIDs and sd.customSpellIDs[spellID]))))
+                   and ((GetNumSpecGroups and GetNumSpecGroups() == 2) or rawget(ss, "showSpecGroup")) then
+                    MakeSubnavRow("Talent Spec", {
+                            { val = nil, label = "Both" },
+                            { val = 1,   label = "Primary Only" },
+                            { val = 2,   label = "Secondary Only" },
+                        },
+                        function() return rawget(ss, "showSpecGroup") end,
+                        function(v)
+                            EnsureSS(); SetOwn("showSpecGroup", v)
+                            if v then ns._cdmAnyShowSpec = true end
+                            ns.QueueReanchor()
+                        end,
+                        function() return rawget(ss, "showSpecGroup") == nil end)
+                end
+
                 -- Custom Icon (per-spell ONLY -- deliberately outside the Apply-to-Bar
                 -- tiers: an icon replacement is a per-slot identity choice, so no tiers, no
                 -- apply strip, no false-blocking; a plain nil write removes it). The render

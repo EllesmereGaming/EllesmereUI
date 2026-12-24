@@ -53,9 +53,9 @@ function ns.WC_EngineOn(powerKey)
     return (ewc and ewc.EngineOn("erb", powerKey)) or false
 end
 
-function ns.WC_Recolor(powerKey, r, g, b, a)
+function ns.WC_Recolor(powerKey, r, g, b, a, gdir, er, eg, eb)
     local ewc = _G._EWC
-    if ewc then ewc.Recolor("erb", powerKey, r, g, b, a) end
+    if ewc then ewc.Recolor("erb", powerKey, r, g, b, a, gdir, er, eg, eb) end
 end
 
 -- Threshold/band inputs, handed raw each paint pass; the core change-gates

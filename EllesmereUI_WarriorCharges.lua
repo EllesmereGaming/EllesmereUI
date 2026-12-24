@@ -41,9 +41,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local EllesmereUI = _G.EllesmereUI
 
 -- hosts[key] = { key, proxy, emptyTex, sepHost, seps = {}, armed (power key),
---   syncFrame/syncOpts, lastR/G/B/A, pendR/G/B/A, dirty,
---   ph[powerKey] = { container, btn, bar, bft, tc, fs, built, queued, err,
---                    textErr, regMax } }
+--   syncFrame/syncOpts, lastR/G/B/A, pendR/G/B/A, dirty, lastDir/ER/EG/EB,
+--   pendDir/ER/EG/EB (fill Gradient: direction and end color, nil = flat),
+--   ph[powerKey] = { container, btn, bar, bft, gtex, gcells, cellN, cellsOn, ori,
+--                    tc, fs, built, queued, err, textErr, regMax } }
 local S = { hosts = {} }
 S.class = select(2, UnitClass("player"))
 
@@ -74,6 +75,7 @@ end
 -------------------------------------------------------------------------------
 
 local BROAD_STROKES = 1261049 -- Colossus Smash grants +6 charges when known
+local MAX_CELLS = 20 -- stepped Gradient cells baked per bar (Buff Stack Bar Max Stacks cap)
 
 -- Effective registration max. Sweeping Strikes caps at 18 only with Broad
 -- Strokes known; without it the buff can never exceed 12. IsSpellKnown is a
@@ -113,7 +115,7 @@ local function EnsureLift()
                     local key = H.armed
                     local r, g, b, a = H.pendR, H.pendG, H.pendB, H.pendA
                     H.lastR = nil -- force the change gate open
-                    HostRecolor(H, key, r, g, b, a)
+                    HostRecolor(H, key, r, g, b, a, H.pendDir, H.pendER, H.pendEG, H.pendEB)
                 end
                 if H.armed and H.syncFrame then
                     HostSyncByKey(H, H.syncFrame, H.armed, H.syncOpts)
@@ -123,18 +125,48 @@ local function EnsureLift()
     end)
 end
 
+-- The fill's color: flat or the Gradient. Along the row each cell is flat in
+-- its share (the pips' ramp); across it, or one cell, gtex spans the row.
+local function PaintFill(st, r, g, b, a, gdir, er, eg, eb)
+    a = a or 1
+    local gtex, cells, n = st.gtex, st.gcells, st.cellN or 0
+    -- Under a Gradient the flat fill goes clear, so a sub-1 alpha never doubles.
+    st.bft:SetVertexColor(r, g, b, (gdir and gtex) and 0 or a)
+    if not gtex then return end
+    local step = gdir and cells and n > 1 and (gdir == "VERTICAL") == (st.ori ~= "HORIZONTAL")
+    if gdir and not step then
+        EllesmereUI.Gradient.Repaint(gtex, gdir, r, g, b, a, er, eg, eb, a)
+        gtex:Show()
+    else
+        gtex:Hide()
+    end
+    if not (step or st.cellsOn) then return end
+    for i = 1, #cells do
+        local c = cells[i]
+        if step and i <= n then
+            c:SetVertexColor(EllesmereUI.Gradient.Ramp((i - 1) / (n - 1), r, g, b, a, er, eg, eb, a))
+            c:Show()
+        else
+            c:Hide()
+        end
+    end
+    st.cellsOn = step or nil
+end
+
 -- Change-gated live recolor (a few compares per call). The latest color is
 -- always stashed as pend: the creation-window bake reads it (the only write
 -- that always lands) and the lift re-applies it.
-HostRecolor = function(H, powerKey, r, g, b, a)
+HostRecolor = function(H, powerKey, r, g, b, a, gdir, er, eg, eb)
     if H.armed ~= powerKey then return end
     H.pendR, H.pendG, H.pendB, H.pendA = r, g, b, a
+    H.pendDir, H.pendER, H.pendEG, H.pendEB = gdir, er, eg, eb
     local st = H.ph[powerKey]
-    local bft = st and st.bft
-    if not bft then return end -- not built yet: stash only, no write to try
-    if H.lastR == r and H.lastG == g and H.lastB == b and H.lastA == a then return end
-    if pcall(bft.SetVertexColor, bft, r, g, b, a or 1) then
+    if not (st and st.bft) then return end -- not built yet: stash only, no write to try
+    if H.lastR == r and H.lastG == g and H.lastB == b and H.lastA == a and H.lastDir == gdir
+        and H.lastER == er and H.lastEG == eg and H.lastEB == eb then return end
+    if pcall(PaintFill, st, r, g, b, a, gdir, er, eg, eb) then
         H.lastR, H.lastG, H.lastB, H.lastA = r, g, b, a
+        H.lastDir, H.lastER, H.lastEG, H.lastEB = gdir, er, eg, eb
     else
         H.dirty = true
         EnsureLift()
@@ -261,12 +293,30 @@ local function BuildHostPhase(H, powerKey, opts)
             st.thMask:SetTexture("Interface\\Buttons\\WHITE8x8",
                 "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
             st.thMask:SetAllPoints(bft)
+            -- Fill Gradient: spans the whole row, the mask shows [0, cur] of it.
+            local gtex = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+            gtex:SetTexture(texPath)
+            gtex:SetAllPoints(bar)
+            gtex:AddMaskTexture(st.thMask)
+            if fillAlpha < 1 then gtex:SetAlpha(fillAlpha) end
+            st.gtex = gtex
+            -- Stepped Gradient cells, one per stack (sized on Sync); Buff Stack Bar's cap can grow.
+            st.gcells = {}
+            for i = 1, (powerKey == "BUFF_STACKS") and MAX_CELLS or (cfg.maxApps or maxApps) do
+                local c = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+                c:SetTexture(texPath)
+                c:AddMaskTexture(st.thMask)
+                if fillAlpha < 1 then c:SetAlpha(fillAlpha) end
+                c:Hide()
+                st.gcells[i] = c
+            end
+            st.ori = ori
+            if bft then PaintFill(st, r, g, b, a, H.pendDir, H.pendER, H.pendEG, H.pendEB) end
             st.thStrips = {}
             for i = 1, 5 do
-                -- Sublevels +1..+5: the StatusBar fill texture draws at
-                -- ARTWORK sublevel 0, and strips below it never render
-                -- (field-proven). Ticks stay above on the +4 sepHost frame.
-                local strip = bar:CreateTexture(nil, "ARTWORK", nil, i)
+                -- Sublevels +2..+6, over the fill (ARTWORK 0, field-proven) and the
+                -- Gradient (+1). Ticks stay above on the +4 sepHost frame.
+                local strip = bar:CreateTexture(nil, "ARTWORK", nil, i + 1)
                 strip:AddMaskTexture(st.thMask)
                 strip:Hide()
                 st.thStrips[i] = strip
@@ -562,6 +612,52 @@ end
 --  "Up to" (reverse) modes have no engine expression and render nothing.
 -------------------------------------------------------------------------------
 
+-- Sizes the stepped Gradient cells to the row's n stacks (the thresholds' uniform
+-- fractions from the fill origin), then repaints when the cell count changed.
+local function StyleCells(H, st, frame, n)
+    local cells = st.gcells
+    if not cells then return end
+    n = math.min(n, #cells)
+    local ok = pcall(function()
+        local ori = st.ori or "HORIZONTAL"
+        local vertical = ori ~= "HORIZONTAL"
+        local len = (vertical and frame:GetHeight() or frame:GetWidth()) or 0
+        for i = 1, n do
+            local c = cells[i]
+            local off, size = len * (i - 1) / n, len / n
+            c:ClearAllPoints()
+            if vertical then
+                c:SetPoint("LEFT", st.bar, "LEFT", 0, 0)
+                c:SetPoint("RIGHT", st.bar, "RIGHT", 0, 0)
+                if ori == "VERTICAL_UP" then
+                    c:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, off)
+                else
+                    c:SetPoint("TOP", st.bar, "TOP", 0, -off)
+                end
+                c:SetHeight(size)
+            else
+                c:SetPoint("TOP", st.bar, "TOP", 0, 0)
+                c:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, 0)
+                c:SetPoint("LEFT", st.bar, "LEFT", off, 0)
+                c:SetWidth(size)
+            end
+        end
+    end)
+    if not ok then
+        H.dirty = true
+        EnsureLift()
+        return
+    end
+    if st.cellN ~= n then
+        st.cellN = n
+        if H.pendR then
+            H.lastR = nil -- force the change gate open
+            HostRecolor(H, H.armed, H.pendR, H.pendG, H.pendB, H.pendA,
+                H.pendDir, H.pendER, H.pendEG, H.pendEB)
+        end
+    end
+end
+
 local function StyleThresholds(H, frame, sp, n)
     local st = H.armed and H.ph[H.armed]
     local strips = st and st.thStrips
@@ -758,6 +854,7 @@ HostSyncByKey = function(H, frame, powerKey, opts)
     H.lastStyleOpts = opts
     H.lastStyleN = st.regMax or wantMax
     StyleThresholds(H, H.lastStyleFrame, opts, H.lastStyleN)
+    StyleCells(H, st, H.lastStyleFrame, opts.noTicks and 1 or H.lastStyleN)
     -- +4, not +1..+3: the engine subtree stacks container(+1) -> slot button
     -- -> fill bar, so the fill paints around +2/+3 (its exact level cannot be
     -- read back; the Ebon Might driver clears it with the same margin).
@@ -836,9 +933,10 @@ _G._EWC = {
     EngineOn = function(hostKey, powerKey)
         return HostEngineOn(S.hosts[hostKey], powerKey)
     end,
-    Recolor = function(hostKey, powerKey, r, g, b, a)
+    -- gdir/er/eg/eb: the fill Gradient's direction and end color (nil = flat).
+    Recolor = function(hostKey, powerKey, r, g, b, a, gdir, er, eg, eb)
         local H = S.hosts[hostKey]
-        if H then HostRecolor(H, powerKey, r, g, b, a) end
+        if H then HostRecolor(H, powerKey, r, g, b, a, gdir, er, eg, eb) end
     end,
     -- Talent-aware registration cap for a power key (0 for unknown keys) --
     -- consumers size their layouts from this so geometry and fill scale agree.

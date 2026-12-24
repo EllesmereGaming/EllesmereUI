@@ -12433,3 +12433,12 @@ L["When the mouse is over an enemy or no unit at all, this key casts the spell o
 -- == Resource Bars: Swing Timer Queued Attack Icon (WoW Forever, PR #4051) ==
 L["Queued Attack Icon"] = "Ícone do Ataque na Fila"
 L["Shows the queued attack's icon on the Main Hand bar."] = "Mostra o ícone do ataque na fila na barra da mão principal."
+
+-- == Wisp & Ruin / Bags / Forever Essentials ==================================
+L["How large the game's icon is drawn."] = "O tamanho com que o ícone do jogo é desenhado."
+L["How large the game's window is drawn. At 200 its art is pixel for pixel; a window larger than your screen is fitted to it. Ctrl + mouse wheel over the window changes it too, outside a fight, and the gear in the window has Auto."] = "O tamanho com que a janela do jogo é desenhada. Em 200, a arte fica pixel a pixel; uma janela maior que a sua tela é ajustada a ela. Ctrl + roda do mouse sobre a janela também o altera, fora de combate, e a engrenagem na janela tem Auto."
+L["Reagent Bag Icon Options"] = "Opções do Ícone da Bolsa de Reagentes"
+L["Window Size"] = "Tamanho da janela"
+L["biome"] = "bioma"
+L["biomes"] = "biomas"
+L["quest item sparkles"] = "cintilações de itens de missão"

@@ -118,7 +118,8 @@ end
 -- there, only Cat (bonus bar 1) and Bear and Dire Bear (3) have a bonus bar.
 -- Cat takes its clause only out of stealth: a prowling cat keeps the page
 -- its own bonus bar gives it.
-local FOREVER_FORM_STATE = { [768] = "cat", [5487] = "bear", [9634] = "bear" }
+-- Moonkin has no bonus bar: its clause is its only paging, picked page only.
+local FOREVER_FORM_STATE = { [768] = "cat", [5487] = "bear", [9634] = "bear", [24858] = "moonkin" }
 local FOREVER_FORM_PAGE = { cat = 7, bear = 9 }
 local FOREVER_DRUID = EllesmereUI.IS_FOREVER == true and select(2, UnitClass("player")) == "DRUID"
 
@@ -188,10 +189,11 @@ function EAB_VTABLE.BuildPagingConditions(barKey, pagingConfig, defaultPage)
         -- a specific form is explicit, not auto-paging, so it still applies.
         local defs = (barKey == "MainBar" and not noForm) and CLASS_DEFAULTS[class]
         for _, state in ipairs(classStates) do
+            -- No macro (Forever Moonkin): ForeverFormClauses below pages it.
             local page = pagingConfig[state.id]
-            if page then
+            if page and state.macro then
                 parts[#parts + 1] = state.macro .. " " .. page
-            elseif defs and defs[state.id] then
+            elseif state.macro and defs and defs[state.id] then
                 -- nil and false both mean "no explicit page" (dropdown only
                 -- offers Default or a bar; older saves stored false=Default).
                 parts[#parts + 1] = state.macro .. " " .. defs[state.id]
@@ -782,12 +784,14 @@ end
 -- Registered for a WoW Forever druid only.
 if FOREVER_DRUID then
     local lastForms
+    -- Every mapped form, so a slot move rebuilds even with no default page.
+    local ALL_FORMS = { cat = 1, bear = 1, moonkin = 1 }
     local function RebuildFormPaging()
         if InCombatLockdown() then
             ns.CombatQueue.Defer("FormPaging", RebuildFormPaging)
             return
         end
-        local forms = ForeverFormClauses(nil, true) or ""
+        local forms = ForeverFormClauses(ALL_FORMS, false) or ""
         if forms == lastForms then return end
         lastForms = forms
         if not ns.RebuildBarPaging then return end
