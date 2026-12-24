@@ -562,7 +562,7 @@ ns.ReloadPartyFrames = function(skipButtons)
                 ns.RF_KitLeader(d, pp)
             else
                 d.leaderIcon:ClearAllPoints()
-                local liPos = (raw.leaderIconPosition or "top"):upper()
+                local liPos = (pp.leaderIconPosition or "top"):upper()
                 d.leaderIcon:SetPoint(liPos, ns.RF_AnchorHost(d.health, pp), liPos, pp.leaderIconOffsetX or 0, pp.leaderIconOffsetY or 0)
             end
             -- Re-assert the host's strata/level above the border
