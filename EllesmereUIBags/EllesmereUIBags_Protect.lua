@@ -5,8 +5,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  destroyed. Auto Sell Junk and Sell Junk leave it, WoW Forever's Junk Items window never lists
 --  it (through EUI_Bags.IsItemProtected); while a merchant, the Auction House, the
 --  Scrapper, the Item Interaction window (the Catalyst), a trade or the mail's
---  Send tab is open, or Disenchant awaits its target, a click on it in the bags
---  does nothing; deleting it is called off (DELETE_ITEM_CONFIRM: the cursor is
+--  Send tab is open, or Disenchant awaits its target, a left or right click on it
+--  in the bags does nothing; deleting it is called off (DELETE_ITEM_CONFIRM: the cursor is
 --  cleared, and Blizzard's dialog hides itself once the cursor is empty; under
 --  the gamepad UI the dialog stays up and may delete by the item's GUID, so the
 --  chat line says to choose No) and Quick Actions never offers to disenchant it. The game's own Sell All Junk button
@@ -290,6 +290,8 @@ end
 local function BuildCatcher()
     catcher = CreateFrame("Button", nil, UIParent)
     catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    -- The slot's own middle-click (pin, unassign) never loses the item.
+    catcher:SetPassThroughButtons("MiddleButton")
     -- Above the bag window: at the slot's own strata the slot keeps the mouse.
     catcher:SetFrameStrata("TOOLTIP")
     local hl = catcher:CreateTexture(nil, "HIGHLIGHT")
@@ -464,8 +466,9 @@ local function Paint(btn, data)
     elseif m then
         m:Hide()
     end
-    -- The item under the catcher changed: look again.
-    if catcher and catcher.owner == btn and not InCombatLockdown() then
+    -- The item under the mouse changed (a sale moves the next one in without a
+    -- new OnEnter): look again.
+    if (hovered == btn or (catcher and catcher.owner == btn)) and not InCombatLockdown() then
         HideCatcher()
         if btn:IsMouseOver() then OnSlotEnter(btn) end
     end
