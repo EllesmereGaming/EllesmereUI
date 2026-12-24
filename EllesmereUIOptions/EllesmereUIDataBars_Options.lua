@@ -3640,6 +3640,10 @@ initFrame:SetScript("OnEvent", function(self)
                     end }
                 if b.type ~= "micromenu" then typeRows[#typeRows + 1] = iconStyleCfg end
             end
+            if b.type == "durability" then
+                typeRows[#typeRows + 1] = MkToggle(EllesmereUI.L("Show Repair Cost"), "showRepairCost",
+                    EllesmereUI.L("Shows the estimated cost to repair your equipped gear in the Durability tooltip."))
+            end
             -- Travel, last so the block's own rows keep their pairs: Prioritize Favorite Hearthstones, the
             -- parent's account-wide switch (EllesmereUI.FavoriteHearthPool; also the Minimap's M+ Portals cog
             -- on retail, the only control on WoW Forever). noCapture: Spec Overrides never capture an account

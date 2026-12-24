@@ -278,7 +278,7 @@ ns.BLOCK_DEFAULTS = {
     coords     = { showIcon = true, precision = 0, hideInInstance = true },
     gold       = { showIcons = true, showBagSpace = false, showSmall = false, coinIcons = false, abbreviate = false, forceEnglishUnits = false },
     bags       = { showIcon = true, value = "free", reagent = false, lowThreshold = 0 },
-    durability = { showIcon = true },
+    durability = { showIcon = true, showRepairCost = false },
     combat     = { onlyInCombat = false },
     xprep      = { mode = "auto" },
     spec       = { showLoadout = true, useUppercase = false },
