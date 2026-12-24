@@ -683,8 +683,8 @@ function NameplateFrame:ApplyScale()
     if self.isCasting and cs ~= 1 then dest = base * cs end
     self._destScale = dest
     local cur = self._curScale
-    if cur == nil or (dest - cur < 0.004 and cur - dest < 0.004) then
-        -- Fresh/recycled plate, or already at the destination: snap instantly.
+    if cur == nil or (p and p.animateScale == false) or (dest - cur < 0.004 and cur - dest < 0.004) then
+        -- Fresh/recycled plate, already at the destination, or Animate Scale Changes is off: snap instantly.
         self._curScale = dest
         ns._scaleAnim[self] = nil
         self:SetScale(dest)

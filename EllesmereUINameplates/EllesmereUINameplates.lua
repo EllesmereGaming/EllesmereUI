@@ -460,6 +460,7 @@ local defaults = {
     enemyNameWidthPct = 100,
     enemyNameWrap = false,
     targetScale = 100,
+    animateScale = true,    -- ease scale changes (target/cast/enemy type); off = snap straight to the new size
     minorEnemyScale = 100,  -- minor/trivial mob plates; 100 = off
     nonEliteEnemyScale = 100,  -- normal (non-elite, non-minor) mob plates in dungeons; 100 = off
     nonTargetKeepFocus = true,

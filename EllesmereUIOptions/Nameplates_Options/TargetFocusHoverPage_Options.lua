@@ -591,6 +591,25 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             suffixFS:SetText(EllesmereUI.L("(Percent)"))
         end
     end
+    -- Inline cog on Scale Target Nameplate: whether scale changes ease or snap. The setting
+    -- covers every scale change (target, cast, minor/non-elite enemy).
+    do
+        local rgn = tfScaleRow._leftRegion
+        EllesmereUI.BuildInlineCog(rgn, {
+            title = "Scale Target Nameplate",
+            rows = {
+                { type="toggle", label="Animate Scale Changes",
+                  tooltip="Off: plates jump straight to their new size instead of easing into it.",
+                  get=function() return DBVal("animateScale") ~= false end,
+                  set=function(v)
+                    DB().animateScale = v
+                    for _, plate in pairs(plates) do
+                        plate:ApplyScale()
+                    end
+                  end },
+            },
+        })
+    end
     -- Inline cog on Non-Target Opacity: the focus exemption, which Out of Combat
     -- Opacity (Extras) reads too, and the casting one.
     do
