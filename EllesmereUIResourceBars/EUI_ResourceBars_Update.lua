@@ -2425,7 +2425,10 @@ local function UpdateSecondaryResource()
         -- value read.
         if ns.WC_Recolor and (powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES"
                               or powerType == "BUFF_STACKS") then
-            ns.WC_Recolor(powerType, r, g, b, a)
+            -- The fill Gradient rides along: the engine bar is one continuous fill.
+            local gc = _pg ~= true and _pg or nil
+            ns.WC_Recolor(powerType, r, g, b, a, _pg and (sp.gradientDir or "HORIZONTAL") or nil,
+                gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80)
             -- Threshold/band settings ride along raw (already resolved above
             -- at this pass's existing cost); the engine module change-gates
             -- and renders them as fill-masked range strips -- no Lua count
