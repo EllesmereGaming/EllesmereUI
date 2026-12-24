@@ -68,6 +68,7 @@ manager:RegisterEvent("PLAYER_TARGET_CHANGED")
 manager:RegisterEvent("PLAYER_FOCUS_CHANGED")
 manager:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 manager:RegisterEvent("RAID_TARGET_UPDATE")
+manager:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED")
 manager:RegisterEvent("PLAYER_REGEN_DISABLED")
 manager:RegisterEvent("PLAYER_REGEN_ENABLED")
 manager:RegisterEvent("DISPLAY_SIZE_CHANGED")
@@ -594,6 +595,11 @@ manager:SetScript("OnEvent", function(self, event, unit)
         end
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
         ns._UpdateMouseover()
+    elseif event == "PLAYER_SOFT_INTERACT_CHANGED" then
+        -- A mob that died with its nameplate up becomes the interact target after.
+        local base = C_NamePlate.GetNamePlateForUnit("softinteract")
+        local plate = base and ns.plates[plateKeyByBase[base]]
+        if plate then plate:HideOnCorpse() end
     elseif event == "GLOBAL_MOUSE_UP" then
         self:UnregisterEvent("GLOBAL_MOUSE_UP")
         ns._UpdateMouseover()

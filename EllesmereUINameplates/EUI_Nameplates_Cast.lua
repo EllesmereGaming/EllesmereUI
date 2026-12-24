@@ -1182,6 +1182,11 @@ function NameplateFrame:ShowCastLockout()
     end)
 end
 function NameplateFrame:UNIT_HEALTH()
+    -- Resurrected on the same nameplate: the bar HideOnCorpse hid is back.
+    if self._corpseHidden and self.unit and not UnitIsDeadOrGhost(self.unit) then
+        self._corpseHidden = nil
+        self:Show()
+    end
     -- If the mob dies while the "Interrupted" flash is held up, Blizzard's death animation
     -- scales the still-shown cast bar and it looks warped, so tear the flash down on death.
     -- Gated on _interrupted first, so UnitIsDeadOrGhost only runs during the flash window.
