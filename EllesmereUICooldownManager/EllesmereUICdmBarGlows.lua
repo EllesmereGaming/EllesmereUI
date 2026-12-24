@@ -511,10 +511,47 @@ local function RefreshUsableCooldowns()
     end
 end
 
+-- All ranks share the localized name of Execute (rank 1).
+local function IsForeverExecute(sid)
+    if not sid or not EllesmereUI.IS_FOREVER or EllesmereUI._playerClass ~= "WARRIOR" then return false end
+    if sid == 5308 then return true end
+    local name = C_Spell.GetSpellName(5308)
+    return name ~= nil and C_Spell.GetSpellName(sid) == name
+end
+
+-- Keep restricted target health in the native UI. The result is only
+-- passed to a StatusBar, never tested or compared in Lua.
+local executeCurve
+local executeGates = {}
+local function ExecuteWindow()
+    if not UnitCanAttack("player", "target") or UnitIsDeadOrGhost("target") then return false end
+    if UnitHealthPercent and C_CurveUtil and C_CurveUtil.CreateCurve and Enum.LuaCurveType then
+        if not executeCurve then
+            local curve = C_CurveUtil.CreateCurve()
+            curve:SetType(Enum.LuaCurveType.Step)
+            curve:AddPoint(0, 1)
+            -- Step just above 20% so exactly 20% is included.
+            curve:AddPoint(0.2000001, 0)
+            curve:AddPoint(1, 0)
+            executeCurve = curve
+        end
+        local ok, value = pcall(UnitHealthPercent, "target", false, executeCurve)
+        if ok then return true, true, value end
+    end
+    local hp, maxHP = UnitHealth("target"), UnitHealthMax("target")
+    if issecretvalue(hp) or issecretvalue(maxHP) then return false end
+    return hp and maxHP and hp > 0 and hp * 5 <= maxHP or false
+end
+
 -- The icon Hidden Until Usable shows: off cooldown (the GCD does not count) and usable.
 -- requirePower: missing power counts as not usable too. anyStance: a stance or
 -- form that cannot cast it counts as usable.
 local function UsablePressable(sid, requirePower, anyStance)
+    -- In Defensive Stance the Execute glow signals a health window.
+    -- The current stance's cooldown and usability cannot decide that window.
+    if anyStance and IsForeverExecute(sid) and GetShapeshiftForm() == 2 then
+        return ExecuteWindow()
+    end
     local onCD = usableOnCD[sid]
     if onCD == nil then
         onCD = ReadRealCooldown(sid); usableOnCD[sid] = onCD
@@ -529,7 +566,25 @@ local function UsablePressable(sid, requirePower, anyStance)
         or not ns.CdmSpellNotUsable(sid, requirePower))
 end
 
+local watchExecute, executeEvents
+local function SyncExecuteEvents(on)
+    if not on or not watchExecute then
+        if executeEvents then executeEvents:UnregisterAllEvents() end
+        return
+    end
+    if not executeEvents then
+        executeEvents = ns.TakeShell()
+        executeEvents:SetScript("OnEvent", function() ns.BarGlowUsableEdge() end)
+    end
+    executeEvents:RegisterUnitEvent("UNIT_HEALTH", "target")
+    executeEvents:RegisterUnitEvent("UNIT_MAXHEALTH", "target")
+    executeEvents:RegisterUnitEvent("UNIT_FACTION", "target")
+    executeEvents:RegisterEvent("PLAYER_TARGET_CHANGED")
+    executeEvents:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+end
+
 local function SyncUsableEvents(on)
+    SyncExecuteEvents(on)
     if on == usableEventsOn then return end
     usableEventsOn = on
     if on then
@@ -716,6 +771,7 @@ end
 -- Create / re-parent one overlay per glow entry on every button it applies to,
 -- hide the rest. Returns what the full setup needs to know about the glows.
 local function BindOverlays(bg)
+    watchExecute = false
     local stackSids
     local glowSids = {}  -- every assigned glow's spellID, for AnyTargetAura
     local anyHero, anyUsable, anySpellKey, anyHealth
@@ -815,6 +871,9 @@ local function BindOverlays(bg)
                         end
                         if entry.mode == "USABLE" then
                             anyUsable = true
+                            if entry.anyStance and IsForeverExecute(UsableSpellOf(overlay)) then
+                                watchExecute = true
+                            end
                             if entry.requirePower then powerBound[key] = overlay end
                         end
                         local sid = entry.stackEnabled and entry.spellID
@@ -1018,10 +1077,13 @@ UpdateOverlayVisuals = function(only)
                 end
             end
 
-            local shouldGlow
+            local shouldGlow, useExecuteGate, executeValue
             if mode == "USABLE" then
                 local btnSid = UsableSpellOf(overlay)
-                shouldGlow = btnSid ~= nil and UsablePressable(btnSid, entry.requirePower, entry.anyStance)
+                shouldGlow = false
+                if btnSid then
+                    shouldGlow, useExecuteGate, executeValue = UsablePressable(btnSid, entry.requirePower, entry.anyStance)
+                end
             elseif mode == "MISSING" then
                 shouldGlow = not auraActive
             else
@@ -1126,6 +1188,22 @@ UpdateOverlayVisuals = function(only)
                         end
                     end
                 end
+            end
+
+            -- USABLE never uses the ACTIVE stack mask. Keep the player
+            -- health mask independent and release this one on stance changes.
+            local oldGate = executeGates[key]
+            if shouldGlow and useExecuteGate then
+                gateSt = ConfigureStackGate(overlay, key, 1, "gte", executeGates)
+                gateSt.gate:SetValue(executeValue)
+                if not gateSt.bound then
+                    gateSt.bound = true
+                    lastStates[key] = nil
+                end
+            elseif oldGate and oldGate.bound then
+                oldGate.bound = false
+                OpenStackGate(oldGate)
+                lastStates[key] = nil
             end
 
             -- Health threshold: BarGlowCombine passes secret health, so the
