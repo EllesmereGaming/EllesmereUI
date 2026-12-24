@@ -3210,7 +3210,8 @@ initFrame:SetScript("OnEvent", function(self)
             local qt = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIQuestTracker
             return not (qt and type(qt.UseCustomTracker) == "function" and qt.UseCustomTracker() == true)
         end
-        local classicStyle = EllesmereUI.IS_FOREVER and { type="toggle", text="Blizzard Quest Log Styling",
+        local _, h = W:DualRow(parent, y,
+            { type="toggle", text="Blizzard Quest Log Styling",
               tooltip="Uses the quest log's look from before 10.0.",
               undoReload=true,
               disabled=function() return CardOff() or TrackerOff() end,
@@ -3220,17 +3221,17 @@ initFrame:SetScript("OnEvent", function(self)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
                   if v then EllesmereUIDB.mapQuestLogBlizzardStyling = true else EllesmereUIDB.mapQuestLogBlizzardStyling = nil end
                   WSReloadPopup("Changing Blizzard Quest Log Styling requires a UI reload.")
-              end }
-        local xpPercentage = { type="toggle", text="Show Quest XP Percentage",
+              end },
+            { type="toggle", text="Show Quest XP Percentage",
               tooltip="Shows quest XP as a percentage of the current level. Reopen the quest details to see changes.",
-              disabled=CardOff,
+              disabled=function()
+                  return CardOff() or TrackerOff() or (EllesmereUIDB and EllesmereUIDB.mapQuestLogBlizzardStyling == true)
+              end,
               getValue=function() return EllesmereUIDB and EllesmereUIDB.mapQuestXPPercent == true end,
               setValue=function(v)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
                   EllesmereUIDB.mapQuestXPPercent = v and true or nil
-              end }
-        local _, h = W:DualRow(parent, y, classicStyle or xpPercentage,
-            classicStyle and xpPercentage or EllesmereUI.BlankRowCfg())
+              end })
         return y - h
     end
 
@@ -3534,7 +3535,7 @@ initFrame:SetScript("OnEvent", function(self)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.reskinWorldMap = v
             end,
-            buildContent = BuildMapQuestLogContent,
+            buildContent = EllesmereUI.IS_FOREVER and BuildMapQuestLogContent or nil,
             searchText = EllesmereUI.IS_FOREVER and { "Blizzard Quest Log Styling" } or nil,
         },
         {

@@ -7620,8 +7620,6 @@ local function Skin_WorldMap()
                         end
                         if not isMap then return end
                         StyleQuestText()
-                        local rewards = rfc and parentFrame == rfc.RewardsFrame and _G.MapQuestInfoRewardsFrame
-                        if rewards then ns.StyleMapQuestXP(rewards.XPFrame) end
                         -- Re-assert next frame: Blizzard colors objectives after this call.
                         if C_Timer then C_Timer.After(0, StyleQuestText) end
                     end)
@@ -13109,35 +13107,6 @@ local function MapQuestTexts(contents)
     end
 end
 
-function ns.StyleMapQuestXP(entry, addXPLabel)
-    local enabled = EllesmereUIDB and EllesmereUIDB.mapQuestXPPercent == true
-    if not addXPLabel and (not enabled or not MapQuestLookOn() or not entry or not entry:IsShown()) then return end
-    local name = entry.Name
-    if not CanSkinQuestFrame(name) then return end
-    local amount, d = name:GetText(), GetFFD(entry)
-    if amount and not issecretvalue(amount) and amount ~= "" and amount ~= d.mapXPText then
-        local text = addXPLabel and EllesmereUI.Lf("%s XP", amount) or amount
-        if enabled and not (IsPlayerAtEffectiveMaxLevel and IsPlayerAtEffectiveMaxLevel()) then
-            local rewardXP, levelXP = GetQuestLogRewardXP(), UnitXPMax("player")
-            if not issecretvalue(rewardXP) and not issecretvalue(levelXP)
-                and type(rewardXP) == "number" and rewardXP > 0
-                and type(levelXP) == "number" and levelXP > 0 then
-                local percent = ("%.1f"):format(100 * rewardXP / levelXP):gsub("%.", DECIMAL_SEPERATOR or ".")
-                local currentXP = UnitXP("player")
-                if not issecretvalue(currentXP) and type(currentXP) == "number"
-                    and currentXP + rewardXP >= levelXP then
-                    text = EllesmereUI.Lf("%s (%s%%, %s)", text, percent, EllesmereUI.L("Level Up"))
-                else
-                    text = EllesmereUI.Lf("%s (%s%%)", text, percent)
-                end
-            end
-        end
-        if text == amount then return end
-        d.mapXPText = text
-        name:SetText(text)
-    end
-end
-
 -- XP and money: the quest window's half card ("Experience" / "Money" over the
 -- amount), the tile's icon and ring hidden. The label is a string of ours.
 local function StyleMapGainCard(entry, isXP, width)
@@ -13165,7 +13134,31 @@ local function StyleMapGainCard(entry, isXP, width)
     -- The small tile's name box is 36 tall, its text centred in it: from the
     -- top, the amount sits where its anchor puts it (on the card, not below).
     name:SetJustifyV("TOP")
-    if isXP then ns.StyleMapQuestXP(entry, true) end
+    if isXP then
+        -- Blizzard writes the bare amount on each display.
+        local amount = name:GetText()
+        if amount and not issecretvalue(amount) and amount ~= "" and amount ~= d.mapXPText then
+            local text = EllesmereUI.Lf("%s XP", amount)
+            if EllesmereUIDB and EllesmereUIDB.mapQuestXPPercent == true
+                and not (IsPlayerAtEffectiveMaxLevel and IsPlayerAtEffectiveMaxLevel()) then
+                local rewardXP, levelXP = GetQuestLogRewardXP(), UnitXPMax("player")
+                if not issecretvalue(rewardXP) and not issecretvalue(levelXP)
+                    and type(rewardXP) == "number" and rewardXP > 0
+                    and type(levelXP) == "number" and levelXP > 0 then
+                    local percent = ("%.1f"):format(100 * rewardXP / levelXP):gsub("%.", DECIMAL_SEPERATOR or ".")
+                    local currentXP = UnitXP("player")
+                    if not issecretvalue(currentXP) and type(currentXP) == "number"
+                        and currentXP + rewardXP >= levelXP then
+                        text = EllesmereUI.Lf("%s (%s%%, %s)", text, percent, EllesmereUI.L("Level Up"))
+                    else
+                        text = EllesmereUI.Lf("%s (%s%%)", text, percent)
+                    end
+                end
+            end
+            d.mapXPText = text
+            name:SetText(d.mapXPText)
+        end
+    end
 end
 
 -- Every tile of the map's rewards frame (MapQuestInfoRewardsFrame) a half card
