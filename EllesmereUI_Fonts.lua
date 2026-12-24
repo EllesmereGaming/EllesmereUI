@@ -649,21 +649,31 @@ function EllesmereUI._FontPathLoads(path)
     end
     local ok, loaded = pcall(probe.SetFont, probe, path, 12, "")
     hit = ok and loaded ~= false
-    if hit then c[path] = true else EllesmereUI._FontRetryArm(path) end
+    if not hit then
+        EllesmereUI._FontRetryArm(path)
+        return false
+    end
+    c[path] = true
+    -- A pending path that loads now goes into the families that fell back without it.
+    if EllesmereUI._fontPathPending[path] then
+        EllesmereUI._fontPathPending[path] = nil
+        EllesmereUI._FontFamiliesTakePath(path)
+    end
     return hit
 end
 
 -- Paths that failed, and the families built without them. A pending path is
 -- retested at PLAYER_LOGIN and PLAYER_ENTERING_WORLD until the first loading
--- screen ends, at every loading screen's end, and, from the first loading screen
--- that ends with one still pending, once a second for _FONT_RETRY_WINDOW seconds
--- (owner 2026-11-30: a partner's SharedMedia font, read by the client only after
--- the first loading screen ended, kept every Unit Frames text on the standard font
--- until a reload, when the retry stopped there for good). A path that loads goes
--- into the families that fell back, member by member, so their texts update in
--- place. Nothing exists until a path fails; the timed retests run on a hidden
--- frame shown only for that window; a path that never loads (a missing file)
--- costs one test per loading screen.
+-- screen ends, at every loading screen's end, and once a second while a window of
+-- _FONT_RETRY_WINDOW seconds is open (owner 2026-11-30: a partner's SharedMedia
+-- font, read by the client only after the first loading screen ended, kept every
+-- Unit Frames text on the standard font until a reload, when the retry stopped
+-- there for good). A path gets the window at its first failure after login. The
+-- first loading screen that ends with a path still pending opens the window too.
+-- A path that loads goes into the families that fell back, member by member, so
+-- their texts update in place. Nothing exists until a path fails; the timed
+-- retests run on a hidden frame shown only for that window. A file that never
+-- loads costs those windows, then one test per loading screen.
 EllesmereUI._fontPathPending = {}
 EllesmereUI._fontFamPending = {}
 EllesmereUI._FONT_RETRY_WINDOW = 30
@@ -686,11 +696,20 @@ function EllesmereUI._FontRetryStop(f)
     f:Hide()
 end
 
+-- Starts (or restarts) the timed retests: once a second for _FONT_RETRY_WINDOW seconds.
+function EllesmereUI._FontRetryWindow(f)
+    f._retryUntil = GetTime() + EllesmereUI._FONT_RETRY_WINDOW
+    f._retryNext = 0
+    f:Show()
+end
+
 function EllesmereUI._FontRetryArm(path)
+    local new = not EllesmereUI._fontPathPending[path]
     EllesmereUI._fontPathPending[path] = true
     local f = EllesmereUI._fontRetryFrame
     if f then
         f:RegisterEvent("LOADING_SCREEN_DISABLED")
+        if new and IsLoggedIn() then EllesmereUI._FontRetryWindow(f) end
         return
     end
     f = CreateFrame("Frame")
@@ -707,11 +726,10 @@ function EllesmereUI._FontRetryArm(path)
         if event == "LOADING_SCREEN_DISABLED" then
             self:UnregisterEvent("PLAYER_LOGIN")
             self:UnregisterEvent("PLAYER_ENTERING_WORLD")
-            if not EllesmereUI._fontRetryWindowUsed then
+            -- A window started before this loading screen ended runs again from its end.
+            if not EllesmereUI._fontRetryWindowUsed or self:IsShown() then
                 EllesmereUI._fontRetryWindowUsed = true
-                self._retryUntil = GetTime() + EllesmereUI._FONT_RETRY_WINDOW
-                self._retryNext = 0
-                self:Show()
+                EllesmereUI._FontRetryWindow(self)
             end
         end
     end)
@@ -722,6 +740,7 @@ function EllesmereUI._FontRetryArm(path)
         if not EllesmereUI._FontRetryPass() then return EllesmereUI._FontRetryStop(self) end
         if now >= self._retryUntil then self:Hide() end
     end)
+    if new and IsLoggedIn() then EllesmereUI._FontRetryWindow(f) end
 end
 
 -- The families built while `path` failed get it now, on the members that take it,
