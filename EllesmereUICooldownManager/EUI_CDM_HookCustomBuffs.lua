@@ -988,7 +988,8 @@ function ns.UpdateCustomBuffAuraTracking()
                     local sids
                     for _, sid in ipairs(list) do
                         if type(sid) == "number" and sid > 0 and tags[sid]
-                           and (not durs or (durs[sid] or 0) <= 0) then
+                           and (not durs or (durs[sid] or 0) <= 0)
+                           and not ns.SpecShowHiddenID(sid, sd, bd.key) then
                             sids = sids or {}
                             sids[#sids + 1] = sid
                         end
