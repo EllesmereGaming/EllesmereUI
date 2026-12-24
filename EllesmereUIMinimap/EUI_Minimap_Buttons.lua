@@ -15,6 +15,8 @@ I.broken = true
 local _addonVisible, cachedAddonButtons, EBS = I._addonVisible, I.cachedAddonButtons, I.EBS
 local flyoutOwnedFrames, GetFFD, QueueApplyAll = I.flyoutOwnedFrames, I.GetFFD, I.QueueApplyAll
 local InvalidateFlyout, IsUngrouped = I.InvalidateFlyout, I.IsUngrouped
+local ClearFlyoutName, flyoutSavedParents = I.ClearFlyoutName, I.flyoutSavedParents
+local RestoreButtonDecorations = I.RestoreButtonDecorations
 
 -- Shared state: one copy per file. A write goes through the Set<Name>
 -- function of ns._internals, which hands the value to every copy.
@@ -209,6 +211,59 @@ for _, name in ipairs(FOLIO_REPLACEMENT_BUTTONS) do
     flyoutBlacklist[name] = true
 end
 
+-- True once a collected button was moved off the map and out of our group. The
+-- first call after the move undoes our hiding and styling.
+local function ReleaseTakenButton(btn)
+    local parent = btn:GetParent()
+    if parent == Minimap or (flyoutPanel and parent == flyoutPanel) then return false end
+    local wanted = _addonVisible[btn]
+    if wanted == nil then return true end
+    _addonVisible[btn] = nil
+    for i = #cachedAddonButtons, 1, -1 do
+        if cachedAddonButtons[i] == btn then table.remove(cachedAddonButtons, i) end
+    end
+    local d = GetFFD(btn)
+    if d.flyoutRing then d.flyoutRing:Hide() end
+    if d.ungroupBg then d.ungroupBg:Hide() end
+    ClearFlyoutName(btn)
+    RestoreButtonDecorations(btn)
+    local saved = flyoutSavedParents[btn]
+    if saved then
+        if btn.SetFixedFrameStrata then btn:SetFixedFrameStrata(false) end
+        if btn.SetFixedFrameLevel then btn:SetFixedFrameLevel(false) end
+        btn:SetFrameStrata(saved.strata)
+        flyoutSavedParents[btn] = nil
+    end
+    EBS._suppressVisTrack = true
+    btn:SetAlpha(1)
+    if wanted and not (InCombatLockdown() and btn:IsProtected()) then btn:Show() end
+    EBS._suppressVisTrack = false
+    InvalidateFlyout()
+    _G._EBS_RelayoutAddonButtons()
+    return true
+end
+
+function EBS._DropTakenButtons()
+    for i = #cachedAddonButtons, 1, -1 do ReleaseTakenButton(cachedAddonButtons[i]) end
+end
+
+-- A released button back on the map is collected again.
+local function OnButtonMoved(btn)
+    if not ReleaseTakenButton(btn) and _addonVisible[btn] == nil then
+        _G._EBS_RelayoutAddonButtons()
+    end
+end
+
+-- SetScale too: a SetParent replaced on the button drops our hook on it, and the
+-- rescale that follows the move still shows it.
+local parentHooked = {}
+local function WatchButtonParent(btn)
+    if parentHooked[btn] then return end
+    parentHooked[btn] = true
+    hooksecurefunc(btn, "SetParent", OnButtonMoved)
+    hooksecurefunc(btn, "SetScale", OnButtonMoved)
+end
+
 -- Persistently hide a minimap button via Show hook
 local addonButtonHooks = {}
 
@@ -228,6 +283,7 @@ local function HideMinimapChild(btn)
     if not addonButtonHooks[btn] then
         -- Track addon-intended visibility via Show/Hide hooks
         hooksecurefunc(btn, "Show", function(self)
+            if ReleaseTakenButton(self) then return end
             if not EBS._suppressVisTrack then
                 -- Don't track addon Show() while the flyout is open: the button is
                 -- visible in our grid and a later Hide() would mark it unwanted.
@@ -249,6 +305,7 @@ local function HideMinimapChild(btn)
             end
         end)
         hooksecurefunc(btn, "Hide", function(self)
+            if ReleaseTakenButton(self) then return end
             if not EBS._suppressVisTrack then
                 -- Freeze tracking while open: addon refresh Hide() calls would otherwise
                 -- blank buttons from the grid.
@@ -315,6 +372,7 @@ end
 
 -- Gather all minimap buttons (Blizzard + addon) into cachedAddonButtons
 local function GatherMinimapButtons()
+    EBS._DropTakenButtons()
     wipe(cachedAddonButtons)
     if not Minimap then return end
     -- Also scan flyout panel children (buttons we already reparented)
@@ -339,6 +397,7 @@ local function GatherMinimapButtons()
                         end
                         cachedAddonButtons[#cachedAddonButtons + 1] = child
                         EBS._HookAddonBtnTT(child)
+                        WatchButtonParent(child)
                     end
                 elseif not child:IsObjectType("Button") and name and name:match("^LibDBIcon10_") then
                     if _addonVisible[child] == nil then
@@ -346,6 +405,7 @@ local function GatherMinimapButtons()
                     end
                     cachedAddonButtons[#cachedAddonButtons + 1] = child
                     EBS._HookAddonBtnTT(child)
+                    WatchButtonParent(child)
                 end
             end
         end

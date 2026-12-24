@@ -127,6 +127,7 @@ local defaults = {
             omniumFolioY         = 0,
             omniumFolioScale     = 0.75,
             hideAddonButtons     = false,
+            groupAddonButtons    = true,     -- false: every addon button stands on the button row
             addonBtnSize         = 24,
             interactableBtnSize  = 21,
             ungroupedButtons     = {},

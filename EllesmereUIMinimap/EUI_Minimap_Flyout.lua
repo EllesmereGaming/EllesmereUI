@@ -144,6 +144,7 @@ local function IsUngrouped(btn)
     if btn == EBS._soloAddonButton then return true end
     local mp = EBS.db and EBS.db.profile.minimap
     if not mp then return false end
+    if mp.groupAddonButtons == false then return true end
     local name = btn:GetName()
     return name and UngroupedEntry(mp.ungroupedButtons, name)
 end
@@ -160,6 +161,7 @@ end
 ns.MinimapButtonLabel = GetMinimapButtonLabel
 
 local function CollectFlyoutButtons()
+    EBS._DropTakenButtons()
     local collected = {}
     for _, btn in ipairs(cachedAddonButtons) do
         if _addonVisible[btn] ~= false and not IsUngrouped(btn) then
