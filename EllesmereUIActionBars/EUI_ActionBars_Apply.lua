@@ -299,9 +299,25 @@ end
 -- color-only pass reads it and asks the game nothing. The hook goes in with the first bar
 -- that has a custom keybind color, the one case that pass repaints.
 local hkOut = setmetatable({}, { __mode = "k" })
+
+-- The bar's custom keybind color, or nil while it is hidden or on the default white.
+local function CustomKeybindColor(barKey)
+    local bars = EAB.db and EAB.db.profile and EAB.db.profile.bars
+    local s = bars and bars[barKey]
+    local c = s and not s.hideKeybind and s.keybindFontColor
+    if c and (c.r ~= 1 or c.g ~= 1 or c.b ~= 1) then return c end
+end
+
 local function NoteHotkeyRange(btn, checksRange, inRange)
-    if buttonToBar[btn] then
-        hkOut[btn] = (checksRange and not inRange) or nil
+    local info = buttonToBar[btn]
+    if not info then return end
+    local out = (checksRange and not inRange) or nil
+    hkOut[btn] = out
+    -- In range, Blizzard just painted the keybind white: put the custom
+    -- color back at the same moment (combat range flips included).
+    if not out and btn.HotKey then
+        local c = CustomKeybindColor(info.barKey)
+        if c then btn.HotKey:SetTextColor(c.r, c.g, c.b) end
     end
 end
 -- The game's own answer for a button with an action slot (it also seeds the note once the
@@ -448,22 +464,27 @@ end
 -- ApplyFonts. Re-applies ONLY the color -- no fonts, no anchors -- and does no
 -- button work at all for bars on the default white. A button Blizzard last
 -- reported out of range (hkOut) keeps its red.
-function EAB:ReapplyHotkeyColors()
-    local bars = self.db and self.db.profile and self.db.profile.bars
-    if not bars then return end
-    for barKey, buttons in pairs(barButtons) do
-        local s = bars[barKey]
-        local c = s and not s.hideKeybind and s.keybindFontColor
-        if c and (c.r ~= 1 or c.g ~= 1 or c.b ~= 1) then
-            local rr, rg, rb = RED_FONT_COLOR:GetRGB()
-            for i = 1, #buttons do
-                local btn = buttons[i]
-                local hk = btn and btn.HotKey
-                if hk then
-                    if hkOut[btn] then hk:SetTextColor(rr, rg, rb) else hk:SetTextColor(c.r, c.g, c.b) end
-                end
-            end
+-- liveRange: the bar just paged, so hkOut still holds the old actions' answers;
+-- ask the game per button instead.
+function EAB:ReapplyBarHotkeyColors(barKey, liveRange)
+    local buttons = barButtons[barKey]
+    local c = buttons and CustomKeybindColor(barKey)
+    if not c then return end
+    local rr, rg, rb = RED_FONT_COLOR:GetRGB()
+    for i = 1, #buttons do
+        local btn = buttons[i]
+        local hk = btn and btn.HotKey
+        if hk then
+            local out
+            if liveRange then out = HotkeyOutOfRange(btn) else out = hkOut[btn] end
+            if out then hk:SetTextColor(rr, rg, rb) else hk:SetTextColor(c.r, c.g, c.b) end
         end
+    end
+end
+
+function EAB:ReapplyHotkeyColors()
+    for barKey in pairs(barButtons) do
+        self:ReapplyBarHotkeyColors(barKey)
     end
 end
 
