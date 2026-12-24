@@ -498,6 +498,63 @@ end
 --  land exactly on the boundaries.
 -------------------------------------------------------------------------------
 
+-- Seats region over cell i of n: from tick to tick, the row's ends outside.
+local function SeatCell(H, region, i, n, ori)
+    local host = H.sepHost
+    local a, b = i > 1 and H.seps[i - 1], i < n and H.seps[i]
+    region:ClearAllPoints()
+    if ori == "HORIZONTAL" then
+        region:SetPoint("TOPLEFT", a or host, a and "TOPRIGHT" or "TOPLEFT")
+        region:SetPoint("BOTTOMRIGHT", b or host, b and "BOTTOMLEFT" or "BOTTOMRIGHT")
+    elseif ori == "VERTICAL_UP" then
+        region:SetPoint("BOTTOMLEFT", a or host, a and "TOPLEFT" or "BOTTOMLEFT")
+        region:SetPoint("TOPRIGHT", b or host, b and "BOTTOMRIGHT" or "TOPRIGHT")
+    else
+        region:SetPoint("TOPLEFT", a or host, a and "BOTTOMLEFT" or "TOPLEFT")
+        region:SetPoint("BOTTOMRIGHT", b or host, b and "TOPRIGHT" or "BOTTOMRIGHT")
+    end
+end
+
+-- Per-cell pieces: a frame over the fill for the host's border (sep.styleCell)
+-- and an empty backdrop under it in its own color (sep.emptyAt).
+local function StylePipCells(H, sep, n, ori)
+    local cells, empties = H.cells, H.emptyCells
+    if sep.styleCell then
+        if not cells then cells = {}; H.cells = cells end
+        for i = 1, n do
+            local c = cells[i]
+            if not c then
+                c = CreateFrame("Frame", nil, H.sepHost)
+                c:SetFrameLevel(H.sepHost:GetFrameLevel())
+                cells[i] = c
+            end
+            SeatCell(H, c, i, n, ori)
+            c:Show()
+            sep.styleCell(c)
+        end
+    end
+    if cells then
+        for i = (sep.styleCell and n or 0) + 1, #cells do cells[i]:Hide() end
+    end
+    if sep.emptyAt then
+        if not empties then empties = {}; H.emptyCells = empties end
+        for i = 1, n do
+            local t = empties[i]
+            if not t then
+                t = H.proxy:CreateTexture(nil, "BACKGROUND")
+                empties[i] = t
+            end
+            SeatCell(H, t, i, n, ori)
+            t:SetColorTexture(sep.emptyAt(n > 1 and (i - 1) / (n - 1) or 0))
+            t:Show()
+        end
+        if H.emptyTex then H.emptyTex:Hide() end
+    end
+    if empties then
+        for i = (sep.emptyAt and n or 0) + 1, #empties do empties[i]:Hide() end
+    end
+end
+
 local function StyleSeparators(H, frame, sp, n)
     if not H.sepHost then
         H.sepHost = CreateFrame("Frame", nil, H.proxy)
@@ -596,6 +653,7 @@ local function StyleSeparators(H, frame, sp, n)
         t:Show()
     end
     for i = n, #H.seps do H.seps[i]:Hide() end
+    StylePipCells(H, sep, n, ori)
 end
 
 -------------------------------------------------------------------------------
@@ -909,7 +967,8 @@ end
 _G._EWC = {
     -- opts: { texPath, r,g,b,a, fillAlpha, ori ("HORIZONTAL"/"VERTICAL"/
     -- "VERTICAL_UP"), manualAttach, sep = { r,g,b,a, w, cellW, gap, pad,
-    -- stretch, empty = {r,g,b,a}, emptyInset }, text = { fontFrom, r,g,b,
+    -- stretch, empty = {r,g,b,a}, emptyInset, styleCell(cell), emptyAt(t 0..1)
+    -- -> r,g,b,a }, text = { fontFrom, r,g,b,
     -- anchor, x, y, shown, fmt (a count format, "%d/5") }, plus any legacy
     -- gap-color fields (gapColorEnabled/darkTheme/barBg*/pipOrientation/
     -- pipSpacing). Buff Stack Bar only: noTicks (one continuous cell), full =
