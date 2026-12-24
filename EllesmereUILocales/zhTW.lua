@@ -8242,9 +8242,12 @@ L["A small action game, played anywhere out of combat."] = "一款小型動作�
 L["A small action game. Type /wisp to open it anywhere."] = "一款小型動作遊戲。在任何地方輸入 /wisp 即可開啟。"
 L["Enable Wisp & Ruin"] = "啟用 Wisp & Ruin"
 L["Flight Path"] = "飛行點"
+L["How large the game's icon is drawn."] = "遊戲圖示的顯示大小。"
+L["How large the game's window is drawn. At 200 its art is pixel for pixel; a window larger than your screen is fitted to it. Ctrl + mouse wheel over the window changes it too, outside a fight, and the gear in the window has Auto."] = "遊戲視窗的顯示大小。設為 200 時美術畫面為 1:1 原始像素；若視窗超出螢幕，則會縮放以符合螢幕大小。非戰鬥時在視窗上按住 Ctrl 並滾動滑鼠滾輪也能調整，視窗內的齒輪選單也提供「自動」選項。"
 L["Open"] = "開啟"
 L["Rested Area"] = "休息區域"
 L["Where the game's icon shows. Never inside an instance."] = "遊戲圖示的顯示位置。在副本內一律不顯示。"
+L["Window Size"] = "視窗大小"
 
 -- == Core / General =======================================================
 L["\"%1$s\" was saved but cannot be loaded because this spec has an assigned profile."] = "「%1$s」已儲存，但由於此專精已指定了其他設定檔，因此無法載入。"
