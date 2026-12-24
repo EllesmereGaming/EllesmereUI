@@ -825,9 +825,10 @@ local function RefreshCDMIconAppearance(barKey)
             sidb = (ns.GetCanonicalSpellIDForFrame and ns.GetCanonicalSpellIDForFrame(icon))
                 or (fcb and fcb.spellID)
             if sidb then
-                local sdb = ns.GetBarSpellData(barKey)
+                local setKey = ns.CdmSettingsBar(icon, barKey)
+                local sdb = ns.GetBarSpellData(setKey)
                 -- Shared resolver: matches the key against the frame's full identity set (canon first, then resolvedSid/baseSpellID).
-                ssb = ns.ResolveBuffSettings and ns.ResolveBuffSettings(icon, sidb, sdb, barKey)
+                ssb = ns.ResolveBuffSettings and ns.ResolveBuffSettings(icon, sidb, sdb, setKey)
             end
             -- Stash the effective Buff Glow on fd so the BuffTicker hot path reads it without a
             -- per-tick lookup. Only restart the live glow when the effective value actually changed (no flicker on no-op rebuilds).
@@ -948,7 +949,7 @@ local function RefreshCDMIconAppearance(barKey)
                 -- so every writer of this widget pushes the same value.
                 local rfReverse = rfBuff
                 if ns.EffectiveReverseSwipe then
-                    rfReverse = ns.EffectiveReverseSwipe(icon, barKey, rfBuff)
+                    rfReverse = ns.EffectiveReverseSwipe(icon, ns.CdmSettingsBar(icon, barKey), rfBuff)
                 end
                 cd:SetReverse(rfReverse)
                 -- Keep the kind memo equal to what is RENDERED, so the
@@ -968,7 +969,7 @@ local function RefreshCDMIconAppearance(barKey)
                     local hideSw
                     if hsSid then
                         if ns.ResolveSpellSettings then
-                            local hsSs = ns.ResolveSpellSettings(icon, hsSid, ns.GetBarSpellData(barKey))
+                            local hsSs = ns.ResolveSpellSettings(icon, hsSid, ns.GetBarSpellData(ns.CdmSettingsBar(icon, barKey)))
                             hideSw = hsSs and hsSs.hideCDSwipe
                         end
                         if not hideSw and ns.GetEffectiveCustomActiveState then
@@ -997,7 +998,8 @@ local function RefreshCDMIconAppearance(barKey)
                     or (ttFc and ttFc.spellID)
                 local tt
                 if ttSid and ns.ResolveThresholdTextSettings then
-                    tt = ns.ResolveThresholdTextSettings(icon, ttSid, ns.GetBarSpellData(barKey), barKey, true)
+                    local setKey = ns.CdmSettingsBar(icon, barKey)
+                    tt = ns.ResolveThresholdTextSettings(icon, ttSid, ns.GetBarSpellData(setKey), setKey, true)
                 end
                 ns.ApplyThresholdFormatter(cd, tt)
             end

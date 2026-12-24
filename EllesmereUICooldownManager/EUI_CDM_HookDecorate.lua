@@ -1324,7 +1324,7 @@ local function DecorateFrame(frame, barData)
             or fd._isBuffViewerFrame or frame._isPlaceholderFrame) and true or false
         -- Per-spell Reverse Swipe flips the baseline (see EffectiveReverseSwipe):
         -- writing the bare kind here undid the setting on every reanchor.
-        local revEff = ns.EffectiveReverseSwipe(frame, barData.key, isBuff)
+        local revEff = ns.EffectiveReverseSwipe(frame, ns.CdmSettingsBar(frame, barData.key), isBuff)
         fd.cooldown:SetReverse(revEff)
         fd._revKind = revEff
 

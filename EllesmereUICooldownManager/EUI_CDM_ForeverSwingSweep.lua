@@ -57,7 +57,7 @@ local function Wants(icon, sid, barKey)
     if ns.CdmIsInjectedFrame(icon) then
         s = ns.GetEffectiveCustomActiveState(sid)
     else
-        s = ns.ResolveSpellSettings(icon, sid, false, barKey)
+        s = ns.ResolveSpellSettings(icon, sid, false, ns.CdmSettingsBar(icon, barKey))
     end
     return (s and s.showSwingTimer) and true or false
 end
@@ -87,7 +87,7 @@ local function Style(icon, bd, barKey)
     local own = icon.Cooldown or icon._cooldown
     local level = own and own:GetFrameLevel() or (icon:GetFrameLevel() + 1)
     local alpha = bd.swipeAlpha or 0.7
-    local reverse = ns.EffectiveReverseSwipe(icon, barKey, false) and true or false
+    local reverse = ns.EffectiveReverseSwipe(icon, ns.CdmSettingsBar(icon, barKey), false) and true or false
     local fc = _ecmeFC[icon]
     local mask = fc and fc.shapeMask or false
     local applied = (fc and fc.shapeApplied) and true or false

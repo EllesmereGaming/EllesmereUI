@@ -405,6 +405,13 @@ function ns.CdmFrameOverflowBar(frame)
     return fc and fc._overflowLayoutBar or nil
 end
 
+-- The bar whose per-spell and Apply to Bar settings a frame reads: its own one
+-- while the overflow draws it on another bar, else barKey.
+function ns.CdmSettingsBar(frame, barKey)
+    local fc = frame and _ecmeFC[frame]
+    return fc and fc._overflowLayoutBar and fc.barKey or barKey
+end
+
 -- Apply the per-spell active-state OVERLAYS (glow + border). Touches only OUR
 -- overlays (glowOverlay, borderFrame), never Blizzard's Cooldown swipe, so it is
 -- safe from the swipe hook OR the Fake-Active ticker. Idempotent via
