@@ -1516,6 +1516,7 @@ local function CreatePortrait(frame, side, frameHeight, unit)
     local portraitStyle = ns.UF_EffectivePortraitStyle(uSettings, unit)
     local isAttached = (portraitStyle == "attached")
     local isBarOverlay = (portraitStyle == "barOverlay")
+    local isInside = (not isBarOverlay) and (side == "insideleft" or side == "insideright" or side == "insidecenter")
 
     -- Per-unit size/offset adjustments.
     local pSizeAdj = (uSettings and uSettings.portraitSize) or 0
@@ -1528,7 +1529,6 @@ local function CreatePortrait(frame, side, frameHeight, unit)
 
     -- Attached / BarOverlay: "top" and "inside*" fall back to the default side.
     local effectiveSide = side
-    local isInside = (not isBarOverlay) and (side == "insideleft" or side == "insideright" or side == "insidecenter")
     if isAttached and (side == "top" or isInside) then
         effectiveSide = (unit == "player") and "left" or "right"
         isInside = false

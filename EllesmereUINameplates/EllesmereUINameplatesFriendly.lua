@@ -447,6 +447,11 @@ local npcOverlayPool = {}     -- recycled overlay frames
 local suppressedNPCPlates = {}  -- nameplate -> true (Blizzard's UnitFrame is parked for it)
 local unitToNameplate = setmetatable({}, { __mode = "v" })
 
+-- Blizzard sub-frames reparented here become invisible and stop receiving
+-- layout updates.
+local hiddenFrame = CreateFrame("Frame")
+hiddenFrame:Hide()
+
 -- Filled further down, where the suppression and the name-only text live: the
 -- overlay here is what calls into them.
 local SuppressBlizzardUF, RestoreNPCNameplate, IsParked, HideNameOnlySub, ForgetNameText
@@ -1808,13 +1813,6 @@ function ReanchorAllPlayerNames()
         end
     end
 end
-
--------------------------------------------------------------------------------
---  Hidden frame -- Blizzard sub-frames reparented here become invisible
---  and stop receiving layout updates.  This suppresses the default frames.
--------------------------------------------------------------------------------
-local hiddenFrame = CreateFrame("Frame")
-hiddenFrame:Hide()
 
 -------------------------------------------------------------------------------
 --  Blizzard UnitFrame suppression via NamePlateDriverFrame hooks
