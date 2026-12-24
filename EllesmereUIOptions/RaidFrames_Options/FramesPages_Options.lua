@@ -1713,7 +1713,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
         local styleRow
         styleRow, h = W:DualRow(parent, y,
             { type="dropdown", text="Frame Style",
-              tooltip="Party Frames uses the stock portrait party frames.",
+              tooltip="Party Frames uses the stock portrait party frames. This setting is shared by every spec and can't be overridden.",
               values={ raid = "Raid Frames", party = "Party Frames" }, order={ "raid", "party" },
               noCapture=true,
               getValue=function() return (db.profile.partyFrameStyle == "party") and "party" or "raid" end,
@@ -1739,6 +1739,12 @@ local function BuildPartyPage(pageName, parent, yOffset)
               end,
               setValue=function(v) PSSet("partyKitScale", (v ~= scaleDef) and (v / 100) or nil) end }
             or { type="label", text="" });  y = y - h
+        -- Frame Style is latched at load and never held by an override: lock it in any editing session.
+        if EllesmereUI.SpecOverrides_AttachEditLock and not EllesmereUI._prebuilding then
+            EllesmereUI.SpecOverrides_AttachEditLock(styleRow._leftRegion,
+                "Frame Style is shared by every spec and can't be changed while editing an override",
+                EllesmereUI.SpecOverrides_EditSessionActive)
+        end
         if kitOn then
             -- Frame Scale cog: the gap between the party frames.
             EllesmereUI.BuildInlineCog(styleRow._rightRegion, { title = "Frame Scale", rows = {
