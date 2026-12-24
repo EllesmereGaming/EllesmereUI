@@ -54,14 +54,35 @@ function EQT.QuestRewards(questID)
         r.rewards[#r.rewards + 1] = { name = name, texture = texture, count = count, quality = quality,
             itemID = itemID, type = "reward", index = i }
     end
-    for i = 1, GetNumQuestLogChoices(questID) do
-        local name, texture, count, quality, _, itemID = GetQuestLogChoiceInfo(i, questID)
-        r.choices[#r.choices + 1] = { name = name, texture = texture, count = count, quality = quality,
-            itemID = itemID, type = "choice", index = i }
+    -- Currency choices (reputation picks) are only counted when asked for. The
+    -- tooltip calls number items and currencies apart (as Blizzard's quest log).
+    local numChoices = GetNumQuestLogChoices(questID, true)
+    local anyCurrency = numChoices > GetNumQuestLogChoices(questID)
+    local itemIndex, currencyIndex = 0, 0
+    for i = 1, numChoices do
+        local cur = anyCurrency and C_QuestLog.GetQuestRewardCurrencyInfo(questID, i, true)
+        if cur and cur.currencyID then
+            currencyIndex = currencyIndex + 1
+            local name, texture, count, quality = CurrencyContainerUtil.GetCurrencyContainerInfo(cur.currencyID,
+                cur.totalRewardAmount, cur.name, cur.texture, cur.quality)
+            r.choices[#r.choices + 1] = { name = name, texture = texture, count = count, quality = quality,
+                type = "choice", index = currencyIndex, currency = true }
+        else
+            itemIndex = itemIndex + 1
+            local name, texture, count, quality, _, itemID = GetQuestLogChoiceInfo(i, questID)
+            r.choices[#r.choices + 1] = { name = name, texture = texture, count = count, quality = quality,
+                itemID = itemID, type = "choice", index = itemIndex }
+        end
     end
     if EQT.MoreRewards then EQT.MoreRewards(questID, r) end
     if r.xp <= 0 and r.money <= 0 and #r.rewards == 0 and #r.choices == 0 then return end
     return r
+end
+
+-- An entry's count on its icon; a currency's is shortened (1K), as Blizzard's.
+local function CountText(e)
+    if not e.count or e.count <= 1 then return "" end
+    return e.currency and AbbreviateNumbers(e.count) or e.count
 end
 
 -- Calls fn once an entry's uncached item loads.
@@ -225,7 +246,7 @@ local function AddTile(e, x, y, w)
     local c = e.quality and ColorManager.GetColorDataForItemQuality(e.quality)
     if c then t.quality:SetColor(c.r, c.g, c.b, 1) else t.quality:SetColor(0, 0, 0, 1) end
     t.icon:SetTexture(e.texture)
-    t.count:SetText((e.count and e.count > 1) and e.count or "")
+    t.count:SetText(CountText(e))
     StyleText(t.name, 11)
     t.name:SetText(e.name or RETRIEVING_DATA)
     if c then t.name:SetTextColor(c.r, c.g, c.b) else t.name:SetTextColor(1, 1, 1) end
@@ -730,7 +751,7 @@ local function CardReward(e, y)
     local c = e.quality and ColorManager.GetColorDataForItemQuality(e.quality)
     if c then t.quality:SetColor(c.r, c.g, c.b, 1) else t.quality:SetColor(0, 0, 0, 1) end
     t.icon:SetTexture(e.texture)
-    t.count:SetText((e.count and e.count > 1) and e.count or "")
+    t.count:SetText(CountText(e))
     StyleText(t.name, 11)
     t.name:SetText(e.name or RETRIEVING_DATA)
     if c then t.name:SetTextColor(c.r, c.g, c.b) else t.name:SetTextColor(1, 1, 1) end
