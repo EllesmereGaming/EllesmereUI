@@ -331,7 +331,8 @@ local function Apply()
         elseif not on and card.lblSize then
             -- Off: title back to its own size.
             local lbl = _G.LFGListFrame and _G.LFGListFrame.CategorySelection and _G.LFGListFrame.CategorySelection.Label
-            local lpath, _, lflags = lbl and lbl:GetFont()
+            local lpath, _, lflags
+            if lbl then lpath, _, lflags = lbl:GetFont() end
             if lpath then lbl:SetFont(lpath, card.lblSize, lflags) end
         end
     end
