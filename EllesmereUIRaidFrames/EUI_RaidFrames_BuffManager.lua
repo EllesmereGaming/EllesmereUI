@@ -375,6 +375,8 @@ end
 -- 212641 is Guardian of Ancient Kings with Glyph of the Queen applied; Blizzard's
 -- client reports it under the same name as the base buff (86659).
 STORED_NAME_BY_ID[212641] = "Guardian of Ancient Kings (Glyph of the Queen)"
+-- WoW Forever names this buff "Flask of Natural Accuracy", the same as 1293740.
+STORED_NAME_BY_ID[1293743] = "Flask of Natural Swiftness"
 -- Display-name lookup. Curated names win: they distinguish variants the client
 -- API cannot ("Echo Reversion" vs "Reversion") and localize via L(); the client
 -- name is the uncurated fallback. No cache -- L() must stay live for locale swaps.
