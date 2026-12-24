@@ -1662,10 +1662,8 @@ local function EnsureBuffAlertLane()
     local include = { [entry.spellId] = true }
     -- Override form too (talent variants share the alert); Burning Rush has
     -- none today, guarded for the day it grows one.
-    if FindSpellOverrideByID then
-        local ov = FindSpellOverrideByID(entry.spellId)
-        if type(ov) == "number" and ov > 0 then include[ov] = true end
-    end
+    local ov = C_SpellBook.FindSpellOverrideByID(entry.spellId)
+    if type(ov) == "number" and ov > 0 then include[ov] = true end
     AK.RequestContainer(buffAlertHost, "player", {
         point = { "CENTER", buffAlertHost, "CENTER", 0, 0 },
         layout = { anchorPoint = "CENTER", padding = { 0, 0, 0, 0 }, rowWidth = 400 },

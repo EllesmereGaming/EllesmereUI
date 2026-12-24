@@ -226,7 +226,7 @@ function ns.AB_PaintClassicButton(btn, w, h)
     if fd.classicFilled == nil then
         local a = btn.GetAttribute and btn:GetAttribute("action")
         if a then
-            fd.classicFilled = HasAction(a) and true or false
+            fd.classicFilled = C_ActionBar.HasAction(a) and true or false
         else
             fd.classicFilled = ButtonHasAction(btn) and true or false
         end

@@ -31,17 +31,14 @@ _G._EABR_SpellName = function(spellID, fallback)
 end
 
 -- Returns the legacy GetWeaponEnchantInfo tuple shape (hasMH, mhExpireMs, mhCharges, mhEnchantID, hasOH,
--- ohExpireMs, ohCharges, ohEnchantID). Prefers C_PaperDollInfo.GetTemporaryEnchantmentInfo (12.1: GetWeaponEnchantInfo is a deprecation-CVar shim there); remainingTimeMs maps 1:1 to legacy ms values. On EABR.
+-- ohExpireMs, ohCharges, ohEnchantID). Reads C_PaperDollInfo.GetTemporaryEnchantmentInfo; remainingTimeMs maps 1:1 to legacy ms values. On EABR.
 EABR.WeaponEnchants = function()
-    if C_PaperDollInfo and C_PaperDollInfo.GetTemporaryEnchantmentInfo then
-        local mh = C_PaperDollInfo.GetTemporaryEnchantmentInfo(INVSLOT_MAINHAND)
-        local oh = C_PaperDollInfo.GetTemporaryEnchantmentInfo(INVSLOT_OFFHAND)
-        return (mh and true or false), mh and mh.remainingTimeMs,
-            mh and mh.chargesRemaining, mh and mh.enchantID,
-            (oh and true or false), oh and oh.remainingTimeMs,
-            oh and oh.chargesRemaining, oh and oh.enchantID
-    end
-    return GetWeaponEnchantInfo()
+    local mh = C_PaperDollInfo.GetTemporaryEnchantmentInfo(INVSLOT_MAINHAND)
+    local oh = C_PaperDollInfo.GetTemporaryEnchantmentInfo(INVSLOT_OFFHAND)
+    return (mh and true or false), mh and mh.remainingTimeMs,
+        mh and mh.chargesRemaining, mh and mh.enchantID,
+        (oh and true or false), oh and oh.remainingTimeMs,
+        oh and oh.chargesRemaining, oh and oh.enchantID
 end
 
 -- The buff IDs come from the shared list (EllesmereUI.RAID_PREP_IDS).
@@ -198,8 +195,8 @@ local SHAMAN_IMBUES = {
 
 -- Shaman Shields, gated on Elemental Orbit (383010). With Orbit: Earth Shield self-buff (383648) + Lightning/Water Shield both required; without, any of the three shields. Cast spell by spec: Resto (264) -> Water Shield (52127), else Lightning Shield (192106).
 local function ShamanShieldCastSpell()
-    local specIdx = GetSpecialization and GetSpecialization() or 0
-    local specID = specIdx and specIdx > 0 and GetSpecializationInfo(specIdx) or 0 -- guardrails-allow: deprecated-global by Ellesmere: moved verbatim by the split; never reached on Forever
+    local specIdx = C_SpecializationInfo.GetSpecialization() or 0
+    local specID = specIdx and specIdx > 0 and C_SpecializationInfo.GetSpecializationInfo(specIdx) or 0
     return (specID == 264) and 52127 or 192106
 end
 

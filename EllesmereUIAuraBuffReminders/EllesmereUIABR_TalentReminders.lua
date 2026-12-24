@@ -351,7 +351,7 @@ local function Collect()
     local currentInstance = inInstance and GetInstanceInfo() or nil
     if act == nil and currentInstance == nil then return end
     local _, playerClass = UnitClass("player")
-    local playerSpecID = GetSpecializationInfo(GetSpecialization() or 1)
+    local playerSpecID = C_SpecializationInfo.GetSpecializationInfo(C_SpecializationInfo.GetSpecialization() or 1)
 
     for _, reminder in ipairs(reminders) do
         -- One-time migration: stamp class/spec on old reminders

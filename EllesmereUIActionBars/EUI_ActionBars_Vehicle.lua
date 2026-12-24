@@ -251,7 +251,7 @@ do
                 local ct = btn.CheckedTexture
                 if isSpecialPage then
                     local slot = i + (page - 1) * NUM_ACTIONBAR_BUTTONS
-                    if not HasAction(slot) then
+                    if not C_ActionBar.HasAction(slot) then
                         -- SetChecked might be protected during combat; pcall.
                         -- Also hide CheckedTexture as a visual fallback.
                         pcall(btn.SetChecked, btn, false)

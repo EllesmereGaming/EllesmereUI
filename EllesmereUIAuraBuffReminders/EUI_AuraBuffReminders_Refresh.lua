@@ -2697,9 +2697,9 @@ local function Refresh()
             local petLabel = "Pet"
             local warlockEnforcedPets
             if playerClass == "HUNTER" then
-                local spec = GetSpecialization and GetSpecialization()
+                local spec = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
                 if spec then
-                    local sid = GetSpecializationInfo(spec)
+                    local sid = C_SpecializationInfo.GetSpecializationInfo(spec)
                     if sid == 254 and not Known(1223323) then suppress = true end
                 end
             elseif playerClass == "WARLOCK" then

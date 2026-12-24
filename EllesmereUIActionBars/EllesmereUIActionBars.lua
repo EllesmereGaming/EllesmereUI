@@ -184,9 +184,9 @@ do -- Count text visibility
             if not (issecretvalue and issecretvalue(v))
                and (v == 0 or v == "0") then
                 a = 0
-            elseif (IsConsumableAction and IsConsumableAction(action))
-                or (IsStackableAction and IsStackableAction(action)) then
-                local c = GetActionCount and GetActionCount(action)
+            elseif C_ActionBar.IsConsumableAction(action)
+                or C_ActionBar.IsStackableAction(action) then
+                local c = C_ActionBar.GetActionUseCount(action)
                 if c ~= nil and not (issecretvalue and issecretvalue(c)) and c == 0 then
                     a = 0
                 end
@@ -1104,7 +1104,7 @@ local function ForceCooldownPaint(btn)
     if not btn then return end
     local cd = btn.cooldown
     local action = btn:GetAttribute("action")
-    if cd and action and HasAction(action) and C_ActionBar and C_ActionBar.GetActionCooldown then
+    if cd and action and C_ActionBar.HasAction(action) and C_ActionBar.GetActionCooldown then
         local cdInfo = C_ActionBar.GetActionCooldown(action)
         local durObj = cdInfo and cdInfo.isActive and C_ActionBar.GetActionCooldownDuration
             and C_ActionBar.GetActionCooldownDuration(action)

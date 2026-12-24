@@ -1289,8 +1289,8 @@ local function SkinCharacterSheet()
     -- Returns true if the given item is appropriate for the player's current spec.
     -- Only weapons, shields, and armor are gated; rings/trinkets/necks/cloaks pass.
     local function IsItemUsableBySpec(itemLink, equipLoc, classID, subclassID)
-        local specIndex = GetSpecialization and GetSpecialization()
-        local specID = specIndex and GetSpecializationInfo(specIndex)
+        local specIndex = C_SpecializationInfo.GetSpecialization()
+        local specID = specIndex and C_SpecializationInfo.GetSpecializationInfo(specIndex)
         local allow = specID and SPEC_EQUIP[specID]
         if not allow then return true end  -- unknown spec: don't filter
 
@@ -1978,9 +1978,9 @@ local function SkinCharacterSheet()
         if not statShowWhen then return true end  -- Show by default if no condition
 
         if statShowWhen == "brewmaster" then
-            local specIndex = GetSpecialization()
+            local specIndex = C_SpecializationInfo.GetSpecialization()
             if specIndex then
-                local specId = (GetSpecializationInfo(specIndex))
+                local specId = (C_SpecializationInfo.GetSpecializationInfo(specIndex))
                 return specId == 268  -- Brewmaster Monk
             end
             return false
@@ -2015,12 +2015,12 @@ local function SkinCharacterSheet()
     end
 
     local function GetFilteredAttributeStats()
-        local spec = GetSpecialization()
+        local spec = C_SpecializationInfo.GetSpecialization()
         local primaryStatIndex = 4  -- default Intellect
 
         if spec then
             -- Get primary stat directly from spec info (6th return value)
-            local _, _, _, _, _, primaryStat = GetSpecializationInfo(spec)
+            local _, _, _, _, _, primaryStat = C_SpecializationInfo.GetSpecializationInfo(spec)
             primaryStatIndex = primaryStat or 4
         end
 
@@ -2249,11 +2249,11 @@ local function SkinCharacterSheet()
     GetFFD(frame).statsPanel = statsPanel
     GetFFD(frame).statsValues = {}  -- Will be filled as sections are created
     GetFFD(frame).statsSections = {}  -- Store sections for collapse/expand
-    GetFFD(frame).lastSpec = GetSpecialization()  -- Track current spec
+    GetFFD(frame).lastSpec = C_SpecializationInfo.GetSpecialization()  -- Track current spec
 
     -- Rebuild the Attributes rows when the spec changed.
     local function RefreshAttributeStats()
-        local currentSpec = GetSpecialization()
+        local currentSpec = C_SpecializationInfo.GetSpecialization()
         if currentSpec == GetFFD(frame).lastSpec then return end
 
         GetFFD(frame).lastSpec = currentSpec
@@ -2310,7 +2310,7 @@ local function SkinCharacterSheet()
 
     -- Refresh row visibility against the showWhen / crest / opt-in filters.
     local function RefreshStatsVisibility()
-        local currentSpec = GetSpecialization()
+        local currentSpec = C_SpecializationInfo.GetSpecialization()
 
         for _, sectionData in ipairs(GetFFD(frame).statsSections) do
             -- Collapsed sections keep all rows hidden regardless of per-stat filters (collapse/expand owns visibility).
@@ -2579,7 +2579,7 @@ local function SkinCharacterSheet()
                 valueButton:EnableMouse(true)
 
                 valueButton:SetScript("OnEnter", function()
-                    local specIndex = GetSpecialization and GetSpecialization()
+                    local specIndex = C_SpecializationInfo.GetSpecialization()
                     local role = specIndex and GetSpecializationRole(specIndex) or nil
 
                     local statValue = stat.func()
@@ -2624,8 +2624,9 @@ local function SkinCharacterSheet()
                             description = string.format(L("Increases attack and casting speed by %.2f%%."), percentValue)
                         elseif stat.name == "Mastery" then
                             -- Pull the spec's real mastery spell description instead of a generic line.
-                            if specIndex and GetSpecializationMasterySpells and C_Spell and C_Spell.GetSpellDescription then
-                                local masterySpell, masterySpell2 = GetSpecializationMasterySpells(specIndex)
+                            if specIndex and C_Spell and C_Spell.GetSpellDescription then
+                                local spells = C_SpecializationInfo.GetSpecializationMasterySpells(specIndex)
+                                local masterySpell, masterySpell2 = spells[1], spells[2]
                                 if masterySpell then
                                     description = C_Spell.GetSpellDescription(masterySpell) or ""
                                     if masterySpell2 then
@@ -4920,11 +4921,11 @@ if EllesmereUI then
 
             -- Auto-equip equipment set when spec changes
             local specChangeFrame = CreateFrame("Frame")
-            local lastSpecIndex = GetSpecialization()
+            local lastSpecIndex = C_SpecializationInfo.GetSpecialization()
             specChangeFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
             specChangeFrame:SetScript("OnEvent", function()
                 -- Auto-equip when spec actually changes (not just event noise)
-                local currentSpecIndex = GetSpecialization()
+                local currentSpecIndex = C_SpecializationInfo.GetSpecialization()
                 if currentSpecIndex ~= lastSpecIndex then
                     lastSpecIndex = currentSpecIndex
                     local setIDs = C_EquipmentSet.GetEquipmentSetIDs()

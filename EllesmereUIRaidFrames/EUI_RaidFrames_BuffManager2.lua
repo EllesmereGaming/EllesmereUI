@@ -1062,8 +1062,8 @@ function ns.BM2_SpecKey()
         local sid = ns.BM2_ForeverSpecID()
         return (sid and ns.BM_SpecKeyForSpecID and ns.BM_SpecKeyForSpecID(sid)) or "nonhealer"
     end
-    local specIdx = GetSpecialization and GetSpecialization()
-    local specID = specIdx and GetSpecializationInfo and GetSpecializationInfo(specIdx)
+    local specIdx = C_SpecializationInfo.GetSpecialization()
+    local specID = specIdx and C_SpecializationInfo.GetSpecializationInfo(specIdx)
     return (specID and ns.BM_SpecKeyForSpecID and ns.BM_SpecKeyForSpecID(specID)) or "nonhealer"
 end
 
@@ -1827,8 +1827,8 @@ function ns.BM2_SpecIndicators(frameKind)
     -- -- BM2_SpecKey resolves borrow-free, so Ret/Prot/Ele/Enh land here like
     -- every other non-healer). All are empty until the user fills them.
     local ownInds, allInds, roleInds
-    local specIdx = GetSpecialization and GetSpecialization()
-    local specID = specIdx and GetSpecializationInfo and GetSpecializationInfo(specIdx)
+    local specIdx = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
+    local specID = specIdx and C_SpecializationInfo.GetSpecializationInfo(specIdx)
     -- WoW Forever: the spec the class acts as (no role group there).
     if EllesmereUI.IS_FOREVER then specID = ns.BM2_ForeverSpecID() end
     local tracked = specID and ns.BM_SpecKeyForSpecID and ns.BM_SpecKeyForSpecID(specID) or nil

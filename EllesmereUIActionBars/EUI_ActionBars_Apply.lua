@@ -658,7 +658,7 @@ function EAB:RefreshCountVisibility(barKey)
                 for _, btn in ipairs(btns) do
                     if btn.Count then
                         local action = btn:GetAttribute("action")
-                        if action and HasAction(action) then
+                        if action and C_ActionBar.HasAction(action) then
                             -- The count alpha finds the bar by this key.
                             local fd = EFD(btn)
                             fd.barKey = info.key

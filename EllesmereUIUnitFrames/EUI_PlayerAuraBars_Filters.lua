@@ -878,8 +878,8 @@ ns.PAB_RoleBucketForSpecID = RoleBucketForSpecID
 local function CurrentSpecID()
     -- WoW Forever: the retail spec the player's class acts as.
     if EllesmereUI.IS_FOREVER then return ns.PAB_ForeverSpecID() end
-    local idx = GetSpecialization and GetSpecialization()
-    return idx and GetSpecializationInfo and GetSpecializationInfo(idx) or nil
+    local idx = C_SpecializationInfo.GetSpecialization()
+    return idx and C_SpecializationInfo.GetSpecializationInfo(idx) or nil
 end
 
 -- Group buckets a concrete "spec<ID>" view inherits from, in display order.

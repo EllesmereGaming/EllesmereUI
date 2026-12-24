@@ -165,7 +165,7 @@ FB.ShouldBeActive = function()
             local _, pClass = UnitClass("player")
             return EllesmereUI.FOREVER_HEAL_SPELLS[pClass] ~= nil
         end
-        local spec = GetSpecialization and GetSpecialization()
+        local spec = C_SpecializationInfo.GetSpecialization()
         local role = spec and GetSpecializationRole and GetSpecializationRole(spec)
         return role == "HEALER"
     end
@@ -996,7 +996,7 @@ function ns.FB_Apply()
     end
 
     -- Range dimming: healer specs only (regardless of display mode).
-    local spec = GetSpecialization and GetSpecialization()
+    local spec = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
     local role = spec and GetSpecializationRole and GetSpecializationRole(spec)
     local _, pClass = UnitClass("player")
     FB.rangeSpell = (role == "HEALER") and FB.RANGE_HEAL[pClass] or nil

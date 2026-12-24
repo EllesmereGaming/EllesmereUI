@@ -275,6 +275,7 @@ do
     local GetOverrideSpell      = C_Spell and C_Spell.GetOverrideSpell
     local GetBaseSpell          = C_Spell and C_Spell.GetBaseSpell
     local FindSpellOverrideByID = C_SpellBook and C_SpellBook.FindSpellOverrideByID
+    local FindBaseSpellByID     = C_SpellBook and C_SpellBook.FindBaseSpellByID
 
     local function safeNum(fn, arg)
         if type(fn) ~= "function" then return nil end
@@ -394,7 +395,7 @@ do
 
     local function SlotSpellID(slot)
         if not slot then return nil end
-        if HasAction and not HasAction(slot) then return nil end
+        if not C_ActionBar.HasAction(slot) then return nil end
         -- NOTE (Midnight): GetActionInfo is documented as usable only in the
         -- secure restricted environment. This runs from an insecure post-hook,
         -- so a future build could hand back nil/secret here and silently no-op
@@ -416,7 +417,7 @@ do
             elseif subType == "item" then
                 return nil
             end
-            local macroName = GetActionText(slot)
+            local macroName = C_ActionBar.GetActionText(slot)
             -- Same-named macros told apart by the slot's icon (EUI_CDM_Rebuild.lua,
             -- loaded before this file; it falls back to GetMacroIndexByName).
             local macroIndex = macroName and ns.ResolveMacroIndexForSlot(slot, macroName)

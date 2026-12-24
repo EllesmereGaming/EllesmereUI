@@ -96,8 +96,7 @@ function EllesmereUI.BuildSpecBucketRoster(lead, foreverKeyFor)
     local skip = lead and lead(values, order, icons) or {}
     for classID = 1, (GetNumClasses and GetNumClasses() or 0) do
         local className, classFile = GetClassInfo(classID)
-        local numSpecs = GetNumSpecializationsForClassID
-            and GetNumSpecializationsForClassID(classID) or 0
+        local numSpecs = C_SpecializationInfo.GetNumSpecializationsForClassID(classID) or 0
         for si = 1, numSpecs do
             local specID, specName, _, sIcon = GetSpecializationInfoForClassID(classID, si)
             if specID and not skip[specID] then

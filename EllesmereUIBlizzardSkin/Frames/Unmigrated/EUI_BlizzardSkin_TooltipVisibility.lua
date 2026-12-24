@@ -90,7 +90,7 @@ do
         elseif mode == "outOfCombat" then
             return InCombatLockdown()
         elseif mode == "outOfBossCombat" then
-            return IsEncounterInProgress()
+            return C_InstanceEncounter.IsEncounterInProgress()
         end
         return false
     end

@@ -691,7 +691,7 @@ local function _ResolveSlotBinding(slot, key, tier)
         -- For everything else `id` from GetActionInfo is NOT a reliable
         -- identifier -- resolve the real macro index via its name instead
         -- (same workaround EUI_CDM_HookPressMirror.lua's SlotSpellID already uses).
-        local macroName = GetActionText(slot)
+        local macroName = C_ActionBar.GetActionText(slot)
         local macroIndex = macroName and _ResolveMacroIndexForSlot(slot, macroName)
         if macroIndex and macroIndex > 0 then
             local live = GetMacroSpell(macroIndex)
@@ -720,8 +720,8 @@ local function _ActiveMainPage()
     local mbf = _G["EABBar_MainBar"]
     local pg = mbf and tonumber(mbf:GetAttribute("actionpage"))
     if pg then return pg end
-    local bonus = GetBonusBarOffset and GetBonusBarOffset() or 0
-    local page = (GetActionBarPage and GetActionBarPage()) or 1
+    local bonus = C_ActionBar.GetBonusBarOffset() or 0
+    local page = C_ActionBar.GetActionBarPage() or 1
     if bonus > 0 and page == 1 then return 6 + bonus end
     return page
 end

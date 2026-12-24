@@ -1339,7 +1339,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Test mode toggle state persists across open/close within a session.
         if not ns._testState then
-            local specIdx = GetSpecialization and GetSpecialization()
+            local specIdx = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
             local specRole = specIdx and GetSpecializationRole and GetSpecializationRole(specIdx)
             ns._testState = {
                 animateBars = false,
