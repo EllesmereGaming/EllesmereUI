@@ -353,7 +353,9 @@ local function Rehome(rec)
         for i = 1, #list do
             local f = list[i]
             local cd = f and f.cooldownID
-            if f ~= rec.icon and not IsSecret(cd) and cd == rec.bCd then
+            -- A placeholder carries the entry's id but never its aura.
+            if f ~= rec.icon and not f._isPlaceholderFrame
+               and not IsSecret(cd) and cd == rec.bCd then
                 to = f
                 break
             end
@@ -385,6 +387,30 @@ local function Rehome(rec)
     return true
 end
 
+-- Whether the twin's bar claimed the icon on its last pass. An unclaimed buff
+-- item stays in Blizzard's viewer at full alpha, so alpha alone cannot tell.
+local function OnBar(rec, icon)
+    local list = ns.cdmBarIcons and ns.cdmBarIcons[rec.barKey]
+    if not list then return false end
+    for i = 1, #list do
+        if list[i] == icon then return true end
+    end
+    return false
+end
+
+-- Whether the icon stands on its bar's anchor. A Blizzard layout moves it back
+-- to the viewer's grid until RestoreViewerAnchors returns it.
+local function AtClaim(icon)
+    local fd = ns._hookFrameData and ns._hookFrameData[icon]
+    local a = fd and fd._cdmAnchor
+    if not a then return true end
+    for i = 1, icon:GetNumPoints() do
+        local ok, _, rel = pcall(icon.GetPoint, icon, i)
+        if not ok or IsSecret(rel) or rel ~= a[2] then return false end
+    end
+    return true
+end
+
 -- Place the twin over its icon (by number, in the icon's units), level it, paint
 -- it when due, and give it the bar's opacity while the bar shows the icon.
 local function Place(rec)
@@ -398,9 +424,11 @@ local function Place(rec)
     -- 12.2 ACCESS [CooldownViewer items]: nothing moves while the items refuse
     -- (CollectAndReanchor waits for the lift, whose layout places the twin again).
     if IS_122 and ns.CdmSkip(icon) then return end
-    -- The item holds another entry now: the twin follows the entry, or goes dark.
+    -- The item holds another entry now, or its bar no longer claims it: the twin
+    -- follows the entry, or goes dark.
     local cd = icon.cooldownID
-    if rec.bCd and not IsSecret(cd) and cd ~= rec.bCd then
+    local moved = rec.bCd and not IsSecret(cd) and cd ~= rec.bCd
+    if moved or not OnBar(rec, icon) then
         if not Rehome(rec) then
             if rec.proxy then SetAlpha(rec, 0) end
             return
@@ -409,6 +437,9 @@ local function Place(rec)
         -- 12.2 ACCESS [CooldownViewer items]: the item the twin moved to may refuse too.
         if IS_122 and ns.CdmSkip(icon) then return end
     end
+    -- Off its anchor the icon stands in Blizzard's grid: keep the last spot, the
+    -- restore calls the twin again (ns.StackGlowTwin_Follow).
+    if not AtClaim(icon) then return end
     local frames = ns.cdmBarFrames
     local barFrame = frames and frames[rec.barKey]
     local a = 0
@@ -530,7 +561,8 @@ function ns.StackGlowTwin_Configure(icon, st, changed)
     end
     rec.st = st
     local fc = ns._ecmeFC and ns._ecmeFC[icon]
-    local barKey = fc and fc.barKey
+    -- An icon past Max Icons is laid out on the overflow bar: follow that one.
+    local barKey = fc and (fc._overflowLayoutBar or fc.barKey)
     if rec.barKey ~= barKey then
         rec.barKey = barKey
         FollowBar(barKey)
@@ -550,6 +582,14 @@ function ns.StackGlowTwin_Poke(barKey)
     if nBuilt == 0 then return end
     for _, rec in pairs(recs) do
         if rec.barKey == barKey and rec.container then Due(rec) end
+    end
+end
+
+-- RestoreViewerAnchors put a claimed icon back on its bar: its twin follows.
+function ns.StackGlowTwin_Follow(icon)
+    local rec = recs[icon]
+    if rec and rec.container then
+        Due(rec)
     end
 end
 
