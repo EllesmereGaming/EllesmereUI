@@ -819,6 +819,14 @@ do
         return standDown
     end
 
+    -- Says once per account that the bags stand down; held while the setup wizard
+    -- is due or in combat (Print drops lines in locked-down instances).
+    function ns.PadStandDownNotice()
+        if EllesmereUI._setupWizardDue or InCombatLockdown() or EllesmereUIDB.bagPadNoticeShown then return end
+        EllesmereUIDB.bagPadNoticeShown = true
+        EllesmereUI.Print(EllesmereUI.L("|cff00ff00[EllesmereUI]|r Bags and Bank are off under the Gamepad interface style, so the D-pad can navigate Blizzard's own bags."))
+    end
+
     function ns.PadStyleChanged()
         if styleAsked then return end
         -- No prompt while the first-run setup wizard is due or showing: it

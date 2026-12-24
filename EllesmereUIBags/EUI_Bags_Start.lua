@@ -560,6 +560,7 @@ local function StartAddon()
     -- bags keep the D-pad navigation, so none of the takeover below runs
     -- (false on retail and for every other Forever player).
     if ns.PadUIStandDown() then
+        ns.PadStandDownNotice()
         -- A switch back to another style: the takeover follows a reload.
         local function StyleCheck()
             if not EUI.PadGamepadUI() then ns.PadStyleChanged() end
