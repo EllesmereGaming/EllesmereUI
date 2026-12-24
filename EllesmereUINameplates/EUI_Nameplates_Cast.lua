@@ -1248,6 +1248,7 @@ function NameplateFrame:UNIT_NAME_UPDATE()
 end
 function NameplateFrame:UNIT_CLASSIFICATION_CHANGED()
     self:UpdateClassification()
+    self:PaintCustomTexts("classification")
     if ns._typeScaleOn and self:UpdateTypeScale() then self:ApplyScale() end
     if self._aurasWait then self:CheckWaitingAuras() end
 end

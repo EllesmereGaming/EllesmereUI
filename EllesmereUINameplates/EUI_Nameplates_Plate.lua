@@ -762,6 +762,7 @@ function NameplateFrame:AddCustomText(ca, slotKey, slot)
     if not e then e = {}; cu[n] = e end
     e.fs, e.slot, e.c = fs, slotKey, c
     e.tick = (c.reads.hp or c.reads.abs) and true or false
+    e.classification = c.has.classification or c.has["classification:abbr"] or false
     e.tgt = c.reads.tgt and true or false
     -- The health tick's target refresh skips what its own tick paint just wrote.
     e.tgtOnly = e.tgt and not e.tick
