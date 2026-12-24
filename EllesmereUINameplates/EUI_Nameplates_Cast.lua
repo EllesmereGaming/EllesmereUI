@@ -117,6 +117,27 @@ local function EnsureCastGlowOverlay(self, field, levelOffset)
     return ov
 end
 
+-- Wrap Border Around Castbar's border covers the glow's edges: sit above it (offset 5/6
+-- lands on +2/+3), on the custom single frame's MEDIUM strata when that one wraps.
+-- With no wrap, an overlay never moved keeps the seat EnsureCastGlowOverlay gave it.
+local function SeatCastGlowOverlay(self, ov, levelOffset)
+    local wrapped = self._wrapActive or self._cbWrapActive
+    if not (wrapped or ov._seated) then return end
+    ov._seated = wrapped or nil
+    local strata, lvl = self.cast:GetFrameStrata(), self.cast:GetFrameLevel() + levelOffset
+    local piece = (self._wrapActive and self.castWrapRegion)
+        or (self._cbWrapActive and self._cbWrapMode == "split" and self._cbWrapLower)
+    if piece then
+        local above = piece:GetFrameLevel() + levelOffset - 3
+        if above > lvl then lvl = above end
+    elseif self._cbWrapActive and self._cbWrapMode == "single" and self._customBorder then
+        strata = self._customBorder:GetFrameStrata()
+        lvl = self._customBorder:GetFrameLevel() + levelOffset - 3
+    end
+    if ov:GetFrameStrata() ~= strata then ov:SetFrameStrata(strata) end
+    if ov:GetFrameLevel() ~= lvl then ov:SetFrameLevel(lvl) end
+end
+
 -- The two cast bar glows' flat-schema keys, built once (so a cast start does no string work).
 local IMP_GLOW_KEYS = EllesmereUI.Glows.FlatKeys("importantCastGlow")
 local TGT_GLOW_KEYS = EllesmereUI.Glows.FlatKeys("castTargetGlow")
@@ -358,6 +379,7 @@ function NameplateFrame:UpdateImportantCastGlow()
     end
 
     local ov = EnsureCastGlowOverlay(self, "_importantCastOverlay", 5)
+    SeatCastGlowOverlay(self, ov, 5)
     StartCastGlow(self, ov, cfg, IMP_GLOW_KEYS, CastArt.important)
     self._importantGlowActive = true
 
@@ -378,6 +400,7 @@ function NameplateFrame:UpdateCastTargetGlow()
         self:ClearCastTargetGlow(); return
     end
     local ov = EnsureCastGlowOverlay(self, "_castTargetOverlay", 6)
+    SeatCastGlowOverlay(self, ov, 6)
     StartCastGlow(self, ov, cfg, TGT_GLOW_KEYS, CastArt.targeted)
     self._castTargetGlowActive = true
     ov:Show()

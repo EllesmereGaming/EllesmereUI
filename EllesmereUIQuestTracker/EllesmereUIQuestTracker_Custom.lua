@@ -360,6 +360,7 @@ local function AcquireLine(kind, id, text, x, y, width, key)
     end
     if l.bar then l.bar:Hide() end
     if l.badge then l.badge:Hide() end
+    if l.badgeDisc then l.badgeDisc:Hide(); l.badgeDragon:Hide(); l.badgeClock:Hide() end
     -- Only a changed row is measured or moved.
     local wrap = Cfg(kind == "obj" and "customWrapObjectives" or "customWrapTitles") ~= false
     if l.lastText ~= text or l.lastWidth ~= width or l.lastWrap ~= wrap or l.lastNameW ~= nameW then
@@ -1438,7 +1439,9 @@ end
 -- Blizzard lays its tracker out a frame after the event (dirtiable): after each
 -- layout, a listed quest whose button came or went renders the list again.
 EDGE.drawn = {}  -- questID -> whether Blizzard's button was found at the last render
-function EDGE.Begin() wipe(EDGE.drawn) end
+-- The focused quest, read once per render by the first world quest pin.
+EDGE.super, EDGE.superRead = nil, false
+function EDGE.Begin() wipe(EDGE.drawn); EDGE.superRead = false end
 
 function EDGE.Check()
     EDGE.gen = EDGE.gen + 1
@@ -1510,7 +1513,20 @@ function EDGE.Type(questID, complete)
     return complete and art[2] or art[1], art[3], art[4], key
 end
 
--- A world quest's badge in the title's left icon column (none without one).
+-- Blizzard's low-time clock on a world quest pin (info: its tag info): true
+-- when due, else the seconds until it is (nil: never).
+function EDGE.ClockDue(questID, info)
+    if not (info and info.displayExpiration) then return end
+    local left = C_TaskQuest.GetQuestTimeLeftSeconds(questID)
+    if not left or left <= 0 then return end
+    local short = C_QuestInfoSystem.GetQuestHasShortExpirationWarning(questID)
+    local wait = left - 60 * (short and WORLD_QUESTS_TIME_CRITICAL_MINUTES or WORLD_QUESTS_TIME_LOW_MINUTES)
+    if wait <= 0 then return true end
+    return wait
+end
+
+-- A world quest's badge in the title's left icon column (none without one);
+-- returns the seconds until its clock shows, if it will.
 function EDGE.Badge(l, kind, questID, x)
     if kind ~= "wq" or x <= 0 then return end
     local info = C_QuestLog.GetQuestTagInfo(questID)
@@ -1518,20 +1534,56 @@ function EDGE.Badge(l, kind, questID, x)
     local atlas, w, h = QuestUtil.GetWorldQuestAtlasInfo(questID, info, false)
     if not atlas then return end
     local b = l.badge
-    if not b then b = l:CreateTexture(nil, "ARTWORK"); l.badge = b end
-    -- Centred where a quest's focus button is, scaled to fit its art's box;
-    -- painted again only when the art or the title size changed.
+    if not b then b = l:CreateTexture(nil, "ARTWORK", nil, 1); l.badge = b end
+    -- Blizzard and Map Style draw Blizzard's whole world quest pin: the
+    -- quest disc, the icon, the dragon frame of an elite and the low-time clock.
+    local style = Cfg("customQuestIcons")
+    local pin = style == "blizzard" or style == "map"
+    local focused = false
+    if pin then
+        if not EDGE.superRead then EDGE.super, EDGE.superRead = C_SuperTrack.GetSuperTrackedQuestID(), true end
+        focused = questID == EDGE.super
+    end
+    local elite = pin and info.isElite or false
+    -- Centred where a quest's focus button is; painted again only on a change.
     local font = Cfg("titleFontSize") or 12
-    if b.lastAtlas ~= atlas or b.lastFont ~= font then
-        b.lastAtlas, b.lastFont = atlas, font
-        local box = (font + 6) * 1.3
-        local scale = box / math.max(w or box, h or box, 1)
+    if b.lastAtlas ~= atlas or b.lastFont ~= font or b.lastPin ~= pin or b.lastFocused ~= focused
+        or b.lastElite ~= elite then
+        b.lastAtlas, b.lastFont, b.lastPin, b.lastFocused, b.lastElite = atlas, font, pin, focused, elite
+        local size = font + 6
         b:SetAtlas(atlas)
-        b:SetSize((w or box) * scale, (h or box) * scale)
         b:ClearAllPoints()
-        b:SetPoint("CENTER", l, "TOPLEFT", -FOCUS_GAP - (font + 6) / 2, -font / 2)
+        b:SetPoint("CENTER", l, "TOPLEFT", -FOCUS_GAP - size / 2, -font / 2)
+        if pin then
+            if not l.badgeDisc then
+                l.badgeDisc = l:CreateTexture(nil, "ARTWORK")
+                l.badgeDisc:SetPoint("CENTER", b)
+                l.badgeDragon = l:CreateTexture(nil, "BORDER")
+                l.badgeDragon:SetPoint("CENTER", b)
+                l.badgeClock = l:CreateTexture(nil, "OVERLAY")
+                l.badgeClock:SetAtlas("worldquest-icon-clock")
+            end
+            -- Blizzard's clock: 22 px, 9 px right of and below the pin's centre.
+            l.badgeClock:SetSize(22 * size / 20, 22 * size / 20)
+            l.badgeClock:ClearAllPoints()
+            l.badgeClock:SetPoint("CENTER", b, "CENTER", 9 * size / 20, -9 * size / 20)
+            -- The icon at Blizzard's size for it in its 20 px pin.
+            b:SetSize((w or 20) * size / 20, (h or 20) * size / 20)
+            ART.Atlas(l.badgeDisc, focused and "UI-QuestPoi-QuestNumber-SuperTracked" or "UI-QuestPoi-QuestNumber", size)
+            if elite then ART.Atlas(l.badgeDragon, "worldquest-questmarker-dragon", size) end
+        else
+            local box = size * 1.3
+            local scale = box / math.max(w or box, h or box, 1)
+            b:SetSize((w or box) * scale, (h or box) * scale)
+        end
     end
     b:Show()
+    if not l.badgeDisc then return end
+    l.badgeDisc:SetShown(pin)
+    l.badgeDragon:SetShown(elite)
+    local due = pin and EDGE.ClockDue(questID, info)
+    l.badgeClock:SetShown(due == true)
+    if due ~= true then return due or nil end
 end
 
 -- Shows each wanted button whose title row is fully in view.
@@ -3154,15 +3206,15 @@ EQT.CustomRows = {
         return l, y + h + 2, used
     end,
     -- A task's title row with its quest item button beside it (Quest Item
-    -- Buttons, a task in the quest log with an item): the row, the next y,
-    -- its index, the room the button takes and its bottom (0, 0 with none).
+    -- Buttons, a task in the quest log with an item): the row, the next y, its
+    -- index, the button's room and bottom (0, 0 with none), and EDGE.Badge's wait.
     TaskTitle = function(kind, id, text, x, y, width)
         local size, edge, room = (Cfg("titleFontSize") or 12) + 12, nil, 0
         if id > 0 then edge, room = EDGE.Want(id, C_QuestLog.IsComplete(id) == true, size) end
         local l, h = AcquireLine(kind, id, text, x, y, math.max(TITLE_MIN_W, width - x - (edge and room + hookW or 0)))
         EDGE.SetLine(edge, l)
-        if id > 0 then EDGE.Badge(l, kind, id, x) end
-        return l, y + h + 2, used, room, edge and y + size or 0
+        local wait = id > 0 and EDGE.Badge(l, kind, id, x) or nil
+        return l, y + h + 2, used, room, edge and y + size or 0, wait
     end,
     -- A bar under a row (a task's progress, a timed step's time left), filled
     -- from 0 to 1 in the given color: the next y.

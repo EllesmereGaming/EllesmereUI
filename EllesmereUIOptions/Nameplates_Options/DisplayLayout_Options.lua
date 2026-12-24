@@ -24,9 +24,8 @@ local KNOWN = { enemyName = true, levelName = true, nameLevel = true, level = tr
     healthPercent = true, healthPercentNoSign = true, healthNumber = true, healthPctNum = true,
     healthNumPct = true, healthPctNumDash = true, healthNumPctDash = true, healthNumMax = true,
     custom = true }
--- Add Text Slot's text: the first of these whose font string no shown text
--- uses (one per font string: name, health %, level, health #, Target of
--- Target).
+-- Add Text Slot's text: the first of these whose text type no shown text has
+-- (name, health %, level, health #, Target of Target).
 local ADD_ORDER = { "enemyName", "healthPercent", "level", "healthNumber", "targetOfTarget" }
 -- Keys a moved text takes along: as saved (MOVE_RAW), and as the difference
 -- from each position's default (MOVE_OFFSETS). Its Size and color mode go
@@ -2536,7 +2535,15 @@ local function BuildDisplayLayout(parent, y, ctx)
         -- the slot's Text Coloring dropdown still switches it back. The mode is
         -- saved only when the slot would not already derive Class.
         local newToT = v == "targetOfTarget" and DBVal(slotKey) ~= "targetOfTarget"
+        -- A pick that takes a same-type text off another position says so (popup below).
+        local shown = 0
+        for i = 1, #POS_ORDER do
+            if POS_ORDER[i] ~= slotKey and KNOWN[DBVal(POS_ORDER[i])] then shown = shown + 1 end
+        end
         SetTextElementAtSlot(slotKey, v)
+        for i = 1, #POS_ORDER do
+            if POS_ORDER[i] ~= slotKey and KNOWN[DBVal(POS_ORDER[i])] then shown = shown - 1 end
+        end
         if newToT then
             local db = DB()
             db[slotKey .. "ColorMode"] = nil
@@ -2548,6 +2555,14 @@ local function BuildDisplayLayout(parent, y, ctx)
         -- Rebuild: the list and the Core Text Coloring section follow the
         -- slotted elements (a slot change can also clear another slot).
         UpdatePreview(); EllesmereUI:RefreshPage(true)
+        -- Not while undo or redo replays the pick: the restore puts the other text back.
+        if shown > 0 and not EllesmereUI._UndoReplaying() then
+            EllesmereUI:ShowConfirmPopup({
+                title = "Text Positions",
+                message = "The same type of text cannot show in more than one position, so it was removed from the other one. Use Custom to show both.",
+                confirmText = "OK", hideCancel = true,
+            })
+        end
     end
 
     local function TextOffsetRefresh()
@@ -2674,19 +2689,13 @@ local function BuildDisplayLayout(parent, y, ctx)
     local function IsAssigned(slotKey) return KNOWN[DBVal(slotKey)] == true end
     local function IsFree(slotKey) return not IsAssigned(slotKey) end
 
-    -- Add Text Slot's text: the first of ADD_ORDER whose font string no shown
-    -- text uses, so adding never takes one off (nil when every one is used).
-    local function FontStringUsed(fsKey)
-        for i = 1, #POS_ORDER do
-            local s = POS_ORDER[i]
-            if IsAssigned(s) and ns.NP_ElementFSKey(DBVal(s)) == fsKey then return true end
-        end
-        return false
-    end
+    -- Add Text Slot's text: the first of ADD_ORDER no shown text has the type of,
+    -- so adding never takes one off (nil when every one is shown).
     local function AddCandidate()
+        local TakenBy = ns.NP_ElementPositions.TextSlotTakenBy
         for i = 1, #ADD_ORDER do
             local el = ADD_ORDER[i]
-            if not FontStringUsed(ns.NP_ElementFSKey(el)) then return el end
+            if not TakenBy(DB(), nil, el) then return el end
         end
     end
     -- Why Add Text Slot is greyed (nil while a text can be added).
@@ -2802,7 +2811,9 @@ local function BuildDisplayLayout(parent, y, ctx)
                 optState._npNotifySlot = nil
             end, { frame = btn, deep = true, after = TextUndoAfter })
         end)
-        return { type="dropdown", text=s.label, undoDeep=true, undoCogShallow=true, values=values, order=textElementOrder,
+        -- undoAfter: the plates and the preview follow a restored text another pick took off.
+        return { type="dropdown", text=s.label, undoDeep=true, undoCogShallow=true, undoAfter=TextUndoAfter,
+          values=values, order=textElementOrder,
           getValue=get,
           setValue=function(v) TextSlotSetValue(s.key, v) end,
           disabledValues = (s.key == "textSlotLeft" or s.key == "textSlotRight") and COMBO_VS_CENTER_NAME or nil }

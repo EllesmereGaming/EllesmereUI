@@ -2252,6 +2252,15 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
             yOff = yOff or 0
             local namesUnit
             local dec = slotKey and DBVal(slotKey .. "PctDecimal") == true
+            local hfs = (element == "custom") and pf._customFS[slotKey]
+                or (element == "healthNumber") and hpNumber
+                or (element == "level") and lvlText
+                or (element == "targetOfTarget") and pf._totFS or hpText
+            -- A font string a saved profile gives two slots goes to the one live places
+            -- last: a later bar slot here, but Top, placed first here, is placed last live.
+            local fsKey = ns.NP_ElementFSKey(element, slotKey)
+            if fsKey and not ns.IsNameElement(slotTop) and fsKey == ns.NP_ElementFSKey(slotTop, "textSlotTop") then return end
+            if fsKey then hfs:ClearAllPoints() end
             if element == "healthPercent" or element == "healthPercentNoSign" then
                 SetPVFont(hpText, fontPath, fontSize, npOutline)
                 hpText:SetParent(healthTextFrame)
@@ -2292,10 +2301,6 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                 fs:Show()
             end
             -- Per-slot Width % + Wrap mirrors runtime. At 100% (default) the FontString stays UNCONSTRAINED (SetWidth 0): a width box on a single-point-anchored FontString ignores SetJustifyH and drifts to centre, so only impose one below 100%.
-            local hfs = (element == "custom") and pf._customFS[slotKey]
-                or (element == "healthNumber") and hpNumber
-                or (element == "level") and lvlText
-                or (element == "targetOfTarget") and pf._totFS or hpText
             -- Corner slots anchor by a corner of their own; justify by its side.
             hfs:SetJustifyH(((point == "TOPLEFT" or point == "BOTTOMLEFT") and "LEFT")
                 or ((point == "TOPRIGHT" or point == "BOTTOMRIGHT") and "RIGHT") or point)

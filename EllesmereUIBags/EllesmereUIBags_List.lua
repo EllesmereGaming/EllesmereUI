@@ -852,6 +852,8 @@ ns.RenderListRow = RenderRow
 
 -- Mark mode: the row pool it hit-tests
 ns.ListRows = _rows
+-- Click to Edit Anything: the section headers it finds the titles in
+ns.ListSections = _sections
 
 -- Re-pins each host's rows (the bags and the bank) after its level moved (ns.PinItemPool)
 function ns.ResyncListRowLevels()

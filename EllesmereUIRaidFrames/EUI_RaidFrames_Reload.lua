@@ -580,9 +580,10 @@ end
 -- growth origin for every size tier and the previews. Also returns the base footprint's
 -- width/height so corner math never recomputes it (extra return values -- existing
 -- two-value callers are unaffected). Returns nil when no position has been saved yet.
-ns._RFBaseTopLeft = function()
-    local s = db.profile
-    local pos = s.unlockPos
+-- pos / settings: a stored position and settings to read instead of the live ones.
+ns._RFBaseTopLeft = function(pos, settings)
+    local s = settings or db.profile
+    pos = pos or s.unlockPos
     if not pos then return nil end
     local cs = ns.RF_CellSpacing(s)
     local gs = ns.RF_GroupSpacing(s)
@@ -710,8 +711,8 @@ end
 -- exactly where live frames land. Base footprint / zero offsets: every corner term
 -- cancels, plain base top-left -- profiles without raidSizeOverrides unaffected. Returns
 -- nil with no saved unlock position.
-ns._RFTierTopLeft = function(tw, th, unitGrowth, groupGrowth, ox, oy, centered)
-    local bl, bt, bw, bh = ns._RFBaseTopLeft()
+ns._RFTierTopLeft = function(tw, th, unitGrowth, groupGrowth, ox, oy, centered, pos, settings)
+    local bl, bt, bw, bh = ns._RFBaseTopLeft(pos, settings)
     if not bl then return nil end
     local kx, ky = ns._RFCornerTerms(tw, th, bw, bh, unitGrowth, groupGrowth, centered)
     return bl + (ox or 0) + kx, bt + (oy or 0) + ky
@@ -721,9 +722,10 @@ end
 -- 10 falls back to the 15; above 20 the largest added size whose switch point
 -- is reached). The single copy -- _GetRaidSizeFrameDimensions, ReloadFrames
 -- and _ApplyTierOffset all route through here. Returns tier, override; the
--- override is nil for the base 20 tier or when none applies.
-ns._RFResolveTierOverride = function(numMembers)
-    local overrides = db.profile.raidSizeOverrides
+-- override is nil for the base 20 tier or when none applies. settings: a settings
+-- table to read instead of the live profile (the preview's effective view).
+ns._RFResolveTierOverride = function(numMembers, settings)
+    local overrides = (settings or db.profile).raidSizeOverrides
     if not overrides or not numMembers or numMembers <= 0 then return 20, nil end
     -- User-tunable switch boundaries (per-tier cog sliders): the LOWER tiers
     -- store the highest count they COVER (sizeCap), the UPPER tiers the

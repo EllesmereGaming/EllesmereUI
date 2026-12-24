@@ -996,6 +996,8 @@ end
 -- or undoReload: a setter that writes its one key). A prompt opened while undo
 -- or redo replays a setter means a reload is pending: the card then offers no redo.
 local popupWhileApplying = false
+-- True while undo or redo replays a setter: a setter's own notice stands down then.
+function EllesmereUI._UndoReplaying() return applying end
 hooksecurefunc(EllesmereUI, "ShowConfirmPopup", function(_, opts)
     if applying then popupWhileApplying = true end
     if not cur then return end

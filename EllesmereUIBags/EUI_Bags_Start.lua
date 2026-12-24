@@ -340,12 +340,14 @@ local function StartAddon()
     -- while the bags are open with a controller in use.
     -- The footer slot count sits right of the button, so the footer lays out
     -- again only when the button comes or goes (the watch fires on every
-    -- cursor and lock change).
+    -- cursor and lock change), and only while that count shows.
     local function PadPlaceSync()
         local b = EUI_Bags._padPlaceBtn
         local was = b:IsShown()
         b:SetShown(CursorItemIsExternal())
-        if b:IsShown() ~= was and BP().bagSlotCountInFooter == true then SyncBagFrameToFooter() end
+        if b:IsShown() ~= was and BP().bagSlotCountInFooter == true and BP().bagHideSlotCount ~= true then
+            SyncBagFrameToFooter()
+        end
     end
     local function PadPlaceButton()
         local footer = EUI_Bags.Footer
@@ -390,7 +392,7 @@ local function StartAddon()
             local b = EUI_Bags._padPlaceBtn
             local was = b:IsShown()
             b:Hide()
-            if was and BP().bagSlotCountInFooter == true then SyncBagFrameToFooter() end
+            if was and BP().bagSlotCountInFooter == true and BP().bagHideSlotCount ~= true then SyncBagFrameToFooter() end
         end
     end
 

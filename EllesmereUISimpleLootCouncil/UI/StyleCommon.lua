@@ -373,7 +373,7 @@ end
 
 
 
-function S.SideTooltip(owner, edge, bottom)
+function S.SideTooltip(owner, edge, topAlign)
     edge = edge or S.WindowOf(owner)
     local tip = GameTooltip
     local ownerRight, edgeRight = owner:GetRight(), edge:GetRight()
@@ -386,7 +386,7 @@ function S.SideTooltip(owner, edge, bottom)
 
     local dx = (edgeRight * edge:GetEffectiveScale() - ownerRight * owner:GetEffectiveScale())
         / tip:GetEffectiveScale()
-    tip:SetPoint("BOTTOMLEFT", owner, bottom and "BOTTOMRIGHT" or "TOPRIGHT",
+    tip:SetPoint(topAlign and "TOPLEFT" or "BOTTOMLEFT", owner, "TOPRIGHT",
         dx + 2 * addon.Pixel.Hairline(tip), 0)
 end
 

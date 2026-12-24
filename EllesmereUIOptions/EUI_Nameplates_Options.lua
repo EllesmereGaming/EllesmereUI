@@ -696,15 +696,13 @@ initFrame:SetScript("OnEvent", function(self)
             local db = DB()
             -- Custom keeps its template per slot: any number of slots may show it.
             if element ~= "none" and element ~= "custom" then
+                -- One plate font string per text type (the name family; Health % and every
+                -- combined health text; level, Health # and Target of Target each their own):
+                -- slotting one takes the other position's text of that type off.
+                local SameTextType = ns.NP_ElementPositions.SameTextType
                 for _, key in ipairs(textSlotKeys) do
-                    if key ~= slotKey then
-                        local cur = db[key] or defaults[key]
-                        -- Name-family variants (name and the level+name combos) all render through the plate's single name FontString, so slotting any of
-                        -- them evicts whichever family member occupies another slot -- same rule as an exact match. STANDALONE level has its own FontString and only exact-match evicts, so name + level can coexist.
-                        if cur == element
-                           or (ns.IsNameElement(element) and ns.IsNameElement(cur)) then
-                            db[key] = "none"
-                        end
+                    if key ~= slotKey and SameTextType(element, db[key] or defaults[key]) then
+                        db[key] = "none"
                     end
                 end
             end
