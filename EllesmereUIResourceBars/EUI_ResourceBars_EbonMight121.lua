@@ -33,7 +33,8 @@ local EBON_AURA_ID = 395296
 -- error under restriction) before the deferred build completes.
 ns.EMB121_Owns = true
 
--- proxy, container, btn, bar, built, queued, armed, rbBar, pp, pc, fsErr
+-- proxy, container, btn, bar, built, queued, armed, rbBar, pp, pc, fsErr,
+-- wantOri (Orientation setting), ori (orientation on the bar), paint (fill color)
 local S = {}
 
 -- "18.4"-style remaining text (legacy parity: %.1f seconds; minutes floor
@@ -123,19 +124,25 @@ local function Build()
             local bar = CreateFrame("StatusBar", nil, button)
             bar:SetAllPoints(button)
             bar:SetStatusBarTexture(texPath)
+            local ori = S.wantOri
+            ns._internals.ApplyBarOrientation(bar, ori)
             local bft = bar:GetStatusBarTexture()
-            if bft then
-                if pp.gradientEnabled and not pp.customColored and bft.SetGradient then
-                    -- The bars' gradient: white under the endpoint colors; the end as
-                    -- picked, or the color its End mode follows (gradientEndMode).
-                    local eR, eG, eB = pp.gradientR or r, pp.gradientG or g, pp.gradientB or b
-                    if pp.gradientEndMode then eR, eG, eB = EllesmereUI.GradientEndColor(pp.gradientEndMode, nil, "EBON_MIGHT", eR, eG, eB) end
-                    EllesmereUI.Gradient.Repaint(bft, pp.gradientDir or "HORIZONTAL", r, g, b, 1,
-                        eR, eG, eB, pp.gradientA or 1)
-                else
-                    bft:SetVertexColor(r, g, b, a or 1)
+            -- After the orientation: SetRotatesTexture resets the vertex color.
+            local function Paint()
+                if bft then
+                    if pp.gradientEnabled and not pp.customColored and bft.SetGradient then
+                        -- The bars' gradient: white under the endpoint colors; the end as
+                        -- picked, or the color its End mode follows (gradientEndMode).
+                        local eR, eG, eB = pp.gradientR or r, pp.gradientG or g, pp.gradientB or b
+                        if pp.gradientEndMode then eR, eG, eB = EllesmereUI.GradientEndColor(pp.gradientEndMode, nil, "EBON_MIGHT", eR, eG, eB) end
+                        EllesmereUI.Gradient.Repaint(bft, pp.gradientDir or "HORIZONTAL", r, g, b, 1,
+                            eR, eG, eB, pp.gradientA or 1)
+                    else
+                        bft:SetVertexColor(r, g, b, a or 1)
+                    end
                 end
             end
+            Paint()
             local opts = {}
             if Enum.StatusBarInterpolation then
                 opts.interpolation = Enum.StatusBarInterpolation.Immediate
@@ -183,7 +190,7 @@ local function Build()
                 if not okFS then S.fsErr = errFS end
             end
 
-            S.btn, S.bar = button, bar
+            S.btn, S.bar, S.ori, S.paint = button, bar, ori, Paint
         end,
     })
     AK.FinishContainer(container, "player")
@@ -216,6 +223,11 @@ function ns.EMB121_TextOk()
     return S.built and not S.fsErr
 end
 
+local function ApplyLiveOrientation()
+    ns._internals.ApplyBarOrientation(S.bar, S.wantOri)
+    S.paint()
+end
+
 -- Called from UpdatePrimaryBar whenever the primary power type resolves:
 -- parks the overlay the moment the bar stops being Ebon Might (spec swap).
 function ns.EMB121_Gate(isEbon)
@@ -230,10 +242,16 @@ end
 -- construction. Repositioning is always proxy moves (our frame).
 function ns.EMB121_Sync(bar, pp, pc)
     S.rbBar, S.pp, S.pc = bar, pp, pc
+    local g = ns._internals.ERB.db.profile.general
+    S.wantOri = pp.orientation or (g and g.orientation) or "HORIZONTAL"
     S.armed = true
     if not S.built then
         EnsureBuilt()
         return
+    end
+    -- Denied while auras are restricted: S.ori stays stale, so a later Sync retries.
+    if S.bar and S.ori ~= S.wantOri and pcall(ApplyLiveOrientation) then
+        S.ori = S.wantOri
     end
     S.proxy:SetParent(bar)
     S.proxy:ClearAllPoints()
