@@ -3889,7 +3889,13 @@ local function SkinCharacterSheet()
         end
     end)
 
-    local function SetSlotMissingEnchant(slot, missing)
+    -- Missing Gem Border (charSheetGearAlerts, off unless true): an empty socket
+    -- pulses the same border in amber; a missing enchant keeps red and wins.
+    local function PaintSlotAlert(slot)
+        local d = GetFFD(slot)
+        local gem = not d.enchMissing and (d.emptySockets or 0) > 0
+            and EllesmereUIDB and EllesmereUIDB.charSheetGearAlerts == true
+        local missing = d.enchMissing or gem
         if missing then
             if not GetFFD(slot).missingEnchBorder then
                 local overlay = CreateFrame("Frame", nil, slot)
@@ -3902,6 +3908,13 @@ local function SkinCharacterSheet()
                 end
                 GetFFD(slot).missingEnchBorder = overlay
             end
+            if EllesmereUI and EllesmereUI.PanelPP then
+                if gem then
+                    EllesmereUI.PanelPP.SetBorderColor(GetFFD(slot).missingEnchBorder, 0.898, 0.639, 0.227, 1)  -- #e5a33a
+                else
+                    EllesmereUI.PanelPP.SetBorderColor(GetFFD(slot).missingEnchBorder, 0.898, 0.286, 0.286, 1)
+                end
+            end
             GetFFD(slot).missingEnchBorder:Show()
             missingEnchantSlots[slot] = true
             if not pulseTicker:IsShown() then pulseTicker:Show() end
@@ -3911,8 +3924,14 @@ local function SkinCharacterSheet()
             if not next(missingEnchantSlots) then pulseTicker:Hide() end
         end
     end
-    -- Expose so UpdateSlotInfo can drive it from the existing isMissing flag.
+    local function SetSlotMissingEnchant(slot, missing)
+        GetFFD(slot).enchMissing = missing
+        PaintSlotAlert(slot)
+    end
+    -- Expose so UpdateSlotInfo can drive it from the existing isMissing flag,
+    -- and UpdateSocketIcons from its empty-socket count.
     GetFFD(frame).setSlotMissingEnchant = SetSlotMissingEnchant
+    GetFFD(frame).paintSlotAlert = PaintSlotAlert
 
     -- Repaint borders on inventory/equipment/item-load changes. GetItemInfo can return nil on freshly-linked items; GET_ITEM_INFO_RECEIVED lands the repaint.
     -- The stock styles keep Blizzard's own quality borders: none of this.
@@ -4019,16 +4038,28 @@ local function SkinCharacterSheet()
 
         local invLink = GetInventoryItemLink("player", slotIndex)
         local gemsEnabled = not (EllesmereUIDB and EllesmereUIDB.showGems == false)
-        if not invLink or not gemsEnabled then
+        local alerts = EllesmereUIDB and EllesmereUIDB.charSheetGearAlerts == true
+        local paintAlert = GetFFD(frame).paintSlotAlert
+        if not invLink or not (gemsEnabled or alerts) then
             for _, gemFrame in ipairs(GetFFD(slot).charSocketsFrames or {}) do
                 gemFrame:Hide()
             end
+            GetFFD(slot).emptySockets = 0
+            if paintAlert then paintAlert(slot) end
             return
         end
 
         local passes = GetFFD(slot).euiGemPaintPasses or 0
         local socketTextures, totalSockets, nGems, gemLinks =
             EUI_BuildSocketIconRow(invLink, passes)
+
+        -- Empty sockets as the icon row draws them: none while gem data hydrates.
+        local empty = 0
+        for _, entry in ipairs(socketTextures) do
+            if entry.isAtlas then empty = empty + 1 end
+        end
+        GetFFD(slot).emptySockets = empty
+        if paintAlert then paintAlert(slot) end
 
         if totalSockets > 0 and nGems == 0 then
             local iid = GetInventoryItemID("player", slotIndex)
@@ -4038,6 +4069,14 @@ local function SkinCharacterSheet()
             GetFFD(slot).euiGemPaintPasses = passes + 1
         else
             GetFFD(slot).euiGemPaintPasses = 0
+        end
+
+        -- Gems hidden (Item Details) with Missing Gem Border on: counted, not drawn.
+        if not gemsEnabled then
+            for _, gemFrame in ipairs(GetFFD(slot).charSocketsFrames or {}) do
+                gemFrame:Hide()
+            end
+            return
         end
 
         -- TOOLTIP_DATA_UPDATE / GET_ITEM_INFO_RECEIVED drive QueueSocketRefresh until the link's gem bytes match GetItemStats (never scrape a tooltip).

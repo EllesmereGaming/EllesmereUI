@@ -1899,6 +1899,10 @@ initFrame:SetScript("OnEvent", function(self)
             }
             if not stock then
                 ITEM_DETAILS[#ITEM_DETAILS + 1] = { key="showGems", label="Gems", refresh="_refreshGemsVisibility" }
+                -- Opt-in: an empty socket pulses the slot border amber, and the
+                -- inspect sheet takes both that and the missing-enchant border.
+                ITEM_DETAILS[#ITEM_DETAILS + 1] = { key="charSheetGearAlerts", label="Missing Gem Border",
+                  refresh="_refreshGemsVisibility", optIn=true }
             end
             local coreRow1
             coreRow1, h = W:DualRow(parent, y,
@@ -5987,7 +5991,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- (BLIZZ_SKIN_GLOBAL_KEYS): card and tooltip settings, defaults too.
                 for _, k in ipairs({
                     "themedCharacterSheet", "themedInspectSheet", "statCategoryUseColor",
-                    "showItemLevel", "showUpgradeTrack", "showGems", "showEnchants",
+                    "showItemLevel", "showUpgradeTrack", "showGems", "charSheetGearAlerts", "showEnchants",
                     "charSheetSocketPanel", "charSheetIconZoom", "charSheetEnchantNames",
                     "charSheetEnchantSize", "charSheetForeverTabs", "inspectShowEnchants", "inspectShowItemLevel",
                     "inspectShowUpgradeTrack", "merchantShowAsList", "merchantListRowHeight", "merchantListSort",
