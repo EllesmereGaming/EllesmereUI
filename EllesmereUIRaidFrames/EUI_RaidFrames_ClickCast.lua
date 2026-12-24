@@ -666,7 +666,8 @@ ns.CC_GetModifierPrefix = GetModifierPrefix
 
 function ns.CC_CaptureKey(rawKey)
     if MODIFIER_KEYS[rawKey] or rawKey == "ESCAPE" or rawKey == "UNKNOWN" then return nil end
-    local key = MOUSE_BUTTON_MAP[rawKey] or rawKey:upper()
+    -- Keep the raw casing: some clients send lowercase umlauts and binds must match it.
+    local key = MOUSE_BUTTON_MAP[rawKey] or rawKey
     return GetModifierPrefix() .. key
 end
 
