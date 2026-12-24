@@ -1226,9 +1226,12 @@ function EUI_Bags:RefreshInventory()
     -- Update scroll frame left edge to track sidebar width
     local sf = EUI_Bags._scrollFrame
     local child = EUI_Bags._scrollChild
+    -- List: below its column header, set before the rows paint (the item overlays
+    -- test the mouse against them)
+    local colHdrH = EUI_Bags.IsListMode() and ns.LIST_HEADER_H or 0
     if sf then
         sf:ClearAllPoints()
-        sf:SetPoint("TOPLEFT", EUI_Bags, "TOPLEFT", sidebarW, -(headerH + 1))
+        sf:SetPoint("TOPLEFT", EUI_Bags, "TOPLEFT", sidebarW, -(headerH + 1 + colHdrH))
         sf:SetPoint("BOTTOMRIGHT", EUI_Bags.Footer, "TOPRIGHT", EUI_Bags._scrollRightInset, 0)
     end
     if child then
@@ -1248,7 +1251,7 @@ function EUI_Bags:RefreshInventory()
     -- List display (latched per session): rows replace the grid; the column
     -- header bar takes the top of the scroll area
     if EUI_Bags.IsListMode() and sf then
-        local listH, colHdrH = ns.RenderListView(displayItems, {
+        local listH = ns.RenderListView(displayItems, {
             -- Left / Right Gap: space between the list area edges and the rows
             rowW = math.max(100, gridW + gridPadX * 2 + scrollbarPad - (BP().bagListGapL or 15) - (BP().bagListGapR or 23)),
             startX = BP().bagListGapL or 15,
@@ -1272,7 +1275,6 @@ function EUI_Bags:RefreshInventory()
                 or not view and (isAllItems or (selectedCategoryIndex < 0 and BP().bagPinnedInOneBag ~= false))))
                 and pinnedSet or nil,
         })
-        sf:SetPoint("TOPLEFT", EUI_Bags, "TOPLEFT", sidebarW, -(headerH + 1 + colHdrH))
         FinishRefresh(-(listH + colHdrH), gridW + gridPadX * 2 + scrollbarPad + 2, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
         return
     end
