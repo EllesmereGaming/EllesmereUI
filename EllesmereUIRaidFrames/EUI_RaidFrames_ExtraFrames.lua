@@ -302,9 +302,7 @@ XF.Layout = function()
         if d.leaderIcon then
             local liSz = PixelSnap(xs.leaderIconSize or 14)
             d.leaderIcon:SetSize(liSz, liSz)
-            d.leaderIcon:ClearAllPoints()
-            local liPos = (xs.leaderIconPosition or "top"):upper()
-            d.leaderIcon:SetPoint(liPos, ns.RF_AnchorHost(d.health, xs), liPos, xs.leaderIconOffsetX or 0, xs.leaderIconOffsetY or 0)
+            ns.RF_AnchorLeaderIcon(d, xs)
         end
         if d.raidMarker then
             local rmSz = PixelSnap(xs.raidMarkerSize or 16)

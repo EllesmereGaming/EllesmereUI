@@ -558,13 +558,7 @@ ns.ReloadPartyFrames = function(skipButtons)
         if d.leaderIcon then
             local liSz = PixelSnap(pp.leaderIconSize or 14)
             d.leaderIcon:SetSize(liSz, liSz)
-            if d.kitG then
-                ns.RF_KitLeader(d, pp)
-            else
-                d.leaderIcon:ClearAllPoints()
-                local liPos = (raw.leaderIconPosition or "top"):upper()
-                d.leaderIcon:SetPoint(liPos, ns.RF_AnchorHost(d.health, pp), liPos, pp.leaderIconOffsetX or 0, pp.leaderIconOffsetY or 0)
-            end
+            ns.RF_AnchorLeaderIcon(d, pp)
             -- Re-assert the host's strata/level above the border
             if d.leaderHost then ns.ApplyLeaderStrata(d.leaderHost) end
         end
