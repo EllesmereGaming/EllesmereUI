@@ -5139,6 +5139,33 @@ if EllesmereUI.IS_FOREVER == true then
             end
         end,
     })
+
+    -- Blizzard moved its Arcane Blast entry from the spell (400574) to its aura
+    -- (400573), so a Tracking Bar saved under the spell matched no entry.
+    EllesmereUI.RegisterMigration({
+        id          = "cdm_forever_arcane_blast_bar_v1",
+        scope       = "specProfile",
+        description = "Move Arcane Blast Tracking Bars to the spell ID Blizzard's Cooldown Manager lists the buff under.",
+        body = function(ctx)
+            local SPELL, AURA = 400574, 400573
+            local tbb = ctx.specProfile.trackedBuffBars
+            local bars = type(tbb) == "table" and tbb.bars
+            if type(bars) ~= "table" then return end
+            -- One entry feeds one bar: a bar already made for the aura keeps it.
+            for _, b in ipairs(bars) do
+                if b.trackType ~= "cooldown" and b.spellID == AURA then return end
+            end
+            for _, b in ipairs(bars) do
+                if b.trackType ~= "cooldown" and not b.popularKey then
+                    if b.spellID == SPELL then
+                        b.spellID, b.baseSpellID = AURA, nil
+                    elseif b.baseSpellID == SPELL then
+                        b.baseSpellID = AURA
+                    end
+                end
+            end
+        end,
+    })
 end
 
 -- Player Aura Bars icons with a custom Icon Shape used to zoom the spell art far

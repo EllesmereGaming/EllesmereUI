@@ -2,9 +2,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_CDM_ForeverLinkedAura.lua
 --
---  WoW Forever: the swipe, countdown and stack count of the Arcane Blast,
---  Death Wish and Reckless Swings buff icons, which Blizzard's Cooldown
---  Manager draws as plain icons there, with or without addons. Each aura sits
+--  WoW Forever, Warriors: the swipe, countdown and stack count of the Death
+--  Wish and Reckless Swings buff icons, which Blizzard's Cooldown Manager
+--  draws as plain icons there, with or without addons. Each aura sits
 --  on the caster as a debuff, so the item's own aura scan (helpful auras
 --  only on the player) never returns it: each RefreshData clears the swipe
 --  and the count, and only the activity check at its end finds the aura
@@ -36,24 +36,41 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  file, its TOC line, the call at the end of CollectAndReanchor
 --  (EUI_CDM_HookReanchor.lua) and the _linkedFull lanes in
 --  EUI_CDM_BuffBarTick.lua and UpdateStacks (EUI_CDM_BuffBarPresets.lua).
+--
+--  Mages: Blizzard finds the Arcane Blast aura itself; only the bar's full
+--  duration is kept here (CDM_RecastBarFull).
 -------------------------------------------------------------------------------
 local _, ns = ...
 if EllesmereUI.IS_FOREVER ~= true then return end
 local _, playerClass = UnitClass("player")
-if playerClass ~= "MAGE" and playerClass ~= "WARRIOR" then return end
+
+if playerClass == "MAGE" then
+    -- A recast refreshes Arcane Blast with its time left as its duration, so
+    -- Blizzard's bar reads full on every cast: its bar fills against 18 s.
+    local ARCANE_BLAST, FULL = 400573, 18
+    local fullOf = {}   -- cooldownID -> FULL, or false
+    function ns.CDM_RecastBarFull(blzChild)
+        local cdID = blzChild.cooldownID
+        if type(cdID) ~= "number" or EllesmereUI.IsSecret(cdID) then return nil end
+        local full = fullOf[cdID]
+        if full == nil then
+            local info = C_CooldownViewer.GetCooldownViewerCooldownInfo(cdID)
+            if not info then return nil end
+            full = info.spellID == ARCANE_BLAST and FULL or false
+            fullOf[cdID] = full
+        end
+        return full or nil
+    end
+    return
+end
+if playerClass ~= "WARRIOR" then return end
 
 -- Blizzard's buff entries drawn here: entry spell -> the aura's full duration
 -- (game data; a refreshed aura reads its time left as its duration).
--- Arcane Blast: aura 400573, 18 s. Warriors: Death Wish 30 s and Reckless
--- Swings 8 s, each aura carrying its own spell's ID.
-local ENTRIES = { [400574] = 18, [12328] = 30, [1329555] = 8 }
--- The casts that apply an entry's aura -> the entry. Arcane Blast: its
--- ranks, which the entry does not link (no override or base spell between).
-local CASTS = {
-    [400574] = 400574, [1239696] = 400574, [1239697] = 400574,
-    [1239699] = 400574, [1239700] = 400574,
-    [12328] = 12328, [1329555] = 1329555,
-}
+-- Death Wish 30 s and Reckless Swings 8 s.
+local ENTRIES = { [12328] = 30, [1329555] = 8 }
+-- The casts that apply an entry's aura -> the entry.
+local CASTS = { [12328] = 12328, [1329555] = 1329555 }
 
 local IsSecret = EllesmereUI.IsSecret
 local GetTime = GetTime
@@ -154,7 +171,7 @@ end
 
 -- A cast while the aura is down applies it: its spellID is never secret.
 -- Drawn at once too, as the aura's own refresh may already have run. A recast
--- while it is up keeps the first start (Arcane Blast: it only adds a stack).
+-- while it is up keeps the first start.
 local function OnCast(_, _, _, _, spellID)
     local entry = not IsSecret(spellID) and CASTS[spellID]
     if not entry then return end
