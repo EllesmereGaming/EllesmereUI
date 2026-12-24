@@ -412,6 +412,23 @@ local function ApplyMinimap()
     minimap:SetSize(mapSize, mapSize)
     local crop, cropMask = EBS._MapCrop(p, mapSize)
     local maskID = isCircle and 186178 or cropMask or 130937
+if not blizz and not EBS._fvSquare and (shape == "square" or isRectangular)
+       and EllesmereUI.RoundedStyleOK and EllesmereUI.RoundedStyleOK(p.borderTexture or "solid") then
+        local cr = p.borderCornerRadius or 0
+        local corners = p.borderCornerSides
+        if corners == nil then corners = 15 end
+        if cr > 0 and corners > 0 then
+            local target = cr * 256 / mapSize
+            local steps = { 3, 6, 9, 12, 16, 20, 26, 34 }
+            local best, bestDiff = steps[1], math.abs(target - steps[1])
+            for i = 2, #steps do
+                local d = math.abs(target - steps[i])
+                if d < bestDiff then best, bestDiff = steps[i], d end
+            end
+            local prefix = isRectangular and "minimap-rect-rounded" or "minimap-rounded"
+            maskID = ("Interface\\AddOns\\EllesmereUIMinimap\\Media\\rounded\\%s-%d-%d.tga"):format(prefix, best, corners)
+        end
+    end
     minimap:SetMaskTexture(maskID)
     -- Minimap button libraries and map pins read this global to place their
     -- buttons and pins on the map's edge; the 4:3 crop keeps square corners.
@@ -508,6 +525,16 @@ local function ApplyMinimap()
             p.borderTextureShiftX, p.borderTextureShiftY,
             "minimap", bs, nil, px, EBS._BorderGradientPainter(p) and true or nil)
         EBS._PaintSquareBorder(host, p, r, g, b, borderA)
+        if EllesmereUI.RoundCorners then
+            local cr = p.borderCornerRadius or 0
+            EllesmereUI.RoundCorners(host, cr, {
+                style = p.borderTexture or "solid",
+                border = host,
+                rect = host,
+                corners = p.borderCornerSides,
+                roots = {},
+            })
+        end
         if GetFFD(minimap).circBorder then GetFFD(minimap).circBorder:Hide() end
         if GetFFD(minimap).texCircBorder then GetFFD(minimap).texCircBorder:Hide() end
     elseif p.shape == "circle" then
