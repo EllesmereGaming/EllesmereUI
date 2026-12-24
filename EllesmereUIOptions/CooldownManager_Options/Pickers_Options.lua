@@ -298,7 +298,7 @@ local function EnsureAssignedSpells(barKeyE)
             migrated = aprofM and aprofM._barFilterModelV6 and true or false
         end
         local catalog = migrated and ns.EnumerateCDMSettingsCatalog() or nil
-        if catalog and #catalog > 0 and IsPlayerSpell then
+        if catalog and #catalog > 0 then
             local evc = Enum and Enum.CooldownViewerCategory
             -- Per-bar category wantSet, not a single wantCat value: a
             -- SpecAgnostic/EquipSlot cooldown entry (Midnight's category
@@ -359,8 +359,8 @@ local function EnsureAssignedSpells(barKeyE)
                         local nsid = NormalizeToBase(ce.sid)
                         local isKnownM = true
                         if type(nsid) == "number" and nsid > 0 then
-                            isKnownM = (IsPlayerSpell(nsid) or IsPlayerSpell(ce.sid)
-                                or IsPlayerSpell(ResolveToLive(nsid))) and true or false
+                            isKnownM = (C_SpellBook.IsSpellKnown(nsid) or C_SpellBook.IsSpellKnown(ce.sid)
+                                or C_SpellBook.IsSpellKnown(ResolveToLive(nsid))) and true or false
                             if isKnownM and tcHidden
                                and (ns.ResolveVariantValue(tcHidden, nsid)
                                     or ns.ResolveVariantValue(tcHidden, ce.sid)) then

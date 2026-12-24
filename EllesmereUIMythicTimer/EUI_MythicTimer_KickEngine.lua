@@ -313,7 +313,7 @@ local function SyncRoster()
     if changed then Dispatch("roster", now) end
 end
 
--- Your own spec and talents (IsPlayerSpell), read directly. Returns whether
+-- Your own spec and talents (IsSpellKnown), read directly. Returns whether
 -- the kick changed; dispatches unless the caller does (quiet).
 RefreshPlayer = function(m, quiet)
     m = m or roster.player
@@ -326,7 +326,7 @@ RefreshPlayer = function(m, quiet)
     local t = m.talents or {}
     wipe(t)
     for sid in pairs(KD.WATCHED_TALENTS) do
-        if IsPlayerSpell(sid) then t[sid] = true end
+        if C_SpellBook.IsSpellKnown(sid) then t[sid] = true end
     end
     m.talents = t
     m.pet = PetFamily("player")

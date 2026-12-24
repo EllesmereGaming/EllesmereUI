@@ -15,7 +15,7 @@ I.broken = true
 local PP = EllesmereUI.PP
 local floor, min, max = math.floor, math.min, math.max
 local format = string.format
-local IsPlayerSpell, GetInventoryItemID = IsPlayerSpell, GetInventoryItemID
+local IsSpellKnown, GetInventoryItemID = C_SpellBook.IsSpellKnown, GetInventoryItemID
 
 local CHANNEL_TICK_DATA, CLASS_COLORS, ERB = I.CHANNEL_TICK_DATA, I.CLASS_COLORS, I.ERB
 local GetRBFont, SetRBFont, SnapXY = I.GetRBFont, I.SetRBFont, I.SnapXY
@@ -688,7 +688,7 @@ function ns.ERB_RefreshCastPortrait()
     EllesmereUI.NotifyElementResized("ERB_CastBar")
 end
 
--- Some set bonuses never register via IsPlayerSpell or a player aura.
+-- Some set bonuses never register via IsSpellKnown or a player aura.
 -- Count equipped items whose set-bonus data lists this spellID; two or
 -- more equipped means the 2pc bonus is up.
 local function IsSetBonusSpellActive(spellID)
@@ -784,7 +784,7 @@ ShowChannelTicks = function(spellID)
             local dur = castBarFrame._endTime - castBarFrame._startTime
             if dur > 0 then
                 local N = tickData.intervalCount
-                if tickData.modSpell and IsPlayerSpell(tickData.modSpell) then
+                if tickData.modSpell and IsSpellKnown(tickData.modSpell) then
                     N = tickData.modIntervalCount or N
                 end
                 local startT = castBarFrame._startTime
@@ -836,7 +836,7 @@ ShowChannelTicks = function(spellID)
             if tickData.addMissiles then
                 for id, extra in pairs(tickData.addMissiles) do
                     -- Talent, player aura, or item set bonus -- any counts.
-                    if IsPlayerSpell(id)
+                    if IsSpellKnown(id)
                         or (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
                             and C_UnitAuras.GetPlayerAuraBySpellID(id))
                         or IsSetBonusSpellActive(id) then
@@ -924,7 +924,7 @@ ShowChannelTicks = function(spellID)
                 end
             else
                 numTicks = tickData.ticks
-                if tickData.modSpell and IsPlayerSpell(tickData.modSpell) then
+                if tickData.modSpell and IsSpellKnown(tickData.modSpell) then
                     numTicks = tickData.modTicks
                 end
             end

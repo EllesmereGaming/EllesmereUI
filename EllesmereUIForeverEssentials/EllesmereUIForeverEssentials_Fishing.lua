@@ -145,7 +145,7 @@ local function ResolveFishing()
     fishingID, fishingName = nil, nil
     for i = 1, #FISHING_SPELLS do
         local id = FISHING_SPELLS[i]
-        if IsPlayerSpell(id) then
+        if C_SpellBook.IsSpellKnown(id) then
             fishingID, fishingName = id, C_Spell.GetSpellName(id)
             return
         end

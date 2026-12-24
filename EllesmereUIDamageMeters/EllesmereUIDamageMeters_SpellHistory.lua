@@ -217,7 +217,7 @@ end
 
 local _pendingTargets = {}  -- castGUID -> target name (from UNIT_SPELLCAST_SENT)
 local _activeChannelSpell = nil  -- spellID of currently channeling spell (suppress tick SUCCEEDEDs)
-local _knownOverrides = {}  -- spellID -> true for override spells that pass IsSpellKnownOrOverridesKnown
+local _knownOverrides = {}  -- spellID -> true for override spells that pass IsSpellInSpellBook
 
 -- Healthstones and potions cast spells outside the spellbook, so the known-spell
 -- filter lets exactly their cast ids through: the ids the shared consumables
@@ -381,14 +381,14 @@ local function OnSpellEvent(_, event, unit, ...)
             -- Skip channeled spell ticks (SUCCEEDED fires per tick during a channel)
             if _activeChannelSpell and spellID == _activeChannelSpell then return end
             -- Skip internal/system spells (LOGINEFFECT, DNT, etc.)
-            -- IsPlayerSpell catches most, but override/transform spells (e.g.
-            -- Lightsmith armaments) fail it. Fall back to IsSpellKnownOrOverridesKnown
+            -- IsSpellKnown catches most, but override/transform spells (e.g.
+            -- Lightsmith armaments) fail it. Fall back to IsSpellInSpellBook
             -- and cache the result (that API is flaky on repeated calls).
             -- Healthstones and potions pass through the consumables set.
             local consumable = _consumableSpells[spellID] and true or nil
-            if not IsPlayerSpell(spellID) then
+            if not C_SpellBook.IsSpellKnown(spellID) then
                 if not _knownOverrides[spellID] then
-                    if IsSpellKnownOrOverridesKnown and IsSpellKnownOrOverridesKnown(spellID) then
+                    if C_SpellBook.IsSpellInSpellBook(spellID, Enum.SpellBookSpellBank.Player, true) then
                         _knownOverrides[spellID] = true
                     elseif not consumable then
                         return

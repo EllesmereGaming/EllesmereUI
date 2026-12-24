@@ -45,7 +45,7 @@ end
 
 local function Known()
     for sid in pairs(ICE_BARRIER) do
-        if IsPlayerSpell(sid) then return true end
+        if C_SpellBook.IsSpellKnown(sid) then return true end
     end
     return false
 end

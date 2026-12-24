@@ -606,7 +606,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
                         end
                     end
                 end
-                local hasDTB = IsPlayerSpell(DTB_SPELL_ID)
+                local hasDTB = C_SpellBook.IsSpellKnown(DTB_SPELL_ID)
                 local reqL = min(knownL, hasDTB and 2 or 1)
                 local reqNL = min(knownNL, hasDTB and 2 or 1)
                 if missingL and activeL < reqL then
@@ -751,7 +751,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
         if co.enabled.weapon_enchant and EABR.ConsumableShows(co, "weapon_enchant", inInstance) then
             local _hasImbueSpell = false
             for _, sid in ipairs(_IMBUE_EXCLUDE_SPELLS) do
-                if IsSpellKnown(sid) then _hasImbueSpell = true; break end
+                if C_SpellBook.IsSpellInSpellBook(sid, Enum.SpellBookSpellBank.Player, false) then _hasImbueSpell = true; break end
             end
             if not _hasImbueSpell then
                 EABR.EmitWeaponEnchantReminders(missing, co)

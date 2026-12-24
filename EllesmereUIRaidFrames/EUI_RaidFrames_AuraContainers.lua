@@ -686,7 +686,7 @@ local GRADIENT_SHARP_TEXTURE = "Interface\\AddOns\\EllesmereUI\\media\\textures\
 -- Poison for a shaman whose poison removal is Poison Cleansing Totem (a talent).
 -- That slot keeps the plain filter in only-dispellable mode; its include-Poison
 -- candidate already narrows it to poison debuffs.
--- The capability is CACHED: IsPlayerSpell can lag both addon load and the trait
+-- The capability is CACHED: IsSpellKnown can lag both addon load and the trait
 -- event that announces a change, so the shaman watcher on bmRegen (below)
 -- re-checks on trait and spellbook events and forces a reload on a flip.
 -- rfcTotemGen lets a button whose shells baked filters under the old value
@@ -694,7 +694,7 @@ local GRADIENT_SHARP_TEXTURE = "Interface\\AddOns\\EllesmereUI\\media\\textures\
 local POISON_CLEANSING_TOTEM = 383013
 local _, rfcPlayerClass = UnitClass("player")
 local rfcTotemKnown = rfcPlayerClass == "SHAMAN"
-    and IsPlayerSpell(POISON_CLEANSING_TOTEM) or false
+    and C_SpellBook.IsSpellKnown(POISON_CLEANSING_TOTEM) or false
 local rfcTotemGen = 0
 
 local function TokenBlindDispel(token)
@@ -3820,13 +3820,13 @@ function ns.RFC_PixelGridChanged()
 end
 _G._ERF_PixelGridChanged = ns.RFC_PixelGridChanged
 -- The poison dispel-slot filter depends on Poison Cleansing Totem being talented
--- (see DispelSlotFilter). Talent edits fire no spec event, and IsPlayerSpell can
+-- (see DispelSlotFilter). Talent edits fire no spec event, and IsSpellKnown can
 -- lag the trait event itself (the spellbook grant lands with SPELLS_CHANGED), so
 -- shamans re-check on both; the reload runs only on an actual flip, and a flip
 -- seen in combat latches for the regen branch below.
 local function RecheckTotem()
     local known = rfcPlayerClass == "SHAMAN"
-        and IsPlayerSpell(POISON_CLEANSING_TOTEM) or false
+        and C_SpellBook.IsSpellKnown(POISON_CLEANSING_TOTEM) or false
     if known == rfcTotemKnown then ns._rfcTotemDirty = nil; return end
     if InCombatLockdown() then ns._rfcTotemDirty = true; return end
     ns._rfcTotemDirty = nil
