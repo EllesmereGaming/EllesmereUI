@@ -605,12 +605,19 @@ ART.POI = { campaign = "Campaign", legendary = "Legendary", important = "Importa
 
 -- Map Style's two layers, made the first time a button draws it.
 -- kind: the quest's type key (EDGE.Type), nil for a plain quest.
-function ART.Map(b, complete, focused, size, kind)
+-- pin: the quest's own map pin (EQT.QuestPin), drawn instead.
+function ART.Map(b, complete, focused, size, kind, pin)
     if not b.disc then
         b.disc = b:CreateTexture(nil, "BACKGROUND")
         b.disc:SetPoint("CENTER")
         b.mark = b:CreateTexture(nil, "ARTWORK")
         b.mark:SetPoint("CENTER")
+    end
+    if pin then
+        local look = focused and pin.buttonSelected or pin.button
+        ART.Atlas(b.disc, look.normal, size)
+        ART.Atlas(b.mark, look.icon, size)
+        return
     end
     local poi = "UI-QuestPoi" .. (ART.POI[kind] or "")
     ART.Atlas(b.disc, poi .. (focused and "-QuestNumber-SuperTracked" or "-QuestNumber"), size)
@@ -779,6 +786,89 @@ function Ring.Paint(b, questID, again)
     Ring.Set(b, frac)
 end
 
+-- Dynamic's ring for the active prey hunt: four quarters around its crystal,
+-- lit clockwise with the hunt's stage. Its events are heard only while drawn.
+do
+    local Prey = { ART = "Interface\\AddOns\\EllesmereUIQuestTracker\\media\\quest-prey-quarter.png",
+        CRYSTAL = 1.55 }  -- the crystal's size factor inside the ring (ART.Type)
+    Ring.Prey = Prey
+    local WIDGET = Enum.UIWidgetVisualizationType.PreyHuntProgress
+    -- Enum.PreyHuntProgressState (cold, warm, hot, final) -> the lit quarters' color.
+    local STAGE = { [0] = { 0.95, 0.85, 0.10 }, { 0.95, 0.55, 0.10 }, { 0.85, 0.15, 0.10 }, { 0.65, 0.03, 0.08 } }
+    -- The art is the top right quarter; the others are it flipped.
+    local FLIP = { { 0, 1, 0, 1 }, { 0, 1, 1, 0 }, { 1, 0, 1, 0 }, { 1, 0, 0, 1 } }
+    local ear, hearing, wanted, button, hunt
+    local stage  -- nil while no prey widget shows (away from the hunt's zone): no ring
+
+    local function Read()
+        stage = nil
+        for _, w in ipairs(C_UIWidgetManager.GetAllWidgetsBySetID(C_UIWidgetManager.GetPowerBarWidgetSetID())) do
+            local info = w.widgetType == WIDGET and C_UIWidgetManager.GetPreyHuntProgressWidgetVisualizationInfo(w.widgetID)
+            if info and info.shownState ~= Enum.WidgetShownState.Hidden then stage = info.progressState end
+        end
+    end
+
+    -- A hunt whose first objective is done is at its final stage: the widget
+    -- reads cold for a moment as the kill objective comes in.
+    local function Paint(b, objectives)
+        local first = objectives and objectives[1]
+        local at = stage and (first and first.finished and #STAGE or stage)
+        if b.preyStage == at and b.preyPainted then return end
+        b.preyStage, b.preyPainted = at, true
+        local c = STAGE[at]
+        for i, t in ipairs(b.prey) do
+            t:SetShown(c ~= nil)
+            if c and i <= at + 1 then t:SetVertexColor(c[1], c[2], c[3], 1) else t:SetVertexColor(1, 1, 1, 0.24) end
+        end
+    end
+
+    local function OnEvent(_, event, widget)
+        if event == "UPDATE_UI_WIDGET" and widget.widgetType ~= WIDGET then return end
+        Read()
+        if button.id == hunt then Paint(button, C_QuestLog.GetQuestObjectives(hunt)) end
+    end
+
+    function Prey.Show(b, questID, size)
+        if not b.prey then
+            b.prey = {}
+            for i, f in ipairs(FLIP) do
+                local t = b:CreateTexture(nil, "ARTWORK")
+                t:SetPoint("CENTER")
+                t:SetTexture(Prey.ART, nil, nil, "TRILINEAR")
+                t:SetTexCoord(f[1], f[2], f[3], f[4])
+                b.prey[i] = t
+            end
+        end
+        if b.preySize ~= size then
+            b.preySize = size
+            for _, t in ipairs(b.prey) do t:SetSize(size + 2, size + 2) end
+        end
+        wanted, button = true, b
+        local new = hunt ~= questID
+        hunt = questID
+        if not hearing then
+            hearing, new = true, true
+            if not ear then ear = CreateFrame("Frame"); ear:SetScript("OnEvent", OnEvent) end
+            ear:RegisterEvent("UPDATE_UI_WIDGET")
+            ear:RegisterEvent("UPDATE_ALL_UI_WIDGETS")
+        end
+        if new then Read() end
+        Paint(b, Ring.Read(questID))
+    end
+
+    function Prey.Hide(b)
+        if not b.preySize then return end
+        b.preySize, b.preyPainted = nil, nil
+        for _, t in ipairs(b.prey) do t:Hide() end
+    end
+
+    -- Render's start and end: deaf again once no ring was drawn.
+    function Prey.Begin() wanted = false end
+    function Prey.End()
+        if hearing and not wanted then hearing = false; ear:UnregisterAllEvents() end
+    end
+end
+
 local function FocusButton(line)
     local b = line.focus
     if b then return b end
@@ -829,10 +919,13 @@ end
 -- typeAtlas: a typed quest's art (EDGE.Type), drawn in place of the style's;
 -- typeBox: the part of it to draw (EDGE.ART's fourth entry), nil = all of it.
 -- typeKey: the type's key; Map Style draws that type's map pin instead.
-local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeScale, typeBox, typeKey)
+-- pin: the quest's own map pin; Blizzard and Map Style draw it whole (as EDGE.Badge).
+local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeScale, typeBox, typeKey, pin)
     local b = FocusButton(line)
     local style = Cfg("customQuestIcons")
-    local dynamic, map = style == "dynamic" and not typeAtlas, style == "map"
+    local dynamic = style == "dynamic" and not typeAtlas
+    local map = style == "map" or (pin and style == "blizzard") or false
+    local prey = pin and style == "dynamic" and questID == C_QuestLog.GetActivePreyQuest()
     -- Not Dynamic: the focused quest takes its own art (a focus change renders
     -- the list, SUPER_TRACKING_CHANGED).
     local focused = not dynamic and questID == C_SuperTrack.GetSuperTrackedQuestID()
@@ -841,8 +934,9 @@ local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeSca
     b.id = questID
     b:Show()
     if b.lastSize ~= size or b.lastComplete ~= complete or b.lastStyle ~= style or b.lastFocused ~= focused
-        or b.lastType ~= typeAtlas then
+        or b.lastType ~= typeAtlas or b.lastPin ~= pin or b.lastPrey ~= prey then
         b.lastSize, b.lastComplete, b.lastStyle, b.lastFocused, b.lastType = size, complete, style, focused, typeAtlas
+        b.lastPin, b.lastPrey = pin, prey
         b:SetSize(size, size)
         local art = size * 1.6
         b.hl:SetSize(art, art)
@@ -872,9 +966,9 @@ local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeSca
         -- Type art has no focused look (owner 2026-12-16: no focus glow on it);
         -- the inner glow is the hover's alone.
         if typeAtlas and not map then
-            ART.Type(b.ring, typeAtlas, typeScale, typeBox, size)
+            ART.Type(b.ring, typeAtlas, prey and Ring.Prey.CRYSTAL or typeScale, typeBox, size)
         elseif map then
-            ART.Map(b, complete, focused, size, typeKey)
+            ART.Map(b, complete, focused, size, typeKey, pin)
         elseif complete then
             b.ring:SetTexture(dynamic and Ring.COMPLETE or (focused and ART.completeFocused or ART.complete),
                 nil, nil, "TRILINEAR")
@@ -889,6 +983,7 @@ local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeSca
         end
     end
     if dynamic and not complete then Ring.Paint(b, questID, again) end
+    if prey then Ring.Prey.Show(b, questID, size) else Ring.Prey.Hide(b) end
 end
 
 -- A quest's item button reaches down past its title: lines starting above
@@ -1500,7 +1595,8 @@ function EDGE.Classify(questID)
     return false
 end
 
--- The quest's type atlas, size factor, box and type key; nil for a quest with no type.
+-- The quest's type atlas, size factor, box, type key and own map pin; nil for a
+-- quest with neither. Pin art fills about half its square, hence the factor 2.
 function EDGE.Type(questID, complete)
     local key = EDGE.cls[questID]
     if key == nil then
@@ -1508,6 +1604,8 @@ function EDGE.Type(questID, complete)
         if key == nil then return end
         EDGE.cls[questID] = key
     end
+    local pin = not complete and EQT.QuestPin(questID)
+    if pin then return pin.button.icon, 2, nil, key, pin end
     if not key then return end
     local art = EDGE.ART[key]
     return complete and art[2] or art[1], art[3], art[4], key
@@ -1972,6 +2070,7 @@ local function Render()
     if not Cfg("customFlashUpdates") then wipe(prevObj) end
     itemN = 0
     EDGE.Begin()
+    Ring.Prey.Begin()
     wipe(timerEnd)
     timerN = 0
     local timers = C_QuestLog.GetQuestTimers()
@@ -2130,6 +2229,7 @@ local function Render()
         EQT.RefitChrome(frame.bgHolder)
     end
     UpdateThumb()
+    Ring.Prey.End()
     -- Item cooldowns are heard only while a quest item button is wanted.
     if EDGE.AnyItem() ~= cdRegistered then
         cdRegistered = not cdRegistered
