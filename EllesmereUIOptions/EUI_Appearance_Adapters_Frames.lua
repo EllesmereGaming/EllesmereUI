@@ -616,10 +616,11 @@ Looks.Register({
             end,
         },
         crop = {
-            -- Each frame's buffs and debuffs; the pet keeps its own crop (its
+            -- Each frame's buffs and debuffs; a mini frame keeps its own crop (its
             -- other aura settings come from the frame it copies auras from).
             instances = UFEach(function(out, ns, p)
-                local units = { UF_AURA_UNITS[1], UF_AURA_UNITS[2], UF_AURA_UNITS[3], UF_AURA_UNITS[4], "pet" }
+                local units = { UF_AURA_UNITS[1], UF_AURA_UNITS[2], UF_AURA_UNITS[3], UF_AURA_UNITS[4],
+                    UF_MINI[1], UF_MINI[2], UF_MINI[3] }
                 for i = 1, #units do
                     local s = p[units[i]]
                     if type(s) == "table" and UFLive(ns, units[i]) then

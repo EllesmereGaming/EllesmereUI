@@ -2446,14 +2446,16 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         end
         -- Palette edits: the overlay and border copies (DispelRefresh), and
         -- with Use Dispel Colors on also the player debuff rings and the
-        -- pet's (while it copies the player frame's aura look), whose
+        -- mini frames' (while they copy the player frame's aura look), whose
         -- restyle is fingerprint-gated on the palette.
         local function PaletteRefresh()
             DispelRefresh()
             if db.profile.player.debuffDispelUsePalette == true then
                 if frames.player then ns.UF_ReloadAuraContainers(frames.player, "player") end
-                if frames.pet and ns.UF_MiniAuraSourceKey("pet") == "player" then
-                    ns.UF_ReloadAuraContainers(frames.pet, "pet")
+                for unit in pairs(ns.UF_MINI_OWNER) do
+                    if frames[unit] and ns.UF_MiniAuraSourceKey(unit) == "player" then
+                        ns.UF_ReloadAuraContainers(frames[unit], unit)
+                    end
                 end
             end
         end
