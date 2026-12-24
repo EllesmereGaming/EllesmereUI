@@ -2168,12 +2168,13 @@ local function CollectAndReanchor()
                         local wantRev = ((fcRv and fcRv.isHostedBuff)
                             or (fdRv and fdRv._isBuffViewerFrame)
                             or frame._isPlaceholderFrame) and true or false
-                        wantRev = ns.EffectiveReverseSwipe(frame, barKey, wantRev)
+                        local setKey = ns.CdmSettingsBar(frame, barKey)
+                        wantRev = ns.EffectiveReverseSwipe(frame, setKey, wantRev)
                         if fdRv and fdRv._revKind ~= wantRev then
                             fdRv._revKind = wantRev
                             frame.Cooldown:SetReverse(wantRev)
                         end
-                        local hcd = ns.CdmDurationHideFor(frame, barKey, hideCDText)
+                        local hcd = ns.CdmDurationHideFor(frame, setKey, hideCDText)
                         if ns.CdmShouldHideCountdown then hcd = ns.CdmShouldHideCountdown(frame, hcd) end
                         frame.Cooldown:SetHideCountdownNumbers(hcd)
                     end

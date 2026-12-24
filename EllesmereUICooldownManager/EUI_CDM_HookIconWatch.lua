@@ -2018,7 +2018,7 @@ local function ApplyOnlyNumbers(frame, fd, barData)
             if cd.SetDrawSwipe then cd:SetDrawSwipe(true) end
             if cd.SetHideCountdownNumbers then
                 cd:SetHideCountdownNumbers(
-                    ns.CdmDurationHideFor(frame, barData.key, not ns.CdmDurationTextOn(barData)))
+                    ns.CdmDurationHideFor(frame, ns.CdmSettingsBar(frame, barData.key), not ns.CdmDurationTextOn(barData)))
             end
         end
         -- Square border / shape ring re-apply on the next style pass
