@@ -1408,6 +1408,7 @@ if not blizz and not EBS._fvSquare and (shape == "square" or isRectangular)
     ApplyOmniumFolio()
     EBS._ApplyAddonCompartment()
     EBS._ApplyExternalEventButton()
+    EBS._ApplyQueueButtonSkin()
     -- Elements linked to the minimap follow a change of its insets.
     EBS._NotifyMinimapExtent()
 end
@@ -1436,6 +1437,149 @@ function EBS._ApplyExternalEventButton()
         btn:SetPoint("TOPLEFT", GetFFD(Minimap).layoutFrame or Minimap, "TOPLEFT", x, y)
     end
     btn:SetFrameLevel(Minimap:GetFrameLevel() + 11)
+end
+-- Queue Status Button skin (opt-in, default off). Zero frames or hooks built
+-- while disabled; all state lives in GetFFD(btn) (never written onto the
+-- Blizzard frame).
+function EBS._ApplyQueueButtonSkin()
+    local btn = _G.QueueStatusButton
+    if not btn then return end
+    local p = EBS.db and EBS.db.profile and EBS.db.profile.minimap
+    local on = p and p.skinQueueButton == true
+    local ffd = GetFFD(btn)
+
+    if not on then
+        if not ffd.qSkinned then return end
+        ffd.qSkinned = false
+        if ffd.qPulse and ffd.qPulse:IsPlaying() then ffd.qPulse:Stop() end
+        if ffd.qWrap then
+            if EllesmereUI.RoundCorners then EllesmereUI.RoundCorners(ffd.qWrap, 0) end
+            ffd.qWrap:Hide()
+        end
+        if btn.Eye then btn.Eye:SetAlpha(1) end
+        if _G.QueueStatusButtonIcon then _G.QueueStatusButtonIcon:SetAlpha(1) end
+        for _, region in ipairs({ btn:GetRegions() }) do
+            if region and region.GetObjectType and region:GetObjectType() == "Texture" then
+                region:SetAlpha(1)
+            end
+        end
+        if ffd.qOrigW and ffd.qOrigH and not InCombatLockdown() then
+            btn:SetSize(ffd.qOrigW, ffd.qOrigH)
+        end
+        return
+    end
+
+    if not ffd.qOrigW then
+        local w, h = btn:GetSize()
+        if w and w > 1 and h and h > 1 then
+            ffd.qOrigW, ffd.qOrigH = w, h
+        end
+    end
+
+    local btnSize = p.queueBtnSize or 30
+    local iconSize = p.queueIconSize or 30
+    local bs = p.queueBorderSize or 1
+    local radius = p.queueCornerRadius or 0
+
+    if not InCombatLockdown() then
+        btn:SetSize(btnSize, btnSize)
+    end
+
+    if btn.Eye then btn.Eye:SetAlpha(0) end
+    if _G.QueueStatusButtonIcon then _G.QueueStatusButtonIcon:SetAlpha(0) end
+    for _, region in ipairs({ btn:GetRegions() }) do
+        if region and region.GetObjectType and region:GetObjectType() == "Texture" then
+            region:SetAlpha(0)
+        end
+    end
+
+    local wrap = ffd.qWrap
+    if not wrap then
+        wrap = CreateFrame("Frame", nil, btn)
+        wrap:SetAllPoints(btn)
+        wrap:EnableMouse(false)
+
+        local bg = wrap:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints(wrap)
+
+        local border = CreateFrame("Frame", nil, wrap)
+        border:SetAllPoints(wrap)
+        border:EnableMouse(false)
+
+        local icon = wrap:CreateTexture(nil, "OVERLAY")
+        icon:SetPoint("CENTER", wrap, "CENTER", 0, 0)
+        icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-invisible.png")
+        icon:SetVertexColor(1, 1, 1, 1)
+
+        local pulse = icon:CreateAnimationGroup()
+        pulse:SetLooping("REPEAT")
+        local fadeOut = pulse:CreateAnimation("Alpha")
+        fadeOut:SetFromAlpha(1)
+        fadeOut:SetToAlpha(0.35)
+        fadeOut:SetDuration(5.0)
+        fadeOut:SetSmoothing("IN_OUT")
+        fadeOut:SetOrder(1)
+        local fadeIn = pulse:CreateAnimation("Alpha")
+        fadeIn:SetFromAlpha(0.35)
+        fadeIn:SetToAlpha(1)
+        fadeIn:SetDuration(5.0)
+        fadeIn:SetSmoothing("IN_OUT")
+        fadeIn:SetOrder(2)
+
+        ffd.qWrap = wrap
+        ffd.qBg = bg
+        ffd.qBorder = border
+        ffd.qIcon = icon
+        ffd.qPulse = pulse
+    end
+
+    wrap:SetFrameLevel(btn:GetFrameLevel() + 1)
+    ffd.qBorder:SetFrameLevel(wrap:GetFrameLevel() + 1)
+
+    local bgc = p.queueBgColor
+    if bgc then
+         ffd.qBg:SetColorTexture(bgc.r, bgc.g, bgc.b, bgc.a or 0.8)
+    else
+        ffd.qBg:SetColorTexture(0.06, 0.06, 0.06, 0.8)
+    end
+
+    ffd.qIcon:SetSize(iconSize, iconSize)
+    wrap:Show()
+
+    if p.queuePulse ~= false then
+        if not ffd.qPulse:IsPlaying() then ffd.qPulse:Play() end
+    else
+        if ffd.qPulse:IsPlaying() then ffd.qPulse:Stop() end
+        ffd.qIcon:SetAlpha(1)
+    end
+
+    local r, g, b, borderA
+    local bc = p.queueBorderColor
+    if bc then
+        r, g, b, borderA = bc.r, bc.g, bc.b, bc.a or 1
+    else
+        r, g, b, borderA = GetBorderStyleColor(p)
+    end
+    EllesmereUI.ApplyBorderStyle(ffd.qBorder, bs, r, g, b, borderA, "solid", nil, nil, nil, nil, "minimap", bs)
+    if EllesmereUI.RoundCorners then
+        EllesmereUI.RoundCorners(wrap, radius, {
+            style = "solid",
+            border = ffd.qBorder,
+            rect = wrap,
+            textures = { ffd.qBg },
+            roots = {},
+        })
+    end
+
+    ffd.qSkinned = true
+
+    if not ffd.qHooked then
+        ffd.qHooked = true
+        btn:HookScript("OnShow", function()
+            local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
+            if mp and mp.skinQueueButton then EBS._ApplyQueueButtonSkin() end
+        end)
+    end
 end
 
 I.SetApplyMinimap(ApplyMinimap)
