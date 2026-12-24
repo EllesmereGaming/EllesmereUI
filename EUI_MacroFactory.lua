@@ -171,7 +171,8 @@ local GENERAL_DEFS = {
             if db.ping then
                 -- Numeric alias (3 = On My Way): the word forms resolve through
                 -- localized PING_TYPE_* globals and only match on English clients.
-                lines[#lines + 1] = "/ping [@focus] 3"
+                -- The command itself is localized too: esES and koKR have no "/ping".
+                lines[#lines + 1] = (SLASH_PING1 or "/ping") .. " [@focus] 3"
             end
             if db.announce then
                 -- %f is the built-in chat substitution for the focus unit's
