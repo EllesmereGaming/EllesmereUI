@@ -1440,8 +1440,7 @@ initFrame:SetScript("OnEvent", function(self)
                       })
                   end
               end }
-        -- Retail only: WoW Forever does not load Blizzard's frame.
-        local locCfg = not EllesmereUI.IS_FOREVER and
+        local locCfg =
             { type="toggle", text="Reskin Loss of Control", undoReload=true,
               tooltip="The alert shown while you are stunned, silenced or otherwise lose control. Its position and size are set in Edit Mode.",
               getValue=function()
@@ -1835,7 +1834,7 @@ initFrame:SetScript("OnEvent", function(self)
         --  only while "Reskin Loss of Control" (above) is on. Every setting
         --  applies live through EllesmereUI._LossOfControlRefresh.
         -----------------------------------------------------------------------
-        if locCfg and EllesmereUIDB.reskinLossOfControl == true then
+        if EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true then
             local preview
             local function apply()
                 if EllesmereUI._LossOfControlRefresh then EllesmereUI._LossOfControlRefresh() end

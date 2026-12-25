@@ -1522,9 +1522,9 @@ local GetFFD = I.GetFFD
     end)
 
     ---------------------------------------------------------------------------
-    --  Loss of Control (LossOfControlFrame, retail only: WoW Forever does not
-    --  load it). Opt-in (reskinLossOfControl == true); off, one login frame
-    --  that drops itself. Visual only, on the frame's own regions: its texts
+    --  Loss of Control (LossOfControlFrame, retail and WoW Forever). Opt-in
+    --  (reskinLossOfControl == true); off, one login frame that drops itself.
+    --  Visual only, on the frame's own regions: its texts
     --  and sizes can be secret in restricted content, so nothing is read back.
     --  Position and scale belong to Edit Mode. The options preview hands its
     --  own frame, built with the same keys, to the same functions.
