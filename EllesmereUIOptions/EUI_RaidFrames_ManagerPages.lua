@@ -3988,14 +3988,26 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
     end
 
     -- SHOW IN (every type): which frames build the indicator. ind.showIn nil =
-    -- raid and party frames, "raid" / "party" = only those. The runtime reads
-    -- the button's frame kind, so party frames shown in arenas and small raids
-    -- count as party. An anchored indicator follows its Anchor To root (one
-    -- run), so the dropdown shows the root's value and is locked.
+    -- raid and party frames; "party" / "raid" / "raid_small" / "raid_large" /
+    -- "party_raid_small" narrow by frame kind and raid size (<=20 vs >20).
+    -- The runtime reads the button's frame kind, so party frames shown in arenas
+    -- and small raids count as party. An anchored indicator follows its Anchor To
+    -- root (one run), so the dropdown shows the root's value and is locked.
+    local SHOW_IN_STORED = {
+        party = true, raid = true,
+        raid_small = true, raid_large = true, party_raid_small = true,
+    }
     local showInCfg = { type = "dropdown", text = "Show In",
-        values = { both = "Raid and Party", raid = "Raid Only", party = "Party Only" },
-        order = { "both", "raid", "party" },
-        tooltip = "Arena and small-raid party frames count as Party; boss frames as Raid.",
+        values = {
+            both = "Raid and Party",
+            party = "Party Only",
+            raid = "Raid Only",
+            raid_small = "Small Raid (<=20)",
+            raid_large = "Large Raid (>20)",
+            party_raid_small = "Party & Small Raid (<=20)",
+        },
+        order = { "both", "party", "raid", "raid_small", "raid_large", "party_raid_small" },
+        tooltip = "Arena and small-raid party frames count as Party; boss frames as Raid. Raid size options split at 20 players.",
         disabled = function() return ind.anchorTo ~= nil end,
         disabledTooltip = "Remove the Anchor To position",
         getValue = function()
@@ -4004,10 +4016,10 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                 local key = ns._bmSelectedSpecKey
                 v = ns.BM2_EffectiveShowIn(ind, key and ns.BM2_SpecInds and ns.BM2_SpecInds(key) or nil)
             end
-            return (v == "raid" or v == "party") and v or "both"
+            return (v and SHOW_IN_STORED[v]) and v or "both"
         end,
         setValue = function(v)
-            if v == "raid" or v == "party" then ind.showIn = v else ind.showIn = nil end
+            if v and SHOW_IN_STORED[v] then ind.showIn = v else ind.showIn = nil end
             if ns.BM2_Invalidate then ns.BM2_Invalidate() end
             -- Frames and preview: the preview shows the indicator only on the
             -- side of its Raid / Party switch that renders it.

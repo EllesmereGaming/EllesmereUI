@@ -347,6 +347,10 @@ local function OnEvent(self, event, arg1, ...)
                     ns._sizeTierDirtyInCombat = true
                 end
             end
+            if ns.BM2_HasRaidSizeShowIn and ns.BM2_HasRaidSizeShowIn()
+                and (numMembers > 20) ~= ns._bmLastLargeRaid then
+                ns._sizeTierDirtyInCombat = true
+            end
             -- Rebuild unit maps during combat so new/moved members get events.
             if framesVisible then
                 wipe(unitToButton)
@@ -443,6 +447,10 @@ local function OnEvent(self, event, arg1, ...)
             if not tierChanged and numMembers > 0 then
                 local _, newOv = ns._RFResolveTierOverride(numMembers)
                 tierChanged = newOv ~= ns._activeTierOverride
+            end
+            if not tierChanged and ns.BM2_HasRaidSizeShowIn and ns.BM2_HasRaidSizeShowIn()
+                and (numMembers > 20) ~= ns._bmLastLargeRaid then
+                tierChanged = true
             end
             local wasVis = framesVisible
             ns._visForceRebuild = nil

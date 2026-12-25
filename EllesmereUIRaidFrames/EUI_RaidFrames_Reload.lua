@@ -86,6 +86,7 @@ local function ReloadFrames(skipButtons)
     if ns._RebuildDispelCurves then ns._RebuildDispelCurves() end
     -- Recalculate active tier from current group size + overrides
     local numMembers = ns._GetEffectiveRaidSize()
+    ns._bmLastLargeRaid = numMembers > 20
     local prevW, prevH = ns._activeSizeW, ns._activeSizeH
     if numMembers > 0 then
         ns._activeSizeW, ns._activeSizeH = ns._GetRaidSizeFrameDimensions(numMembers)
