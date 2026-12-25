@@ -1394,7 +1394,7 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         local ghostCfg =
             { type="toggle", text="Reskin Return to Graveyard", undoReload=true,
-              tooltip="The button shown while you are a ghost. It follows the background, border and corner radius of your window skins.",
+              tooltip="The button shown while you are a ghost. It uses the border and corner radius of Blizzard Popups & Menus.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.reskinGhostFrame == true
               end,
