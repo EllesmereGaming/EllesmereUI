@@ -865,7 +865,8 @@ do
         ownerBag = function(owner) return owner:GetParent():GetID() end,
         info     = C_Container.GetContainerItemInfo,
         numSlots = C_Container.GetContainerNumSlots,
-        split    = C_Container.SplitContainerItem,
+        -- looked up per call: Recent Items hooks it (EUI_Bags_Start.lua)
+        split    = function(bag, slot, n) C_Container.SplitContainerItem(bag, slot, n) end,
         pickup   = C_Container.PickupContainerItem,
     }
     local guildOps = {
