@@ -480,6 +480,19 @@ local function ToggleDungeon(gid)
     Apply(f)
 end
 
+-- drop one dungeon and keep the rest; dropping the last goes back to all
+function XF.RemoveDungeon(gid)
+    local f = XF.GetFilter()
+    local def, acts = DungeonsDefault(f), {}
+    if not def and not Contains(f.activities, gid) then return end
+    for _, d in ipairs(dungeons or XF.EMPTY) do
+        local id = d.groupID
+        if id ~= gid and (def or Contains(f.activities, id)) then acts[#acts + 1] = id end
+    end
+    f.activities = #acts > 0 and acts or AllDungeonGroups()
+    Apply(f)
+end
+
 local function SetDifficulty(key, on)
     local f = XF.GetFilter()
     local _, n = DiffAllOrNone(f)
@@ -2672,7 +2685,7 @@ ns.Redecorate = XF.Redecorate  -- for the settings page
 local function SquareEnter(self)
     local d = self.dungeon
     if not d then return end
-    XF.Tip(self, d.name or "?", EllesmereUI.L("Click to toggle"))
+    XF.Tip(self, d.name or "?", EllesmereUI.L("Click to toggle"), EllesmereUI.L("Right-click to remove"))
 end
 
 -- dungeon square: a skinned button with the icon inset 1px.
@@ -2697,8 +2710,12 @@ local function MakeSquare(parent)
     b.icon = b.Icon
     b:SetScript("OnEnter", SquareEnter)
     b:SetScript("OnLeave", XF.Untip)
-    b:SetScript("OnClick", function(self)
-        if self.dungeon then ToggleDungeon(self.dungeon.groupID) end
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:SetScript("OnClick", function(self, button)
+        local d = self.dungeon
+        if d then
+            if button == "RightButton" then XF.RemoveDungeon(d.groupID) else ToggleDungeon(d.groupID) end
+        end
         if XF.tipOwner == self then SquareEnter(self) end
     end)
     return b
@@ -2897,6 +2914,7 @@ end
 local function MakeBossSquare(parent)
     local b = MakeSquare(parent)
     b.icon:SetTexCoord(0.25, 0.75, 0, 1)
+    b:RegisterForClicks("LeftButtonUp")
     b:SetScript("OnEnter", BossEnter)
     b:SetScript("OnClick", function(self)
         if self.boss then OpenBossPick(self) end
