@@ -338,6 +338,15 @@ function ns.FriendlyOthersHiddenNow(db)
         and (db.friendlyNameOnly ~= false or db.friendlyOthers == "hidden")
 end
 
+-- Friendly NPC Style's pick, "nameonly" or "plate", or nil while friendly NPCs and
+-- pets follow the friendly players. Under Blizzard Default (showFriendlyNPCs off)
+-- a saved pick is kept but does nothing.
+function ns.FriendlyNPCStyle(db)
+    if not db or db.showFriendlyNPCs ~= true then return nil end
+    local style = db.friendlyNPCStyle
+    return (style == "nameonly" or style == "plate") and style or nil
+end
+
 -- Value (1/0) of nameplateShowOnlyNameForFriendlyPlayerUnits outside instances:
 -- Name Only, or the Nameplate style limited to the group (the plates the client
 -- draws itself are then the name-only ones).

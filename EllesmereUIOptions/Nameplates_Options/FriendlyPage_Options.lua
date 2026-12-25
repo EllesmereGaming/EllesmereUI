@@ -30,6 +30,29 @@ local function Val(key) return ns._NPO_OptEnv.DBVal(key) end
 local function NameOnlyOff()
     return Val("showFriendlyPlayers") == false or Val("friendlyNameOnly") == false
 end
+-- Friendly NPCs and pets take the players' style unless Friendly NPC Style picks
+-- one (NPCStylePick: "nameonly", "plate" or nil). Whether they are set to the
+-- Name Only look, whether that look is off, and why.
+local NPC_NAMEONLY_REQ = "Requires Friendly NPC Style set to Name Only"
+local function NPCStylePick() return ns.FriendlyNPCStyle(ns._NPO_OptEnv.DB()) end
+local function NPCNameOnlyStyle()
+    local style = NPCStylePick()
+    if style then return style == "nameonly" end
+    return Val("friendlyNameOnly") ~= false
+end
+local function NPCNameOnlyOff()
+    return Val("showFriendlyPlayers") == false or not NPCNameOnlyStyle()
+end
+local function NPCNameOnlyTip()
+    if not NPCStylePick() then return NAMEONLY_REQ end
+    return Val("showFriendlyPlayers") == false and STYLE_REQ or NPC_NAMEONLY_REQ
+end
+-- Whether friendly NPCs are drawn on health bar plates: shown (Friendly NPC Style
+-- off Blizzard Default, which is showFriendlyNPCs) and on the Nameplate look.
+local NPC_SHOWN_REQ = "Requires Friendly NPC Style not set to Blizzard Default"
+local function NPCBarsOn()
+    return Val("showFriendlyPlayers") ~= false and Val("showFriendlyNPCs") == true and not NPCNameOnlyStyle()
+end
 -- Whether the pet nameplates this palette paints are off. Every pet row
 -- colors a plate EllesmereUI names itself, and those are friendly plates:
 -- Show Friendly Pet Nameplates is what brings them up. An attackable pet's
@@ -41,7 +64,7 @@ local function EntryDisabled(item)
     -- A player relationship paints the name in both styles (Name Only's text and
     -- the health bar plate's name); every other entry paints Name Only plates.
     if item.match then return Val("showFriendlyPlayers") == false end
-    if NameOnlyOff() then return true end
+    if NPCNameOnlyOff() then return true end
     if PET_ENTRY[item.key] then return PetPlatesOff() end
     if item.sec == 1 then return false end
     -- A non-player plate outside the enemy system is a Blizzard friendly NPC
@@ -50,9 +73,9 @@ local function EntryDisabled(item)
 end
 local function EntryDisabledTip(item)
     if item.match then return STYLE_REQ end
-    if NameOnlyOff() then return NAMEONLY_REQ end
+    if NPCNameOnlyOff() then return NPCNameOnlyTip() end
     if PET_ENTRY[item.key] then return PET_PLATES_REQ end
-    return "Requires Show Friendly NPC Nameplates to be enabled"
+    return NPC_SHOWN_REQ
 end
 -- Why an entry's eye cannot put it on a sample, or nil while it can: its row
 -- is greyed, or the entry itself is off. An eye left on over an entry that
@@ -351,8 +374,12 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     -- page again (SetStyle). While the two rows are off the page, Global Search
     -- finds the style row by their names.
     local plateStyle = StyleOf() == "plate"
-    local OFF_PAGE = plateStyle and {} or { "Health Bar Width", "Health Bar Height", "Health Bar Color",
-        "Class Colored Health Bar", "Show Health Percent" }
+    -- Friendly NPC Style can put the NPCs on health bar plates while the players
+    -- are not: the plate's shared rows (bar size, name size, health percent) then
+    -- show in the NPCs' section.
+    local npcBarsAlone = not plateStyle and NPCBarsOn()
+    local OFF_PAGE = plateStyle and {} or npcBarsAlone and { "Health Bar Color", "Class Colored Health Bar" }
+        or { "Health Bar Width", "Health Bar Height", "Health Bar Color", "Class Colored Health Bar", "Show Health Percent" }
 
     -- The dropdown's cog has no label on the page: Global Search finds the row
     -- by the cog's rows and their tooltips too, and by the names Show EUI Friendly
@@ -390,11 +417,11 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     ---------------------------------------------------------------
     local ALLIED = ns.NAME_ONLY_TARGETS
     local petPlatesOff = PetPlatesOff
-    -- A pet plate's own settings answer to the pet plates being on, and (in Name
-    -- Only) to the friendly player nameplates being on at all.
-    local function petOverlayOff() return petPlatesOff() or nameOnlyOff() end
+    -- A pet plate's own settings answer to the pet plates being on, and to the
+    -- Name Only look the NPCs and pets are set to (Friendly NPC Style).
+    local function petOverlayOff() return petPlatesOff() or NPCNameOnlyOff() end
     local function petOverlayTip()
-        if nameOnlyOff() then return NAMEONLY_REQ end
+        if NPCNameOnlyOff() then return NPCNameOnlyTip() end
         return PET_PLATES_REQ
     end
     -- A widget's color changed under the popup: repaint the live plates, the
@@ -561,53 +588,87 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           end },
     }
 
+    -- The plate's halves that the NPCs' plates share with the players': greyed
+    -- only while neither is on health bars. Built once below, in the players'
+    -- section under the Nameplate style or in the NPCs' when they alone are on bars.
+    local function barsOff() return friendlyPlateOff() and not NPCBarsOn() end
+    local barWidthCfg =
+        { type="slider", text="Health Bar Width", min=80, max=250, step=1,
+          disabled=barsOff, disabledTooltip=PLATE_TIP, rawTooltip=true,
+          getValue=function() return DBVal("friendlyHealthBarWidth") or defaults.friendlyHealthBarWidth end,
+          setValue=function(v)
+            DB().friendlyHealthBarWidth = v
+            if ns.RefreshFriendlyPlateSize then ns.RefreshFriendlyPlateSize() end
+            ns.NPO_FriendlyPreviewUpdate()
+          end }
+    local barHeightCfg =
+        { type="slider", text="Health Bar Height", min=6, max=40, step=1,
+          disabled=barsOff, disabledTooltip=PLATE_TIP, rawTooltip=true,
+          getValue=function() return DBVal("friendlyHealthBarHeight") or defaults.friendlyHealthBarHeight end,
+          setValue=function(v)
+            DB().friendlyHealthBarHeight = v
+            if ns.RefreshFriendlyPlateSize then ns.RefreshFriendlyPlateSize() end
+            ns.NPO_FriendlyPreviewUpdate()
+          end }
+    -- Off (friendlyHideHealthText), or the side of the bar the text sits on
+    -- (friendlyHealthTextPos: "left" or "center", unset = the right).
+    local healthPctCfg =
+        { type="dropdown", text="Show Health Percent",
+          disabled=barsOff, disabledTooltip=PLATE_TIP, rawTooltip=true,
+          values={ none="None", right="Right", left="Left", center="Center" },
+          order={ "none", "right", "left", "center" },
+          getValue=function()
+            if DBVal("friendlyHideHealthText") then return "none" end
+            local pos = DBVal("friendlyHealthTextPos")
+            return (pos == "left" or pos == "center") and pos or "right"
+          end,
+          setValue=function(v)
+            local db = DB()
+            if v == "none" then
+                db.friendlyHideHealthText = true
+            else
+                db.friendlyHideHealthText = false
+                db.friendlyHealthTextPos = (v ~= "right") and v or nil
+            end
+            if ns.RefreshFriendlyHealthText then ns.RefreshFriendlyHealthText() end
+            ns.NPO_FriendlyPreviewUpdate()
+          end }
+    -- The plate's name size (players and NPCs on health bars share it) and the
+    -- Distance cog beside it.
+    local function BarNameSizeCfg(label)
+        return { type="slider", text=label, trackWidth=120,
+          min=6, max=30, step=1,
+          disabled=barsOff, disabledTooltip=PLATE_TIP, rawTooltip=true,
+          getValue=function() return DBVal("friendlyNameTextSize") or defaults.friendlyNameTextSize end,
+          setValue=function(v)
+            DB().friendlyNameTextSize = v
+            if ns.RefreshFriendlyNameTextSize then ns.RefreshFriendlyNameTextSize() end
+            ns.NPO_FriendlyPreviewUpdate()
+          end }
+    end
+    local function BuildPlateOffsetCog(region)
+        EllesmereUI.BuildInlineCog(region, {
+            disabled = barsOff,
+            disabledTooltip = PLATE_TIP, rawTooltip = true,
+            title = "Nameplate Offset",
+            rows = {
+                { type = "slider", label = "Distance", min = -50, max = 50, step = 1,
+                  get = function() return DBVal("friendlyPlateYOffset") or 0 end,
+                  set = function(v) DB().friendlyPlateYOffset = v; if ns.RefreshFriendlyPlateYOffset then ns.RefreshFriendlyPlateYOffset() end end },
+            },
+        })
+    end
+
     local barSizeRow, barColorRow
     if plateStyle then
-        barSizeRow, h = W:DualRow(parent, y,
-            { type="slider", text="Health Bar Width", min=80, max=250, step=1,
-              disabled=friendlyPlateOff, disabledTooltip=PLATE_TIP, rawTooltip=true,
-              getValue=function() return DBVal("friendlyHealthBarWidth") or defaults.friendlyHealthBarWidth end,
-              setValue=function(v)
-                DB().friendlyHealthBarWidth = v
-                if ns.RefreshFriendlyPlateSize then ns.RefreshFriendlyPlateSize() end
-                ns.NPO_FriendlyPreviewUpdate()
-              end },
-            { type="slider", text="Health Bar Height", min=6, max=40, step=1,
-              disabled=friendlyPlateOff, disabledTooltip=PLATE_TIP, rawTooltip=true,
-              getValue=function() return DBVal("friendlyHealthBarHeight") or defaults.friendlyHealthBarHeight end,
-              setValue=function(v)
-                DB().friendlyHealthBarHeight = v
-                if ns.RefreshFriendlyPlateSize then ns.RefreshFriendlyPlateSize() end
-                ns.NPO_FriendlyPreviewUpdate()
-              end });  y = y - h
+        barSizeRow, h = W:DualRow(parent, y, barWidthCfg, barHeightCfg);  y = y - h
 
         SearchWords("Health Bar Color", "FRIENDLY PLAYERS", "Class Colored Health Bar", "Class Color", "Custom Color")
         barColorRow, h = W:DualRow(parent, y,
             { type="multiSwatch", text="Health Bar Color",
               disabled=friendlyPlateOff, disabledTooltip=PLATE_TIP, rawTooltip=true,
               swatches = barColorSwatches },
-            -- Off (friendlyHideHealthText), or the side of the bar the text sits on
-            -- (friendlyHealthTextPos: "left" or "center", unset = the right).
-            { type="dropdown", text="Show Health Percent",
-              disabled=friendlyPlateOff, disabledTooltip=PLATE_TIP, rawTooltip=true,
-              values={ none="None", right="Right", left="Left", center="Center" },
-              order={ "none", "right", "left", "center" },
-              getValue=function()
-                if DBVal("friendlyHideHealthText") then return "none" end
-                local pos = DBVal("friendlyHealthTextPos")
-                return (pos == "left" or pos == "center") and pos or "right"
-              end,
-              setValue=function(v)
-                local db = DB()
-                if v == "none" then
-                    db.friendlyHideHealthText = true
-                else
-                    db.friendlyHideHealthText = false
-                    db.friendlyHealthTextPos = (v ~= "right") and v or nil
-                end
-                if ns.RefreshFriendlyHealthText then ns.RefreshFriendlyHealthText() end
-                ns.NPO_FriendlyPreviewUpdate()
-              end });  y = y - h
+            healthPctCfg);  y = y - h
     end
 
     ---------------------------------------------------------------
@@ -631,16 +692,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     local nameSizeCfg
     if barNameSize then
         SearchWords("Friendly Name Size", "FRIENDLY PLAYERS", "Friendly Name Size (Bar Mode)", "Nameplate Offset", "Distance")
-        nameSizeCfg =
-            { type="slider", text="Friendly Name Size", trackWidth=120,
-              min=6, max=30, step=1,
-              disabled=friendlyPlateOff, disabledTooltip=PLATE_TIP, rawTooltip=true,
-              getValue=function() return DBVal("friendlyNameTextSize") or defaults.friendlyNameTextSize end,
-              setValue=function(v)
-                DB().friendlyNameTextSize = v
-                if ns.RefreshFriendlyNameTextSize then ns.RefreshFriendlyNameTextSize() end
-                ns.NPO_FriendlyPreviewUpdate()
-              end }
+        nameSizeCfg = BarNameSizeCfg("Friendly Name Size")
     else
         SearchWords("Friendly Name Size", "FRIENDLY PLAYERS", "Name Distance", "Distance")
         nameSizeCfg =
@@ -665,16 +717,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
 
     do
         if barNameSize then
-            EllesmereUI.BuildInlineCog(sizeRow._leftRegion, {
-                disabled = friendlyPlateOff,
-                disabledTooltip = PLATE_TIP, rawTooltip = true,
-                title = "Nameplate Offset",
-                rows = {
-                    { type = "slider", label = "Distance", min = -50, max = 50, step = 1,
-                      get = function() return DBVal("friendlyPlateYOffset") or 0 end,
-                      set = function(v) DB().friendlyPlateYOffset = v; if ns.RefreshFriendlyPlateYOffset then ns.RefreshFriendlyPlateYOffset() end end },
-                },
-            })
+            BuildPlateOffsetCog(sizeRow._leftRegion)
         else
             EllesmereUI.BuildInlineCog(sizeRow._leftRegion, {
                 disabled = nameOnlyOff,
@@ -897,17 +940,17 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
         { type="toggle", text="Target Border Effects",
           -- Borders stand down under the stock styles.
           disabled=function()
-            return friendlyPlateOff() or EllesmereUI.BlizzStyle.Get("nameplates")
+            return barsOff() or EllesmereUI.BlizzStyle.Get("nameplates")
                 or not (ns.GetTargetGlowBorderColor() or ns.GetTargetGlowBorderSize())
           end,
           disabledTooltip=function()
-            if friendlyPlateOff() then return PLATE_TIP end
+            if barsOff() then return PLATE_TIP end
             if EllesmereUI.BlizzStyle.Get("nameplates") then
                 return EllesmereUI.BlizzStyle.Label("nameplates")
             end
             return "This option requires the Border Color or Border Size target effect."
           end,
-          rawTooltip=function() return friendlyPlateOff() or not EllesmereUI.BlizzStyle.Get("nameplates") end,
+          rawTooltip=function() return barsOff() or not EllesmereUI.BlizzStyle.Get("nameplates") end,
           requireState="disabled",
           getValue=function() return DBVal("friendlyTargetBorderFx") == true end,
           setValue=function(v)
@@ -1113,12 +1156,13 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     npcHeader, h = W:SectionHeader(parent, "FRIENDLY NPCS", y);  y = y - h
 
     local function npcOff() return DBVal("showFriendlyNPCs") ~= true end
-    local NPC_PLATES_REQ = "Requires Show Friendly NPC Nameplates to be enabled"
+    local NPC_PLATES_REQ = NPC_SHOWN_REQ
     -- The name-only overlay's rows (every row of the section but the first
-    -- half): greyed while friendly NPC plates are off or outside the Name Only style.
-    local function npcOverlayOff() return npcOff() or nameOnlyOff() end
+    -- half): greyed while friendly NPC plates are off or the NPCs are not on Name Only.
+    local npcNameOnlyOff = NPCNameOnlyOff
+    local function npcOverlayOff() return npcOff() or npcNameOnlyOff() end
     local function npcOverlayTip()
-        return npcOff() and NPC_PLATES_REQ or NAMEONLY_REQ
+        return npcOff() and NPC_PLATES_REQ or NPCNameOnlyTip()
     end
     local function titleOff() return DBVal("showNPCTitles") == false end
     -- The subtitle and its controls belong to the Name Only overlay, so they
@@ -1138,16 +1182,42 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
             ns.NPO_FriendlyPreviewUpdate()
         end)
 
+    -- Friendly NPC Style: one dropdown over showFriendlyNPCs and friendlyNPCStyle.
+    -- Blizzard Default turns EUI's friendly NPC plates off, leaving Blizzard's own
+    -- NPC names (and keeps the saved style, unused); Match Players follows the
+    -- Friendly Nameplate Style (friendlyNPCStyle unset); Name Only and Nameplate
+    -- give the NPCs and pets that look on either of the players' two styles, and
+    -- grey while the players are on Blizzard Default. Global Search finds it by
+    -- the toggle it replaced.
+    SearchWords("Friendly NPC Style", "FRIENDLY NPCS", "Show Friendly NPC Nameplates", "Blizzard Default",
+        "Match Players", "Name Only", "Nameplate")
+    local function NPCStyleOf()
+        if npcOff() then return "blizzard" end
+        return NPCStylePick() or "match"
+    end
     local npcRow
     npcRow, h = W:DualRow(parent, y,
-        { type="toggle", text="Show Friendly NPC Nameplates",
-          getValue=function() return DBVal("showFriendlyNPCs") == true end,
+        { type="dropdown", text="Friendly NPC Style",
+          tooltip="How friendly NPCs show, and the style their pets take. Match Players follows the Friendly Nameplate Style.",
+          values={ blizzard="Blizzard Default", match="Match Players", nameonly="Name Only", plate="Nameplate" },
+          order={ "blizzard", "match", "nameonly", "plate" },
+          itemDisabled=function(v) return (v == "nameonly" or v == "plate") and friendlyPlayersOff() end,
+          itemDisabledTooltip="This option requires Friendly Nameplate Style set to Name Only or Nameplate",
+          getValue=NPCStyleOf,
           setValue=function(v)
-            DB().showFriendlyNPCs = v
-            pcall(EllesmereUI.SetCVar, "nameplateShowFriendlyNPCs", v and 1 or 0, "EllesmereUINameplates")
-            pcall(EllesmereUI.SetCVar, "nameplateShowFriendlyNpcs", v and 1 or 0, "EllesmereUINameplates")
+            if v == NPCStyleOf() then return end
+            local db = DB()
+            local show = v ~= "blizzard"
+            if show then db.friendlyNPCStyle = (v ~= "match") and v or nil end
+            if (db.showFriendlyNPCs == true) ~= show then
+                db.showFriendlyNPCs = show
+                pcall(EllesmereUI.SetCVar, "nameplateShowFriendlyNPCs", show and 1 or 0, "EllesmereUINameplates")
+                pcall(EllesmereUI.SetCVar, "nameplateShowFriendlyNpcs", show and 1 or 0, "EllesmereUINameplates")
+            end
+            -- The page first: a pick can bring the plate's shared rows into this
+            -- section or take them out (as the Friendly Nameplate Style's does).
+            EllesmereUI:RefreshPage(true)
             if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
-            EllesmereUI:RefreshPage()
             ns.NPO_FriendlyPreviewUpdate()
           end },
         { type="dropdown", text="Friendly NPC Name Format",
@@ -1164,7 +1234,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
         rows = {
             { type = "toggle", label = "Always Show Marked NPCs",
               tooltip = "Shows marked friendly NPCs even when NPC plates are off.",
-              disabled = nameOnlyOff, disabledTooltip = NAMEONLY_REQ, rawTooltip = true,
+              disabled = npcNameOnlyOff, disabledTooltip = NPCNameOnlyTip, rawTooltip = true,
               get = function() return DBVal("friendlyShowMarkedNPCs") == true end,
               set = function(v)
                 DB().friendlyShowMarkedNPCs = v and true or false
@@ -1174,15 +1244,17 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                 ns.NPO_FriendlyPreviewUpdate()
               end },
         },
-        disabled = nameOnlyOff,
-        disabledTooltip = NAMEONLY_REQ,
+        disabled = npcNameOnlyOff,
+        disabledTooltip = NPCNameOnlyTip,
         rawTooltip = true,
     })
 
     -- Inline swatch: friendly NPC bar & name color, full-plate mode only -- the exact complement of the rows below, which own the name-only colors.
     if not EllesmereUI._prebuilding then
         local rgn = npcRow._leftRegion
-        local function npcColorOff() return npcOff() or friendlyPlateOff() end
+        -- (the NPCs' own health bar plates: Friendly NPC Style, else the players' style)
+        local function npcPlateOff() return friendlyPlayersOff() or NPCNameOnlyStyle() end
+        local function npcColorOff() return npcOff() or npcPlateOff() end
         local npcSwatch, updateNpcSwatch
         local function refreshNpcSwatch()
             if updateNpcSwatch then updateNpcSwatch() end
@@ -1207,9 +1279,10 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
         end)
         npcSwatch:SetScript("OnEnter", function(self)
             if npcOff() then
-                EllesmereUI.ShowWidgetTooltip(self, "Requires Show Friendly NPC Nameplates to be enabled")
-            elseif DBVal("friendlyNameOnly") ~= false then
-                EllesmereUI.ShowWidgetTooltip(self, PLATE_TIP)
+                EllesmereUI.ShowWidgetTooltip(self, NPC_SHOWN_REQ)
+            elseif npcPlateOff() then
+                EllesmereUI.ShowWidgetTooltip(self, NPCStylePick() == nil and PLATE_TIP
+                    or friendlyPlayersOff() and STYLE_REQ or "Requires Friendly NPC Style set to Nameplate")
             else
                 EllesmereUI.ShowWidgetTooltip(self, "NPC Bar & Name Color")
             end
@@ -1217,6 +1290,16 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
         npcSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         EllesmereUI.RegisterWidgetRefresh(refreshNpcSwatch)
         refreshNpcSwatch()
+    end
+
+    -- The health bar plate's shared rows, here while the NPCs alone are on bars
+    -- (under the Nameplate style they are the players' section's).
+    local npcBarNameRow
+    if npcBarsAlone then
+        _, h = W:DualRow(parent, y, barWidthCfg, barHeightCfg);  y = y - h
+        SearchWords("Nameplate Name Size", "FRIENDLY NPCS", "Friendly Name Size (Bar Mode)", "Nameplate Offset", "Distance")
+        npcBarNameRow, h = W:DualRow(parent, y, BarNameSizeCfg("Nameplate Name Size"), healthPctCfg);  y = y - h
+        BuildPlateOffsetCog(npcBarNameRow._leftRegion)
     end
 
     local npcTitlesRow
@@ -1250,7 +1333,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     if not EllesmereUI._prebuilding then
         local optState = env.optState
         local rgn = npcTitlesRow._rightRegion
-        local function BarMode() return DBVal("friendlyNameOnly") == false end
+        local function BarMode() return not NPCNameOnlyStyle() end
         local function Off() return BarMode() or markerOff() or DBVal("showNPCRaidMarker") == false end
         local eyeBtn = CreateFrame("Button", nil, rgn)
         eyeBtn:SetSize(26, 26)
@@ -1274,7 +1357,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
         end)
         eyeBtn:SetScript("OnEnter", function(self)
             if Off() then
-                EllesmereUI.ShowWidgetTooltip(self, BarMode() and NAMEONLY_REQ
+                EllesmereUI.ShowWidgetTooltip(self, BarMode() and NPCNameOnlyTip()
                     or EllesmereUI.DisabledTooltip(markerOff() and "Raid Marker" or "Show Raid Marker"), { width = 175 })
                 return
             end
@@ -1370,10 +1453,10 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     -- overrides. An entry greys out while the nameplates it colors are off; the
     -- cog itself greys while nothing in it can paint.
     SearchWords("NPC Highlights", "FRIENDLY NPCS", "Friendly & Neutral Units", "Opposing Faction Units")
-    local function npcHighlightsOff() return nameOnlyOff() or (npcOff() and petPlatesOff()) end
+    local function npcHighlightsOff() return npcNameOnlyOff() or (npcOff() and petPlatesOff()) end
     local function npcHighlightsTip()
-        if nameOnlyOff() then return NAMEONLY_REQ end
-        return "Requires Show Friendly NPC Nameplates or Show Friendly Pet Nameplates to be enabled"
+        if npcNameOnlyOff() then return NPCNameOnlyTip() end
+        return "Requires Friendly NPC Style not set to Blizzard Default, or Show Friendly Pet Nameplates to be enabled"
     end
     EllesmereUI.BuildInlineCog(npcColorRow._leftRegion, {
         disabled = npcHighlightsOff,
@@ -1417,14 +1500,21 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     local function NameOnly() return DBVal("friendlyNameOnly") ~= false end
     local playerName = { section = playersHeader, target = sizeRow, slotSide = "left" }
     local npcOnlyName = { section = npcHeader, target = npcSizeRow, slotSide = "left" }
+    local npcBar = { section = npcHeader, target = npcRow, slotSide = "left" }
     env.Nav.Page(env.PAGE_FRIENDLY, {
         -- (the bar's two rows are on the page only under the Nameplate style)
         playerBar     = barSizeRow and { section = playersHeader, target = barSizeRow, slotSide = "left" } or nil,
         healthPercent = barColorRow and { section = playersHeader, target = barColorRow, slotSide = "right" } or nil,
         playerName    = playerName,
         playerGuild   = { section = playersHeader, target = levelRow, slotSide = "right" },
-        npcBar        = { section = npcHeader, target = npcRow, slotSide = "left" },
-        npcName       = function() return NameOnly() and npcOnlyName or playerName end,
+        npcBar        = npcBar,
+        -- (the bar plate's name size: the players' row, or this section's while
+        -- the NPCs alone are on bars)
+        npcName       = function()
+            if NPCNameOnlyStyle() then return npcOnlyName end
+            if npcBarNameRow then return { section = npcHeader, target = npcBarNameRow, slotSide = "left" } end
+            return NameOnly() and npcBar or playerName
+        end,
         npcTitle      = { section = npcHeader, target = npcSizeRow, slotSide = "right" },
         npcMarker     = { section = npcHeader, target = npcTitlesRow, slotSide = "right" },
     })
