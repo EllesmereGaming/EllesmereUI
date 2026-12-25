@@ -906,8 +906,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
                     end
                 end
             end
-            local hasHealthstone = EABR._resolved.healthstone.hasStone
-            if hasWarlock and not hasHealthstone then
+            if hasWarlock and not EABR.HasHealthstone() then
                 local e = AcquireEntry()
                 e.mode = "texture"; e.texture = 538745
                 e.label = EllesmereUI.L("HS")

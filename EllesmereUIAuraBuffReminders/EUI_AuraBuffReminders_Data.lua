@@ -620,7 +620,6 @@ EABR._resolved = {
     flask = {},                     -- {itemID, hasBags}
     food = {},                      -- {itemID}
     inky = {},                      -- {hasPotion}
-    healthstone = {},               -- {hasStone}
     we = { [16] = {}, [17] = {} },  -- per-slot {cat, itemID, hasBags}
 }
 
@@ -866,13 +865,15 @@ function EABR.ResolveConsumables()
 
     -- Inky Black Potion: constant item; only availability is bag-derived.
     R.inky.hasPotion = CachedGetItemCount(INKY_BLACK_ITEM) > 0
+end
 
-    -- Healthstone: constant texture; only availability is bag-derived.
-    local hasStone = false
+-- Read by the reminder itself, not resolved above: it also shows in arenas
+-- and battlegrounds, where the resolve does not run.
+function EABR.HasHealthstone()
     for _, itemID in ipairs(HEALTHSTONE_ITEM_IDS) do
-        if CachedGetItemCount(itemID) > 0 then hasStone = true; break end
+        if CachedGetItemCount(itemID) > 0 then return true end
     end
-    R.healthstone.hasStone = hasStone
+    return false
 end
 
 I._bagCounts, I._IMBUE_EXCLUDE_SPELLS, I.AURAS = _bagCounts, _IMBUE_EXCLUDE_SPELLS, AURAS
