@@ -346,6 +346,52 @@ do
     end)
 end
 
+-------------------------------------------------------------------------------
+--  Return to Graveyard button (GhostFrame, shown to ghosts, both clients):
+--  dressed like the static popups it shows beside, from their border and
+--  Corner Radius settings. Opt-in (reskinGhostFrame == true); off, one login
+--  frame that drops itself. As the popups, it reads them on every show.
+-------------------------------------------------------------------------------
+do
+    local ghostTex = {}
+
+    local function DressGhostFrame()
+        EllesmereUI._applyBlizzardConfiguredBorder(_G.GhostFrame, "popupMenu", 1)
+        EllesmereUI._roundBlizzardConfiguredBorder(_G.GhostFrame, "popupMenu", ghostTex)
+    end
+
+    local function InstallGhostFrame()
+        local btn = _G.GhostFrame
+        if ghostTex[1] or not btn then return end
+        -- Blizzard swaps the files of its art on every click, never the alpha.
+        for _, r in ipairs({ btn:GetRegions() }) do
+            if r:GetObjectType() == "Texture" then r:SetAlpha(0) end
+        end
+        local RS = EllesmereUI.RESKIN
+        local bg = btn:CreateTexture(nil, "BACKGROUND", nil, -8)
+        bg:SetAllPoints()
+        bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
+        local hover = btn:CreateTexture(nil, "HIGHLIGHT")
+        hover:SetAllPoints()
+        hover:SetColorTexture(1, 1, 1, 0.05)
+        ghostTex[1], ghostTex[2] = bg, hover
+        _G.GhostFrameContentsFrameIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        _G.GhostFrameContentsFrameText:SetTextColor(1, 1, 1)
+        btn:HookScript("OnShow", DressGhostFrame)
+        DressGhostFrame()
+    end
+    -- The options toggle turns the reskin on live; off needs a reload.
+    EllesmereUI._GhostFrameInstall = InstallGhostFrame
+
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        self:SetScript("OnEvent", nil)
+        if EllesmereUIDB and EllesmereUIDB.reskinGhostFrame == true then InstallGhostFrame() end
+    end)
+end
+
 -- The pause menu (GameMenuFrame) is a window pack with a Window Skins card
 -- of its own (EllesmereUIBlizzardSkin_WindowPacks.lua, Game Menu).
 
