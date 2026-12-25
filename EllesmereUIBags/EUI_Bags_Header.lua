@@ -253,9 +253,15 @@ local function CreateHeader()
 
     -- mergeOnly (category views): consolidate partial stacks, fill special and
     -- reagent bags, then the visual sort.
-    local function DoPhysicalSort(mergeOnly)
+    -- keepIgnored (MultiBag while an item is locked): the bags marked Ignore
+    -- Clean Up are left whole, as Blizzard's sort leaves them.
+    local function DoPhysicalSort(mergeOnly, keepIgnored)
         if InCombatLockdown() or physicalActive then return end  -- confirm popup can outlive the pull
         physicalActive = true
+        -- Lock Item Positions (EllesmereUIBags_SortLock.lua): slots the run
+        -- never moves an item from or onto (bag * 1000 + slot), or nil.
+        local held = ns.SortLockedSlots and ns.SortLockedSlots(true)
+        if keepIgnored and ns.SortLockAddIgnoredBags then held = ns.SortLockAddIgnoredBags(held) end
         -- An item held on the cursor would be swapped into the first slot the run
         -- picks up from: put it back where it came from first.
         if CursorHasItem() then ClearCursor() end
@@ -409,7 +415,7 @@ local function CreateHeader()
                     local numSlots = C_Container.GetContainerNumSlots(bag)
                     for slot = 1, numSlots do
                         local info = C_Container.GetContainerItemInfo(bag, slot)
-                        if info and info.itemID and info.stackCount then
+                        if info and info.itemID and info.stackCount and not (held and held[bag * 1000 + slot]) then
                             -- Uncached item data counts as one per stack for now:
                             -- a later pass can still resolve it.
                             local maxStack = MaxStackOf(info.itemID) or 1
@@ -652,7 +658,8 @@ local function CreateHeader()
                         -- An item locked for another reason (a trade, a mail
                         -- attachment), or one a bag refused, keeps its slot: the
                         -- range sorts around it.
-                        if not (info and ((info.isLocked and not touched[key]) or refusedAt[key])) then
+                        if not ((info and ((info.isLocked and not touched[key]) or refusedAt[key]))
+                                or (held and held[key])) then
                             n = n + 1
                             pBag[n], pSlot[n], pKey[n] = bag, slot, key
                             pTgt[n] = -r
@@ -880,7 +887,9 @@ local function CreateHeader()
             if InCombatLockdown() then return false end
             local free = {}
             for slot = 1, C_Container.GetContainerNumSlots(5) do
-                if not C_Container.GetContainerItemInfo(5, slot) then free[#free + 1] = slot end
+                if not C_Container.GetContainerItemInfo(5, slot) and not (held and held[5000 + slot]) then
+                    free[#free + 1] = slot
+                end
             end
             if #free == 0 then return false end
             local special = ns.SpecialBags()
@@ -892,7 +901,8 @@ local function CreateHeader()
                         local info = C_Container.GetContainerItemInfo(bag, slot)
                         local id = info and info.itemID
                         local isReagent
-                        if id and not info.isLocked and not refused[id] and not (assigned and assigned:GetAssignment(id)) then
+                        if id and not info.isLocked and not refused[id] and not (assigned and assigned:GetAssignment(id))
+                           and not (held and held[bag * 1000 + slot]) then
                             isReagent = reagent[id]
                             if isReagent == nil then
                                 -- Uncached item data reads nil: the item stays put this pass.
@@ -978,7 +988,8 @@ local function CreateHeader()
                 local bagFamily = tb == 5 and fifthFamily or special[tb]
                 local free = {}
                 for slot = 1, C_Container.GetContainerNumSlots(tb) do
-                    if not C_Container.GetContainerItemInfo(tb, slot) and not Taken(tb * 1000 + slot) then
+                    if not C_Container.GetContainerItemInfo(tb, slot) and not Taken(tb * 1000 + slot)
+                       and not (held and held[tb * 1000 + slot]) then
                         free[#free + 1] = slot
                     end
                 end
@@ -989,7 +1000,8 @@ local function CreateHeader()
                             if nextFree > #free then break end
                             local info = C_Container.GetContainerItemInfo(bag, slot)
                             local id = info and info.itemID
-                            if id and not info.isLocked and not refused[id] and not (assigned and assigned:GetAssignment(id)) then
+                            if id and not info.isLocked and not refused[id] and not (assigned and assigned:GetAssignment(id))
+                               and not (held and held[bag * 1000 + slot]) then
                                 local f = family[id]
                                 if f == nil then
                                     -- A bag (quivers and ammo pouches too) reports the family it holds: never moved in.
@@ -1025,11 +1037,12 @@ local function CreateHeader()
                     local e, f = toBottom and n or 1, toBottom and 1 or n
                     while true do
                         while (f - e) * step > 0
-                              and (C_Container.GetContainerItemInfo(tb, e) or Taken(tb * 1000 + e)) do
+                              and (C_Container.GetContainerItemInfo(tb, e) or Taken(tb * 1000 + e)
+                                   or (held and held[tb * 1000 + e])) do
                             e = e + step
                         end
                         local info = C_Container.GetContainerItemInfo(tb, f)
-                        while (f - e) * step > 0 and (not info or info.isLocked) do
+                        while (f - e) * step > 0 and (not info or info.isLocked or (held and held[tb * 1000 + f])) do
                             f = f - step
                             info = C_Container.GetContainerItemInfo(tb, f)
                         end
@@ -1202,6 +1215,17 @@ local function CreateHeader()
         C_Timer.After(3, hold and BlizzSortDone or BlizzSortDoneUnheld)
     end
 
+    -- MultiBag: Blizzard's sort cannot leave a slot where it is, so while an
+    -- item's position is locked (Lock Item Positions) EUI's own sort runs,
+    -- leaving the locked slots and the bags marked Ignore Clean Up alone.
+    local function DoMultiBagSort()
+        if ns.SortLockedSlots and ns.SortLockedSlots() then
+            DoPhysicalSort(false, true)
+        else
+            DoBlizzardSort()
+        end
+    end
+
     sort:SetScript("OnClick", function()
         if sortLocked or (InCombatLockdown() and SortMovesItems()) then return end
         if selectedCategoryIndex == -1 then
@@ -1225,7 +1249,7 @@ local function CreateHeader()
             end
         elseif selectedCategoryIndex == -2 then
             if EllesmereUIDB and EllesmereUIDB.bagMultiSortWarningDismissed then
-                DoBlizzardSort()
+                DoMultiBagSort()
             else
                 EUI:ShowConfirmPopup({
                     title       = "MultiBag Sort",
@@ -1238,7 +1262,7 @@ local function CreateHeader()
                             if not EllesmereUIDB then EllesmereUIDB = {} end
                             EllesmereUIDB.bagMultiSortWarningDismissed = true
                         end
-                        DoBlizzardSort()
+                        DoMultiBagSort()
                     end,
                 })
             end

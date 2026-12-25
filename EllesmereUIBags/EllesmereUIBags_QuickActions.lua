@@ -287,6 +287,7 @@ function SetActive(on)
     active = on or nil
     -- One mode at a time: Protected Items' catcher would cover the same slots.
     if on and ns.ProtectModeOff then ns.ProtectModeOff() end
+    if on and ns.SortLockModeOff then ns.SortLockModeOff() end
     StopHover()
     HideCast()
     if on then

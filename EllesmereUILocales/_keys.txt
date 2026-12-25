@@ -650,11 +650,13 @@ Click-to-use is disabled in combat
 Click: %s
 Click: cancel your oldest application to sign up here
 Click: clear
+Click: lock it in this slot.
 Click: pick this talent
 Click: protect it.
 Click: show only while it is NOT taken
 Click: show only while this talent is taken
 Click: stop protecting it.
+Click: unlock its position.
 Close
 Close Edit Mode first, then try again.
 Close Edit Mode first.
@@ -1317,6 +1319,8 @@ Keep %1$s
 Keep Favorites
 Keep Gear per Character
 Keep Mine
+Keeps chosen items in their bag slots when you sort: click them in its mode, or Shift + middle-click them.
+Keeps items in their bag slots when you sort: click items while this mode is on, or Shift + middle-click them.
 Keeps its own art (%1$s)
 Keeps this category in the sidebar while it holds nothing.
 Keeps your profiles, so turning EUI back on brings everything back
@@ -1350,6 +1354,7 @@ Learn %1$d skills for %2$s
 Learning the route, be patient
 Leatrix Plus has chat and minimap features that conflict with EllesmereUI. Disable any chat or minimap related options within Leatrix Plus to stay compatible.
 Leatrix Plus options that are on:
+Leave Lock Item Positions.
 Leave Protected Items.
 Leave Quick Actions.
 Leave combat to create the macro.
@@ -1396,6 +1401,7 @@ Loadout %s
 Loadout Manager
 Loadouts
 Lock
+Lock Item Positions
 Locked
 Log into your other characters to list them here.
 Loot Method

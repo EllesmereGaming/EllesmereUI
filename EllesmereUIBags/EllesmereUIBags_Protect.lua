@@ -522,6 +522,7 @@ function SetActive(on)
     active = on or nil
     -- One mode at a time: Quick Actions' catcher would cover the same slots.
     if on and ns.QuickActionsModeOff then ns.QuickActionsModeOff() end
+    if on and ns.SortLockModeOff then ns.SortLockModeOff() end
     HideCatcher()
     SyncEvents()
     SyncIconLook()

@@ -83,6 +83,9 @@ local function SlotMiddleClick(self, button)
     if not bagID or not slotID or slotID == 0 then return end
     local info = C_Container.GetContainerItemInfo(bagID, slotID)
     if not info or not info.itemID then return end
+    -- Lock Item Positions (EllesmereUIBags_SortLock.lua): Shift + middle-click
+    -- locks or frees the item's slot while the option is on
+    if IsShiftKeyDown() and ns.ToggleSortLock and ns.ToggleSortLock(bagID, slotID) then return end
     -- If this item has a custom category assignment, middle-click unassigns it
     if EUI_CategoryManager:GetAssignment(info.itemID) then
         EUI_CategoryManager:UnassignItem(info.itemID)
