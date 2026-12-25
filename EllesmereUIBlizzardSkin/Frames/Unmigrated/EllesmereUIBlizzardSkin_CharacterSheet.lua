@@ -1374,7 +1374,7 @@ local function SkinCharacterSheet()
                             itemLevel = C_Item.GetCurrentItemLevel(loc)
                         end
                     end
-                    itemLevel = tonumber(itemLevel) or tonumber(C_Item.GetDetailedItemLevelInfo(itemLink))
+                    itemLevel = tonumber(itemLevel) or tonumber((C_Item.GetDetailedItemLevelInfo(itemLink)))
 
                     -- Weapons/armor only, matched via GetItemInfoInstant's locale-independent
                     -- classID/subclassID (Weapon=2, Armor=4) -- GetItemInfo's itemType/itemSubType
