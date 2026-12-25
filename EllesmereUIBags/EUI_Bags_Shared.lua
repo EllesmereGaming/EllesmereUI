@@ -17,7 +17,7 @@ local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local EUI = EllesmereUI
 
 local BP, GetFont, SetBagFont = I.BP, I.GetFont, I.SetBagFont
-local GetItemMergeKey = I.GetItemMergeKey
+local GetItemMergeKey, MergedStacks = I.GetItemMergeKey, I.MergedStacks
 
 -- Shared state: one copy per file. A write goes through the Set<Name>
 -- function of ns._bagsInternals, which hands the value to every copy.
@@ -857,7 +857,7 @@ local QUEST_BORDER_COLOR = { r = 1.0, g = 0.82, b = 0.0 }
 -------------------------------------------------------------------------------
 do
     local dialog
-    local job          -- { bag, slot, itemID, size, targets, window, ops, pending, issuedAt }
+    local job          -- { bag, slot, itemID, size, targets, window, ops, pending, issuedAt, mergeKey }
     local StepJob
 
     -- Container and guild bank slots share the dialog and job; only the API differs.
@@ -884,7 +884,19 @@ do
     }
 
     local function StopJob()
+        local held = job and job.held
         job = nil
+        if held then EUI_Bags.HoldNewItemPass(false) end
+    end
+
+    -- Keeps a split's piece out of its item's merged stack. Marked BEFORE the
+    -- move, so the refresh it triggers already shows the piece.
+    local function MarkApart(mergeKey, bag, slot)
+        local marks = EUI_Bags._unmergedLinks
+        if not marks then marks = {}; EUI_Bags._unmergedLinks = marks end
+        local slots = marks[mergeKey]
+        if not slots then slots = {}; marks[mergeKey] = slots end
+        if slots ~= true then slots[bag * 1000 + slot] = true end
     end
 
     -- Polled on a short timer. The new stack's slot can still read empty for a
@@ -895,11 +907,43 @@ do
         C_Timer.After(0.05, function() if job == this then StepJob() end end)
     end
 
+    -- A piece bigger than any one stack: the biggest (job.bag, job.slot) is
+    -- filled from the others up to job.size, one move per server round trip.
+    local function StepGather()
+        local ops = job.ops
+        local info = ops.info(job.bag, job.slot)
+        if not info or info.itemID ~= job.itemID then StopJob(); return end
+        if info.isLocked or (job.pending and info.stackCount ~= job.pending) then
+            if GetTime() - job.issuedAt > 2 then ClearCursor(); StopJob() else Later() end
+            return
+        end
+        job.pending = nil
+        local need = job.size - info.stackCount
+        if need <= 0 then StopJob(); return end
+        -- the smallest stack that covers it, else the biggest
+        local src, n
+        for _, st in ipairs(job.sources) do
+            local i = ops.info(st.bag, st.slot)
+            if i and i.itemID == job.itemID and not i.isLocked then
+                local c = i.stackCount
+                if not src or (c >= need and (n < need or c < n)) or (n < need and c > n) then src, n = st, c end
+            end
+        end
+        if not src then StopJob(); return end
+        ClearCursor()
+        if n > need then ops.split(src.bag, src.slot, need) else ops.pickup(src.bag, src.slot) end
+        ops.pickup(job.bag, job.slot)
+        job.pending = info.stackCount + math.min(n, need)
+        job.issuedAt = GetTime()
+        Later()
+    end
+
     -- One split per server round trip: issue, wait for the source stack to
     -- settle at the expected count, repeat.
     StepJob = function()
         if not job then return end
         if not job.window:IsVisible() then StopJob(); return end
+        if job.sources then return StepGather() end
         local ops = job.ops
         local info = ops.info(job.bag, job.slot)
         if not info or info.itemID ~= job.itemID then StopJob(); return end
@@ -914,6 +958,7 @@ do
                 local key = bagID * 1000 + s
                 if not job.used[key] and not ops.info(bagID, s) then
                     job.used[key] = true
+                    if job.mergeKey then MarkApart(job.mergeKey, bagID, s) end
                     ClearCursor()
                     ops.split(job.bag, job.slot, job.size)
                     ops.pickup(bagID, s)
@@ -931,10 +976,52 @@ do
 
     -- once = a single split placed into the first empty target slot (the views
     -- that draw no empty slots have nowhere to drop a cursor stack).
-    local function StartJob(bag, slot, itemID, size, targets, window, ops, once)
+    local function StartJob(bag, slot, itemID, size, targets, window, ops, once, mergeKey)
         job = { bag = bag, slot = slot, itemID = itemID, size = size, targets = targets, window = window,
-                ops = ops, used = {}, issuedAt = GetTime(), once = once }
+                ops = ops, used = {}, issuedAt = GetTime(), once = once, mergeKey = mergeKey }
         StepJob()
+    end
+
+    -- A split of a merged stack takes the amount from all the stacks it shows:
+    -- one that already holds it only comes apart, else a bigger one is split,
+    -- else the biggest is filled up from the rest.
+    local function SplitMerged(stacks, itemID, n, auto, window, ops, key)
+        local exact, over, top
+        for _, st in ipairs(stacks) do
+            if not st.locked then
+                if st.count == n then exact = exact or st end
+                if st.count > n and (not over or st.count < over.count) then over = st end
+                if not top or st.count > top.count then top = st end
+            end
+        end
+        if not top then return end
+        if over and (auto or not exact) then
+            local from = auto and top or over
+            StartJob(from.bag, from.slot, itemID, n, ns.SplitTargetBags(from.bag), window, ops, not auto, key)
+            return
+        end
+        local piece = exact or top
+        MarkApart(key, piece.bag, piece.slot)
+        if exact then EUI_Bags:RefreshInventory(); return end
+        local rest = {}
+        for _, st in ipairs(stacks) do
+            if st ~= piece then rest[#rest + 1] = st end
+        end
+        job = { bag = piece.bag, slot = piece.slot, itemID = itemID, size = n, sources = rest, window = window,
+                ops = ops, issuedAt = GetTime(), held = true }
+        -- moves between stacks are nothing new for Recent Items
+        EUI_Bags.HoldNewItemPass(true)
+        StepJob()
+    end
+
+    -- The most the dialog can split off: of a merged stack up to a full stack,
+    -- always leaving one behind. Also the stacks it stands for, if any.
+    local function SplitMax(d, info)
+        local stacks, sum
+        if d._placeOnce then stacks, sum = MergedStacks(d._bag, d._slot) end
+        if not stacks then return info.stackCount end
+        local full = C_Item.GetItemMaxStackSizeByID(info.itemID) or info.stackCount
+        return math.max(math.min(sum - 1, full), 1), stacks
     end
 
     -- Closing the window a dialog or job belongs to ends it; other windows are unaffected.
@@ -957,8 +1044,9 @@ do
         if not info or info.itemID ~= dialog._itemID or not info.stackCount or info.stackCount < 2 then
             dialog:Hide(); return
         end
-        if info.stackCount ~= dialog._max then
-            dialog:SetRange(1, info.stackCount)
+        local top = SplitMax(dialog, info)
+        if top ~= dialog._max then
+            dialog:SetRange(1, top)
             dialog:SetValue(dialog:Current())
         end
     end
@@ -985,20 +1073,28 @@ do
         local bag, slot, n, ops = d._bag, d._slot, d:Current(), d._ops
         d:Hide()
         local info = ops.info(bag, slot)
-        if not info or info.isLocked or info.itemID ~= d._itemID or not info.stackCount or n >= info.stackCount then return end
-        -- Session unmerge mark, written BEFORE the split so the refresh it
-        -- triggers already renders the pieces apart (bank items never merge here).
-        if d._window == EUI_Bags or d._window == EUI_BagsReagent then
+        if not info or info.isLocked or info.itemID ~= d._itemID or not info.stackCount then return end
+        local _, stacks = SplitMax(d, info)
+        if stacks then
             local key = GetItemMergeKey(C_Container.GetContainerItemLink(bag, slot))
+            SplitMerged(stacks, info.itemID, n, auto, d._window, ops, key)
+            return
+        end
+        if n >= info.stackCount then return end
+        -- Only the bags' own items merge (bank items never do here)
+        local key
+        if d._window == EUI_Bags or d._window == EUI_BagsReagent then
+            key = GetItemMergeKey(C_Container.GetContainerItemLink(bag, slot))
+        end
+        if auto or d._placeOnce then
+            StartJob(bag, slot, info.itemID, n, d._targets, d._window, ops, not auto, key)
+        else
+            -- the piece's slot is not known yet: every stack of the item stays apart
             if key then
                 local set = EUI_Bags._unmergedLinks
                 if not set then set = {}; EUI_Bags._unmergedLinks = set end
                 set[key] = true
             end
-        end
-        if auto or d._placeOnce then
-            StartJob(bag, slot, info.itemID, n, d._targets, d._window, ops, not auto)
-        else
             ClearCursor()
             ops.split(bag, slot, n)
         end
@@ -1089,7 +1185,8 @@ do
         dialog._owner, dialog._bag, dialog._slot, dialog._itemID = owner, bag, slot, info.itemID
         dialog._targets, dialog._window, dialog._ops = targets, window, ops
         dialog._placeOnce = placeOnce
-        dialog:SetRange(1, maxStack)
+        local top, stacks = SplitMax(dialog, info)
+        dialog:SetRange(1, stacks and top or maxStack)
         dialog:SetValue(1)
         dialog:Open(owner)
         dialog:FocusInput()

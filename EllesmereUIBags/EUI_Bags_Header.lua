@@ -1204,6 +1204,8 @@ local function CreateHeader()
 
     sort:SetScript("OnClick", function()
         if sortLocked or (InCombatLockdown() and SortMovesItems()) then return end
+        -- a sort puts split stacks back together
+        if EUI_Bags._unmergedLinks then wipe(EUI_Bags._unmergedLinks) end
         if selectedCategoryIndex == -1 then
             if EllesmereUIDB and EllesmereUIDB.bagSortWarningDismissed then
                 DoPhysicalSort()
