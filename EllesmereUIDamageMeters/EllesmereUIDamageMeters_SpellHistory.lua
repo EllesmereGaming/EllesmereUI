@@ -38,7 +38,8 @@ local SH_DEFAULTS = {
     iconSpacing     = 1,
     iconCount       = 5,
     iconOpacity     = 1,
-    iconAnimation   = "none",  -- none, slide, fly
+    iconAnimation   = "none",  -- none, slide, fly, row, rowfly
+    iconCenterRow   = false,
     maxBars         = 5,
     hideTopBar      = false,
     barWidth        = 300,
@@ -528,6 +529,7 @@ end
 local _iconContainer
 local _iconStrip
 local _iconPool = {}
+local _iconGhost              -- carries the entry pushed off the end while it slides out
 local _lastAnimTimestamp = 0  -- tracks when to animate icon 1
 local _lastIconCount = 0      -- tracks visible count for minimal loop
 local _iconLayoutKey = ""     -- tracks settings that affect icon layout (skip repositioning if unchanged)
@@ -535,9 +537,9 @@ local _iconLayoutKey = ""     -- tracks settings that affect icon layout (skip r
 local ANIM_DUR = 0.5
 local ANIM_SLIDE_PX = 6
 
--- The saved iconPos remains the TOPLEFT of the newest icon, matching every
--- existing profile.  The container expands around that fixed icon so changing
--- the history length or growth direction never makes the row wander.
+-- The saved iconPos is the TOPLEFT of the newest icon in a full row, matching
+-- every existing profile.  The container always spans the full row; a shorter
+-- row keeps the newest icon on that spot, or is centered with Center Row on.
 local function IconStripGeometry(count)
     local sh = DB()
     local iconSz = SnapSize(sh.iconSize or 24)
@@ -555,20 +557,11 @@ end
 
 local function PositionIconContainer(count)
     if not _iconContainer or not _iconStrip then return end
-    local iconSz, _, dir, width, height, leftOffset, upOffset = IconStripGeometry(count)
+    local iconSz, _, _, width, height, leftOffset, upOffset = IconStripGeometry(count)
 
     _iconContainer:SetSize(width, height)
-    _iconStrip:SetSize(iconSz, iconSz)
     _iconStrip:ClearAllPoints()
-    if dir == "RIGHT" then
-        _iconStrip:SetPoint("LEFT", _iconContainer, "LEFT", 0, 0)
-    elseif dir == "LEFT" then
-        _iconStrip:SetPoint("RIGHT", _iconContainer, "RIGHT", 0, 0)
-    elseif dir == "DOWN" then
-        _iconStrip:SetPoint("TOP", _iconContainer, "TOP", 0, 0)
-    else
-        _iconStrip:SetPoint("BOTTOM", _iconContainer, "BOTTOM", 0, 0)
-    end
+    _iconStrip:SetAllPoints(_iconContainer)
 
     -- The shared anchor system owns placement while this element is linked.
     if EUI.IsUnlockAnchored and EUI.IsUnlockAnchored("EDM_IconHistory") then return end
@@ -684,6 +677,7 @@ end
 local function EnsureFadeEvents()
     if _fadeEvents then return end
     _fadeEvents = CreateFrame("Frame")
+    if InCombatLockdown() then _combatStart = GetTime() end
     _fadeEvents:RegisterEvent("PLAYER_REGEN_DISABLED")
     _fadeEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
     _fadeEvents:SetScript("OnEvent", function(_, event)
@@ -706,67 +700,76 @@ local function EnsureFadeEvents()
     end)
 end
 
--- Plays a one-shot intro animation on an icon frame.
--- Uses dt-accumulated OnUpdate for smooth sub-frame interpolation.
--- Only called on icon 1, which always rests at CENTER of _iconStrip.
-local function PlayIconAnim(ic, animType, dir, targetAlpha)
+-- Center offset of slot i in a centered row of n icons; slot 1 is the newest
+-- and the row grows toward dir. Slot 0 is the spot a new icon slides in from.
+local function SlotOffset(i, n, dir, step)
+    local d = ((i - 1) - (n - 1) * 0.5) * step
+    if dir == "LEFT" then return -d, 0
+    elseif dir == "RIGHT" then return d, 0
+    elseif dir == "DOWN" then return 0, -d
+    end
+    return 0, d
+end
+
+local function MoveIcon(ic, x, y)
+    ic.x, ic.y = x, y
+    -- SetPoint offsets are in the frame's own scale; divide so a scaled
+    -- (fly-in) icon stays centered on its slot.
+    local s = ic.frame:GetScale()
+    ic.frame:SetPoint("CENTER", _iconStrip, "CENTER", x / s, y / s)
+end
+
+local function StopIconAnim(ic)
+    ic.anim = nil
+    ic.frame:SetScript("OnUpdate", nil)
+    ic.frame:SetScale(1)
+    if ic.alphaTo then
+        ic.frame:SetAlpha(ic.alphaTo)
+        ic.alphaTo = nil
+    end
+end
+
+local function SnapIcon(ic, x, y)
+    StopIconAnim(ic)
+    ic.tx, ic.ty = x, y
+    MoveIcon(ic, x, y)
+end
+
+local function HideIcon(ic)
+    StopIconAnim(ic)
+    ic.tx, ic.ty = nil, nil
+    ic.frame:Hide()
+end
+
+-- Alpha and scale tween only when a start value is given, so the fade clock
+-- keeps owning alpha otherwise.
+local function AnimateIcon(ic, sx, sy, tx, ty, fromAlpha, toAlpha, fromScale, toScale, onDone)
     local f = ic.frame
-    targetAlpha = targetAlpha or 1
-
-    -- Kill any in-progress animation and snap to rest position.
-    -- Using hardcoded rest anchor (icon 1 = CENTER,0,0) instead of
-    -- GetPoint, which returns mid-animation displacement on rapid casts.
-    f:SetScript("OnUpdate", nil)
-    f:SetScale(1)
-    f:ClearAllPoints()
-    f:SetPoint("CENTER", _iconStrip, "CENTER", 0, 0)
-
-    local p1, rel, relP, origX, origY = "CENTER", _iconStrip, "CENTER", 0, 0
-
-    -- Compute starting displacement for slide types
-    local dx, dy = 0, 0
-    if animType == "slide" then
-        if dir == "LEFT" then dx = ANIM_SLIDE_PX
-        elseif dir == "RIGHT" then dx = -ANIM_SLIDE_PX
-        elseif dir == "UP" then dy = -ANIM_SLIDE_PX
-        else dy = ANIM_SLIDE_PX end
-    end
-
-    local isFly = (animType == "fly")
+    -- A restart mid-tween (rapid casts) picks the alpha and scale up where
+    -- they are instead of freezing them half-done.
+    if not fromAlpha and ic.alphaTo then fromAlpha, toAlpha = f:GetAlpha(), ic.alphaTo end
+    if not fromScale and f:GetScale() ~= 1 then fromScale = f:GetScale() end
+    toScale = toScale or 1
+    ic.alphaTo = fromAlpha and toAlpha or nil
+    ic.tx, ic.ty = tx, ty
+    f:SetScale(fromScale or 1)
+    if fromAlpha then f:SetAlpha(fromAlpha) end
+    MoveIcon(ic, sx, sy)
+    ic.anim = true
     local elapsed = 0
-    local startAlpha = targetAlpha * 0.5
-
-    f:SetAlpha(startAlpha)
-    if isFly then f:SetScale(1.35) end
-    if dx ~= 0 or dy ~= 0 then
-        f:SetPoint(p1, rel, relP, origX + dx, origY + dy)
-    end
-
     f:SetScript("OnUpdate", function(self, dt)
         elapsed = elapsed + dt
-        local t = elapsed / ANIM_DUR
-        if t >= 1 then t = 1 end
-
+        local t = min(elapsed / ANIM_DUR, 1)
         local inv = 1 - t
         local ease = 1 - inv * inv * inv
-
-        self:SetAlpha(startAlpha + (targetAlpha - startAlpha) * ease)
-
-        if dx ~= 0 or dy ~= 0 then
-            self:SetPoint(p1, rel, relP, origX + dx * (1 - ease), origY + dy * (1 - ease))
-        end
-
-        if isFly then
-            self:SetScale(1.35 + (1 - 1.35) * ease)
-        end
-
+        if fromScale then self:SetScale(fromScale + (toScale - fromScale) * ease) end
+        if fromAlpha then self:SetAlpha(fromAlpha + (toAlpha - fromAlpha) * ease) end
+        MoveIcon(ic, sx + (tx - sx) * ease, sy + (ty - sy) * ease)
         if t >= 1 then
-            self:SetAlpha(targetAlpha)
             self:SetScript("OnUpdate", nil)
-            if isFly then self:SetScale(1) end
-            if dx ~= 0 or dy ~= 0 then
-                self:SetPoint(p1, rel, relP, origX, origY)
-            end
+            ic.anim = nil
+            ic.alphaTo = nil
+            if onDone then onDone(ic) end
         end
     end)
 end
@@ -889,21 +892,22 @@ BuildIconStrip = function()
     local fadeNow
     if fadeTime > 0 then
         EnsureFadeEvents()
-        if not InCombatLockdown() then
-            fadeNow = GetTime()
-            if histCount > 0 then
-                local visible = 0
-                for i = 1, histCount do
-                    if fadeNow - FadeBase(_history[i]) < fadeTime + FADE_DUR then
-                        visible = i
-                    else
-                        break
-                    end
+        -- In combat the clock is frozen at combat start instead of skipped:
+        -- skipping it brought every already-faded icon back on the first cast.
+        local inCombat = InCombatLockdown()
+        fadeNow = inCombat and _combatStart or GetTime()
+        if histCount > 0 then
+            local visible = 0
+            for i = 1, histCount do
+                if fadeNow - FadeBase(_history[i]) < fadeTime + FADE_DUR then
+                    visible = i
+                else
+                    break
                 end
-                histCount = visible
             end
-            ScheduleFade(fadeTime, maxIcons)
+            histCount = visible
         end
+        if not inCombat then ScheduleFade(fadeTime, maxIcons) end
     else
         StopFadeClock()
     end
@@ -916,53 +920,80 @@ BuildIconStrip = function()
         and not (fadeTime > 0 and #_history > 0))
     local count = showPreview and maxIcons or histCount
 
-    -- Nothing to show: hide the strip entirely
-    if count == 0 then _iconContainer:Hide(); return end
+    if count == 0 then
+        for i = 1, _lastIconCount do HideIcon(_iconPool[i]) end
+        _lastIconCount = 0
+        _iconContainer:Hide()
+        return
+    end
 
-    -- Position and size only on layout change (checked after count is known)
-    local iconAlphaCheck = sh.iconOpacity or 1
-    local needsLayout = (iconSz .. "|" .. gap .. "|" .. dir .. "|" .. count .. "|" .. iconAlphaCheck) ~= _iconLayoutKey
-    if needsLayout then
-        _iconContainer._layoutCount = count
-        PositionIconContainer(count)
+    local iconAlpha = sh.iconOpacity or 1
+    local centerRow = sh.iconCenterRow and true or false
+    local layoutKey = iconSz .. "|" .. gap .. "|" .. dir .. "|" .. maxIcons .. "|" .. iconAlpha .. "|" .. tostring(centerRow)
+    local layoutChanged = layoutKey ~= _iconLayoutKey
+    if layoutChanged then
+        _iconLayoutKey = layoutKey
+        _iconContainer._layoutCount = maxIcons
+        PositionIconContainer(maxIcons)
     end
 
     while #_iconPool < ICON_POOL_SIZE do
         _iconPool[#_iconPool + 1] = MakeIcon(_iconStrip)
     end
+    -- The whole pool, not just the visible slots: icons that appear later
+    -- (more casts) are never re-laid out, so they'd stay unsized.
+    if layoutChanged then
+        for _, ic in ipairs(_iconPool) do
+            ic.frame:SetSize(iconSz, iconSz)
+            ic.frame:SetAlpha(iconAlpha)
+            ic._fading = nil
+        end
+    end
 
-    -- Layout only changes when settings change; content changes every cast.
-    local iconAlpha = iconAlphaCheck
-    local layoutChanged = needsLayout
-    local loopEnd = max(count, _lastIconCount or 0)
+    local step = iconSz + gap
+    -- Slots laid out: the full row keeps the newest icon on the saved spot,
+    -- the live count centers the row.
+    local slots = centerRow and count or maxIcons
+    local animType = sh.iconAnimation or "slide"
+    local animate = animType ~= "none" and not layoutChanged and not showPreview
+    -- Slide In / Fly In animate only the newest icon; Shift Row moves the
+    -- whole row a slot per cast.
+    local rowAnim = animType == "row" or animType == "rowfly"
+    local flyAnim = animType == "fly" or animType == "rowfly"
+    local prevCount = _lastIconCount
 
-    for i = 1, loopEnd do
+    local newCast = histCount > 0 and _history[1].timestamp ~= _lastAnimTimestamp
+    if newCast then _lastAnimTimestamp = _history[1].timestamp end
+    local shifted = animate and newCast and rowAnim
+    -- Slide In / Fly In play on every new cast, preview and layout changes
+    -- included, as they always have.
+    local intro = newCast and animType ~= "none" and not rowAnim
+
+    -- The entry that was last in the row has nowhere to go: a ghost copy of it
+    -- slides one more slot out while fading away.
+    local last = shifted and prevCount > 0 and count <= prevCount and _iconPool[prevCount]
+    if last and last.x then
+        if not _iconGhost then _iconGhost = MakeIcon(_iconStrip) end
+        local g = _iconGhost
+        g.frame:SetSize(iconSz, iconSz)
+        g.tex:SetTexCoord(iconZoom, 1 - iconZoom, iconZoom, 1 - iconZoom)
+        g.tex:SetTexture(last.tex:GetTexture())
+        g.tex:SetVertexColor(last.tex:GetVertexColor())
+        g.tex:SetAlpha(last.tex:GetAlpha())
+        g.frame:Show()
+        local gx, gy = SlotOffset(prevCount + 1, slots, dir, step)
+        AnimateIcon(g, last.x, last.y, gx, gy, last.frame:GetAlpha(), 0, 1,
+            flyAnim and 1.35 or 1, HideIcon)
+    end
+
+    -- Walk the row from the end: a shifted icon starts where its entry sat
+    -- last frame, which is slot i-1's position before slot i-1 is moved.
+    for i = max(count, prevCount), 1, -1 do
         local ic = _iconPool[i]
-        if not ic then break end
         if i <= count then
             if ic._cachedZoom ~= iconZoom then
                 ic._cachedZoom = iconZoom
                 ic.tex:SetTexCoord(iconZoom, 1 - iconZoom, iconZoom, 1 - iconZoom)
-            end
-            if layoutChanged then
-                ic.frame:SetScript("OnUpdate", nil)
-                ic.frame:SetScale(1)
-                ic.frame:SetSize(iconSz, iconSz)
-                ic.frame:ClearAllPoints()
-                local offset = (i - 1) * (iconSz + gap)
-                if i == 1 then
-                    ic.frame:SetPoint("CENTER", _iconStrip, "CENTER", 0, 0)
-                elseif dir == "RIGHT" then
-                    ic.frame:SetPoint("CENTER", _iconStrip, "CENTER", offset, 0)
-                elseif dir == "LEFT" then
-                    ic.frame:SetPoint("CENTER", _iconStrip, "CENTER", -offset, 0)
-                elseif dir == "DOWN" then
-                    ic.frame:SetPoint("CENTER", _iconStrip, "CENTER", 0, -offset)
-                else
-                    ic.frame:SetPoint("CENTER", _iconStrip, "CENTER", 0, offset)
-                end
-                ic.frame:SetAlpha(iconAlpha)
-                ic.frame:Show()
             end
 
             if i <= histCount then
@@ -1010,28 +1041,41 @@ BuildIconStrip = function()
                 end
             end
             if i <= histCount then ic._isPreview = nil end
-            if not layoutChanged then ic.frame:Show() end
 
-            if i == 1 and histCount > 0 then
-                local ts = _history[1].timestamp
-                if ts ~= _lastAnimTimestamp then
-                    _lastAnimTimestamp = ts
-                    local animType = sh.iconAnimation or "slide"
-                    if animType ~= "none" then
-                        PlayIconAnim(ic, animType, dir, iconAlpha)
-                    end
+            local tx, ty = SlotOffset(i, slots, dir, step)
+            local wasShown = ic.frame:IsShown()
+            ic.frame:Show()
+            -- A shifted icon starts from its entry's spot last paint, but only
+            -- if that slot was in the row then; a row that grew by 2+ in one
+            -- paint (zoning back in) has unplaced slots, which snap.
+            local prev = shifted and i > 1 and i - 1 <= prevCount and _iconPool[i - 1]
+            if shifted and i == 1 then
+                if flyAnim then
+                    AnimateIcon(ic, tx, ty, tx, ty, 0, iconAlpha, 1.35)
+                else
+                    local sx, sy = SlotOffset(0, slots, dir, step)
+                    AnimateIcon(ic, sx, sy, tx, ty, 0, iconAlpha)
                 end
+            elseif prev and prev.x then
+                AnimateIcon(ic, prev.x, prev.y, tx, ty)
+            elseif intro and i == 1 then
+                local sx, sy = tx, ty
+                if not flyAnim then
+                    local zx, zy = SlotOffset(0, slots, dir, step)
+                    sx = tx + (zx - tx) / step * ANIM_SLIDE_PX
+                    sy = ty + (zy - ty) / step * ANIM_SLIDE_PX
+                end
+                AnimateIcon(ic, sx, sy, tx, ty, iconAlpha * 0.5, iconAlpha, flyAnim and 1.35 or nil)
+            elseif rowAnim and animate and wasShown and ic.x and (ic.tx ~= tx or ic.ty ~= ty) then
+                AnimateIcon(ic, ic.x, ic.y, tx, ty)
+            elseif ic.tx ~= tx or ic.ty ~= ty or (ic.anim and layoutChanged) then
+                SnapIcon(ic, tx, ty)
             end
         else
-            ic.frame:SetScript("OnUpdate", nil)
-            ic.frame:SetScale(1)
-            ic.frame:Hide()
+            HideIcon(ic)
         end
     end
     _lastIconCount = count
-    if layoutChanged then
-        _iconLayoutKey = iconSz .. "|" .. gap .. "|" .. dir .. "|" .. count .. "|" .. iconAlpha
-    end
 
     _iconStrip:Show()
     _iconContainer:Show()
@@ -1050,12 +1094,9 @@ ns.MakeIconHistoryUnlockElement = function(MK)
         order = 657,
         noResize = true,
         noAnchorTarget = true,
-        -- Self-positioning: the container resizes with the LIVE icon count
-        -- (casts, fade-outs), and the unlock system's resize re-apply would pin
-        -- the stored CENTER of the MAX footprint on every resize -- turning the
-        -- fixed newest-icon anchor into centered growth. noInitHook delegates
-        -- both the login apply and every resize re-apply to applyPos below
-        -- (PositionIconContainer's newest-icon-TOPLEFT compensation).
+        -- Self-positioning: noInitHook delegates both the login apply and every
+        -- resize re-apply to applyPos below, which converts the legacy
+        -- newest-icon TOPLEFT in iconPos (PositionIconContainer).
         noInitHook = true,
         getFrame = function() return _iconContainer end,
         getSize = function()
