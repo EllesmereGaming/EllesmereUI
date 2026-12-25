@@ -31,8 +31,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --      window and a slot the game draws supplies it (the aura timer, below).
 --    - a secret desaturation flag: derived by Blizzard's own rule from the
 --      source flags and the spell's never-secret cooldown flags.
---    - a secret "count shown" flag: the count is written through
---      TruncateWhenZero (empty at 0).
+--    - a secret "count shown" flag: the count is emptied, then takes the
+--      text Blizzard writes, which it does only while it shows the count.
 --
 --  Items refuse our calls for a whole key, and from the first frame after a
 --  /reload inside one. The collect pass runs then too, and a twin is made,
@@ -447,10 +447,9 @@ end
 
 local TruncateWhenZero = C_StringUtil and C_StringUtil.TruncateWhenZero
 
--- The count while its "shown" flag is hidden from us. Blizzard writes the
--- count only when it shows it, so it is written here, empty at 0.
+-- The count while its "shown" flag is hidden from us: empty at 0, or if the
+-- count is refused. The SetText forwarder then writes the one Blizzard shows.
 local function PaintSecretCount(it, tw)
-    tw._odCountSecret = true
     local tcc = tw.ChargeCount
     tcc:Show()
     local text = ""
@@ -585,7 +584,6 @@ local function HookItem(it)
             if not tw then return end
             SyncCharge(it, tw)
             if not IsSecret(on) then
-                tw._odCountSecret = false
                 tw.ChargeCount:SetShown(on)
                 return
             end
@@ -594,8 +592,7 @@ local function HookItem(it)
         if cc.Current then
             hooksecurefunc(cc.Current, "SetText", function(_, text)
                 local tw = TwinFor(it)
-                -- With the shown flag secret the SetShown forwarder above owns the text.
-                if tw and not tw._odCountSecret then tw.ChargeCount.Current:SetText(text) end
+                if tw then tw.ChargeCount.Current:SetText(text) end
             end)
         end
     end
@@ -818,7 +815,6 @@ local function NewTwin(cdID, viewer)
     f._odCdShown = true
     f._odFwd = false
     f._odOwnArm = false
-    f._odCountSecret = false
     f.GetCooldownID = function(self) return self.cooldownID end
     f.GetCooldownInfo = function(self) return self.cooldownInfo end
     f.GetViewerFrame = function(self) return self.viewerFrame end
@@ -949,7 +945,6 @@ local function Prime(tw)
     if IsSecret(shown) then
         PaintSecretCount(it, tw)
     else
-        tw._odCountSecret = false
         tw.ChargeCount:SetShown(shown and true or false)
         if shown and (IsSecret(count) or count ~= nil) then
             tw.ChargeCount.Current:SetText(count)
