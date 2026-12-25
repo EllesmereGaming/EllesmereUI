@@ -1520,783 +1520,208 @@ local GetFFD = I.GetFFD
         self:SetScript("OnEvent", nil)
         if EllesmereUIDB and EllesmereUIDB.reskinTimerBars == true then InstallTimerBars() end
     end)
-    ---------------------------------------------------------------------------
-    --  Loss of Control (LossOfControlFrame).
-    --  Opt-in (reskinLossOfControl == true); zero cost while disabled.
-    ---------------------------------------------------------------------------
-    local _locInstalled = false
 
-    local function LOC_Enabled()
-        return EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true
-    end
+    ---------------------------------------------------------------------------
+    --  Loss of Control (LossOfControlFrame, retail only: WoW Forever does not
+    --  load it). Opt-in (reskinLossOfControl == true); off, one login frame
+    --  that drops itself. Visual only, on the frame's own regions: its texts
+    --  and sizes can be secret in restricted content, so nothing is read back.
+    --  Position and scale belong to Edit Mode. The options preview hands its
+    --  own frame, built with the same keys, to the same functions.
+    ---------------------------------------------------------------------------
+    local LOC_ICON = 48  -- the icon's size in Blizzard's XML
+    local LOC_OUTLINE = { outline = "OUTLINE", thick = "THICKOUTLINE" }
+    -- Compact Icon Layout anchors: text point, icon point, gap direction x, y.
+    local LOC_ANCHOR = {
+        CENTER = { "CENTER", "CENTER", 0, 0 },
+        TOP    = { "BOTTOM", "TOP", 0, 1 },
+        BOTTOM = { "TOP", "BOTTOM", 0, -1 },
+        LEFT   = { "RIGHT", "LEFT", -1, 0 },
+        RIGHT  = { "LEFT", "RIGHT", 1, 0 },
+    }
+    local locInstalled, locSizing = false, false
 
     local function LOC_Get(key, default)
-        local v = EllesmereUIDB and EllesmereUIDB[key]
+        local v = EllesmereUIDB[key]
         if v == nil then return default end
         return v
     end
 
-    local function LOC_Color(key, defaultR, defaultG, defaultB)
-        local c = EllesmereUIDB and EllesmereUIDB[key]
-        if type(c) == "table" then
-            return c.r or defaultR, c.g or defaultG, c.b or defaultB
+    local function LOC_Color(key, def)
+        local c = EllesmereUIDB[key]
+        if c then return c.r, c.g, c.b end
+        return def, def, def
+    end
+
+    local function LOC_Font(fs, size, colorKey, outlineKey)
+        GetFFD(fs).locSize = size
+        fs:SetHeight(0)  -- the XML's fixed 20 cuts larger text
+        EllesmereUI.ApplyModuleFont(fs, nil, size, "blizzardSkin", LOC_OUTLINE[LOC_Get(outlineKey, "none")] or "")
+        fs:SetTextHeight(size)
+        fs:SetTextColor(LOC_Color(colorKey, 1))
+    end
+
+    local function LOC_AnchorText(fs, icon, anchor, gap, x, y)
+        local a = LOC_ANCHOR[anchor] or LOC_ANCHOR.CENTER
+        fs:ClearAllPoints()
+        fs:SetPoint(a[1], icon, a[2], a[3] * gap + x, a[4] * gap + y)
+    end
+
+    -- Blizzard's banner positions (LossOfControlMixin:SetUpDisplay) for a name
+    -- and a widest text line of these widths.
+    local function LOC_Banner(f, nameW, lineW)
+        local x = (nameW - lineW) / 2 + 27
+        f.Icon:ClearAllPoints()
+        f.Icon:SetPoint("CENTER", f, "CENTER", -(6 + lineW) / 2, 0)
+        f.AbilityName:ClearAllPoints()
+        f.AbilityName:SetPoint("CENTER", f, "CENTER", x, 11)
+        f.TimeLeft:ClearAllPoints()
+        f.TimeLeft:SetPoint("CENTER", f, "CENTER", x + (200 - nameW) / 2, -12)
+    end
+
+    local function LOC_Compact(f)
+        local icon, timeLeft = f.Icon, f.TimeLeft
+        icon:ClearAllPoints()
+        icon:SetPoint("CENTER", f, "CENTER", 0, 6)
+        timeLeft:ClearAllPoints()
+        timeLeft:SetAllPoints(icon)
+        LOC_AnchorText(timeLeft.NumberText, icon, LOC_Get("locTimerAnchor", "CENTER"), 4,
+            LOC_Get("locTimerX", 0), LOC_Get("locTimerY", 0))
+        LOC_AnchorText(f.AbilityName, icon, LOC_Get("locTextAnchor", "BOTTOM"), 6,
+            LOC_Get("locTextX", 0), LOC_Get("locTextY", 0))
+    end
+
+    -- Everything Blizzard leaves alone once set. preview: our own frame, whose
+    -- texts can be measured and which has no Blizzard code placing it.
+    local function LOC_Dress(f, preview)
+        local d = GetFFD(f)
+        local icon, cd, timeLeft = f.Icon, f.Cooldown, f.TimeLeft
+        local number, seconds = timeLeft.NumberText, timeLeft.SecondsText
+
+        if not d.locBgAlpha then d.locBgAlpha = f.blackBg:GetAlpha() end
+        f.blackBg:SetAlpha(LOC_Get("locHideBg", true) and 0 or d.locBgAlpha)
+        local glow = LOC_Get("locHideGlow", true) and 0 or 1
+        f.RedLineTop:SetAlpha(glow)
+        f.RedLineBottom:SetAlpha(glow)
+
+        local timerSize = LOC_Get("locTimerSize", 20)
+        LOC_Font(number, timerSize, "locTimerColor", "locTimerOutline")
+        LOC_Font(seconds, timerSize, "locTimerColor", "locTimerOutline")
+        LOC_Font(f.AbilityName, LOC_Get("locTextSize", 16), "locTextColor", "locTextOutline")
+        timeLeft:SetAlpha(LOC_Get("locShowTimer", true) and 1 or 0)
+        seconds:SetAlpha(LOC_Get("locHideSeconds", true) and 0 or 1)
+        f.AbilityName:SetAlpha(LOC_Get("locShowText", true) and 1 or 0)
+
+        -- Icon: crop, border, corners and swipe.
+        local host = d.locHost
+        if not host then
+            host = CreateFrame("Frame", nil, f)
+            host:SetAllPoints(icon)
+            host:SetFrameLevel(cd:GetFrameLevel() + 1)
+            timeLeft:SetFrameLevel(host:GetFrameLevel() + 5)
+            EllesmereUI.PP.CreateBorder(host, 0, 0, 0, 1, 1)
+            d.locHost = host
         end
-        return defaultR, defaultG, defaultB
-    end
-
-local function LOC_ApplyIconCrop(f, icon, cleanIcon, cropped, cropAmount)
-    if not f or not icon or (icon.IsForbidden and icon:IsForbidden()) then return end
-    local d = GetFFD(f)
-
-    if not d.locBaseIconW then
-        local w, h = 52, 52
-        if icon.GetSize then
-            local ok, iw, ih = pcall(icon.GetSize, icon)
-            if ok and type(iw) == "number" and type(ih) == "number"
-               and not (issecretvalue and (issecretvalue(iw) or issecretvalue(ih)))
-               and iw > 0 and ih > 0 then
-                w, h = iw, ih
-            end
-        end
-        d.locBaseIconW, d.locBaseIconH = w, h
-    end
-
-    local baseW, baseH = d.locBaseIconW, d.locBaseIconH
-
-    if not cleanIcon then
-        if icon.SetSize then pcall(icon.SetSize, icon, baseW, baseH) end
-        if icon.SetTexCoord then pcall(icon.SetTexCoord, icon, 0, 1, 0, 1) end
-        return
-    end
-
-    local edge = 0.07
-    if cropped then
-        local pct = math.max(0, math.min(35, tonumber(cropAmount) or 18))
-        local newH = math.max(16, math.floor(baseH * (1 - pct / 100) + 0.5))
-        if icon.SetSize then pcall(icon.SetSize, icon, baseW, newH) end
-        local uSpan = 1 - 2 * edge
-        local vSpan = uSpan * (newH / baseW)
-        local vMargin = (1 - vSpan) / 2
-        if icon.SetTexCoord then
-            pcall(icon.SetTexCoord, icon, edge, 1 - edge, vMargin, 1 - vMargin)
-        end
-    else
-        if icon.SetSize then pcall(icon.SetSize, icon, baseW, baseH) end
-        if icon.SetTexCoord then
-            pcall(icon.SetTexCoord, icon, edge, 1 - edge, edge, 1 - edge)
-        end
-    end
-end
-
-local function LOC_ResolveOutline(key)
-    local v = LOC_Get(key, "none")
-    if v == "outline" then return "OUTLINE" end
-    if v == "thick" then return "THICKOUTLINE" end
-    return ""
-end
-
-local function LOC_HookTextHeight(fs)
-    if not fs or not fs.SetTextHeight then return end
-    local fd = GetFFD(fs)
-    if fd.locHeightHooked then return end
-    fd.locHeightHooked = true
-    pcall(hooksecurefunc, fs, "SetTextHeight", function(self, h)
-        if not LOC_Enabled() then return end
-        local d = GetFFD(self)
-        if d.locSettingHeight then return end
-        local want = d.locWantSize
-        if type(want) == "number" and want > 0 and h ~= want then
-            d.locSettingHeight = true
-            pcall(self.SetTextHeight, self, want)
-            d.locSettingHeight = nil
-        end
-    end)
-end
-
-local function LOC_IsSecret(v)
-    if v == nil then return false end
-    if type(issecretvalue) == "function" then
-        local ok, res = pcall(issecretvalue, v)
-        if ok and res then return true end
-    end
-    if type(_isSecretV) == "function" then
-        local ok, res = pcall(_isSecretV, v)
-        if ok and res then return true end
-    end
-    return false
-end
-
-local function LOC_SetCrispFont(fs, size, r, g, b, outlineKey)
-    if not fs or (fs.IsForbidden and fs:IsForbidden()) or not fs.GetFont then return end
-    local curPath, curSize = fs:GetFont()
-    if LOC_IsSecret(curPath) then curPath = nil end
-    if LOC_IsSecret(curSize) then curSize = nil end
-
-    local fontPath = (EllesmereUI.GetFontPath and EllesmereUI.GetFontPath()) or curPath or STANDARD_TEXT_FONT
-    local outline = outlineKey and LOC_ResolveOutline(outlineKey) or ""
-
-    local targetSize = (type(size) == "number" and size > 0) and size or curSize
-    if LOC_IsSecret(targetSize) or type(targetSize) ~= "number" or targetSize <= 0 then
-        targetSize = 18
-    end
-
-    local fd = GetFFD(fs)
-    fd.locWantSize = targetSize
-    LOC_HookTextHeight(fs)
-
-    if fs.SetHeight then pcall(fs.SetHeight, fs, 0) end
-    pcall(fs.SetFont, fs, fontPath, targetSize, outline)
-    if fs.SetTextHeight then
-        fd.locSettingHeight = true
-        pcall(fs.SetTextHeight, fs, targetSize)
-        fd.locSettingHeight = nil
-    end
-    if fs.SetDrawLayer then pcall(fs.SetDrawLayer, fs, "OVERLAY", 7) end
-    if fs.SetShadowOffset then
-        if outline == "" then
-            pcall(fs.SetShadowOffset, fs, 1, -1)
-        else
-            pcall(fs.SetShadowOffset, fs, 0, 0)
-        end
-    end
-    if fs.SetShadowColor then pcall(fs.SetShadowColor, fs, 0, 0, 0, 1) end
-    if fs.SetTextColor then pcall(fs.SetTextColor, fs, r or 1, g or 1, b or 1, 1) end
-end
-
-local function ApplyLOCIconBorder(parentFrame, icon, style, size, radius)
-    if not parentFrame or not icon then return end
-    local d = GetFFD(parentFrame)
-
-    if not d.locIconBorderHost then
-        local host = CreateFrame("Frame", nil, parentFrame)
-        local edges = {}
-        for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
-            local t = host:CreateTexture(nil, "OVERLAY", nil, 6)
-            if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
-            if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
-            edges[side] = t
-        end
-        host._edges = edges
-        d.locIconBorderHost = host
-    end
-
-    local host = d.locIconBorderHost
-    host:ClearAllPoints()
-    host:SetAllPoints(icon)
-    host:SetFrameLevel((parentFrame.GetFrameLevel and parentFrame:GetFrameLevel() or 1) + 5)
-
-    local isThin = (style == "thin")
-    local sz = isThin and 1 or math.max(0, math.floor((tonumber(size) or 0) + 0.5))
-    local rad = math.max(0, math.min(EllesmereUI.ROUNDED_MAX_RADIUS or 16, math.floor((tonumber(radius) or 0) + 0.5)))
-
-    local br, bgC, bb = 0, 0, 0
-    if not isThin then
-        br, bgC, bb = LOC_Color("locIconBorderColor", 0, 0, 0)
-    end
-
-    -- Mask the spell icon using EllesmereUI's whole 64x64 aura masks (nine-sliced masks blank spell icons).
-    if rad > 0 and EllesmereUI.SetAuraIconMask then
-        if not d.locIconMask then
-            local m = parentFrame:CreateMaskTexture()
-            if m.SetBlockingLoadsRequested then m:SetBlockingLoadsRequested(true) end
-            d.locIconMask = m
-        end
-        local w, h = 52, 52
-        if icon.GetSize then
-            local okS, iw, ih = pcall(icon.GetSize, icon)
-            if okS and type(iw) == "number" and type(ih) == "number"
-               and not (issecretvalue and (issecretvalue(iw) or issecretvalue(ih)))
-               and iw > 0 and ih > 0 then
-                w, h = iw, ih
-            end
-        end
-        local inner = math.max(1, math.floor(rad - sz + 0.5))
-        local shape = math.min(16, math.max(1, math.ceil(64 * inner / math.max(2, w + h - 4 * sz))))
-        if d.locIconMaskAdded then
-            pcall(icon.RemoveMaskTexture, icon, d.locIconMask)
-            d.locIconMaskAdded = nil
-        end
-        EllesmereUI.SetAuraIconMask(d.locIconMask, shape)
-        d.locIconMask:ClearAllPoints()
-        d.locIconMask:SetAllPoints(icon)
-        if pcall(icon.AddMaskTexture, icon, d.locIconMask) then
-            d.locIconMaskAdded = true
-        end
-    elseif d.locIconMask and d.locIconMaskAdded then
-        pcall(icon.RemoveMaskTexture, icon, d.locIconMask)
-        d.locIconMaskAdded = nil
-    end
-
-    -- Border rendering: rounded pixel layer when rad > 0, crisp 4-edge square border when rad == 0.
-    local e = host._edges
-    if sz <= 0 then
-        for _, t in pairs(e) do t:Hide() end
-        if d.locRoundedBorder then d.locRoundedBorder:SetShown(false) end
-        host:Hide()
-        return
-    end
-
-    host:Show()
-
-    if rad > 0 and EllesmereUI.MakeRoundedBorder then
-        for _, t in pairs(e) do t:Hide() end
-        if not d.locRoundedBorder then
-            d.locRoundedBorder = EllesmereUI.MakeRoundedBorder(host, br, bgC, bb, 1, nil, rad, nil, sz)
-        else
-            d.locRoundedBorder.radius = rad
-            d.locRoundedBorder:SetWidth(sz)
-            d.locRoundedBorder:SetColor(br, bgC, bb, 1)
-            d.locRoundedBorder:Fit()
-            d.locRoundedBorder:SetShown(true)
-        end
-    else
-        if d.locRoundedBorder then d.locRoundedBorder:SetShown(false) end
-        for _, t in pairs(e) do
-            t:SetColorTexture(br, bgC, bb, 1)
-            t:Show()
-        end
-
-        e.TOP:ClearAllPoints()
-        e.TOP:SetPoint("TOPLEFT", host, "TOPLEFT", -sz, sz)
-        e.TOP:SetPoint("TOPRIGHT", host, "TOPRIGHT", sz, sz)
-        e.TOP:SetHeight(sz)
-
-        e.BOTTOM:ClearAllPoints()
-        e.BOTTOM:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", -sz, -sz)
-        e.BOTTOM:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", sz, -sz)
-        e.BOTTOM:SetHeight(sz)
-
-        e.LEFT:ClearAllPoints()
-        e.LEFT:SetPoint("TOPLEFT", host, "TOPLEFT", -sz, 0)
-        e.LEFT:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", -sz, 0)
-        e.LEFT:SetWidth(sz)
-
-        e.RIGHT:ClearAllPoints()
-        e.RIGHT:SetPoint("TOPRIGHT", host, "TOPRIGHT", sz, 0)
-        e.RIGHT:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", sz, 0)
-        e.RIGHT:SetWidth(sz)
-    end
-end
-
-local function LOC_RestoreBlizzardLayout(f, icon)
-    if not f then return end
-    if icon then pcall(icon.ClearAllPoints, icon) end
-    if f.AbilityName then pcall(f.AbilityName.ClearAllPoints, f.AbilityName) end
-    if f.TimeLeft then
-        pcall(f.TimeLeft.ClearAllPoints, f.TimeLeft)
-        if f.TimeLeft.NumberText then
-            pcall(f.TimeLeft.NumberText.ClearAllPoints, f.TimeLeft.NumberText)
-        end
-    end
-
-    if icon then
-        pcall(icon.SetPoint, icon, "CENTER", f, "CENTER", -70, 0)
-    end
-    if f.AbilityName then
-        if f.AbilityName.SetWidth then pcall(f.AbilityName.SetWidth, f.AbilityName, 0) end
-        if f.AbilityName.SetJustifyH then pcall(f.AbilityName.SetJustifyH, f.AbilityName, "LEFT") end
-        if icon then
-            pcall(f.AbilityName.SetPoint, f.AbilityName, "TOPLEFT", icon, "TOPRIGHT", 10, -2)
-        else
-            pcall(f.AbilityName.SetPoint, f.AbilityName, "CENTER", f, "CENTER", 0, 10)
-        end
-    end
-    if f.TimeLeft then
-        if f.AbilityName then
-            pcall(f.TimeLeft.SetPoint, f.TimeLeft, "TOPLEFT", f.AbilityName, "BOTTOMLEFT", 0, -2)
-        end
-        if f.TimeLeft.NumberText then
-            pcall(f.TimeLeft.NumberText.SetPoint, f.TimeLeft.NumberText, "LEFT", f.TimeLeft, "LEFT", 0, 0)
-            if f.TimeLeft.NumberText.SetJustifyH then
-                pcall(f.TimeLeft.NumberText.SetJustifyH, f.TimeLeft.NumberText, "LEFT")
-            end
-        end
-    end
-end
-
-local function ApplyLossOfControl()
-    if not LOC_Enabled() then return end
-    local f = _G.LossOfControlFrame
-    if not f or (f.IsForbidden and f:IsForbidden()) then return end
-
-    local d = GetFFD(f)
-    d.owned = d.owned or {}
-
-    local hideBg       = LOC_Get("locHideBg", true) == true
-    local hideGlow     = LOC_Get("locHideGlow", true) == true
-    local cleanIcon    = LOC_Get("locCleanIcon", true) == true
-    local hideSwipe    = LOC_Get("locHideSwipe", false) == true
-    local hideSec      = LOC_Get("locHideSeconds", true) == true
-    local customLayout = LOC_Get("locCustomLayout", false) == true
-    local showTimer    = LOC_Get("locShowTimer", true) ~= false
-    local showText     = LOC_Get("locShowText", true) ~= false
-    local scale        = tonumber(LOC_Get("locScale", 1)) or 1
-    if scale <= 0 then scale = 1 end
-
-    local icon = f.Icon or f.icon
-
-    if f.Anim and f.Anim.Stop then
-        pcall(f.Anim.Stop, f.Anim)
-    end
-
-    if f.blackBg and not d.owned[f.blackBg] then
-        f.blackBg:SetAlpha(hideBg and 0 or 1)
-    end
-    for _, k in ipairs({ "RedLineTop", "RedLineBottom" }) do
-        local t = f[k]
-        if t and not d.owned[t] then
-            t:SetAlpha(hideGlow and 0 or 1)
-        end
-    end
-
-    local cd = f.Cooldown or f.cooldown
-    if cd then
-        local cdData = GetFFD(cd)
-        cdData.locHideSwipe = hideSwipe
-        local function SyncLOCSwipe(frame)
-            local wantHide = GetFFD(frame).locHideSwipe == true
-            if frame.SetDrawSwipe then pcall(frame.SetDrawSwipe, frame, not wantHide) end
-            if frame.SetDrawEdge then pcall(frame.SetDrawEdge, frame, not wantHide) end
-            if frame.SetSwipeColor then
-                if wantHide then
-                    pcall(frame.SetSwipeColor, frame, 0, 0, 0, 0)
-                else
-                    pcall(frame.SetSwipeColor, frame, 0, 0, 0, 0.8)
-                end
-            end
-        end
-        SyncLOCSwipe(cd)
-        if not cdData.locCdHooked then
-            cdData.locCdHooked = true
-            if type(cd.SetCooldown) == "function" then pcall(hooksecurefunc, cd, "SetCooldown", SyncLOCSwipe) end
-            if type(cd.SetCooldownDuration) == "function" then pcall(hooksecurefunc, cd, "SetCooldownDuration", SyncLOCSwipe) end
-        end
-    end
-
-    local tr, tg, tb       = LOC_Color("locTextColor", 1, 1, 1)
-    local tmrR, tmrG, tmrB = LOC_Color("locTimerColor", 1, 1, 1)
-    local timerSize        = tonumber(LOC_Get("locTimerSize", 0)) or 0
-    local textSize         = tonumber(LOC_Get("locTextSize", 0)) or 0
-
-    if customLayout and icon then
-        pcall(icon.ClearAllPoints, icon)
-        pcall(icon.SetPoint, icon, "CENTER", f, "CENTER", 0, 6)
-
-        if f.TimeLeft then
-            pcall(f.TimeLeft.SetAlpha, f.TimeLeft, showTimer and 1 or 0)
-            local tAnchor = LOC_Get("locTimerAnchor", "CENTER")
-            local tx = tonumber(LOC_Get("locTimerX", 0)) or 0
-            local ty = tonumber(LOC_Get("locTimerY", 0)) or 0
-            pcall(f.TimeLeft.ClearAllPoints, f.TimeLeft)
-            pcall(f.TimeLeft.SetAllPoints, f.TimeLeft, icon)
-            if f.TimeLeft.SetFrameLevel and f.GetFrameLevel then
-                local okL, lvl = pcall(f.GetFrameLevel, f)
-                if okL and type(lvl) == "number" then
-                    pcall(f.TimeLeft.SetFrameLevel, f.TimeLeft, lvl + 8)
-                end
-            end
-            if f.TimeLeft.NumberText then
-                pcall(f.TimeLeft.NumberText.ClearAllPoints, f.TimeLeft.NumberText)
-                if f.TimeLeft.NumberText.SetWidth then pcall(f.TimeLeft.NumberText.SetWidth, f.TimeLeft.NumberText, 0) end
-                if tAnchor == "LEFT" then
-                    pcall(f.TimeLeft.NumberText.SetPoint, f.TimeLeft.NumberText, "RIGHT", icon, "LEFT", tx - 6, ty)
-                    pcall(f.TimeLeft.NumberText.SetJustifyH, f.TimeLeft.NumberText, "RIGHT")
-                elseif tAnchor == "RIGHT" then
-                    pcall(f.TimeLeft.NumberText.SetPoint, f.TimeLeft.NumberText, "LEFT", icon, "RIGHT", tx + 6, ty)
-                    pcall(f.TimeLeft.NumberText.SetJustifyH, f.TimeLeft.NumberText, "LEFT")
-                elseif tAnchor == "TOP" then
-                    pcall(f.TimeLeft.NumberText.SetPoint, f.TimeLeft.NumberText, "BOTTOM", icon, "TOP", tx, ty + 4)
-                    pcall(f.TimeLeft.NumberText.SetJustifyH, f.TimeLeft.NumberText, "CENTER")
-                elseif tAnchor == "BOTTOM" then
-                    pcall(f.TimeLeft.NumberText.SetPoint, f.TimeLeft.NumberText, "TOP", icon, "BOTTOM", tx, ty - 4)
-                    pcall(f.TimeLeft.NumberText.SetJustifyH, f.TimeLeft.NumberText, "CENTER")
-                else
-                    pcall(f.TimeLeft.NumberText.SetPoint, f.TimeLeft.NumberText, "CENTER", icon, "CENTER", tx, ty)
-                    pcall(f.TimeLeft.NumberText.SetJustifyH, f.TimeLeft.NumberText, "CENTER")
-                end
-                LOC_SetCrispFont(f.TimeLeft.NumberText, timerSize > 0 and timerSize or 20, tmrR, tmrG, tmrB, "locTimerOutline")
-            end
-        end
-
-        if f.AbilityName then
-            pcall(f.AbilityName.SetAlpha, f.AbilityName, showText and 1 or 0)
-            if f.AbilityName.SetShown then pcall(f.AbilityName.SetShown, f.AbilityName, showText) end
-            if not showText and f.AbilityName.Hide then pcall(f.AbilityName.Hide, f.AbilityName) end
-            LOC_SetCrispFont(f.AbilityName, textSize > 0 and textSize or 16, tr, tg, tb, "locTextOutline")
-            local nAnchor = LOC_Get("locTextAnchor", "BOTTOM")
-            local nx = tonumber(LOC_Get("locTextX", 0)) or 0
-            local ny = tonumber(LOC_Get("locTextY", -6)) or -6
-            pcall(f.AbilityName.ClearAllPoints, f.AbilityName)
-            if f.AbilityName.SetWidth then pcall(f.AbilityName.SetWidth, f.AbilityName, 0) end
-            if nAnchor == "BOTTOM" then
-                pcall(f.AbilityName.SetPoint, f.AbilityName, "TOP", icon, "BOTTOM", nx, ny)
-                pcall(f.AbilityName.SetJustifyH, f.AbilityName, "CENTER")
-            elseif nAnchor == "TOP" then
-                pcall(f.AbilityName.SetPoint, f.AbilityName, "BOTTOM", icon, "TOP", nx, ny)
-                pcall(f.AbilityName.SetJustifyH, f.AbilityName, "CENTER")
-            elseif nAnchor == "LEFT" then
-                pcall(f.AbilityName.SetPoint, f.AbilityName, "RIGHT", icon, "LEFT", nx - 6, ny)
-                pcall(f.AbilityName.SetJustifyH, f.AbilityName, "RIGHT")
-            elseif nAnchor == "RIGHT" then
-                pcall(f.AbilityName.SetPoint, f.AbilityName, "LEFT", icon, "RIGHT", nx + 6, ny)
-                pcall(f.AbilityName.SetJustifyH, f.AbilityName, "LEFT")
+        local styled = LOC_Get("locCleanIcon", true)
+        local size = styled and LOC_Get("locIconBorderSize", 1) or 0
+        local height = LOC_ICON
+        if styled then
+            if LOC_Get("locCroppedIcon", false) then
+                local pct = LOC_Get("locCropAmount", nil)
+                height = EllesmereUI.CropHeight(LOC_ICON, pct)
+                icon:SetTexCoord(EllesmereUI.CropTexCoords(0.07, pct))
             else
-                pcall(f.AbilityName.SetPoint, f.AbilityName, "CENTER", icon, "CENTER", nx, ny)
-                pcall(f.AbilityName.SetJustifyH, f.AbilityName, "CENTER")
+                icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
             end
+        else
+            icon:SetTexCoord(0, 1, 0, 1)
         end
-        d.locCustomApplied = true
-    else
-        if d.locCustomApplied then
-            LOC_RestoreBlizzardLayout(f, icon)
-            d.locCustomApplied = nil
+        icon:SetSize(LOC_ICON, height)
+        if size > 0 then
+            local r, g, b = LOC_Color("locIconBorderColor", 0)
+            EllesmereUI.PP.UpdateBorder(host, size, r, g, b, 1)
+            EllesmereUI.PP.ShowBorder(host)
+        else
+            EllesmereUI.PP.HideBorder(host)
         end
-        if f.TimeLeft then
-            pcall(f.TimeLeft.SetAlpha, f.TimeLeft, showTimer and 1 or 0)
-            if f.TimeLeft.NumberText then
-                LOC_SetCrispFont(f.TimeLeft.NumberText, timerSize, tmrR, tmrG, tmrB, "locTimerOutline")
-            end
-        end
-        if f.AbilityName then
-            pcall(f.AbilityName.SetAlpha, f.AbilityName, showText and 1 or 0)
-            if f.AbilityName.SetShown then pcall(f.AbilityName.SetShown, f.AbilityName, showText) end
-            if not showText and f.AbilityName.Hide then pcall(f.AbilityName.Hide, f.AbilityName) end
-            LOC_SetCrispFont(f.AbilityName, textSize, tr, tg, tb, "locTextOutline")
-        end
-    end
+        EllesmereUI.RoundAuraCorners(host, d, icon, cd, host,
+            size > 0 and LOC_Get("locIconCornerRadius", 0) or 0, LOC_ICON, height)
+        cd:SetAlpha(styled and LOC_Get("locHideSwipe", false) and 0 or 1)
 
-    if icon then
-        if not d.locIconTexHooked and type(icon.SetTexture) == "function" then
-            d.locIconTexHooked = true
-            pcall(hooksecurefunc, icon, "SetTexture", function(self)
-                if LOC_Enabled() then
-                    LOC_ApplyIconCrop(
-                        f,
-                        self,
-                        LOC_Get("locCleanIcon", true) == true,
-                        LOC_Get("locCroppedIcon", false) == true,
-                        LOC_Get("locCropAmount", 18)
-                    )
+        -- "seconds" keeps Blizzard's fixed spot after the number in the banner
+        -- and goes under it in the compact layout.
+        seconds:ClearAllPoints()
+        if LOC_Get("locCustomLayout", false) then
+            seconds:SetPoint("TOP", number, "BOTTOM", 0, -1)
+            LOC_Compact(f)
+            d.locCompact = true
+        else
+            seconds:SetPoint("LEFT", timeLeft, "LEFT", timerSize * 1.8, 0)
+            if preview or d.locCompact then
+                number:ClearAllPoints()
+                number:SetPoint("LEFT", timeLeft, "LEFT", 0, 0)
+                -- Stand-in widths until Blizzard places its frame on the next alert.
+                local nameW, lineW = 100, 100
+                if preview then
+                    nameW = f.AbilityName:GetStringWidth()
+                    lineW = math.max(nameW, number:GetStringWidth() + 6 + seconds:GetStringWidth())
                 end
-            end)
-        end
-
-        if cleanIcon then
-            local cropped      = LOC_Get("locCroppedIcon", false) == true
-            local cropAmt      = tonumber(LOC_Get("locCropAmount", 18)) or 18
-            local borderStyle  = LOC_Get("locIconBorderStyle", "solid")
-            local borderSize   = tonumber(LOC_Get("locIconBorderSize", 1)) or 1
-            local cornerRadius = tonumber(LOC_Get("locIconCornerRadius", 0)) or 0
-            LOC_ApplyIconCrop(f, icon, true, cropped, cropAmt)
-            ApplyLOCIconBorder(f, icon, borderStyle, borderSize, cornerRadius)
-        else
-            LOC_ApplyIconCrop(f, icon, false, false, 0)
-            ApplyLOCIconBorder(f, icon, "solid", 0, 0)
-        end
-    end
-
-    if f.TimeLeft and f.TimeLeft.SecondsText then
-        f.TimeLeft.SecondsText:SetAlpha(hideSec and 0 or 1)
-    end
-
-    if f.SetScale then
-        local okS, curS = pcall(f.GetScale, f)
-        if okS and not (_isSecretV and curS ~= nil and _isSecretV(curS)) and type(curS) == "number" then
-            if math.abs(curS - scale) > 0.001 then
-                pcall(f.SetScale, f, scale)
+                LOC_Banner(f, nameW, lineW)
+                d.locCompact = nil
             end
         end
     end
-end
 
-local function InstallLossOfControl()
-    if not LOC_Enabled() then return end
-    local f = _G.LossOfControlFrame
-    if not f or (f.IsForbidden and f:IsForbidden()) then return end
-
-    local d = GetFFD(f)
-if not d.locHooked then
-        d.locHooked = true
-        local function DeferredApply()
-            ApplyLossOfControl()
-            if C_Timer then C_Timer.After(0, ApplyLossOfControl) end
-        end
-        if type(f.SetUpDisplay) == "function" then
-            pcall(hooksecurefunc, f, "SetUpDisplay", DeferredApply)
-        end
-        if type(_G.LossOfControlFrame_SetUpDisplay) == "function" then
-            pcall(hooksecurefunc, "LossOfControlFrame_SetUpDisplay", DeferredApply)
-        end
-        if type(_G.LossOfControlFrame_Update) == "function" then
-            pcall(hooksecurefunc, "LossOfControlFrame_Update", DeferredApply)
-        end
-        if f.HookScript then
-            pcall(f.HookScript, f, "OnShow", DeferredApply)
+    -- Blizzard places the icon and texts on every alert, then plays an intro
+    -- that scales the icon art without the border.
+    local function LOC_OnSetUp(f)
+        local compact = LOC_Get("locCustomLayout", false)
+        if compact then LOC_Compact(f) end
+        if compact or LOC_Get("locCleanIcon", true) then
+            f.Anim:Stop()
+            f.Cooldown:Show()  -- hidden until the intro finishes
         end
     end
 
-    ApplyLossOfControl()
-end
+    -- Blizzard's text pop on a new alert would end on its own text sizes.
+    local function LOC_KeepTextSize(fs)
+        if locSizing then return end
+        locSizing = true
+        fs:SetTextHeight(GetFFD(fs).locSize)
+        locSizing = false
+    end
 
+    local function RefreshLossOfControl()
+        LOC_Dress(_G.LossOfControlFrame)
+    end
+
+    local function InstallLossOfControl()
+        local f = _G.LossOfControlFrame
+        if locInstalled or not f then return end
+        locInstalled = true
+        RefreshLossOfControl()
+        hooksecurefunc(f, "SetUpDisplay", LOC_OnSetUp)
+        hooksecurefunc(f.AbilityName, "SetTextHeight", LOC_KeepTextSize)
+        hooksecurefunc(f.TimeLeft.NumberText, "SetTextHeight", LOC_KeepTextSize)
+        hooksecurefunc(f.TimeLeft.SecondsText, "SetTextHeight", LOC_KeepTextSize)
+        local W = WS()
+        if W and W.OnLooksChanged then W.OnLooksChanged(RefreshLossOfControl) end
+        -- Options write-through; nil while the reskin is off.
+        EllesmereUI._LossOfControlRefresh = RefreshLossOfControl
+    end
+    -- The options toggle turns the reskin on live; off needs a reload.
     EllesmereUI._LossOfControlInstall = InstallLossOfControl
-    EllesmereUI._LossOfControlRefresh = ApplyLossOfControl
-
-local function LOC_PreviewFontPath()
-    if EllesmereUI and EllesmereUI.GetFontPath then
-        local ok, p = pcall(EllesmereUI.GetFontPath)
-        if ok and type(p) == "string" and p ~= "" then return p end
-    end
-    return STANDARD_TEXT_FONT
-end
-
-local LOC_PREVIEW_DURATION = 6.0
-local LOC_PREVIEW_START_OFFSET = 2.5
-
-local function LOC_RestartPreviewCooldown(cd, duration, startOffset)
-    if not cd or not cd.SetCooldown then return end
-    local dur = duration or LOC_PREVIEW_DURATION
-    local offset = startOffset or 0
-    local now = GetTime()
-    cd._locDur = dur
-    cd._locStart = now - offset
-    pcall(cd.SetCooldown, cd, cd._locStart, dur)
-end
-
-local function LOC_CreatePreviewFrame(parent)
-    local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(320, 92)
-
-    local bg = f:CreateTexture(nil, "BACKGROUND", nil, -5)
-    bg:SetAllPoints()
-    bg:SetColorTexture(0, 0, 0, 0.55)
-    f._bg = bg
-
-    local topGlow = f:CreateTexture(nil, "ARTWORK", nil, -2)
-    topGlow:SetHeight(8)
-    topGlow:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
-    topGlow:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0)
-    topGlow:SetColorTexture(0.8, 0.05, 0.05, 0.55)
-    f._topGlow = topGlow
-
-    local botGlow = f:CreateTexture(nil, "ARTWORK", nil, -2)
-    botGlow:SetHeight(8)
-    botGlow:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
-    botGlow:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
-    botGlow:SetColorTexture(0.8, 0.05, 0.05, 0.55)
-    f._botGlow = botGlow
-
-    local icon = f:CreateTexture(nil, "ARTWORK", nil, 0)
-    icon:SetSize(48, 48)
-    icon:SetTexture(132298)
-    f.Icon = icon
-
-    local cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
-    cd:SetAllPoints(icon)
-    if cd.SetHideCountdownNumbers then
-        pcall(cd.SetHideCountdownNumbers, cd, true)
-    end
-    if cd.SetDrawBling then
-        pcall(cd.SetDrawBling, cd, false)
-    end
-    LOC_RestartPreviewCooldown(cd, LOC_PREVIEW_DURATION, LOC_PREVIEW_START_OFFSET)
-    f.Cooldown = cd
-
-    local fontPath = LOC_PreviewFontPath()
-
-    local timeLeft = CreateFrame("Frame", nil, f)
-    timeLeft:SetAllPoints(icon)
-    local numText = timeLeft:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    pcall(numText.SetFont, numText, fontPath, 20, "OUTLINE")
-    numText:SetPoint("CENTER", timeLeft, "CENTER", 0, 0)
-    numText:SetText("3.5")
-    timeLeft.NumberText = numText
-
-    local secText = timeLeft:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    pcall(secText.SetFont, secText, fontPath, 11, "")
-    secText:SetPoint("TOP", numText, "BOTTOM", 0, -1)
-    secText:SetText("seconds")
-    timeLeft.SecondsText = secText
-    f.TimeLeft = timeLeft
-
-    local abilityName = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    pcall(abilityName.SetFont, abilityName, fontPath, 16, "OUTLINE")
-    abilityName:SetText("Stunned")
-    f.AbilityName = abilityName
-
-    return f
-end
-
-local function LOC_RefreshPreviewHost(host)
-    if not host or not host._preview then return end
-    local p = host._preview
-
-    local hideBg       = LOC_Get("locHideBg", true) == true
-    local hideGlow     = LOC_Get("locHideGlow", true) == true
-    local cleanIcon    = LOC_Get("locCleanIcon", true) == true
-    local hideSwipe    = LOC_Get("locHideSwipe", false) == true
-    local hideSec      = LOC_Get("locHideSeconds", true) == true
-    local customLayout = LOC_Get("locCustomLayout", false) == true
-    local showTimer    = LOC_Get("locShowTimer", true) ~= false
-    local showText     = LOC_Get("locShowText", true) ~= false
-    local scale        = tonumber(LOC_Get("locScale", 1)) or 1
-    if scale <= 0 then scale = 1 end
-
-    local tr, tg, tb       = LOC_Color("locTextColor", 1, 1, 1)
-    local tmrR, tmrG, tmrB = LOC_Color("locTimerColor", 1, 1, 1)
-    local timerSize        = tonumber(LOC_Get("locTimerSize", 20)) or 20
-    local textSize         = tonumber(LOC_Get("locTextSize", 16)) or 16
-
-    p._bg:SetAlpha(hideBg and 0 or 0.55)
-    p._topGlow:SetAlpha(hideGlow and 0 or 0.55)
-    p._botGlow:SetAlpha(hideGlow and 0 or 0.55)
-    p:SetScale(math.min(1.25, math.max(0.8, scale)))
-
-    p.Icon:ClearAllPoints()
-    p.AbilityName:ClearAllPoints()
-    p.TimeLeft.NumberText:ClearAllPoints()
-
-    if customLayout then
-        p.Icon:SetPoint("CENTER", p, "CENTER", 0, 8)
-        local tAnchor = LOC_Get("locTimerAnchor", "CENTER")
-        local tx = tonumber(LOC_Get("locTimerX", 0)) or 0
-        local ty = tonumber(LOC_Get("locTimerY", 0)) or 0
-        if tAnchor == "LEFT" then
-            p.TimeLeft.NumberText:SetPoint("RIGHT", p.Icon, "LEFT", tx - 6, ty)
-        elseif tAnchor == "RIGHT" then
-            p.TimeLeft.NumberText:SetPoint("LEFT", p.Icon, "RIGHT", tx + 6, ty)
-        elseif tAnchor == "TOP" then
-            p.TimeLeft.NumberText:SetPoint("BOTTOM", p.Icon, "TOP", tx, ty + 4)
-        elseif tAnchor == "BOTTOM" then
-            p.TimeLeft.NumberText:SetPoint("TOP", p.Icon, "BOTTOM", tx, ty - 4)
-        else
-            p.TimeLeft.NumberText:SetPoint("CENTER", p.Icon, "CENTER", tx, ty)
-        end
-
-        local nAnchor = LOC_Get("locTextAnchor", "BOTTOM")
-        local nx = tonumber(LOC_Get("locTextX", 0)) or 0
-        local ny = tonumber(LOC_Get("locTextY", -6)) or -6
-        if nAnchor == "TOP" then
-            p.AbilityName:SetPoint("BOTTOM", p.Icon, "TOP", nx, ny)
-        elseif nAnchor == "LEFT" then
-            p.AbilityName:SetPoint("RIGHT", p.Icon, "LEFT", nx - 6, ny)
-        elseif nAnchor == "RIGHT" then
-            p.AbilityName:SetPoint("LEFT", p.Icon, "RIGHT", nx + 6, ny)
-        elseif nAnchor == "CENTER" then
-            p.AbilityName:SetPoint("CENTER", p.Icon, "CENTER", nx, ny)
-        else
-            p.AbilityName:SetPoint("TOP", p.Icon, "BOTTOM", nx, ny)
-        end
-    else
-        p.Icon:SetPoint("LEFT", p, "LEFT", 24, 0)
-        p.AbilityName:SetPoint("TOPLEFT", p.Icon, "TOPRIGHT", 12, -2)
-        p.TimeLeft.NumberText:SetPoint("TOPLEFT", p.AbilityName, "BOTTOMLEFT", 0, -4)
-    end
-
-    p.TimeLeft:SetShown(showTimer)
-    p.TimeLeft.SecondsText:SetAlpha(hideSec and 0 or 1)
-    p.AbilityName:SetShown(showText)
-    p.AbilityName:SetAlpha(showText and 1 or 0)
-
-    LOC_SetCrispFont(p.TimeLeft.NumberText, timerSize, tmrR, tmrG, tmrB, "locTimerOutline")
-    LOC_SetCrispFont(p.AbilityName, textSize, tr, tg, tb, "locTextOutline")
-
-    if cleanIcon then
-        LOC_ApplyIconCrop(p, p.Icon, true, LOC_Get("locCroppedIcon", false) == true, LOC_Get("locCropAmount", 18))
-        ApplyLOCIconBorder(p, p.Icon, LOC_Get("locIconBorderStyle", "solid"),
-            tonumber(LOC_Get("locIconBorderSize", 1)) or 1,
-            tonumber(LOC_Get("locIconCornerRadius", 0)) or 0)
-    else
-        LOC_ApplyIconCrop(p, p.Icon, false, false, 0)
-        ApplyLOCIconBorder(p, p.Icon, "solid", 0, 0)
-    end
-
-    if p.Cooldown then
-        if p.Cooldown.SetHideCountdownNumbers then
-            pcall(p.Cooldown.SetHideCountdownNumbers, p.Cooldown, true)
-        end
-        p.Cooldown:SetDrawSwipe(not hideSwipe)
-        p.Cooldown:SetDrawEdge(not hideSwipe)
-        p.Cooldown:SetSwipeColor(0, 0, 0, hideSwipe and 0 or 0.8)
-    end
-end
-
-EllesmereUI._LossOfControlPreviewAttach = function(parent, y)
-    if not parent or EllesmereUI._prebuilding then return y - 128 end
-    local host = CreateFrame("Frame", nil, parent)
-    host:SetSize(parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2, 116)
-    host:SetPoint("TOPLEFT", parent, "TOPLEFT", EllesmereUI.CONTENT_PAD, y)
-
-    local cardBg = host:CreateTexture(nil, "BACKGROUND", nil, -8)
-    cardBg:SetAllPoints()
-    cardBg:SetColorTexture(1, 1, 1, 0.03)
-
-    local lbl = host:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    lbl:SetPoint("TOPLEFT", host, "TOPLEFT", 10, -8)
-    lbl:SetText("Preview")
-    lbl:SetAlpha(0.6)
-
-    local preview = LOC_CreatePreviewFrame(host)
-    preview:SetPoint("CENTER", host, "CENTER", 0, 2)
-    host._preview = preview
-
-    EllesmereUI._locPreviewHost = host
-    pcall(LOC_RefreshPreviewHost, host)
-    local function StopPreviewTicker()
-        if host._locTicker then
-            host._locTicker:Cancel()
-            host._locTicker = nil
-        end
-    end
-
-    local function StartPreviewTicker()
-        StopPreviewTicker()
-        if not C_Timer or not C_Timer.NewTicker then return end
-        host._locTicker = C_Timer.NewTicker(0.1, function()
-            if not host:IsShown() or not host._preview then
-                StopPreviewTicker()
-                return
-            end
-            local pv = host._preview
-            local cd = pv.Cooldown
-            if not cd or not cd._locStart then return end
-
-            local dur = cd._locDur or LOC_PREVIEW_DURATION
-            local elapsed = GetTime() - cd._locStart
-            if elapsed >= dur then
-                LOC_RestartPreviewCooldown(cd, dur, 0)
-                elapsed = 0
-            end
-
-            if LOC_Get("locShowTimer", true) ~= false and pv.TimeLeft and pv.TimeLeft.NumberText then
-                local rem = math.max(0.1, dur - elapsed)
-                pv.TimeLeft.NumberText:SetText(string.format("%.1f", rem))
-            end
-        end)
-    end
-
-    host:SetScript("OnShow", function()
-        LOC_RefreshPreviewHost(host)
-        StartPreviewTicker()
-    end)
-    host:SetScript("OnHide", StopPreviewTicker)
-    StartPreviewTicker()
-    return y - 128
-end
-
-EllesmereUI._LossOfControlPreviewRefresh = function()
-    local host = EllesmereUI._locPreviewHost
-    if host and host:IsShown() then
-        pcall(LOC_RefreshPreviewHost, host)
-    end
-end
+    EllesmereUI._LossOfControlDress = LOC_Dress
 
     local locEv = CreateFrame("Frame")
     locEv:RegisterEvent("PLAYER_LOGIN")
     locEv:SetScript("OnEvent", function(self)
         self:UnregisterAllEvents()
         self:SetScript("OnEvent", nil)
-        if LOC_Enabled() then InstallLossOfControl() end
+        if EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true then InstallLossOfControl() end
     end)
+
+    ---------------------------------------------------------------------------
     --  Vehicle leave button (MainMenuBarVehicleLeaveButton, both clients).
     --  Opt-in (reskinVehicleLeaveButton == true); off, one login frame that
     --  drops itself. Visual only: the Window Skins background, border and
