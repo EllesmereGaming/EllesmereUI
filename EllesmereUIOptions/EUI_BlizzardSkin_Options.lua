@@ -3222,7 +3222,16 @@ initFrame:SetScript("OnEvent", function(self)
                   if v then EllesmereUIDB.mapQuestLogBlizzardStyling = true else EllesmereUIDB.mapQuestLogBlizzardStyling = nil end
                   WSReloadPopup("Changing Blizzard Quest Log Styling requires a UI reload.")
               end },
-            EllesmereUI.BlankRowCfg())
+            { type="toggle", text="Show Quest XP Percentage",
+              tooltip="Shows quest XP as a percentage of the current level. Reopen the quest details to see changes.",
+              disabled=function()
+                  return CardOff() or TrackerOff() or (EllesmereUIDB and EllesmereUIDB.mapQuestLogBlizzardStyling == true)
+              end,
+              getValue=function() return EllesmereUIDB and EllesmereUIDB.mapQuestXPPercent == true end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.mapQuestXPPercent = v and true or nil
+              end })
         return y - h
     end
 
@@ -5910,6 +5919,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.gossipQuestTextScale = nil
                 EllesmereUIDB.questBlizzardStyling = nil
                 EllesmereUIDB.mapQuestLogBlizzardStyling = nil
+                EllesmereUIDB.mapQuestXPPercent = nil
                 EllesmereUIDB.reskinInspectRecipe = nil
                 EllesmereUIDB.reskinDelves = nil
                 EllesmereUIDB.reskinSocialUI = nil
