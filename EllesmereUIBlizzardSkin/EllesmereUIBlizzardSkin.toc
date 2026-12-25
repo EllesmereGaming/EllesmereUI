@@ -30,6 +30,7 @@ Frames\Unmigrated\EllesmereUIBlizzardSkin_ChatBubbles.lua
 Core\EUI_BlizzardSkin_WindowEngine.lua
 Frames\Unmigrated\EllesmereUIBlizzardSkin_GroupFinder.lua
 Frames\Unmigrated\EllesmereUIBlizzardSkin_WindowPacks.lua
+Frames\EUI_BlizzardSkin_ItemTextFrame.lua
 Frames\Unmigrated\EllesmereUIBlizzardSkin_MerchantBulkBuy.lua
 # The Mail card's Alt List beside Send Mail (WoW Forever: with Guild and Friends tabs)
 Frames\Unmigrated\EllesmereUIBlizzardSkin_MailAlts.lua
