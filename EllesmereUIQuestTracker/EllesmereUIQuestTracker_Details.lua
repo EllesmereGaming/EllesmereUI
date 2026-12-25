@@ -296,6 +296,7 @@ local function UpdateButtons(inCombat)
     if inCombat == nil then inCombat = InCombatLockdown() end
     local focused = C_SuperTrack.GetSuperTrackedQuestID() == questID
     win.focus.label:SetText(focused and EllesmereUI.L("Unfocus") or SUPER_TRACK_QUEST)
+    SetButtonEnabled(win.untrack, not EQT.Cfg("customShowAllQuests"))
     SetButtonEnabled(win.share, not inCombat and IsInGroup() and C_QuestLog.IsPushableQuest(questID))
     SetButtonEnabled(win.abandon, C_QuestLog.CanAbandonQuest(questID))
     -- Open Quest Log, as the tracker menu's: only for a quest Blizzard's
