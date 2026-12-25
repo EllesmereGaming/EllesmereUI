@@ -440,7 +440,13 @@ function ns.SkinItemButton(btn, opts)
         pt:SetVertexColor(0.973, 0.839, 0.604, 1)
     end
 
-    if btn.NormalTexture then btn.NormalTexture:SetAlpha(0) end
+    if btn.NormalTexture then
+        btn.NormalTexture:SetAlpha(0)
+        -- 64 px in the template: on a small slot it hangs below the last row,
+        -- and the scroll range counts it
+        btn.NormalTexture:ClearAllPoints()
+        btn.NormalTexture:SetAllPoints(btn)
+    end
     if btn.IconBorder then btn.IconBorder:SetAlpha(0) end
 
     if btn.icon and btn.IconMask then
