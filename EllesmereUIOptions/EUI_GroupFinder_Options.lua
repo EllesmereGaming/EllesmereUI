@@ -650,7 +650,23 @@ initFrame:SetScript("OnEvent", function(self)
             { type = "toggle", text = "Class Colored Role Icons",
               getValue = function() return ns.OwnListGet("roleClassColors") == true end,
               setValue = function(v) ns.SetOwnListValue("roleClassColors", v and true or false) end },
-            EUI.BlankRowCfg())
+            { type = "dropdown", text = "Applicant Icon Position",
+              tooltip = "Where the leaver icon and the friend, guild and recent ally icon sit.",
+              values = { left = "Left of Name", right = "Right of Name" }, order = { "left", "right" },
+              getValue = function() return ns.OwnListGet("applicantIconSide") end,
+              setValue = function(v) ns.SetOwnListValue("applicantIconSide", v) end })
+        y = y - h
+        _, h = W:DualRow(parent, y,
+            { type = "dropdown", text = "Group Marker",
+              tooltip = "How applicants who signed up together are marked.",
+              values = { dot = "Dot", branch = "Branch", bracket = "Bracket" },
+              order = { "dot", "branch", "bracket" },
+              getValue = function() return ns.OwnListGet("groupMarker") end,
+              setValue = function(v) ns.SetOwnListValue("groupMarker", v) end },
+            { type = "toggle", text = "Group Icon",
+              tooltip = "Shows a group icon and the group's size after the leader's name.",
+              getValue = function() return ns.OwnListGet("groupIcon") == true end,
+              setValue = function(v) ns.SetOwnListValue("groupIcon", v and true or false) end })
         y = y - h
         return y
     end
