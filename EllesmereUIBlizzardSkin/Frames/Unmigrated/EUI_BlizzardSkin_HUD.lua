@@ -1520,6 +1520,207 @@ local GetFFD = I.GetFFD
         self:SetScript("OnEvent", nil)
         if EllesmereUIDB and EllesmereUIDB.reskinTimerBars == true then InstallTimerBars() end
     end)
+
+    ---------------------------------------------------------------------------
+    --  Loss of Control (LossOfControlFrame, retail and WoW Forever). Opt-in
+    --  (reskinLossOfControl == true); off, one login frame that drops itself.
+    --  Visual only, on the frame's own regions: its texts
+    --  and sizes can be secret in restricted content, so nothing is read back.
+    --  Position and scale belong to Edit Mode. The options preview hands its
+    --  own frame, built with the same keys, to the same functions.
+    ---------------------------------------------------------------------------
+    local LOC_ICON = 48  -- the icon's size in Blizzard's XML
+    local LOC_OUTLINE = { outline = "OUTLINE", thick = "THICKOUTLINE" }
+    -- Compact Icon Layout anchors: text point, icon point, gap direction x, y.
+    local LOC_ANCHOR = {
+        CENTER = { "CENTER", "CENTER", 0, 0 },
+        TOP    = { "BOTTOM", "TOP", 0, 1 },
+        BOTTOM = { "TOP", "BOTTOM", 0, -1 },
+        LEFT   = { "RIGHT", "LEFT", -1, 0 },
+        RIGHT  = { "LEFT", "RIGHT", 1, 0 },
+    }
+    local locInstalled, locSizing = false, false
+
+    local function LOC_Get(key, default)
+        local v = EllesmereUIDB[key]
+        if v == nil then return default end
+        return v
+    end
+
+    local function LOC_Color(key, def)
+        local c = EllesmereUIDB[key]
+        if c then return c.r, c.g, c.b end
+        return def, def, def
+    end
+
+    local function LOC_Font(fs, size, colorKey, outlineKey)
+        GetFFD(fs).locSize = size
+        fs:SetHeight(0)  -- the XML's fixed 20 cuts larger text
+        EllesmereUI.ApplyModuleFont(fs, nil, size, "blizzardSkin", LOC_OUTLINE[LOC_Get(outlineKey, "none")] or "")
+        fs:SetTextHeight(size)
+        fs:SetTextColor(LOC_Color(colorKey, 1))
+    end
+
+    local function LOC_AnchorText(fs, icon, anchor, gap, x, y)
+        local a = LOC_ANCHOR[anchor] or LOC_ANCHOR.CENTER
+        fs:ClearAllPoints()
+        fs:SetPoint(a[1], icon, a[2], a[3] * gap + x, a[4] * gap + y)
+    end
+
+    -- Blizzard's banner positions (LossOfControlMixin:SetUpDisplay) for a name
+    -- and a widest text line of these widths.
+    local function LOC_Banner(f, nameW, lineW)
+        local x = (nameW - lineW) / 2 + 27
+        f.Icon:ClearAllPoints()
+        f.Icon:SetPoint("CENTER", f, "CENTER", -(6 + lineW) / 2, 0)
+        f.AbilityName:ClearAllPoints()
+        f.AbilityName:SetPoint("CENTER", f, "CENTER", x, 11)
+        f.TimeLeft:ClearAllPoints()
+        f.TimeLeft:SetPoint("CENTER", f, "CENTER", x + (200 - nameW) / 2, -12)
+    end
+
+    local function LOC_Compact(f)
+        local icon, timeLeft = f.Icon, f.TimeLeft
+        icon:ClearAllPoints()
+        icon:SetPoint("CENTER", f, "CENTER", 0, 6)
+        timeLeft:ClearAllPoints()
+        timeLeft:SetAllPoints(icon)
+        LOC_AnchorText(timeLeft.NumberText, icon, LOC_Get("locTimerAnchor", "CENTER"), 4,
+            LOC_Get("locTimerX", 0), LOC_Get("locTimerY", 0))
+        LOC_AnchorText(f.AbilityName, icon, LOC_Get("locTextAnchor", "BOTTOM"), 6,
+            LOC_Get("locTextX", 0), LOC_Get("locTextY", 0))
+    end
+
+    -- Everything Blizzard leaves alone once set. preview: our own frame, whose
+    -- texts can be measured and which has no Blizzard code placing it.
+    local function LOC_Dress(f, preview)
+        local d = GetFFD(f)
+        local icon, cd, timeLeft = f.Icon, f.Cooldown, f.TimeLeft
+        local number, seconds = timeLeft.NumberText, timeLeft.SecondsText
+
+        if not d.locBgAlpha then d.locBgAlpha = f.blackBg:GetAlpha() end
+        f.blackBg:SetAlpha(LOC_Get("locHideBg", true) and 0 or d.locBgAlpha)
+        local glow = LOC_Get("locHideGlow", true) and 0 or 1
+        f.RedLineTop:SetAlpha(glow)
+        f.RedLineBottom:SetAlpha(glow)
+
+        local timerSize = LOC_Get("locTimerSize", 20)
+        LOC_Font(number, timerSize, "locTimerColor", "locTimerOutline")
+        LOC_Font(seconds, timerSize, "locTimerColor", "locTimerOutline")
+        LOC_Font(f.AbilityName, LOC_Get("locTextSize", 16), "locTextColor", "locTextOutline")
+        timeLeft:SetAlpha(LOC_Get("locShowTimer", true) and 1 or 0)
+        seconds:SetAlpha(LOC_Get("locHideSeconds", true) and 0 or 1)
+        f.AbilityName:SetAlpha(LOC_Get("locShowText", true) and 1 or 0)
+
+        -- Icon: crop, border, corners and swipe.
+        local host = d.locHost
+        if not host then
+            host = CreateFrame("Frame", nil, f)
+            host:SetAllPoints(icon)
+            host:SetFrameLevel(cd:GetFrameLevel() + 1)
+            timeLeft:SetFrameLevel(host:GetFrameLevel() + 5)
+            EllesmereUI.PP.CreateBorder(host, 0, 0, 0, 1, 1)
+            d.locHost = host
+        end
+        local styled = LOC_Get("locCleanIcon", true)
+        local size = styled and LOC_Get("locIconBorderSize", 1) or 0
+        local height = LOC_ICON
+        if styled then
+            if LOC_Get("locCroppedIcon", false) then
+                local pct = LOC_Get("locCropAmount", nil)
+                height = EllesmereUI.CropHeight(LOC_ICON, pct)
+                icon:SetTexCoord(EllesmereUI.CropTexCoords(0.07, pct))
+            else
+                icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+            end
+        else
+            icon:SetTexCoord(0, 1, 0, 1)
+        end
+        icon:SetSize(LOC_ICON, height)
+        if size > 0 then
+            local r, g, b = LOC_Color("locIconBorderColor", 0)
+            EllesmereUI.PP.UpdateBorder(host, size, r, g, b, 1)
+            EllesmereUI.PP.ShowBorder(host)
+        else
+            EllesmereUI.PP.HideBorder(host)
+        end
+        EllesmereUI.RoundAuraCorners(host, d, icon, cd, host,
+            size > 0 and LOC_Get("locIconCornerRadius", 0) or 0, LOC_ICON, height)
+        cd:SetAlpha(styled and LOC_Get("locHideSwipe", false) and 0 or 1)
+
+        -- "seconds" keeps Blizzard's fixed spot after the number in the banner
+        -- and goes under it in the compact layout.
+        seconds:ClearAllPoints()
+        if LOC_Get("locCustomLayout", false) then
+            seconds:SetPoint("TOP", number, "BOTTOM", 0, -1)
+            LOC_Compact(f)
+            d.locCompact = true
+        else
+            seconds:SetPoint("LEFT", timeLeft, "LEFT", timerSize * 1.8, 0)
+            if preview or d.locCompact then
+                number:ClearAllPoints()
+                number:SetPoint("LEFT", timeLeft, "LEFT", 0, 0)
+                -- Stand-in widths until Blizzard places its frame on the next alert.
+                local nameW, lineW = 100, 100
+                if preview then
+                    nameW = f.AbilityName:GetStringWidth()
+                    lineW = math.max(nameW, number:GetStringWidth() + 6 + seconds:GetStringWidth())
+                end
+                LOC_Banner(f, nameW, lineW)
+                d.locCompact = nil
+            end
+        end
+    end
+
+    -- Blizzard places the icon and texts on every alert, then plays an intro
+    -- that scales the icon art without the border.
+    local function LOC_OnSetUp(f)
+        local compact = LOC_Get("locCustomLayout", false)
+        if compact then LOC_Compact(f) end
+        if compact or LOC_Get("locCleanIcon", true) then
+            f.Anim:Stop()
+            f.Cooldown:Show()  -- hidden until the intro finishes
+        end
+    end
+
+    -- Blizzard's text pop on a new alert would end on its own text sizes.
+    local function LOC_KeepTextSize(fs)
+        if locSizing then return end
+        locSizing = true
+        fs:SetTextHeight(GetFFD(fs).locSize)
+        locSizing = false
+    end
+
+    local function RefreshLossOfControl()
+        LOC_Dress(_G.LossOfControlFrame)
+    end
+
+    local function InstallLossOfControl()
+        local f = _G.LossOfControlFrame
+        if locInstalled or not f then return end
+        locInstalled = true
+        RefreshLossOfControl()
+        hooksecurefunc(f, "SetUpDisplay", LOC_OnSetUp)
+        hooksecurefunc(f.AbilityName, "SetTextHeight", LOC_KeepTextSize)
+        hooksecurefunc(f.TimeLeft.NumberText, "SetTextHeight", LOC_KeepTextSize)
+        hooksecurefunc(f.TimeLeft.SecondsText, "SetTextHeight", LOC_KeepTextSize)
+        local W = WS()
+        if W and W.OnLooksChanged then W.OnLooksChanged(RefreshLossOfControl) end
+        -- Options write-through; nil while the reskin is off.
+        EllesmereUI._LossOfControlRefresh = RefreshLossOfControl
+    end
+    -- The options toggle turns the reskin on live; off needs a reload.
+    EllesmereUI._LossOfControlInstall = InstallLossOfControl
+    EllesmereUI._LossOfControlDress = LOC_Dress
+
+    local locEv = CreateFrame("Frame")
+    locEv:RegisterEvent("PLAYER_LOGIN")
+    locEv:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        self:SetScript("OnEvent", nil)
+        if EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true then InstallLossOfControl() end
+    end)
+
     ---------------------------------------------------------------------------
     --  Vehicle leave button (MainMenuBarVehicleLeaveButton, both clients).
     --  Opt-in (reskinVehicleLeaveButton == true); off, one login frame that
