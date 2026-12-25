@@ -354,6 +354,17 @@ local function BuildGeneralPage(pageName, parent, yOffset)
         })
     end
 
+    _, h = W:DualRow(parent, y,
+        { type="slider", text="Max Buffs", min=1, max=12, step=1,
+          tooltip="Shared between dispellable buffs and the other buffs your Enemy Buff Filter shows. At 1, only a dispellable buff shows.",
+          -- Unset = 4 per buff group (BuffCaps in EUI_Nameplates_AuraContainers.lua).
+          getValue=function() return DBVal("maxBuffs") or (DBVal("npEnemyBuffFilter") == "dispellable" and 4 or 8) end,
+          setValue=function(v)
+            DB().maxBuffs = v
+            RefreshAllAuras()
+          end },
+        EllesmereUI.BlankRowCfg());  y = y - h
+
     _, h = W:Spacer(parent, y, 20);  y = y - h
 
     -----------------------------------------------------------------------

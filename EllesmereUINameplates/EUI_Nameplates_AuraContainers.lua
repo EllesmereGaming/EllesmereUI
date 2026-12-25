@@ -1173,6 +1173,20 @@ local function BuffCand()
     return { isStealable = true }
 end
 
+-- Frame caps of the buff groups: Magic (every dispellable buff while unsplit),
+-- non-Magic, plain. Unset = 4 per group. A picked Max Buffs is shared between
+-- the groups in use, dispellable first: at 1 only a dispellable buff shows.
+local function BuffCaps()
+    local split = NPB.Split()
+    local plain = BuffFilterPlain() ~= nil
+    local total = PVal("maxBuffs")
+    if not total then return 4, split and 4 or 0, plain and 4 or 0 end
+    local plainCap = plain and math.floor(total / 2) or 0
+    local glow = total - plainCap
+    local glow2 = split and math.floor(glow / 2) or 0
+    return glow - glow2, glow2, plainCap
+end
+
 local function AddBundleDebuffs(b)
     b.containers.debuffs = BundleContainer(b, "debuffs", {
         key = "np",
@@ -1192,6 +1206,7 @@ end
 -- candidate differs.
 function NPB.GlowSpec(idx)
     local styleKey = (idx == 2) and "np:buffs2" or "np:buffs"
+    local glow1, glow2 = BuffCaps()
     local cand
     if NPB.Split() then
         cand = (idx == 2) and NPB.NONMAGIC or NPB.MAGIC
@@ -1201,7 +1216,7 @@ function NPB.GlowSpec(idx)
     return {
         key = (idx == 2) and "np2" or "np",
         filter = BuffFilterGlow(),
-        maxFrameCount = 4,
+        maxFrameCount = (idx == 2) and glow2 or glow1,
         sortMethod = SORT_IMPORTANT,
         candidateFilters = cand,
         style = styleKey,
@@ -1236,7 +1251,8 @@ function NPB.Apply(container)
         -- the next SetUnit unless this container is asked to re-parse now.
         if container._npcBoundUnit then container:UpdateAllAuras() end
     elseif container._npbSplit then
-        EllesmereUI.AuraKit.SetGroupCap(container, "np2", split and 4 or 0)
+        local _, glow2 = BuffCaps()
+        EllesmereUI.AuraKit.SetGroupCap(container, "np2", glow2)
     end
 end
 
@@ -1254,12 +1270,13 @@ local function AddBundleBuffs(b)
         plainDecl = { "HELPFUL", "INCLUDE_NAME_PLATE_ONLY" }
         if DISPELLABLE then plainDecl[#plainDecl + 1] = "!" .. DISPELLABLE end
     end
+    local _, _, plainCap = BuffCaps()
     local specs = { NPB.GlowSpec(1) }
     if NPB.Split() then specs[#specs + 1] = NPB.GlowSpec(2) end
     specs[#specs + 1] = {
         key = "npnb",
         filter = plainDecl,
-        maxFrameCount = plainToks and 4 or 0,
+        maxFrameCount = plainCap,
         sortMethod = SORT_IMPORTANT,
         style = "np:buffsplain",
         layout = { elementWidth = 24, elementHeight = 24, elementSpacing = 4, lineSpacing = 4, layoutIndex = 3 },
@@ -2535,7 +2552,7 @@ end
 local function CfgFP()
     -- NPB.Split decides how many groups the buff row runs, so it belongs
     -- with the container config rather than with the styles.
-    return FP(PVal("maxDebuffs"), PVal("showAllDebuffs"), BuffMode(), NPB.Split(),
+    return FP(PVal("maxDebuffs"), PVal("maxBuffs"), PVal("showAllDebuffs"), BuffMode(), NPB.Split(),
         PVal("debuffIncludeCC"), ns.NPF_FP(), PVal("hideBloodPlagueCopies") ~= false,
         NPF_SunderOn(), BuffDispelByMe())
 end
@@ -2756,7 +2773,12 @@ function ns.NPC_ReloadAll()
                     end
                 end
                 if b.containers.buffs.SetAuraGroupMaxFrameCount then
-                    EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "npnb", buffFilterPlain and 4 or 0)
+                    local glow1, glow2, plainCap = BuffCaps()
+                    EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "np", glow1)
+                    if b.containers.buffs._npbSplit then
+                        EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "np2", glow2)
+                    end
+                    EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "npnb", plainCap)
                 end
             end
             -- NPF record groups + np counts: declares run on the queued,
