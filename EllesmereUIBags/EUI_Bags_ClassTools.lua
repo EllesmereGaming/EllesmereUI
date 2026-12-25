@@ -57,7 +57,7 @@ local function PetEats(id)
 end
 
 -------------------------------------------------------------------------------
---  lockboxes: "Locked" and "Requires Lockpicking (n)" on the tooltip
+--  lockboxes: "Locked" and "Requires Pick Lock (n)" on the tooltip
 -------------------------------------------------------------------------------
 -- ITEM_MIN_SKILL ("Requires %s (%d)", some locales "%1$s" / "%2$d") as a pattern
 local REQ
@@ -69,15 +69,12 @@ do
     REQ = "^" .. f .. "$"
 end
 
--- your rank in a skill by name; not in the skill list: level x 5, as lockpicking grows
-local function SkillRank(name)
-    if C_SkillInfo and C_SkillInfo.GetNumSkillLines then
-        for i = 1, C_SkillInfo.GetNumSkillLines() do
-            local info = C_SkillInfo.GetSkillLineInfo(i)
-            if info and info.name == name and info.rank then return info.rank end
-        end
-    end
-    return UnitLevel("player") * 5
+-- your lockpicking rank, by ID: the tooltip names the lock type ("Pick Lock"), not the
+-- skill ("Lockpicking"). not in the skill list: level x 5, as lockpicking grows
+local LOCKPICKING = 633
+local function LockpickingRank()
+    local info = C_SkillInfo.GetSkillLineInfoByID(LOCKPICKING)
+    return info and info.rank or UnitLevel("player") * 5
 end
 
 -- nil: not a locked box; true / false: your skill opens it. a box's need is
@@ -87,17 +84,18 @@ local function LockState(id, bag, slot)
     if boxNeed[id] == false then return nil end
     local lines = Lines(bag, slot)
     if not lines then return nil end
-    local locked, need, skill
+    local locked, need
     for _, line in ipairs(lines) do
         local text = line.leftText
         if text == LOCKED then locked = true end
-        local s, n = text and text:match(REQ)
-        if s then skill, need = s, tonumber(n) end
+        local _, n
+        if text then _, n = text:match(REQ) end
+        if n then need = tonumber(n) end
     end
-    if boxNeed[id] == nil then boxNeed[id] = (locked or need) and { need = need, skill = skill } or false end
+    if boxNeed[id] == nil then boxNeed[id] = (locked or need) and { need = need } or false end
     if not locked then return nil end
     if not need then return true end
-    return SkillRank(skill) >= need
+    return LockpickingRank() >= need
 end
 
 -------------------------------------------------------------------------------
