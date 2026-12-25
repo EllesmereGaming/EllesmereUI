@@ -760,19 +760,75 @@ local function PaintRole(rb, role, class)
     end
 end
 
--- the leaver and friend icons in a row from x off anchor's left edge, 1 apart
-local function PlaceMarks(l, anchor, x)
+-- the leaver and friend icons in a row from x, y off anchor's left edge, 1 apart
+local function PlaceMarks(l, anchor, x, y)
     for i = 1, 2 do
         local tex = i == 1 and l.leaver or l.friend
         if tex:IsShown() then
             tex:ClearAllPoints()
-            tex:SetPoint("LEFT", anchor, "LEFT", x, 0)
+            tex:SetPoint("LEFT", anchor, "LEFT", x, y)
             x = x + tex:GetWidth() + 1
         end
     end
 end
 
-local function FillLine(l, id, k, grey, noTouch)
+-- row k of a group of n: the Group Marker's branch lines or bracket (style nil:
+-- none), and with icon the group icon and size, placed after the name by FillLine
+local LINE_PX = 2
+local function PaintGroupMark(l, style, icon, k, n)
+    local lines = style == "branch" and k > 1 or style == "bracket"
+    if lines and not l.markV then
+        l.markV = l:CreateTexture(nil, "ARTWORK")
+        l.markH = l:CreateTexture(nil, "ARTWORK")
+    end
+    if icon and not l.groupIcon then
+        l.groupIcon = l:CreateTexture(nil, "ARTWORK")
+        l.groupIcon:SetAtlas("friends-icon-friendsInGroup")
+        l.groupIcon:SetDesaturated(true)
+        l.groupIcon:SetSize(14, 14)
+        l.groupCount = l:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        l.groupCount:SetPoint("LEFT", l.groupIcon, "RIGHT", 1, 0)
+    end
+    if l.groupIcon then
+        l.groupIcon:SetShown(icon)
+        l.groupCount:SetShown(icon)
+    end
+    if l.markV then
+        l.markV:SetShown(lines)
+        l.markH:SetShown(lines and (style == "branch" or k == 1 or k == n))
+    end
+    if not (lines or icon) then return end
+    local r, g, b = EUI.GetAccentColor()
+    if icon then
+        l.groupIcon:SetVertexColor(r, g, b)
+        FontSize(l.groupCount, ns.OwnListSize("lineSize"))
+        l.groupCount:SetText(n)
+        l.groupCount:SetTextColor(r, g, b)
+    end
+    if not lines then return end
+    local v, h = l.markV, l.markH
+    v:SetColorTexture(r, g, b, 1)
+    h:SetColorTexture(r, g, b, 1)
+    v:SetWidth(LINE_PX)
+    v:ClearAllPoints()
+    h:ClearAllPoints()
+    if style == "branch" then
+        -- down from the row above, across at the row's middle, on to the next member
+        v:SetPoint("TOPLEFT", l, "TOPLEFT", 9, 0)
+        v:SetHeight(k < n and rowH or rowH / 2 + LINE_PX / 2)
+        h:SetPoint("LEFT", l, "LEFT", 9, 0)
+        h:SetSize(7, LINE_PX)
+        return
+    end
+    -- the bracket starts and ends short of the group's edges
+    local top, bottom = k == 1 and 5 or 0, k == n and 5 or 0
+    v:SetPoint("TOPLEFT", l, "TOPLEFT", 3, -top)
+    v:SetHeight(rowH - top - bottom)
+    h:SetPoint(k == 1 and "TOPLEFT" or "BOTTOMLEFT", v)
+    h:SetSize(5, LINE_PX)
+end
+
+local function FillLine(l, id, k, n, grey, noTouch)
     local name, class, localClass, _, ilvl, _, tank, healer, damage, assigned, relation, score, pvpIlvl, _, _, specID, leaver = src.member(id, k)
     PlaceCells(l)
     PaintSpec(l, class, specID, grey)
@@ -780,7 +836,9 @@ local function FillLine(l, id, k, grey, noTouch)
     ns.OwnListNameFont(l.name, ns.OwnListSize("titleSize"))
     for _, fs in pairs(l.cells) do FontSize(fs, ns.OwnListSize("scoreSize")) end
     -- leaver and friend icons, before or after the name
+    local marker = n > 1 and not grey and ns.OwnListGet("groupMarker") or nil
     local x = k > 1 and 18 or 6
+    if marker == "bracket" then x = x + 6 end  -- clear of the bracket
     local isLeaver = not Secret(leaver) and leaver and true or false
     local isFriend = not Secret(relation) and relation and true or false
     l.leaver:SetShown(isLeaver)
@@ -788,7 +846,7 @@ local function FillLine(l, id, k, grey, noTouch)
     local marksW = (isLeaver and l.leaver:GetWidth() + 1 or 0) + (isFriend and l.friend:GetWidth() + 1 or 0)
     local marksAfter = marksW > 0 and ns.OwnListGet("applicantIconSide") == "right"
     if marksW > 0 and not marksAfter then
-        PlaceMarks(l, l, x)
+        PlaceMarks(l, l, x, 0)
         x = x + marksW + 1
     end
     -- region under the name when the row has the height for it
@@ -797,7 +855,12 @@ local function FillLine(l, id, k, grey, noTouch)
     local lineSize = ns.OwnListSize("lineSize")
     if tag and rowH < ns.OwnListSize("titleSize") + lineSize + 6 then tag = nil end
     local nameY = tag and math.ceil((lineSize + 2) / 2) or 0
-    local nameEnd = l.nameRight - 2 - (marksAfter and marksW + 2 or 0)
+    local groupIcon = marker ~= nil and k == 1 and ns.OwnListGet("groupIcon") == true
+    PaintGroupMark(l, marker, groupIcon, k, n)
+    -- what follows the name: the marks, then the group icon
+    local groupW = groupIcon and l.groupIcon:GetWidth() + 1 + math.ceil(l.groupCount:GetStringWidth()) + 3 or 0
+    local afterW = groupW + (marksAfter and marksW or 0)
+    local nameEnd = l.nameRight - 2 - (afterW > 0 and afterW + 2 or 0)
     l.name:SetPoint("LEFT", l, "LEFT", x, nameY)
     l.name:SetPoint("RIGHT", l, "RIGHT", nameEnd, nameY)
     if ns.OwnListGet("streamerNames") then
@@ -805,14 +868,8 @@ local function FillLine(l, id, k, grey, noTouch)
     else
         l.name:SetText(name and Ambiguate(name, "short") or "")
     end
-    if marksAfter then
-        -- right after the text, a long name is cut off before it. the row has no
-        -- width on its first paint, the body does
-        local room = math.max(0, (body:GetWidth() or 200) - btnRoom + nameEnd - x)
-        PlaceMarks(l, l.name, math.min(math.ceil(l.name:GetUnboundedStringWidth()), room) + 3)
-    end
     -- a group's other members hang off the leader's row
-    l.bullet:SetShown(k > 1 and not grey)
+    l.bullet:SetShown(k > 1 and marker == "dot")
     l.bullet:ClearAllPoints()
     l.bullet:SetPoint("LEFT", l, "LEFT", 9, nameY)
     l.region:SetShown(tag ~= nil)
@@ -826,6 +883,22 @@ local function FillLine(l, id, k, grey, noTouch)
             l.regionFlag:SetSize(math.floor(fh * 4 / 3 + 0.5), fh)
             l.regionFlag:SetTexture(flag)
         end
+    end
+    if afterW > 0 then
+        -- right after the text, a long name is cut off before it. the row has no
+        -- width on its first paint, the body does
+        local room = math.max(0, (body:GetWidth() or 200) - btnRoom + nameEnd - x)
+        local textW, y = math.min(math.ceil(l.name:GetUnboundedStringWidth()), room), 0
+        if groupIcon then
+            -- centered on the row, so clear of the region line too
+            y = -nameY
+            if tag then
+                textW = math.max(textW, math.ceil(l.region:GetStringWidth()) + (flag and 4 + l.regionFlag:GetWidth() or 0))
+            end
+            l.groupIcon:ClearAllPoints()
+            l.groupIcon:SetPoint("LEFT", l.name, "LEFT", textW + 3 + (marksAfter and marksW + 2 or 0), y)
+        end
+        if marksAfter then PlaceMarks(l, l.name, textW + 3, y) end
     end
     local cc = class and RAID_CLASS_COLORS[class]
     if grey or not cc then l.name:SetTextColor(0.6, 0.6, 0.6) else l.name:SetTextColor(cc.r, cc.g, cc.b) end
@@ -902,7 +975,7 @@ local function FillBlock(b, id, numAllowed, current, numInvited)
         -- the highlight runs on under the buttons
         l.hl:SetPoint("BOTTOMRIGHT", l, "BOTTOMRIGHT", btnRoom, 0)
         l:SetHeight(rowH)
-        FillLine(l, id, k, grey, not empowered or status == "invited")
+        FillLine(l, id, k, n, grey, not empowered or status == "invited")
         l:Show()
     end
     for k = n + 1, #b.lines do b.lines[k]:Hide() end
