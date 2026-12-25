@@ -49,6 +49,7 @@ end
 do
     local qt = ns.QT_DEFAULTS.profile.questTracker
     qt.customGroupByZone       = true
+    qt.customShowAllQuests     = false     -- lists the whole quest log, tracked or not
     qt.customWidth             = DEF_WIDTH
     qt.customMaxHeight         = DEF_HEIGHT
     qt.customGrowUp            = false     -- grows up from its bottom edge
@@ -136,7 +137,8 @@ end
 
 -------------------------------------------------------------------------------
 -- Quest list: watched quests in watch order (Blizzard's order), then quests
--- under the current zone header when zone auto-track is on, then pinned ones.
+-- under the current zone header when zone auto-track is on (the whole log with
+-- Show All Quests, untracked ones too), then pinned ones.
 -- Pinned quests sort first; grouped by zone they form their own Pinned group.
 -------------------------------------------------------------------------------
 local listPos, listRank, zoneRank = {}, {}, {}
@@ -159,11 +161,12 @@ local function BuildList()
     local db = CharDB()
     local untracked, pinned = db.ctUntracked, db.ctPinned
     local watched = seen
+    local showAll = Cfg("customShowAllQuests")
     for i = 1, C_QuestLog.GetNumQuestWatches() do
         local questID = C_QuestLog.GetQuestIDForQuestWatchIndex(i)
         if questID then
             watched[questID] = true
-            if not untracked[questID] then order[#order + 1] = questID end
+            if showAll or not untracked[questID] then order[#order + 1] = questID end
         end
     end
     -- One log snapshot per pass; filters and sort keys read it too.
@@ -172,8 +175,8 @@ local function BuildList()
     for _, info in ipairs(log) do
         local questID = info.questID
         if questID and not info.isHeader then
-            if pinned[questID] or (auto and EQT.QuestInArea(info, zones[questID])) then
-                if not watched[questID] and not untracked[questID]
+            if showAll or pinned[questID] or (auto and EQT.QuestInArea(info, zones[questID])) then
+                if not watched[questID] and (showAll or not untracked[questID])
                    and not info.isHidden and not info.isTask and not info.isBounty then
                     order[#order + 1] = questID
                 end
@@ -2389,7 +2392,9 @@ local function ShowMenu(owner, questID)
     items[#items + 1] = { noLoc = true,
         text = CharDB().ctPinned[questID] and EllesmereUI.L("Unpin") or EllesmereUI.L("Pin to Top"),
         onClick = function() TogglePin(questID) end }
-    items[#items + 1] = { text = OBJECTIVES_STOP_TRACKING, noLoc = true, onClick = function() Untrack(questID) end }
+    if not Cfg("customShowAllQuests") then
+        items[#items + 1] = { text = OBJECTIVES_STOP_TRACKING, noLoc = true, onClick = function() Untrack(questID) end }
+    end
     -- Sharing a quest is refused in combat (a blocked action from addon code): the entry
     -- is greyed there, and a click after combat began with the menu open does nothing.
     if IsInGroup() and C_QuestLog.IsPushableQuest(questID) then
