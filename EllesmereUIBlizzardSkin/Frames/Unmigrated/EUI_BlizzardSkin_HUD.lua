@@ -1520,6 +1520,66 @@ local GetFFD = I.GetFFD
         self:SetScript("OnEvent", nil)
         if EllesmereUIDB and EllesmereUIDB.reskinTimerBars == true then InstallTimerBars() end
     end)
+
+    ---------------------------------------------------------------------------
+    --  The Window Skins background, border and Corner Radius on a lone Blizzard
+    --  button (vehicle leave, Return to Graveyard). bg: our own texture on it.
+    ---------------------------------------------------------------------------
+    local lookRound = { roots = {}, textures = {} }  -- RoundCorners opts, reused
+    local function DressButton(btn, bg)
+        local d = GetFFD(btn)
+        local W = WS()
+        if W and W.GetModernBG then
+            bg:SetColorTexture(W.GetModernBG())
+        else
+            bg:SetColorTexture(0.08, 0.08, 0.08, 0.85)
+        end
+
+        local db = EllesmereUIDB
+        local style = db.blizzWinBorderTexture
+        local radius = math.max(0, tonumber(db.blizzWinCornerRadius) or 0)
+        local cb
+        if style then
+            if d.thinEdges then
+                for i = 1, #d.thinEdges do d.thinEdges[i]:Hide() end
+            end
+            -- the helper sets the border's level (Show Behind included)
+            cb = EllesmereUI._applyBlizzardConfiguredBorder(btn, "blizzWin", 1)
+            if cb then cb:Show() end
+        else
+            EllesmereUI._hideBlizzardConfiguredBorder(btn)
+            ThinBorder(btn)
+            for i = 1, #d.thinEdges do d.thinEdges[i]:SetShown(radius == 0) end
+        end
+
+        local roundBorder = cb and style and EllesmereUI.RoundedStyleOK(style)
+        if radius > 0 and (roundBorder or not style) then
+            lookRound.textures[1] = bg
+            lookRound.border = roundBorder and cb or nil
+            lookRound.style = roundBorder and style or nil
+            EllesmereUI.RoundCorners(btn, radius, lookRound)
+            d.lookRounded = true
+        elseif d.lookRounded then
+            lookRound.textures[1] = bg
+            lookRound.border, lookRound.style = nil, nil
+            EllesmereUI.RoundCorners(btn, 0, lookRound)
+            d.lookRounded = nil
+        end
+    end
+
+    -- Runs refresh again whenever the Window Skins look changes.
+    local function FollowWindowLook(refresh)
+        local W = WS()
+        if not W then return end
+        W.OnStylesChanged(refresh)
+        W.OnLooksChanged(refresh)
+        -- a border refresh asked for in combat waits for its end and
+        -- runs again then, and this hook with it
+        hooksecurefunc(W, "RefreshBorders", function()
+            if not InCombatLockdown() then refresh() end
+        end)
+    end
+
     ---------------------------------------------------------------------------
     --  Vehicle leave button (MainMenuBarVehicleLeaveButton, both clients).
     --  Opt-in (reskinVehicleLeaveButton == true); off, one login frame that
@@ -1530,7 +1590,6 @@ local GetFFD = I.GetFFD
     local VEHICLE_ARROW_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-down3.png"
     local VEHICLE_ARROW_SIZE = 18
     local vlbInstalled = false
-    local vlbRound = { roots = {}, textures = {} }  -- RoundCorners opts, reused
 
     local function VLB_Enabled()
         return EllesmereUIDB and EllesmereUIDB.reskinVehicleLeaveButton == true
@@ -1563,59 +1622,14 @@ local GetFFD = I.GetFFD
             arrow:SetTexture(VEHICLE_ARROW_ICON)
         end
 
-        local W = WS()
-        if W and W.GetModernBG then
-            d.vehicleBg:SetColorTexture(W.GetModernBG())
-        else
-            d.vehicleBg:SetColorTexture(0.08, 0.08, 0.08, 0.85)
-        end
-
-        local db = EllesmereUIDB
-        local style = db.blizzWinBorderTexture
-        local radius = math.max(0, tonumber(db.blizzWinCornerRadius) or 0)
-        local cb
-        if style then
-            if d.thinEdges then
-                for i = 1, #d.thinEdges do d.thinEdges[i]:Hide() end
-            end
-            -- the helper sets the border's level (Show Behind included)
-            cb = EllesmereUI._applyBlizzardConfiguredBorder(btn, "blizzWin", 1)
-            if cb then cb:Show() end
-        else
-            EllesmereUI._hideBlizzardConfiguredBorder(btn)
-            ThinBorder(btn)
-            for i = 1, #d.thinEdges do d.thinEdges[i]:SetShown(radius == 0) end
-        end
-
-        local roundBorder = cb and style and EllesmereUI.RoundedStyleOK(style)
-        if radius > 0 and (roundBorder or not style) then
-            vlbRound.textures[1] = d.vehicleBg
-            vlbRound.border = roundBorder and cb or nil
-            vlbRound.style = roundBorder and style or nil
-            EllesmereUI.RoundCorners(btn, radius, vlbRound)
-            d.vehicleRounded = true
-        elseif d.vehicleRounded then
-            vlbRound.textures[1] = d.vehicleBg
-            vlbRound.border, vlbRound.style = nil, nil
-            EllesmereUI.RoundCorners(btn, 0, vlbRound)
-            d.vehicleRounded = nil
-        end
+        DressButton(btn, d.vehicleBg)
     end
 
     local function InstallVehicleLeaveButton()
         if not (VLB_Enabled() and _G.MainMenuBarVehicleLeaveButton) then return end
         if not vlbInstalled then
             vlbInstalled = true
-            local W = WS()
-            if W then
-                W.OnStylesChanged(SkinVehicleLeaveButton)
-                W.OnLooksChanged(SkinVehicleLeaveButton)
-                -- a border refresh asked for in combat waits for its end and
-                -- runs again then, and this hook with it
-                hooksecurefunc(W, "RefreshBorders", function()
-                    if not InCombatLockdown() then SkinVehicleLeaveButton() end
-                end)
-            end
+            FollowWindowLook(SkinVehicleLeaveButton)
         end
         SkinVehicleLeaveButton()
     end
@@ -1628,6 +1642,46 @@ local GetFFD = I.GetFFD
         self:UnregisterAllEvents()
         self:SetScript("OnEvent", nil)
         if VLB_Enabled() then InstallVehicleLeaveButton() end
+    end)
+
+    ---------------------------------------------------------------------------
+    --  Return to Graveyard button (GhostFrame, shown to ghosts, both clients).
+    --  Opt-in (reskinGhostFrame == true); off, one login frame that drops
+    --  itself. Visual only, drawn on the button's own art regions.
+    ---------------------------------------------------------------------------
+    local ghostBg
+
+    local function DressGhostFrame()
+        DressButton(_G.GhostFrame, ghostBg)
+    end
+
+    local function InstallGhostFrame()
+        local btn = _G.GhostFrame
+        if ghostBg or not btn then return end
+        -- Blizzard swaps the files of its art on every click, never the alpha.
+        for _, r in ipairs({ btn:GetRegions() }) do
+            if r:IsObjectType("Texture") then r:SetAlpha(0) end
+        end
+        ghostBg = btn:CreateTexture(nil, "BACKGROUND", nil, -6)
+        ghostBg:SetAllPoints(btn)
+        local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetColorTexture(1, 1, 1, 0.15)
+        hl:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
+        hl:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
+        _G.GhostFrameContentsFrameIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        _G.GhostFrameContentsFrameText:SetTextColor(1, 1, 1)
+        FollowWindowLook(DressGhostFrame)
+        DressGhostFrame()
+    end
+    -- The options toggle turns the reskin on live; off needs a reload.
+    EllesmereUI._GhostFrameInstall = InstallGhostFrame
+
+    local ghostEv = CreateFrame("Frame")
+    ghostEv:RegisterEvent("PLAYER_LOGIN")
+    ghostEv:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        self:SetScript("OnEvent", nil)
+        if EllesmereUIDB and EllesmereUIDB.reskinGhostFrame == true then InstallGhostFrame() end
     end)
 end)()
 
