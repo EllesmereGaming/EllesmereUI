@@ -40,30 +40,45 @@ end
 --  combat lockdown re-engaged, leaving anchored unit frames unpositionable
 --  until combat dropped.
 -------------------------------------------------------------------------------
+local UNIT_LABELS = {
+    player = "Player", target = "Target", focus = "Focus",
+    pet = "Pet", targettarget = "Target of Target",
+    focustarget = "Focus Target", boss = "Boss Frames",
+    classPower = "Class Resource",
+    playerCastbar = "Player Frame Mini Cast Bar",
+    targetCastbar = "Target Cast Bar",
+    focusCastbar = "Focus Cast Bar",
+    petCastbar = "Pet Cast Bar",
+}
+
+-- Which frame's Visibility governs each mover: the minis follow their owner
+-- (ns.UF_MINI_OWNER), and so does a class resource bar unlocked from the
+-- player frame.
+local function MoverVisKey(key)
+    return ns.UF_MINI_OWNER[key] or (key == "classPower" and "player") or key
+end
+
+-- Visibility "never" keeps the frame built but never on screen, so there is
+-- nothing to drag. Re-read on each unlock-mode open, so lifting it (a spec
+-- override, the dropdown) needs no /reload. The minis and an unlocked class
+-- resource bar have no Visibility of their own and ride the frame they
+-- follow; Always Show Pet opts out.
+local function NoMover(key)
+    -- No EllesmereUI frame (Blizzard's or Hidden): no mover, as at
+    -- registration (Compare Profiles reads the other profile).
+    if ns.GetUnitFrameSource(key == "classPower" and "player" or key) ~= "eui" then return true end
+    if key == "pet" and ns.UF_PetAlwaysShown() then return false end
+    return ns.VisEffective(db.profile[MoverVisKey(key)]) == "never"
+end
+
 local function RegisterUFUnlockElements()
     if EllesmereUI and EllesmereUI.RegisterUnlockElements then
         local MK = EllesmereUI.MakeUnlockElement
-        local UNIT_LABELS = {
-            player = "Player", target = "Target", focus = "Focus",
-            pet = "Pet", targettarget = "Target of Target",
-            focustarget = "Focus Target", boss = "Boss Frames",
-            classPower = "Class Resource",
-            playerCastbar = "Player Frame Mini Cast Bar",
-            targetCastbar = "Target Cast Bar",
-            focusCastbar = "Focus Cast Bar",
-            petCastbar = "Pet Cast Bar",
-        }
         local elements = {}
         local orderBase = 100
 
         local SIZE_FIELDS = { "frameWidth", "healthHeight" }
 
-        -- Which frame's Visibility governs each mover: the minis follow their
-        -- owner (ns.UF_MINI_OWNER), and so does a class resource bar unlocked
-        -- from the player frame.
-        local function MoverVisKey(key)
-            return ns.UF_MINI_OWNER[key] or (key == "classPower" and "player") or key
-        end
         local function MakeUFElement(key, order)
             return MK({
                 key = key,
@@ -78,15 +93,7 @@ local function RegisterUFUnlockElements()
                 -- following the visible art meanwhile), and spec layouts never
                 -- bank the look's size as the frame's own.
                 sizeFixedByLook = (ns.UF_Blizz() and key ~= "classPower") or nil,
-                -- Visibility "never" keeps the frame built but never on screen, so
-                -- there is nothing to drag. Re-read on each unlock-mode open, so
-                -- lifting it (a spec override, the dropdown) needs no /reload. The
-                -- minis and an unlocked class resource bar have no Visibility of
-                -- their own and ride the frame they follow; Always Show Pet opts out.
-                isHidden = function()
-                    if key == "pet" and ns.UF_PetAlwaysShown() then return false end
-                    return ns.VisEffective(db.profile[MoverVisKey(key)]) == "never"
-                end,
+                isHidden = function() return NoMover(key) end,
                 getFrame = function(k)
                     if k == "boss" then return frames["boss1"] end
                     if k == "classPower" then return frames._classPowerBar end
@@ -415,6 +422,7 @@ local function RegisterUFUnlockElements()
                     -- (player defaults off; target/focus default on). The mover is
                     -- gated on each unlock-mode open, so toggling the setting takes
                     -- effect without a /reload.
+                    if ns.GetUnitFrameSource(unitKey) ~= "eui" then return true end
                     local s = GetCBSettings()
                     if not s then return true end
                     if ns.VisEffective(s) == "never" then return true end
@@ -575,3 +583,4 @@ local function RegisterUFUnlockElements()
 end
 
 I.RegisterUFUnlockElements = RegisterUFUnlockElements
+
