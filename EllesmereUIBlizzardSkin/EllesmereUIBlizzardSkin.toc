@@ -12,6 +12,7 @@
 # Main Luas
 Core\EUI_BlizzardSkin_Core.lua
 Core\EUI_BlizzardSkin_Borders.lua
+Core\EUI_BlizzardSkin_GearScore.lua
 Frames\Unmigrated\EUI_BlizzardSkin_TooltipSkin.lua
 Frames\Unmigrated\EUI_BlizzardSkin_Dialogs.lua
 Frames\Unmigrated\EUI_BlizzardSkin_TooltipAnchor.lua
