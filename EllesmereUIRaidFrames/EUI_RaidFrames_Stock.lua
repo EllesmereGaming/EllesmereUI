@@ -719,7 +719,7 @@ end
 -- The leader icon at its stock spot (it has no anchor closure of its own).
 function ns.RF_KitLeader(st, s)
     local li, g = st.leaderIcon or st._leaderIcon, st.kitG
-    if not (li and g and st.kitOwner) then return end
+    if not (li and g and st.kitOwner) or st._leaderOnRole then return end
     ns.RF_KitSpot(g.lead, li, st.kitOwner, s and s.leaderIconOffsetX, s and s.leaderIconOffsetY)
 end
 

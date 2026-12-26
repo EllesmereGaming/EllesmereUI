@@ -1300,6 +1300,15 @@ local function ApplyPreviewData(f, index, roles, classTokens)
     -- Role icon (not affected by indicators toggle)
     if f._roleIcon then
         if f._roleIcon._roleText then f._roleIcon._roleText:Hide() end
+        -- Anchored even while hidden: Use Role Icon Spot puts the leader icon on it.
+        f._roleIcon:ClearAllPoints()
+        if s.roleIconOnNameBar and s.topNameBarEnabled and f._topNameBar then
+            local pos = (s.roleNameBarPosition or "left"):upper()
+            f._roleIcon:SetPoint(pos, f._topNameBar, pos, s.roleNameBarOffsetX or 0, s.roleNameBarOffsetY or 0)
+        else
+            local pos = (s.roleIconPosition or "bottomleft"):upper()
+            f._roleIcon:SetPoint(pos, ns.RF_AnchorHost(f._health, s), pos, s.roleIconOffsetX or 0, s.roleIconOffsetY or 0)
+        end
         local style = s.roleIconStyle or "modern"
         if s.roleText or style ~= "none" then
             local role = previewRoles[index] or "DAMAGER"
@@ -1314,14 +1323,6 @@ local function ApplyPreviewData(f, index, roles, classTokens)
                 if rc then
                     rc:SetFrameLevel(f:GetFrameLevel()
                         + (s.roleIconBehindBorder and ns.LVL_ROLE_BEHIND or (ns.LVL_AURA - 1)))
-                end
-                f._roleIcon:ClearAllPoints()
-                if s.roleIconOnNameBar and s.topNameBarEnabled and f._topNameBar then
-                    local pos = (s.roleNameBarPosition or "left"):upper()
-                    f._roleIcon:SetPoint(pos, f._topNameBar, pos, s.roleNameBarOffsetX or 0, s.roleNameBarOffsetY or 0)
-                else
-                    local pos = (s.roleIconPosition or "bottomleft"):upper()
-                    f._roleIcon:SetPoint(pos, ns.RF_AnchorHost(f._health, s), pos, s.roleIconOffsetX or 0, s.roleIconOffsetY or 0)
                 end
                 f._roleIcon:Show()
                 if s.roleText then ns.ApplyRoleText(f._roleIcon, role, s) end
@@ -1348,8 +1349,12 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             local liSz = PixelSnap(s.leaderIconSize or 14)
             f._leaderIcon:SetSize(liSz, liSz)
             f._leaderIcon:ClearAllPoints()
-            local liPos = (s.leaderIconPosition or "top"):upper()
-            f._leaderIcon:SetPoint(liPos, ns.RF_AnchorHost(f._health, s), liPos, s.leaderIconOffsetX or 0, s.leaderIconOffsetY or 0)
+            if s.leaderIconRoleSpot and f._roleIcon and not f._roleIcon:IsShown() then
+                f._leaderIcon:SetPoint("CENTER", f._roleIcon, "CENTER", 0, 0)
+            else
+                local liPos = (s.leaderIconPosition or "top"):upper()
+                f._leaderIcon:SetPoint(liPos, ns.RF_AnchorHost(f._health, s), liPos, s.leaderIconOffsetX or 0, s.leaderIconOffsetY or 0)
+            end
             f._leaderIcon:SetTexture("Interface\\GroupFrame\\UI-Group-LeaderIcon")
             f._leaderIcon:Show()
         else
