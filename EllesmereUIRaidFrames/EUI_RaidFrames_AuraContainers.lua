@@ -1233,7 +1233,10 @@ local function BmIndicators(d)
     -- frame kind applies each indicator's Show In (party header buttons are party,
     -- also in arena and small-raid party mode; extra and friendly boss frames are
     -- raid). nil d = every indicator.
-    return ns.BM2_SpecIndicators(d and (d._isParty and "party" or "raid") or nil)
+    if not d then return ns.BM2_SpecIndicators(nil) end
+    if d._isParty then return ns.BM2_SpecIndicators("party") end
+    local raidSize = ns._GetEffectiveRaidSize and ns._GetEffectiveRaidSize() or 0
+    return ns.BM2_SpecIndicators("raid", raidSize)
 end
 
 local function BmIncludeMap(spellID, exact, rankIncludes)
