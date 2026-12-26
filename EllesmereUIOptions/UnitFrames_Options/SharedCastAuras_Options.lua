@@ -458,13 +458,66 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             UNIT_DB_MAP[optState.selectedUnit]().showCastIcon = val
         end
     end
+    -- Width sits right under Height (size stays in one column, as on the Boss
+    -- page) and Bar Background moves to the section's last row.
+    local castBgCfg = { type="slider", text="Bar Background", min=0, max=100, step=1,
+          getValue=function() return math.floor(SValSupported("castBgAlpha", 0.5) * 100 + 0.5) end,
+          setValue=function(v) UNIT_DB_MAP[optState.selectedUnit]().castBgAlpha = v / 100; ReloadAndUpdate(); UpdatePreview() end }
+    local castWidthCfg
+    do
+        local getUnit = UNIT_DB_MAP[optState.selectedUnit]
+        -- The player's cast bar keeps its width under its own key.
+        local widthKey = optState.selectedUnit == "player" and "playerCastbarWidth" or "castbarWidth"
+        local cbwDis, cbwTip, cbwRaw = EllesmereUI.MatchGuard(cbKey, "Width")
+        castWidthCfg = { type="slider", text="Width", min=30, max=500, step=1,
+              disabled=cbwDis, disabledTooltip=cbwTip, rawTooltip=cbwRaw,
+              getValue=function() return getUnit()[widthKey] or 181 end,
+              setValue=function(v) getUnit()[widthKey] = v; ReloadAndUpdate() end }
+    end
     castRow2, h = W:DualRow(parent, y,
         { type="toggle", text="Show Icon",
           getValue=GetShowIcon,
           setValue=function(v) SetShowIcon(v); ReloadAndUpdate(); UpdatePreview() end },
-        { type="slider", text="Bar Background", min=0, max=100, step=1,
-          getValue=function() return math.floor(SValSupported("castBgAlpha", 0.5) * 100 + 0.5) end,
-          setValue=function(v) UNIT_DB_MAP[optState.selectedUnit]().castBgAlpha = v / 100; ReloadAndUpdate(); UpdatePreview() end });  y = y - h
+        castWidthCfg);  y = y - h
+    -- Sync icon: Cast Bar Width (right region), as on Height. Frames whose cast
+    -- bar is width-matched in Unlock Mode follow their match, so they are
+    -- skipped (and left out of the synced check).
+    if not EllesmereUI._prebuilding then
+        local rgn = castRow2._rightRegion
+        local function WidthKey(u) return u == "player" and "playerCastbarWidth" or "castbarWidth" end
+        local function GetWidth(u) return UNIT_DB_MAP[u]()[WidthKey(u)] or 181 end
+        local function WidthFree(u)
+            return not (EllesmereUI.GetWidthMatchTarget and EllesmereUI.GetWidthMatchTarget(u .. "Castbar"))
+        end
+        local function ApplyWidthTo(keys)
+            local v = GetWidth(optState.selectedUnit)
+            for _, key in ipairs(keys) do
+                if key ~= optState.selectedUnit and WidthFree(key) then
+                    UNIT_DB_MAP[key]()[WidthKey(key)] = v
+                end
+            end
+            ReloadAndUpdate(); EllesmereUI:RefreshPage()
+        end
+        EllesmereUI.BuildSyncIcon({
+            region  = rgn,
+            tooltip = "Apply Cast Bar Width to all Frames",
+            onClick = function() ApplyWidthTo(GROUP_UNIT_ORDER) end,
+            isSynced = function()
+                local v = GetWidth(optState.selectedUnit)
+                for _, key in ipairs(GROUP_UNIT_ORDER) do
+                    if WidthFree(key) and GetWidth(key) ~= v then return false end
+                end
+                return true
+            end,
+            flashTargets = function() return { rgn } end,
+            multiApply = {
+                elementKeys   = GROUP_UNIT_ORDER,
+                elementLabels = SHORT_LABELS,
+                getCurrentKey = function() return optState.selectedUnit end,
+                onApply       = function(checkedKeys) ApplyWidthTo(checkedKeys) end,
+            },
+        })
+    end
     -- Sync icon: Show Icon (left)
     if not EllesmereUI._prebuilding then
         local rgn = castRow2._leftRegion
@@ -686,9 +739,11 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             },
         })
     end
+    -- Inline swatch + sync icon on Bar Background, built in whichever region
+    -- holds it (the last row's left).
+    local function AttachCastBgExtras(rgn)
     -- Inline swatch on Bar Background; defaults to the cast bar's hardcoded black.
     if not EllesmereUI._prebuilding then
-        local rgn = castRow2._rightRegion
         local bgSwGet = function()
             local c = UNIT_DB_MAP[optState.selectedUnit]().castBgColor
             if c then return c.r, c.g, c.b end
@@ -703,9 +758,8 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         rgn._lastInline = bgSw
         RegisterWidgetRefresh(function() bgSwUpdate() end)
     end
-    -- Sync icon: Bar Background (right) -- background color + opacity
+    -- Sync icon: Bar Background -- background color + opacity
     if not EllesmereUI._prebuilding then
-        local rgn = castRow2._rightRegion
         local function ApplyCastBgTo(keys)
             local src = UNIT_DB_MAP[optState.selectedUnit]()
             local bc = src.castBgColor or { r=0, g=0, b=0 }
@@ -750,6 +804,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             },
         })
     end
+    end   -- AttachCastBgExtras
 
     -- Row 3: Spell Name (position dropdown + cog + swatch) | Duration (same). Cast
     -- text dropdowns mirror nameplates: Name/Target are None/Left/Right/Center and
@@ -1175,6 +1230,10 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             })
         end
     end
+    -- Last row: Bar Background (moved down so Width can sit under Height).
+    local castBgRow
+    castBgRow, h = W:DualRow(parent, y, castBgCfg, EllesmereUI.BlankRowCfg());  y = y - h
+    AttachCastBgExtras(castBgRow._leftRegion)
     end   -- close Cast Bar hidden-while-disabled gate
 
     return y, sharedCastHeader, sharedCastRow1, castRow2, castTextRow, castTargetRow

@@ -82,6 +82,20 @@ function ns.UFO_RoundPreviewPips(container, pips, n, radius)
     rd.on = on
 end
 
+-- Player / Target / Focus cast bar width for the preview: a bar width-matched
+-- in Unlock Mode follows the frame (nil = use the frame width, as before); an
+-- unmatched bar draws its own stored width, like the real one.
+function ns.UFO_PreviewCastWidth(unitKey, s)
+    local key
+    if unitKey == "player" then key = "playerCastbarWidth"
+    elseif unitKey == "target" or unitKey == "focus" then key = "castbarWidth"
+    else return nil end
+    if EllesmereUI.GetWidthMatchTarget and EllesmereUI.GetWidthMatchTarget(unitKey .. "Castbar") then
+        return nil
+    end
+    return s[key] or 181
+end
+
 function ns.UFO_BuildUnitPreview(parent, unitKey, side)
     local env = ns._UFO_OptEnv
     local ApplyClassIconTexture_Preview, ApplyPreviewPortraitShape, BlizzPreviewScale, CLASS_FULL_COORDS = env.ApplyClassIconTexture_Preview, env.ApplyPreviewPortraitShape, env.BlizzPreviewScale, env.CLASS_FULL_COORDS
@@ -972,7 +986,10 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         -- Clamped here to frameW + 120 so an extreme value can't spill across the
         -- options panel (pf doesn't clip children); real frames use the true width.
         local pvCbBaseW = totalW
-        if unitKey == "boss" and (settings.castbarWidth or 0) > 0 then
+        local pvOwnW = ns.UFO_PreviewCastWidth(unitKey, settings)
+        if pvOwnW then
+            pvCbBaseW = pvOwnW
+        elseif unitKey == "boss" and (settings.castbarWidth or 0) > 0 then
             pvCbBaseW = math.min(math.max(settings.castbarWidth, 30), totalW + 120)
         end
         local pvBarW = pvCastIconInWidth and math.max(1, pvCbBaseW - pvCastIconW) or pvCbBaseW
@@ -3128,8 +3145,10 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             end
         end
 
+        local unitCastW
         if castbar then
             if ch > 0 then
+                unitCastW = ns.UFO_PreviewCastWidth(unitKey, s)
                 -- Cast icon "part of the bar": narrow + shift the bar so the icon
                 -- sits inside the width; off = full width, icon hangs outside.
                 local ciInWidth = ns.UF_CastIconInWidth(unitKey, s)
@@ -3146,7 +3165,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 local ciIconW = ch
                 -- Boss castbarWidth > 0 overrides the frame-matched width, clamped
                 -- to tw + 120 (see the creation-time note).
-                local cbBaseW = tw
+                local cbBaseW = unitCastW or tw
                 if unitKey == "boss" and (s.castbarWidth or 0) > 0 then
                     cbBaseW = math.min(math.max(s.castbarWidth, 30), tw + 120)
                 end
@@ -4188,8 +4207,9 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         do
             local PAD = EllesmereUI.CONTENT_PAD or 10
             local availW = (pf:GetParent():GetWidth() - PAD * 2) / baseScale
-            if tw > availW and tw > 0 and availW > 0 then
-                fitScale = availW / tw
+            local fitW = math.max(tw, unitCastW or 0)
+            if fitW > availW and availW > 0 then
+                fitScale = availW / fitW
             end
         end
         local combinedScale = baseScale * fitScale
@@ -4367,11 +4387,11 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             end
         end
 
-        -- Re-snap castbar width, but never trim boss custom widths (castbarWidth
-        -- > 0): they are deliberately off-frame and already clamped at sizing
-        -- time, so trimming would silently revert them to frame width.
+        -- Re-snap castbar width, but never trim widths of their own (boss
+        -- castbarWidth > 0, or an unmatched Player/Target/Focus bar): they are
+        -- deliberately off-frame, so trimming would revert them to frame width.
         if castbar then
-            local pvCbCustom = unitKey == "boss" and (s.castbarWidth or 0) > 0
+            local pvCbCustom = unitCastW or (unitKey == "boss" and (s.castbarWidth or 0) > 0)
             local cbW = castbar:GetWidth()
             if not pvCbCustom and cbW > snappedFrameW + 0.01 then
                 castbar:SetWidth(snappedFrameW)
