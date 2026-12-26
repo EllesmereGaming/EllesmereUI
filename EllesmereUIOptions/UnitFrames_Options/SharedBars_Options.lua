@@ -554,14 +554,14 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
     -- and Off restores exactly the original [cog][gradient][custom][class] look.
     if not EllesmereUI._prebuilding then
         local rgn = sharedHealthColorRow._leftRegion
-        local dynDefs = {
-            { key = "dynamicColor100", def = { r = 0, g = 1, b = 0 },
-              tip = "Health bar color at full (100%) health" },
-            { key = "dynamicColor50",  def = { r = 0xEC/255, g = 0xEC/255, b = 0x32/255 },
-              tip = "Health bar color at half (50%) health" },
-            { key = "dynamicColor0",   def = { r = 0xE3/255, g = 0x30/255, b = 0x30/255 },
-              tip = "Health bar color at empty (0%) health" },
-        }
+    local dynDefs = {
+        { key = "dynamicColor100", def = { r = 0, g = 1, b = 0 },
+          tip = "Health bar color at full (100%) health" },
+        { key = "dynamicColor50",  def = { r = 0xEC/255, g = 0xEC/255, b = 0x32/255 },
+          tip = "Health bar color at half (50%) health" },
+        { key = "dynamicColor0",   def = { r = 0xE3/255, g = 0x30/255, b = 0x30/255 },
+          tip = "Health bar color at empty (0%) health" },
+    }
         local dynSwatches, dynUpdaters = {}, {}
         local prevAnchor = rgn._lastInline or rgn._control
         for i = #dynDefs, 1, -1 do
@@ -882,18 +882,18 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                 })
             end
             if not EllesmereUI._prebuilding then
-                TextColorSwatches(rgn, "leftText", "name", true)
-                local leftRgn = rgn
-                -- The class-color mode flag is written only by bespoke swatch OnClicks (no
-                -- widget getter reads it), so Spec Overrides' read-trace can't link an
-                -- override to this row without a capture accessor declared explicitly.
-                if EllesmereUI.AddCaptureAccessor then
-                    EllesmereUI.AddCaptureAccessor(leftRgn, {
-                        type = "toggle", text = "Left Text Class Color",
-                        getValue = function() return SVal("leftTextClassColor", false) end,
-                        setValue = function(v) SSet("leftTextClassColor", v) end,
-                    })
-                end
+            TextColorSwatches(rgn, "leftText", "name", true)
+            local leftRgn = rgn
+            -- The class-color mode flag is written only by bespoke swatch OnClicks (no
+            -- widget getter reads it), so Spec Overrides' read-trace can't link an
+            -- override to this row without a capture accessor declared explicitly.
+            if EllesmereUI.AddCaptureAccessor then
+                EllesmereUI.AddCaptureAccessor(leftRgn, {
+                    type = "toggle", text = "Left Text Class Color",
+                    getValue = function() return SVal("leftTextClassColor", false) end,
+                    setValue = function(v) SSet("leftTextClassColor", v) end,
+                })
+            end
             end
         end,
     }
@@ -1032,16 +1032,16 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                 })
             end
             if not EllesmereUI._prebuilding then
-                TextColorSwatches(rgn, "rightText", "both", true)
-                local rightRgn = rgn
-                -- Mirror of the Left Text class-flag accessor: see that comment.
-                if EllesmereUI.AddCaptureAccessor then
-                    EllesmereUI.AddCaptureAccessor(rightRgn, {
-                        type = "toggle", text = "Right Text Class Color",
-                        getValue = function() return SVal("rightTextClassColor", false) end,
-                        setValue = function(v) SSet("rightTextClassColor", v) end,
-                    })
-                end
+            TextColorSwatches(rgn, "rightText", "both", true)
+            local rightRgn = rgn
+            -- Mirror of the Left Text class-flag accessor: see that comment.
+            if EllesmereUI.AddCaptureAccessor then
+                EllesmereUI.AddCaptureAccessor(rightRgn, {
+                    type = "toggle", text = "Right Text Class Color",
+                    getValue = function() return SVal("rightTextClassColor", false) end,
+                    setValue = function(v) SSet("rightTextClassColor", v) end,
+                })
+            end
             end
         end,
     }
@@ -2929,16 +2929,16 @@ function ns.UFO_BuildClassResourceSection(parent, y, ctx)
         local ccRgn = sharedClassResRow._rightRegion
         local emptySwatch = EllesmereUI.BuildColorSwatch(ccRgn, ccRgn:GetFrameLevel() + 5,
             function()
-                local c = SGetSupported("classPowerEmptyColor")
-                c = c or { r = 0.2, g = 0.2, b = 0.2, a = 1.0 }
-                return c.r, c.g, c.b, c.a or 1
+        local c = SGetSupported("classPowerEmptyColor")
+        c = c or { r = 0.2, g = 0.2, b = 0.2, a = 1.0 }
+        return c.r, c.g, c.b, c.a or 1
             end,
             function(r, g, b, a)
-                UNIT_DB_MAP[optState.selectedUnit]().classPowerEmptyColor = { r = r, g = g, b = b, a = a or 1 }
-                if ns.frames and ns.frames._toggleClassPower then
-                    ns.frames._toggleClassPower()
-                end
-                ReloadAndUpdate(); UpdatePreview()
+        UNIT_DB_MAP[optState.selectedUnit]().classPowerEmptyColor = { r = r, g = g, b = b, a = a or 1 }
+        if ns.frames and ns.frames._toggleClassPower then
+            ns.frames._toggleClassPower()
+        end
+        ReloadAndUpdate(); UpdatePreview()
             end, true, EllesmereUI.INLINE_SWATCH_SIZE)
         emptySwatch:SetPoint("RIGHT", ccRgn._lastInline or ccRgn._control, "LEFT", -6, 0)
         ccRgn._lastInline = emptySwatch
@@ -3614,14 +3614,14 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, absorbRow:GetFrameLevel() + 3,
             function()
-                local c = SGetSupported("absorbColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 1, 1, 1, 1
+        local c = SGetSupported("absorbColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 1, 1, 1, 1
             end,
             function(r, g, b)
                 EllesmereUI._PickerKeys(UNIT_DB_MAP[optState.selectedUnit](), nil, "absorbColor")
-                UNIT_DB_MAP[optState.selectedUnit]().absorbColor = { r=r, g=g, b=b }
-                ReloadAndUpdate(); UpdatePreview()
+        UNIT_DB_MAP[optState.selectedUnit]().absorbColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
@@ -3948,14 +3948,14 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, maxHealthRow:GetFrameLevel() + 3,
             function()
-                local c = SGetSupported("maxHealthColor")
-                if c then return c.r or 0.7, c.g or 0.1, c.b or 0.1, 1 end
-                return 0.7, 0.1, 0.1, 1
+            local c = SGetSupported("maxHealthColor")
+            if c then return c.r or 0.7, c.g or 0.1, c.b or 0.1, 1 end
+            return 0.7, 0.1, 0.1, 1
             end,
             function(r, g, b)
                 EllesmereUI._PickerKeys(UNIT_DB_MAP[optState.selectedUnit](), nil, "maxHealthColor")
-                UNIT_DB_MAP[optState.selectedUnit]().maxHealthColor = { r=r, g=g, b=b }
-                ReloadAndUpdate(); UpdatePreview()
+            UNIT_DB_MAP[optState.selectedUnit]().maxHealthColor = { r=r, g=g, b=b }
+            ReloadAndUpdate(); UpdatePreview()
             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
@@ -4023,13 +4023,13 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, healPredRow:GetFrameLevel() + 3,
                 function()
-                    local c = SGetSupported(key) or default
-                    return c.r, c.g, c.b, 1
+                local c = SGetSupported(key) or default
+                return c.r, c.g, c.b, 1
                 end,
                 function(r, g, b)
                     EllesmereUI._PickerKeys(UNIT_DB_MAP[optState.selectedUnit](), nil, key)
-                    UNIT_DB_MAP[optState.selectedUnit]()[key] = { r=r, g=g, b=b }
-                    ReloadAndUpdate(); UpdatePreview()
+                UNIT_DB_MAP[optState.selectedUnit]()[key] = { r=r, g=g, b=b }
+                ReloadAndUpdate(); UpdatePreview()
                 end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch

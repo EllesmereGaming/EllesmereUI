@@ -415,13 +415,13 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, row:GetFrameLevel() + 3,
                 function()
-                    local c = SGet("customFillColor")
-                    if c then return c.r, c.g, c.b, 1 end
-                    return 37/255, 193/255, 29/255, 1
+            local c = SGet("customFillColor")
+            if c then return c.r, c.g, c.b, 1 end
+            return 37/255, 193/255, 29/255, 1
                 end,
                 function(r, g, b)
-                    SWrite("customFillColor", { r=r, g=g, b=b })
-                    ReloadAndUpdate()
+            SWrite("customFillColor", { r=r, g=g, b=b })
+            ReloadAndUpdate()
                 end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
@@ -666,19 +666,19 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             rgn, 170, rgn:GetFrameLevel() + 2,
             { { key = "players", label = "Players" }, { key = "pets", label = "Pets" } },
             function(k)
-                if k == "pets" then return HealPredPets() end
-                return SVal("healPrediction", false) == true
+        if k == "pets" then return HealPredPets() end
+        return SVal("healPrediction", false) == true
             end,
             function(k, v)
-                if k == "pets" then
-                    SSet("healPredictionPets", v)
-                else
-                    -- Pets still following Players keep what they show now.
-                    if EllesmereUI.IS_FOREVER == true and SGet("healPredictionPets") == nil then
-                        SWrite("healPredictionPets", HealPredPets())
-                    end
-                    SSet("healPrediction", v)
-                end
+        if k == "pets" then
+            SSet("healPredictionPets", v)
+        else
+            -- Pets still following Players keep what they show now.
+            if EllesmereUI.IS_FOREVER == true and SGet("healPredictionPets") == nil then
+                SWrite("healPredictionPets", HealPredPets())
+            end
+            SSet("healPrediction", v)
+        end
                 EllesmereUI:RefreshPage()
             end, nil, nil, nil, nil, nil, { undo = true, notifyWrites = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
@@ -971,13 +971,13 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, absorbRow:GetFrameLevel() + 3,
             function()
-                local c = SGet("absorbColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 1, 1, 1, 1
+        local c = SGet("absorbColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 1, 1, 1, 1
             end,
             function(r, g, b)
-                SWrite("absorbColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
+        SWrite("absorbColor", { r=r, g=g, b=b })
+        ReloadAndUpdate()
             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
@@ -1060,13 +1060,13 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, absorbBarRow:GetFrameLevel() + 3,
             function()
-                local c = SGet("absorbBarColor")
-                if c then return c.r, c.g, c.b, c.a or 1 end
-                return 1, 1, 1, 1
+        local c = SGet("absorbBarColor")
+        if c then return c.r, c.g, c.b, c.a or 1 end
+        return 1, 1, 1, 1
             end,
             function(r, g, b, a)
-                SWrite("absorbBarColor", { r=r, g=g, b=b, a=a })
-                ReloadAndUpdate()
+        SWrite("absorbBarColor", { r=r, g=g, b=b, a=a })
+        ReloadAndUpdate()
             end, true, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
@@ -1144,13 +1144,13 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, healAbsorbRow:GetFrameLevel() + 3,
             function()
-                local c = SGet("healAbsorbColor")
-                if c then return c.r or 0.8, c.g or 0.15, c.b or 0.15, 1 end
-                return 0.8, 0.15, 0.15, 1
+        local c = SGet("healAbsorbColor")
+        if c then return c.r or 0.8, c.g or 0.15, c.b or 0.15, 1 end
+        return 0.8, 0.15, 0.15, 1
             end,
             function(r, g, b)
-                SWrite("healAbsorbColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
+        SWrite("healAbsorbColor", { r=r, g=g, b=b })
+        ReloadAndUpdate()
             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
@@ -1191,13 +1191,13 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, healAbsorbBarRow:GetFrameLevel() + 3,
                 function()
-                    local c = SGet("healAbsorbBarColor")
-                    if c then return c.r, c.g, c.b, c.a or 1 end
-                    return 200/255, 29/255, 29/255, 1
+            local c = SGet("healAbsorbBarColor")
+            if c then return c.r, c.g, c.b, c.a or 1 end
+            return 200/255, 29/255, 29/255, 1
                 end,
                 function(r, g, b, a)
-                    SWrite("healAbsorbBarColor", { r=r, g=g, b=b, a=a })
-                    ReloadAndUpdate()
+            SWrite("healAbsorbBarColor", { r=r, g=g, b=b, a=a })
+            ReloadAndUpdate()
                 end, true, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
@@ -1277,13 +1277,13 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, maxHealthRow:GetFrameLevel() + 3,
                 function()
-                    local c = SGet("maxHealthColor")
-                    if c then return c.r or 0.7, c.g or 0.1, c.b or 0.1, 1 end
-                    return 0.7, 0.1, 0.1, 1
+            local c = SGet("maxHealthColor")
+            if c then return c.r or 0.7, c.g or 0.1, c.b or 0.1, 1 end
+            return 0.7, 0.1, 0.1, 1
                 end,
                 function(r, g, b)
-                    SWrite("maxHealthColor", { r=r, g=g, b=b })
-                    ReloadAndUpdate()
+            SWrite("maxHealthColor", { r=r, g=g, b=b })
+            ReloadAndUpdate()
                 end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
@@ -1585,18 +1585,18 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, pwBdrRow:GetFrameLevel() + 3,
                 function()
-                    if MatchingPowerBorder() then
-                        local c = SGet("borderColor")
-                        return c and c.r or 0, c and c.g or 0, c and c.b or 0, SVal("borderAlpha", 1)
-                    end
-                    local c = SGet("powerBorderColor")
-                    if c then return c.r, c.g, c.b, SVal("powerBorderAlpha", 1) end
-                    return 0, 0, 0, 1
+            if MatchingPowerBorder() then
+                local c = SGet("borderColor")
+                return c and c.r or 0, c and c.g or 0, c and c.b or 0, SVal("borderAlpha", 1)
+            end
+            local c = SGet("powerBorderColor")
+            if c then return c.r, c.g, c.b, SVal("powerBorderAlpha", 1) end
+            return 0, 0, 0, 1
                 end,
                 function(r, g, b, a)
-                    SWrite("powerBorderColor", { r=r, g=g, b=b })
-                    SWrite("powerBorderAlpha", a)
-                    ReloadAndUpdate()
+            SWrite("powerBorderColor", { r=r, g=g, b=b })
+            SWrite("powerBorderAlpha", a)
+            ReloadAndUpdate()
                 end, true, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch

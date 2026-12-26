@@ -364,28 +364,28 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
                    function(v) local p = DB(); if not p then return end; p.swingTimer.cornerMask = v; RefreshST() end),
             })
             if not EllesmereUI._prebuilding then
-                EllesmereUI.BuildInlineSwatches(bsRow._rightRegion, {
-                    { tooltip = "Border Color", hasAlpha = true,
-                      disabled = function()
-                          local p = DB()
-                          return not (p and p.swingTimer.enabled and (p.swingTimer.borderSize or 0) > 0)
-                      end,
-                      disabledTooltip = function()
-                          if stOff() then return ST_TIP end
-                          return "This option requires a Border Size above 0."
-                      end,
-                      getValue = function()
-                          local p = DB()
-                          return (p and p.swingTimer.borderR or 0), (p and p.swingTimer.borderG or 0),
-                                 (p and p.swingTimer.borderB or 0), (p and p.swingTimer.borderA or 1)
-                      end,
-                      setValue = function(r, g, b, a)
-                          local p = DB(); if not p then return end
-                          ns.ERB_SetBorderCustom(p.swingTimer, r, g, b, a)
-                          RefreshST(); EllesmereUI:RefreshPage()
-                      end },
-                })
-            end
+            EllesmereUI.BuildInlineSwatches(bsRow._rightRegion, {
+                { tooltip = "Border Color", hasAlpha = true,
+                  disabled = function()
+                      local p = DB()
+                      return not (p and p.swingTimer.enabled and (p.swingTimer.borderSize or 0) > 0)
+                  end,
+                  disabledTooltip = function()
+                      if stOff() then return ST_TIP end
+                      return "This option requires a Border Size above 0."
+                  end,
+                  getValue = function()
+                      local p = DB()
+                      return (p and p.swingTimer.borderR or 0), (p and p.swingTimer.borderG or 0),
+                             (p and p.swingTimer.borderB or 0), (p and p.swingTimer.borderA or 1)
+                  end,
+                  setValue = function(r, g, b, a)
+                      local p = DB(); if not p then return end
+                      ns.ERB_SetBorderCustom(p.swingTimer, r, g, b, a)
+                      RefreshST(); EllesmereUI:RefreshPage()
+                  end },
+            })
+        end
         end
         do
             local rgn = bsRow._leftRegion
@@ -597,13 +597,13 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
         local rgn = sparkRow._rightRegion
         if not EllesmereUI._prebuilding then
             if rgn._control then rgn._control:Hide() end
-            -- Checked = the row shows. The keys are the per-row toggles this
-            -- list replaces (nil = on), so every profile carries over as is.
-            local WEAPON_ITEMS = {
-                { key = "showMH", label = "Main Hand" },
-                { key = "showOH", label = "Off Hand" },
-                { key = "showR",  label = "Ranged" },
-            }
+        -- Checked = the row shows. The keys are the per-row toggles this
+        -- list replaces (nil = on), so every profile carries over as is.
+        local WEAPON_ITEMS = {
+            { key = "showMH", label = "Main Hand" },
+            { key = "showOH", label = "Off Hand" },
+            { key = "showR",  label = "Ranged" },
+        }
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2, WEAPON_ITEMS,
                 function(k) local p = DB(); return not p or p.swingTimer[k] ~= false end,

@@ -1088,14 +1088,14 @@ local function BuildColorsPage(pageName, parent, yOffset)
     -- Inline Quest Mob Color swatch
     if not EllesmereUI._prebuilding then
         local rightRgn = neutralMiniRow._rightRegion
-        local questColorGet = function()
-            local c = DB().questMobColor or defaults.questMobColor
-            return c.r, c.g, c.b
-        end
-        local questColorSet = function(r, g, b)
-            DB().questMobColor = { r = r, g = g, b = b }
-            RefreshAllPlates()
-        end
+    local questColorGet = function()
+        local c = DB().questMobColor or defaults.questMobColor
+        return c.r, c.g, c.b
+    end
+    local questColorSet = function(r, g, b)
+        DB().questMobColor = { r = r, g = g, b = b }
+        RefreshAllPlates()
+    end
         local isQuestOff = function() return DBVal("questMobColorEnabled") ~= true end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, questColorGet, questColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
@@ -1177,21 +1177,21 @@ local function BuildColorsPage(pageName, parent, yOffset)
             },
         })
         if not EllesmereUI._prebuilding then
-            EllesmereUI.BuildInlineSwatches(rgn, {
-                { tooltip = "Interruptible Caster",
-                  getValue = function() return DBColor("castingIntColor") end,
-                  setValue = function(r, g, b)
-                    DB().castingIntColor = { r = r, g = g, b = b }
-                    RefreshAllPlates()
-                  end },
-                { tooltip = "Uninterruptible Caster",
-                  getValue = function() return DBColor("castingUnintColor") end,
-                  setValue = function(r, g, b)
-                    DB().castingUnintColor = { r = r, g = g, b = b }
-                    RefreshAllPlates()
-                  end },
-            }, { disabled = isCastingOff, disabledTooltip = "Color Casting Enemies" })
-        end
+        EllesmereUI.BuildInlineSwatches(rgn, {
+            { tooltip = "Interruptible Caster",
+              getValue = function() return DBColor("castingIntColor") end,
+              setValue = function(r, g, b)
+                DB().castingIntColor = { r = r, g = g, b = b }
+                RefreshAllPlates()
+              end },
+            { tooltip = "Uninterruptible Caster",
+              getValue = function() return DBColor("castingUnintColor") end,
+              setValue = function(r, g, b)
+                DB().castingUnintColor = { r = r, g = g, b = b }
+                RefreshAllPlates()
+              end },
+        }, { disabled = isCastingOff, disabledTooltip = "Color Casting Enemies" })
+    end
     end
 
     _, h = W:Spacer(parent, y, 20);  y = y - h
@@ -1438,11 +1438,11 @@ local function BuildColorsPage(pageName, parent, yOffset)
     -- Inline "Has Aggro" color swatch next to Classic Tank Aggro toggle
     if not EllesmereUI._prebuilding then
         local rgn = tankAggroRow._leftRegion
-        local aggroColorGet = function() return DBColor("tankHasAggro") end
-        local aggroColorSet = function(r, g, b)
-            DB().tankHasAggro = { r = r, g = g, b = b }
-            RefreshAllPlates()
-        end
+    local aggroColorGet = function() return DBColor("tankHasAggro") end
+    local aggroColorSet = function(r, g, b)
+        DB().tankHasAggro = { r = r, g = g, b = b }
+        RefreshAllPlates()
+    end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, aggroColorGet, aggroColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._control, "LEFT", -12, 0)
         LockThreatSwatch(swatch, updateSwatch, isClassicTankAggroDisabled, "Classic Tank Aggro")
@@ -1544,11 +1544,11 @@ local function BuildColorsPage(pageName, parent, yOffset)
     -- Inline "Off-Tank" color swatch next to the Off-Tank toggle
     if not EllesmereUI._prebuilding then
         local rgn = offTankRow._leftRegion
-        local otColorGet = function() return DBColor("offTankAggro") end
-        local otColorSet = function(r, g, b)
-            DB().offTankAggro = { r = r, g = g, b = b }
-            RefreshAllPlates()
-        end
+    local otColorGet = function() return DBColor("offTankAggro") end
+    local otColorSet = function(r, g, b)
+        DB().offTankAggro = { r = r, g = g, b = b }
+        RefreshAllPlates()
+    end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, otColorGet, otColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._control, "LEFT", -12, 0)
         LockThreatSwatch(swatch, updateSwatch, isOffTankDisabled, 'Tank: Show Special "Off-Tank" Color')
@@ -1583,23 +1583,23 @@ local function BuildColorsPage(pageName, parent, yOffset)
         local rgn = chanRow._rightRegion
         if chanRow._leftRegion._cfg == chanCfg then rgn = chanRow._leftRegion end
         if rgn._control then rgn._control:Hide() end
-        -- A locked Border also drops out of the summary, which then reads what is drawn.
-        local function isThreatBorderLocked()
-            return not (ns.IsBorderEnabled() or ns.IsCustomBorderEnabled())
-        end
-        local chanItems = {
-            { key = "health", label = "Health Bar" },
-            { key = "border", label = "Border",
-              lockedFn = isThreatBorderLocked,
-              excludeFromSummaryFn = isThreatBorderLocked,
-              lockedTooltip = function()
-                if EllesmereUI.BlizzStyle.Get("nameplates") then
-                    return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("nameplates"), "disabled")
-                end
-                return "This option requires a Border to be selected"
-              end },
-            { key = "name",   label = "Name" },
-        }
+    -- A locked Border also drops out of the summary, which then reads what is drawn.
+    local function isThreatBorderLocked()
+        return not (ns.IsBorderEnabled() or ns.IsCustomBorderEnabled())
+    end
+    local chanItems = {
+        { key = "health", label = "Health Bar" },
+        { key = "border", label = "Border",
+          lockedFn = isThreatBorderLocked,
+          excludeFromSummaryFn = isThreatBorderLocked,
+          lockedTooltip = function()
+            if EllesmereUI.BlizzStyle.Get("nameplates") then
+                return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("nameplates"), "disabled")
+            end
+            return "This option requires a Border to be selected"
+          end },
+        { key = "name",   label = "Name" },
+    }
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2,
             chanItems,

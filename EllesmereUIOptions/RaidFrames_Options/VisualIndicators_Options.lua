@@ -397,29 +397,29 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
     if not EllesmereUI._prebuilding then
         local rightRgn = row._rightRegion
         if rightRgn._control then rightRgn._control:Hide() end
-        local function ShowRoleItems()
-            local items = {
-                { key = "tank",   label = "Tank" },
-                { key = "healer", label = "Healer" },
-                { key = "dps",    label = "DPS" },
-            }
-            if SVal("roleText", false) then
-                for _, item in ipairs(items) do
-                    local colorKey = "roleText" .. item.label .. "Color"
-                    item.swatch = {
-                        get = function()
-                            local c = SGet(colorKey) or ns._internals.defaults.profile[colorKey]
-                            return c.r, c.g, c.b
-                        end,
-                        set = function(r, g, b)
-                            SSet(colorKey, { r = r, g = g, b = b })
-                            if ns._UpdateRoleIcons then ns._UpdateRoleIcons() end
-                        end,
-                    }
-                end
+    local function ShowRoleItems()
+        local items = {
+            { key = "tank",   label = "Tank" },
+            { key = "healer", label = "Healer" },
+            { key = "dps",    label = "DPS" },
+        }
+        if SVal("roleText", false) then
+            for _, item in ipairs(items) do
+                local colorKey = "roleText" .. item.label .. "Color"
+                item.swatch = {
+                    get = function()
+                        local c = SGet(colorKey) or ns._internals.defaults.profile[colorKey]
+                        return c.r, c.g, c.b
+                    end,
+                    set = function(r, g, b)
+                        SSet(colorKey, { r = r, g = g, b = b })
+                        if ns._UpdateRoleIcons then ns._UpdateRoleIcons() end
+                    end,
+                }
             end
-            return items
         end
+        return items
+    end
         local roleKeyMap = { tank = "showRoleForTank", healer = "showRoleForHealer", dps = "showRoleForDPS" }
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rightRgn, 170, rightRgn:GetFrameLevel() + 2,
@@ -656,13 +656,13 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, stRow:GetFrameLevel() + 3,
             function()
-                local c = SGet("statusTextColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 1, 1, 1, 1
+        local c = SGet("statusTextColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 1, 1, 1, 1
             end,
             function(r, g, b)
-                SWrite("statusTextColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
+        SWrite("statusTextColor", { r=r, g=g, b=b })
+        ReloadAndUpdate()
             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
@@ -805,13 +805,13 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, ciRow:GetFrameLevel() + 3,
             function()
-                local c = SGet("combatIndicatorCustomColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 1, 0.2, 0.2, 1
+        local c = SGet("combatIndicatorCustomColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 1, 0.2, 0.2, 1
             end,
             function(r, g, b)
-                SWrite("combatIndicatorCustomColor", { r=r, g=g, b=b })
-                if ns._UpdateCombatIcons then ns._UpdateCombatIcons() end
+        SWrite("combatIndicatorCustomColor", { r=r, g=g, b=b })
+        if ns._UpdateCombatIcons then ns._UpdateCombatIcons() end
             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
@@ -832,13 +832,13 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, gnRow:GetFrameLevel() + 3,
                 function()
-                    local c = SGet("groupNumberColor")
-                    if c then return c.r, c.g, c.b, c.a or 0.75 end
-                    return 1, 1, 1, 0.75
+            local c = SGet("groupNumberColor")
+            if c then return c.r, c.g, c.b, c.a or 0.75 end
+            return 1, 1, 1, 0.75
                 end,
                 function(r, g, b, a)
-                    SWrite("groupNumberColor", { r=r, g=g, b=b, a=a })
-                    ReloadAndUpdate()
+            SWrite("groupNumberColor", { r=r, g=g, b=b, a=a })
+            ReloadAndUpdate()
                 end, true, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
@@ -1177,13 +1177,13 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         local bgSwatch = EllesmereUI.BuildColorSwatch(
             rgn, tnbRow2:GetFrameLevel() + 3,
             function()
-                local c = SGet("topNameBarBgColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 17/255, 17/255, 17/255, 1
+        local c = SGet("topNameBarBgColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 17/255, 17/255, 17/255, 1
             end,
             function(r, g, b)
-                SWrite("topNameBarBgColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
+        SWrite("topNameBarBgColor", { r=r, g=g, b=b })
+        ReloadAndUpdate()
             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         bgSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = bgSwatch
@@ -1397,13 +1397,13 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, row:GetFrameLevel() + 3,
                 function()
-                    local c = FBSet().healthColor
-                    if c then return c.r, c.g, c.b, 1 end
-                    return 23/255, 172/255, 49/255, 1
+            local c = FBSet().healthColor
+            if c then return c.r, c.g, c.b, 1 end
+            return 23/255, 172/255, 49/255, 1
                 end,
                 function(r, g, b)
-                    FBSet().healthColor = { r=r, g=g, b=b }
-                    ns.FB_Apply()
+            FBSet().healthColor = { r=r, g=g, b=b }
+            ns.FB_Apply()
                 end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn, "RIGHT", -20, 0)
             rgn._lastInline = swatch

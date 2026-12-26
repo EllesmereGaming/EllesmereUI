@@ -1402,15 +1402,15 @@ initFrame:SetScript("OnEvent", function(self)
 
             if not EllesmereUI._prebuilding then
                 -- Color swatch (left of the cog)
-                local durSwGet = function()
-                    local c = EllesmereUI.QoLExtrasGet("durWarnColor")
-                    if c then return c.r, c.g, c.b end
-                    return 1, 0.27, 0.27
-                end
-                local durSwSet = function(r, g, b)
-                    EllesmereUI.QoLExtrasSet("durWarnColor", { r = r, g = g, b = b })
-                    if EllesmereUI._applyDurWarn then EllesmereUI._applyDurWarn() end
-                end
+            local durSwGet = function()
+                local c = EllesmereUI.QoLExtrasGet("durWarnColor")
+                if c then return c.r, c.g, c.b end
+                return 1, 0.27, 0.27
+            end
+            local durSwSet = function(r, g, b)
+                EllesmereUI.QoLExtrasSet("durWarnColor", { r = r, g = g, b = b })
+                if EllesmereUI._applyDurWarn then EllesmereUI._applyDurWarn() end
+            end
                 local durSwatch, durUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, durSwGet, durSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(durSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
                 leftRgn._lastInline = durSwatch
@@ -2318,15 +2318,15 @@ initFrame:SetScript("OnEvent", function(self)
         if not EllesmereUI._prebuilding then
             local leftRgn = crosshairRow._leftRegion
 
-            local chSwGet = function()
-                local c = cget("crosshairColor")
-                if c then return c.r, c.g, c.b, c.a end
-                return 1, 1, 1, 0.75
-            end
-            local chSwSet = function(r, g, b, a)
-                cset("crosshairColor", { r = r, g = g, b = b, a = a or 1 })
-                if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
-            end
+        local chSwGet = function()
+            local c = cget("crosshairColor")
+            if c then return c.r, c.g, c.b, c.a end
+            return 1, 1, 1, 0.75
+        end
+        local chSwSet = function(r, g, b, a)
+            cset("crosshairColor", { r = r, g = g, b = b, a = a or 1 })
+            if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
+        end
             local chSwatch, chUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, chSwGet, chSwSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(chSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             leftRgn._lastInline = chSwatch
@@ -2385,15 +2385,15 @@ initFrame:SetScript("OnEvent", function(self)
             local function meleeOff()
                 return crosshairOff() or cget("crosshairMeleeColorEnabled") ~= true
             end
-            local mcGet = function()
-                local c = cget("crosshairMeleeColor")
-                if c then return c.r, c.g, c.b, c.a end
-                return 1, 0, 0, 1
-            end
-            local mcSet = function(r, g, b, a)
-                cset("crosshairMeleeColor", { r = r, g = g, b = b, a = a or 1 })
-                if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
-            end
+        local mcGet = function()
+            local c = cget("crosshairMeleeColor")
+            if c then return c.r, c.g, c.b, c.a end
+            return 1, 0, 0, 1
+        end
+        local mcSet = function(r, g, b, a)
+            cset("crosshairMeleeColor", { r = r, g = g, b = b, a = a or 1 })
+            if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
+        end
             local mcSwatch, mcUpdate = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, mcGet, mcSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(mcSwatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
             leftRgn._lastInline = mcSwatch

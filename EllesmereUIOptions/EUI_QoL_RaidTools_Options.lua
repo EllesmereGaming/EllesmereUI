@@ -155,7 +155,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- an override binding on the secure toggle button, so pressing it
         -- works in combat; only the (re)binding itself waits for combat end.
         if not EllesmereUI._prebuilding then
-            local rgn = kbRow._rightRegion
+        local rgn = kbRow._rightRegion
             local kbBtn, refresh = EllesmereUI.BuildKeybindButton(rgn, {
                 w = 126, h = 29, level = 4,
                 get = function() return Cfg("toggleKey") end,
@@ -172,17 +172,17 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI.PanelPP.Point(kbBtn, "RIGHT", rgn, "RIGHT", -20, 0)
             EllesmereUI.RegisterWidgetRefresh(refresh)
 
-            -- Spec Overrides capture: bespoke widget, so its SLOT opts in with a
-            -- synthetic accessor (the label cfg carries no get/set of its own).
-            EllesmereUI.AddCaptureAccessor(rgn, {
-                type = "keybind", text = "Toggle Raid Tools",
-                getValue = function() return Cfg("toggleKey") end,
-                setValue = function(v)
-                    Set("toggleKey", v)
-                    Refresh()
+        -- Spec Overrides capture: bespoke widget, so its SLOT opts in with a
+        -- synthetic accessor (the label cfg carries no get/set of its own).
+        EllesmereUI.AddCaptureAccessor(rgn, {
+            type = "keybind", text = "Toggle Raid Tools",
+            getValue = function() return Cfg("toggleKey") end,
+            setValue = function(v)
+                Set("toggleKey", v)
+                Refresh()
                     refresh()
-                end,
-            })
+            end,
+        })
         end
 
         -- Row 2: collapsed-when-shown default | window composition.
@@ -261,19 +261,19 @@ initFrame:SetScript("OnEvent", function(self)
 
             local function AddQuickFireKeybind(region, key)
                 local button, refresh = EllesmereUI.BuildKeybindButton(region, {
-                    w = 126, h = 29, level = 4, mouse = true,
-                    get = function() return Cfg(key) end,
-                    set = function(v)
-                        local snap = EllesmereUI._SOAttribution(region)
-                        Set(key, v or false)
-                        Refresh()
-                        EllesmereUI._NotifySettingWrite(region, snap)
-                    end,
-                    disabled = QuickFireDisabled,
-                    disabledTip = function() return Disabled() and "Show Raid Tools" or "Enable Quick Fire" end,
-                })
-                PP.Point(button, "RIGHT", region, "RIGHT", -20, 0)
-                EllesmereUI.RegisterWidgetRefresh(refresh)
+                        w = 126, h = 29, level = 4, mouse = true,
+                        get = function() return Cfg(key) end,
+                        set = function(v)
+                            local snap = EllesmereUI._SOAttribution(region)
+                            Set(key, v or false)
+                            Refresh()
+                            EllesmereUI._NotifySettingWrite(region, snap)
+                        end,
+                        disabled = QuickFireDisabled,
+                        disabledTip = function() return Disabled() and "Show Raid Tools" or "Enable Quick Fire" end,
+                    })
+                    PP.Point(button, "RIGHT", region, "RIGHT", -20, 0)
+                    EllesmereUI.RegisterWidgetRefresh(refresh)
                 EllesmereUI.AddCaptureAccessor(region, {
                     type = "keybind",
                     text = region._label and region._label:GetText() or key,

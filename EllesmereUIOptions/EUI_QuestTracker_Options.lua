@@ -340,11 +340,11 @@ initFrame:SetScript("OnEvent", function(self)
                 local bgSwatch, bgSwatchRefresh = EllesmereUI.BuildColorSwatch(
                     rgn, r:GetFrameLevel() + 3,
                     function()
-                        return (Cfg("bgR") or 0), (Cfg("bgG") or 0), (Cfg("bgB") or 0)
+                return (Cfg("bgR") or 0), (Cfg("bgG") or 0), (Cfg("bgB") or 0)
                     end,
                     function(cr, cg, cb)
-                        Set("bgR", cr); Set("bgG", cg); Set("bgB", cb)
-                        ApplyBg()
+                Set("bgR", cr); Set("bgG", cg); Set("bgB", cb)
+                ApplyBg()
                     end,
                     false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(bgSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
@@ -883,39 +883,39 @@ initFrame:SetScript("OnEvent", function(self)
                   getValue=function() return Cfg("customZoneFontSize") or 13 end,
                   setValue=function(v) Set("customZoneFontSize", v); RefreshAll() end })
             if not EllesmereUI._prebuilding then
-                local function ZoneAccent() return (select(4, EQT.CustomZoneRGB())) end
-                local function PickZone(accent)
-                    local was = Cfg("customZoneUseAccent")
-                    Set("customZoneUseAccent", accent)
-                    EQT.RefreshCustom()
-                    if was ~= accent then EllesmereUI:RefreshPage() end
-                end
-                EllesmereUI.BuildInlineSwatches(zoneRow._leftRegion, {
-                    { tooltip = "Custom Colored", hasAlpha = false,
-                      getValue = function()
-                          if Cfg("customZoneUseAccent") == nil and not ZoneAccent() then
-                              local r, g, b = EQT.CustomZoneRGB()
-                              return r, g, b
-                          end
-                          return Cfg("customZoneR") or 1, Cfg("customZoneG") or 1, Cfg("customZoneB") or 1
-                      end,
-                      setValue = function(r, g, b)
-                          EllesmereUI._PickerKeys(EQT.DB(), EQT.RefreshCustom, "customZoneR", "customZoneG", "customZoneB", "customZoneUseAccent")
-                          Set("customZoneR", r); Set("customZoneG", g); Set("customZoneB", b)
-                          PickZone(false)
-                      end,
-                      onClick = function(self)
-                          if ZoneAccent() then PickZone(false); return end
-                          if self._eabOrigClick then self._eabOrigClick(self) end
-                      end,
-                      refreshAlpha = function() return ZoneAccent() and 0.3 or 1 end },
-                    { tooltip = "Accent Colored", hasAlpha = false,
-                      getValue = function() return EllesmereUI.ResolveActiveAccent() end,
-                      setValue = function() end,
-                      onClick = function() PickZone(true) end,
-                      refreshAlpha = function() return ZoneAccent() and 1 or 0.3 end },
-                }, { disabled = function() return Off() or Cfg("customGroupByZone") == false end,
-                     disabledTooltip = function() return Off() and OFF_TIP or "Group Quests by Zone" end })
+            local function ZoneAccent() return (select(4, EQT.CustomZoneRGB())) end
+            local function PickZone(accent)
+                local was = Cfg("customZoneUseAccent")
+                Set("customZoneUseAccent", accent)
+                EQT.RefreshCustom()
+                if was ~= accent then EllesmereUI:RefreshPage() end
+            end
+            EllesmereUI.BuildInlineSwatches(zoneRow._leftRegion, {
+                { tooltip = "Custom Colored", hasAlpha = false,
+                  getValue = function()
+                      if Cfg("customZoneUseAccent") == nil and not ZoneAccent() then
+                          local r, g, b = EQT.CustomZoneRGB()
+                          return r, g, b
+                      end
+                      return Cfg("customZoneR") or 1, Cfg("customZoneG") or 1, Cfg("customZoneB") or 1
+                  end,
+                  setValue = function(r, g, b)
+                      EllesmereUI._PickerKeys(EQT.DB(), EQT.RefreshCustom, "customZoneR", "customZoneG", "customZoneB", "customZoneUseAccent")
+                      Set("customZoneR", r); Set("customZoneG", g); Set("customZoneB", b)
+                      PickZone(false)
+                  end,
+                  onClick = function(self)
+                      if ZoneAccent() then PickZone(false); return end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function() return ZoneAccent() and 0.3 or 1 end },
+                { tooltip = "Accent Colored", hasAlpha = false,
+                  getValue = function() return EllesmereUI.ResolveActiveAccent() end,
+                  setValue = function() end,
+                  onClick = function() PickZone(true) end,
+                  refreshAlpha = function() return ZoneAccent() and 1 or 0.3 end },
+            }, { disabled = function() return Off() or Cfg("customGroupByZone") == false end,
+                 disabledTooltip = function() return Off() and OFF_TIP or "Group Quests by Zone" end })
             end
             y = y - h
 
@@ -936,10 +936,10 @@ initFrame:SetScript("OnEvent", function(self)
             if not EllesmereUI._prebuilding then
                 local rgn = wrapRow._leftRegion
                 if rgn._control then rgn._control:Hide() end
-                local WRAP_ITEMS = {
-                    { key = "customWrapTitles", label = "Quest Names" },
-                    { key = "customWrapObjectives", label = "Objectives" },
-                }
+            local WRAP_ITEMS = {
+                { key = "customWrapTitles", label = "Quest Names" },
+                { key = "customWrapObjectives", label = "Objectives" },
+            }
                 local wrapDD, wrapDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                     rgn, 210, rgn:GetFrameLevel() + 2, WRAP_ITEMS,
                     function(key) return Cfg(key) ~= false end,

@@ -924,42 +924,42 @@ initFrame:SetScript("OnEvent", function(self)
             local leftRgn = extraBtnRow._leftRegion
             if leftRgn._control then leftRgn._control:Hide() end
 
-            -- Checked = shown (stored inverted in hideExtraBtns, so existing
-            -- profiles carry over with no migration). Movable rows follow the saved
-            -- extraBtnOrder; the Group Button anchors the row and is checkbox-only.
-            local EXTRA_BTN_LABELS = {
-                greatVault    = "Great Vault",
-                friendsOnline = "Friends Online",
-                portals       = "M+ Portals",
-            }
-            local EXTRA_BTN_DEFAULT_ORDER = { "greatVault", "friendsOnline", "portals" }
-            -- WoW Forever has no Great Vault and no keystone portals: the module
-            -- never builds those two buttons there, so the list offers Friends
-            -- Online only (a saved order still carrying the keys is skipped below).
-            if EllesmereUI.IS_FOREVER then
-                EXTRA_BTN_LABELS.greatVault, EXTRA_BTN_LABELS.portals = nil, nil
-                EXTRA_BTN_DEFAULT_ORDER = { "friendsOnline" }
-            end
-            local function GetExtraBtnItems()
-                local m = MinimapDB()
-                local order = m and m.extraBtnOrder
-                local items, added = {}, {}
-                if type(order) == "table" then
-                    for _, k in ipairs(order) do
-                        if EXTRA_BTN_LABELS[k] and not added[k] then
-                            added[k] = true
-                            items[#items + 1] = { key = k, label = EXTRA_BTN_LABELS[k] }
-                        end
-                    end
-                end
-                for _, k in ipairs(EXTRA_BTN_DEFAULT_ORDER) do
-                    if not added[k] then
+        -- Checked = shown (stored inverted in hideExtraBtns, so existing
+        -- profiles carry over with no migration). Movable rows follow the saved
+        -- extraBtnOrder; the Group Button anchors the row and is checkbox-only.
+        local EXTRA_BTN_LABELS = {
+            greatVault    = "Great Vault",
+            friendsOnline = "Friends Online",
+            portals       = "M+ Portals",
+        }
+        local EXTRA_BTN_DEFAULT_ORDER = { "greatVault", "friendsOnline", "portals" }
+        -- WoW Forever has no Great Vault and no keystone portals: the module
+        -- never builds those two buttons there, so the list offers Friends
+        -- Online only (a saved order still carrying the keys is skipped below).
+        if EllesmereUI.IS_FOREVER then
+            EXTRA_BTN_LABELS.greatVault, EXTRA_BTN_LABELS.portals = nil, nil
+            EXTRA_BTN_DEFAULT_ORDER = { "friendsOnline" }
+        end
+        local function GetExtraBtnItems()
+            local m = MinimapDB()
+            local order = m and m.extraBtnOrder
+            local items, added = {}, {}
+            if type(order) == "table" then
+                for _, k in ipairs(order) do
+                    if EXTRA_BTN_LABELS[k] and not added[k] then
+                        added[k] = true
                         items[#items + 1] = { key = k, label = EXTRA_BTN_LABELS[k] }
                     end
                 end
-                items[#items + 1] = { key = "groupButton", label = "Group Button", fixed = true }
-                return items
             end
+            for _, k in ipairs(EXTRA_BTN_DEFAULT_ORDER) do
+                if not added[k] then
+                    items[#items + 1] = { key = k, label = EXTRA_BTN_LABELS[k] }
+                end
+            end
+            items[#items + 1] = { key = "groupButton", label = "Group Button", fixed = true }
+            return items
+        end
 
             local cbDD, cbDDRefresh = EllesmereUI.BuildReorderCBDropdown(
                 leftRgn, 210, leftRgn:GetFrameLevel() + 2,
@@ -1371,14 +1371,14 @@ initFrame:SetScript("OnEvent", function(self)
                 rgn, 210, rgn:GetFrameLevel() + 2,
                 blizzElements,
                 function(k)
-                    local m = MinimapDB(); if not m then return false end
-                    for _, el in ipairs(blizzElements) do
-                        if el.key == k then
-                            if el.direct then return m[el.hideKey] or false
-                            else return not m[el.hideKey] end
-                        end
-                    end
-                    return false
+            local m = MinimapDB(); if not m then return false end
+            for _, el in ipairs(blizzElements) do
+                if el.key == k then
+                    if el.direct then return m[el.hideKey] or false
+                    else return not m[el.hideKey] end
+                end
+            end
+            return false
                 end,
                 function(k, v)
                     local m = MinimapDB(); if not m then return end
@@ -2014,16 +2014,16 @@ initFrame:SetScript("OnEvent", function(self)
                 rgn, 210, rgn:GetFrameLevel() + 2,
                 accentItems,
                 function(k)
-                    local m = MinimapDB(); if not m then return false end
-                    if k == "clock" then return m.fpsColorClockAMPM or false end
-                    if k == "fpsms" then
-                        local v = m.fpsColorSuffix
-                        if v == nil then return true end
-                        return v
-                    end
-                    if k == "difficulty" then return m.diffTextAccent or false end
-                    if k == "difficultyReactive" then return m.diffTextReactive or false end
-                    return false
+            local m = MinimapDB(); if not m then return false end
+            if k == "clock" then return m.fpsColorClockAMPM or false end
+            if k == "fpsms" then
+                local v = m.fpsColorSuffix
+                if v == nil then return true end
+                return v
+            end
+            if k == "difficulty" then return m.diffTextAccent or false end
+            if k == "difficultyReactive" then return m.diffTextReactive or false end
+            return false
                 end,
                 function(k, v)
                     local m = MinimapDB(); if not m then return end

@@ -960,46 +960,46 @@ local function BuildGradientSwatch(parentFrame, baseLevel, sc, overrideSize)
             end
         end
         EllesmereUI.AddCaptureAccessor(parentFrame, {
-            type = "colorpicker", text = "Gradient End Color", hasAlpha = sc.hasAlpha,
+        type = "colorpicker", text = "Gradient End Color", hasAlpha = sc.hasAlpha,
             getValue = sc.getValue, setValue = Notified(sc.setValue),
         })
-        if gp.captureStart and gp.setStart then
+    if gp.captureStart and gp.setStart then
             EllesmereUI.AddCaptureAccessor(parentFrame, {
-                type = "colorpicker", text = "Gradient Start Color", hasAlpha = gp.startHasAlpha,
+            type = "colorpicker", text = "Gradient Start Color", hasAlpha = gp.startHasAlpha,
                 getValue = gp.start, setValue = Notified(gp.setStart),
             })
-        end
-        if not gp.noOff then
+    end
+    if not gp.noOff then
             EllesmereUI.AddCaptureAccessor(parentFrame, {
-                type = "toggle", text = "Enable Gradient",
+            type = "toggle", text = "Enable Gradient",
                 getValue = gp.enabled, setValue = Notified(gp.setEnabled),
             })
             EllesmereUI.AddCaptureAccessor(parentFrame, {
-                type = "dropdown", text = "Gradient Direction",
-                values = DIR_VALUES, order = DIR_ORDER,
+            type = "dropdown", text = "Gradient Direction",
+            values = DIR_VALUES, order = DIR_ORDER,
                 getValue = gp.dir, setValue = Notified(gp.setDir),
             })
+    end
+    -- The End mode: "custom" is the key unset, both ways.
+    local list = gp.endModes
+    if list and #list > 0 then
+        local values, order = { custom = "Custom" }, { "custom" }
+        for i = 1, #list do
+            local e = list[i]
+            values[e.id] = e.label or e.id
+            order[#order + 1] = e.id
         end
-        -- The End mode: "custom" is the key unset, both ways.
-        local list = gp.endModes
-        if list and #list > 0 then
-            local values, order = { custom = "Custom" }, { "custom" }
-            for i = 1, #list do
-                local e = list[i]
-                values[e.id] = e.label or e.id
-                order[#order + 1] = e.id
-            end
             EllesmereUI.AddCaptureAccessor(parentFrame, {
-                type = "dropdown", text = "Gradient End Color Mode",
+            type = "dropdown", text = "Gradient End Color Mode",
                 values = values, order = order,
-                getValue = function()
-                    local e = ActiveEntry(list)
-                    return e and e.id or "custom"
-                end,
+            getValue = function()
+                local e = ActiveEntry(list)
+                return e and e.id or "custom"
+            end,
                 setValue = Notified(function(v)
-                    local e = v ~= "custom" and FindEntry(list, v) or nil
-                    if e then e.set() elseif list.clear then list.clear() end
-                end),
+                local e = v ~= "custom" and FindEntry(list, v) or nil
+                if e then e.set() elseif list.clear then list.clear() end
+            end),
             })
         end
     end

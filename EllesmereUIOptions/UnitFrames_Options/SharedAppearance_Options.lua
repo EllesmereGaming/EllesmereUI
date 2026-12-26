@@ -997,11 +997,11 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
     if not EllesmereUI._prebuilding then
         local rgn = tipStrataRow._leftRegion
         if rgn._control then rgn._control:Hide() end
-        local tipItems = {
-            { key = "unit",  label = "Unit Frame" },
-            { key = "auras", label = "Main Frames Auras" },
-            { key = "bossauras", label = "Boss Frames Auras" },
-        }
+    local tipItems = {
+        { key = "unit",  label = "Unit Frame" },
+        { key = "auras", label = "Main Frames Auras" },
+        { key = "bossauras", label = "Boss Frames Auras" },
+    }
         -- Both aura items view the same per-unit showAuraTooltips key the runtime
         -- reads per element; they differ only in which units the setter fans to.
         local ALL_UNITS  = { "player", "target", "focus", "targettarget", "focustarget", "pet", "boss" }
@@ -1180,24 +1180,24 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
     if not EllesmereUI._prebuilding then
         local rightRgn = decRow._rightRegion
         if rightRgn._control then rightRgn._control:Hide() end
-        local isPlayer = (optState.selectedUnit == "player")
-        local hbItems = { { key = "highlight", label = "Highlight" } }
-        if isPlayer then
-            hbItems[#hbItems + 1] = {
-                key = "playerThreat",
-                label = "Player Threat (Non-Tank)",
-                tooltip = "Only active in dungeons, raids and delves.",
-            }
-        end
+    local isPlayer = (optState.selectedUnit == "player")
+    local hbItems = { { key = "highlight", label = "Highlight" } }
+    if isPlayer then
+        hbItems[#hbItems + 1] = {
+            key = "playerThreat",
+            label = "Player Threat (Non-Tank)",
+            tooltip = "Only active in dungeons, raids and delves.",
+        }
+    end
         local UpdateHBSwatchVis  -- forward declare; assigned after swatches
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rightRgn, 170, rightRgn:GetFrameLevel() + 2,
             hbItems,
             function(k)
-                -- Highlight is shared across all 3 main frames; read the player copy.
-                if k == "highlight" then return UNIT_DB_MAP.player().highlightEnabled ~= false end
-                if k == "playerThreat" then return db.profile.playerThreatBorderEnabled or false end
-                return false
+        -- Highlight is shared across all 3 main frames; read the player copy.
+        if k == "highlight" then return UNIT_DB_MAP.player().highlightEnabled ~= false end
+        if k == "playerThreat" then return db.profile.playerThreatBorderEnabled or false end
+        return false
             end,
             function(k, v)
                 if k == "highlight" then
@@ -2478,15 +2478,15 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
         local btbRgn = sharedBtbToggleRow._leftRegion
         local sw = EllesmereUI.BuildColorSwatch(btbRgn, btbRgn:GetFrameLevel() + 5,
             function()
-                local c = SGet("btbBgColor")
-                c = c or { r=0.2, g=0.2, b=0.2 }
-                local a = SGet("btbBgOpacity")
-                return c.r, c.g, c.b, a or 1.0
+        local c = SGet("btbBgColor")
+        c = c or { r=0.2, g=0.2, b=0.2 }
+        local a = SGet("btbBgOpacity")
+        return c.r, c.g, c.b, a or 1.0
             end,
             function(r, g, b, a)
-                UNIT_DB_MAP[optState.selectedUnit]().btbBgColor = { r=r, g=g, b=b }
-                UNIT_DB_MAP[optState.selectedUnit]().btbBgOpacity = a
-                ReloadAndUpdate(); UpdatePreview()
+        UNIT_DB_MAP[optState.selectedUnit]().btbBgColor = { r=r, g=g, b=b }
+        UNIT_DB_MAP[optState.selectedUnit]().btbBgOpacity = a
+        ReloadAndUpdate(); UpdatePreview()
             end, true, EllesmereUI.INLINE_SWATCH_SIZE)
         sw:SetPoint("RIGHT", btbRgn._lastInline or btbRgn._control, "LEFT", -12, 0)
         btbRgn._lastInline = sw
@@ -3322,13 +3322,13 @@ function ns.UFO_BuildExtrasSection(parent, y, ctx)
         if not EllesmereUI._prebuilding then
             local combatSwatch = EllesmereUI.BuildColorSwatch(ciRgn, ciRgn:GetFrameLevel() + 5,
                 function()
-                    local cc = SGetSupported("combatIndicatorCustomColor")
-                    cc = cc or { r=1, g=1, b=1 }
-                    return cc.r, cc.g, cc.b, 1
+            local cc = SGetSupported("combatIndicatorCustomColor")
+            cc = cc or { r=1, g=1, b=1 }
+            return cc.r, cc.g, cc.b, 1
                 end,
                 function(r, g, b)
-                    UNIT_DB_MAP[optState.selectedUnit]().combatIndicatorCustomColor = { r=r, g=g, b=b }
-                    ReloadAndUpdate(); UpdatePreview()
+            UNIT_DB_MAP[optState.selectedUnit]().combatIndicatorCustomColor = { r=r, g=g, b=b }
+            ReloadAndUpdate(); UpdatePreview()
                 end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             combatSwatch:SetPoint("RIGHT", ciRgn._lastInline or ciRgn._control, "LEFT", -8, 0)
             ciRgn._lastInline = combatSwatch

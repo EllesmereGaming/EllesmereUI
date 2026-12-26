@@ -336,14 +336,14 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         local function AddCastColorSwatch(tooltip, colorKey, fallback, disabledFn)
             local sw, updateSw = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5,
                 function()
-                    local c = SGetSupported(colorKey)
-                    c = c or fallback
-                    return c.r, c.g, c.b, 1
+                local c = SGetSupported(colorKey)
+                c = c or fallback
+                return c.r, c.g, c.b, 1
                 end,
                 function(r, g, b)
                     EllesmereUI._PickerKeys(UNIT_DB_MAP[optState.selectedUnit](), nil, colorKey)
-                    SSetSupported(colorKey, { r = r, g = g, b = b })
-                    ReloadAndUpdate(); UpdatePreview()
+                SSetSupported(colorKey, { r = r, g = g, b = b })
+                ReloadAndUpdate(); UpdatePreview()
                 end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(sw, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             sw:SetScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, tooltip) end)
@@ -691,16 +691,16 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
     -- Inline swatch on Bar Background; defaults to the cast bar's hardcoded black.
     if not EllesmereUI._prebuilding then
         local rgn = castRow2._rightRegion
-        local bgSwGet = function()
-            local c = UNIT_DB_MAP[optState.selectedUnit]().castBgColor
-            if c then return c.r, c.g, c.b end
-            return 0, 0, 0
-        end
-        local bgSwSet = function(r, g, b)
-            EllesmereUI._PickerKeys(UNIT_DB_MAP[optState.selectedUnit](), nil, "castBgColor")
-            UNIT_DB_MAP[optState.selectedUnit]().castBgColor = { r=r, g=g, b=b }
-            ReloadAndUpdate(); UpdatePreview()
-        end
+    local bgSwGet = function()
+        local c = UNIT_DB_MAP[optState.selectedUnit]().castBgColor
+        if c then return c.r, c.g, c.b end
+        return 0, 0, 0
+    end
+    local bgSwSet = function(r, g, b)
+        EllesmereUI._PickerKeys(UNIT_DB_MAP[optState.selectedUnit](), nil, "castBgColor")
+        UNIT_DB_MAP[optState.selectedUnit]().castBgColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
+    end
         local bgSw, bgSwUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgSwGet, bgSwSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(bgSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = bgSw
@@ -828,13 +828,13 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         local snRgn = castTextRow._leftRegion
         local snSw = EllesmereUI.BuildColorSwatch(snRgn, snRgn:GetFrameLevel() + 5,
             function()
-                local c = SGetSupported("castSpellNameColor")
-                c = c or { r=1, g=1, b=1 }
-                return c.r, c.g, c.b, 1
+        local c = SGetSupported("castSpellNameColor")
+        c = c or { r=1, g=1, b=1 }
+        return c.r, c.g, c.b, 1
             end,
             function(r, g, b)
-                UNIT_DB_MAP[optState.selectedUnit]().castSpellNameColor = { r=r, g=g, b=b }
-                ReloadAndUpdate(); UpdatePreview()
+        UNIT_DB_MAP[optState.selectedUnit]().castSpellNameColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         snSw:SetPoint("RIGHT", snRgn._lastInline or snRgn._control, "LEFT", -8, 0)
         snRgn._lastInline = snSw
@@ -869,13 +869,13 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         local dtRgn = castTextRow._rightRegion
         local dtSw = EllesmereUI.BuildColorSwatch(dtRgn, dtRgn:GetFrameLevel() + 5,
             function()
-                local c = SGetSupported("castDurationColor")
-                c = c or { r=1, g=1, b=1 }
-                return c.r, c.g, c.b, 1
+        local c = SGetSupported("castDurationColor")
+        c = c or { r=1, g=1, b=1 }
+        return c.r, c.g, c.b, 1
             end,
             function(r, g, b)
-                UNIT_DB_MAP[optState.selectedUnit]().castDurationColor = { r=r, g=g, b=b }
-                ReloadAndUpdate(); UpdatePreview()
+        UNIT_DB_MAP[optState.selectedUnit]().castDurationColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         dtSw:SetPoint("RIGHT", dtRgn._lastInline or dtRgn._control, "LEFT", -8, 0)
         dtRgn._lastInline = dtSw
@@ -1028,13 +1028,13 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         local trgRgn = castTargetRow._leftRegion
         local trgSw = EllesmereUI.BuildColorSwatch(trgRgn, trgRgn:GetFrameLevel() + 5,
             function()
-                local c = SGetSupported("castSpellTargetColor")
-                c = c or { r=1, g=1, b=1 }
-                return c.r, c.g, c.b, 1
+        local c = SGetSupported("castSpellTargetColor")
+        c = c or { r=1, g=1, b=1 }
+        return c.r, c.g, c.b, 1
             end,
             function(r, g, b)
-                UNIT_DB_MAP[optState.selectedUnit]().castSpellTargetColor = { r=r, g=g, b=b }
-                ReloadAndUpdate(); UpdatePreview()
+        UNIT_DB_MAP[optState.selectedUnit]().castSpellTargetColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         trgSw:SetPoint("RIGHT", trgRgn._lastInline or trgRgn._control, "LEFT", -8, 0)
         trgRgn._lastInline = trgSw
@@ -2311,17 +2311,17 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                     rgn, 210, rgn:GetFrameLevel() + 2,
                     FilterItems,
                     function(k, neg)
-                        if k == ALL_KEY then return AllOn() end
-                        if k == DUR_KEY then return ps.debuffHasDuration == true end
-                        if k == HIDE_EXH_KEY then return ps.debuffHideExhaustion ~= false end
-                        if k == "__matchAny" or k == "__matchAll" then
-                            return (k == "__matchAll") == (ps.debuffFilterMatch == "all")
-                        end
-                        if neg then
-                            local m = ps.debuffNegClasses
-                            return m ~= nil and m[k] == true
-                        end
-                        return ps["debuff" .. k] == true
+                    if k == ALL_KEY then return AllOn() end
+                    if k == DUR_KEY then return ps.debuffHasDuration == true end
+                    if k == HIDE_EXH_KEY then return ps.debuffHideExhaustion ~= false end
+                    if k == "__matchAny" or k == "__matchAll" then
+                        return (k == "__matchAll") == (ps.debuffFilterMatch == "all")
+                    end
+                    if neg then
+                        local m = ps.debuffNegClasses
+                        return m ~= nil and m[k] == true
+                    end
+                    return ps["debuff" .. k] == true
                     end,
                     function(k, v, neg)
                         if k == HIDE_EXH_KEY then
@@ -2406,7 +2406,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
             rgn._control = cbDD; rgn._lastInline = nil
             RegisterWidgetRefresh(cbRefresh)
             ApplyFilterDisabled(cbDD, rgn._label, DebuffDisabled)
-        end
+            end
         -- Target/focus: Only Tracked Auras with an empty list renders
         -- nothing, so the mode dropdown carries the standard empty warning.
         if optState.selectedUnit ~= "player" then

@@ -1270,27 +1270,27 @@ initFrame:SetScript("OnEvent", function(self)
     local function DressElixirsSlot(rgn, class, slotCfg)
         if not EllesmereUI._prebuilding then
             AttachStatDropdown(rgn, class, slotCfg, {
-                { key = "spellPower", label = EllesmereUI.L("Spell Power"), tooltip = EllesmereUI.L("Arcane Elixirs") },
-                { key = "manaRegen", label = EllesmereUI.L("Mana Regen"),
-                  tooltip = EllesmereUI.L("Mageblood Elixirs") .. "\n" .. EllesmereUI.L("Elixir of Wicked Regeneration")
-                      .. "\n\n" .. EllesmereUI.L("Mageblood Elixirs do not stack with Elixir of Wicked Regeneration.") },
-                { key = "healthRegen", label = EllesmereUI.L("Health Regen"),
-                  tooltip = EllesmereUI.L("Troll's Blood Elixirs") .. "\n" .. EllesmereUI.L("Elixir of Wicked Regeneration")
-                      .. "\n\n" .. EllesmereUI.L("Health Regen from Troll's Blood and Elixir of Wicked Regeneration does not stack.") },
-                { key = "healingDone", label = EllesmereUI.L("Healing Done"), tooltip = EllesmereUI.L("Cleric's Elixirs") },
-                { key = "attackPower", label = EllesmereUI.L("Attack Power"),
-                  tooltip = EllesmereUI.L("Distilled Firewater") .. "\n" .. EllesmereUI.L("Winterfall Firewater")
-                      .. "\n\n" .. EllesmereUI.L("Can stack with Blessing of Might and Battle Shout.") },
-                { key = "criticalStrike", label = EllesmereUI.L("Critical Strike"),
-                  tooltip = EllesmereUI.L("Elixir of the Owl") .. "\n" .. EllesmereUI.L("Elixir of Sages") .. "\n"
-                      .. EllesmereUI.L("Elixir of the Whale") .. "\n" .. EllesmereUI.L("Elixir of the Grizzly") .. "\n"
-                      .. EllesmereUI.L("Elixir of the Mongoose") .. "\n\n"
-                      .. EllesmereUI.L("These do not stack: any one counts.") },
-                { key = "shadowPower", label = EllesmereUI.L("Shadow Power"), tooltip = EllesmereUI.L("Elixir of Shadow Power") },
-                { key = "firePower", label = EllesmereUI.L("Fire Power"), tooltip = EllesmereUI.L("Elixir of Fire Power") },
-                { key = "frostPower", label = EllesmereUI.L("Frost Power"), tooltip = EllesmereUI.L("Elixir of Frost Power") },
-                { key = "naturePower", label = EllesmereUI.L("Nature Power"), tooltip = EllesmereUI.L("Elixir of Nature Power") },
-                { key = "holyPower", label = EllesmereUI.L("Holy Power"), tooltip = EllesmereUI.L("Elixir of Holy Power") },
+            { key = "spellPower", label = EllesmereUI.L("Spell Power"), tooltip = EllesmereUI.L("Arcane Elixirs") },
+            { key = "manaRegen", label = EllesmereUI.L("Mana Regen"),
+              tooltip = EllesmereUI.L("Mageblood Elixirs") .. "\n" .. EllesmereUI.L("Elixir of Wicked Regeneration")
+                  .. "\n\n" .. EllesmereUI.L("Mageblood Elixirs do not stack with Elixir of Wicked Regeneration.") },
+            { key = "healthRegen", label = EllesmereUI.L("Health Regen"),
+              tooltip = EllesmereUI.L("Troll's Blood Elixirs") .. "\n" .. EllesmereUI.L("Elixir of Wicked Regeneration")
+                  .. "\n\n" .. EllesmereUI.L("Health Regen from Troll's Blood and Elixir of Wicked Regeneration does not stack.") },
+            { key = "healingDone", label = EllesmereUI.L("Healing Done"), tooltip = EllesmereUI.L("Cleric's Elixirs") },
+            { key = "attackPower", label = EllesmereUI.L("Attack Power"),
+              tooltip = EllesmereUI.L("Distilled Firewater") .. "\n" .. EllesmereUI.L("Winterfall Firewater")
+                  .. "\n\n" .. EllesmereUI.L("Can stack with Blessing of Might and Battle Shout.") },
+            { key = "criticalStrike", label = EllesmereUI.L("Critical Strike"),
+              tooltip = EllesmereUI.L("Elixir of the Owl") .. "\n" .. EllesmereUI.L("Elixir of Sages") .. "\n"
+                  .. EllesmereUI.L("Elixir of the Whale") .. "\n" .. EllesmereUI.L("Elixir of the Grizzly") .. "\n"
+                  .. EllesmereUI.L("Elixir of the Mongoose") .. "\n\n"
+                  .. EllesmereUI.L("These do not stack: any one counts.") },
+            { key = "shadowPower", label = EllesmereUI.L("Shadow Power"), tooltip = EllesmereUI.L("Elixir of Shadow Power") },
+            { key = "firePower", label = EllesmereUI.L("Fire Power"), tooltip = EllesmereUI.L("Elixir of Fire Power") },
+            { key = "frostPower", label = EllesmereUI.L("Frost Power"), tooltip = EllesmereUI.L("Elixir of Frost Power") },
+            { key = "naturePower", label = EllesmereUI.L("Nature Power"), tooltip = EllesmereUI.L("Elixir of Nature Power") },
+            { key = "holyPower", label = EllesmereUI.L("Holy Power"), tooltip = EllesmereUI.L("Elixir of Holy Power") },
             })
         end
         BuildStatReminderCog(rgn, class, "Elixirs", ELIXIR_STAT_KEYS, "elixirConsumable", {
@@ -1308,37 +1308,37 @@ initFrame:SetScript("OnEvent", function(self)
         local function SpiritLocked() return ns.FvStatConsumableLocked("spirit", class) end
         local locks = { intellect = IntellectLocked, stamina = StaminaLocked, spirit = SpiritLocked }
         if not EllesmereUI._prebuilding then
-            local items = {
-                { key = "intellect", label = EllesmereUI.L("Intellect"),
-                  lockedFn = IntellectLocked,
-                  lockedTooltip = EllesmereUI.L("Disabled because you already know Arcane Intellect."),
-                  tooltip = EllesmereUI.L("Scrolls of Intellect I-IV") .. "\n" .. EllesmereUI.L("Intellect Elixirs") .. "\n\n"
-                      .. EllesmereUI.L("Does not stack with Arcane Intellect, Arcane Brilliance and Incense Candle.") },
-                { key = "strength", label = EllesmereUI.L("Strength"),
-                  tooltip = EllesmereUI.L("Scrolls of Strength I-IV") .. "\n" .. EllesmereUI.L("Strength Elixirs") .. "\n\n"
-                      .. EllesmereUI.L("Can stack with Sharpening Wheel and Strength of Earth Totem.") },
-                { key = "agility", label = EllesmereUI.L("Agility"),
-                  tooltip = EllesmereUI.L("Scrolls of Agility I-IV") .. "\n" .. EllesmereUI.L("Agility Elixirs") .. "\n\n"
-                      .. EllesmereUI.L("Can stack with Grace of Air Totem.") },
-                { key = "stamina", label = EllesmereUI.L("Stamina"),
-                  lockedFn = StaminaLocked,
-                  lockedTooltip = EllesmereUI.L("Disabled because you already know Power Word: Fortitude."),
-                  tooltip = EllesmereUI.L("Scrolls of Stamina I-IV") .. "\n" .. EllesmereUI.L("Elixirs of Fortitude") .. "\n\n"
-                      .. EllesmereUI.L("Stamina scrolls do not stack with Power Word: Fortitude, Prayer of Fortitude and First Aid Kit.\nElixirs of Fortitude stack with any Stamina buff.") },
-                { key = "spirit", label = EllesmereUI.L("Spirit"),
-                  lockedFn = SpiritLocked,
-                  lockedTooltip = EllesmereUI.L("Disabled because you already know Divine Spirit."),
-                  tooltip = EllesmereUI.L("Scrolls of Spirit I-IV") .. "\n" .. EllesmereUI.L("Spirit Elixirs") .. "\n\n"
-                      .. EllesmereUI.L("Does not stack with Divine Spirit and Prayer of Spirit.") },
-                { key = "protection", label = EllesmereUI.L("Protection"),
-                  tooltip = EllesmereUI.L("Scrolls of Protection I-IV") .. "\n" .. EllesmereUI.L("Armor Elixirs") .. "\n\n"
-                      .. EllesmereUI.L("Can stack with Devotion Aura.") },
-            }
-            for _, item in ipairs(items) do
-                if item.lockedTooltip then
-                    item.lockedTooltip = item.lockedTooltip .. "\n\n" .. item.tooltip
-                end
+        local items = {
+            { key = "intellect", label = EllesmereUI.L("Intellect"),
+              lockedFn = IntellectLocked,
+              lockedTooltip = EllesmereUI.L("Disabled because you already know Arcane Intellect."),
+              tooltip = EllesmereUI.L("Scrolls of Intellect I-IV") .. "\n" .. EllesmereUI.L("Intellect Elixirs") .. "\n\n"
+                  .. EllesmereUI.L("Does not stack with Arcane Intellect, Arcane Brilliance and Incense Candle.") },
+            { key = "strength", label = EllesmereUI.L("Strength"),
+              tooltip = EllesmereUI.L("Scrolls of Strength I-IV") .. "\n" .. EllesmereUI.L("Strength Elixirs") .. "\n\n"
+                  .. EllesmereUI.L("Can stack with Sharpening Wheel and Strength of Earth Totem.") },
+            { key = "agility", label = EllesmereUI.L("Agility"),
+              tooltip = EllesmereUI.L("Scrolls of Agility I-IV") .. "\n" .. EllesmereUI.L("Agility Elixirs") .. "\n\n"
+                  .. EllesmereUI.L("Can stack with Grace of Air Totem.") },
+            { key = "stamina", label = EllesmereUI.L("Stamina"),
+              lockedFn = StaminaLocked,
+              lockedTooltip = EllesmereUI.L("Disabled because you already know Power Word: Fortitude."),
+              tooltip = EllesmereUI.L("Scrolls of Stamina I-IV") .. "\n" .. EllesmereUI.L("Elixirs of Fortitude") .. "\n\n"
+                  .. EllesmereUI.L("Stamina scrolls do not stack with Power Word: Fortitude, Prayer of Fortitude and First Aid Kit.\nElixirs of Fortitude stack with any Stamina buff.") },
+            { key = "spirit", label = EllesmereUI.L("Spirit"),
+              lockedFn = SpiritLocked,
+              lockedTooltip = EllesmereUI.L("Disabled because you already know Divine Spirit."),
+              tooltip = EllesmereUI.L("Scrolls of Spirit I-IV") .. "\n" .. EllesmereUI.L("Spirit Elixirs") .. "\n\n"
+                  .. EllesmereUI.L("Does not stack with Divine Spirit and Prayer of Spirit.") },
+            { key = "protection", label = EllesmereUI.L("Protection"),
+              tooltip = EllesmereUI.L("Scrolls of Protection I-IV") .. "\n" .. EllesmereUI.L("Armor Elixirs") .. "\n\n"
+                  .. EllesmereUI.L("Can stack with Devotion Aura.") },
+        }
+        for _, item in ipairs(items) do
+            if item.lockedTooltip then
+                item.lockedTooltip = item.lockedTooltip .. "\n\n" .. item.tooltip
             end
+        end
             local dd, refresh = AttachStatDropdown(rgn, class, slotCfg, items, locks)
             ns.RefreshStatConsumableOptions = function()
                 if dd:IsVisible() then refresh() end
@@ -1397,26 +1397,26 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local dd, ddRefresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 170, rgn:GetFrameLevel() + 2, items,
             function(token)
-                local fo = FDB()
-                local map = fo and fo[classKey]
-                local off = map and map[key]
-                return not (off and off[token] == false)
+            local fo = FDB()
+            local map = fo and fo[classKey]
+            local off = map and map[key]
+            return not (off and off[token] == false)
             end,
             function(token, v)
-                local fo = FDB(); if not fo then return end
-                local map = fo[classKey]
-                if not map then map = {}; fo[classKey] = map end
-                local off = map[key]
-                if v then
-                    if off then
-                        off[token] = nil
-                        if not next(off) then map[key] = nil end
-                    end
-                else
-                    if not off then off = {}; map[key] = off end
-                    off[token] = false
+            local fo = FDB(); if not fo then return end
+            local map = fo[classKey]
+            if not map then map = {}; fo[classKey] = map end
+            local off = map[key]
+            if v then
+                if off then
+                    off[token] = nil
+                    if not next(off) then map[key] = nil end
                 end
-                RefreshAll()
+            else
+                if not off then off = {}; map[key] = off end
+                off[token] = false
+            end
+            RefreshAll()
             end, nil, nil, nil, nil, nil,
             -- Remove takes the entry out of the list: a step over the whole
             -- Forever store, like a class click.
@@ -1572,7 +1572,7 @@ initFrame:SetScript("OnEvent", function(self)
             local itemID = entry and entry.itemID
             if not itemID then return end
             if not EllesmereUI._prebuilding then
-                DressTrackedSlot(rgn, itemID, C_Item.GetItemIconByID(itemID) or 134400,
+            DressTrackedSlot(rgn, itemID, C_Item.GetItemIconByID(itemID) or 134400,
                     "customConsumableClasses", Remove)
                 -- Not cached at build: name the slot once the item loads, unless
                 -- the label shows something else by then (a later page build).
@@ -2270,14 +2270,14 @@ initFrame:SetScript("OnEvent", function(self)
             if not EllesmereUI._prebuilding then
                 local swatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel()+5,
                     function()
-                        local d = DDB()
-                        local tc = d and d.textColor or {r=1, g=1, b=1}
-                        return tc.r, tc.g, tc.b, 1
+                local d = DDB()
+                local tc = d and d.textColor or {r=1, g=1, b=1}
+                return tc.r, tc.g, tc.b, 1
                     end,
                     function(r, g, b)
-                        local d = DDB(); if not d then return end
-                        d.textColor = {r=r, g=g, b=b}
-                        RefreshAll(); UpdatePreviewHeader()
+                local d = DDB(); if not d then return end
+                d.textColor = {r=r, g=g, b=b}
+                RefreshAll(); UpdatePreviewHeader()
                     end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
@@ -2707,14 +2707,14 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 local rgn = selfRegions[classIdx]
                 if not EllesmereUI._prebuilding then
-                    local isOn = _G._EABR_FvClassBuffOn
+                local isOn = _G._EABR_FvClassBuffOn
                     local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         rgn, 170, rgn:GetFrameLevel() + 2, items,
                         function(key)
-                            local f = FDB()
-                            if key == "hunterTracking" then return f and f.hunterTracking == true end
-                            if key == "huntersMark" then return f and f.huntersMark == true end
-                            return isOn(byKey[key], f and f.classBuffPicks)
+                    local f = FDB()
+                    if key == "hunterTracking" then return f and f.hunterTracking == true end
+                    if key == "huntersMark" then return f and f.huntersMark == true end
+                    return isOn(byKey[key], f and f.classBuffPicks)
                         end,
                         function(key, v)
                             local f = FDB(); if not f then return end
@@ -3435,20 +3435,20 @@ initFrame:SetScript("OnEvent", function(self)
                 -- mana color the warning uses when no custom is set.
                 local swatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5,
                     function()
-                        local c = CDB()
-                        local col = c and c.rcManaWarnColor
-                        if col then return col.r, col.g, col.b, 1 end
-                        local mc = EllesmereUI.GetPowerColor("MANA")
-                        if mc then
-                            return math.min(mc.r * 1.5, 1), math.min(mc.g * 1.5, 1), math.min(mc.b * 1.5, 1), 1
-                        end
-                        return 0, 0.825, 1, 1
+                local c = CDB()
+                local col = c and c.rcManaWarnColor
+                if col then return col.r, col.g, col.b, 1 end
+                local mc = EllesmereUI.GetPowerColor("MANA")
+                if mc then
+                    return math.min(mc.r * 1.5, 1), math.min(mc.g * 1.5, 1), math.min(mc.b * 1.5, 1), 1
+                end
+                return 0, 0.825, 1, 1
                     end,
                     function(r, g, b)
-                        local c = CDB(); if not c then return end
-                        EllesmereUI._PickerKeys(c, nil, "rcManaWarnColor")
-                        c.rcManaWarnColor = { r = r, g = g, b = b }
-                        if _G._EABR_RCWarnApply then _G._EABR_RCWarnApply() end
+                local c = CDB(); if not c then return end
+                EllesmereUI._PickerKeys(c, nil, "rcManaWarnColor")
+                c.rcManaWarnColor = { r = r, g = g, b = b }
+                if _G._EABR_RCWarnApply then _G._EABR_RCWarnApply() end
                     end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
                 leftRgn._lastInline = swatch

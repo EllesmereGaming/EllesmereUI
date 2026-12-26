@@ -314,11 +314,11 @@ local function BuildFilterCBDropdown(rgn, claim, dm)
         rgn, 190, rgn:GetFrameLevel() + 2,
         TILE_FILTER_ITEMS,
         function(k)
-            if k == "dispel_you" then
+        if k == "dispel_you" then
                 return (claim.dispel and true or false) and dm.dispelMode ~= "typed"
-            elseif k == "dispel_typed" then
+        elseif k == "dispel_typed" then
                 return (claim.dispel and true or false) and dm.dispelMode == "typed"
-            end
+        end
             return claim[k] and true or false
         end,
         function(k, v)
@@ -479,25 +479,25 @@ local function BuildTileFiltersDD(rgn, t, dm)
         rgn, 190, rgn:GetFrameLevel() + 2,
         WithOwnerHints(TileLaneItems(t), t),
         function(k, neg)
-            if k == TILE_MATCH_ALL then return t.match == "all" end
-            if k == TILE_MATCH_ANY then return t.match ~= "all" end
-            if k == TILE_CA_ALL then return t.all == true end
-            if k == TILE_CA_DUR then return t.hasDuration == true end
-            if k == "dispel_you" then
-                if neg then return NegHas("dispel") and dm.dispelMode ~= "typed" end
-                return (claim.dispel and true or false) and dm.dispelMode ~= "typed"
-            elseif k == "dispel_typed" then
-                if neg then return NegHas("dispel") and dm.dispelMode == "typed" end
-                return (claim.dispel and true or false) and dm.dispelMode == "typed"
-            end
-            -- Two flavors of ONE nonplayer category (global dm.nonplayerMode).
-            if k == "nonplayer" or k == "anyplayer" then
-                if ((dm.nonplayerMode == "any") ~= (k == "anyplayer")) then return false end
-                if neg then return NegHas("nonplayer") end
-                return claim.nonplayer and true or false
-            end
-            if neg then return NegHas(k) end
-            return claim[k] and true or false
+        if k == TILE_MATCH_ALL then return t.match == "all" end
+        if k == TILE_MATCH_ANY then return t.match ~= "all" end
+        if k == TILE_CA_ALL then return t.all == true end
+        if k == TILE_CA_DUR then return t.hasDuration == true end
+        if k == "dispel_you" then
+            if neg then return NegHas("dispel") and dm.dispelMode ~= "typed" end
+            return (claim.dispel and true or false) and dm.dispelMode ~= "typed"
+        elseif k == "dispel_typed" then
+            if neg then return NegHas("dispel") and dm.dispelMode == "typed" end
+            return (claim.dispel and true or false) and dm.dispelMode == "typed"
+        end
+        -- Two flavors of ONE nonplayer category (global dm.nonplayerMode).
+        if k == "nonplayer" or k == "anyplayer" then
+            if ((dm.nonplayerMode == "any") ~= (k == "anyplayer")) then return false end
+            if neg then return NegHas("nonplayer") end
+            return claim.nonplayer and true or false
+        end
+        if neg then return NegHas(k) end
+        return claim[k] and true or false
         end,
         function(k, v, neg)
             if k == TILE_MATCH_ANY or k == TILE_MATCH_ALL then
@@ -654,27 +654,27 @@ local function BuildFxEffects(frame, sy, fxOwner)
 
     -- "Add Icon Effects Per-Filter" accent text link (centered)
     do
-        local ar, ag, ab = 1, 0.82, 0.30
-        if EllesmereUI.GetAccentColor then ar, ag, ab = EllesmereUI.GetAccentColor() end
+            local ar, ag, ab = 1, 0.82, 0.30
+            if EllesmereUI.GetAccentColor then ar, ag, ab = EllesmereUI.GetAccentColor() end
         local addBtn = CreateFrame("Button", nil, frame)
-        addBtn:SetHeight(22)
-        addBtn:SetPoint("TOP", frame, "TOP", 0, sy - 17)
-        addBtn:SetFrameLevel(frame:GetFrameLevel() + 2)
-        local lbl = addBtn:CreateFontString(nil, "OVERLAY")
-        local fp = (EllesmereUI.GetFontPath("options")) or "Fonts\\FRIZQT__.TTF"
-        lbl:SetFont(fp, 16, "")
-        lbl:SetPoint("CENTER", addBtn, "CENTER", 0, 0)
-        lbl:SetText(EllesmereUI.L("Add Icon Effects Per-Filter"))
-        lbl:SetTextColor(ar, ag, ab)
-        lbl:SetAlpha(0.9)
-        addBtn:SetWidth(lbl:GetStringWidth() + 8)
-        addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
-        addBtn:SetScript("OnLeave", function() lbl:SetAlpha(0.9) end)
-        addBtn:SetScript("OnClick", function()
-            if not fxOwner.fxList then fxOwner.fxList = {} end
-            fxOwner.fxList[#fxOwner.fxList + 1] = { filters = {} }
-            EllesmereUI:RefreshPage(true)
-        end)
+            addBtn:SetHeight(22)
+            addBtn:SetPoint("TOP", frame, "TOP", 0, sy - 17)
+            addBtn:SetFrameLevel(frame:GetFrameLevel() + 2)
+            local lbl = addBtn:CreateFontString(nil, "OVERLAY")
+            local fp = (EllesmereUI.GetFontPath("options")) or "Fonts\\FRIZQT__.TTF"
+            lbl:SetFont(fp, 16, "")
+            lbl:SetPoint("CENTER", addBtn, "CENTER", 0, 0)
+            lbl:SetText(EllesmereUI.L("Add Icon Effects Per-Filter"))
+            lbl:SetTextColor(ar, ag, ab)
+            lbl:SetAlpha(0.9)
+            addBtn:SetWidth(lbl:GetStringWidth() + 8)
+            addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
+            addBtn:SetScript("OnLeave", function() lbl:SetAlpha(0.9) end)
+            addBtn:SetScript("OnClick", function()
+                if not fxOwner.fxList then fxOwner.fxList = {} end
+                fxOwner.fxList[#fxOwner.fxList + 1] = { filters = {} }
+                EllesmereUI:RefreshPage(true)
+            end)
         sy = sy - 17 - 22 - 8
     end
     return sy
@@ -870,26 +870,26 @@ local function BuildBaseDetailDM(frame, fontPath)
             rgn, 190, rgn:GetFrameLevel() + 2,
             FILTER_ITEMS,
             function(k, neg)
-                if k == DM_ALL_KEY then return AllOn() end
-                if k == DM_DUR_KEY then return dm.hasDuration == true end
-                if k == DM_HIDE_EXH then return p.hideLustDebuff ~= false end
-                if k == DM_MATCH_ALL then return dm.match == "all" end
-                if k == DM_MATCH_ANY then return dm.match ~= "all" end
-                if k == "dispel_you" then
-                    if neg then return NegHas("dispel") and dm.dispelMode ~= "typed" end
-                    return dm.dispel == true and dm.dispelMode ~= "typed"
-                elseif k == "dispel_typed" then
-                    if neg then return NegHas("dispel") and dm.dispelMode == "typed" end
-                    return dm.dispel == true and dm.dispelMode == "typed"
-                end
-                -- Two flavors of ONE nonplayer category (dm.nonplayerMode).
-                if k == "nonplayer" or k == "anyplayer" then
-                    if ((dm.nonplayerMode == "any") ~= (k == "anyplayer")) then return false end
-                    if neg then return NegHas("nonplayer") end
-                    return dm.nonplayer == true
-                end
-                if neg then return NegHas(k) end
-                return dm[k] == true
+            if k == DM_ALL_KEY then return AllOn() end
+            if k == DM_DUR_KEY then return dm.hasDuration == true end
+            if k == DM_HIDE_EXH then return p.hideLustDebuff ~= false end
+            if k == DM_MATCH_ALL then return dm.match == "all" end
+            if k == DM_MATCH_ANY then return dm.match ~= "all" end
+            if k == "dispel_you" then
+                if neg then return NegHas("dispel") and dm.dispelMode ~= "typed" end
+                return dm.dispel == true and dm.dispelMode ~= "typed"
+            elseif k == "dispel_typed" then
+                if neg then return NegHas("dispel") and dm.dispelMode == "typed" end
+                return dm.dispel == true and dm.dispelMode == "typed"
+            end
+            -- Two flavors of ONE nonplayer category (dm.nonplayerMode).
+            if k == "nonplayer" or k == "anyplayer" then
+                if ((dm.nonplayerMode == "any") ~= (k == "anyplayer")) then return false end
+                if neg then return NegHas("nonplayer") end
+                return dm.nonplayer == true
+            end
+            if neg then return NegHas(k) end
+            return dm[k] == true
             end,
             function(k, v, neg)
                 if k == DM_ALL_KEY then
@@ -3033,7 +3033,7 @@ function ns.BMP_ShowFilterEditor(show, hide)
     dimmer:SetScript("OnMouseDown", function()
         dimmer:Hide()
         ns._bm2FilterEditor = nil
-    end)
+        end)
     local dimTex = EllesmereUI.SolidTex(dimmer, "BACKGROUND", 0, 0, 0, 0.25)
     dimTex:SetAllPoints()
     ns._bm2FilterEditor = dimmer
@@ -3812,48 +3812,48 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             rgn, 190, rgn:GetFrameLevel() + 2,
             FilterItems,
             function(k, neg)
-                if neg then
-                    return ind.negFilters and ind.negFilters[k] == true
-                end
-                return ind.filters and ind.filters[k] and true or false
+            if neg then
+                return ind.negFilters and ind.negFilters[k] == true
+            end
+            return ind.filters and ind.filters[k] and true or false
             end,
             function(k, v, neg)
-                local hadSources = HasRankSources()
-                local hadDefault = ns.BM2_RanksEnabled() and ns.BM2_HasDefaultFilter(ind)
-                -- Two-lane write: checking one lane clears the other.
-                if neg then
-                    ind.negFilters = ind.negFilters or {}
-                    ind.negFilters[k] = v and true or nil
+            local hadSources = HasRankSources()
+            local hadDefault = ns.BM2_RanksEnabled() and ns.BM2_HasDefaultFilter(ind)
+            -- Two-lane write: checking one lane clears the other.
+            if neg then
+                ind.negFilters = ind.negFilters or {}
+                ind.negFilters[k] = v and true or nil
+                if not next(ind.negFilters) then ind.negFilters = nil end
+                if v and ind.filters then ind.filters[k] = nil end
+            else
+                if not ind.filters then ind.filters = {} end
+                ind.filters[k] = v and true or nil
+                if v and ind.negFilters then
+                    ind.negFilters[k] = nil
                     if not next(ind.negFilters) then ind.negFilters = nil end
-                    if v and ind.filters then ind.filters[k] = nil end
-                else
-                    if not ind.filters then ind.filters = {} end
-                    ind.filters[k] = v and true or nil
-                    if v and ind.negFilters then
-                        ind.negFilters[k] = nil
-                        if not next(ind.negFilters) then ind.negFilters = nil end
-                    end
                 end
-                UpdateRankChoices()
-                if ns.BM2_Invalidate then ns.BM2_Invalidate() end
-                -- Frames and preview now, then the selected tile's icon and
-                -- spell list (a widget refresh keeps this menu open).
-                if ns._bmReloadAndUpdate then
-                    ns._bmReloadAndUpdate()
-                elseif ns.ReloadFrames then
-                    ns.ReloadFrames()
-                end
-                EllesmereUI:RefreshPage()
-                if ns.BM2_RanksEnabled()
-                    and (hadSources ~= HasRankSources() or hadDefault ~= ns.BM2_HasDefaultFilter(ind)) then
-                    C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
-                end
+            end
+            UpdateRankChoices()
+            if ns.BM2_Invalidate then ns.BM2_Invalidate() end
+            -- Frames and preview now, then the selected tile's icon and
+            -- spell list (a widget refresh keeps this menu open).
+            if ns._bmReloadAndUpdate then
+                ns._bmReloadAndUpdate()
+            elseif ns.ReloadFrames then
+                ns.ReloadFrames()
+            end
+            EllesmereUI:RefreshPage()
+            if ns.BM2_RanksEnabled()
+                and (hadSources ~= HasRankSources() or hadDefault ~= ns.BM2_HasDefaultFilter(ind)) then
+                C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
+            end
             end,
             nil, 12, nil, nil, nil, { undoDeep = function() return ind end, undoAfter = function()
-                UpdateRankChoices()
-                if ns.BM2_Invalidate then ns.BM2_Invalidate() end
-                if ns._bmReloadAndUpdate then ns._bmReloadAndUpdate() elseif ns.ReloadFrames then ns.ReloadFrames() end
-                if ns.BM2_RanksEnabled() then EllesmereUI:RefreshPage(true) end
+            UpdateRankChoices()
+            if ns.BM2_Invalidate then ns.BM2_Invalidate() end
+            if ns._bmReloadAndUpdate then ns._bmReloadAndUpdate() elseif ns.ReloadFrames then ns.ReloadFrames() end
+            if ns.BM2_RanksEnabled() then EllesmereUI:RefreshPage(true) end
             end })
         EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD

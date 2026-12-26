@@ -647,61 +647,61 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
             rgn, 190, rgn:GetFrameLevel() + 2,
             FilterItems,
             function(k, neg)
-                if k == PAB_ALL_BUFFS_KEY then return AllBuffsOn() end
-                if k == PAB_HAS_DURATION_KEY then return cfg.hasDuration == true end
-                if neg then
-                    local nf = cfg.negFilters
-                    return nf and nf[k] == true
-                end
-                local f = cfg.filters
-                return f and f[k] == true
+            if k == PAB_ALL_BUFFS_KEY then return AllBuffsOn() end
+            if k == PAB_HAS_DURATION_KEY then return cfg.hasDuration == true end
+            if neg then
+                local nf = cfg.negFilters
+                return nf and nf[k] == true
+            end
+            local f = cfg.filters
+            return f and f[k] == true
             end,
             function(k, v, neg)
-                if k == PAB_ALL_BUFFS_KEY then
-                    cfg.showAllBuffs = v
-                    -- Mutually exclusive with Has Duration -- both are broad-content
-                    -- modes. The show/hide lanes PERSIST across mode flips (the hide
-                    -- lane subtracts in both modes; the show lane simply goes dormant
-                    -- while broad content is on). Extra Spells stay untouched.
-                    cfg.hasDuration = nil
-                    apply()
-                    -- Non-force, same as every other row: the open menu
-                    -- refreshes its own checks/locks in place, so a mode
-                    -- flip must not tear the page down under it.
-                    EllesmereUI:RefreshPage()
-                    return
-                end
-                if k == PAB_HAS_DURATION_KEY then
-                    cfg.hasDuration = v or nil
-                    -- Mutually exclusive with All Buffs (a broad-content mode of its
-                    -- own); lanes persist, same as All Buffs.
-                    if v then cfg.showAllBuffs = false end
-                    apply()
-                    EllesmereUI:RefreshPage()
-                    return
-                end
-                -- Two-lane real-filter write: checking one lane clears the other;
-                -- emptied lane tables drop to nil (saved-variable hygiene).
-                if neg then
-                    cfg.negFilters = cfg.negFilters or {}
-                    cfg.negFilters[k] = v or nil
-                    if not next(cfg.negFilters) then cfg.negFilters = nil end
-                    if v and cfg.filters then cfg.filters[k] = nil end
-                else
-                    cfg.filters = cfg.filters or {}
-                    cfg.filters[k] = v or nil
-                    if v and cfg.negFilters then
-                        cfg.negFilters[k] = nil
-                        if not next(cfg.negFilters) then cfg.negFilters = nil end
-                    end
-                end
-                if cfg.filters and not next(cfg.filters) then cfg.filters = nil end
+            if k == PAB_ALL_BUFFS_KEY then
+                cfg.showAllBuffs = v
+                -- Mutually exclusive with Has Duration -- both are broad-content
+                -- modes. The show/hide lanes PERSIST across mode flips (the hide
+                -- lane subtracts in both modes; the show lane simply goes dormant
+                -- while broad content is on). Extra Spells stay untouched.
+                cfg.hasDuration = nil
                 apply()
-                -- Non-force: runs only the registered lightweight refresh callbacks
-                -- (e.g. the sidebar tile's subtitleFn) in-place, unlike
-                -- RefreshPage(true) which would tear down and rebuild the whole page --
-                -- and close this open dropdown mid multi-select.
+                -- Non-force, same as every other row: the open menu
+                -- refreshes its own checks/locks in place, so a mode
+                -- flip must not tear the page down under it.
                 EllesmereUI:RefreshPage()
+                return
+            end
+            if k == PAB_HAS_DURATION_KEY then
+                cfg.hasDuration = v or nil
+                -- Mutually exclusive with All Buffs (a broad-content mode of its
+                -- own); lanes persist, same as All Buffs.
+                if v then cfg.showAllBuffs = false end
+                apply()
+                EllesmereUI:RefreshPage()
+                return
+            end
+            -- Two-lane real-filter write: checking one lane clears the other;
+            -- emptied lane tables drop to nil (saved-variable hygiene).
+            if neg then
+                cfg.negFilters = cfg.negFilters or {}
+                cfg.negFilters[k] = v or nil
+                if not next(cfg.negFilters) then cfg.negFilters = nil end
+                if v and cfg.filters then cfg.filters[k] = nil end
+            else
+                cfg.filters = cfg.filters or {}
+                cfg.filters[k] = v or nil
+                if v and cfg.negFilters then
+                    cfg.negFilters[k] = nil
+                    if not next(cfg.negFilters) then cfg.negFilters = nil end
+                end
+            end
+            if cfg.filters and not next(cfg.filters) then cfg.filters = nil end
+            apply()
+            -- Non-force: runs only the registered lightweight refresh callbacks
+            -- (e.g. the sidebar tile's subtitleFn) in-place, unlike
+            -- RefreshPage(true) which would tear down and rebuild the whole page --
+            -- and close this open dropdown mid multi-select.
+            EllesmereUI:RefreshPage()
             end,
             nil, 12, nil, nil, function()
                 if warnClosed then warnClosed() end
@@ -933,18 +933,18 @@ local function BuildAssignedDebuffsFields(frame, fontPath, sy, cfg, apply)
             rgn, 190, rgn:GetFrameLevel() + 2,
             FilterItems,
             function(k, neg)
-                if k == PAB_ALL_DEBUFFS_KEY then return AllOn() end
-                if k == PAB_DEBUFF_HAS_DUR_KEY then return cfg.hasDuration == true end
-                if k == PAB_HIDE_EXH_KEY then return cfg.hideExhaustion == true end
-                if k == PAB_MATCH_ANY_KEY or k == PAB_MATCH_ALL_KEY then
-                    return (k == PAB_MATCH_ALL_KEY) == MatchAll()
-                end
-                if neg then
-                    local nf = cfg.negClassFilters
-                    return nf and nf[k] == true
-                end
-                local f = cfg.classFilters
-                return f and f[k] == true
+            if k == PAB_ALL_DEBUFFS_KEY then return AllOn() end
+            if k == PAB_DEBUFF_HAS_DUR_KEY then return cfg.hasDuration == true end
+            if k == PAB_HIDE_EXH_KEY then return cfg.hideExhaustion == true end
+            if k == PAB_MATCH_ANY_KEY or k == PAB_MATCH_ALL_KEY then
+                return (k == PAB_MATCH_ALL_KEY) == MatchAll()
+            end
+            if neg then
+                local nf = cfg.negClassFilters
+                return nf and nf[k] == true
+            end
+            local f = cfg.classFilters
+            return f and f[k] == true
             end,
             function(k, v, neg)
                 if k == PAB_ALL_DEBUFFS_KEY then
@@ -2036,27 +2036,27 @@ local function BuildFxEffects(frame, sy, cfg, apply)
 
     -- "Add Icon Effects Per-Filter" accent text link (centered)
     do
-        local ar, ag, ab = 1, 0.82, 0.30
-        if EllesmereUI.GetAccentColor then ar, ag, ab = EllesmereUI.GetAccentColor() end
+            local ar, ag, ab = 1, 0.82, 0.30
+            if EllesmereUI.GetAccentColor then ar, ag, ab = EllesmereUI.GetAccentColor() end
         local addBtn = CreateFrame("Button", nil, frame)
-        addBtn:SetHeight(22)
-        addBtn:SetPoint("TOP", frame, "TOP", 0, sy - 17)
-        addBtn:SetFrameLevel(frame:GetFrameLevel() + 2)
-        local lbl = addBtn:CreateFontString(nil, "OVERLAY")
-        local fp = (EllesmereUI.GetFontPath("unitFrames")) or "Fonts\\FRIZQT__.TTF"
-        lbl:SetFont(fp, 16, "")
-        lbl:SetPoint("CENTER", addBtn, "CENTER", 0, 0)
-        lbl:SetText(EllesmereUI.L("Add Icon Effects Per-Filter"))
-        lbl:SetTextColor(ar, ag, ab)
-        lbl:SetAlpha(0.9)
-        addBtn:SetWidth(lbl:GetStringWidth() + 8)
-        addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
-        addBtn:SetScript("OnLeave", function() lbl:SetAlpha(0.9) end)
-        addBtn:SetScript("OnClick", function()
-            cfg.fxList = cfg.fxList or {}
-            cfg.fxList[#cfg.fxList + 1] = { filters = {} }
-            EllesmereUI:RefreshPage(true)
-        end)
+            addBtn:SetHeight(22)
+            addBtn:SetPoint("TOP", frame, "TOP", 0, sy - 17)
+            addBtn:SetFrameLevel(frame:GetFrameLevel() + 2)
+            local lbl = addBtn:CreateFontString(nil, "OVERLAY")
+            local fp = (EllesmereUI.GetFontPath("unitFrames")) or "Fonts\\FRIZQT__.TTF"
+            lbl:SetFont(fp, 16, "")
+            lbl:SetPoint("CENTER", addBtn, "CENTER", 0, 0)
+            lbl:SetText(EllesmereUI.L("Add Icon Effects Per-Filter"))
+            lbl:SetTextColor(ar, ag, ab)
+            lbl:SetAlpha(0.9)
+            addBtn:SetWidth(lbl:GetStringWidth() + 8)
+            addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
+            addBtn:SetScript("OnLeave", function() lbl:SetAlpha(0.9) end)
+            addBtn:SetScript("OnClick", function()
+                cfg.fxList = cfg.fxList or {}
+                cfg.fxList[#cfg.fxList + 1] = { filters = {} }
+                EllesmereUI:RefreshPage(true)
+            end)
         sy = sy - 17 - 22 - 8
     end
     return sy

@@ -245,33 +245,33 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 240, rgn:GetFrameLevel() + 2, items,
                 function(k)
-                    if k == "mouseoverShowAll" then
-                        return EAB.db.profile.mouseoverShowAll and true or false
-                    end
-                    return SB()[k] == true
+                if k == "mouseoverShowAll" then
+                    return EAB.db.profile.mouseoverShowAll and true or false
+                end
+                return SB()[k] == true
                 end,
-                function(k, v)
-                    if k == "spellbookShow" then
-                        SB().spellbookShow = v or nil
-                        -- Resync drops/replants the override live (covers
-                        -- toggling while the spellbook is already open).
-                        EAB._UpdateSpellbookNeverBars(true)
-                    elseif k == "dragShow" then
-                        SB().dragShow = v
-                        -- The Apply Visibility link compares this setting.
-                        EllesmereUI:RefreshPage()
-                    else
-                        EAB.db.profile.mouseoverShowAll = v
-                    end
-                end, nil, nil, nil, nil, nil,
-                -- Spec Overrides see each click as it happens (the slot's capture).
-                { undo = true, notifyWrites = true, dimLocked = true })
-            PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
-            rgn._control = cbDD
-            rgn._lastInline = nil
-            EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+                    function(k, v)
+                        if k == "spellbookShow" then
+                            SB().spellbookShow = v or nil
+                            -- Resync drops/replants the override live (covers
+                            -- toggling while the spellbook is already open).
+                            EAB._UpdateSpellbookNeverBars(true)
+                        elseif k == "dragShow" then
+                            SB().dragShow = v
+                            -- The Apply Visibility link compares this setting.
+                            EllesmereUI:RefreshPage()
+                        else
+                            EAB.db.profile.mouseoverShowAll = v
+                        end
+                    end, nil, nil, nil, nil, nil,
+                    -- Spec Overrides see each click as it happens (the slot's capture).
+                    { undo = true, notifyWrites = true, dimLocked = true })
+                PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+                rgn._control = cbDD
+                rgn._lastInline = nil
+                EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+            end
         end
-    end
 
     -----------------------------------------------------------------------
     --  ADVANCED FADE: the conditions are the setting (none checked is off),

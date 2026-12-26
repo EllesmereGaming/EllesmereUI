@@ -1008,18 +1008,18 @@ local function BuildMainPage(pageName, parent, yOffset)
         if not EllesmereUI._prebuilding then
             local rightRgn = autoResizeRow._rightRegion
             if rightRgn._control then rightRgn._control:Hide() end
-            local arKeyMap = { indicators = "autoResizeIndicators", trackedBuffs = "autoResizeTrackedBuffs" }
-            local arItems = {
-                { key = "indicators",   label = "Indicators & Auras" },
-                { key = "trackedBuffs", label = "Tracked Buffs" },
-            }
+        local arKeyMap = { indicators = "autoResizeIndicators", trackedBuffs = "autoResizeTrackedBuffs" }
+        local arItems = {
+            { key = "indicators",   label = "Indicators & Auras" },
+            { key = "trackedBuffs", label = "Tracked Buffs" },
+        }
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rightRgn, 170, rightRgn:GetFrameLevel() + 2,
                 arItems,
                 function(k)
-                    -- Tracked Buffs defaults on, Indicators & Auras off.
-                    if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
-                    return SVal(arKeyMap[k], false)
+            -- Tracked Buffs defaults on, Indicators & Auras off.
+            if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
+            return SVal(arKeyMap[k], false)
                 end,
                 function(k, v) SSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
@@ -1254,11 +1254,11 @@ local function BuildMainPage(pageName, parent, yOffset)
         local cbDD
         if not EllesmereUI._prebuilding then
             if rightRgn._control then rightRgn._control:Hide() end
-            local hbItems = {
-                { key = "hover",  label = "Hover Border" },
-                { key = "target", label = "Target Border" },
-            }
-            local hbKeyMap = { hover = "hoverBorderEnabled", target = "targetBorderEnabled" }
+        local hbItems = {
+            { key = "hover",  label = "Hover Border" },
+            { key = "target", label = "Target Border" },
+        }
+        local hbKeyMap = { hover = "hoverBorderEnabled", target = "targetBorderEnabled" }
             local cbDDRefresh
             cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rightRgn, 170, rightRgn:GetFrameLevel() + 2,
@@ -1931,31 +1931,31 @@ local function BuildPartyPage(pageName, parent, yOffset)
             syncItems,
             function(k)
                 -- Checked = synced (using raid settings).
-                local ss = db.profile.partySyncSections
+        local ss = db.profile.partySyncSections
                 if not ss then return true end  -- default: all synced
-                return ss[k] ~= false
+        return ss[k] ~= false
             end,
             function(k, v)
-                local function ApplySync()
-                    if not db.profile.partySyncSections then
-                        db.profile.partySyncSections = {}
-                    end
+        local function ApplySync()
+            if not db.profile.partySyncSections then
+                db.profile.partySyncSections = {}
+            end
                     db.profile.partySyncSections[k] = v and true or false
-                    if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
-                    -- Toggle the overlay directly; no page rebuild needed.
-                    local ov = ns._syncOverlays and ns._syncOverlays[k]
-                    if ov then
-                        if v then ov:Show() else ov:Hide() end
-                    end
-                    -- The proxy now reads different values.
-                    if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
-                    if ns.partyPvActive and ns.partyPvActive() and ns.ShowPartyPreview then
-                        ns.ShowPartyPreview()
-                    end
-                    if ns._syncDDRefresh then ns._syncDDRefresh() end
+            if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
+            -- Toggle the overlay directly; no page rebuild needed.
+                local ov = ns._syncOverlays and ns._syncOverlays[k]
+                if ov then
+                    if v then ov:Show() else ov:Hide() end
                 end
+            -- The proxy now reads different values.
+            if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
+            if ns.partyPvActive and ns.partyPvActive() and ns.ShowPartyPreview then
+                ns.ShowPartyPreview()
+            end
+            if ns._syncDDRefresh then ns._syncDDRefresh() end
+        end
 
-                -- Re-syncing discards custom party values; warn if any exist.
+        -- Re-syncing discards custom party values; warn if any exist.
                 if v then
                     local hasCustom = false
                     for key, section in pairs(ns._PARTY_KEY_SECTION) do
@@ -1965,35 +1965,35 @@ local function BuildPartyPage(pageName, parent, yOffset)
                         end
                     end
                     if hasCustom then
-                        -- Close the menu before the popup.
-                        if syncDD and syncDD._ddMenu then syncDD._ddMenu:Hide() end
-                        EllesmereUI:ShowConfirmPopup({
+        -- Close the menu before the popup.
+        if syncDD and syncDD._ddMenu then syncDD._ddMenu:Hide() end
+        EllesmereUI:ShowConfirmPopup({
                             title = EllesmereUI.Lf("Re-sync %1$s?", SECTION_LABELS[k] or k),
-                            message = "This will discard your custom party settings for this section and use raid settings instead.",
-                            confirmText = "Sync",
-                            cancelText = "Cancel",
+            message = "This will discard your custom party settings for this section and use raid settings instead.",
+            confirmText = "Sync",
+            cancelText = "Cancel",
                             -- The confirm drops the section's party values: one
                             -- undo step over the profile (the click itself wrote
                             -- nothing, so the prompt leaves no barrier).
-                            undoOwnStep = true,
-                            onConfirm = function()
-                                local u = syncDD and EllesmereUI._UndoInputBegin(nil, syncDD, nil, function()
-                                    if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
-                                    if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
-                                    if ns._syncDDRefresh then ns._syncDDRefresh() end
-                                end, "diff", nil, true)
-                                for key, section in pairs(ns._PARTY_KEY_SECTION) do
+            undoOwnStep = true,
+            onConfirm = function()
+                local u = syncDD and EllesmereUI._UndoInputBegin(nil, syncDD, nil, function()
+                    if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
+                    if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
+                    if ns._syncDDRefresh then ns._syncDDRefresh() end
+                end, "diff", nil, true)
+                for key, section in pairs(ns._PARTY_KEY_SECTION) do
                                     if section == k then
-                                        db.profile["party_" .. key] = nil
-                                    end
-                                end
-                                ApplySync()
-                                if u then EllesmereUI._UndoInputEnd(u) end
-                            end,
-                        })
-                        return
+                        db.profile["party_" .. key] = nil
                     end
                 end
+                ApplySync()
+                if u then EllesmereUI._UndoInputEnd(u) end
+            end,
+        })
+                        return
+                    end
+    end
 
                 ApplySync()
             end, nil, nil, nil, nil, nil, { undo = true })
@@ -2168,18 +2168,18 @@ local function BuildPartyPage(pageName, parent, yOffset)
         if not EllesmereUI._prebuilding then
             local leftRgn = partyAutoResizeRow._leftRegion
             if leftRgn._control then leftRgn._control:Hide() end
-            local arKeyMap = { indicators = "partyAutoResizeIndicators", trackedBuffs = "partyAutoResizeTrackedBuffs" }
-            local arItems = {
-                { key = "indicators",   label = "Indicators & Auras" },
-                { key = "trackedBuffs", label = "Tracked Buffs" },
-            }
+        local arKeyMap = { indicators = "partyAutoResizeIndicators", trackedBuffs = "partyAutoResizeTrackedBuffs" }
+        local arItems = {
+            { key = "indicators",   label = "Indicators & Auras" },
+            { key = "trackedBuffs", label = "Tracked Buffs" },
+        }
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 leftRgn, 170, leftRgn:GetFrameLevel() + 2,
                 arItems,
                 function(k)
-                    -- Tracked Buffs defaults on, Indicators & Auras off.
-                    if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
-                    return SVal(arKeyMap[k], false)
+            -- Tracked Buffs defaults on, Indicators & Auras off.
+            if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
+            return SVal(arKeyMap[k], false)
                 end,
                 function(k, v) PSSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil,
                 -- Custom Icon Scale replaces both checkboxes on the party frames.

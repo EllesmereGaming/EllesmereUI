@@ -280,19 +280,19 @@ local function BuildDisplayBars(parent, y, ctx)
           end }));  y = y - h
     if not EllesmereUI._prebuilding then
         local leftRgn = castBgRow._leftRegion
-        local castBgColorGet = function()
-            local c = (DB() and DB().castBgColor) or defaults.castBgColor
-            return c.r, c.g, c.b
+    local castBgColorGet = function()
+        local c = (DB() and DB().castBgColor) or defaults.castBgColor
+        return c.r, c.g, c.b
+    end
+    local castBgColorSet = function(r, g, b)
+        DB().castBgColor = { r = r, g = g, b = b }
+        local a = DBVal("castBgAlpha") or defaults.castBgAlpha
+        ns._npAppearanceGen = (ns._npAppearanceGen or 0) + 1
+        for _, plate in pairs(plates) do
+            plate.castBG:SetColorTexture(r, g, b, a)
         end
-        local castBgColorSet = function(r, g, b)
-            DB().castBgColor = { r = r, g = g, b = b }
-            local a = DBVal("castBgAlpha") or defaults.castBgAlpha
-            ns._npAppearanceGen = (ns._npAppearanceGen or 0) + 1
-            for _, plate in pairs(plates) do
-                plate.castBG:SetColorTexture(r, g, b, a)
-            end
-            UpdatePreview()
-        end
+        UpdatePreview()
+    end
         local castBgSwatch, castBgUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, castBgColorGet, castBgColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(castBgSwatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
         leftRgn._lastInline = castBgSwatch
@@ -302,15 +302,15 @@ local function BuildDisplayBars(parent, y, ctx)
     -- Inline color swatch on Cast Bar Border (right region)
     if not EllesmereUI._prebuilding then
         local rightRgn = castBgRow._rightRegion
-        local castBorderColorGet = function()
-            local c = (DB() and DB().castBorderColor) or defaults.castBorderColor
-            return c.r, c.g, c.b, c.a or 1
-        end
-        local castBorderColorSet = function(r, g, b, a)
-            ns.NPO_PickCastBorderColor(DB(), r, g, b, a)
-            ns.RefreshCastBorderColor()
-            UpdatePreview()
-        end
+    local castBorderColorGet = function()
+        local c = (DB() and DB().castBorderColor) or defaults.castBorderColor
+        return c.r, c.g, c.b, c.a or 1
+    end
+    local castBorderColorSet = function(r, g, b, a)
+        ns.NPO_PickCastBorderColor(DB(), r, g, b, a)
+        ns.RefreshCastBorderColor()
+        UpdatePreview()
+    end
         local cbSwatch, cbUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, castBorderColorGet, castBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(cbSwatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
         rightRgn._lastInline = cbSwatch
@@ -384,15 +384,15 @@ local function BuildDisplayBars(parent, y, ctx)
             isOpen = CogPopupOpen,
             show = function(self)
                 ShowCogPopup(self, {
-                    title = EllesmereUI.L("Cast Timer Settings"),
-                    xGet = function() return DBVal("castTimerOffsetX") or defaults.castTimerOffsetX end,
-                    xSet = function(v) DB().castTimerOffsetX = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    yGet = function() return DBVal("castTimerOffsetY") or defaults.castTimerOffsetY end,
-                    ySet = function(v) DB().castTimerOffsetY = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    sizeGet = function() return DBVal("castTimerSize") or defaults.castTimerSize end,
-                    sizeSet = function(v) DB().castTimerSize = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    sizeMin = 6, sizeMax = 20, sizeLabel = EllesmereUI.L("Size"),
-                    sizeFirst = true,
+                title = EllesmereUI.L("Cast Timer Settings"),
+                xGet = function() return DBVal("castTimerOffsetX") or defaults.castTimerOffsetX end,
+                xSet = function(v) DB().castTimerOffsetX = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                yGet = function() return DBVal("castTimerOffsetY") or defaults.castTimerOffsetY end,
+                ySet = function(v) DB().castTimerOffsetY = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                sizeGet = function() return DBVal("castTimerSize") or defaults.castTimerSize end,
+                sizeSet = function(v) DB().castTimerSize = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                sizeMin = 6, sizeMax = 20, sizeLabel = EllesmereUI.L("Size"),
+                sizeFirst = true,
                 })
             end,
         })
@@ -858,11 +858,11 @@ local function BuildDisplayBars(parent, y, ctx)
             isOpen = CogPopupOpen,
             show = function(self)
                 ShowCogPopup(self, {
-                    title = "Position Settings",
-                    xGet = function() return DBVal("classPowerXOffset") or defaults.classPowerXOffset end,
-                    xSet = function(v) DB().classPowerXOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
-                    yGet = function() return DBVal("classPowerYOffset") or defaults.classPowerYOffset end,
-                    ySet = function(v) DB().classPowerYOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
+                title = "Position Settings",
+                xGet = function() return DBVal("classPowerXOffset") or defaults.classPowerXOffset end,
+                xSet = function(v) DB().classPowerXOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
+                yGet = function() return DBVal("classPowerYOffset") or defaults.classPowerYOffset end,
+                ySet = function(v) DB().classPowerYOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
                 })
             end,
         })
@@ -1003,11 +1003,11 @@ local function BuildDisplayBars(parent, y, ctx)
                     isOpen = CogPopupOpen,
                     show = function(self)
                         ShowCogPopup(self, {
-                            title = "Energy Bar Position",
-                            xGet = function() return DBVal("classPowerEnergyXOffset") or defaults.classPowerEnergyXOffset end,
-                            xSet = function(v) DB().classPowerEnergyXOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
-                            yGet = function() return DBVal("classPowerEnergyYOffset") or defaults.classPowerEnergyYOffset end,
-                            ySet = function(v) DB().classPowerEnergyYOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
+                        title = "Energy Bar Position",
+                        xGet = function() return DBVal("classPowerEnergyXOffset") or defaults.classPowerEnergyXOffset end,
+                        xSet = function(v) DB().classPowerEnergyXOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
+                        yGet = function() return DBVal("classPowerEnergyYOffset") or defaults.classPowerEnergyYOffset end,
+                        ySet = function(v) DB().classPowerEnergyYOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
                         })
                     end,
                 })
@@ -1221,40 +1221,40 @@ local function BuildDisplayBars(parent, y, ctx)
             isOpen = CogPopupOpen,
             show = function(self)
                 ShowCogPopup(self, {
-                    title = EllesmereUI.L("Spell Name Settings"),
-                    xGet = function() return DBVal("castNameOffsetX") or defaults.castNameOffsetX end,
-                    xSet = function(v) DB().castNameOffsetX = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    yGet = function() return DBVal("castNameOffsetY") or defaults.castNameOffsetY end,
-                    ySet = function(v) DB().castNameOffsetY = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    sizeGet = function() return DBVal("castNameSize") or defaults.castNameSize end,
-                    sizeSet = function(v) DB().castNameSize = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    sizeMin = 6, sizeMax = 20, sizeLabel = EllesmereUI.L("Size"),
-                    sizeFirst = true,
-                    -- Combined text has its own width; the name's applies while separate.
-                    widthGet = function()
-                        if DBVal("castCombineNameTarget") == true then
-                            return DBVal("castCombinedWidthPct") or defaults.castCombinedWidthPct
-                        end
-                        return DBVal("castNameWidthPct") or defaults.castNameWidthPct
-                    end,
-                    widthSet = function(v)
-                        if DBVal("castCombineNameTarget") == true then
-                            DB().castCombinedWidthPct = v
-                        else
-                            DB().castNameWidthPct = v
-                        end
-                        ns.RefreshAllSettings(); UpdatePreview()
-                    end,
-                    wrapGet = function() return DBVal("castNameWrap") == true end,
-                    wrapSet = function(v) DB().castNameWrap = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    toggleLabel = "Combine Spell Name and Target",
-                    toggleGet = function() return DBVal("castCombineNameTarget") == true end,
-                    toggleSet = function(v)
-                        DB().castCombineNameTarget = v
-                        ns.RefreshAllSettings()
-                        UpdatePreview()
-                        EllesmereUI:RefreshPage()
-                    end,
+                title = EllesmereUI.L("Spell Name Settings"),
+                xGet = function() return DBVal("castNameOffsetX") or defaults.castNameOffsetX end,
+                xSet = function(v) DB().castNameOffsetX = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                yGet = function() return DBVal("castNameOffsetY") or defaults.castNameOffsetY end,
+                ySet = function(v) DB().castNameOffsetY = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                sizeGet = function() return DBVal("castNameSize") or defaults.castNameSize end,
+                sizeSet = function(v) DB().castNameSize = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                sizeMin = 6, sizeMax = 20, sizeLabel = EllesmereUI.L("Size"),
+                sizeFirst = true,
+                -- Combined text has its own width; the name's applies while separate.
+                widthGet = function()
+                    if DBVal("castCombineNameTarget") == true then
+                        return DBVal("castCombinedWidthPct") or defaults.castCombinedWidthPct
+                    end
+                    return DBVal("castNameWidthPct") or defaults.castNameWidthPct
+                end,
+                widthSet = function(v)
+                    if DBVal("castCombineNameTarget") == true then
+                        DB().castCombinedWidthPct = v
+                    else
+                        DB().castNameWidthPct = v
+                    end
+                    ns.RefreshAllSettings(); UpdatePreview()
+                end,
+                wrapGet = function() return DBVal("castNameWrap") == true end,
+                wrapSet = function(v) DB().castNameWrap = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                toggleLabel = "Combine Spell Name and Target",
+                toggleGet = function() return DBVal("castCombineNameTarget") == true end,
+                toggleSet = function(v)
+                    DB().castCombineNameTarget = v
+                    ns.RefreshAllSettings()
+                    UpdatePreview()
+                    EllesmereUI:RefreshPage()
+                end,
                 })
             end,
         })
@@ -1273,19 +1273,19 @@ local function BuildDisplayBars(parent, y, ctx)
             isOpen = CogPopupOpen,
             show = function(self)
                 ShowCogPopup(self, {
-                    title = EllesmereUI.L("Spell Target Settings"),
-                    xGet = function() return DBVal("castTargetOffsetX") or defaults.castTargetOffsetX end,
-                    xSet = function(v) DB().castTargetOffsetX = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    yGet = function() return DBVal("castTargetOffsetY") or defaults.castTargetOffsetY end,
-                    ySet = function(v) DB().castTargetOffsetY = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    sizeGet = function() return DBVal("castTargetSize") or defaults.castTargetSize end,
-                    sizeSet = function(v) DB().castTargetSize = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    sizeMin = 6, sizeMax = 20, sizeLabel = EllesmereUI.L("Size"),
-                    sizeFirst = true,
-                    widthGet = function() return DBVal("castTargetWidthPct") or defaults.castTargetWidthPct end,
-                    widthSet = function(v) DB().castTargetWidthPct = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    wrapGet = function() return DBVal("castTargetWrap") == true end,
-                    wrapSet = function(v) DB().castTargetWrap = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                title = EllesmereUI.L("Spell Target Settings"),
+                xGet = function() return DBVal("castTargetOffsetX") or defaults.castTargetOffsetX end,
+                xSet = function(v) DB().castTargetOffsetX = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                yGet = function() return DBVal("castTargetOffsetY") or defaults.castTargetOffsetY end,
+                ySet = function(v) DB().castTargetOffsetY = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                sizeGet = function() return DBVal("castTargetSize") or defaults.castTargetSize end,
+                sizeSet = function(v) DB().castTargetSize = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                sizeMin = 6, sizeMax = 20, sizeLabel = EllesmereUI.L("Size"),
+                sizeFirst = true,
+                widthGet = function() return DBVal("castTargetWidthPct") or defaults.castTargetWidthPct end,
+                widthSet = function(v) DB().castTargetWidthPct = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                wrapGet = function() return DBVal("castTargetWrap") == true end,
+                wrapSet = function(v) DB().castTargetWrap = v; ns.RefreshAllSettings(); UpdatePreview() end,
                 })
             end,
         })

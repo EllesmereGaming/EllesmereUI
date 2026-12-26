@@ -691,13 +691,13 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
         local bgSwatch, bgUpdateSwatch = EllesmereUI.BuildColorSwatch(
             rgn, castColorRow:GetFrameLevel() + 3,
             function()
-                local p = DB()
-                return (p and p.castBar.bgR or 0), (p and p.castBar.bgG or 0), (p and p.castBar.bgB or 0)
+        local p = DB()
+        return (p and p.castBar.bgR or 0), (p and p.castBar.bgG or 0), (p and p.castBar.bgB or 0)
             end,
             function(r, g, b)
-                local p = DB(); if not p then return end
-                p.castBar.bgR, p.castBar.bgG, p.castBar.bgB = r, g, b
-                RefreshCast()
+        local p = DB(); if not p then return end
+        p.castBar.bgR, p.castBar.bgG, p.castBar.bgB = r, g, b
+        RefreshCast()
             end,
             nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(bgSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
@@ -811,25 +811,25 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
     -- Spell Text Settings cog above. Dimmed and blocked while the cast bar
     -- is off or Spell Text is None.
     if not EllesmereUI._prebuilding then
-        EllesmereUI.BuildInlineSwatches(textRow._rightRegion, {
-            { tooltip = "Spell Text Color", hasAlpha = true,
-              disabled = function()
-                  local p = DB()
-                  return not (p and p.castBar.enabled and p.castBar.showSpellText)
-              end,
-              disabledTooltip = function() return castOff() and "Player Cast Bar" or "Spell Text" end,
-              getValue = function()
-                  local p = DB(); if not p then return 1, 1, 1, 1 end
-                  local c = p.castBar
-                  return c.spellTextR or 1, c.spellTextG or 1, c.spellTextB or 1, c.spellTextA or 1
-              end,
-              setValue = function(r, g, b, a)
-                  local p = DB(); if not p then return end
-                  local c = p.castBar
-                  c.spellTextR, c.spellTextG, c.spellTextB, c.spellTextA = r, g, b, a
-                  RefreshCast(); EllesmereUI:RefreshPage()
-              end },
-        })
+    EllesmereUI.BuildInlineSwatches(textRow._rightRegion, {
+        { tooltip = "Spell Text Color", hasAlpha = true,
+          disabled = function()
+              local p = DB()
+              return not (p and p.castBar.enabled and p.castBar.showSpellText)
+          end,
+          disabledTooltip = function() return castOff() and "Player Cast Bar" or "Spell Text" end,
+          getValue = function()
+              local p = DB(); if not p then return 1, 1, 1, 1 end
+              local c = p.castBar
+              return c.spellTextR or 1, c.spellTextG or 1, c.spellTextB or 1, c.spellTextA or 1
+          end,
+          setValue = function(r, g, b, a)
+              local p = DB(); if not p then return end
+              local c = p.castBar
+              c.spellTextR, c.spellTextG, c.spellTextB, c.spellTextA = r, g, b, a
+              RefreshCast(); EllesmereUI:RefreshPage()
+          end },
+    })
     end
     -- Row 4: Duration Text (cog RESIZE: timer size + x/y) | Show Total Duration
     local timerRow
@@ -899,25 +899,25 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
     -- Timer Settings cog above. Dimmed and blocked while the cast bar is off
     -- or Duration Text is None.
     if not EllesmereUI._prebuilding then
-        EllesmereUI.BuildInlineSwatches(timerRow._leftRegion, {
-            { tooltip = "Duration Text Color", hasAlpha = true,
-              disabled = function()
-                  local p = DB()
-                  return not (p and p.castBar.enabled and p.castBar.showTimer)
-              end,
-              disabledTooltip = function() return castOff() and "Player Cast Bar" or "Duration Text" end,
-              getValue = function()
-                  local p = DB(); if not p then return 1, 1, 1, 1 end
-                  local c = p.castBar
-                  return c.timerR or 1, c.timerG or 1, c.timerB or 1, c.timerA or 1
-              end,
-              setValue = function(r, g, b, a)
-                  local p = DB(); if not p then return end
-                  local c = p.castBar
-                  c.timerR, c.timerG, c.timerB, c.timerA = r, g, b, a
-                  RefreshCast(); EllesmereUI:RefreshPage()
-              end },
-        })
+    EllesmereUI.BuildInlineSwatches(timerRow._leftRegion, {
+        { tooltip = "Duration Text Color", hasAlpha = true,
+          disabled = function()
+              local p = DB()
+              return not (p and p.castBar.enabled and p.castBar.showTimer)
+          end,
+          disabledTooltip = function() return castOff() and "Player Cast Bar" or "Duration Text" end,
+          getValue = function()
+              local p = DB(); if not p then return 1, 1, 1, 1 end
+              local c = p.castBar
+              return c.timerR or 1, c.timerG or 1, c.timerB or 1, c.timerA or 1
+          end,
+          setValue = function(r, g, b, a)
+              local p = DB(); if not p then return end
+              local c = p.castBar
+              c.timerR, c.timerG, c.timerB, c.timerA = r, g, b, a
+              RefreshCast(); EllesmereUI:RefreshPage()
+          end },
+    })
     end
 
 
