@@ -302,6 +302,18 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
     end
+    -- Compare Profiles' peek repaints the header preview under the other
+    -- profile, with the header height (XP Bar: its own repaint, XPBarPage).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIActionBars = function()
+        local page = EllesmereUI:GetActivePage()
+        if page == PAGE_DISPLAY then
+            UpdatePreviewAndResize()
+        elseif page == PAGE_XPBAR then
+            local repaint = ns._dataBarPreview and ns._dataBarPreview.XPBar
+            if repaint then repaint() end
+        end
+    end
 
     -- The preview's height can change while the panel is closed (the Stance Bar
     -- shows the spec's forms). The other tabs' headers keep their own height.
@@ -499,16 +511,17 @@ initFrame:SetScript("OnEvent", function(self)
         -- The checklist in `rgn` (a DualRow half built from C.Cfg), its cog
         -- and its Apply to All link.
         function C.Build(rgn)
+            local items = { { key = "L", label = "Left Endcap" }, { key = "R", label = "Right Endcap" } }
+            local function Side(k)
+                local l, r = ns.AB_CapsSides(o.key())
+                if k == "L" then return l end
+                return r
+            end
+            EllesmereUI.CompareCheckItems(rgn, o.label, items, Side)
             if not EllesmereUI._prebuilding then
                 if rgn._control then rgn._control:Hide() end
                 local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                    rgn, 170, rgn:GetFrameLevel() + 2,
-                    { { key = "L", label = "Left Endcap" }, { key = "R", label = "Right Endcap" } },
-                    function(k)
-                        local l, r = ns.AB_CapsSides(o.key())
-                        if k == "L" then return l end
-                        return r
-                    end,
+                    rgn, 170, rgn:GetFrameLevel() + 2, items, Side,
                     function(k, v)
                         -- Both sides are written, the untouched one as the bar
                         -- shows it now: a written side never reads a default.
@@ -751,10 +764,14 @@ initFrame:SetScript("OnEvent", function(self)
         local y = yOffset
         local _, h
 
-        optState.activePreview = nil
-
-        -- Consume any pending bar selection from Element Options navigation.
-        if EllesmereUI._consumePendingActionBarSelect then EllesmereUI._consumePendingActionBarSelect() end
+        -- A hidden build (Compare Profiles, below) keeps the live page's
+        -- preview, pending selection, edit overlay and header builder.
+        local live = not EllesmereUI._prebuilding
+        if live then
+            optState.activePreview = nil
+            -- Consume any pending bar selection from Element Options navigation.
+            if EllesmereUI._consumePendingActionBarSelect then EllesmereUI._consumePendingActionBarSelect() end
+        end
 
         -- Tag every option registered while building this page with the selected bar, so a global-search
         -- jump to a bar-specific setting restores this exact selection first via _setActionBarKey
@@ -767,12 +784,12 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI._UndoView("bar:" .. key, function() _selectedBarKey = key end)
         end
 
-        ShowEditOverlay(SelectedKey())
+        if live then ShowEditOverlay(SelectedKey()) end
 
         -------------------------------------------------------------------
         --  CONTENT HEADER  (dropdown + preview)
         -------------------------------------------------------------------
-        _barsHeaderBuilder = function(hdr, hdrW)
+        if live then _barsHeaderBuilder = function(hdr, hdrW)
             if EllesmereUI:GetActivePage() == PAGE_DISPLAY then _abDisplayHdr = hdr end
             local PAD = EllesmereUI.CONTENT_PAD
             local PV_PAD = 10  -- internal padding inside BuildLivePreview
@@ -801,6 +818,8 @@ initFrame:SetScript("OnEvent", function(self)
             )
             -- Switches the bar only: no undo step (a step keeps its own bar).
             ddBtn._undoView = true
+            -- Compare Profiles: differing rows per bar in the menu.
+            if EllesmereUI.CompareSelectorMenu then EllesmereUI.CompareSelectorMenu(ddBtn, "EllesmereUIActionBars", PAGE_DISPLAY) end
             -- The Quick Keybind Mode key button sits KB_GAP left of the
             -- dropdown, and the two are centred as one block.
             local KB_GAP = 5
@@ -878,8 +897,8 @@ initFrame:SetScript("OnEvent", function(self)
 
             barsHeaderBaseH = math.abs(fy)
             return barsHeaderBaseH + hintH
-        end
-        EllesmereUI:SetContentHeader(_barsHeaderBuilder)
+        end end
+        if live then EllesmereUI:SetContentHeader(_barsHeaderBuilder) end
 
         -------------------------------------------------------------------
         --  Build shared settings (single mode)
@@ -936,10 +955,13 @@ initFrame:SetScript("OnEvent", function(self)
         description = "Configure visuals and behavior for your action bars.",
         pages       = { PAGE_DISPLAY, PAGE_XPBAR, PAGE_MENUBAGSREP, PAGE_ANIMATIONS },
         buildPage   = function(pageName, parent, yOffset)
-            -- BuildBarDisplayPage calls ShowEditOverlay() unconditionally at build time, showing a
-            -- real UIParent-parented overlay over the live action bars. A hidden search pre-build
-            -- would flash it onscreen, so skip PAGE_DISPLAY here; it indexes on first visit.
+            -- The search index pass skips PAGE_DISPLAY (it indexes on first visit); a
+            -- Compare Profiles pass builds it per bar, with the live-only parts of
+            -- BuildBarDisplayPage (edit overlay, header, pending selection) left out.
             if EllesmereUI._prebuilding then
+                if pageName == PAGE_DISPLAY and EllesmereUI._comparePrebuild then
+                    return BuildBarDisplayPage(pageName, parent, yOffset)
+                end
                 if pageName == PAGE_XPBAR then
                     return ns.ABO_BuildXPBarPage(pageName, parent, yOffset)
                 elseif pageName == PAGE_MENUBAGSREP then
@@ -962,6 +984,18 @@ initFrame:SetScript("OnEvent", function(self)
                 return BuildAnimationsPage(pageName, parent, yOffset)
             end
         end,
+        -- Bar Display: Compare Profiles only (allInstances), one variant per
+        -- bar of the selector; the search index never builds it hidden.
+        -- WoW Forever: Menu, Bags & Rep Bars, one variant per section.
+        getPrebuildVariants = function(pageName, allInstances)
+            if pageName == PAGE_MENUBAGSREP then return ns.ABO_MBRPrebuildVariants() end
+            if pageName ~= PAGE_DISPLAY or not allInstances then return nil end
+            return { setter = EllesmereUI._setActionBarKey, keys = barOrder, currentKey = SelectedKey(),
+                label = function(k) return EllesmereUI.L(barLabels[k] or k) end }
+        end,
+        -- Another bar of the cached page may be built hidden: the live-only
+        -- parts of BuildBarDisplayPage are skipped there.
+        comparePrebuildCached = true,
         getHeaderBuilder = function(pageName)
             if pageName == PAGE_DISPLAY then
                 return _barsHeaderBuilder
@@ -975,9 +1009,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- WoW Forever: Menu, Bags & Rep Bars shows one section at a time.
         selectSection = function(pageName, sectionName)
             if pageName == PAGE_MENUBAGSREP then return ns.ABO_MBRSelectSection(sectionName) end
-        end,
-        getPrebuildVariants = function(pageName)
-            if pageName == PAGE_MENUBAGSREP then return ns.ABO_MBRPrebuildVariants() end
         end,
         onPageCacheRestore = function(pageName)
             if pageName == PAGE_DISPLAY then

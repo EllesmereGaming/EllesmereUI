@@ -672,4 +672,14 @@ do
     end)
 end
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the map's visible box by the
+-- settings of the profile in use, read only (the map keeps the active one's).
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIMinimap = function()
+    local m = MDB()
+    if not (m and m.enabled) then return {} end
+    local size, l, r, t, b = m.mapSize or 140, MoverInsets()
+    return { { key = "EBS_Minimap", w = size - l - r, h = size - t - b } }
+end
+
 I.broken = false

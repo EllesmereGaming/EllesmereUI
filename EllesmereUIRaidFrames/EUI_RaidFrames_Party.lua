@@ -466,6 +466,7 @@ end
 function ns._RefreshProxyModes()
     local p = db and db.profile
     if not p then return end
+    ns._proxySrc = p
     local scaleKeys = INDICATOR_SCALE_KEYS
 
     -- _partyProxy: base profile + party_ overrides for custom sections.
@@ -602,6 +603,16 @@ ns._UpdatePartyIndicatorScale = function()
     ns._partyBmScale = (s.partyAutoResizeTrackedBuffs ~= false) and scale or 1
     ns._partyIndicatorScale = s.partyAutoResizeIndicators and scale or 1
     if ns._RefreshProxyModes then ns._RefreshProxyModes() end
+end
+
+-- Compare Profiles draws a preview under the other profile, which fills the
+-- tables above from it: filled from the live profile again right after, since
+-- the real frames read them (tables only, so legal in combat).
+EllesmereUI._compareAfter = EllesmereUI._compareAfter or {}
+EllesmereUI._compareAfter.EllesmereUIRaidFrames = function()
+    if ns._proxySrc == db.profile then return end
+    if ns._RebuildPvOverlay then ns._RebuildPvOverlay() end
+    ns._UpdatePartyIndicatorScale()
 end
 
 -- Create a single SecureGroupHeader for party frames (5 buttons max).

@@ -256,6 +256,10 @@ local function BuildBarAppearance(parent, y, ctx)
     -- undoDeep/undoAfter: the click's undo over that root (a setter that
     -- writes more than its key); without, each click is a step of its key.
     local function BuildChecklist(rgn, items, get, set, onMenuClosed, undoDeep, undoAfter)
+        -- Compare Profiles reads the boxes here (the stand-in's label names
+        -- them); the dropdown lends its setter.
+        local cc = rawget(rgn, "_captureCfg")
+        EllesmereUI.CompareCheckItems(rgn, type(cc) == "table" and cc.text or "", items, get)
         if EllesmereUI._prebuilding then return end
         if rgn._control then rgn._control:Hide() end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
@@ -1907,6 +1911,8 @@ local function BuildBarAppearance(parent, y, ctx)
         end)
         rangeSwatch:SetAlpha(RangeDisabled() and 0.3 or 1)
 
+        -- A hidden build hands back a stand-in swatch: no frame to block.
+        if not EllesmereUI._prebuilding then
             local rangeBlock = CreateFrame("Frame", nil, rangeSwatch)
             rangeBlock:SetAllPoints()
             rangeBlock:SetFrameLevel(rangeSwatch:GetFrameLevel() + 10)
@@ -1921,6 +1927,7 @@ local function BuildBarAppearance(parent, y, ctx)
             end)
             rangeBlock:SetShown(RangeDisabled())
         end
+    end
     -- Inline swatch for Cooldown Swipe Opacity (right): color-only (hasAlpha=false), since alpha lives on the slider.
     do
         local rgn = rangeSwipeRow._rightRegion
@@ -1942,6 +1949,8 @@ local function BuildBarAppearance(parent, y, ctx)
         local function SwipeDisabled()
             return (EAB.db.profile.cdSwipeAlpha or 80) == 0
         end
+        -- A hidden build hands back a stand-in swatch: no frame to block.
+        if not EllesmereUI._prebuilding then
             local block = CreateFrame("Frame", nil, swatch)
             block:SetAllPoints(); block:SetFrameLevel(swatch:GetFrameLevel() + 10); block:EnableMouse(true)
             block:SetScript("OnEnter", function()
@@ -1958,6 +1967,7 @@ local function BuildBarAppearance(parent, y, ctx)
             swatch:SetAlpha(off0 and 0.3 or 1)
             block:SetShown(off0)
         end
+    end
 
     -- Hide Charge Count at 0 | Item Information: Item Rank (this bar's) and
     -- Equipped Item Color (Blizzard's equipped-item border, kept in our

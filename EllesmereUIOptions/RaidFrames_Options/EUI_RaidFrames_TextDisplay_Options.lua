@@ -236,8 +236,6 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
             title = EllesmereUI.Lf("%1$s Settings", EllesmereUI.L(t.label)),
             rows = rows,
         })
-        -- The search index pass stops after the cog (it indexes the cog's rows)
-        if EllesmereUI._prebuilding then return end
         if t.kind ~= "level" then
             local modeKey = t.cm
             -- Added from the control outward: the builder takes them left to right.
@@ -303,10 +301,19 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
     end
 
     -- Shown texts in grid order (a shared position: in text order).
+    -- Hold to Peek builds this page under the other profile: a text only the
+    -- active profile shows keeps its tile there, at its own position (struck,
+    -- EllesmereUI.CompareInA). Kept() is Shown() outside that build.
+    local CIA = EllesmereUI.CompareInA
+    local function Kept(t) return Shown(t) or (CIA and CIA(Shown, t)) or false end
     local shown = {}
     for i = 1, #TEXTS do
         local t = TEXTS[i]
-        if Shown(t) then shown[#shown + 1] = { text = t, i = i, pos = PosOf(t) } end
+        if Shown(t) then
+            shown[#shown + 1] = { text = t, i = i, pos = PosOf(t) }
+        elseif Kept(t) then
+            shown[#shown + 1] = { text = t, i = i, pos = CIA(PosOf, t) }
+        end
     end
     table.sort(shown, function(a, b)
         local pa, pb = POS_INDEX[a.pos] or 99, POS_INDEX[b.pos] or 99
@@ -324,7 +331,11 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         local cfg = { type = "dropdown", text = POS[cell.pos] or cell.pos, order = MODE_ORDER[t.kind],
             undoDeep = true, undoCogShallow = true, undoColorShallow = true,
             getValue = function() return ModeOf(t) end,
-            setValue = function(v) SetMode(t, v) end }
+            setValue = function(v) SetMode(t, v) end,
+            -- Compare Profiles: a text hidden in that profile shows nothing;
+            -- the mode is the tile's content (Hold to Peek strikes the tile)
+            cmpShown = function() return Shown(t) end,
+            cmpGone = function(v) return v == "none" end }
         if t.kind == "pp" then
             cfg.tooltip = "Shows only on frames whose power bar shows."
         elseif t.kind == "name" and kit then
@@ -350,7 +361,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
     local nameShown = Shown(TEXTS[1])
     for i = 1, #TEXTS do
         local t = TEXTS[i]
-        local hidden = not Shown(t)
+        local hidden = not Kept(t)
         -- An attached level shows in the name tile while the name does; with the
         -- name hidden (the Top Name Bar may still use it) it can go on its own spot.
         if t.kind == "level" and ATTACH_VALUE[PosOf(t)] and nameShown then hidden = false end
@@ -396,6 +407,32 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         firstRow = firstRow or row
         local rgn = row[side]
         if cell == addCfg then
+            -- Compare Profiles (never Spec Overrides): the texts this profile
+            -- hides; the other profile's shown ones mark this row, an import
+            -- shows the text at its position there (a Custom one with its template).
+            local accs = {}
+            for i = 1, #TEXTS do
+                local t = TEXTS[i]
+                if addText[t.id] or (t.kind == "custom" and not Kept(t)) then
+                    accs[#accs + 1] = { type = "dropdown", text = t.label,
+                        values = t.kind == "custom" and { custom = "Custom Text" } or MODE_VALUES[t.kind],
+                        order = MODE_ORDER[t.kind], cmpWhole = true, undoAfter = ReloadAndUpdate,
+                        cmpShown = function() return Shown(t) end,
+                        getValue = function()
+                            if Shown(t) then return ModeOf(t), PosOf(t), t.kind == "custom" and SVal(t.fmt) or nil end
+                        end,
+                        setValue = function(mode, pos, fmt)
+                            if mode == nil then
+                                if Shown(t) then SetMode(t, "none") end
+                                return
+                            end
+                            if t.kind == "custom" then SWrite(t.fmt, fmt) end
+                            SWrite(t.pos, pos)
+                            SetMode(t, mode)
+                        end }
+                end
+            end
+            rgn._cmpCfg = #accs > 0 and { type = "multi", text = "Hidden Texts", accessors = accs } or nil
             if not EllesmereUI._prebuilding then
                 addOpen = EllesmereUI.AttachButtonMenu(rgn._control, { width = 220,
                     order = addOrder, values = addValues,
@@ -403,16 +440,18 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
             end
             return
         end
-        if EllesmereUI._prebuilding then
-            -- the index pass reads the text cog's rows; the label menu makes frames
-            Decorate(rgn, cell)
-            return
-        end
         local t = cell.text
         -- Spec Overrides name a captured write after the text, not its position
         -- (several texts may share one).
-        if rgn._captureCfg then
-            rgn._captureCfg = setmetatable({ text = t.label }, { __index = rgn._captureCfg })
+        local cc = rawget(rgn, "_captureCfg")
+        if cc then
+            rgn._captureCfg = setmetatable({ text = t.label }, { __index = cc })
+        end
+        if EllesmereUI._prebuilding then
+            -- a hidden build reads the text cog's rows and colors; the label menu makes frames
+            Decorate(rgn, cell)
+            if t.kind == "custom" then CustomText.AddAccessor(rgn, t.label, t.fmt) end
+            return
         end
         EllesmereUI.BuildRowLabelMenu(rgn, { order = POSITIONS, values = POS,
             getValue = function() return PosOf(t) end,

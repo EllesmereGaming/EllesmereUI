@@ -413,6 +413,13 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- Refresh the preview every time the panel is reopened
     EllesmereUI:RegisterOnShow(UpdatePreview)
+    -- Compare Profiles' peek repaints the shown header preview under the other
+    -- profile (each preview sizes its header and skips itself while hidden).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUINameplates = function()
+        UpdatePreview()
+        if ns.NPO_FriendlyPreviewUpdate then ns.NPO_FriendlyPreviewUpdate() end
+    end
 
     ---------------------------------------------------------------------------
     --  Glow sites: the Dispel, Pandemic, Important Cast and Cast Targets You glows as shared glow

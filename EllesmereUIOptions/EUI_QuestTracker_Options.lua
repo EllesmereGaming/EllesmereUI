@@ -141,8 +141,16 @@ initFrame:SetScript("OnEvent", function(self)
         -- Drag instructions (centered, above settings), Blizzard's page only: the
         -- EUI tracker always stays on screen (owner 2026-11-29). Wrapped in a
         -- Frame so the search system collects it as an orphan and auto-hides it
-        -- during search.
-        if not EUI_TAB then
+        -- during search. Not in the hidden pre-build.
+        local function ForceOnScreen() return Cfg("forceOnScreen") == true end
+        local function SetForceOnScreen(v)
+            Set("forceOnScreen", v and true or false)
+            if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
+        end
+        if not EUI_TAB and EllesmereUI._prebuilding then
+            EllesmereUI.CompareGridCell({}, "Force Quest Tracker on Screen", ForceOnScreen, SetForceOnScreen)
+        end
+        if not EUI_TAB and not EllesmereUI._prebuilding then
             local fontPath = EllesmereUI.GetFontPath() or STANDARD_TEXT_FONT
             local infoFrame = CreateFrame("Frame", nil, parent)
             infoFrame:SetSize(parent:GetWidth() or 400, 20)
@@ -170,17 +178,16 @@ initFrame:SetScript("OnEvent", function(self)
             fosFS:SetTextColor(EG.r, EG.g, EG.b, 0.75)
             fosFS:SetPoint("CENTER")
             local function UpdateForceOnScreenLabel()
-                local on = Cfg("forceOnScreen") == true
+                local on = ForceOnScreen()
                 fosFS:SetText(EllesmereUI.L(on and "Allow Quest Tracker to be Moved Offscreen" or "Force Quest Tracker on Screen"))
                 fosBtn:SetSize(fosFS:GetStringWidth() + 12, 18)
             end
             UpdateForceOnScreenLabel()
             EllesmereUI.RegisterWidgetRefresh(UpdateForceOnScreenLabel)
-            local function ForcedOnScreen() return Cfg("forceOnScreen") == true end
+            EllesmereUI.CompareGridCell(fosBtn, "Force Quest Tracker on Screen", ForceOnScreen, SetForceOnScreen)
             -- What a click writes, and its undo or redo (which open no Edit Mode).
-            local function SetForceOnScreen(v)
-                Set("forceOnScreen", v)
-                if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
+            local function ClickForceOnScreen(v)
+                SetForceOnScreen(v)
                 UpdateForceOnScreenLabel()
             end
             fosBtn:SetPoint("TOP", infoLabel, "BOTTOM", 0, -10)
@@ -188,9 +195,9 @@ initFrame:SetScript("OnEvent", function(self)
             fosBtn:SetScript("OnLeave", function() fosFS:SetTextColor(EG.r, EG.g, EG.b, 0.75) end)
             fosBtn:SetScript("OnClick", function()
                 if InCombatLockdown() then return end
-                local u = EllesmereUI._UndoBegin(fosBtn, ForcedOnScreen, SetForceOnScreen, "toggle")
+                local u = EllesmereUI._UndoBegin(fosBtn, ForceOnScreen, ClickForceOnScreen, "toggle")
                 if u then u.label = "Force Quest Tracker on Screen" end
-                SetForceOnScreen(not ForcedOnScreen())
+                ClickForceOnScreen(not ForceOnScreen())
                 if u then EllesmereUI._UndoEnd(u) end
                 if EditModeManagerFrame and not CUSTOM then ShowUIPanel(EditModeManagerFrame) end
             end)
@@ -336,16 +343,19 @@ initFrame:SetScript("OnEvent", function(self)
                     end,
                 }),
             }
+            local bgColorGet = function()
+                return (Cfg("bgR") or 0), (Cfg("bgG") or 0), (Cfg("bgB") or 0)
+            end
+            local bgColorSet = function(cr, cg, cb)
+                Set("bgR", cr); Set("bgG", cg); Set("bgB", cb)
+                ApplyBg()
+            end
+            EllesmereUI.PrebuildSwatchCapture(rgn, bgColorGet, bgColorSet)
             if not EllesmereUI._prebuilding then
                 local bgSwatch, bgSwatchRefresh = EllesmereUI.BuildColorSwatch(
                     rgn, r:GetFrameLevel() + 3,
-                    function()
-                return (Cfg("bgR") or 0), (Cfg("bgG") or 0), (Cfg("bgB") or 0)
-                    end,
-                    function(cr, cg, cb)
-                Set("bgR", cr); Set("bgG", cg); Set("bgB", cb)
-                ApplyBg()
-                    end,
+                    bgColorGet,
+                    bgColorSet,
                     false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(bgSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = bgSwatch
@@ -762,6 +772,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Title Color | Title Text Size, then Objective Text Size.
                 local r
                 r, h = W:DualRow(parent, y, { type="label", text="Title Color" }, titleSizeCfg)
+                EllesmereUI.PrebuildSwatchCapture(r._leftRegion, ColorGetter(TITLE_KEYS, TITLE_DEFAULT), ColorSetter(TITLE_KEYS))
                 if not EllesmereUI._prebuilding then
                     local sw, swRefresh = EllesmereUI.BuildColorSwatch(
                         r._leftRegion, r:GetFrameLevel() + 3, ColorGetter(TITLE_KEYS, TITLE_DEFAULT), ColorSetter(TITLE_KEYS),
@@ -882,7 +893,6 @@ initFrame:SetScript("OnEvent", function(self)
                   disabled=Off, disabledTooltip=OFF_TIP,
                   getValue=function() return Cfg("customZoneFontSize") or 13 end,
                   setValue=function(v) Set("customZoneFontSize", v); RefreshAll() end })
-            if not EllesmereUI._prebuilding then
             local function ZoneAccent() return (select(4, EQT.CustomZoneRGB())) end
             local function PickZone(accent)
                 local was = Cfg("customZoneUseAccent")
@@ -916,7 +926,6 @@ initFrame:SetScript("OnEvent", function(self)
                   refreshAlpha = function() return ZoneAccent() and 1 or 0.3 end },
             }, { disabled = function() return Off() or Cfg("customGroupByZone") == false end,
                  disabledTooltip = function() return Off() and OFF_TIP or "Group Quests by Zone" end })
-            end
             y = y - h
 
             -- Wrap Text (the two wrap toggles as one checkbox dropdown, each
@@ -933,16 +942,19 @@ initFrame:SetScript("OnEvent", function(self)
                   disabled=Off, disabledTooltip=OFF_TIP,
                   getValue=function() return Cfg("customItemButtons") or false end,
                   setValue=function(v) Set("customItemButtons", v); RefreshAll() end })
-            if not EllesmereUI._prebuilding then
-                local rgn = wrapRow._leftRegion
-                if rgn._control then rgn._control:Hide() end
             local WRAP_ITEMS = {
                 { key = "customWrapTitles", label = "Quest Names" },
                 { key = "customWrapObjectives", label = "Objectives" },
             }
+            local function WrapOn(key) return Cfg(key) ~= false end
+            -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+            EllesmereUI.CompareCheckItems(wrapRow._leftRegion, "Wrap Text", WRAP_ITEMS, WrapOn)
+            if not EllesmereUI._prebuilding then
+                local rgn = wrapRow._leftRegion
+                if rgn._control then rgn._control:Hide() end
                 local wrapDD, wrapDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                     rgn, 210, rgn:GetFrameLevel() + 2, WRAP_ITEMS,
-                    function(key) return Cfg(key) ~= false end,
+                    WrapOn,
                     function(key, v) Set(key, v and true or false); RefreshAll() end,
                     nil, nil, nil, nil, nil, { undo = true, disabled = Off, disabledTooltip = OFF_TIP })
                 PP.Point(wrapDD, "RIGHT", rgn, "RIGHT", -20, 0)
@@ -1121,6 +1133,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local expCfg = { type="toggle", text="Experimental Quest Tools",
                       tooltip="Unlocks sorting, filtering and zone auto-tracking.",
                       getValue=function() return Cfg("questWatchExperimental") == true end,
+                      cmpAsks=function(v) return v == true end,
                       setValue=function(v)
                           if not v then
                               Set("questWatchExperimental", false)

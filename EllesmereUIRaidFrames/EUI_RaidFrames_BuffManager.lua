@@ -431,6 +431,23 @@ function ns.BM_InheritedGroupsFor(bucketKey, dmView)
     return out
 end
 
+-- Whether a bucket's entries reach one of these specs (Compare Profiles: a
+-- custom manager belongs to the specs of its group).
+function ns.BM_BucketReaches(specs, key, dmView)
+    local hs = SPEC_BY_KEY[key]
+    local sid = hs and hs.specID or tonumber(type(key) == "string" and key:match("^spec(%d+)$") or nil)
+    for _, id in ipairs(specs) do
+        if sid then
+            if id == sid then return true end
+        else
+            for _, gk in ipairs(ns.BM_InheritedGroupsFor("spec" .. id, dmView) or {}) do
+                if gk == key then return true end
+            end
+        end
+    end
+    return false
+end
+
 -- Sidebar/preview id offsets per group bucket: every bucket allocates ids
 -- from the same base, so unioned DISPLAY lists shift inherited entries into
 -- unique ranges (the runtime union in BM2_SpecIndicators carries its own
@@ -1673,6 +1690,7 @@ function ns.BM_BuildSimplePreview(parent, s, fontPath, PP, centerX, topY, opts)
         cap:SetTextColor(1, 1, 1, 0.75)
         cap:SetText(EllesmereUI.L("Preview"))
         local seg, segBtn = ns.BM_BuildPreviewStyleToggle(row)
+        if EllesmereUI.ComparePreviewClicks then EllesmereUI.ComparePreviewClicks(segBtn) end
         row:SetSize(math.ceil(cap:GetStringWidth()) + 10 + seg:GetWidth(), 22)
         row:SetPoint("TOP", parent, "TOPLEFT", floor(centerX), topY)
         cap:SetPoint("LEFT", row, "LEFT", 0, 0)
@@ -2102,6 +2120,7 @@ function ns.BM_BuildPreviewStyleToggle(parent)
             local party = (key == "party")
             if party == (ns._bmPvParty == true) then return end
             ns._bmPvParty = party
+            if EllesmereUI.ComparePreviewSpec and EllesmereUI.ComparePreviewSpec(true) then return end
             EllesmereUI:RefreshPage(true)
         end,
     })
@@ -2131,8 +2150,13 @@ do
 end
 
 function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind, viewH)
+    -- Compare Profiles: the custom manager in effect as a tile of its own (false:
+    -- the page shows that very manager)
+    local cmp = nil
+    if EllesmereUI.CompareManager then cmp = EllesmereUI.CompareManager() end
+    if cmp == false then return y end
     local specGids, condGids = EllesmereUI.SpecOverrides_ManagerForkOwners(kind)
-    if #specGids + #condGids == 0 then return y end
+    if #specGids + #condGids == 0 and not cmp then return y end
     -- The fork live on this page (session-applied conditional first).
     local lockInfo = (kind == "dm") and EllesmereUI.SpecOverrides_DmPageLockInfo
         or EllesmereUI.SpecOverrides_BmPageLockInfo
@@ -2140,26 +2164,26 @@ function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind, viewH)
     local ovList = {}
     for i = 1, #specGids do
         local g = EllesmereUI.SpecOverrides_GroupById(specGids[i])
-        if g then
+        if g and not (cmp and cmp.gid == g.id) then
             ovList[#ovList + 1] = { kind = "spec", gid = g.id, name = g.name or "?", icon = g.icon,
                 active = liveKind == "spec" and liveGid == g.id }
         end
     end
     for i = 1, #condGids do
         local g = EllesmereUI.Conditions_GroupById(condGids[i])
-        if g then
+        if g and not (cmp and cmp.gid == "cond:" .. g.id) then
             ovList[#ovList + 1] = { kind = "cond", gid = g.id, name = g.name or "?", icon = g.icon,
                 active = liveKind == "cond" and liveGid == g.id }
         end
     end
-    if #ovList == 0 then return y end
+    if #ovList == 0 and not cmp then return y end
     local PP = EllesmereUI.PanelPP
 
     -- Pinned to the sidebar's bottom edge: start where the last row ends
     -- BOTTOM_PAD above it, unless the tiles above already reach lower.
-    local HDR_H, TILE_H, BOTTOM_PAD = 32, 58, 8
+    local HDR_H, TILE_H, BOTTOM_PAD, NOTE_H = 32, 58, 8, cmp and 16 or 0
     if viewH then
-        local top = -(viewH - (HDR_H + #ovList * TILE_H + BOTTOM_PAD))
+        local top = -(viewH - (HDR_H + NOTE_H + (#ovList + (cmp and 1 or 0)) * TILE_H + BOTTOM_PAD))
         if top < y then y = top end
     end
 
@@ -2179,6 +2203,17 @@ function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind, viewH)
     if not hdrText:find("[\128-\255]") then hdrText = string.upper(hdrText) end
     hdr:SetText(hdrText)
     y = y - HDR_H
+    if cmp then
+        local note = parent:CreateFontString(nil, "OVERLAY")
+        note:SetFont(fontPath, 11, "")
+        PP.Point(note, "TOP", parent, "TOPLEFT", floor(width / 2), y + 3)
+        note:SetWidth(width - 16)
+        note:SetWordWrap(false)
+        note:SetTextColor(0.5, 0.5, 0.5)
+        note:SetText(EllesmereUI.L("The list above is the default manager."))
+        y = y - NOTE_H
+        y = y - EllesmereUI.CompareManagerTile(parent, y, cmp, { width = width, fontPath = fontPath, height = TILE_H })
+    end
 
     -- Rows are the shared manager tiles at the Player Aura Bars metrics (58px);
     -- the live fork is the selected tile with a gold dot. Tile click =
@@ -2234,6 +2269,7 @@ do
     end
 end
 
+local BM_BuildIndicatorSettings   -- forward (below BM_BuildPage)
 function ns.BM_BuildPage(pageName, parent, yOffset)
     local W = EllesmereUI.Widgets
     if not W then return 0 end
@@ -2383,28 +2419,6 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         ns._bmSelectedIndId = selectedIndicator and selectedIndicator.id or nil
     end
 
-    -- Editing-spec roster lead (EllesmereUI.BuildSpecBucketRoster): the
-    -- healer/Aug specs and a divider between the group buckets and every
-    -- other spec in the game. Standard spec icons throughout.
-    local function HealerRosterLead(values, order, icons)
-        local inHealerList = {}
-        for i = 1, #SPEC_DD_ORDER do
-            local key = SPEC_DD_ORDER[i]
-            values[key] = EllesmereUI.L(SPEC_DD_VALUES[key])
-            order[#order + 1] = key
-            local hs = SPEC_BY_KEY[key]
-            if hs and hs.specID then
-                inHealerList[hs.specID] = true
-                if GetSpecializationInfoByID then
-                    local _, _, _, sIcon = GetSpecializationInfoByID(hs.specID)
-                    icons[key] = sIcon
-                end
-            end
-        end
-        order[#order + 1] = "---b"
-        return inHealerList
-    end
-
     -------------------------------------------------------------------
     --  FIXED LAYOUT: fills visible area, no outer scroll.
     --  Left column (72%): creation + preview (fixed) + settings (scroll)
@@ -2415,7 +2429,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     if not scrollFrame then return 0 end
 
     local parentW = scrollFrame:GetWidth()
-    local fullH = scrollFrame:GetHeight()
+    -- Compare Profiles' preview banner covers the page's top
+    local cmpTop = EllesmereUI.ComparePreviewTop and EllesmereUI.ComparePreviewTop() or 0
+    local fullH = scrollFrame:GetHeight() - cmpTop
     local sidebarW = floor(parentW * 0.28)
     local leftW = parentW - sidebarW
 
@@ -2427,6 +2443,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     -- and its reset is the previous render's teardown.
     local outerRoot = POOL.Kept(ns, "bmRoot", "Frame", scrollFrame)
     outerRoot:SetAllPoints(scrollFrame)
+    if cmpTop > 0 then outerRoot:SetPoint("TOPLEFT", scrollFrame, "TOPLEFT", 0, -cmpTop) end
     outerRoot:SetFrameLevel(scrollFrame:GetFrameLevel() + 5)
 
     -- Store reference so we can clean up on page switch
@@ -2615,7 +2632,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 end
                 -- Pill: the PER-SPEC enable ONLY; a group-level disable dims
                 -- the tile instead (the control can never look dead).
-                tileY = tileY - EllesmereUI.BuildManagerTile(sidebarFrame, tileY, {
+                local gh, gtile = EllesmereUI.BuildManagerTile(sidebarFrame, tileY, {
                     width = sidebarW, fontPath = fontPath, icon = face,
                     title = gind.name and EllesmereUI.L(gind.name) or EllesmereUI.L(gTypeName),
                     titleUnclamped = true, posText = posText, subtitle = gname,
@@ -2638,6 +2655,11 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         EllesmereUI:RefreshPage(true)
                     end),
                 })
+                tileY = tileY - gh
+                -- Compare Profiles: counted once, at its owner bucket's entry
+                if EllesmereUI.CompareTile then
+                    EllesmereUI.CompareTile(gtile, "EllesmereUIRaidFrames", "Buff Manager", gkey .. "\31" .. tostring(gind.id))
+                end
             end
         end
     end
@@ -2700,7 +2722,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 EllesmereUI.ShowPickMenu(tileFrame, {
                     title = EllesmereUI.L("Add To"),
                     fontPath = fontPath,
-                    items = EllesmereUI.SpecBucketMenuItems(selectedSpecKey, HealerRosterLead, ns.BM2_ForeverKey),
+                    items = EllesmereUI.SpecBucketMenuItems(selectedSpecKey, ns.BM_HealerRosterLead, ns.BM2_ForeverKey),
                     onPick = BmStep("Add To", ind.name and EllesmereUI.L(ind.name) or EllesmereUI.L(typeName), function(key)
                         -- Target cap: silently blocked at the limit (house
                         -- silent-correction pattern; CountSpecIndicators
@@ -2773,6 +2795,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 })
             end,
         })
+        if EllesmereUI.CompareTile then
+            EllesmereUI.CompareTile(tile, "EllesmereUIRaidFrames", "Buff Manager", selectedSpecKey .. "\31" .. tostring(ind.id))
+        end
 
         -- Frame Alpha is removed: the notice covers the tile body but leaves the right controls usable so it can still be toggled off or deleted.
         if ind.type == "framealpha" then
@@ -2809,6 +2834,11 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         end
     end
 
+    -- Compare Profiles: the indicators only the other profile has
+    if EllesmereUI.CompareGhostTiles then
+        tileY = EllesmereUI.CompareGhostTiles(sidebarFrame, tileY, { width = sidebarW, fontPath = fontPath })
+    end
+
     -------------------------------------------------------------------
     --  "Add New" button at bottom of sidebar tiles
     -------------------------------------------------------------------
@@ -2834,6 +2864,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         addLabel:SetPoint("CENTER")
         addLabel:SetText(EllesmereUI.L("Add New"))
         addLabel:SetTextColor(1, 1, 1)
+        if EllesmereUI.DimInPreview then EllesmereUI.DimInPreview(addBtn) end
 
         addBtn:SetScript("OnEnter", function()
             addBg:SetColorTexture(accentColor.r, accentColor.g, accentColor.b, 1)
@@ -3173,6 +3204,21 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     -------------------------------------------------------------------
     --  LEFT COLUMN (72%): Fixed top area + scrollable settings below
     -------------------------------------------------------------------
+    -- (other: a Compare Profiles preview builds it from the other profile, with
+    -- the entry only that one has selected; Editing Spec stays at viewKey)
+    local viewKey = selectedSpecKey
+    local function LeftColumn(other)
+    local s, inhSelInd = s, inhSelInd
+    if other then
+        s, inhSelInd = db.profile, nil
+        ns._bmSelectedIndId = selectedIndicator and selectedIndicator.id or nil
+    end
+    -- a custom manager's preview, read only as a whole: an inherited indicator
+    -- shows its settings too
+    local shownInd = selectedIndicator
+    if inhSelInd and EllesmereUI.ComparePreviewManager and EllesmereUI.ComparePreviewManager() then
+        shownInd, inhSelInd = inhSelInd, nil
+    end
     -- Fixed top container (creation row + preview + title)
     local leftFixed = CreateFrame("Frame", nil, root)
     leftFixed:SetSize(leftW, 10)  -- height set after content
@@ -3200,7 +3246,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
 
         -- Roster shared with the right-click "Add To" menu (built once per
         -- page build here; the menu rebuilds it lazily per open).
-        local specDDValues, specDDOrder, specDDIcons, specDDClass = EllesmereUI.BuildSpecBucketRoster(HealerRosterLead, ns.BM2_ForeverKey)
+        local specDDValues, specDDOrder, specDDIcons, specDDClass = EllesmereUI.BuildSpecBucketRoster(ns.BM_HealerRosterLead, ns.BM2_ForeverKey)
 
         ---------------------------------------------------------------
         --  LEFT 65%: Preview frame (centered). Health color class =
@@ -3223,6 +3269,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             { previewClass = previewClass, party = ns.BM_PreviewIsParty(),
               styleToggle = true, kitAuras = "buffs", overrideTips = { raid = ovRaid, party = ovParty } })
         local health = pvFrame._health
+        if EllesmereUI.ComparePeekGone and EllesmereUI.ComparePeekGone() then pvFrame:SetAlpha(0.35) end
 
         -- Vertical divider between preview and editing spec
         local splitDiv = leftFixed:CreateTexture(nil, "ARTWORK")
@@ -3245,14 +3292,14 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         classIconBg:SetAlpha(0.10)
         classIconBg:SetDesaturated(true)
         classIconBg:SetDesaturation(0.5)
-        local selClass = selectedSpecKey and SPEC_CLASS_MAP[selectedSpecKey]
+        local selClass = viewKey and SPEC_CLASS_MAP[viewKey]
         -- Per-spec buckets resolve their class through the roster map.
         if not selClass and specDDClass then
-            selClass = specDDClass[selectedSpecKey]
+            selClass = specDDClass[viewKey]
         end
         local selCoords = selClass and CLASS_SPRITE_COORDS[selClass]
-        local selGroup = selectedSpecKey and ns.BM_GROUP_BUCKET_INFO
-            and ns.BM_GROUP_BUCKET_INFO[selectedSpecKey]
+        local selGroup = viewKey and ns.BM_GROUP_BUCKET_INFO
+            and ns.BM_GROUP_BUCKET_INFO[viewKey]
         if selCoords then
             classIconBg:SetTexCoord(selCoords[1], selCoords[2], selCoords[3], selCoords[4])
         elseif selGroup then
@@ -3300,11 +3347,25 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 selectedSpecKey = v
                 selectedIndicator = nil
                 ns._bm2InhSel = nil
+                if EllesmereUI.ComparePreviewSpec and EllesmereUI.ComparePreviewSpec() then return end
                 EllesmereUI:RefreshPage(true)
             end)
         -- Switches the view only: no undo step (a step keeps its own view).
         specDD._undoView = true
         specDD:SetPoint("TOP", specLabel, "BOTTOM", 0, -7)
+        -- Compare Profiles: each spec counts its differing indicators
+        if EllesmereUI.CompareGroupMenu then
+            EllesmereUI.CompareGroupMenu(specDD, "EllesmereUIRaidFrames", "Buff Manager", specDDValues._menuOpts)
+        end
+
+        -- a previewed indicator the other profile keeps in another group
+        local fromGroup = other and not EllesmereUI.IS_FOREVER and EllesmereUI.ComparePreviewGroup()
+        if fromGroup then
+            local fromFS = EllesmereUI.MakeFont(leftFixed, 11, nil, EllesmereUI.COMPARE_RGB[1], EllesmereUI.COMPARE_RGB[2], EllesmereUI.COMPARE_RGB[3], 1)
+            fromFS:SetPoint("TOP", specDD, "BOTTOM", 0, -6)
+            fromFS:SetText(EllesmereUI.Lf("Preview from %1$s", fromGroup))
+        end
+        if EllesmereUI.ComparePreviewUnused then EllesmereUI.ComparePreviewUnused(leftFixed, specDD, selectedSpecKey) end
 
         if EllesmereUI.IS_FOREVER then
             local rankRow = CreateFrame("Frame", nil, leftFixed)
@@ -3416,6 +3477,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     div1:SetPoint("TOPLEFT", leftFixed, "TOPLEFT", PAD, ly)
     div1:SetPoint("TOPRIGHT", leftFixed, "TOPRIGHT", -PAD, ly)
     div1:SetColorTexture(1, 1, 1, 0.08)
+    if EllesmereUI.ComparePreviewBand then EllesmereUI.ComparePreviewBand(div1) end
 
     -------------------------------------------------------------------
     --  LEFT COLUMN: Accent title + settings
@@ -3474,7 +3536,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     leftFrame._showRowDivider = true
     local sy = 0  -- Y within settings scroll child
 
-    if inhSelInd then
+    if EllesmereUI.ComparePeekNote and EllesmereUI.ComparePeekNote(leftFrame, -60) then
+        sy = -100   -- Hold to Peek: the other profile lacks this indicator
+    elseif inhSelInd then
         -------------------------------------------------------------------
         --  Read-only pane for an INHERITED group indicator: explains where
         --  it lives, links to the owning group, and points at the tile
@@ -3531,16 +3595,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         -- there, so its tiles stay read-only (the tile toggle still works).
         if EllesmereUI.IS_FOREVER and gkey == "nonhealer" then link:Hide() end
         sy = sy - 30
-    elseif selectedIndicator then
-        local ind = selectedIndicator
+    elseif shownInd then
+        local ind = shownInd
         local indType = ind.type
-        local typeInfo = INDICATOR_TYPE_MAP[indType]
-
-        -- v2: Assigned Filters section leads the settings (built by the manager-pages
-        -- file; returns the new y cursor); the rest of the legacy per-type settings apply to the same v2 indicator table.
-        if ns.BMP_BuildAssignedFilters then
-            sy = ns.BMP_BuildAssignedFilters(leftFrame, sy, ind, fontPath)
-        end
 
         -- Build title: accent "Icon Indicator: " + white "Rejuvenation, Lifebloom"
         local typeName = INDICATOR_TYPE_MAP[indType] and INDICATOR_TYPE_MAP[indType].name or indType
@@ -3571,6 +3628,56 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             -- Extra Spells picks only refresh the widgets (their menu stays open).
             EllesmereUI.RegisterWidgetRefresh(UpdateSpellNames)
         end
+
+        sy = BM_BuildIndicatorSettings(leftFrame, sy, ind, fontPath, ReloadAndUpdate, ReloadAndRebuild)
+    else
+        if selectedSpecKey then
+            -- Compare Profiles, with entries in the list: the next step is a look at one
+            local pick = tileY ~= 0 and EllesmereUI.CompareOtherProfile and EllesmereUI.CompareOtherProfile("EllesmereUIRaidFrames")
+            settingsTitle:SetText(pick and EllesmereUI.L("Select an entry on the right.")
+                or EllesmereUI.L("Create an indicator to get started."))
+        else
+            settingsTitle:SetText(EllesmereUI.L("Select a spec above."))
+        end
+        settingsTitle:SetTextColor(0.4, 0.4, 0.4)
+        spellsTitle:SetText("")
+    end
+
+    -- Size the settings scroll child to its built content + sync the scrollbar.
+    settingsChild:SetHeight(max(viewportH, math.abs(sy) + 12))
+    UpdateThumb()
+    end
+    if EllesmereUI.ComparePreviewPart then EllesmereUI.ComparePreviewPart(LeftColumn) else LeftColumn() end
+
+    -- Size the sidebar scroll child to its content (tiles + Add New button)
+    local sidebarContentH = max(10, math.abs(tileY))
+    sidebarChild:SetHeight(sidebarContentH)
+
+    EllesmereUI._EndRootRender("rf.bm")
+    -- Return 0: content lives on scrollFrame directly, so no outer scroll range.
+    return 0
+end
+-- The selected indicator's settings (Assigned Buffs, then its type's
+-- sections) on leftFrame from sy; returns the new sy. Built by the page's
+-- settings column and by Compare Profiles' hidden build (BM_BuildCompareSettings).
+BM_BuildIndicatorSettings = function(leftFrame, sy, ind, fontPath, ReloadAndUpdate, ReloadAndRebuild)
+    local W = EllesmereUI.Widgets
+    local db = ns.db
+    local _, h
+    local indType = ind.type
+    local typeInfo = INDICATOR_TYPE_MAP[indType]
+    -- Compare Profiles: the closures below read the indicator of the profile read
+    -- (in the bucket this build shows: a pass job moves the selection meanwhile)
+    local bucket = ns._bm2InhSel and ns._bm2InhSel.group or selectedSpecKey
+    if EllesmereUI.CompareRebind then
+        EllesmereUI.CompareRebind(function() ind = ns.BM_RawIndicator(bucket, ind.id) or ind end)
+    end
+
+    -- v2: Assigned Filters section leads the settings (built by the manager-pages
+    -- file; returns the new y cursor); the rest of the legacy per-type settings apply to the same v2 indicator table.
+    if ns.BMP_BuildAssignedFilters then
+        sy = ns.BMP_BuildAssignedFilters(leftFrame, sy, ind, fontPath)
+    end
 
     -- Helper: build a DualRow inside leftFrame
     local function SettingsRow(leftCfg, rightCfg)
@@ -3684,7 +3791,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             posValues[k] = POSITION_VALUES[k]
         end
         local anchorVals = {}
-            local list = GetSpecIndicators(db, selectedSpecKey) or {}
+        local list = ns.BM_RawInds(bucket) or GetSpecIndicators(db, bucket) or {}
         local byId = {}
         for i = 1, #list do
             if list[i].id ~= nil then byId[list[i].id] = list[i] end
@@ -3746,7 +3853,8 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         -- target). nil while it stands alone (no link, or a broken one),
         -- which the frames draw from the indicator's own settings.
         local function AnchorRoot()
-            local _, root = ns.BM2_EffectiveShowIn(ind, list)
+            -- the raw list as it is now: Compare Profiles reads the other profile's
+            local _, root = ns.BM2_EffectiveShowIn(ind, ns.BM_RawInds(bucket) or list)
             return root
         end
         local Anchored = function() return AnchorRoot() ~= nil end
@@ -3973,9 +4081,10 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         -- The color swatches take the free right half.
         local mdRow = SettingsRow(GO.DropdownSpec(glowDesc, "Icon Glow"),
             { type="label", text="Glow Color" })
+        -- The cog outside the guard: Compare's hidden build counts its rows too
+        GO.AttachInline(mdRow._leftRegion, glowDesc, mdRow._rightRegion)
         if not EllesmereUI._prebuilding then
             local rgn = mdRow._leftRegion
-                GO.AttachInline(rgn, glowDesc, mdRow._rightRegion)
             local pv = GO.BuildPreview(rgn, glowDesc, { bar = false, width = 26, height = 26,
                 anchor = rgn._lastInline or rgn._control, x = -12 })
             if pv then
@@ -4450,26 +4559,571 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             -- Frame Alpha has no Threshold section: its alpha multiplies with the range-fade alpha and two secret values can't be combined.
         end
     end
-    else
-        if selectedSpecKey then
-            settingsTitle:SetText(EllesmereUI.L("Create an indicator to get started."))
-        else
-            settingsTitle:SetText(EllesmereUI.L("Select a spec above."))
-    end
-        settingsTitle:SetTextColor(0.4, 0.4, 0.4)
-        spellsTitle:SetText("")
+    return sy
 end
 
-    -- Size the settings scroll child to its built content + sync the scrollbar.
-    settingsChild:SetHeight(max(viewportH, math.abs(sy) + 12))
-    UpdateThumb()
+-- Compare Profiles: the bucket's indicators of the profile read, as saved
+-- (never seeded or healed: BM2_SpecInds writes), or nil.
+function ns.BM_RawInds(key)
+    local p = ns.db and ns.db.profile
+    local spec = key and p and type(p.bm2) == "table" and type(p.bm2.specs) == "table" and p.bm2.specs[key]
+    return type(spec) == "table" and type(spec.inds) == "table" and spec.inds or nil
+end
+function ns.BM_RawIndicator(key, id)
+    -- indexed reads, not ipairs: a table read through __index counts too
+    local list, i = ns.BM_RawInds(key) or {}, 1
+    while list[i] ~= nil do
+        if list[i].id == id then return list[i] end
+        i = i + 1
+    end
+end
 
-    -- Size the sidebar scroll child to its content (tiles + Add New button)
-    local sidebarContentH = max(10, math.abs(tileY))
-    sidebarChild:SetHeight(sidebarContentH)
+-- Editing-spec roster lead (EllesmereUI.BuildSpecBucketRoster): the
+-- healer/Aug specs and a divider between the group buckets and every
+-- other spec in the game. Standard spec icons throughout.
+function ns.BM_HealerRosterLead(values, order, icons)
+    local inHealerList = {}
+    for i = 1, #SPEC_DD_ORDER do
+        local key = SPEC_DD_ORDER[i]
+        values[key] = EllesmereUI.L(SPEC_DD_VALUES[key])
+        order[#order + 1] = key
+        local hs = SPEC_BY_KEY[key]
+        if hs and hs.specID then
+            inHealerList[hs.specID] = true
+            if GetSpecializationInfoByID then
+                local _, _, _, sIcon = GetSpecializationInfoByID(hs.specID)
+                icons[key] = sIcon
+            end
+        end
+    end
+    order[#order + 1] = "---b"
+    return inHealerList
+end
 
-    EllesmereUI._EndRootRender("rf.bm")
-    -- Return 0: content lives on scrollFrame directly, so no outer scroll range.
-    return 0
+-- Compare Profiles: one variant per indicator ("<bucket>\31<id>": ids count
+-- per bucket), from the saved buckets only. The setter selects it in its own
+-- bucket; restore puts the page's selection back as it was when read.
+function ns.BM_CompareVariants()
+    local p = ns.db and ns.db.profile
+    local specs = p and type(p.bm2) == "table" and p.bm2.specs
+    if type(specs) ~= "table" then return nil end
+    local buckets = {}
+    for bk in pairs(specs) do buckets[#buckets + 1] = bk end
+    table.sort(buckets, function(a, b) return tostring(a) < tostring(b) end)
+    local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster(ns.BM_HealerRosterLead, ns.BM2_ForeverKey) or {}
+    local keys, label, short, where = {}, {}, {}, {}
+    for _, bk in ipairs(buckets) do
+        for _, ind in ipairs(ns.BM_RawInds(bk) or {}) do
+            local k = ind.id ~= nil and (bk .. "\31" .. tostring(ind.id))
+            if k and not where[k] then
+                local ti = INDICATOR_TYPE_MAP[ind.type]
+                local name = ind.name and EllesmereUI.L(ind.name)
+                    or EllesmereUI.L((ti and ti.name or tostring(ind.type)) .. " Indicator")
+                keys[#keys + 1], where[k] = k, { bk, ind.id }
+                short[k] = name
+                label[k] = names[bk] and EllesmereUI.Lf("%1$s: %2$s", names[bk], name) or name
+            end
+        end
+    end
+    local inh = ns._bm2InhSel
+    local cur = inh and (tostring(inh.group) .. "\31" .. tostring(inh.id))
+        or (selectedSpecKey and selectedIndicator and (selectedSpecKey .. "\31" .. tostring(selectedIndicator.id)))
+    if not where[cur] then cur = nil end
+    local spec, sel, selKey = selectedSpecKey, selectedIndicator, ns._bmSelectedSpecKey
+    local inhSel = inh and { group = inh.group, id = inh.id }
+    -- the first entry of the view on screen: its own bucket, then the groups it
+    -- inherits; false: none
+    local near = false
+    local function Near(bk)
+        for _, k in ipairs(keys) do
+            if where[k][1] == bk then near = near or k end
+        end
+    end
+    Near(spec)
+    for _, g in ipairs(ns.BM_InheritedGroupsFor(spec) or {}) do Near(g) end
+    return {
+        keys = keys, currentKey = cur, near = near, view = spec,
+        label = function(k) return label[k] end,
+        short = function(k) return short[k] end,
+        -- the Editing Spec entry an indicator sits in (also one only in B)
+        group = function(k) return type(k) == "string" and k:match("^(.-)\31") or nil end,
+        -- entries are paired by number: B's copy has A's (_compareAlign)
+        byContent = function() return true end,
+        -- another type under the same id is another indicator
+        identity = function(k)
+            local w = where[k]
+            local ind = w and ns.BM_RawIndicator(w[1], w[2])
+            return ind and ind.type or nil
+        end,
+        -- No page refresh: Compare calls it inside its profile swap. keep: an
+        -- entry the view inherits is selected there, the view stays.
+        setter = function(k, keep)
+            local w = where[k]
+            if not w then return end
+            for _, g in ipairs(keep and ns.BM_InheritedGroupsFor(selectedSpecKey) or {}) do
+                if g == w[1] then
+                    selectedIndicator, ns._bm2InhSel, ns._bmSelectedSpecKey = nil, { group = g, id = w[2] }, selectedSpecKey
+                    return
+                end
+            end
+            selectedSpecKey, ns._bmSelectedSpecKey, ns._bm2InhSel = w[1], w[1], nil
+            selectedIndicator = ns.BM_RawIndicator(w[1], w[2])
+        end,
+        restore = function()
+            selectedSpecKey, selectedIndicator, ns._bmSelectedSpecKey = spec, sel, selKey
+            ns._bm2InhSel = inhSel and { group = inhSel.group, id = inhSel.id }
+        end,
+    }
+end
+
+-- Compare Profiles: B's copy takes A's numbers, bucket by bucket (each counts
+-- its own); anchors and per-spec disables follow. The copy first becomes what
+-- B would show: a store from before this manager is converted, and the override
+-- layer for the current spec painted. Writes the copy only.
+EllesmereUI._compareAlign = EllesmereUI._compareAlign or {}
+do
+    local STARTER = { ["Defensives & Utility"] = true, ["Defensives & Consumables"] = true,
+        ["Core Healing Buffs"] = true, ["Lesser Healing Buffs"] = true }
+    local function Num(id) return tonumber(id) or id end
+    local layered = setmetatable({}, { __mode = "k" })   -- copy -> the layer painted
+    -- The starters the addon places as a spec is first opened are no difference:
+    -- a bucket only A has opened gets them in the copy; from one A never opened
+    -- the unchanged ones leave it (not one an anchor or a disable names), and
+    -- come back once A has the bucket. held: specs -> bucket -> as B saved it.
+    local held = setmetatable({}, { __mode = "k" })
+    local function Starters(copy, live)
+        local b, a = copy.bm2, live and type(live.bm2) == "table" and live.bm2.specs
+        if type(b) ~= "table" or type(b.specs) ~= "table" or type(b.seeded) ~= "table" then return end
+        local specs, seeded = b.specs, b.seeded
+        a = type(a) == "table" and a or {}
+        for bk, s in pairs(held[specs] or {}) do
+            if specs[bk] then s.inhDis = specs[bk].inhDis end   -- renumbered meanwhile
+            specs[bk], seeded[bk] = s, true
+        end
+        held[specs] = {}
+        for bk in pairs(a) do
+            if not (specs[bk] or seeded[bk]) then ns.BM2_SpecInds(bk) end
+        end
+        local used, only = {}, {}   -- used: "<bucket>:<id>" a per-spec disable names
+        for bk, s in pairs(specs) do
+            for k in pairs(type(s) == "table" and s.inhDis or {}) do used[tostring(k)] = true end
+            if not a[bk] and type(s) == "table" and type(s.inds) == "table" and #s.inds > 0 then only[#only + 1] = bk end
+        end
+        for _, bk in ipairs(only) do
+            local s, to, left = specs[bk], {}, {}
+            specs[bk], seeded[bk] = nil, nil
+            local fresh = ns.BM2_SpecInds(bk) or {}
+            for _, ind in ipairs(s.inds) do if ind.anchorTo ~= nil then to[ind.anchorTo] = true end end
+            for _, ind in ipairs(s.inds) do
+                local same = false
+                for _, f in ipairs(fresh) do same = same or EllesmereUI.CompareSameDeep(f, ind) end
+                if not same or to[ind.id] or used[bk .. ":" .. tostring(ind.id)] then left[#left + 1] = ind end
+            end
+            if #left < #s.inds then held[specs][bk] = s end
+            if #left == 0 and next(s.inhDis or {}) == nil then
+                specs[bk], seeded[bk] = nil, nil
+            else
+                specs[bk], seeded[bk] = { nextId = s.nextId, inds = left, inhDis = s.inhDis }, true
+            end
+        end
+    end
+    -- A copy of an override layer; one from before this manager is converted, as
+    -- its first use does (_ERF_BM2ApplyLayer; WoW Forever starts it blank).
+    local function LayerCopy(layer)
+        local l, fv = EllesmereUI.Lite.DeepCopy(layer), EllesmereUI.FvBW
+        if type(l.bm2) ~= "table" and not (fv and fv.BlankLayer(l)) then
+            l.bm2 = ns.BM2_ConvertLegacySet(l.indicators or {}, l.displayMode)
+        end
+        return l
+    end
+    local function Prepare(copy, live, root)
+        if ns.db then
+            local keep = ns.db.profile
+            ns.db.profile = copy
+            pcall(ns.BM2_GetFilter, 0)
+            -- and the spells the addon added to its own filters since B was loaded
+            -- (WoW Forever: this places its starters too, for a saved profile
+            -- only, and writes its override layers: a throwaway one of copies)
+            local profs, tmp = EllesmereUI.IS_FOREVER and EllesmereUIDB and EllesmereUIDB.profiles, "\31compare"
+            if profs then
+                profs[tmp] = { addons = { EllesmereUIRaidFrames = copy } }
+                for _, k in ipairs({ "specBmOverrides", "condBmOverrides" }) do
+                    local st = root and root[k]
+                    if type(st) == "table" then profs[tmp][k] = EllesmereUI.Lite.DeepCopy(st) end
+                end
+            end
+            if ns.BM2_Filters then pcall(ns.BM2_Filters) end
+            if profs then profs[tmp] = nil end
+            ns.db.profile = keep
+            ns.BM2_Invalidate()
+        end
+        local done = layered[copy] or {}
+        layered[copy] = done
+        local layer, name = EllesmereUI.CompareLayer("specBmOverrides")
+        if layer and copy.bm2 and done.bm ~= name then
+            done.bm = name
+            local l = LayerCopy(layer)
+            copy.bm2.specs, copy.bm2.seeded = l.bm2.specs or {}, l.bm2.seeded or {}
+            copy.bmDisplayMode, copy.bmIconZoom = l.displayMode or "custom", l.iconZoom or 0.08
+        end
+        layer, name = EllesmereUI.CompareLayer("specDmOverrides")
+        if layer and type(layer.dm) == "table" and done.dm ~= name then
+            done.dm = name
+            copy.dmDebuff = EllesmereUI.Lite.DeepCopy(layer.dm)
+        end
+        if ns.db then
+            local keep = ns.db.profile
+            ns.db.profile = copy
+            -- the Debuff Manager's one-time conversions, on the painted layer too
+            if ns.DM_Active then pcall(ns.DM_Active) end
+            local ok, err = pcall(Starters, copy, live)
+            ns.db.profile = keep
+            ns.BM2_Invalidate()
+            if not ok then geterrorhandler()(err) end
+        end
+    end
+    local function Align(copy, live)
+        local specs = type(copy.bm2) == "table" and copy.bm2.specs
+        local aSpecs = live and type(live.bm2) == "table" and live.bm2.specs or {}
+        if type(specs) ~= "table" then return end
+        local dead, maps = {}, {}
+        for _, s in pairs(aSpecs) do
+            for k in pairs(type(s) == "table" and s.inhDis or {}) do
+                local g, id = tostring(k):match("^(.-):(.+)$")
+                if g then dead[g] = dead[g] or {}; dead[g][Num(id)] = true end
+            end
+        end
+        local function Same(a, b) return a.type == b.type and a.name == b.name end
+        for bk, s in pairs(specs) do
+            if type(s) == "table" and type(s.inds) == "table" then
+                local a = type(aSpecs[bk]) == "table" and aSpecs[bk] or {}
+                -- the shipped starters keep their number whatever they are called
+                local n = bk == "nonhealer" and 1 or SPEC_BY_KEY[bk] and 3 or EllesmereUI.IS_FOREVER and bk == "allspecs" and 2 or 0
+                local map = EllesmereUI.CompareRenumber({ { a = a.inds, b = s.inds, same = Same, pin = function(x, y)
+                    return x.type == y.type and type(x.id) == "number" and x.id <= 1000000 + n
+                        and (STARTER[x.name or ""] or STARTER[y.name or ""]) or false
+                end } }, a.nextId, dead[bk])
+                maps[bk] = map
+                for _, ind in ipairs(s.inds) do
+                    if ind.anchorTo ~= nil then ind.anchorTo = map[ind.anchorTo] end
+                end
+            end
+        end
+        for _, s in pairs(specs) do
+            if type(s) == "table" and type(s.inhDis) == "table" then
+                local t = {}
+                for k, v in pairs(s.inhDis) do
+                    local g, id = tostring(k):match("^(.-):(.+)$")
+                    local to = g and maps[g] and maps[g][Num(id)]
+                    if to then t[g .. ":" .. tostring(to)] = v end
+                end
+                s.inhDis = t
+            end
+        end
+    end
+    EllesmereUI._compareAlign.EllesmereUIRaidFrames = function(copy, live, root)
+        Prepare(copy, live, root)
+        -- the preview keeps its mode under B (as ns._RFPvMode): B's would
+        -- show the overlay's box beside a real preview
+        copy.previewMode = live and live.previewMode
+        if ns.DMP_CompareAlign then ns.DMP_CompareAlign(copy, live) end
+        Align(copy, live)
+    end
+
+    -- The indicators only B has, as tiles and import lines (CompareGhostTiles).
+    local function Name(ind)
+        local ti = INDICATOR_TYPE_MAP[ind.type]
+        return ind.name and EllesmereUI.L(ind.name) or EllesmereUI.L(ti and ti.name or tostring(ind.type))
+    end
+    local function Inds(p, bk)
+        local s = p and type(p.bm2) == "table" and type(p.bm2.specs) == "table" and p.bm2.specs[bk]
+        return type(s) == "table" and type(s.inds) == "table" and s.inds or {}
+    end
+    local function Find(bk, id)
+        for _, ind in ipairs(Inds(ns.db.profile, bk)) do if ind.id == id then return ind end end
+    end
+    local function BCopy()   -- B's copy, A's name, B's name
+        if EllesmereUI.CompareOtherProfile then return EllesmereUI.CompareOtherProfile("EllesmereUIRaidFrames") end
+    end
+    local FIELDS = { "filters", "negFilters", "filterColors" }
+    local function Plan(e, copy)
+        local b, a = copy or BCopy(), ns.db.profile.bm2
+        return EllesmereUI.CompareFilters(e.src, FIELDS, b and b.bm2 and b.bm2.filters and b.bm2.filters.list, a and a.filters and a.filters.list)
+    end
+    -- The indicator ind is anchored to, where A lacks it.
+    local function Target(bk, ind)
+        local to = ind.anchorTo
+        if to == nil or Find(bk, to) then return nil end
+        local b = BCopy()
+        for _, x in ipairs(Inds(b, bk)) do if x.id == to then return x end end
+    end
+    -- A custom Buff Manager (Take.Manager): layer as a Raid Frames profile, on
+    -- the filters of p. buckets: these opened too, as a visit fills them with
+    -- the starters.
+    local function AsProfile(layer, p, buckets)
+        local out = { bm2 = {} }
+        local l = LayerCopy(layer)
+        for k, v in pairs(p and p.bm2 or {}) do out.bm2[k] = v end
+        out.bm2.specs, out.bm2.seeded = l.bm2.specs or {}, l.bm2.seeded or {}
+        out.bmDisplayMode, out.bmIconZoom = l.displayMode or "custom", l.iconZoom or 0.08
+        if buckets then
+            local keep = ns.db.profile
+            ns.db.profile = out
+            local ok, err = pcall(function() for bk in pairs(buckets) do ns.BM2_SpecInds(bk) end end)
+            ns.db.profile = keep
+            ns.BM2_Invalidate()
+            if not ok then geterrorhandler()(err) end
+        end
+        return out, l
+    end
+    local function Buckets(l, out)
+        for bk in pairs(type(l.bm2) == "table" and l.bm2.specs or {}) do out[bk] = true end
+        return out
+    end
+    -- fn(plan, indicator) for each indicator of specs: B's filters against A's
+    local function EachPlan(specs, copy, fn)
+        for _, s in pairs(specs) do
+            for _, ind in ipairs(type(s) == "table" and s.inds or {}) do fn(Plan({ src = ind }, copy), ind) end
+        end
+    end
+    local Manager = { spec = "specBmOverrides", cond = "condBmOverrides", name = "Custom Buff Manager",
+        same = function(lb, la, copy)
+            local all = Buckets(la, Buckets(lb, {}))
+            local b, a = AsProfile(lb, copy, all), AsProfile(la, ns.db.profile, all)
+            if b.bmDisplayMode ~= a.bmDisplayMode or b.bmIconZoom ~= a.bmIconZoom then return false end
+            Align(b, a)
+            local lacks = false
+            EachPlan(b.bm2.specs, copy, function(plan, ind)
+                if #plan.new > 0 then lacks = true else plan.Put(ind) end
+            end)
+            if lacks then return false end
+            for _, x in ipairs({ a, b }) do
+                for bk, s in pairs(x.bm2.specs) do
+                    x.bm2.specs[bk] = (#(s.inds or {}) > 0 or next(s.inhDis or {})) and { s.inds or {}, s.inhDis or {} } or nil
+                end
+            end
+            return EllesmereUI.CompareSameDeep(a.bm2.specs, b.bm2.specs)
+        end,
+        filters = function(lb, copy)
+            local new, other, seen = {}, {}, {}
+            EachPlan(AsProfile(lb, copy).bm2.specs, copy, function(plan)
+                for _, f in ipairs(plan.new) do
+                    if not seen[f] then seen[f] = true; new[#new + 1] = tostring(f.name) end
+                end
+                for _, n in ipairs(plan.other) do
+                    if not seen[n] then seen[n] = true; other[#other + 1] = tostring(n) end
+                end
+            end)
+            return new, other
+        end,
+        put = function(lb, copy)
+            -- with every bucket A has opened: a visit of the page would add them
+            -- to the manager, and undo takes that for a change by hand
+            local x, l = AsProfile(lb, copy, Buckets(ns.db.profile, {}))
+            l.bm2.specs, l.bm2.seeded = x.bm2.specs, x.bm2.seeded
+            EachPlan(l.bm2.specs, copy, function(plan, ind)
+                plan.Put(ind, function(f) return ns.BM2_AddFilter(f.name) end)
+            end)
+            return l
+        end,
+        live = function(p)
+            return type(p.bm2) == "table" and { bm2 = { specs = p.bm2.specs, seeded = p.bm2.seeded },
+                displayMode = p.bmDisplayMode, iconZoom = p.bmIconZoom } or nil
+        end,
+        -- other: the manager it is shown beside, its buckets opened here too
+        view = function(l, p, a, other)
+            local x = AsProfile(l, p, other and Buckets(l, Buckets(other, {})))
+            p.bm2, p.bmDisplayMode, p.bmIconZoom = x.bm2, x.bmDisplayMode, x.bmIconZoom
+            if a then Align(p, a) end
+        end,
+        uses = function(specs, key) return ns.BM_BucketReaches(specs, key) end,
+        -- the indicators two views (B's on A's numbers) do not share or differ in
+        diff = function(b, a)
+            local out, all = {}, Buckets(a, Buckets(b, {}))
+            local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster(ns.BM_HealerRosterLead, ns.BM2_ForeverKey) or {}
+            local bl, al = b.bm2.filters and b.bm2.filters.list, a.bm2.filters and a.bm2.filters.list
+            local function Add(bk, ind, kind)
+                local name = Name(ind)
+                out[#out + 1] = { key = bk .. "\31" .. tostring(ind.id), bucket = bk, kind = kind,
+                    text = names[bk] and EllesmereUI.Lf("%1$s: %2$s", names[bk], name) or name }
+            end
+            for bk in pairs(all) do
+                local mine = {}
+                for _, ind in ipairs(Inds(a, bk)) do mine[ind.id] = ind end
+                for _, ind in ipairs(Inds(b, bk)) do
+                    local o = mine[ind.id]
+                    if o then
+                        mine[ind.id] = nil
+                        local x = EllesmereUI.Lite.DeepCopy(ind)
+                        local plan = EllesmereUI.CompareFilters(x, FIELDS, bl, al)
+                        if #plan.new == 0 then plan.Put(x) end
+                        if #plan.new > 0 or not EllesmereUI.CompareSameDeep(o, x) then Add(bk, ind, "changed") end
+                    else Add(bk, ind, "b") end
+                end
+                for _, ind in pairs(mine) do Add(bk, ind, "a") end
+                -- an inherited one switched on or off for this spec
+                local sa, sb = a.bm2.specs[bk], b.bm2.specs[bk]
+                local da, db = sa and sa.inhDis or {}, sb and sb.inhDis or {}
+                local seen = {}
+                for _, t in ipairs({ da, db }) do
+                    for k in pairs(t) do
+                        local gk, id = tostring(k):match("^(.-):(.+)$")
+                        if gk and not seen[k] and (da[k] and true or false) ~= (db[k] and true or false) then
+                            seen[k] = true
+                            for _, p in ipairs({ a, b }) do
+                                for _, ind in ipairs(seen[k] ~= 1 and Inds(p, gk) or {}) do
+                                    if tostring(ind.id) == id then
+                                        seen[k] = 1
+                                        out[#out + 1] = { key = gk .. "\31" .. id, bucket = bk, kind = "changed", switch = true,
+                                            text = EllesmereUI.Lf("%1$s: %2$s", names[bk] or bk, Name(ind)) .. " (" .. EllesmereUI.L("Enabled") .. ")" }
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            return out
+        end,
+        changes = function(l, base, p, a)
+            local all, out, num = Buckets(base, Buckets(l, {})), {}, {}
+            local own, def = AsProfile(l, p, all).bm2.specs, AsProfile(base, p, all)
+            -- the default's entries by the numbers A's page knows them under
+            local x = a and EllesmereUI.Lite.DeepCopy(def) or nil
+            for _, s in pairs(x and x.bm2.specs or {}) do
+                for _, ind in ipairs(s.inds or {}) do ind._raw = ind.id end
+            end
+            if x then Align(x, a) end
+            for bk, s in pairs(x and x.bm2.specs or {}) do
+                for _, ind in ipairs(s.inds or {}) do num[bk .. ":" .. tostring(ind._raw)] = ind.id end
+            end
+            for bk in pairs(all) do
+                local mine, seen = {}, {}
+                for _, ind in ipairs(own[bk] and own[bk].inds or {}) do mine[ind.id] = ind end
+                for _, ind in ipairs(def.bm2.specs[bk] and def.bm2.specs[bk].inds or {}) do
+                    local o, kind = mine[ind.id], nil
+                    if not (o and o.type == ind.type) then kind = "removed"
+                    else
+                        seen[ind.id] = true
+                        if not EllesmereUI.CompareSameDeep(o, ind) then kind = "changed" end
+                    end
+                    if kind then
+                        out[#out + 1] = { kind = kind, name = Name(ind),
+                            key = bk .. "\31" .. tostring(num[bk .. ":" .. tostring(ind.id)] or ind.id) }
+                    end
+                end
+                for id, ind in pairs(mine) do
+                    if not seen[id] then out[#out + 1] = { kind = "added", name = Name(ind) } end
+                end
+            end
+            return out
+        end }
+    EllesmereUI._compareTiles = EllesmereUI._compareTiles or {}
+    EllesmereUI._compareTiles.EllesmereUIRaidFrames = EllesmereUI._compareTiles.EllesmereUIRaidFrames or {}
+    EllesmereUI._compareTiles.EllesmereUIRaidFrames["Buff Manager"] = {
+        title = "New indicators", new = "New indicator", keep = { nextId = true }, manager = Manager,
+        entries = function(p)
+            local out = {}
+            local function Add(bk, group)
+                for _, ind in ipairs(Inds(p, bk)) do
+                    if ind.id ~= nil then
+                        out[#out + 1] = { key = bk .. "\31" .. tostring(ind.id), bucket = bk, src = ind, name = Name(ind), group = group }
+                    end
+                end
+            end
+            if not selectedSpecKey then return out end
+            Add(selectedSpecKey)
+            for _, g in ipairs(ns.BM_InheritedGroupsFor(selectedSpecKey) or {}) do
+                local info = ns.BM_GROUP_BUCKET_INFO[g]
+                Add(g, info and EllesmereUI.L(info.name) or g)
+            end
+            return out
+        end,
+        face = function(ind)
+            local spells = ns.BM2_ResolveSpells and ns.BM2_ResolveSpells(ind) or ind.spells or {}
+            local names = {}
+            for i, id in ipairs(spells) do
+                if i > 8 then names[i] = EllesmereUI.Lf("and %1$d more", #spells - 8); break end
+                names[i] = SPELL_NAME_BY_ID[id] or tostring(id)
+            end
+            local ti = INDICATOR_TYPE_MAP[ind.type]
+            local head = EllesmereUI.L(ti and ti.name or tostring(ind.type))
+            if ti and ti.placed and ind.position then
+                head = head .. ", " .. EllesmereUI.L(POSITION_VALUES[ind.position:upper()] or ind.position)
+            end
+            local first = #spells > 0 and (ns.BM2_PreferredSpell and ns.BM2_PreferredSpell(ind, SelectedBucketClass()) or spells[1])
+            return first and GetSpellIcon(first) or 136243, { head, #names > 0 and table.concat(names, ", ") or EllesmereUI.L("(no spells)") }
+        end,
+        room = function(bk) return math.max(0, MAX_PER_SPEC - #Inds(ns.db.profile, bk)) end,
+        why = function(e)
+            if e.src.type == "framealpha" then return EllesmereUI.L("This indicator type no longer exists") end
+            if #Inds(ns.db.profile, e.bucket) >= MAX_PER_SPEC then
+                return EllesmereUI.Lf("Maximum of %1$d indicators reached", MAX_PER_SPEC)
+            end
+        end,
+        -- its anchor's target, that one's own and so on (keys)
+        with = function(e)
+            local out, seen, x = {}, { [e.src.id] = true }, Target(e.bucket, e.src)
+            while x and not seen[x.id] do
+                seen[x.id] = true
+                out[#out + 1] = e.bucket .. "\31" .. tostring(x.id)
+                x = Target(e.bucket, x)
+            end
+            return out
+        end,
+        rows = function(e)
+            local out, to = {}, Target(e.bucket, e.src)
+            local _, aName = BCopy()
+            if to then
+                out[1] = { anchor = Name(to), key = e.bucket .. "\31" .. tostring(to.id) }
+            elseif e.src.anchorTo ~= nil then
+                local mine = Find(e.bucket, e.src.anchorTo)
+                if mine then out[1] = { text = EllesmereUI.Lf("Stays anchored to your '%1$s'", Name(mine)) } end
+            end
+            local plan = Plan(e)
+            for _, f in ipairs(plan.new) do
+                out[#out + 1] = { text = EllesmereUI.Lf("Also adds the filter '%1$s' to '%2$s'", tostring(f.name), aName or "?") }
+            end
+            for _, n in ipairs(plan.other) do
+                out[#out + 1] = { warn = true, text = EllesmereUI.Lf("Uses your filter '%1$s', which has other spells", tostring(n)) }
+            end
+            return out
+        end,
+        has = function(e) return Find(e.bucket, e.src.id) ~= nil end,
+        add = function(e)
+            -- seeds a bucket A never opened: its starters come first
+            ns.BM2_SpecInds(e.bucket)
+            local bm = ns.db.profile.bm2
+            if not bm.specs[e.bucket] then bm.specs[e.bucket] = { nextId = 1000001, inds = {} } end
+            local spec = bm.specs[e.bucket]
+            if #spec.inds >= MAX_PER_SPEC or Find(e.bucket, e.src.id) then return end
+            local v = EllesmereUI.Lite.DeepCopy(e.src)
+            Plan(e).Put(v, function(f) return ns.BM2_AddFilter(f.name) end)
+            spec.inds[#spec.inds + 1] = v
+            spec.nextId = max(spec.nextId or 0, v.id + 1)
+            ns.BM2_Invalidate()
+        end,
+        -- after every line came: an anchor whose target stayed behind goes, its
+        -- number may be handed out again
+        settle = function(e)
+            local v = Find(e.bucket, e.src.id)
+            if v and v.anchorTo ~= nil and not Find(e.bucket, v.anchorTo) then v.anchorTo = nil end
+        end,
+        after = function()
+            ns.BM2_Invalidate()
+            RebuildLookup(ns.db)
+            if ns.ReloadFrames then ns.ReloadFrames() end
+        end,
+    }
+end
+
+-- Compare Profiles' hidden build: the selected indicator's settings on
+-- parent, none of the page's live parts (root, sidebar, preview, override
+-- prelude). Setters never run there.
+function ns.BM_BuildCompareSettings(pageName, parent, yOffset)
+    if not (selectedIndicator and parent) then return 0 end
+    local fontPath = (EllesmereUI.GetFontPath("raidFrames")) or "Fonts\\FRIZQT__.TTF"
+    local function Noop() end
+    return math.abs(BM_BuildIndicatorSettings(parent, 0, selectedIndicator, fontPath, Noop, Noop) or 0)
 end
 

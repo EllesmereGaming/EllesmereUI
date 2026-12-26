@@ -1724,6 +1724,18 @@ _G._EDR_Rebuild = function()
     end
 end
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the cluster of the profile in
+-- use, read only. Its mover exists only once the HUD was on.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIDragonRiding = function()
+    local p = db and db.profile
+    if not p then return {} end
+    if not p.enabled then return { { key = "EDR_Cluster", off = true } } end
+    local L, at = ComputeLayout(p), p.unlockPos or {}
+    return { { key = "EDR_Cluster", label = "Dragon Riding", w = L.totalW, h = L.totalH,
+        point = at.point, relPoint = at.relPoint, x = at.x, y = at.y } }
+end
+
 function RegisterUnlockElements()
     if not EllesmereUI or not EllesmereUI.RegisterUnlockElements then return end
     local MK = EllesmereUI.MakeUnlockElement

@@ -363,7 +363,6 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
                 }, function() local p = DB(); return p and p.swingTimer.cornerMask end,
                    function(v) local p = DB(); if not p then return end; p.swingTimer.cornerMask = v; RefreshST() end),
             })
-            if not EllesmereUI._prebuilding then
             EllesmereUI.BuildInlineSwatches(bsRow._rightRegion, {
                 { tooltip = "Border Color", hasAlpha = true,
                   disabled = function()
@@ -385,7 +384,6 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
                       RefreshST(); EllesmereUI:RefreshPage()
                   end },
             })
-        end
         end
         do
             local rgn = bsRow._leftRegion
@@ -595,8 +593,6 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
     end
     do
         local rgn = sparkRow._rightRegion
-        if not EllesmereUI._prebuilding then
-            if rgn._control then rgn._control:Hide() end
         -- Checked = the row shows. The keys are the per-row toggles this
         -- list replaces (nil = on), so every profile carries over as is.
         local WEAPON_ITEMS = {
@@ -604,9 +600,13 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
             { key = "showOH", label = "Off Hand" },
             { key = "showR",  label = "Ranged" },
         }
+        local function WeaponShown(k) local p = DB(); return not p or p.swingTimer[k] ~= false end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(rgn, "Tracked Weapons", WEAPON_ITEMS, WeaponShown)
+        if not EllesmereUI._prebuilding then
+            if rgn._control then rgn._control:Hide() end
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                rgn, 210, rgn:GetFrameLevel() + 2, WEAPON_ITEMS,
-                function(k) local p = DB(); return not p or p.swingTimer[k] ~= false end,
+                rgn, 210, rgn:GetFrameLevel() + 2, WEAPON_ITEMS, WeaponShown,
                 function(k, v)
                     local p = DB(); if not p then return end
                     p.swingTimer[k] = v

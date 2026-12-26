@@ -224,11 +224,16 @@ initFrame:SetScript("OnEvent", function(self)
         -- reads and writes its own key in its section's table, nothing
         -- migrated), and every section ends in a Frame Strata row (unset
         -- reads TOOLTIP, where every circle always stood).
-        local function CBDropdown(rgn, getDB, items, onSet)
+        -- label: the row's text, Compare Profiles' name for the boxes.
+        local function CBDropdown(rgn, getDB, items, onSet, label)
+            local function On(key) local t = getDB(); return t and t[key] and true or false end
+            -- Compare Profiles reads the boxes, frameless pass included.
+            EllesmereUI.CompareCheckItems(rgn, label, items, On)
+            if EllesmereUI._prebuilding then return end
             if rgn._control then rgn._control:Hide() end
             local dd, ddRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2, items,
-                function(key) local t = getDB(); return t and t[key] and true or false end,
+                On,
                 function(key, v)
                     local t = getDB(); if not t then return end
                     t[key] = v and true or false
@@ -308,18 +313,16 @@ initFrame:SetScript("OnEvent", function(self)
               end },
             CBPlaceholder("Only Show When")
         )
-        if not EllesmereUI._prebuilding then
-            CBDropdown(showRow._rightRegion, DB, ShowWhenItems(
-                { key = "onlyWhenHidden", label = "When Mouse is Hidden",
-                  tooltip = "Shows only while you hold a mouse button to turn the camera." }
-            ), function(key)
-                if key == "onlyWhenHidden" then
-                    if _G._ECL_ApplyOnlyWhenHidden then _G._ECL_ApplyOnlyWhenHidden() end
-                else
-                    ShowWhenSet(key)
-                end
-            end)
-        end
+        CBDropdown(showRow._rightRegion, DB, ShowWhenItems(
+            { key = "onlyWhenHidden", label = "When Mouse is Hidden",
+              tooltip = "Shows only while you hold a mouse button to turn the camera." }
+        ), function(key)
+            if key == "onlyWhenHidden" then
+                if _G._ECL_ApplyOnlyWhenHidden then _G._ECL_ApplyOnlyWhenHidden() end
+            else
+                ShowWhenSet(key)
+            end
+        end, "Only Show When")
         y = y - h
 
         -- Extra Visuals (Cursor Trail, Center Reticle) ---- Frame Strata
@@ -330,18 +333,16 @@ initFrame:SetScript("OnEvent", function(self)
                 if _G._ECL_ApplyStrata then _G._ECL_ApplyStrata() end
             end)
         )
-        if not EllesmereUI._prebuilding then
-            CBDropdown(extraRow._leftRegion, DB, {
-                { key = "trail", label = "Cursor Trail" },
-                { key = "reticle", label = "Center Reticle" },
-            }, function(key)
-                if key == "trail" then
-                    if _G._ECL_ApplyTrail then _G._ECL_ApplyTrail() end
-                else
-                    RefreshAddon()
-                end
-            end)
-        end
+        CBDropdown(extraRow._leftRegion, DB, {
+            { key = "trail", label = "Cursor Trail" },
+            { key = "reticle", label = "Center Reticle" },
+        }, function(key)
+            if key == "trail" then
+                if _G._ECL_ApplyTrail then _G._ECL_ApplyTrail() end
+            else
+                RefreshAddon()
+            end
+        end, "Extra Visuals")
         y = y - h
         end   -- close Cursor Circle hidden-while-disabled gate
 
@@ -491,9 +492,7 @@ initFrame:SetScript("OnEvent", function(self)
             CBPlaceholder("Only Show When"),
             StrataRow(GCD_DB, RefreshGCD)
         )
-        if not EllesmereUI._prebuilding then
-            CBDropdown(gcdShowRow._leftRegion, GCD_DB, ShowWhenItems(), ShowWhenSet)
-        end
+        CBDropdown(gcdShowRow._leftRegion, GCD_DB, ShowWhenItems(), ShowWhenSet, "Only Show When")
         y = y - h
         end   -- close GCD Circle hidden-while-disabled gate
 
@@ -660,9 +659,7 @@ initFrame:SetScript("OnEvent", function(self)
             CBPlaceholder("Only Show When"),
             StrataRow(Cast_DB, RefreshCast)
         )
-        if not EllesmereUI._prebuilding then
-            CBDropdown(castShowRow._leftRegion, Cast_DB, ShowWhenItems(), ShowWhenSet)
-        end
+        CBDropdown(castShowRow._leftRegion, Cast_DB, ShowWhenItems(), ShowWhenSet, "Only Show When")
         y = y - h
         end   -- close Cast Bar Circle hidden-while-disabled gate
 

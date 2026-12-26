@@ -30,7 +30,7 @@ local function HasFormatAccessor(rgn, text)
 end
 function ns.ERB_AddCustomFormatAccessor(rgn, label, cfg, apply)
     local c = cfg()
-    if not (c and rgn) or EllesmereUI._prebuilding then return end
+    if not (c and rgn) then return end
     if c.textFormat ~= "custom" and type(c.textCustomFormat) ~= "string" then return end
     if HasFormatAccessor(rgn, label .. " Custom Format") then return end
     EllesmereUI.TextTags.AddFormatAccessor(rgn, label,
@@ -482,6 +482,67 @@ function ns.ERB_ClassicBorderSync(region, dbFn, key, refresh, flashFn)
         end,
         flashTargets = flashFn,
     })
+end
+
+-- Compare Profiles: a bar's threshold entries (thresholdSpecs, edited in the
+-- Threshold & Hash Lines editor) as elements of rgn's row, known by their
+-- specs and talent variant; an entry only one profile has, or with other
+-- settings, counts once. Set outside the hidden build's skip of the editor.
+-- An import (put) replaces or adds the entry of that key, nil removes it.
+local function ThresholdKeys(bd)
+    local keys, seen = {}, {}
+    for n, ent in ipairs(type(bd) == "table" and type(bd.thresholdSpecs) == "table" and bd.thresholdSpecs or {}) do
+        local ids = {}
+        for i, sid in ipairs(ent.specIDs or {}) do ids[i] = tostring(sid) end
+        table.sort(ids)
+        local key = table.concat(ids, ",") .. "|" .. tostring(ent.talentSpellID)
+        seen[key] = (seen[key] or 0) + 1
+        if seen[key] > 1 then key = key .. "#" .. seen[key] end
+        keys[n] = key
+    end
+    return keys
+end
+
+function ns.ERB_ThresholdCompare(rgn, getBarData, field)
+    if not EllesmereUI.CompareItems then return end
+    EllesmereUI.CompareItems(rgn, "Threshold & Hash Lines", function()
+        local bd = getBarData()
+        local out, keys = {}, ThresholdKeys(bd)
+        for n, ent in ipairs(type(bd) == "table" and type(bd.thresholdSpecs) == "table" and bd.thresholdSpecs or {}) do
+            local key = keys[n]
+            local text = ns.EntryLabel and ns.EntryLabel(ent) or key
+            if ent.talentName then text = text .. " (" .. ent.talentName .. ")" end
+            local v = ent[field or "thresholdPct"]
+            out[#out + 1] = { key = key, text = text, value = ent, chip = v ~= nil and tostring(v) or nil }
+        end
+        return out
+    end, function(key, ent)
+        local bd = getBarData()
+        if type(bd) ~= "table" then return end
+        bd.thresholdSpecs = type(bd.thresholdSpecs) == "table" and bd.thresholdSpecs or {}
+        local specs, at = bd.thresholdSpecs, nil
+        for n, k in ipairs(ThresholdKeys(bd)) do
+            if k == key then at = n; break end
+        end
+        if ent then specs[at or (#specs + 1)] = ent
+        elseif at then table.remove(specs, at) end
+        EllesmereUI.RunModuleRefresh("EllesmereUIResourceBars")
+    end, function(key)
+        -- the editor's rule (ns.SpecsConflict): one card per spec and talent
+        -- variant, the older one would win; a card of this key is replaced
+        local bd, ids = getBarData(), {}
+        local specs, gate = key:match("^(.-)|([^#]*)")
+        for sid in (specs or ""):gmatch("%d+") do ids[#ids + 1] = tonumber(sid) end
+        local keys, taken = ThresholdKeys(bd), nil
+        for n, k in ipairs(keys) do
+            if k == key then return nil end
+            local ent = bd.thresholdSpecs[n]
+            if tostring(ent.talentSpellID) == gate and ns.SpecsConflict(ids, ent.specIDs) then
+                taken = EllesmereUI.L("Already used by another card for this spec")
+            end
+        end
+        return taken
+    end)
 end
 
 local initFrame = CreateFrame("Frame")
@@ -4716,6 +4777,13 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         settingsBtn:SetScript("OnClick", function() ToggleFrame() end)
+        -- Compare Profiles: Hold to Peek rebuilds the page; an open editor
+        -- opens again on the new build (known by its section).
+        if EllesmereUI.CompareKeepOpen and cfg.pageHdr then
+            EllesmereUI.CompareKeepOpen("ERB:" .. tostring(rawget(cfg.pageHdr, "_sectionName")),
+                function() return thrPage ~= nil and thrPage:IsShown() end,
+                function() if not (thrPage and thrPage:IsShown()) then ToggleFrame() end end)
+        end
         -- Close on page switch or main panel close. Hidden inside its page's own
         -- hide, the editor may get no OnHide of its own (the engine's cascade
         -- order decides), so it also leaves the spec / talent watcher here (a
@@ -5959,6 +6027,22 @@ initFrame:SetScript("OnEvent", function(self)
             ns._ERB_OptEnv.UpdateTotemPreview()
         end
     end)
+
+    -- Compare Profiles' peek repaints the open page's header preview under
+    -- the other profile (the Display preview sizes the header itself).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIResourceBars = function()
+        local page, env = EllesmereUI:GetActivePage(), ns._ERB_OptEnv
+        if page == PAGE_DISPLAY then
+            UpdatePreviewHeader()
+        elseif page == PAGE_CASTBAR then
+            UpdateCastBarPreview()
+        elseif page == PAGE_GCD and env and env.UpdateGCDPreview then
+            env.UpdateGCDPreview()
+        elseif page == PAGE_TOTEM and env and env.UpdateTotemPreview then
+            env.UpdateTotemPreview()
+        end
+    end
 
     -- Register the module
     EllesmereUI:RegisterModule("EllesmereUIResourceBars", {

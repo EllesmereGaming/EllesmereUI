@@ -905,17 +905,18 @@ local function BuildDisplayLayout(parent, y, ctx)
     end
 
     -- Inline absorb color swatch (right of Row 2): white by default, tints every style except Blizzard (disabled there since Blizzard keeps its own coloring); mirrors the Focus Texture swatch's disabled pattern.
+    local acColorGet = function()
+        local c = (DB() and DB().absorbColor) or defaults.absorbColor or { r = 1, g = 1, b = 1 }
+        return c.r, c.g, c.b
+    end
+    local acColorSet = function(r, g, b)
+        DB().absorbColor = { r = r, g = g, b = b }
+        ns.ApplyAbsorbStyleAll()
+        UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(bgHoverRow._rightRegion, acColorGet, acColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = bgHoverRow._rightRegion
-        local acColorGet = function()
-            local c = (DB() and DB().absorbColor) or defaults.absorbColor or { r = 1, g = 1, b = 1 }
-            return c.r, c.g, c.b
-        end
-        local acColorSet = function(r, g, b)
-            DB().absorbColor = { r = r, g = g, b = b }
-            ns.ApplyAbsorbStyleAll()
-            UpdatePreview()
-        end
         local acSwatch, acUpdateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, acColorGet, acColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(acSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = acSwatch
@@ -2426,6 +2427,23 @@ local function BuildDisplayLayout(parent, y, ctx)
         bottom   = { coreRow3, "_rightRegion" },
     }
     ctx.corePosToRegion = posToRegion
+    -- Compare Profiles: each position's elements (one box each) and their
+    -- order (the dropdown's own value stays its own line); pass included.
+    local coreItems = {}
+    for i = 1, #CORE_ORDER do coreItems[i] = { key = CORE_ORDER[i], label = CORE_LABEL[CORE_ORDER[i]] } end
+    for pos, pr in pairs(posToRegion) do
+        EllesmereUI.CompareCogChecklists(pr[1][pr[2]], { rows = { { type = "reordercheck", items = coreItems,
+            get = function(k) return CoreHas(pos, k) end,
+            -- an import from the other profile writes as the slot dropdown's box does
+            set = function(k, v)
+                CoreSet(pos, k, v)
+                if k == "rare" or k == "quest" or k == "questtext" then ns.RefreshQuestObjective() end
+                RefreshAllSlots()
+                optState.RefreshCoreEyes()
+            end,
+            setOrder = function(order) CoreSaveOrder(pos, order); RefreshAllSlots() end,
+            cmpOrder = function() return CoreOrderKeys(pos) end } } })
+    end
 
     -- Where the Core Positions eye hangs: left of the slot's cog, past its Edit
     -- Tracked Auras link while that shows (never while hidden: the link keeps
@@ -2827,6 +2845,8 @@ local function BuildDisplayLayout(parent, y, ctx)
           values=values, order=textElementOrder,
           getValue=get,
           setValue=function(v) TextSlotSetValue(s.key, v) end,
+          -- Compare Profiles: a position that shows nothing in the other profile
+          cmpGone = function(v) return not KNOWN[v] end,
           disabledValues = function(v) return COMBO_VS_CENTER_NAME(s.key, v) end }
     end
     local addOpen   -- the Add Text Slot menu's toggle, once its row is built
@@ -2835,10 +2855,14 @@ local function BuildDisplayLayout(parent, y, ctx)
           disabled=function() return AddBlocked() ~= nil end,
           disabledTooltip=function() return AddBlocked() end, rawTooltip=true }
 
+    -- Hold to Peek builds this page under the other profile: a text only the
+    -- active profile has keeps its cell there (struck, EllesmereUI.CompareInA).
+    local CIA = EllesmereUI.CompareInA
+    local function Kept(k) return IsAssigned(k) or (CIA and CIA(IsAssigned, k)) or false end
     local cells = {}
     for i = 1, #ns.NPO_TEXT_SLOTS do
         local s = ns.NPO_TEXT_SLOTS[i]
-        if IsAssigned(s.key) then cells[#cells + 1] = s end
+        if Kept(s.key) then cells[#cells + 1] = s end
     end
     cells[#cells + 1] = addCfg
     local function CellCfg(c)
@@ -2856,6 +2880,28 @@ local function BuildDisplayLayout(parent, y, ctx)
         textFirstRow = textFirstRow or row
         local rgn = row[side]
         if c == addCfg then
+            -- Compare Profiles (never Spec Overrides): the positions this
+            -- profile leaves free; the other profile's texts there mark this row,
+            -- an import picks the text there (a Custom one with its template).
+            local accs = {}
+            for i = 1, #ns.NPO_TEXT_SLOTS do
+                local s = ns.NPO_TEXT_SLOTS[i]
+                if not Kept(s.key) then
+                    accs[#accs + 1] = { type = "dropdown", text = s.label, values = textElementValues,
+                        order = textElementOrder, cmpWhole = true, undoAfter = TextUndoAfter,
+                        cmpShown = function() return IsAssigned(s.key) end,
+                        getValue = function()
+                            local v = DBVal(s.key)
+                            if v == "custom" then return v, DBVal(s.key .. "CustomFormat") end
+                            return KNOWN[v] and v or nil
+                        end,
+                        setValue = function(v, fmt)
+                            if v == "custom" then DB()[s.key .. "CustomFormat"] = fmt end
+                            TextSlotSetValue(s.key, v or "none")
+                        end }
+                end
+            end
+            rgn._cmpCfg = #accs > 0 and { type = "multi", text = "Core Text Positions", accessors = accs } or nil
             if not EllesmereUI._prebuilding then
                 addFrame = rgn._control
                 addOpen = EllesmereUI.AttachButtonMenu(rgn._control, { width = 220, order = POS_ORDER,
@@ -2869,21 +2915,24 @@ local function BuildDisplayLayout(parent, y, ctx)
             return
         end
         textSlotCells[c.key] = { row = row, side = side }
-        if EllesmereUI._prebuilding then return end
+        -- The popup writes the template directly: Spec Overrides reads it through
+        -- an accessor, on a Custom text or one holding a template an override may
+        -- switch back to.
+        local function FormatAccessor()
+            local fk = c.key .. "CustomFormat"
+            if DBVal(c.key) == "custom" or type(DBVal(fk)) == "string" then
+                EllesmereUI.TextTags.AddFormatAccessor(rgn, c.label,
+                    function() return DBVal(fk) end,
+                    function(v) DB()[fk] = v; ns.RefreshAllSettings(); UpdatePreview() end)
+            end
+        end
+        if EllesmereUI._prebuilding then FormatAccessor(); return end
         EllesmereUI.BuildRowLabelMenu(rgn, { order = POS_ORDER, values = POS_VALUES,
             getValue = function() return c.key end,
             setValue = function(v) MoveText(c.key, v, rgn) end,
             itemDisabled = MoveDisabled(c.key) })
         MakeTextCogIcon(row, side, c.key, c.label)
-        -- The popup writes the template directly: Spec Overrides reads it through
-        -- an accessor, on a Custom text or one holding a template an override may
-        -- switch back to.
-        local fk = c.key .. "CustomFormat"
-        if DBVal(c.key) == "custom" or type(DBVal(fk)) == "string" then
-            EllesmereUI.TextTags.AddFormatAccessor(rgn, c.label,
-                function() return DBVal(fk) end,
-                function(v) DB()[fk] = v; ns.RefreshAllSettings(); UpdatePreview() end)
-        end
+        FormatAccessor()
         if optState._npNotifySlot == c.key then
             optState._npNotifySlot = nil
             -- The slot read now, while this build's cell is its dress.

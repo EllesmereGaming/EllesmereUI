@@ -213,21 +213,24 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
 
     -- Smooth Bars checkbox dropdown. Each item enables native StatusBar interpolation
     -- on its bar; off = a plain SetValue with zero added cost. Defaults all off.
-    if not EllesmereUI._prebuilding then
-        local rightRgn = visRow._rightRegion
-        if rightRgn._control then rightRgn._control:Hide() end
     local smoothItems = {
         { key = "secondary", label = "Class Resource Bar" },
         { key = "primary",   label = "Power Bar" },
         { key = "health",    label = "Health Bar" },
     }
+    local function SmoothOn(k)
+        local p = DB(); if not p then return false end
+        return (p[k] and p[k].smoothBars) or false
+    end
+    -- Compare Profiles reads the boxes, frameless pass included.
+    EllesmereUI.CompareCheckItems(visRow._rightRegion, "Smooth Bars", smoothItems, SmoothOn)
+    if not EllesmereUI._prebuilding then
+        local rightRgn = visRow._rightRegion
+        if rightRgn._control then rightRgn._control:Hide() end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rightRgn, 210, rightRgn:GetFrameLevel() + 2,
             smoothItems,
-            function(k)
-                local p = DB(); if not p then return false end
-                return (p[k] and p[k].smoothBars) or false
-            end,
+            SmoothOn,
             function(k, v)
                 local p = DB(); if not p then return end
                 if p[k] then p[k].smoothBars = v end
@@ -1131,7 +1134,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
             -- Spell Cost Color, left of the toggle: dimmed and blocked
             -- while Spell Cost Prediction is off.
             local function CostSwatch(rgn)
-                if EllesmereUI._prebuilding then return end
+                if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
                 EllesmereUI.BuildInlineSwatches(rgn, {
                     { tooltip = "Spell Cost Color",
                       getValue = function()
@@ -1317,7 +1320,6 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                               end },
                         },
                     })
-                    if not EllesmereUI._prebuilding then
                     -- Text color, left of the text cog: custom color or the
                     -- mana color, like the Power Text swatches.
                     EllesmereUI.BuildInlineSwatches(fdmRow._rightRegion, {
@@ -1363,7 +1365,6 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                               return (t and t.textCustomColored == false) and 1 or 0.3
                           end },
                     }, { disabled = FdmTextDis, disabledTooltip = FdmTextDisTip })
-                end
                 end
                 if SCP then
                     local costRow

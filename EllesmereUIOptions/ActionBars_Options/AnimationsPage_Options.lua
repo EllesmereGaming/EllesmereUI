@@ -31,6 +31,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
     -- is internal-only (forced by custom button shapes at render time).
     local function ProcP() return EAB.db.profile end
     local _procGlowPreview
+    local _procGlowRgn   -- the style's row on the open page
     local UpdateProcGlowPreview
     local GO = EllesmereUI.GlowOptions
     -- Custom button shapes force Shape Glow at render time (none/cropped do not).
@@ -83,12 +84,23 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         confirm = function(v, commit)
             local p = ProcP()
             if ((p.procGlowType == 0) or (p.procGlowEnabled == false)) and v ~= 0 then
+                -- Enable records the pick as its own step; the click itself
+                -- wrote nothing. Asked from the Glows page: no step.
+                local rgn = _procGlowRgn
+                if not (rgn and rgn:IsVisible()) then rgn = nil end
                 EllesmereUI:ShowConfirmPopup({
                     title       = "Custom Proc Glow Settings",
                     message     = "Custom proc glow may cause a slight loss in performance efficiency. Do you want to enable it?",
                     confirmText = "Enable",
                     cancelText  = "Cancel",
-                    onConfirm   = commit,
+                    undoOwnStep = rgn and true or nil,
+                    onConfirm   = function()
+                        if not rgn then commit(); return end
+                        EllesmereUI._UndoDo(rgn, nil, nil, true, function()
+                            EAB:RefreshProcGlows()
+                            UpdateProcGlowPreview(_procGlowPreview)
+                        end, commit)
+                    end,
                     onCancel    = function() EllesmereUI:RefreshPage() end,
                 })
                 return
@@ -351,6 +363,8 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         local y = yOffset
         local _, h, row
         local p = EAB.db.profile
+        -- Compare Profiles: the getters below read the other profile while it shows.
+        EllesmereUI.CompareRebind(function() p = EAB.db.profile end)
 
         -- No content header for animations page (global settings, no bar selector)
         EllesmereUI:ClearContentHeader()
@@ -422,6 +436,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
                   return nil, EllesmereUI.KeySnapshot(p, ApplyAllInteractionColors, "pushedCustomColor",
                       "highlightCustomColor", "cooldownEdgeColor", "procGlowColor", "procGlowColorMode")
               end,
+              cmpUsed=function() return not p.pushedUseClassColor end,
               hasAlpha=true },
             { type="toggle", text="Class Colored Bar Interactions",
               tooltip=INTERACTIONS_TIP, undoDeep=true, undoAfter=ApplyAllInteractionColors,
@@ -615,6 +630,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         GO.AttachInline(row._leftRegion, procGlowDesc, row._rightRegion)
         if not EllesmereUI._prebuilding then
             local leftRgn = row._leftRegion
+            _procGlowRgn = leftRgn
             _procGlowPreview = CreatePreviewIcon(leftRgn)
             -- Joins the inline chain left of the glow cog.
             _procGlowPreview:ClearAllPoints()
@@ -708,10 +724,21 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
                 _assistGlowPreview._icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
             end
 
+            leftRgn._lastInline = _assistGlowPreview
+
+            -- Keep animated preview hosts out of the central glow driver while
+            -- this page is hidden; restart them from the current values on show.
+            _assistGlowPreview:SetScript("OnHide", function(self)
+                if self._assistGlowOv then EllesmereUI.Glows.StopAllGlows(self._assistGlowOv) end
+                self._assistPvType = nil
+            end)
+            _assistGlowPreview:SetScript("OnShow", UpdateAssistGlowPreview)
+            UpdateAssistGlowPreview(_assistGlowPreview)
+            EllesmereUI.RegisterWidgetRefresh(function() UpdateAssistGlowPreview(_assistGlowPreview) end)
+        end
         -- The custom glow's color, chained left of the preview icon; the
         -- class color owns it while Use Class Color is on.
-            leftRgn._lastInline = _assistGlowPreview
-            EllesmereUI.BuildInlineSwatches(leftRgn, {
+        EllesmereUI.BuildInlineSwatches(assistRow._leftRegion, {
             { tooltip = "Assisted Highlight Glow Color", hasAlpha = false,
               getValue = function()
                   local c = p.assistGlowColor or { r = 0.15, g = 0.5, b = 1 }
@@ -731,17 +758,6 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
             end,
             rawTooltip = true,
         })
-
-            -- Keep animated preview hosts out of the central glow driver while
-            -- this page is hidden; restart them from the current values on show.
-            _assistGlowPreview:SetScript("OnHide", function(self)
-                if self._assistGlowOv then EllesmereUI.Glows.StopAllGlows(self._assistGlowOv) end
-                self._assistPvType = nil
-            end)
-            _assistGlowPreview:SetScript("OnShow", UpdateAssistGlowPreview)
-            UpdateAssistGlowPreview(_assistGlowPreview)
-            EllesmereUI.RegisterWidgetRefresh(function() UpdateAssistGlowPreview(_assistGlowPreview) end)
-        end
         y = y - h
 
         -- Row 3: Overlay Opacity (+ overlay color) | Fit Ring to Cropped Buttons
@@ -767,7 +783,6 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
                   p.assistGlowFitCropped = v
                   ns.UpdateAssistHighlights()
               end })
-        if not EllesmereUI._prebuilding then
         EllesmereUI.BuildInlineSwatches(overlayRow._leftRegion, {
             { tooltip = "Button Overlay Color", hasAlpha = false,
               getValue = function()
@@ -783,7 +798,6 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
             disabled = OverlayOff,
             disabledTooltip = "This option requires the Button Overlay or Ring + Overlay style",
         })
-        end
         y = y - h
 
         -- Row 4: the custom glow's color source (its swatch sits beside the

@@ -584,3 +584,46 @@ end
 
 I.RegisterUFUnlockElements = RegisterUFUnlockElements
 
+-- Compare Profiles (EUI_Profiles_Compare.lua), Blizzard Style: the profile's
+-- Frame Scale, the visible art of the stock frame at it, and the box's padding
+-- round that art (left, right, top, bottom).
+local function CompareScale(unit)
+    local s = GetSettingsForUnit(unit)
+    return math.max(0.5, math.min(2, s and s.blizzScale or 1))
+end
+local function CompareBox(unit)
+    if not ns.UF_Blizz() then return GetFrameDimensions(unit) end
+    local G, mirror = ns.UF_BlizzResolve({}, unit)
+    local v = G.vis or { l = 0, r = 0, t = 0, b = 0 }
+    local k = CompareScale(unit)
+    return (G.w - v.l - v.r) * k, (G.h - v.t - v.b) * k,
+        { (mirror and v.r or v.l) * k, (mirror and v.l or v.r) * k, v.t * k, v.b * k }
+end
+-- The frames on the EllesmereUI frame in the profile in use, as plain geometry
+-- in UIParent units, read only, so a frame only the other profile has gets a
+-- ghost where it has no mover, and one it does not have is told (off). The cast
+-- bars and the class resource ride their frame: of them only the scale.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIUnitFrames = function()
+    local out = {}
+    local p = db and db.profile
+    if not p then return out end
+    local positions = p.positions or {}
+    for _, u in ipairs({ "player", "target", "focus", "pet", "targettarget", "focustarget", "boss" }) do
+        local pos = positions[u]
+        if ns.GetUnitFrameSource(u) ~= "eui" then
+            out[#out + 1] = { key = u, off = true }
+        elseif pos and pos.point and not NoMover(u) then
+            local ok, w, h, ins = pcall(CompareBox, u == "boss" and "boss1" or u)
+            if ok then
+                out[#out + 1] = { key = u, label = UNIT_LABELS[u] or u, w = w, h = h, ins = ins,
+                    point = pos.point, relPoint = pos.relPoint or pos.point, x = pos.x or 0, y = pos.y or 0 }
+            end
+        end
+        -- A cast bar is its frame's child, scaled with it.
+        if ns.UF_Blizz() and (u == "player" or u == "target" or u == "focus" or u == "pet") then
+            out[#out + 1] = { key = u .. "Castbar", scale = CompareScale(u) }
+        end
+    end
+    return out
+end

@@ -288,28 +288,29 @@ function EllesmereUI._BuildAccentThemeRow(parent, y)
     )
 
     -- Inline color swatch on EUI Options Theme (right region)
+    local tcGet = function()
+        local db = EllesmereUIDB
+        local sa = db and db.accentColor
+        if sa then return sa.r, sa.g, sa.b, 1 end
+        return EllesmereUI.GetAccentColor()
+    end
+    local tcUnset = function() EllesmereUI._applyBgTint(EllesmereUI.ResolveThemeColor("Custom Color")) end
+    local tcSet = function(r, g, b)
+        if not EllesmereUIDB then EllesmereUIDB = {} end
+        EllesmereUI._PickerKeys(EllesmereUIDB, tcUnset, "accentColor")
+        EllesmereUIDB.accentColor = { r = r, g = g, b = b }
+        -- Only update the window background, not the accent color
+        if EllesmereUI._applyBgTint then
+            EllesmereUI._applyBgTint(r, g, b)
+        end
+    end
+    EllesmereUI.PrebuildSwatchCapture(themeRow._rightRegion, tcGet, tcSet)
     if not EllesmereUI._prebuilding then
         local rightRgn = themeRow._rightRegion
         local function isCustomColorOff()
             return EllesmereUI.GetActiveTheme() ~= "Custom Color"
         end
 
-        local tcGet = function()
-            local db = EllesmereUIDB
-            local sa = db and db.accentColor
-            if sa then return sa.r, sa.g, sa.b, 1 end
-            return EllesmereUI.GetAccentColor()
-        end
-        local tcUnset = function() EllesmereUI._applyBgTint(EllesmereUI.ResolveThemeColor("Custom Color")) end
-        local tcSet = function(r, g, b)
-            if not EllesmereUIDB then EllesmereUIDB = {} end
-            EllesmereUI._PickerKeys(EllesmereUIDB, tcUnset, "accentColor")
-            EllesmereUIDB.accentColor = { r = r, g = g, b = b }
-            -- Only update the window background, not the accent color
-            if EllesmereUI._applyBgTint then
-                EllesmereUI._applyBgTint(r, g, b)
-            end
-        end
         local tcSwatch, tcUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, tcGet, tcSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(tcSwatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
         rightRgn._lastInline = tcSwatch

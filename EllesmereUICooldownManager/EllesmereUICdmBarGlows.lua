@@ -60,6 +60,26 @@ end
 --  Data Access
 -------------------------------------------------------------------------------
 
+-- Live migration: colorMode replaced classColor + "glowColor set" nil check.
+-- Also run by Compare Profiles on its throwaway copy of the other profile.
+function ns.BarGlowMigrateColors(bg)
+    if bg._colorModeMigrated then return end
+    bg._colorModeMigrated = true
+    for _, buffList in pairs(bg.assignments) do
+        for _, entry in ipairs(buffList) do
+            if not entry.colorMode then
+                if entry.classColor then
+                    entry.colorMode = "class"
+                elseif entry.glowColor then
+                    entry.colorMode = "custom"
+                else
+                    entry.colorMode = "default"
+                end
+            end
+        end
+    end
+end
+
 --- Get barGlows data from SavedVariables (with lazy init)
 function ns.GetBarGlows()
     local specKey = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
@@ -77,23 +97,7 @@ function ns.GetBarGlows()
             assignments = {},
         }
     end
-    -- Live migration: colorMode replaced classColor + "glowColor set" nil check
-    if not prof.barGlows._colorModeMigrated then
-        prof.barGlows._colorModeMigrated = true
-        for _, buffList in pairs(prof.barGlows.assignments) do
-            for _, entry in ipairs(buffList) do
-                if not entry.colorMode then
-                    if entry.classColor then
-                        entry.colorMode = "class"
-                    elseif entry.glowColor then
-                        entry.colorMode = "custom"
-                    else
-                        entry.colorMode = "default"
-                    end
-                end
-            end
-        end
-    end
+    ns.BarGlowMigrateColors(prof.barGlows)
     return prof.barGlows
 end
 
@@ -785,6 +789,7 @@ local function MigrateAbilityKeys(bg)
         if #src == 0 then bg.assignments[old] = nil end
     end
 end
+ns.BarGlowMigrateKeys = MigrateAbilityKeys   -- Compare Profiles: its copy of the other profile
 
 -- The action buttons currently showing each ability: base spellID -> { {btn, tag}, ... }.
 -- Every table is reused by the next scan (it runs on each form shift or bar change):

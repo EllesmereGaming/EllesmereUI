@@ -147,6 +147,14 @@ local function RowSize()
     return w, h
 end
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the row by the settings of the
+-- profile in use, read only (getSize below also resizes the row on screen).
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIAuraBuffReminders = function()
+    local w, h = RowSize()
+    return { { key = "EABR_Reminders", label = "AuraBuff Reminders", w = w, h = h } }
+end
+
 local function RegisterUnlockElements()
     if not EllesmereUI or not EllesmereUI.RegisterUnlockElements then return end
     local MK = EllesmereUI.MakeUnlockElement

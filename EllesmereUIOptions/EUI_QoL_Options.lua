@@ -315,7 +315,7 @@ local function BuildSelfCombatTextSection(parent, y)
     end
     -- A category toggle's color, locked while the feature or that category is off
     local function sctSwatch(rgn, key, colorKey, label)
-        if EllesmereUI._prebuilding then return end
+        if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
         EllesmereUI.BuildInlineSwatches(rgn, { {
             disabled = function() return sctOff() or not SCTGet(key) end,
             disabledTooltip = function() return sctOff() and "Self Combat Text" or label end,
@@ -1400,8 +1400,6 @@ initFrame:SetScript("OnEvent", function(self)
                 gap = 9, disabled = durOff, disabledTooltip = "Low Durability Warning",
             })
 
-            if not EllesmereUI._prebuilding then
-                -- Color swatch (left of the cog)
             local durSwGet = function()
                 local c = EllesmereUI.QoLExtrasGet("durWarnColor")
                 if c then return c.r, c.g, c.b end
@@ -1411,6 +1409,9 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI.QoLExtrasSet("durWarnColor", { r = r, g = g, b = b })
                 if EllesmereUI._applyDurWarn then EllesmereUI._applyDurWarn() end
             end
+            EllesmereUI.PrebuildSwatchCapture(leftRgn, durSwGet, durSwSet)
+            if not EllesmereUI._prebuilding then
+                -- Color swatch (left of the cog)
                 local durSwatch, durUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, durSwGet, durSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(durSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
                 leftRgn._lastInline = durSwatch
@@ -1672,6 +1673,7 @@ initFrame:SetScript("OnEvent", function(self)
                       end },
                     { type = "reordercheck", label = "Stats to Show",
                       items = StatItems,
+                      cmpOrder = function() return {} end,  -- Compare Profiles: StatItems is in the saved order
                       -- A click replaces the hidden set, a drop the order:
                       -- one step over the profile.
                       undoDeep = true,
@@ -2164,11 +2166,25 @@ initFrame:SetScript("OnEvent", function(self)
         --   always | combat | instances | instances_combat
         -- "Always" is the base state. Picking it
         -- clears the others; clearing both reverts to it.
+        local function curVis() return cget("crosshairVisibility") or "always" end
+        -- Compare Profiles: the one stored value, not three boxes that depend
+        -- on each other (hidden build included).
+        if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then
+            rawset(crosshairRow._rightRegion, "_cmpCfg", function() return { type = "dropdown", text = "Visibility",
+                values = { always = "Always", combat = "Combat", instances = "Instances",
+                    instances_combat = EllesmereUI.L("Instances") .. " + " .. EllesmereUI.L("Combat") },
+                order = { "always", "combat", "instances", "instances_combat" },
+                getValue = curVis,
+                setValue = function(v)
+                    cset("crosshairVisibility", v)
+                    if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
+                    EllesmereUI:RefreshPage()
+                end } end)
+        end
         if not EllesmereUI._prebuilding then
             local visRgn = crosshairRow._rightRegion
             if visRgn._control then visRgn._control:Hide() end
 
-            local function curVis() return cget("crosshairVisibility") or "always" end
             local visItems = {
                 { key = "always",    label = "Always" },
                 { key = "combat",    label = "Combat",
@@ -2315,9 +2331,6 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         -- Inline color swatch on the crosshair dropdown (left region)
-        if not EllesmereUI._prebuilding then
-            local leftRgn = crosshairRow._leftRegion
-
         local chSwGet = function()
             local c = cget("crosshairColor")
             if c then return c.r, c.g, c.b, c.a end
@@ -2327,6 +2340,10 @@ initFrame:SetScript("OnEvent", function(self)
             cset("crosshairColor", { r = r, g = g, b = b, a = a or 1 })
             if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
         end
+        EllesmereUI.PrebuildSwatchCapture(crosshairRow._leftRegion, chSwGet, chSwSet, true)
+        if not EllesmereUI._prebuilding then
+            local leftRgn = crosshairRow._leftRegion
+
             local chSwatch, chUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, chSwGet, chSwSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(chSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             leftRgn._lastInline = chSwatch
@@ -2380,11 +2397,6 @@ initFrame:SetScript("OnEvent", function(self)
             { type="label", text="" }
         );  y = y - h
         -- Inline color swatch (disabled when toggle is off or crosshair is None)
-        if not EllesmereUI._prebuilding then
-            local leftRgn = meleeRow._leftRegion
-            local function meleeOff()
-                return crosshairOff() or cget("crosshairMeleeColorEnabled") ~= true
-            end
         local mcGet = function()
             local c = cget("crosshairMeleeColor")
             if c then return c.r, c.g, c.b, c.a end
@@ -2394,6 +2406,12 @@ initFrame:SetScript("OnEvent", function(self)
             cset("crosshairMeleeColor", { r = r, g = g, b = b, a = a or 1 })
             if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
         end
+        EllesmereUI.PrebuildSwatchCapture(meleeRow._leftRegion, mcGet, mcSet, true)
+        if not EllesmereUI._prebuilding then
+            local leftRgn = meleeRow._leftRegion
+            local function meleeOff()
+                return crosshairOff() or cget("crosshairMeleeColorEnabled") ~= true
+            end
             local mcSwatch, mcUpdate = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, mcGet, mcSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(mcSwatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
             leftRgn._lastInline = mcSwatch
@@ -2816,6 +2834,13 @@ initFrame:SetScript("OnEvent", function(self)
     end
     for _, term in ipairs({ "loot", "loot roll", "roll", "need", "greed", "item level", "item quality", "timer", "bop", "boe", "pass", "winner", "roll count" }) do
         searchTerms[#searchTerms + 1] = term
+    end
+    -- Compare Profiles' peek repaints the Loot Rolls header sample under the
+    -- other profile (it skips itself while hidden). Never the on-screen samples.
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIQoL = function()
+        local lr = EllesmereUI._LootRolls
+        if lr and lr.RefreshPreview then lr.RefreshPreview() end
     end
     EllesmereUI:RegisterModule("EllesmereUIQoL", {
         title       = "Quality of Life",

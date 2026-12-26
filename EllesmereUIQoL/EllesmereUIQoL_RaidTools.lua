@@ -2134,6 +2134,22 @@ local function InUse(key)
     return showAs == "two" or showAs == "markers"
 end
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the shells of the profile in
+-- use as plain geometry in UIParent units, read only. The windows' height is
+-- an estimate: it is known once they are built.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.RaidTools = function()
+    local out, s, at = {}, WindowScale(), (P() or {}).pos or {}
+    local function Add(key, label, w, h, est)
+        local p = at[key] or {}
+        out[#out + 1] = { key = UNLOCK_KEY .. key, label = label, off = not InUse(key), w = w * s, h = h * s, est = est,
+            point = p.point, relPoint = p.relPoint, x = p.x, y = p.y }
+    end
+    for _, key in ipairs(SECTION_KEYS) do Add(key, SECTION_LABEL[key], PANEL_W, 60, true) end
+    Add("Compact", "Compact Band", CompactWidth(), CompactHeight())
+    return out
+end
+
 local unlockRegistered
 local function RegisterUnlock()
     if unlockRegistered then return end

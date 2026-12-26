@@ -643,6 +643,42 @@ function ns.BuildTBBOnAnchors()
     end
 end
 
+-- Adds a finished bar (another profile's, a copy the caller gives away) to the
+-- end of the list, without a build. gid: 0 = loose, else a group; group
+-- ({ grow, spacing, name, pos }) makes that group new, else the bar takes the
+-- group's shared style. pos: its place on screen. Returns its index.
+function ns.AddTrackedBuffBarCopy(nb, pos, gid, group)
+    local bars = ns.GetTrackedBuffBars().bars
+    local idx = #bars + 1
+    ns.ClearBarLinks("TBB_" .. idx)
+    if gid ~= 0 and not group then
+        local src = ns.TBBGroupStyleSource(gid)
+        for _, k in ipairs({ "height", "width", "verticalOrientation", "strata" }) do nb[k] = src and src[k] end
+    end
+    ns.TBBSetBarGroup(nb, gid)
+    bars[idx] = nb
+    if group then
+        ns.TBBResetGroupSettings(gid)
+        ns.TBBSetGroupGrow(gid, group.grow)
+        ns.TBBSetGroupSpacing(gid, group.spacing)
+        ns.TBBSetGroupName(gid, group.name)
+        pos = group.pos or pos
+    end
+    if type(pos) == "table" then ns.GetTBBPositions()[tostring(idx)] = EllesmereUI.Lite.DeepCopy(pos) end
+    return idx
+end
+
+-- The smallest group id free of bars and of memberless global links.
+function ns.TBBFreeGroupID()
+    local t, used, g = ns.GetTrackedBuffBars(), {}, 1
+    for _, b in ipairs(t.bars or {}) do used[ns.TBBBarGroupID(b)] = true end
+    for k, x in pairs(type(t.groups) == "table" and t.groups or {}) do
+        if type(x) == "table" and x.globalKey and tonumber(k) then used[tonumber(k)] = true end
+    end
+    while used[g] do g = g + 1 end
+    return g
+end
+
 function ns.RemoveTrackedBuffBar(idx)
     local tbb = ns.GetTrackedBuffBars()
     if idx < 1 or idx > #tbb.bars then return end

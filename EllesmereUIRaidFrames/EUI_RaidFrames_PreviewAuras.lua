@@ -640,7 +640,12 @@ local function StartPvAuraTicker()
     if not pvAuraTicker then
         -- Seed initial auras
         PvAuraTick()
-        pvAuraTicker = C_Timer.NewTicker(0.5, PvAuraTick)
+        -- Hold to Peek (Compare Profiles) shows the other profile's preview:
+        -- no icon is redrawn with the live settings meanwhile.
+        pvAuraTicker = C_Timer.NewTicker(0.5, function()
+            if EllesmereUI.ComparePeeking and EllesmereUI.ComparePeeking() then return end
+            PvAuraTick()
+        end)
     end
 end
 

@@ -397,4 +397,33 @@ function ns.RegisterTBBUnlockElements()
 end
 _G._ECME_RegisterTBBUnlock = ns.RegisterTBBUnlockElements
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the active spec's tracking
+-- bars of the profile in use as plain geometry (UIParent units), read only,
+-- so a bar of the other profile gets a ghost where it has no mover. A bar
+-- at its default spot has no point (no ghost).
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.TrackingBars = function()
+    local tbb = ns.GetTrackedBuffBars()
+    local pos = ns.GetTBBPositions()
+    local out = {}
+    for i, cfg in ipairs((tbb and tbb.bars) or {}) do
+        -- as the movers: a group is one element, at its anchor and under its
+        -- own name, a global one with the key and place it has in every spec
+        local gid = ns.TBBBarGroupID(cfg)
+        if gid == 0 or i == ns.TBBGroupAnchorIndex(gid) then
+            local gk = gid ~= 0 and ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(gid) or nil
+            local global = gk and ns.TBBGlobalGroup(gk)
+            local p = pos[tostring(i)]
+            if global then p = global.pos end
+            local label = global and EllesmereUI.Lf("Tracking Bars: %1$s", global.name or gk)
+                or MoverLabel(cfg, i, gid, gid ~= 0 and ns.TBBGroupedCount(gid) >= 2)
+            out[#out + 1] = { key = global and "TBBG_" .. gk or "TBB_" .. i,
+                label = label,
+                w = cfg.width or 270, h = cfg.height or 24,
+                point = p and p.point, relPoint = p and (p.relPoint or p.point), x = p and p.x or 0, y = p and p.y or 0 }
+        end
+    end
+    return out
+end
+
 I.broken = false

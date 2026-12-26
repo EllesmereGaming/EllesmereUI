@@ -747,6 +747,7 @@ do
     --  Register the module
     ---------------------------------------------------------------------------
     EllesmereUI:RegisterModule("EllesmereUIPartyMode", {
+        accountWide = true,   -- Compare Profiles has nothing to compare here
         title       = "Party Mode",
         description = "Disco lights overlay for celebrations.",
         pages       = { PAGE_PARTY, PAGE_HOROSCOPE, PAGE_AFK },

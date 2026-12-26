@@ -256,8 +256,9 @@ function RankSlot.HasRB(e)
 end
 
 -- A per-icon menu state when this icon's settings follow its slot's own spell,
--- else nil (the menu stays keyed by the bar's entry).
-function RankSlot.Open(barKey, sd, store, spellID, slotIndex)
+-- else nil (the menu stays keyed by the bar's entry). prof: Profile Compare's
+-- other profile (its spec's data; sd and store are its own, no live icon is).
+function RankSlot.Open(barKey, sd, store, spellID, slotIndex, prof)
     if not (EllesmereUI.IS_FOREVER and ns.CDMRankName and store and sd) then return nil end
     if not RankSlotID(spellID) or barKey == ns.FOCUSKICK_BAR_KEY then return nil end
     local bdS = ns.barDataByKey and ns.barDataByKey[barKey]
@@ -278,12 +279,12 @@ function RankSlot.Open(barKey, sd, store, spellID, slotIndex)
     -- then no rank can be told apart from another spell: the bar's entry.
     local rn = ns.CDMRankName(own)
     if rn == nil then return nil end
-    local st = { own = own, linked = linked, frame = frame, listed = spellID, slot = slotIndex,
+    local st = { own = own, linked = linked, frame = not prof and frame or nil, listed = spellID, slot = slotIndex,
         rn = rn, store = store, sd = sd, barKey = barKey }
     -- One listing: no other entry of a cooldown bar (Hidden CDs included) names the slot.
     local sp = ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
     local sk = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
-    st.prof = sp and sk and sp[sk]
+    st.prof = prof or (sp and sk and sp[sk])
     local bsAll = st.prof and st.prof.barSpells
     if type(bsAll) ~= "table" then return nil end
     for k, bsd in pairs(bsAll) do
@@ -391,6 +392,11 @@ function RankSlot.Commit(st)
     ns._cdmResGen = (ns._cdmResGen or 0) + 1
     return own
 end
+
+-- Read by Profile Compare's CDM import (EUI_Profiles_Compare.lua): a WoW Forever icon's entry.
+EllesmereUI.NewInternals(ns, "_cdmRankSlot", {
+    Open = RankSlot.Open, Find = RankSlot.Find, Commit = RankSlot.Commit,
+})
 
 local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSelect, removeOnly)
     local env = ns._CDMO_OptEnv
