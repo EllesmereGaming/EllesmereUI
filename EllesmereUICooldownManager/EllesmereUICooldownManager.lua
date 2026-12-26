@@ -721,24 +721,58 @@ if EllesmereUI.IS_FOREVER then
         altItemIDs = { 16896, 16895, 16893, 16892 },
     }
 
-    CDM_ITEM_PRESETS[#CDM_ITEM_PRESETS + 1] = {
-        key          = "forever_healing_potion",
-        name         = "Healing Potion",
-        icon         = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(13446)) or 134834,
-        itemID       = 13446,
-        -- The lower ranks: the keybind of a rank on an action bar and its press flash.
-        altItemIDs   = { 3928, 1710, 929, 858, 118 },
-        displayOrder = { 13446, 3928, 1710, 929, 858, 118 },
-    }
-
-    CDM_ITEM_PRESETS[#CDM_ITEM_PRESETS + 1] = {
-        key          = "forever_mana_potion",
-        name         = "Mana Potion",
-        icon         = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(13444)) or 134856,
-        itemID       = 13444,
-        altItemIDs   = { 13443, 6149, 3827, 3385, 2455 },
-        displayOrder = { 13444, 13443, 6149, 3827, 3385, 2455 },
-    }
+    -- Best rank first. The first ID is the key saved on bars, so it must not change.
+    for _, e in ipairs({
+        { "healing_potion", "Healing Potion", 13446, 23579, 3928, 288896, 1710, 287977, 929, 268883, 858, 287967, 268882, 118, 287966, 268881 },
+        { "mana_potion", "Mana Potion", 13444, 23578, 13443, 288897, 6149, 3827, 3385, 287969, 2455, 287968 },
+        { "spellblasting", "Spellblasting Potion", 250937, 250936, 250935, 250934, 250933, 250932 },
+        { "frenzy", "Frenzy Potion", 250943, 250942, 250941, 250940, 250939, 250938 },
+        { "menders", "Mender's Potion", 250949, 250948, 250947, 250946, 250945, 250944 },
+        { "rage", "Rage Potion", 13442, 5633, 5631 },
+        { "rejuvenation", "Rejuvenation Potion", 18253, 2456 },
+        { "discolored_healing", "Discolored Healing Potion", 241650, 247242, 247241, 247240, 247239, 4596 },
+        { "healing_draught", "Healing Draught", 17348, 17349 },
+        { "mana_draught", "Mana Draught", 17351, 17352 },
+        { "wildvine", "Wildvine Potion", 9144 },
+        { "tessas_tonic", "Tessa's Tonic", 274935 },
+        { "restored_healing", "Restored Healing Potion", 282011 },
+        { "restored_mana", "Restored Mana Potion", 282013 },
+        { "swiftness", "Swiftness Potion", 2459, 287975, 288898 },
+        { "free_action", "Free Action Potion", 5634, 287976 },
+        { "living_action", "Living Action Potion", 20008 },
+        { "limited_invulnerability", "Limited Invulnerability Potion", 3387 },
+        { "invisibility", "Invisibility Potion", 9172, 3823 },
+        { "stoneshield", "Stoneshield Potion", 13455, 4623 },
+        { "restorative", "Restorative Potion", 9030 },
+        { "purification", "Purification Potion", 13462 },
+        { "jungle_remedy", "Jungle Remedy", 2633 },
+        { "dreamless_sleep", "Dreamless Sleep Potion", 20002, 12190 },
+        { "fire_protection", "Fire Protection Potion", 13457, 6049 },
+        { "frost_protection", "Frost Protection Potion", 13456, 6050 },
+        { "nature_protection", "Nature Protection Potion", 13458, 6052 },
+        { "shadow_protection", "Shadow Protection Potion", 13459, 6048 },
+        { "holy_protection", "Holy Protection Potion", 13460, 6051 },
+        { "arcane_protection", "Arcane Protection Potion", 13461 },
+        { "magic_resistance", "Magic Resistance Potion", 9036, 3384 },
+        { "beast_slaying", "Potion of Beast Slaying", 250955 },
+        { "elemental_purging", "Potion of Elemental Purging", 250954 },
+        { "venomous_blood", "Potion of Venomous Blood", 250950 },
+        { "dragonfire", "Dragonfire Potion", 250953 },
+        { "caustic_smog", "Caustic Smog Potion", 250951 },
+        { "fervor", "Potion of Fervor", 1450 },
+        { "swim_speed", "Swim Speed Potion", 6372 },
+        { "winterspring_shrouding", "Potion of Winterspring Shrouding", 281234 },
+    }) do
+        local ranks = { unpack(e, 3) }
+        CDM_ITEM_PRESETS[#CDM_ITEM_PRESETS + 1] = {
+            key          = "forever_" .. e[1],
+            name         = e[2],
+            icon         = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(ranks[1])) or 134400,
+            itemID       = ranks[1],
+            altItemIDs   = { unpack(ranks, 2) },
+            displayOrder = ranks,
+        }
+    end
 end
 
 -- WoW Forever has no Pandemic Glow: its auras carry no time over on a refresh, so

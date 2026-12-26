@@ -749,7 +749,9 @@ local function GetOrCreateItemPresetFrame(barKey, itemID)
             end
         end
     end
-    local icon = preset and preset.icon or C_Item.GetItemIconByID(itemID)
+    -- WoW Forever's ranks each have their own art: one added by item ID shows its own.
+    local icon = preset and preset.itemID == itemID and preset.icon
+        or C_Item.GetItemIconByID(itemID) or preset and preset.icon
     if not icon then return nil end
 
     f = CreateFrame("Frame", nil, UIParent)

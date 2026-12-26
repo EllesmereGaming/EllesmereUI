@@ -267,6 +267,30 @@ if EllesmereUI.IS_FOREVER == true then
                 {3827, "Mana Potion"}, {3385, "Lesser Mana Potion"}, {2455, "Minor Mana Potion"},
             }),
         },
+        {
+            name = "EUI_Spellblast", icon = 463929, label = "Spellblasting",
+            ownedOnly = true,
+            checkboxes = Options({
+                {250937, "Major Spellblasting Potion"}, {250936, "Superior Spellblasting Potion"}, {250935, "Greater Spellblasting Potion"},
+                {250934, "Spellblasting Potion"}, {250933, "Lesser Spellblasting Potion"}, {250932, "Minor Spellblasting Potion"},
+            }),
+        },
+        {
+            name = "EUI_Frenzy", icon = 463931, label = "Frenzy Potion",
+            ownedOnly = true,
+            checkboxes = Options({
+                {250943, "Major Frenzy Potion"}, {250942, "Superior Frenzy Potion"}, {250941, "Greater Frenzy Potion"},
+                {250940, "Frenzy Potion"}, {250939, "Lesser Frenzy Potion"}, {250938, "Minor Frenzy Potion"},
+            }),
+        },
+        {
+            name = "EUI_Menders", icon = 463927, label = "Mender's Potion",
+            ownedOnly = true,
+            checkboxes = Options({
+                {250949, "Major Mender's Potion"}, {250948, "Superior Mender's Potion"}, {250947, "Greater Mender's Potion"},
+                {250946, "Mender's Potion"}, {250945, "Lesser Mender's Potion"}, {250944, "Minor Mender's Potion"},
+            }),
+        },
         trinkets[1],
         trinkets[2],
     }
