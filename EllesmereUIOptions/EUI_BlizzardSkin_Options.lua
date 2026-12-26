@@ -632,7 +632,10 @@ initFrame:SetScript("OnEvent", function(self)
                  if EllesmereUI._RefreshButtonRounding then EllesmereUI._RefreshButtonRounding() end
                  PopupPreviewRepaint()
              end},
-            {type="colorpicker",text="Popup Background",hasAlpha=true,disabled=popupOff,disabledTooltip="Reskin Popups and Menus",
+            {type="colorpicker",text="Popup Background",hasAlpha=true,
+             -- The queue popups take the color too, under their own toggle.
+             disabled=function() return popupOff() and EllesmereUIDB.reskinQueuePopup == false end,
+             disabledTooltip="Reskin Popups and Menus or Reskin Queue Popup",
              tooltip="Covers Blizzard's popups, the queue and role check popups and the group finder's sign up dialog.",
              getValue=function()
                  local c, RS = EllesmereUIDB.popupMenuBackgroundColor, EllesmereUI.RESKIN
