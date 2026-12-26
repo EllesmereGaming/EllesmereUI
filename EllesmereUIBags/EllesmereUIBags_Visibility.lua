@@ -945,6 +945,10 @@ local function AddPinnedOptions(root)
             function() return p.bagDimPinnedInOneBag == true end,
             function(v) p.bagDimPinnedInOneBag = v end)
     end
+    Switch(root, EllesmereUI.L("Hide 'Hide' Button"),
+        function() return p.bagHidePinnedHideLink == true end,
+        function(v) p.bagHidePinnedHideLink = v end,
+        EllesmereUI.L("Removes the Hide button from this section's header. Grid display only."))
     -- account-wide, on unless turned off: only the off state is stored
     Switch(root, EllesmereUI.L("Pins per Character"),
         function() return not (EllesmereUIDB and EllesmereUIDB.bagPinsPerCharacter == false) end,
@@ -1004,6 +1008,10 @@ local function AddRecentOptions(root)
     Switch(root, EllesmereUI.L("Show in OneBag/MultiBag"),
         function() return p.bagRecentInOneBag == true end,
         function(v) p.bagRecentInOneBag = v end)
+    Switch(root, EllesmereUI.L("Hide 'Hide' Button"),
+        function() return p.bagHideRecentHideLink == true end,
+        function(v) p.bagHideRecentHideLink = v end,
+        EllesmereUI.L("Removes the Hide button from this section's header. Grid display only."))
     Switch(root, EllesmereUI.L("Show Clear Button"),
         function() return p.bagShowRecentClear == true end,
         function(v) p.bagShowRecentClear = v end)
