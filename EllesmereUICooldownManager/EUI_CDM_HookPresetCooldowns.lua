@@ -967,6 +967,8 @@ _racialCdListener:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
         return
     end
     if event == "ENCOUNTER_END" or event == "CHALLENGE_MODE_START" then
+        -- WoW Forever keeps item cooldowns running through a raid boss's end.
+        if EllesmereUI.IS_FOREVER == true then return end
         if event == "CHALLENGE_MODE_START" or select(2, GetInstanceInfo()) == "raid" then
             for _, f in pairs(_presetFrames) do
                 if f._isItemPresetFrame then
@@ -979,6 +981,8 @@ _racialCdListener:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
             end
             _encounterResetUntil = GetTime() + 3
             _pcAllSettled = false
+            -- Passes inside the grace skip item frames and settle: read the kept cooldowns after it.
+            C_Timer.After(3.1, ns._MarkPresetCdDirty)
         end
         return
     end
