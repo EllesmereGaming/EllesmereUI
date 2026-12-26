@@ -21,6 +21,12 @@ I.ecmeSetters[#I.ecmeSetters + 1] = function(v) ECME = v end
 -------------------------------------------------------------------------------
 --  Unlock Mode Registration
 -------------------------------------------------------------------------------
+-- A bar's name on its mover; a group's own while it stands for the group.
+local function MoverLabel(cfg, i, gid, isGroup)
+    return isGroup and (ns.TBBGroupName(gid) or EllesmereUI.Lf("Tracking Bar Group %d", gid))
+        or EllesmereUI.Lf("Tracking Bar: %s", ns.TBBCustomName(cfg) or cfg.name or EllesmereUI.Lf("Bar %d", i))
+end
+
 function ns.RegisterTBBUnlockElements()
     if not EllesmereUI or not EllesmereUI.RegisterUnlockElements then return end
     if not ECME or not ECME.db then return end
@@ -50,9 +56,7 @@ function ns.RegisterTBBUnlockElements()
         if bar then
             elements[#elements + 1] = MK({
                 key   = "TBB_" .. posKey,
-                label = isGroupMover
-                    and (ns.TBBGroupName(barGid) or EllesmereUI.Lf("Tracking Bar Group %d", barGid))
-                    or EllesmereUI.Lf("Tracking Bar: %s", ns.TBBCustomName(cfg) or cfg.name or EllesmereUI.Lf("Bar %d", idx)),
+                label = MoverLabel(cfg, idx, barGid, isGroupMover),
                 group = "Cooldown Manager",
                 order = 650,
                 noResize = true,

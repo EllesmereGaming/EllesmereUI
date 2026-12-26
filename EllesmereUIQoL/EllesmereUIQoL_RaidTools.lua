@@ -2123,6 +2123,17 @@ end
 -- returning nil keeps an element out of unlock mode, which is also how
 -- one-window mode collapses the feature to a single element: the Markers
 -- entry vanishes and the Group entry moves the combined window via pos.Group.
+-- Which shells the mode and the Show as choice put on screen: One Window /
+-- Only Group & Pull = the Group element alone, Two Windows = both, Only
+-- Markers = the Markers element alone, Compact Band = its own.
+local function InUse(key)
+    if Mode() == "never" then return false end
+    local showAs = ShowAs()
+    if key == "Compact" then return showAs == "compact" end
+    if key == "Group" then return showAs ~= "compact" and showAs ~= "markers" end
+    return showAs == "two" or showAs == "markers"
+end
+
 local unlockRegistered
 local function RegisterUnlock()
     if unlockRegistered then return end
@@ -2140,18 +2151,9 @@ local function RegisterUnlock()
             order    = 540 + i,
             noResize = true,
             getFrame = function()
-                if Mode() == "never" then return nil end
                 -- Nothing to move while the assist gate has the whole feature
-                -- off the screen -- same opt-out as the modes below.
-                if AssistSuppressed() then return nil end
-                -- Offer exactly the shells the Show as choice puts on screen:
-                -- One Window / Only Group & Pull = the Group element alone,
-                -- Two Windows = both, Only Markers = the Markers element alone.
-                local showAs = ShowAs()
-                if key == "Group" and (showAs == "compact" or showAs == "markers") then
-                    return nil
-                end
-                if key == "Markers" and showAs ~= "two" and showAs ~= "markers" then return nil end
+                -- off the screen -- same opt-out as the modes.
+                if not InUse(key) or AssistSuppressed() then return nil end
                 BuildAll()
                 return sections[key]
             end,
@@ -2206,7 +2208,7 @@ local function RegisterUnlock()
         group    = "Raid Tools",
         order    = 540,
         getFrame = function()
-            if Mode() == "never" or AssistSuppressed() or ShowAs() ~= "compact" then
+            if not InUse("Compact") or AssistSuppressed() then
                 return nil
             end
             BuildAll()

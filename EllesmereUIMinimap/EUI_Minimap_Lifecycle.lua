@@ -467,11 +467,9 @@ function EBS._NotifyMinimapExtent()
     end
 end
 
-function EBS:OnInitialize()
-    EBS.db = EllesmereUI.Lite.NewDB("EllesmereUIMinimapDB", defaults)
-
-    -- Migrate legacy hideGreatVault/hidePortals into hideExtraBtns table
-    local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
+-- Migrate legacy hideGreatVault/hidePortals into hideExtraBtns table. Also run
+-- by Compare Profiles on its throwaway copy of the other profile.
+function ns.MigrateExtraBtns(mp)
     if mp then
         if mp.hideGreatVault ~= nil or mp.hidePortals ~= nil then
             if not mp.hideExtraBtns then mp.hideExtraBtns = {} end
@@ -485,6 +483,12 @@ function EBS:OnInitialize()
             end
         end
     end
+end
+
+function EBS:OnInitialize()
+    EBS.db = EllesmereUI.Lite.NewDB("EllesmereUIMinimapDB", defaults)
+
+    ns.MigrateExtraBtns(EBS.db and EBS.db.profile and EBS.db.profile.minimap)
 
     -- Full rebuild: used by btnBackgrounds and ungrouping. The saved native button looks stay: the row layout restores from them.
     local function FullRebuildMinimap()
