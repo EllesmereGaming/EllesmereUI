@@ -12398,6 +12398,11 @@ local function LayoutQuestInfo(child, width)
         -- Blizzard's quest yellow, as the Rewards header (owner 2026-11-30).
         QuestColor(header, QUEST_YELLOW_R, QUEST_YELLOW_G, QUEST_YELLOW_B)
         QuestColor(objective, QUEST_MUTED)
+        -- Blizzard leaves these two in the dark parchment color.
+        if QuestInfoGroupSize:GetParent() == child then QuestColor(QuestInfoGroupSize, QUEST_MUTED) end
+        if QuestInfoSpecialObjectivesFrame:GetParent() == child then
+            QuestColor(QuestInfoSpellObjectiveLearnLabel, QUEST_MUTED)
+        end
         objective:SetWidth(width - 20)
         objective:ClearAllPoints()
         objective:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 10, -QUEST_GAP - QUEST_OBJECTIVE_PAD)
