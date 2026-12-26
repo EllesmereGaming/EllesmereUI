@@ -2306,7 +2306,7 @@ do
         "reskinMerchant", "reskinAuctionHouse", "reskinMacros",
         "reskinSettings", "reskinAddonList", "reskinCraftOrders",
         "reskinTrainer", "reskinStable", "reskinKeyring", "reskinShardTransfer", "reskinGossip", "reskinQuest", "reskinInspectRecipe",
-        "gossipQuestTextScale", "questBlizzardStyling", "mapQuestLogBlizzardStyling",
+        "gossipQuestTextScale", "questBlizzardStyling", "mapQuestLogBlizzardStyling", "mapQuestXPPercent",
         "reskinDelves", "reskinSocialUI",
         "reskinQueueStatus", "reskinDelvePicker", "reskinPlayerChoice",
         "reskinTrade", "reskinFlagCarriers", "reskinItemText", "reskinFlightMap",
