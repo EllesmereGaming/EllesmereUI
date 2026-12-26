@@ -254,6 +254,78 @@ end
 
 -- Returns true when the slot's item or tooltip data has not arrived yet (its
 -- labels wait for it: RefreshSlotStyles reads the slot again as it comes).
+-- Missing Gem Border (charSheetGearAlerts, off unless true), as on the character
+-- sheet: a missing enchant pulses red, an empty socket amber. Gems are counted
+-- from the link's gem fields, which need no gem data loaded.
+local ALERT_ENCHANT = { 0.898, 0.286, 0.286 }  -- #e54949, the character sheet's
+local ALERT_GEM     = { 0.898, 0.639, 0.227 }  -- #e5a33a
+local alertSlots, alertTicker = {}, nil
+
+local function EmptySockets(itemLink)
+    local stats = C_Item.GetItemStats and C_Item.GetItemStats(itemLink)
+    if not stats then return 0 end
+    local total = 0
+    for key, count in pairs(stats) do
+        if type(key) == "string" and key:find("^EMPTY_SOCKET_") and count and count > 0 then
+            total = total + count
+        end
+    end
+    if total == 0 then return 0 end
+    local filled = 0
+    local g1, g2, g3, g4 = itemLink:match("item:%-?%d+:%-?%d*:(%-?%d*):(%-?%d*):(%-?%d*):(%-?%d*)")
+    for _, g in ipairs({ g1, g2, g3, g4 }) do
+        local id = tonumber(g)
+        if id and id ~= 0 then filled = filled + 1 end
+    end
+    return math.max(0, total - filled)
+end
+
+local function SetSlotAlert(slot, color)
+    local d = GetFFD(slot)
+    if not color then
+        if d.alertBorder then d.alertBorder:Hide() end
+        alertSlots[slot] = nil
+        if alertTicker and not next(alertSlots) then alertTicker:Hide() end
+        return
+    end
+    local PP = EllesmereUI.PanelPP
+    if not PP then return end
+    if not d.alertBorder then
+        local overlay = CreateFrame("Frame", nil, slot)
+        overlay:SetAllPoints(slot)
+        overlay:SetFrameLevel(slot:GetFrameLevel())
+        PP.CreateBorder(overlay, color[1], color[2], color[3], 1, 2, "OVERLAY", 1)
+        local bdr = PP.GetBorders(overlay)
+        if bdr then bdr:SetFrameLevel(slot:GetFrameLevel()) end
+        d.alertBorder = overlay
+    end
+    PP.SetBorderColor(d.alertBorder, color[1], color[2], color[3], 1)
+    d.alertBorder:Show()
+    alertSlots[slot] = true
+    if not alertTicker then
+        -- On the inspect window, so it stops when the window closes.
+        alertTicker = CreateFrame("Frame", nil, InspectFrame or UIParent)
+        alertTicker:SetScript("OnUpdate", function()
+            -- The character sheet's pulse: 1.5s between alpha 0.25 and 1.
+            local alpha = 0.25 + 0.75 * (0.5 + 0.5 * math.sin(GetTime() * math.pi / 0.75))
+            for s in pairs(alertSlots) do
+                local ov = GetFFD(s).alertBorder
+                if ov then ov:SetAlpha(alpha) end
+            end
+        end)
+    end
+    alertTicker:Show()
+end
+
+local function UpdateSlotAlert(slot, itemLink, enchMissing)
+    if not itemLink or StockLook() or not (EllesmereUIDB and EllesmereUIDB.charSheetGearAlerts == true) then
+        return SetSlotAlert(slot, nil)
+    end
+    if enchMissing then return SetSlotAlert(slot, ALERT_ENCHANT) end
+    if EmptySockets(itemLink) > 0 then return SetSlotAlert(slot, ALERT_GEM) end
+    SetSlotAlert(slot, nil)
+end
+
 local function EUI_UpdateSlotStyle(slotName, slotID, textOverlayFrame, isRightColumn)
     local slot = _G[slotName]
     if not slot or not textOverlayFrame then return end
@@ -350,6 +422,7 @@ local function EUI_UpdateSlotStyle(slotName, slotID, textOverlayFrame, isRightCo
     -- character sheet (a missing enchant keeps its red icon). WoW Forever's
     -- enchants carry no icon, so the name always shows there (plain unless
     -- Colored Text), named as that client's character sheet names it.
+    local enchMissing = false
     local enchantText = itemLink and not GetFFD(slot).enchantText and not skipLabels
         and EllesmereUI.GetEnchantText(slotID, inspectUnit)
     -- An enchanted item whose tooltip has not arrived reads as no enchant:
@@ -362,7 +435,8 @@ local function EUI_UpdateSlotStyle(slotName, slotID, textOverlayFrame, isRightCo
         end
     end
     if enchantText then
-        local iconOnly, tooltipText, _, hasEnchant = ns.ParseEnchantLabel(enchantText, slotID, itemLink, inspectUnit)
+        local iconOnly, tooltipText, missing, hasEnchant = ns.ParseEnchantLabel(enchantText, slotID, itemLink, inspectUnit)
+        enchMissing = missing == true
         if ns.ForeverEnchantName then tooltipText = ns.ForeverEnchantName(enchantText) end
 
         local showEnchants = (not EllesmereUIDB) or (EllesmereUIDB.inspectShowEnchants ~= false)
@@ -481,6 +555,7 @@ local function EUI_UpdateSlotStyle(slotName, slotID, textOverlayFrame, isRightCo
             GetFFD(slot).upgradeText = upgradeLabel
         end
     end
+    UpdateSlotAlert(slot, not skipLabels and itemLink, enchMissing)
     return pending
 end
 

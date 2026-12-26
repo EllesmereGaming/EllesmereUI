@@ -2321,7 +2321,7 @@ do
     add({
         -- Character Sheet card
         "statCategoryColors", "statCategoryUseColor", "statSectionsOrder",
-        "showMythicRating", "showItemLevel", "showUpgradeTrack", "showGems",
+        "showMythicRating", "showItemLevel", "showUpgradeTrack", "showGems", "charSheetGearAlerts",
         "showEnchants", "showPvpItemLevel", "charSheetSocketPanel", "charSheetSeasonPanel", "charSheetSeasonVault",
         "charSheetHideSlotFlyoutArrows", "charSheetForeverTabs",
         "charSheetIconZoom", "charSheetEnchantNames", "charSheetEnchantSize",
