@@ -816,22 +816,35 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                 growDirValues = { left = "Left", right = "Right", center = "Centered" }
                 growDirOrder  = { "left", "right", "center" }
             end
+            local cogRows = {
+                { type="dropdown", label="Grow Direction",
+                  values=growDirValues, order=growDirOrder,
+                  get=function()
+                      local val = SVal("growDirection", "up")
+                      if not growDirValues[val] then return "center" end
+                      return val
+                  end,
+                  set=function(v)
+                      SSet("growDirection", v, function(k) EAB:ApplyIconRowOverrides(k) end)
+                      SUpdatePreviewAndResize()
+                  end },
+            }
+            -- Stance and pet buttons never hold a flyout.
+            local barInfo = BAR_LOOKUP[SelectedKey()]
+            if barInfo and not barInfo.isStance and not barInfo.isPetBar then
+                cogRows[#cogRows + 1] = { type="dropdown", label="Flyout Direction",
+                  tooltip="The side spell flyouts on this bar open toward. Auto picks it from the bar's orientation and screen position.",
+                  values={ auto="Auto", up="Up", down="Down", left="Left", right="Right" },
+                  order={ "auto", "up", "down", "left", "right" },
+                  get=function() return SVal("flyoutDirection", "auto") end,
+                  set=function(v)
+                      SSet("flyoutDirection", v, function(k) EAB:ApplyIconRowOverrides(k) end)
+                  end }
+            end
             EllesmereUI.BuildInlineCog(rightRgn, {
                 title = "Row Settings",
                 anchorTo = rightRgn._control,
-                rows = {
-                    { type="dropdown", label="Grow Direction",
-                      values=growDirValues, order=growDirOrder,
-                      get=function()
-                          local val = SVal("growDirection", "up")
-                          if not growDirValues[val] then return "center" end
-                          return val
-                      end,
-                      set=function(v)
-                          SSet("growDirection", v, function(k) EAB:ApplyIconRowOverrides(k) end)
-                          SUpdatePreviewAndResize()
-                      end },
-                },
+                rows = cogRows,
             })
         end
 

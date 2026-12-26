@@ -722,6 +722,7 @@ for _, info in ipairs(BAR_CONFIG) do
         overrideNumIcons = nil,
         overrideNumRows  = nil,
         growDirection    = "up",
+        flyoutDirection  = "auto",   -- auto/up/down/left/right
         -- Legacy flag, superseded by iconOrder. iconOrder has no default:
         -- nil means "derive from reverseIconOrder" so old profiles keep layout.
         reverseIconOrder = false,
