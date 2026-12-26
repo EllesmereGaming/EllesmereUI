@@ -1174,17 +1174,27 @@ local function BuffCand()
 end
 
 -- Frame caps of the buff groups: Magic (every dispellable buff while unsplit),
--- non-Magic, plain. Unset = 4 per group. A picked Max Buffs is shared between
--- the groups in use, dispellable first: at 1 only a dispellable buff shows.
+-- non-Magic, plain. Unset = 4 per group. A picked Max Buffs is dealt out one
+-- slot at a time: the type the player can dispel, the other type, plain.
 local function BuffCaps()
     local split = NPB.Split()
     local plain = BuffFilterPlain() ~= nil
     local total = PVal("maxBuffs")
     if not total then return 4, split and 4 or 0, plain and 4 or 0 end
-    local plainCap = plain and math.floor(total / 2) or 0
-    local glow = total - plainCap
-    local glow2 = split and math.floor(glow / 2) or 0
-    return glow - glow2, glow2, plainCap
+    local groups = 1 + (split and 1 or 0) + (plain and 1 or 0)
+    local first = math.ceil(total / groups)
+    local plainCap = plain and math.floor(total / groups) or 0
+    if not split then return first, 0, plainCap end
+    local second = total - first - plainCap
+    local magic, enrage = ns.GetOffensiveDispelTypes()
+    if enrage and not magic then return second, first, plainCap end
+    return first, second, plainCap
+end
+
+-- The most enemy buffs a plate shows now (the Max Buffs slider).
+function ns.NPC_MaxBuffs()
+    local magic, other, plain = BuffCaps()
+    return magic + other + plain
 end
 
 local function AddBundleDebuffs(b)
@@ -2552,9 +2562,9 @@ end
 local function CfgFP()
     -- NPB.Split decides how many groups the buff row runs, so it belongs
     -- with the container config rather than with the styles.
-    return FP(PVal("maxDebuffs"), PVal("maxBuffs"), PVal("showAllDebuffs"), BuffMode(), NPB.Split(),
+    return FP(PVal("maxDebuffs"), PVal("showAllDebuffs"), BuffMode(), NPB.Split(),
         PVal("debuffIncludeCC"), ns.NPF_FP(), PVal("hideBloodPlagueCopies") ~= false,
-        NPF_SunderOn(), BuffDispelByMe())
+        NPF_SunderOn(), BuffDispelByMe(), BuffCaps())
 end
 
 local function ReanchorActive()

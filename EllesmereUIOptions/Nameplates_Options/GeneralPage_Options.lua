@@ -356,9 +356,8 @@ local function BuildGeneralPage(pageName, parent, yOffset)
 
     _, h = W:DualRow(parent, y,
         { type="slider", text="Max Buffs", min=1, max=12, step=1,
-          tooltip="Shared between dispellable buffs and the other buffs your Enemy Buff Filter shows. At 1, only a dispellable buff shows.",
-          -- Unset = 4 per buff group (BuffCaps in EUI_Nameplates_AuraContainers.lua).
-          getValue=function() return DBVal("maxBuffs") or (DBVal("npEnemyBuffFilter") == "dispellable" and 4 or 8) end,
+          tooltip="The most buffs shown on an enemy nameplate. Dispellable buffs get the first slots.",
+          getValue=function() return ns.NPC_MaxBuffs() end,
           setValue=function(v)
             DB().maxBuffs = v
             RefreshAllAuras()
