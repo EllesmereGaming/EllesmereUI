@@ -19497,84 +19497,50 @@ WSkin.RegisterWindow({
     apply = FC.Apply,
 })
 end
+
 -------------------------------------------------------------------------------
 --  PvP Scoreboard (PVPMatchScoreboard & PVPMatchResults, Blizzard_PVPMatch)
 -------------------------------------------------------------------------------
 do
-local function SkinMatchTabs(tabGroup)
-    if not tabGroup or tabGroup:IsForbidden() then return end
-    local tabs = {}
-    for _, child in ipairs({ tabGroup:GetChildren() }) do
-        if child and child.GetObjectType and child:GetObjectType() == "Button" then
-            WSkin.Tab(child)
-            tabs[#tabs + 1] = child
-        end
-    end
-    if #tabs > 0 then WSkin.NormalizeTabRow(tabs) end
-end
-
-local function SkinMatchCommon(frame, content)
+-- Both clients' frames: WoW Forever's have a NineSlice, no overlay and no
+-- requeue button. The results frame spells its keys in lower case.
+local function SkinMatch(frame, content, categories, tabContainer, tabGroup)
     WSkin.Shell("pvpscoreboard", frame)
     WSkin.CommonChrome(frame)
     if frame.NineSlice then WSkin.FadeNineSlice(frame.NineSlice) end
-    if frame.Bg and frame.Bg.SetAlpha then frame.Bg:SetAlpha(0) end
-    if frame.CloseButton then WSkin.CloseButton(frame.CloseButton) end
-
-    if content then
-        WSkin.FadeRegions(content)
-        WSkin.Register(content, true)
-
-        local sb = content.ScrollBar or content.scrollBar
-        if sb then WSkin.ScrollBar(sb) end
-
-        local tc = content.TabContainer or content.tabContainer
-        if tc then
-            WSkin.FadeRegions(tc)
-            WSkin.Register(tc, true)
-            SkinMatchTabs(tc.TabGroup or tc.tabGroup)
-        end
-
-        local cats = content.ScrollCategories or content.scrollCategories
-        if cats then
-            WSkin.FadeRegions(cats)
-            WSkin.Register(cats, true)
-        end
+    for _, part in ipairs({ content, categories, tabContainer }) do
+        WSkin.FadeRegions(part)
+        WSkin.Register(part, true)
     end
+    local tabs = { tabGroup:GetChildren() }
+    for i = 1, #tabs do WSkin.Tab(tabs[i]) end
+    WSkin.NormalizeTabRow(tabs)
+end
+
+local function Install(frame, ...)
+    local parts = { ... }
+    SkinMatch(frame, unpack(parts))
+    WSkin.HookShow(frame, WSkin.Debounce(function()
+        if not frame:IsVisible() then return end
+        SkinMatch(frame, unpack(parts))
+        WSkin.Restrip("pvpscoreboard")
+        WSkin.UpdateAllTabs()
+    end))
 end
 
 local function Skin_PVPScoreboard()
-    local sb = _G.PVPMatchScoreboard
-    if sb and not sb:IsForbidden() then
-        SkinMatchCommon(sb, sb.Content)
-        WSkin.HookShow(sb, WSkin.Debounce(function()
-            if sb:IsVisible() then
-                SkinMatchCommon(sb, sb.Content)
-                WSkin.Restrip("pvpscoreboard")
-                WSkin.UpdateAllTabs()
-            end
-        end))
-    end
-
-    local res = _G.PVPMatchResults
-    if res and not res:IsForbidden() then
-        SkinMatchCommon(res, res.content)
-        if res.overlay and res.overlay.SetAlpha then res.overlay:SetAlpha(0) end
-        local bc = res.buttonContainer
-        if bc then
-            for _, key in ipairs({ "leaveButton", "requeueButton" }) do
-                if bc[key] then
-                    WSkin.Button(bc[key])
-                    WSkin.WhiteButtonLabel(bc[key])
-                end
-            end
+    local sb, res = _G.PVPMatchScoreboard, _G.PVPMatchResults
+    local c = sb.Content
+    Install(sb, c, c.ScrollCategories, c.TabContainer, c.TabContainer.TabGroup)
+    c = res.content
+    Install(res, c, c.scrollCategories, c.tabContainer, c.tabContainer.tabGroup)
+    if res.overlay then res.overlay:SetAlpha(0) end
+    for _, key in ipairs({ "leaveButton", "requeueButton" }) do
+        local btn = res.buttonContainer[key]
+        if btn then
+            WSkin.Button(btn)
+            WSkin.WhiteButtonLabel(btn)
         end
-        WSkin.HookShow(res, WSkin.Debounce(function()
-            if res:IsVisible() then
-                SkinMatchCommon(res, res.content)
-                WSkin.Restrip("pvpscoreboard")
-                WSkin.UpdateAllTabs()
-            end
-        end))
     end
 end
 
