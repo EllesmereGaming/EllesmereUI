@@ -2239,7 +2239,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         if not _cdmButtonTip then
             _cdmButtonTip = EllesmereUI.BuildTipCallout(EllesmereUI._panelBody, {
-                width = 360, height = 105,
+                width = 360,
                 text = EllesmereUI.L("CDM buttons can have their glow and active states\nset per icon or synced to the bar. Click a button\nto show its settings."),
                 font = (EllesmereUI.GetFontPath("cdm")) or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf",
                 textTop = 15, spacing = 4, btnBottom = 11,
