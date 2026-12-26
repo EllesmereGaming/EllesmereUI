@@ -2179,7 +2179,8 @@ local function ResourceStackBelowFrame(unit, frame)
     if unit ~= "player" then return 0 end
     frame = frame or _G[CB_FRAME_NAMES.player]
     local getBars = EllesmereUI.ERB_PlayerStackBars
-    local formBar = ns.UF_ForeverFormBarShown and ns.UF_ForeverFormBarShown()
+    local formBar, reachT, reachB
+    if ns.UF_ForeverFormBarShown then formBar, reachT, reachB = ns.UF_ForeverFormBarShown() end
     if not (frame and (getBars or formBar)) then return 0 end
     local bars = getBars and getBars()
     if formBar then
@@ -2188,7 +2189,7 @@ local function ResourceStackBelowFrame(unit, frame)
         if l and r and t and b then
             local s = formBar:GetEffectiveScale() or 1
             bars = bars or {}
-            bars[#bars + 1] = { l = l * s, r = r * s, t = t * s, b = b * s }
+            bars[#bars + 1] = { l = l * s, r = r * s, t = (t + reachT) * s, b = (b - reachB) * s }
         end
     end
     if not bars then return 0 end
