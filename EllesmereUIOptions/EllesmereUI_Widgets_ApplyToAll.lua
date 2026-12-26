@@ -611,6 +611,10 @@ end
 
 local function BuildSyncIcon(opts)
     local region = opts.region
+    -- A hidden build's absorber row (Compare Profiles builds Action Bars'
+    -- Bar Display there): no frame to hang the link on.
+    if EllesmereUI._prebuilding and type(region) == "table"
+       and type(region.GetObjectType) ~= "function" then return nil end
     local label  = region and region._label
     if not region or not label then return nil end
     if not opts.isSynced then return nil end

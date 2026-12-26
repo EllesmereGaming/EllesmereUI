@@ -848,6 +848,7 @@ local function WriteInto(t, fkey, v)
     t[k] = v
     return true
 end
+EllesmereUI.SpecOverrides_WriteInto = WriteInto   -- Compare Profiles: a throwaway copy of another profile
 
 -- The captured settings' live values as the login left them, kept only while its own apply
 -- has to wait (KeepLoginValues, Harvest.lua). What the overrides themselves write in that

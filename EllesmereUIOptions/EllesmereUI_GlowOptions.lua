@@ -281,6 +281,8 @@ function GO.DropdownSpec(desc, text, tooltip)
         disabledTooltip = lockTip,
         rawTooltip = lockRaw,
         getValue = getStyle,
+        -- Compare Profiles: a style that asks first is imported on its own
+        cmpAsks = desc.confirm ~= nil or nil,
         setValue = function(v)
             local function commit()
                 PickStyle(desc, v, getStyle())
@@ -495,13 +497,31 @@ function GO.AttachInline(rgn, desc, colorRgn)
             rawTooltip = true,
         })
     end
-    -- The search index pass stops after the cog (it indexes the cog's rows)
-    if EllesmereUI._prebuilding then return end
+    -- The search index pass stops after the cog (it indexes the cog's rows);
+    -- Compare's pass also takes the custom colour the swatches below add.
+    local function colorOn() return not colorOff() end
+    if EllesmereUI._prebuilding then
+        local cap = EllesmereUI._PrebuildCapture
+        if cap and caps.mode and not colorInCog then
+            local choices = ColorRow(desc, colorOff).swatches
+            cap(colorRgn or rgn, { type = "colorpicker", text = "Custom Color", cmpGate = colorOn, cmpSwatch = choices[2],
+                getValue = function()
+                    local r, g, b = desc.get("color")
+                    local dc = desc.defaultColor
+                    return r or (dc and dc.r) or 1, g or (dc and dc.g) or 1, b or (dc and dc.b) or 1, 1
+                end,
+                setValue = function(r, g, b) desc.set("color", r, g, b); desc.set("mode", "custom") end })
+            EllesmereUI.CompareSwatchChoice(colorRgn or rgn, choices, nil, "Color Mode", colorOn)
+        end
+        return
+    end
 
     if colorInCog then
         -- The swatches are the cog's first row (above).
     elseif caps.mode then
         local srgn = colorRgn or rgn
+        local cc0 = srgn._captureCfg
+        local nAcc = cc0 and #(cc0.accessors or { cc0 }) or 0
         local customSw, defaultSw, classSw = EllesmereUI.BuildTrioColorSwatch(srgn, level, {
             getMode = function() return desc.get("mode") or "custom" end,
             setMode = function(m) desc.set("mode", m) end,
@@ -517,6 +537,18 @@ function GO.AttachInline(rgn, desc, colorRgn)
             disabled = colorOff,
             overrideSize = 20,
         })
+        -- Compare Profiles (cmpGate, EUI_Profiles_Compare.lua): the swatches'
+        -- colours count only where the glow takes a colour in A or in B.
+        local cc = srgn._captureCfg
+        local accs = cc and (cc.accessors or { cc }) or {}
+        -- The mode is one more setting, the trio read as the cog row's list;
+        -- the trio adds Custom, Default, Class.
+        local choices = ColorRow(desc, colorOff).swatches
+        for i, c in ipairs({ choices[2], choices[1], choices[3] }) do
+            local a = accs[nAcc + i]
+            if a and a.type == "colorpicker" then a.text, a.cmpGate, a.cmpSwatch = c.tooltip, colorOn, c end
+        end
+        if not srgn._noCapture then EllesmereUI.CompareSwatchChoice(srgn, choices, { true, true, true }, "Color Mode", colorOn) end
         local anchor = srgn._lastInline or srgn._control
         if anchor then
             -- 8 left of the cog when it shares this half, else 12 left of the control.

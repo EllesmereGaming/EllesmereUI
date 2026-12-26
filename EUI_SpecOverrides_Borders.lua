@@ -836,15 +836,18 @@ local function GoldWalk(frame, forceOff, condGid, condName)
 end
 
 local _goldWalkQueued = false
-RequestGoldWalk = function()
-    if _goldWalkQueued then return end
-    _goldWalkQueued = true
-    C_Timer.After(0, function()
+-- now: walked at once, a queued walk with it (the end of a Compare peek).
+RequestGoldWalk = function(now)
+    if _goldWalkQueued and not now then return end
+    local function Walk()
+        if not _goldWalkQueued then return end
         _goldWalkQueued = false
         local root = _G.EllesmereUIFrame
         if not (root and root:IsShown()) then return end
-        -- Excluded contexts never show slot marks (walk still clears stale ones)
-        if IsExcludedContext() then
+        -- Excluded contexts never show slot marks (walk still clears stale ones);
+        -- nor does Compare's Hold to Peek: the rows show the other profile's
+        -- values, the marks are this profile's. Its release asks for a walk.
+        if IsExcludedContext() or (EllesmereUI.ComparePeeking and EllesmereUI.ComparePeeking()) then
             GoldWalk(root, true)
             return
         end
@@ -869,9 +872,65 @@ RequestGoldWalk = function()
             EndTrace()
             if not ok and err then geterrorhandler()(err) end
         end
-    end)
+    end
+    _goldWalkQueued = true
+    if now then Walk() else C_Timer.After(0, Walk) end
 end
 SetRequestGoldWalk(RequestGoldWalk)
+EllesmereUI.SpecOverrides_RequestGoldWalk = RequestGoldWalk   -- Compare Profiles: a peek's end
+
+--- Compare Profiles (taking a value from another profile): the gold border's
+--- rule for ONE setting of a slot. acc: one accessor ({ getValue }), its getter
+--- traced on its own. Returns the "Overridden by: ..." tip when a spec or
+--- conditional override (active or not) holds a key it reads, else nil; second:
+--- true when the applied conditional holds one of them (the walk's overlay test,
+--- outside sessions), so a click by hand is blocked there.
+function EllesmereUI.SpecOverrides_AccessorHeldTip(acc)
+    if type(acc) ~= "table" or not acc.getValue then return nil end
+    local sink = SlotReads(acc)
+    local gid = not _editGroup and not Cond._edit and EllesmereUI.Conditions_AppliedGid
+        and EllesmereUI.Conditions_AppliedGid() or nil
+    local tip, condHeld
+    for fkey in pairs(sink) do
+        if not tip and (EntryOwning(fkey) or Cond.EntryOwning(fkey)) then
+            tip = SlotTipFor(sink) or ("|cffc7a65a" .. L("Overridden by:") .. "|r ?")
+        end
+        local ce = gid and not condHeld and Cond.EntryOwning(fkey)
+        local m = ce and ce.values and ce.values[gid]
+        if m and m[fkey] ~= nil and not Cond.SpecHoldsNow(fkey) then condHeld = true end
+    end
+    return tip, condHeld
+end
+
+--- Compare Profiles: the set of keys (fkeys) each accessor's getter reads
+--- ({ [acc] = set }), without the keys no override may hold (blacklisted,
+--- match-owned). One trace for the whole list: rebind (points kept tables at
+--- the current profile) runs once inside it and once after. Under Compare's
+--- swap it reads the other profile's copy.
+function EllesmereUI.SpecOverrides_AccessorReads(accs, rebind)
+    local out = {}
+    if not BeginTrace() then return out end
+    local held   -- what rebind returns stays alive until the way back
+    if rebind then
+        local ok, r = pcall(rebind)
+        held = ok and r or nil
+    end
+    for _, acc in ipairs(accs) do
+        local ok, sink = pcall(TraceSlot, { accessors = { acc } })
+        _traceSink = nil
+        out[acc] = ok and sink or {}
+    end
+    EndTrace()
+    if rebind then rebind() end
+    held = nil
+    -- only now: nothing but the getters runs while the proxies stand in
+    for _, sink in pairs(out) do
+        for fkey in pairs(sink) do
+            if BlacklistedFKey(fkey) or MatchOwnedFKey(fkey) then sink[fkey] = nil end
+        end
+    end
+    return out
+end
 
 I.CurrentContext, I.DiffProfiles = CurrentContext, DiffProfiles
 I.IsExcludedContext, I.RequestGoldWalk = IsExcludedContext, RequestGoldWalk

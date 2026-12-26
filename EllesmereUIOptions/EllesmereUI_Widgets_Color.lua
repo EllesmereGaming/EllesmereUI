@@ -1088,6 +1088,20 @@ function EllesmereUI._PickerKeys(t, after, ...)
     if noted then noted.after = after end
 end
 
+-- Compare Profiles' row pass: the setting a swatch adds to its slot (the
+-- capture at the end of BuildColorSwatch), also for a swatch built by hand
+-- inside a _prebuilding guard, which calls this in its place. Only on a slot
+-- the pass already holds (a sunk stand-in region); a no-op outside the pass.
+-- text (optional): the swatch's name on Compare's card line. used (optional):
+-- EllesmereUI.CompareColorUsed's fn.
+local function PrebuildSwatchCapture(parentFrame, getValue, setValue, hasAlpha, text, used)
+    local cap = EllesmereUI._PrebuildCapture
+    if not (cap and EllesmereUI._prebuilding and type(parentFrame) == "table") then return end
+    if rawget(parentFrame, "_captureCfg") == nil then return end
+    cap(parentFrame, { type = "colorpicker", hasAlpha = hasAlpha, getValue = getValue, setValue = setValue, text = text, cmpUsed = used })
+end
+EllesmereUI.PrebuildSwatchCapture = PrebuildSwatchCapture
+
 -- Shared color swatch: border + fill + UpdateSwatch + OnClick. Returns swatch (Button), UpdateSwatch (function), caller positions it. Border textures are deferred until first show to keep page builds light.
 -- reset (optional): { color = fn() -> r, g, b (the default), reset = fn() }: the
 -- color picker offers Reset to Default above itself while the color differs from
@@ -1095,7 +1109,10 @@ end
 local function BuildColorSwatch(parentFrame, baseLevel, getValue, setValue, hasAlpha, overrideSize, bindPicker, reset)
     -- Search prebuild on an absorber row: the swatch indexes nothing, so none is built.
     local standIn = PrebuildStandIn(parentFrame)
-    if standIn then return standIn, standIn end
+    if standIn then
+        PrebuildSwatchCapture(parentFrame, getValue, setValue, hasAlpha)
+        return standIn, standIn
+    end
     -- Spec Overrides auto-capture (see BuildToggleControl): fires for direct swatch writes and every color-picker change routed through it. The slot is read before the setter runs: a setter that rebuilds the page may dress the frames again for another slot.
     local userSet = setValue   -- the caller's own setter, for picker writes made after a rebuild (OnClick)
     do

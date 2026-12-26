@@ -151,13 +151,14 @@ end
 --      entry owns.
 -- Only an entry of the same module and element qualifies, and on the spec side never
 -- one a conflicting group owns (its values never bank in this session). nil = none.
-local function SlotOwnerEntry(cfg, owned, condSession, module, element, page, slotLabel, sStore)
+-- group (optional): the spec group an import writes for, without a session.
+local function SlotOwnerEntry(cfg, owned, condSession, module, element, page, slotLabel, sStore, group)
     local reads = SlotReads(cfg)
     if not next(reads) then return nil end
     local owning = condSession and Cond.EntryOwning or EntryOwning
     local function Qualifies(e)
         return e and e.module == module and (e.element or "") == (element or "")
-           and (condSession or not ConflictSpec(e, _editGroup)) and true or false
+           and (condSession or not ConflictSpec(e, group or _editGroup)) and true or false
     end
     for i = 1, (owned and #owned or 0) do
         if reads[owned[i]] then
@@ -652,7 +653,9 @@ end)
 -- view) once the panel shows another page. A session the user opened or
 -- switched to is never closed here (owner pick 2026-12-01). Queued for the
 -- next frame from the manager pages' preludes and, while one is open, from
--- every page selection.
+-- every page selection. Not while two profiles are compared, which a session
+-- would end: the page shows the manager in effect as it is, and the end of the
+-- comparison queues this again.
 local _autoSession = nil      -- { kind = "spec"|"cond", id = gid }: opened here
 local _syncQueued = false
 local function SessionIs(kind, id)
@@ -677,6 +680,7 @@ local function SyncManagerSession()
         end
     end
     if not k or _editGroup or Cond._edit then return end
+    if EllesmereUI.ProfileCompareActive and EllesmereUI.ProfileCompareActive() then return end
     local g
     if k == "spec" then
         g = EllesmereUI.SpecOverrides_GroupById(id)
@@ -1668,5 +1672,6 @@ end
 I.EnsurePanelHideHook, I.EnterGroupEdit = EnsurePanelHideHook, EnterGroupEdit
 I.BuildEntryCrumb, I.BankDefaultView = BuildEntryCrumb, BankDefaultView
 I.RestoreDefaultView = RestoreDefaultView
+I.SlotOwnerEntry, I.TakeOverEntry = SlotOwnerEntry, TakeOverEntry
 I.ExitGroupEdit, I.OnPageRebuilt = ExitGroupEdit, OnPageRebuilt
 I.broken = false

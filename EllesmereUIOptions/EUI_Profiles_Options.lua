@@ -4,6 +4,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  subpage). It registers nothing: the Global Settings module
 --  (EUI__General_Options.lua) dispatches its builder.
 -------------------------------------------------------------------------------
+local _, ns = ...
 local PP = EllesmereUI.PanelPP
 
 -- Options page pool (EllesmereUI_FramePool.lua): frames made here on a pool
@@ -2849,7 +2850,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
 
 
     -------------------------------------------------------------------
-    --  TOP SECTION: Import | Popular Presets | Backups (3 action cards)
+    --  TOP SECTION: Import | Popular Presets | Backups | Compare (4 action cards)
     --  Exporting lives solely in the per-addon "Export Profile" section below -- all modules checked is the full export.
     -------------------------------------------------------------------
     _, h = W:Spacer(parent, y, 10);  y = y - h
@@ -2871,13 +2872,21 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
           title = EllesmereUI.L("Profile Backups"), desc = EllesmereUI.L("Create or restore backups."),
           pulse = true,
           onClick = function() ShowBackupsPage() end },
+        -- Compare Profiles (EUI_Profiles_Compare.lua): picks the other profile,
+        -- then marks differing rows on the real pages. The last card, behind Backups.
+        { icon = MEDIA .. "icons\\eui-compare.png",
+          title = EllesmereUI.L("Compare & Import"), desc = EllesmereUI.L("Pick settings from another profile."),
+          onClick = function()
+              local PC = ns._profileCompare
+              if PC then PC.OpenPicker() end
+          end },
     }
     -- The presets are the full suite's profiles.
     if IS_STANDALONE then table.remove(cardSpecs, 2) end
-    y, actionCards = EllesmereUI.BuildActionCardRow(parent, y, cardSpecs)
+    y, actionCards = EllesmereUI.BuildActionCardRow(parent, y, cardSpecs, { tight = true })
     -- Global Settings > General > BACKUPS' "Go to Backups" lands here: the
     -- Backups card flashes once (one fade of the card's pulse outline).
-    local backupsCard = actionCards and actionCards[#cardSpecs]
+    local backupsCard = actionCards and actionCards[#cardSpecs - 1]
     EllesmereUI._ProfilesFlashBackups = function()
         if not (backupsCard and backupsCard.SetPulse and backupsCard:IsVisible()) then return end
         backupsCard:SetPulse(true)
