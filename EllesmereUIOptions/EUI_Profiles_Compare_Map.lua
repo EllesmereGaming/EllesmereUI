@@ -932,6 +932,8 @@ function Ghosts.Init()
         for _, t in ipairs(g._edge) do t:SetColorTexture(er or c[1], eg or c[2], eb or c[3], c[5]); t:SetShown(not dashed) end
     end
 
+    I.MapParts = { Map, MakeBox, Paint }   -- for the tour
+
     -- Seats a box: r in UIParent units, kept inside the screen.
     local function Seat(g, r)
         local k, uw, uh = Map.k, UIParent:GetWidth(), UIParent:GetHeight()
@@ -2091,7 +2093,7 @@ function Ghosts.Init()
         -- the mouse is elsewhere.
         local goal = 1
         if shift then goal = 0
-        elseif not Map.drag and not typing and Map.Covers() and not Map.panel:IsMouseOver() then goal = 0.35 end
+        elseif not Map.drag and not typing and not Map.touring and Map.Covers() and not Map.panel:IsMouseOver() then goal = 0.35 end
         local step = dt / 0.15
         Map.alpha = Map.alpha < goal and math.min(goal, Map.alpha + step) or math.max(goal, Map.alpha - step)
         Map.panel:SetAlpha(Map.alpha * open)

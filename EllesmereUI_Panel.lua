@@ -4056,6 +4056,20 @@ function EUI_NS.CompareOpenPage(module, target, pages)
     end
     return target
 end
+-- The page SelectModule opens the module on now, nil for an unknown one.
+function EllesmereUI.ModuleOpenPage(folderName)
+    local config = modules[folderName]
+    if not config then return nil end
+    local savedPage = _lastPagePerModule[folderName]
+    -- Validate saved page still exists in this module's page list
+    local validPage = nil
+    if savedPage and config.pages then
+        for _, p in ipairs(config.pages) do
+            if p == savedPage then validPage = savedPage; break end
+        end
+    end
+    return EUI_NS.CompareOpenPage(folderName, validPage or (config.pages and config.pages[1]), config.pages)
+end
 function EUI_NS.COMPARE_LOCK_TIP()
     return EllesmereUI.L("This page can't be compared. Close the comparison to open it.")
 end
@@ -6461,14 +6475,7 @@ function EllesmereUI:SelectModule(folderName)
         end
     end
     local savedPage = _lastPagePerModule[folderName]
-    -- Validate saved page still exists in this module's page list
-    local validPage = nil
-    if savedPage and config.pages then
-        for _, p in ipairs(config.pages) do
-            if p == savedPage then validPage = savedPage; break end
-        end
-    end
-    local targetPage = EUI_NS.CompareOpenPage(folderName, validPage or (config.pages and config.pages[1]), config.pages)
+    local targetPage = EllesmereUI.ModuleOpenPage(folderName)
     -- SelectPage refuses a page locked for an override editing session, which would
     -- leave the previous module's page showing: open the first page that is not locked.
     -- It only stands in for the session: the module keeps its own last page.

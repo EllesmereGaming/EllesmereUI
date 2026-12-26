@@ -38,6 +38,7 @@ EUI_Profiles_Compare_Spells.lua
 EUI_Profiles_Compare_Import.lua
 EUI_Profiles_Compare_Map.lua
 EUI_Profiles_Compare_Session.lua
+EUI_Profiles_Compare_Tour.lua
 EUI_WhatsNew_Options.lua
 EUI_ResetUninstall_Options.lua
 EUI__General_Options.lua

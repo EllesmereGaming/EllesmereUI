@@ -2150,6 +2150,7 @@ End = function(keep)
     S.aRoot, S.bRoot, S.bGid, S.root, S.spellB, S.smoothB, S.glows = nil, nil, nil, nil, nil, nil, nil
     S.ovA, S.ovB, S.ovName = nil, nil, nil
     wipe(S.ovCand); wipe(S.ovCond); wipe(S.ovSig); wipe(S.peekCopies)
+    if I.TourSync then I.TourSync() end
     for region in pairs(marked) do HideMark(region) end
     local banner, previewHint = I.Strip()
     if previewHint then previewHint:Hide() end
@@ -2199,6 +2200,7 @@ Start = function(bName, keep)
     -- A would show its spec's override values against B's defaults.
     if EllesmereUI.SpecOverrides_ResumeDefaultView then EllesmereUI.SpecOverrides_ResumeDefaultView() end
     InstallHooks()
+    if I.TourStart then I.TourStart(keep) end
     S.token = S.token + 1
     S.copyGen = (S.copyGen or 0) + 1
     local token = S.token

@@ -1371,6 +1371,7 @@ local function UpdateShows()
     SetProfilePill(banner._pillB, S.bName, onB)
     if banner.FitBox then banner.FitBox() end
     UpdatePreviewHint()
+    if I.TourSync then I.TourSync() end
 end
 
 -- Only differences: a switch in the house toggle's size (a pill track with a

@@ -816,6 +816,7 @@ do
     -- added: new CDM bars: the first is selected, its preview flashes once.
     -- items: what was asked for; taken counts the rows of it that hold B's now.
     local function After(before, taken, items, rebuild, quiet, added, withRows)
+        if taken > 0 and not quiet then Take.imports = (Take.imports or 0) + 1 end   -- read by the tour
         local of, seen = 0, {}
         -- a custom manager among other lines: the general note
         if #items > 1 then Take.mgrDone = nil end

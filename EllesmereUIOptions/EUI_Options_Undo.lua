@@ -583,7 +583,7 @@ do
         previewHintDismissed = true, unlockTipSeen = true, sidebarUnlockTipSeen = true,
         rfEyeHintSeen = true, bmIconHintDismissed = true, cdmButtonTipSeen = true,
         bagCategoryTipSeen = true, inlineCogTipSeen = true, cogSeen = true, appearanceNewSeen = true,
-        npElementEditorTipSeen = true,
+        npElementEditorTipSeen = true, compareTourSeen = true, compareMapTourSeen = true,
         sidebarCollapsed = true, searchPicks = true, patchDotPending = true,
         videoGuidesSeen = true, tutorialTipsSeen = true, profileOrder = true, specProfiles = true }
     local snap, snapGen, snapProfile, seen, watchFrame
