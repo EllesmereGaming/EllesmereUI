@@ -13573,6 +13573,50 @@ L["Queued Attack Icon"] = "예약 공격 아이콘"
 L["Shows the queued attack's icon on the Main Hand bar."] = "주무기 바에 예약된 다음 공격의 아이콘을 표시합니다."
 
 -- ============================================================================
+-- 2026-12-25 신규 UI 옵션 (가방 게임패드 / 내구도 수리비 / 이름표 / 미니맵 / 특성 전문화 / 최고 등급 / 쐐기 표시 / 프레임 스타일)
+-- ============================================================================
+-- 가방 게임패드 안내
+L["Bags and Bank are off under the Gamepad interface style."] = "게임패드 인터페이스 스타일에서는 가방과 은행이 비활성화됩니다."
+L["Blizzard's own bags open instead, so the D-pad can navigate them."] = "방향 패드로 조작할 수 있도록 블리자드 기본 가방이 대신 열립니다."
+L["|cff00ff00[EllesmereUI]|r Bags and Bank are off under the Gamepad interface style, so the D-pad can navigate Blizzard's own bags."] = "|cff00ff00[EllesmereUI]|r 게임패드 인터페이스 스타일에서는 방향 패드로 블리자드 기본 가방을 조작할 수 있도록 가방과 은행이 비활성화됩니다."
+
+-- 데이터 바: 내구도 예상 수리 비용
+L["Estimated Repair Cost"] = "예상 수리 비용"
+L["Show Repair Cost"] = "수리 비용 표시"
+L["Shows the estimated cost to repair your equipped gear in the Durability tooltip."] = "내구도 툴팁에 착용 장비의 예상 수리 비용을 표시합니다."
+L["Unavailable"] = "사용 불가"
+
+-- 이름표: 크기 변경 애니메이션
+L["Animate Scale Changes"] = "크기 변경 애니메이션"
+L["Off: plates jump straight to their new size instead of easing into it."] = "끄기: 이름표가 부드럽게 변하지 않고 새 크기로 즉시 바뀝니다."
+
+-- 미니맵: 대기열 상태 버튼 / 버튼 묶기 / 모서리 곡률
+L["Queue Status Button"] = "대기열 상태 버튼"
+L["Skin Queue Status Button"] = "대기열 상태 버튼 스킨"
+L["Replaces Blizzard's LFG eye with a clean icon and customizable background and border."] = "블리자드 파티 찾기 눈 아이콘을 배경 및 테두리 설정이 가능한 깔끔한 아이콘으로 바꿉니다."
+L["Button Size"] = "버튼 크기"
+L["Pulse Animation"] = "맥박 애니메이션"
+L["Group Minimap Buttons"] = "미니맵 버튼 묶기"
+L["Off keeps every addon button on the button row instead of in the group."] = "끄기: 모든 애드온 버튼을 그룹에 묶지 않고 버튼 줄에 그대로 표시합니다."
+L["This option requires the Square or Rectangular shape."] = "정사각형 또는 직사각형 모양에서만 사용할 수 있습니다."
+
+-- 재사용 대기시간 관리자: 특성 전문화
+L["Talent Spec"] = "특성 전문화"
+L["Primary Only"] = "주 특성만"
+L["Secondary Only"] = "보조 특성만"
+
+-- WoW Forever: 최고 등급만
+L["Best Rank Only"] = "최고 등급만"
+L["Skips vendors without your level's best rank. Lower ranks don't count toward Keep in Bags."] = "현재 레벨의 최고 등급을 팔지 않는 상인은 건너뜁니다. 낮은 등급은 가방 보유 수량에 포함하지 않습니다."
+
+-- 공통 표시 조건: 신화+
+L["From the start of a key until you leave the dungeon."] = "쐐기돌 시작부터 던전을 떠날 때까지 적용됩니다."
+
+-- 공격대/파티 프레임: 프레임 스타일 공유 안내
+L["Party Frames uses the stock portrait party frames. This setting is shared by every spec and can't be overridden."] = "파티 프레임에 블리자드 기본 초상화 파티 프레임을 사용합니다. 이 설정은 모든 전문화가 공유하며 재정의할 수 없습니다."
+L["Frame Style is shared by every spec and can't be changed while editing an override"] = "프레임 스타일은 모든 전문화가 공유하므로 재정의 편집 중에는 변경할 수 없습니다."
+
+-- ============================================================================
 -- v10.0 패치 노트 (Patch Notes v10.0)
 -- ============================================================================
 -- 마일스톤 및 핵심 업데이트 (Milestone & Heroes)
