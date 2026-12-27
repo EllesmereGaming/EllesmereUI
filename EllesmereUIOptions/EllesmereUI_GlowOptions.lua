@@ -638,7 +638,12 @@ end
 function GO.FlatSet(t, p, f, a, b, c)
     local k = FlatKey(p, f)
     if not (k and t) then return end
-    if f == "color" or f == "bgColor" then t[k] = { r = a, g = b, b = c } else t[k] = a end
+    if f == "color" or f == "bgColor" then
+        EllesmereUI._PickerKeys(t, nil, k)
+        t[k] = { r = a, g = b, b = c }
+    else
+        t[k] = a
+    end
 end
 
 -------------------------------------------------------------------------------

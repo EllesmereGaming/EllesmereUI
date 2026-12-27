@@ -9,7 +9,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local _, ns = ...
 
-local GetSpecialization = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
+local GetSpecialization = C_SpecializationInfo.GetSpecialization
 local issecretvalue = issecretvalue
 
 local I = ns._internals
@@ -225,10 +225,7 @@ do
     local visCount, ticker = 0, nil
 
     local function Known(sid)
-        if C_SpellBook and C_SpellBook.IsSpellInSpellBook and Enum.SpellBookSpellBank then
-            return C_SpellBook.IsSpellInSpellBook(sid, Enum.SpellBookSpellBank.Player, true)
-        end
-        return IsSpellKnown and IsSpellKnown(sid)
+        return C_SpellBook.IsSpellInSpellBook(sid, Enum.SpellBookSpellBank.Player, true)
     end
 
     local function ResolveRangeSpells()

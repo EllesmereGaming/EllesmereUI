@@ -140,6 +140,7 @@ local function InitializeFrames()
         end
         frame:HookScript("OnEnter", UnitFrame_OnEnter)
         frame:HookScript("OnLeave", UnitFrame_OnLeave)
+        frame:HookScript("OnHide", ns.UF_HoverClear)
         -- Expose to click-casting via the standard global table. EUI unit frames
         -- replace the Blizzard ones, which the click-cast engine registers by name --
         -- but those are hidden, so the engine never reaches the visible frames.
@@ -439,7 +440,7 @@ local function InitializeFrames()
         local btbExtra = (settings.bottomTextBar and btbIsAtt) and (settings.bottomTextBarHeight or 16) or 0
         local totalH = baseH + cpAboveH + btbExtra
 
-        local pStyle = settings.portraitStyle or db.profile.portraitStyle or "attached"
+        local pStyle = ns.UF_EffectivePortraitStyle(settings, "player")
         local showPortrait = pStyle ~= "none" and settings.showPortrait ~= false
         local isAttached = pStyle == "attached"
         local pSizeAdj = settings.portraitSize or 0
@@ -482,7 +483,7 @@ local function InitializeFrames()
             frame.Health._rightInset = newRightInset
         end
 
-        if frame.Portrait and frame.Portrait.backdrop and showPortrait and not frame.Portrait.backdrop._isInside then
+        if frame.Portrait and frame.Portrait.backdrop and showPortrait and not frame.Portrait.backdrop._isInside and not frame.Portrait.backdrop._isBarOverlay then
             PP.Size(frame.Portrait.backdrop, adjPortraitH, adjPortraitH)
             -- The same anchors the reload pass gives the backdrop (a top text bar
             -- pushes an attached one down; a detached one floats off the health
@@ -516,6 +517,9 @@ local function InitializeFrames()
             -- The detached portrait moved: move its click overlay with it.
             ns.UF_SyncPortraitClick(frame)
         end
+        -- A form bar over an attached power bar clears the row between the two.
+        frame._classRowH = cpAboveH
+        if ns.UF_ForeverFormBarRelayout then ns.UF_ForeverFormBarRelayout() end
     end
 
     -- The expected parent for the Blizzard class power bar after positioning, set by
@@ -585,9 +589,10 @@ local function InitializeFrames()
             hpStrip:Hide()
             return
         end
+        local base = bar._rowBase or health
         hpStrip:ClearAllPoints()
-        PP.Point(hpStrip, "BOTTOMLEFT", health, "TOPLEFT", 0, 0)
-        PP.Point(hpStrip, "BOTTOMRIGHT", health, "TOPRIGHT", 0, 0)
+        PP.Point(hpStrip, "BOTTOMLEFT", base, "TOPLEFT", 0, 0)
+        PP.Point(hpStrip, "BOTTOMRIGHT", base, "TOPRIGHT", 0, 0)
         PP.Height(hpStrip, bar._pipH or 3)
         hpStrip:SetFrameLevel(health:GetFrameLevel())
         -- The bar's current state, then its paint.
@@ -597,6 +602,15 @@ local function InitializeFrames()
         health._euiStrip = hpStrip
         ns.UF_PaintHealthMirror(health, frames.player._euiUnit or "player", "_euiStrip", "_euiStripChain")
         hpStrip:SetShown(not bar:IsShown())
+    end
+
+    -- How far the health bar sits below the frame's top with no class resource above it:
+    -- a top text bar, and a power bar above the health bar.
+    local function HealthTop()
+        local s = db.profile.player
+        local off = (s.bottomTextBar and s.btbPosition == "top") and (s.bottomTextBarHeight or 16) or 0
+        if ns.UF_PowerPos(s) == "above" then off = off + (s.powerHeight or 0) end
+        return off
     end
 
     local function PositionClassPowerBar(bar)
@@ -620,26 +634,25 @@ local function InitializeFrames()
 
         if style == "modern" and position == "above" then
             -- Above health bar, inside the frame -- pips stretch to fill health bar width
-            -- Bottom of pips flush with top of health bar, top of pips flush with top of border
+            -- Bottom of pips flush with top of health bar (of the power bar, when that one is
+            -- above the health bar too), top of pips flush with top of border
             _cpExpectedParent = frames.player
             bar:SetParent(frames.player)
             local anchorFrame = frames.player.Health
-            local pipH = bar._pipH or 3
+            -- The unsnapped height, as the reload pass takes it: a snapped part in the
+            -- sums can end a pixel short, and the frame is then placed off center.
+            local pipH = bar._pipHSet or 3
             -- Resize frame/portrait BEFORE anchoring health bar so _xOffset is correct
             ResizeFrameForClassPower(pipH)
-            local btbOff = 0
-            local btbPos2 = db.profile.player.btbPosition or "bottom"
-            if btbPos2 == "top" and db.profile.player.bottomTextBar then
-                btbOff = db.profile.player.bottomTextBarHeight or 16
-            end
-            local cpPush = pipH + btbOff
+            local cpPush = pipH + HealthTop()
             if not stock then
                 anchorFrame:ClearAllPoints()
                 anchorFrame:SetPoint("TOPLEFT", frames.player, "TOPLEFT", anchorFrame._xOffset or 0, PP.Scale(-cpPush))
                 anchorFrame:SetPoint("RIGHT", frames.player, "RIGHT", -(anchorFrame._rightInset or 0), 0)
             end
-            PP.Point(bar, "BOTTOMLEFT", anchorFrame, "TOPLEFT", 0, 0)
-            PP.Point(bar, "BOTTOMRIGHT", anchorFrame, "TOPRIGHT", 0, 0)
+            bar._rowBase = ns.UF_ClassRowOnPower() and frames.player.Power or anchorFrame
+            PP.Point(bar, "BOTTOMLEFT", bar._rowBase, "TOPLEFT", 0, 0)
+            PP.Point(bar, "BOTTOMRIGHT", bar._rowBase, "TOPRIGHT", 0, 0)
             local _, cls = UnitClass("player")
             SetHealthStrip(bar, EllesmereUI.IS_FOREVER == true and not stock
                 and DruidNeedsCatForm(cls, bar._powerType))
@@ -661,29 +674,21 @@ local function InitializeFrames()
             ResizeFrameForClassPower(0)
             -- Reset health bar to normal position
             if frames.player.Health and not stock then
-                local btbOff = 0
-                local btbPos2 = db.profile.player.btbPosition or "bottom"
-                if btbPos2 == "top" and db.profile.player.bottomTextBar then
-                    btbOff = db.profile.player.bottomTextBarHeight or 16
-                end
                 frames.player.Health:ClearAllPoints()
-                frames.player.Health:SetPoint("TOPLEFT", frames.player, "TOPLEFT", frames.player.Health._xOffset or 0, PP.Scale(-btbOff))
+                frames.player.Health:SetPoint("TOPLEFT", frames.player, "TOPLEFT", frames.player.Health._xOffset or 0, PP.Scale(-HealthTop()))
                 frames.player.Health:SetPoint("RIGHT", frames.player, "RIGHT", -(frames.player.Health._rightInset or 0), 0)
             end
-            -- Center on health bar (ignores portrait)
-            PP.Point(bar, "BOTTOM", frames.player.Health, "TOP", offsetX, offsetY)
+            -- Center on health bar (ignores portrait), or on the bars above it while no
+            -- Y offset has moved the row clear of those
+            local base = offsetY == 0 and ns.UF_ClassRowTopBase() or frames.player.Health
+            PP.Point(bar, "BOTTOM", base, "TOP", offsetX, offsetY)
             if bar._bottomBdrFrame then bar._bottomBdrFrame:Hide() end
             if ns.UF_Blizz() then ns.UF_ApplyBlizzardLayout(frames.player, "player") end
         elseif not db.profile.player.lockClassPowerToFrame then
             -- Reset health bar to normal position
             if frames.player.Health and not stock then
-                local btbOff = 0
-                local btbPos2 = db.profile.player.btbPosition or "bottom"
-                if btbPos2 == "top" and db.profile.player.bottomTextBar then
-                    btbOff = db.profile.player.bottomTextBarHeight or 16
-                end
                 frames.player.Health:ClearAllPoints()
-                frames.player.Health:SetPoint("TOPLEFT", frames.player, "TOPLEFT", frames.player.Health._xOffset or 0, PP.Scale(-btbOff))
+                frames.player.Health:SetPoint("TOPLEFT", frames.player, "TOPLEFT", frames.player.Health._xOffset or 0, PP.Scale(-HealthTop()))
                 frames.player.Health:SetPoint("RIGHT", frames.player, "RIGHT", -(frames.player.Health._rightInset or 0), 0)
             end
             _cpExpectedParent = UIParent
@@ -700,13 +705,8 @@ local function InitializeFrames()
         else
             -- Reset health bar to normal position
             if frames.player.Health and not stock then
-                local btbOff = 0
-                local btbPos2 = db.profile.player.btbPosition or "bottom"
-                if btbPos2 == "top" and db.profile.player.bottomTextBar then
-                    btbOff = db.profile.player.bottomTextBarHeight or 16
-                end
                 frames.player.Health:ClearAllPoints()
-                frames.player.Health:SetPoint("TOPLEFT", frames.player, "TOPLEFT", frames.player.Health._xOffset or 0, PP.Scale(-btbOff))
+                frames.player.Health:SetPoint("TOPLEFT", frames.player, "TOPLEFT", frames.player.Health._xOffset or 0, PP.Scale(-HealthTop()))
                 frames.player.Health:SetPoint("RIGHT", frames.player, "RIGHT", -(frames.player.Health._rightInset or 0), 0)
             end
             -- "bottom" position -- flush with bottom of frame; shifts below castbar when visible (unless user set Y offset)
@@ -760,7 +760,25 @@ local function InitializeFrames()
         end
         bar:SetFrameStrata(frames.player:GetFrameStrata())
         bar:SetFrameLevel(frames.player:GetFrameLevel() + 5)
-        bar:Show()
+        -- The custom row keeps the shown state its build gave it: out of Cat Form a
+        -- druid's row stays hidden.
+        if bar ~= frames._customClassPower then bar:Show() end
+        ns.UF_ClassPowerLook(true)
+    end
+
+    -- Builds the custom row in the given style and places it. The row before it is
+    -- already taken down.
+    local function BuildClassPowerRow(style)
+        local custom = CreateCustomClassPower(frames.player, style)
+        if custom then
+            frames._customClassPower = custom
+            frames._classPowerBar = custom
+            PositionClassPowerBar(custom)
+            if ns._WCUF_Sync then ns._WCUF_Sync(custom) end
+        else
+            -- Spec has no class resource: reset frame sizing
+            ResizeFrameForClassPower(0)
+        end
     end
 
     -- Hook Blizzard class power bar so form/spec changes can't steal it back. Hooks
@@ -848,16 +866,7 @@ local function InitializeFrames()
         else
             -- Modern custom style
             DestroyCustomClassPower()
-            local custom = CreateCustomClassPower(frames.player, classPowerStyle)
-            if custom then
-                frames._customClassPower = custom
-                frames._classPowerBar = custom
-                PositionClassPowerBar(custom)
-                if ns._WCUF_Sync then ns._WCUF_Sync(custom) end
-            else
-                -- Spec has no class resource: reset frame sizing
-                ResizeFrameForClassPower(0)
-            end
+            BuildClassPowerRow(classPowerStyle)
         end
     end
 
@@ -923,13 +932,8 @@ local function InitializeFrames()
         if style == "none" then
             -- Reset health bar to normal position (a stock style's kit owns it)
             if frames.player and frames.player.Health and not ns.UF_Blizz() then
-                local btbOff = 0
-                local btbPos2 = db.profile.player.btbPosition or "bottom"
-                if btbPos2 == "top" and db.profile.player.bottomTextBar then
-                    btbOff = db.profile.player.bottomTextBarHeight or 16
-                end
                 frames.player.Health:ClearAllPoints()
-                frames.player.Health:SetPoint("TOPLEFT", frames.player, "TOPLEFT", frames.player.Health._xOffset or 0, PP.Scale(-btbOff))
+                frames.player.Health:SetPoint("TOPLEFT", frames.player, "TOPLEFT", frames.player.Health._xOffset or 0, PP.Scale(-HealthTop()))
                 frames.player.Health:SetPoint("RIGHT", frames.player, "RIGHT", -(frames.player.Health._rightInset or 0), 0)
             end
             ResizeFrameForClassPower(0)
@@ -962,17 +966,23 @@ local function InitializeFrames()
             end
         else
             -- Modern
-            local custom = CreateCustomClassPower(frames.player, style)
-            if custom then
-                frames._customClassPower = custom
-                frames._classPowerBar = custom
-                PositionClassPowerBar(custom)
-                if ns._WCUF_Sync then ns._WCUF_Sync(custom) end
-            else
-                -- Spec has no class resource: reset frame sizing
-                ResizeFrameForClassPower(0)
-            end
+            BuildClassPowerRow(style)
         end
+    end
+
+    -- Lays the class resource out again in the style it has, from the settings now
+    -- in force (the reload pass, once ns.UF_ClassPowerLook says they changed). The
+    -- toggle above also stores the style; this writes no setting.
+    function ns.UF_RelayClassPower()
+        local bar = frames._classPowerBar
+        if bar ~= frames._customClassPower then
+            PositionClassPowerBar(bar)
+            return
+        end
+        SetHealthStrip(nil, false)
+        DestroyCustomClassPower()
+        frames._classPowerBar = nil
+        BuildClassPowerRow(frames._classPowerBuiltStyle)
     end
 
     -- Persistent spec-change watcher for class power rebuild.
@@ -1232,14 +1242,11 @@ local function InitializeFrames()
                 if combat.SetDesaturated then combat:SetDesaturated(false) end
                 combat:SetVertexColor(1, 1, 1, 1)
             else
-                if style == "class" then
+                -- A class the game hides has no cell in the sheet: Standard's art.
+                local coords = style == "class" and classToken and CLASS_FULL_COORDS[classToken]
+                if coords then
                     combat:SetTexture(COMBAT_MEDIA .. "combat-indicator-class-custom.png")
-                    local coords = classToken and CLASS_FULL_COORDS[classToken]
-                    if coords then
-                        combat:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
-                    else
-                        combat:SetTexCoord(0, 1, 0, 1)
-                    end
+                    combat:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
                 else
                     combat:SetTexture(COMBAT_MEDIA .. "combat-indicator-custom.png")
                     combat:SetTexCoord(0, 1, 0, 1)
@@ -1867,7 +1874,29 @@ local function InitializeFrames()
     ns.UF_MiniLateOK = { pet = petFrameSource == "hidden", targettarget = totFrameSource == "hidden",
         focustarget = ftFrameSource == "hidden" }
 
+    -- Profiles (ProfileChangesStyle's `extra`, handed the incoming Unit Frames
+    -- profile): true when it needs another frame than the ones built above, so the
+    -- switch asks for a reload. A mini goes between EllesmereUI and hidden live (the
+    -- late spawn, ToggleFrame). A stored profile keeps no default values, so an
+    -- unset Enable flag reads its default (Focus Target: off).
+    local builtSource = { player = playerFrameSource, target = targetFrameSource, focus = focusFrameSource,
+        pet = petFrameSource, targettarget = totFrameSource, focustarget = ftFrameSource }
+    function ns.UF_FrameSourceChanged(incoming)
+        incoming = incoming or {}
+        local flags = incoming.enabledFrames
+        for unit, built in pairs(builtSource) do
+            local want = ns.GetUnitFrameSource(unit, incoming)
+            if (flags and flags[unit]) == nil and not I.defaults.profile.enabledFrames[unit] then want = "hidden" end
+            if want ~= built and (want == "blizzard" or built == "blizzard" or not ns.UF_MINI_OWNER[unit]) then
+                return true
+            end
+        end
+        return false
+    end
+
     local bossFrameSource = ns.GetUnitFrameSource("boss")
+    -- Read by ns.UF_AskBossFramesReload: boss frames are built only here.
+    ns.UF_BossOffAtLogin = bossFrameSource == "hidden"
     if bossFrameSource == "eui" then
     local bossPos = db.profile.positions.boss
 
@@ -2208,6 +2237,11 @@ local function InitializeFrames()
                 -- a dismount inside a lockdown would otherwise hide it permanently.
                 -- _ufInCombat leads InCombatLockdown() on regen, so the ooc fade is instant.
                 local bodyAlpha, hoverGated = ns.ResolveVisResting(s, frame, ext, hiddenByOpts, _ufInCombat)
+                -- The resting alpha is for a frame the cursor is not on: under the
+                -- cursor no new OnEnter would lift a repainted 0.
+                if hoverGated and ns.UF_HoverHeld(unitKey, frame) then
+                    bodyAlpha = ns.ResolveFrameAlpha(s, _ufInCombat)
+                end
                 if s.showWhenHealthMissing and not hiddenByOpts then
                     bodyAlpha = ns.HealthVisibilityAlpha(s, frame, bodyAlpha, hoverGated, _ufInCombat)
                 else
@@ -2372,11 +2406,14 @@ local function InitializeFrames()
                 -- Show/Hide bucket via IsShown() -- so every way the parent hides takes
                 -- its mini along. RegisterUnitWatch keeps owning the mini's own Show/Hide
                 -- (unit existence); alpha never conflicts with it. Hover reveals mirror
-                -- in the OnEnter/OnLeave handlers.
+                -- in the OnEnter/OnLeave handlers. A mini on a condition driver takes the
+                -- body alpha even while the parent is hidden: its driver hides it under
+                -- the same conditions, and a combat event runs this pass before the
+                -- drivers show either frame.
                 if mini then
                     if miniAlways then
                         mini:SetAlpha(1)
-                    elseif frame:IsShown() then
+                    elseif mini._euiVisDriver or frame:IsShown() then
                         mini:SetAlpha(bodyAlpha)
                     else
                         mini:SetAlpha(0)
@@ -2430,6 +2467,7 @@ local function InitializeFrames()
         frames._visFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
         frames._visFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
         frames._visFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+        frames._visFrame:RegisterEvent("PLAYER_DEAD")
         frames._visFrame:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
         frames._visFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
         -- Resting: IsResting() has no dedicated poll, so without this the Resting
@@ -2451,16 +2489,23 @@ local function InitializeFrames()
             frames._visFrame:RegisterEvent("PLAYER_IS_GLIDING_CHANGED")
         end
     end
-    frames._visFrame:SetScript("OnEvent", function(_, event)
+    frames._visFrame:SetScript("OnEvent", function(_, event, isLogin, isReload)
         if event == "PLAYER_REGEN_DISABLED" then
             _ufInCombat = true
             -- Alpha-only update (SetAlpha is not restricted during lockdown).
             -- Show/Hide paths inside UpdateFrameVisibility are guarded by isLocked.
             UpdateFrameVisibility()
-        elseif event == "PLAYER_REGEN_ENABLED" then
+        elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_DEAD" then
+            -- A dead player is out of combat: a death can come with no PLAYER_REGEN_ENABLED.
             _ufInCombat = false
             UpdateFrameVisibility()
         else
+            -- A login or /reload in the middle of a fight: these frames can be built
+            -- before the lockdown is back, and no PLAYER_REGEN_DISABLED follows.
+            if event == "PLAYER_ENTERING_WORLD" and (isLogin or isReload)
+                and UnitAffectingCombat("player") and not UnitIsDeadOrGhost("player") then
+                _ufInCombat = true
+            end
             -- Defer to next frame to avoid taint from secure execution paths
             C_Timer.After(0, UpdateFrameVisibility)
         end
@@ -2635,7 +2680,7 @@ local function InitializeFrames()
         for i = 1, 5 do
             local bf = frames["boss" .. i]
             if bf and bf.Power and bf.Health then
-                local s = GetSettingsForUnit("boss")
+                local s = GetSettingsForUnit("boss1")
                 if s then
                     local ppPos = s.powerPosition or "below"
                     if ppPos == "below" or ppPos == "above" then

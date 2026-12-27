@@ -639,6 +639,10 @@ end
 local function EnsureFilters()
     local b = Store()
     if not b then return nil end
+    -- While Spec Overrides traces an options getter the profile is a proxy whose
+    -- lists count as empty (MakeReadProxy): a preset added then would overwrite the
+    -- first stored filter.
+    if #b.filters.list == 0 and b.filters.list[1] then return b end
     for i = 1, #PRESET_FILTERS do
         local def = PRESET_FILTERS[i]
         local f = FindPreset(b, def.key)
@@ -1782,14 +1786,17 @@ end
 -- resolved spell arrays, recomputed per call (the legacy editor mutates
 -- indicator tables directly, so an edit-generation cache is unsound).
 -- Indicators resolving to EMPTY are skipped (empty include map = unverified
--- semantics). The views are STABLE, one per bucket + indicator id (its
--- position in the bucket's list when id-less), and refreshed IN PLACE: the
+-- semantics). The views are STABLE, one per union slot (its id offset) +
+-- indicator id (its position in the bucket's list when id-less), and
+-- refreshed IN PLACE: the
 -- container machinery captures them in its per-button meta at build time and
 -- re-reads them on every geometry fingerprint/anchor pass, so a fresh table
--- per call freezes position/growth edits until reload. Not keyed by the store
+-- per call freezes position/growth edits until reload. Not keyed by the
+-- bucket: two specs' own buckets (or two role groups) can hold equal
+-- indicators, whose container signature is the same. Not keyed by the store
 -- table: an override layer swap replaces every store indicator with a copy
 -- (_ERF_BM2ApplyLayer) without changing the container signature. Bounded by
--- the indicators ever rendered this session. [bucket][id] -> view: the
+-- the indicators ever rendered this session. [id offset][id] -> view: the
 -- per-button container builds call this too, so the key is the id itself (a
 -- string only for id-less legacy rows).
 local bm2ViewCache = {}
@@ -1797,22 +1804,27 @@ local bm2ViewCache = {}
 -- Show In as rendered: an Anchor To member continues its root's run, so the
 -- terminal root's value decides (the member's own is not offered while it is
 -- anchored). list = the indicator's own bucket (Anchor To links stay inside
--- it). nil = raid and party.
+-- it). nil = raid and party. Second return: that root, nil while the indicator
+-- stands alone. A broken link (a target on the way is gone, switched off or of
+-- another type, or the links loop) stands alone, as the containers draw it.
 function ns.BM2_EffectiveShowIn(ind, list)
-    local src = ind
-    if list and src.anchorTo ~= nil then
+    if list and ind.anchorTo ~= nil then
+        local src = ind
         for _ = 1, #list do
             local tid = src.anchorTo
-            if tid == nil then break end
+            if tid == nil then return src.showIn, src end
             local nxt
             for j = 1, #list do
                 if list[j].id == tid then nxt = list[j]; break end
             end
-            if not nxt or nxt == ind then break end
+            if not nxt or not nxt.enabled
+                or (nxt.type or "icon") ~= (ind.type or "icon") then
+                break
+            end
             src = nxt
         end
     end
-    return src.showIn
+    return ind.showIn, nil
 end
 
 -- frameKind ("raid" | "party", nil = every indicator): the frames asking.
@@ -1859,9 +1871,9 @@ function ns.BM2_SpecIndicators(frameKind)
     -- groupKey marks a GROUP bucket's contribution: the active spec's
     -- per-spec disable set drops those indicators here (render side); the
     -- indicator itself is untouched for every other spec.
-    local function Append(list, idOffset, groupKey, bucket)
+    local function Append(list, idOffset, groupKey)
         if not list then return end
-        local views  -- this bucket's stable views, fetched on first use
+        local views  -- this union slot's stable views, fetched on first use
         for i = 1, #list do
             local ind = list[i]
             local drop = groupKey and inhDis and inhDis[groupKey .. ":" .. ind.id]
@@ -1883,8 +1895,9 @@ function ns.BM2_SpecIndicators(frameKind)
             end
             if resolved and #resolved > 0 then
                 if not views then
-                    views = bm2ViewCache[bucket or "?"]
-                    if not views then views = {}; bm2ViewCache[bucket or "?"] = views end
+                    local slot = idOffset or 0
+                    views = bm2ViewCache[slot]
+                    if not views then views = {}; bm2ViewCache[slot] = views end
                 end
                 local viewKey = ind.id or ("x" .. i)
                 local v = views[viewKey]
@@ -1915,10 +1928,10 @@ function ns.BM2_SpecIndicators(frameKind)
     end
     -- For non-healer specs the active bucket IS the All Non Healers/Aug
     -- group, so its rows honor the per-spec disable set too.
-    Append(inds, nil, (not tracked) and "nonhealer" or nil, specKey)
-    Append(ownInds, 1000000, nil, specID and ("spec" .. specID))
-    Append(allInds, 2000000, "allspecs", "allspecs")
-    Append(roleInds, 3000000, roleKey, roleKey)
+    Append(inds, nil, (not tracked) and "nonhealer" or nil)
+    Append(ownInds, 1000000)
+    Append(allInds, 2000000, "allspecs")
+    Append(roleInds, 3000000, roleKey)
     WatchKnownRanks(watchKnown)
     return out, specKey, "custom"
 end

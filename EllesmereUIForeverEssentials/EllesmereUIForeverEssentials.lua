@@ -125,6 +125,7 @@ function ns.Feature(dbKey, defaults, defaultPos)
                         EllesmereUI.RepositionBarToMover(u.key)
                     end
                 end
+                e.sizeStore = function() return Cfg(), { "width" }, u.applyStyle end
             end
             EllesmereUI:RegisterUnlockElements({ EllesmereUI.MakeUnlockElement(e) }, "EllesmereUIForeverEssentials")
         end)

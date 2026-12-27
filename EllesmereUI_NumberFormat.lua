@@ -412,10 +412,13 @@ end
 --   forceWestern: K/M/B whatever the Unit Style (Damage Meters' Force English
 --   Units); with Precision "standard" that is the old fixed English table.
 function EllesmereUI.AbbreviateNumber(n, forceWestern)
+    -- A secret amount goes on as it is: a converted copy may lose what lets the
+    -- formatter take it.
+    if not issecretvalue(n) then n = tonumber(n) or 0 end
     if forceWestern then
-        return AbbreviateNumbers(tonumber(n) or 0, meterOptsW or NumberFormatOptions("meter", true))
+        return AbbreviateNumbers(n, meterOptsW or NumberFormatOptions("meter", true))
     end
-    return AbbreviateNumbers(tonumber(n) or 0, meterOpts or NumberFormatOptions("meter"))
+    return AbbreviateNumbers(n, meterOpts or NumberFormatOptions("meter"))
 end
 
 -- EllesmereUI.AbbreviateValue(v, valueType) -> string

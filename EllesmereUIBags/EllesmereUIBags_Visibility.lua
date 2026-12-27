@@ -502,17 +502,22 @@ local function ToggleCategory(key)
     if CM and CM:IsHiddenOnCharacter(key) then
         CM:SetHiddenOnCharacter(key, false)
         if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
+        ns.RefreshOpenBank()
+        Paint()
         return
     end
     -- the keyring's own switch: off by default, so it isn't a bagDisabledCategories entry
     if key == "Keyring" then
         p.bagShowKeyring = not p.bagShowKeyring
         if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
+        Paint()
         return
     end
     if type(p.bagDisabledCategories) ~= "table" then p.bagDisabledCategories = {} end
     p.bagDisabledCategories[key] = not p.bagDisabledCategories[key] or nil
     if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
+    ns.RefreshOpenBank()
+    Paint()
     if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
 end
 
@@ -638,8 +643,9 @@ local function ListIDs(key, white)
     return ids
 end
 
--- an item on or off a list; on one list it comes off the other
-local function SetListed(key, id, white, on)
+-- an item on or off a list; on one list it comes off the other. more: another
+-- item of the same paste follows, and the last one repaints for all
+local function SetListed(key, id, white, on, more)
     local CM = _G.EUI_CategoryManager
     if not EllesmereUIDB then EllesmereUIDB = {} end
     local p = BP()
@@ -665,6 +671,7 @@ local function SetListed(key, id, white, on)
     end
     if blk and next(blk) == nil then p.bagCategoryBlock = nil end
     CM:FilingChanged()
+    if more then return end
     if EUI_Bags:IsVisible() then EUI_Bags:RefreshInventory() end
     ns.RefreshOpenBank()
     Paint()
@@ -697,12 +704,14 @@ local function AskItemIDs(title, onIDs)
         validate = function(text)
             if not ParseIDs(text)[1] then return EllesmereUI.L("No valid item IDs") end
         end,
+        profileBound = true,
+        outsidePanel = true,
         onConfirm = function(text) onIDs(ParseIDs(text)) end,
     })
 end
 local function AskIDs(key, white)
     AskItemIDs(white and "Whitelist" or "Blacklist", function(ids)
-        for _, id in ipairs(ids) do SetListed(key, id, white, true) end
+        for i, id in ipairs(ids) do SetListed(key, id, white, true, i < #ids) end
     end)
 end
 
@@ -758,14 +767,15 @@ local function Rules(key)
     local all = BP().bagCategoryRules
     return all and all[key] or NO_LIST
 end
-local function SetRule(key, field, v)
+-- sub: with classID, the subclass picked in it (nil: any of the class)
+local function SetRule(key, field, v, sub)
     local p = BP()
     local all = p.bagCategoryRules or {}
     p.bagCategoryRules = all
     local r = all[key] or {}
     all[key] = r
     r[field] = v
-    if field == "classID" then r.subClassID = nil end
+    if field == "classID" then r.subClassID = sub end
     if next(r) == nil then all[key] = nil end
     if next(all) == nil then p.bagCategoryRules = nil end
     _G.EUI_CategoryManager:FilingChanged()
@@ -787,6 +797,8 @@ local function AskRule(key, field, title, numeric)
             if numeric and not tonumber(text) then return EllesmereUI.L("Enter a number") end
             if text == "" then return EllesmereUI.L("Enter some text") end
         end,
+        profileBound = true,
+        outsidePanel = true,
         onConfirm = function(text)
             text = strtrim(text)
             SetRule(key, field, numeric and math.floor(tonumber(text)) or text)
@@ -909,8 +921,7 @@ local function AddRules(root, key)
         local function Is(s) return r.classID == c.id and r.subClassID == (s or nil) end
         local function Set(s)
             if Is(s) then SetRule(key, "classID", nil); return end
-            SetRule(key, "classID", c.id)
-            if s then SetRule(key, "subClassID", s) end
+            SetRule(key, "classID", c.id, s or nil)
         end
         ce:CreateRadio(Tint("type", EllesmereUI.L("Any"), true), function() return Is(false) end, function() Set(false) end)
         for _, s in ipairs(c.subs) do ce:CreateRadio(Tint("type", s.name, true), Is, Set, s.id) end
@@ -951,6 +962,7 @@ local function AddPinnedOptions(root)
         function(v)
             if not EllesmereUIDB then return end
             if v then EllesmereUIDB.bagPinsPerCharacter = nil else EllesmereUIDB.bagPinsPerCharacter = false end
+            EUI_CategoryManager:OnJunkChanged()
         end,
         EllesmereUI.L("Each character keeps its own pinned items."))
 end
@@ -1121,6 +1133,7 @@ local function FillMenu(root, row)
                     local h = root:CreateCheckbox(EllesmereUI.L("Hide on This Character"), Hidden, function()
                         CM:SetHiddenOnCharacter(key, not Hidden())
                         Refresh()
+                        ns.RefreshOpenBank()
                     end)
                     h.tip = EllesmereUI.L("Turns this category off on this character only. Your other characters keep it.")
                 end
@@ -1717,8 +1730,8 @@ function RESETS.bags(p)
     p.bagShowPinnedItems, p.bagShowRecentItems = true, EllesmereUI.IS_FOREVER ~= true
 end
 
--- categories: order, groups and on / off as a fresh profile has them (the
--- seeded groups and order, ns.BagSeedCategories; names, icons, colors, rules
+-- categories: order, groups, on / off and Hide in All Items as a fresh profile has
+-- them (the seeded groups and order, ns.BagSeedCategories; names, icons, colors, rules
 -- and custom categories stay). item orders are kept by index, so they move
 -- along; the open view is found again by key
 function RESETS.cats(p)
@@ -1742,6 +1755,7 @@ function RESETS.cats(p)
     p.bagCategoryOrder = order
     p.bagDisabledCategories = { ["Housing"] = true, ["Quest Items"] = true }
     p.bagShowKeyring = nil
+    p.bagHiddenInAllItems = nil
     CM:ForgetHiddenOnCharacters()
     EUI_Bags.InvalidateSetCategories()
     local now = {}
@@ -1760,6 +1774,7 @@ function RESETS.cats(p)
         p.bagVisualOrder = moved
     end
     if CM.SaveState then CM:SaveState() end
+    ns.RefreshOpenBank()
 end
 
 function RESETS.money(p) p.bagHideCoins = nil; ns.ApplyCoins(MONEY) end
@@ -1791,6 +1806,7 @@ function ns.AskResetSection(key, name)
         message = EllesmereUI.Lf("Reset the %1$s section to its default settings?", name or key),
         confirmText = "Reset",
         cancelText = "Cancel",
+        profileBound = true,
         onConfirm = function()
             RESETS[key](BP())
             Changed()
@@ -2031,6 +2047,8 @@ local function CurrencyList()
     end
     table.sort(list, function(a, b)
         if a.hpos ~= b.hpos then return a.hpos < b.hpos end
+        -- Custom and Other share hpos, and ranks count per header: Custom goes first
+        if (a.id < 0) ~= (b.id < 0) then return a.id < 0 end
         if a.rank ~= b.rank then return a.rank < b.rank end
         return a.pos < b.pos
     end)

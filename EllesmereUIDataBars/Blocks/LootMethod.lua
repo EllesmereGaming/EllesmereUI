@@ -106,6 +106,7 @@ end
 ns.BlockFactories.lootmethod = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = K.InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = { "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE",
         "PARTY_LEADER_CHANGED", "PARTY_LOOT_METHOD_CHANGED" }
 

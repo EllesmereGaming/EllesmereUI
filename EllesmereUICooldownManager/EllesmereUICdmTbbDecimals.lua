@@ -88,15 +88,16 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  passed over asks for one more through ns.TBBStackTwin_Ask(bar).
 --
 --  TIME FILL (12.2 only). A time-based bar Blizzard draws mirrors Blizzard's
---  fill and timer text; on 12.2 neither can be read while auras are secret, and
---  a bar of ours takes no untagged secret. Where they can be (CountsMayHide),
+--  fill; on 12.2 its values carry no capability while auras are secret, and a
+--  bar of ours refuses them. Where they can be secret (CountsMayHide),
 --  such a bar gets a TIME TWIN, the stack twin's shape with a time fill: the
 --  fill (SetDurationBar), the spark and the timer over the bar, which keeps
 --  its look, name, icon, stack text, ticks, glow and group slot. Its slot
 --  reads the unit the entry's aura lands on: the player (selfAura true), or
 --  the TARGET for an aura on another unit (selfAura false: the player's own
 --  debuff there, or own buff for a helpful-only spell; TargetFilter), as
---  Blizzard's bar does. Contract: bar._tbbTimeTwin (set and cleared ONLY here)
+--  Blizzard's bar does. Its Stack Threshold colors are the stack twin's, each
+--  copy of the fill moving with the time. Contract: bar._tbbTimeTwin (set and cleared ONLY here)
 --  while the fill is bound; the tick then holds the bar's own fill empty,
 --  hides its spark, and calls ns.TBBTwin_Set(bar, on).
 --------------------------------------------------------------------------------
@@ -162,6 +163,17 @@ local function GetDecimalFormatter(thr)
     end
     formatterByThr[thr] = f
     return f
+end
+
+local function WriteRemaining(fs, durObj, fmt)
+    fs:SetText(durObj:FormatRemainingDuration(fmt))
+end
+-- What is left on a duration object, written by the game (hidden or not): tenths
+-- below thr seconds, then as GetDecimalFormatter. False: this client cannot.
+function ns.TBBWriteRemaining(fs, durObj, thr)
+    local fmt = durObj.FormatRemainingDuration and GetDecimalFormatter(thr)
+    if not fmt then return false end
+    return (pcall(WriteRemaining, fs, durObj, fmt))
 end
 
 -- An engine bar without Decimals reads as the tick's FormatTime does
@@ -294,22 +306,57 @@ local function StackFill(cfg)
 end
 
 -- Player slots also see the auras the game keeps off the buff frames, as
--- Blizzard's item does (WoW Forever's Arcane Blast). Shared with the glow twins.
+-- Blizzard's item does (WoW Forever's Arcane Blast).
 local PLAYER_HELP = { "HELPFUL", "INCLUDE_NAME_PLATE_ONLY" }
-ns.CdmPlayerAuraFilter = PLAYER_HELP
 
 -- A time twin that reads the target (an entry whose aura lands on another
 -- unit): the player's own debuff there, or the player's own buff when the
 -- bar's spell is a helpful one only. Returns the slot filter and its mark in
 -- the twin's signature.
 local TARGET_HARM, TARGET_HELP = { "HARMFUL", "PLAYER" }, { "HELPFUL", "PLAYER" }
+local function HelpfulOnly(sid)
+    return sid and sid > 0 and C_Spell.IsSpellHelpful and C_Spell.IsSpellHelpful(sid)
+        and not (C_Spell.IsSpellHarmful and C_Spell.IsSpellHarmful(sid))
+end
 local function TargetFilter(cfg)
-    local sid = cfg.spellID
-    if sid and sid > 0 and C_Spell.IsSpellHelpful and C_Spell.IsSpellHelpful(sid)
-       and not (C_Spell.IsSpellHarmful and C_Spell.IsSpellHarmful(sid)) then
-        return TARGET_HELP, "h"
-    end
+    if HelpfulOnly(cfg.spellID) then return TARGET_HELP, "h" end
     return TARGET_HARM, "d"
+end
+
+-- Where a slot that reads one unit alone finds an entry's aura (a Glow at Stacks
+-- twin, a Bar Glows At Stacks gate): the unit and the slot's filter.
+--   the player: an aura of the player's own (selfAura true), a damage spell
+--     among its linked ones or not;
+--   the target: a debuff on another unit (selfAura false), or the one a passive
+--     talent's entry tracks there (Shatter: its linked spells are all harmful).
+-- nil: no aura (a totem's or a guardian's timer), one that cannot be told, WoW
+-- Forever's debuff on the caster, or a buff that can be on others too (selfAura
+-- false): the icon shows the player's own before the target's. Those glows keep
+-- the plain read.
+function ns.CdmAuraUnit(info, cdID)
+    local selfAura = info.selfAura
+    if issecretvalue(selfAura) then return nil end
+    if ns.CDM_IsLinkedEntry and ns.CDM_IsLinkedEntry(cdID) then return nil end
+    if selfAura == false then
+        local hasAura = info.hasAura
+        if issecretvalue(hasAura) or hasAura ~= true then return nil end
+        -- An entry without a spell of its own (a trinket's buff) goes by its linked one.
+        local sid = info.spellID or (info.linkedSpellIDs and info.linkedSpellIDs[1])
+        if issecretvalue(sid) or HelpfulOnly(sid) then return nil end
+        return "target", TARGET_HARM
+    end
+    if selfAura ~= true then return nil end
+    local harmful = C_Spell.IsSpellHarmful
+    if not (ns.EntryOnOtherUnit and ns.EntryOnOtherUnit(info, harmful)) then
+        return "player", PLAYER_HELP
+    end
+    local linked = info.linkedSpellIDs
+    for i = 1, #linked do
+        local id = linked[i]
+        if issecretvalue(id) or not harmful(id) then return "player", PLAYER_HELP end
+    end
+    if info.spellID and C_Spell.IsSpellPassive(info.spellID) then return "target", TARGET_HARM end
+    return "player", PLAYER_HELP
 end
 
 local function StackMax(cfg)
@@ -318,9 +365,9 @@ local function StackMax(cfg)
     return math.floor(m + 0.5)
 end
 
--- A stack twin draws at most this many Stack Threshold colors (PaintThreshold:
--- one frame level each between the bar's background and its ticks); a bar with
--- more keeps the plain read.
+-- A twin draws at most this many Stack Threshold colors (PaintThreshold: one
+-- frame level each between the bar's background and its ticks). A stack bar with
+-- more keeps the plain read; a time twin of one draws none.
 local TWIN_THRESHOLDS = 2
 
 -- The bar's Stack Threshold colors as SetupTBBThresholdOverlay reads them
@@ -340,6 +387,16 @@ local function ThresholdList(cfg)
             g = cfg.stackThresholdG or 0.1, b = cfg.stackThresholdB or 0.1, a = cfg.stackThresholdA or 1 }
     end
     return out
+end
+
+-- The threshold colors a twin draws (nil: none): their values go to what its
+-- slots are built from, and into its signature (colors restyle in place).
+local function ThresholdSlots(want, thrs)
+    if not thrs then return "" end
+    local vals = {}
+    for k = 1, #thrs do vals[k] = thrs[k].value end
+    want.thrValues = vals
+    return "|h" .. table.concat(vals, ",")
 end
 
 -- A count gate (a Stack Threshold color, InitThreshold; a Glow at Stacks twin,
@@ -442,7 +499,7 @@ end
 -- Where Lua can be denied an aura's count or time: an instance, or /euidev's
 -- forced restrictions; on 12.2 anywhere. Only there do the twins that draw a
 -- hidden count or time stand ready (the stack and time twins here, the Glow at
--- Stacks twins, the own-drawn icons' aura timers).
+-- Stacks twins).
 local function CountsMayHide()
     -- 12.2 CHANGE [aura secrecy in open-world combat]: on the 12.2 PTR aura
     -- times and counts turn secret in open-world combat too (PTR reports
@@ -628,6 +685,7 @@ local function CollectDesired()
     if not bars then return nil end
 
     local work, claims, idx, mayHide
+    local timeBar = false
     local ready = ViewerReady()
     tbbInUse, undecided, stackInUse = nil, nil, nil
     for i, cfg in ipairs(bars) do
@@ -669,19 +727,23 @@ local function CollectDesired()
             -- The answer is read for every such bar, paired or not yet, so the
             -- watcher and the tick's ask (a frame that pairs later) see it.
             local partial = false
-            local thrs = StackFill(cfg) and ThresholdList(cfg)
-            if StackFill(cfg) and not (thrs and (#thrs > TWIN_THRESHOLDS or not GatesReady(thrs))) then
+            local thrs = ThresholdList(cfg)
+            local thrsFit = not thrs or (#thrs <= TWIN_THRESHOLDS and GatesReady(thrs))
+            if StackFill(cfg) and thrsFit then
                 stackInUse = true
                 if mayHide == nil then mayHide = CountsMayHide() end
                 partial = mayHide and not engine and ready
                     and ns.FindTBBChild and ns.FindTBBChild(cfg) and true or false
             end
-            -- 12.2 ACCESS [CooldownViewer Buff Bar items]: a time-based bar
-            -- Blizzard draws cannot mirror Blizzard's fill or timer while auras
-            -- are secret. Where they can be, it gets a time twin (header: TIME
+            -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: a time-based bar
+            -- Blizzard draws cannot mirror Blizzard's fill while auras are
+            -- secret. Where they can be, it gets a time twin (header: TIME
             -- FILL); the answer is read for every such bar, as a stack bar's is.
+            -- A totem's time has no aura for a twin: any such bar turns the
+            -- totem slots' listening on (below).
             local timeFill = false
             if EllesmereUI.IS_122 == true and not StackFill(cfg) then
+                timeBar = true
                 stackInUse = true
                 if mayHide == nil then mayHide = CountsMayHide() end
                 timeFill = mayHide and not engine and ready
@@ -690,7 +752,7 @@ local function CollectDesired()
             if engine or cfg.timerDecimals or partial or timeFill then
                 work = work or {}
                 work[#work + 1] = { index = i, cfg = cfg, engine = engine, partial = partial,
-                    timeFill = timeFill }
+                    timeFill = timeFill, thrs = thrsFit and thrs or nil }
             end
         end
         if f then
@@ -703,6 +765,9 @@ local function CollectDesired()
         hideState = mayHide
         hideGen = hideGen + 1
     end
+    -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: which slot a totem's bar
+    -- draws (TotemBarFill, EUI_CDM_BuffBarTick.lua).
+    if EllesmereUI.IS_122 == true then ns.TotemSlotsWatch(timeBar) end
     if not work then return nil end
 
     local claimed, own = {}, {}
@@ -775,6 +840,7 @@ local function CollectDesired()
                         want.filter, mark = TargetFilter(w.cfg)
                         kind = kind .. "|T" .. mark
                     end
+                    kind = kind .. ThresholdSlots(want, w.thrs)
                 elseif w.partial then
                     kind = "|p" .. want.maxApps .. (TwinSmooth() and "s" or "")
                         .. (want.decimals and "d" or "")
@@ -783,15 +849,7 @@ local function CollectDesired()
                         want.alt = true
                         kind = kind .. "|a"
                     end
-                    -- Stack Threshold colors: a slot each, registered from its
-                    -- value, so the values build again (colors restyle).
-                    local thrs = ThresholdList(w.cfg)
-                    if thrs then
-                        local vals = {}
-                        for k = 1, #thrs do vals[k] = thrs[k].value end
-                        want.thrValues = vals
-                        kind = kind .. "|h" .. table.concat(vals, ",")
-                    end
+                    kind = kind .. ThresholdSlots(want, w.thrs)
                 else
                     kind = "|t"
                 end
@@ -914,9 +972,9 @@ local function TwinFootprint(cfg, bar)
     return w, h, isVert, iconMode, hasIcon, iSize, fw, fh, ox, oy
 end
 
--- One Stack Threshold color on a stack twin (InitThreshold): a copy of the
--- twin's fill in the threshold's color. Its slot's bar is registered over the
--- same 0..Max Stacks with the same easing, so it never hides while the aura is
+-- One Stack Threshold color on a stack or time twin (InitThreshold): a copy of
+-- the twin's fill in the threshold's color. Its slot's bar is registered as the
+-- fill is (0..Max Stacks, or the time) with the same easing, so it never hides while the aura is
 -- up and its edge is the fill's (and the spark's) at every frame; a bar the game
 -- hides draws its previous state on the frame it shows again (field 2026-12-03),
 -- so no bar here is ever hidden by its value. The slot's count text is the gate
@@ -1005,14 +1063,9 @@ local function PaintTwin(rec, cfg, bar)
     end
     local fillTex = rec.fillTex
     local fR, fG, fB, fA = cfg.fillR or I._classR, cfg.fillG or I._classG, cfg.fillB or I._classB, cfg.fillA or 1
-    -- A time twin under the automatic fill color: the color the tick last
-    -- mirrored off Blizzard's bar for this config, else that bar's stock color.
+    -- A time twin under the automatic fill color: Blizzard's bar color.
     if rec.timeFill and (cfg.fillColorMode or "auto") == "auto" then
-        if bar._autoFillCfg == cfg and bar._autoFillR then
-            fR, fG, fB, fA = bar._autoFillR, bar._autoFillG, bar._autoFillB, bar._autoFillA or 1
-        else
-            fR, fG, fB, fA = BLIZZ_BAR_R, BLIZZ_BAR_G, BLIZZ_BAR_B, 1
-        end
+        fR, fG, fB, fA = BLIZZ_BAR_R, BLIZZ_BAR_G, BLIZZ_BAR_B, 1
     end
     local grad = cfg.gradientEnabled and not blizzBar
     local clip = rec.gradClip
@@ -1187,7 +1240,7 @@ local function PaintTwin(rec, cfg, bar)
         sfs:Hide()
     end
 
-    -- A stack twin's Stack Threshold colors (their own slots: InitThreshold).
+    -- The Stack Threshold colors (their own slots: InitThreshold).
     local thrs = rec.thrs
     if thrs then
         for i = 1, rec.nThr do
@@ -1321,12 +1374,18 @@ local function InitThreshold(rec, i, button, cfg, bar)
     local gate, mask = BuildGate(tb, tb, 0)
     local th ={ root = root, tb = tb, mask = mask, gate = gate }
     PaintThreshold(rec, th, i, cfg, bar)
-    local opts = { minApplications = 0, maxApplications = rec.maxApps }
+    -- The copy moves as the twin's own fill does (InitTwin).
+    local opts, bind = {}, button.SetApplicationBar
+    if rec.timeFill then
+        opts.direction, bind = Enum.StatusBarTimerDirection.RemainingTime, button.SetDurationBar
+    else
+        opts.minApplications, opts.maxApplications = 0, rec.maxApps
+    end
     if Enum.StatusBarInterpolation then
         opts.interpolation = TwinSmooth() and Enum.StatusBarInterpolation.ExponentialEaseOut
             or Enum.StatusBarInterpolation.Immediate
     end
-    local ok, err = pcall(button.SetApplicationBar, button, tb, opts)
+    local ok, err = pcall(bind, button, tb, opts)
     if not ok then
         tb:Hide()
         ReportTwinError(err)
@@ -1558,7 +1617,7 @@ local function BuildTwin(e, bar, cfg)
     local vals = e.partial and e.thrValues
     local function Fill(r, unit, filter)
         local slots = { Slot("twin", filter, function(button) init(r, button, cfg, bar) end) }
-        -- A stack twin's Stack Threshold colors: a slot each, made after the twin's
+        -- The Stack Threshold colors: a slot each, made after the twin's
         -- own, in ascending order (PaintThreshold: the draw order).
         if vals then
             r.thrValues, r.thrs, r.nThr = vals, {}, #vals
@@ -1638,14 +1697,16 @@ local function Reparse(c)
     if not ok then ReportTwinError(err) end
 end
 local targetWatch
+local targetMore = {}  -- the glow twins' and gates' containers (ns.CdmTargetContainer)
 local function OnTwinTargetChanged()
     for _, rec in pairs(twins) do
         local a, b = TargetContainers(rec)
         Reparse(a); Reparse(b)
     end
+    for c in pairs(targetMore) do Reparse(c) end
 end
 local function WatchTarget()
-    local any = false
+    local any = next(targetMore) ~= nil
     for _, rec in pairs(twins) do
         local a, b = TargetContainers(rec)
         if a or b then any = true; break end
@@ -1660,6 +1721,12 @@ local function WatchTarget()
     else
         targetWatch:UnregisterEvent("PLAYER_TARGET_CHANGED")
     end
+end
+
+-- A container outside the bars that reads the target: re-parsed with them while on.
+function ns.CdmTargetContainer(container, on)
+    targetMore[container] = on or nil
+    WatchTarget()
 end
 
 -- One twin per wanted bar (CollectDesired): built again only when its signature

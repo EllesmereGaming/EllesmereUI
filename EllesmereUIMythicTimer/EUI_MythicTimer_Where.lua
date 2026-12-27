@@ -171,13 +171,16 @@ end
 
 local whereEvt  -- the watcher frame; built on the first subscribe
 
-local function OnWhereEvent(_, event)
+local function OnWhereEvent(_, event, isLogin, isReload)
     if event == "PLAYER_REGEN_DISABLED" then
         inCombat = true
     elseif event == "PLAYER_REGEN_ENABLED" then
         inCombat = false
     elseif event == "PLAYER_ENTERING_WORLD" then
-        inCombat = ReadCombatFlag()
+        -- A login or /reload in the middle of a fight can get here before the lockdown
+        -- is back, with no PLAYER_REGEN_DISABLED to follow: a living player is asked too.
+        inCombat = ReadCombatFlag() or ((isLogin or isReload)
+            and UnitAffectingCombat("player") and not UnitIsDeadOrGhost("player")) or false
     end
     Dispatch(event)
     if event == "PLAYER_ENTERING_WORLD" and not recheckPending then

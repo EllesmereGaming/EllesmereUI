@@ -282,13 +282,14 @@ local function BuildBars(host)
     local np = G(EllesmereUI.L("Nameplates"), { EllesmereUINameplates = true }, 140, 13)
     NewBar(np, 0, 0, 140, 13, 0.71, 0.78, 0.25, 0.18, nil, nil, "71%")
 
+    -- Two styles in one module: each sample carries its own part's style key.
     local rb = G(EllesmereUI.L("Resource & Cast Bars"), { EllesmereUIResourceBars = true }, 162, 44)
     for i = 1, 5 do
         local on = i <= 3
-        NewBar(rb, (i - 1) * 33, 0, 30, 8, on and 1 or 0, 0.95, 0.9, 0.6)
+        NewBar(rb, (i - 1) * 33, 0, 30, 8, on and 1 or 0, 0.95, 0.9, 0.6).style = "resourcebars"
     end
-    NewBar(rb, 0, 13, 162, 5, 0.4, 0.85, 0.85, 0.85)
-    NewBar(rb, 0, 23, 162, 13, 0.58, 0.9, 0.73, 0.25, nil, nil, heal .. " 1.4")
+    NewBar(rb, 0, 13, 162, 5, 0.4, 0.85, 0.85, 0.85).style = "resourcebars"
+    NewBar(rb, 0, 23, 162, 13, 0.58, 0.9, 0.73, 0.25, nil, nil, heal .. " 1.4").style = "castbar"
 
     local dm = G(EllesmereUI.L("Damage Meters"), { EllesmereUIDamageMeters = true }, 156, 59)
     local ROWS = { { "PALADIN", 1, "1. " .. PlayerName(), "412K" },
@@ -312,10 +313,11 @@ local function PaintBarGroup(grp, r, v, stock)
     local d = dark and DMRead()
     local DM_DEF = EllesmereUI.DEFAULT_DARK_MODE
     local tex = PK.TexturePath(v.texture)
-    local style = stock and "solid" or (v.borderStyle or "solid")
-    local radius = stock and PK.STOCK_RADIUS or (tonumber(v.radius) or 0)
     for _, piece in ipairs(grp.bars) do
         local bar = piece.bar
+        local plain = stock or (piece.style and Looks.StockLabel(r.def, piece))
+        local style = plain and "solid" or (v.borderStyle or "solid")
+        local radius = plain and PK.STOCK_RADIUS or (tonumber(v.radius) or 0)
         bar:SetStatusBarTexture(tex)
         if dark then
             -- The palette at its own opacities, as the frames draw it.
@@ -328,7 +330,7 @@ local function PaintBarGroup(grp, r, v, stock)
             piece.bg:SetColorTexture(0.063, 0.063, 0.063, 1)
         end
         piece.textures[2] = bar:GetStatusBarTexture()
-        if stock then PK.StockBorder(piece.bdr) else PK.Border(piece.bdr, v.borderStyle, v.borderSize, v.borderColor) end
+        if plain then PK.StockBorder(piece.bdr) else PK.Border(piece.bdr, v.borderStyle, v.borderSize, v.borderColor) end
         EllesmereUI.RoundCorners(bar, radius, { style = style, border = piece.bdr,
             roots = NO_ROOTS, textures = piece.textures })
     end
@@ -369,7 +371,7 @@ local function PerModuleExtra(parent, y, W)
     end
     -- Only while a module renders another style (latched for the session).
     if Looks.BannerText(TAB) then
-        y = EllesmereUI.BuildNoteRow(parent, y, EllesmereUI.L("A module on Blizzard Style starts from the game's own bar fill, and the Unit Frames cast bar keeps it."))
+        y = EllesmereUI.BuildNoteRow(parent, y, EllesmereUI.L("A module on Blizzard Style starts from the game's own bar fill, and every cast bar on that style keeps it."))
     end
     local _, h = W:SectionHeader(parent, "EACH MODULE'S OWN TEXTURES", y);  y = y - h
     return _G._EUI_BuildTextureCards(parent, y, BAR_TEXTURE_CARDS)

@@ -651,22 +651,32 @@ local function PaintOverlayBg(tex, dir, r, g, b, er, eg, eb)
     end
 end
 
--- Every raid / party health Fill Opacity write. baked = the color carries the alpha
--- (vertex alpha or Gradient endpoints), so the region alpha only scales it.
+-- Every raid / party health Fill Opacity write. A texture has one alpha, shared
+-- with its vertex color, so the last write stands: returns the alpha the fill
+-- takes, and a caller that writes the fill's color afterwards (baked: Class,
+-- Custom and the curve modes, the Gradient's endpoints) gives the color that one.
 function ns.RF_SetHealthFillAlpha(health, a, baked)
     health._rfFillA, health._rfFillBaked = a, baked
-    local fill = health:GetStatusBarTexture()
-    if not fill then return end
     local bd = health._rfPtBd
-    if not (bd and bd._veilSplit) then
-        fill:SetAlpha(baked and 1 or a)
-        return
+    local f = a
+    if bd and bd._veilSplit then
+        -- Veil and fill split the Fill Opacity so bar areas outside the face
+        -- keep exactly it at any Overlay Opacity (Unit Frames' split).
+        local v
+        v, f = EllesmereUI.PortraitVeilSplit(a, bd._overlayOp or 0.25)
+        bd._veil:SetAlpha(v)
     end
-    -- Veil and fill split the Fill Opacity so bar areas outside the face
-    -- keep exactly it at any Overlay Opacity (Unit Frames' split).
-    local v, f = EllesmereUI.PortraitVeilSplit(a, bd._overlayOp or 0.25, baked)
-    bd._veil:SetAlpha(v)
-    fill:SetAlpha(f)
+    local fill = health:GetStatusBarTexture()
+    if fill then
+        if baked and bd and bd._fgOn then
+            -- A Gradient carries its alpha in its endpoints.
+            EllesmereUI.Gradient.Repaint(fill, bd._fgDir, bd._fg1r, bd._fg1g, bd._fg1b, f,
+                bd._fg2r, bd._fg2g, bd._fg2b, f)
+        else
+            fill:SetAlpha(f)
+        end
+    end
+    return f
 end
 
 -- Leaving the split (overlay off, dead / offline, Inverted Fill): the fill
@@ -769,6 +779,12 @@ local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected
 
     local fillPath = (fill and fill.GetTexture and fill:GetTexture()) or "Interface\\Buttons\\WHITE8X8"
     local fr, fg, fb = health:GetStatusBarColor()
+    -- 12.2 CHANGE [a color read back from a bar carries no capability]: a secret
+    -- fill color is asked for again; with no unit the copy keeps the last one.
+    if EllesmereUI.IS_122 == true and issecretvalue(fr) then
+        local u = owner:GetAttribute("unit")
+        if u then fr, fg, fb = ns.RF_GetHealthColor(u, s) else fr = nil end
+    end
     local rot = health.GetRotatesTexture and health:GetRotatesTexture()
 
     -- The background's Gradient, as ns._ApplyHealthBg paints the bar's own

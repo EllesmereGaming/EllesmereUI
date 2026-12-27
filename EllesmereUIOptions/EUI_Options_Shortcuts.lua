@@ -89,13 +89,15 @@ local function FocusSearch()
     end)
 end
 
--- A modal of ours (any popup of ours: confirm, info, input, a popup shell;
--- the color picker) passes keys on; the window under it must not act on them.
+-- A modal of ours (a popup of EllesmereUI_Popups.lua, the color picker, or a
+-- hand-built popup) passes keys on; the window under it must not act on them.
+-- This file's own key frame is on the list of hand-built ones too: left out.
 local function ModalOpen()
     if EllesmereUI.PopupShowing() then return true end
     if EllesmereUI._optionsEditorOpen then return true end
     local cp = EllesmereUI._colorPickerPopup
-    return cp and cp:IsShown() or false
+    if cp and cp:IsShown() then return true end
+    return EllesmereUI._ModalPopupShowing(keys)
 end
 
 -- Undo may switch pages: an open menu or cog popup would stay over the old one.

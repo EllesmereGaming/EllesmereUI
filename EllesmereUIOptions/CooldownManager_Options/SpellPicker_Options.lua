@@ -71,6 +71,52 @@ local function SetFlyoutItemLocked(si, locked, tip)
 end
 
 -------------------------------------------------------------------------------
+--  Options undo keeps no step for the per-icon settings menu (its entries are
+--  stored per spell, its rows are no page rows): a change made there leaves a
+--  barrier, so Undo never reverts an older change over it. NoteWrite(t) runs
+--  right before the menu writes into the saved table t; the next frame compares
+--  every table noted, so a pick or a popup that changed nothing leaves no barrier.
+-------------------------------------------------------------------------------
+local NoteWrite
+do
+    local NONE = {}
+    -- Own values only: saved entries chain to the bar tiers. An empty table is
+    -- the same as none, so an entry created but not filled is no change.
+    local function SameSettings(a, b)
+        if type(a) ~= "table" and type(b) ~= "table" then return a == b end
+        if a == nil then a = NONE end
+        if b == nil then b = NONE end
+        if type(a) ~= "table" or type(b) ~= "table" then return false end
+        for k, v in pairs(a) do
+            if not SameSettings(v, rawget(b, k)) then return false end
+        end
+        for k, v in pairs(b) do
+            if rawget(a, k) == nil and not SameSettings(nil, v) then return false end
+        end
+        return true
+    end
+    local noted  -- [saved table] = its copy from before this frame's first write
+    local function Settle()
+        local list = noted
+        noted = nil
+        for t, before in pairs(list) do
+            if not SameSettings(before, t) then
+                EllesmereUI._UndoBarrier(EllesmereUI._cdmHeaderPreview)
+                return
+            end
+        end
+    end
+    function NoteWrite(t)
+        if not t or (noted and noted[t]) then return end
+        if not noted then
+            noted = {}
+            C_Timer.After(0, Settle)
+        end
+        noted[t] = CopyTable(t)
+    end
+end
+
+-------------------------------------------------------------------------------
 --  WoW Forever: a cooldown icon's per-icon settings follow its slot's own spell.
 --  Every rank of a spell is a spell ID of its own there, and a bar may list any
 --  of them (the picker adds the rank the icon shows). The runtime reads a
@@ -684,6 +730,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     if store then
                         local ss = store[spellID] or {}
                         AddTalentConditionsRow(spellID, ss, function()
+                            NoteWrite(ss)
                             store[spellID] = ss
                         end)
                     end
@@ -692,7 +739,10 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 -- Hosted-buff SLOT? The slot decides, not the flag alone: the same
                 -- spellID can also be this bar's cooldown entry, which must keep the CD
                 -- store + cd/util menu. Legacy fallback: flag set with no marker entry yet means the plain entry is the buff (pre-marker data).
-                local isHostedBuff = (anchorFrame and anchorFrame._previewHostedBuff) or false
+                -- A "c"..cooldownID key on a CD/utility bar comes from a cd-claim marker, always a
+                -- hosted buff: the preview flags that slot only while its spell resolves.
+                local isHostedBuff = (anchorFrame and anchorFrame._previewHostedBuff)
+                    or (not isBuffBar and type(spellID) == "string")
                 if not isHostedBuff and sd and sd.hostedBuffSpellIDs and sd.hostedBuffSpellIDs[spellID]
                    and not (ns.ListHasHostedMarker and sd.assignedSpells
                             and ns.ListHasHostedMarker(sd.assignedSpells, spellID)) then
@@ -730,7 +780,9 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 end
                 ns.ChainSettings(ss, (not isHostedBuff) and ns.GetBarTierSettings(sd, barKey) or nil)
                 if slotSt then slotSt.ss = ss end
+                -- Runs before every write into ss (NoteWrite reads it there).
                 local function EnsureSS()
+                    NoteWrite(ss)
                     if slotSt then
                         RankSlot.Commit(slotSt)
                         return ss
@@ -798,6 +850,13 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     end
                     return false
                 end
+                -- Runs before a bar apply, un-apply or Include This Spell, which write into
+                -- the bar tiers, the member entries of every spec and the preset entries.
+                AB.NoteBarWrite = function()
+                    NoteWrite(ns.GetActiveSpecProfiles())
+                    NoteWrite(bdSel)
+                    NoteWrite(ns.GetCustomActiveStates())
+                end
                 -- Run fn(sid, entry) for every per-spell entry belonging to a bar in the
                 -- given spec profile. The DEFAULT buffs bar owns every buff-store entry not claimed by another buff bar (Blizzard-tracked buffs aren't in assignedSpells).
                 AB.ForEachMemberEntry = function(prof, bsX, fn)
@@ -864,7 +923,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     if t.cdReadySoundKey and t.cdReadySoundKey ~= "none" then ns._cdmAnyCdReadySound = true end
                     if (t.buffActiveSoundKey and t.buffActiveSoundKey ~= "none")
                         or (t.buffLostSoundKey and t.buffLostSoundKey ~= "none") then
-                        ns._cdmAnyBuffSound = true
+                        ns.EnableBuffSounds()
                     end
                 end
 
@@ -1137,6 +1196,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 -- everywhere. allSpecs writes the profile-level bd tier (which specs with no CDM data yet inherit) and sweeps every spec's spec-tier + overrides.
                 AB.RunBarApply = function(applyKeys, applyWrite, val, allSpecs)
                     if not applyWrite then return end
+                    AB.NoteBarWrite()
                     local keys = applyKeys or {}
                     -- Resolve the value ONCE, before anything below clears a thing. A payload
                     -- writer (custom color, Threshold Seconds) reads the source spell's own keys
@@ -1284,6 +1344,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 -- rejoins the bar apply (per spell+spec; caller does the UI refresh). Shared by the b3 button and by Apply to Bar/All Specs on an already-excluded spell (same thing).
                 AB.IncludeSpell = function(keys)
                     if not (keys and ss) then return end
+                    AB.NoteBarWrite()
                     -- A single-value glow on the spell moves to cdStateGlow first, so
                     -- the half of the pair these keys leave keeps its look.
                     local glowKeys = false
@@ -1321,6 +1382,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         t = sd.barSettings
                     end
                     if not t then return end
+                    AB.NoteBarWrite()
                     -- Cooldown State Effect: removing the glow takes a single-value glow
                     -- too (moved to cdStateGlow first). That glow is no hide apply, so
                     -- removing the hide leaves it, unless it blocks a hide below: then
@@ -2157,6 +2219,9 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 --   refresh as si._refreshSwatch so every later open repaints it)
                 -- opts.itemState: optional callback(si, item, sub) for an item look that depends on
                 --   another setting; runs at build, on every later open and after every pick
+                -- opts.disabled() / opts.disabledTooltip: greys the row, blocks its flyout and
+                --   says why on hover; opts.disabledOpens keeps the flyout, for a row whose
+                --   itemState locks only some of its items
                 -- opts.apply: { keys, write(t, v) } for the Apply to Bar strip, plus optional
                 --   view(t) (the value a bar tier applies, in item.val form) and writeOwn(v)
                 --   (the strip's write into the spell's own entry); an item may carry its own
@@ -2836,6 +2901,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             if opts.disabledTooltip then
                                 EllesmereUI.ShowWidgetTooltip(row, opts.disabledTooltip)
                             end
+                            if opts.disabledOpens then ShowSub() end
                             return
                         end
                         lbl:SetTextColor(1, 1, 1, 1)
@@ -3079,12 +3145,12 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             end,
                             -- Mutually exclusive with the bar's "Keep Buffs in Same Place": that
                             -- mode reserves every buff's slot and ignores per-icon overrides, so
-                            -- disable this row while it's on. Escape hatch: if THIS icon is the one
-                            -- already forcing "on" (legacy both-enabled data), keep the row editable so the user can clear it, which re-enables Keep Buffs.
+                            -- disable this row while it's on. Escape hatch: if THIS icon already holds
+                            -- "on" or "missing" (Keep Buffs is saved per profile bar, this per spec, so another spec can turn it on), keep the row editable so the user can clear it, which re-enables Keep Buffs.
                             { disabled = function()
                                   local bd = ns.barDataByKey and ns.barDataByKey[barKey]
                                   return bd and bd.hidePlaceholderIcon == true
-                                      and ss.alwaysShow ~= "on" or false
+                                      and ss.alwaysShow ~= "on" and ss.alwaysShow ~= "missing" or false
                               end,
                               disabledTooltip = "Disabled while Keep Buffs in Same Place is enabled",
                               -- Also Show Below acts only with Show When Missing: locked
@@ -3149,6 +3215,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                 local swatchBtn, refreshSwatch = EllesmereUI.BuildColorSwatch(si, si:GetFrameLevel() + 3,
                                     function() return ss.buffGlowColorR or 1, ss.buffGlowColorG or 0.776, ss.buffGlowColorB or 0.376, 1 end,
                                     function(r, g, b)
+                                        EnsureSS()
                                         ss.buffGlowColorR = r; ss.buffGlowColorG = g; ss.buffGlowColorB = b
                                         if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
                                     end, false, 14)
@@ -3204,6 +3271,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                 local swatchBtn, refreshSwatch = EllesmereUI.BuildColorSwatch(si, si:GetFrameLevel() + 3,
                                     function() return ss.cdSwipeColorR or 1, ss.cdSwipeColorG or 0.776, ss.cdSwipeColorB or 0.376, 1 end,
                                     function(r, g, b)
+                                        EnsureSS()
                                         ss.cdSwipeColorR = r; ss.cdSwipeColorG = g; ss.cdSwipeColorB = b
                                         if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
                                     end, false, 14)
@@ -3329,7 +3397,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                   set=function(v) EnsureSS(); ss.cooldownFontSize = v; if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end if row._updateLabel then row._updateLabel() end end },
                                 { type="colorpicker", label="Color",
                                   get=function() return ss.cooldownTextR or (cdmBd and cdmBd.cooldownTextR) or 1, ss.cooldownTextG or (cdmBd and cdmBd.cooldownTextG) or 1, ss.cooldownTextB or (cdmBd and cdmBd.cooldownTextB) or 1 end,
-                                  set=function(r, g, b) EnsureSS(); ss.cooldownTextR = r; ss.cooldownTextG = g; ss.cooldownTextB = b; if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end if row._updateLabel then row._updateLabel() end end },
+                                  set=function(r, g, b) EnsureSS(); EllesmereUI._PickerKeys(ss, nil, "cooldownTextR", "cooldownTextG", "cooldownTextB"); ss.cooldownTextR = r; ss.cooldownTextG = g; ss.cooldownTextB = b; if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end if row._updateLabel then row._updateLabel() end end },
                                 { type="dropdown", label="Position",
                                   values=durationPositionValues, order=durationPositionOrder,
                                   get=function() return ss.cooldownTextPosition or (cdmBd and cdmBd.cooldownTextPosition) or "center" end,
@@ -3394,7 +3462,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                   set=function(v) EnsureSS(); ss.stackCountSize = v; if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end if row._updateLabel then row._updateLabel() end end },
                                 { type="colorpicker", label="Color",
                                   get=function() return ss.stackCountR or (cdmBd and cdmBd.stackCountR) or 1, ss.stackCountG or (cdmBd and cdmBd.stackCountG) or 1, ss.stackCountB or (cdmBd and cdmBd.stackCountB) or 1 end,
-                                  set=function(r, g, b) EnsureSS(); ss.stackCountR = r; ss.stackCountG = g; ss.stackCountB = b; if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end if row._updateLabel then row._updateLabel() end end },
+                                  set=function(r, g, b) EnsureSS(); EllesmereUI._PickerKeys(ss, nil, "stackCountR", "stackCountG", "stackCountB"); ss.stackCountR = r; ss.stackCountG = g; ss.stackCountB = b; if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end if row._updateLabel then row._updateLabel() end end },
                                 { type="dropdown", label="Position",
                                   values={ bottomright="Bottom Right", bottom="Bottom", bottomleft="Bottom Left", left="Left", topleft="Top Left", top="Top", topright="Top Right", right="Right", center="Center" },
                                   order={ "bottomright", "bottom", "bottomleft", "left", "topleft", "top", "topright", "right", "center" },
@@ -3427,7 +3495,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                   set=function(v) EnsureSS(); ss.borderSize = v; if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end if row._updateLabel then row._updateLabel() end end },
                                 { type="colorpicker", label="Color",
                                   get=function() return ss.borderR or (cdmBd and cdmBd.borderR) or 0, ss.borderG or (cdmBd and cdmBd.borderG) or 0, ss.borderB or (cdmBd and cdmBd.borderB) or 0 end,
-                                  set=function(r, g, b) EnsureSS(); ss.borderR = r; ss.borderG = g; ss.borderB = b; if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end if row._updateLabel then row._updateLabel() end end },
+                                  set=function(r, g, b) EnsureSS(); EllesmereUI._PickerKeys(ss, function() ns.RefreshCDMIconSettings(barKey) end, "borderR", "borderG", "borderB"); ss.borderR = r; ss.borderG = g; ss.borderB = b; if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end if row._updateLabel then row._updateLabel() end end },
                             },
                         })
                     end)
@@ -3478,7 +3546,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                 EnsureSS()
                                 SetOwn("buffActiveSoundKey", (v ~= "none" and v) or nil)
                                 -- Flip the 0-cost gate live so the edge hook/cast timer starts playing on the next activation.
-                                if ss.buffActiveSoundKey then ns._cdmAnyBuffSound = true end
+                                if ss.buffActiveSoundKey then ns.EnableBuffSounds() end
                             end,
                             function() return ss.buffActiveSoundKey == nil end,
                             AddSoundPreview,
@@ -3496,7 +3564,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             function(v)
                                 EnsureSS()
                                 SetOwn("buffLostSoundKey", (v ~= "none" and v) or nil)
-                                if ss.buffLostSoundKey then ns._cdmAnyBuffSound = true end
+                                if ss.buffLostSoundKey then ns.EnableBuffSounds() end
                             end,
                             function() return ss.buffLostSoundKey == nil end,
                             AddSoundPreview,
@@ -3597,6 +3665,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     if not cas then cas = {} end
                     if ns.ChainSettings then ns.ChainSettings(cas, casSlot) end
                     local function EnsureCAS()
+                        NoteWrite(cas)
                         local storeC = ns.GetCustomActiveStates and ns.GetCustomActiveStates()
                         if storeC and not storeC[casKey] then storeC[casKey] = cas end
                         return cas
@@ -3937,6 +4006,14 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                     PaintRow(); PotChanged()
                                 end,
                             })
+                            -- Read by the menu's outside-click test. A row hidden mid-drag may
+                            -- get no release, so hiding the flyout ends the drag.
+                            sub._rowDrag = dragState
+                            sub:SetScript("OnHide", function()
+                                for i = 1, #rows do rows[i]:_cancelDrag() end
+                                dragState.dragging = false
+                                insLine:Hide()
+                            end)
                             subH = rowsTop + #movable * ITEM_H
                             sub:SetSize(FitMenuWidth(labels, 200, 64), subH + 4)
                             sub:Show()
@@ -4083,6 +4160,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         acc.clear = function(k)
                             -- Own clear; when a slot-stamp value would show
                             -- through the chain, store the blocking false.
+                            NoteWrite(cas)
                             cas[k] = nil
                             if cas[k] ~= nil then SetCasOwn(k, false) end
                         end
@@ -4423,6 +4501,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             local store = ns.GetCustomActiveStates and ns.GetCustomActiveStates()
                             local e = store and store[casKey]
                             if e then
+                                NoteWrite(e)
                                 e.duration = nil
                                 -- Prune only when nothing but active-overlay keys is left:
                                 -- the other rows (cd state, saturation, swipe, range, glow
@@ -4446,6 +4525,18 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 else  -- regular Blizzard-tracked cooldown: full per-spell menu
                 local customDisabledTip = "Not available for custom injected spells"
 
+                -- The FocusKick bar runs no cooldown state hide, no CD Ready sound and only
+                -- the Resource Aware glow (CdStateOnBar in EUI_CDM_Icons.lua): the rest is
+                -- greyed here, and a saved glow it does not run locks no other row.
+                local onFocusKick = barKey == ns.FOCUSKICK_BAR_KEY
+                local focusKickTip = "The FocusKick bar does not use this."
+                local function OnFocusKick() return onFocusKick end
+                local function CdGlowInUse()
+                    local g = ns.CdStateGlowOf(ss)
+                    if g and onFocusKick and ns.CD_STATE_GLOWS[g] ~= "pixelGlowReadyUsable" then return nil end
+                    return g
+                end
+
                 -- Custom-shaped bars always render Shape Glow, so the per-spell proc
                 -- glow choice is locked (custom = any Icon Shape other than None/Cropped).
                 local cdmBd = ns.barDataByKey and ns.barDataByKey[barKey]
@@ -4464,7 +4555,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                       -- (CD Ready or On CD): the reverse of that row's Proc Glow gate.
                       itemState = function(si, item)
                           if item.val and item.val > 0 then
-                              SetFlyoutItemLocked(si, ns.CdStateGlowOf(ss) ~= nil,
+                              SetFlyoutItemLocked(si, CdGlowInUse() ~= nil,
                                   "Disable the Cooldown State glow first")
                           end
                       end })
@@ -4528,6 +4619,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                         ss.activeSwipeB or 0.376, ss.activeSwipeA or 0.7
                                 end,
                                 function(r, g, b, a)
+                                    EnsureSS()
                                     ss.activeSwipeR = r; ss.activeSwipeG = g; ss.activeSwipeB = b
                                     ss.activeSwipeA = a
                                     if ns.QueueReanchor then ns.QueueReanchor() end
@@ -4559,6 +4651,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                         ss.activeBorderB or 0.376, ss.activeBorderA or 1
                                 end,
                                 function(r, g, b, a)
+                                    EnsureSS()
                                     ss.activeBorderR = r; ss.activeBorderG = g; ss.activeBorderB = b
                                     ss.activeBorderA = a
                                     if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
@@ -4722,7 +4815,8 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 -- show both grey out, and the glows lock while a Proc Glow is set.
                 -- Picking or clearing a glow (or a bar apply doing so) rebuilds the menu,
                 -- which adds or drops the Glow Style row below.
-                local hadGlow = ns.CdStateGlowOf(ss) ~= nil
+                local hadGlow = CdGlowInUse() ~= nil
+                local function ProcGlowSet() return (ss.procGlow and ss.procGlow > 0) and true or false end
                 local cdStateRow = MakeSubnavRow("Cooldown State Effect", CD_STATE_ITEMS,
                     function() return ns.CdStateHideOf(ss) end,
                     function(v)
@@ -4751,11 +4845,20 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             end)
                         end
                     end,
-                    { itemState = AB.CdStateItemState(ss, function()
-                          return (ss.procGlow and ss.procGlow > 0) and true or false
-                      end),
+                    { disabled = OnFocusKick, disabledOpens = true,
+                      disabledTooltip = onFocusKick and "The FocusKick bar does not use these effects, except the Resource Aware glow and the GCD and charge options." or nil,
+                      -- FocusKick: a saved hide never runs there, so it never locks the glow.
+                      itemState = onFocusKick and function(si, item)
+                          local tip
+                          if item.val == "pixelGlowReadyUsable" then
+                              if ProcGlowSet() and CdGlowInUse() == nil then tip = "Disable Proc Glow first" end
+                          elseif not item.charge or item.charge == "chargeHideUntilSpent" then
+                              tip = focusKickTip
+                          end
+                          SetFlyoutItemLocked(si, tip ~= nil, tip)
+                      end or AB.CdStateItemState(ss, ProcGlowSet),
                       onRefresh = function()
-                          if (ns.CdStateGlowOf(ss) ~= nil) ~= hadGlow then menu._rebuildPending = true end
+                          if (CdGlowInUse() ~= nil) ~= hadGlow then menu._rebuildPending = true end
                       end,
                       apply = { confirmRA = true,
                                 keys = { "cdStateEffect", "cdStateLowerAlpha" },
@@ -5002,6 +5105,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     function() return ss.cdReadySoundKey == nil end,
                     AddCdrSoundPreview,
                     { searchable = true,
+                      disabled = OnFocusKick, disabledTooltip = onFocusKick and focusKickTip or nil,
                       apply = { keys = { "cdReadySoundKey" },
                                 write = function(t, v)
                                     -- "None" applied bar-wide = explicitly silent.
@@ -5108,6 +5212,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             local swatchBtn, refreshSwatch = EllesmereUI.BuildColorSwatch(si, si:GetFrameLevel() + 3,
                                 function() return ss.glowColorR or 1, ss.glowColorG or 0.788, ss.glowColorB or 0.137, 1 end,
                                 function(r, g, b)
+                                    EnsureSS()
                                     ss.glowColorR = r; ss.glowColorG = g; ss.glowColorB = b
                                     if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
                                 end, false, 14)
@@ -5182,6 +5287,9 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         ShowBuffToCDPicker(rbRow, barKey, nil, function(buffSID, buffCdID)
                             if ns.SetCooldownBuffReplacement then
                                 -- WoW Forever: under the slot's own spell (RankSlot.Commit).
+                                if slotSt then RankSlot.Commit(slotSt) end
+                                -- The pick also clears that buff from another cooldown's entry.
+                                NoteWrite(store)
                                 ns.SetCooldownBuffReplacement(barKey,
                                     slotSt and RankSlot.Commit(slotSt) or spellID, buffSID, buffCdID)
                             end
@@ -5203,7 +5311,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     AddTalentConditionsRow(spellID, ss, EnsureSS)
                 end
 
-                -- Talent Spec (WoW Forever dual spec; per spell ONLY, no apply strip):
+                -- Dual Spec (WoW Forever; per spell ONLY, no apply strip):
                 -- the one spec group the icon shows in. Buff bars take any entry,
                 -- cd/util bars what Talent Conditions take.
                 if EllesmereUI.IS_FOREVER and not isHostedBuff and not (bd and bd.isGhostBar)
@@ -5211,16 +5319,20 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         and not ((ns._myRacialsSet and ns._myRacialsSet[spellID])
                                  or (sd.customSpellIDs and sd.customSpellIDs[spellID]))))
                    and ((GetNumSpecGroups and GetNumSpecGroups() == 2) or rawget(ss, "showSpecGroup")) then
-                    MakeSubnavRow("Talent Spec", {
+                    MakeSubnavRow("Dual Spec", {
                             { val = nil, label = "Both" },
-                            { val = 1,   label = "Primary Only" },
-                            { val = 2,   label = "Secondary Only" },
+                            { val = 1,   label = "Primary Spec" },
+                            { val = 2,   label = "Secondary Spec" },
                         },
                         function() return rawget(ss, "showSpecGroup") end,
                         function(v)
                             EnsureSS(); SetOwn("showSpecGroup", v)
                             if v then ns._cdmAnyShowSpec = true end
-                            ns.QueueReanchor()
+                            -- The row queues the reanchor; aura-tracked custom buffs sit
+                            -- in an engine container it never reaches.
+                            ns.UpdateCustomBuffAuraTracking()
+                            local pv = optState._cdmPreview
+                            if pv and pv.Update then pv:Update() end
                         end,
                         function() return rawget(ss, "showSpecGroup") == nil end)
                 end
@@ -5281,7 +5393,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 -- copy of the spell + its per-spell settings onto the SAME bar in the picked specs; specs that already have it anywhere are skipped. Self-contained row (MakeActionRow helpers are out of scope).
                 if sd.customSpellIDs and sd.customSpellIDs[spellID] then
                     -- Label flips to Remove once the spell lives on other specs.
-                    local otherSpecs = (ns.SpecsWithCustomSpell and ns.SpecsWithCustomSpell(spellID, isHostedBuff)) or {}
+                    local otherSpecs = (ns.SpecsWithCustomSpell and ns.SpecsWithCustomSpell(spellID, isHostedBuff, barKey)) or {}
                     local isRemove = next(otherSpecs) ~= nil
                     local copyRow = CreateFrame("Button", nil, inner)
                     copyRow:SetHeight(ITEM_H)
@@ -5327,9 +5439,10 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                 disabledSpecs = disabled,
                                 foreverAllKeys   = true,
                                 foreverActiveKey = curKey,
+                                profileBound  = true,
                                 onConfirm     = function(selectedSpecs)
                                     if ns.RemoveCustomSpellFromSpecs then
-                                        ns.RemoveCustomSpellFromSpecs(spellID, selectedSpecs, isHostedBuff)
+                                        ns.RemoveCustomSpellFromSpecs(spellID, selectedSpecs, isHostedBuff, barKey)
                                     end
                                 end,
                             })
@@ -5343,6 +5456,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                 specs         = specs,
                                 disabledSpecs = disabled,
                                 foreverActiveKey = curKey,
+                                profileBound  = true,
                                 onConfirm     = function(selectedSpecs)
                                     if ns.CopyCustomSpellToSpecs then
                                         ns.CopyCustomSpellToSpecs(barKey, spellID, selectedSpecs, isHostedBuff)
@@ -5382,7 +5496,9 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
             -- treat "mouse over the flyout's open dropdown menu" as over-the-sub. Without this, picking a Position option whose list extends below the flyout reads as an outside click and closes the whole menu.
             local sub = m._openSub
             local overSub = sub and sub:IsShown()
-                and (sub:IsMouseOver() or (sub._anyDropdownHovered and sub._anyDropdownHovered()))
+                and (sub:IsMouseOver() or (sub._anyDropdownHovered and sub._anyDropdownHovered())
+                    -- A row dragged past the flyout's edge (the drag ends on release).
+                    or (sub._rowDrag and sub._rowDrag.dragging))
             -- "Apply to Bar" strip: same lifecycle as a subnav flyout -- it never hides on
             -- hover-out (that made the 2px gap unreachable). It dies with its owner item: flyout closed, rebuilt, or the items reparented away (IsVisible sees through a hidden parent; IsShown would not).
             local strip = m._applyStrip

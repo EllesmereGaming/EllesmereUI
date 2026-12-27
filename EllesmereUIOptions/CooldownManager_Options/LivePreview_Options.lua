@@ -1641,16 +1641,18 @@ local function BuildCDMLivePreview(parent, yOff)
         local unlearnedSet
         -- Talent Conditions (same CD/utility gate): assigned id -> "on" (conditions
         -- hold) / "off" (not met: renders dimmed like an unlearned spell, so it can
-        -- still be right-clicked). nil for non-users.
+        -- still be right-clicked). nil for non-users. A Dual Spec choice (WoW Forever)
+        -- marks the same way, on buff bars too.
         local tcSet
-        -- WoW Forever: a learned assigned spell Blizzard's Cooldown Manager keeps
-        -- in Not Displayed by default (ns.CDMDefaultHiddenSet) draws nothing in
-        -- game until shown there; it renders dimmed and its tooltip says why.
+        if ns._cdmAnyShowSpec and not isFocusKick then tcSet = ns.DualSpecPreviewSet(bd.key, tracked) end
+        -- A learned assigned spell Blizzard's Cooldown Manager keeps in Not
+        -- Displayed by default (ns.CDMDefaultHiddenSet) draws nothing in game
+        -- until shown there; it renders dimmed and its tooltip says why.
         local blizzHiddenSet
         if bd.key ~= "buffs" and not isBuffBar and not isCustomBuffBar
            and not isFocusKick then
             if ns._cdmAnyTalentCond then
-                tcSet = ns.TalentCondPreviewSet(bd.key, tracked)
+                tcSet = ns.TalentCondPreviewSet(bd.key, tracked, tcSet)
             end
             local sdUn = ns.GetBarSpellData(bd.key)
             local customUn  = sdUn and sdUn.customSpellIDs
@@ -1783,16 +1785,18 @@ local function BuildCDMLivePreview(parent, yOff)
         -- keeps data rows; only the perpendicular placement offset flips.
         local pvReversed = ns.CDMRowsReversed and ns.CDMRowsReversed(bd) or false
 
-        -- Total dimensions: spell grid + 1 extra slot for the "+" button
+        -- Total dimensions: spell grid + 1 extra column per "+" button shown (CD/utility bars also have the buff "+")
+        local showBuffAdd = not isBuffBar and not isCustomBuffBar and not isFocusKick
+        local addCols = showBuffAdd and 2 or 1
         -- The runtime's axis rule: a Centered bar follows its Vertical Orientation.
         local isVert = not (grow == "RIGHT" or grow == "LEFT" or (grow == "CENTER" and not bd.verticalOrientation))
         local totalW, totalH
         if isVert then
-            local totalCols = numRows + 1
+            local totalCols = numRows + addCols
             totalW = (totalCols * iconSize) + ((totalCols - 1) * spacing)
             totalH = (stride * iconH) + ((stride - 1) * spacing)
         else
-            local totalCols = stride + 1
+            local totalCols = stride + addCols
             totalW = (totalCols * iconSize) + ((totalCols - 1) * spacing)
             totalH = (numRows * iconH) + ((numRows - 1) * spacing)
         end
@@ -1941,6 +1945,7 @@ local function BuildCDMLivePreview(parent, yOff)
                                 tex = itemID and C_Item.GetItemIconByID(itemID) or nil
                                 slot._previewTipItemID = itemID
                             end
+                            if not isBuffBar then slot._previewHostedBuff = true end
                         end
                     elseif hostedSid then
                         -- Hosted-buff marker: previews as its spell, flagged so
@@ -2173,7 +2178,7 @@ local function BuildCDMLivePreview(parent, yOff)
         addBtn:Show()
 
         -- Second "+" (buff) button sits one slot right of the standard "+", on CD/utility bars only (buff-family/custom_buff/focuskick bars track buffs their own way).
-        if not isBuffBar and not isCustomBuffBar and not isFocusKick then
+        if showBuffAdd then
             PP.Size(buffAddBtn, iconSize, iconH); buffAddBtn:ClearAllPoints()
             PP.Point(buffAddBtn, "TOPLEFT", self._gridOrigin, "TOPLEFT", addPx + iconSize + spacing, addPy)
             if PP.GetBorders(buffAddBtn) then PP.SetBorderSize(buffAddBtn, 1) end
@@ -2341,6 +2346,24 @@ local function BuildCDMLivePreview(parent, yOff)
     end
     -- Return wrapper height (already capped by Update's resize logic)
     return wrapper:GetHeight()
+end
+
+-- Options undo keeps no step for the spell lists (stored per spec, outside the
+-- profile): an edit from the preview or a picker leaves a barrier, so Undo never
+-- reverts an older change over it. One that changed nothing leaves none.
+do
+    local function Note(changed, ...)
+        if changed and changed ~= 0 then EllesmereUI._UndoBarrier(EllesmereUI._cdmHeaderPreview) end
+        return changed, ...
+    end
+    for _, fnName in ipairs({
+        "AddTrackedSpell", "AddPresetToBar", "AdoptNativeItemEntry", "RemoveTrackedSpell", "RemoveSpellFromBar",
+        "MoveTrackedSpell", "SwapTrackedSpells", "MoveBuffDisplayKey", "SwapBuffDisplayKeys",
+        "CopyCustomSpellToSpecs", "RemoveCustomSpellFromSpecs",
+    }) do
+        local orig = ns[fnName]
+        ns[fnName] = function(...) return Note(orig(...)) end
+    end
 end
 
 -- Used by BarsPage_Options.lua

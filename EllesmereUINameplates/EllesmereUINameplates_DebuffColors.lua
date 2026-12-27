@@ -855,7 +855,10 @@ end
 
 -- The copies follow the name: its host (and so its strata), its shown state,
 -- font, shadow, justification, wrapping and text. The text may be secret: it
--- only passes from one font string to the others. shownOnly: just the shown
+-- only passes from one font string to the others. A custom name color beside a
+-- level is an escape inside the text, which would win over the copy's color:
+-- the copies take that text's bare format (ns.SetNameElementText) with the same
+-- arguments. shownOnly: just the shown
 -- state (the name hides while casting, a hot path). The name is a font family
 -- (the module's SetFSFont), so each copy takes that same family object, never a
 -- plain SetFont (it would pin the copy's face), and a Cyrillic, Korean or
@@ -885,7 +888,8 @@ local function MirrorName(plate, shownOnly)
     local sx, sy = name:GetShadowOffset()
     local jh, jv = name:GetJustifyH(), name:GetJustifyV()
     local wrap, nsWrap, lines = name:CanWordWrap(), name:CanNonSpaceWrap(), name:GetMaxLines()
-    local text = name:GetText()
+    local bare = name._npBare
+    local text = not bare and name:GetText()
     for i = 1, nk.used do
         local fs = nk.chains[i].copy
         if fam then
@@ -900,7 +904,11 @@ local function MirrorName(plate, shownOnly)
         fs:SetWordWrap(wrap)
         fs:SetNonSpaceWrap(nsWrap)
         fs:SetMaxLines(lines)
-        fs:SetText(text)
+        if bare then
+            fs:SetFormattedText(bare, name._npBare1, name._npBare2)
+        else
+            fs:SetText(text)
+        end
     end
 end
 

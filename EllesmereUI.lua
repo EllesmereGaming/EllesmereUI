@@ -571,6 +571,18 @@ function EllesmereUI.CreatePortalFlyout(opts)
         hearthBtns[i] = btn
     end
 
+    -- A spell's swipe. The cooldown's numbers can be hidden (a running key), whether one
+    -- runs never is, and a duration object carries them to the widget unread.
+    local function PaintSpellCooldown(btn, spellID)
+        local cdInfo = C_Spell.GetSpellCooldown(spellID)
+        local dur = cdInfo and cdInfo.isActive and C_Spell.GetSpellCooldownDuration(spellID)
+        if dur then
+            btn.cooldown:SetCooldownFromDurationObject(dur)
+        else
+            btn.cooldown:Clear()
+        end
+    end
+
     local function RefreshPortalButtons()
         for _, btn in ipairs(portalBtns) do
             local spellID = btn.spellID
@@ -581,12 +593,7 @@ function EllesmereUI.CreatePortalFlyout(opts)
                 btn.icon:SetAlpha(known and 1 or 0.4)
             end
             if known then
-                local cdInfo = C_Spell.GetSpellCooldown(spellID)
-                if cdInfo and cdInfo.startTime and cdInfo.duration and cdInfo.duration > 0 then
-                    btn.cooldown:SetCooldown(cdInfo.startTime, cdInfo.duration)
-                else
-                    btn.cooldown:Clear()
-                end
+                PaintSpellCooldown(btn, spellID)
             else
                 btn.cooldown:Clear()
             end
@@ -597,13 +604,8 @@ function EllesmereUI.CreatePortalFlyout(opts)
     local function RefreshHearthCooldowns()
         for _, btn in ipairs(hearthBtns) do
             local aType, id = btn._hsType, btn._hsID
-            if aType == "spell" and C_Spell and C_Spell.GetSpellCooldown then
-                local cdInfo = C_Spell.GetSpellCooldown(id)
-                if cdInfo and cdInfo.startTime and cdInfo.duration and cdInfo.duration > 0 then
-                    btn.cooldown:SetCooldown(cdInfo.startTime, cdInfo.duration)
-                else
-                    btn.cooldown:Clear()
-                end
+            if aType == "spell" then
+                PaintSpellCooldown(btn, id)
             -- The namespaced call (as IsHearthOnCD uses): the global only exists
             -- behind Blizzard's deprecation fallbacks, and never on Forever.
             elseif aType == "item" and C_Container and C_Container.GetItemCooldown then
@@ -838,7 +840,8 @@ end
 EllesmereUI.FOREVER_HIDDEN_ADDONS = {
     EllesmereUIMythicTimer = true, EllesmereUIFriends = true,
     -- Not an addon: the Dragon Riding profile pseudo-folder (its file returns at
-    -- load on Forever), listed so the profile import/export checklists drop it.
+    -- load on Forever). Its host's row stays in the profile import/export
+    -- checklists (VisibleProfileAddons).
     EllesmereUIDragonRiding = true,
 }
 -- The mirror: addons that load on WoW Forever alone (TOC
@@ -885,12 +888,13 @@ do
 end
 -- The profile import/export checklists read the profile data map, which stays
 -- complete (it drives the data itself); they list through this view instead.
+-- A sub-module's row stands for its host addon and shows wherever that one does.
 function EllesmereUI.VisibleProfileAddons(map)
     if type(map) ~= "table" then return map end
     local hidden = EllesmereUI._CLIENT_HIDDEN_ADDONS
     local out = {}
     for _, entry in ipairs(map) do
-        if not hidden[entry.folder] then out[#out + 1] = entry end
+        if not hidden[entry.hostAddon or entry.folder] then out[#out + 1] = entry end
     end
     return out
 end
@@ -3106,7 +3110,18 @@ EllesmereUI._IS_STANDALONE  = IS_STANDALONE
 --               not the element's own setting. Stored width/height matches to
 --               and from it are kept, and spec layouts never bank that size
 --    getSettingSize (function(key) -> w, h)  the size the element's own
---               settings give, whatever the look (read with sizeFixedByLook)
+--               settings give, whatever the look (read with sizeFixedByLook) and
+--               whatever its frame measures (read when a profile is imported)
+--    sizeStore  (function(key) -> t, fields, apply)  the settings setWidth and
+--               setHeight write: their table, the list of its fields, and a
+--               function(w, h) that lays the element out from them again (w, h:
+--               the size it had); nil = none. Exit Without Saving puts those
+--               settings back as they were; without it the size goes back
+--               through the setters
+--    sizeFromStore (bool)  setWidth / setHeight work the size back through other
+--               settings too (portrait, icon, orientation, spacing), which can
+--               differ between two layouts: spec override layers bank and
+--               restore the sizeStore fields as stored, not the outer size
 --    getBottomExtra (function(key) -> height)  extra height, in the frame's
 --               units, the mover extends BELOW the frame (a boss cast bar,
 --               the Blizzard Style cast bar text box)
@@ -3168,6 +3183,8 @@ function EllesmereUI.MakeUnlockElement(opts)
         noSizeMatchTarget = opts.noSizeMatchTarget,
         sizeFixedByLook   = opts.sizeFixedByLook,
         getSettingSize    = opts.getSettingSize,
+        sizeStore         = opts.sizeStore,
+        sizeFromStore     = opts.sizeFromStore,
         -- matchUnavailable: function(key) -> reason string when a NEW width/height match
         -- is impossible (action bars in Blizzard Style, where EUI does not control
         -- sizing). Clearing an existing match stays allowed.
@@ -3630,7 +3647,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "10.2.3"
+EllesmereUI.VERSION = "10.2.5"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end
@@ -3689,6 +3706,7 @@ do
                 title       = "Out of Date",
                 message     = msg,
                 confirmText = "OK",
+                outsidePanel = true,
             })
         end)
     end)
@@ -3704,26 +3722,6 @@ end
 -- bottom of this block only runs it automatically if the first-install popup has already been shown in a prior session.
 EllesmereUI._RunConflictCheck = function()
     if _G._EUI_ConflictCheckRan then return end
-    -- 12.2 UNTAGGED [C_DamageMeter amounts]: what this one-time warning names. On the 12.2 PTR it
-    -- comes first in this chain (after the intro popups, before any conflict), once per account,
-    -- while Damage Meters is loaded; its Okay saves the flag and runs the check again. Delete the
-    -- block once Damage Meters works on 12.2.
-    if EllesmereUI.IS_122 == true and not (EllesmereUIDB and EllesmereUIDB.ptr122WarningShown)
-       and C_AddOns and C_AddOns.IsAddOnLoaded("EllesmereUIDamageMeters") then
-        EllesmereUI:ShowConfirmPopup({
-            title       = "PTR Warning",
-            message     = "EllesmereUI is still being updated for the 12.2 PTR. The errors have been fixed, but some things are still broken, such as the Damage Meters bar fills.\n\nI suggest disabling Damage Meters on the PTR until they are fixed.",
-            confirmText = "Okay",
-            hideCancel  = true,
-            modal       = true,
-            onConfirm   = function()
-                if not EllesmereUIDB then EllesmereUIDB = {} end
-                EllesmereUIDB.ptr122WarningShown = true
-                EllesmereUI._RunConflictCheck()
-            end,
-        })
-        return
-    end
     _G._EUI_ConflictCheckRan = true
     do
         local IsLoaded = C_AddOns and C_AddOns.IsAddOnLoaded
@@ -4385,6 +4383,7 @@ initFrame:SetScript("OnEvent", function(self, event)
         if EllesmereUI._mainFrame and EllesmereUI._mainFrame:IsShown() then
             EllesmereUI:Hide()
             EllesmereUI.PrintError("Options closed -- entering combat.")
+            EllesmereUI._CancelPanelPrompts()
         end
         return
     end
@@ -4951,6 +4950,7 @@ initFrame:SetScript("OnEvent", function(self, event)
                     confirmText = EllesmereUI.L("Disable and Reload"),
                     cancelText  = EllesmereUI.L("Ignore"),
                     reload      = true,
+                    outsidePanel = true,
                     onConfirm   = function()
                         -- The player's own fix, which Uninstall EUI must not
                         -- undo: plain SetCVar, not EllesmereUI.SetCVar.
@@ -5088,7 +5088,7 @@ initFrame:SetScript("OnEvent", function(self, event)
             local _rangedSlots
             local function RangedSlots()
                 if not _rangedSlots then
-                    local okSlot, slot = pcall(GetInventorySlotInfo, "RangedSlot")
+                    local okSlot, slot = pcall(C_PaperDollInfo.GetInventorySlotInfo, "RangedSlot")
                     _rangedSlots = { (okSlot and type(slot) == "number") and slot or 16 }
                 end
                 return _rangedSlots

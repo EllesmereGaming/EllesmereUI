@@ -72,6 +72,7 @@ local KEY = "restoreOnUninstall"
 local IS_STANDALONE = ADDON_NAME:find("Standalone") ~= nil
 local _fresh       -- nil until this addon's saved data has loaded
 local _uninstalled -- set once Uninstall ran: nothing re-applies before the reload
+local _holdsEnded  -- set once Reset ALL ends the modules' holds: none begins before the reload
 local _putBack = {} -- lowercase CVar names written back this session
 
 -- The account started fresh: no saved data, or no profile holding any
@@ -163,10 +164,11 @@ end)
 local GetCVar, GetCVarBitfield = C_CVar.GetCVar, C_CVar.GetCVarBitfield
 
 -- The part of the record a CVar belongs to: this character's for a
--- per-character one (nil while the character is unknown).
-local function CVarRoot(name)
+-- per-character one (nil while the character is unknown, and with peek while
+-- it holds nothing).
+local function CVarRoot(name, peek)
     local _, _, _, perChar = C_CVar.GetCVarInfo(name)
-    if perChar then return CharRecord() end
+    if perChar then return CharRecord(peek) end
     return Record()
 end
 
@@ -209,10 +211,26 @@ function EllesmereUI.SetCVar(name, value, owner)
     return ok
 end
 
+--- The game's default for a CVar an options page shows (a module's resetGame),
+--- through SetCVar. Writes nothing where it stands already, or to a CVar the client lacks.
+function EllesmereUI.ResetCVar(name, owner)
+    local def = C_CVar.GetCVarDefault(name)
+    if def ~= nil and GetCVar(name) ~= def then EllesmereUI.SetCVar(name, def, owner) end
+end
+
+--- The value owner last set a CVar to through SetCVar, in this session or an
+--- earlier one, whatever the CVar reads now; nil when it is not on record.
+function EllesmereUI.CVarLastSet(name, owner)
+    if _fresh == nil then return nil end
+    local root = CVarRoot(name, true)
+    local e = root and root.cvar and root.cvar[name:lower()]
+    return e and e.o == owner and e.a or nil
+end
+
 --- For a CVar EllesmereUI holds only for a while: SetCVar, keeping what the
 --- record held before, which ReleaseCVar puts back.
 function EllesmereUI.HoldCVar(name, value, owner)
-    if _uninstalled then return false end
+    if _uninstalled or (_holdsEnded and owner) then return false end
     local cur = GetCVar(name)
     local root = _fresh ~= nil and cur ~= nil and CVarRoot(name)
     local key = name:lower()
@@ -307,6 +325,10 @@ local function ReleaseHold(root, key, h)
         root.cvar[key] = nil
     end
     root.held[key] = nil
+    -- Nameplates' only hold (friendly plates in a follower dungeon) has its own
+    -- capture of the old value: left on file, it would be handed back over the
+    -- player's choice once the module is on again.
+    if h.o == "EllesmereUINameplates" then EllesmereUIDB.friendlyPlateVisSaved = nil end
 end
 
 local function ReleaseHolds(root)
@@ -344,6 +366,20 @@ function EllesmereUI.ReleaseStaleHold(name, owner)
     if h and h.o == owner then ReleaseHold(root, key, h) end
 end
 
+--- Reset ALL: ends every hold a module has open, as Uninstall does. The modules' own
+--- notes of the values from before go with their settings, so none could end it later.
+--- Debug Mode's stays: it is the parent's, and Reset ALL keeps that mode's record.
+--- A write runs its CVAR_UPDATE listeners before it returns, and a module that
+--- holds a CVar against changes would take it again there: refused from here on.
+function EllesmereUI.ReleaseModuleHolds()
+    _holdsEnded = true
+    for _, root in ipairs({ Record(), CharRecord(true) }) do
+        for key, h in pairs(root.held or {}) do
+            if h.o then ReleaseHold(root, key, h) end
+        end
+    end
+end
+
 -- Puts back every recorded CVar that still holds EllesmereUI's value: to its
 -- snapshot, else the game's default.
 local function RestoreCVars(t)
@@ -358,6 +394,17 @@ local function RestoreCVars(t)
             end
         end
     end
+end
+
+--- One CVar owner set through SetCVar goes back as Uninstall would put it back,
+--- and its record ends: for a setting that went off without owner's own hand-back.
+function EllesmereUI.PutBackCVar(name, owner)
+    if _uninstalled or _fresh == nil then return end
+    local root, key = CVarRoot(name, true), name:lower()
+    local e = root and root.cvar and root.cvar[key]
+    if not (e and e.o == owner) then return end
+    RestoreCVars({ [key] = e })
+    root.cvar[key] = nil
 end
 
 -- A bitfield CVar is a version character followed by characters carrying six

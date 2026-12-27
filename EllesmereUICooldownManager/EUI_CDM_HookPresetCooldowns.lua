@@ -192,9 +192,7 @@ function ns.ItemEntryPreview(barKey, key)
         for i = 1, #icons do
             local f = icons[i]
             local fc = f and _ecmeFC[f]
-            -- 12.2 ACCESS [CooldownViewer items]: a refusing Blizzard row's art is
-            -- not read (ns.CdmSkip); the bag answer below stands in.
-            if fc and fc.spellID == key and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(f)) then
+            if fc and fc.spellID == key then
                 local tex = f._tex or f.Icon
                 local art = tex and tex.GetTexture and tex:GetTexture()
                 if art then return art, f._displayItemID or itemID end
@@ -272,9 +270,6 @@ do
     end
 
     local function Apply(frame)
-        -- 12.2 ACCESS [CooldownViewer items]: a refusing row keeps Blizzard's
-        -- count until its next refresh after the lift (ns.CdmSkip).
-        if EllesmereUI.IS_122 == true and ns.CdmSkip(frame) then return end
         local fc = _ecmeFC[frame]
         local cc = frame.ChargeCount
         local fs = cc and cc.Current
@@ -318,9 +313,6 @@ do
                 end
             end
         end
-        -- 12.2 ACCESS [CooldownViewer items]: the own-drawn twins are in no
-        -- pool (EUI_CDM_OwnDrawn.lua).
-        if EllesmereUI.IS_122 == true then ns.OdEach(Apply) end
     end
 end
 
@@ -506,7 +498,11 @@ ns.PaintCustomSpellCount = function(f, sid)
         fs:SetText(ci.currentCharges)
         local fc = _ecmeFC[f]
         local bd = fc and fc.barKey and barDataByKey[fc.barKey]
-        if bd and bd.hideZeroChargeText then
+        -- 12.2 CHANGE [SetAlpha asks for the Color capability]: a secret count
+        -- itself is refused there.
+        if bd and bd.hideZeroChargeText and EllesmereUI.IS_122 == true then
+            fs:SetAlpha(EllesmereUI.CountAlpha(ci.currentCharges))
+        elseif bd and bd.hideZeroChargeText then
             fs:SetAlpha(ci.currentCharges)
         else
             fs:SetAlpha(1)
@@ -518,7 +514,12 @@ ns.PaintCustomSpellCount = function(f, sid)
     -- has: a plain flag, since the text itself may be secret (never tested).
     local text, has
     if issecretvalue and issecretvalue(n) then
-        if C_StringUtil and C_StringUtil.TruncateWhenZero then
+        -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: the count carries no
+        -- capability, so TruncateWhenZero refuses it; the game's own display
+        -- string is shown as it is. Once tagged, drop this branch.
+        if EllesmereUI.IS_122 == true then
+            text, has = C_Spell.GetSpellDisplayCount(sid), true
+        elseif C_StringUtil and C_StringUtil.TruncateWhenZero then
             local ok, str = pcall(C_StringUtil.TruncateWhenZero, n)
             if ok then text, has = str, true end
         end
@@ -811,6 +812,18 @@ ns._MarkPresetCdDirty = function()
     if ns.ArmBuffTicker then ns.ArmBuffTicker() end
 end
 
+-- Forgets every item icon's cached cooldown, so the next pass takes the game's
+-- answer, an early end included. On ns: 200-local cap.
+ns._RereadItemCooldowns = function()
+    for _, f in pairs(_presetFrames) do
+        if f._isItemPresetFrame then
+            f._cdStart = nil; f._cdDur = nil
+            f._itemWalkArm = true
+        end
+    end
+    ns._MarkPresetCdDirty()
+end
+
 -- A usability edge the game sends no event for (WoW Forever's Fire Nova as
 -- its Fire totem comes or goes, EUI_CDM_ForeverFireNova.lua): the custom
 -- spell icons read their tint again on the next drain pass.
@@ -967,7 +980,13 @@ _racialCdListener:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
         return
     end
     if event == "ENCOUNTER_END" or event == "CHALLENGE_MODE_START" then
-        if event == "CHALLENGE_MODE_START" or select(2, GetInstanceInfo()) == "raid" then
+        local raid = select(2, GetInstanceInfo()) == "raid"
+        if EllesmereUI.IS_FOREVER == true then
+            -- WoW Forever: nothing is cleared; the read after the boss's end shows what the game kept.
+            if raid then C_Timer.After(3.1, ns._RereadItemCooldowns) end
+            return
+        end
+        if event == "CHALLENGE_MODE_START" or raid then
             for _, f in pairs(_presetFrames) do
                 if f._isItemPresetFrame then
                     f._cdStart = nil; f._cdDur = nil; f._inCombatLockout = nil
@@ -979,6 +998,8 @@ _racialCdListener:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
             end
             _encounterResetUntil = GetTime() + 3
             _pcAllSettled = false
+            -- Passes inside the grace skip item frames and settle: read the kept cooldowns after it.
+            C_Timer.After(3.1, ns._MarkPresetCdDirty)
         end
         return
     end

@@ -288,7 +288,10 @@ local function SkinCheckbox(cb)
             -- boolean-testing it throws. Bind the tick straight off the secret
             -- via the boolean-accepting alpha setter; the wash tracks hover
             -- only while the state is unreadable.
-            if tick.SetAlphaFromBoolean then
+            -- 12.2 UNTAGGED [CheckButton:GetChecked]: a state no setter takes
+            -- leaves the tick's last look. Once tagged, drop the IS_122 half.
+            if tick.SetAlphaFromBoolean and (EllesmereUI.IS_122 ~= true
+               or EllesmereUI.SecretTakes("GetChecked", "Toggle", checked)) then
                 tick:Show()
                 tick:SetAlphaFromBoolean(checked, 1, 0)
             end

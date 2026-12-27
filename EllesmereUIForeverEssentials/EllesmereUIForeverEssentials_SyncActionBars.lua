@@ -157,7 +157,8 @@ local function SetBaseline(which)
     Queue()
 end
 
-local function Ask(onPick, onDismiss)
+-- outsidePanel: the prompt that comes up by itself, not from the options page.
+local function Ask(onPick, onDismiss, outsidePanel)
     EllesmereUI:ShowConfirmPopup({
         title       = "Sync Action Bars",
         message     = "Both talent sets will share one set of action bars. Keep the bars you see now, or your other talent set's?",
@@ -165,6 +166,7 @@ local function Ask(onPick, onDismiss)
         confirmText = "Current",
         cancelText  = "Other",
         undoOwnStep = true,
+        outsidePanel = outsidePanel,
         onConfirm   = function() onPick("current") end,
         onCancel    = function() onPick("other") end,
         onDismiss   = onDismiss or function() end,
@@ -180,7 +182,7 @@ local function AskBaseline()
     end, function()
         asking = false
         declined = true
-    end)
+    end, true)
 end
 
 local function Check()

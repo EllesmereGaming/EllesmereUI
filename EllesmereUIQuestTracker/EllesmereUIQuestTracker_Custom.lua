@@ -503,7 +503,7 @@ local function MaxScroll() return math.max(0, contentH - viewH) end
 -- keeps a hover-mode bar up.
 local function BarMode() return Cfg("customScrollbar") or "always" end
 
-local function Hovered() return frame:IsMouseOver() or thumb:GetScript("OnUpdate") ~= nil end
+local function Hovered() return frame:IsMouseOver() or scroll:GetScript("OnUpdate") ~= nil end
 local function HoverWanted() return BarMode() == "hover" or Cfg("customBgHover") end
 
 local function BarVisible()
@@ -2328,15 +2328,36 @@ local function TogglePin(questID)
     Queue()
 end
 
+-- The game abandons the quest marked for it, and marks the selected one: the
+-- selection is put back each time, as Blizzard's quest log does.
 local function Abandon(questID)
+    local function Mark(id)
+        C_QuestLog.SetSelectedQuest(id)
+        C_QuestLog.SetAbandonQuest()
+    end
+    -- The items the game destroys with the quest are read off the marked one.
+    local selected, marked = C_QuestLog.GetSelectedQuest(), C_QuestLog.GetAbandonQuest()
+    Mark(questID)
+    local names = {}
+    for _, itemID in ipairs(C_QuestLog.GetAbandonQuestItems() or {}) do
+        names[#names + 1] = C_Item.GetItemNameByID(itemID)
+    end
+    -- Blizzard's own question may be open for another quest: its Yes abandons
+    -- the marked one, so that mark is put back too.
+    if marked and marked ~= 0 then Mark(marked) end
+    C_QuestLog.SetSelectedQuest(selected)
+    local title = C_QuestLog.GetTitleForQuestID(questID) or ""
     EllesmereUI:ShowConfirmPopup({
         title       = ABANDON_QUEST,
-        message     = ABANDON_QUEST_CONFIRM:format(C_QuestLog.GetTitleForQuestID(questID) or ""),
+        message     = names[1] and ABANDON_QUEST_CONFIRM_WITH_ITEMS:format(title, table.concat(names, ", "))
+            or ABANDON_QUEST_CONFIRM:format(title),
         confirmText = ACCEPT,
         cancelText  = CANCEL,
+        outsidePanel = true,
         onConfirm   = function()
-            C_QuestLog.SetSelectedQuest(questID)
-            C_QuestLog.SetAbandonQuest()
+            local current = C_QuestLog.GetSelectedQuest()
+            Mark(questID)
+            C_QuestLog.SetSelectedQuest(current)
             C_QuestLog.AbandonQuest()
         end,
     })
@@ -3078,25 +3099,31 @@ local function BuildFrame()
     track.bg:SetColorTexture(1, 1, 1, 0.05)
     track:Hide()
 
-    -- Draggable thumb; OnUpdate only while dragging.
+    -- Draggable thumb; OnUpdate only while dragging, and on the scroll frame,
+    -- which stays shown when the list shrinks to fit and hides the thumb.
     thumb = CreateFrame("Frame", nil, track)
     thumb:SetWidth(BAR_W)
     thumb:EnableMouse(true)
     thumb.tex = thumb:CreateTexture(nil, "ARTWORK")
     thumb.tex:SetAllPoints()
     thumb.tex:SetColorTexture(1, 1, 1, 0.3)
-    local function OnDrag(self)
+    local function EndDrag() scroll:SetScript("OnUpdate", nil); UpdateHover() end
+    local function OnDrag()
+        -- A thumb hidden while held never sees its release.
+        if not IsMouseButtonDown(thumb.button) then EndDrag(); return end
+        if not thumb:IsVisible() then return end
         local _, cy = GetCursorPosition()
-        local dy = (self.startY - cy) / self:GetEffectiveScale()
-        local free = viewH - (HEADER_H - LIST_TOP) - self:GetHeight()
-        if free > 0 then ScrollTo(self.startScroll + dy * MaxScroll() / free) end
+        local dy = (thumb.startY - cy) / thumb:GetEffectiveScale()
+        local free = viewH - (HEADER_H - LIST_TOP) - thumb:GetHeight()
+        if free > 0 then ScrollTo(thumb.startScroll + dy * MaxScroll() / free) end
     end
-    thumb:SetScript("OnMouseDown", function(self)
+    thumb:SetScript("OnMouseDown", function(self, button)
         local _, cy = GetCursorPosition()
+        self.button = button
         self.startY, self.startScroll = cy, scroll:GetVerticalScroll()
-        self:SetScript("OnUpdate", OnDrag)
+        scroll:SetScript("OnUpdate", OnDrag)
     end)
-    thumb:SetScript("OnMouseUp", function(self) self:SetScript("OnUpdate", nil); UpdateHover() end)
+    thumb:SetScript("OnMouseUp", EndDrag)
 
     ApplySpot()
     ApplyBackground()
@@ -3148,6 +3175,14 @@ end
 function UpdateVisibility()
     if not frame then return end
     local vis = not Blocked() and EllesmereUI.EvalVisibility(EQT.DB())
+    -- The hover scan keeps its answer until the visibility dispatcher's next event,
+    -- and a boss pull, a pet battle or the Mythic+ Timer is none: a verdict that
+    -- turns the hover on or off drops the kept answer. An empty list never hovers.
+    local hoverable = vis == "mouseover" and not empty
+    if hoverable ~= frame.hoverable then
+        frame.hoverable = hoverable
+        EllesmereUI.InvalidateMouseoverTarget(frame)
+    end
     -- Retail's kept Blizzard frames show and hide with the tracker (empty or not).
     EQT.KeptVisible(vis and true or false)
     -- An empty tracker that would otherwise show is hidden with its renders
@@ -3155,8 +3190,11 @@ function UpdateVisibility()
     emptyOnly = (vis and empty) and true or false
     if emptyOnly and stale then Queue() end
     if not vis or empty then frame:Hide(); return end
+    -- Under the cursor the hover scan owns the alpha: it writes only on a change
+    -- of its own, so a revealed tracker faded here would stay invisible.
+    local hovered = vis == "mouseover" and frame:IsShown() and frame:IsMouseOver()
     frame:Show()
-    frame:SetAlpha(vis == "mouseover" and 0 or 1)
+    if not hovered then frame:SetAlpha(vis == "mouseover" and 0 or 1) end
 end
 
 -------------------------------------------------------------------------------
@@ -3380,7 +3418,8 @@ function EQT.InitCustom()
     BuildFrame()
 
     EQT.UpdateVisibility    = UpdateVisibility
-    EQT.RefreshStateDriver  = UpdateVisibility
+    -- The shared pass, not the bare updater: the mouseover scan drops its cached answer.
+    EQT.RefreshStateDriver  = EllesmereUI.RequestVisibilityUpdate
     EQT.ApplyBackground     = ApplyBackground
     EQT.RefreshFonts        = RefreshFonts
     EQT.RestyleAll          = function() ApplyBackground(); RefreshFonts() end
@@ -3395,7 +3434,7 @@ function EQT.InitCustom()
     for _, e in ipairs(EVENTS) do evt:RegisterEvent(e) end
     EllesmereUI.RegisterVisibilityUpdater(UpdateVisibility)
     EllesmereUI.RegisterMouseoverTarget(frame, function()
-        return not Blocked() and EllesmereUI.VisWantsMouseover(EQT.DB(), "visibility")
+        return not empty and not Blocked() and EllesmereUI.EvalVisibility(EQT.DB()) == "mouseover"
     end)
     EllesmereUI.RegAccent({ type = "callback", fn = EQT.RestyleAll })
 
@@ -3431,6 +3470,13 @@ function EQT.InitCustom()
             if h then EQT.Set("customMaxHeight", Clamp(math.floor(h + 0.5), HEIGHT_MIN, HEIGHT_MAX)) end
             if EllesmereUI._unlockActive then frame:SetHeight(Cfg("customMaxHeight") or DEF_HEIGHT) end
             Queue()
+        end,
+        sizeStore = function()
+            return EQT.DB(), { "customWidth", "customMaxHeight" }, function()
+                frame:SetWidth(EQT.ListWidth())
+                if EllesmereUI._unlockActive then frame:SetHeight(Cfg("customMaxHeight") or DEF_HEIGHT) end
+                Queue()
+            end
         end,
         savePos  = function(_, point, relPoint, x, y)
             if not point then return end

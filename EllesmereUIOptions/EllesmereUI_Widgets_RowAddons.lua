@@ -1153,6 +1153,8 @@ local function BuildLessCommonLink(parent, y, sectionKey, label, expanded)
 end
 
 local function BuildLessCommonExpander(parent, y, sectionKey, label)
+    -- Rows built from here to FinishLessCommonExpander carry the section in the search index, so a jump to one can expand it (ExpandLessCommonSection).
+    EllesmereUI._searchLessCommon = sectionKey
     -- Hidden search pre-build: always build the wrapped rows so they register in the global search index; no link (the page is never shown).
     if EllesmereUI._prebuilding then return true, y end
     -- This page reads the search flag: a search transition rebuilds it (SetLessCommonSearchActive).
@@ -1165,11 +1167,15 @@ local function BuildLessCommonExpander(parent, y, sectionKey, label)
     if EllesmereUI._widgetInternals._motion then NoteBand(parent, sectionKey, y) end
     -- Expanded: render nothing here -- the caller builds the rows, then FinishLessCommonExpander places the "Hide ..." link below them.
     if sess[sectionKey] then return true, y end
+    EllesmereUI._searchLessCommon = nil
+    -- The rows left out here register nothing: the search index pass builds this page although it is cached (IndexedLive in EllesmereUI_GlobalSearch.lua). On the page's wrapper, so the next build starts without it.
+    parent._lessCommonUnbuilt = true
     return false, BuildLessCommonLink(parent, y, sectionKey, label, false)
 end
 
 -- Call after the wrapped rows (safe to call unconditionally: no-ops while the section is collapsed, during the search pre-build or during an active search).
 local function FinishLessCommonExpander(parent, y, sectionKey, label)
+    EllesmereUI._searchLessCommon = nil
     if EllesmereUI._prebuilding then return y end
     EllesmereUI._passReadSearchFlag = true
     if EllesmereUI._lessCommonSearchActive then return y end
@@ -1184,6 +1190,17 @@ local function SetLessCommonSearchActive(active)
     if (EllesmereUI._lessCommonSearchActive or false) == active then return end
     EllesmereUI._lessCommonSearchActive = active
     if EllesmereUI._InvalidateSearchSensitive() and not EllesmereUI._selectingPage then
+        EllesmereUI:RefreshPage(true)
+    end
+end
+
+-- A search result inside a less-common section was picked: the section is expanded for the session, as its link does, so the row outlives the search. Called before the jump clears the box, whose rebuild then shows the rows; with no search active the built pages are redone here.
+local function ExpandLessCommonSection(sectionKey)
+    local sess = EllesmereUI._lessCommonExpanded
+    if not sess then sess = {}; EllesmereUI._lessCommonExpanded = sess end
+    if sess[sectionKey] then return end
+    sess[sectionKey] = true
+    if not EllesmereUI._lessCommonSearchActive and EllesmereUI._InvalidateSearchSensitive() then
         EllesmereUI:RefreshPage(true)
     end
 end
@@ -1421,6 +1438,7 @@ EllesmereUI.AttachButtonMenu     = AttachButtonMenu
 EllesmereUI.BuildLessCommonExpander   = BuildLessCommonExpander
 EllesmereUI.FinishLessCommonExpander  = FinishLessCommonExpander
 EllesmereUI.SetLessCommonSearchActive = SetLessCommonSearchActive
+EllesmereUI.ExpandLessCommonSection = ExpandLessCommonSection
 EllesmereUI.SectionToggleSetValue     = SectionToggleSetValue
 EllesmereUI.DependentSetValue         = DependentSetValue
 

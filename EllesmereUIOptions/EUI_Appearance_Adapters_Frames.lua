@@ -413,7 +413,12 @@ Looks.Register({
             end),
             get = function(inst)
                 local s, kind = inst.tbl, inst.kind
-                if kind == "mini" then return MiniPx(UFNS(), inst.unit, s.borderSizeOverride) end
+                if kind == "mini" then
+                    -- Unset only over its defaults (a theme's Clean): it follows
+                    -- its main frame, 1 px there.
+                    if s.borderSizeOverride == nil then return 1 end
+                    return MiniPx(UFNS(), inst.unit, s.borderSizeOverride)
+                end
                 if kind == "cast" then
                     if s.castBorderCustom ~= true then return nil end
                     return DrawnPx(s.castBorderSize or 1, s.castBorderStyle or "solid", s.castBorderSizePx)

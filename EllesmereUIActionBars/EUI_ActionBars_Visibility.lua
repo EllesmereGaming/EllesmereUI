@@ -22,7 +22,7 @@ local BAR_CONFIG, barFrames, _fadeAlpha = I.BAR_CONFIG, I.barFrames, I._fadeAlph
 local dataBarFrames, extraBarHolders, blizzMovableHolders = I.dataBarFrames, I.extraBarHolders, I.blizzMovableHolders
 local hoverStates, _quickKeybindState, _gridState = I.hoverStates, I._quickKeybindState, I._gridState
 local SafeEnableMouse, SafeEnableMouseMotionOnly = I.SafeEnableMouse, I.SafeEnableMouseMotionOnly
-local ShouldQuickKeybindSurfaceBar, BuildVisibilityString = I.ShouldQuickKeybindSurfaceBar, I.BuildVisibilityString
+local ShouldQuickKeybindSurfaceBar, ApplyBarDriver = I.ShouldQuickKeybindSurfaceBar, I.ApplyBarDriver
 
 -------------------------------------------------------------------------------
 --  Managed Non-Secure Visibility: XP/Rep bars and extra bars such as
@@ -115,9 +115,12 @@ do
     end
 end
 
-function EAB_VTABLE.ExtraBars.SetManagedBlizzOwnedSuppressed(frame, reason, suppressed)
+-- starting: called from the PLAYER_REGEN_DISABLED handler, where protected calls
+-- stay legal until it returns, whatever InCombatLockdown() reads by then.
+function EAB_VTABLE.ExtraBars.SetManagedBlizzOwnedSuppressed(frame, reason, suppressed, starting)
     if not frame then return end
 
+    local locked = InCombatLockdown() and not starting
     local ffd = EFD(frame)
     local suppressKey = (reason == "petbattle") and "suppressedByPetBattle" or "suppressedByVisibility"
     local shownKey = (reason == "petbattle") and "wasShownBeforePetBattle" or "wasShownBeforeVisibility"
@@ -141,7 +144,7 @@ function EAB_VTABLE.ExtraBars.SetManagedBlizzOwnedSuppressed(frame, reason, supp
         end
         ffd[suppressKey] = true
         if frame:IsShown() then
-            if not InCombatLockdown() then
+            if not locked then
                 frame:Hide()
                 ns.AB_ExtraCapsFor(frame)
             else
@@ -152,7 +155,10 @@ function EAB_VTABLE.ExtraBars.SetManagedBlizzOwnedSuppressed(frame, reason, supp
     end
 
     if ffd[suppressKey] then
-        if InCombatLockdown() then
+        -- WoW Forever's Gamepad style keeps the bag bar hidden: Blizzard shows it
+        -- again on the switch back, and the hook on that call below ends this.
+        if frame == _G.BagsBar and EllesmereUI.PadGamepadUI() then return end
+        if locked then
             -- Keep bookkeeping and mark the combat-drop ApplyAll owed. That
             -- heals "visibility" (RefreshRuntimeVisibility re-issues it) but
             -- never "petbattle": ApplyAll only calls back with "visibility"
@@ -212,7 +218,7 @@ function EAB_VTABLE.ExtraBars.ApplyManagedMouse(frame, blizzOwnedVisibility, s, 
     end
 end
 
-function EAB_VTABLE.ExtraBars.ApplyManagedNonSecurePresentation(info, frame, s, shouldShow, allowShow)
+function EAB_VTABLE.ExtraBars.ApplyManagedNonSecurePresentation(info, frame, s, shouldShow, allowShow, starting)
     if not frame or not s then return end
 
     -- Show/hide the holder BEFORE the Blizzard frame so the parent has
@@ -226,7 +232,7 @@ function EAB_VTABLE.ExtraBars.ApplyManagedNonSecurePresentation(info, frame, s, 
     end
 
     if info.blizzOwnedVisibility then
-        EAB_VTABLE.ExtraBars.SetManagedBlizzOwnedSuppressed(frame, "visibility", not shouldShow)
+        EAB_VTABLE.ExtraBars.SetManagedBlizzOwnedSuppressed(frame, "visibility", not shouldShow, starting)
     elseif shouldShow then
         if allowShow ~= false then
             frame:Show()
@@ -241,7 +247,7 @@ function EAB_VTABLE.ExtraBars.ApplyManagedNonSecurePresentation(info, frame, s, 
     EAB_VTABLE.ExtraBars.ApplyManagedMouse(frame, info.blizzOwnedVisibility, s, shouldShow)
 end
 
-function EAB_VTABLE.ExtraBars.ApplyManagedNonSecureVisibility(info)
+function EAB_VTABLE.ExtraBars.ApplyManagedNonSecureVisibility(info, starting)
     if not EAB_VTABLE.ExtraBars.IsManagedNonSecureBar(info) then return false, nil, nil end
 
     local s = EAB.db and EAB.db.profile and EAB.db.profile.bars and EAB.db.profile.bars[info.key]
@@ -256,16 +262,16 @@ function EAB_VTABLE.ExtraBars.ApplyManagedNonSecureVisibility(info)
     if info.isDataBar and frame._updateFunc then
         frame._updateFunc()
     else
-        EAB_VTABLE.ExtraBars.ApplyManagedNonSecurePresentation(info, frame, s, shouldShow, not info.isDataBar)
+        EAB_VTABLE.ExtraBars.ApplyManagedNonSecurePresentation(info, frame, s, shouldShow, not info.isDataBar, starting)
     end
 
     return shouldShow, frame, s
 end
 
-function EAB_VTABLE.ExtraBars.RefreshManagedNonSecureVisibility()
+function EAB_VTABLE.ExtraBars.RefreshManagedNonSecureVisibility(starting)
     for _, info in ipairs(EXTRA_BARS) do
         if EAB_VTABLE.ExtraBars.IsManagedNonSecureBar(info) then
-            EAB_VTABLE.ExtraBars.ApplyManagedNonSecureVisibility(info)
+            EAB_VTABLE.ExtraBars.ApplyManagedNonSecureVisibility(info, starting)
         end
     end
 end
@@ -317,6 +323,7 @@ function EAB._PadFlush(on)
     end
     EAB._padOn = on
     EAB:RefreshRuntimeVisibility()
+    EAB._UpdateSpellbookNeverBars()  -- an open spellbook shows a bar this hides
 end
 
 -- Watches the device edges while any bar has the toggle on (unwatched they
@@ -423,22 +430,7 @@ function EAB:RefreshRuntimeVisibility()
                 end
             else
                 if not info.visibilityOnly and not InCombatLockdown() then
-                    local newStr
-                    if _visToggleOv == "always" then
-                        -- Forced-show via the toggle keybind: ignore the saved mode
-                        -- (which may be "never") and any non-macro hide options.
-                        newStr = BuildVisibilityString(info, s, "always")
-                    -- Any is driver-owned, same reason as in ApplyCombatVisibility.
-                    elseif s.visibilityMatch ~= "any" and EllesmereUI.CheckVisibilityOptionsNonMacro(s) then
-                        newStr = "hide"
-                    else
-                        newStr = BuildVisibilityString(info, s)
-                    end
-                    if frame._eabLastVisStr ~= newStr then
-
-                        frame._eabLastVisStr = newStr
-                        RegisterAttributeDriver(frame, "state-visibility", newStr)
-                    end
+                    ApplyBarDriver(frame, info, s)
                 end
                 if not InCombatLockdown() then
                     -- An applied Visibility override replaces the saved combat mode.
@@ -670,13 +662,14 @@ end
 -- is "always"/"never" participate. Runtime-only -- never writes barVisibility.
 function EAB:ToggleVisKey(key)
     if InCombatLockdown() or not key then return end
-    local participants, anyShown = {}, false
+    local participants, never, anyShown = {}, {}, false
     for _, info in ipairs(ALL_BARS) do
         local s = self.db.profile.bars[info.key]
         if s and s.toggleVisKey == key then
             local saved = EllesmereUI.VisOverrideValue(s) or s.barVisibility or "always"
             if saved == "always" or saved == "never" then
                 participants[#participants + 1] = info.key
+                never[info.key] = saved == "never"
                 -- A controller-hidden bar counts as hidden (as Never does), so
                 -- the first press shows it.
                 local eff = (self._visOverride and self._visOverride[info.key])
@@ -689,7 +682,9 @@ function EAB:ToggleVisKey(key)
     local target = anyShown and "never" or "always"
     self._visOverride = self._visOverride or {}
     for _, bk in ipairs(participants) do
-        self._visOverride[bk] = target
+        -- Hidden again, a bar saved as Never is back at its saved state: no entry,
+        -- so a drag, the spellbook and Choose Bars show it as before the first press.
+        self._visOverride[bk] = not (target == "never" and never[bk]) and target or nil
     end
     self:RefreshRuntimeVisibility()
 end
@@ -698,6 +693,8 @@ end
 -- again (called when the visibility dropdown changes in options).
 function EAB:ClearVisToggleOverride(barKey)
     if self._visOverride then self._visOverride[barKey] = nil end
+    -- The open spellbook's hold goes too: its next pass judges the bar anew.
+    if _gridState._sbNeverForced then _gridState._sbNeverForced[barKey] = nil end
 end
 
 -- Rebuild override bindings from the saved per-bar keys: one pooled button
@@ -714,29 +711,50 @@ function EAB:RebuildVisToggleBindings()
     end
     -- Unique keys that have at least one participating (always/never) bar.
     local keys, seen = {}, {}
+    local dropped
     for _, info in ipairs(ALL_BARS) do
         local s = self.db.profile.bars[info.key]
         local k = s and s.toggleVisKey
+        local toggles = false
         if k and k ~= "" then
             local saved = EllesmereUI.VisOverrideValue(s) or s.barVisibility or "always"
-            if saved == "always" or saved == "never" then
-                if not seen[k] then
-                    seen[k] = true
-                    keys[#keys + 1] = k
-                end
-            elseif self._visOverride and self._visOverride[info.key] then
-                -- An override change took the bar out of the toggle set: drop its
-                -- toggle state, its key may no longer be bound to undo it.
-                -- Spellbook / drag / Choose Bars surfacing own their entries
-                -- and restore them.
-                local g = _gridState
-                if not ((g._sbNeverForced and g._sbNeverForced[info.key])
-                        or (g._dragNeverForced and g._dragNeverForced[info.key])
-                        or (g._popForced and g._popForced[info.key])) then
-                    self._visOverride[info.key] = nil
-                end
+            toggles = saved == "always" or saved == "never"
+            if toggles and not seen[k] then
+                seen[k] = true
+                keys[#keys + 1] = k
             end
         end
+        local ov = self._visOverride and self._visOverride[info.key]
+        local sb = _gridState._sbNeverForced
+        if not ov and not toggles and sb and sb[info.key] then
+            -- The key hid a bar saved as Never that the open spellbook holds.
+            sb[info.key] = nil
+            dropped = true
+        elseif ov and not toggles then
+            -- The bar has no toggle key, or an override change took it out of
+            -- the toggle set: drop its toggle state, no key may be bound to
+            -- undo it. Spellbook / drag / Choose Bars surfacing own their
+            -- "always" entries and restore them; "never" is only ever the key's.
+            local g = _gridState
+            if ov == "never"
+               or not ((sb and sb[info.key])
+                       or (g._dragNeverForced and g._dragNeverForced[info.key])
+                       or (g._popForced and g._popForced[info.key])) then
+                self._visOverride[info.key] = nil
+                if sb then sb[info.key] = nil end
+                dropped = true
+            elseif sb and sb[info.key] then
+                -- Was the key's (see _UpdateSpellbookNeverBars): the panel's now.
+                sb[info.key] = true
+            end
+        end
+    end
+    -- Not left to the caller: the options keybind runs only this, and a run
+    -- queued in combat can come after the combat-end apply. The open spellbook
+    -- shows a bar no key hides any more.
+    if dropped then
+        self:RefreshRuntimeVisibility()
+        self._UpdateSpellbookNeverBars()
     end
     -- Every binding write fires UPDATE_BINDINGS, and _EAB_Apply runs this on each
     -- profile swap and override change: rebind only when the key set moved.
@@ -845,145 +863,62 @@ function EAB:UpdateHousingVisibility()
     -- (e.g. CameraOrSelectOrMoveStop triggering PLAYER_MOUNT_DISPLAY_CHANGED)
     C_Timer.After(0, function()
         self._housingVisPending = nil
-        if InCombatLockdown() then return end
-        if _quickKeybindState.open then return end
-        -- Check non-macro visibility options here. Secure frames still use the
-        -- state driver for target/enemy conditions, but mounted-like druid
-        -- forms are also handled here to cover cases [mounted] does not match.
-        local function ShouldHideNonMacro(s)
-            if not s then return false end
-            -- An applied Visibility override replaces the whole setting, the shared option
-            -- lanes included, and BuildVisibilityString already compiles it into a
-            -- constant. Checked before the two raw lane reads below, which would otherwise
-            -- keep hiding the bar on a lane the override took over.
-            if EllesmereUI.VisOverrideValue(s) then return false end
-            -- Under Any the driver string already carries both halves (Show lanes as
-            -- disjuncts, Hide lanes as leading gates, the Lua-only ones resolved at build
-            -- time with their own combat escape hatch), and the rebuild below refreshes
-            -- it on exactly these events. A literal "hide" here would add nothing and
-            -- would veto the whole disjunction on a lane that is not even firing.
-            if s.visibilityMatch == "any" then return false end
-            if s.visHideNoTarget then
-                -- [noexists] in the state driver covers the basic has-target
-                -- check even in combat. Out of combat also hide when a soft
-                -- target is the only "target": macro conditionals count
-                -- softinteract/softenemy/softfriend as "target exists" while
-                -- UnitExists("target") doesn't, so test those tokens directly.
-                if not UnitExists("target") and (UnitExists("softinteract") or UnitExists("softenemy") or UnitExists("softfriend")) then return true end
-            end
-            if s.visHideMounted then
-                -- Regular mounts are handled entirely by the secure "[mounted] hide"
-                -- clause, which self-updates even in combat. Druid travel/flight forms
-                -- don't match [mounted] and fall back to this non-secure clobber, and a
-                -- bare "hide" is a dead constant once written (the shift-out edge lands
-                -- in combat, where this handler bails), so the marker lets the write
-                -- site bake a combat escape hatch into the string instead.
-                if not (IsMounted and IsMounted())
-                    and EllesmereUI.IsPlayerMountedLike() then
-                    return "combathide"
-                end
-            end
-            -- Every other Lua-only option (both instance lanes, both housing lanes, both
-            -- skyriding-mount lanes) comes from the shared evaluator, so a lane added
-            -- there is live here too instead of silently going stale on the next zone or
-            -- mount edge. skipMountAxis keeps the driver's [mounted]/[nomounted] clauses
-            -- authoritative, leaving the narrower shapeshift check above as the only
-            -- mount handling on this path. The skyriding-mount lanes can flip into
-            -- combat like the form case, so the evaluator flags them "mountaxis".
-            if EllesmereUI and EllesmereUI.CheckVisibilityOptionsNonMacro then
-                local nonMacro = EllesmereUI.CheckVisibilityOptionsNonMacro(s, true)
-                if nonMacro == "mountaxis" then return "combathide" end
-                if nonMacro then return true end
-            end
-            return false
-        end
+        self:_SyncOptionVisibility()
+    end)
+end
 
-        for _, info in ipairs(ALL_BARS) do
-            local key = info.key
-            local s = self.db.profile.bars[key]
-            if s then
-                if EAB_VTABLE.ExtraBars.IsManagedNonSecureBar(info) then
-                    EAB_VTABLE.ExtraBars.ApplyManagedNonSecureVisibility(info)
-                else
-                    local frame = barFrames[key] or (info.isDataBar and dataBarFrames[key]) or (info.isBlizzardMovable and blizzMovableHolders[key]) or (extraBarHolders[key]) or (info.visibilityOnly and _G[info.frameName])
-                if frame then
-                    -- Secure action bar frames use the state driver for
-                    -- target/enemy options (mounted-like forms handled in
-                    -- ShouldHideNonMacro). Non-secure frames (data bars,
-                    -- extra bars, visibility-only) need the full check: no driver.
-                    local isSecure = not info.visibilityOnly and not info.isDataBar and not info.isBlizzardMovable and barFrames[key]
-                    local shouldHide = isSecure and ShouldHideNonMacro(s) or (not isSecure and EllesmereUI.CheckVisibilityOptions(s))
-                    -- Runtime "Toggle Action Bar" override wins over the saved mode and
-                    -- non-macro hide checks, as in RefreshRuntimeVisibility: otherwise
-                    -- any event routed here (target/group/mount/housing) re-applies the
-                    -- saved visibility and re-shows a bar the player toggled off.
-                    -- Secure managed bars only.
-                    local _visToggleOv = isSecure and self._visOverride and self._visOverride[key]
-                    if _visToggleOv == "never" then
-                        if frame._eabLastVisStr ~= "hide" then
-                            frame._eabLastVisStr = "hide"
-                            RegisterAttributeDriver(frame, "state-visibility", "hide")
+-- The pass itself. One that falls into combat is owed: a driver written before the
+-- fight may hide the bar out of combat for a state that ended during it, so the
+-- PLAYER_REGEN_ENABLED handler in FinishSetup runs it again.
+function EAB:_SyncOptionVisibility()
+    if InCombatLockdown() then self._optionVisOwed = true return end
+    self._optionVisOwed = nil
+    if _quickKeybindState.open then return end
+    for _, info in ipairs(ALL_BARS) do
+        local key = info.key
+        local s = self.db.profile.bars[key]
+        if s then
+            if EAB_VTABLE.ExtraBars.IsManagedNonSecureBar(info) then
+                EAB_VTABLE.ExtraBars.ApplyManagedNonSecureVisibility(info)
+            else
+                local frame = barFrames[key] or (info.isDataBar and dataBarFrames[key]) or (info.isBlizzardMovable and blizzMovableHolders[key]) or (extraBarHolders[key]) or (info.visibilityOnly and _G[info.frameName])
+            if frame then
+                -- Secure action bar frames follow their state driver. Non-secure
+                -- frames (data bars, extra bars, visibility-only) have none and
+                -- need the full option check here.
+                if barFrames[key] then
+                    ApplyBarDriver(frame, info, s)
+                elseif EllesmereUI.CheckVisibilityOptions(s) then
+                    if info.blizzOwnedVisibility then
+                        local bf = _G[info.frameName]
+                        if bf then
+                            EFD(bf).visWasShown = bf:IsShown()
+                            bf:Hide()
                         end
-                    elseif _visToggleOv == "always" then
-                        local ovStr = BuildVisibilityString(info, s, "always")
-                        if frame._eabLastVisStr ~= ovStr then
-                            frame._eabLastVisStr = ovStr
-                            RegisterAttributeDriver(frame, "state-visibility", ovStr)
+                    else
+                        frame:Hide()
+                    end
+                elseif not EAB.VisibilityCompat.IsNever(s) then
+                    if info.blizzOwnedVisibility then
+                        local bf = _G[info.frameName]
+                        if bf and EFD(bf).visWasShown then
+                            bf:Show()
                         end
-                    elseif shouldHide then
-                        if isSecure then
-                            -- "combathide" (druid mount-like form, skyriding-mount lanes): a
-                            -- lane that can flip INTO combat must not be a dead constant, so
-                            -- hide out of combat and fall back to the real driver in combat
-                            -- (mode, prefixes and any [mounted] clause keep working there).
-                            -- Never / always-hidden bars keep the plain hide.
-                            local hideStr = "hide"
-                            if shouldHide == "combathide" and not EAB.VisibilityCompat.IsNever(s) then
-                                hideStr = "[nocombat] hide; " .. BuildVisibilityString(info, s)
-                            end
-                            if frame._eabLastVisStr ~= hideStr then
-
-                                frame._eabLastVisStr = hideStr
-                                RegisterAttributeDriver(frame, "state-visibility", hideStr)
-                            end
-                        elseif info.blizzOwnedVisibility then
-                            local bf = _G[info.frameName]
-                            if bf then
-                                EFD(bf).visWasShown = bf:IsShown()
-                                bf:Hide()
-                            end
-                        else
-                            frame:Hide()
-                        end
-                    elseif not EAB.VisibilityCompat.IsNever(s) then
-                        if isSecure then
-                            local newStr = BuildVisibilityString(info, s)
-                            if frame._eabLastVisStr ~= newStr then
-
-                                frame._eabLastVisStr = newStr
-                                RegisterAttributeDriver(frame, "state-visibility", newStr)
-                            end
-                        elseif info.blizzOwnedVisibility then
-                            local bf = _G[info.frameName]
-                            if bf and EFD(bf).visWasShown then
-                                bf:Show()
-                            end
-                            if bf then EFD(bf).visWasShown = nil end
-                        -- Restore our movable wrapper, respecting all remaining
-                        -- visibility gates (including pet battles).
-                        elseif not info.isBlizzardMovable
-                           or EAB_VTABLE.ExtraBars.ShouldShowManagedNonSecureBar(s) then
-                            frame:Show()
-                        end
-                        -- Data bars may need to re-hide (max level, max renown, etc.)
-                        if info.isDataBar and frame._updateFunc then
-                            frame._updateFunc()
-                        end
+                        if bf then EFD(bf).visWasShown = nil end
+                    -- Restore our movable wrapper, respecting all remaining
+                    -- visibility gates (including pet battles).
+                    elseif not info.isBlizzardMovable
+                       or EAB_VTABLE.ExtraBars.ShouldShowManagedNonSecureBar(s) then
+                        frame:Show()
+                    end
+                    -- Data bars may need to re-hide (max level, max renown, etc.)
+                    if info.isDataBar and frame._updateFunc then
+                        frame._updateFunc()
                     end
                 end
-                end
+            end
             end
         end
-    end)
+    end
 end
 

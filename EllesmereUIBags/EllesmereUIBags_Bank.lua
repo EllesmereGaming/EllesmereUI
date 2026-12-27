@@ -48,6 +48,118 @@ local _warbandOnly = false -- true when opened via portable warbank (AccountBank
 -- sidebar cannot silently repoint the bank selection at another category.
 local _catSel = nil
 local _catIndex = nil      -- rebuilt every refresh; see BuildBankCategoryIndex
+-- { view, cat } the player had before a portable warbank forced a warband view;
+-- the next normal bank open puts it back.
+local _viewBeforeWarband = nil
+
+-- The view or tab the bank acts on (deposits, sorting, the footer, the bags'
+-- dimming). An open category covers both banks, so none is current and it reads as
+-- All Bank Tabs; a portable warbank has no other bank and keeps its view.
+local function CurrentView()
+    if _catSel and not _warbandOnly then return 0 end
+    return _selectedView
+end
+
+-- A still-refundable item loses its refund in the warbank, so every way in asks
+-- first, with Blizzard's own texts. One popup: a later question replaces it.
+local _refundAsk
+local function LosesRefund(loc)
+    return C_Item.CanBeRefunded(loc) and C_Bank.IsItemAllowedInBankType(Enum.BankType.Account, loc)
+end
+-- Any item in the bags (reagent bag included), for the button that takes them all
+local function AnyLosesRefund()
+    for bag = 0, 5 do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
+            if C_Item.DoesItemExist(loc) and LosesRefund(loc) then return true end
+        end
+    end
+    return false
+end
+local function AskRefund(message, onConfirm)
+    _refundAsk = EUI:ShowConfirmPopup({
+        title       = "Deposit to Warbank",
+        message     = message,
+        confirmText = OKAY,
+        cancelText  = CANCEL,
+        outsidePanel = true,
+        onConfirm   = onConfirm,
+    })
+end
+
+local function IsWarbandBag(bag)
+    for _, tab in ipairs(_allTabs) do
+        if tab.bagID == bag then return tab.isWarband end
+    end
+end
+ns.IsWarbandBag = IsWarbandBag
+
+-- The game does not tell how much of a stack is on the cursor: noted as a part is
+-- split off, until the cursor is empty again. No warbank on WoW Forever.
+local _split = {}
+if not EUI.IS_FOREVER then
+    local watch = CreateFrame("Frame")
+    watch:SetScript("OnEvent", function(self)
+        if CursorHasItem() then return end
+        self:UnregisterAllEvents()
+        wipe(_split)
+    end)
+    hooksecurefunc(C_Container, "SplitContainerItem", function(bag, slot, count)
+        _split.bag, _split.slot, _split.count = bag, slot, count
+        watch:RegisterEvent("CURSOR_CHANGED")
+    end)
+end
+
+-- How many of the stack in a slot are on the cursor when that is a part of it, else nil
+-- (a split of the full count takes the whole stack).
+local function HeldPart(bag, slot)
+    local info = _split.bag == bag and _split.slot == slot and C_Container.GetContainerItemInfo(bag, slot)
+    return info and _split.count < info.stackCount and _split.count or nil
+end
+
+-- The item that loses its refund when the held one is placed on a slot: the held one
+-- on a warbank slot, or the one lying there when an item from the warbank swaps with it.
+local function RefundAtStake(held, srcBag, srcSlot, destBag, destSlot)
+    if IsWarbandBag(destBag) then return LosesRefund(held) and held or nil end
+    -- A part of a stack never swaps.
+    if not IsWarbandBag(srcBag) or HeldPart(srcBag, srcSlot) then return nil end
+    local there = ItemLocation:CreateFromBagAndSlot(destBag, destSlot)
+    if not C_Item.DoesItemExist(there) or not LosesRefund(there) then return nil end
+    -- The same item joins a stack that has room: nothing swaps.
+    local from, to = C_Container.GetContainerItemInfo(srcBag, srcSlot), C_Container.GetContainerItemInfo(destBag, destSlot)
+    if from and to and from.itemID == to.itemID
+        and to.stackCount < (C_Item.GetItemMaxStackSizeByID(to.itemID) or 1) then return nil end
+    return there
+end
+
+-- The cursor's item is about to be placed on a bag or bank slot. True when that has to
+-- ask first: the item goes back to its slot and moves once accepted. testOnly asks nothing.
+function ns.AskRefundDrop(destBag, destSlot, testOnly)
+    local held = C_Cursor.GetCursorItem()
+    local srcBag, srcSlot
+    if held then srcBag, srcSlot = held:GetBagAndSlot() end
+    local stake = srcBag and RefundAtStake(held, srcBag, srcSlot, destBag, destSlot)
+    if not stake then return false end
+    if testOnly then return true end
+    local stakeBag, stakeSlot = stake:GetBagAndSlot()
+    local guid, stakeGUID = C_Item.GetItemGUID(held), C_Item.GetItemGUID(stake)
+    local part = HeldPart(srcBag, srcSlot)
+    ClearCursor()
+    local function Still(bag, slot, itemGUID)
+        local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
+        return C_Item.DoesItemExist(loc) and C_Item.GetItemGUID(loc) == itemGUID and not C_Item.IsLocked(loc)
+    end
+    AskRefund(END_REFUND, function()
+        if not (Still(srcBag, srcSlot, guid) and Still(stakeBag, stakeSlot, stakeGUID)) then return end
+        if part then
+            C_Container.SplitContainerItem(srcBag, srcSlot, part)
+        else
+            C_Container.PickupContainerItem(srcBag, srcSlot)
+        end
+        if CursorHasItem() then C_Container.PickupContainerItem(destBag, destSlot) end
+    end)
+    return true
+end
 
 local function GetBankSidebarWidth()
     local collapsed = BP().bankSidebarCollapsed
@@ -340,11 +452,7 @@ sortBtn:SetScript("OnClick", function()
     if BP().bagSortToBottom and C_Container.SetSortBagsRightToLeft then
         C_Container.SetSortBagsRightToLeft(false)
     end
-    local isWarband = (_selectedView == -2 or _selectedView == -3)
-    if not isWarband and _selectedView > 0 and _allTabs[_selectedView] then
-        isWarband = _allTabs[_selectedView].isWarband
-    end
-    if isWarband then
+    if EUI_Bank:IsWarbandView() then
         C_Container.SortBank(Enum.BankType.Account)
     else
         C_Container.SortBank(Enum.BankType.Character)
@@ -692,6 +800,7 @@ do
             confirmText = ACCEPT,
             cancelText = CANCEL,
             modernBlizz = true,
+            outsidePanel = true,
             onConfirm = function(copper)
                 if copper and copper > 0 then onAccept(copper) end
             end,
@@ -733,7 +842,11 @@ do
     end)
     depositItemsBtn:SetScript("OnClick", function(self)
         local bankType = self._bankType
-        if bankType then
+        if bankType == Enum.BankType.Account and AnyLosesRefund() then
+            AskRefund(ACCOUNT_BANK_DEPOSIT_ALL_NO_REFUND_CONFIRM, function()
+                C_Bank.AutoDepositItemsIntoBank(bankType)
+            end)
+        elseif bankType then
             C_Bank.AutoDepositItemsIntoBank(bankType)
         end
     end)
@@ -799,7 +912,7 @@ EUI_Bank:SetScript("OnMouseUp", function(self, button)
             -- The point the game left the window on
             local point, _, relPoint, x, y = self:GetPoint(1)
             if point then
-                BP().bankPosition = { point = point, relativePoint = relPoint, x = x, y = y }
+                ns.StoreSpot(self, "bankPosition", { point = point, relativePoint = relPoint, x = x, y = y })
             end
         end
     end
@@ -1195,7 +1308,7 @@ collapseBtn:SetScript("OnClick", function()
         local point, rel, relPoint, x, y = EUI_Bank:GetPoint()
         EUI_Bank:ClearAllPoints()
         EUI_Bank:SetPoint(point, rel, relPoint, x + shift, y)
-        BP().bankPosition = { point = point, relativePoint = relPoint, x = x + shift, y = y }
+        ns.StoreSpot(EUI_Bank, "bankPosition", { point = point, relativePoint = relPoint, x = x + shift, y = y })
     end
 end)
 
@@ -1306,11 +1419,12 @@ local _bankSlotIdx = 0
 EUI_Bank._bankSlots = _bankSlots
 
 --- Returns the bagID of the currently selected bank tab, or nil if viewing
---- "All Tabs" / "OneBank" (in which case default Blizzard routing applies).
+--- "All Tabs" / "OneBank" or a category (in which case default Blizzard routing applies).
 --- For aggregate warband views (-2, -3), returns the first warband tab
 --- with an empty slot so right-click deposits go to warband, not character bank.
 function EUI_Bank:GetSelectedTabBagID()
-    if _selectedView == -2 or _selectedView == -3 then
+    local view = CurrentView()
+    if view == -2 or view == -3 then
         -- Aggregate warband view: find first warband tab with space
         for _, tab in ipairs(_allTabs) do
             if tab.isWarband then
@@ -1324,8 +1438,8 @@ function EUI_Bank:GetSelectedTabBagID()
         end
         return nil
     end
-    if _selectedView <= 0 then return nil end
-    local tab = _allTabs[_selectedView]
+    if view <= 0 then return nil end
+    local tab = _allTabs[view]
     return tab and tab.bagID or nil
 end
 
@@ -1348,9 +1462,10 @@ end
 --- Returns true if the current view is any warband view (all warbank,
 --- onewarbank, or an individual warband tab).
 function EUI_Bank:IsWarbandView()
-    if _selectedView == -2 or _selectedView == -3 then return true end
-    if _selectedView > 0 and _allTabs[_selectedView] then
-        return _allTabs[_selectedView].isWarband
+    local view = CurrentView()
+    if view == -2 or view == -3 then return true end
+    if view > 0 and _allTabs[view] then
+        return _allTabs[view].isWarband
     end
     return false
 end
@@ -1452,9 +1567,13 @@ local function FindTargetSlot(targetBag, srcItemID)
     return nil
 end
 
-local function ProcessTransfer(srcBag, srcSlot)
+-- Returns false while the item is locked (try again later). A second return says
+-- why the item stays: "full" (no room for it) or "ask" (its refund question is up;
+-- accepting sends it again with the item's GUID as refundOK).
+local function ProcessTransfer(srcBag, srcSlot, refundOK)
     local loc = ItemLocation:CreateFromBagAndSlot(srcBag, srcSlot)
     if not C_Item.DoesItemExist(loc) then return true end -- slot emptied, discard
+    if refundOK and C_Item.GetItemGUID(loc) ~= refundOK then return true end -- another item by now
     if C_Item.IsLocked(loc) then
         return false -- still locked, needs re-queue
     end
@@ -1464,8 +1583,9 @@ local function ProcessTransfer(srcBag, srcSlot)
     if not info or not info.itemID then return true end
 
     local targetBag, targetSlot
+    local view = CurrentView()
     -- Aggregate warband views: search ALL warband tabs for stacking, then empty
-    if _selectedView == -2 or _selectedView == -3 then
+    if view == -2 or view == -3 then
         local maxStack = C_Item.GetItemMaxStackSizeByID(info.itemID) or 1
         -- Pass 1: partial stack in any warband tab
         if maxStack > 1 then
@@ -1508,8 +1628,16 @@ local function ProcessTransfer(srcBag, srcSlot)
         targetSlot = FindTargetSlot(targetBag, info.itemID)
     end
 
-    if not targetBag or not targetSlot then return true end -- no space, discard
-    AllocateSlot(targetBag, targetSlot)
+    if not targetBag or not targetSlot then return true, "full" end -- no space, discard
+    if not refundOK and bank:IsWarbandView() and LosesRefund(loc) then
+        local guid = C_Item.GetItemGUID(loc)
+        AskRefund(END_REFUND, function() bank:QueueTransfer(srcBag, srcSlot, guid) end)
+        return true, "ask"
+    end
+    -- An item the warbank refuses never lands: its slot stays free for the next one.
+    if not bank:IsWarbandView() or C_Bank.IsItemAllowedInBankType(Enum.BankType.Account, loc) then
+        AllocateSlot(targetBag, targetSlot)
+    end
     C_Container.PickupContainerItem(srcBag, srcSlot)
     C_Container.PickupContainerItem(targetBag, targetSlot)
     return true
@@ -1527,7 +1655,7 @@ local function DrainQueue()
     -- Process queued items
     local remaining = {}
     for _, entry in ipairs(_transferQueue) do
-        if not ProcessTransfer(entry[1], entry[2]) then
+        if not ProcessTransfer(entry[1], entry[2], entry[3]) then
             remaining[#remaining + 1] = entry
         end
     end
@@ -1548,13 +1676,15 @@ local function EnsureTransferEventFrame()
 end
 
 --- Public: queue a bag item for transfer to the selected bank tab.
---- Called from the bag button PreClick hook.
-function EUI_Bank:QueueTransfer(srcBag, srcSlot)
+--- Called from the bag button PreClick hook. Returns why the item stays, if it does (ProcessTransfer).
+function EUI_Bank:QueueTransfer(srcBag, srcSlot, refundOK)
     EnsureTransferEventFrame()
     _transferEventFrame:RegisterEvent("BAG_UPDATE")
-    if not ProcessTransfer(srcBag, srcSlot) then
-        _transferQueue[#_transferQueue + 1] = { srcBag, srcSlot }
+    local done, stays = ProcessTransfer(srcBag, srcSlot, refundOK)
+    if not done then
+        _transferQueue[#_transferQueue + 1] = { srcBag, srcSlot, refundOK }
     end
+    return stays
 end
 
 -- A slot or row skipped in combat is filled by one refresh at combat end
@@ -1566,6 +1696,35 @@ local function RetryBankRefresh()
 end
 local function QueueBankRetry()
     ns.CombatQueue.Defer("bankRetry", RetryBankRefresh)
+end
+
+-- The cursor's item placed on a bank slot or row, by a drag or by a click. A click
+-- goes on to Blizzard's handler after the refund question took the item off the
+-- cursor, so whatever that handler picked up from the slot goes back.
+local HookBankDrops
+do
+    local askedSlot
+    local function OnReceiveDrag(self)
+        local bagID, slotID = self:GetParent():GetID(), self:GetID()
+        if not ns.AskRefundDrop(bagID, slotID) then C_Container.PickupContainerItem(bagID, slotID) end
+    end
+    local function PreClick(self, button)
+        if button == "LeftButton" and not IsModifiedClick()
+            and ns.AskRefundDrop(self:GetParent():GetID(), self:GetID()) then
+            askedSlot = self
+        end
+    end
+    local function OnClick(self)
+        if askedSlot == self then
+            askedSlot = nil
+            ClearCursor()
+        end
+    end
+    function HookBankDrops(btn)
+        btn:SetScript("OnReceiveDrag", OnReceiveDrag)
+        btn:HookScript("PreClick", PreClick)
+        btn:HookScript("OnClick", OnClick)
+    end
 end
 
 -- Never created in combat (tainted secure button); the slot is skipped instead.
@@ -1584,12 +1743,7 @@ local function GetOrCreateBankSlot(idx)
         EUI_Bags.ShowStackSplitter(self, EUI_Bank:GetSplitTargetBags(self:GetParent():GetID()), EUI_Bank)
     end)
 
-    -- OnReceiveDrag: handles native Blizzard drags (shift-click pickup etc.)
-    btn:SetScript("OnReceiveDrag", function(self)
-        local bagID = self:GetParent():GetID()
-        local slotID = self:GetID()
-        C_Container.PickupContainerItem(bagID, slotID)
-    end)
+    HookBankDrops(btn)
 
     ns.SkinItemButton(btn, { flatHighlight = true })
 
@@ -1631,9 +1785,7 @@ local function GetOrCreateBankRow(idx)
     btn:HookScript("PostClick", function(self)
         EUI_Bags.ShowStackSplitter(self, EUI_Bank:GetSplitTargetBags(self:GetParent():GetID()), EUI_Bank)
     end)
-    btn:SetScript("OnReceiveDrag", function(self)
-        C_Container.PickupContainerItem(self:GetParent():GetID(), self:GetID())
-    end)
+    HookBankDrops(btn)
     _bankRows[idx] = btn
     return btn
 end
@@ -2718,6 +2870,7 @@ function EUI_Bank:RefreshBank()
     else
         _catIndex = nil
     end
+    local hadCat = _catSel
     if _catSel and not _catIndex then _catSel = nil end
     -- A category that is gone (Delete) or turned off, or a group with no member
     -- that is on, shows nowhere
@@ -2734,6 +2887,11 @@ function EUI_Bank:RefreshBank()
             if not found or CM:IsCategoryOff(found, dc) then _catSel = nil
             elseif found.isEquipSet and CM:FoldSetChildren(true) then _catSel = nil end
         end
+    end
+    -- That uncovers a warbank view: the bags dim for it again
+    if hadCat and not _catSel and EUI_Bank:IsWarbandView() then
+        NotifyBankTypeForTSM()
+        if EUI_Bags:IsVisible() then EUI_Bags:RefreshInventory() end
     end
 
     -- The hold: OneBank and OneWarbank only; an off pass after an on pass ends it
@@ -2837,11 +2995,7 @@ function EUI_Bank:RefreshBank()
     end
 
     -- Update deposit button based on current view
-    local isWarbandView = (_selectedView == -2 or _selectedView == -3)
-    if not isWarbandView and _selectedView > 0 and _allTabs[_selectedView] then
-        isWarbandView = _allTabs[_selectedView].isWarband
-    end
-    EUI_Bank:UpdateDepositButton(isWarbandView)
+    EUI_Bank:UpdateDepositButton(EUI_Bank:IsWarbandView())
 
     -- Set scroll child height from layout
     child:SetHeight(math.abs(curY) + 10)
@@ -3004,6 +3158,8 @@ function EUI_Bank:RefreshBank()
 
     local function RenderBatch()
         local batchEnd = math.min(rendered + BATCH_SIZE, #_layout)
+        -- Junk Marker's hover may sit on a slot this batch refills (List rows take no hover border)
+        local hoverCatcher = EUI_Bags._junkMode and EUI_Bags._assignCatcher
         for li = rendered + 1, batchEnd do
             local entry = _layout[li]
             if entry.isHeader then
@@ -3058,6 +3214,7 @@ function EUI_Bank:RefreshBank()
                 btn:SetID(entry.slot)
                 parent:SetID(entry.bagID)
 
+                if hoverCatcher then hoverCatcher._releaseHover(btn) end
                 RenderSlotContent(btn, entry.bagID, entry.slot, entry._cachedInfo)
                 end -- slot built
             end
@@ -3848,8 +4005,12 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             and C_PlayerInteractionManager.IsInteractingWithNpcOfType(Enum.PlayerInteractionType.AccountBanker)
             or false
         if _warbandOnly then
+            _viewBeforeWarband = _viewBeforeWarband or { view = _selectedView, cat = _catSel }
             local defaultOneBag = BankDefaultsToOne()
             _selectedView = defaultOneBag and -3 or -2
+        elseif _viewBeforeWarband then
+            _selectedView, _catSel = _viewBeforeWarband.view, _viewBeforeWarband.cat
+            _viewBeforeWarband = nil
         end
         -- Position
         EUI_Bank:ClearAllPoints()
@@ -3881,7 +4042,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
         -- Auto-open bags alongside bank if not already visible
         if EUI_Bags and not EUI_Bags:IsVisible() and ns.BagAutoWindowOn("bagAutoOpenWindows", "bank") then
-            ns._bagsInternals.ApplyBagScale()  -- Window Scale, as the bag key's open path
+            ns.ScaleBagsForOpen()  -- Window Scale, as the bag key's open path
             EUI_Bags:Show()
             if EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
             EUI_Bank._autoOpenedBags = true
@@ -3917,6 +4078,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         _warbandOnly = false
         _lastTSMBankType = nil
         WipeTransferState()
+        EUI:CloseConfirmPopup(_refundAsk)
         -- Clear search on close
         if EUI_Bank._searchBox then
             EUI_Bank._searchBox:SetText("")

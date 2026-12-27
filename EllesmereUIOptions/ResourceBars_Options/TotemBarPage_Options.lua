@@ -251,8 +251,7 @@ local function BuildTotemSection(parent, y, S)
                           local t = T(); if not t then return 0 end
                           local v = t.borderTextureShiftX
                           if v then return v end
-                          local _, _, dsx = EllesmereUI.GetBorderDefaults("resourcebars", t.borderTexture or "solid", t.borderSize or 0)
-                          return dsx
+                          return ns.ERB_BorderShiftDefault(t, 3)
                       end,
                       set = function(v)
                           local t = T(); if not t then return end
@@ -263,8 +262,7 @@ local function BuildTotemSection(parent, y, S)
                           local t = T(); if not t then return 0 end
                           local v = t.borderTextureShiftY
                           if v then return v end
-                          local _, _, _, dsy = EllesmereUI.GetBorderDefaults("resourcebars", t.borderTexture or "solid", t.borderSize or 0)
-                          return dsy
+                          return ns.ERB_BorderShiftDefault(t, 4)
                       end,
                       set = function(v)
                           local t = T(); if not t then return end

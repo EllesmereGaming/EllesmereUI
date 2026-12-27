@@ -61,8 +61,9 @@ local function SetupOptionsPanel()
     reloadThrottle:Hide()
     -- Realise a classPowerStyle that changed through a path which never calls
     -- _toggleClassPower (a Spec Override applying at login, a profile switch, an
-    -- import). Gated on an actual change because the toggle is a full teardown
-    -- and rebuild; running it every reload would thrash the bar.
+    -- import), and lay the class resource out again when another setting it was
+    -- built from changed that way. Gated on an actual change because both are a full
+    -- teardown and rebuild; running it every reload would thrash the bar.
     local RealiseClassPowerStyle
     RealiseClassPowerStyle = function()
         if not frames._toggleClassPower then return end
@@ -71,7 +72,23 @@ local function SetupOptionsPanel()
         -- toggle keeps the saved style and builds its effective style).
         local builtCP = wantCP
         if ns.UF_ForeverCPStyle then builtCP = ns.UF_ForeverCPStyle(wantCP) end
-        if builtCP == frames._classPowerBuiltStyle then return end
+        if builtCP == frames._classPowerBuiltStyle then
+            -- In combat the frame keeps its layout until the pass at combat end.
+            if InCombatLockdown() then return end
+            if frames._classPowerBar and not ns.UF_ClassPowerLook() then
+                ns.UF_RelayClassPower()
+                return
+            end
+            -- Above Health Bar: the row follows the health bar by its anchors, but
+            -- its pips have fixed sizes, so a new width lays them out again.
+            local bar = frames._customClassPower
+            local fw = db.profile.player.frameWidth or 181
+            if bar and bar._fitWidth and bar._fitWidth ~= fw then
+                bar._repositionForWidth(fw)
+                ns._WCUF_Sync(bar)
+            end
+            return
+        end
         -- The toggle reparents Blizzard's class power frame and re-anchors the
         -- health bar. The throttle body keeps running after ReloadFrames()'s
         -- lockdown return (same shape as the UpdateFrameVisibility note in InitializeFrames),
@@ -81,6 +98,14 @@ local function SetupOptionsPanel()
             return
         end
         frames._toggleClassPower(wantCP)
+    end
+    -- The same outside a reload pass (a palette change); in combat at its end.
+    function ns.UF_SyncClassPower()
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer("RealiseClassPowerStyle", RealiseClassPowerStyle)
+        else
+            RealiseClassPowerStyle()
+        end
     end
     -- Pet/ToT/focus-target turned on after login (spec override, profile switch,
     -- the Enable toggle): spawn them, then let movers, anchors and size matches
@@ -96,6 +121,41 @@ local function SetupOptionsPanel()
         if I.RegisterUFUnlockElements then I.RegisterUFUnlockElements() end
         if EllesmereUI._applySavedPositions then EllesmereUI._applySavedPositions() end
     end
+    -- Boss frames turned on after a login that had them off (spec or conditional
+    -- override, profile switch): neither ours nor Blizzard's exist until a
+    -- reload, so ask for one, once a session. Not while an override is being
+    -- edited (its values are live only for the edit), and in the Default view the
+    -- value in force decides, not the one shown. A popup on screen goes first:
+    -- this runs again once it closed, and in combat the pass at combat end asks.
+    -- One that offers a reload itself (the profile switch's own) counts as asked:
+    -- that reload builds the boss frames too.
+    -- prompted: the options open this prompt themselves, so it counts as asked.
+    local bossReloadAsked = false
+    function ns.UF_AskBossFramesReload(prompted)
+        if bossReloadAsked or not ns.UF_BossOffAtLogin
+            or ns.GetUnitFrameSource("boss") == "hidden" then return end
+        if EllesmereUI.SpecOverrides_EditSessionActive() == true then return end
+        if EllesmereUI.SpecOverrides_ViewActive() then
+            local inForce = EllesmereUI.SpecOverrides_PeekEffectiveValues("EllesmereUIUnitFrames")
+            if inForce and inForce["EllesmereUIUnitFrames\31enabledFrames\30boss"] == false then return end
+        end
+        if prompted then bossReloadAsked = true; return end
+        local waits, reloadOffered = EllesmereUI.WaitForPopups(ns.UF_AskBossFramesReload)
+        if reloadOffered then bossReloadAsked = true end
+        if waits then return end
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer("ReloadFrames", ns.ReloadFrames)
+            return
+        end
+        bossReloadAsked = true
+        EllesmereUI:ShowConfirmPopup({
+            title       = "Reload Required",
+            message     = "This frame's source changes require a UI reload to take effect.",
+            confirmText = "Reload Now",
+            cancelText  = "Later",
+            reload      = true,
+        })
+    end
     -- One reload pass. ReloadFrames returns under combat lockdown right after
     -- its tag-global refresh (every frame write it holds is protected), while
     -- the rest of this body runs as it always did; a pass that lands in combat
@@ -106,6 +166,8 @@ local function SetupOptionsPanel()
         ReloadFrames()
         if InCombatLockdown() then
             ns.CombatQueue.Defer("ReloadFrames", ns.ReloadFrames)
+        else
+            ns.UF_SizesLanded()
         end
         ApplyBlizzCastbarState()
         -- Hide While Using Gamepad: a profile switch or spec override changes
@@ -143,6 +205,7 @@ local function SetupOptionsPanel()
         ns.SyncPlayerThreat()
         if ns.SyncThreatPct then ns.SyncThreatPct() end
         ns.UF_SyncTargetSounds()
+        ns.UF_AskBossFramesReload()
     end
     reloadThrottle:SetScript("OnUpdate", function(self)
         self:Hide()

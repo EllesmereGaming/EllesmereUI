@@ -8,6 +8,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  A row whose setter writes more than its own key opts into a deep step
 --  (cfg.undoDeep): the step also keeps every key of a root table the write
 --  changed, and undo restores all of them.
+--  A Border Style row needs no flag: a dropdown over the shared style list
+--  (EllesmereUI.GetBorderTextureDropdown) is a deep step by itself, as a pick
+--  also writes the style's color, offsets, size and Show Behind. The row names
+--  its root (undoDeep) only when its settings live outside the module's
+--  profile, and its repaint (undoAfter) only when EllesmereUI.RunModuleRefresh
+--  does not draw it.
 --  A multiSwatch swatch's own click (sc.onClick) is a swatch step: it keeps
 --  which swatch of its group was lit (refreshAlpha 1) before and after, and
 --  undo clicks the one lit before, as a click on it by hand would.
@@ -109,6 +115,15 @@ local function Recording()
     local mf = _G.EllesmereUIFrame
     if not (mf and mf:IsShown()) then return false end
     return not SessionActive()
+end
+
+-- The window's color picker cancels as the window closes, and a popup opened
+-- from it can stay: they still write, no step is kept, a change is a barrier
+-- (none for a picker's Cancel that takes back its whole opening).
+local function WindowClosed()
+    if applying or EllesmereUI._prebuilding then return false end
+    local mf = _G.EllesmereUIFrame
+    return mf and not mf:IsShown() and not SessionActive()
 end
 
 -- The slot a write belongs to, read BEFORE the setter runs (a rebuild
@@ -291,6 +306,15 @@ local function Leaf(t)
     return true
 end
 
+-- A color table: r, g, b and maybe a, nothing else.
+local function IsColor(t)
+    if type(t.r) ~= "number" or type(t.g) ~= "number" or type(t.b) ~= "number" then return false end
+    for k in pairs(t) do
+        if k ~= "r" and k ~= "g" and k ~= "b" and k ~= "a" then return false end
+    end
+    return true
+end
+
 -- Collects the changed keys of live against its copy snap into out. stack
 -- holds the keys down to live; a path is copied only for a table with a
 -- change. byKey: live table -> key -> entry (a merged slider step only
@@ -298,21 +322,29 @@ end
 -- false (the old table may still be held), unless wholeTables (the caller
 -- replaces them whole: one entry keeps a copy of each side); a Leaf one is a
 -- value. map (CopyMapped): a key whose table object changed, came or went is
--- one identity entry.
-local function DiffInto(snap, live, stack, out, byKey, wholeTables, map)
+-- one identity entry. wholeKeys: a table under one of these keys is always one
+-- value, compared by content and never written into. colors (a Border Style
+-- step): a color table is one value too, whether the setters around the step
+-- store a new one per write or write into the one there.
+local function DiffInto(snap, live, stack, out, byKey, wholeTables, map, wholeKeys, colors)
     local path
     for k, lv in pairs(live) do
         local sv = snap[k]
         local tl, ts = type(lv) == "table", type(sv) == "table"
         local m = byKey[live]
         local held = m and m[k]
-        if tl and ts and not (map and map[sv] ~= lv) then
+        if colors and tl and ts and IsColor(sv) and IsColor(lv) then
+            if not Eq(sv, lv) then
+                path = AddDiff(out, byKey, live, k, Own(sv), Own(lv), stack, path)
+                byKey[live][k].color = true
+            end
+        elseif tl and ts and not (map and map[sv] ~= lv) and not (wholeKeys and wholeKeys[k]) then
             -- A value table an earlier write of the burst brought: its entry
             -- re-reads the whole table (CloseDiff), no entries inside it.
             if not (held and not held.ident) then
                 local n = stack.n + 1
                 stack[n], stack.n = k, n
-                local ok = DiffInto(sv, lv, stack, out, byKey, wholeTables, map)
+                local ok = DiffInto(sv, lv, stack, out, byKey, wholeTables, map, wholeKeys, colors)
                 stack[n], stack.n = nil, n - 1
                 if not ok then return false end
             end
@@ -364,6 +396,9 @@ local function Walk(root, path)
 end
 
 -- Every diff entry still in place and holding the value of side ("old" / "new").
+-- A Border Style step holds while its row shows the style (Holds): the undo of
+-- a size or color picked after it may leave the same value in another form (no
+-- exact size as nil for false, a color with its alpha).
 local function DiffHolds(e, side)
     local root = RootOf(e.deep, e.module)
     if root ~= e.root then return false end
@@ -376,9 +411,25 @@ local function DiffHolds(e, side)
     local d = e.diff
     for i = 1, #d do
         local x = d[i]
-        if Walk(root, x.path) ~= x.tbl or not SideHolds(x, side, e.strictTx) then return false end
+        if Walk(root, x.path) ~= x.tbl or not (e.style or SideHolds(x, side, e.strictTx)) then return false end
     end
     return true
+end
+
+-- The conditional override whose own value shows in a setting the step writes,
+-- or nil. A step keeps the one it was made on (condGid): under another one, or
+-- none, undo and redo would write one owner's value over the other's.
+local function CondOwner(e)
+    local shows = EllesmereUI.SpecOverrides_CondShows
+    if not shows then return nil end
+    local own, d = e.own, e.diff
+    return shows(e.get, (own and own.writes or d) and function(t, k)
+        if own then return own.writes(e.rec, t, k) end
+        for i = 1, #d do
+            if d[i].tbl == t and d[i].key == k then return true end
+        end
+        return false
+    end)
 end
 
 -- Makes live equal to target (both plain data tables).
@@ -690,6 +741,40 @@ function EllesmereUI._UndoView(tok, restore, name)
     if k then views[k] = { tok = tok, restore = restore, name = name } end
 end
 
+-- What a write without a step starts from: its value (get) or a copy of its
+-- root (deep), so _UndoInputEnd leaves a barrier only for a real change.
+local function InputRecord(frame, get, deep)
+    local t = { input = true, frame = frame, get = get }
+    if get then
+        t.before = {}
+        if not pcall(ReadInto, t.before, get) then t.before = nil end
+    elseif deep then
+        t.deep, t.module = deep, EllesmereUI:GetActiveModule()
+        t.root = RootOf(deep, t.module)
+        t.before = t.root and DeepCopy(t.root)
+    end
+    return t
+end
+
+-- _UndoBegin's answer while the window is closed. As cur it holds the write's
+-- own notice back until the compare: a color picker cancelled as the window
+-- closes and a box committing its old value then write too. opening: the step
+-- on top of the history, when this write is of the picker opening it holds.
+local function ClosedRecord(frame, get, deep, opening)
+    local top = list[#list]
+    if not top or top.barrier or not WindowClosed() then return nil end
+    local t = InputRecord(frame, get, deep)
+    if not get and not t.root then return nil end
+    t.t0, t.opening = GetTime(), opening
+    cur = t
+    return t
+end
+
+-- The repaint after undo or redo of a Border Style pick (its page is the open one).
+local function RefreshModule()
+    EllesmereUI.RunModuleRefresh(EllesmereUI:GetActiveModule())
+end
+
 --- Called by the widget factory before a setter runs. get/set: the caller's own  -- eui-style: allow comment-budget (API reference)
 --- accessors (before any factory wrapper). kind: "toggle" | "slider" |
 --- "dropdown" | "color" | "text" | "keybind" | "list" | "diff". fmt: slider step,
@@ -712,6 +797,9 @@ end
 ---     module's own button); without a section it opens no jump.
 ---   keepKeys: { [key] = true } for a diff step: changes of those keys are
 ---     left out of it (an id counter that must never hand an id back).
+---   wholeKeys: { [key] = true } for a diff step: the table under such a key
+---     is one value (its setter stores a new table per write, so entries
+---     inside it would not hold for the steps before).
 --- fallback (optional): an own record (see own below) for the step when
 --- deep finds no root (a module without a profile, keys in EllesmereUIDB).
 function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallback)
@@ -722,7 +810,15 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallbac
     local ident = identNext
     identNext = false
     local diffOnly = kind == "diff"
-    if not ((get and set) or (diffOnly and deep)) or not Recording() then return nil end
+    if not ((get and set) or (diffOnly and deep)) then return nil end
+    if not Recording() then
+        local top = list[#list]
+        local opening = group and top and top.group == group and WindowClosed() and top or nil
+        -- The gradient picker's keys may live outside its root, and it writes
+        -- only real changes: no compare, its own notice leaves the barrier.
+        if diffOnly and group then return opening and { input = true, opening = opening } end
+        return ClosedRecord(frame, get, deep, opening)
+    end
     local now = GetTime()
     -- A write from inside another write's setter belongs to that step. A step
     -- left over from a setter that raised (older t0) is simply replaced.
@@ -741,6 +837,7 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallbac
     -- at once, Appearance): own.new() -> rec, own.open(rec) before the write,
     -- own.close(rec) -> true when it changed something, own.holds(rec, side),
     -- own.apply(rec, side); rec.mixed: the old side has no one value to name.
+    -- own.writes(rec, tbl, key) (optional): whether the step wrote that key.
     -- The getter only names the values. No diff root then.
     if own then deep, cfgDeep = false, nil end
     -- A reused popup's forwarder resolved to the setter wired right now: that
@@ -759,6 +856,11 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallbac
         deep = cfgDeep
     end
     local module = EllesmereUI:GetActiveModule()
+    -- A Border Style pick (see the top): deep over the row's own root, else over
+    -- the module's profile. A module without one keeps a plain step.
+    local style = not own and kind == "dropdown" and type(fmt) == "table" and fmt._borderStyles
+    local byList = style and not deep and RootOf(true, module) ~= nil
+    if byList then deep = true end
     local root = deep and RootOf(deep, module)
     -- A deep row without its root: no step, its write becomes a barrier,
     -- unless the caller records the step itself then (fallback).
@@ -813,7 +915,8 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallbac
         if deep then
             e.deep, e.root, e.diff = deep, root, {}
             -- A diff step's own set already runs after the restore.
-            if not diffOnly then e.after = rowAfter end
+            if not diffOnly then e.after = rowAfter or (style and RefreshModule) or nil end
+            e.style, e.byList = style, byList
             -- A module action's step (or an input commit asking for it)
             -- tells moved or replaced tables apart (CopyMapped); other diff
             -- steps keep comparing them by content. A picker opening's diff
@@ -875,7 +978,7 @@ local function CloseDiff(e)
     -- subtables whole, so a subtable coming or going is a value there; a
     -- swatch click sets or clears a color table the same way.
     local whole = e.kind == "diff" or e.kind == "swatch"
-    if not DiffInto(snap, e.root, { n = 0 }, d, byKey, whole, e.map) then return false end
+    if not DiffInto(snap, e.root, { n = 0 }, d, byKey, whole, e.map, e.wholeKeys, e.style) then return false end
     -- Re-read the new values; drop the paths that are back at their old
     -- value, and the keys the caller keeps out of the step (keepKeys: an id
     -- counter, never handed back).
@@ -902,7 +1005,17 @@ local function CloseDiff(e)
     return true
 end
 
+-- Everything a picker opening's step changed is what it was before its first
+-- write (CloseDiff, not Holds: a setter may put a new color table per write).
+local function BackAtStart(e)
+    if not BindHolds(e) then return false end
+    if e.own then return e.own.holds(e.rec, "old") end
+    if e.get and not (pcall(ReadInto, scratch, e.get) and Same(scratch, e.old) == true) then return false end
+    return not e.deep or (CloseDiff(e) and not e.diff[1])
+end
+
 function EllesmereUI._UndoEnd(e)
+    if e and e.input then EllesmereUI._UndoInputEnd(e); return end
     if not e or cur ~= e then
         -- A step ended out of turn still lets go of its own record.
         if e and e.own then e.own.close(e.rec) end
@@ -949,9 +1062,10 @@ function EllesmereUI._UndoEnd(e)
             if not same then e.blocked, e.blockedBy = true, "swatch" end
         elseif e.deep then
             if not CloseDiff(e) then
-                e.blocked = true
+                -- A step deep only by its list still undoes the style itself.
+                if e.byList then e.deep, e.after = nil, nil else e.blocked = true end
                 DropCopy(e)
-                drop = true
+                drop = e.blocked or same
             else
                 -- Kept for the next write of the burst (slider, picker group).
                 if not (e.group or e.kind == "slider") then DropCopy(e) end
@@ -984,6 +1098,7 @@ function EllesmereUI._UndoEnd(e)
         end
     elseif e.fresh then
         e.fresh = nil
+        e.condGid = CondOwner(e)
         list[#list + 1] = e
         Trim()
     end
@@ -1017,7 +1132,8 @@ function EllesmereUI._UndoBarrier(frame)
     Seen()
     -- A step left over from a setter that raised (older t0) is no running write.
     if cur and cur.t0 ~= GetTime() then cur = nil end
-    if cur or type(frame) ~= "table" or not (list[1] or Checking()) or not Recording() then return end
+    if cur or type(frame) ~= "table" or not (list[1] or Checking())
+        or not (Recording() or WindowClosed()) then return end
     -- A cog swatch click notifies after its onClick; one that only opened the
     -- picker wrote nothing (the picker's writes are steps of their own).
     if pickOpenedAt == GetTime() then return end
@@ -1025,16 +1141,26 @@ function EllesmereUI._UndoBarrier(frame)
     local top = list[#list]
     if top and top.kind == "swatch" and top.t == GetTime() then return end
     local label, section, inPanel, noUndo, _, _, _, _, view = SlotOf(frame)
+    -- The closing window parks a manager page off it: a hidden frame of the
+    -- options page pool is still an options row.
+    if not inPanel and WindowClosed() and not frame:IsVisible() then
+        inPanel = EllesmereUI._Pool.Managed(frame)
+    end
     if inPanel and not view then
         -- The check names it even with no history yet (no barrier to push then).
-        if not noUndo then UndoWarn(label, section, "is no undo step", frame) end
+        if not noUndo and Recording() then UndoWarn(label, section, "is no undo step", frame) end
         if list[1] then
             PushBarrier()
             UpdateButton()
         end
     end
 end
-hooksecurefunc(EllesmereUI, "_NotifySettingWrite", function(frame) EllesmereUI._UndoBarrier(frame) end)
+hooksecurefunc(EllesmereUI, "_NotifySettingWrite", function(frame)
+    -- With the window closed a notice alone proves no change (a cog box commits
+    -- its old text as it closes): it counts only from an open popup or picker.
+    if WindowClosed() and not (EllesmereUI.PopupShowing() or PickerOpen()) then return end
+    EllesmereUI._UndoBarrier(frame)
+end)
 
 -------------------------------------------------------------------------------
 --  Writes that notify no barrier of their own (edit boxes, keybinds, module
@@ -1067,22 +1193,21 @@ function EllesmereUI._UndoInputBegin(holder, frame, get, set, kind, fmt, deep, i
     if u then return u end
     -- No history, or not recording: a barrier would not be kept anyway
     -- (the undo check still names the write).
-    if not (list[1] or Checking()) or not Recording() then return nil end
-    local t = { input = true, frame = frame, get = get }
-    if get then
-        t.before = {}
-        if not pcall(ReadInto, t.before, get) then t.before = nil end
-    elseif deep then
-        t.deep, t.module = deep, EllesmereUI:GetActiveModule()
-        t.root = RootOf(deep, t.module)
-        t.before = t.root and DeepCopy(t.root)
-    end
-    return t
+    if not (list[1] or Checking()) or not (Recording() or WindowClosed()) then return nil end
+    return InputRecord(frame, get, deep)
 end
 
 function EllesmereUI._UndoInputEnd(u)
     if not u then return end
     if not u.input then EllesmereUI._UndoEnd(u); return end
+    if cur == u then cur = nil end
+    -- A Cancel that took back its whole opening: no step and no barrier.
+    local e = u.opening
+    if e and list[#list] == e and BackAtStart(e) then
+        list[#list] = nil
+        UpdateButton()
+        return
+    end
     local changed
     if u.get then
         -- Unreadable or not comparable (secret, table): counts as changed.
@@ -1118,6 +1243,8 @@ function EllesmereUI._UndoDoBegin(frame, label, tag, deep, after, keep)
         if label then u.label = label end
         if tag ~= nil then u.labelTag = tag or nil end
         u.quiet, u.keepKeys = true, keep
+        -- Window closed: its own frame, the page's may be parked off it by now.
+        if u.input then u.frame = _G.EllesmereUIFrame end
     end
     return u
 end
@@ -1157,7 +1284,7 @@ end
 ---   softRefresh (as _UndoDoBegin's).
 function EllesmereUI._UndoCommitTransaction(frame, label, tag, deep, after, writeFn, opts)
     if type(writeFn) ~= "function" then return false, "write_error", "missing writeFn" end
-    local u = EllesmereUI._UndoDoBegin(frame, label, tag, deep, after, opts and opts.keep)
+    local u = Recording() and EllesmereUI._UndoDoBegin(frame, label, tag, deep, after, opts and opts.keep)
     if not u or not u.root or not u.snap then
         return false, "not_recording"
     end
@@ -1210,12 +1337,13 @@ end
 
 --- A page's action wrapper: returns Step(label, tag, fn), which returns fn
 --- wrapped in an _UndoDo step. frameFn() returns the page frame the step
---- belongs to (nil: the page is not built, fn runs unrecorded).
+--- belongs to (nil: the page is not built, fn runs unrecorded; with the
+--- window closed a change still leaves its barrier).
 function EllesmereUI._UndoAction(frameFn, deep, after, keep)
     return function(label, tag, fn)
         return function(...)
             local frame = frameFn()
-            if not frame then return fn(...) end
+            if not frame and not WindowClosed() then return fn(...) end
             local n, a = select("#", ...), { ... }
             EllesmereUI._UndoDo(frame, label, tag, deep, after, function() fn(unpack(a, 1, n)) end, keep)
         end
@@ -1441,12 +1569,17 @@ local function RowName(e)
 end
 
 -- Holds the values of side ("old" / "new"): the getter's and, for a deep
--- step, every key of its diff.
+-- step, every key of its diff. An equal value of another owner is not the
+-- step's (CondOwner).
 local function Holds(e, side)
     if not BindHolds(e) then return false end
-    if e.own then return e.own.holds(e.rec, side) and true or false end
-    if e.get and not (pcall(ReadInto, scratch, e.get) and Same(scratch, e[side]) == true) then return false end
-    return not e.deep or DiffHolds(e, side)
+    if e.own then
+        if not e.own.holds(e.rec, side) then return false end
+    else
+        if e.get and not (pcall(ReadInto, scratch, e.get) and Same(scratch, e[side]) == true) then return false end
+        if e.deep and not DiffHolds(e, side) then return false end
+    end
+    return CondOwner(e) == e.condGid
 end
 
 -- Still holds the value the step wrote (nothing else changed it since).
@@ -1671,10 +1804,12 @@ end
 -- then everything the setter changed beyond that is put back to the target
 -- (the root as it was, with the diff's values), so keys the diff does not
 -- name stay as they were.
+-- A color goes into the table there: other steps may hold it.
 local function WriteSide(d, side)
     for i = 1, #d do
         local x = d[i]
-        x.tbl[x.key] = SideValue(x, side)
+        local v, live = SideValue(x, side), x.tbl[x.key]
+        if x.color and type(live) == "table" then SyncTo(live, v) else x.tbl[x.key] = v end
     end
 end
 

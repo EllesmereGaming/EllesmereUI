@@ -487,7 +487,6 @@ local function RefreshPartyPreview()
     -- it. A plain TOPLEFT anchor misaligned the flipped preview by a full
     -- stack height/width versus the edit-mode location.
     if mode == "real" and ns._partyContainerFrame then
-        local pos = s.partyUnlockPos
         -- Editing an override with a custom unlock mode: anchor the preview at the
         -- LAYER's recorded party-container position (a lightweight proxy frame stands
         -- in for the real container, which sits at the REAL spec's position).
@@ -504,7 +503,6 @@ local function RefreshPartyPreview()
             proxy:SetPoint(se.point, UIParent, se.relPoint or se.point,
                 PixelSnap(se.x or 0), PixelSnap(se.y or 0))
             anchorTo = proxy
-            pos = pos or se
         end
         local cw, ch = anchorTo:GetSize()
         local realPets = ns.PF_PreviewSpec(true, s, w, h, spacing, cw, ch, ptSpec)
@@ -517,7 +515,7 @@ local function RefreshPartyPreview()
         end
         if ptSpec and realPets and realPets.owner then ptSpec = ns.PT_PreviewSpec(s, w, h, realPets) end
         ns.PT_ShowPreview(ptSpec, s, UIParent, ptSkip)
-        if pos then
+        do
             local stepX, stepY = 0, 0
             local basePoint = "TOPLEFT"
             if unitGrowth == "RIGHT" then

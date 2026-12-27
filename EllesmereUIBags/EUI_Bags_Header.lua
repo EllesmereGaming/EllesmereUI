@@ -1214,6 +1214,7 @@ local function CreateHeader()
                     confirmText = "Sort",
                     cancelText  = "Cancel",
                     checkbox    = "Don't show me again",
+                    outsidePanel = true,
                     onConfirm   = function(dontShowAgain)
                         if dontShowAgain then
                             if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -1233,6 +1234,7 @@ local function CreateHeader()
                     confirmText = "Sort",
                     cancelText  = "Cancel",
                     checkbox    = "Don't show me again",
+                    outsidePanel = true,
                     onConfirm   = function(dontShowAgain)
                         if dontShowAgain then
                             if not EllesmereUIDB then EllesmereUIDB = {} end

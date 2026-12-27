@@ -111,7 +111,9 @@ local function NewSpellButton(i)
     -- Down the left column, then down the right one.
     local col, row = math.floor((i - 1) / ROWS), (i - 1) % ROWS
     b:SetPoint("TOPLEFT", book, "TOPLEFT", 34 + col * 157, -85 - row * 51)
-    b:RegisterForClicks("AnyUp", "AnyDown") -- the action fires on whichever the client's key-down setting picks
+    -- Casts on release whatever Cast Action on Key Down says, so a drag never casts.
+    b:RegisterForClicks("AnyUp")
+    b:SetAttribute("useOnKeyDown", false)
     b:RegisterForDrag("LeftButton")
 
     local empty = b:CreateTexture(nil, "BACKGROUND")

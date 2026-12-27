@@ -5,8 +5,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- _G._EWC) so every consumer gets the feed regardless of enabled children;
 -- this file only translates the class resource bar's resolved build into host
 -- opts. BuildBars calls ns.WC_Sync with the resolved secondary build, the pip
--- painter calls ns.WC_Recolor with its fully resolved color every pass and
--- ns.WC_EngineOn to gate itself.
+-- painter calls ns.WC_Recolor with its fully resolved color every pass, also
+-- before the engine bar is built.
 
 local _, ns = ...
 local EllesmereUI = _G.EllesmereUI
@@ -48,11 +48,6 @@ local function FillColor(sp, powerKey)
     return 1, 1, 1, 1
 end
 
-function ns.WC_EngineOn(powerKey)
-    local ewc = _G._EWC
-    return (ewc and ewc.EngineOn("erb", powerKey)) or false
-end
-
 function ns.WC_Recolor(powerKey, r, g, b, a, gdir, er, eg, eb)
     local ewc = _G._EWC
     if ewc then ewc.Recolor("erb", powerKey, r, g, b, a, gdir, er, eg, eb) end
@@ -70,32 +65,33 @@ function ns.WC_Thresholds(powerKey, mode, count, r, g, b, a,
 end
 
 -- Border on individual pips: the legacy pips' border, on one engine cell.
-local function StyleCell(cell, sp)
+local function StyleCell(cell, sp, row)
     local border = cell._border
     if not border then
         border = ns._internals.MakePixelBorder(cell, 0, 0, 0, 1, 1)
         cell._border = border
     end
-    local r, g, b, a = ns.ERB_BorderRGBA(sp)
-    border:ApplyStyle(sp.borderSize, r, g, b, a,
-        sp.borderTexture, sp.borderTextureOffset, sp.borderTextureOffsetY,
-        sp.borderTextureShiftX, sp.borderTextureShiftY, "resourcebars", sp.borderSize,
-        EllesmereUI.BorderPx(sp.borderSizePx, sp.borderSize, sp.borderTexture))
-    ns.ERB_BorderGradient(border._frame, sp, r, g, b, a)
-    EllesmereUI.RoundCorners(cell, (not ns.ERB_BarsBlizz() and sp.cornerRadius) or 0, {
+    ns.ERB_StylePipBorder(border, sp)
+    local blizz = ns.ERB_BarsBlizz()
+    if blizz then ns.ERB_MaskPip(cell, row._blizzBarMask) end
+    EllesmereUI.RoundCorners(cell, (not blizz and sp.cornerRadius) or 0, {
         style = sp.borderTexture or "solid", border = border._frame, corners = sp.cornerMask,
     })
 end
 
 -- Called from BuildBars with the resolved secondary build in hand (race-free:
 -- the frame is created, sized and styled by the time this runs). Any power
--- type other than the two warrior charge buffs and the Buff Stack Bar parks
--- the overlay (a no-op until a host exists).
+-- type other than the two warrior charge buffs, the Buff Stack Bar and (12.2)
+-- Soul Fragments parks the overlay (a no-op until a host exists).
 function ns.WC_Sync(frame, sp, powerKey, gen)
     local ewc = _G._EWC
     if not ewc then return end
     local buff = powerKey == "BUFF_STACKS"
-    if not ((buff or (PLAYER_CLASS == "WARRIOR"
+    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: the game fills the Soul Fragments
+    -- row there. The count text stays ours (a text takes the hidden count, 0 too);
+    -- with Hide at Zero the row's own takes over, which is gone with the buff.
+    local souls = EllesmereUI.IS_122 == true and powerKey == "SOUL_FRAGMENTS_VENGEANCE"
+    if not ((buff or souls or (PLAYER_CLASS == "WARRIOR"
              and (powerKey == "WHIRLWIND_STACKS" or powerKey == "SWEEPING_STRIKES")))
             and frame and sp) then
         ewc.Gate("erb")
@@ -128,6 +124,11 @@ function ns.WC_Sync(frame, sp, powerKey, gen)
        and _G._ERB_TextHiddenByForm(ns.ERB.db.profile.secondary) then
         wantText = false
     end
+    -- "Only if Power Bar Hidden": the rule BuildBars applies to _countText.
+    if wantText and sp.showTextOnlyIfNoPower and not ns._internals.IsPowerBarHidden() then
+        wantText = false
+    end
+    if souls and not sp.hideTextAtZero then wantText = false end
     ewc.Sync("erb", frame, powerKey, {
         texPath = FillTexPath(),
         r = fr, g = fg, b = fb, a = fa,
@@ -141,10 +142,11 @@ function ns.WC_Sync(frame, sp, powerKey, gen)
         sep = {
             empty = { r = ebR, g = ebG, b = ebB, a = ebA },
             emptyAt = emptyAt,
-            styleCell = sp.borderOnPips and function(cell) StyleCell(cell, sp) end or nil,
+            styleCell = sp.borderOnPips and function(cell) StyleCell(cell, sp, frame) end or nil,
         },
         barBgR = sp.barBgR, barBgG = sp.barBgG, barBgB = sp.barBgB, barBgA = sp.barBgA,
         noTicks = noTicks,
+        cellCoords = sp.useContinuousTexture and ns._internals.PipTextureHelpers.Coordinates or nil,
         full = bs and bs.buffStacksFullColor and {
             r = bs.buffStacksFullR, g = bs.buffStacksFullG, b = bs.buffStacksFullB, a = bs.buffStacksFullA,
         } or nil,

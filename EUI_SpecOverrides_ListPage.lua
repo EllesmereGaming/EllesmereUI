@@ -19,15 +19,16 @@ local EntryHolderGroup, EntryOwning = I.EntryHolderGroup, I.EntryOwning
 local FKeyLoaded, GetGroups, GetStore, GOLD_B = I.FKeyLoaded, I.GetGroups, I.GetStore, I.GOLD_B
 local GOLD_G, GOLD_R, GroupById = I.GOLD_G, I.GOLD_R, I.GroupById
 local HasRegisteredDefault, L, MatchOwnedFKey = I.HasRegisteredDefault, I.L, I.MatchOwnedFKey
-local NIL_SENT, ReadLive, RebuildFKeyIndex = I.NIL_SENT, I.ReadLive, I.RebuildFKeyIndex
+local NIL_SENT, RebuildFKeyIndex, TableKey = I.NIL_SENT, I.RebuildFKeyIndex, I.TableKey
 local RunRefreshers, SpecInAnyGroup, SpecName = I.RunRefreshers, I.SpecInAnyGroup, I.SpecName
-local SpecStrandedOnEntry, SplitFKey = I.SpecStrandedOnEntry, I.SplitFKey
-local WriteLive, GetUnlockStore = I.WriteLive, I.GetUnlockStore
+local SameValue, SpecStrandedOnEntry, SplitFKey = I.SameValue, I.SpecStrandedOnEntry, I.SplitFKey
+local ApplyLive, GetUnlockStore = I.ApplyLive, I.GetUnlockStore
 local WriteDefaultValues, GetBmStore = I.WriteDefaultValues, I.GetBmStore
 local GetCondBmStore, GetCondDmStore = I.GetCondBmStore, I.GetCondDmStore
 local GetDmStore, IsTBBChildKey, LayerSkipsKey = I.GetDmStore, I.IsTBBChildKey, I.LayerSkipsKey
 local Cond, EXCLUDED_CONTEXTS, RequestGoldWalk = I.Cond, I.EXCLUDED_CONTEXTS, I.RequestGoldWalk
 local EnterGroupEdit, BuildEntryCrumb = I.EnterGroupEdit, I.BuildEntryCrumb
+local BankDefaultView = I.BankDefaultView
 
 -- This file's copies of shared names; Set<Name> keeps every copy current
 -- (the lists are built at the end of EllesmereUI_SpecOverrides.lua).
@@ -133,10 +134,18 @@ local function BuildListRow(parent, y, entry)
             confirmText = L("Remove"),
             cancelText = L("Cancel"),
             onConfirm = function()
+                if not isCondEntry then BankDefaultView() end
                 local st = isCondEntry and Cond.GetStore() or GetStore()
                 if st then
                     for i, e in ipairs(st) do
-                        if e == entry then table.remove(st, i); break end
+                        if e == entry then
+                            -- Only an entry of this store hands its shared values
+                            -- on: a profile key or a spec change can swap the
+                            -- profile while this popup is open.
+                            if not isCondEntry then Cond.TakeSpecEntryBases(e) end
+                            table.remove(st, i)
+                            break
+                        end
                     end
                 end
                 if isCondEntry then Cond.RebuildIndex() else RebuildFKeyIndex() end
@@ -208,6 +217,7 @@ local function BuildStrandedRow(parent, y, entry, specID)
             confirmText = L("Remove"),
             cancelText = L("Cancel"),
             onConfirm = function()
+                BankDefaultView()
                 entry.values[specID] = nil
                 EllesmereUI.SpecOverrides_Apply(_activeSpec or CurrentSpecID())
                 RequestGoldWalk()
@@ -239,14 +249,11 @@ local function PruneOrphanEntries()
                 if v == NIL_SENT then v = nil end
                 -- Same defaults-backed nil-poison skip as WriteSpecValues.
                 local nilPoison = (v == nil) and HasRegisteredDefault(fkey)
-                local cur = ReadLive(fkey)
-                if not nilPoison and type(v) ~= "table" and type(cur) ~= "table" and cur ~= v then
-                    if WriteLive(fkey, v) then
-                        local folder = SplitFKey(fkey)
-                        if folder then
-                            touched = touched or {}
-                            touched[folder] = true
-                        end
+                if not nilPoison and ApplyLive(e, fkey, v) then
+                    local folder = SplitFKey(fkey)
+                    if folder then
+                        touched = touched or {}
+                        touched[folder] = true
                     end
                 end
             end
@@ -304,6 +311,7 @@ local function PruneOrphanEntries()
             end
         end
         if drop then
+            Cond.TakeSpecEntryBases(e)
             table.remove(store, i)
             removed = true
         end
@@ -332,6 +340,7 @@ local function PruneOrphanEntries()
         -- rebuild) mid-build. Safe to defer: PruneRedundantValues' live-guard refuses
         -- to GC a recorded default while live still differs, so nothing is lost.
         C_Timer.After(0, function()
+            BankDefaultView()
             EllesmereUI.SpecOverrides_Apply(_activeSpec or CurrentSpecID())
         end)
     end
@@ -513,7 +522,7 @@ local function PromoteGroupToProfile(g)
                     -- the match engine (the layer promote below carries the real
                     -- geometry). NIL_SENT markers promote as-is: the default writer
                     -- decodes them behind its own nil-poison guard.
-                    if v ~= nil and type(v) ~= "table"
+                    if v ~= nil and (type(v) ~= "table" or TableKey(entry, fkey))
                        and not BlacklistedFKey(fkey) and not MatchOwnedFKey(fkey) then
                         def[fkey] = v
                     end
@@ -742,7 +751,7 @@ function EllesmereUI.SpecOverrides_BuildListPage(parent, startY)
             local m = entry.values[sid]
             if m then
                 for fkey, dv in pairs(def) do
-                    if m[fkey] ~= nil and m[fkey] ~= dv then return true end
+                    if m[fkey] ~= nil and not SameValue(m[fkey], dv) then return true end
                 end
             end
         end
@@ -1052,7 +1061,7 @@ function EllesmereUI.Conditions_BuildListPage(parent, startY)
                 local m = entry.values[g.id]
                 if m then
                     for fkey, dv in pairs(entry.values.default) do
-                        if m[fkey] ~= nil and m[fkey] ~= dv then owns = true; break end
+                        if m[fkey] ~= nil and not SameValue(m[fkey], dv) then owns = true; break end
                     end
                 end
             end

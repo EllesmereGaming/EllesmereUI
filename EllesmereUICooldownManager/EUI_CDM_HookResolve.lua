@@ -405,16 +405,19 @@ function ns.CdmFrameOverflowBar(frame)
     return fc and fc._overflowLayoutBar or nil
 end
 
+-- The bar whose per-spell and Apply to Bar settings a frame reads: its own one
+-- while the overflow draws it on another bar, else barKey.
+function ns.CdmSettingsBar(frame, barKey)
+    local fc = frame and _ecmeFC[frame]
+    return fc and fc._overflowLayoutBar and fc.barKey or barKey
+end
+
 -- Apply the per-spell active-state OVERLAYS (glow + border). Touches only OUR
 -- overlays (glowOverlay, borderFrame), never Blizzard's Cooldown swipe, so it is
 -- safe from the swipe hook OR the Fake-Active ticker. Idempotent via
 -- fd._activeGlowOn / fd._activeBorderOn so the two drivers cooperate.
 function ns.ApplyActiveOverlays(frame, fd, ss, isActive, bd)
     if not fd then return end
-    -- 12.2 ACCESS [CooldownViewer items]: the overlays hang on the item and
-    -- refuse with it; Blizzard's next swipe push after the lift and the buff
-    -- ticker's integrity pass re-apply them (ns.CdmSkip owes the refresh).
-    if EllesmereUI.IS_122 == true and frame and ns.CdmSkip(frame) then return end
 
     -- Active glow (per-spell)
     local hasGlow = ss and ss.activeGlow and ss.activeGlow > 0

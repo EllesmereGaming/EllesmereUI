@@ -219,6 +219,7 @@ combatFrame:RegisterEvent("ENCOUNTER_END")
 -- Detect Feign Death via UNIT_SPELLCAST_SUCCEEDED (Blizzard doesn't fire UNIT_AURA for FD, and
 -- the combat log is unreliable for this). High-frequency event, so gate it with a tight integer compare.
 combatFrame:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+combatFrame:RegisterEvent("PLAYER_DEAD")
 combatFrame:SetScript("OnEvent", function(_, event, ...)
     -- UNIT_SPELLCAST_SUCCEEDED is the highest-frequency event here; check first with a tight integer compare so non-FD casts cost ~nothing
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -234,7 +235,12 @@ combatFrame:SetScript("OnEvent", function(_, event, ...)
             end
         end
         -- Do not clear on non-FD casts: a live hunter can still have a feign entry with a valid
-        -- deathRecapID; CleanupFeignCache clears it once they are truly dead.
+        -- deathRecapID; PLAYER_DEAD (own) and CleanupFeignCache clear it once they are truly dead.
+        return
+    end
+    if event == "PLAYER_DEAD" then
+        -- The player's own real death: UnitHealth is secret, so CleanupFeignCache cannot see it.
+        _feignDeathGUIDs[UnitGUID("player")] = nil
         return
     end
     if event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_SPECIALIZATION_CHANGED" then

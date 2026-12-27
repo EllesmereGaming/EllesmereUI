@@ -624,7 +624,7 @@ do
             nameOn = s .. "NameColorOn", name = s .. "NameColor",
             lvlOn = s .. "LevelColorOn", lvl = s .. "LevelColor", diff = s .. "LevelDiffOn",
         }
-        PARTS[s] = { ln = PLAIN.ln, nl = PLAIN.nl, diff = false }
+        PARTS[s] = { ln = PLAIN.ln, nl = PLAIN.nl, diff = false }  -- + bareLn, bareNl
     end
     function ns.IsNameElement(element)
         return NAME_FAMILY[element] == true
@@ -686,18 +686,22 @@ do
     end
     -- Materializes every slot's combo format strings: a part with a custom color is
     -- wrapped in its escape inside the format (the name stays a %s argument), and diff
-    -- marks a level part drawn in the difficulty color. Run by NP_RefreshSlotClassFlags.
+    -- marks a level part drawn in the difficulty color. bareLn / bareNl (nil without a
+    -- custom name color): the same formats with the name left in the font string's color,
+    -- for Debuff Coloring's Color Name. Run by NP_RefreshSlotClassFlags.
     function ns.NP_RefreshSlotNameParts()
         local db = p or defaults
         for i = 1, #textSlotKeys do
             local s = textSlotKeys[i]
             local k, f = SK[s], PARTS[s]
             local nm, lv = "%s", "%s"
-            if db[k.nameOn] == true then
-                nm = EllesmereUI.HexColor(ns.NP_SlotPartColor(s, "name", db)) .. "%s|r"
-            end
             if db[k.lvlOn] == true then
                 lv = EllesmereUI.HexColor(ns.NP_SlotPartColor(s, "level", db)) .. "%s|r"
+            end
+            f.bareLn, f.bareNl = nil, nil
+            if db[k.nameOn] == true then
+                nm = EllesmereUI.HexColor(ns.NP_SlotPartColor(s, "name", db)) .. "%s|r"
+                f.bareLn, f.bareNl = lv .. " | %s", "%s | " .. lv
             end
             f.ln = lv .. " | " .. nm
             f.nl = nm .. " | " .. lv
@@ -862,21 +866,34 @@ do
     -- options preview). name may be SECRET: only ever passed as a %s display arg, never inspected.
     -- slotKey (nil = FindNameSlot's) picks the combo's materialized part colors; the rest
     -- of the text keeps the font string's color. capW: the name's box width, for Name | Level
-    -- (nil: no box, the text as it is).
+    -- (nil: no box, the text as it is). A name part with a custom color also leaves its bare
+    -- format and arguments on the font string (_npBare, _npBare1, _npBare2) for Color Name,
+    -- and is written bare while Threat Colors "Text" holds the name (NP_HoldNameColor).
     function ns.SetNameElementText(fs, element, name, unit, slotKey, capW)
+        fs._npBare = nil
         if element == "levelName" or element == "nameLevel" then
             local f = PARTS[slotKey or ns.FindNameSlot()] or PLAIN
             local lvl = ns.GetUnitLevelText(unit, f.diff and "diff")
             if element == "levelName" then
-                fs:SetFormattedText(f.ln, lvl, name)
+                fs:SetFormattedText(fs._npHeld and f.bareLn or f.ln, lvl, name)
+                fs._npFull, fs._npBare, fs._npBare1, fs._npBare2 = f.ln, f.bareLn, lvl, name
             else
                 if capW then name = ns.NP_FitNameBeforeLevel(f.nl, name, lvl, slotKey or ns.FindNameSlot(), capW) end
-                fs:SetFormattedText(f.nl, name, lvl)
+                fs:SetFormattedText(fs._npHeld and f.bareNl or f.nl, name, lvl)
+                fs._npFull, fs._npBare, fs._npBare1, fs._npBare2 = f.nl, f.bareNl, name, lvl
             end
         elseif element == "level" then
             fs:SetFormattedText("%s", ns.GetUnitLevelText(unit))
         else
             fs:SetText(name)
+        end
+    end
+    -- Threat Colors "Text" took the name (held) or gave it back (nil): a custom name color
+    -- beside a level is an escape inside the text and would win over the font string's color.
+    function ns.NP_HoldNameColor(fs, held)
+        fs._npHeld = held
+        if fs._npBare then
+            fs:SetFormattedText(held and fs._npBare or fs._npFull, fs._npBare1, fs._npBare2)
         end
     end
     -- Name Format (text-slot cog): one word, initials or a Character Count;

@@ -458,7 +458,9 @@ function ns.BarGlowStanceCfg(entry)
     local class = EllesmereUI._playerClass
     if entry.mode ~= "USABLE" or (class ~= "WARRIOR" and class ~= "DRUID") then return nil end
     return { type = "toggle", text = "Show Regardless of Form/Stance",
-        tooltip = "In another stance or form, glows whenever the ability is off cooldown.",
+        -- Execute's own rule in Defensive Stance: EllesmereUICdmBarGlows.lua, ExecuteWindow.
+        tooltip = class == "WARRIOR" and "In another stance or form, glows whenever the ability is off cooldown. In Defensive Stance, Execute glows only while your target is at 20% health or less."
+            or "In another stance or form, glows whenever the ability is off cooldown.",
         getValue = function() return entry.anyStance == true end,
         setValue = function(v)
             entry.anyStance = v or nil

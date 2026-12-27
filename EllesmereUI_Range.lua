@@ -191,7 +191,7 @@ function EllesmereUI.Range_GetAttackCutoff(customCutoff, holyPaladinMelee)
         -- WoW Forever orders the stance bar the vanilla way (Aquatic Form can sit
         -- between Bear and Cat), so it checks the form ID: Cat 1, Bear 5, Dire Bear 8.
         if EllesmereUI.IS_FOREVER == true then
-            local fid = GetShapeshiftFormID()
+            local fid = EllesmereUI.ShapeshiftFormID()
             if fid == 1 or fid == 5 or fid == 8 then return 5 end
         elseif DRUID_MELEE_FORMS[GetShapeshiftForm()] then
             return 5

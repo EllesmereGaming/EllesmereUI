@@ -75,6 +75,7 @@ end
 ns.BlockFactories.xprep = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = { "PLAYER_XP_UPDATE", "UPDATE_FACTION", "PLAYER_ENTERING_WORLD" }
 
     local _dbFitBuf = { "" }
@@ -234,8 +235,18 @@ ns.BlockFactories.xprep = function(blockCfg, slot, content, barCtx)
                 end
             end
         end
+        -- Paragon: progress to the next reward, the values the Action Bars RepBar
+        -- shows. Checked before renown: a paragon major faction is at max renown.
+        local isParagon = false
+        if factionID and C_Rep.IsFactionParagonForCurrentPlayer and C_Rep.IsFactionParagonForCurrentPlayer(factionID) then
+            local value, threshold = C_Rep.GetFactionParagonInfo(factionID)
+            if value and threshold then
+                isParagon = true
+                minV, maxV, curV = 0, threshold, value % threshold
+            end
+        end
         -- Major Factions (renown progress)
-        if not isFriendship and factionID and C_MajorFactions and C_MajorFactions.GetMajorFactionData then
+        if not isFriendship and not isParagon and factionID and C_MajorFactions and C_MajorFactions.GetMajorFactionData then
             local mfd = C_MajorFactions.GetMajorFactionData(factionID)
             if mfd and type(mfd.renownLevelThreshold) == "number" and mfd.renownLevelThreshold > 0 then
                 minV = 0; maxV = mfd.renownLevelThreshold; curV = mfd.renownReputationEarned or 0
@@ -244,7 +255,12 @@ ns.BlockFactories.xprep = function(blockCfg, slot, content, barCtx)
         if type(minV) == "number" and type(maxV) == "number" and type(curV) == "number" then
             local nMax = maxV - minV
             local nCur = curV - minV
-            if nMax > 0 then minV = 0; maxV = nMax; curV = nCur end
+            if nMax > 0 then
+                minV = 0; maxV = nMax; curV = nCur
+            elseif nMax == 0 and reaction == 8 then
+                -- Exalted with nothing left to earn has equal thresholds: a full bar.
+                minV, maxV, curV = 0, 1, 1
+            end
         end
         if type(minV) ~= "number" then minV = 0 end
         if type(maxV) ~= "number" then maxV = 1 end
@@ -455,8 +471,11 @@ ns.BlockFactories.xprep = function(blockCfg, slot, content, barCtx)
         -- Auto size tracks the live text width (the bar matches it, plus the XP-only 40px extension). No icon term: text + bar only.
         -- A count measures the painted label (Relaxed Animations, K.CountPaint).
         local tw = self._mW or nameText:GetStringWidth() or 0
+        local extend = self._xpExtend or 0
+        -- The label is never cut below 60; no label counts as 120.
+        self._edbCut, self._edbCutAdd = (tw < 20 and 120 or 60) + extend, extend
         if tw < 20 then tw = 120 end
-        return tw + (self._xpExtend or 0)
+        return tw + extend
     end
 
     function inst:Destroy()

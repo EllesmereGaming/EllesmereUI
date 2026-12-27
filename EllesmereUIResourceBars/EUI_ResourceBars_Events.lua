@@ -27,7 +27,7 @@ local IsSpecDisabled, pips, runeFrames = I.IsSpecDisabled, I.pips, I.runeFrames
 local secondaryPipTicks, RegisterUnlockElements = I.secondaryPipTicks, I.RegisterUnlockElements
 local BuildBars, HandleIronfurCast = I.BuildBars, I.HandleIronfurCast
 local UpdateHealthBar, UpdatePrimaryBar = I.UpdateHealthBar, I.UpdatePrimaryBar
-local UpdateSecondaryResource, UpdateVisibility = I.UpdateSecondaryResource, I.UpdateVisibility
+local UpdateSecondaryResource, PaintVisibility = I.UpdateSecondaryResource, I.UpdateVisibility
 local AppendSharedMediaTextures, BuildCastBar = I.AppendSharedMediaTextures, I.BuildCastBar
 local OnCastComplete, OnCastFailed = I.OnCastComplete, I.OnCastFailed
 local OnCastStart, OnChannelStart = I.OnCastStart, I.OnChannelStart
@@ -65,6 +65,24 @@ I.cachedPrimarySetters[#I.cachedPrimarySetters + 1] = function(v)
 end
 local cachedSecondary
 I.cachedSecondarySetters[#I.cachedSecondarySetters + 1] = function(v) cachedSecondary = v end
+
+-- The visibility pass, for every caller in this file. The shared hover scan
+-- keeps each bar's last answer until the visibility dispatcher's next event,
+-- and a spec change, a talent change or a settings apply is none of those: a
+-- bar whose hover eligibility this pass moved has its answer dropped, so the
+-- next scan asks again.
+local hoverProxies = {}  -- bar key -> the proxy registered with the scan
+local function UpdateVisibility()
+    PaintVisibility()
+    local eligible = ERB._moEligible
+    if not eligible then return end
+    for barKey, proxy in pairs(hoverProxies) do
+        if proxy.eligible ~= eligible[barKey] then
+            proxy.eligible = eligible[barKey]
+            EllesmereUI.InvalidateMouseoverTarget(proxy)
+        end
+    end
+end
 
 -- Relaxed Animations (EllesmereUI_Motion.lua): the module's one setter. It
 -- keeps the engine's table on ns._motion, nil while the feature is off, which
@@ -303,9 +321,20 @@ function ERB:ApplyAll()
     end
 end
 
+-- Beyond visibility, a roster change matters only to a bar still on the legacy
+-- party or player frame anchor: the last event of a burst re-anchors it, once
+-- the group frames have settled.
+local rosterTimer
+local function OnGroupFrame(cfg)
+    return cfg.anchorTo == "partyframe" or cfg.anchorTo == "playerframe"
+end
 local function ScheduleRosterApply()
     EllesmereUI.InvalidateFrameCache()
-    C_Timer.After(0.2, function()
+    local p = ERB.db.profile
+    if not (OnGroupFrame(p.health) or OnGroupFrame(p.primary) or OnGroupFrame(p.secondary)) then return end
+    if rosterTimer then rosterTimer:Cancel() end
+    rosterTimer = C_Timer.NewTimer(0.2, function()
+        rosterTimer = nil
         ERB:ApplyAll()
     end)
 end
@@ -580,6 +609,11 @@ local function OnEvent(self, event, ...)
         wipe(ironfurTicks)
         SetIronfurGoEUntil(0)
         IP.hashEndTime = 0
+        if event == "PLAYER_DEAD" then
+            -- A dead player is out of combat: a death can come with no PLAYER_REGEN_ENABLED.
+            SetInCombat(false)
+            UpdateVisibility()
+        end
     elseif event == "PLAYER_ENTERING_WORLD" then
         C_Timer.After(0.5, function()
             -- WoW Forever swing timer: a talent read the login apply made before
@@ -806,7 +840,7 @@ function ERB:OnEnable()
     end
     eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
     eventFrame:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
-    eventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+    eventFrame:RegisterUnitEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
     eventFrame:RegisterEvent("TRAIT_CONFIG_UPDATED")
     eventFrame:RegisterEvent("PLAYER_TALENT_UPDATE")
     eventFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
@@ -846,15 +880,16 @@ function ERB:OnEnable()
             proxy.EnableMouse = function() end
             proxy.Show = function()
                 local f = frameGetter()
-                if f then EllesmereUI.SetElementVisibility(f, true) end
+                if f and not ns.ERB_MissingHover(f, true) then EllesmereUI.SetElementVisibility(f, true) end
             end
             proxy.Hide = function()
                 local f = frameGetter()
-                if f then EllesmereUI.SetElementVisibility(f, false) end
+                if f and not ns.ERB_MissingHover(f, nil) then EllesmereUI.SetElementVisibility(f, false) end
             end
             EllesmereUI.RegisterMouseoverTarget(proxy, function()
                 return ERB._moEligible and ERB._moEligible[barKey] or false
             end)
+            hoverProxies[barKey] = proxy
         end
         RegisterBarHover("health", function() return healthBar end)
         RegisterBarHover("primary", function() return primaryBar end)

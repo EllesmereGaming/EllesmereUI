@@ -203,7 +203,7 @@ do
     EUI._hasGlidingEvent = ok
 end
 
-visFrame:SetScript("OnEvent", function(_, event)
+visFrame:SetScript("OnEvent", function(_, event, isLogin, isReload)
     if event == "PLAYER_REGEN_DISABLED" then
         _inCombat = true
     elseif event == "PLAYER_REGEN_ENABLED" then
@@ -218,7 +218,11 @@ visFrame:SetScript("OnEvent", function(_, event)
     elseif event == "PLAYER_ENTERING_WORLD" then
         -- Re-sync from the real combat state across world / instance boundaries
         -- in case a regen toggle was missed while loading.
-        _inCombat = InCombatLockdown() and true or false
+        -- A login or /reload in the middle of a fight can get here before the
+        -- lockdown is back, with no PLAYER_REGEN_DISABLED to follow, so a
+        -- living player is asked as well.
+        _inCombat = (InCombatLockdown() or ((isLogin or isReload)
+            and UnitAffectingCombat("player") and not UnitIsDeadOrGhost("player"))) and true or false
     end
     -- Synchronous: the cache must flip before any same-frame scan tick.
     _moGen = _moGen + 1
@@ -925,7 +929,7 @@ end
 
 -- Any-match tail: one bracket group per constrained axis (adjacent groups OR in macro
 -- grammar). `opts` = the option lanes the driver can express (Lua-only ones are the
--- caller's); `wrap` = tokens every bracket must carry (Pet Bar); `extraConstrained` =
+-- caller's), with `opts.targetToken` in place of [exists] when set; `wrap` = tokens every bracket must carry (Pet Bar); `extraConstrained` =
 -- axes decided outside this string, so a Lua-only-constrained selection compiles to hide.
 -- `hasMouseover` = the selection also carries the hover-gate: this compiler cannot
 -- express mouseover as a macro token, so every branch that would otherwise HIDE the
@@ -979,7 +983,7 @@ function EUI.BuildVisibilityDriverStringAny(prefix, vm, opts, extraConstrained, 
         axes = axes + 1; emit("mounted")
     end
     if opts.visHideNoTarget and not opts.visHideWithTarget then
-        axes = axes + 1; emit("exists")
+        axes = axes + 1; emit(opts.targetToken or "exists")
     end
     if opts.visHideNoEnemy and not opts.visHideWithEnemy then
         axes = axes + 1; emit("harm")
@@ -1028,7 +1032,7 @@ function EUI.BuildVisOptHideGates(opts)
         out = out .. "[mounted] hide; "; n = n + 1
     end
     if opts.visHideWithTarget and not opts.visHideNoTarget then
-        out = out .. "[exists] hide; "; n = n + 1
+        out = out .. "[" .. (opts.targetToken or "exists") .. "] hide; "; n = n + 1
     end
     if opts.visHideWithEnemy and not opts.visHideNoEnemy then
         out = out .. "[harm] hide; "; n = n + 1
@@ -1039,29 +1043,23 @@ end
 -- Two macro tokens disagree with their Lua probe: [exists] counts a soft target and
 -- [mounted] cannot see druid travel/flight forms. The correction is per lane, never a
 -- blanket veto that would silence the other axes:
---   show lane, token would wrongly PASS -> drop the disjunct
+--   show lane, token would wrongly PASS -> the disjunct counts in combat only
 --   show lane, token would wrongly FAIL -> show outright
---   hide lane, gate would wrongly FIRE  -> drop the gate
+--   hide lane, gate would wrongly FIRE  -> the gate counts in combat only
 --   hide lane, gate would wrongly STAY  -> hide outright (forceHide)
+-- Never dropped for good: no driver can be rewritten in combat, so a target taken in
+-- the fight could not bring the lane back.
 -- Each probe runs only when its own lanes are set (the mount one walks the druid auras).
 local function AnyDriverLaneFixups(store, edges)
-    local drop, forceShow, forceHide = nil, false, false
+    local softOnly, forceShow, forceHide = false, false, false
 
     local wantsTarget = (edges and edges.softTarget)
         and (store.visHideNoTarget or store.visHideWithTarget)
     if wantsTarget then
-        local softOnly = not UnitExists("target")
+        -- [exists] would show (or its gate hide) on a soft target the probe does not count.
+        softOnly = not UnitExists("target")
             and (UnitExists("softinteract") or UnitExists("softenemy") or UnitExists("softfriend"))
-        if softOnly then
-            -- Show lane: [exists] would show on the soft target the probe does not count.
-            if store.visHideNoTarget and not store.visHideWithTarget then
-                drop = { visHideNoTarget = true }
-            -- Hide lane: the [exists] gate would hide on a soft target the probe does not
-            -- count as one; drop the gate and leave the axis to the Lua veto.
-            elseif store.visHideWithTarget and not store.visHideNoTarget then
-                drop = { visHideWithTarget = true }
-            end
-        end
+            or false
     end
 
     if store.visOnlyMounted or store.visHideMounted then
@@ -1079,7 +1077,7 @@ local function AnyDriverLaneFixups(store, edges)
         end
     end
 
-    return drop, forceShow, forceHide
+    return softOnly, forceShow, forceHide
 end
 
 -- Store -> Any-match driver tail, shared by Action Bars, Unit Frames and the Minimap.
@@ -1129,7 +1127,7 @@ function EUI.BuildAnyMatchTail(store, legacyKey, vm, wrap, edges)
     -- Runs before the Lua-only show lanes settle anything: its mount branch can produce a
     -- veto of its own, and a veto outranks a passing disjunct. Its probes only run when
     -- the matching lanes are set.
-    local drop, forceShow, forceHide = AnyDriverLaneFixups(store, edges)
+    local softOnly, forceShow, forceHide = AnyDriverLaneFixups(store, edges)
     if forceHide then combatEscape = true end
 
     -- Wraps every return below: out of combat the veto stands, in combat the compiled
@@ -1159,38 +1157,32 @@ function EUI.BuildAnyMatchTail(store, legacyKey, vm, wrap, edges)
         if VIS_CONDITION_KEYS[scalar] then modes[scalar] = true end
     end
     -- The compiler sees only the lanes THIS consumer compiles: Lua-resolved axes are
-    -- already in luaC, dropped ones still count as constrained but cannot be disjuncts.
+    -- already in luaC.
     local axisList = EUI.VIS_OPT_AXES
-    local needsFilter = drop ~= nil
+    local needsFilter = softOnly
     if not needsFilter and axisList then
         for i = 1, #axisList do
             if EUI.VisAxisIsLuaOnly(axisList[i], edges) then needsFilter = true; break end
         end
     end
-    local opts, dropped = store, 0
+    local opts = store
     if needsFilter then
         opts = {}
         for i = 1, #axisList do
             local ax = axisList[i]
             if not EUI.VisAxisIsLuaOnly(ax, edges) then
-                if drop and (drop[ax.show] or drop[ax.hide]) then
-                    -- A dropped SHOW lane is still a constrained disjunct this string
-                    -- cannot decide; a dropped HIDE gate is a veto that is NOT firing,
-                    -- which constrains nothing at all.
-                    if drop[ax.show] then dropped = dropped + 1 end
-                else
-                    opts[ax.show] = store[ax.show]
-                    opts[ax.hide] = store[ax.hide]
-                end
+                opts[ax.show] = store[ax.show]
+                opts[ax.hide] = store[ax.hide]
             end
         end
+        if softOnly then opts.targetToken = "combat,exists" end
     end
     local hasMouseover = (vm and vm.mouseover) or (store[legacyKey] == "mouseover") or false
     local tail, axes, gates = EUI.BuildVisibilityDriverStringAny("", modes, opts,
-        luaC + dropped, wrap, hasMouseover, forceShow or settled)
+        luaC, wrap, hasMouseover, forceShow or settled)
     -- liveAxes counts the gates too: a string that carries nothing but "[mounted] hide"
     -- is still a live driver worth registering.
-    return Finish(tail, axes + luaC + dropped, axes + gates)
+    return Finish(tail, axes + luaC, axes + gates)
 end
 
 -- Set-aware copy for the sync icons. dstCaps.noGroupModes strips group-axis

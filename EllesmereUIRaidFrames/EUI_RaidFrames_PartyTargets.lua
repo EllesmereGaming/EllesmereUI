@@ -156,14 +156,14 @@ end
 
 -- The Classic gradient at the unit's current health (the engine evaluates the curve, secret-safe).
 local function PT_PaintClassic(health, u)
-    local c = UnitHealthPercent(u, true, GetClassicHealthCurve())
+    local c = ns.RF_HealthCurveColor(u, GetClassicHealthCurve())
     if c and c.GetRGB then health:SetStatusBarColor(c:GetRGB()) end
 end
 
 -- The Custom Dynamic gradient at the unit's current health (secret-safe curve evaluation).
 local function PT_PaintDynamic(health, u)
     if PT.curve then
-        local c = UnitHealthPercent(u, true, PT.curve)
+        local c = ns.RF_HealthCurveColor(u, PT.curve)
         if c and c.GetRGB then health:SetStatusBarColor(c:GetRGB()) end
     end
 end

@@ -792,6 +792,14 @@ starts.
 `hideCancel`, `modal` (no Escape or click-outside) and `typeToConfirm` (a word
 the player types before confirming). `EllesmereUI:CloseConfirmPopup(handle)`
 closes it if it still shows your request, without calling anything.
+A question asked while the settings window shows counts as one of your settings
+page: it closes the same way when the profile changes, and with `typeToConfirm`
+it is cancelled when combat closes that window. The window may just be open
+beside it, so pass `outsidePanel = true` for a question your addon asks outside
+the settings, from an event or a window of its own: it stays up in both cases.
+Pass `profileBound = true` for one about profile settings asked there: it always
+closes when the profile changes. A popup with `hideCancel` or `modal` stays
+through a profile change.
 
 **Escape.** `EllesmereUI.RegisterEscapeClose(frame [, opts])`: Escape (and a
 controller's Back) hides `frame` while it shows, newest window first. Use it

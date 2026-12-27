@@ -107,7 +107,7 @@ function ns.RFO_AuraBorderSettings(parent, y, W, get, set, apply, disabled, disp
     end
     local values, order = EllesmereUI.GetBorderTextureDropdown()
     local row, h = W:DualRow(parent, y,
-        { type="dropdown", text="Border Style", values=values, order=order,
+        { type="dropdown", text="Border Style", values=values, order=order, undoAfter=apply,
           disabled=disabled, disabledTooltip="Hide Icons", requireState="disabled",
           getValue=function() return Val("Texture", "solid") end,
           setValue=function(v)
@@ -978,6 +978,8 @@ local function BuildBaseDetailDM(frame, fontPath)
     local posRow2
     posRow2, hh = W:DualRow(frame, sy,
         { type = "dropdown", text = "Position", values = POS_VALUES, order = POS_ORDER,
+          -- undoDeep: the setter also writes the growth.
+          undoDeep = true, undoAfter = DmApply, undoCogShallow = true,
           getValue = function() return p.debuffPosition or "bottomright" end,
           setValue = function(v)
               p.debuffPosition = v
@@ -1243,6 +1245,8 @@ local function BuildTileDetail(frame, fontPath, t)
         local posRow2
         posRow2, hh = W:DualRow(frame, sy,
             { type = "dropdown", text = "Position", values = POS_VALUES, order = POS_ORDER,
+              -- undoDeep: the setter also writes the growth.
+              undoDeep = function() return t end, undoAfter = DmApply, undoCogShallow = true,
               getValue = function() return t.position or "top" end,
               setValue = function(v)
                   t.growDirection = DmDefaultGrow(v)
@@ -1318,6 +1322,7 @@ local function BuildTileDetail(frame, fontPath, t)
                     return c.r or 1, c.g or 1, c.b or 1, 1
                 end,
                 function(r, g, b)
+                    EllesmereUI._PickerKeys(t, nil, "durTextColor")
                     t.durTextColor = { r = r, g = g, b = b }
                     DmApply()
                 end, false, EllesmereUI.INLINE_SWATCH_SIZE)
@@ -1347,6 +1352,7 @@ local function BuildTileDetail(frame, fontPath, t)
                     return c.r or 1, c.g or 1, c.b or 1, 1
                 end,
                 function(r, g, b)
+                    EllesmereUI._PickerKeys(t, nil, "stacksTextColor")
                     t.stacksTextColor = { r = r, g = g, b = b }
                     DmApply()
                 end, false, EllesmereUI.INLINE_SWATCH_SIZE)
@@ -2549,6 +2555,13 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                             if v then pend[(neg and "neg_" or "") .. k] = true end
                             return
                         end
+                        if k == "nonplayer" or k == "anyplayer" then
+                            -- ONE nonplayer category, the same way.
+                            pend.nonplayer, pend.anyplayer = nil, nil
+                            pend.neg_nonplayer, pend.neg_anyplayer = nil, nil
+                            if v then pend[(neg and "neg_" or "") .. k] = true end
+                            return
+                        end
                         -- Two-lane pend write: checking one lane clears the other.
                         if neg then
                             pend["neg_" .. k] = v and true or nil
@@ -2604,7 +2617,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                     local picked, negPicked = {}, nil
                     local caAll = popup._dmFilters[TILE_CA_ALL] and true or false
                     local caDur = popup._dmFilters[TILE_CA_DUR] and true or false
-                    local mode
+                    local mode, npPick
                     for k in pairs(popup._dmFilters) do
                         if k ~= TILE_CA_ALL and k ~= TILE_CA_DUR then
                             local cat, isNeg = k, false
@@ -2613,7 +2626,8 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                                 isNeg = true
                             end
                             if cat == "dispel_you" then cat = "dispel"; mode = "you"
-                            elseif cat == "dispel_typed" then cat = "dispel"; mode = "typed" end
+                            elseif cat == "dispel_typed" then cat = "dispel"; mode = "typed"
+                            elseif cat == "nonplayer" or cat == "anyplayer" then npPick = cat; cat = "nonplayer" end
                             if isNeg then
                                 negPicked = negPicked or {}
                                 negPicked[cat] = true
@@ -2628,6 +2642,10 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                         if mode then
                             local dm2 = DmTable()
                             if dm2 then dm2.dispelMode = mode end
+                        end
+                        if npPick then
+                            local dm2 = DmTable()
+                            if dm2 then dm2.nonplayerMode = (npPick == "anyplayer") and "any" or nil end
                         end
                         -- Every tile type takes the full picked set now
                         -- (effect tiles run one slot per category).
@@ -3017,6 +3035,7 @@ function ns.BMP_ShowFilterEditor(show, hide)
     local dimTex = EllesmereUI.SolidTex(dimmer, "BACKGROUND", 0, 0, 0, 0.25)
     dimTex:SetAllPoints()
     ns._bm2FilterEditor = dimmer
+    EllesmereUI._ModalPopup(dimmer)
 
     local popup = CreateFrame("Frame", nil, dimmer)
     popup:SetSize(POPUP_W, POPUP_H)
@@ -3955,7 +3974,13 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                     end
                 end
                 UpdateRankChoices()
-                if ns.ReloadFrames then ns.ReloadFrames() end
+                -- As for a filter pick: frames, preview and the selected tile now.
+                if ns._bmReloadAndUpdate then
+                    ns._bmReloadAndUpdate()
+                elseif ns.ReloadFrames then
+                    ns.ReloadFrames()
+                end
+                EllesmereUI:RefreshPage()
                 if EllesmereUI.IS_FOREVER and wasSelected ~= HasDirect(k) then
                     if hadSources ~= HasRankSources() then
                         C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
@@ -3991,19 +4016,25 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
     -- raid and party frames, "raid" / "party" = only those. The runtime reads
     -- the button's frame kind, so party frames shown in arenas and small raids
     -- count as party. An anchored indicator follows its Anchor To root (one
-    -- run), so the dropdown shows the root's value and is locked.
+    -- run), so the dropdown shows the root's value and is locked. With a broken
+    -- link it stands alone and its own value counts. The bucket's list is read
+    -- here, once: that read can write to the filter library, and the getters below
+    -- also run while Spec Overrides traces what they read.
+    local siblings = ns._bmSelectedSpecKey and ns.BM2_SpecInds(ns._bmSelectedSpecKey) or nil
+    local function EffectiveShowIn()
+        return ns.BM2_EffectiveShowIn(ind, siblings)
+    end
     local showInCfg = { type = "dropdown", text = "Show In",
         values = { both = "Raid and Party", raid = "Raid Only", party = "Party Only" },
         order = { "both", "raid", "party" },
         tooltip = "Arena and small-raid party frames count as Party; boss frames as Raid.",
-        disabled = function() return ind.anchorTo ~= nil end,
+        disabled = function()
+            local _, root = EffectiveShowIn()
+            return root ~= nil
+        end,
         disabledTooltip = "Remove the Anchor To position",
         getValue = function()
-            local v = ind.showIn
-            if ind.anchorTo ~= nil and ns.BM2_EffectiveShowIn then
-                local key = ns._bmSelectedSpecKey
-                v = ns.BM2_EffectiveShowIn(ind, key and ns.BM2_SpecInds and ns.BM2_SpecInds(key) or nil)
-            end
+            local v = EffectiveShowIn()
             return (v == "raid" or v == "party") and v or "both"
         end,
         setValue = function(v)

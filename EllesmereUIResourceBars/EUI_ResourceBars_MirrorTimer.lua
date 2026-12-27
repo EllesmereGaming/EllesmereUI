@@ -833,6 +833,14 @@ function ns.MT_MakeUnlockElements(MK)
             -- drag out of the water; MT_Apply restores the real state on exit.
             for _, K in ipairs(KINDS) do K.sample = active and true or nil end
             ns.MT_Apply()
+        end, function(on)
+            for _, K in ipairs(KINDS) do
+                K.sample = on or nil
+                if K.built then
+                    Show(K)
+                    UpdateVisibility(K)
+                end
+            end
         end)
     end
 

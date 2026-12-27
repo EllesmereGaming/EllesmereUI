@@ -209,6 +209,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local function ColorSetter(keys)
             return function(cr, cg, cb)
+                EllesmereUI._PickerKeys(DB(), nil, keys.r, keys.g, keys.b)
                 Set(keys.r, cr); Set(keys.g, cg); Set(keys.b, cb)
                 RefreshAll()
             end
@@ -249,6 +250,7 @@ initFrame:SetScript("OnEvent", function(self)
                     return (Cfg(rKey) or customDefault[1]), (Cfg(gKey) or customDefault[2]), (Cfg(bKey) or customDefault[3])
                 end,
                 setValue = function(r, g, b)
+                    EllesmereUI._PickerKeys(DB(), nil, rKey, gKey, bKey, classKey, accentKey)
                     Set(rKey, r); Set(gKey, g); Set(bKey, b)
                     Set(classKey, false); Set(accentKey, false)
                     RefreshAll(); EllesmereUI:RefreshPage()
@@ -718,7 +720,10 @@ initFrame:SetScript("OnEvent", function(self)
                         disabled=ProgressOff,
                         disabledTooltip="Requires Color Objectives by Progress.", rawTooltip=true,
                         get=function() return Cfg(kr) or d[1], Cfg(kg) or d[2], Cfg(kb) or d[3] end,
-                        set=function(cr, cg, cb) Set(kr, cr); Set(kg, cg); Set(kb, cb); RefreshAll() end }
+                        set=function(cr, cg, cb)
+                            EllesmereUI._PickerKeys(DB(), nil, kr, kg, kb)
+                            Set(kr, cr); Set(kg, cg); Set(kb, cb); RefreshAll()
+                        end }
                 end
                 EllesmereUI.BuildInlineCog(r._leftRegion, {
                     disabled = EUI_ONLY, disabledTooltip = OFF_TIP,
@@ -886,6 +891,7 @@ initFrame:SetScript("OnEvent", function(self)
                           return Cfg("customZoneR") or 1, Cfg("customZoneG") or 1, Cfg("customZoneB") or 1
                       end,
                       setValue = function(r, g, b)
+                          EllesmereUI._PickerKeys(EQT.DB(), EQT.RefreshCustom, "customZoneR", "customZoneG", "customZoneB", "customZoneUseAccent")
                           Set("customZoneR", r); Set("customZoneG", g); Set("customZoneB", b)
                           PickZone(false)
                       end,
@@ -1314,6 +1320,8 @@ initFrame:SetScript("OnEvent", function(self)
         -- Setting, on the EUI page that holds its row (EUI_NS.EntryPage).
         movedSections = { [PAGE_BLIZZ] = { ["CUSTOM TRACKER"] = PAGE_EUI } },
         buildPage   = function(pageName, p, yOffset) return BuildPage(pageName, p, yOffset) end,
+        -- Title Difficulty Colors
+        resetGame = function() EllesmereUI.ResetCVar("showQuestDifficultyColor", "EllesmereUIQuestTracker") end,
         onReset = function()
             local d = _G._EQT_DB
             if d and d.ResetProfile then d:ResetProfile() end

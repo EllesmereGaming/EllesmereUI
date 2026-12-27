@@ -186,7 +186,7 @@ local PREVIEW_EVENTS = { "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }
 --------------------------------------------------------------------------------
 --  State
 --------------------------------------------------------------------------------
-local icons = {}            -- key -> icon: a kicker's unit, "~" .. plate for a sample
+local icons = {}            -- key -> icon: a kicker's unit (their GUID once they left), "~" .. plate for a sample
 local onPlate = {}          -- plate unit -> ordered list of the icons shown on it
 local detached = {}         -- key -> icon whose plate went away (kept for its kicker)
 local free = {}             -- parked icons, reused forever
@@ -1350,6 +1350,7 @@ local function Release(b)
         detached[key] = nil
     end
     b.key, b.kicker, b.guid, b.kClass, b.kTex, b.preview, b.at = nil, nil, nil, nil, nil, nil, nil
+    b.kGuid = nil
     b.cdStart, b.cdDur, b.onTarget, b.waitTarget, b.seq, b.rdy = nil, nil, nil, nil, nil, nil
     b.hang, b.hangConst, b.slotAt, b.prevEl, b.prevGen = nil, nil, nil, nil, nil
     -- The count gate whole again from plain values, its baseline dropped.
@@ -2347,7 +2348,7 @@ local function OnKick(unit, who, _, _, _, _)
     local cls = (m and m.class) or UnitClassBase(who)
     local start, dur = KE.Cooldown(who)
     b = ShowIcon(who, who, unit, host, isEUI, cls, KickerTexture(m), start, dur, false)
-    b.at = now
+    b.at, b.kGuid = now, m and m.guid
     -- The count gate's baseline: the kicker's count as the engine read it at
     -- this kick, in this fight (none for your own cast: you are never a
     -- candidate), the gate whole until a later read says they kicked again.
@@ -2365,9 +2366,44 @@ local function OnCooldown(kicker, start, dur)
     if Ghosts.live[1] then Ghosts.Supersede(kicker, start) end
 end
 
--- A member's spec or interrupt became known: their icon's picture may change.
+-- The party tokens close up when someone leaves: a live icon follows its
+-- kicker to the token they hold now, so their next kick moves it. One whose
+-- kicker left the group keeps its picture and its cooldown until its mob's
+-- plate goes, under their GUID, where nobody else's kick or cooldown finds
+-- it. All of them leave their old keys before any takes a new one.
+function Rails.FollowKickers()
+    local moved
+    for key, b in pairs(icons) do
+        local guid = b.kGuid
+        if guid and (KE.UnitOf(guid) or guid) ~= key then
+            moved = moved or {}
+            moved[#moved + 1] = b
+        end
+    end
+    if not moved then return end
+    for i = 1, #moved do
+        local key = moved[i].key
+        icons[key], detached[key] = nil, nil
+    end
+    for i = 1, #moved do
+        local b = moved[i]
+        b.kicker = KE.UnitOf(b.kGuid)
+        b.key = b.kicker or b.kGuid
+        icons[b.key] = b
+        if not b.unit then detached[b.key] = b end
+    end
+    -- The lanes standing down for them (laid out again by the caller).
+    wipe(Rails.liveHidden)
+    for _, b in pairs(icons) do
+        if b.unit and b.kicker then Rails.liveHidden[b.kicker] = true end
+    end
+end
+
+-- The roster changed, or a member's spec or interrupt became known: their
+-- icon's picture may change.
 local function OnRoster()
     if curMode ~= MODE_LIVE then return end
+    Rails.FollowKickers()
     for key, b in pairs(icons) do
         if b.kicker then
             local m = KE.Member(b.kicker)
@@ -3076,6 +3112,13 @@ function Rails.SyncPlate(unit)
     end
     local idx = GetRaidTargetIndex(unit)
     if type(idx) ~= "number" or not IsHostile(unit) then
+        Rails.Release(unit)
+        return
+    end
+    -- 12.2 UNTAGGED [GetRaidTargetIndex as a bar's value]: the index carries Index
+    -- and Format, and the rail's gates are bars, which ask for Scalar: no rail, so
+    -- a marked mob shows the kicks alone. Once it carries Scalar, drop this branch.
+    if EllesmereUI.IS_122 == true and not EllesmereUI.SecretTakes("GetRaidTargetIndex", "Scalar", idx) then
         Rails.Release(unit)
         return
     end

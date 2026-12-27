@@ -33,8 +33,8 @@ local function StripUIEscapes(text)
     -- Keep |cXXXXXXXX and |r color codes so the copy popup preserves colors.
     -- The lines share one edit box: a color left open here would tint the rest.
     local open = 0
-    for code in text:gmatch("|([cr])") do
-        open = code == "c" and open + 1 or max(0, open - 1)
+    for code in text:gmatch("|([cCr])") do
+        open = code == "r" and max(0, open - 1) or open + 1
     end
     return text .. ("|r"):rep(open)
 end

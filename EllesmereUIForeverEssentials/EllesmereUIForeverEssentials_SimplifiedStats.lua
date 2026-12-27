@@ -60,7 +60,9 @@ local function StatPattern(fmt)
     local slot, n = {}, 0
     for a in fmt:gmatch("%%(%d)%$") do n = n + 1; slot[tonumber(a)] = n end
     local p = fmt:gsub("%%%d%$[%d.]*[dfs]", "\001"):gsub("%%%%", "%%")
-    p = p:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("\001", "([%%d.]+)")
+    -- "$lpoint:points;" shows as either word
+    p = p:gsub("%$l[^:;]*:[^;]*;", "\002")
+    p = p:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("\001", "([%%d.]+)"):gsub("\002", ".-")
     return "^" .. p .. "$", slot
 end
 
@@ -70,6 +72,12 @@ local function PrefixPattern(fmt)
     if not pre or pre == "" then return end
     pre = pre:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("%%%%d", "%%d+")
     return "^(" .. pre .. ")(.*)$"
+end
+
+-- A stat format's own "Equip:", up to its ASCII or fullwidth colon. Some
+-- locales (frFR, ptBR) word ITEM_SPELL_TRIGGER_ONEQUIP differently.
+local function EquipPrefix(fmt)
+    return fmt:match("^[^%%]-:") or fmt:match("^[^%%]-\239\188\154")
 end
 
 local function BuildStatRules()
@@ -82,8 +90,6 @@ local function BuildStatRules()
         local pat = PrefixPattern(f[1])
         if pat then prefixRules[#prefixRules + 1] = { pat = pat, kind = f[2], gray = f[3] } end
     end
-    -- The "Equip: " every stat format starts with; set bonuses carry the rest.
-    local equip = type(ITEM_SPELL_TRIGGER_ONEQUIP) == "string" and ITEM_SPELL_TRIGGER_ONEQUIP
     local SP, HEAL, GRAY, AVOID = HUE.sp, HUE.healing, HUE.armor, HUE.avoid
     -- outs: { argument, sign, label global, hex }, one output line each.
     -- merge: a spell damage + healing rule that Merge folds into Spell Power.
@@ -99,10 +105,9 @@ local function BuildStatRules()
         -- comparison delta lines ("+12 Spell Damage") use these labels too
         for i, o in ipairs(outs) do statLabels[labels[i]] = o[4] end
         local pat, slot = StatPattern(fmt)
-        local barePat
-        if equip and fmt:find(equip, 1, true) == 1 then
-            barePat = StatPattern((fmt:sub(#equip + 1):gsub("^%s+", "")))
-        end
+        -- Set bonuses carry the format without its "Equip: ".
+        local equip = EquipPrefix(fmt)
+        local barePat = equip and StatPattern((fmt:sub(#equip + 1):gsub("^%s+", ""))) or pat
         statRules[#statRules + 1] = { pat = pat, barePat = barePat, slot = slot, outs = outs, labels = labels,
             pct = fmt:find("%%%%") and "%" or "",
             merge = merge and type(ITEM_MOD_SPELL_POWER_SHORT) == "string" or nil }
@@ -218,10 +223,9 @@ end
 -- bare: the text has no "Equip: " (a set bonus).
 local function SimplifyStatLine(text, bare)
     for _, r in ipairs(statRules) do
-        local pat = bare and r.barePat or (not bare and r.pat)
+        local pat = bare and r.barePat or r.pat
         -- At most two figures per format (the healing + damage lines).
-        local c1, c2
-        if pat then c1, c2 = text:match(pat) end
+        local c1, c2 = text:match(pat)
         if c1 then
             local out = {}
             for i, o in ipairs(r.outs) do
@@ -291,8 +295,6 @@ local function SimplifyStatsHook(tooltip)
     local ok, name = pcall(tooltip.GetName, tooltip)
     if not ok or not name or not SHOWN_TIPS[name] then return end
     if not statRules then BuildStatRules() end
-    local equip = ITEM_SPELL_TRIGGER_ONEQUIP
-    if type(equip) ~= "string" then return end
     colorOn, numMode, mergeOn = colors, F.Get("numColor"), F.Get("merge")
     -- Every input of a rewrite but the text: a change starts the memo over.
     if shortenOn ~= mShorten or colorOn ~= mColors or mergeOn ~= mMerge or numMode ~= mNum then
@@ -304,28 +306,22 @@ local function SimplifyStatsHook(tooltip)
     for i = 2, tooltip:NumLines() do
         local fs = _G[name .. "TextLeft" .. i]
         local text = fs and fs:GetText()
-        if text and not issecretvalue(text) then
-            local isEquip = text:find(equip, 1, true) == 1
-            if isEquip or text:find("%d") then
-                local new = memo[text]
-                if new == nil then
-                    if isEquip then
-                        if shortenOn then new = SimplifyStatLine(text) end
-                    else
-                        new = PrefixedLine(text, shortenOn)
-                        if new == nil and colorOn then new = ColorStatLabel(text) end
-                    end
-                    if memoN >= MEMO_MAX then
-                        wipe(memo)
-                        memoN = 0
-                    end
-                    memo[text] = new or false
-                    memoN = memoN + 1
+        if text and not issecretvalue(text) and text:find("%d") then
+            local new = memo[text]
+            if new == nil then
+                if shortenOn then new = SimplifyStatLine(text) end
+                if new == nil then new = PrefixedLine(text, shortenOn) end
+                if new == nil and colorOn then new = ColorStatLabel(text) end
+                if memoN >= MEMO_MAX then
+                    wipe(memo)
+                    memoN = 0
                 end
-                if new then
-                    fs:SetText(new)
-                    changed = true
-                end
+                memo[text] = new or false
+                memoN = memoN + 1
+            end
+            if new then
+                fs:SetText(new)
+                changed = true
             end
         end
     end

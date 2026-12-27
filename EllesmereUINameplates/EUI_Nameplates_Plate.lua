@@ -152,11 +152,12 @@ local function HideBlizzardFrame(nameplate, unit)
                 local owner = hookedSoftTargetIcons[self]
                 local ufUnit = owner and owner.unit
                 if not ufUnit then return end
-                -- Hide only for attackable enemies. NPCs and non-attackable
-                -- objects, even hostile ones, keep the icon.
+                -- Hide only for living attackable enemies. NPCs and non-attackable
+                -- objects, even hostile ones, keep the icon, and so does a corpse: its
+                -- loot or skinning icon marks it once HideOnCorpse took our bar away.
                 local canAttack = UnitCanAttack("player", ufUnit)
                 if issecretvalue and issecretvalue(canAttack) then return end
-                if canAttack then self:Hide() end
+                if canAttack and not UnitIsDeadOrGhost(ufUnit) then self:Hide() end
             end)
         end
     end
@@ -603,6 +604,18 @@ function NameplateFrame:AnchorTopCornerTexts()
             self:PlaceSlotText(fs, slot, txOff, tyOff)
         end
     end
+end
+-- The same for the Top slot's text, unless it is the name, which RefreshNamePosition
+-- places itself. Independent Positions places the health texts, with no push.
+function NameplateFrame:AnchorTopText(cpPush)
+    local key = ns.NP_ElementFSKey(GetTextSlot("textSlotTop"), "textSlotTop")
+    if not key or key == "name" then return end
+    if self._npIndependentPositions and (key == "hpText" or key == "hpNumber") then return end
+    local fs = self[key]
+    if not fs then return end
+    local txOff, tyOff = GetTextSlotOffsets("textSlotTop")
+    fs:ClearAllPoints()
+    PP.Point(fs, "BOTTOM", self.health, "TOP", txOff, 4 + GetNameYOffset() + cpPush + tyOff)
 end
 -- Target of Target text: its own font string, built the first time a slot
 -- shows it.
@@ -1190,6 +1203,7 @@ function NameplateFrame:ClearUnit()
     self._oorCurAlpha = nil
 
     self.name:SetText("")
+    self.name._npBare = nil
     -- The Custom texts too: a recycled plate never shows the last unit's for a frame.
     local ca = self._cachedHealthSlots
     local cu = ca and ca._cu

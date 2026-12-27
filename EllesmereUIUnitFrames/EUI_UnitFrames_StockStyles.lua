@@ -1564,7 +1564,7 @@ function ns.UF_BlizzLevelRefresh(frame, event)
         elseif pet then
             level = UnitBattlePetLevel(unit)
         else
-            level = UnitEffectiveLevel(unit)
+            level = EllesmereUI.UnitShownLevel(unit)
             local can = s.blizzLevelDifficultyColor ~= false and UnitCanAttack("player", unit)
             if not issecretvalue(can) and can then
                 local diff = C_PlayerInfo.GetContentDifficultyCreatureForPlayer(unit)

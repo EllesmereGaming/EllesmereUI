@@ -94,7 +94,10 @@ local function SetInsetBorderColor(btn, cr, cg, cb, ca)
             if color then glow:SetVertexColor(cr, cg, cb, ca) end
         end
     elseif btn._brdT then
-        btn._brdT:SetColorTexture(cr, cg, cb, ca)
+        local top = btn._brdT
+        -- GetVertexColor does not return a SetColorTexture color
+        top.r, top.g, top.b, top.a = cr, cg, cb, ca
+        top:SetColorTexture(cr, cg, cb, ca)
         btn._brdB:SetColorTexture(cr, cg, cb, ca)
         btn._brdL:SetColorTexture(cr, cg, cb, ca)
         btn._brdR:SetColorTexture(cr, cg, cb, ca)
@@ -106,8 +109,7 @@ local function GetInsetBorderStyle(btn)
     if frame then return frame.r, frame.g, frame.b, frame.a end
     local top = btn._brdT
     if not top then return end
-    local r, g, b, a = top:GetVertexColor()
-    return r, g, b, a, top:GetHeight()
+    return top.r, top.g, top.b, top.a, top:GetHeight()
 end
 
 -- Border thickness in px (1 normally, 2 for quest items); must be re-applied per render because item buttons are pooled.
@@ -213,11 +215,21 @@ function ns.AnchorWindowToCorner(frame, corner)
     return { point = point, relativePoint = point, x = x, y = y, corner = corner or true }
 end
 
+-- Save a spot measured in the window's own scale as BP()[key]: every spot the
+-- player sets goes through here. A saved spot is in the Window Scale setting's:
+-- a window that still has another profile's (switched to in combat or during the
+-- drag, an open bank) would open at the wrong place from it.
+function ns.StoreSpot(frame, key, pos)
+    local r = frame:GetScale() / (BP().bagScale or 1)
+    if math.abs(r - 1) > 0.001 then pos.x, pos.y = pos.x * r, pos.y * r end
+    BP()[key] = pos
+end
+
 -- Anchor the window to its corner (the one named for it, or the nearest) and
 -- save that as BP()[key]
 function ns.SaveWindowCorner(frame, key)
     local pos = ns.AnchorWindowToCorner(frame, BP()[CORNER_KEY[key]])
-    if pos then BP()[key] = pos end
+    if pos then ns.StoreSpot(frame, key, pos) end
 end
 
 -- Pin the window by its top-left corner where it stands and save that as BP()[key]
@@ -226,7 +238,7 @@ function ns.SaveWindowTopLeft(frame, key)
     if not (left and top) then return end
     local PP = EUI.PP
     left, top = PP.Snap(left), PP.Snap(top)
-    BP()[key] = { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = left, y = top }
+    ns.StoreSpot(frame, key, { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = left, y = top })
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
 end
@@ -819,8 +831,8 @@ do
         return standDown
     end
 
-    -- Says once per account that the bags stand down; held while the setup wizard
-    -- is due or in combat (Print drops lines in locked-down instances).
+    -- Says once per account that the bags stand down. A login with the setup wizard
+    -- due or in combat leaves it to the next one (Print drops lines in some content).
     function ns.PadStandDownNotice()
         if EllesmereUI._setupWizardDue or InCombatLockdown() or EllesmereUIDB.bagPadNoticeShown then return end
         EllesmereUIDB.bagPadNoticeShown = true
@@ -865,7 +877,8 @@ do
         ownerBag = function(owner) return owner:GetParent():GetID() end,
         info     = C_Container.GetContainerItemInfo,
         numSlots = C_Container.GetContainerNumSlots,
-        split    = C_Container.SplitContainerItem,
+        -- Read at the call: the bank hooks it (AskRefundDrop).
+        split    = function(bag, slot, n) C_Container.SplitContainerItem(bag, slot, n) end,
         pickup   = C_Container.PickupContainerItem,
     }
     local guildOps = {

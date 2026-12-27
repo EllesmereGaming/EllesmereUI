@@ -67,6 +67,8 @@ function ns.OwnListBorderCustomColor()
     return 1, 1, 1, 1
 end
 function ns.SetOwnListValue(k, v)
+    -- A color tried in the picker and cancelled leaves an unset one unset.
+    if EUI._PickerKeys then EUI._PickerKeys(DB(), nil, k) end
     DB()[k] = v
     styleGen = styleGen + 1
     if ns.OwnListRefresh then ns.OwnListRefresh() end
@@ -82,6 +84,7 @@ EUI._ShellLooks.lfg = function()
 end
 -- no list rebuild, the color picker fires every frame while dragging
 function ns.SetWindowLook(k, v)
+    if EUI._PickerKeys then EUI._PickerKeys(DB(), nil, k) end
     DB()[k] = v
     if EUI._WSkinRefreshStyles then EUI._WSkinRefreshStyles() end
 end
@@ -266,9 +269,9 @@ local function SendMismatchCancels(except)
     local sent = false
     for id in pairs(mismatch) do
         if id ~= except and not autoCancelled[id] then
-            -- the set is from the last collect: still pending now?
+            -- the set is from the last collect: still pending, and still left out now?
             local status, pending = AppStatus(id)
-            if status == "applied" and not pending then
+            if status == "applied" and not pending and MismatchOf(id) then
                 autoCancelled[id] = true
                 cancelSent[id] = true
                 C_LFGList.CancelApplication(id)
@@ -890,10 +893,11 @@ end
 
 ns.OwnListIconSize = IconSize
 
--- a row's layout: again only for a new row height or a display change (styleGen)
-local function Layout(r, h)
-    if r.layH == h and r.layGen == styleGen then return end
-    r.layH, r.layGen = h, styleGen
+-- a row's layout: again only for a new row height, a display change (styleGen)
+-- or a pending sign-up that came or went (its countdown needs line three)
+local function Layout(r, h, pending)
+    if r.layH == h and r.layGen == styleGen and r.layPending == pending then return end
+    r.layH, r.layGen, r.layPending = h, styleGen, pending
     r.mid:SetHeight(h)
     local pad = 6
     local tS, nS, lS = ns.OwnListSize("titleSize"), ns.OwnListSize("nameSize"), ns.OwnListSize("lineSize")
@@ -909,7 +913,7 @@ local function Layout(r, h)
     lines[1] = tS + 2
     if room >= tS + nS + 6 then lines[2] = nS + 2 end
     local gc = GFNS.Cfg and GFNS.Cfg()
-    local third = not (gc and gc.extraShowPlaystyle == false)
+    local third = pending or not (gc and gc.extraShowPlaystyle == false)
         or (gc and gc.extraRegionTags ~= false and ns.RegionList() ~= nil)
     if lines[2] and third and room >= tS + nS + lS + 10 then lines[3] = lS + 2 end
     local total = 0
@@ -1554,7 +1558,7 @@ local function PvFit()
             r:ClearAllPoints()
             r:SetPoint("TOPLEFT", view, "TOPLEFT", 0, -y)
             r.layH = nil  -- every paint lays out again
-            Layout(r, h)
+            Layout(r, h, PREVIEW.signedAt(id) ~= nil)
             Fill(r, id, PREVIEW)
             r:Show()
         else
@@ -1808,7 +1812,7 @@ function Paint()  -- forward-declared up top
         r:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -y)
         r:SetPoint("TOPRIGHT", body, "TOPRIGHT", 0, -y)
         r:SetHeight(h + (r.noteRoom and nH or 0))
-        Layout(r, h)
+        Layout(r, h, SignedUpAt(id) ~= nil)
         Fill(r, id)
     end
     for i = used + 1, #rows do
@@ -1838,6 +1842,8 @@ function Paint()  -- forward-declared up top
     end
     -- blizzard only offers it with no results at all: here also when your filters leave none
     ns.PlaceStartGroup(#shown == 0 and not SP.searching and not SP.searchFailed)
+    -- rows are reused in place: the hovered one may hold another group, with no new OnEnter
+    Redraw()
 end
 
 -- over the middle of our list: a child of the list (not protected), so it moves, scales,
@@ -1938,13 +1944,18 @@ local function Flush()
         ns.OwnListRefresh()
         return
     end
+    local hovered = modRow and dirty[modRow.resultID]
     for id in pairs(dirty) do
         local r = RowFor(id)
-        if r then Fill(r, id) end
+        if r then
+            Layout(r, r.layH, SignedUpAt(id) ~= nil)
+            Fill(r, id)
+        end
     end
     wipe(dirty)
     PaintSignBtn()
     SyncTicker()
+    if hovered then Redraw() end
 end
 
 local function Build()
@@ -2159,6 +2170,8 @@ function ns.OwnListRefresh()
             if signBtn:GetFrameLevel() < lv then signBtn:SetFrameLevel(lv) end
         end
         Collect()
+        -- a pick that left the list is no longer selected (a faded or scrolled-out one still is)
+        if selected and not (isApp[selected] or passOf[selected] or dimmed[selected]) then selected = nil end
         Paint()
     end
 end

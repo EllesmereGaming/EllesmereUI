@@ -40,6 +40,7 @@ local COLLECTION_EVENTS = {
     "TRANSMOG_COLLECTION_UPDATED",
     "TRANSMOG_COLLECTION_SOURCE_ADDED",
     "TRANSMOG_COLLECTION_SOURCE_REMOVED",
+    "TRANSMOG_COSMETIC_COLLECTION_SOURCE_ADDED",
     "PET_JOURNAL_PET_DELETED", -- also a caged pet (the journal's own pending cage clears on it)
     "PET_JOURNAL_PET_REVOKED",
     "PET_JOURNAL_PET_RESTORED",
@@ -177,14 +178,16 @@ local function TeachesLineAfter(lines, i)
 end
 
 -- A recipe nests the crafted item's tooltip up to its own Teaches line; a
--- known line in there is the crafted item's, not the recipe's.
-function EllesmereUI._IsKnownItemTooltip(lines)
+-- known line in there is the crafted item's, not the recipe's. learnedOnly: just
+-- "Already known" counts, no pet or cosmetic line.
+function EllesmereUI._IsKnownItemTooltip(lines, learnedOnly)
     local nested = false
     for i = 1, #lines do
         local line = lines[i]
         if line then
             if line.type == NESTED_BLOCK then nested = true end
-            if IsKnownItemLine(line.leftText) and not (nested and TeachesLineAfter(lines, i)) then
+            if IsKnownItemLine(line.leftText) and (not learnedOnly or line.leftText == ITEM_SPELL_KNOWN)
+               and not (nested and TeachesLineAfter(lines, i)) then
                 return true
             end
         end

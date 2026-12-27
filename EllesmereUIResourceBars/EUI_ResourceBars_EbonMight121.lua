@@ -12,7 +12,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- SetDurationBar renders remaining time (extensions included), and a bound FontString
 -- renders the countdown text. Everything is styled INSIDE the creation window -- the
 -- subtree is denied to addon code afterward, reads and writes both (engine contract #7)
--- -- baked from the live bar's settings, so styling edits apply on the next /reload.
+-- -- baked from the live bar's settings, so styling edits apply on the next /reload
+-- (Orientation at once, or at the first update the game allows it: EMB121_Sync).
 --
 -- The main file's Ebon Might fill/text paths early-return under ns.EMB121_Owns and call
 -- ns.EMB121_Sync from UpdatePrimaryBar's Ebon Might branch -- which always runs with

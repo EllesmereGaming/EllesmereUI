@@ -186,13 +186,15 @@ initFrame:SetScript("OnEvent", function(self)
         EllesmereUI:RefreshPage(true)
     end
 
-    -- Undo: a bar action (create, delete, rename) is one step over the profile
-    -- that puts back the very bar tables; undo and redo re-apply every bar.
-    -- The id counter stays out (ids are never reused), and so does the
+    -- Undo: a bar action (create, delete, rename) or a block action (add,
+    -- remove, move, resize) is one step over the profile that puts back the
+    -- very bar and block tables; undo and redo re-apply every bar.
+    -- The id counters stay out (ids are never reused), and so does the
     -- selection (the step's view selects its bar). fn() writes and
     -- rebuilds the page inside the step, so the step keeps the bar it ends
-    -- on; it returns the bar's name for the step.
-    local BAR_KEEP = { nextBarId = true, selectedBarId = true }
+    -- on and the fill block the rebuild heals; it returns the bar's or the
+    -- block's name for the step.
+    local BAR_KEEP = { nextBarId = true, selectedBarId = true, nextBlockId = true }
     local function BarAfter()
         _G._EDB_Apply()
         EllesmereUI:InvalidateModulePageCache("EllesmereUIDataBars")
@@ -201,6 +203,10 @@ initFrame:SetScript("OnEvent", function(self)
         local u = _edbRoot and EllesmereUI._UndoDoBegin(_edbRoot, action, nil, Profile, BarAfter, BAR_KEEP)
         local name = fn()
         if u then
+            -- Even Split heals no fill block: a gone one heals here, in the
+            -- step, or the switch to Auto Sized would do it outside of any.
+            local cfg = SelectedBar()
+            if cfg and cfg.fillBlockId then ns.EnsureFillBlock(cfg) end
             u.labelTag = name ~= "" and name or nil
             EllesmereUI._UndoEnd(u)
         end
@@ -405,7 +411,10 @@ initFrame:SetScript("OnEvent", function(self)
         oc._hint = hint
         -- Self-heal (runs ONLY while shown = zero cost hidden): hide when
         -- the panel closes or another page fronts, like the TBB popout.
+        -- The first check comes at once: an open that goes on to another page
+        -- shows this one's popout before it switches.
         local acc = 0
+        oc:SetScript("OnShow", function() acc = 0.25 end)
         oc:SetScript("OnUpdate", function(self, elapsed)
             acc = acc + elapsed
             if acc < 0.25 then return end
@@ -416,16 +425,27 @@ initFrame:SetScript("OnEvent", function(self)
         return oc
     end
 
-    -- The popout sits on UIParent beside the panel: it folds away with the panel
-    -- and comes back with it while a vertical bar is still the one selected (the
-    -- header's own condition for showing it).
+    -- The popout sits on UIParent beside the panel, so a kept header shown again
+    -- does not bring it along: it comes back here while a vertical bar is still
+    -- the one selected (the header's own condition for showing it). Runs when the
+    -- panel opens or unfolds, and when the kept page returns (onPageCacheRestore).
+    local function ReassertPreviewPopout()
+        if not (_edbPopout and _edbPopout._strip and PreviewPopoutAllowed()) then return end
+        local cfg = SelectedBar()
+        if cfg and cfg.orientation == "V" then _edbPopout:Show() end
+    end
+    -- ns.OnBarLaidOut skips a preview that is off screen, so a bar resized while
+    -- the panel was closed or folded re-solves it here.
+    local function ReassertPreview()
+        if _edbStripRelayout and PreviewPopoutAllowed() then _edbStripRelayout() end
+        ReassertPreviewPopout()
+    end
+    EllesmereUI:RegisterOnShow(ReassertPreview)
     EllesmereUI:RegisterOnCollapse(function(on)
-        if not _edbPopout then return end
-        if on then
+        if not on then
+            ReassertPreview()
+        elseif _edbPopout then
             _edbPopout:Hide()
-        elseif _edbPopout._strip and PreviewPopoutAllowed() then
-            local cfg = SelectedBar()
-            if cfg and cfg.orientation == "V" then _edbPopout:Show() end
         end
     end)
 
@@ -988,9 +1008,9 @@ initFrame:SetScript("OnEvent", function(self)
             local function measure(bc)
                 -- Zero, as the live bar measures a block with no instance.
                 if BlockHidden(bc) then return 0 end
-                local w = ns.GetLiveAutoLength(cfg.id, bc.id)
+                local w, cut, cutAdd = ns.GetLiveAutoLength(cfg.id, bc.id)
                 if not w or w <= 0 then w = EST_LEN[bc.type] or 80 end
-                return w
+                return w, cut, cutAdd
             end
             -- Solve in REAL bar px (Auto Sized extents and gaps are real pixels), then
             -- map each segment's own edges into strip px. Segments may be
@@ -1143,9 +1163,12 @@ initFrame:SetScript("OnEvent", function(self)
                     if a < minW then a = minW end
                     if a > drag.budget - minW then a = drag.budget - minW end
                     if a < 0 then a = 0 end
-                    ns.TransferPct(cfg.id, blkA.id, blkB.id, a)
-                    LayoutStrip()
-                    EllesmereUI:RefreshPage()
+                    BarStep("Width", function()
+                        ns.TransferPct(cfg.id, blkA.id, blkB.id, a)
+                        LayoutStrip()
+                        EllesmereUI:RefreshPage()
+                        return L(TYPE_LABEL[blkA.type] or blkA.type)
+                    end)
                 end
 
                 divSelf:SetScript("OnUpdate", function()
@@ -1340,10 +1363,14 @@ initFrame:SetScript("OnEvent", function(self)
             local targetIdx = ComputeInsertIdx()
             if not (from and targetIdx) then return end
             if IsNoopDrop(from, targetIdx) then return end
-            ns.MoveBlockTo(cfg.id, blocks[from].id, targetIdx)
-            -- Full refresh: the preview strip lives in the content header,
-            -- which a plain RefreshPage never rebuilds.
-            HardRefresh()
+            local moved = blocks[from]
+            BarStep("Move", function()
+                ns.MoveBlockTo(cfg.id, moved.id, targetIdx)
+                -- Full refresh: the preview strip lives in the content header,
+                -- which a plain RefreshPage never rebuilds.
+                HardRefresh()
+                return L(TYPE_LABEL[moved.type] or moved.type)
+            end)
         end
 
         local function BeginDrag(fromIdx)
@@ -1381,7 +1408,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- (bar deletion = the selector dropdown's inline delete). Built on its
         -- first open and kept across header builds (_edbMenus.seg); each open
         -- points it at that segment's bar and block.
-        local function ShowSegmentMenu(anchorBtn, blockId)
+        local function ShowSegmentMenu(anchorBtn, blockId, blockType)
             local menu = _edbMenus.seg
             if menu then
                 if menu:IsShown() then menu:Hide() end
@@ -1416,10 +1443,13 @@ initFrame:SetScript("OnEvent", function(self)
                     rowY = rowY - ROW_H2
                 end
                 AddRow(L("Remove Block"), function()
-                    ns.RemoveBlock(menu._barId, menu._blockId)
-                    -- Full refresh: the preview strip lives in the content
-                    -- header, which a plain RefreshPage never rebuilds.
-                    HardRefresh()
+                    BarStep("Remove Block", function()
+                        ns.RemoveBlock(menu._barId, menu._blockId)
+                        -- Full refresh: the preview strip lives in the content
+                        -- header, which a plain RefreshPage never rebuilds.
+                        HardRefresh()
+                        return L(TYPE_LABEL[menu._blockType] or menu._blockType)
+                    end)
                     -- The page just lost a whole section; a bottom-scrolled view
                     -- would be left staring at blank space.
                     if EllesmereUI.SmoothScrollTo then EllesmereUI.SmoothScrollTo(0) end
@@ -1443,6 +1473,7 @@ initFrame:SetScript("OnEvent", function(self)
             end
             menu._barId = cfg.id
             menu._blockId = blockId
+            menu._blockType = blockType
             menu:ClearAllPoints()
             menu:SetPoint("TOPLEFT", anchorBtn, "BOTTOMLEFT", 0, -2)
             menu._openGuard = true
@@ -1456,7 +1487,7 @@ initFrame:SetScript("OnEvent", function(self)
         local DRAG_THRESHOLD = 3
         for i = 1, nBlocks do
             local segBtn = segBtns[i]
-            local segBlockId = blocks[i].id
+            local segBlockId, segBlockType = blocks[i].id, blocks[i].type
             segBtn:RegisterForClicks("LeftButtonUp", "RightButtonDown")
             segBtn:SetScript("OnClick", function(sb, mbtn)
                 -- The dragEndTime guard swallows the release-click of a
@@ -1464,7 +1495,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- TRUE click (drag starts never fire OnClick at all).
                 if GetTime() - dragEndTime < 0.2 then return end
                 if mbtn == "RightButton" then
-                    ShowSegmentMenu(sb, segBlockId)
+                    ShowSegmentMenu(sb, segBlockId, segBlockType)
                 elseif mbtn == "LeftButton" then
                     if _edbNavigateFn then _edbNavigateFn("block:" .. segBlockId) end
                 end
@@ -1571,8 +1602,12 @@ initFrame:SetScript("OnEvent", function(self)
                     local typeKey = t.key
                     item:SetScript("OnClick", function()
                         menu:Hide()
-                        local nb = ns.AddBlock(menu._barId, typeKey)
-                        HardRefresh()
+                        local nb
+                        BarStep("Add", function()
+                            nb = ns.AddBlock(menu._barId, typeKey)
+                            HardRefresh()
+                            return L(t.label)
+                        end)
                         if nb then
                             local navKey = "block:" .. nb.id
                             -- A currency block lands unusable until one is picked,
@@ -2365,6 +2400,9 @@ initFrame:SetScript("OnEvent", function(self)
                       end,
                       disabledTooltip = "This block is already the 'Fill Remaining Space' block. Check another block to move the role.",
                       rawTooltip = true,
+                      -- The setter ignores false: undo gives the role back
+                      -- through the step's own copy.
+                      undoDeep = true, undoAfter = BarAfter,
                       getValue = function()
                           return ns.EnsureFillBlock(cfg) == blockId
                       end,
@@ -2376,6 +2414,9 @@ initFrame:SetScript("OnEvent", function(self)
                       end },
                     { type = "toggle", text = "Force Centered",
                       tooltip = "Pins this block to the exact center of the bar.",
+                      -- Turning it on takes the role from another block: undo
+                      -- gives it back through the step's own copy.
+                      undoDeep = true, undoAfter = BarAfter,
                       getValue = function()
                           return cfg.centerBlockId == blockId
                       end,
@@ -2444,12 +2485,19 @@ initFrame:SetScript("OnEvent", function(self)
                 alignRow, h = W:DualRow(parent, y,
                     alignLeftCfg,
                     { type = "slider", text = "Content Scale", min = 50, max = 200, step = 5,
+                      -- The setter also writes slotScale: undo gives both back.
+                      undoDeep = true, undoAfter = function() ns.RestartLayout(barId) end,
                       getValue = function()
                           local v = b.scale
                           if v == nil then v = 100 end
                           return v
                       end,
                       setValue = function(v)
+                          -- slotScale = scale: the slot is measured at the scaled
+                          -- size (ns.SolveLayout). Only a changed value sets it.
+                          if v ~= (b.scale or 100) then
+                              b.slotScale = v > 100 and v or nil
+                          end
                           b.scale = v
                           Apply()
                       end });  y = y - h
@@ -3641,8 +3689,8 @@ initFrame:SetScript("OnEvent", function(self)
                 if b.type ~= "micromenu" then typeRows[#typeRows + 1] = iconStyleCfg end
             end
             if b.type == "durability" then
-                typeRows[#typeRows + 1] = MkToggle(EllesmereUI.L("Show Repair Cost"), "showRepairCost",
-                    EllesmereUI.L("Shows the estimated cost to repair your equipped gear in the Durability tooltip."))
+                typeRows[#typeRows + 1] = MkToggle("Show Repair Cost", "showRepairCost",
+                    "Shows the estimated cost to repair your equipped gear in the Durability tooltip.")
             end
             -- Travel, last so the block's own rows keep their pairs: Prioritize Favorite Hearthstones, the
             -- parent's account-wide switch (EllesmereUI.FavoriteHearthPool; also the Minimap's M+ Portals cog
@@ -4152,8 +4200,9 @@ initFrame:SetScript("OnEvent", function(self)
         onPageCacheRestore = function(pageName)
             -- Bars can be resized/width-matched via unlock mode between
             -- visits; re-solve the restored preview from the live cfg.
-            if pageName == PAGE_DATABARS and _edbStripRelayout then
-                _edbStripRelayout()
+            if pageName == PAGE_DATABARS then
+                if _edbStripRelayout then _edbStripRelayout() end
+                ReassertPreviewPopout()
             end
         end,
         -- The Reset Settings tab's question names the one bar this reset touches.
@@ -4177,12 +4226,15 @@ initFrame:SetScript("OnEvent", function(self)
             cfg.lengthMode = "custom"
             cfg.length = 400
             cfg.thickness = 30
+            cfg.sizingMode = "auto"
             cfg.fontScale = 100
             cfg.theme = { style = "eui", euiAlpha = 0.5, modernColor = { r = 0.067, g = 0.067, b = 0.067, a = 0.95 } }
             cfg.hideBorder = nil
             -- Border Style and Corner Radius: unset = the 1 px outline, square.
             cfg.borderTexture, cfg.borderSize, cfg.borderSizePx, cfg.borderColor = nil, nil, nil, nil
             cfg.borderCornerRadius = nil
+            cfg.barTexture = nil
+            cfg.hoverHighlight = nil
             cfg.visibility = "always"
             cfg.visibilityModes = nil
             cfg.visibilityMatch = nil
@@ -4191,6 +4243,8 @@ initFrame:SetScript("OnEvent", function(self)
             for _, k in ipairs(EllesmereUI.VIS_OPT_KEYS) do
                 cfg[k] = nil
             end
+            cfg.barStrata = nil
+            cfg.snapEdge = nil
             cfg.savedPos = nil
             ns.ApplyBar(cfg.id)
             ns.UpdateAllBarVisibility()

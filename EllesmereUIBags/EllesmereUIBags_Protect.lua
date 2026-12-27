@@ -83,8 +83,10 @@ function ns.IsItemProtected(itemID)
     local t = List()
     return itemID ~= nil and t ~= nil and t[itemID] == true
 end
--- For WoW Forever's Junk Items window (EllesmereUIForeverEssentials).
+-- For WoW Forever's Junk Items window (EllesmereUIForeverEssentials), which leaves
+-- protected and pinned items out.
 EUI_Bags.IsItemProtected = ns.IsItemProtected
+EUI_Bags.PinnedItems, EUI_Bags.IsItemPinned = ns.PinnedItems, ns.IsItemPinned
 
 local function Shown(f) return f ~= nil and f:IsShown() end
 
@@ -137,19 +139,21 @@ end
 
 -- For Auto Sell Junk (EllesmereUIQoL): Blizzard's sweep sells every grey, a
 -- protected one too, so it asks first. A protected item whose quality has not
--- loaded counts too: the sweep would sell it if it is grey. So does an item on
--- Junk's Blacklist (the customization panel), which the bags keep too.
+-- loaded counts too: the sweep would sell it if it is grey. So do an item on
+-- Junk's Blacklist (the customization panel) and a pinned one, which the bags
+-- keep too.
 function EUI_Bags:HasProtectedJunk()
     local CM = _G.EUI_CategoryManager
     local blk = BP().bagCategoryBlock
     blk = blk and CM and blk[CM.JUNK_KEY]
-    local list = List()
-    if not (list or blk) then return false end
+    local list, pinned = List(), ns.PinnedItems()
+    if not (list or blk or pinned and next(pinned)) then return false end
     for bag = FIRST_BAG, LAST_BAG do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local id = info and info.itemID
-            if id and (list and ns.IsItemProtected(id) or blk and blk[id]) then
+            if id and (list and ns.IsItemProtected(id) or blk and blk[id]
+                or ns.IsItemPinned(pinned, info.hyperlink, id)) then
                 local q = Quality(info)
                 if q == nil or q == POOR then return true end
             end
@@ -193,6 +197,7 @@ local function ConfirmFree(itemID, link)
         message     = EllesmereUI.Lf("Stop protecting %s? It can be sold or destroyed again.", link or ""),
         confirmText = "Stop Protecting",
         cancelText  = "Cancel",
+        outsidePanel = true,
         onConfirm   = function() SetProtected(itemID, false) end,
     })
 end

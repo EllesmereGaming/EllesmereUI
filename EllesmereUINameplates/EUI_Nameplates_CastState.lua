@@ -96,7 +96,7 @@ function ns.NT_ApplyAll()
 end
 
 -- Re-derives the cached opacity from the profile and reapplies every plate (un-fades at
--- slider=100). Called from the options slider, OnInitialize, and RefreshAllSettings.
+-- slider=100). Called from the options slider, OnInitialize, OnEnable and RefreshAllSettings.
 function ns.NT_RefreshSetting()
     local v = tonumber(p and p.nonTargetAlpha) or 100
     if v < 0 then v = 0 elseif v > 100 then v = 100 end

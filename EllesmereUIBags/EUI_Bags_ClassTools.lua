@@ -91,7 +91,8 @@ local function LockState(id, bag, slot)
     for _, line in ipairs(lines) do
         local text = line.leftText
         if text == LOCKED then locked = true end
-        local s, n = text and text:match(REQ)
+        local s, n
+        if text then s, n = text:match(REQ) end
         if s then skill, need = s, tonumber(n) end
     end
     if boxNeed[id] == nil then boxNeed[id] = (locked or need) and { need = need, skill = skill } or false end
@@ -299,6 +300,8 @@ events:SetScript("OnEvent", function(_, event, unit)
         if unit ~= "player" then return end
         wipe(eats)
         Refresh()
+        -- the bank's debounced repaint: it keeps the bank's held layout (EUI_Bags_Hold.lua)
+        EUI_BankFrame.ScheduleRefresh()
     elseif event == "BAG_UPDATE_DELAYED" then
         ScanConjured()
         PaintIcon()
@@ -320,17 +323,27 @@ end
 
 local hooked
 local function Sync()
+    local turnedOn
     if Active("pet") or Active("lock") or Active("conj") then
         if not hooked then
             hooked = true
             EUI_Bags:HookScript("OnShow", function() Listen(true) end)
             EUI_Bags:HookScript("OnHide", function() Listen(false) end)
         end
+        turnedOn = not EUI_Bags.itemOverlayIcons.EUI_ClassTools
         EUI_Bags.RegisterItemOverlayIcon("EUI_ClassTools", Paint)
     else
         EUI_Bags.UnregisterItemOverlayIcon("EUI_ClassTools")
+        -- only the painter hides a mark, and it no longer runs
+        for _, m in pairs(marks) do m:Hide() end
     end
     Listen(EUI_Bags:IsVisible())
+    -- the callers repaint the bag window: an open detached reagent bag and an open
+    -- bank get their marks here (both calls return while closed)
+    if turnedOn then
+        if EUI_BagsReagent then EUI_BagsReagent:RefreshInventory() end
+        ns.RefreshOpenBank()
+    end
 end
 
 -- the header's icon, left of prev (SyncHeaderIcons); nil while off

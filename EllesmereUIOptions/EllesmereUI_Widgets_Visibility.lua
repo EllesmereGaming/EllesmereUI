@@ -44,7 +44,8 @@ local CreateFrame = EllesmereUI._Pool.CreateFrame
 --      onChanged/onOptionChanged = fired after a mode / option write (latter falls back)
 --      extraItems          = { { key, label, tooltip, get, set, default }, ... } single-lane
 --                            rows; a missing get/set uses the boolean getStore()[key], with
---                            `default` as its unset value (a write equal to it stores nil)
+--                            `default` as its unset value (a write equal to it stores nil).
+--                            lockedFn / lockedTooltip gray a row out and say why on hover
 --      leftCfg             = optional DualRow config for the LEFT slot; the checklist then
 --                            takes the RIGHT slot (excludes rightVis and rightCfg)
 --      label/width/tooltip/disabledFn/disabledTooltip/rawTooltip/refreshPageArg
@@ -289,7 +290,8 @@ function EllesmereUI.AttachVisibilityChecklist(region, opts)
                     if v == dflt then store[k] = nil else store[k] = v end
                 end
             end
-            items[#items + 1] = { key = ex.key, label = ex.label, tooltip = ex.tooltip }
+            items[#items + 1] = { key = ex.key, label = ex.label, tooltip = ex.tooltip,
+                                  lockedFn = ex.lockedFn, lockedTooltip = ex.lockedTooltip }
             defs[ex.key] = { key = ex.key, axis = "extra", get = get, set = set }
         end
     end
@@ -680,6 +682,7 @@ function EllesmereUI.AttachVisibilityChecklist(region, opts)
           -- undo step covers every key of the store (opts.setOption writes
           -- elsewhere: a step only over opts.undoRoot, else a barrier).
           undoDeep = opts.undoRoot or ((not opts.setOption) and opts.getStore) or nil,
+          undoWhole = { visibilityModes = true },
           undoAfter = function()
               if opts.onOptionChanged then opts.onOptionChanged() end
               if opts.onChanged then opts.onChanged() end

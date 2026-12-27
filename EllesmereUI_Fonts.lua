@@ -227,6 +227,8 @@ end
 
 function EllesmereUI.InvalidateFontCache()
     EllesmereUI._fontCacheDirty = true
+    -- Wiped here, not in _FontCacheReady: GetFontUseShadow reads the entries without it.
+    wipe(EllesmereUI._moduleFontCache)
 end
 
 --- Returns the cache, cleared first if a font setting changed since last use.
@@ -873,7 +875,11 @@ function EllesmereUI.SetFontFamily(fs, path, size, flags, shadow)
     fs:SetFontObject(fam)
     if type(justifyH) == "string" then fs:SetJustifyH(justifyH) end
     if type(justifyV) == "string" then fs:SetJustifyV(justifyV) end
-    if type(r) == "number" then fs:SetTextColor(r, g, b, a) end
+    -- 12.2 CHANGE [a color read back from a region carries no capability]: a secret
+    -- one cannot be written again; its owner's next paint brings it.
+    if type(r) == "number" and not (EllesmereUI.IS_122 == true and issecretvalue(r)) then
+        fs:SetTextColor(r, g, b, a)
+    end
 end
 
 -- True when a font object is a family: its roman and russian alphabets have

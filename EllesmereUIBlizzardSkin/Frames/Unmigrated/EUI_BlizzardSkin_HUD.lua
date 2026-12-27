@@ -2,8 +2,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_BlizzardSkin_HUD.lua
 --
---  Tooltip progress and status bars, UI widget status bars and the extra
---  action button.
+--  Tooltip progress and status bars, UI widget status bars, the extra action
+--  button, the mirror timers, the vehicle leave button and the queue status
+--  button.
 --  Reads EUI_BlizzardSkin_Core.lua through ns._internals.
 -------------------------------------------------------------------------------
 local _, ns = ...
@@ -1622,12 +1623,101 @@ local GetFFD = I.GetFFD
     -- The options toggle turns the reskin on live; off needs a reload.
     EllesmereUI._VehicleLeaveInstall = InstallVehicleLeaveButton
 
+    ---------------------------------------------------------------------------
+    --  Queue status button (QueueStatusButton, both clients: Blizzard's queue
+    --  eye). Opt-in (reskinQueueButton == true); off, nothing of it is built
+    --  or read after login. On, the eye goes to alpha 0 under a box and icon
+    --  of ours and the button takes our size (Action Bars' holder follows it).
+    --  Turns on and off live. The button's Highlight is never written: it
+    --  rests at alpha 0 and Blizzard plays it for a new applicant.
+    ---------------------------------------------------------------------------
+    local QSB_LOOK = {  -- the look while unset; saved as queueButton<key>
+        Size = 30, IconSize = 30, BorderSize = 1, CornerRadius = 0, Pulse = true,
+        BgColor = { r = 0.06, g = 0.06, b = 0.06, a = 0.8 },
+        BorderColor = { r = 0, g = 0, b = 0, a = 1 },
+    }
+    local qsbRound = { roots = {}, textures = {} }  -- RoundCorners opts, reused
+
+    -- One setting of the look; the options rows read it too.
+    local function QSB_Look(key)
+        local v = EllesmereUIDB and EllesmereUIDB["queueButton" .. key]
+        if v == nil then return QSB_LOOK[key] end
+        return v
+    end
+    ns.QueueButtonLook = QSB_Look
+
+    local function BuildQueueButtonBox(btn, d)
+        d.queueW, d.queueH = btn:GetSize()
+        local box = CreateFrame("Frame", nil, btn)
+        box:Hide()
+        box:SetAllPoints(btn)
+        box.bg = box:CreateTexture(nil, "BACKGROUND")
+        box.bg:SetAllPoints(box)
+        box.border = CreateFrame("Frame", nil, box)
+        box.border:SetAllPoints(box)
+        box.icon = box:CreateTexture(nil, "OVERLAY")
+        box.icon:SetPoint("CENTER")
+        box.icon:SetTexture(EllesmereUI.EYE_INVISIBLE_ICON)
+        local pulse = box.icon:CreateAnimationGroup()
+        pulse:SetLooping("BOUNCE")
+        local fade = pulse:CreateAnimation("Alpha")
+        fade:SetFromAlpha(1)
+        fade:SetToAlpha(0.35)
+        fade:SetDuration(5)
+        fade:SetSmoothing("IN_OUT")
+        -- Runs only while the button shows, so only while you are queued.
+        box:SetScript("OnShow", function() if QSB_Look("Pulse") then pulse:Play() end end)
+        box:SetScript("OnHide", function() pulse:Stop() end)
+        box.pulse = pulse
+        d.queueBox = box
+        return box
+    end
+
+    local function ApplyQueueButton()
+        local btn = _G.QueueStatusButton
+        if not btn then return end
+        local on = EllesmereUIDB and EllesmereUIDB.reskinQueueButton == true
+        local d = GetFFD(btn)
+        local box = d.queueBox
+        if not box then
+            if not on then return end
+            box = BuildQueueButtonBox(btn, d)
+        end
+        btn.Eye:SetAlpha(on and 0 or 1)
+        box:SetShown(on)
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer("QueueStatusButton", ApplyQueueButton)
+        elseif on then
+            local size = QSB_Look("Size")
+            btn:SetSize(size, size)
+        else
+            btn:SetSize(d.queueW, d.queueH)
+        end
+        if not on then return end
+
+        local iconSize = QSB_Look("IconSize")
+        box.icon:SetSize(iconSize, iconSize)
+        local bg = QSB_Look("BgColor")
+        box.bg:SetColorTexture(bg.r, bg.g, bg.b, bg.a or 1)
+        local bc = QSB_Look("BorderColor")
+        EllesmereUI.ApplyBorderStyle(box.border, QSB_Look("BorderSize"), bc.r, bc.g, bc.b, bc.a or 1, "solid")
+        qsbRound.border, qsbRound.textures[1] = box.border, box.bg
+        EllesmereUI.RoundCorners(box, QSB_Look("CornerRadius"), qsbRound)
+        if not QSB_Look("Pulse") then
+            box.pulse:Stop()
+        elseif box:IsVisible() and not box.pulse:IsPlaying() then
+            box.pulse:Play()
+        end
+    end
+    ns.ApplyQueueButton = ApplyQueueButton
+
     local vlbEv = CreateFrame("Frame")
     vlbEv:RegisterEvent("PLAYER_LOGIN")
     vlbEv:SetScript("OnEvent", function(self)
         self:UnregisterAllEvents()
         self:SetScript("OnEvent", nil)
         if VLB_Enabled() then InstallVehicleLeaveButton() end
+        ApplyQueueButton()
     end)
 end)()
 

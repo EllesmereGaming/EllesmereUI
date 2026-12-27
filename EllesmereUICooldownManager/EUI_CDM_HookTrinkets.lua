@@ -16,10 +16,6 @@ local barDataByKey = ns.barDataByKey
 local _ecmeFC = ns._ecmeFC
 
 local hookFrameData = I.hookFrameData
--- 12.2 UNTAGGED [DurationObject:EvaluateRemainingDuration(curve)]: SetDesaturation
--- takes a secret only when it is a tagged quantity (unit health and power), and
--- a duration's curve evaluation is not. The one site below is tagged the same.
-local IS_122 = EllesmereUI.IS_122 == true
 
 -------------------------------------------------------------------------------
 --  Trinket Frames
@@ -307,8 +303,13 @@ end
 
 local function UpdateTrinketCooldown(slotID)
     local f = _trinketFrames[slotID]
-    if not f or not f._trinketIsOnUse then return false end
-    local start, dur, enable = GetInventoryItemCooldown("player", slotID)
+    if not f or f._trinketIsOnUse == nil then return false end
+    -- A passive trinket has no cooldown of its own: it takes the clear below,
+    -- which wipes what an on-use trinket left on the slot's frame.
+    local start, dur, enable
+    if f._trinketIsOnUse then
+        start, dur, enable = GetInventoryItemCooldown("player", slotID)
+    end
     if start and dur and dur > 1.5 and enable == 1 then
         -- Push-on-edge: SPELL_UPDATE_COOLDOWN fires 10-17/sec in combat and
         -- re-pushed the SAME schedule every time. start/dur are plain for
@@ -568,7 +569,7 @@ do
                     elseif usableGlow then
                         -- Resource Aware: also require castability (resources,
                         -- form, lockout). nil = no data yet -> not usable.
-                        shouldGlow = (C_Spell.IsSpellUsable and C_Spell.IsSpellUsable(liveSid)) == true
+                        shouldGlow = ns.CdmIsSpellUsable(liveSid) == true
                     else
                         -- Plain: cooldown state only.
                         shouldGlow = true
@@ -628,8 +629,8 @@ end
 -- the frame over), so it must be suppressed like any other GCD. The remaining time is
 -- secret and cannot be compared in Lua, so the threshold is applied engine-side via a
 -- Step curve: below the GCD yields alpha 0, at/above yields the bar's normal alpha.
--- The result may itself be SECRET; never compare it. SetSwipeColor is
--- AllowedWhenTainted so it goes straight in. GCD length comes from UnitSpellHaste,
+-- The result may itself be SECRET; never compare it, hand it to SetSwipeColor as
+-- it is. GCD length comes from UnitSpellHaste,
 -- also secret in instanced combat: issecretvalue-first, falling back to 0 (unhasted
 -- 1.5s GCD), which errs toward suppressing the tail slightly early on hasted players.
 local _gcdTailCurves = {}
@@ -649,6 +650,19 @@ function ns.GCDTailAlpha(durObj, normalAlpha)
     len = math.floor(len * 100 + 0.5) / 100    -- bound the curve cache
     local key = len .. ":" .. normalAlpha
     local curve = _gcdTailCurves[key]
+    -- 12.2 CHANGE [SetSwipeColor asks for the Color capability]: a timer's curve
+    -- result carries Scalar and Format alone. The same two steps in a color
+    -- curve answer a color, whose alpha SetSwipeColor takes.
+    if EllesmereUI.IS_122 == true then
+        if not curve then
+            curve = C_CurveUtil.CreateColorCurve()
+            curve:SetType(Enum.LuaCurveType.Step)
+            curve:AddPoint(0, CreateColor(1, 1, 1, 0))
+            curve:AddPoint(len, CreateColor(1, 1, 1, normalAlpha))
+            _gcdTailCurves[key] = curve
+        end
+        return curve:Evaluate(durObj:GetRemainingDuration()).a
+    end
     if not curve then
         curve = C_CurveUtil.CreateCurve()
         curve:SetType(Enum.LuaCurveType.Step)
@@ -675,13 +689,7 @@ local function ApplySpellDesaturation(f, durObj)
     if PresetKeepsColor(f) then f._tex:SetDesaturation(0); return end
     if durObj and _desatCurve and durObj.EvaluateRemainingDuration then
         local val = durObj:EvaluateRemainingDuration(_desatCurve, 0)
-        -- 12.2 UNTAGGED [DurationObject:EvaluateRemainingDuration(curve)]: no
-        -- write for a secret result; the preset pass writes the same step from
-        -- its plain cooldown flags on its next run (memo cleared above). Once
-        -- tagged, drop the IS_122 test.
-        if not (IS_122 and issecretvalue(val)) then
-            f._tex:SetDesaturation(val or 0)
-        end
+        f._tex:SetDesaturation(val or 0)
     else
         f._tex:SetDesaturation(0)
     end

@@ -382,13 +382,17 @@ end
 
 -- A tile hosts a catch-all record when All Debuffs is checked, or when Has
 -- Duration (an AND-modifier) is checked with no claimed categories -- checked
--- alone it acts as the timed catch-all, mirroring the base dropdown.
+-- alone it acts as the timed catch-all, mirroring the base dropdown. A saved
+-- "anyplayer" claim is no category (see CATS) and no Filters row can clear it:
+-- an effect indicator ignores it, an icon or square one still counts it here.
 local function TileCatchAllOn(t)
     if t.all == true then return true end
     if t.hasDuration ~= true then return false end
     if t.claim then
-        for _, v in pairs(t.claim) do
-            if v then return false end
+        for cat, v in pairs(t.claim) do
+            if v and (cat ~= "anyplayer" or t.type == "icons" or t.type == "square") then
+                return false
+            end
         end
     end
     return true
@@ -2227,14 +2231,15 @@ end
 -- Effect-tile category set: claimed categories plus the "all" pseudo-category
 -- while the tile is in catch-all state (nil when the tile targets nothing);
 -- under Match All the one "match" pseudo-category instead (the per-pick slots
--- stay declared, silenced by FxApply's gate).
+-- stay declared, silenced by FxApply's gate). "anyplayer" is skipped as in
+-- TileCatchAllOn: EffectFilterFor would turn it into the Important filter.
 local MATCH_FX_SET = { match = true }
 local function EffectCatSet(t)
     if TileMatchOn(t) then return MATCH_FX_SET end
     local set
     if t.claim then
         for cat, on in pairs(t.claim) do
-            if on then
+            if on and cat ~= "anyplayer" then
                 set = set or {}
                 set[cat] = true
             end
@@ -2889,6 +2894,18 @@ local function EnsureTileContainer(d, t)
         AK.FinishContainer(container, unit or "none")
         container._dmUnit = unit
         d.dmTiles[tileId] = container
+        if t2.type == "glow" then
+            -- The glow is drawn at the frame's size in numbers (FxApplyInner), so a resize re-runs its style; a
+            -- parked container restyles when it comes back.
+            local rect = health._euiKitRef or button
+            rect:HookScript("OnSizeChanged", function()
+                if container._dmParked then
+                    container._dmRestyle = true
+                else
+                    AK.RestyleSoon(styleKey)
+                end
+            end)
+        end
         -- Re-drive this button's config so the fresh container gets its groups/counts/anchor (per-button, cheap).
         local c2 = d.rfcDebuffs
         if c2 then

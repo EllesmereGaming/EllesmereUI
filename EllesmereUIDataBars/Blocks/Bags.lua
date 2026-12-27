@@ -40,6 +40,7 @@ ns.BAGS_LOW_COLOR = { LOW_R, LOW_G, LOW_B }
 ns.BlockFactories.bags = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     -- BAG_UPDATE_DELAYED: one event per batch of bag changes, not one per bag.
     inst.events = { "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD" }
 

@@ -86,12 +86,16 @@ local function StartAddon()
     GoldLedger.Register("bags", OnGoldChanged)
 
     -- Position: default 50px from the bottom-right corner; a saved spot overrides it
-    if BP().bagsPosition then
+    local function PlaceBagWindow()
+        EUI_Bags:ClearAllPoints()
         local pos = BP().bagsPosition
-        EUI_Bags:SetPoint(pos.point, UIParent, pos.relativePoint, pos.x, pos.y)
-    else
-        EUI_Bags:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -50, 50)
+        if pos then
+            EUI_Bags:SetPoint(pos.point, UIParent, pos.relativePoint, pos.x, pos.y)
+        else
+            EUI_Bags:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -50, 50)
+        end
     end
+    PlaceBagWindow()
 
     EUI_Bags:SetClampedToScreen(true)
     EUI_Bags:ApplyWindowLayering()
@@ -110,6 +114,7 @@ local function StartAddon()
             _bagDragging = false
             self:Hide()
             ns.SaveWindowPos(EUI_Bags, "bagsPosition")
+            ns.BagsReleased()
             return
         end
         local cx, cy = GetCursorPosition()
@@ -141,8 +146,44 @@ local function StartAddon()
             _bagDragging = false
             _bagDragFrame:Hide()
             ns.SaveWindowPos(EUI_Bags, "bagsPosition")
+            ns.BagsReleased()
         end
     end)
+
+    -- Profile switch: the window goes to the new profile's spot, in its Window
+    -- Scale (the offsets are in the window's own scale). In combat it waits for
+    -- the end; a window being dragged or resized stays with the cursor and is
+    -- placed once released (a drag's drop saves the spot first).
+    -- refreshes: the caller refreshes the bags after this.
+    local placeOwed = false
+    function ns.PlaceBagsForProfile(refreshes)
+        placeOwed = true
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer("bagsProfileSpot", ns.PlaceBagsForProfile)
+            return
+        end
+        if _bagDragging or EUI_Bags._resizing then return end
+        placeOwed = false
+        local before = EUI_Bags:GetScale()
+        ApplyBagScale()
+        PlaceBagWindow()
+        if math.abs(EUI_Bags:GetScale() - before) > 0.001 then
+            -- Auto-Size held its columns and height for the old scale
+            EUI_Bags:ResetLayoutWidths()
+            if not refreshes and EUI_Bags:IsShown() then EUI_Bags:RefreshInventory() end
+        end
+    end
+    function ns.BagsReleased()
+        if placeOwed then ns.PlaceBagsForProfile() end
+    end
+    -- Before the bags open: the Window Scale in force. A window still in another
+    -- profile's, or still owed its placement (a switch in this fight), goes to the
+    -- saved spot with it.
+    function ns.ScaleBagsForOpen()
+        local before = EUI_Bags:GetScale()
+        ApplyBagScale()
+        if placeOwed or math.abs(EUI_Bags:GetScale() - before) > 0.001 then PlaceBagWindow() end
+    end
 
     EUI_Bags.bg = EUI_Bags:CreateTexture(nil, "BACKGROUND", nil, 0)
     EUI_Bags.bg:SetAllPoints()
@@ -307,7 +348,11 @@ local function StartAddon()
         end
         dropBorder:SetShown(on and true or false)
     end
-    EUI_Bags._syncDropTarget = SyncDropBorder
+    local function SyncDropTargets()
+        SyncDropBorder()
+        ns.SyncRefundCatch()
+    end
+    EUI_Bags._syncDropTarget = SyncDropTargets
     EUI_Bags:HookScript("OnEnter", function() hoverFrame = true; SyncDropBorder() end)
     EUI_Bags:HookScript("OnLeave", function() hoverFrame = false; SyncDropBorder() end)
     local cursorWatch = CreateFrame("Frame")
@@ -316,7 +361,7 @@ local function StartAddon()
         -- A lock change only matters with an item on the cursor (the pickup's
         -- source slot locks); sorts lock and unlock slots constantly.
         if event == "CURSOR_CHANGED" or GetCursorInfo() == "item" then
-            SyncDropBorder()
+            SyncDropTargets()
             -- The Compact display's drop zones (EllesmereUIBags_Compact.lua)
             ns.CompactZonesSync()
         end
@@ -331,7 +376,7 @@ local function StartAddon()
         cursorWatch:UnregisterEvent("ITEM_LOCK_CHANGED")
         hoverFrame = false
         extDirty = true
-        SyncDropBorder()
+        SyncDropTargets()
     end)
 
     -- Controller cursor: empty slots take no presses in the All Items and
@@ -494,17 +539,17 @@ local function StartAddon()
                     return
                 end
             end
-            ApplyBagScale()
-            EUI_Bags:Show()
-            EUI_Bags:RefreshInventory()
             if not EllesmereUIDB then EllesmereUIDB = {} end
-            -- Seed default pinned items on first ever open
+            -- Seed default pinned items on the first open, before it draws
             if not EllesmereUIDB.bagPinsSeeded then
                 EllesmereUIDB.bagPinsSeeded = true
                 if not EllesmereUIDB.bagPinnedItems then EllesmereUIDB.bagPinnedItems = {} end
                 EllesmereUIDB.bagPinnedItems[6948] = 1    -- Hearthstone
                 EllesmereUIDB.bagPinnedItems[180653] = 1  -- Nomi Snacks
             end
+            ns.ScaleBagsForOpen()
+            EUI_Bags:Show()
+            EUI_Bags:RefreshInventory()
             -- Auto-sort on first ever open
             if not EllesmereUIDB.bagInitialSortDone and EUI_Bags._doVisualSort then
                 EllesmereUIDB.bagInitialSortDone = true
@@ -638,7 +683,7 @@ local function StartAddon()
 
     -- Window that auto-opened the bags (merchant, mail, auction house, ...)
     local bagsOpener
-    hooksecurefunc("OpenAllBags", function(frame)
+    local function OpenForWindow(frame)
         -- Blizzard's OpenBackpack can call ToggleBackpack first, which already
         -- flipped our window this frame: read its state from before that.
         -- (With Relaxed Animations on, the reopen of that flip does not fade
@@ -653,18 +698,32 @@ local function StartAddon()
         end
         if open and not wasVisible then bagsOpener = frame end
         KillBlizzard()
-    end)
+    end
+    hooksecurefunc("OpenAllBags", OpenForWindow)
     -- Close with that window. A close that names no window (frame nil) counts
     -- as the opener's only while the opener no longer shows: MailFrame_Hide
     -- hides the mailbox, then passes an undefined `self` (nil). Any other nil
     -- close leaves the bags alone.
-    hooksecurefunc("CloseAllBags", function(frame)
+    local function CloseForWindow(frame)
         if not frame and bagsOpener and not bagsOpener:IsShown() then frame = bagsOpener end
         if not frame or frame ~= bagsOpener then return end
         bagsOpener = nil
         if EUI_Bags:IsShown() and ns.BagAutoWindowOn("bagAutoCloseWindows", ns.BagAutoWindowKey(frame)) then
             CloseBags()
         end
+    end
+    hooksecurefunc("CloseAllBags", CloseForWindow)
+    -- The guild bank opens and closes the backpack alone, naming no window
+    -- (12.2 and WoW Forever 1.60.2; packWasOpen is its own mark of that, nil on
+    -- a client whose guild bank leaves the bags alone). Its backpack call can
+    -- have flipped our window just before, which OpenForWindow undoes.
+    EventUtil.ContinueOnAddOnLoaded("Blizzard_GuildBankUI", function()
+        GuildBankFrame:HookScript("OnShow", function(self)
+            if self.packWasOpen ~= nil then OpenForWindow(self) end
+        end)
+        GuildBankFrame:HookScript("OnHide", function(self)
+            if self.packWasOpen ~= nil then CloseForWindow(self) end
+        end)
     end)
     -- Closed by hand: a later open is the player's, so it stays open.
     -- Alt-Z also fires OnHide but leaves IsShown true.
@@ -674,7 +733,7 @@ local function StartAddon()
     end -- not ns.PadUIStandDown()
 
     -- Recent Items: session-only tracking (resets on login/reload)
-    -- Raised from 12 to 15.
+    -- Raised from 12 to 15 (the button pool reserves as many: RECENT_LIMIT, EUI_Bags_Slots.lua).
     local RECENT_MAX = 15
     EUI_Bags._recentItems = {}      -- itemID -> pickup number (higher = newer; ns.RecentCompare sorts by it)
     EUI_Bags._recentOrder = {}      -- ordered list of itemIDs (oldest first)
@@ -1183,7 +1242,9 @@ local function StartAddon()
     -- in lockdown is tainted (UseContainerItem() blocked in M+/Delves), so build every button we could
     -- need up front and let RefreshInventory only position/show clean ones. Slots the loading-screen
     -- pass already built are skipped; in lockdown this builds nothing and combat end tops it up.
-    EUI_Bags:WarmSlotPool()
+    -- One button per slot here, what the views draw beyond that over the next frames.
+    EUI_Bags:WarmSlotPool(nil, true)
+    EUI_Bags:QueuePoolWarm()
 
     -- Seed this character's tracked currencies from Blizzard's on first load
     if EllesmereUIDB and C_CurrencyInfo and C_CurrencyInfo.GetBackpackCurrencyInfo then
@@ -1396,7 +1457,12 @@ local function StartAddon()
                 C_Timer.After(0, _DetectFlush)
             end
         end
-        if not EUI_Bags:IsVisible() then return end
+        if not EUI_Bags:IsVisible() then
+            -- Closed bags draw nothing, but the next open can be in combat: the
+            -- button pool follows what they hold now (a bigger bag, new items).
+            if event == "BAG_UPDATE_DELAYED" and not bankOnlyBatch then EUI_Bags:QueuePoolWarm() end
+            return
+        end
         if event == "BAG_UPDATE" or event == "BAG_UPDATE_DELAYED" then
             if event == "BAG_UPDATE_DELAYED" then
                 -- Equipped bag icons settle with the batch (bag equip / unequip)

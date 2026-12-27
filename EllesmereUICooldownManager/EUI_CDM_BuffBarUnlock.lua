@@ -103,7 +103,7 @@ function ns.RegisterTBBUnlockElements()
                 end,
                 getFrame = function()
                     -- Never expose a stale frame when the current spec has fewer bars: anchors
-                    -- involving this key stay dormant (children hold position) instead of gluing to a hidden frame at another spec's coordinates.
+                    -- involving this key stay dormant (children stand at their own saved spot) instead of gluing to a hidden frame at another spec's coordinates.
                     local t = ns.GetTrackedBuffBars()
                     local b = t and t.bars
                     if not b or idx > #b then return nil end
@@ -118,7 +118,7 @@ function ns.RegisterTBBUnlockElements()
                     if c then
                         return sn(c.width or 270), sn(c.height or 24)
                     end
-                    return 270, 24
+                    -- This spec has no such bar: no size either.
                 end,
                 setWidth = function(_, w)
                     local t = ns.GetTrackedBuffBars()
@@ -135,7 +135,7 @@ function ns.RegisterTBBUnlockElements()
                         -- (covers unlock drag-resize AND a width-MATCH on the group anchor, both routing through here).
                         ns.PropagateTBBGroupSize(idx, "width", w)
                     end
-                    if f then f:SetWidth(w) end
+                    if f then ns.ResizeTBBBar(f, c, "width", w) end
                 end,
                 setHeight = function(_, h)
                     local t = ns.GetTrackedBuffBars()
@@ -149,7 +149,19 @@ function ns.RegisterTBBUnlockElements()
                         c.height = h
                         ns.PropagateTBBGroupSize(idx, "height", h)
                     end
-                    if f then f:SetHeight(h) end
+                    if f then ns.ResizeTBBBar(f, c, "height", h) end
+                end,
+                sizeStore = function()
+                    local t = ns.GetTrackedBuffBars()
+                    local c = t.bars and t.bars[idx]
+                    return c, { "width", "height" }, function(w, h)
+                        local f = tbbFrames[idx]
+                        local now = ns.GetTrackedBuffBars()
+                        -- After a spec change the frame shows that spec's bar.
+                        if not f or not (now.bars and now.bars[idx] == c) then return end
+                        ns.ResizeTBBBar(f, c, "width", w)
+                        ns.ResizeTBBBar(f, c, "height", h)
+                    end
                 end,
                 savePos = function(_, point, relPoint, x, y)
                     local pos = ns.GetTBBPositions()
@@ -288,7 +300,7 @@ function ns.RegisterTBBUnlockElements()
                             c.width = w
                             ns.PropagateTBBGroupSize(ai, "width", w)
                         end
-                        if f then f:SetWidth(w) end
+                        if f then ns.ResizeTBBBar(f, c, "width", w) end
                         return
                     end
                     -- Memberless spec, STRICTLY gated on "Shift Elements If No
@@ -321,7 +333,7 @@ function ns.RegisterTBBUnlockElements()
                             c.height = h
                             ns.PropagateTBBGroupSize(ai, "height", h)
                         end
-                        if f then f:SetHeight(h) end
+                        if f then ns.ResizeTBBBar(f, c, "height", h) end
                         return
                     end
                     -- Memberless stand-in: same strict option gate as setWidth
@@ -335,6 +347,16 @@ function ns.RegisterTBBUnlockElements()
                     end
                     local sf = ns.TBBStandinFrame and ns.TBBStandinFrame(gk)
                     if sf then sf:SetHeight(h) end
+                end,
+                -- The stand-in's size; a group with bars on this spec takes its
+                -- size back from their own elements.
+                sizeStore = function()
+                    return ns.TBBGlobalGroup(gk), { "width", "height" }, function(w, h)
+                        local gid = ns.TBBLocalGidForGlobal(gk)
+                        if gid and ns.TBBGroupAnchorIndex(gid) then return end
+                        local sf = ns.TBBStandinFrame and ns.TBBStandinFrame(gk)
+                        if sf then sf:SetSize(w, h) end
+                    end
                 end,
                 savePos = function(_, point, relPoint, x, y)
                     local e = ns.TBBGlobalGroup(gk)

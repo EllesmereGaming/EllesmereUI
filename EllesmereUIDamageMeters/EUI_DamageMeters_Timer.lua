@@ -190,12 +190,20 @@ UpdateSATimerText = function()
 end
 SetUpdateSATimerText(UpdateSATimerText)
 
+-- 0: no rule of its own hides the window, 1: one for its data, 2: one for the instance.
+local function HiddenRank(w) return w._ruleHidden and 2 or w._emptyVis == false and 1 or 0 end
+
 local function RepositionSATimer()
     if not _saTimer then return end
     local cfg = DB()
     -- While the timer has a live unlock anchor link, the anchor system owns
-    -- its position -- do not fight it.
-    if EUI.IsUnlockAnchored and EUI.IsUnlockAnchored("EDM_CombatTimer") then
+    -- its position -- do not fight it. A timer built after login (switched on
+    -- for the first time) has no spot yet and asks for it. With its anchor target
+    -- away the timer stands at its own spot below.
+    if EUI.UnlockAnchorPlaces("EDM_CombatTimer", _saTimer) then
+        if _saTimer:GetNumPoints() == 0 and EUI.ReapplyOwnAnchor then
+            EUI.ReapplyOwnAnchor("EDM_CombatTimer")
+        end
         return
     end
     local anchor = cfg.standaloneTimerAnchor or "free"
@@ -231,15 +239,24 @@ local function RepositionSATimer()
     _saTimer:EnableMouse(false)
     if _saTimer.EnableMouseMotion then _saTimer:EnableMouseMotion(false) end
 
-    -- Find the highest (max top) and lowest (min bottom) window
+    -- Find the highest (max top) and lowest (min bottom) window: among those no rule
+    -- of their own hides, else those hidden for their data alone, else all of them. Not
+    -- by what shows now: a hover or an open Unlock Mode session shows a window for the
+    -- moment only.
+    local best = 2
+    for _, w in ipairs(_windows) do
+        if w.frame then best = math.min(best, HiddenRank(w)) end
+    end
     local topWin, botWin
     local maxTop, minBot = -math.huge, math.huge
     for _, w in ipairs(_windows) do
-        if w.frame and w.frame:IsShown() then
+        if w.frame and HiddenRank(w) == best then
+            -- A window with no place yet (it waits for its unlock anchor) serves
+            -- only while no other does: the timer lands with it
             local t = w.frame:GetTop()
             local b = w.frame:GetBottom()
-            if t and t > maxTop then maxTop = t; topWin = w end
-            if b and b < minBot then minBot = b; botWin = w end
+            if not topWin or (t and t > maxTop) then maxTop = t or maxTop; topWin = w end
+            if not botWin or (b and b < minBot) then minBot = b or minBot; botWin = w end
         end
     end
 
@@ -261,6 +278,13 @@ local function RepositionSATimer()
     else
         _saTimer:SetPoint("TOPRIGHT", ref.frame, "BOTTOMRIGHT", 0, 0)
     end
+end
+
+-- A window was added, closed, moved or resized: a timer anchored to the windows
+-- may belong on another one now. Free Move keeps its spot. An open Unlock Mode session
+-- moves the timer itself and has it placed as it closes.
+ns.DMWindowSetChanged = function()
+    if not EUI._unlockActive and (DB().standaloneTimerAnchor or "free") ~= "free" then RepositionSATimer() end
 end
 
 -- Styles, places and hides the standalone timer as it is built (combat state then
@@ -477,11 +501,11 @@ ns.MakeSATimerUnlockElement = function(MK)
             return 60, 20
         end,
         isHidden = function() return not DB().standaloneTimer end,
-        savePos = function(_, point, relPoint, x, y)
+        savePos = function(_, point, relPoint, x, y, _, _, restoring)
             local cfg = DB()
             cfg.standaloneTimerPos = { point = point, relPoint = relPoint or point, x = x, y = y }
-            -- A manual unlock-mode move implies free placement: un-snap the window-anchor mode or RepositionSATimer would fight the drag
-            if (cfg.standaloneTimerAnchor or "free") ~= "free" then
+            -- A manual unlock-mode move implies free placement: un-snap the window-anchor mode or RepositionSATimer would fight the drag. A discarded session's restore is no move
+            if not restoring and (cfg.standaloneTimerAnchor or "free") ~= "free" then
                 cfg.standaloneTimerAnchor = "free"
             end
         end,
@@ -499,6 +523,13 @@ ns.MakeSATimerUnlockElement = function(MK)
         end,
         clearPos = function() DB().standaloneTimerPos = nil end,
         applyPos = function() RepositionSATimer() end,
+        -- Anchored to the windows, the timer is placed by RepositionSATimer alone: the
+        -- spot saved from Free Move stays stored but is not applied over it. An unlock
+        -- anchor link still owns the timer while it places it.
+        isPositionHeld = function()
+            return (DB().standaloneTimerAnchor or "free") ~= "free"
+                and not EUI.UnlockAnchorPlaces("EDM_CombatTimer", _saTimer)
+        end,
     })
 end
 

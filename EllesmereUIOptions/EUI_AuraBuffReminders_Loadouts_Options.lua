@@ -22,6 +22,7 @@ if not LM then return end  -- module disabled: no tab
 local PAGE_NAME = "Loadout Manager"
 local FOREVER = EllesmereUI.IS_FOREVER == true
 local PP = EllesmereUI.PanelPP
+local CreateFrame = EllesmereUI._Pool.CreateFrame
 
 -- The add row's picks and the open cards, kept for the session across the
 -- tab's rebuilds.
@@ -31,6 +32,14 @@ local cardOpen = {}
 local function DB() return LM.DB() end
 local function Refresh(force) EllesmereUI:RefreshPage(force and true or nil) end
 local function NotEnabled() return not DB().enabled end
+
+-- No undo step follows a loadout added or deleted, so undo stops there. Combat
+-- may have closed the panel under the delete prompt: undo keeps no barrier
+-- while it is closed, so the history goes instead.
+local function StopUndo()
+    local mf = _G.EllesmereUIFrame
+    if mf:IsShown() then EllesmereUI._UndoBarrier(mf) else EllesmereUI._UndoWipe() end
+end
 
 -- The runtime calls this when its state changes (only while the tab shows).
 LM.OnStateChanged = function()
@@ -448,7 +457,7 @@ local function BuildActivityChecklist(parent, w, level, spec)
         spec.maxVisible or 14, false, false, nil,
         { emptyLabel = spec.emptyLabel or "Select Activities", noAllLabel = true, dimLocked = true,
           summaryFn = Summary,
-          undo = (spec.undo == false) and false or "list",
+          undo = spec.undo ~= false and "list",
           undoDeep = spec.undoDeep, undoAfter = spec.undoAfter })
 end
 ns.BuildActivityChecklist = BuildActivityChecklist
@@ -600,6 +609,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     PP.Size(gearDD, DD_W, DD_H)
     PP.Point(gearDD, "TOPLEFT", addRow, "TOPLEFT", startX + DD_W + DD_GAP, 0)
     gearDD._ttText = "The Equipment Manager set this loadout equips."
+    gearDD._undoView = true   -- a draft pick: neither a step nor a barrier
     gearAttach(gearDD)
 
     local talentDD = EllesmereUI.BuildDropdownControl(addRow, DD_W, level, talentValues, talentOrder,
@@ -609,6 +619,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     PP.Point(talentDD, "TOPLEFT", addRow, "TOPLEFT", startX + (DD_W + DD_GAP) * 2, 0)
     talentDD._ttText = FOREVER and "The spec (Primary or Secondary) this loadout switches to."
         or "The talent loadout to load. Your current spec's are listed."
+    talentDD._undoView = true
     talentAttach(talentDD)
     -- The pickers' lists refill first (registered above), then their labels:
     -- a pick renamed or deleted in the game reads as none.
@@ -624,13 +635,16 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     PP.Size(addFrame, parent:GetWidth() or 400, 38)
     PP.Point(addFrame, "TOPLEFT", parent, "TOPLEFT", 0, y)
     local eg = EllesmereUI.ELLESMERE_GREEN
-    local addBtn = EllesmereUI.MakeActionButton(addFrame, EllesmereUI.EXPRESSWAY, EllesmereUI.L("Add Loadout"),
-        eg.r, eg.g, eg.b, { w = 160 })
+    -- The popups' action button look (MakeActionButton) on a pooled button.
+    local addBtn = CreateFrame("Button", nil, addFrame)
+    addBtn:SetFrameLevel(addFrame:GetFrameLevel() + 2)
+    PP.Size(addBtn, 160, 38)
     PP.Point(addBtn, "CENTER", addFrame, "CENTER", 0, 0)
-    local onEnter, onLeave = addBtn:GetScript("OnEnter"), addBtn:GetScript("OnLeave")
-    addBtn:SetScript("OnLeave", function(self) onLeave(self) EllesmereUI.HideWidgetTooltip() end)
-    addBtn:SetScript("OnEnter", onEnter)
-    addBtn:SetScript("OnClick", function(self)
+    EllesmereUI.MakeStyledButton(addBtn, EllesmereUI.L("Add Loadout"), 15, {
+        0.077, 0.068, 0.058, 0.92,  0.077, 0.068, 0.058, 0.92,
+        eg.r, eg.g, eg.b, 0.9,  eg.r, eg.g, eg.b, 1,
+        eg.r, eg.g, eg.b, 0.9,  eg.r, eg.g, eg.b, 1,
+    }, function()
         local talent
         local key = TalentPickKey()
         if key then
@@ -649,16 +663,19 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
                 CardPulse(talentDD)
             else
                 if why == "ridinggear" then CardPulse(gearDD) end
-                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L(REFUSALS[why] or "Could not add the loadout."))
+                EllesmereUI.ShowWidgetTooltip(addBtn, EllesmereUI.L(REFUSALS[why] or "Could not add the loadout."))
             end
             return
         end
+        StopUndo()
         wipe(pend.acts)
         pend.gear, pend.talentKey = nil, nil
         -- The card it went to opens (WoW Forever: its talents' spec group).
         if bucket ~= nil then cardOpen[bucket] = true end
         Refresh(true)
     end)
+    local onLeave = addBtn:GetScript("OnLeave")
+    addBtn:SetScript("OnLeave", function(self) onLeave(self) EllesmereUI.HideWidgetTooltip() end)
     y = y - 38
 
     ---------------------------------------------------------------------------
@@ -684,7 +701,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
         icon:SetTexture((lo.gear and gearIcons[lo.gear]) or 134400)
 
         local del = EllesmereUI.BuildInlineButton(row, "Delete", function()
-            LM.DeleteLoadout(bucket, index)
+            if LM.DeleteLoadout(bucket, index) then StopUndo() end
             Refresh(true)
         end, { width = 70, tip = "Delete this loadout." })
 
@@ -784,7 +801,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
                     confirmText = "Delete",
                     cancelText = "Cancel",
                     onConfirm = function()
-                        LM.ClearBucket(key)
+                        if LM.ClearBucket(key) then StopUndo() end
                         cardOpen[key] = nil
                         Refresh(true)
                     end,

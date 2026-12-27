@@ -55,7 +55,11 @@ local function SVal(party, key, def)
     return def
 end
 
-local function PageOf(party) return party and PAGE_PARTY or PAGE_RAID end
+-- A party section synced with the raid settings lies under a cover on the Party
+-- tab: its rows in use are the Raid tab's.
+local function PageOf(party, section)
+    return party and not NS._PartySearchExclude(section) and PAGE_PARTY or PAGE_RAID
+end
 
 -- A text's drawn extent inside its anchored box (the engine's span helper).
 local function TextSpan(fs) return CTE.TextExtent(fs) end
@@ -97,7 +101,7 @@ end
 local function UnitNav(section, row)
     return function(ctx)
         local _, v = UnitState(ctx)
-        return FOLDER, PageOf(Mode(v)), section, row
+        return FOLDER, PageOf(Mode(v), section), section, row
     end
 end
 
@@ -166,7 +170,7 @@ end
 local function PetNav()
     local PF = NS._PF
     local party = PF and PF.Ctx and PF.Ctx() == "party"
-    return FOLDER, PageOf(party), "PET FRAMES", "Extra Width"
+    return FOLDER, PageOf(party, "PET FRAMES"), "PET FRAMES", "Extra Width"
 end
 
 -- secretAlpha: a unit button's range fade is SetAlphaFromBoolean on a range
@@ -242,7 +246,7 @@ local function TextPart(i, t)
             local party = Mode(v)
             if party == nil then return nil end
             local labels = EllesmereUI.POSITION_GRID_VALUES
-            return FOLDER, PageOf(party), "TEXT DISPLAY", labels and labels[PosOf(party, t)]
+            return FOLDER, PageOf(party, "TEXT DISPLAY"), "TEXT DISPLAY", labels and labels[PosOf(party, t)]
         end,
     }
 end
@@ -263,8 +267,8 @@ end
 local function RoleNav(ctx)
     local _, v = UnitState(ctx)
     local party = Mode(v)
-    if v and RoleAttached(v) then return FOLDER, PageOf(party), "TOP NAME BAR", "Attach Role Icons" end
-    return FOLDER, PageOf(party), "INDICATORS", "Role Position"
+    if v and RoleAttached(v) then return FOLDER, PageOf(party, "TOP NAME BAR"), "TOP NAME BAR", "Attach Role Icons" end
+    return FOLDER, PageOf(party, "INDICATORS"), "INDICATORS", "Role Position"
 end
 
 -- The role icon, or its text while Role Text shows the role in words.

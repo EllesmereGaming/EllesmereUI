@@ -7,7 +7,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --   Fury - Whirlwind stacks (85739, max 4)
 --   Arms - Sweeping Strikes charges (260708; 18 with Broad Strokes, else 12)
 -- plus the WoW Forever Buff Stack Bar (BUFF_STACKS, any class): one buff the
--- user picks by spell ID, set through _EWC.SetBuffStacks.
+-- user picks by spell ID, set through _EWC.SetBuffStacks;
+-- plus, on 12.2 alone, Vengeance Soul Fragments (SOUL_FRAGMENTS_VENGEANCE).
 --
 -- This REPLACED the old cast-count simulator (UNIT_SPELLCAST_SUCCEEDED
 -- prediction plus range probes whose edges were unmeasurable). One-slot aura
@@ -41,9 +42,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local EllesmereUI = _G.EllesmereUI
 
 -- hosts[key] = { key, proxy, emptyTex, sepHost, seps = {}, armed (power key),
+--   cells, emptyCells (per-cell borders and backdrops, once on),
 --   syncFrame/syncOpts, lastR/G/B/A, pendR/G/B/A, dirty, lastDir/ER/EG/EB,
 --   pendDir/ER/EG/EB (fill Gradient: direction and end color, nil = flat),
---   ph[powerKey] = { container, btn, bar, bft, gtex, gcells, cellN, cellsOn, ori,
+--   ph[powerKey] = { container, btn, bar, bft, texPath, ori, cellN,
+--                    gtex, gcells, cellsOn, laidN/Len/Coords (Gradient, once on),
 --                    tc, fs, built, queued, err, textErr, regMax } }
 local S = { hosts = {} }
 S.class = select(2, UnitClass("player"))
@@ -61,6 +64,14 @@ local PHASES = {
     },
 }
 
+-- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: no bar takes the hidden Soul
+-- Fragments count there. It is the stack count of this buff, so the game fills
+-- the row from the buff itself. Once a bar takes the count, delete the phase and
+-- every 12.2 branch tagged the same: the pips of live are back.
+if EllesmereUI.IS_122 == true then
+    PHASES.SOUL_FRAGMENTS_VENGEANCE = { maxApps = 6, include = { [203981] = true } }
+end
+
 local function Host(key)
     local H = S.hosts[key]
     if not H then
@@ -75,7 +86,6 @@ end
 -------------------------------------------------------------------------------
 
 local BROAD_STROKES = 1261049 -- Colossus Smash grants +6 charges when known
-local MAX_CELLS = 20 -- stepped Gradient cells baked per bar (Buff Stack Bar Max Stacks cap)
 
 -- Effective registration max. Sweeping Strikes caps at 18 only with Broad
 -- Strokes known; without it the buff can never exceed 12. IsSpellKnown is a
@@ -125,24 +135,86 @@ local function EnsureLift()
     end)
 end
 
+-- A texture made after the row's rounding pass joins its Corner Radius.
+local function JoinRow(H, t)
+    if not H.syncOpts.manualAttach then EllesmereUI.RoundedAttach(H.syncFrame, t) end
+end
+
+-- One texture of the fill Gradient, over the engine fill and under the mask riding
+-- it, so only the reached part shows. Made by the first Gradient that draws it (in
+-- the creation window when one is on by then, else out of restriction under the
+-- callers' pcall): a bar without a Gradient makes and lays out nothing.
+local function GradientPiece(H, st)
+    local t = st.bar:CreateTexture(nil, "ARTWORK", nil, 1)
+    t:Hide()
+    t:SetTexture(st.texPath)
+    t:AddMaskTexture(st.thMask)
+    JoinRow(H, t)
+    return t
+end
+
+-- The stepped Gradient's cells, one per stack: the row's uniform fractions from the
+-- fill origin, as the thresholds. Nothing is written while the row stays as it is.
+local function LayoutCells(H, st, n)
+    local opts = H.syncOpts
+    local frame = opts.manualAttach and H.proxy or H.syncFrame
+    local ori, coords = st.ori, opts.cellCoords
+    local vertical = ori ~= "HORIZONTAL"
+    local len = (vertical and frame:GetHeight() or frame:GetWidth()) or 0
+    if st.laidN == n and st.laidLen == len and st.laidCoords == coords then return end
+    st.laidN = nil
+    local cells = st.gcells
+    if not cells then cells = {}; st.gcells = cells end
+    local size = len / n
+    for i = 1, n do
+        local c, off = cells[i], size * (i - 1)
+        if not c then c = GradientPiece(H, st); cells[i] = c end
+        c:ClearAllPoints()
+        if vertical then
+            c:SetPoint("LEFT", st.bar, "LEFT", 0, 0)
+            c:SetPoint("RIGHT", st.bar, "RIGHT", 0, 0)
+            if ori == "VERTICAL_UP" then
+                c:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, off)
+            else
+                c:SetPoint("TOP", st.bar, "TOP", 0, -off)
+            end
+            c:SetHeight(size)
+        else
+            c:SetPoint("TOP", st.bar, "TOP", 0, 0)
+            c:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, 0)
+            c:SetPoint("LEFT", st.bar, "LEFT", off, 0)
+            c:SetWidth(size)
+        end
+        if coords then coords(c, (i - 1) / n, i / n, ori) else c:SetTexCoord(0, 1, 0, 1) end
+    end
+    st.laidN, st.laidLen, st.laidCoords = n, len, coords
+end
+
 -- The fill's color: flat or the Gradient. Along the row each cell is flat in
 -- its share (the pips' ramp); across it, or one cell, gtex spans the row.
-local function PaintFill(st, r, g, b, a, gdir, er, eg, eb)
+local function PaintFill(H, st, r, g, b, a, gdir, er, eg, eb)
     a = a or 1
-    local gtex, cells, n = st.gtex, st.gcells, st.cellN or 0
+    local n = st.cellN or 1
+    local step = gdir and n > 1 and (gdir == "VERTICAL") == (st.ori ~= "HORIZONTAL")
+    if step then
+        LayoutCells(H, st, n)
+    elseif gdir and not st.gtex then
+        local t = GradientPiece(H, st)
+        t:SetAllPoints(st.bar)
+        st.gtex = t
+    end
     -- Under a Gradient the flat fill goes clear, so a sub-1 alpha never doubles.
-    st.bft:SetVertexColor(r, g, b, (gdir and gtex) and 0 or a)
-    if not gtex then return end
-    local step = gdir and cells and n > 1 and (gdir == "VERTICAL") == (st.ori ~= "HORIZONTAL")
+    st.bft:SetVertexColor(r, g, b, gdir and 0 or a)
+    local gtex = st.gtex
     if gdir and not step then
         EllesmereUI.Gradient.Repaint(gtex, gdir, r, g, b, a, er, eg, eb, a)
         gtex:Show()
-    else
+    elseif gtex then
         gtex:Hide()
     end
     if not (step or st.cellsOn) then return end
-    for i = 1, #cells do
-        local c = cells[i]
+    st.cellsOn = true -- before the loop: whatever it shows, the next paint walks
+    for i, c in ipairs(st.gcells) do
         if step and i <= n then
             c:SetVertexColor(EllesmereUI.Gradient.Ramp((i - 1) / (n - 1), r, g, b, a, er, eg, eb, a))
             c:Show()
@@ -162,9 +234,14 @@ HostRecolor = function(H, powerKey, r, g, b, a, gdir, er, eg, eb)
     H.pendDir, H.pendER, H.pendEG, H.pendEB = gdir, er, eg, eb
     local st = H.ph[powerKey]
     if not (st and st.bft) then return end -- not built yet: stash only, no write to try
+    -- The texture keeps ONE alpha for SetAlpha and SetVertexColor, so the host's
+    -- fill opacity travels with every color write (below 1 it stands for the
+    -- color's own alpha, as in the creation-window bake).
+    local fillAlpha = H.syncOpts.fillAlpha
+    if fillAlpha and fillAlpha < 1 then a = fillAlpha end
     if H.lastR == r and H.lastG == g and H.lastB == b and H.lastA == a and H.lastDir == gdir
         and H.lastER == er and H.lastEG == eg and H.lastEB == eb then return end
-    if pcall(PaintFill, st, r, g, b, a, gdir, er, eg, eb) then
+    if pcall(PaintFill, H, st, r, g, b, a, gdir, er, eg, eb) then
         H.lastR, H.lastG, H.lastB, H.lastA = r, g, b, a
         H.lastDir, H.lastER, H.lastEG, H.lastEB = gdir, er, eg, eb
     else
@@ -228,7 +305,8 @@ local function BuildHostPhase(H, powerKey, opts)
     local g = H.pendG or opts.g or 1
     local b = H.pendB or opts.b or 1
     local a = (H.pendR and (H.pendA or 1)) or opts.a or 1
-    local fillAlpha = opts.fillAlpha or 1
+    -- One alpha per texture: Fill Opacity below 1 stands for the color's own.
+    if opts.fillAlpha and opts.fillAlpha < 1 then a = opts.fillAlpha end
     local ori = opts.ori or "HORIZONTAL"
 
     local container = AK.CreateContainerShell(H.proxy, { point = { "CENTER" } })
@@ -260,10 +338,7 @@ local function BuildHostPhase(H, powerKey, opts)
             end
             bar:SetStatusBarTexture(texPath)
             local bft = bar:GetStatusBarTexture()
-            if bft then
-                bft:SetVertexColor(r, g, b, a)
-                if fillAlpha < 1 then bft:SetAlpha(fillAlpha) end
-            end
+            if bft then bft:SetVertexColor(r, g, b, a) end
             -- ARMORED: an uncaught error here aborts the engine's
             -- CreateFrameBatch and kills the slot; failures land in st.err and
             -- the host's row stays empty for the session.
@@ -293,25 +368,12 @@ local function BuildHostPhase(H, powerKey, opts)
             st.thMask:SetTexture("Interface\\Buttons\\WHITE8x8",
                 "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
             st.thMask:SetAllPoints(bft)
-            -- Fill Gradient: spans the whole row, the mask shows [0, cur] of it.
-            local gtex = bar:CreateTexture(nil, "ARTWORK", nil, 1)
-            gtex:SetTexture(texPath)
-            gtex:SetAllPoints(bar)
-            gtex:AddMaskTexture(st.thMask)
-            if fillAlpha < 1 then gtex:SetAlpha(fillAlpha) end
-            st.gtex = gtex
-            -- Stepped Gradient cells, one per stack (sized on Sync); Buff Stack Bar's cap can grow.
-            st.gcells = {}
-            for i = 1, (powerKey == "BUFF_STACKS") and MAX_CELLS or (cfg.maxApps or maxApps) do
-                local c = bar:CreateTexture(nil, "ARTWORK", nil, 1)
-                c:SetTexture(texPath)
-                c:AddMaskTexture(st.thMask)
-                if fillAlpha < 1 then c:SetAlpha(fillAlpha) end
-                c:Hide()
-                st.gcells[i] = c
+            st.texPath, st.ori = texPath, ori
+            st.cellN = opts.noTicks and 1 or maxApps
+            -- The painter's stashed Gradient (a failure leaves the flat fill above).
+            if bft and H.pendDir and H.armed == powerKey then
+                pcall(PaintFill, H, st, r, g, b, a, H.pendDir, H.pendER, H.pendEG, H.pendEB)
             end
-            st.ori = ori
-            if bft then PaintFill(st, r, g, b, a, H.pendDir, H.pendER, H.pendEG, H.pendEB) end
             st.thStrips = {}
             for i = 1, 5 do
                 -- Sublevels +2..+6, over the fill (ARTWORK 0, field-proven) and the
@@ -543,6 +605,7 @@ local function StylePipCells(H, sep, n, ori)
             if not t then
                 t = H.proxy:CreateTexture(nil, "BACKGROUND")
                 empties[i] = t
+                JoinRow(H, t)
             end
             SeatCell(H, t, i, n, ori)
             t:SetColorTexture(sep.emptyAt(n > 1 and (i - 1) / (n - 1) or 0))
@@ -588,6 +651,7 @@ local function StyleSeparators(H, frame, sp, n)
     if sep.empty then
         if not H.emptyTex then
             H.emptyTex = H.proxy:CreateTexture(nil, "BACKGROUND")
+            JoinRow(H, H.emptyTex)
         end
         local inset = sep.emptyInset or 0
         H.emptyTex:ClearAllPoints()
@@ -670,49 +734,18 @@ end
 --  "Up to" (reverse) modes have no engine expression and render nothing.
 -------------------------------------------------------------------------------
 
--- Sizes the stepped Gradient cells to the row's n stacks (the thresholds' uniform
--- fractions from the fill origin), then repaints when the cell count changed.
-local function StyleCells(H, st, frame, n)
-    local cells = st.gcells
-    if not cells then return end
-    n = math.min(n, #cells)
-    local ok = pcall(function()
-        local ori = st.ori or "HORIZONTAL"
-        local vertical = ori ~= "HORIZONTAL"
-        local len = (vertical and frame:GetHeight() or frame:GetWidth()) or 0
-        for i = 1, n do
-            local c = cells[i]
-            local off, size = len * (i - 1) / n, len / n
-            c:ClearAllPoints()
-            if vertical then
-                c:SetPoint("LEFT", st.bar, "LEFT", 0, 0)
-                c:SetPoint("RIGHT", st.bar, "RIGHT", 0, 0)
-                if ori == "VERTICAL_UP" then
-                    c:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, off)
-                else
-                    c:SetPoint("TOP", st.bar, "TOP", 0, -off)
-                end
-                c:SetHeight(size)
-            else
-                c:SetPoint("TOP", st.bar, "TOP", 0, 0)
-                c:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, 0)
-                c:SetPoint("LEFT", st.bar, "LEFT", off, 0)
-                c:SetWidth(size)
-            end
-        end
-    end)
-    if not ok then
-        H.dirty = true
-        EnsureLift()
-        return
-    end
+-- On Sync: the stepped Gradient follows the row's stack count and size.
+local function SyncGradient(H, st, n)
     if st.cellN ~= n then
         st.cellN = n
-        if H.pendR then
+        if H.pendDir then
             H.lastR = nil -- force the change gate open
             HostRecolor(H, H.armed, H.pendR, H.pendG, H.pendB, H.pendA,
                 H.pendDir, H.pendER, H.pendEG, H.pendEB)
         end
+    elseif st.cellsOn and not pcall(LayoutCells, H, st, n) then
+        H.dirty = true
+        EnsureLift()
     end
 end
 
@@ -783,14 +816,18 @@ local function HostThresholds(H, powerKey, mode, count, r, g, b, a,
     if H.armed ~= powerKey then return end
     local st = H.ph[powerKey]
     local n = (st and st.regMax) or 0
+    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: Soul Fragments take a threshold as
+    -- "From" whatever its direction and "From" bands too, as their pips do.
+    local souls = EllesmereUI.IS_122 == true and powerKey == "SOUL_FRAGMENTS_VENGEANCE"
     -- v1: "Up to" modes render nothing (no engine expression).
-    if reverse then count = nil end
-    if bandReverse then bandOn = false end
+    if reverse and not souls then count = nil end
+    if bandReverse and not souls then bandOn = false end
     local inp = H.thIn
     if not inp then inp = { bands = {} }; H.thIn = inp end
     local bn = (bandOn and bands and #bands) or 0
     local changed = inp.mode ~= mode or inp.count ~= count or inp.n ~= n
         or inp.r ~= r or inp.g ~= g or inp.b ~= b or inp.a ~= a or inp.bn ~= bn
+        or (souls and inp.rev ~= bandReverse)
     if not changed and bn > 0 then
         for k = 1, bn do
             local sb, b2 = inp.bands[k], bands[k]
@@ -804,6 +841,7 @@ local function HostThresholds(H, powerKey, mode, count, r, g, b, a,
     if not changed then return end
     inp.mode, inp.count, inp.n = mode, count, n
     inp.r, inp.g, inp.b, inp.a, inp.bn = r, g, b, a, bn
+    if souls then inp.rev = bandReverse end
     local spec = H.thSpecStore
     if not spec then spec = {}; H.thSpecStore = spec end
     local used = 0
@@ -818,6 +856,7 @@ local function HostThresholds(H, powerKey, mode, count, r, g, b, a,
             local e = spec[used]
             if not e then e = {}; spec[used] = e end
             e.start = prev + 1
+            if souls and bandReverse then e.start = math.max(b2.to or 1, 1) end
             e.r, e.g, e.b = b2.r or 1, b2.g or 1, b2.b or 1
             e.a = b2.a or a or 1
             prev = b2.to or prev
@@ -850,7 +889,9 @@ local function HostGate(H)
 end
 
 HostSyncByKey = function(H, frame, powerKey, opts)
-    if S.class ~= "WARRIOR" and powerKey ~= "BUFF_STACKS" then return end
+    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: Soul Fragments pass there too.
+    if S.class ~= "WARRIOR" and powerKey ~= "BUFF_STACKS"
+       and not (EllesmereUI.IS_122 == true and powerKey == "SOUL_FRAGMENTS_VENGEANCE") then return end
     local cfg = powerKey and PHASES[powerKey]
     if not (cfg and frame and opts) then
         HostGate(H)
@@ -912,7 +953,7 @@ HostSyncByKey = function(H, frame, powerKey, opts)
     H.lastStyleOpts = opts
     H.lastStyleN = st.regMax or wantMax
     StyleThresholds(H, H.lastStyleFrame, opts, H.lastStyleN)
-    StyleCells(H, st, H.lastStyleFrame, opts.noTicks and 1 or H.lastStyleN)
+    SyncGradient(H, st, opts.noTicks and 1 or H.lastStyleN)
     -- +4, not +1..+3: the engine subtree stacks container(+1) -> slot button
     -- -> fill bar, so the fill paints around +2/+3 (its exact level cannot be
     -- read back; the Ebon Might driver clears it with the same margin).
@@ -969,7 +1010,9 @@ _G._EWC = {
     -- "VERTICAL_UP"), manualAttach, sep = { r,g,b,a, w, cellW, gap, pad,
     -- stretch, empty = {r,g,b,a}, emptyInset, styleCell(cell), emptyAt(t 0..1)
     -- -> r,g,b,a }, text = { fontFrom, r,g,b,
-    -- anchor, x, y, shown, fmt (a count format, "%d/5") }, plus any legacy
+    -- anchor, x, y, shown, fmt (a count format, "%d/5") }, cellCoords(tex,
+    -- first, last, ori) (one texture across a stepped Gradient's cells; nil =
+    -- one per cell), plus any legacy
     -- gap-color fields (gapColorEnabled/darkTheme/barBg*/pipOrientation/
     -- pipSpacing). Buff Stack Bar only: noTicks (one continuous cell), full =
     -- { r,g,b,a } (the max-stack color overlay), dur = { shown, size, anchor,

@@ -351,12 +351,16 @@ local function EUI_UpdateSlotStyle(slotName, slotID, textOverlayFrame, isRightCo
     if not inspectUnit then return end
 
     local itemLink = GetInventoryItemLink(inspectUnit, slotID)
-    if issecretvalue and issecretvalue(itemLink) then itemLink = nil end
+    if issecretvalue and issecretvalue(itemLink) then
+        itemLink = nil
+    elseif not itemLink and not skipLabels and GetInventoryItemID(inspectUnit, slotID) then
+        pending = true  -- an item is there, its link is still to come
+    end
     GetFFD(slot).itemLink = itemLink
 
     if ns.ForeverStatText then
         ns.ForeverRefreshInspectSlot(slot)
-        if not itemLink or skipLabels then return false end
+        if not itemLink or skipLabels then return pending end
         return ForeverSlotLabels(slot, slotName, slotID, inspectUnit, itemLink, textOverlayFrame, isRightColumn)
     end
 
@@ -1042,7 +1046,9 @@ local function SkinInspectSheet()
         end
     end
 
-    -- Hide unnamed decoration frames in main InspectFrame
+    -- Hide unnamed decoration frames in main InspectFrame, never the window
+    -- border made above
+    local ownBorder = ns.WSkin and ns.WSkin.GetFFD(frame).atlasBorderFrame
     local children = { frame:GetChildren() }
     for i = 1, #children do
         local child = children[i]
@@ -1052,15 +1058,10 @@ local function SkinInspectSheet()
             local isTitleFrame = (frame.TitleFrame and child == frame.TitleFrame)
             local isTitleParent = (_G.inspectFrameTitleText and child == _G.inspectFrameTitleText:GetParent())
             if child ~= frame.PaperDollFrame and child ~= InspectPVPFrame and child ~= InspectGuildFrame
-               and not isTitleFrame and not isTitleParent then
+               and child ~= ownBorder and not isTitleFrame and not isTitleParent then
                 child:Hide()
             end
         end
-    end
-
-    -- Add pixel-perfect border to the frame
-    if EllesmereUI and EllesmereUI.PanelPP then
-        EllesmereUI.PanelPP.CreateBorder(frame, 0.2, 0.2, 0.2, 1, 1, "OVERLAY", 7)
     end
 
     -- Style close button
@@ -1708,6 +1709,7 @@ if EllesmereUI then
     -- Register hooks when Blizzard_InspectUI loads (it's load-on-demand,
     -- so InspectFrame doesn't exist at PLAYER_LOGIN)
     local initFrame = CreateFrame("Frame")
+    local gearWatch = CreateFrame("Frame")  -- the inspected unit's gear changes, heard only while the window shows
     local _inspHooked = false
 
     local function HookInspectFrame()
@@ -1718,6 +1720,9 @@ if EllesmereUI then
             skinned = false
             ApplyThemedInspectSheet()
             RefreshDock()
+            if not (EllesmereUIDB and (EllesmereUIDB.themedInspectSheet == false or EllesmereUI.BlizzWindowSkinsKilled())) then
+                gearWatch:RegisterEvent("UNIT_INVENTORY_CHANGED")
+            end
             C_Timer.After(0.1, function()
                 if not InspectFrame or not InspectFrame:IsShown() then return end
                 if EllesmereUI._refreshInspectItemLevelVisibility then
@@ -1733,6 +1738,7 @@ if EllesmereUI then
         end)
 
         InspectFrame:HookScript("OnHide", function()
+            gearWatch:UnregisterEvent("UNIT_INVENTORY_CHANGED")
             skinned = false
             RefreshDock()
         end)
@@ -1853,6 +1859,21 @@ if EllesmereUI then
         if EllesmereUIDB and (EllesmereUIDB.themedInspectSheet == false or EllesmereUI.BlizzWindowSkinsKilled()) then return end
         RefreshSlotStyles()
     end
+
+    -- Blizzard redraws the slot icons as the inspected player changes gear: the
+    -- slot text and the average item level follow, one pass for the frame's events.
+    local gearPending = false
+    local function GearPass()
+        gearPending = false
+        waitStart = nil  -- new items: a fresh wait for their data
+        EllesmereUI._refreshInspectSlotLabels()
+        EllesmereUI._refreshInspectAverageItemLevelVisibility()
+    end
+    gearWatch:SetScript("OnEvent", function(_, _, unit)
+        if gearPending or unit ~= InspectFrame.unit then return end
+        gearPending = true
+        C_Timer.After(0, GearPass)
+    end)
 
     -- Also hook to INSPECT_READY to reskin when new inspection data arrives
     local inspectHook = CreateFrame("Frame")

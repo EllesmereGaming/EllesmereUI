@@ -61,19 +61,21 @@ end
 --   hbPrefix   heartbeat key prefix
 --   texture    icon file
 --   interval   heartbeat SECONDS between samples (1 = every tick)
---   sample(hovered) -> current value, optional tooltip detail
+--   sample(hovered, settings) -> current value, optional tooltip detail
 --   suffix()   -> display suffix string
 --   tooltip(inst, skipScan, value, detail)  owned-tooltip builder
 --   click(inst, isOverFn)    optional OnClick factory
 local function MakeStatBlock(blockCfg, slot, content, barCtx, opts)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
 
     local function D() return blockCfg.settings or {} end
     local function BC() return barCtx.cfg end
 
     local mouseOver = false
     local lastVal = -1
+    local lastDetail
     local tickCount = 0
     local _fitBuf = { "" }
 
@@ -188,14 +190,19 @@ local function MakeStatBlock(blockCfg, slot, content, barCtx, opts)
     end
 
     -- Hover can resync the bar without recursively rebuilding its tooltip.
+    -- The settings go in from here: a factory's own blockCfg keeps the table
+    -- the block was built with, and Rebind swaps only this one. Third return:
+    -- the open tooltip shows something else now (another piece can take
+    -- damage without changing the lowest percent).
     function inst:ForceSample(hovered)
-        local v, detail = opts.sample(hovered)
-        local changed = v ~= lastVal
-        if changed then
+        local v, detail = opts.sample(hovered, D())
+        local stale = v ~= lastVal or detail ~= lastDetail
+        lastDetail = detail
+        if v ~= lastVal then
             lastVal = v
             self:Refresh()
         end
-        return v, detail, changed
+        return v, detail, stale
     end
 
     local function Tick()
@@ -203,9 +210,8 @@ local function MakeStatBlock(blockCfg, slot, content, barCtx, opts)
         if tickCount < (opts.interval or 1) then return end
         tickCount = 0
         local hovered = mouseOver and ns.Tip_IsOwned(content)
-        local v, detail, changed = inst:ForceSample(hovered)
-        -- Another piece can take damage without changing the lowest percent.
-        if hovered and (changed or detail ~= nil) then opts.tooltip(inst, true, v, detail) end
+        local v, detail, stale = inst:ForceSample(hovered)
+        if hovered and stale then opts.tooltip(inst, true, v, detail) end
     end
 
     frame:SetScript("OnEnter", function()
@@ -386,6 +392,7 @@ end
 ns.BlockFactories.ms = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
 
     local mouseOver = false
     local lastSig                    -- skip the relayout when nothing changed
@@ -549,11 +556,11 @@ end
 
 ns.BlockFactories.durability = function(blockCfg, slot, content, barCtx)
     -- Same reading as the Chat sidebar's durability icon: the LOWEST percent across equipped slots 1-18.
-    local function SampleDurability(hovered)
+    local function SampleDurability(hovered, settings)
         local lowest = 100
         -- nil when off, false when a damaged slot has no price. Never quote a partial total.
         local cost
-        if hovered and blockCfg.settings and blockCfg.settings.showRepairCost == true then cost = 0 end
+        if hovered and settings.showRepairCost == true then cost = 0 end
         for slotId = 1, 18 do
             local cur, mx = GetInventoryItemDurability(slotId)
             if issecretvalue(cur) or issecretvalue(mx) then
@@ -577,9 +584,9 @@ ns.BlockFactories.durability = function(blockCfg, slot, content, barCtx)
         ns.Tip_Begin(content)
         ns.Tip_AddDouble("Durability", pct .. "%", 1, 1, 1, 1, 1, 1)
         if cost ~= nil then
-            -- With a gold amount (three coin icons) the last icon spills a few pixels
-            -- past its text onto the tooltip's right edge, on both clients; three
-            -- trailing spaces keep it in line. Silver/copper alone fit without them.
+            -- From 1 gold up, the last coin icon spills a few pixels past its text
+            -- onto the tooltip's right edge, on both clients; three trailing spaces
+            -- keep it in line. Silver and copper alone fit without them.
             local pad = (cost and cost >= 10000) and "   " or ""
             local amount = cost and (ns.FormatMoney(cost, true, true, true) .. pad) or EllesmereUI.L("Unavailable")
             ns.Tip_AddDouble(EllesmereUI.L("Estimated Repair Cost"), amount, 0.6, 0.6, 0.6, 1, 1, 1)
@@ -607,6 +614,7 @@ end
 ns.BlockFactories.combat = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }
 
     local function IsInCombat()

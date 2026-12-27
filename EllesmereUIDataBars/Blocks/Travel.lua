@@ -936,6 +936,14 @@ ns.BlockFactories.travel = function(blockCfg, slot, content, barCtx)
         TravelWatchHouses(inst, enabled and uses)
     end
 
+    function inst:Rebind(b)
+        blockCfg, self.cfg = b, b
+        self._trvPeakW = nil
+        -- The clicks too, not only at the next PreClick: that one cannot
+        -- write them in combat.
+        if self._seedClicks then self._seedClicks() end
+    end
+
     function inst:OnHouseList()
         if self._seedClicks then self._seedClicks() end
         self:Refresh()

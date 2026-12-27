@@ -76,7 +76,7 @@ end
 -- the percent to the base, then the flat amount); `landed` applies only after
 -- a successful interrupt, which is every kick the tracker sees from others.
 -- `talent` = the talent's spell ID (read from the talent tree, or
--- IsPlayerSpell for the player); `spec` = a specialization passive.
+-- IsSpellKnown for the player); `spec` = a specialization passive.
 local MODS = {
     [2139]  = { { talent = 382297, flat = -5 } },    -- Quick Witted
     [6552]  = { { talent = 391271, pct = -10 } },    -- Honed Reflexes

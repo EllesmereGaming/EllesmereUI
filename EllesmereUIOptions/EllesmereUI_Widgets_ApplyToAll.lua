@@ -60,6 +60,8 @@ local function RecordApply(anchor, what, so, fn, ...)
         local L = EllesmereUI.L
         u.labelTag = L("Apply to:") .. " " .. L(what)
         u.quiet = true
+        -- Each Visibility write stores a new table (as the checklist's undoWhole).
+        u.wholeKeys = { visibilityModes = true }
     end
     fn(...)
     if u then
@@ -348,7 +350,7 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
     applyRow:SetHeight(APPLY_H)
     applyRow:SetPoint("TOPLEFT", menu, "TOPLEFT", PAD, -PAD)
     applyRow:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -PAD, -PAD)
-    PP.Height(ma.sep, 1)
+    ma.sep:SetHeight(PX)
     ma.sep:SetPoint("TOPLEFT", applyRow, "BOTTOMLEFT", 0, -PX)
     ma.sep:SetPoint("TOPRIGHT", applyRow, "BOTTOMRIGHT", 0, -PX)
     ma.resetApplyHover()

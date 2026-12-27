@@ -27,8 +27,6 @@ local GetTime = GetTime
 -- 12.2 UNTAGGED [AuraData.applications]: a bar takes a secret only when it is a
 -- tagged quantity (unit health and power), and an aura's applications are not.
 -- Its site (StackGlow_Feed) is tagged the same.
--- 12.2 ACCESS [CooldownViewer items]: the item OnHide hooks and the Show When
--- Missing deadline leave an item that refuses our calls alone (ns.CdmSkip).
 local IS_122 = EllesmereUI.IS_122 == true
 local _, _playerClass = UnitClass("player")
 local _isDruid = (_playerClass == "DRUID")
@@ -160,9 +158,6 @@ do
     end
 
     local function StackGlowOnHide(icon)
-        -- 12.2 ACCESS [CooldownViewer items]: the glow and gates hang on the item
-        -- and refuse with it; the lift's refresh restyles them (ns.CdmSkip).
-        if IS_122 and ns.CdmSkip(icon) then return end
         local fd = hookFrameData[icon]
         local st = fd and fd.stackGlow
         if st then StopStackGlow(st) end
@@ -350,20 +345,60 @@ do
     end
 end
 
--- Force active buff glows to re-apply on the next buff tick (<=0.1s): the tick
--- only (re)starts a glow when fd.buffGlowActive is false, so live option edits
--- (color, pixel Lines/Thickness/Speed) never reach an already-glowing icon.
--- Used by the custom aura preview while CDM Bars options are open.
+-- Force active buff glows to re-apply on the next buff tick (<=0.1s), whatever
+-- they look like. fd.buffGlowActive "stale": drawn, and to be drawn again (or
+-- stopped) by the tick, which only starts a glow while the flag is not true.
 function ns.RefreshBuffGlows()
     for _, icons in pairs(cdmBarIcons) do
         for fi = 1, #icons do
             local frame = icons[fi]
             local fd = frame and hookFrameData[frame]
             if fd and fd.buffGlowActive then
-                fd.buffGlowActive = false
+                fd.buffGlowActive = "stale"
+                ns._btDirty = true
             end
         end
     end
+    if ns._btDirty and ns.ArmBuffTicker then ns.ArmBuffTicker() end
+end
+
+-- What a bar's settings give its Buff Glows, as one string: the buff tick notes
+-- it on each glow it draws (fd.buffGlowLook). A per-icon override is compared by
+-- RefreshCDMIconAppearance.
+function ns.BuffGlowLook(bd)
+    local cc = EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+    return strjoin("|", tostringall(bd.buffGlowType, bd.buffGlowMode,
+        bd.buffGlowR, bd.buffGlowG, bd.buffGlowB,
+        bd.buffGlowLines, bd.buffGlowThickness, bd.buffGlowSpeed, bd.buffGlowBackground,
+        bd.buffGlowBackgroundR, bd.buffGlowBackgroundG, bd.buffGlowBackgroundB,
+        cc.r, cc.g, cc.b))
+end
+
+-- A bar rebuild (an option, a profile, an override): every Buff Glow drawn in
+-- another look than its bar has now goes stale. The tick never visits a hidden
+-- icon (its buff is down), so that one's glow comes down here, or it would come
+-- back with the icon.
+function ns.RestyleBuffGlows(bars)
+    local looks
+    for frame, fd in pairs(hookFrameData) do
+        if fd.buffGlowActive then
+            if not looks then
+                looks = {}
+                for _, bd in ipairs(bars) do looks[bd.key] = ns.BuffGlowLook(bd) end
+            end
+            local fc = ns._ecmeFC[frame]
+            if fd.buffGlowLook ~= looks[fc and fc.barKey] then
+                if frame:IsShown() then
+                    fd.buffGlowActive = "stale"
+                else
+                    ns.StopNativeGlow(fd.buffGlowOverlay)
+                    fd.buffGlowActive = false
+                end
+                ns._btDirty = true
+            end
+        end
+    end
+    if looks and ns._btDirty and ns.ArmBuffTicker then ns.ArmBuffTicker() end
 end
 
 -- Take a pandemic glow down when its icon hides. The buff tick only visits SHOWN
@@ -394,9 +429,6 @@ end
 -- leaves it set -- so a visibility toggle mid-pandemic keeps its glow. The bias is
 -- deliberate: a suppressed glow costs a tick, a wrong one is what was reported.
 function ns._PandemicIconHide(self)
-    -- 12.2 ACCESS [CooldownViewer items]: the overlay hangs on the item and
-    -- refuses with it; the lift's refresh runs the buff ticker (ns.CdmSkip).
-    if IS_122 and ns.CdmSkip(self) then return end
     local fd = hookFrameData[self]
     if fd then
         if fd.pandemicGlowActive then
@@ -567,9 +599,7 @@ do
     -- A deadline: the same aura on a shown, routed frame flips in place; any
     -- other change goes back to the full reanchor pass.
     Deadline = function(frame, fc, exp)
-        -- 12.2 ACCESS [CooldownViewer items]: a refusing item takes the reanchor
-        -- path, which waits for the lift (ns.CdmSkip).
-        if fc._missingN and fc.barKey and (not IS_122 or not ns.CdmSkip(frame))
+        if fc._missingN and fc.barKey
            and frame:IsShown() and ReadExpiration(frame) == exp then
             Recheck(frame, fc)
         else
