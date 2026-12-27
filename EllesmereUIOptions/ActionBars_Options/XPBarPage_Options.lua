@@ -433,6 +433,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   return 220/255, 167/255, 127/255, 0.9
               end,
               setValue = function(r, g, b, a)
+                  EllesmereUI._PickerKeys(S(), nil, "tick5Color")
                   S().tick5Color = { r = r, g = g, b = b, a = a or 0.9 }
                   ns.ApplyDataBarLayout(XP)
               end },
@@ -443,6 +444,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   return 1, 1, 1, 0.9
               end,
               setValue = function(r, g, b, a)
+                  EllesmereUI._PickerKeys(S(), nil, "tick10Color")
                   S().tick10Color = { r = r, g = g, b = b, a = a or 0.9 }
                   ns.ApplyDataBarLayout(XP)
               end },
@@ -514,6 +516,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                           return 1, 1, 1
                       end,
                       set=function(r, g, b)
+                          EllesmereUI._PickerKeys(S(), nil, "dividerTextColor")
                           S().dividerTextColor = { r = r, g = g, b = b }
                           ns.ApplyDataBarLayout(XP)
                       end },
@@ -1114,6 +1117,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   return 0.06, 0.06, 0.08, 0.9
               end,
               setValue = function(r, g, b, a)
+                  EllesmereUI._PickerKeys(S(), nil, "textBgColor")
                   S().textBgColor = { r = r, g = g, b = b, a = a or 0.9 }
                   ns.ApplyDataBarLayout(XP)
               end },
@@ -1187,6 +1191,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
               return 0.15, 0.30, 0.60, 0.5
           end,
           setValue=function(r, g, b, a)
+              EllesmereUI._PickerKeys(S(), nil, "restedColor")
               S().restedColor = { r = r, g = g, b = b, a = a or 0.5 }
               ns.ApplyDataBarLayout(XP)
           end });  y = y - h
@@ -1331,6 +1336,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   return r, g, b
               end,
               setValue = function(r, g, b)
+                  EllesmereUI._PickerKeys(S(), nil, "barBgColor")
                   S().barBgColor = { r = r, g = g, b = b }
                   ns.ApplyDataBarLayout(XP)
               end },
@@ -1388,6 +1394,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
             { tooltip = "Completed Color", hasAlpha = true,
               getValue = function() return ns.XPQuestColor(S(), true) end,
               setValue = function(r, g, b, a)
+                  EllesmereUI._PickerKeys(S(), nil, "questOverlayDoneColor")
                   S().questOverlayDoneColor = { r = r, g = g, b = b, a = a or 0.6 }
                   ns.ApplyDataBarLayout(XP)
               end },
@@ -1404,6 +1411,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
               rawTooltip = _blizzDis,
               getValue = function() return ns.XPQuestColor(S(), false) end,
               setValue = function(r, g, b, a)
+                  EllesmereUI._PickerKeys(S(), nil, "questOverlayColor")
                   S().questOverlayColor = { r = r, g = g, b = b, a = a or 0.6 }
                   ns.ApplyDataBarLayout(XP)
               end },

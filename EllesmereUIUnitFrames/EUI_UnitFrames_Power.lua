@@ -627,7 +627,9 @@ local function CreatePowerBar(frame, unit, settings)
         -- Power-colored bg tracks this unit's power color each update, following
         -- target/power-type changes (mirrors the fill). Opacity stays on
         -- customPowerBgAlpha; gated off = zero cost (custom/dark bg stands unchanged).
-        if s2.powerBgPowerColored and self.bg then
+        -- Never over the ordinary-enemy gray: PostUpdate paints that only as it starts,
+        -- and brings the power color back as it ends.
+        if s2.powerBgPowerColored and self.bg and not self._grayedOut then
             local pr, pg, pb = EllesmereUI.ResolveUnitPowerColor(unit)
             if pr then
                 local f = EllesmereUI.GetPowerBgDarkenFactor()

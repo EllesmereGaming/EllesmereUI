@@ -135,6 +135,8 @@ shell:Hide()
 -- built, rows[i] (row frames in ROWS order), byType[swingType] = row, shown (rows
 -- stacked on screen; a combined off hand takes no slot), live (rows mid-swing),
 -- rangeOn[swingType] = bool, sample (unlock mode preview on), moHooked,
+-- moProxy (the frame stand-in the mouseover poll holds), vis (the last visibility
+-- pass's answer: true, "mouseover", or false / nil = hidden),
 -- unlockHooked, lastH (frame height last laid out), queueSpells (this class's
 -- on-next-swing attacks: id, color key + fallback, resolved name), queued (the
 -- entry painted, false = none), meleeOn / repeatOn (auto attack / auto-repeat
@@ -1472,10 +1474,11 @@ local function ApplyPosition(cfg)
         return
     end
     if EllesmereUI._unlockActive then return end
+    -- A linked timer stays on its link, also before its first saved position.
+    local anchored = EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(UNLOCK_KEY)
+    if anchored and shell:GetLeft() then return end
     local pos = cfg.unlockPos
     if pos and pos.point then
-        local anchored = EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(UNLOCK_KEY)
-        if anchored and shell:GetLeft() then return end
         local rp = pos.relPoint or pos.point
         local sx, sy = ns.SnapXY(pos.x or 0, pos.y or 0, shell, pos)
         shell:ClearAllPoints()
@@ -1739,18 +1742,33 @@ local function EnsureBuilt()
     end
     -- Mouseover hover-reveal: same plain-table proxy the class/power/health bars
     -- register, gated on the eligibility flag ST_UpdateVisibility maintains.
+    -- S.hovered mirrors the poll's own shown state (true from its Show to its Hide
+    -- or its next ineligible answer): it acts on hover edges only, so a pass that
+    -- hid a hovered timer would leave it hidden under the resting cursor.
     if not S.moHooked and EllesmereUI.RegisterMouseoverTarget then
         S.moHooked = true
         local proxy = {}
+        S.moProxy = proxy
         proxy.GetRect = function() return shell:GetRect() end
         proxy.GetEffectiveScale = function() return shell:GetEffectiveScale() end
         proxy.SetAlpha = function() end
         proxy.EnableMouse = function() end
-        proxy.Show = function() EllesmereUI.SetElementVisibility(shell, true) end
-        proxy.Hide = function() EllesmereUI.SetElementVisibility(shell, false) end
+        -- The poll caches its last active answer: a hover on a timer that has
+        -- since hidden (idle, off) is only noted for the next swing, and leaving
+        -- one that is shown outright (Always, Unlock Mode) hides nothing.
+        proxy.Show = function()
+            S.hovered = true
+            if S.vis then EllesmereUI.SetElementVisibility(shell, true) end
+        end
+        proxy.Hide = function()
+            S.hovered = nil
+            if S.vis == "mouseover" then EllesmereUI.SetElementVisibility(shell, false) end
+        end
         EllesmereUI.RegisterMouseoverTarget(proxy, function()
             local ERB = ns.ERB
-            return ERB and ERB._moEligible and ERB._moEligible[MO_KEY] or false
+            if ERB and ERB._moEligible and ERB._moEligible[MO_KEY] then return true end
+            S.hovered = nil
+            return false
         end)
     end
 end
@@ -1769,6 +1787,7 @@ local function Teardown()
         if row._live then IdleRow(row, cfg) end
         SetRangeCheck(row._def.type, false)
     end
+    S.vis = false
     local ERB = ns.ERB
     if ERB and ERB._moEligible then ERB._moEligible[MO_KEY] = false end
     EllesmereUI.SetElementVisibility(shell, false)
@@ -1889,8 +1908,16 @@ function ns.ST_UpdateVisibility()
         if vis and cfg.hideWhenIdle and S.live == 0 then vis = false end
     end
     ERB._moEligible = ERB._moEligible or {}
-    ERB._moEligible[MO_KEY] = (vis == "mouseover")
-    EllesmereUI.SetElementVisibility(shell, vis == true)
+    -- Neither a swing edge nor a settings apply is a dispatcher event: drop the
+    -- poll's cached answer when the timer turns hoverable or is shown outright.
+    -- An idle timer keeps it, so its next swing shows at once while hovered.
+    local hoverable = vis == "mouseover"
+    if vis and hoverable ~= (ERB._moEligible[MO_KEY] or false) then
+        EllesmereUI.InvalidateMouseoverTarget(S.moProxy)
+    end
+    S.vis = vis
+    ERB._moEligible[MO_KEY] = hoverable
+    EllesmereUI.SetElementVisibility(shell, vis == true or (vis == "mouseover" and S.hovered == true))
 end
 
 -- The color a row's spark paints (by color key), for the options swatch;
@@ -1961,12 +1988,13 @@ function ns.ST_MakeUnlockElement(MK, Rebuild)
 
     if not S.unlockHooked and EllesmereUI.RegisterUnlockModeListener then
         S.unlockHooked = true
-        EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, function(active)
+        local function OnUnlock(active)
             -- Sample fill while the movers are up so an idle bar has something
             -- to drag; ST_Apply restores the real state on exit.
             S.sample = active and true or nil
             if ns.ST_Apply then ns.ST_Apply() end
-        end)
+        end
+        EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, OnUnlock, OnUnlock)
     end
 
     local function save(key, point, relPoint, x, y)
@@ -2037,6 +2065,7 @@ function ns.ST_MakeUnlockElement(MK, Rebuild)
             cfg.height = v
             Rebuild()
         end,
+        sizeStore = function() return P(), { "width", "height" }, Rebuild end,
         savePos = save, loadPos = load, clearPos = clear, applyPos = apply,
     })
 end

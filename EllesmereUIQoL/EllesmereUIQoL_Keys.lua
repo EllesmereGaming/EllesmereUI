@@ -361,8 +361,9 @@ local function AcquireRow(i)
         local known = C_SpellBook.IsSpellKnown(sid)
         if known then
             if EG then r._dungeonFS:SetTextColor(EG.r, EG.g, EG.b, 1) end
+            -- isActive is readable where the cooldown's numbers are hidden (a running key).
             local cdInfo = C_Spell.GetSpellCooldown(sid)
-            if cdInfo and cdInfo.duration and cdInfo.duration > 0 then
+            if cdInfo and cdInfo.isActive then
                 EllesmereUI.ShowWidgetTooltip(tpBtn, "Portal on Cooldown")
             end
         end

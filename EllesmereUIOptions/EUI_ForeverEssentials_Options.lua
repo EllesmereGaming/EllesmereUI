@@ -109,6 +109,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local fi = EllesmereUIDB.fishing
                 EllesmereUIDB.fishing = fi and fi.held and { held = fi.held } or nil
                 EllesmereUIDB.mapTravel = nil
+                EllesmereUIDB.worldMapReveal = nil
                 -- The game's mapFade from before stays, so Apply can give it back.
                 local mf = EllesmereUIDB.worldMapFade
                 EllesmereUIDB.worldMapFade = mf and mf.mapFadeWas ~= nil and { mapFadeWas = mf.mapFadeWas } or nil
@@ -153,6 +154,7 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._PetSummon then EllesmereUI._PetSummon.Apply() end
             if EllesmereUI._Fishing then EllesmereUI._Fishing.Apply() end
             if EllesmereUI._MapTravel then EllesmereUI._MapTravel.Apply() end
+            if EllesmereUI._MapReveal then EllesmereUI._MapReveal.Apply() end
             if EllesmereUI._MapFade then EllesmereUI._MapFade.Apply() end
             if EllesmereUI._InGameNavigation then EllesmereUI._InGameNavigation.Apply() end
             if EllesmereUI._Biome then EllesmereUI._Biome.Apply() end

@@ -2583,7 +2583,8 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
             ns.NP_FormatName(EllesmereUI.L("Enemy Name Text"), pvNameSlotKey), "player", pvNameSlotKey,
             ns.NP_NameHasBox(pvNameSlotKey) and nameFS:GetWidth() or nil)
         ns.ReflowFontString(nameFS)
-        if DBVal("hideEnemyNameWhileCasting") == true then nameFS:Hide() end
+        -- As live, only a casting plate hides its name; the bare preview draws no cast bar.
+        if not self._mode and DBVal("hideEnemyNameWhileCasting") == true then nameFS:Hide() end
         LayoutPreviewNameRaidMarker()
         PreviewNameStrata(pf, health, nameFS, nameRaidFrame,
             pvNameSlotKey and DBVal(pvNameSlotKey .. "Strata") or "MEDIUM")
@@ -3565,8 +3566,7 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                 self:SetSize(localParentW, totalH)
             end
             local base = totalH * previewScale + (pf._headerExtra or 0)
-            local hintH = ns._NPO_OptEnv.Nav.HintH(self._mode and ns._NPO_OptEnv.PAGE_TFH or ns._NPO_OptEnv.PAGE_DISPLAY,
-                self._mode and base or nil)
+            local hintH = ns._NPO_OptEnv.Nav.HintH(self._mode and ns._NPO_OptEnv.PAGE_TFH or ns._NPO_OptEnv.PAGE_DISPLAY, base)
             EllesmereUI:UpdateContentHeaderHeight(base + hintH)
             if not self._mode and ns.NPO_RefreshOpenAuraEditor then ns.NPO_RefreshOpenAuraEditor() end
         end

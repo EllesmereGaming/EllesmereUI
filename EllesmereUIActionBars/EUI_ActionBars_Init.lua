@@ -80,6 +80,8 @@ function EAB:OnInitialize()
         -- already gone for its visibility pass (defers itself in combat).
         EAB:RebuildVisToggleBindings()
         ApplyAll()
+        -- An open spellbook shows the bars these settings add.
+        EAB._UpdateSpellbookNeverBars()
         -- Data bars: ApplyAll never lays them out, so a profile swap, an import
         -- or a spec override repaints their size, texture, text and Custom
         -- Border here (our own plain frames: safe in combat). Not in ApplyAll,
@@ -102,6 +104,8 @@ function EAB:OnInitialize()
         -- Numbers or Hide Count at 0, which no count event repaints until the
         -- button's next one (alpha on our own buttons only: safe in combat).
         EAB:RefreshCountVisibility()
+        -- Hide Blizzard's Vehicle Bar: its watch is armed per profile value.
+        EAB:UpdateVehicleBarWatch()
     end
 
 

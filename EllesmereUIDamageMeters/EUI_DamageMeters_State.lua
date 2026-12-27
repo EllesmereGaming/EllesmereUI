@@ -161,9 +161,9 @@ ns.ApplyWinPosition = function(frame, wdb, idx)
     -- it on every login/reload flashed the window at that spot for the first
     -- frames until the login anchor pass landed (field report). With no
     -- geometry yet the window simply stays UNPLACED (renders nothing) for
-    -- those frames instead; a genuinely absent anchor target is what the
-    -- fallback-anchor feature covers.
-    if EUI.IsUnlockAnchored and EUI.IsUnlockAnchored("EDM_Win" .. idx) then
+    -- those frames instead. Only while its anchor target is away for good (a
+    -- Cooldown Manager bar on the cursor) does it stand at the stored spot.
+    if EUI.UnlockAnchorPlaces("EDM_Win" .. idx, frame) then
         return
     end
     frame:ClearAllPoints()
@@ -216,6 +216,9 @@ I.inCombatSetters[#I.inCombatSetters + 1] = function(v) _inCombat = v end
 I.inEncounterSetters[#I.inEncounterSetters + 1] = function(v) _inEncounter = v end
 local _windows = {}  -- array of active window tables
 ns._windows = _windows
+-- Damage Done targets map (BuildAllPlayerTargets): { key = sessionKey, map = { [playerName] = sorted targets } };
+-- stale = true once the session data moved past the map
+local _targetsCache = {}
 -- Windows taken out of use (a closed window, or one past a profile's window
 -- count), kept whole with their frames: ns.DMAcquireWindow brings them back.
 ns._dmParked = {}
@@ -257,6 +260,12 @@ ns.RegisterDMUnlock = function()
                 if w and w.frame then return w.frame:GetWidth(), w.frame:GetHeight() end
                 local wdb = idx and WinDB(idx)
                 return wdb and wdb.width or 375, wdb and wdb.height or 150
+            end,
+            getSettingSize = function(key)
+                local _, idx = winOf(key)
+                -- WinDB makes up an entry for a window the profile does not have.
+                if idx > (DB().windowCount or 1) then return end
+                return WinDB(idx).width, WinDB(idx).height
             end,
             -- A textured window border's reach past the window's edges, so size
             -- matching lines up with what is on screen. Mirrors ns.ApplyWindowBorder:
@@ -305,6 +314,16 @@ ns.RegisterDMUnlock = function()
                 w.frame:SetHeight(v)
                 if EUI._unlockActive then WinDB(idx).height = math.floor(v + 0.5) end
             end,
+            -- A size matched outside an unlock session is not stored: the frame
+            -- takes the size it had.
+            sizeStore = function(key)
+                local w, idx = winOf(key)
+                if not w or not w.frame then return end
+                return WinDB(idx), { "width", "height" }, function(fw, fh)
+                    w.frame:SetSize(fw, fh)
+                    if w.FitTitle then w.FitTitle() end
+                end
+            end,
             savePos = function(key, point, relPoint, x, y)
                 local w, idx = winOf(key)
                 if not idx then return end
@@ -336,30 +355,27 @@ ns.RegisterDMUnlock = function()
             end,
         })
     end
-    -- Standalone combat timer rides the master toggle (factory defined in EUI_DamageMeters_Timer.lua, resolved via ns)
-    if DB().standaloneTimer and ns.MakeSATimerUnlockElement then
+    -- The standalone combat timer and Icon History (factories in their own files,
+    -- resolved via ns) register whether on or off, and isHidden keeps the mover of
+    -- a switched-off one away: unregistering a key deletes its saved anchor and
+    -- match links, and so does opening Unlock Mode while the key is missing.
+    if ns.MakeSATimerUnlockElement then
         elements[#elements + 1] = ns.MakeSATimerUnlockElement(MK)
     end
-    -- Icon History is owned by the spell-history file, but participates in the
-    -- same first-class unlock system as the meter windows and combat timer.
-    local spellHistory = DB().spellHistory
-    if spellHistory and spellHistory.iconEnabled and ns.MakeIconHistoryUnlockElement then
+    if ns.MakeIconHistoryUnlockElement then
         elements[#elements + 1] = ns.MakeIconHistoryUnlockElement(MK)
     end
     EUI:RegisterUnlockElements(elements, "EllesmereUIDamageMeters")
-    -- Drop registrations for window slots beyond the live count and optional
-    -- elements while disabled (symmetric across profile swaps).
+    -- Drop registrations for window slots beyond the live count (symmetric
+    -- across profile swaps).
     if EUI.UnregisterUnlockElement then
         for i = #_windows + 1, MAX_WINDOWS do
             EUI:UnregisterUnlockElement("EDM_Win" .. i)
         end
-        if not DB().standaloneTimer then
-            EUI:UnregisterUnlockElement("EDM_CombatTimer")
-        end
-        if not (spellHistory and spellHistory.iconEnabled) then
-            EUI:UnregisterUnlockElement("EDM_IconHistory")
-        end
     end
+    -- A linked strip never places itself, so one first built after login (just
+    -- switched on) takes its spot here.
+    if EUI.ReapplyOwnAnchor then EUI.ReapplyOwnAnchor("EDM_IconHistory") end
     -- Windows paint their border before they register (build, profile swap,
     -- new window), so ApplyWindowBorder's pad report found no element yet:
     -- record each window's pad now, or the first border edit after login
@@ -375,8 +391,8 @@ I.combatEndTimeSetters[#I.combatEndTimeSetters + 1] = function(v) _combatEndTime
 I.needsFinalRefreshSetters[#I.needsFinalRefreshSetters + 1] = function(v) _needsFinalRefresh = v end
 I.curViewFrozenDurSetters[#I.curViewFrozenDurSetters + 1] = function(v) _curViewFrozenDur = v end
 -- Tracks feigned GUIDs since C_DamageMeter can give a feign a valid deathRecapID, which the
--- deathRecapID > 0 filter would treat as a real death. Cleared at combat/encounter start and on
--- 0 HP (confirmed real death); UnitIsFeignDeath can remain true through a feign-then-die transition so it can't be used to clear safely.
+-- deathRecapID > 0 filter would treat as a real death. Cleared at combat/encounter start, on the
+-- player's own PLAYER_DEAD and on a readable 0 HP (confirmed real death); UnitIsFeignDeath can remain true through a feign-then-die transition so it can't be used to clear safely.
 local _feignDeathGUIDs = {}
 
 -- In-combat death time placeholders, keyed by deathRecapID (NeverSecret, unique
@@ -448,7 +464,10 @@ end
 
 -- Stop the live timer AND pin its final value atomically at every combat-end freeze site. The d
 -- >= pin guard keeps the last live value if Current already rolled to a fresh (smaller) session; the pin resets to 0 at every combat START so it can't carry across combats.
+-- A Targets list built while the group was still fighting ends here too: the next paint reads the final data.
 local function FreezeCombat(ts)
+    wipe(_targetsCache)
+    for _, w in ipairs(_windows) do w._cachedTargets = nil end
     SetCombatEndTime(ts or GetTime())
     if C_DamageMeter and C_DamageMeter.GetSessionDurationSeconds then
         local d = C_DamageMeter.GetSessionDurationSeconds(Enum.DamageMeterSessionType.Current)
@@ -513,7 +532,6 @@ local _sharedTicker      -- the live refresh ticker (assigned in EUI_DamageMeter
 I.stopSharedTickerSetters[#I.stopSharedTickerSetters + 1] = function(v) StopSharedTicker = v end
 I.startSharedTickerSetters[#I.startSharedTickerSetters + 1] = function(v) StartSharedTicker = v end
 I.sharedTickerSetters[#I.sharedTickerSetters + 1] = function(v) _sharedTicker = v end
-local _targetsCache = {} -- Damage Done targets map (BuildAllPlayerTargets): { key = sessionKey, map = { [playerName] = sorted targets } }
 
 -- "Ask" reset (resetAskOnInstance): offers a reset on entering an instance from
 -- outside it. A reload and a corpse run (left as a ghost, back to the same
@@ -563,6 +581,7 @@ local function CheckAskReset(isLogin, isReload)
         message     = "You entered an instance. Reset all damage meter data?",
         confirmText = "Reset",
         cancelText  = "Keep",
+        outsidePanel = true,
         onConfirm   = ResetAllData,
     })
 end
@@ -610,6 +629,7 @@ instanceFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
     elseif event == "DAMAGE_METER_COMBAT_SESSION_UPDATED" then
         -- Blizzard created/updated a combat session (boss kill, combat end); "Current" may now point
         -- elsewhere. Invalidate cache for the next ticker refresh; force an immediate refresh only out of combat (the shared ticker covers combat at refreshRate).
+        _targetsCache.stale = true
         -- Readable session data changed: refresh the breakdown resolver's
         -- class:spec -> guid snapshot (ns route: this closure predates the
         -- resolver's definition).
@@ -643,6 +663,7 @@ instanceFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         -- boundaries, ticker covers the rest; a window waiting on Has Data counts as a tick
         -- viewer, so its probe also runs at the Refresh Rate). Out of combat, one debounced
         -- repaint keeps rolls prompt.
+        _targetsCache.stale = true
         for _, w in ipairs(_windows) do
             -- Data caches only -- style never changes on a session roll (see SESSION_UPDATED note above)
             w._cachedTargets = nil

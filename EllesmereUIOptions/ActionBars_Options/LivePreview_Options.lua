@@ -800,6 +800,7 @@ local function BuildLivePreview(parent, yOff)
                     local expand = ((1 / visRatio) - 1) * 0.5
                     icon:SetTexCoord(-expand, 1 + expand, -expand, 1 + expand)
                     bT:Hide(); bB:Hide(); bL:Hide(); bR:Hide()
+                    if entry._bdPreview then entry._bdPreview:Hide() end
                     if not entry.shapeBorderTex then
                         entry.shapeBorderTex = bf:CreateTexture(nil, "OVERLAY", nil, 6)
                     end
@@ -876,7 +877,11 @@ local function BuildLivePreview(parent, yOff)
                     -- never compared); otherwise it shows in full.
                     if realBtn and realBtn.Count and (settings.hideChargeCount
                         or settings.hideStackCount or settings.hideItemCount) then
-                        countFS:SetAlpha(realBtn.Count:GetAlpha())
+                        local countA = realBtn.Count:GetAlpha()
+                        -- 12.2 CHANGE [an alpha read back from a region carries no
+                        -- capability]: the sample shows its count in full then.
+                        if EllesmereUI.IS_122 == true and issecretvalue(countA) then countA = 1 end
+                        countFS:SetAlpha(countA)
                     else
                         countFS:SetAlpha(1)
                     end

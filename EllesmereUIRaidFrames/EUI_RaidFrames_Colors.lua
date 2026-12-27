@@ -324,9 +324,9 @@ do
             bg._rfTexBgLayer:Hide()
         end
     end
-    -- Buttons with a health layer, re-checked by every color push before
-    -- ERF:UpdateAllFrames repaints (a Dark Mode Fill edit can cross 100 with no
-    -- reload). Nil until the option is first on.
+    -- Buttons that show a health layer at an opaque fill, whatever the fill is now:
+    -- re-checked by every color push before ERF:UpdateAllFrames repaints (a Dark Mode
+    -- Fill edit can cross 100 with no reload). Nil until the option is first on.
     local watched
     function ns.RF_TexBgRecheck()
         if not watched then return end
@@ -358,7 +358,7 @@ do
         local hp = path and not d.kit and ns.RF_TexBgOpaque(s, s.healthColorMode == "dark") and path or nil
         if d.bg then ns.RF_TexBgLayer(health, d.bg, hp) end
         if d.powerBg then ns.RF_TexBgTint(d.powerBg, path) end
-        if hp then
+        if path and not d.kit then
             ns.RF_TexBgWatch()[button] = health
         elseif watched then
             watched[button] = nil
@@ -555,6 +555,15 @@ function ns.RF_PaintPreviewBg(bg, s, r, g, b, a, tok)
     end
 end
 
+-- 12.2 CHANGE [UnitHealthPercent grants no Color]: the color curve
+-- is read with the plain percent, the same input the call gives it on live.
+local IS_122 = ns.EllesmereUI.IS_122 == true
+local function HealthCurveColor(unit, curve)
+    if IS_122 then return curve:Evaluate(UnitHealthPercent(unit, true)) end
+    return UnitHealthPercent(unit, true, curve)
+end
+ns.RF_HealthCurveColor = HealthCurveColor
+
 local function GetHealthColor(unit, s)
     local EllesmereUI = ns.EllesmereUI  -- upvalue read, not a global read (see the taint note at the top of EllesmereUIRaidFrames.lua)
     s = s or db.profile
@@ -565,14 +574,14 @@ local function GetHealthColor(unit, s)
         return dfr, dfg, dfb
     elseif mode == "classic" then
         -- Native WoW health gradient via Blizzard's curve system (secret-value safe)
-        local color = UnitHealthPercent(unit, true, GetClassicHealthCurve())
+        local color = HealthCurveColor(unit, GetClassicHealthCurve())
         if color and color.GetRGB then
             return color:GetRGB()
         end
         return 0, 1, 0
     elseif mode == "customDynamic" then
         -- User-customizable gradient via the same secret-safe curve path as Classic
-        local color = UnitHealthPercent(unit, true, ns.GetCustomDynamicCurve(s))
+        local color = HealthCurveColor(unit, ns.GetCustomDynamicCurve(s))
         if color and color.GetRGB then
             return color:GetRGB()
         end
@@ -583,7 +592,7 @@ local function GetHealthColor(unit, s)
         -- curve, so secret health never touches Lua.
         local _, classToken = UnitClass(unit)
         if classToken and not issecretvalue(classToken) then
-            local color = UnitHealthPercent(unit, true, ns.GetClassReactiveCurve(s, classToken))
+            local color = HealthCurveColor(unit, ns.GetClassReactiveCurve(s, classToken))
             if color and color.GetRGB then
                 return color:GetRGB()
             end
@@ -1066,16 +1075,16 @@ do
     local function HealthPct(unit, s, pv)
         if unit then
             if UnitIsDeadOrGhost(unit) then return "0" end
-            return sformat("%.0f", GetSafeHealthPercent(unit) or 0)
+            return sformat("%d", GetSafeHealthPercent(unit) or 0)
         end
-        if pv and pv.hpPct then return sformat("%.0f", pv.dead and 0 or pv.hpPct) end
+        if pv and pv.hpPct then return sformat("%d", pv.dead and 0 or pv.hpPct) end
         return SCHEMA["hp:pct"].sample
     end
     local function PowerPct(unit, s, pv)
         if unit then
-            return sformat("%.0f", UnitPowerPercent(unit, UnitPowerType(unit), true, CurveConstants.ScaleTo100) or 0)
+            return sformat("%d", UnitPowerPercent(unit, UnitPowerType(unit), true, CurveConstants.ScaleTo100) or 0)
         end
-        if pv and pv.ppPct then return sformat("%.0f", pv.ppPct) end
+        if pv and pv.ppPct then return sformat("%d", pv.ppPct) end
         return SCHEMA["pp:pct"].sample
     end
 
@@ -1204,13 +1213,14 @@ end
 -- Health text in one of the health text modes (Custom texts paint through RF_CustomTextInto). A
 -- unit's values are read only in the modes that show them; a preview (unit nil) shows made-up
 -- ones, perPct per percent. Returns false for None or an unknown mode, which blank the text;
--- otherwise true.
+-- otherwise true. The whole percent is cut, never rounded, as on every other EllesmereUI frame:
+-- "%d" takes a secret percent too.
 function ns.RF_HealthTextInto(fs, mode, pct, unit, perPct)
     local v
     if mode == "percent" then
-        fs:SetFormattedText("%.0f%%", pct)
+        fs:SetFormattedText("%d%%", pct)
     elseif mode == "percentNoSign" then
-        fs:SetFormattedText("%.0f", pct)
+        fs:SetFormattedText("%d", pct)
     elseif mode == "number" then
         if unit then v = UnitHealth(unit, true) else v = pct * perPct end
         if v then fs:SetText(AbbreviateValue(v, "health")) end
@@ -1218,9 +1228,9 @@ function ns.RF_HealthTextInto(fs, mode, pct, unit, perPct)
         if unit then v = UnitHealth(unit, true) else v = pct * perPct end
         local numStr = v and AbbreviateValue(v, "health") or "0"
         if mode == "numberPercent" then
-            fs:SetFormattedText("%s | %.0f%%", numStr, pct)
+            fs:SetFormattedText("%s | %d%%", numStr, pct)
         else
-            fs:SetFormattedText("%.0f%% | %s", pct, numStr)
+            fs:SetFormattedText("%d%% | %s", pct, numStr)
         end
     elseif mode == "missing" then
         if unit then v = UnitHealthMissing(unit, true) else v = (100 - pct) * perPct end
@@ -1360,18 +1370,18 @@ function ns.RF_PowerTextInto(fs, mode, pct, unit, pType, perPct)
         return false
     end
     if mode == "percent" then
-        fs:SetFormattedText("%.0f%%", pct)
+        fs:SetFormattedText("%d%%", pct)
     elseif mode == "percentNoSign" then
-        fs:SetFormattedText("%.0f", pct)
+        fs:SetFormattedText("%d", pct)
     elseif mode == "number" or mode == "numberPercent" or mode == "percentNumber" then
         local num
         if unit then num = AbbreviateValue(UnitPower(unit, pType), "power") else num = AbbreviateValue(pct * perPct, "power") end
         if mode == "number" then
             fs:SetText(num)
         elseif mode == "numberPercent" then
-            fs:SetFormattedText("%s | %.0f%%", num, pct)
+            fs:SetFormattedText("%s | %d%%", num, pct)
         else
-            fs:SetFormattedText("%.0f%% | %s", pct, num)
+            fs:SetFormattedText("%d%% | %s", pct, num)
         end
     else
         fs:SetText("")
@@ -1438,6 +1448,7 @@ end
 
 I.GetClassicHealthCurve, I.GetDispelColor = GetClassicHealthCurve, GetDispelColor
 I.GetHealthColor, I.GetPowerColor = GetHealthColor, GetPowerColor
+ns.RF_GetHealthColor = GetHealthColor
 I.GetSafeHealthPercent, I.GetTopNameBarColor = GetSafeHealthPercent, GetTopNameBarColor
 I.LayoutTopNameBar, I.ResolveDisplayName = LayoutTopNameBar, ResolveDisplayName
 I.broken = false

@@ -328,14 +328,14 @@ local EUI_EMPTY_SOCKET_ATLAS = {
     EMPTY_SOCKET_TINKER     = "socket-tinker",
 }
 
--- Gem socket icons: one pass over GetItemStats + C_Item.GetItemGem (no tooltip). paintPasses
--- (the slot's euiGemPaintPasses) suppresses empty-socket atlas rows for the first frames after
--- /reload while gem bytes hydrate.
-local function EUI_BuildSocketIconRow(itemLink, paintPasses)
+-- Gem socket icons: one pass over GetItemStats + C_Item.GetItemGem (no tooltip). A gem whose
+-- own item data is not loaded yet (GetItemGem is empty until then, GetItemGemID is not) gets
+-- no icon, and its socket is not drawn as empty. Third return: true while there is one.
+local function EUI_BuildSocketIconRow(itemLink)
     local row = {}
     local gemLinks = {}
     if not itemLink or not C_Item or not C_Item.GetItemGem or not C_Item.GetItemStats then
-        return row, 0, 0, gemLinks
+        return row, gemLinks, false
     end
 
     local stats = C_Item.GetItemStats(itemLink)
@@ -351,6 +351,7 @@ local function EUI_BuildSocketIconRow(itemLink, paintPasses)
         end
     end
 
+    local nLoading = 0
     for i = 1, 4 do
         local _, gemLink = C_Item.GetItemGem(itemLink, i)
         if gemLink then
@@ -360,15 +361,14 @@ local function EUI_BuildSocketIconRow(itemLink, paintPasses)
                 icon = select(5, C_Item.GetItemInfoInstant(gemLink))
             end
             row[#row + 1] = { icon = icon or 134400, isAtlas = false }
+        elseif C_Item.GetItemGemID(itemLink, i) then
+            nLoading = nLoading + 1
         end
     end
-    local nGems = #gemLinks
 
     -- EMPTY_SOCKET_* counts total sockets; subtract filled for empty atlas rows.
-    local suppressEmptyAtlas = (totalSockets > 0 and nGems == 0
-        and (paintPasses or 0) < 40)
-    if stats and not suppressEmptyAtlas and firstAtlas then
-        local emptyCount = math.max(0, totalSockets - nGems)
+    if firstAtlas then
+        local emptyCount = math.max(0, totalSockets - #gemLinks - nLoading)
         if emptyCount > 0 then
             for _ = 1, emptyCount do
                 row[#row + 1] = { icon = firstAtlas, isAtlas = true }
@@ -376,7 +376,7 @@ local function EUI_BuildSocketIconRow(itemLink, paintPasses)
         end
     end
 
-    return row, totalSockets, nGems, gemLinks
+    return row, gemLinks, nLoading > 0
 end
 
 -- Default the themed sheet + its sub-displays on first install. Keys are stamped
@@ -1041,15 +1041,14 @@ local function SkinCharacterSheet()
                 local slot = _G[slotName]
                 if slot then
                     slot:SetShown(isCharacterTab)
-                    if GetFFD(slot).itemLevelLabel    then GetFFD(slot).itemLevelLabel:SetShown(isCharacterTab)    end
-                    if GetFFD(slot).enchantLabel      then GetFFD(slot).enchantLabel:SetShown(isCharacterTab)      end
-                    if GetFFD(slot).enchantHoverFrame then GetFFD(slot).enchantHoverFrame:SetShown(isCharacterTab) end
-                    if GetFFD(slot).upgradeTrackLabel then GetFFD(slot).upgradeTrackLabel:SetShown(isCharacterTab) end
-                    if GetFFD(slot).statLetterLabel   then GetFFD(slot).statLetterLabel:SetShown(isCharacterTab)   end
-                    if GetFFD(slot).statLetterTerLabel then GetFFD(slot).statLetterTerLabel:SetShown(isCharacterTab) end
                 end
             end
         end
+
+        -- The slot texts and their hover frames follow the tab through their
+        -- shared overlay only: each one's own shown state is what its setting
+        -- and the slot's item call for.
+        if GetFFD(frame).textOverlayFrame then GetFFD(frame).textOverlayFrame:SetShown(isCharacterTab) end
 
         for _, btnName in ipairs({"EUI_CharSheet_Stats", "EUI_CharSheet_Titles", "EUI_CharSheet_Equipment"}) do
             local btn = _G[btnName]
@@ -1069,17 +1068,11 @@ local function SkinCharacterSheet()
         end
         if GetFFD(frame).iLvlText         then GetFFD(frame).iLvlText:SetShown(isCharacterTab)         end
         if GetFFD(frame).sidebarBgFrame   then GetFFD(frame).sidebarBgFrame:SetShown(isCharacterTab)   end
+        -- Takes the stat sections with it: a section's own shown state is its
+        -- category setting, which the layout pass reads.
         if GetFFD(frame).scrollFrame      then GetFFD(frame).scrollFrame:SetShown(isCharacterTab)      end
         if GetFFD(frame).scrollBar        then GetFFD(frame).scrollBar:SetShown(isCharacterTab)        end
         if GetFFD(frame).socketContainer  then GetFFD(frame).socketContainer:SetShown(isCharacterTab)  end
-
-        if GetFFD(frame).statsSections then
-            for _, sectionData in ipairs(GetFFD(frame).statsSections) do
-                if sectionData.container then
-                    sectionData.container:SetShown(isCharacterTab)
-                end
-            end
-        end
 
         if GetFFD(frame).modelScene   then GetFFD(frame).modelScene:SetShown(isCharacterTab)   end
         if GetFFD(frame).modelBgFrame then GetFFD(frame).modelBgFrame:SetShown(isCharacterTab) end
@@ -1374,6 +1367,7 @@ local function SkinCharacterSheet()
                             itemLevel = C_Item.GetCurrentItemLevel(loc)
                         end
                     end
+                    -- The inner parentheses keep one value: tonumber would read the second return as the number base.
                     itemLevel = tonumber(itemLevel) or tonumber((C_Item.GetDetailedItemLevelInfo(itemLink)))
 
                     -- Weapons/armor only, matched via GetItemInfoInstant's locale-independent
@@ -1657,8 +1651,7 @@ local function SkinCharacterSheet()
 
         -- Show "/ max" only when a spec-usable upgrade sits in bags and max != equipped
         -- (equal is redundant; with no usable upgrade, max reflects unequipable items).
-        local betterItemsNow = GetBetterInventoryItems()
-        if avgEquippedFormatted ~= avgFormatted and #betterItemsNow > 0 then
+        if avgEquippedFormatted ~= avgFormatted and #GetBetterInventoryItems() > 0 then
             iLvlText:SetText(format("%s / %s", avgEquippedFormatted, avgFormatted))
         else
             iLvlText:SetText(avgEquippedFormatted)
@@ -1736,6 +1729,10 @@ local function SkinCharacterSheet()
             UpdateItemLevelDisplay()
         end)
     end
+    -- One repaint per frame: a gear change storms several of these events.
+    local QueueItemLevelDisplay = ns.WSkin.Debounce(function()
+        if frame:IsShown() then UpdateItemLevelDisplay() end
+    end)
     iLvlUpdateFrame:SetScript("OnEvent", function(_, event, unit)
         if event == "UNIT_INVENTORY_CHANGED" and unit ~= "player" then return end
         if event == "GET_ITEM_INFO_RECEIVED" then
@@ -1748,12 +1745,16 @@ local function SkinCharacterSheet()
         end
         if not (frame and frame:IsShown()) then return end
         _betterDirty = true
-        UpdateItemLevelDisplay()
+        QueueItemLevelDisplay()
     end)
+    -- Each open scans the bags once even when the text needs no scan: that asks the
+    -- game for item data not loaded yet, so the tooltip's first hover lists it all.
     frame:HookScript("OnShow", function()
         _betterDirty = true
+        GetBetterInventoryItems()
         UpdateItemLevelDisplay()
     end)
+    GetBetterInventoryItems()
     UpdateItemLevelDisplay()
 
     -- Store callback for option changes (M+ rating and PvP ilvl)
@@ -2272,6 +2273,7 @@ local function SkinCharacterSheet()
                             -- refreshes row data while collapsed but must not force it visible.
                             stat.label:SetText(L(newStats[labelIndex].name))
                             stat.label:SetShown(not sectionData.isCollapsed)
+                            stat.button.stat = newStats[labelIndex]
 
                             if stat.value then
                                 for _, statsValueEntry in ipairs(GetFFD(frame).statsValues) do
@@ -2308,7 +2310,8 @@ local function SkinCharacterSheet()
         end
     end
 
-    -- Refresh row visibility against the showWhen / crest / opt-in filters.
+    -- Refresh row visibility against the showWhen / crest / opt-in filters, and
+    -- close the shown rows up so a filtered one leaves no gap.
     local function RefreshStatsVisibility()
         local currentSpec = C_SpecializationInfo.GetSpecialization()
 
@@ -2318,6 +2321,7 @@ local function SkinCharacterSheet()
                 local visibleCount = 0
                 for si = 1, #sectionData.stats do
                     local stat = sectionData.stats[si]
+                    local rowY = -22 - visibleCount * 16
                     if stat.label and (stat.showWhen or stat.showCrestKey or stat.showKey) then
                         local shouldShow = ShouldShowStat(stat.showWhen)
                                        and ShouldShowCrest(stat)
@@ -2333,6 +2337,15 @@ local function SkinCharacterSheet()
                         if shouldShow then visibleCount = visibleCount + 1 end
                     elseif stat.label then
                         visibleCount = visibleCount + 1
+                    end
+                    -- A filtered row takes the next shown row's place unseen; the divider hangs from the label and value.
+                    if stat.label and stat.rowY ~= rowY then
+                        stat.rowY = rowY
+                        local container = sectionData.container
+                        stat.label:SetPoint("TOPLEFT", container, "TOPLEFT", 0, rowY)
+                        stat.value:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, rowY)
+                        stat.button:SetPoint("TOPLEFT", container, "TOPLEFT", 0, rowY)
+                        stat.button:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, rowY)
                     end
                 end
                 -- Recalculate section height based on visible stats
@@ -2549,9 +2562,10 @@ local function SkinCharacterSheet()
         }
         table.insert(GetFFD(frame).statsSections, sectionData)
 
-        -- Stats in section
+        -- Stats in section. Every row is built, filtered ones too:
+        -- RefreshStatsVisibility hides those and shows them once they qualify.
         for statIdx, stat in ipairs(section.stats) do
-            if ShouldShowStat(stat.showWhen) and ShouldShowCrest(stat) then
+            do
                 local label = sectionContainer:CreateFontString(nil, "OVERLAY")
                 label:SetFont(fontPath, 10, "")
                 label:SetTextColor(0.7, 0.7, 0.7, 0.8)
@@ -2577,8 +2591,12 @@ local function SkinCharacterSheet()
                 valueButton:SetPoint("TOPRIGHT", sectionContainer, "TOPRIGHT", 0, statYOffset)
                 valueButton:SetHeight(16)
                 valueButton:EnableMouse(true)
+                -- The definition the tooltip describes; RefreshAttributeStats
+                -- replaces it when a spec change renames the row.
+                valueButton.stat = stat
 
                 valueButton:SetScript("OnEnter", function()
+                    local stat = valueButton.stat
                     local specIndex = C_SpecializationInfo.GetSpecialization()
                     local role = specIndex and GetSpecializationRole(specIndex) or nil
 
@@ -2810,7 +2828,7 @@ local function SkinCharacterSheet()
                 })
 
                 -- Store for collapse/expand (showWhen etc kept for later visibility checks)
-                table.insert(sectionData.stats, {label = label, value = value, button = valueButton, showWhen = stat.showWhen, showCrestKey = stat.showCrestKey, showKey = stat.showKey, showIf = stat.showIf})
+                table.insert(sectionData.stats, {label = label, value = value, button = valueButton, showWhen = stat.showWhen, showCrestKey = stat.showCrestKey, showKey = stat.showKey, showIf = stat.showIf, rowY = statYOffset})
 
                 -- Thin leader between label and value, vertically centered on
                 -- the row and physical-pixel-perfect.
@@ -2961,8 +2979,8 @@ local function SkinCharacterSheet()
         end
     end
 
-    -- Initial visibility. RefreshStatsVisibility also settles opt-in rows (Mana,
-    -- built unconditionally so toggles apply without /reload) before first OnShow.
+    -- Initial visibility. RefreshStatsVisibility also settles the filtered rows
+    -- (built unconditionally so toggles apply without /reload) before first OnShow.
     RefreshStatsVisibility()
     UpdateStatCategoryVisibility()
     -- Deferred pass: some settings (e.g. section visibility) may not be initialized yet.
@@ -4026,21 +4044,16 @@ local function SkinCharacterSheet()
             return
         end
 
-        local passes = GetFFD(slot).euiGemPaintPasses or 0
-        local socketTextures, totalSockets, nGems, gemLinks =
-            EUI_BuildSocketIconRow(invLink, passes)
+        local socketTextures, gemLinks, loading = EUI_BuildSocketIconRow(invLink)
 
-        if totalSockets > 0 and nGems == 0 then
+        if loading then
             local iid = GetInventoryItemID("player", slotIndex)
             if iid and iid > 0 and C_Item and C_Item.RequestLoadItemDataByID then
                 C_Item.RequestLoadItemDataByID(iid)
             end
-            GetFFD(slot).euiGemPaintPasses = passes + 1
-        else
-            GetFFD(slot).euiGemPaintPasses = 0
         end
 
-        -- TOOLTIP_DATA_UPDATE / GET_ITEM_INFO_RECEIVED drive QueueSocketRefresh until the link's gem bytes match GetItemStats (never scrape a tooltip).
+        -- TOOLTIP_DATA_UPDATE / GET_ITEM_INFO_RECEIVED drive QueueSocketRefresh until every gem is loaded (never scrape a tooltip).
 
         GetFFD(slot).gemLinks = gemLinks
 
@@ -4053,8 +4066,7 @@ local function SkinCharacterSheet()
                     local entry = socketTextures[i]
                     if entry.isAtlas then
                         -- Empty socket: prefer Blizzard's socket atlas, never a bright
-                        -- fallback fill. The inventory link can lack gem bytes while
-                        -- GetItemStats still reports sockets, misreading as "missing gem" on gemmed gear.
+                        -- fallback fill.
                         if icon.SetAtlas then icon:SetAtlas(nil) end
                         icon:SetTexture(nil)
                         if icon.SetVertexColor then icon:SetVertexColor(1, 1, 1, 1) end
@@ -4124,7 +4136,6 @@ local function SkinCharacterSheet()
     -- refresh so old gem icons can never linger (e.g. a gemmed ring swapped for an empty-socket one).
     local function ClearSlotGems(slot)
         if not slot then return end
-        GetFFD(slot).euiGemPaintPasses = 0
         GetFFD(slot).gemLinks = {}
         if GetFFD(slot).charSocketsFrames then
             for _, gemFrame in ipairs(GetFFD(slot).charSocketsFrames) do
@@ -4239,12 +4250,6 @@ local function SkinCharacterSheet()
             _socketRefreshTimer:Cancel()
             _socketRefreshTimer = nil
         end
-        for _, sn in ipairs(itemSlots) do
-            local sl = _G[sn]
-            if sl then
-                GetFFD(sl).euiGemPaintPasses = 0
-            end
-        end
         globalSocketContainer:Hide()
         if GetFFD(frame).scrollBar then GetFFD(frame).scrollBar:Hide() end
     end)
@@ -4265,13 +4270,9 @@ local function SkinCharacterSheet()
         local slot = _G[slotName]
         if not slot then return true end
 
-        -- Tab guard: equipment events fire regardless of the active sub-tab, so
-        -- labels must stay hidden if opened straight to Reputation/Currency.
-        -- PaperDollFrame:IsShown() is the truth-source; PanelTemplates_GetSelectedTab lags on initial open.
-        -- Stock styles: the labels sit on a PaperDollFrame overlay, so Blizzard's
-        -- tab code already hides them off the Character tab; gating them here as
-        -- well would strand them hidden (no tab hook re-shows them under stock).
-        local isCharTab = ns.CharSheetStock() or (PaperDollFrame and PaperDollFrame:IsShown())
+        -- No tab check here: equipment events fire on every tab, and the text
+        -- overlay hides the labels off the Character tab (ApplyTabVisibility;
+        -- under the stock styles Blizzard's own tab code, as PaperDollFrame's child).
 
         local itemLink = GetInventoryItemLink("player", slot:GetID())
         local itemLevel = ""
@@ -4303,7 +4304,7 @@ local function SkinCharacterSheet()
 
             if showItemLevel then
                 GetFFD(slot).itemLevelLabel:SetText(tostring(itemLevel) or "")
-                GetFFD(slot).itemLevelLabel:SetShown(isCharTab)
+                GetFFD(slot).itemLevelLabel:Show()
                 GetFFD(slot).itemLevelLabel:SetTextColor(ilvlColor.r, ilvlColor.g, ilvlColor.b, 0.9)
             else
                 GetFFD(slot).itemLevelLabel:Hide()
@@ -4355,10 +4356,10 @@ local function SkinCharacterSheet()
                     GetFFD(slot).enchantLabel:SetTextColor(1, 1, 1, 0.8)
                     GetFFD(slot).enchantLabel:SetWidth(0)
                 end
-                GetFFD(slot).enchantLabel:SetShown(isCharTab)
+                GetFFD(slot).enchantLabel:Show()
 
                 if GetFFD(slot).enchantHoverFrame then
-                    GetFFD(slot).enchantHoverFrame:SetShown(isCharTab)
+                    GetFFD(slot).enchantHoverFrame:Show()
                     GetFFD(slot).enchantHoverFrame:SetScript("OnEnter", function(self)
                         if not tooltipText or tooltipText == "" then return end
                         EllesmereUI.ShowWidgetTooltip(self, tooltipText)
@@ -4384,7 +4385,7 @@ local function SkinCharacterSheet()
 
             if showUpgradeTrack then
                 GetFFD(slot).upgradeTrackLabel:SetText(upgradeTrackText ~= "" and ("(" .. upgradeTrackText .. ")") or "")
-                GetFFD(slot).upgradeTrackLabel:SetShown(isCharTab)
+                GetFFD(slot).upgradeTrackLabel:Show()
 
                 local displayColor
                 if EllesmereUIDB and EllesmereUIDB.charSheetUpgradeTrackUseColor and EllesmereUIDB.charSheetUpgradeTrackColor then
@@ -4424,8 +4425,6 @@ local function SkinCharacterSheet()
             end
             lettersPending = EllesmereUI.PaintStatLetterRows(statLabel, terLabel, wantLetters and itemLink or nil,
                 EllesmereUIDB and EllesmereUIDB.charSheetItemStatsTertiary == true)
-            statLabel:SetShown(isCharTab)
-            terLabel:SetShown(isCharTab)
         end
 
         if not itemLink then return true end
@@ -5096,6 +5095,8 @@ function EllesmereUI._refreshUpgradeTrackVisibility()
             end
         end
     end
+    -- A hidden label is not written: read the slots again for its text.
+    if showUpgradeTrack and EllesmereUI._refreshCharSheetSlotLabels then EllesmereUI._refreshCharSheetSlotLabels() end
 end
 
 function EllesmereUI._refreshEnchantsVisibility()
@@ -5132,4 +5133,6 @@ function EllesmereUI._refreshItemLevelVisibility()
             end
         end
     end
+    -- A hidden label is not written: read the slots again for its text.
+    if showItemLevel and EllesmereUI._refreshCharSheetSlotLabels then EllesmereUI._refreshCharSheetSlotLabels() end
 end

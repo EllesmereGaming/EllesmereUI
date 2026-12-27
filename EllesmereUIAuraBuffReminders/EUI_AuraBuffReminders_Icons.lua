@@ -1480,6 +1480,15 @@ local function GetOrCreateIcon(index)
     btn:SetFrameStrata(GetStrata())
     btn:Hide()
 
+    -- An ally buff's click does nothing while you target yourself: no macro
+    -- condition tells you from an ally.
+    btn:HookScript("PreClick", function(self)
+        if not self._allyMacro or InCombat() then return end
+        local onSelf = UnitIsUnit("target", "player")
+        if I.isSecret(onSelf) then onSelf = false end
+        self:SetAttribute("macrotext1", not onSelf and self._allyMacro or nil)
+    end)
+
     -- Middle-click dismiss: hide this reminder until the next loading screen.
     -- Right-click on a multi-pet-cycle reminder previews the next pet without
     -- casting. On a clickable spell group it opens the spell picker, on the
@@ -1580,6 +1589,18 @@ local function SetIconMacro(btn, macrotext, texture, spellID)
     btn._icon:SetTexture(texture or 134400)
     btn._tooltipSpell = spellID
     btn._tooltipItem = nil
+end
+
+-- The click of a buff that belongs on an ally: cast on the friendly target,
+-- nothing without one.
+local allyMacros = {}
+function EABR.AllyCastMacro(spellName)
+    local macro = allyMacros[spellName]
+    if not macro then
+        macro = "/cast [@target,help,nodead] " .. spellName
+        allyMacros[spellName] = macro
+    end
+    return macro
 end
 
 local pickerSpellData = {}
@@ -1929,6 +1950,7 @@ do
 
     ApplySetup = function(btn, m)
         local mode = m.mode
+        btn._allyMacro = m.data and m.data.onAlly and m.macro or nil
         if mode == "spell" then
             SetIconSpell(btn, m.spellID, m.texture or Tex(m.spellID), m.label)
             if m.unit and not InCombat() then

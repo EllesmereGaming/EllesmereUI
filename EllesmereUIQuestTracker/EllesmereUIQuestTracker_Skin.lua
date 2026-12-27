@@ -665,8 +665,9 @@ do
     f:RegisterEvent("PLAYER_ENTERING_WORLD")
     local _pending = false
     -- The cache only feeds our custom icons. The stock styles never draw them
-    -- (latched for the session): InitSkin unregisters this frame and blanks
-    -- its registration so ResumeQTEvents never brings it back. The Show Quest
+    -- (latched for the session), nor does a tracker muted under our own:
+    -- InitSkin and MuteBlizzardTracker unregister this frame and blank its
+    -- registration so ResumeQTEvents never brings it back. The Show Quest
     -- Icons toggle can flip mid-session (its reload prompt can be declined),
     -- so the cache stays warm on the EllesmereUI look either way.
     f:SetScript("OnEvent", function()
@@ -1694,6 +1695,11 @@ end
 -- from our execution. Blocks are laid out before AddBlock, so the hook catches
 -- their lines and right-edge buttons too.
 function EQT.MuteBlizzardTracker()
+    -- The classify cache has no reader here. The super-track frame stays: it
+    -- turns the mouse off on the POI button a focus change brings.
+    local ci = EQT._classifyFrameIdx
+    local cf = ci and EQT._eventFrames[ci]
+    if cf then cf:UnregisterAllEvents(); EQT._eventRegistrations[ci] = {} end
     local otf = _G.ObjectiveTrackerFrame
     if not otf then return end
     otf:SetAlpha(0)

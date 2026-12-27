@@ -7,7 +7,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  The reminder row's mover (EABR_Reminders) is a 1 x 1 anchor outside Unlock
 --  Mode, so every reminder icon is an element of its own: the shown buttons
---  EABR_Icon<n> and the raid buff provider button EABR_ProviderCast. A click
+--  EABR_Icon<n>, the raid buff provider button EABR_ProviderCast and the
+--  beacon icons (ns.Beacons) while they stand in the reminder row. A click
 --  on an icon opens the switch that turns that reminder on (its dismiss key
 --  names it, as the options preview's icons do); the icon itself opens Icon
 --  Size. The name under an icon hangs below the button, so each shown name is
@@ -18,6 +19,7 @@ local FOLDER = "EllesmereUIAuraBuffReminders"
 if not EllesmereUI._ModuleNS[FOLDER] then return end   -- module not loaded
 local CTE = EllesmereUI.ClickToEdit
 if not CTE then return end
+local ns = EllesmereUI._ModuleNS[FOLDER]
 
 local rawget, type = rawget, type
 
@@ -31,6 +33,7 @@ end
 local NAME_NAV = Nav("DISPLAY", "Show Name")
 local COUNT_NAV = Nav("DISPLAY", "Show Item Count")
 local ICON_NAV = Nav("DISPLAY", "Icon Size")
+local GROUP_NAV = Nav("SELF BUFFS")
 
 -------------------------------------------------------------------------------
 --  The buttons shown now (the pool grows EABR_Icon1, 2, ... in order) and the
@@ -59,6 +62,13 @@ local function Collect()
         ni, nn = AddButton(b, ni, nn)
     end
     ni, nn = AddButton(rawget(_G, "EABR_ProviderCast"), ni, nn)
+    -- Beacons attached to the cursor would cover whatever it points at.
+    local B = ns.Beacons
+    if B and not B.onCursor then
+        for i = 1, #B.ALL do
+            ni, nn = AddButton(B.icons[B.ALL[i]], ni, nn)
+        end
+    end
     for i = #iconFrames, ni + 1, -1 do iconFrames[i] = nil end
     for i = #nameFrames, nn + 1, -1 do nameFrames[i] = nil end
 end
@@ -69,6 +79,22 @@ end
 local function NameFrames()
     Collect()
     return nameFrames
+end
+
+-- A spell group's own section, named after the group whose reminder the button
+-- shows (the module keeps each group's dismiss key).
+local function SpellGroupNav(ctx)
+    local I = ns._abrInternals
+    local keys = I and I.EABR._fvGroupKeys
+    if keys then
+        local dk = rawget(ctx.frame, "_dismissKey")
+        for group, key in pairs(keys) do
+            if key == dk then
+                return FOLDER, PAGE, EllesmereUI.Lf("SPELL GROUP: %1$s", group.name)
+            end
+        end
+    end
+    return GROUP_NAV
 end
 
 -------------------------------------------------------------------------------
@@ -128,6 +154,25 @@ local KINDS = {
     { key = "forever:treasure", label = "Find Treasure", nav = Nav("SELF BUFFS") },
     -- Custom spells: "forever:<spell ID>".
     { pattern = "^forever:%d+$", label = "Custom Spells", nav = Nav("SELF BUFFS", "Add Custom Spell") },
+    -- Class reminders: each section is a checkbox grid (its cells are named by the game).
+    { set = { ["consumable:rogue_lethal"] = true, ["consumable:rogue_nonlethal"] = true },
+      label = "Poisons", nav = Nav("ROGUE POISONS") },
+    { prefix = "consumable:rite_", label = "Paladin Rites", nav = Nav("PALADIN RITES") },
+    { set = { ["consumable:flametongue"] = true, ["consumable:windfury"] = true, ["consumable:earthliving"] = true,
+              ["consumable:tidecaller"] = true, ["consumable:tstrike"] = true },
+      label = "Weapon Imbues", nav = Nav("SHAMAN IMBUES & SHIELDS") },
+    { set = { ["consumable:es_orbit"] = true, ["consumable:es_ally"] = true, ["consumable:ls_ws_orbit"] = true,
+              ["consumable:shield_basic"] = true },
+      label = "Shield", nav = Nav("SHAMAN IMBUES & SHIELDS") },
+    -- Every aura but Soulstone, whose own kind above matches first.
+    { prefix = "aura:", label = "Auras", nav = Nav("AURAS") },
+    -- WoW Forever
+    { key = "raidbuff:shadowprot", label = "Shadow Protection", nav = Nav("RAID BUFFS") },
+    { key = "forever:flask", label = "Flask", nav = Nav("CONSUMABLES", "Flask") },
+    -- Its row is named by the game: the section.
+    { key = "forever:demonicsacrifice", label = "Demonic Sacrifice", nav = Nav("SELF BUFFS") },
+    -- Spell groups: "forever:g<n>", a number of this session.
+    { pattern = "^forever:g%d+$", label = "Spell Group", nav = SpellGroupNav },
 }
 
 local function Matches(kind, dk)

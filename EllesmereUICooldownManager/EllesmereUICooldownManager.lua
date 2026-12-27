@@ -7,7 +7,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Does NOT parse secret values works around restricted APIs.
 -------------------------------------------------------------------------------
 local _, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI._Pool and EllesmereUI.NewFrameData and EllesmereUI.TalentConditionsHold and EllesmereUI.CharData and EllesmereUI.CharEntry and EllesmereUI.IsSecret and EllesmereUI.PlainString and EllesmereUI.ForeverNextSwingOf and EllesmereUI.ForeverNextSwingNames and EllesmereUI.StampSpecProfile and EllesmereUI.MaskRoundedIconLayer and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.CropPercent and EllesmereUI.CropFactor and EllesmereUI.Motion and EllesmereUI.GradientEndColor and EllesmereUI.RoundedArtChanged and EllesmereUI.RoundedArtForget and EllesmereUI.RoundedIcon and EllesmereUI.AuraKit and EllesmereUI.AuraKit.SetApplicationCountSafe) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the loot roll placement uses the parent's frame placer, the hooks file its frame-data constructor, Talent Conditions the parent's talent check; its per-character data is in the parent's roster: CharData, CharEntry; Buff Stacks and the aura icon files read the parent's secret test, IsSecret; the WoW Forever swing readers its PlainString and its attack lookup, ForeverNextSwingOf and ForeverNextSwingNames; a spec's new spell data takes the parent's migration flags, StampSpecProfile; rounded icons and Tracking Bars use its aura corner kit, MaskRoundedIconLayer and the calls that came with it; the Tracking Bars gradients and the bar background Gradient paint through its Gradient; the icon border Gradient through its border gradient painter, GetBorderGradientPainter; the Tracking Bars register for Relaxed Animations with its Motion; the icon border and Tracking Bars border Gradients' End modes resolve through GradientEndColor; a rounded Tracking Bar's icon waits for its art through RoundedArtChanged and RoundedArtForget and is marked as game icon art through RoundedIcon; on 12.2 a Tracking Bar twin's count registers through AuraKit.SetApplicationCountSafe)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI._Pool and EllesmereUI.NewFrameData and EllesmereUI.TalentConditionsHold and EllesmereUI.CharData and EllesmereUI.CharEntry and EllesmereUI.IsSecret and EllesmereUI.PlainString and EllesmereUI.ForeverNextSwingOf and EllesmereUI.ForeverNextSwingNames and EllesmereUI.StampSpecProfile and EllesmereUI.MaskRoundedIconLayer and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.CropPercent and EllesmereUI.CropFactor and EllesmereUI.Motion and EllesmereUI.GradientEndColor and EllesmereUI.RoundedArtChanged and EllesmereUI.RoundedArtForget and EllesmereUI.RoundedIcon and EllesmereUI.ShapeshiftFormID and EllesmereUI.StoredAnchorCenter and EllesmereUI.UnlockAnchorPlaces and EllesmereUI.SpecOverrides_UnlockActive and EllesmereUI.SpecOverrides_UnlockBaselineLinks and EllesmereUI.SpecOverrides_FreePlace and EllesmereUI.AuraKit and EllesmereUI.AuraKit.SetApplicationCountSafe) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the loot roll placement uses the parent's frame placer, the hooks file its frame-data constructor, Talent Conditions the parent's talent check; its per-character data is in the parent's roster: CharData, CharEntry; Buff Stacks and the aura icon files read the parent's secret test, IsSecret; the WoW Forever swing readers its PlainString and its attack lookup, ForeverNextSwingOf and ForeverNextSwingNames; a spec's new spell data takes the parent's migration flags, StampSpecProfile; rounded icons and Tracking Bars use its aura corner kit, MaskRoundedIconLayer and the calls that came with it; the Tracking Bars gradients and the bar background Gradient paint through its Gradient; the icon border Gradient through its border gradient painter, GetBorderGradientPainter; the Tracking Bars register for Relaxed Animations with its Motion; the icon border and Tracking Bars border Gradients' End modes resolve through GradientEndColor; a rounded Tracking Bar's icon waits for its art through RoundedArtChanged and RoundedArtForget and is marked as game icon art through RoundedIcon; on 12.2 a Tracking Bar twin's count registers through AuraKit.SetApplicationCountSafe; form rules read a WoW Forever druid's Cat Form through ShapeshiftFormID; Delete Global Group places what other specs anchored to the group through StoredAnchorCenter; a linked bar asks UnlockAnchorPlaces whether its link gives it its place; the links to Tracking Bars are kept per spec on the baseline layout alone, SpecOverrides_UnlockActive and SpecOverrides_UnlockBaselineLinks)
 EllesmereUI._ModuleNS["EllesmereUICooldownManager"] = ns  -- LOD options files read this module ns via the registry
 
 -- CPU-attribution shell pool: the engine bills a handler's call tree to the addon
@@ -17,7 +17,7 @@ EllesmereUI._ModuleNS["EllesmereUICooldownManager"] = ns  -- LOD options files r
 -- events/scripts. No release -- throwaways use CreateFrame directly.
 do
     local pool = {}
-    local n = 53 -- keep above every shell this module takes, with spare (51 call sites)
+    local n = 56 -- keep above every shell this module takes, with spare (54 call sites)
     for i = 1, n do pool[i] = CreateFrame("Frame") end
     ns.TakeShell = function()
         if n > 0 then
@@ -35,128 +35,14 @@ end
 -- chunk, so drained work bills CooldownManager. Keys are per purpose.
 ns.CombatQueue = EllesmereUI.NewCombatQueue(ns.TakeShell())
 
--- 12.2 ACCESS [CooldownViewer items]: 12.2's Cooldown Manager items refuse
--- every call from addon code while the data they show is secret (Essential /
--- Utility: cooldowns; Buff Icon / Buff Bar: auras), their Cooldown, texts and
--- the frames we hang on them included. Every hook on an item and every pass
--- over items asks ns.CdmSkip(item) before its first call on it and leaves a
--- refusing item as Blizzard draws it. A skip owes one refresh, paid a frame
--- after the restriction lifts (or combat ends) once no viewer's items refuse:
--- every bar restyles and lays out again and the buff ticker runs. Defined only
--- on 12.2; every caller sits behind the IS_122 gate.
+-- The art of a texture, to hand to a texture of ours (it may be secret: never
+-- compared).
+-- 12.2 CHANGE [SetTexture asks for the Asset capability]: only the file id
+-- carries it, a texture's name carries nothing.
 if EllesmereUI.IS_122 == true then
-    local CanAccessObject = EllesmereUI.CanAccessObject
-    local VIEWERS = { "EssentialCooldownViewer", "UtilityCooldownViewer",
-        "BuffIconCooldownViewer", "BuffBarCooldownViewer" }
-    -- Main chunk: the frame bills CooldownManager.
-    local lift = CreateFrame("Frame")
-    lift:Hide()
-    local owed = false
-
-    -- 12.2 ACCESS [CooldownViewer items]: true while any viewer's items refuse
-    -- (the items of one viewer share one state).
-    function ns.CdmItemsLocked()
-        for i = 1, #VIEWERS do
-            local v = _G[VIEWERS[i]]
-            local pool = v and v.itemFramePool
-            if pool then
-                for item in pool:EnumerateActive() do
-                    if not CanAccessObject(item) then return true end
-                    break
-                end
-            end
-        end
-        return false
-    end
-
-    -- 12.2 ACCESS [CooldownViewer items]: which family's items refuse: the
-    -- cooldown viewers' (Essential, Utility: the first two of VIEWERS) and
-    -- the buff viewers' (Buff Icon, Buff Bar). The collect pass asks both:
-    -- its cooldown half works on frames of ours and runs whatever the items
-    -- answer (a /reload inside a key comes up with them refusing), its buff
-    -- half only while the buff items answer.
-    function ns.CdmFamiliesLocked()
-        local cd, buff = false, false
-        for i = 1, #VIEWERS do
-            local v = _G[VIEWERS[i]]
-            local pool = v and v.itemFramePool
-            if pool then
-                for item in pool:EnumerateActive() do
-                    -- 12.2 ACCESS [CooldownViewer items]: one item answers for its viewer.
-                    if not CanAccessObject(item) then
-                        if i <= 2 then cd = true else buff = true end
-                    end
-                    break
-                end
-            end
-        end
-        return cd, buff
-    end
-
-    -- Combat end wakes the lift through the module's combat queue; a wake
-    -- after the debt is paid does nothing.
-    local function WakeLift()
-        if owed then lift:Show() end
-    end
-
-    function ns.CdmLockOwe()
-        if owed then return end
-        owed = true
-        lift:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
-        ns.CombatQueue.Defer("CDMItemLift", WakeLift)
-    end
-
-    -- 12.2 ACCESS [CooldownViewer items]: true (and a refresh owed) when obj
-    -- refuses our calls.
-    function ns.CdmSkip(obj)
-        if CanAccessObject(obj) then return false end
-        ns.CdmLockOwe()
-        return true
-    end
-
-    -- 12.2 ACCESS [CooldownViewer items]: what the other files drew on the items
-    -- and could not take down while they
-    -- refused: ns.CdmOnLift runs at the lift (replays what was asked for
-    -- meanwhile), ns.CdmOnLockStart as a restriction activates, when our calls
-    -- still reach the items for that one dispatch (takes down what would sit
-    -- stale through it). Each file appends its function at load.
-    ns.CdmOnLift, ns.CdmOnLockStart = {}, {}
-    local start = CreateFrame("Frame")
-    start:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
-    -- 12.2 ACCESS [CooldownViewer items]: the lock start (the note above).
-    start:SetScript("OnEvent", function(_, _, _, state)
-        if state ~= Enum.AddOnRestrictionState.Activating then return end
-        local fns = ns.CdmOnLockStart
-        for i = 1, #fns do fns[i]() end
-    end)
-
-    lift:SetScript("OnEvent", function(self, _, _, state)
-        -- A restriction about to start still lets us in for this dispatch only.
-        if state == Enum.AddOnRestrictionState.Activating then return end
-        self:Show()
-    end)
-    -- 12.2 ACCESS [CooldownViewer items]: the lift (the block's top note).
-    lift:SetScript("OnUpdate", function(self)
-        self:Hide()
-        if not owed then return end
-        if ns.CdmItemsLocked() then
-            -- Still refused: wait for the next restriction change or combat end.
-            ns.CombatQueue.Defer("CDMItemLift", WakeLift)
-            return
-        end
-        owed = false
-        self:UnregisterAllEvents()
-        if ns.cdmBarFrames then
-            for _, f in pairs(ns.cdmBarFrames) do f._prevIconRefs = nil end
-        end
-        -- 12.2 ACCESS [CooldownViewer items]: what the other files replay at the lift.
-        local fns = ns.CdmOnLift
-        for i = 1, #fns do fns[i]() end
-        ns._acGen = (ns._acGen or 0) + 1
-        ns._btDirty = true
-        if ns.ArmBuffTicker then ns.ArmBuffTicker() end
-        if ns.QueueReanchor then ns.QueueReanchor() end
-    end)
+    function ns.CdmArtOf(tex) return tex:GetTextureFileID() end
+else
+    function ns.CdmArtOf(tex) return tex:GetTexture() end
 end
 
 -- Per-addon border texture defaults (same as Action Bars -- same size system)

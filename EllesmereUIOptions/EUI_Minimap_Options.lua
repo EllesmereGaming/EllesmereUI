@@ -553,6 +553,7 @@ initFrame:SetScript("OnEvent", function(self)
                     setStart = function(r, g, b, a)
                         local m = MinimapDB(); if not m then return end
                         local switched = MapBorderMode(m) ~= "custom"
+                        EllesmereUI._PickerKeys(m, nil, "borderColor", "borderA")
                         m.borderColor = { r = r, g = g, b = b }
                         m.borderA = a
                         if switched then
@@ -604,45 +605,35 @@ initFrame:SetScript("OnEvent", function(self)
                             "borderUseClassColor", "useClassColor")
                     end,
                 }) }
-        -- Inline Corner Radius cog on Border Size (Square shape + Solid/Glow/Shadow)
+        -- Corner Radius cog on Border Size (borderCornerRadius, 0 to 16, unset =
+        -- square, and borderCornerSides): Square and Rectangular under the
+        -- EllesmereUI look, with a border style that rounds. The map takes the
+        -- same corners (EBS._MapRound).
         do
-            local rows = {
-                EllesmereUI.AuraRadiusRow(
-                    function() local m = MinimapDB(); return (m and m.borderCornerRadius) or 0 end,
-                    function(v)
-                        local m = MinimapDB(); if not m then return end
-                        m.borderCornerRadius = v
-                        RefreshMinimap()
-                    end),
-            }
-            EllesmereUI.RoundedCornerRows(rows,
+            local function StockLook()
+                return EllesmereUI.BlizzStyle.Get("minimap") or ns.MinimapFvSquare()
+            end
+            local radiusCog = EllesmereUI.AuraRadiusCogCfg(
+                function() local m = MinimapDB(); return m and m.borderTexture end,
+                function() local m = MinimapDB(); return m and m.borderCornerRadius or 0 end,
+                function(v)
+                    local m = MinimapDB(); if not m then return end
+                    m.borderCornerRadius = v
+                    RefreshMinimap()
+                end,
+                function() return StockLook() or not ShapeUsesRectLayout() end,
+                function()
+                    return StockLook() and EllesmereUI.BlizzStyle.Label("minimap") or "Square or Rectangular Shape"
+                end,
+                function() return StockLook() and "disabled" or "enabled" end)
+            EllesmereUI.RoundedCornerRows(radiusCog.rows,
                 function() local m = MinimapDB(); return m and m.borderCornerSides end,
                 function(v)
                     local m = MinimapDB(); if not m then return end
                     m.borderCornerSides = v
                     RefreshMinimap()
                 end)
-            EllesmereUI.BuildInlineCog(borderRow._rightRegion, {
-                title = "Corner Radius",
-                tip = "Corner Radius",
-                disabled = function()
-                    if EllesmereUI.BlizzStyle.Get("minimap") or ns.MinimapFvSquare() then return true end
-                    if not ShapeUsesRectLayout() then return true end
-                    local m = MinimapDB()
-                    return not EllesmereUI.RoundedStyleOK((m and m.borderTexture) or "solid")
-                end,
-                disabledTooltip = function()
-                    if EllesmereUI.BlizzStyle.Get("minimap") or ns.MinimapFvSquare() then
-                        return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("minimap"), "disabled")
-                    end
-                    if not ShapeUsesRectLayout() then
-                        return "This option requires the Square or Rectangular shape."
-                    end
-                    return "This option requires the Solid, Glow or Shadow border style."
-                end,
-                rawTooltip = true,
-                rows = rows,
-            })
+            EllesmereUI.BuildInlineCog(borderRow._rightRegion, radiusCog)
         end
         -- Inline accent + class + custom color swatches on the Border Size
         -- slider, left of them the Gradient. Modes are mutually exclusive:
@@ -667,6 +658,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end,
                   setValue = function(r, g, b, a)
                       local m = MinimapDB(); if not m then return end
+                      EllesmereUI._PickerKeys(m, nil, "borderColor", "borderA")
                       m.borderColor = { r = r, g = g, b = b }
                       m.borderA = a
                       RefreshMinimap()
@@ -787,22 +779,16 @@ initFrame:SetScript("OnEvent", function(self)
             end
             return n < 2
         end
-        local function GroupingOff()
-            local m = MinimapDB(); return m and m.groupAddonButtons == false or false
-        end
         local ungroupRow
         ungroupRow, h = W:DualRow(parent, y,
             { type="dropdown", text="Ungroup Minimap Buttons",
               values = { __placeholder = "..." }, order = { "__placeholder" },
-              disabled = function() return GroupingOff() or TooFewButtons() end,
-              disabledTooltip = function()
-                  if GroupingOff() then return "Group Minimap Buttons" end
-                  return "This option requires 2 or more minimap buttons."
-              end,
+              disabled = TooFewButtons,
+              disabledTooltip = "This option requires 2 or more minimap buttons.",
+              rawTooltip = true,
               getValue = function() return "__placeholder" end,
               setValue = function() end },
             { type="slider", text="In-Group Button Size", min=14, max=40, step=1,
-              disabled=GroupingOff, disabledTooltip="Group Minimap Buttons",
               getValue=function() local m = MinimapDB(); return m and m.addonBtnSize or 24 end,
               setValue=function(v)
                 local m = MinimapDB(); if not m then return end
@@ -912,7 +898,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- The checkbox dropdown has no disabled state of its own: grey it and
             -- block clicks; the row's disabled overlay shows the requirement.
             local function ApplyUngroupDisabled()
-                local off = GroupingOff() or TooFewButtons()
+                local off = TooFewButtons()
                 cbDD:SetAlpha(off and 0.3 or 1)
                 cbDD:EnableMouse(not off)
             end
@@ -1117,6 +1103,12 @@ initFrame:SetScript("OnEvent", function(self)
             local m = MinimapDB(); return (m and m.elementRowPosition) or "tlDown"
         end
 
+        -- Emptied in place: an undo step holds the table itself.
+        local function ClearBtnPositions()
+            local m = MinimapDB()
+            if m and m.btnPositions then wipe(m.btnPositions) end
+        end
+
         -- Button Row Position (+ spacing cog) | Free Move Buttons (+ cog: Button Backgrounds; "Reset" link)
         local btnRowRow
         btnRowRow, h = W:DualRow(parent, y,
@@ -1134,13 +1126,18 @@ initFrame:SetScript("OnEvent", function(self)
               end },
             { type="toggle", text="Free Move Buttons",
               tooltip="Shift+Click a button to drag it.",
+              -- Off erases the positions, so its undo brings them back. An undo or
+              -- redo that ends off leaves none behind, as the setter does.
+              undoDeep=true,
+              undoAfter=function()
+                local m = MinimapDB()
+                if m and not m.freeMoveBtns then ClearBtnPositions() end
+              end,
               getValue=function() local m = MinimapDB(); return m and m.freeMoveBtns end,
               setValue=function(v)
                 local m = MinimapDB(); if not m then return end
                 m.freeMoveBtns = v
-                if not v then
-                    m.btnPositions = {}
-                end
+                if not v then ClearBtnPositions() end
                 RefreshMinimap()
                 EllesmereUI:RefreshPage()
               end }
@@ -1210,8 +1207,12 @@ initFrame:SetScript("OnEvent", function(self)
                 hitBtn:SetScript("OnEnter", function() resetFS:SetTextColor(1, 0.3, 0.3, 1) end)
                 hitBtn:SetScript("OnLeave", function() resetFS:SetTextColor(1, 1, 1, 0.8) end)
                 hitBtn:SetScript("OnClick", function()
-                    local m = MinimapDB(); if not m then return end
-                    m.btnPositions = {}
+                    -- A transaction, not a plain step: when a button was dragged again
+                    -- since, undo stops here instead of going on to an older change.
+                    local ok = EllesmereUI._UndoCommitTransaction(rgn, nil, EllesmereUI.L("Reset"),
+                        MinimapDB, RefreshMinimap, ClearBtnPositions)
+                    -- Not recording (an override session): the reset runs without a step.
+                    if not ok then ClearBtnPositions() end
                     RefreshMinimap()
                 end)
                 local function UpdateResetVis()
@@ -1224,20 +1225,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI.RegisterWidgetRefresh(UpdateResetVis)
             end
         end
-
-        -- Group Minimap Buttons: off, every addon button stands on the button row.
-        _, h = W:DualRow(parent, y,
-            { type="toggle", text="Group Minimap Buttons",
-              tooltip="Off keeps every addon button on the button row instead of in the group.",
-              getValue=function() return not GroupingOff() end,
-              setValue=function(v)
-                local m = MinimapDB(); if not m then return end
-                m.groupAddonButtons = v
-                FullRebuildMinimap()
-                EllesmereUI:RefreshPage()
-              end },
-            EllesmereUI.BlankRowCfg()
-        );  y = y - h
 
         y = y - 10
 
@@ -1352,78 +1339,7 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
         end
-       -- Skin Queue Status Button (+ swatches: bg/border color + cog: size, icon, opacity, border, radius, pulse)
-        do
-            local function QueueSkinOff()
-                local m = MinimapDB()
-                return not (m and m.skinQueueButton)
-            end
-            local queueRow
-            queueRow, h = W:DualRow(parent, y,
-                { type="toggle", text="Skin Queue Status Button",
-                  tooltip="Replaces Blizzard's LFG eye with a clean icon and customizable background and border.",
-                  getValue=function() local m = MinimapDB(); return m and m.skinQueueButton or false end,
-                  setValue=function(v)
-                      local m = MinimapDB(); if not m then return end
-                      m.skinQueueButton = v and true or false
-                      RefreshMinimap()
-                      EllesmereUI:RefreshPage()
-                  end },
-                { type="label", text="" }
-            );  y = y - h
 
-            EllesmereUI.BuildInlineCog(queueRow._leftRegion, {
-                disabled = QueueSkinOff,
-                disabledTooltip = "Skin Queue Status Button",
-                title = "Queue Status Button",
-                rows = {
-                    { type="slider", label="Button Size", min=20, max=48, step=1,
-                      get=function() local m = MinimapDB(); return (m and m.queueBtnSize) or 30 end,
-                      set=function(v) local m = MinimapDB(); if m then m.queueBtnSize = v; RefreshMinimap() end end },
-                    { type="slider", label="Icon Size", min=12, max=36, step=1,
-                      get=function() local m = MinimapDB(); return (m and m.queueIconSize) or 30 end,
-                      set=function(v) local m = MinimapDB(); if m then m.queueIconSize = v; RefreshMinimap() end end },
-                    { type="slider", label="Border Size", min=0, max=4, step=1,
-                      get=function() local m = MinimapDB(); return (m and m.queueBorderSize) or 1 end,
-                      set=function(v) local m = MinimapDB(); if m then m.queueBorderSize = v; RefreshMinimap() end end },
-                    EllesmereUI.AuraRadiusRow(
-                        function() local m = MinimapDB(); return (m and m.queueCornerRadius) or 0 end,
-                        function(v) local m = MinimapDB(); if m then m.queueCornerRadius = v; RefreshMinimap() end end),
-                    { type="toggle", label="Pulse Animation",
-                      get=function() local m = MinimapDB(); return not m or m.queuePulse ~= false end,
-                      set=function(v) local m = MinimapDB(); if m then m.queuePulse = v and true or false; RefreshMinimap() end end },
-                },
-            })
-
-            EllesmereUI.BuildInlineSwatches(queueRow._leftRegion, {
-                { tooltip = "Border Color", hasAlpha = true,
-                  getValue = function()
-                      local c = MinimapDB() and MinimapDB().queueBorderColor
-                      if c then return c.r, c.g, c.b, c.a or 1 end
-                      return 0, 0, 0, 1
-                  end,
-                  setValue = function(r, g, b, a)
-                      local m = MinimapDB(); if not m then return end
-                      m.queueBorderColor = { r = r, g = g, b = b, a = a or 1 }
-                      RefreshMinimap()
-                  end },
-                { tooltip = "Background Color", hasAlpha = true,
-               getValue = function()
-                   local c = MinimapDB() and MinimapDB().queueBgColor
-                   if c then return c.r, c.g, c.b, c.a or 0.8 end
-                   return 0.06, 0.06, 0.06, 0.8
-               end,
-               setValue = function(r, g, b, a)
-                   local m = MinimapDB(); if not m then return end
-                   m.queueBgColor = { r = r, g = g, b = b, a = a or 0.8 }
-                   RefreshMinimap()
-               end },
-            }, {
-                size = 18,
-                disabled = QueueSkinOff,
-                disabledTooltip = "Skin Queue Status Button",
-            })
-        end
         -- Show Blizzard Elements | Scroll to Zoom
         local blizzElements = {
             { key = "calendar",   label = "Calendar",       hideKey = "hideGameTime" },
@@ -2142,6 +2058,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end,
                   setValue = function(r, g, b)
                       local m = MinimapDB(); if not m then return end
+                      EllesmereUI._PickerKeys(m, nil, "fpsColor")
                       m.fpsColor = { r = r, g = g, b = b }
                       RefreshMinimap()
                   end,
@@ -2191,7 +2108,9 @@ initFrame:SetScript("OnEvent", function(self)
                 _G._EMM_DB:ResetProfile()
             end
             EllesmereUI:InvalidatePageCache()
-            if _G._EMM_ApplyMinimap then _G._EMM_ApplyMinimap() end
+            -- Blizzard's size and spot, saved before the logout reads the profile
+            -- (Profile Sync, Spec Overrides); the reload applies the rest.
+            ns.CaptureBlizzardMinimap()
         end,
     })
 

@@ -174,12 +174,18 @@ local function PendingWatcherOnEvent(self, event, u)
     enemyWatchers[u] = AcquireEnemyWatcher(u)
 end
 
--- Watches a promoted-enemy unit for becoming friendly again (e.g. duel end)
-local function EnemyWatcherOnEvent(self, event, u)
-    if UnitCanAttack("player", u) then return end
-    -- Unit became friendly again -> tear down enemy plate, restore to pending
-    self:UnregisterAllEvents()
-    enemyWatchers[u] = nil
+-- Whether the friendly side decides this NPC's plate (draws it, or keeps it
+-- hidden) rather than Blizzard. Pets follow a toggle of their own. Open world
+-- only: in follower dungeons and delves every friendly plate is Blizzard's.
+local function FriendlyNPCPlateIsOurs(unit)
+    local db = p or defaults
+    return db.showFriendlyPlayers ~= false and db.showFriendlyNPCs == true
+        and not UnitIsPlayer(unit) and not UnitPlayerControlled(unit)
+        and not ns.InFriendlyInstance()
+end
+
+-- Tear down the enemy plate of a unit that became friendly, restore it to pending
+local function ReturnToFriendly(u)
     ReleaseEnemyPlate(u)
     -- Re-add as pending friendly
     local currentPlate = C_NamePlate.GetNamePlateForUnit(u)
@@ -187,19 +193,30 @@ local function EnemyWatcherOnEvent(self, event, u)
         -- The unit keeps this nameplate (no NAME_PLATE_UNIT_ADDED follows a
         -- duel's end), so Blizzard's frame gets back here what the enemy plate
         -- parked on it; else the friendly name stays hidden until the plate is
-        -- next added.
-        ns.NP_ReclaimBlizzardFrame(currentPlate.UnitFrame)
+        -- next added. An NPC plate of ours stays parked (its events are cut, so it
+        -- would show frozen); the friendly side reclaims it when it takes over.
+        if not FriendlyNPCPlateIsOurs(u) then ns.NP_ReclaimBlizzardFrame(currentPlate.UnitFrame) end
         pendingUnits[u] = currentPlate
         pendingWatchers[u] = AcquirePendingWatcher(u)
         if ns.TryAddFriendlyPlate then ns.TryAddFriendlyPlate(u) end
         -- A UNIT_FLAGS-only flip reaches no Blizzard name update; redo ours.
         ns.NP_RestoreNameOnlyPlayer(currentPlate, u)
+        -- An NPC or pet takes the name-only overlay again, as on its add.
+        ns.TrySuppressNPCHealthBar(u, currentPlate)
         -- A plate added as an enemy never got the name-only lift.
         local db = p or defaults
         if ns.FriendlyNameOnlyNow(db) and UnitIsPlayer(u) then
             LiftNameOnlyFrame(currentPlate, db)
         end
     end
+end
+
+-- Watches a promoted-enemy unit for becoming friendly again (e.g. duel end)
+local function EnemyWatcherOnEvent(self, event, u)
+    if UnitCanAttack("player", u) then return end
+    self:UnregisterAllEvents()
+    enemyWatchers[u] = nil
+    ReturnToFriendly(u)
 end
 
 AcquirePendingWatcher = function(unit)
@@ -313,6 +330,9 @@ factionFrame:SetScript("OnEvent", function(_, event, unit)
     elseif enemyWatchers[unit] then
         local w = enemyWatchers[unit]
         w:GetScript("OnEvent")(w, "UNIT_FACTION", unit)
+    elseif ns.plates[unit] and not UnitCanAttack("player", unit) and FriendlyNPCPlateIsOurs(unit) then
+        -- An NPC added as an enemy has no watcher: this event alone flips it back.
+        ReturnToFriendly(unit)
     end
     -- Tap state changes arrive here, not on any per-plate event. WoW
     -- Forever's level box follows too: whether a unit can be attacked picks
@@ -535,10 +555,12 @@ manager:SetScript("OnEvent", function(self, event, unit)
         end
         if oldTarget and oldTarget.unit then
             oldTarget:ApplyTarget()
+            oldTarget:SyncClassPowerPush()
             oldTarget:UpdateHealthColor()
         end
         if ns._cachedTargetPlate and ns._cachedTargetPlate ~= oldTarget then
             ns._cachedTargetPlate:ApplyTarget()
+            ns._cachedTargetPlate:SyncClassPowerPush()
             ns._cachedTargetPlate:UpdateHealthColor()
         end
         -- Non-Target and Out of Combat Opacity: gaining/losing a target flips every plate's
@@ -567,7 +589,8 @@ manager:SetScript("OnEvent", function(self, event, unit)
             plate:UpdateHealthColor()
             -- Blizzard Style: the focus ring follows the focus, not just the target.
             if ns.NP_Style() == "blizzard" then ns.NP_ApplyBlizzSelection(plate) end
-            if focusPct ~= 100 then
+            -- A plate marked at another height is laid out at 100 too, so a lost focus drops the mark.
+            if focusPct ~= 100 or plate._focusCastSized then
                 local castH = GetCastBarHeight()
                 if UnitIsUnit(plate.unit, "focus") then
                     castH = math.floor(castH * focusPct / 100 + 0.5)

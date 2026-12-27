@@ -164,14 +164,14 @@ local function RegisterPABCustomUnlock()
                 return { point = pos.point, relPoint = pos.relPoint, x = x, y = y }
             end,
             -- Raw stored position for spec-override layers, as in MakeBarElement.
-            loadRawPosition = function()
+            loadRawPos = function()
                 local b = isBuff and ns.PAB_GetCustomBuffBar(barId) or ns.PAB_GetCustomDebuffBar(barId)
                 local pos = b and b.pos
                 if not pos then return nil end
                 return { point = pos.point, relPoint = pos.relPoint, x = pos.x, y = pos.y,
                     design = pos.design }
             end,
-            saveRawPosition = function(_, p)
+            saveRawPos = function(_, p)
                 local b = isBuff and ns.PAB_GetCustomBuffBar(barId) or ns.PAB_GetCustomDebuffBar(barId)
                 if not (b and p and p.point) then return end
                 b.pos = { point = p.point, relPoint = p.relPoint or p.point,

@@ -631,11 +631,21 @@ end
 -- GuildRoster() itself fires GUILD_ROSTER_UPDATE, and the server rate-limits it (~10s); throttle so hovering the guild button does not spam requests.
 local mmLastTipRoster = 0
 
+-- Character friends' zones and levels are cached until asked for: ask at most once per
+-- 10 s, out of combat; the reply redraws the open tooltip.
+local mmLastTipFriends = 0
+
 -- Member rows per tooltip, as in the minimap friends tooltip: a big friend list or
 -- guild otherwise grows it past the screen. The rest become one "...and N more" line.
 local MM_TIP_MAX_ROWS = 30
 
 local function MMBuildSocialTip()
+    local now = GetTime()
+    if not InCombatLockdown() and (now - mmLastTipFriends) >= 10 then
+        mmLastTipFriends = now
+        if C_FriendList.IsLegacyFriendSystemEnabled() then C_FriendList.ShowFriends() end
+    end
+
     local ar, ag, ab = ns.GetAccent()
     local totalBN = BNGetNumFriends() or 0
     local totalWoW = C_FriendList.GetNumOnlineFriends() or 0
@@ -657,8 +667,9 @@ local function MMBuildSocialTip()
             local charName, realmName = ga.characterName, ga.realmName
             local faction = ga.factionName
             local icon    = FRIENDS_TEXTURE_ONLINE
-            if acc.isAFK or ga.isGameAFK  then icon = FRIENDS_TEXTURE_AFK end
+            -- Away comes before busy, as on Blizzard's friends list.
             if acc.isDND or ga.isGameBusy then icon = FRIENDS_TEXTURE_DND end
+            if acc.isAFK or ga.isGameAFK  then icon = FRIENDS_TEXTURE_AFK end
             -- Left text carries NO |c codes so hover recolor (Tip_Show) shows; its blue rides the left-color args. Right column keeps its codes.
             local left  = format("|T%s:16|t %s", icon, acc.accountName or "?")
             -- A cross-faction BNet friend's characterName can be secret; format("%s", ...)
@@ -685,8 +696,10 @@ local function MMBuildSocialTip()
             local right = format("%s %s", nameText, displayArea or "")
             local bnetName   = acc.accountName
             local sameFaction = (not secretFaction) and ((not faction) or (faction == playerFaction))
-            -- Fix "Name-Realm-Realm" to "Name-Realm"
-            local inviteName  = EllesmereUI.BuildFullName(charName, realmName)
+            -- Fix "Name-Realm-Realm" to "Name-Realm". None for a character of another
+            -- WoW version: nobody to invite or whisper by name here.
+            local inviteName  = (ga.wowProjectID == WOW_PROJECT_ID or ga.wowProjectID == nil)
+                and EllesmereUI.BuildFullName(charName, realmName)
             ns.Tip_AddClickable(left, right, function(mouseButton)
                 if mouseButton == "LeftButton" then
                     if IsShiftKeyDown() and sameFaction and inviteName then
@@ -863,6 +876,7 @@ end
 ns.BlockFactories.micromenu = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = {
         "GUILD_ROSTER_UPDATE", "BN_FRIEND_ACCOUNT_ONLINE", "BN_FRIEND_ACCOUNT_OFFLINE",
         "FRIENDLIST_UPDATE",
@@ -1334,6 +1348,26 @@ ns.BlockFactories.micromenu = function(blockCfg, slot, content, barCtx)
         MaybeRelayout(inst)
     end
 
+    -- One redraw of the open friends or guild tooltip per burst of list updates, never over
+    -- the combat notice.
+    local function RedrawTip(name)
+        if active and not InCombatLockdown() and ns.Tip_IsOwned(frames[name]) then
+            ShowButtonTooltip(name)
+            -- With the cursor already off the button, a redraw that left no member row has
+            -- no keep-alive poll to close it: do what the button's OnLeave would.
+            if not hovered[name] then ns.Tip_HideUnlessInteractive(frames[name]) end
+        end
+    end
+    local friendTipQueued, guildTipQueued = false, false
+    local function RedrawFriendTip()
+        friendTipQueued = false
+        RedrawTip('social')
+    end
+    local function RedrawGuildTip()
+        guildTipQueued = false
+        RedrawTip('guild')
+    end
+
     inst.eventFrame = MakeEventFrame(inst, function(self, event, unit)
         if event == "PORTRAITS_UPDATED" or event == "UNIT_PORTRAIT_UPDATE" then
             if portraitEvents and (event == "PORTRAITS_UPDATED" or unit == "player") then PaintIcon("char", true) end
@@ -1346,10 +1380,19 @@ ns.BlockFactories.micromenu = function(blockCfg, slot, content, barCtx)
             end
         elseif event == 'GUILD_ROSTER_UPDATE' then
             UpdateGuildText()
+            if not guildTipQueued and frames.guild and ns.Tip_IsOwned(frames.guild) then
+                guildTipQueued = true
+                C_Timer.After(0, RedrawGuildTip)
+            end
         elseif event == 'BN_FRIEND_ACCOUNT_ONLINE'
             or event == 'BN_FRIEND_ACCOUNT_OFFLINE'
             or event == 'FRIENDLIST_UPDATE' then
             UpdateFriendText()
+            if event == 'FRIENDLIST_UPDATE' and not friendTipQueued and frames.social
+                and ns.Tip_IsOwned(frames.social) then
+                friendTipQueued = true
+                C_Timer.After(0, RedrawFriendTip)
+            end
         elseif event == 'PET_BATTLE_OVER' or event == 'PET_BATTLE_CLOSE' then
             -- A pet battle hides two things, neither self-restoring: this block's
             -- buttons (rebuilt by the same ApplyCombatState+Refresh pair REGEN uses),

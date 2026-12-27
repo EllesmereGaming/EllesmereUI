@@ -236,6 +236,8 @@ local function InstallAutoQuests()
             if not ShiftAllows("autoAccept") then return end
             local questID = GetQuestID()
             if IsIgnoredQuest(questID, C_QuestLog.IsQuestTrivial(questID)) then return end
+            -- Flags the player for PvP: Blizzard's question sits on its own Accept button.
+            if QuestFlagsPVP() then return end
             AcceptQuest()
         elseif event == "QUEST_PROGRESS" then
             -- A turn-in that asks for items shows this page (Continue) before
@@ -250,6 +252,8 @@ local function InstallAutoQuests()
         elseif event == "QUEST_COMPLETE" then
             if not Cfg("autoTurnIn") then return end
             if not ShiftAllows("autoTurnIn") then return end
+            -- Costs gold: Blizzard's question sits on its own Complete Quest button.
+            if (GetQuestMoneyToGet() or 0) > 0 then return end
             local numChoices = GetNumQuestChoices()
             if numChoices <= 1 then
                 GetQuestReward(numChoices)

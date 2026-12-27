@@ -587,26 +587,43 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
           end }
     );  y = y - h
 
-    -- Show Waypoints in the World. Runtime in
-    -- EllesmereUIForeverEssentials_InGameNavigation.lua.
+    -- Show Waypoints in the World, only where the client lets it draw (Available).
+    -- Runtime in EllesmereUIForeverEssentials_InGameNavigation.lua.
     local NG = EllesmereUI._InGameNavigation
     -- | Show Current Biome. Runtime in EllesmereUIForeverEssentials_Biome.lua.
     local BI = EllesmereUI._Biome
-    local biomeRow
-    biomeRow, h = W:DualRow(parent, y,
-        { type = "toggle", text = "Show Waypoints in the World",
-          tooltip = "Marks your tracked quest or map pin in the world.",
-          getValue = function() return NG.Get("enabled") end,
-          setValue = function(v) NG.Set(v) end },
-        { type = "toggle", text = "Show Current Biome",
-          tooltip = "Names the biomes you are in under the minimap.",
-          getValue = function() return BI.Get("enabled") end,
-          setValue = function(v)
-              BI.Cfg().enabled = v
-              BI.Apply()
-              EllesmereUI:RefreshPage()  -- the cog's disabled state
-          end }
-    );  y = y - h
+    local biomeCfg = { type = "toggle", text = "Show Current Biome",
+        tooltip = "Names the biomes you are in under the minimap.",
+        getValue = function() return BI.Get("enabled") end,
+        setValue = function(v)
+            BI.Cfg().enabled = v
+            BI.Apply()
+            EllesmereUI:RefreshPage()  -- the cog's disabled state
+        end }
+    -- Biome Gear Button. Runtime in EllesmereUIForeverEssentials_BiomeGear.lua.
+    local BG = EllesmereUI._BiomeGear
+    local gearCfg = { type = "toggle", text = "Biome Gear Button",
+        tooltip = "A minimap button listing your biome gear and its bonuses.",
+        getValue = function() return BG.Get("enabled") end,
+        -- The Minimap module keeps it on its button row unless grouped there (its SUITE_UNGROUPED).
+        setValue = function(v)
+            BG.Cfg().enabled = v
+            BG.Apply()
+        end }
+    local biomeRow, biomeRegion
+    if NG.Available then
+        biomeRow, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Show Waypoints in the World",
+              tooltip = "Marks your tracked quest or map pin in the world.",
+              getValue = function() return NG.Get("enabled") end,
+              setValue = function(v) NG.Set(v) end },
+            biomeCfg
+        );  y = y - h
+        biomeRegion = biomeRow._rightRegion
+    else
+        biomeRow, h = W:DualRow(parent, y, biomeCfg, gearCfg);  y = y - h
+        biomeRegion = biomeRow._leftRegion
+    end
     do
         local function Slider(label, key, min, max)
             return { type = "slider", label = label, min = min, max = max, step = 1,
@@ -616,7 +633,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
                     BI.Apply()
                 end }
         end
-        EllesmereUI.BuildInlineCog(biomeRow._rightRegion, {
+        EllesmereUI.BuildInlineCog(biomeRegion, {
             title = "Current Biome Settings",
             rows = {
                 { type = "toggle", label = "Color by Biome",
@@ -634,19 +651,9 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         })
     end
 
-    -- Biome Gear Button. Runtime in EllesmereUIForeverEssentials_BiomeGear.lua.
-    local BG = EllesmereUI._BiomeGear
-    _, h = W:DualRow(parent, y,
-        { type = "toggle", text = "Biome Gear Button",
-          tooltip = "A minimap button listing your biome gear and its bonuses.",
-          getValue = function() return BG.Get("enabled") end,
-          -- The Minimap module keeps it on its button row unless grouped there (its SUITE_UNGROUPED).
-          setValue = function(v)
-              BG.Cfg().enabled = v
-              BG.Apply()
-          end },
-        BLANK()
-    );  y = y - h
+    if NG.Available then
+        _, h = W:DualRow(parent, y, gearCfg, BLANK());  y = y - h
+    end
 
     do
         EllesmereUI.BuildInlineCog(revealRow._leftRegion, {
@@ -783,7 +790,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             local texValues, texOrder = EllesmereUI.GetBorderTextureDropdown()
             local borderRow
             borderRow, h = W:DualRow(parent, y,
-                { type = "dropdown", text = "Border Style",
+                { type = "dropdown", text = "Border Style", undoDeep = AF.Cfg, undoAfter = AF.Apply,
                   values = texValues, order = texOrder,
                   getValue = function() return AF.Get("borderTexture") end,
                   setValue = function(v)
@@ -1054,7 +1061,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
                         title = name,
                         rows = {
                             { type = "toggle", label = "Best Rank Only",
-                              tooltip = "Skips vendors without your level's best rank. Lower ranks don't count toward Keep in Bags.",
+                              tooltip = "Buys only your level's best rank and ignores lower ones.",
                               get = function() return RS.BestOnly(class, entry) end,
                               set = function(v) RS.SetEntry(class, entry, "best", v) end },
                         },

@@ -88,7 +88,7 @@ local function On()
     return Get("enabled") and not (other and other ~= EllesmereUI._WispAndRuinStub)
 end
 
-local flying = false   -- on a flight path, from its takeoff to its landing
+local flying = false   -- on a flight path: "takeoff" until UnitOnTaxi reads true, then "air"
 local clicked          -- when a flight map destination was last clicked
 local events = CreateFrame("Frame")
 local started, entry
@@ -216,6 +216,17 @@ local function Start()
     }) })
 end
 
+-- UnitOnTaxi can still read true as control comes back at a landing, so the
+-- player's UNIT_FLAGS, watched only on a flight, tells its end.
+local function SetFlying(state)
+    flying = state
+    if state then
+        events:RegisterUnitEvent("UNIT_FLAGS", "player")
+    else
+        events:UnregisterEvent("UNIT_FLAGS")
+    end
+end
+
 -- Called at login and by the options: the places are watched only while the
 -- switch is on.
 local function Apply()
@@ -226,7 +237,7 @@ local function Apply()
         events:RegisterEvent("PLAYER_UPDATE_RESTING")
         -- A loading screen: into or out of an instance, or a login in the middle of a flight.
         events:RegisterEvent("PLAYER_ENTERING_WORLD")
-        flying = UnitOnTaxi("player")
+        SetFlying(UnitOnTaxi("player") and "air" or false)
     else
         events:UnregisterAllEvents()
         flying, clicked = false, nil
@@ -244,10 +255,17 @@ events:SetScript("OnEvent", function(self, event)
     elseif event == "PLAYER_CONTROL_LOST" then
         -- Control is lost for many reasons: a fresh flight map click makes it a
         -- takeoff (UnitOnTaxi is still false at that moment).
-        if clicked and GetTime() - clicked < 5 then flying = true end
+        if clicked and GetTime() - clicked < 5 then SetFlying("takeoff") end
         clicked = nil
+    elseif event == "UNIT_FLAGS" then
+        if UnitOnTaxi("player") then
+            flying = "air"
+            return
+        end
+        if flying ~= "air" then return end
+        SetFlying(false)
     elseif event ~= "PLAYER_UPDATE_RESTING" then
-        flying = UnitOnTaxi("player")
+        SetFlying(UnitOnTaxi("player") and "air" or false)
     end
     ShowEntry()
 end)

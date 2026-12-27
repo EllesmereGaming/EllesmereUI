@@ -772,6 +772,10 @@ local function RegisterWithUnlockMode()
                 if c and pos and pos.point then
                     c:ClearAllPoints()
                     c:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
+                elseif c and not EllesmereUI.IsUnlockAnchored("RF_HealerMana") then
+                    -- The spot EnsureContainer builds it at.
+                    c:ClearAllPoints()
+                    c:SetPoint("CENTER", UIParent, "CENTER", 320, 0)
                 end
             end,
         }),

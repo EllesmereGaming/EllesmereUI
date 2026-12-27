@@ -230,8 +230,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                           local c = cfg(); if not c then return 0 end
                           local v = c.borderTextureShiftX
                           if v then return v end
-                          local _, _, dsx = EllesmereUI.GetBorderDefaults("resourcebars", c.borderTexture or "solid", c.borderSize or 1)
-                          return dsx
+                          return ns.ERB_BorderShiftDefault(c, 3)
                       end,
                       set = function(v)
                           local c = cfg(); if not c then return end
@@ -242,8 +241,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                           local c = cfg(); if not c then return 0 end
                           local v = c.borderTextureShiftY
                           if v then return v end
-                          local _, _, _, dsy = EllesmereUI.GetBorderDefaults("resourcebars", c.borderTexture or "solid", c.borderSize or 1)
-                          return dsy
+                          return ns.ERB_BorderShiftDefault(c, 4)
                       end,
                       set = function(v)
                           local c = cfg(); if not c then return end
@@ -377,6 +375,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                     local bh = p.primary.borderBehind or false
                     return (p.secondary.borderTexture or "solid") == bt and (p.health.borderTexture or "solid") == bt
                         and (p.secondary.borderBehind or false) == bh and (p.health.borderBehind or false) == bh
+                        and ns.ERB_SameBorderOffsets(p.primary, p.secondary) and ns.ERB_SameBorderOffsets(p.primary, p.health)
                 end,
                 flashTargets = function() return { pwrBsRow._leftRegion } end,
             })
@@ -393,10 +392,12 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                     p.secondary.borderR, p.secondary.borderG, p.secondary.borderB, p.secondary.borderA = r, g, b, a
                     p.secondary.borderSize = sz; p.secondary.borderTexture = bt; p.secondary.cornerRadius = cr; p.secondary.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.secondary, p.primary)
+                    ns.ERB_CopyBorderPlacement(p.secondary, p.primary)
                     ns.ERB_CopyBorderColor(p.secondary, p.primary)
                     p.health.borderR, p.health.borderG, p.health.borderB, p.health.borderA = r, g, b, a
                     p.health.borderSize = sz; p.health.borderTexture = bt; p.health.cornerRadius = cr; p.health.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.health, p.primary)
+                    ns.ERB_CopyBorderPlacement(p.health, p.primary)
                     ns.ERB_CopyBorderColor(p.health, p.primary)
                     SmoothRefresh(); EllesmereUI:RefreshPage(ns.ERB_TexturedBars(p) ~= was)
                 end,
@@ -861,7 +862,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
         popupTitle = EllesmereUI.L("Power Bar Hash Lines"),
     })
     -- Thresholds have their own per-spec system, so lock the slot during a Spec Overrides editing session.
-    if EllesmereUI.SpecOverrides_AttachEditLock and not EllesmereUI._prebuilding then
+    if not EllesmereUI._prebuilding then
         EllesmereUI.SpecOverrides_AttachEditLock(powerColorRow._rightRegion,
             "Thresholds have their own per-spec system and can't be edited while editing a spec group")
     end

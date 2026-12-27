@@ -38,7 +38,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EUI_CDM_BuffBarTick.lua and UpdateStacks (EUI_CDM_BuffBarPresets.lua).
 --
 --  Mages: Blizzard finds the Arcane Blast aura itself; only the bar's full
---  duration is kept here (CDM_RecastBarFull).
+--  duration is kept here (CDM_RecastBarFull, read into bar._fillFull by
+--  EUI_CDM_BuffBarTick.lua). Dropping this file drops that too.
 -------------------------------------------------------------------------------
 local _, ns = ...
 if EllesmereUI.IS_FOREVER ~= true then return end
@@ -97,6 +98,12 @@ local function EntryOf(cdID)
         entryOf[cdID] = e
     end
     return e or nil
+end
+
+-- Whether an entry is one of ENTRIES: its debuff sits on the player, where no
+-- slot can be told to look for it (above).
+function ns.CDM_IsLinkedEntry(cdID)
+    return EntryOf(cdID) ~= nil
 end
 
 local function Arm(frame, cd, start, dur, rate)

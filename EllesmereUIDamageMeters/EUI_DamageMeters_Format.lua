@@ -17,6 +17,7 @@ local EUI = EllesmereUI
 
 local BAR_TEX, DB, _deathStamps = I.BAR_TEX, I.DB, I._deathStamps
 local _targetsCache, CleanupFeignCache = I._targetsCache, I.CleanupFeignCache
+local IsGroupInCombat = I.IsGroupInCombat
 local GetCurrentViewDuration = I.GetCurrentViewDuration
 
 -- Shared state: one copy per file. A write goes through the Set<Name>
@@ -633,13 +634,18 @@ end
 
 -- Damage Done targets: cross-reference EnemyDamageTaken to build a complete map of ALL players'
 -- damage per enemy in one pass. First hover builds it; later hovers are instant cache lookups. _targetsCache
--- (declared with the event state above) is wiped on DAMAGE_METER_RESET and when combat starts or ends.
+-- (declared with the event state above) is wiped on DAMAGE_METER_RESET and when combat starts or ends. A session
+-- update marks it stale: rebuilt at the next read, but only once the group is out of combat (a dead player's open
+-- breakdown reads it at every update of a fight still going on).
 local function BuildAllPlayerTargets(session, sessionID)
 
     local cacheKey = tostring(session) .. "|" .. tostring(sessionID)
-    if _targetsCache.key == cacheKey then return _targetsCache.map end
+    if _targetsCache.key == cacheKey and (not _targetsCache.stale or IsGroupInCombat()) then
+        return _targetsCache.map
+    end
 
     if not C_DamageMeter then return nil end
+    _targetsCache.stale = nil
 
     local enemySession
     if sessionID and C_DamageMeter.GetCombatSessionFromID then

@@ -12,7 +12,6 @@ local I = ns._internals
 if not I or I.broken then return end
 I.broken = true
 
-local format = string.format
 local UnitClass, GetShapeshiftFormID = UnitClass, GetShapeshiftFormID
 
 local ERB, GetPrimaryPowerType = I.ERB, I.GetPrimaryPowerType
@@ -290,25 +289,24 @@ end
 -- ColorCurve helper for secret-value-safe bar threshold coloring: a two-point
 -- step curve (base color below threshold, threshold color at/above), passed to
 -- UnitPowerPercent as the 4th arg so WoW evaluates the secret value C-side and
--- returns a Color object.
-local _barColorCurve = nil
-local _barColorCurveHash = nil
+-- returns a Color object. cacheKey is a stable per-bar id
+-- ("health"/"primary"/"secondary"), so bars updating in turn keep their curves.
+local _barColorCurves = {}
 
-local function GetBarThresholdCurve(baseR, baseG, baseB, threshR, threshG, threshB, threshPct)
+local function GetBarThresholdCurve(cacheKey, baseR, baseG, baseB, threshR, threshG, threshB, threshPct)
     if not C_CurveUtil or not C_CurveUtil.CreateColorCurve then return nil end
 
     -- Direct comparison, never a format() hash: UpdatePrimaryBar calls this twice
     -- per power event (~30/sec while casting), so hashing would allocate a string
     -- and do seven float conversions per call, cache hits included -- costlier than
-    -- the curve build it guards. _barColorCurveHash holds prior inputs in a reused
-    -- table (no new file-scope local).
-    local h = _barColorCurveHash
+    -- the curve build it guards. Each bar's prior inputs sit in a reused table.
+    local h = _barColorCurves[cacheKey]
     if h and h[1] == baseR and h[2] == baseG and h[3] == baseB
        and h[4] == threshR and h[5] == threshG and h[6] == threshB
        and h[7] == threshPct then
-        return _barColorCurve
+        return h.curve
     end
-    if not h then h = {}; _barColorCurveHash = h end
+    if not h then h = {}; _barColorCurves[cacheKey] = h end
     h[1], h[2], h[3] = baseR, baseG, baseB
     h[4], h[5], h[6] = threshR, threshG, threshB
     h[7] = threshPct
@@ -331,7 +329,7 @@ local function GetBarThresholdCurve(baseR, baseG, baseB, threshR, threshG, thres
 
     curve:AddPoint(1.0, CreateColor(baseR, baseG, baseB, 1))
 
-    _barColorCurve = curve
+    h.curve = curve
     return curve
 end
 
@@ -379,7 +377,7 @@ end
 -- Multi-stop step ColorCurve from band fractions. `stops` is ordered
 -- { frac=<0..1 upper boundary>, r, g, b, a }. Secret-safe: evaluated C-side by
 -- UnitPowerPercent/UnitHealthPercent against the secret value; only boundaries
--- (derived from the clean max) live in Lua. Cache is cacheKey -> {hash, curve},
+-- (derived from the clean max) live in Lua. Cache is cacheKey -> {inputs, curve},
 -- keyed per bar so concurrent multi-band bars don't evict each other. The
 -- change-signature is checked BEFORE building stops/curve/CreateColor points,
 -- so an unchanged tick allocates nothing.
@@ -411,23 +409,35 @@ local function GetBarBandCurve(cacheKey, bands, mode, maxVal, baseR, baseG, base
     if not C_CurveUtil or not C_CurveUtil.CreateColorCurve then return nil end
     if not bands or #bands == 0 then return nil end
 
-    -- Cheap signature from the raw inputs, before any stops/curve allocation.
-    local parts = {}
-    for i = 1, #bands do
-        local b = bands[i]
-        parts[i] = format("%.3f:%.3f,%.3f,%.3f,%.3f", b.to or 0, b.r or 1, b.g or 1, b.b or 1, b.a or 1)
-    end
-    parts[#parts + 1] = format("|%s|%.3f|%.3f,%.3f,%.3f|%s",
-        mode or "", maxVal or -1, baseR or -1, baseG or -1, baseB or -1, reverse and "r" or "")
-    local hash = table.concat(parts, "|")
+    -- Only "value" boundaries depend on the max.
+    if mode ~= "value" then maxVal = nil end
 
     local slot = _bandCurveCache[cacheKey]
-    if slot and slot.hash == hash then return slot.curve end
     if not slot then slot = {}; _bandCurveCache[cacheKey] = slot end
 
+    -- Compare the raw inputs with the slot's copy (five numbers per band, as the
+    -- options page edits the band tables in place), storing what changed.
+    local n = #bands
+    local same = slot.n == n and slot.mode == mode and slot.maxVal == maxVal
+        and slot.baseR == baseR and slot.baseG == baseG and slot.baseB == baseB
+        and slot.reverse == reverse
+    for i = 1, n do
+        local b, o = bands[i], (i - 1) * 5
+        local to, r, g, bl, a = b.to, b.r, b.g, b.b, b.a
+        if slot[o + 1] ~= to or slot[o + 2] ~= r or slot[o + 3] ~= g
+           or slot[o + 4] ~= bl or slot[o + 5] ~= a then
+            slot[o + 1], slot[o + 2], slot[o + 3], slot[o + 4], slot[o + 5] = to, r, g, bl, a
+            same = false
+        end
+    end
+    if same then return slot.curve end
+
+    -- A secret max raises in here, so the slot never holds one.
     local stops = BuildBandStops(bands, mode, maxVal)
+    slot.n, slot.mode, slot.maxVal, slot.reverse = n, mode, maxVal, reverse
+    slot.baseR, slot.baseG, slot.baseB = baseR, baseG, baseB
     if not stops then
-        slot.hash, slot.curve = hash, nil
+        slot.curve = nil
         return nil
     end
 
@@ -477,7 +487,7 @@ local function GetBarBandCurve(cacheKey, bands, mode, maxVal, baseR, baseG, base
         end
     end
 
-    slot.hash, slot.curve = hash, curve
+    slot.curve = curve
     return curve
 end
 

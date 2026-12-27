@@ -12,8 +12,8 @@ local _, ns = ...
 local math_floor = math.floor
 local issecretvalue = issecretvalue
 -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: a bar takes a secret only when it
--- is a tagged quantity: a power count is, the Vengeance soul fragment cast count
--- is not. The one site below is tagged the same.
+-- carries the Scalar capability: a power count does, the Vengeance soul fragment
+-- cast count does not. The one site below is tagged the same.
 local IS_122 = EllesmereUI.IS_122 == true
 local PP = EllesmereUI.PP
 local MakeBorder = EllesmereUI.MakeBorder
@@ -95,6 +95,81 @@ local function DestroyCustomClassPower()
     end
 end
 
+-- True while a class resource above the health bar stands on the power bar: that one is
+-- above the health bar too, and has a height.
+function ns.UF_ClassRowOnPower()
+    local p = db.profile.player
+    return ns.UF_PowerPos(p) == "above" and (p.powerHeight or 6) > 0
+end
+-- What a class resource at Top with no Y offset stands on: a power bar above the health
+-- bar, or WoW Forever's form power bar over that one; else the health bar, also once the
+-- player moved the form bar.
+function ns.UF_ClassRowTopBase()
+    if not ns.UF_ClassRowOnPower() then return frames.player.Health end
+    local form = ns.UF_ForeverFormBarOn and ns.UF_ForeverFormBarOn()
+    if not form then return frames.player.Power end
+    local p = db.profile.player
+    local moved = (p.foreverFormBarX or 0) ~= 0 or (p.foreverFormBarY or 0) ~= 0
+    return moved and frames.player.Health or form
+end
+
+-- What the class resource now on the player frame was built and placed from.
+local cpLook = {}
+local function MatchLook(record, ...)
+    local same = true
+    for i = 1, select("#", ...) do
+        local v = select(i, ...)
+        if cpLook[i] ~= v then
+            same = false
+            if record then cpLook[i] = v end
+        end
+    end
+    return same
+end
+
+-- True while the settings and colors the class resource was built and placed from
+-- (CreateCustomClassPower, PositionClassPowerBar) still hold; record = true stores
+-- the current ones. The style and Bar Width are not part of it: the reload pass
+-- compares those itself. A setting either of the two starts to read belongs here.
+function ns.UF_ClassPowerLook(record)
+    local p = db.profile.player
+    local x, y, locked = p.classPowerBarX or 0, p.classPowerBarY or 0, p.lockClassPowerToFrame
+    -- Under the frame the resource sits below the cast bar: its place follows that one's height.
+    local castH = p.showPlayerCastbar and (p.playerCastbarHeight or 14)
+    -- Blizzard's own frame takes only its place from the settings.
+    if not frames._customClassPower then
+        return MatchLook(record, x, y, locked, castH)
+    end
+    local pos = p.classPowerPosition or "top"
+    local cast = pos ~= "top" and pos ~= "above" and castH
+    local edge = pos == "above" and p.borderColor or nil
+    local base
+    if pos == "above" then
+        base = ns.UF_ClassRowOnPower()
+    elseif pos == "top" and y == 0 then
+        base = ns.UF_ClassRowTopBase()
+    end
+    local bg, empty = p.classPowerBgColor, p.classPowerEmptyColor
+    local _, class = UnitClass("player")
+    local fill = p.classPowerCustomColor
+    local fr, fg, fb = fill and fill.r, fill and fill.g, fill and fill.b
+    if p.classPowerClassColor ~= false then fr, fg, fb = ns.UF_ClassResourceColor() end
+    -- The Gradient's direction and end color, nil while it is off.
+    local dir, er, eg, eb
+    if p.classPowerGradientEnabled == true then
+        local c = p.classPowerGradientColor
+        dir = p.classPowerGradientDir or "HORIZONTAL"
+        er, eg, eb = EllesmereUI.GradientEndColor(p.classPowerGradientEndMode, class, nil,
+            c and c.r, c and c.g, c and c.b)
+    end
+    return MatchLook(record, x, y, locked, cast, pos, base,
+        p.classPowerSize or 8, p.classPowerSpacing or 2, tonumber(p.classPowerCornerRadius) or 0,
+        fr, fg, fb, dir, er, eg, eb,
+        bg and bg.r, bg and bg.g, bg and bg.b, bg and bg.a,
+        empty and empty.r, empty and empty.g, empty and empty.b, empty and empty.a,
+        edge and edge.r, edge and edge.g, edge and edge.b)
+end
+
 local function CreateCustomClassPower(playerFrame, style)
     local _, playerClass = UnitClass("player")
     local entry = ClassPowerEntry(playerClass)
@@ -173,6 +248,7 @@ local function CreateCustomClassPower(playerFrame, style)
     local pipH = isModern and math.max(3, math.floor(sizeAdj * 0.375)) or (isCircle and (sizeAdj + 6) or (sizeAdj))
     local gap = spacingAdj
     local pad = isModern and 0 or 4
+    local pipHSet = pipH
     -- Snap all dimensions to physical pixel boundaries
     pipSize = PP.Scale(pipSize)
     pipH = PP.Scale(pipH)
@@ -194,6 +270,7 @@ local function CreateCustomClassPower(playerFrame, style)
         container:SetAlpha(1)
         container:Show()
         container._repositionForWidth = nil
+        container._fitWidth = nil
     else
         container = CreateFrame("Frame", nil, UIParent)
         cpContainer = container
@@ -248,14 +325,8 @@ local function CreateCustomClassPower(playerFrame, style)
         local cc = db.profile.player.classPowerCustomColor or { r = 1, g = 0.82, b = 0 }
         cr, cg, cb = cc.r, cc.g, cc.b
     else
-        -- Pull from EUI global color system: resource color > class color
-        local rc = EllesmereUI.GetResourceColor(playerClass)
-        if rc then
-            cr, cg, cb = rc.r, rc.g, rc.b
-        else
-            local cc = EllesmereUI.GetClassColor(playerClass)
-            if cc then cr, cg, cb = cc.r, cc.g, cc.b else cr, cg, cb = 1, 1, 1 end
-        end
+        -- Pull from EUI global color system: picked resource color > class's own > class color
+        cr, cg, cb = ns.UF_ClassResourceColor()
     end
 
     -- Class Resource Gradient (player classPowerGradientEnabled; unset = off),
@@ -428,24 +499,42 @@ local function CreateCustomClassPower(playerFrame, style)
 
     -- Update function
     local isSecretResource = (powerType == "SOUL_FRAGMENTS_VENGEANCE")
+    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: the game fills the row from the
+    -- buff there, as the warrior charges (the circles, which no such fill can draw,
+    -- keep their pips).
+    local soulsEngine = IS_122 and isSecretResource and not isCircle
     local function UpdatePips()
+        if soulsEngine then
+            for i = 1, #pips do pips[i]:Hide() end
+            return
+        end
         -- Bar-mode resources fill a single StatusBar instead of discrete pips.
         if isBarMode and staggerBar then
             if powerType == "BREWMASTER_STAGGER" then
                 local stagger = UnitStagger and UnitStagger("player") or 0
                 local maxHP   = UnitHealthMax("player") or 0
-                local tainted = issecretvalue
-                             and (issecretvalue(stagger) or issecretvalue(maxHP))
-                if tainted then
+                if issecretvalue(maxHP) then
                     staggerBar:Hide()
                     return
                 end
+                if not staggerBar:IsShown() then staggerBar:Show() end
                 if maxHP <= 0 then maxHP = 1 end
                 if staggerBar._lastMax ~= maxHP then
                     staggerBar._lastMax = maxHP
                     staggerBar:SetMinMaxValues(0, maxHP)
                 end
                 staggerBar:SetValue(stagger)
+                -- A secret stagger fills the bar all the same; it cannot be compared,
+                -- so the bar keeps its last color.
+                if issecretvalue(stagger) then
+                    -- 12.2 CHANGE [ColorCurve:Evaluate takes a Scalar secret]: its own color.
+                    if EllesmereUI.IS_122 == true then
+                        local c = EllesmereUI.StaggerColor(stagger, maxHP)
+                        staggerBar._lastR = nil
+                        staggerBar:GetStatusBarTexture():SetVertexColor(c.r, c.g, c.b, 1)
+                    end
+                    return
+                end
                 local pct = stagger / maxHP
                 local sr, sg, sb
                 if pct >= 0.6 then      sr, sg, sb = 1.0,  0.2,  0.2
@@ -469,11 +558,8 @@ local function CreateCustomClassPower(playerFrame, style)
                 -- Use class color (DH)
                 if not staggerBar._colorSet then
                     staggerBar._colorSet = true
-                    local rc = EllesmereUI.GetResourceColor("DEMONHUNTER")
-                    local cc = rc or (EllesmereUI.GetClassColor("DEMONHUNTER"))
-                    if cc then
-                        staggerBar:GetStatusBarTexture():SetVertexColor(cc.r, cc.g, cc.b, 1)
-                    end
+                    local r, g, b = ns.UF_ClassResourceColor()
+                    staggerBar:GetStatusBarTexture():SetVertexColor(r, g, b, 1)
                 end
             end
             if not staggerBar:IsShown() then staggerBar:Show() end
@@ -583,9 +669,10 @@ local function CreateCustomClassPower(playerFrame, style)
                         if pips[i]._cpRound then EllesmereUI.RoundCorners(pips[i], cpRadius) end
                     end
                     pips[i]._secretBar:SetMinMaxValues(i - 1, i)
-                    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: soul fragment
-                    -- pips stay empty. Once tagged, drop this branch.
-                    if IS_122 and isSecretResource then
+                    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: soul fragment pips
+                    -- stay empty while no bar takes the count. Once tagged, drop this branch.
+                    if IS_122 and isSecretResource
+                       and not EllesmereUI.SecretTakes("GetSpellCastCount", "Scalar", cur) then
                         pips[i]._secretBar:SetValue(i - 1)
                     else
                         pips[i]._secretBar:SetValue(cur)
@@ -639,6 +726,7 @@ local function CreateCustomClassPower(playerFrame, style)
         -- Warrior charge buffs are engine-driven end to end (the overlay owns
         -- the row: EllesmereUI_WarriorCharges): no poll, no cast events.
         local engineDriven  = (powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES")
+            or soulsEngine
         local needsOnUpdate = not auraDriven and not engineDriven
         local needsAura     = auraDriven
 
@@ -705,6 +793,7 @@ local function CreateCustomClassPower(playerFrame, style)
     container._pips = pips
     container._pipSize = pipSize
     container._pipH = pipH
+    container._pipHSet = pipHSet
     container._gap = gap
     container._pad = pad
     -- Stash for the engine-slot warrior charge overlay (ns._WCUF_Sync below):
@@ -713,6 +802,9 @@ local function CreateCustomClassPower(playerFrame, style)
     container._powerType = powerType
     container._style = style
     container._cpR, container._cpG, container._cpB = cr, cg, cb
+    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: the Soul Fragments row and its Gradient.
+    container._soulsEngine = soulsEngine
+    container._soulsGrad = soulsEngine and gradOn and { gradVert and "VERTICAL" or "HORIZONTAL", ger, geg, geb } or nil
     container._emptyCol = emptyCol
     container._sepCol = bgCol
 
@@ -742,6 +834,8 @@ local function CreateCustomClassPower(playerFrame, style)
         end
         container:SetWidth(intW)
         container:SetHeight(pipH)
+        -- The width these pips are laid across; the reload pass compares it.
+        container._fitWidth = targetW
     end
 
     return container
@@ -758,7 +852,8 @@ ns._WCUF_Sync = function(container)
     local ewc = _G._EWC
     if not (ewc and container) then return end
     local powerType = container._powerType
-    if (powerType ~= "WHIRLWIND_STACKS" and powerType ~= "SWEEPING_STRIKES")
+    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: _soulsEngine is set there alone.
+    if (powerType ~= "WHIRLWIND_STACKS" and powerType ~= "SWEEPING_STRIKES" and not container._soulsEngine)
        or container._style == "circles" then
         ewc.Gate("uf")
         return
@@ -786,6 +881,11 @@ ns._WCUF_Sync = function(container)
     })
     -- After arming: stash the live color for the queued build's bake and the
     -- out-of-restriction live-recolor path (opts colors are the belt).
+    local sg = container._soulsGrad
+    if sg then
+        ewc.Recolor("uf", powerType, container._cpR, container._cpG, container._cpB, 1, sg[1], sg[2], sg[3], sg[4])
+        return
+    end
     ewc.Recolor("uf", powerType, container._cpR or 1, container._cpG or 1, container._cpB or 1, 1)
 end
 

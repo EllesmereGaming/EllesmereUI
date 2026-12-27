@@ -95,31 +95,6 @@ local function UpdateStacks(bar, blzChild, cfg)
         end
         return
     end
-    -- 12.2 ACCESS [CooldownViewer Buff Bar items]: the item's texts refuse our
-    -- reads while auras are secret (ns.CdmSkip). The count comes from the aura
-    -- data then: a plain one shown from 2 as Blizzard's; a secret one blank at 0
-    -- (TruncateWhenZero) and otherwise shown, 1 included.
-    if EllesmereUI.IS_122 == true and blzChild and ns.CdmSkip(blzChild) then
-        local apps = ReadStackApplications(blzChild)
-        bar._stackCount = apps or 0
-        local txt
-        if apps and issecretvalue(apps) then
-            local SU = C_StringUtil
-            local ok, s = pcall(SU and SU.TruncateWhenZero, apps)
-            if ok then txt = s end
-        elseif apps and apps >= 2 then
-            txt = apps
-        end
-        if bar._stacksText then
-            if txt and not bar._stacksHidden then
-                bar._stacksText:SetText(txt)
-                bar._stacksText:Show()
-            else
-                bar._stacksText:Hide()
-            end
-        end
-        return
-    end
     -- Read stacks from blzChild.Icon.Applications FontString.
     if blzChild and blzChild.Icon and blzChild.Icon.Applications then
         -- NEVER compare the text (it may be secret); SetText takes it natively.
@@ -398,11 +373,18 @@ local function _ensureLustListener(enable)
     end
 end
 
+-- The Tracking Bars the listeners below serve: nil while "Use Blizzard CDM Bars" hides them all.
+local function ListenerTrackingBars()
+    local cdmBars = ns.ECME.db.profile.cdmBars
+    if cdmBars and cdmBars.useBlizzardBuffBars then return nil end
+    return ns.GetTrackedBuffBars()
+end
+
 -- Arm the shared Sated listener if EITHER a Tracking Bar lust bar OR a Custom Auras (icon)
 -- lust display is enabled. Authoritative (scans the DB), safe to call from any rebuild/toggle path.
 function ns.UpdateLustListener()
     local any = false
-    local tbb = ns.GetTrackedBuffBars and ns.GetTrackedBuffBars()
+    local tbb = ListenerTrackingBars()
     if tbb and tbb.bars then
         for _, cfg in ipairs(tbb.bars) do
             if cfg.enabled ~= false and cfg.popularKey == "bloodlust" then any = true; break end
@@ -596,7 +578,7 @@ end
 -- Arm the glow listener if EITHER a Time Spiral Tracking Bar OR a Custom Auras (icon) Time Spiral display is enabled. Authoritative (scans the DB).
 function ns.UpdateTimeSpiralListener()
     local any = false
-    local tbb = ns.GetTrackedBuffBars and ns.GetTrackedBuffBars()
+    local tbb = ListenerTrackingBars()
     if tbb and tbb.bars then
         for _, cfg in ipairs(tbb.bars) do
             if cfg.enabled ~= false and cfg.popularKey == "timespiral" then any = true; break end
@@ -662,7 +644,7 @@ end
 -- from the same change sites as the other preset listeners (fanned out from UpdateLustListener).
 function ns.UpdatePotionCastListener()
     local any = false
-    local tbb = ns.GetTrackedBuffBars and ns.GetTrackedBuffBars()
+    local tbb = ListenerTrackingBars()
     if tbb and tbb.bars then
         for _, cfg in ipairs(tbb.bars) do
             if cfg.enabled ~= false and cfg.popularKey and _potionDur[cfg.popularKey] then
@@ -671,6 +653,14 @@ function ns.UpdatePotionCastListener()
         end
     end
     _ensurePotionCastListener(any)
+end
+
+-- Is this a bar the tick runs from a preset's own window (the Bloodlust,
+-- Time Spiral and potion branches of ns.UpdateTrackedBuffBarTimers)? Such a bar is
+-- hidden outside that window, whatever Hide When Inactive says. Options-side predicate.
+function ns.TBB_IsSelfTimed(cfg)
+    local pk = cfg and cfg.popularKey
+    return pk == "bloodlust" or pk == "timespiral" or (pk and _potionDur[pk] ~= nil) or false
 end
 
 -- Can a sound set on this tracking bar ever play? Options-side predicate:
@@ -719,4 +709,5 @@ I.CooldownBarSpellID, I.EffectiveIconSpellID = CooldownBarSpellID, EffectiveIcon
 I.GetBlizzBarFontStrings, I.MirrorEngineTimer = GetBlizzBarFontStrings, MirrorEngineTimer
 I.TIME_SPIRAL_DURATION, I.UpdateLustBar = TIME_SPIRAL_DURATION, UpdateLustBar
 I.UpdatePandemic, I.UpdateStacks = UpdatePandemic, UpdateStacks
+I.ListenerTrackingBars = ListenerTrackingBars
 I.broken = false

@@ -256,12 +256,15 @@ local GR = {
 local function GripStop(grip)
     grip:SetScript("OnUpdate", nil)
     if grip._drag then
+        local sameProfile = grip._drag.profile == BP()
         grip._drag = nil
         grip:GetParent()._resizing = nil
         grip._cfg.finish()
         -- Back to its corner; without Anchor to Corner the pin
-        -- saved as the drag began stands
-        if ns.WindowCornerOn() then ns.SaveWindowCorner(grip:GetParent(), grip._cfg.posKey) end
+        -- saved as the drag began stands. A profile switched to meanwhile keeps
+        -- its own spot
+        if sameProfile and ns.WindowCornerOn() then ns.SaveWindowCorner(grip:GetParent(), grip._cfg.posKey) end
+        ns.BagsReleased()
     end
     grip:SetAlpha(grip:IsMouseOver() and GR.HOVER or GR.A)
 end
@@ -298,7 +301,7 @@ local function GripOnMouseDown(grip, button)
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
     if not ns.WindowCornerOn() then
-        BP()[cfg.posKey] = { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = left, y = top }
+        ns.StoreSpot(frame, cfg.posKey, { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = left, y = top })
     end
     local cx, cy = GetCursorPosition()
     local es = frame:GetEffectiveScale()
@@ -306,7 +309,7 @@ local function GripOnMouseDown(grip, button)
     local cols, h = cfg.getCols(), cfg.getHeight()
     grip._drag = {
         x = cx / es, y = cy / es, cols = cols, h = h, lastBucket = 0, lastDX = 0, lastH = h,
-        frameW = frame:GetWidth(),
+        frameW = frame:GetWidth(), profile = BP(),
         maxCols = math.max(cols, cols + math.floor((screenW - right) / cfg.step)),
         maxH = math.max(h, h + math.floor(bottom)),
     }
@@ -709,10 +712,9 @@ end
 -- A turned-off category (Enabled Categories, or Delete on a default one) shows
 -- nowhere: while it is open, or a group whose members are all off, the bags
 -- show the view they open on. Costs one category lookup per refresh (a walk of
--- the list while a group is open), nothing while no category is off.
+-- the list while a group is open).
 local function LeaveTurnedOff()
-    local dc = BP().bagDisabledCategories
-    if not dc then return end
+    local dc = BP().bagDisabledCategories  -- nil = none; Hide on This Character is apart
     local mgr = EUI_CategoryManager
     if selectedGroupName then
         if mgr:FirstOnMember(selectedGroupName, dc) then return end
@@ -756,6 +758,8 @@ function EUI_Bags:RefreshInventory()
     -- buttons taints nothing; only CREATING a secure ContainerFrameItemButtonTemplate in lockdown
     -- poisons it (UseContainerItem() -> ADDON_ACTION_FORBIDDEN). GetOrCreateSlot returns nil in combat (pre-warmed pool makes this rare); PLAYER_REGEN_ENABLED replays a full refresh for anything skipped.
     if InCombatLockdown() then EUI_Bags._refreshPendingCombat = true end
+    -- The other views may need more buttons than this one (a pin, a new category, new items)
+    EUI_Bags:QueuePoolWarm()
 
     -- Category indices shift when the list rebuilds (split-mode set categories
     -- come and go); rebuilt below on first IsGearCategory call, so never stale.

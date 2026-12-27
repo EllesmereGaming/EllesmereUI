@@ -55,6 +55,10 @@ local Secret = EllesmereUI.IsSecret
 function ns.UF_ForeverFormBarShown()
     if S.shown then return S.bar, S.reachT, S.reachB end
 end
+-- The bar while the option is on, shown or not: a class resource at Top stands on it.
+function ns.UF_ForeverFormBarOn()
+    if S.on then return S.bar end
+end
 
 -- One re-anchor of the player auras on the next frame (a no-op unless they
 -- are bottom-anchored).
@@ -270,11 +274,12 @@ local function BorderOf(s, detached, h, es)
             edge, oy = Place(px)
         until px <= 1 or h + 2 * oy >= 2 * edge
     end
-    gap = gap + oy - line * edge
-    local _, _, t, b = EllesmereUI.BorderReach(bs, tex, x, y, sx, sy, "unitframes", bs, px, nil, a, es)
-    S.reachT, S.reachB = math.max(0, t or 0), math.max(0, b or 0)
     -- Border offsets far inside the bars must not pull this bar over the power bar.
-    return tex, bs, px, PP.SnapForES(math.max(-4, gap), es)
+    gap = PP.SnapForES(math.max(-4, gap + oy - line * edge), es)
+    -- Up only as far as the power bar: a border over it would undock the bar.
+    local _, _, t, b = EllesmereUI.BorderReach(bs, tex, x, y, sx, sy, "unitframes", bs, px, nil, a, es)
+    S.reachT, S.reachB = math.max(0, math.min(t or 0, gap)), math.max(0, b or 0)
+    return tex, bs, px, gap
 end
 
 -- Paints that border as the frame (or the detached power bar) paints its own.
@@ -319,6 +324,8 @@ local function Layout(frame, power, s)
         h = power:GetHeight()
         local tex, bs, px, gap = BorderOf(s, detached, h, bar:GetEffectiveScale())
         if pos == "above" or pos == "detached_top" then
+            -- A class resource above the health bar stands on an attached power bar.
+            if pos == "above" then oy = oy + PP.Scale(frame._classRowH or 0) end
             bar:SetPoint("BOTTOMLEFT", power, "TOPLEFT", ox, oy + gap)
             bar:SetPoint("BOTTOMRIGHT", power, "TOPRIGHT", ox, oy + gap)
         else

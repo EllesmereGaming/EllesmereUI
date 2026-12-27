@@ -126,7 +126,7 @@ PF.PaintCurve = function(health, u, mode, raw, a)
     else
         curve = ns.RF_StopsCurve(PF.stops, raw.dynamicColor0, raw.dynamicColor50, raw.dynamicColor100)
     end
-    local c = UnitHealthPercent(u, true, curve)
+    local c = ns.RF_HealthCurveColor(u, curve)
     if c and c.GetRGB then
         local r, g, bl = c:GetRGB()
         health:SetStatusBarColor(r, g, bl, a)
@@ -1042,7 +1042,7 @@ PF.PartySize = function(s)
 end
 
 -- A tab's pet size (its frames' size plus that tab's Extra Width/Height), spacing and growth: the
--- party frames' size and stacking on the Party tab, the raid frame size and growth on the Raid tab.
+-- party frames' size and stacking on the Party tab, the active raid size's on the Raid tab.
 -- Free Move takes the tab's Growth Direction when one is set, its columns turned across it.
 PF.Geometry = function(ctx)
     local s = ns._scaledProfile or db.profile
@@ -1053,7 +1053,7 @@ PF.Geometry = function(ctx)
         groupGrowth = (unitGrowth == "RIGHT" or unitGrowth == "LEFT") and "DOWN" or "RIGHT"
     else
         w, h, sp = s.frameWidth or 125, s.frameHeight or 60, s.cellSpacing or -1
-        unitGrowth, groupGrowth = ns._RFEffectiveGrowth(s.unitGrowth or "DOWN", s.groupGrowth or "RIGHT", true)
+        unitGrowth, groupGrowth = ns._RFSizeGrowth(ns._activeTierOverride, s, true)
     end
     if ns.RF_CompactOn(ctx == "party" and ns._partyProxy or s, ctx == "party") then
         sp = ns.RF_OnePixel(ctx == "party")
@@ -1628,8 +1628,9 @@ end
 -- box it attaches to (the party frames, or the first or last preview group), by the FB.Anchor rules.
 -- Beside Owner (Party tab) returns its own spec instead (spec.owner, see PF.OwnerPreviewSpec).
 -- w, h, sp: the preview's frame size and spacing; ptSpec: the preview's party target frames
--- (ns.PT_PreviewSpec), whose room the pets clear as the real ones do.
-function ns.PF_PreviewSpec(party, s, w, h, sp, boxW, boxH, ptSpec)
+-- (ns.PT_PreviewSpec), whose room the pets clear as the real ones do; ov: the raid preview's
+-- size override (nil = the base size).
+function ns.PF_PreviewSpec(party, s, w, h, sp, boxW, boxH, ptSpec, ov)
     local raw = PF.Raw()
     if not raw or raw[party and "party" or "raid"] ~= true then return end
     local set = PF.View(party and "party" or "raid")
@@ -1659,8 +1660,7 @@ function ns.PF_PreviewSpec(party, s, w, h, sp, boxW, boxH, ptSpec)
         else side = before and "LEFT" or "RIGHT" end
     else
         gap = ns.RF_GroupSpacing(s)
-        grow = s.unitGrowth or "DOWN"
-        side = s.groupGrowth or "RIGHT"
+        grow, side = ns._RFSizeGrowth(ov, s, s.mergeGroups)
         -- The grid flows attach like a plain RIGHT run: the pets hang off the
         -- right of the last group (with Right and then Down and a short last
         -- row, that is inside the grid's empty cells) -- FB.Anchor agrees. Read raw,

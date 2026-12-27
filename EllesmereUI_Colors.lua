@@ -558,6 +558,11 @@ function EllesmereUI.GetClassColorForRestrictedUnit(unit, secretClassToken)
         -- CanCompareUnitTokens false means UnitIsUnit answers nothing, not that it goes secret.
         if (not canCompare) or canCompare(unit, u) then
             local isSameUnit = UnitIsUnit(unit, u)
+            -- 12.2 UNTAGGED [UnitIsUnit]: the fold below takes a secret answer
+            -- only with the Toggle capability; without it the caller takes
+            -- Blizzard's shade. Once it is granted, drop this line.
+            if EllesmereUI.IS_122 == true
+               and not EllesmereUI.SecretTakes("UnitIsUnit", "Toggle", isSameUnit) then return false end
             -- Belt and braces: the predicate above should have caught a refusal, and a nil
             -- reaching pick() would throw. type() reports a secret's underlying type, so a
             -- secret boolean -- the whole point of this fold -- passes here.
@@ -706,6 +711,10 @@ function EllesmereUI.ApplyColorsToOUF()
             for _, plate in pairs(ns_NP.plates) do
                 if plate.UpdateHealthColor then plate:UpdateHealthColor() end
             end
+        end
+        -- The target plate's class power pips otherwise repaint only on a power event.
+        if ns_NP.NP_UpdateClassPowerOnPlate then
+            ns_NP.NP_UpdateClassPowerOnPlate(ns_NP._cachedTargetPlate)
         end
         -- Friendly full plates repaint through the module, which respects Class
         -- Colored Health Bar being off and repaints class-colored names and

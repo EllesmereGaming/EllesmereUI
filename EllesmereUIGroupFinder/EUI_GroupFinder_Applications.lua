@@ -302,9 +302,10 @@ BuildCardInto = function()
 end
 
 -- Only shown on the Dungeons search, the only category it counts.
+-- IsVisible: the panel keeps its own shown flag while another finder tab is up.
 local function InDungeonSearch()
     local sp = _G.LFGListFrame and _G.LFGListFrame.SearchPanel
-    return sp and sp:IsShown() and sp.categoryID == (GROUP_FINDER_CATEGORY_ID_DUNGEONS or 2) or false
+    return sp and sp:IsVisible() and sp.categoryID == (GROUP_FINDER_CATEGORY_ID_DUNGEONS or 2) or false
 end
 
 -- The status event is registered only while the bar is on.

@@ -874,7 +874,7 @@ local function EnsureGateEvents()
     if not S.evGate then
         S.evGate = true
         S.ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-        S.ev:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+        S.ev:RegisterUnitEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
         S.ev:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
         S.ev:RegisterEvent("TRAIT_CONFIG_UPDATED")
     end
@@ -989,7 +989,7 @@ function ns.AS_MakeUnlockElement(MK)
 
     if not S.unlockHooked and EllesmereUI and EllesmereUI.RegisterUnlockModeListener then
         S.unlockHooked = true
-        EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, function(active)
+        local function OnUnlock(active)
             if active then
                 if EnabledForClass() then
                     Activate()
@@ -999,7 +999,8 @@ function ns.AS_MakeUnlockElement(MK)
                 HideSample()
                 if ns.AS_Apply then ns.AS_Apply() end
             end
-        end)
+        end
+        EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, OnUnlock, OnUnlock)
     end
 
     return MK({

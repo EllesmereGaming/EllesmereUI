@@ -77,6 +77,7 @@ end
 ns.BlockFactories.role = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = K.InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = { "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE",
         "PLAYER_ROLES_ASSIGNED", "ROLE_CHANGED_INFORM" }
 

@@ -97,6 +97,39 @@ function EllesmereUI.PopupShowing()
     return false
 end
 
+-- For a popup that opens by itself: true while one of our popups shows, and fn
+-- runs a frame after that one closes (fn asks again: the close may have opened
+-- another). False when none shows; fn is not kept then. Second return: true when
+-- one showing only offers a reload (reload = true and no work of its own).
+do
+    local waiting, hooked = {}, {}
+    local function RunWaiting()
+        local fns = waiting
+        waiting = {}
+        for fn in pairs(fns) do fn() end
+    end
+    local function DimmerHidden()
+        if next(waiting) then C_Timer.After(0, RunWaiting) end
+    end
+    function EllesmereUI.WaitForPopups(fn)
+        local list = EUI_NS.popupDimmers
+        local shown, offersReload = false, false
+        for i = 1, #list do
+            local dimmer = list[i]
+            if dimmer:IsShown() then
+                shown = true
+                offersReload = offersReload or dimmer._asksReload == true
+                if not hooked[dimmer] then
+                    hooked[dimmer] = true
+                    dimmer:HookScript("OnHide", DimmerHidden)
+                end
+            end
+        end
+        if shown then waiting[fn] = true end
+        return shown, offersReload
+    end
+end
+
 -- The height of the top bar a window-look shell draws (BuildPopupShell's windowLook),
 -- in panel units, as Blizzard Skins+' window shell draws its own.
 EllesmereUI.POPUP_TOP_BAR_H = 25
@@ -316,6 +349,8 @@ EllesmereUI._onScaleChanged[#EllesmereUI._onScaleChanged + 1] = RefreshPopupScal
 --  Custom Confirmation Popup  (matches EllesmereUI aesthetic)
 --  Usage:  EllesmereUI:ShowConfirmPopup({ title, message, confirmText, cancelText, onConfirm, onCancel })
 --          confirmClick = a Blizzard button the confirm clicks securely; confirmGate() false skips it.
+--          profileBound = true: a question about the current profile's settings asked outside the settings window
+--          outsidePanel = true: any other question asked outside it (by the game, an event or a window of its own)
 -------------------------------------------------------------------------------
 local confirmPopup
 
@@ -336,6 +371,18 @@ local confirmPopup
 -- in (true for a host the pool does not manage).
 local keysFrame = setmetatable({}, { __mode = "k" })
 local keysHooked = setmetatable({}, { __mode = "k" })
+-- The hand-built popups the settings window's shortcuts stand down for: every
+-- host given to PopupTakeKeys, and the dimmer of a modal popup that takes no
+-- keyboard through it (_ModalPopup).
+local modalHosts = setmetatable({}, { __mode = "k" })
+function EllesmereUI._ModalPopup(host) modalHosts[host] = true end
+-- True while one of them is on screen (except: a host left out of the answer).
+function EllesmereUI._ModalPopupShowing(except)
+    for host in pairs(modalHosts) do
+        if host ~= except and host:IsVisible() then return true end
+    end
+    return false
+end
 local function TakeKeys(frame)
     if not frame or InCombatLockdown() then return end
     frame:EnableKeyboard(true)
@@ -357,6 +404,7 @@ end
 function EllesmereUI.PopupTakeKeys(frame, host)
     if host then
         keysFrame[host] = frame
+        modalHosts[host] = true
         if not KeysHooked(host) then
             host:HookScript("OnShow", KeysHostShown)
             host:HookScript("OnHide", KeysHostHidden)
@@ -628,10 +676,65 @@ function EllesmereUI.RequestReload(title, message, work)
     if work then work() end
 end
 
+-- Asked from the settings window: it shows, and the caller is not one that asks
+-- outside it (outsidePanel), which may do so while the window is open beside it.
+local function IsPanelPrompt(opts)
+    local mf = EllesmereUI._mainFrame
+    return not (opts and opts.outsidePanel) and mf ~= nil and mf:IsShown()
+end
+
+-- A confirm or input popup writes into the profile that is live at its answer.
+-- One asked from the settings window, or marked by its caller (profileBound),
+-- is taken down unanswered when another profile comes in (SwitchProfile). One
+-- that only informs (hideCancel) or has to be answered (modal) stays. The spec
+-- picker (ShowSpecAssignPopup) also asks about account-wide things, so it goes
+-- only where its caller marked it.
+local function IsProfileBound(opts)
+    if opts.hideCancel or opts.modal then return false end
+    return opts.profileBound or IsPanelPrompt(opts)
+end
+
+-- As CloseConfirmPopup: none of a question's callbacks run.
+function EllesmereUI._DropProfileQuestions()
+    local confirm, input = confirmPopup, EllesmereUI._inputPopup
+    local specs = _G.EUISpecAssignPopup
+    if confirm and confirm._profileBound then confirm._dimmer:Hide() end
+    if input and input._profileBound then input._dimmer:Hide() end
+    if specs and specs._profileBound then specs._dimmer:Hide() end
+    -- The Settings Overrides cards are the outgoing profile's groups: a click on one
+    -- would edit it with the incoming profile's settings.
+    local cards = EllesmereUI._specOvCardsPopup
+    if cards then cards:Hide() end
+end
+
+-- A prompt with a text box asked from the settings window goes when combat
+-- closes that window (the main file's combat handler), as if cancelled: the box
+-- would keep the keys in the fight. A hand-built window with a text box joins by
+-- marking its frame on every show (opts.outsidePanel as above); it is only hidden.
+local panelWindows = {}
+function EllesmereUI._MarkPanelPrompt(frame, opts)
+    panelWindows[frame] = IsPanelPrompt(opts) or nil
+end
+
+function EllesmereUI._CancelPanelPrompts()
+    local function Cancel(popup)
+        if not (popup and popup._panelPrompt and popup._dimmer:IsShown()) then return end
+        popup._dimmer:Hide()
+        if popup._onCancel then popup._onCancel() end
+    end
+    Cancel(confirmPopup)
+    Cancel(EllesmereUI._inputPopup)
+    for frame in pairs(panelWindows) do
+        panelWindows[frame] = nil
+        frame:Hide()
+    end
+end
+
 function EllesmereUI:ShowConfirmPopup(opts)
     -- reload = true: confirming reloads the UI from the click (RequestReload),
     -- the caller's own onConfirm, if it has one, running after the reload is
     -- asked for as its pre-reload work. The caller's table is left as is.
+    local asksReload = opts.reload and not opts.onConfirm or false
     if opts.reload then
         local o = {}
         for k, v in pairs(opts) do o[k] = v end
@@ -645,6 +748,8 @@ function EllesmereUI:ShowConfirmPopup(opts)
     -- Force-close any widget tooltip so it doesn't linger behind the popup
     if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
     local popup = CreateConfirmPopup()
+    popup._dimmer._asksReload = asksReload
+    popup._profileBound = not asksReload and IsProfileBound(opts)
     popup._dimmer:SetFrameLevel(opts.frameLevel or 100)
 
     -- Background style: flat (default) or modern Blizzard stone
@@ -779,6 +884,7 @@ function EllesmereUI:ShowConfirmPopup(opts)
     elseif popup._padGateLbl then
         popup._padGateLbl:Hide()
     end
+    popup._panelPrompt = popup._typeGateOn and not padGate and IsPanelPrompt(opts)
 
     popup:SetHeight((popup._baseH or 176) + overflowH + scaleWarnH + cbH + typeH)
     -- A popup shown again keeps its layer seat: refit for the new height.
@@ -1041,7 +1147,9 @@ end
 --          the input and keeps the popup open. checkbox (a label) adds a box above the
 --          buttons, unchecked on each show; onConfirm then receives its state second.
 --          money swaps the text box for gold/silver/copper boxes, onConfirm
---          then gets the total in copper.
+--          then gets the total in copper. outsidePanel = true: the caller is not
+--          part of the settings window, so the popup stays when combat closes it
+--          and when the profile changes (profileBound = true: that takes it down).
 -------------------------------------------------------------------------------
 local MONEY_ICONS = {
     "Interface\\MoneyFrame\\UI-GoldIcon",
@@ -1502,6 +1610,8 @@ function EllesmereUI:ShowInputPopup(opts)
     popup._onConfirmCb = opts.onConfirm or nil
     -- This show's request: a confirm closes the popup only while it still shows it.
     popup._handle = {}
+    popup._profileBound = IsProfileBound(opts)
+    popup._panelPrompt = IsPanelPrompt(opts)
     popup._allowEmpty = opts.allowEmpty == true
     popup._multiline = opts.multiline == true
     popup._validate = opts.validate

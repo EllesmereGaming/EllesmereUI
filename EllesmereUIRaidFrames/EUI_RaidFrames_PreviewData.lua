@@ -95,26 +95,26 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             f._health:SetStatusBarColor(dfr, dfg, dfb, 1)
             ns.RF_SetHealthFillAlpha(f._health, dfa, false)
         elseif mode == "classic" then
-            ns.RF_SetHealthFillAlpha(f._health, fa, true)
+            fa = ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local pct = healthPct / 100
             local r = pct < 0.5 and 1 or (1 - (pct - 0.5) * 2)
             local g = pct > 0.5 and 1 or (pct * 2)
             f._health:SetStatusBarColor(r, g, 0, fa)
         elseif mode == "customDynamic" then
-            ns.RF_SetHealthFillAlpha(f._health, fa, true)
+            fa = ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local r, g, b = ns.ResolveDynamicColor(s, healthPct / 100)
             f._health:SetStatusBarColor(r, g, b, fa)
         elseif mode == "classReactive" then
-            ns.RF_SetHealthFillAlpha(f._health, fa, true)
+            fa = ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local r, g, b = ns.ResolveClassReactiveColor(s, classToken, healthPct / 100)
             f._health:SetStatusBarColor(r, g, b, fa)
         elseif mode == "custom" then
-            ns.RF_SetHealthFillAlpha(f._health, fa, true)
+            fa = ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local c = s.customFillColor
             ns.RF_PaintHealthFill(f._health, s, mode, c.r, c.g, c.b, fa,
                 nil, nil, classToken or false)
         else
-            ns.RF_SetHealthFillAlpha(f._health, fa, true)
+            fa = ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local cc = EllesmereUI.GetClassColor(classToken)
             if cc then
                 ns.RF_PaintHealthFill(f._health, s, mode, cc.r, cc.g, cc.b, fa,
@@ -781,38 +781,17 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             and ns.RF_ApplyPowerBorderArt(f._powerBorder, s, true, true)) then
             local pbStyle = s.powerBorderStyle or "eui"
             if pbStyle == "eui" then
-                PP.UpdateBorder(f._powerBorder, 1, 1, 1, 1, 0.2)
+                ns.RF_PaintPowerBorder(f._powerBorder, true, 1, 1, 1, 1, 0.2)
                 f._powerBorder:Show()
-                local ppC = PP.GetBorders(f._powerBorder)
-                if ppC then
-                    if ppC._bottom then ppC._bottom:SetAlpha(0) end
-                    if ppC._left then ppC._left:SetAlpha(0) end
-                    if ppC._right then ppC._right:SetAlpha(0) end
-                    if ppC._top then ppC._top:SetAlpha(0.2) end
-                end
             else
                 local pbSize = s.powerBorderSize or 1
                 if pbSize <= 0 then
                     f._powerBorder:Hide()
                 else
                     local pbc = s.powerBorderColor
-                    local pba = s.powerBorderAlpha or 1
-                    PP.UpdateBorder(f._powerBorder, pbSize, pbc.r, pbc.g, pbc.b, pba)
+                    ns.RF_PaintPowerBorder(f._powerBorder, pbStyle == "divider", pbSize,
+                        pbc.r, pbc.g, pbc.b, s.powerBorderAlpha or 1)
                     f._powerBorder:Show()
-                    local ppC = PP.GetBorders(f._powerBorder)
-                    if ppC then
-                        if pbStyle == "divider" then
-                            if ppC._bottom then ppC._bottom:SetAlpha(0) end
-                            if ppC._left then ppC._left:SetAlpha(0) end
-                            if ppC._right then ppC._right:SetAlpha(0) end
-                            if ppC._top then ppC._top:SetAlpha(pba) end
-                        else
-                            if ppC._top then ppC._top:SetAlpha(pba) end
-                            if ppC._bottom then ppC._bottom:SetAlpha(pba) end
-                            if ppC._left then ppC._left:SetAlpha(pba) end
-                            if ppC._right then ppC._right:SetAlpha(pba) end
-                        end
-                    end
                 end
             end
         end

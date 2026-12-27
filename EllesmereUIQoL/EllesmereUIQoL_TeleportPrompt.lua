@@ -225,7 +225,7 @@ BuildPopup = function()
             return
         end
         local cdInfo = C_Spell and C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(sid)
-        if cdInfo and cdInfo.duration and cdInfo.duration > 0 then
+        if cdInfo and cdInfo.isActive then  -- readable where the numbers are hidden
             EUI.ShowWidgetTooltip(self, "Teleport on Cooldown")
         elseif EUI.ShowWidgetTooltip then
             EUI.ShowWidgetTooltip(self, EUI.Lf("Teleport to %s", pendingName or EUI.L("dungeon")))
@@ -277,8 +277,9 @@ UpdateButtonVisuals = function()
     secureBtn._label:SetTextColor(lc, lc, lc, 1)
     if known then
         local cdInfo = C_Spell and C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(sid)
-        if cdInfo and cdInfo.startTime and cdInfo.duration and cdInfo.duration > 0 then
-            secureBtn._cd:SetCooldown(cdInfo.startTime, cdInfo.duration)
+        local dur = cdInfo and cdInfo.isActive and C_Spell.GetSpellCooldownDuration(sid)
+        if dur then
+            secureBtn._cd:SetCooldownFromDurationObject(dur)
         else
             secureBtn._cd:Clear()
         end

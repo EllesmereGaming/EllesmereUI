@@ -32,6 +32,9 @@ local _migrations = {}              -- ordered registration list (1..N)
 local _migrationsById = {}          -- id -> spec, for dedup + lookup
 local _migrationErrors = {}         -- session-only error buffer for /eui migrations
 EllesmereUI._migrationErrors = _migrationErrors
+-- One-time account steps outside the runner (the WoW Forever blocks at the end of
+-- this file): flag in EllesmereUIDB._migrations -> what the step does to one profile.
+local _accountSteps = {}
 
 local VALID_SCOPES = { global = true, profile = true, specProfile = true }
 
@@ -134,7 +137,8 @@ function EllesmereUI.RunRegisteredMigrations()
         -- colors seed would replace imported palettes) -- and, on the reset
         -- table, every "preserve the old default for veterans" migration would
         -- hand a reset user the OLD default. Profile-scoped stamps live inside
-        -- each profile (and ride exports), so they need no genesis pass.
+        -- each profile (and ride exports): a new profile takes them as it is
+        -- made (StampNewProfile).
         local flags = GetFlagTable(EllesmereUIDB)
         for _, spec in ipairs(_migrations) do
             if spec.scope == "global" then
@@ -142,6 +146,10 @@ function EllesmereUI.RunRegisteredMigrations()
             end
         end
         return
+    end
+    for _, profData in pairs(EllesmereUIDB.profiles) do
+        local flags = type(profData) == "table" and profData._migrations
+        if flags then flags._new = nil end
     end
     for _, spec in ipairs(_migrations) do
         RunMigration(spec)
@@ -161,6 +169,81 @@ function EllesmereUI.StampSpecProfile(prof)
         if spec.scope == "specProfile" then flags[spec.id] = true end
     end
     return prof
+end
+
+-- A new profile is born in the current format too: it carries every profile
+-- migration's flag from the start. Its settings are saved without the ones at
+-- their default, so without the flags the next load would read those as an old
+-- profile's and write the OLD defaults into it. A migration a later version
+-- adds has no flag here and runs. "_new" lasts until the next load: an import
+-- of an older string on top of this profile must not inherit the flags
+-- (ImportProfile). Returns prof.
+function EllesmereUI.StampNewProfile(prof)
+    local flags = GetFlagTable(prof)
+    for _, spec in ipairs(_migrations) do
+        if spec.scope == "profile" then flags[spec.id] = true end
+    end
+    flags._new = true
+    return prof
+end
+
+-- Runs fn with db in the account's place: migration bodies also read
+-- EllesmereUIDB itself.
+local function WithAccount(db, fn)
+    local own = EllesmereUIDB
+    EllesmereUIDB = db
+    local ok, err = pcall(fn)
+    EllesmereUIDB = own
+    if not ok then error(err, 0) end
+end
+
+-- A profile string is merged over the recipient's profile, and one list of
+-- flags cannot describe data of two ages. So the profile migrations the string
+-- has not seen run on its data alone, before the merge (ImportProfile). data is
+-- shaped like a profile root and carries its own flags. What a migration sets up
+-- for a module the string does not hold is dropped: the recipient's stands.
+function EllesmereUI.MigrateImportedProfile(data, profileName)
+    local addons, carried = data.addons, {}
+    for folder in pairs(addons or {}) do carried[folder] = true end
+    local own, layout = EllesmereUIDB, data.unlockLayout
+    WithAccount({
+        profiles          = { [profileName] = data },
+        spellAssignments  = { profiles = { [profileName] = { specProfiles = data.cdmSpells } } },
+        unlockAnchors     = layout and layout.anchors or EllesmereUI.Lite.DeepCopy(own.unlockAnchors),
+        ppUIScale         = data.uiScale or own.ppUIScale,
+        showTertiaryStats = own.showTertiaryStats,
+    }, function()
+        for _, spec in ipairs(_migrations) do
+            if spec.scope == "profile" then RunMigration(spec) end
+        end
+    end)
+    for folder in pairs(data.addons or {}) do
+        if not carried[folder] then data.addons[folder] = nil end
+    end
+    if not addons then data.addons = nil end
+end
+
+-- The same for a full account string (ImportFullAccountData): data is shaped like
+-- EllesmereUIDB and carries the account's own flags, and what those flags do not
+-- name runs on it as if that account had logged in here. The recipient's account
+-- and other profiles are never touched; a setting the string did not carry is
+-- only filled in where the recipient has none.
+function EllesmereUI.MigrateImportedAccount(data)
+    local flags = data._migrations
+    if type(flags) ~= "table" or type(data.profiles) ~= "table" then return end
+    local carried = {}
+    for k in pairs(data) do carried[k] = true end
+    WithAccount(data, function()
+        for flag, step in pairs(_accountSteps) do
+            if not flags[flag] then
+                for _, prof in pairs(data.profiles) do step(prof) end
+            end
+        end
+        for _, spec in ipairs(_migrations) do RunMigration(spec) end
+    end)
+    for k in pairs(data) do
+        if not carried[k] and EllesmereUIDB[k] ~= nil then data[k] = nil end
+    end
 end
 
 --------------------------------------------------------------------------------
@@ -3723,8 +3806,7 @@ EllesmereUI.RegisterMigration({
 
 -- WoW Forever Self Buffs got their own Where to Show, sound and imbue toggle, seeded from the shared ones.
 -- Once only: data that already has selfWhereToShow was split, by this or by the page (its Where to Show
--- dropdown writes it on build), so a re-run (an imported string without ABR data replaces the stamps) or a
--- first-session edit is never overwritten.
+-- dropdown writes it on build), so a first-session edit is never overwritten.
 if EllesmereUI.IS_FOREVER == true then
 EllesmereUI.RegisterMigration({
     id          = "abr_forever_self_buffs_split_v1",
@@ -4516,6 +4598,94 @@ EllesmereUI.RegisterMigration({
 })
 
 --------------------------------------------------------------------------------
+--  Raid Frames: Attach Role Icons moved party-sync sections
+--
+--  Attach Role Icons and its position cog are drawn in the TOP NAME BAR section
+--  but their keys were filed under Indicators, so a party with a Top Name Bar of
+--  its own wrote the shared raid value. They now file under "topNameBar".
+--
+--  Where only one of the two sections is custom, what the party shows is kept:
+--  * Indicators custom, Top Name Bar synced: the party's own values were in
+--    effect. The Top Name Bar becomes custom with none of its own settings set,
+--    so the bar keeps following the raid and the role icons stay as they are.
+--  * Top Name Bar custom, Indicators synced: the raid's values were in effect.
+--    A party value left over from before is dropped, so it can't come up now.
+--  Both read the Spec and Conditional Override stores too: a value only an
+--  override holds counts, and goes, like the profile's own. A profile whose
+--  overrides hold one of the two sync states has no one answer and is left.
+--------------------------------------------------------------------------------
+do
+    local RF = "EllesmereUIRaidFrames"
+    local ROLE = { roleIconOnNameBar = true, roleNameBarPosition = true,
+        roleNameBarOffsetX = true, roleNameBarOffsetY = true }
+    local function IsRole(name) return ROLE[name] end
+    local function IsBar(name) return name:find("^topNameBar") end
+    local function IsSync(name)
+        return name == "SyncSections" or name == "SyncSections\30indicators" or name == "SyncSections\30topNameBar"
+    end
+
+    -- Whether t stores a key named pre .. <a name isKey takes>; drop removes them.
+    local function InTable(t, pre, isKey, drop)
+        local found = false
+        for k in pairs(t) do
+            if type(k) == "string" and k:sub(1, #pre) == pre and isKey(k:sub(#pre + 1)) then
+                found = true
+                if drop then t[k] = nil end
+            end
+        end
+        return found
+    end
+    -- The same over every value map of the override stores; an entry left empty goes.
+    local function InOverrides(prof, pre, isKey, drop)
+        local found = false
+        for _, name in ipairs({ "specOverrides", "condOverrides" }) do
+            local store = type(prof[name]) == "table" and prof[name] or {}
+            for i = #store, 1, -1 do
+                local vals = type(store[i]) == "table" and store[i].values
+                if type(vals) == "table" then
+                    local here = false
+                    for _, m in pairs(vals) do
+                        if type(m) == "table" and InTable(m, RF .. "\31" .. pre, isKey, drop) then here = true end
+                    end
+                    if here then
+                        found = true
+                        if drop and (type(vals.default) ~= "table" or next(vals.default) == nil) then
+                            table.remove(store, i)
+                        end
+                    end
+                end
+            end
+        end
+        return found
+    end
+
+    EllesmereUI.RegisterMigration({
+        id          = "rf_role_on_name_bar_party_section_v1",
+        scope       = "profile",
+        description = "Keep the party's role icons where they are now that Attach Role Icons follows the Top Name Bar sync section.",
+        body = function(ctx)
+            local prof = ctx.profile
+            local rf = prof.addons and prof.addons[RF]
+            if type(rf) ~= "table" then return end
+            local ss = type(rf.partySyncSections) == "table" and rf.partySyncSections or nil
+            local wasLive    = (ss and ss.indicators == false) and true or false
+            local willBeLive = (ss and ss.topNameBar == false) and true or false
+            if wasLive == willBeLive or InOverrides(prof, "party", IsSync) then return end
+            local function Party(isKey, drop)
+                local own = InTable(rf, "party_", isKey, drop)
+                return InOverrides(prof, "party_", isKey, drop) or own
+            end
+            if wasLive and Party(IsRole) then
+                Party(IsBar, true)
+                ss.topNameBar = false
+            else
+                Party(IsRole, true)
+            end
+        end,
+    })
+end
+
+--------------------------------------------------------------------------------
 --  Cyrillic locales gained real font choice: several bundled faces carry the
 --  full Cyrillic block (EllesmereUI.FONT_CYRILLIC) and ResolveFontName now
 --  honours them instead of forcing the system glyph font. That must not change
@@ -4641,8 +4811,8 @@ EllesmereUI.RegisterMigration({
 --
 -- 4 is the only value that can be stale: 1 means Pixel Glow in both numberings and
 -- nothing else was reachable from the old menu. Runs per profile and the flag rides
--- on the profile data, so a profile IMPORTED from an older build is fixed up on the
--- pass after it lands rather than staying wrong forever.
+-- on the profile data, so a profile IMPORTED from an older build is fixed up as it
+-- is imported rather than staying wrong forever.
 EllesmereUI.RegisterMigration({
     id          = "np_important_cast_glow_style_reindex_v1",
     scope       = "profile",
@@ -4743,7 +4913,7 @@ EllesmereUI.RegisterMigration({
 -- frames). Multiply by that factor once so existing profiles keep their exact size.
 -- GLOBAL on purpose: a profile stamp rides exports, so an old string would get the
 -- RECIPIENT's factor frozen in; imports after this ran are read as UI units.
--- Per-profile stamps keep it idempotent when a full-account import resets flags.
+-- Per-profile stamps keep it idempotent if it is ever run again.
 EllesmereUI.RegisterMigration({
     id          = "dm_bar_height_ui_units_v1",
     scope       = "global",
@@ -4840,7 +5010,7 @@ EllesmereUI.RegisterMigration({
 -- move (defaults are stripped at logout); the color keys keep their names, and
 -- the latency zone keeps its old red where no color was stored (GO's default
 -- is white). Per profile: no current setting writes the old keys, so a profile
--- imported later from an older string migrates on its next load.
+-- imported later from an older string migrates as it is imported.
 EllesmereUI.RegisterMigration({
     id          = "swing_timer_indicators_v1",
     scope       = "profile",
@@ -5166,6 +5336,58 @@ if EllesmereUI.IS_FOREVER == true then
             end
         end,
     })
+
+    -- The same move for the buff's icon: its settings, the bars listing it and
+    -- the Bar Glows watching it. A 400574 typed in on a bar is the cast: it stays.
+    EllesmereUI.RegisterMigration({
+        id          = "cdm_forever_arcane_blast_icon_v1",
+        scope       = "specProfile",
+        description = "Move the Arcane Blast buff icon's settings, places and Bar Glows to the spell ID Blizzard's Cooldown Manager lists the buff under.",
+        body = function(ctx)
+            local SPELL, AURA = 400574, 400573
+            local prof = ctx.specProfile
+            local typedAny = false
+            for _, bs in pairs(type(prof.barSpells) == "table" and prof.barSpells or {}) do
+                if type(bs) == "table" then
+                    local typed = (type(bs.customSpellIDs) == "table" and bs.customSpellIDs[SPELL])
+                        or (type(bs.customSpellDurations) == "table" and bs.customSpellDurations[SPELL])
+                        or (type(bs.spellDurations) == "table" and bs.spellDurations[SPELL])
+                    if typed then typedAny = true end
+                    local hosted = bs.hostedBuffSpellIDs
+                    if type(hosted) == "table" and hosted[SPELL] ~= nil then
+                        if hosted[AURA] == nil then hosted[AURA] = hosted[SPELL] end
+                        hosted[SPELL] = nil
+                    end
+                    local list = bs.assignedSpells
+                    if type(list) == "table" then
+                        local MARK = -2000000000   -- a buff shown on a cooldown bar: MARK - its spell ID
+                        local has, hasMark = false, false
+                        for i = 1, #list do
+                            has = has or list[i] == AURA
+                            hasMark = hasMark or list[i] == MARK - AURA
+                        end
+                        for i = 1, #list do
+                            if list[i] == SPELL and not typed and not has then list[i] = AURA
+                            elseif list[i] == MARK - SPELL and not hasMark then list[i] = MARK - AURA end
+                        end
+                    end
+                end
+            end
+            local set = prof.spellSettingsBuff
+            if type(set) == "table" and set[SPELL] ~= nil and set[AURA] == nil then
+                set[AURA] = typedAny and type(set[SPELL]) == "table" and CopyTable(set[SPELL]) or set[SPELL]
+                if not typedAny then set[SPELL] = nil end
+            end
+            local glows = type(prof.barGlows) == "table" and prof.barGlows.assignments
+            for _, list in pairs(type(glows) == "table" and glows or {}) do
+                for _, e in ipairs(list) do
+                    if e.spellID == SPELL then e.spellID = AURA end
+                    local c = type(e.conditions) == "table" and e.conditions[1]
+                    if type(c) == "table" and tonumber(c.spellID) == SPELL then c.spellID = AURA end
+                end
+            end
+        end,
+    })
 end
 
 -- Player Aura Bars icons with a custom Icon Shape used to zoom the spell art far
@@ -5177,7 +5399,7 @@ end
 -- Override or Condition value stored for one, each entry's banked default
 -- included, or leaving an override would write the 0 back. Unshaped bars never
 -- zoomed wrong and keep their zoom. PROFILE scope on purpose: an export string
--- from before carries no stamp and is fixed at its next load, while a profile
+-- from before carries no stamp and is fixed as it is imported, while a profile
 -- made from a fixed one inherits its stamp.
 do
     local ZOOM = 0.06
@@ -5269,6 +5491,111 @@ do
                 end
             end
             if pab then FixTree(pab, 0) end
+        end,
+    })
+end
+
+--------------------------------------------------------------------------------
+--  RAID FRAMES: THE BUFF MANAGER'S OVERWRITTEN DEFENSIVES FILTER
+--
+--  The Buff Manager page could overwrite the first filter of a profile's library
+--  (Defensives, id 1) with a second, default Consumables filter under a new id.
+--  Defensives was then added again at the end, at its defaults and under another
+--  id, and every indicator that named id 1 lost it. A library holds one preset
+--  twice in no other way (presets are added only when missing, never deleted),
+--  and id 1 is always the first preset's.
+--  Defensives goes back to id 1 and the first place, in the state it has now; an
+--  assignment made to it since moves along. The second Consumables goes, its
+--  assignments to the first one, unless the player changed it.
+--------------------------------------------------------------------------------
+do
+    local function Changed(f)
+        if (f.custom and next(f.custom)) or f.exact or f.foreverRanks then return true end
+        local curated = EllesmereUI.BUFF_PRESETS.spells[f.preset]
+        for id, on in pairs(f.spells or {}) do
+            local info = curated and curated[id]
+            if info and on ~= not info.disabled then return true end
+        end
+        return false
+    end
+
+    -- One indicator: the assignment to filter id `from` becomes one to `to`. It is
+    -- the later choice, so it wins over what the indicator says about `to`.
+    local function Move(ind, from, to)
+        local shown, hid, colors = ind.filters, ind.negFilters, ind.filterColors
+        if shown and shown[from] then
+            shown[from], shown[to] = nil, true
+            if hid then hid[to] = nil end
+        elseif hid and hid[from] then
+            hid[from], hid[to] = nil, true
+            if shown then shown[to] = nil end
+        end
+        if hid and not next(hid) then ind.negFilters = nil end
+        if colors and colors[from] then colors[from], colors[to] = nil, colors[from] end
+    end
+
+    local function MoveAll(pay, moves)
+        local specs = type(pay) == "table" and pay.specs
+        if type(specs) ~= "table" then return end
+        for _, bucket in pairs(specs) do
+            local inds = type(bucket) == "table" and bucket.inds
+            if type(inds) == "table" then
+                for _, ind in pairs(inds) do
+                    if type(ind) == "table" then
+                        for from, to in pairs(moves) do Move(ind, from, to) end
+                    end
+                end
+            end
+        end
+    end
+
+    EllesmereUI.RegisterMigration({
+        id          = "rf_bm_overwritten_defensives_v1",
+        scope       = "profile",
+        description = "Buff Manager: put back a Defensives filter the page overwrote with a second Consumables filter.",
+        body = function(ctx)
+            local prof = ctx.profile
+            local rf = type(prof.addons) == "table" and prof.addons.EllesmereUIRaidFrames
+            local b = type(rf) == "table" and rf.bm2
+            local list = type(b) == "table" and type(b.filters) == "table" and b.filters.list
+            local second = type(list) == "table" and list[1]
+            if type(second) ~= "table" or second.preset ~= "consumables" or second.id == 1 then return end
+            local first, def, defAt
+            for i = 2, #list do
+                local f = list[i]
+                if f.id == 1 then return end
+                if f.preset == "consumables" then first = first or f
+                elseif f.preset == "defensives" then def, defAt = f, i end
+            end
+            if not first then return end
+
+            local moves = {}
+            if def then
+                table.remove(list, defAt)
+                moves[def.id] = 1
+                def.id = 1
+            else
+                def = { id = 1, name = "Defensives", preset = "defensives", spells = {}, custom = {} }
+            end
+            if Changed(second) then
+                table.insert(list, 1, def)
+            else
+                list[1] = def
+                moves[second.id] = first.id
+            end
+
+            -- The live indicators and every override layout that holds its own.
+            MoveAll(b, moves)
+            local spec, cond = prof.specBmOverrides, prof.condBmOverrides
+            for _, store in pairs({ spec, cond }) do
+                if type(store) == "table" and type(store.layouts) == "table" then
+                    for _, layer in pairs(store.layouts) do
+                        MoveAll(type(layer) == "table" and layer.bm2, moves)
+                    end
+                end
+            end
+            local baseline = type(spec) == "table" and spec.baselineLayout
+            MoveAll(type(baseline) == "table" and baseline.bm2, moves)
         end,
     })
 end
@@ -5905,8 +6232,6 @@ end
 --------------------------------------------------------------------------------
 do
     local FLAG = "forever_snapshot_legacy_v1"
-    -- The full-account import keeps the recipient's mark (EllesmereUI_Profiles.lua).
-    EllesmereUI._FvSnapFlag = FLAG
 
     local function ClientOK()
         local toc = select(4, GetBuildInfo())
@@ -6032,6 +6357,7 @@ do
     end
 
     if ClientOK() then
+        _accountSteps[FLAG] = MoveProfile
         EllesmereUI.Lite.OnSavedVariablesLoaded(function()
             if not ClientOK() then return end
             local db = EllesmereUIDB
@@ -6099,6 +6425,7 @@ do
     end
 
     if ClientOK() then
+        _accountSteps[FLAG] = MoveProfile
         EllesmereUI.Lite.OnSavedVariablesLoaded(function()
             if not ClientOK() then return end
             local db = EllesmereUIDB
@@ -6196,6 +6523,7 @@ do
     end
 
     if ClientOK() then
+        _accountSteps[FLAG] = MoveProfile
         EllesmereUI.Lite.OnSavedVariablesLoaded(function()
             if not ClientOK() then return end
             local db = EllesmereUIDB

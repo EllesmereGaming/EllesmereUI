@@ -7,9 +7,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  the count Lua reads off Blizzard's buff item, which in restricted content is
 --  stale (the item's copy of the aura is written when the aura is gained),
 --  secret or missing. Where a count can hide (an instance, or /euidev:
---  ns.CdmCountsMayHide), an icon whose Glow at Stacks watches an aura on the
---  player gets a twin instead: a one-slot aura container of its own, whose
---  button the game shows while the aura is up and whose count text the game
+--  ns.CdmCountsMayHide), the icon gets a twin instead: a one-slot aura
+--  container of its own on the unit the entry's aura sits on (the player, or
+--  the target for a debuff there: ns.CdmAuraUnit), whose button the game shows while the aura is up and whose count text the game
 --  writes through a rule formatter (ns.CdmGateFormatter: a long string while
 --  the count meets the comparison, one narrow character otherwise). A mask to
 --  that text's right edge (ns.CdmBuildGate) bounds the glow, so the glow shows
@@ -30,8 +30,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  changed) with the icon's resolved settings (st nil retires the twin). While
 --  a twin draws, the icon's hook record carries fd.sgTwin and StackGlow_Feed
 --  stands down. A twin is built only out of combat (the plain read keeps the
---  glow until then); an aura on another unit (the entry's selfAura false) and
---  a client that refuses the gate keep the plain read.
+--  glow until then); an entry whose aura's unit cannot be told and a client
+--  that refuses the gate keep the plain read.
 --
 --  Cost: nothing is built until an icon has Glow at Stacks inside an instance
 --  or under /euidev; then one container per such icon, released when the
@@ -41,9 +41,6 @@ local _, ns = ...
 
 local IsSecret = EllesmereUI.IsSecret
 local ceil, max = math.ceil, math.max
--- 12.2 ACCESS [CooldownViewer items]: Place leaves an item that refuses our
--- calls where its twin last stood (ns.CdmSkip).
-local IS_122 = EllesmereUI.IS_122 == true
 
 local STYLE = "cdmStackGlowTwin"
 -- The proxy's level over the icon: the container one above, the button and the
@@ -80,9 +77,9 @@ end
 ns.CdmGateRange = Range  -- the Bar Glows At Stacks gates (EUI_CDM_BarGlowStackGate.lua)
 
 -- The aura ids the icon's entry tracks, from Blizzard's copy of the entry (never
--- secret), with their override and base forms, and whether that aura is on the
--- player. Kept per cooldown ID until spells change (an appearance pass asks on
--- every call). nil: no twin can draw it.
+-- secret), with their override and base forms; rec.unit and rec.filter: where
+-- that aura sits. Kept per cooldown ID until spells change (an appearance pass
+-- asks on every call). nil: no twin can draw it.
 local function IdsOf(rec)
     local icon = rec.icon
     local cdID = icon.cooldownID
@@ -92,12 +89,10 @@ local function IdsOf(rec)
     local gci = C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCooldownInfo
     local info = gci and gci(cdID)
     if type(info) ~= "table" then return nil end
-    local selfAura = info.selfAura
-    if IsSecret(selfAura) or selfAura ~= true then return nil end
-    -- WoW Forever's linked debuff on the caster: no helpful aura on the player.
-    if ns.CDM_LinkedAuraBarFull and ns.CDM_LinkedAuraBarFull(icon) then return nil end
     local add = ns.CdmAddAuraID
     if not add then return nil end
+    local unit, filter = ns.CdmAuraUnit(info, cdID)
+    if not unit then return nil end
     local include = {}
     add(include, info.spellID)
     add(include, info.overrideSpellID)
@@ -112,7 +107,9 @@ local function IdsOf(rec)
     for id in pairs(include) do list[#list + 1] = id end
     if #list == 0 then return nil end
     table.sort(list)
-    rec.ids, rec.include = table.concat(list, ","), include
+    -- The unit is part of what the twin is built from.
+    rec.ids, rec.include = unit .. ":" .. table.concat(list, ","), include
+    rec.unit, rec.filter = unit, filter
     return rec.ids, include
 end
 
@@ -233,6 +230,7 @@ end
 
 local function Release(rec)
     if not rec.container then return end
+    if rec.bUnit == "target" then ns.CdmTargetContainer(rec.container, false) end
     AK.ReleaseContainer(rec.container)
     rec.container, rec.button, rec.root, rec.gate, rec.mask = nil, nil, nil, nil, nil
     rec.bIds, rec.bLo, rec.bHi, rec.gateOK, rec.bCd = nil, nil, nil, nil, nil
@@ -269,11 +267,12 @@ local function Build(rec, ids, include, lo, hi, fmt)
     AK.styles[STYLE] = AK.styles[STYLE] or { width = 1, height = 1, noRegions = true }
     -- Display only, never a click or tooltip target. An uncaught error in the
     -- creation window aborts the engine's frame batch: caught and reported.
-    rec.container = AK.CreateContainer(proxy, "player", {
+    rec.bUnit = rec.unit
+    rec.container = AK.CreateContainer(proxy, rec.unit, {
         point = { "CENTER", proxy, "CENTER", 0, 0 },
         slots = { {
             key = "glow",
-            filter = ns.CdmPlayerAuraFilter,
+            filter = { rec.filter[1], rec.filter[2] },
             candidateFilters = { includeSpellIDs = include },
             style = STYLE,
             extraInit = function(button, d)
@@ -282,6 +281,7 @@ local function Build(rec, ids, include, lo, hi, fmt)
             end,
         } },
     })
+    if rec.unit == "target" then ns.CdmTargetContainer(rec.container, true) end
     nBuilt = nBuilt + 1
 end
 
@@ -421,9 +421,6 @@ local function Place(rec)
         return
     end
     local icon = rec.icon
-    -- 12.2 ACCESS [CooldownViewer items]: nothing moves while the items refuse
-    -- (CollectAndReanchor waits for the lift, whose layout places the twin again).
-    if IS_122 and ns.CdmSkip(icon) then return end
     -- The item holds another entry now, or its bar no longer claims it: the twin
     -- follows the entry, or goes dark.
     local cd = icon.cooldownID
@@ -434,8 +431,6 @@ local function Place(rec)
             return
         end
         icon = rec.icon
-        -- 12.2 ACCESS [CooldownViewer items]: the item the twin moved to may refuse too.
-        if IS_122 and ns.CdmSkip(icon) then return end
     end
     -- Off its anchor the icon stands in Blizzard's grid: keep the last spot, the
     -- restore calls the twin again (ns.StackGlowTwin_Follow).

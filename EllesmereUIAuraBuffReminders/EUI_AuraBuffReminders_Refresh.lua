@@ -33,6 +33,7 @@ local ShowCursorIcon, CollectAuras = I.ShowCursorIcon, I.CollectAuras
 local CollectConsumables, CollectRaidBuffs = I.CollectConsumables, I.CollectRaidBuffs
 local InkyMapWatch = I.InkyMapWatch
 local HideAllIcons, LayoutIcons, ShowIcon = I.HideAllIcons, I.LayoutIcons, I.ShowIcon
+local RemoveIdleGlows = I.RemoveIdleGlows
 local SetCachedOutline, CursorAttachActive = I.SetCachedOutline, I.CursorAttachActive
 local CachedGetItemCount, GetWeaponCategory = I.CachedGetItemCount, I.GetWeaponCategory
 local CachedGetItemUses = I.CachedGetItemUses
@@ -2516,7 +2517,7 @@ end
 -- Seeing it marks the flight "air", so a login mid-flight also gets landing's refresh.
 local function OnTaxi()
     if UnitOnTaxi("player") then
-        if EABR._onTaxi ~= "air" and EABR.TaxiMark then EABR.TaxiMark("air") end
+        if EABR._onTaxi ~= "air" then EABR.TaxiMark("air") end
         return true
     end
     return EABR._onTaxi == "takeoff"
@@ -2617,8 +2618,9 @@ local function Refresh()
     end
     if IsResting() or (EABR.FOREVER and EABR._fvSleepStartedAt) then
         HideCombatIcons(); HideCursorIcons()
-        if InCombat() then FadeOutSecureIcons() else HideAllIcons() end
+        if InCombat() then FadeOutSecureIcons() else HideAllIcons(true) end
         if EABR.FOREVER then RefreshRestedSleepingBag() end
+        RemoveIdleGlows()
         return
     end
     CacheInstanceInfo()
@@ -2691,7 +2693,14 @@ local function Refresh()
     ---------------------------------------------------------------------------
     if remindersOn and not EABR.FOREVER and PET_CLASSES[playerClass] then
         local co = db.profile.consumables
-        if co and co.enabled and co.enabled.pet ~= false and EABR.SectionShows(EABR.SpecialsWhere(co, EABR.SPECIALS.PET.where), inInstance) then
+        local enabled = co and co.enabled
+        -- Each reminder has its own switch. Missing Pet and Passive Pet follow the Pets section's "Where to Show", Wrong Demon the Warlock section's.
+        local petsShow = enabled and EABR.SectionShows(EABR.SpecialsWhere(co, EABR.SPECIALS.PET.where), inInstance)
+        local showMissing = petsShow and enabled.pet ~= false
+        local showPassive = petsShow and enabled.pet_passive ~= false
+        local showWrong = enabled and playerClass == "WARLOCK" and enabled.wrong_pet ~= false
+            and EABR.SectionShows(co.warlockWhereToShow, inInstance)
+        if showMissing or showPassive or showWrong then
             local suppress = false
             local petIcon = 132161
             local petLabel = "Pet"
@@ -2724,7 +2733,7 @@ local function Refresh()
                 if specID ~= 64 or not Known(31687) then suppress = true end
             end
             -- Skipped while mounted, and for a beat after dismounting: mounting auto-dismisses the pet and the server resummons it on dismount a moment after the mount display drops, so the reminder is never actionable there (summoning would dismount you anyway). IsMounted()/GetTime() are combat-safe.
-            if not suppress and not IsMounted()
+            if showMissing and not suppress and not IsMounted()
                and not (EABR._petRemountGrace and GetTime() < EABR._petRemountGrace)
                and not (UnitExists("pet") and not UnitIsDead("pet")) then
                 local e = AcquireEntry()
@@ -2740,9 +2749,7 @@ local function Refresh()
                 end
                 missing[#missing+1] = e
             end
-            if not suppress and playerClass == "WARLOCK"
-               and co.enabled.wrong_pet ~= false
-               and EABR.SectionShows(co.warlockWhereToShow, inInstance)
+            if showWrong and not suppress
                and UnitExists("pet") and not UnitIsDead("pet") then
                 local _, familyID = UnitCreatureFamily("pet")
                 familyID = familyID and not (issecretvalue and issecretvalue(familyID)) and familyID or nil
@@ -2759,7 +2766,7 @@ local function Refresh()
                 end
             end
             -- Pet on Passive: warns when an active pet is set to Passive stance. Combat-safe (pet command state isn't secret); skipped while mounted (pet is auto-forced to Passive).
-            if not suppress and co.enabled.pet_passive ~= false
+            if showPassive and not suppress
                and UnitExists("pet") and not UnitIsDead("pet")
                and not IsMounted() then
                 local passiveActive, passiveTex, passiveIsToken
@@ -2875,7 +2882,7 @@ local function Refresh()
     EABR.SyncProviderCastSpell()
     HideCombatIcons()
     HideCursorIcons()
-    HideAllIcons()
+    HideAllIcons(true)
 
     if #missing > 0 then
         -- Cursor attach applies OOC too. Cursor icons are visual-only: an
@@ -2937,6 +2944,7 @@ local function Refresh()
         EABR.ParkProviderCastButton()
         EllesmereUI.SetElementVisibility(iconAnchor, false)
     end
+    RemoveIdleGlows()
 
     -- The pool is rebuilt above. A visible button can now represent another reminder.
     if EABR.ValidateOpenPicker then EABR.ValidateOpenPicker() end

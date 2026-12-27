@@ -250,7 +250,7 @@ local function GetClassPagingConditions()
     end
 
     -- Manual page switching (pages 2-6): [bar:N] responds to the internal page set by
-    -- ChangeActionBarPage() (built-in keybinds + our arrows). Listed BEFORE class form
+    -- SetActionBarPage() (built-in keybinds + our arrows). Listed BEFORE class form
     -- conditions to match the engine's native resolution order (manual page beats form
     -- bonusbar, which only applies on page 1). MainBar keybinds are native
     -- ACTIONBUTTONn commands, so the displayed page must resolve exactly like the
@@ -584,10 +584,12 @@ LayoutPagingFrame = function()
     if f:GetFrameLevel() ~= lvl then f:SetFrameLevel(lvl) end
 
     -- Paging Arrows: always shown. Off: shown only while paged (Show While
-    -- Paged, on unless turned off), through the paged driver above.
+    -- Paged, on unless turned off), through the paged driver above. Bar 1 on
+    -- Never is not tested here: the bar hides them as their parent, and leaving
+    -- Never re-registers the bar's own driver without a layout.
     local always = s.showPagingArrows
     local whilePaged = not always and s.pagingArrowsWhilePaged ~= false
-    if EAB.VisibilityCompat.IsNever(s) or s.enabled == false or not (always or whilePaged) then
+    if s.enabled == false or not (always or whilePaged) then
         SetPagedDriver(f, false)
         f:Hide()
         return
@@ -784,8 +786,9 @@ end
 -- Registered for a WoW Forever druid only.
 if FOREVER_DRUID then
     local lastForms
-    -- Every mapped form, so a slot move rebuilds even with no default page.
-    local ALL_FORMS = { cat = 1, bear = 1, moonkin = 1 }
+    -- Every mapped form under a number of its own, so a form that moves or
+    -- trades its slot with another rebuilds, a default page or not.
+    local ALL_FORMS = { cat = 1, bear = 2, moonkin = 3 }
     local function RebuildFormPaging()
         if InCombatLockdown() then
             ns.CombatQueue.Defer("FormPaging", RebuildFormPaging)

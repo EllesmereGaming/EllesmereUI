@@ -8,6 +8,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Phase 3): Phase 4 parks it and the icons after it close the gap.
 --  Empty Slots store conditions under their unique marker in the same CD-family
 --  store and check them during injection, after the Blizzard-frame filter.
+--  Dual Spec (WoW Forever, below) goes through the same filter on these bars and
+--  has its own pass for buff bars.
 --
 --  Stored on the spell's own per-spell entry (spellSettingsCD[sid]):
 --      talentConditions = { { nodeID = n, entryID = e, spellID = s, taken = bool }, ... }
@@ -55,7 +57,7 @@ function ns.EmptySlotTalentConditionsHold(barKey, marker)
 end
 
 -------------------------------------------------------------------------------
---  Talent Spec (WoW Forever dual spec): a spell's own entry may name the one spec
+--  Dual Spec (WoW Forever): a spell's own entry may name the one spec
 --  group it shows in (showSpecGroup = 1 primary, 2 secondary; nil = both).
 --  Per spell only, like Talent Conditions, so reads are rawgets. Nothing runs
 --  until a saved spell has it (ns._cdmAnyShowSpec).
@@ -125,8 +127,9 @@ function ns.TalentCondHiddenFrames(barKey)
 end
 
 -- cdFrames: CollectAndReanchor's per-bar frame lists (edited in place). Called only
--- while ns._cdmAnyTalentCond is set, which never clears in a session, so every
--- claimed frame passes through here and a stale tcHidden tag always gets cleared.
+-- while ns._cdmAnyTalentCond or ns._cdmAnyShowSpec is set, which never clear in a
+-- session, so every claimed frame passes through here and a stale tcHidden tag
+-- always gets cleared.
 function ns.TalentCondFilterPass(cdFrames)
     if _anyHidden then
         for _, s in pairs(_hiddenSets) do wipe(s) end
@@ -224,8 +227,10 @@ function ns.RescanTalentCondFlag()
     end)
 end
 
--- Talent Spec gate, the same scanned-once contract as RescanTalentCondFlag.
+-- Dual Spec gate, the same scanned-once contract as RescanTalentCondFlag. Off WoW
+-- Forever it stays unset: a profile that carries the choice shows every spell.
 function ns.RescanShowSpecFlag()
+    if EllesmereUI.IS_FOREVER ~= true then return end
     if ns._cdmAnyShowSpec or ns._showSpecFlagScanned then return end
     if not EllesmereUIDB then return end
     ns._showSpecFlagScanned = true

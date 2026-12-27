@@ -178,7 +178,7 @@ local function PoleInBags()
     return best
 end
 
--- modeItems: the set the mode put on, so a set changed or deleted mid-mode still counts.
+-- modeItems: what the mode put on (the set or the pole), so a set changed or deleted mid-mode still counts.
 local function IsFishingItem(slot, id)
     if IsPole(id) then return true end
     local state = GearState()
@@ -193,7 +193,7 @@ local trackQueued = false
 local function TrackGear()
     trackQueued = false
     if not F.Get("key") or LegacyKey() then return end
-    if not gear.Track(GearState(true), IsFishingItem) then
+    if not gear.Track(GearState(true), IsFishingItem, modeActive or PoleInHand()) then
         trackQueued = true
         C_Timer.After(TRACK_DELAY, TrackGear)
     end
@@ -415,7 +415,11 @@ end
 --  Session
 -------------------------------------------------------------------------------
 local function StartSession()
-    if ReelOn() then Hold("reel", REEL_CVARS) end
+    -- Before the running-session return: the mode can go on mid-session.
+    if ReelOn() then
+        Hold("reel", REEL_CVARS)
+        ev:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED")
+    end
     if F.Get("sound") and not Held("sound") then
         -- Asked only as the hold is taken: once held, the game's sound reads on.
         local off = C_CVar.GetCVar("Sound_EnableAllSound") == "0"
@@ -425,7 +429,6 @@ local function StartSession()
     if inSession then return end
     inSession = true
     ev:RegisterEvent("PLAYER_STARTED_MOVING")
-    if ReelOn() then ev:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED") end
 end
 
 EndSession = function()
@@ -447,17 +450,26 @@ local function Resume()
         EllesmereUI.CombatQueue.Defer("FishingResume", Resume)
         return
     end
-    state.paused, paused = nil, false
-    if modeActive then gear.SwapWeapons(weapons, ReportRestore) end
+    paused = false
+    if modeActive then
+        gear.SwapWeapons(weapons, state.modeItems, function(report)
+            -- Kept until the swap has run: a dead player's waits, and a reload drops what waits.
+            if not paused then state.paused = nil end
+            ReportRestore(report)
+        end)
+    else
+        state.paused = nil
+    end
     BindCast()
 end
 
 -- Swap Weapons in Combat: real weapons on while still unlocked, the fishing ones back after.
 local function PauseForCombat(state)
     if not (F.Get("combatWeapons") and modeActive and state and state.normal) then return end
-    if not state.paused then
-        state.paused = gear.Weapons()
-        gear.SwapWeapons(state.normal, ReportRestore)
+    if not paused then
+        -- Still there while the last fight's swap back runs: that is what goes back on.
+        state.paused = state.paused or gear.Weapons(state.modeItems)
+        gear.SwapWeapons(state.normal, state.modeItems, ReportRestore)
     end
     paused = true
     BindCast()
@@ -517,11 +529,12 @@ local function BuildButton()
                 return
             end
             local pole = not setID and not PoleInHand() and PoleInBags()
-            if not gear.Track(state, IsFishingItem) then
+            -- What is worn now and the set doesn't replace stays on when the mode ends.
+            if not gear.Track(state, IsFishingItem, PoleInHand()) then
                 FishError(EllesmereUI.L("Your gear is still moving: press again in a moment."))
                 return
             end
-            state.modeItems = setName and gear.SetItems(setID) or nil
+            state.modeItems = setName and gear.SetItems(setID) or pole and { [INVSLOT_MAINHAND] = pole } or nil
             if (setName and not equipped) or pole then
                 if setName then
                     self:SetAttribute("type", "equipmentset")
@@ -702,6 +715,10 @@ local function Apply()
         if held then
             for set in pairs(held) do Release(set) end
         end
+    elseif F.Get("doubleClick") and F.Get("lureChoice") == nil then
+        -- Turned on after MigrateLure ran, so no old setup: saved as the lure
+        -- in use, or the next login would carry it over as one.
+        F.Cfg().lureChoice = "best"
     end
     if modeActive and not (F.Get("key") and not LegacyKey()) then
         -- The toggle key was unbound mid-mode: nothing could end it any more.

@@ -266,7 +266,7 @@ local function HideBlizzardBars()
     if MainMenuBarPageNumber then MainMenuBarPageNumber:Hide() end
 
     -- Replace ActionBar_PageUp/Down with versions that compute the target page
-    -- and pass it to ChangeActionBarPage explicitly: stock versions derive it
+    -- and pass it to SetActionBarPage explicitly: stock versions derive it
     -- via GetActionBarPage(), and with MainMenuBar disabled the stock pipeline
     -- resets page to 1 after each change.
     --
@@ -492,19 +492,20 @@ local function DropFromShownLists(btn)
     if list and list[btn] then list[btn] = nil end
 end
 
--- 12.2 ACCESS [ActionButtonSpellAlertTemplate]:
--- Blizzard's proc alert on our button refuses our calls while auras are
--- secret, so an alert the mixin's Update requested then was never hidden again:
--- nothing of ours can hide it, and the proc-end event that clears the request
--- reaches no button of ours (the broadcasters are quiet). Our own proc glow
--- (EUI_ActionBars_Glows.lua) covers every action this request covers, spells
--- and macros, and we keep Blizzard's alert hidden on our buttons on live too,
--- so on 12.2 the request stays off. Installed only on 12.2 (GetOrCreateButton).
+-- 12.2 CHANGE [RefreshSpellAlert]:
+-- once a button's spellAlertRequested is set, Blizzard's RefreshSpellAlert tests
+-- `not cooldownDuration:IsActive()`, a secret while cooldowns are restricted. It
+-- runs as our code on our buttons (the template's OnLoad inside our CreateFrame
+-- hands it to the cooldown's OnCooldownDone, and SPELL_UPDATE_CHARGES reaches it
+-- too), so that test would raise. Our own proc glow (EUI_ActionBars_Glows.lua)
+-- covers every action this request covers, spells and macros, and we keep
+-- Blizzard's alert hidden on our buttons on live too, so on 12.2 the request
+-- stays off. Installed only on 12.2 (GetOrCreateButton).
 local function NoSpellAlertRequest(btn)
     btn.spellAlertRequested = false
 end
 
--- 12.2 ACCESS [ActionButtonSpellAlertTemplate]:
+-- 12.2 CHANGE [RefreshSpellAlert]:
 -- Blizzard's UpdateAction runs Update, which calls the UpdateSpellAlert we
 -- replace above, so the rest of that call runs as our code and its write of
 -- the ping attribute (the mixin's UpdatePingAttributes) is refused in combat:
@@ -575,7 +576,7 @@ local function GetOrCreateButton(slot, parent, info, index, skipProtected)
             -- atlases on every call, causing mass GPU redraws across 96
             -- buttons. We handle art ourselves (MakeButtonSquare/ApplyPushedTextures).
             btn.UpdateButtonArt = function() end
-            -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]: no Blizzard proc
+            -- 12.2 CHANGE [RefreshSpellAlert]: no Blizzard proc
             -- alert on our buttons (NoSpellAlertRequest), and the ping
             -- attribute written by us (OwnPingAttributes).
             -- Set before the action attribute, whose change runs Update.

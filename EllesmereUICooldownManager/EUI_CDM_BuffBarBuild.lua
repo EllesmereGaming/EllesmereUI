@@ -67,6 +67,10 @@ function ns.BuildTrackedBuffBars()
         _tbbWake._enabled = false
         _tbbWake:UnregisterAllEvents()
         if tbbTickFrame then tbbTickFrame:Hide() end
+        -- Lust and Time Spiral icons on custom aura and Buffs bars run off the same listeners.
+        ns.UpdateLustListener()
+        -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: no bar of ours reads the totem slots.
+        if EllesmereUI.IS_122 == true then ns.TotemSlotsWatch(false) end
         return
     end
 

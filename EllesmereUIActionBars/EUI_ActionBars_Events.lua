@@ -22,9 +22,9 @@ local ForceCooldownPaint, barButtons = ns.ForceCooldownPaint, ns.barButtons
 local I = ns._internals
 local BAR_CONFIG, BINDING_MAP, BUTTON_EVENT_LISTS = I.BAR_CONFIG, I.BINDING_MAP, I.BUTTON_EVENT_LISTS
 local ReRegisterButtonEvents, barFrames = I.ReRegisterButtonEvents, I.barFrames
--- 12.2 UNTAGGED [DurationObject:EvaluateRemainingDuration(curve)]: SetDesaturation
--- takes a secret only when it is a tagged quantity (unit health and power), and
--- a duration's curve evaluation is not. The one site below is tagged the same.
+-- 12.2 CHANGE [SetAlpha asks for the Color capability; Curve:Evaluate takes a secret]:
+-- Alpha on Cooldown reads its alpha off a color curve, and a charge spell whose
+-- count is secret is judged by the count (RefreshCooldownVisuals, tagged the same).
 local IS_122 = EllesmereUI.IS_122 == true
 
 -- Melee and auto-repeat state from their own events (the dispatcher's attack
@@ -644,6 +644,8 @@ ns.ApplyBarDormancy = function(key, dormant)
     -- Reveal: restore any proc glow that fired while dormant (GLOW_SHOW skipped this
     -- bar). Runs after the map flip so the queued rescan sees the bar as live.
     if not dormant and ns._eabQueueGlowRescan then ns._eabQueueGlowRescan() end
+    -- Reveal: Blizzard's own OnShow paints an empty slot's keybind white.
+    if not dormant then EAB:QueueHotkeyColorReassert() end
     if dormant then
         -- Strip the mixin event list: a hidden bar's buttons otherwise keep running
         -- Blizzard's full mixin OnEvent per event (state/usable/ target/charges x 12
@@ -811,14 +813,39 @@ do
             local step = GcdStep()
             if (cdAlphaCurveFor ~= cdAlpha or cdAlphaCurveStep ~= step)
                and C_CurveUtil and C_CurveUtil.CreateCurve then
-                cdAlphaCurve = C_CurveUtil.CreateCurve()
+                -- 12.2 CHANGE [SetAlpha asks for the Color capability]
+                cdAlphaCurve = IS_122 and C_CurveUtil.CreateColorCurve() or C_CurveUtil.CreateCurve()
                 cdAlphaCurve:SetType(Enum.LuaCurveType.Step)
-                cdAlphaCurve:AddPoint(0, 1)
-                cdAlphaCurve:AddPoint(step, cdAlpha / 100)
+                cdAlphaCurve:AddPoint(0, IS_122 and CreateColor(1, 1, 1, 1) or 1)
+                cdAlphaCurve:AddPoint(step, IS_122 and CreateColor(1, 1, 1, cdAlpha / 100) or cdAlpha / 100)
                 cdAlphaCurveFor = cdAlpha
                 cdAlphaCurveStep = step
             end
             return cdAlphaCurve
+        end
+        -- 12.2 CHANGE [Curve:Evaluate takes a secret]: the looks of a charge
+        -- spell by its secret count, exact at 0 charges with no GCD flag: grey
+        -- at 0 (a number curve), and the user's dim value at 0 (a color curve's
+        -- alpha, rebuilt when the setting changes).
+        local noChargeDesat, noChargeAlpha, noChargeAlphaFor
+        local function NoChargeDesat(count)
+            if not noChargeDesat then
+                noChargeDesat = C_CurveUtil.CreateCurve()
+                noChargeDesat:SetType(Enum.LuaCurveType.Step)
+                noChargeDesat:AddPoint(0, 1)
+                noChargeDesat:AddPoint(1, 0)
+            end
+            return noChargeDesat:Evaluate(count)
+        end
+        local function NoChargeAlpha(count, cdAlpha)
+            if noChargeAlphaFor ~= cdAlpha then
+                noChargeAlpha = C_CurveUtil.CreateColorCurve()
+                noChargeAlpha:SetType(Enum.LuaCurveType.Step)
+                noChargeAlpha:AddPoint(0, CreateColor(1, 1, 1, cdAlpha / 100))
+                noChargeAlpha:AddPoint(1, CreateColor(1, 1, 1, 1))
+                noChargeAlphaFor = cdAlpha
+            end
+            return noChargeAlpha:Evaluate(count).a
         end
         -- Mount-state memo, one IsMounted per frame no matter how many
         -- buttons repaint in it (the GcdStep pattern): the banked-count
@@ -868,6 +895,7 @@ do
                 chargeInfo = C_ActionBar.GetActionCharges(action)
             end
             local useRealCurve = chargeInfo and chargeInfo.maxCharges and chargeInfo.maxCharges > 1
+            local hasCharges = useRealCurve
             if not useRealCurve and GetActionInfo(action) == "item" then
                 useRealCurve = true
             end
@@ -882,9 +910,12 @@ do
             -- count fallback for the non-charge shape. Secret or zero values
             -- change nothing (fall to the existing classification).
             local banked = false
+            -- 12.2 CHANGE [Curve:Evaluate takes a secret]: a charge spell's secret count.
+            local secretCount
             if active then
                 if useRealCurve and chargeInfo then
                     local cur = chargeInfo.currentCharges
+                    if IS_122 and hasCharges and issecretvalue(cur) then secretCount = cur end
                     if not (issecretvalue and issecretvalue(cur))
                         and type(cur) == "number" and cur > 0 then
                         banked = true
@@ -914,7 +945,10 @@ do
             -- toward the threshold, which then rejects the GCD anyway.
             if desatOn then
                 local val = 0
-                if active and not banked then
+                -- 12.2 CHANGE [Curve:Evaluate takes a secret]
+                if secretCount then
+                    val = NoChargeDesat(secretCount)
+                elseif active and not banked then
                     local curve = GetDesatCurve()
                     if curve and durObj.EvaluateTotalDuration then
                         if not useRealCurve or not cdInfo.isOnGCD then
@@ -933,24 +967,24 @@ do
                     end
                 end
                 -- val may be SECRET: never compare it; SetDesaturation accepts secret numbers.
-                -- 12.2 UNTAGGED [DurationObject:EvaluateRemainingDuration(curve)]:
-                -- once tagged, drop this branch (the else is the live path).
-                if IS_122 and issecretvalue(val) then
-                    -- 12.2: not a secret curve result. It was evaluated on a
-                    -- cooldown with no charge banked, so the plain GCD flag
-                    -- decides: grey unless only the GCD runs.
-                    icon:SetDesaturation(cdInfo.isOnGCD and 0 or 1)
-                else
-                    icon:SetDesaturation(val or 0)
-                end
+                icon:SetDesaturation(val or 0)
             end
             if alphaOn then
                 local alphaSet = false
-                if active and not banked then
+                -- 12.2 CHANGE [Curve:Evaluate takes a secret]
+                if secretCount then
+                    icon:SetAlpha(NoChargeAlpha(secretCount, cdAlpha))
+                    alphaSet = true
+                elseif active and not banked then
                     local curve = GetCdAlphaCurve(cdAlpha)
                     if curve and durObj.EvaluateTotalDuration then
                         if not useRealCurve or not cdInfo.isOnGCD then
-                            icon:SetAlpha(durObj:EvaluateTotalDuration(curve, 1) or 1)
+                            -- 12.2 CHANGE [SetAlpha asks for the Color capability]
+                            if IS_122 then
+                                icon:SetAlpha(curve:Evaluate(durObj:GetTotalDuration(1)).a)
+                            else
+                                icon:SetAlpha(durObj:EvaluateTotalDuration(curve, 1) or 1)
+                            end
                             alphaSet = true
                         end
                     elseif icon.SetAlphaFromBoolean and durObj.IsZero
@@ -972,13 +1006,15 @@ do
         end
 
         -- One-shot corrective sweep for the Desaturate on Cooldown toggle; called ONLY
-        -- from that option's setValue, never an event or pass. Push machinery is
+        -- from that option's setValue and from a full apply that turns it off (which
+        -- reads the state noted here), never an event or cooldown pass. Push machinery is
         -- edge-only and the visuals writer early-outs when both features are off, so a
         -- grey icon at uncheck time has no path back to color until its next cooldown
         -- edge (mirror on checking mid-cooldown). OFF clears the desat channel outright
         -- (alpha owns SetAlpha, untouched); ON recomputes each button so running
         -- cooldowns grey immediately.
         EAB._DesatSettingChanged = function(enabled)
+            ns._eabCDDesatOn = enabled
             for _, info in ipairs(BAR_CONFIG) do
                 local btns = barButtons[info.key]
                 if btns then

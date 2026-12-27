@@ -106,6 +106,37 @@ function ns.CDMO_PickTBBBorderColor(bd, v)
     if m == "custom" and v.r ~= nil then bd.borderR, bd.borderG, bd.borderB = v.r, v.g, v.b end
 end
 
+-- The question before Delete Global Group. It names the other specs and the synced
+-- profiles that have something anchored to the group.
+local function DeleteGroupMessage(gkey, groupName)
+    local specs, profiles = ns.TBBGroupAnchoredElsewhere(gkey)
+    local names, had = {}, {}
+    local _, playerClass = UnitClass("player")
+    for _, id in ipairs(specs) do
+        local name
+        if EllesmereUI.IS_FOREVER then
+            -- A key names a whole class there, and the player's own is the one on screen.
+            local token = EllesmereUI.SpecClassOf(id)
+            name = token and token ~= playerClass and EllesmereUI.ForeverClassName(token)
+        elseif GetSpecializationInfoByID then
+            local _, spec, _, _, _, class, className = GetSpecializationInfoByID(id)
+            name = spec and (class == playerClass and spec or spec .. " " .. className)
+        end
+        if name and not had[name] then
+            had[name] = true
+            names[#names + 1] = name
+        end
+    end
+    local text = EllesmereUI.Lf("Delete \"%1$s\" for ALL specs? Bars keep their current positions.", groupName)
+    if names[1] then
+        text = text .. "\n\n" .. EllesmereUI.Lf("Elements anchored to this group may move on these specs: %1$s", table.concat(names, ", "))
+    end
+    if profiles[1] then
+        text = text .. "\n\n" .. EllesmereUI.Lf("Elements anchored to this group may move in these synced profiles: %1$s", table.concat(profiles, ", "))
+    end
+    return text
+end
+
 local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, GateBlizzardOnly, PAGE_BUFF_BARS)
     ---------------------------------------------------------------------------
     --  Buff Bars page: per-bar tracked buff bars with individual settings
@@ -118,8 +149,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         _tbbSelectedGroup = nil
     end
     local _tbbDDBtn              -- live management-dropdown button (picker anchor)
+    local _tbbReselect           -- selects the last built bar or group again, a bar by its table
 
-    -- Undo: adding or deleting a bar and a buff pick are one step each over
+    -- Undo: adding or deleting a bar, a buff pick and a preset apply are one step each over
     -- the spec's tracking bar data and the Unlock Mode links a delete re-keys
     -- by bar index; undo and redo rebuild the bars. TbbStep(label, tag, fn)
     -- returns fn wrapped in that step (tag: as EllesmereUI._UndoDo's).
@@ -129,7 +161,22 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local sp = key and ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
             return sp and sp[key]
         end),
-        function() ns.BuildTrackedBuffBars() end)
+        function()
+            -- Undo and redo skip selecting a bar the page already shows, but its index may have moved.
+            _tbbReselect()
+            ns.BuildTrackedBuffBars()
+        end)
+    -- A preset apply ends its step on what the bars' rebuild and size matches
+    -- would write next (a group keeps its first bar's orientation, a match its
+    -- width or height): Undo skips a step whose values changed after it.
+    function ns._TBBSettleStyle()
+        ns.EnforceTBBGroupOrientation()
+        for axis, links in ipairs({ EllesmereUIDB.unlockWidthMatch, EllesmereUIDB.unlockHeightMatch }) do
+            for key in pairs(links) do
+                if key:find("^TBBG?_") then EllesmereUI.ReapplyMatchPads(key, axis) end
+            end
+        end
+    end
     local _tbbNavigateFn         -- set per page build: click-to-scroll handler
 
     ---------------------------------------------------------------------------
@@ -338,6 +385,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         return p > 0 and (p + 8) or 0
     end
 
+    -- True while the built page is the one with only the Enable Tracking Bars button.
+    -- It keeps the previews off after that button too, until the full page is built.
+    local _tbbBlizzPage = false
+
     -- HARD gate for BOTH Tracking Bars preview systems (popout + unlock-style
     -- placeholders): never visible unless the panel is actually OPEN on the Tracking
     -- Bars page. activeModule/activePage alone is NOT enough -- both persist after close,
@@ -345,6 +396,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
     local function TBBPreviewAllowed()
         -- Folded to the mini window counts as closed (the page is off screen).
         if not (EllesmereUI:IsShown()) or EllesmereUI._panelCollapsed then return false end
+        -- Use Blizzard CDM Bars: the EUI bars are off, so there is nothing to preview.
+        local p = DB()
+        if _tbbBlizzPage or (p and p.cdmBars and p.cdmBars.useBlizzardBuffBars) then return false end
         -- nil = mid-build (page state not stamped); builders only run for the page shown, so only a definite mismatch blocks.
         local am = EllesmereUI:GetActiveModule()
         local ap = EllesmereUI:GetActivePage()
@@ -670,10 +724,21 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
     -- spec-key cache (_cachedSpecKey), so the rebuild reads the NEW spec. The
     -- PLAYER_SPECIALIZATION_CHANGED watcher below is a backup (covers panel-closed cache
     -- drop too); it can fire early and read the old spec, but ProcessSpecChange corrects it after.
-    ns.OnTBBSpecChanged = HandleTBBSpecChange
+    ns.OnTBBSpecChanged = function()
+        HandleTBBSpecChange()
+        -- Appearance > Glows lists the tracking bars too, and its rows hold the bar
+        -- tables of the spec they were built for. Only this trigger rebuilds it: the
+        -- backup watcher can still read the old spec. A closed panel needs nothing
+        -- here, since Glows is built again on every open.
+        if EllesmereUI:IsShown()
+            and EllesmereUI:GetActiveModule() == EllesmereUI.APPEARANCE_KEY
+            and EllesmereUI:GetActivePage() == "Glows" then
+            EllesmereUI:RefreshPage(true)
+        end
+    end
 
     local _tbbSpecWatcher = CreateFrame("Frame")
-    _tbbSpecWatcher:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+    _tbbSpecWatcher:RegisterUnitEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
     _tbbSpecWatcher:SetScript("OnEvent", HandleTBBSpecChange)
 
     -- Bars auto-added while the panel sits on Tracking Bars (e.g. user drags a new spell
@@ -719,6 +784,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             dimmer:SetAllPoints(UIParent)
             dimmer:EnableMouse(true)
             dimmer:Hide()
+            EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
             local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
             dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
 
@@ -869,6 +935,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             end
         end
 
+        -- The step holds the bar's own writes only: each rebuild banks the
+        -- bars' Unlock Mode links as new tables, which would make it stale.
         popup._addBtn:SetScript("OnClick", function()
             local sid = tonumber(popup._sidBox:GetText())
             local dur = tonumber(popup._durBox:GetText())
@@ -877,15 +945,17 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             if not C_Spell.GetSpellName(sid) then SetStatus("Unknown spell ID"); return end
             if cooldown then
                 popup._dimmer:Hide()
-                barCfg.spellID        = sid
-                barCfg.spellIDs       = nil
-                barCfg.popularKey     = nil
-                barCfg.glowBased      = nil
-                barCfg.customDuration = nil
-                barCfg.trackType      = "cooldown"
-                barCfg.baseSpellID    = nil
-                barCfg.name           = C_Spell.GetSpellName(sid)
-                barCfg.customName     = nil
+                TbbStep("Spell", nil, function()
+                    barCfg.spellID        = sid
+                    barCfg.spellIDs       = nil
+                    barCfg.popularKey     = nil
+                    barCfg.glowBased      = nil
+                    barCfg.customDuration = nil
+                    barCfg.trackType      = "cooldown"
+                    barCfg.baseSpellID    = nil
+                    barCfg.name           = C_Spell.GetSpellName(sid)
+                    barCfg.customName     = nil
+                end)()
                 Refresh()
                 ns.BuildTrackedBuffBars()
                 if onChanged then onChanged() end
@@ -894,17 +964,35 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             if not dur or dur <= 0 then SetStatus("Enter a duration in seconds"); return end
             dur = math.floor(dur)
             popup._dimmer:Hide()
-            barCfg.spellID        = sid
-            barCfg.spellIDs       = nil
-            barCfg.popularKey     = nil
-            barCfg.glowBased      = nil
-            barCfg.trackType      = nil
-            barCfg.customDuration = dur
-            -- Manually-entered id has no live frame to read the base from: clear stale
-            -- base; MatchFrameToConfig self-heals it once talented.
-            barCfg.baseSpellID    = nil
-            barCfg.name           = C_Spell.GetSpellName(sid)
-            barCfg.customName     = nil
+            -- The base of an override form Blizzard's Tracked Bars show now, which
+            -- MatchFrameToConfig would write right after the step. No such frame:
+            -- nil clears a stale base, and it self-heals once talented.
+            local base
+            local viewer = _G["BuffBarCooldownViewer"]
+            if viewer and viewer.itemFramePool then
+                for frame in viewer.itemFramePool:EnumerateActive() do
+                    local info = frame.cooldownID
+                        and C_CooldownViewer.GetCooldownViewerCooldownInfo(frame.cooldownID)
+                    if info and not EllesmereUI.IsSecret(info.overrideSpellID)
+                       and not EllesmereUI.IsSecret(info.spellID)
+                       and info.overrideSpellID == sid
+                       and info.spellID and info.spellID > 0 and info.spellID ~= sid then
+                        base = info.spellID
+                        break
+                    end
+                end
+            end
+            TbbStep("Spell", nil, function()
+                barCfg.spellID        = sid
+                barCfg.spellIDs       = nil
+                barCfg.popularKey     = nil
+                barCfg.glowBased      = nil
+                barCfg.trackType      = nil
+                barCfg.customDuration = dur
+                barCfg.baseSpellID    = base
+                barCfg.name           = C_Spell.GetSpellName(sid)
+                barCfg.customName     = nil
+            end)()
             Refresh()
             ns.BuildTrackedBuffBars()
             if onChanged then onChanged() end
@@ -1493,6 +1581,20 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         table.sort(list, function(a, b) return (a.value or 0) < (b.value or 0) end)
     end
 
+    -- Undo: adding, deleting and a typed count are diff steps over the bar's own table
+    -- (undo selects that bar first), which put the very threshold tables back; one that
+    -- changed nothing leaves no step.
+    local function StackThreshAfter()
+        if _stRefreshFn then _stRefreshFn() end
+        RefreshStackThreshEditor()
+    end
+    local function StackThreshWrite(frame, fn, ...)
+        local u = EllesmereUI._UndoInputBegin(stPopup, frame, nil, StackThreshAfter, "diff", nil, CurrentStackThreshCfg, true)
+        if u and not u.input then u.quiet, u.softRefresh = true, true end
+        fn(...)
+        EllesmereUI._UndoInputEnd(u)
+    end
+
     local function BuildStackThreshPopup()
         stPopup = CreateFrame("Frame", nil, UIParent)
         stPopup:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -1514,6 +1616,12 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         clickCatcher:SetAllPoints((EllesmereUI:GetMainFrame()) or UIParent)
         clickCatcher:SetScript("OnClick", function() stPopup:Hide() end)
         clickCatcher:Hide()
+        -- Escape and undo close it through the shared popup list. The list gives its
+        -- frames the Window Scale; this popup keeps its own, so the click catcher,
+        -- which shows and hides with it, stands in for it there.
+        clickCatcher:SetScript("OnHide", function() if stPopup:IsVisible() then stPopup:Hide() end end)
+        EllesmereUI._popupFrames[#EllesmereUI._popupFrames + 1] = { popup = clickCatcher }
+        EllesmereUI:RegisterOnHide(function() stPopup:Hide() end)
         -- Close on entering combat
         stPopup:SetScript("OnEvent", function(self, event)
             if event == "PLAYER_REGEN_DISABLED" then self:Hide() end
@@ -1534,6 +1642,11 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             self:UnregisterEvent("PLAYER_REGEN_DISABLED")
             self:SetScript("OnUpdate", nil)
         end)
+        -- Undo: the toggle and the swatches record their own steps through the cog
+        -- (_undoOwner, set per opening). Their accessors read the selected bar, so a
+        -- step holds whichever cog opened the popup since.
+        stPopup._undoTag = EllesmereUI.L("Stack Thresholds")
+        stPopup._undoResolve = function(set, get) return get, set end
 
         local titleFS = EllesmereUI.MakeFont(stPopup, 13, nil, 1, 1, 1)
         titleFS:SetAlpha(0.6)
@@ -1553,7 +1666,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             _stMultiRow, _stMultiRow:GetFrameLevel() + 3,
             function()
                 local cfg = CurrentStackThreshCfg()
-                return cfg and cfg.stackThresholdMulti
+                return cfg and cfg.stackThresholdMulti or false
             end,
             function(v)
                 local cfg = CurrentStackThreshCfg(); if not cfg then return end
@@ -1596,7 +1709,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             _stAddLbl:SetAlpha(0.5)
             if self._border and self._border.SetColor then self._border:SetColor(1, 1, 1, 0.4) end
         end)
-        _stAddBtn:SetScript("OnClick", function()
+        local function AddThreshold()
             local cfg = CurrentStackThreshCfg(); if not cfg then return end
             if not cfg.stackThresholds then cfg.stackThresholds = {} end
             local list = cfg.stackThresholds
@@ -1607,7 +1720,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             SortStackThresholds(list)
             if _stRefreshFn then _stRefreshFn() end
             RefreshStackThreshEditor()
-        end)
+        end
+        _stAddBtn:SetScript("OnClick", function(self) StackThreshWrite(self, AddThreshold) end)
     end
 
     -- Lazily create the widgets for threshold row k; returns the row table.
@@ -1660,7 +1774,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             end
             RefreshStackThreshEditor()
         end
-        input:SetScript("OnEditFocusLost", CommitInput)
+        input:SetScript("OnEditFocusLost", function(self) StackThreshWrite(self, CommitInput, self) end)
         input:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
         input:SetScript("OnEscapePressed", function(self) self._cancelCommit = true; self:ClearFocus(); RefreshStackThreshEditor() end)
 
@@ -1679,6 +1793,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 if ent then
                     ent.r, ent.g, ent.b, ent.a = r, g, b, a
                     if _stRefreshFn then _stRefreshFn() end
+                    row.swatchSnap()   -- an undo runs this setter alone
                 end
             end, true, 19)
         swatch:SetPoint("LEFT", input, "RIGHT", 10, 0)
@@ -1695,7 +1810,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         delIcon:SetAlpha(0.4)
         delBtn:SetScript("OnEnter", function() delIcon:SetAlpha(0.9) end)
         delBtn:SetScript("OnLeave", function() delIcon:SetAlpha(0.4) end)
-        delBtn:SetScript("OnClick", function()
+        local function DeleteThreshold()
             local cfg = CurrentStackThreshCfg()
             local list = cfg and cfg.stackThresholds
             if list and list[row._idx] then
@@ -1709,7 +1824,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 if _stRefreshFn then _stRefreshFn() end
                 RefreshStackThreshEditor()
             end
-        end)
+        end
+        delBtn:SetScript("OnClick", function(self) StackThreshWrite(self, DeleteThreshold) end)
         row.delBtn = delBtn
 
         _stRows[k] = row
@@ -1765,17 +1881,26 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         if not stPopup then BuildStackThreshPopup() end
         _stGetCfg   = params.getCfg
         _stRefreshFn = params.refreshFn
+        stPopup._undoOwner = params.anchor
+        EllesmereUI._UndoStamp(stPopup)
         local cfg = CurrentStackThreshCfg()
         if cfg then
-            if not cfg.stackThresholds then cfg.stackThresholds = {} end
             -- Seed the first entry from the single threshold the first time; inert until
             -- stackThresholdMulti is on, so opening/closing this popup changes nothing on the bar.
-            if #cfg.stackThresholds == 0 then
+            local function Seed()
                 cfg.stackThresholds[1] = {
                     value = cfg.stackThreshold or 5,
                     r = cfg.stackThresholdR or ST_DEF_R, g = cfg.stackThresholdG or ST_DEF_G,
                     b = cfg.stackThresholdB or ST_DEF_B, a = cfg.stackThresholdA or ST_DEF_A,
                 }
+            end
+            if not cfg.stackThresholds then
+                cfg.stackThresholds = {}
+                Seed()
+            elseif #cfg.stackThresholds == 0 then
+                -- A list the player emptied: a step too, or the delete's own step
+                -- would no longer fit and undo would skip it.
+                StackThreshWrite(stPopup, Seed)
             end
         end
         RefreshStackThreshEditor()
@@ -1791,7 +1916,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
         -- If user chose Blizzard bars, show re-enable button and bail
         local usingBlizz = DB() and DB().cdmBars and DB().cdmBars.useBlizzardBuffBars
+        _tbbBlizzPage = usingBlizz and true or false
         if usingBlizz then
+            -- A profile switch can rebuild the open page into this one: drop its previews.
+            UpdateTBBPlaceholder()
             _, h = W:WideDualButton(parent,
                 "Enable Tracking Bars", "Open Blizzard CDM", y,
                 function()
@@ -1869,15 +1997,16 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             else
                 name = bd and bd.name
             end
-            EllesmereUI._UndoView(selGroup and ("g:" .. tostring(selGroup)) or ("b:" .. tostring(bd)),
-                function()
-                    _tbbSelectedBar, _tbbSelectedGroup = selBar, selGroup
-                    if bd then
-                        for j, c in ipairs(ns.GetTrackedBuffBars().bars or {}) do
-                            if c == bd then _tbbSelectedBar = j; break end
-                        end
+            _tbbReselect = function()
+                _tbbSelectedBar, _tbbSelectedGroup = selBar, selGroup
+                if bd then
+                    for j, c in ipairs(ns.GetTrackedBuffBars().bars or {}) do
+                        if c == bd then _tbbSelectedBar = j; break end
                     end
-                end, name)
+                end
+            end
+            EllesmereUI._UndoView(selGroup and ("g:" .. tostring(selGroup)) or ("b:" .. tostring(bd)),
+                _tbbReselect, name)
         end
 
         -- The preview mirrors whatever is being edited: the selected bar, or the selected
@@ -2409,7 +2538,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             menu:Hide()
                             EllesmereUI:ShowConfirmPopup({
                                 title = "Delete Global Group",
-                                message = EllesmereUI.Lf("Delete \"%1$s\" for ALL specs? Bars keep their current positions.", groupDisplayName),
+                                message = DeleteGroupMessage(gkey, groupDisplayName),
                                 confirmText = "Delete", cancelText = "Cancel",
                                 onConfirm = function()
                                     if ns.TBBDeleteGlobalGroup then ns.TBBDeleteGlobalGroup(gkey) end
@@ -2453,6 +2582,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     item:SetFrameLevel(menu:GetFrameLevel() + 2)
 
                     local spIco = item:CreateTexture(nil, "OVERLAY")
+                    EllesmereUI.SkipListClip(spIco)
                     spIco:SetSize(ITEM_H - 8, ITEM_H - 8)
                     spIco:SetPoint("LEFT", item, "LEFT", 10 + (indent or 0), 0)
                     spIco:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -2561,8 +2691,16 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             message = EllesmereUI.Lf("Delete \"%1$s\"?", displayName),
                             confirmText = "Delete", cancelText = "Cancel",
                             onConfirm = TbbStep("Delete Bar", displayName, function()
-                                ns.RemoveTrackedBuffBar(idx)
-                                EllesmereUI:RefreshPage(true)
+                                -- A profile or spec change while this asks puts another list
+                                -- in place: only the bar named here goes, found by its table.
+                                for j, c in ipairs(ns.GetTrackedBuffBars().bars) do
+                                    if c == b then
+                                        ns.RemoveTrackedBuffBar(j)
+                                        _tbbReselect()
+                                        EllesmereUI:RefreshPage(true)
+                                        break
+                                    end
+                                end
                             end),
                         })
                     end)
@@ -2942,18 +3080,26 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                         local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(sel.spellID)
                         if info and info.name then nm = info.name end
                     end
+                    -- A profile, spec or selection change while this asks can put another bar at
+                    -- the selected index: only the bar named here is written, found by its table.
+                    local function WriteNamedBar(write)
+                        for j, c in ipairs(ns.GetTrackedBuffBars().bars) do
+                            if c == sel then
+                                write(j)
+                                EllesmereUI:RefreshPage(true)
+                                -- Writes other specs: undo stops here.
+                                if _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
+                                break
+                            end
+                        end
+                    end
                     if ns.IsTrackedBuffBarBroadcast and ns.IsTrackedBuffBarBroadcast(sel) then
                         EllesmereUI:ShowConfirmPopup({
                             title = "Remove Bar from All Specs",
                             message = EllesmereUI.Lf("Remove \"%1$s\" from every other spec? The bar in this spec is kept.", nm),
                             confirmText = "Remove from All",
                             cancelText = "Cancel",
-                            onConfirm = function()
-                                if ns.RemoveBarFromAllSpecs then ns.RemoveBarFromAllSpecs(_tbbSelectedBar) end
-                                EllesmereUI:RefreshPage(true)
-                                -- Writes other specs: undo stops here.
-                                if _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
-                            end,
+                            onConfirm = function() WriteNamedBar(ns.RemoveBarFromAllSpecs) end,
                         })
                     else
                         EllesmereUI:ShowConfirmPopup({
@@ -2961,12 +3107,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             message = EllesmereUI.Lf("Add \"%1$s\" to every spec? It will be copied to each of your specs that doesn't already have it.", nm),
                             confirmText = "Add to All Specs",
                             cancelText = "Cancel",
-                            onConfirm = function()
-                                if ns.AddBarToAllSpecs then ns.AddBarToAllSpecs(_tbbSelectedBar) end
-                                EllesmereUI:RefreshPage(true)
-                                -- Writes other specs: undo stops here.
-                                if _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
-                            end,
+                            onConfirm = function() WriteNamedBar(ns.AddBarToAllSpecs) end,
                         })
                     end
                 end,
@@ -3301,15 +3442,16 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             end
             local bx = DD_W + GAP_DD
             PresetBtn("Apply to Bar", "Apply to Bar", bx,
-                nil, function()
+                nil, TbbStep("Apply to Bar", nil, function()
                     local pr = SelectedPreset(); if not pr then return end
                     local sel = (not _tbbSelectedGroup) and SelectedTBB() or nil
                     if not sel then return end
                     ns.ApplyTBBStylePresetToCfg(pr, sel)
+                    ns._TBBSettleStyle()
                     RefreshTBB(); EllesmereUI:RefreshPage()
-                end)
+                end))
             PresetBtn("Apply to Group", "Apply to Group", bx + BTN_W + GAP_BTN,
-                nil, function()
+                nil, TbbStep("Apply to Group", nil, function()
                     local pr = SelectedPreset(); if not pr then return end
                     local gid = _tbbSelectedGroup
                     if not gid then
@@ -3323,8 +3465,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             ns.ApplyTBBStylePresetToCfg(pr, c)
                         end
                     end
+                    ns._TBBSettleStyle()
                     RefreshTBB(); EllesmereUI:RefreshPage()
-                end)
+                end))
             PresetBtn("New Preset", "Save New Preset", bx + (BTN_W + GAP_BTN) * 2,
                 nil, function()
                     local src = PreviewCfg()
@@ -4385,7 +4528,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     set = function(v)
                         local bd = SelectedTBB(); if not bd then return end
                         bd.hideWhenInactive = v
-                    end },
+                    end,
+                    -- A Bloodlust, Time Spiral or potion bar has no idle look to keep up.
+                    lockedFn = function() return ns.TBB_IsSelfTimed(SelectedTBB()) end,
+                    lockedTooltip = EllesmereUI.L("This bar only shows while the effect is active.") },
               } },
             -- Show Icon moved up into the slot the Visibility Options dropdown left behind.
             { type = "dropdown", text = "Show Icon",
@@ -4563,6 +4709,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local tbbBsRow
             tbbBsRow, h = W:DualRow(parent, y,
                 EllesmereUI.BlizzStyle.Gate("cdmbars", { type="dropdown", text="Border Texture",
+                  undoDeep=ns.GetTrackedBuffBars, undoAfter=RefreshTBB, undoCogShallow=true,
                   values=texValues, order=texOrder,
                   getValue=function() local bd = SelectedTBB(); return bd and bd.borderTexture or "solid" end,
                   setValue=function(v)

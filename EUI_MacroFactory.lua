@@ -1197,6 +1197,9 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                 -- Popups that hang outside the menu's own rect but still count as
                 -- "inside" for the click-outside-to-close test below.
                 local menuChildren = {}
+                -- The left button went down on a priority row and is still held: the
+                -- cursor may leave the menu with it, which is no click outside.
+                local rowHeld = false
 
                 local menuH = 4 + MH + MH + 4
                 if xRows > 0 then
@@ -1495,11 +1498,11 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                         local dsY, dgO
                         row:SetScript("OnMouseDown", function(_, b)
                             if b ~= "LeftButton" then return end
-                            local _, cy = GetCursorPosition(); dsY = cy
+                            local _, cy = GetCursorPosition(); dsY = cy; rowHeld = true
                         end)
                         row:SetScript("OnMouseUp", function(self, b)
                             if b ~= "LeftButton" then return end
-                            dsY = nil
+                            dsY = nil; rowHeld = false
                             if not isDragging then return end
                             isDragging = false; insLine:Hide()
                             self:SetFrameLevel(menuFrame:GetFrameLevel() + 2); self:SetAlpha(1)
@@ -1573,6 +1576,19 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                             insLine:SetPoint("TOPRIGHT", menuFrame, "TOPRIGHT", -8, lnY)
                             insLine:Show()
                         end)
+                        -- A row hidden while held gets no OnMouseUp: cancel its press
+                        -- or drag, so the next open starts with the row in its place.
+                        row:SetScript("OnHide", function(self)
+                            if not dsY then return end
+                            dsY = nil; rowHeld = false
+                            if not isDragging then return end
+                            isDragging = false; insLine:Hide()
+                            rl:SetTextColor(0.75, 0.75, 0.75, 1); rHL:SetColorTexture(1, 1, 1, 0)
+                            self:SetFrameLevel(menuFrame:GetFrameLevel() + 2); self:SetAlpha(1)
+                            self:ClearAllPoints()
+                            self:SetPoint("TOPLEFT", menuFrame, "TOPLEFT", 1, self._baseY)
+                            self:SetPoint("TOPRIGHT", menuFrame, "TOPRIGHT", -1, self._baseY)
+                        end)
 
                         rowFrames[ci] = row; mY = mY - MH
                     end
@@ -1592,7 +1608,10 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                 -- Close on click outside. A dropped-out list extends past the menu's
                 -- own rect, so clicking one would otherwise read as "outside".
                 menuFrame:SetScript("OnUpdate", function(self)
-                    if self:IsMouseOver() or btn:IsMouseOver() or not IsMouseButtonDown("LeftButton") then return end
+                    -- A release can go missing (another window took the focus), so the
+                    -- button being up ends a row's hold here too.
+                    if not IsMouseButtonDown("LeftButton") then rowHeld = false; return end
+                    if rowHeld or self:IsMouseOver() or btn:IsMouseOver() then return end
                     for _, child in ipairs(menuChildren) do
                         if child:IsShown() and child:IsMouseOver() then return end
                     end
@@ -1603,7 +1622,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
             btn._showMenu = function()
                 BuildMenu()
                 for _, mb in ipairs(allMacroButtons) do
-                    if mb._cogPopup and mb._cogPopup:IsShown() then mb._cogPopup:Hide() end
+                    if mb ~= btn and mb._cogPopup and mb._cogPopup:IsShown() then mb._cogPopup:Hide() end
                 end
                 if menuFrame:IsShown() then menuFrame:Hide(); return end
                 local bs = btn:GetEffectiveScale(); local us = UIParent:GetEffectiveScale()

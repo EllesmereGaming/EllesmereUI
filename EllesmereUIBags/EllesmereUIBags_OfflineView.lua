@@ -163,6 +163,7 @@ local function AskForget(c)
         message     = EllesmereUI.Lf("Delete %1$s's saved data from Syndicator? It is saved again the next time you log in on that character.", c.name),
         confirmText = "Delete",
         cancelText  = "Cancel",
+        outsidePanel = true,
         onConfirm   = function()
             Offline.Forget(c.key)
             for _, w in ipairs(views) do

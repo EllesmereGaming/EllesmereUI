@@ -804,9 +804,17 @@ _G._EUI_BuildThreatMeterPage = function(pageName, parent, yOffset)
     for i = #barOrder, 1, -1 do
         if barOrder[i] == "shadow" then table.remove(barOrder, i) end
     end
+    -- The table a style pick writes, for its undo; made here first, so it never
+    -- comes or goes inside a step.
+    local function BorderKeys()
+        local c = ns.Cfg()
+        c.appearance = c.appearance or {}
+        c.appearance.borders = c.appearance.borders or {}
+        return c.appearance.borders
+    end
     local function BorderStyle(window, text)
         local key = window and "windowBorderTexture" or "borderTexture"
-        return { type = "dropdown", text = text,
+        return { type = "dropdown", text = text, undoDeep = BorderKeys, undoAfter = ns.ApplyStyle,
             values = window and borderValues or barValues, order = window and borderOrder or barOrder,
             disabled = off, disabledTooltip = "Threat Meter",
             getValue = function() return GetStyle("borders", key) end,

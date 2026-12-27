@@ -540,6 +540,7 @@ local function Show(id)
     ui.dimmer:SetScale(ppScale)
     ui.popup:SetScale(EllesmereUI.PopupBump(1.15))
     SetGuide(id, def)
+    EllesmereUI._MarkPanelPrompt(ui.dimmer)
     ui.dimmer:Show()
     -- A guide opened over another resizes and moves these without a new show.
     ui.urlBrd:Fit(); ui.okBrd:Fit()

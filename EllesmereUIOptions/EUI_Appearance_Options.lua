@@ -669,12 +669,18 @@ initFrame:SetScript("OnEvent", function(self)
         -- pages before they moved (2026-11-28), nothing more. These settings sit on
         -- the account.
         resetScope  = "account",
+        -- Combat Text Size
+        resetGame   = function() EllesmereUI.ResetCVar("WorldTextScale_v2") end,
         onReset     = function()
             -- Reset style/theme settings (accent color, custom theme, class-colored)
             EllesmereUI.ResetTheme()
-            -- Reset all custom class, power, and resource colors to defaults
+            -- Reset all custom class, power, and resource colors to defaults: each
+            -- profile holds its own
             if EllesmereUIDB then
                 EllesmereUIDB.customColors = nil
+                for _, profile in pairs(EllesmereUIDB.profiles or {}) do
+                    profile.customColors = nil
+                end
             end
             -- Reset fonts to defaults
             if EllesmereUIDB then
@@ -696,7 +702,9 @@ initFrame:SetScript("OnEvent", function(self)
     EllesmereUI:RegisterOnShow(function()
         if EllesmereUI:GetActiveModule() == APPEARANCE_KEY then
             EllesmereUI._Themes.Invalidate()
-            EllesmereUI:RefreshPage()
+            -- Glows is built again, as on a return to its tab (onPageCacheRestore):
+            -- its rows hold the bar tables of the spec they were built for.
+            EllesmereUI:RefreshPage(EllesmereUI:GetActivePage() == PAGE_GLOWS)
         end
     end)
     -- Settings change while the panel is closed (a slash command, Unlock Mode,

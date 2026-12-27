@@ -14,14 +14,12 @@ I.broken = true
 
 local GetTime = GetTime
 local pcall = pcall
--- 12.2 UNTAGGED [AuraData.applications, Blizzard buff bar GetValue] and 12.2
--- ACCESS [CooldownViewer Buff Bar items]: a bar takes a secret only when it is a
--- tagged quantity (unit health and power): an aura's stack count and Blizzard's
--- buff bar values are not, and Blizzard's buff bar refuses our reads while auras
--- are secret. Each is unreadable then, and an unreadable fill here shows full.
--- The four sites below are tagged the same (blzLocked: the paired item's reads).
+-- 12.2 UNTAGGED [AuraData.applications, Blizzard buff bar GetValue]: a bar takes
+-- a secret only when it carries the Scalar capability: an aura's stack count and
+-- the values of Blizzard's buff bar carry none. Where the game draws neither for
+-- us (the stack and time twins, TotemBarFill), a hidden fill here shows full.
+-- The sites below are tagged with the value they wait on.
 local IS_122 = EllesmereUI.IS_122 == true
-local CanAccessObject = EllesmereUI.CanAccessObject
 local abs = math.abs
 local min = math.min
 
@@ -42,7 +40,7 @@ local UpdatePandemic, UpdateStacks = I.UpdatePandemic, I.UpdateStacks
 local _UpdateCooldownBar, SetAssignDirty = I._UpdateCooldownBar, I.SetAssignDirty
 
 -- A totem's or a guardian's time on a paired bar (the mirror branch calls
--- TotemBarFill only while Blizzard's bar cannot be read or fed). Blizzard's bar
+-- TotemBarFill only while the values of Blizzard's bar are secret). Blizzard's bar
 -- shows its item's totem time there; ours takes the totem slot's own timer
 -- object, which the status bar drains by itself and the timer text reads, hidden
 -- or not. The slot is Blizzard's own record while that reads plain, else the
@@ -51,7 +49,7 @@ local _UpdateCooldownBar, SetAssignDirty = I._UpdateCooldownBar, I.SetAssignDirt
 -- (ns._totemGen: one step per totem update), or when the bar drew no totem
 -- timer in the pass before (_tbbWake._totemPrev). False: no totem, or no slot
 -- known, and the caller keeps the full bar.
--- 12.2 ACCESS [CooldownViewer Buff Bar items]: defined on 12.2 only.
+-- 12.2 UNTAGGED [Blizzard buff bar GetValue]: defined on 12.2 only.
 local TotemBarFill
 if IS_122 then
     local GetTotemDuration = GetTotemDuration
@@ -257,7 +255,7 @@ function ns.UpdateTrackedBuffBarTimers()
     -- Liveness for the idle sleeper: set by any branch below that is actually animating or tracking something this tick.
     local tickLive = false
     local now = GetTime()
-    -- 12.2 ACCESS [CooldownViewer Buff Bar items]: the pass before this one, for
+    -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: the pass before this one, for
     -- TotemBarFill (top of the file).
     if IS_122 then _tbbWake._totemPrev, _tbbWake._totemNow = _tbbWake._totemNow, now end
 
@@ -344,7 +342,7 @@ function ns.UpdateTrackedBuffBarTimers()
                 ns.TBBTwin_Set(bar, false)
             elseif bar._tbbStackTwin then
                 ns.TBBTwin_Set(bar, false)
-            -- 12.2 ACCESS [CooldownViewer Buff Bar items]: a time twin
+            -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: a time twin
             -- (EllesmereUICdmTbbDecimals.lua, TIME FILL) stands aside too.
             elseif IS_122 and bar._tbbTimeTwin then
                 ns.TBBTwin_Set(bar, false)
@@ -482,12 +480,7 @@ function ns.UpdateTrackedBuffBarTimers()
 
             -- Read Blizzard's StatusBar (the data source for fill/timer)
             local blizzBar = blzChild and blzChild.Bar
-            -- 12.2 ACCESS [CooldownViewer Buff Bar items]: the paired item refuses our
-            -- calls while auras are secret (ns.CdmSkip): its fill color, label,
-            -- timer text and icon are not read then (the color and label kept, the
-            -- timer hidden, the icon from the aura data or the bar's spell).
-            local blzLocked = IS_122 and blzChild and ns.CdmSkip(blzChild)
-            -- 12.2 ACCESS [CooldownViewer Buff Bar items]: whether the bar's time
+            -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: whether the bar's time
             -- twin draws this pass (EllesmereUICdmTbbDecimals.lua, TIME FILL). It
             -- reads an aura, so it stands aside while the paired item's time is a
             -- totem's (its own record, plain or hidden: Consecration is an aura
@@ -557,18 +550,17 @@ function ns.UpdateTrackedBuffBarTimers()
                             end
                         end
                         if not bar._tbbStackTwin then ns.TBBStackTwin_Ask(bar) end
-                    -- 12.2 ACCESS [CooldownViewer Buff Bar items]: a time twin draws
+                    -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: a time twin draws
                     -- the fill, spark and timer from the game's own time over ours,
                     -- held empty (EllesmereUICdmTbbDecimals.lua, TIME FILL).
                     elseif timeTwin then
                         sb:SetMinMaxValues(0, 1)
                         sb:SetValue(0)
                         ns.TBBTwin_Set(bar, true)
-                    -- 12.2 ACCESS [CooldownViewer Buff Bar items] + UNTAGGED [Blizzard
-                    -- buff bar GetValue]: full while the mirror cannot be read or fed.
-                    -- A totem's or a guardian's time is drawn from its slot's own
-                    -- timer (TotemBarFill, top of the file).
-                    elseif IS_122 and not (CanAccessObject(blizzBar) and not issecretvalue(blizzBar:GetValue())) then
+                    -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: full while the
+                    -- mirror cannot be fed. A totem's or a guardian's time is drawn
+                    -- from its slot's own timer (TotemBarFill, top of the file).
+                    elseif IS_122 and issecretvalue(blizzBar:GetValue()) then
                         totemRoute = TotemBarFill(bar, blzChild, cfg, sb, smooth, now)
                         if not totemRoute then
                             sb:SetMinMaxValues(0, 1)
@@ -599,8 +591,7 @@ function ns.UpdateTrackedBuffBarTimers()
                     end
 
                     -- Auto fill color from Blizzard's bar texture
-                    -- 12.2 ACCESS [CooldownViewer Buff Bar items]: blzLocked (above).
-                    if content and not blzLocked and (cfg.fillColorMode or "auto") == "auto" then
+                    if content and (cfg.fillColorMode or "auto") == "auto" then
                         -- Cache texture refs: GetStatusBarTexture() allocates userdata per call.
                         local blizzFillTex = bar._cachedBlizzFillTex
                         if not blizzFillTex then
@@ -609,17 +600,6 @@ function ns.UpdateTrackedBuffBarTimers()
                         end
                         if blizzFillTex then
                             local br, bg, bb, ba = blizzFillTex:GetVertexColor()
-                            -- 12.2 ACCESS [CooldownViewer Buff Bar items]: a plain read is
-                            -- kept for the bar's time twin, which paints its own fill.
-                            if IS_122 and not (issecretvalue(br) or issecretvalue(bg)
-                                or issecretvalue(bb) or issecretvalue(ba)) and br then
-                                if bar._autoFillCfg ~= cfg or bar._autoFillR ~= br or bar._autoFillG ~= bg
-                                   or bar._autoFillB ~= bb or bar._autoFillA ~= (ba or 1) then
-                                    bar._autoFillCfg = cfg
-                                    bar._autoFillR, bar._autoFillG, bar._autoFillB, bar._autoFillA = br, bg, bb, ba or 1
-                                    if bar._tbbTimeTwin then ns.TBBTwin_Restyle(bar) end
-                                end
-                            end
                             if br then
                                 if bar._gradientActive and bar._gradTex then
                                     -- Painted only when it changed; a secret color stays flat.
@@ -671,8 +651,7 @@ function ns.UpdateTrackedBuffBarTimers()
                         -- since binding is caught before its label is read (the
                         -- sticky pass applies the identical test on its own
                         -- schedule); a mismatch skips the label and falls through.
-                        -- 12.2 ACCESS [CooldownViewer Buff Bar items]: blzLocked (above).
-                        if blzChild and not blzLocked and blzChild:IsShown() and blizzBar
+                        if blzChild and blzChild:IsShown() and blizzBar
                            and type(blzChild.auraInstanceID) ~= "nil"
                            and (_tbbStickyCdID[cfg] == nil
                                 or blzChild.cooldownID == _tbbStickyCdID[cfg]) then
@@ -747,22 +726,14 @@ function ns.UpdateTrackedBuffBarTimers()
                     -- branches below: twinAside, above.)
                     if not twinAside and MirrorEngineTimer(bar, cfg) then
                         bar._timerText:Show()
-                    -- A totem's time (totemRoute, the fill above): what is left on the
-                    -- slot's timer, which the text takes hidden or not. A timer object
-                    -- the game hides whole is never asked.
-                    elseif totemRoute then
-                        local dur = bar._totemDur
-                        if cfg.showTimer and bar._timerText and not issecretvalue(dur) then
-                            bar._timerText:SetFormattedText(cfg.timerDecimals and "%.1f" or "%.0f",
-                                dur:GetRemainingDuration())
-                            bar._timerText:Show()
-                        elseif bar._timerText then
-                            bar._timerText:Hide()
-                        end
-                    -- 12.2 ACCESS [CooldownViewer Buff Bar items]: Blizzard's timer
-                    -- text cannot be read (blzLocked, above): no stale number.
-                    elseif blzLocked then
-                        if bar._timerText then bar._timerText:Hide() end
+                    -- A totem's time (totemRoute, the fill above) with Decimals: the game
+                    -- writes what is left on the slot's timer, hidden or not. A timer
+                    -- object the game hides whole is never asked. Without Decimals it is
+                    -- Blizzard's text, as below.
+                    elseif totemRoute and cfg.timerDecimals and cfg.showTimer and bar._timerText
+                       and not issecretvalue(bar._totemDur)
+                       and ns.TBBWriteRemaining(bar._timerText, bar._totemDur, cfg.timerDecimalThreshold) then
+                        bar._timerText:Show()
                     -- WoW Forever linked aura with Decimals: tenths below the
                     -- threshold (LinkedTenths), Blizzard's text otherwise.
                     elseif bar._linkedFull and cfg.timerDecimals and cfg.showTimer
@@ -796,9 +767,8 @@ function ns.UpdateTrackedBuffBarTimers()
                             bar._cachedBlizzIconOwner = blzChild
                         end
                         local blzIconTex = bar._cachedBlizzIconTex
-                        -- 12.2 ACCESS [CooldownViewer Buff Bar items]: blzLocked (above).
-                        if blzIconTex and not blzLocked then
-                            local file = blzIconTex:GetTexture()
+                        if blzIconTex then
+                            local file = ns.CdmArtOf(blzIconTex)
                             if file then
                                 ns.SetTBBIconTexture(bar._icon, file)
                                 bar._lastIconSID = nil
@@ -949,7 +919,7 @@ function ns.UpdateTrackedBuffBarTimers()
                     end
                     if cfg.showSpark and bar._spark then bar._spark:SetShown(not bar._tbbStackTwin) end
                 elseif sb then
-                    -- 12.2 ACCESS [CooldownViewer Buff Bar items]: a time twin stands
+                    -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: a time twin stands
                     -- aside for a plain read and draws a time that cannot be read.
                     local twinDraws = IS_122 and bar._tbbTimeTwin and not (clean and dur > 0)
                     if IS_122 and bar._tbbTimeTwin then ns.TBBTwin_Set(bar, twinDraws) end
@@ -1091,18 +1061,19 @@ function ns.UpdateTrackedBuffBarTimers()
     if _tbbReflowDirty then ReflowVisibleGroupedTBBars(tbb, bars) end
 
     -- Deferred name fill: retry each tick when BuildTrackedBuffBars could not resolve the spell name (spell data not loaded yet).
+    -- The latch then holds the cfg it named the bar for, which _UpdateCooldownBar's hidden exit compares.
     for i, cfg in ipairs(bars) do
         local bar = tbbFrames[i]
         if bar and bar._nameText and not bar._nameSet then
             local customName = ns.TBBCustomName(cfg)
             if customName then
                 bar._nameText:SetText(customName)
-                bar._nameSet = true
+                bar._nameSet = cfg
             elseif cfg.spellID and cfg.spellID > 0 then
                 local si = C_Spell.GetSpellInfo(cfg.spellID)
                 if si and si.name then
                     bar._nameText:SetText(si.name)
-                    bar._nameSet = true
+                    bar._nameSet = cfg
                 end
             end
         end

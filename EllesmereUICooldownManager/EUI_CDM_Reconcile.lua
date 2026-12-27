@@ -668,11 +668,10 @@ function ns.ReconcileAssignedSpellDrops(barKey)
         end
     end
 
-    -- WoW Forever's full catalogue set and default-hidden set, built on first
-    -- need (see below). A catalogue it cannot read keeps the spell (fails open).
+    -- WoW Forever's full catalogue set and the default-hidden set, built on
+    -- first need (see below). A catalogue it cannot read keeps the spell (fails open).
     local foreverListed, defaultHidden
     local function DefaultHidden(id)
-        if not EllesmereUI.IS_FOREVER then return false end
         if defaultHidden == nil then defaultHidden = ns.CDMDefaultHiddenSet() or false end
         return not defaultHidden or ns.CDMIsDefaultHidden(defaultHidden, id)
     end
@@ -722,8 +721,9 @@ function ns.ReconcileAssignedSpellDrops(barKey)
                 keep = true
                 tracked = true
             elseif DefaultHidden(id) then
-                -- WoW Forever: in Not Displayed by Blizzard's default, not by
-                -- the player: it holds its slot until displayed.
+                -- In Not Displayed by Blizzard's default, not by the player
+                -- (another character on this profile may show it): it holds
+                -- its slot until displayed.
                 keep = true
             elseif have then
                 -- Owned but no longer tracked: the user cleared it from
@@ -828,7 +828,9 @@ function ns.ReconcileAssignedSpellDrops(barKey)
                         or displayed[ResolveToLive(hsid)]
                         or (catalogSet and (catalogSet[hsid]
                             or catalogSet[NormalizeToBase(hsid)]
-                            or catalogSet[ResolveToLive(hsid)]))) and true or false
+                            or catalogSet[ResolveToLive(hsid)]))
+                        -- Hidden by Blizzard's default: kept above, so beside its marker too.
+                        or (markerIdx and DefaultHidden(hsid))) and true or false
                     if isCdForm and ghostList and FindVar and FindVar(ghostList, hsid) then
                         isCdForm = false
                     end
@@ -1125,15 +1127,15 @@ function ns.CDMForeverListedSet()
     return set
 end
 
--- WoW Forever: which cooldown and utility entries are in Not Displayed only by
--- Forever's catalogue default (current category hidden and equal to the
--- default), keyed by spell id, base and live forms and rank name: true for
--- those, false for every other cooldown entry, so a key two entries share never
--- reads as default-hidden. Blizzard saves no category equal to its default, so
--- an entry the player showed and hid again reads as default-hidden too. nil off
--- Forever or while the catalogue is not readable. Read with ns.CDMIsDefaultHidden.
-function ns.CDMDefaultHiddenSet()
-    if not EllesmereUI.IS_FOREVER then return nil end
+-- Which cooldown and utility entries (with buffs: tracked buff and bar entries)
+-- are in Not Displayed only by the catalogue's default (current category hidden
+-- and equal to the default), keyed by spell id, base and live forms and, on WoW
+-- Forever, rank name: true for those, false for every other entry of the kind,
+-- so a key two entries share never reads as default-hidden. Blizzard saves no
+-- category equal to its default, so an entry the player showed and hid again
+-- reads as default-hidden too. nil while the catalogue is not readable. Read
+-- with ns.CDMIsDefaultHidden.
+function ns.CDMDefaultHiddenSet(buffs)
     local settings = _G.CooldownViewerSettings
     if not settings or type(settings.GetDataProvider) ~= "function" then return nil end
     local okP, provider = pcall(settings.GetDataProvider, settings)
@@ -1145,7 +1147,8 @@ function ns.CDMDefaultHiddenSet()
     -- no entry reads as default-hidden, and an entry it lacks is left out.
     if type(defaultsByID) ~= "table" then return set end
     local evc = Enum.CooldownViewerCategory
-    local hidden = evc.HiddenActive
+    local shownA, shownB, hidden = evc.Essential, evc.Utility, evc.HiddenActive
+    if buffs then shownA, shownB, hidden = evc.TrackedBuff, evc.TrackedBar, evc.HiddenPassive end
     local NormalizeToBase, ResolveToLive, RankName = ns.NormalizeToBase, ns.ResolveToLive, ns.CDMRankName
     local function Mark(k, dh)
         if k ~= nil and set[k] ~= false then set[k] = dh end
@@ -1161,7 +1164,7 @@ function ns.CDMDefaultHiddenSet()
     for cdID, info in pairs(infoByID) do
         local def = defaultsByID[cdID]
         local defCat = def and def.category
-        if defCat == evc.Essential or defCat == evc.Utility or defCat == hidden then
+        if defCat == shownA or defCat == shownB or defCat == hidden then
             local dh = info.category == hidden and defCat == hidden
             Add(info.spellID, dh)
             Add(info.overrideSpellID, dh)
@@ -1175,7 +1178,7 @@ end
 
 --- True when a stored spell id is a default-hidden entry of `set`
 --- (ns.CDMDefaultHiddenSet): by id, base or live form, by rank name only when
---- no cooldown entry lists the id.
+--- no entry of the set's kind lists the id.
 function ns.CDMIsDefaultHidden(set, id)
     local v = set[id]
     if v == nil then v = set[ns.NormalizeToBase(id)] end
@@ -1318,8 +1321,9 @@ function ns.ReconcileBuffFamilyDrops(barKey)
     local hosted  = sd.hostedBuffSpellIDs
 
     local dropped = false
-    -- WoW Forever's full catalogue set, built on first need (see below).
-    local foreverListed
+    -- WoW Forever's full catalogue set and the default-hidden set, built on
+    -- first need (see below).
+    local foreverListed, defaultHidden
     local writeIdx = 1
     for readIdx = 1, #sd.assignedSpells do
         local id = sd.assignedSpells[readIdx]
@@ -1398,6 +1402,21 @@ function ns.ReconcileBuffFamilyDrops(barKey)
                     end
                 end
             end
+            -- A family in Not Displayed by Blizzard's default alone (no member
+            -- belongs to an entry the player hid) holds its place too, as a
+            -- cooldown does in ns.ReconcileAssignedSpellDrops.
+            if vouched and not anyPresent and not unseen then
+                if defaultHidden == nil then
+                    defaultHidden = ns.CDMDefaultHiddenSet(true) or false
+                end
+                if defaultHidden then
+                    for member in pairs(family) do
+                        local dh = defaultHidden[member]
+                        if dh == false then unseen = false; break end
+                        if dh then unseen = true end
+                    end
+                end
+            end
             -- An imported layout's buff holds its place until Blizzard tracks
             -- it (ImportKeepKey above).
             local importKeep = prof._importKeep
@@ -1423,7 +1442,9 @@ end
 --- Wipes ONLY Blizzard-sourced entries (positive spell IDs that the CDM
 --- viewer owns) from assignedSpells/removedSpells, then rebuilds route
 --- maps and reanchors. Preserves user-added entries:
----   * Negative IDs (trinket slots -13/-14, item presets <= -100)
+---   * Negative IDs (trinket slots -13/-14, item presets <= -100). Not on the
+---     hidden list: a key Blizzard's own item row renders under hides that row,
+---     which comes back.
 ---   * Custom spell IDs (entries in sd.customSpellIDs)
 ---   * Racial spells (entries in _myRacialsSet), except on a repopulate another
 ---     addon requested (fromRequest, EllesmereUI.RequestCDMRepopulate) while the
@@ -1508,6 +1529,12 @@ function ns.RepopulateFromBlizzard(fromRequest)
     -- Ghost bars hold Blizzard-owned spells the user explicitly hid. Filter the same way so user-added presets that may have been routed here (rare edge case) are preserved.
     local ghostSD = ns.GetBarSpellData(GHOST_CD_BAR_KEY)
     if ghostSD then
+        -- Blizzard's own potion and healthstone rows (ns.NoteItemEntryRemoved).
+        local hidden = ghostSD.assignedSpells or {}
+        for i = #hidden, 1, -1 do
+            local preset = ns.ItemPresetForKey(hidden[i])
+            if preset and preset.nativeCategory then table.remove(hidden, i) end
+        end
         FilterListPreservingUserAdded(ghostSD, ghostSD.assignedSpells)
         FilterSetPreservingUserAdded(ghostSD, ghostSD.removedSpells)
     end

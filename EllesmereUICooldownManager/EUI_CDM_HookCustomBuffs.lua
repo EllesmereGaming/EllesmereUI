@@ -53,6 +53,7 @@ local function PlayPresetBuffGainSound(sd, barKey, sid, now)
     if ns._cdmSoundSuppressed and ns._cdmSoundSuppressed() then return end
     -- Family store direct hit + bar-tier fallback (no frame: id from assignedSpells).
     local ss = ResolveSpellSettings(nil, sid, sd, barKey)
+    if ns._cdmAnyShowSpec and ns.SpecShowHidden(ss) then return end
     local key = ss and ss.buffActiveSoundKey
     if not key or key == "none" then return end
     local last = _presetGainSoundAt[sid]
@@ -69,6 +70,7 @@ local function PlayPresetBuffLossSound(sd, barKey, sid, now)
     if not ns._cdmAnyBuffSound then return end
     if ns._cdmSoundSuppressed and ns._cdmSoundSuppressed() then return end
     local ss = ResolveSpellSettings(nil, sid, sd, barKey)
+    if ns._cdmAnyShowSpec and ns.SpecShowHidden(ss) then return end
     local key = ss and ss.buffLostSoundKey
     if not key or key == "none" then return end
     local last = _presetLossSoundAt[sid]
@@ -336,10 +338,11 @@ function _AC.InitExtra(button, d)
     -- the engine re-stamps the aura's art onto its registered icon on every update,
     -- so ApplyExtra hides d.icon and this takes its place. Anchored to d.icon so it
     -- follows every shape/zoom re-point without anchoring anything under secrecy.
-    -- Creation time is enough: whether a spell has a Custom Icon is part of the
-    -- structural signature, so a group's style never gains or loses fixedIcon
-    -- without a rebuild. Only its value changes in place, and ApplyExtra re-reads it.
-    if style and style.cdm and style.cdm.fixedIcon and d.icon then
+    -- In the strip whether a spell has a Custom Icon is part of the structural
+    -- signature, so a group's style never gains or loses fixedIcon without a
+    -- rebuild. A kept slot (d.cdmIconSwaps, EUI_CDM_AuraIcons.lua) is not rebuilt
+    -- for one, so it always gets the texture, and ApplyExtra shows or hides it.
+    if d.icon and (d.cdmIconSwaps or (style and style.cdm and style.cdm.fixedIcon)) then
         d.cdmFixedIcon = button:CreateTexture(nil, "ARTWORK", nil, 1)
         d.cdmFixedIcon:SetAllPoints(d.icon)
     end
@@ -425,6 +428,8 @@ function _AC.ApplyExtra(button, d, style)
         end
         fixed:SetAlpha(artOn and 1 or 0)
         fixed:SetShown(artOn)
+    elseif d.cdmFixedIcon then
+        d.cdmFixedIcon:Hide()
     end
     if d.cdmBg then
         -- Blizzard Style has no EUI background (hidden once below, never
@@ -586,16 +591,23 @@ function _AC.ApplyExtra(button, d, style)
     end
 end
 
+-- The spell's current override and its base spell (either may be the ID itself
+-- or nil).
+function _AC.SpellSwaps(sid)
+    local ovr = C_SpellBook and C_SpellBook.FindSpellOverrideByID
+        and C_SpellBook.FindSpellOverrideByID(sid)
+    local base = C_Spell and C_Spell.GetBaseSpell and C_Spell.GetBaseSpell(sid)
+    return ovr, base
+end
+
 -- Add every id form the live aura can carry (typed + override + base) to map.
 -- WoW Forever: and every other rank of the spell the session can name
 -- (ns.CDMRankFamily, nil on every other client), so an aura of another rank
 -- shows too.
 function _AC.AddSpellForms(map, sid)
     map[sid] = true
-    local ovr = C_SpellBook and C_SpellBook.FindSpellOverrideByID
-        and C_SpellBook.FindSpellOverrideByID(sid)
+    local ovr, base = _AC.SpellSwaps(sid)
     if ovr and ovr > 0 then map[ovr] = true end
-    local base = C_Spell and C_Spell.GetBaseSpell and C_Spell.GetBaseSpell(sid)
     if base and base > 0 then map[base] = true end
     local fam = ns.CDMRankFamily and ns.CDMRankFamily(sid)
     if fam then
@@ -1014,6 +1026,17 @@ function ns.UpdateCustomBuffAuraTracking()
                                 end
                             end
                         end
+                        -- So are the override and base IDs in the include sets,
+                        -- which move with talents. A spell without either keeps
+                        -- its plain signature.
+                        local swapSig
+                        for i = 1, #sids do
+                            local sid = sids[i]
+                            local ovr, base = _AC.SpellSwaps(sid)
+                            if (ovr or sid) ~= sid or (base or sid) ~= sid then
+                                swapSig = (swapSig or "|sw") .. ":" .. sid .. ">" .. (ovr or sid) .. "<" .. (base or sid)
+                            end
+                        end
                         -- WoW Forever: the other ranks each spell's include set
                         -- names (_AC.AddSpellForms) are structural too, and widen
                         -- as a rank is learned. Nothing on any other client, so
@@ -1039,6 +1062,7 @@ function ns.UpdateCustomBuffAuraTracking()
                             -- its exact signature.
                             .. ((bd.iconShape == "cropped") and ("|crop" .. ns.CdmCropPercent(bd)) or "")
                             .. (ciSig or "")
+                            .. (swapSig or "")
                             .. (rankSig or "")
                         local rec = _AC.bars[bd.key]
                         if not rec then rec = {}; _AC.bars[bd.key] = rec end

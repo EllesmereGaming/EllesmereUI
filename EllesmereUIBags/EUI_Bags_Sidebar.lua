@@ -306,8 +306,12 @@ _dragUpdateFrame:SetScript("OnUpdate", function()
         local line = EnsureInsertLine()
         local hl = EnsureGroupHighlight()
 
-        -- Don't group with self
-        if mode == "group" and target == _dragFromCatIdx then mode = "above" end
+        -- Don't group with self. A group's header carries its first member's index:
+        -- that member can drop on it, only the header itself can't
+        if mode == "group" and target == _dragFromCatIdx
+            and (_dragSourceBtn._isGroupHeader or not targetBtn._isGroupHeader) then
+            mode = "above"
+        end
 
         local cats = EUI_CategoryManager:GetCategories()
 
@@ -455,6 +459,19 @@ StartSidebarDrag = function(btnSelf, catIdx, catName, catIcon, catIsAtlas)
     _dragUpdateFrame:Show()
 end
 
+-- A group named after its members changes its name as one joins, leaves or
+-- moves. The open group is found again through a member that stays in it (not
+-- leaving); a group that is gone is left by RefreshInventory
+local function OpenGroupMember(leaving)
+    if not selectedGroupName then return end
+    for _, cat in ipairs(EUI_CategoryManager:GetCategories()) do
+        if cat ~= leaving and cat.groupName == selectedGroupName then return cat end
+    end
+end
+local function FollowOpenGroup(member)
+    if member and member.groupName then SetSelectedGroupName(member.groupName) end
+end
+
 local function StopSidebarDrag()
     if not _dragFromCatIdx then return end
 
@@ -463,24 +480,26 @@ local function StopSidebarDrag()
     -- Capture selected category by reference so we can re-find its index after reorder
     local cats = EUI_CategoryManager:GetCategories()
     local selectedCatRef = (selectedCategoryIndex > 0) and cats[selectedCategoryIndex] or nil
-    local savedGroupName = selectedGroupName
 
     local fromCat = cats[_dragFromCatIdx]
+    local openMember = OpenGroupMember(fromCat)
     local fromGroup = fromCat and fromCat.groupName
     local isHeader = _dragSourceBtn and _dragSourceBtn._isGroupHeader
     local dropMode = _dragDropMode
     local dropTarget = _dragDropTarget
 
-    if dropMode == "group" and dropTarget and dropTarget ~= _dragFromCatIdx then
+    -- (its own index is the target of a first member dropped on its group's header)
+    if dropMode == "group" and dropTarget and (dropTarget ~= _dragFromCatIdx or fromGroup) then
         -- GROUP MODE: merge dragged category with target
         local targetCat = cats[dropTarget]
         local targetGroup = targetCat and targetCat.groupName
 
         if targetCat then
-            -- Group-to-group is always allowed (old group may disband, that's fine)
-            if fromGroup then
-                EUI_CategoryManager:UngroupCategory(_dragFromCatIdx)
+            -- Group-to-group is always allowed (old group may disband, that's fine).
+            -- On its own group's header a member stays in and moves to the bottom
+            if fromGroup and fromGroup ~= targetGroup then
                 ClearGroupOrder(fromGroup)
+                EUI_CategoryManager:UngroupCategory(_dragFromCatIdx)
             end
 
             if targetGroup then
@@ -581,8 +600,8 @@ local function StopSidebarDrag()
                     -- Check if trying to move above the group (target == minIdx from the header button, not the first member)
                     if target == minIdx and _dragFromCatIdx ~= minIdx and #members >= 2 and _dragTargetIsHeader then
                         -- Ungroup and place above the group
-                        EUI_CategoryManager:UngroupCategory(_dragFromCatIdx)
                         ClearGroupOrder(fromGroup)
+                        EUI_CategoryManager:UngroupCategory(_dragFromCatIdx)
                         local newIdx
                         for i, cat in ipairs(cats) do
                             if cat == fromCat then newIdx = i; break end
@@ -596,12 +615,19 @@ local function StopSidebarDrag()
                     end
                     if not EUI_CategoryManager:IsGroupNameCustom(fromGroup) then
                         EUI_CategoryManager:RegenerateGroupName(fromGroup)
+                        -- Still its group, under the new name: its order stays (no
+                        -- re-sort below), the members' own, kept by index, re-sort
+                        local newName = fromCat.groupName
+                        if newName and newName ~= fromGroup then
+                            fromGroup = newName
+                            ResortAfterGroupChange(EUI_CategoryManager:GetGroupMembers(newName))
+                        end
                     end
                 else
                     -- Drag out of group
                     if #members >= 1 then
-                        EUI_CategoryManager:UngroupCategory(_dragFromCatIdx)
                         ClearGroupOrder(fromGroup)
+                        EUI_CategoryManager:UngroupCategory(_dragFromCatIdx)
                         -- Re-find index after ungroup may have shifted things
                         local newIdx
                         for i, cat in ipairs(cats) do
@@ -685,7 +711,7 @@ local function StopSidebarDrag()
             if cat == selectedCatRef then SetSelectedCategoryIndex(i); break end
         end
     end
-    SetSelectedGroupName(savedGroupName)
+    FollowOpenGroup(openMember)
 
     _dragFromCatIdx = nil
     _dragSourceBtn = nil
@@ -702,6 +728,8 @@ local function StopSidebarDrag()
     if _dragGroupHL then _dragGroupHL:Hide() end
     if EUI_Bags._unlockSort then EUI_Bags._unlockSort() end
     EUI_Bags:RefreshInventory()
+    -- the open customization panel's rows carry category indexes
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
 
 -- a drop made outside the sidebar (the visibility menu), through the sidebar
@@ -780,7 +808,7 @@ local function CreateSidebar()
             local left = oldRight - EUI_Bags:GetWidth()
             EUI_Bags:ClearAllPoints()
             EUI_Bags:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, oldTop)
-            BP().bagsPosition = { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = left, y = oldTop }
+            ns.StoreSpot(EUI_Bags, "bagsPosition", { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = left, y = oldTop })
         end
     end
     collapseBtn:SetScript("OnClick", ToggleSidebar)
@@ -1013,6 +1041,8 @@ local function ToggleViewBox(key)
     -- all three were marked and another view is shown now)
     if not selectedGroupName and not BagViewIndexShown(selectedCategoryIndex) then LeaveOpenRow() end
     EUI_Bags:RefreshInventory()
+    -- the open customization panel lists these switches too
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
 
 local function ShowSwitchOn(switch) return BP()[switch.key] ~= false end
@@ -1025,6 +1055,7 @@ local function ToggleShowSwitch(switch)
         if open and open[switch.flag] then LeaveOpenRow() end
     end
     EUI_Bags:RefreshInventory()
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
     -- an open options page shows the switch as it is now
     EllesmereUI:RefreshPage()
 end
@@ -1103,6 +1134,7 @@ local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroup
                         rows[#rows + 1] = { text = link or tostring(itemID), fn = function()
                             local p = PinnedItems(true)
                             if p then p[key] = nil; p[itemID] = nil end
+                            EUI_CategoryManager:OnJunkChanged()
                             EUI_Bags:RefreshInventory()
                         end }
                     end
@@ -1229,6 +1261,7 @@ function ns.RenameCategory(key, newName)
     end
     EUI_Bags:RefreshInventory()
     ns.RefreshOpenBank()
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
 
 function ns.AskRenameCategory(key)
@@ -1241,6 +1274,8 @@ function ns.AskRenameCategory(key)
         placeholder = name,
         confirmText = "Rename",
         cancelText = "Cancel",
+        profileBound = true,
+        outsidePanel = true,
         onConfirm = function(newName) ns.RenameCategory(key, newName) end,
     })
 end
@@ -1323,6 +1358,7 @@ function ns.AskCategoryIcon(key)
             if EUI_CategoryManager:SetCategoryIcon(i, icon) then
                 EUI_Bags:RefreshInventory()
                 ns.RefreshOpenBank()
+                if ns.RepaintVisibility then ns.RepaintVisibility() end
             end
         end,
     })
@@ -1374,6 +1410,8 @@ local function RemoveUserCategory(key)
     end
     EUI_Bags:RefreshInventory()
     ns.RefreshOpenBank()
+    -- the open customization panel's rows carry category indexes
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
 
 -- Its saved group and order stay, so turning it back on puts it where it was.
@@ -1391,6 +1429,7 @@ local function TurnOffCategory(key)
     dc[key] = true
     EUI_Bags:RefreshInventory()
     ns.RefreshOpenBank()
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
     EllesmereUI:RefreshPage()
 end
 
@@ -1404,6 +1443,7 @@ function ns.AskDeleteCategory(key)
             message = EllesmereUI.Lf("Are you sure you want to delete \"%1$s\"? All item assignments will be removed.", cat.name),
             confirmText = "Delete",
             cancelText = "Cancel",
+            profileBound = true,
             onConfirm = function() RemoveUserCategory(key) end,
         })
         return
@@ -1415,6 +1455,7 @@ function ns.AskDeleteCategory(key)
             cat.name, catchAll and catchAll.name or EllesmereUI.L("Miscellaneous")),
         confirmText = "Delete",
         cancelText = "Cancel",
+        profileBound = true,
         onConfirm = function() TurnOffCategory(key) end,
     })
 end
@@ -1504,13 +1545,9 @@ function ns.RenameGroup(group, newName)
     if newName == "" or newName == group or not EUI_CategoryManager:GetGroupMembers(group)[1] then return end
     EUI_CategoryManager:RenameGroup(group, newName)
     EUI_CategoryManager:SetGroupNameCustom(newName, true)
-    -- its color follows the new name
-    local colors = BP().bagCategoryColor
-    if colors and colors["group:" .. group] then
-        colors["group:" .. newName], colors["group:" .. group] = colors["group:" .. group], nil
-    end
     if selectedGroupName == group then SetSelectedGroupName(newName) end
     EUI_Bags:RefreshInventory()
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
 end
 
 -- a category's or group's menu entries, for the visibility menu's cogs (catIdx:
@@ -1535,6 +1572,8 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                         placeholder = EUI_CategoryManager:GroupDisplayName(myGroup),
                         confirmText = "Rename",
                         cancelText = "Cancel",
+                        profileBound = true,
+                        outsidePanel = true,
                         onConfirm = function(newName) ns.RenameGroup(myGroup, newName) end,
                     })
                 end)
@@ -1544,6 +1583,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 EUI_CategoryManager:DisbandGroup(myGroup)
                 if selectedGroupName == myGroup then SetSelectedGroupName(nil); LeaveOpenRow() end
                 EUI_Bags:RefreshInventory()
+                if ns.RepaintVisibility then ns.RepaintVisibility() end
             end)
             local groupHidden = hiddenSet[myGroup]
             rootDescription:CreateButton(groupHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), function()
@@ -1560,9 +1600,12 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 end)
             end
             rootDescription:CreateButton(EllesmereUI.Lf("Ungroup %1$s", cat.name), function()
+                local openMember = OpenGroupMember(cat)
                 ClearGroupOrder(myGroup)
                 EUI_CategoryManager:UngroupCategory(catIdx)
+                FollowOpenGroup(openMember)
                 EUI_Bags:RefreshInventory()
+                if ns.RepaintVisibility then ns.RepaintVisibility() end
             end)
         else
             if withRename then
@@ -1586,6 +1629,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                         groupSub:CreateButton(other.name, function()
                             EUI_CategoryManager:GroupCategories({ catIdx, ci })
                             EUI_Bags:RefreshInventory()
+                            if ns.RepaintVisibility then ns.RepaintVisibility() end
                         end)
                     end
                 end
@@ -1595,8 +1639,11 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                     if EUI_CategoryManager:FirstOnMember(gn, dc) then
                         addSub = addSub or rootDescription:CreateButton(EllesmereUI.L("Add to Group"))
                         addSub:CreateButton(EUI_CategoryManager:GroupDisplayName(gn), function()
+                            local openMember = OpenGroupMember()
                             EUI_CategoryManager:AddToGroup(catIdx, gn)
+                            FollowOpenGroup(openMember)
                             EUI_Bags:RefreshInventory()
+                            if ns.RepaintVisibility then ns.RepaintVisibility() end
                         end)
                     end
                 end

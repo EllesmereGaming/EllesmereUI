@@ -119,7 +119,7 @@ initFrame:SetScript("OnEvent", function(self)
 
     local function Set(key, val)
         local p = DB()
-        if p then p[key] = val end
+        if p then EllesmereUI._PickerKeys(p, nil, key); p[key] = val end
     end
 
     -- Advanced-mode toggle removed: every option is always shown so the
@@ -298,11 +298,8 @@ initFrame:SetScript("OnEvent", function(self)
     -- Build Page Toggle preview + sync the Quest Tracker suppression so it doesn't sit
     -- on top of the M+ Timer preview frame.
     local function _setPreview(v)
-        Set("showPreview", v)
+        ns.SetTimerPreview(v)
         Refresh()
-        if _G._EQT_SetSuppressed then
-            _G._EQT_SetSuppressed("MTimerPreview", v == true)
-        end
     end
 
     -- Auto-disable the preview when the EUI options window closes, so the preview
@@ -313,7 +310,7 @@ initFrame:SetScript("OnEvent", function(self)
         if not mf or mf._eMTPreviewHook then return end
         mf._eMTPreviewHook = true
         mf:HookScript("OnHide", function()
-            if Cfg("showPreview") == true then
+            if ns.timerPreview then
                 _setPreview(false)
                 EllesmereUI:RefreshPage()  -- update toggle visual immediately
             end
@@ -372,7 +369,6 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() return Cfg("enabled") ~= false end,
               setValue=function(v)
                   Set("enabled", v and true or false)
-                  if not v and Cfg("showPreview") == true then _setPreview(false) end
                   Refresh()
               end },
             { type="dropdown", text="Text Align",
@@ -403,14 +399,14 @@ initFrame:SetScript("OnEvent", function(self)
             local function Off() return Cfg("enabled") == false end
             local function RefreshEye()
                 -- The art is named the other way round: the "invisible" file is the open eye.
-                eyeTex:SetTexture(Cfg("showPreview") == true and EYE_INVISIBLE or EYE_VISIBLE)
+                eyeTex:SetTexture(ns.timerPreview and EYE_INVISIBLE or EYE_VISIBLE)
                 EllesmereUI.SetGlyphAlpha(eyeBtn, Off() and 0.15 or 0.4)
             end
             RefreshEye()
             EllesmereUI.RegisterWidgetRefresh(RefreshEye)
             eyeBtn:SetScript("OnClick", function()
                 if Off() then return end
-                _setPreview(Cfg("showPreview") ~= true)
+                _setPreview(not ns.timerPreview)
                 RefreshEye()
             end)
             eyeBtn:SetScript("OnEnter", function(self)
@@ -633,7 +629,10 @@ initFrame:SetScript("OnEvent", function(self)
         -- Inline color swatch attached to a DualRow region (left of the control,
         -- chaining off rgn._lastInline so it coexists with an inline cog). Blocked
         -- + dimmed via overlay when isDisabled() is true, mirroring the cog pattern.
-        local function _AttachInlineSwatch(rgn, colorKey, defR, defG, defB, afterSet, isDisabled, disabledTip)
+        -- alsoKey (optional): a second color setting a pick writes too. Cancel puts
+        -- the saved colors themselves back: the two can differ, and an unset Tick
+        -- Color draws the marks in the +3 and +2 colors, not in its swatch's white.
+        local function _AttachInlineSwatch(rgn, colorKey, defR, defG, defB, alsoKey, isDisabled, disabledTip)
             local PP = EllesmereUI.PanelPP
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, rgn:GetFrameLevel() + 5,
@@ -644,10 +643,14 @@ initFrame:SetScript("OnEvent", function(self)
                 end,
                 function(r, g, b)
                     Set(colorKey, { r = r, g = g, b = b })
-                    if afterSet then afterSet(r, g, b) end
+                    if alsoKey then Set(alsoKey, { r = r, g = g, b = b }) end
                     Refresh()
                 end,
-                false, 18)
+                false, 18,
+                function()
+                    local t = DB()
+                    return nil, t and EllesmereUI.KeySnapshot(t, Refresh, colorKey, alsoKey or colorKey)
+                end)
             PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control or rgn, "LEFT", -8, 0)
             rgn._lastInline = swatch
             local block = CreateFrame("Frame", nil, swatch)
@@ -988,7 +991,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Builds a threshold toggle config plus an attach() that hangs the inline
         -- RESIZE cog (white text / size / x / y) and the color swatch onto a given
         -- DualRow region, so two thresholds can share one dual row.
-        local function _ThresholdWidget(label, barColorKey, showKey, sizeKey, offsetXKey, offsetYKey, whiteKey, defR, defG, defB, afterBarSet)
+        local function _ThresholdWidget(label, barColorKey, showKey, sizeKey, offsetXKey, offsetYKey, whiteKey, defR, defG, defB, alsoKey)
             local function IsTimerTextShown()
                 if showKey == "showThreshRemaining" then
                     return Cfg(showKey) == true
@@ -1021,7 +1024,7 @@ initFrame:SetScript("OnEvent", function(self)
                 }, disabled = function() return Cfg("enabled") == false or not IsTimerTextShown() end,
                    disabledTooltip = ModuleOr(cfg.text) })
                 -- Inline color swatch (the +N threshold / segment color), left of the cog
-                _AttachInlineSwatch(rgn, barColorKey, defR, defG, defB, afterBarSet,
+                _AttachInlineSwatch(rgn, barColorKey, defR, defG, defB, alsoKey,
                     function() return Cfg("enabled") == false end, "the module")
             end
 
@@ -1031,9 +1034,9 @@ initFrame:SetScript("OnEvent", function(self)
         _, h = W:SectionHeader(parent, "THRESHOLDS", y); y = y - h
 
         local p3cfg, p3attach = _ThresholdWidget("+3 Threshold", "timerSegment1Color", "showPlusThreeTimer", "thresholdPlusThreeSize", "thresholdPlusThreeTextOffsetX", "thresholdPlusThreeTextOffsetY", "thresholdPlusThreeTextWhite", 0.4, 1, 0.4,
-            function(r, g, b) Set("timerPlusThreeColor", { r = r, g = g, b = b }) end)
+            "timerPlusThreeColor")
         local p2cfg, p2attach = _ThresholdWidget("+2 Threshold", "timerSegment2Color", "showPlusTwoTimer", "thresholdPlusTwoSize", "thresholdPlusTwoTextOffsetX", "thresholdPlusTwoTextOffsetY", "thresholdPlusTwoTextWhite", 0.3, 0.8, 1,
-            function(r, g, b) Set("timerPlusTwoColor", { r = r, g = g, b = b }) end)
+            "timerPlusTwoColor")
         local p1cfg, p1attach = _ThresholdWidget("+1 Threshold", "timerSegment3Color", "showThreshRemaining", "thresholdPlusOneSize", "thresholdPlusOneTextOffsetX", "thresholdPlusOneTextOffsetY", "thresholdPlusOneTextWhite", 0.69, 0.35, 0.8)
 
         -- Row 1: Ticks / Gaps (style + inline cog + Tick Color swatch) | +3 Threshold
@@ -2317,6 +2320,20 @@ initFrame:SetScript("OnEvent", function(self)
         parent:SetHeight(math.abs(y - yOffset))
     end
 
+    local function RepaintPreview(pageName)
+        if pageName == PAGE_TSB then PvUpdate(tsbPv, false)
+        elseif pageName == PAGE_TFB then PvUpdate(tfbPv, false)
+        elseif pageName == PAGE_KT and ns._KT_RestorePreview then ns._KT_RestorePreview() end
+    end
+
+    -- The panel shown again on the page it closed on (back from Unlock Mode
+    -- too) runs no page callback: that page's preview takes the current sizes.
+    EllesmereUI:RegisterOnShow(function()
+        if EllesmereUI:GetActiveModule() == "EllesmereUIMythicTimer" then
+            RepaintPreview(EllesmereUI:GetActivePage())
+        end
+    end)
+
     -- RegisterModule
     EllesmereUI:RegisterModule("EllesmereUIMythicTimer", {
         title       = "Mythic+ Tools",
@@ -2346,11 +2363,7 @@ initFrame:SetScript("OnEvent", function(self)
         end,
         -- A kept page shown again: its preview paints again (the Fonts and
         -- Textures pages and a profile switch write its keys from elsewhere).
-        onPageCacheRestore = function(pageName)
-            if pageName == PAGE_TSB then PvUpdate(tsbPv, false)
-            elseif pageName == PAGE_TFB then PvUpdate(tfbPv, false)
-            elseif pageName == PAGE_KT and ns._KT_RestorePreview then ns._KT_RestorePreview() end
-        end,
+        onPageCacheRestore = RepaintPreview,
         onReset  = function()
             -- Lite DB stores data at EllesmereUIDB.profiles[X].addons.EllesmereUIMythicTimer
             if EllesmereUIDB and EllesmereUIDB.profiles then

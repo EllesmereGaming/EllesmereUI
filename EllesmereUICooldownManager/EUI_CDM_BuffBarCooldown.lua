@@ -14,7 +14,7 @@ I.broken = true
 
 local GetTime = GetTime
 
-local _classB, _classG, _classR, FormatTime = I._classB, I._classG, I._classR, I.FormatTime
+local _classB, _classG, _classR = I._classB, I._classG, I._classR
 local _tbbWake, AnchorTBBSpark = I._tbbWake, I.AnchorTBBSpark
 local ApplyTBBChargeHashLines = I.ApplyTBBChargeHashLines
 local ApplyTBBTickMarks = I.ApplyTBBTickMarks
@@ -22,6 +22,7 @@ local FeedTBBThresholdOverlay, _tbbCleanNum = I.FeedTBBThresholdOverlay, I._tbbC
 local AnchorTBBThresholdOverlays = I.AnchorTBBThresholdOverlays
 local ClearPandemic, CooldownBarSpellID = I.ClearPandemic, I.CooldownBarSpellID
 local SetRestoreNormalFill = I.SetRestoreNormalFill
+local ListenerTrackingBars = I.ListenerTrackingBars
 
 -- Shared state: one copy per file. A write goes through the Set<Name>
 -- function of ns._buffBarInternals, which hands the value to every copy.
@@ -100,7 +101,8 @@ local function _styleTBBChargeHashFill(bar, cfg)
     local texPath = bar._lastTexPath or "Interface\\Buttons\\WHITE8x8"
     local fR, fG = bar._baseFillR or _classR, bar._baseFillG or _classG
     local fB, fA = bar._baseFillB or _classB, bar._baseFillA or 1
-    local gradientEnabled = cfg.gradientEnabled and true or false
+    -- The stock styles keep their flat fill, as in the style pass.
+    local gradientEnabled = (cfg.gradientEnabled and not ns.CdmBlizzBars()) and true or false
     local gradientDir = cfg.gradientDir or "HORIZONTAL"
     local gR, gG = cfg.gradientR or 0.20, cfg.gradientG or 0.20
     local gB, gA = cfg.gradientB or 0.80, cfg.gradientA or 1
@@ -159,7 +161,8 @@ _restoreTBBNormalFill = function(bar, cfg)
         fillTex = sb:GetStatusBarTexture()
         bar._cachedOurFillTex = fillTex
     end
-    if fillTex then fillTex:SetAlpha(1) end
+    -- A texture has one alpha, shared with its vertex color: put back the style pass's own (0 under a gradient).
+    if fillTex then fillTex:SetAlpha(bar._gradientActive and 0 or bar._baseFillA or 1) end
     if bar._gradientActive and bar._gradClip then bar._gradClip:Show() end
     if cfg.showSpark and fillTex then
         AnchorTBBSpark(bar, cfg, (bar._gradientActive and bar._gradClip) or fillTex)
@@ -447,7 +450,7 @@ end
 function ns.UpdateCooldownCastListener()
     wipe(_cdWatch)
     local any = false
-    local tbb = ns.GetTrackedBuffBars and ns.GetTrackedBuffBars()
+    local tbb = ListenerTrackingBars()
     if tbb and tbb.bars then
         for _, cfg in ipairs(tbb.bars) do
             if cfg.enabled ~= false and cfg.trackType == "cooldown" then
@@ -482,6 +485,18 @@ function ns.UpdateCooldownCastListener()
     _ensureCooldownCastListener(any)
 end
 
+-- Tenths below this many seconds, whole seconds (rounded up) to the minute, then m:ss,
+-- hours, days: the shape of GetDecimalFormatter (EllesmereUICdmTbbDecimals.lua).
+local TENTHS_BELOW = 10
+local function CooldownTime(remaining)
+    if remaining < TENTHS_BELOW then return string.format("%.1f", remaining) end
+    local s = math.ceil(remaining)
+    if s < 60 then return string.format("%d", s) end
+    if s < 3600 then return string.format("%d:%02d", math.floor(s / 60), s % 60) end
+    if s < 86400 then return string.format("%dh", math.floor(s / 3600)) end
+    return string.format("%dd", math.floor(s / 86400))
+end
+
 -------------------------------------------------------------------------------
 --  Cooldown-tracking bar (cfg.trackType == "cooldown"): the stock fill drains with the
 --  spell's remaining cooldown. cfg.fillUp inverts that, filling as the cooldown
@@ -510,8 +525,8 @@ local function _UpdateCooldownBar(bar, cfg)
     -- remaining/duration: CLEAN numbers only (nil = ready or secret). wantHandle:
     -- which engine duration handle drives the fill ("charge"/"cd"). timingSecret: raw
     -- numbers unreadable, bar NEEDS the handle (or falls back to the mirror). charges:
-    -- CLEAN count for logic/overlays; chargesDisplay: maybe-secret count that ONLY
-    -- flows into SetFormattedText; hasCharges: clean flag so no secret is ever branched on.
+    -- CLEAN count for logic; chargesDisplay / chargeCountValue: maybe-secret counts that ONLY
+    -- flow into SetFormattedText and status bars; hasCharges: clean flag so no secret is ever branched on.
     local remaining, duration, unreadable, wantHandle, timingSecret
     local charges, chargesDisplay, hasCharges
     local maxCharges, chargeCountValue
@@ -681,7 +696,10 @@ local function _UpdateCooldownBar(bar, cfg)
         _restoreTBBNormalFill(bar, cfg)
         bar._stackCount = 0
         if bar._stacksText then bar._stacksText:Hide() end
-        bar._nameSet = nil
+        -- Clear the name latch on the hide EDGE, and while hidden only until the tick's name
+        -- fill has run for this cfg (a rebuild resets the latch): clearing it every hidden
+        -- tick would look the spell up every tick.
+        if bar:IsShown() or bar._nameSet ~= cfg then bar._nameSet = nil end
         if bar:IsShown() then bar:Hide() end
         return
     end
@@ -773,23 +791,25 @@ local function _UpdateCooldownBar(bar, cfg)
         end
     end
 
-    -- Timer: remaining cooldown, hidden when ready/unreadable. Clean numbers get the pretty
-    -- format; a secret remaining from the duration handle goes through SetFormattedText
-    -- (accepts secrets). Hash mode shows tenths, stock mode whole seconds.
+    -- Timer: remaining cooldown, hidden when ready/unreadable. Clean numbers are written
+    -- here (CooldownTime); while the time is secret the game writes the same from the
+    -- duration handle (ns.TBBWriteRemaining). Hash mode shows tenths throughout.
     if bar._timerText then
         if remaining and cfg.showTimer then
             if hashChargeMode then
                 bar._timerText:SetFormattedText("%.1f", remaining)
-            elseif remaining < 10 then
-                bar._timerText:SetText(string.format("%.1f", remaining))
             else
-                bar._timerText:SetText(FormatTime(remaining))
+                bar._timerText:SetText(CooldownTime(remaining))
             end
             bar._timerText:Show()
         elseif cfg.showTimer and durObj and durObj.GetRemainingDuration then
             local rem = durObj:GetRemainingDuration()
             if (issecretvalue and issecretvalue(rem)) or type(rem) == "number" then
-                bar._timerText:SetFormattedText(hashChargeMode and "%.1f" or "%.0f", rem)
+                if hashChargeMode then
+                    bar._timerText:SetFormattedText("%.1f", rem)
+                elseif not ns.TBBWriteRemaining(bar._timerText, durObj, TENTHS_BELOW) then
+                    bar._timerText:SetFormattedText("%.0f", rem)
+                end
                 bar._timerText:Show()
             else
                 bar._timerText:Hide()
@@ -799,10 +819,10 @@ local function _UpdateCooldownBar(bar, cfg)
         end
     end
 
-    -- Charges reuse the stacks text and the threshold overlay feed. The text setter accepts
-    -- a SECRET live count; overlays need clean numbers, so a secret count zeroes them instead of freezing a stale value.
+    -- Charges reuse the stacks text and the threshold overlay feed. Both take a SECRET live
+    -- count: an overlay's own range (value - 1 to value) lets the game decide what is reached.
     if hasCharges then
-        bar._stackCount = charges or 0
+        if charges then bar._stackCount = charges else bar._stackCount = chargeCountValue end
         if bar._stacksText then
             if (cfg.stacksPosition or "center") ~= "none" then
                 bar._stacksText:SetFormattedText("%d", chargesDisplay)
@@ -816,9 +836,9 @@ local function _UpdateCooldownBar(bar, cfg)
         if bar._stacksText then bar._stacksText:Hide() end
     end
 
-    -- Threshold feed (gated): runs in both arms so a charge count that becomes unreadable zeroes the overlay instead of freezing its last value.
+    -- Threshold feed (gated): runs in both arms, so a bar that leaves its charges zeroes the overlay.
     if _anyThreshold and cfg.stackThresholdEnabled then
-        FeedTBBThresholdOverlay(bar)
+        FeedTBBThresholdOverlay(bar, true)
     end
 
     -- Deferred tick marks (same consume as the buff mirror branch).

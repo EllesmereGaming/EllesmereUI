@@ -83,12 +83,14 @@ end
 -------------------------------------------------------------------------------
 --  SPELL DATA Auras (some non-secret, some still OOC-only)
 -------------------------------------------------------------------------------
+-- onAlly: a buff for an ally. Its click casts on the friendly target, never on
+-- the player (EABR.AllyCastMacro).
 local AURAS = {
     { key="moonkin_form", class="DRUID", name="Moonkin Form", castSpell=24858,
       check="player", specs={102}, combatOnly=true, isStance=true },
     -- Symbiotic Relationship: player gets a buff when active (group only)
     { key="symbiotic",  class="DRUID",   name="Symbiotic Relationship", castSpell=474750, buffIDs={474754},
-      check="player", combatOk=false, requireGroup=true },
+      check="player", combatOk=false, requireGroup=true, onAlly=true },
     -- Warrior stances: shapeshift forms via stance bar (not auras), OOC only. Arms->Battle, Fury->Berserker, Prot->Defensive; reminder hides once active, suppressed if unknown.
     { key="battle_stance",  class="WARRIOR", name="Battle Stance",   castSpell=386164, buffIDs={386164},
       check="player", specs={71}, combatOk=false, isStance=true },
@@ -116,19 +118,19 @@ local AURAS = {
       standalone=true },
     -- Source of Magic (369459, non-secret): applies to a healer target, not the caster -- check if player's cast exists on any group member.
     { key="som",        class="EVOKER",  name="Source of Magic",   castSpell=369459, buffIDs={369459},
-      check="ownOnRaid", combatOk=true, requireInstanceGroup=true },
+      check="ownOnRaid", combatOk=true, requireInstanceGroup=true, onAlly=true },
     -- Blistering Scales: requireTalent omitted (Regenerative Chitin is a passive modifier).
     { key="blistering_scales", class="EVOKER", name="Blistering Scales", castSpell=360827,
       buffIDs={360827}, check="ownOnRaid", combatOk=true,
-      requireInstanceGroup=true },
+      requireInstanceGroup=true, onAlly=true },
     -- Bestow Weyrnstone: OOC only. Tracks target aura, not the one on self.
     { key="bestow_weyrnstone", class="EVOKER", name="Bestow Weyrnstone", castSpell=408233,
       buffIDs={410318}, check="ownOnRaid", combatOk=false,
-      specs={1473}, requireInstanceGroup=true },
+      specs={1473}, requireInstanceGroup=true, onAlly=true },
     -- Timelessness: OOC only.
     { key="timelessness", class="EVOKER", name="Timelessness", castSpell=412710,
       buffIDs={412710}, check="ownOnRaid", combatOk=false,
-      specs={1473}, requireInstanceGroup=true },
+      specs={1473}, requireInstanceGroup=true, onAlly=true },
     -- Soulstone: satisfied only by this Warlock's own cast, whether it is on
     -- the player or any connected party/raid member. OOC-only; restricted
     -- source data is never used to infer ownership.

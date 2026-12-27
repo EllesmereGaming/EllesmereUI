@@ -393,10 +393,10 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
                 title = "Border Options",
                 rows = {
                     { type = "slider", label = "Shift X", min = -10, max = 10, step = 1,
-                      get = function() local p = DB(); if not p then return 0 end; local v = p.swingTimer.borderTextureShiftX; if v then return v end; local _, _, dsx = EllesmereUI.GetBorderDefaults("resourcebars", p.swingTimer.borderTexture or "solid", p.swingTimer.borderSize or 0); return dsx end,
+                      get = function() local p = DB(); if not p then return 0 end; local v = p.swingTimer.borderTextureShiftX; if v then return v end; return ns.ERB_BorderShiftDefault(p.swingTimer, 3) end,
                       set = function(v) local p = DB(); if not p then return end; p.swingTimer.borderTextureShiftX = v == 0 and nil or v; RefreshST(); EllesmereUI:RefreshPage() end },
                     { type = "slider", label = "Shift Y", min = -10, max = 10, step = 1,
-                      get = function() local p = DB(); if not p then return 0 end; local v = p.swingTimer.borderTextureShiftY; if v then return v end; local _, _, _, dsy = EllesmereUI.GetBorderDefaults("resourcebars", p.swingTimer.borderTexture or "solid", p.swingTimer.borderSize or 0); return dsy end,
+                      get = function() local p = DB(); if not p then return 0 end; local v = p.swingTimer.borderTextureShiftY; if v then return v end; return ns.ERB_BorderShiftDefault(p.swingTimer, 4) end,
                       set = function(v) local p = DB(); if not p then return end; p.swingTimer.borderTextureShiftY = v == 0 and nil or v; RefreshST(); EllesmereUI:RefreshPage() end },
                     { type = "toggle", label = "Show Behind",
                       get = function() local p = DB(); return p and p.swingTimer.borderBehind or false end,
@@ -417,7 +417,7 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
 
     -- Row: Color (gradient / Main Hand / Off Hand / Ranged / class) | Background (+ bg swatch)
     local function StCfg() local p = DB(); return p and p.swingTimer end
-    local function StClassRGB() local _, classFile = UnitClass("player"); local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]; if cc then return cc.r, cc.g, cc.b, 1 end; return 1, 0.70, 0, 1 end
+    local function StClassRGB() local _, classFile = UnitClass("player"); local cc = EllesmereUI.GetClassColor(classFile); return cc.r, cc.g, cc.b, 1 end
     local function RowSwatch(prefix, tip)
         return { tooltip = tip, hasAlpha = true,
             getValue = function()
@@ -683,6 +683,7 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
             set = function(r, gg, b, a)
                 local p = DB(); if not p then return end
                 local g = p.swingTimer
+                EllesmereUI._PickerKeys(g, nil, prefix .. "R", prefix .. "G", prefix .. "B", prefix .. "A")
                 g[prefix .. "R"], g[prefix .. "G"], g[prefix .. "B"], g[prefix .. "A"] = r, gg, b, a
                 RefreshST()
             end }

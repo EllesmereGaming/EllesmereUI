@@ -340,6 +340,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                     return c.r, c.g, c.b, 1
                 end,
                 function(r, g, b)
+                    EllesmereUI._PickerKeys(UNIT_DB_MAP[optState.selectedUnit](), nil, colorKey)
                     SSetSupported(colorKey, { r = r, g = g, b = b })
                     ReloadAndUpdate(); UpdatePreview()
                 end, false, EllesmereUI.INLINE_SWATCH_SIZE)
@@ -695,6 +696,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             return 0, 0, 0
         end
         local bgSwSet = function(r, g, b)
+            EllesmereUI._PickerKeys(UNIT_DB_MAP[optState.selectedUnit](), nil, "castBgColor")
             UNIT_DB_MAP[optState.selectedUnit]().castBgColor = { r=r, g=g, b=b }
             ReloadAndUpdate(); UpdatePreview()
         end
@@ -1394,30 +1396,48 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Sync icon: Buffs Location (left)
     if not EllesmereUI._prebuilding then
         local rgn = sharedAddRow2._leftRegion
+        -- The location a unit's Buff Display reads, Anchor to Debuffs included.
+        local function BuffsLocation(key)
+            local s = UNIT_DB_MAP[key]()
+            if ns.UF_AuraMergeLead(key, s) == "buffs" then return "anchor_debuffs" end
+            if s.showBuffs == false then return "none" end
+            return s.buffAnchor or "topleft"
+        end
+        -- A unit with no Debuff Display has no stack to join: Anchor to Debuffs
+        -- is not applied to it, and its buffs stay as they are.
+        local function CanTakeLocation(key, loc)
+            return loc ~= "anchor_debuffs" or (UNIT_DB_MAP[key]().debuffAnchor or "none") ~= "none"
+        end
+        local function ApplyBuffsLocation(keys)
+            local loc = BuffsLocation(optState.selectedUnit)
+            for _, key in ipairs(keys) do
+                local s = UNIT_DB_MAP[key]()
+                if loc == "anchor_debuffs" then
+                    if CanTakeLocation(key, loc) then
+                        s.debuffAnchorBuffs = true
+                        s.showBuffs = false
+                        s.buffAnchorDebuffs = nil
+                    end
+                else
+                    s.showBuffs = loc ~= "none"
+                    if loc ~= "none" then
+                        -- Buffs never land on the unit's debuffs (as in the
+                        -- dropdown).
+                        SwapAuraSlot(s, "buffAnchor", loc)
+                    end
+                    s.debuffAnchorBuffs = nil
+                end
+            end
+            ReloadAndUpdate(); EllesmereUI:RefreshPage()
+        end
         EllesmereUI.BuildSyncIcon({
             region  = rgn,
             tooltip = "Apply Buffs Location to all Frames",
-            onClick = function()
-                local s = UNIT_DB_MAP[optState.selectedUnit]()
-                local showV = s.showBuffs
-                if showV == nil then showV = true end
-                local anchorV = s.buffAnchor or "topleft"
-                for _, key in ipairs(GROUP_UNIT_ORDER) do
-                    UNIT_DB_MAP[key]().showBuffs = showV
-                    if showV then UNIT_DB_MAP[key]().buffAnchor = anchorV end
-                end
-                ReloadAndUpdate(); EllesmereUI:RefreshPage()
-            end,
+            onClick = function() ApplyBuffsLocation(GROUP_UNIT_ORDER) end,
             isSynced = function()
-                local s = UNIT_DB_MAP[optState.selectedUnit]()
-                local showV = s.showBuffs
-                if showV == nil then showV = true end
-                local anchorV = s.buffAnchor or "topleft"
+                local loc = BuffsLocation(optState.selectedUnit)
                 for _, key in ipairs(GROUP_UNIT_ORDER) do
-                    local os = UNIT_DB_MAP[key]()
-                    local ov = os.showBuffs; if ov == nil then ov = true end
-                    if ov ~= showV then return false end
-                    if showV and (os.buffAnchor or "topleft") ~= anchorV then return false end
+                    if BuffsLocation(key) ~= loc and CanTakeLocation(key, loc) then return false end
                 end
                 return true
             end,
@@ -1426,17 +1446,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                 elementKeys   = GROUP_UNIT_ORDER,
                 elementLabels = SHORT_LABELS,
                 getCurrentKey = function() return optState.selectedUnit end,
-                onApply       = function(checkedKeys)
-                    local s = UNIT_DB_MAP[optState.selectedUnit]()
-                    local showV = s.showBuffs
-                    if showV == nil then showV = true end
-                    local anchorV = s.buffAnchor or "topleft"
-                    for _, key in ipairs(checkedKeys) do
-                        UNIT_DB_MAP[key]().showBuffs = showV
-                        if showV then UNIT_DB_MAP[key]().buffAnchor = anchorV end
-                    end
-                    ReloadAndUpdate(); EllesmereUI:RefreshPage()
-                end,
+                onApply       = ApplyBuffsLocation,
             },
         })
     end
@@ -1987,14 +1997,6 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                             { isTopAction = true, label = "Edit Filters", onClick = function()
                                 if ns.PABMP_ShowFilterEditor then
                                     ns.PABMP_ShowFilterEditor(FiltersEditorClosed)
-                                    -- Filter edits change the resolved spell
-                                    -- sets; refresh the frame when the modal
-                                    -- closes (the editor is our own frame).
-                                    local ed = ns._pabFilterEditor
-                                    if ed and not ed._ufReloadHook then
-                                        ed._ufReloadHook = true
-                                        ed:HookScript("OnHide", function() ReloadAndUpdate() end)
-                                    end
                                 end
                             end },
                             -- Blacklist editing only matters while broad

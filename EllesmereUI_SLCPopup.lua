@@ -405,7 +405,6 @@ EllesmereUI.ShowSLCIntroPopup = ShowSLCPopup
 --    "new"  -> fresh install, or the session a first-install or style picker
 --              owns; stamped at login so it never fires later
 --    "done" -> already shown before
---    "ptr"  -> the 12.2 PTR (nothing stamped)
 -------------------------------------------------------------------------------
 local _decision
 
@@ -452,10 +451,6 @@ local function WhenEligible(show)
 end
 
 local function ComputeDecision()
-    -- 12.2 UNTAGGED [C_DamageMeter amounts]: on the 12.2 PTR the one-time PTR warning (the head of
-    -- EllesmereUI._RunConflictCheck) is the login popup instead: this announcement never shows
-    -- there and nothing is stamped, so the conflict check is not held. Delete with that warning.
-    if EllesmereUI.IS_122 == true then return "ptr" end
     if EllesmereUI._firstInstallPending then return "new" end
     if not EllesmereUIDB then return "new" end
     if EllesmereUIDB.slcIntroShown then return "done" end

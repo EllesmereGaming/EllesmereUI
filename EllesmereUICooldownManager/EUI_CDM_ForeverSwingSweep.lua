@@ -43,7 +43,6 @@ local armed = setmetatable({}, { __mode = "k" })    -- [icon] = the swing start 
 local shownSid, shownSwing, shownCd = {}, {}, {}    -- [icon] = its spell / swing / cooldownID (false: unknown)
 local seen = {}
 local watching = false
-local scanned = false
 
 -- The menu shows its row for these spells only.
 function ns.CDM_IsSwingSweepSpell(sid)
@@ -199,9 +198,9 @@ end
 -- spec), bar tier or custom spell has the setting. Same monotonic,
 -- scanned-once contract as the Stance Bar gate.
 function ns.RescanSwingSweepFlag()
-    if ns._cdmAnySwingSweep or scanned then return end
+    if ns._cdmAnySwingSweep or ns._swingSweepFlagScanned then return end
     if not EllesmereUIDB then return end
-    scanned = true
+    ns._swingSweepFlagScanned = true
     local function Has(ss)
         if rawget(ss, "showSwingTimer") then
             ns._cdmAnySwingSweep = true

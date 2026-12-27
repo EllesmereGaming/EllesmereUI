@@ -19,6 +19,26 @@ local cdmBarIcons, GetCDMFont, SetBlizzCDMFont = I.cdmBarIcons, I.GetCDMFont, I.
 
 local ApplyShapeToCDMIcon
 
+-- The cooldown state effect a restyle applies on a bar. The FocusKick bar runs no
+-- hide (SetFocusKickAlpha owns its icons' alpha) and only the Resource Aware glow:
+-- the SetDesaturated hook that ends the others leaves its icons alone. What the
+-- icon's previous bar left running ends here too: the charge watch, a hide still
+-- due on the next frame and a dropped glow owed back after a proc.
+local function CdStateOnBar(ss, icon, barKey)
+    local hide, glow = ns.CdStateOf(ss, icon)
+    if barKey == ns.FOCUSKICK_BAR_KEY then
+        hide = nil
+        ns._cdStateChargeWatch[icon] = nil
+        local fd = _getFD(icon)
+        if fd and fd._cdStatePending then fd._cdStatePending:Hide() end
+        if glow and ns.CD_STATE_GLOWS[glow] ~= "pixelGlowReadyUsable" then
+            glow = nil
+            if fd then fd._cdGlowOwed = nil end
+        end
+    end
+    return hide, glow
+end
+
 -- The options page pool's table (EllesmereUI_PixelPerfect.lua makes it; the
 -- options addon fills it in place): read through this file local, never the
 -- public slot, so nothing written to that slot later reaches the live icons.
@@ -651,22 +671,6 @@ do
         end
         return nil
     end
-
-    -- 12.2 ACCESS [CooldownViewer items]: an own-drawn icon's game-drawn timer
-    -- writes its countdown through the same formatter (EUI_CDM_OwnDrawn.lua).
-    -- Returns the formatter, whether it shows tenths, and a signature of the
-    -- config; nil when the block arms nothing.
-    if EllesmereUI.IS_122 == true then
-        function ns.ThresholdFormatterFor(ss)
-            local f = FormatterFor(ss)
-            if not f then return nil end
-            return f, ss.thresholdDecimals == true,
-                string.format("%s|%s|%s|%s,%s,%s", tostring(ss.thresholdSeconds),
-                    tostring(ss.thresholdDecimals), tostring(ss.thresholdColorEnabled),
-                    tostring(ss.thresholdColorR), tostring(ss.thresholdColorG),
-                    tostring(ss.thresholdColorB))
-        end
-    end
 end
 
 -- Styles the custom-spell count text (created lazily by the preset cooldown drain) to
@@ -739,9 +743,6 @@ local function RefreshCDMIconAppearance(barKey)
     if ns.RefreshAuraCustomStyle then ns.RefreshAuraCustomStyle(barKey) end
     -- Our aura icons' slots wear the same look (EUI_CDM_AuraIcons.lua).
     if ns.CDM_AuraIconsRestyle then ns.CDM_AuraIconsRestyle(barKey) end
-    -- 12.2 ACCESS [CooldownViewer items]: so do the aura timers of the bar's
-    -- own-drawn cooldown icons (EUI_CDM_OwnDrawn.lua).
-    if EllesmereUI.IS_122 == true then ns.OdAuraRestyle(barKey) end
     local icons = cdmBarIcons[barKey]
     if not icons then return end
 
@@ -754,6 +755,7 @@ local function RefreshCDMIconAppearance(barKey)
     -- rounded mask are (re)applied after the shape pass below.
     local blizzArt = ns.CdmBlizzIcons()
     if blizzArt then zoom = 0 end
+    local glowLook  -- ns.BuffGlowLook(barData), asked for once an icon here glows
 
     for _, icon in ipairs(icons) do
         -- Empty Slot: pure grid spacer, deliberately never decorated (see
@@ -761,9 +763,7 @@ local function RefreshCDMIconAppearance(barKey)
         -- so a bar's Glow (CD Ready) or other "apply to bar" effect can never
         -- attach to it (its bogus marker id never carries a real cooldown, so
         -- it would otherwise resolve as permanently ready and glow forever).
-        -- 12.2 ACCESS [CooldownViewer items]: an item refusing our calls keeps its
-        -- look until the lift's refresh restyles the bar (ns.CdmSkip).
-        if not icon._isEmptySlotFrame and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(icon)) then
+        if not icon._isEmptySlotFrame then
         local fd = _getFD(icon)
         local tex = fd and fd.tex or icon._tex
         local cd = fd and fd.cooldown or icon._cooldown
@@ -871,6 +871,17 @@ local function RefreshCDMIconAppearance(barKey)
                     if fd.buffGlowActive and fd.buffGlowOverlay then
                         StopNativeGlow(fd.buffGlowOverlay)
                         fd.buffGlowActive = false
+                    end
+                end
+                -- The icon joined this bar with a glow drawn for another one: the
+                -- buff ticker lights it again in this bar's look.
+                if fd.buffGlowActive == true then
+                    glowLook = glowLook or ns.BuffGlowLook(barData)
+                    if fd.buffGlowLook ~= glowLook then
+                        StopNativeGlow(fd.buffGlowOverlay)
+                        fd.buffGlowActive = false
+                        ns._btDirty = true
+                        if ns.ArmBuffTicker then ns.ArmBuffTicker() end
                     end
                 end
                 -- Per-icon Desaturate Inactive override, read by the BuffTicker.
@@ -1187,7 +1198,7 @@ local function RefreshCDMIconAppearance(barKey)
                 -- Shared resolver: direct hit + full identity/override matching against the family store, with bar-tier fallback.
                 local ss = ns.ResolveSpellSettings and ns.ResolveSpellSettings(icon, sid, sd, bk)
                 -- The glow half of the effect (any hide beside it runs below).
-                local glow = ns.CdStateGlowOf(ss, icon)
+                local _, glow = CdStateOnBar(ss, icon, bk)
                 local isReadyGlow = (glow == "pixelGlowReady" or glow == "buttonGlowReady"
                     or glow == "pixelGlowReadyUsable" or glow == "buttonGlowReadyUsable")
                 local isOnCdGlow = glow == "glowOnCD"
@@ -1254,7 +1265,7 @@ local function RefreshCDMIconAppearance(barKey)
             -- against the family store, with bar-tier fallback.
             local csSs = ns.ResolveSpellSettings and ns.ResolveSpellSettings(icon, csSid, csSd, csBk)
             -- The effect is a hide and a glow, each run on its own below.
-            local cse, csGlow = ns.CdStateOf(csSs, icon)
+            local cse, csGlow = CdStateOnBar(csSs, icon, csBk)
             -- The hide effects run as their base mode plus flags (ns.CD_STATE_HIDE: Shift Icons, Hidden Until Usable, Hidden Until Castable, Hidden Outside Form/Stance), so the branches below stay as-is.
             local m = cse and ns.CD_STATE_HIDE[cse]
             local cseShift, cseUsable, cseForm, csePower
@@ -1406,6 +1417,14 @@ ns.RefreshCDMIconAppearance = RefreshCDMIconAppearance
 -- Per-icon menu setters: a buff's settings also style its "Replace with Buff" icons on cd/util bars.
 function ns.RefreshCDMIconSettings(barKey)
     RefreshCDMIconAppearance(barKey)
+    -- This bar's icons past Max Icons show on its overflow bar: repaint them there.
+    for icon in pairs(ns._cdmOverflowTagged or {}) do
+        local fc = _ecmeFC[icon]
+        if fc and fc.barKey == barKey and fc._overflowLayoutBar then
+            RefreshCDMIconAppearance(fc._overflowLayoutBar)
+            break
+        end
+    end
     -- WoW Forever Mages: a lit Frigid Power Glow takes a new mode, style or color.
     if ns.CDM_FrigidPowerSync then ns.CDM_FrigidPowerSync() end
     -- Desaturate Inactive (fd._desatOverride, stashed above) is drawn by the

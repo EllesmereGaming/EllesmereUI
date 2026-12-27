@@ -62,8 +62,16 @@ end
 -- mirror = true (Mirror Portrait) flips both lanes: the reset before SetAtlas
 -- is the flipped one, and the sprite cell's left/right coords swap.
 function ns.UF_PaintClassIcon(tex, unit, style, mirror)
-    local _, ct = UnitClass(unit)
+    local _, ct, classID = UnitClass(unit)
     if issecretvalue(ct) then
+        -- 12.2 CHANGE [SetAtlas asks for the Asset capability]: a joined name
+        -- carries none, but the class ID carries Index: it picks the cell of the
+        -- pack's sheet laid out in class ID order (4 by 4, never mirrored).
+        if EllesmereUI.IS_122 == true then
+            tex:SetTexture(CLASS_FULL_SPRITE_BASE .. "by-id\\" .. style .. ".png")
+            tex:SetSpriteSheetCell(classID, 4, 4)
+            return true
+        end
         if mirror then
             tex:SetTexCoord(1, 0, 0, 1)
         else
@@ -585,12 +593,7 @@ ns.Engine.SetPainter("raidicon", function(frame, unit)
     end
     local index = UnitExists(unit) and GetRaidTargetIndex(unit) or nil
     if index then
-        -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
-        if EllesmereUI.IS_122 == true then
-            EllesmereUI.SetRaidMarkerTexture(element, index)
-        else
-            SetRaidTargetIconTexture(element, index)
-        end
+        SetRaidTargetIconTexture(element, index)
         element:Show()
     else
         element:Hide()
@@ -1804,7 +1807,15 @@ function SwapPortraitMode(frame, painting)
         if not bd._3d then return end
         -- A model ignores parent alpha: take the body's current fade until
         -- the visibility pass mirrors it.
-        ns.UF_SetModelAlpha(bd._3d, (frame._visWrap or frame):GetAlpha())
+        local fade = (frame._visWrap or frame):GetAlpha()
+        -- 12.2 CHANGE [an alpha read back from a frame carries no capability]: a
+        -- secret one is the health reveal, asked for again, or the boss range
+        -- fade, whose next tick writes the model.
+        if EllesmereUI.IS_122 == true and issecretvalue(fade) then
+            fade = ns.UF_HealthVisNow(frame)
+            if type(fade) == "nil" then fade = 1 end
+        end
+        ns.UF_SetModelAlpha(bd._3d, fade)
         bd._3d:Show()
         bd._3d.backdrop = bd
         bd._3d.is2D = false

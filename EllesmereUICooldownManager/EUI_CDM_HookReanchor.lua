@@ -142,27 +142,6 @@ local function CollectAndReanchor()
     local p = ECME.db and ECME.db.profile
     if not p or not p.cdmBars or not p.cdmBars.enabled then return end
 
-    -- 12.2 ACCESS [CooldownViewer items]: a viewer's items refuse our calls
-    -- while the data they show is secret: for a whole key, and from the first
-    -- frame after a /reload inside one. The pass still runs then, on what is
-    -- ours, and makes no call on a refusing item:
-    --   cdLocked (Essential / Utility items refuse): the items are read by
-    --     field alone and never parked; their own-drawn twins take their
-    --     places as ever (EUI_CDM_OwnDrawn.lua).
-    --   buffLocked (Buff Icon / Buff Bar items refuse): every Tracked Buffs
-    --     item is stood in for by its own-drawn twin from the start of Phase 1
-    --     (ownBuffs, ns.ObTwinForPass), so the buff half runs on frames of
-    --     ours.
-    -- What writes the player's lists waits too. The lift's refresh runs the
-    -- whole pass again (ns.CdmLockOwe).
-    -- 12.2 ACCESS [CooldownViewer items]: all three stay false off 12.2.
-    local cdLocked, buffLocked, ownBuffs = false, false, false
-    if EllesmereUI.IS_122 == true then
-        cdLocked, buffLocked = ns.CdmFamiliesLocked()
-        if cdLocked or buffLocked then ns.CdmLockOwe() end
-        ownBuffs = true
-    end
-
     if ns.RebuildCDMSpellCaches then ns.RebuildCDMSpellCaches() end
 
     -- Safety: if RebuildSpellRouteMap has never run successfully (API was
@@ -223,32 +202,7 @@ local function CollectAndReanchor()
         local isBuff = (defaultBarKey == "buffs")
         if viewer and viewer.itemFramePool and viewer.itemFramePool.EnumerateActive then
             for frame in viewer.itemFramePool:EnumerateActive() do
-                -- A Tracked Buffs item is stood in for by its own-drawn twin
-                -- from here to the end of the pass (EUI_CDM_OwnDrawn.lua): the
-                -- buff path below reads, shows and dims a frame of ours.
-                -- 12.2 ACCESS [CooldownViewer items]: it calls nothing on the
-                -- item; one with no twin (no readable cooldownID) is left out
-                -- while the items refuse.
-                local noTwin = false
-                if isBuff and ownBuffs then
-                    local tw = ns.ObTwinForPass(frame, buffLocked)
-                    if tw then
-                        frame = tw
-                    elseif buffLocked then
-                        noTwin = true
-                    end
-                end
-                -- 12.2 ACCESS [CooldownViewer items]: a refusing cooldown item
-                -- cannot say whether it is shown; one carrying its record counts.
-                local included
-                if noTwin then
-                    included = false
-                elseif cdLocked and not isBuff then
-                    included = frame.cooldownInfo ~= nil
-                else
-                    included = IsFrameIncluded(frame)
-                end
-                if included then
+                if IsFrameIncluded(frame) then
                     allActiveFrames[frame] = true
 
                     if isBuff then
@@ -336,8 +290,8 @@ local function CollectAndReanchor()
                                         -- cleanup clears that one on frames with no armed
                                         -- cd-state effect, which would ping-pong a relayout
                                         -- every refresh. Skipped under Keep Buffs in Same Place
-                                        -- (every slot reserved; the options row is disabled
-                                        -- there too).
+                                        -- (every slot reserved; the options row stays open
+                                        -- there only to take it off).
                                         local missingMode, belowSec = false, nil
                                         if tbd and not tbd.hidePlaceholderIcon then
                                             local sdMV = ns.GetBarSpellData(targetBar)
@@ -346,6 +300,9 @@ local function CollectAndReanchor()
                                             belowSec = missingMode and tonumber(ssMV.missingShowBelow) or nil
                                         end
                                         local fcMV = FC(frame)
+                                        -- Shown as itself here, not standing in for a cooldown:
+                                        -- the buff bar's own settings reach it again.
+                                        fcMV.replacesCd = nil
                                         -- Also Show Below N Seconds: the buff comes back for its last
                                         -- seconds (ns.MissingShowBelow arms the timer that re-checks it).
                                         local showLow = false
@@ -622,9 +579,7 @@ local function CollectAndReanchor()
                                     fc.barKey = barKey
                                     fc.spellID = nativeKey
                                     fc.isHostedBuff = nil
-                                    -- 12.2 ACCESS [CooldownViewer items]: a refusing
-                                    -- row is claimed through its twin alone.
-                                    if not cdLocked then ns._ClaimNativeHealthstone(frame, cdID) end
+                                    ns._ClaimNativeHealthstone(frame, cdID)
                                     -- A pooled frame may carry the spell identity of
                                     -- its last occupant: none of it describes an item
                                     -- row (the claim set and the settings identity
@@ -721,16 +676,6 @@ local function CollectAndReanchor()
     end
 
 
-
-    -- 12.2 ACCESS [CooldownViewer items]: own-drawn cooldown icons. Every
-    -- Essential / Utility item Phase 1 claimed is
-    -- replaced in the bar lists by its twin, a frame of ours carrying the
-    -- item's identity, so everything below places, decorates and lays out the
-    -- twin. The item itself is parked by Phase 4 like any item with no bar
-    -- (EUI_CDM_OwnDrawn.lua).
-    if EllesmereUI.IS_122 == true then
-        ns.OdSwapLists(cdFrames, cdLocked)
-    end
 
     -- Inject custom/preset buff own-frames (cast-timer driven) into buff-family
     -- bars so they sort + lay out beside Blizzard buff frames. The buff tick
@@ -938,7 +883,7 @@ local function CollectAndReanchor()
     local RefreshCDMIconAppearance = ns.RefreshCDMIconAppearance
     local ApplyCDMTooltipState = ns.ApplyCDMTooltipState
 
-    -- Talent Spec: buffs set to the other spec group leave their bar here.
+    -- Dual Spec: buffs set to the other spec group leave their bar here.
     if ns._cdmAnyShowSpec then ns.BuffSpecFilterPass(barLists, ReleaseEntries) end
 
     ---------------------------------------------------------------------------
@@ -947,10 +892,7 @@ local function CollectAndReanchor()
     -- Composition-gated: reanchors fire constantly in combat as buffs come and
     -- go, but the tracked catalog only changes on rebuilds -- skip the full
     -- reconcile (viewer enumeration + sorts) unless something marked it dirty.
-    -- 12.2 ACCESS [CooldownViewer items]: while buff items refuse (buffLocked)
-    -- the reconcile, which writes the player's buff order, keeps its mark for
-    -- the lift's pass.
-    if ns._cdmBuffOrderDirty and ns.ReconcileBuffDisplayOrder and not buffLocked then
+    if ns._cdmBuffOrderDirty and ns.ReconcileBuffDisplayOrder then
         ns._cdmBuffOrderDirty = nil
         ns.ReconcileBuffDisplayOrder()
     end
@@ -1300,8 +1242,8 @@ local function CollectAndReanchor()
 
     -- Talent Conditions: a cooldown whose per-spell conditions do not hold this pass is
     -- dropped like an unlearned spell (EllesmereUICdmTalentConditions.lua). A replacement
-    -- buff follows its cooldown's conditions. Session-gated: skipped entirely until some
-    -- spell has a condition.
+    -- buff follows its cooldown's conditions. Dual Spec's choice is checked in the same
+    -- pass. Session-gated: skipped entirely until some spell has either.
     if ns._cdmAnyTalentCond or ns._cdmAnyShowSpec then ns.TalentCondFilterPass(cdFrames) end
 
     -- Pre-build claim set for racial/custom spell checks: collect all spellIDs already
@@ -2389,7 +2331,7 @@ local function CollectAndReanchor()
         else
             local efd = hookFrameData[frame]
             if efd then efd._cdmAnchor = nil end
-            -- Talent Spec: a buff hidden in this spec group is parked like any
+            -- Dual Spec: a buff hidden in this spec group is parked like any
             -- other unclaimed icon, not left where Blizzard draws it.
             local vf = frame.viewerFrame
             if ns._specParked and ns._specParked[frame] then vf = nil end
@@ -2408,10 +2350,7 @@ local function CollectAndReanchor()
                 if frame.Cooldown and frame.Cooldown.SetDrawSwipe then
                     frame.Cooldown:SetDrawSwipe(false)
                 end
-            -- 12.2 ACCESS [CooldownViewer items]: a refusing item cannot be
-            -- parked (cdLocked). It stays in its viewer, which the own-drawn
-            -- root keeps at alpha 0, and the lift's pass parks it.
-            elseif not cdLocked then
+            else
                 -- CD/utility frame: unclaimed (unrouted or ghost-bar routed).
                 -- Alpha-hide AND park offscreen -- never Hide on Blizzard pool frames.
                 -- Hiding a pool frame signals Blizzard that the pool is stale, which
@@ -2440,23 +2379,11 @@ local function CollectAndReanchor()
                 -- give it the park's own, or Blizzard's next layout leaves it in
                 -- the viewer's grid, catching hover there.
                 WatchParkedIcon(frame)
-                -- 12.2 ACCESS [CooldownViewer items]: an item with a twin
-                -- keeps its Cooldown untouched (a write to it is replayed on
-                -- the twin, EUI_CDM_OwnDrawn.lua).
-                if frame.Cooldown and frame.Cooldown.SetDrawSwipe
-                   and not (EllesmereUI.IS_122 == true
-                            and ns.OdHasTwin(frame)) then
+                if frame.Cooldown and frame.Cooldown.SetDrawSwipe then
                     frame.Cooldown:SetDrawSwipe(false)
                 end
             end
         end
-    end
-
-    -- 12.2 ACCESS [CooldownViewer items]: twins this pass did not place are
-    -- hidden, and twins bound this pass get their first paint
-    -- (EUI_CDM_OwnDrawn.lua).
-    if EllesmereUI.IS_122 == true then
-        ns.OdSweep(usedFrames, unresolvedFrames)
     end
 
     -- Hide orphaned custom frames (trinkets, potions, racials, custom spells) no longer
@@ -2500,6 +2427,7 @@ local function CollectAndReanchor()
     if ns.ReapplyOverrideRanges then ns.ReapplyOverrideRanges() end
     -- A settings apply asked for one buff ticker pass after the placement it
     -- queued (_ECME_Apply): the placeholders shown here take Desaturate Off CD.
+    local settingsPass = EllesmereUI._cdmRebuilding or ns._btDirtyOnPlace
     if ns._btDirtyOnPlace then
         ns._btDirtyOnPlace = nil
         ns._btDirty = true
@@ -2516,10 +2444,7 @@ local function CollectAndReanchor()
     -- migration makes this call a no-op for already-migrated specs; after a
     -- successful migration, rebuild the route map (new ghost entries become
     -- diversions) and queue another reanchor (now-ghost-routed frames move out of the default bars).
-    -- 12.2 ACCESS [CooldownViewer items]: not while items refuse. This block
-    -- and the dormant merge below write the player's lists from what the
-    -- viewers show; they run in the lift's pass, which sees every item.
-    if ns.MigrateSpecToBarFilterModelV6 and not (cdLocked or buffLocked) then
+    if ns.MigrateSpecToBarFilterModelV6 then
         local specKey = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
         local sp = ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
         local prof = sp and specKey and sp[specKey]
@@ -2576,9 +2501,7 @@ local function CollectAndReanchor()
     -- dormant entries are restored so spells the old reconcile system evicted (pet
     -- abilities, choice-node talents) return to the user's chosen position. Rebuild the
     -- route map afterward so the revived entries become diversions.
-    -- 12.2 ACCESS [CooldownViewer items]: not while items refuse (the note
-    -- on the migration block above).
-    if ns.MergeDormantSpellsIntoAssigned and not (cdLocked or buffLocked) then
+    if ns.MergeDormantSpellsIntoAssigned then
         local specKey2 = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
         local sp2 = ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
         local prof2 = sp2 and specKey2 and sp2[specKey2]
@@ -2589,7 +2512,9 @@ local function CollectAndReanchor()
         end
     end
 
-    if ns.RequestBarGlowUpdate then ns.RequestBarGlowUpdate() end
+    -- Bar Glows follow the icons this pass placed. Lit ones keep running unless
+    -- a rebuild or a settings apply (options, spec, profile) came before it.
+    if ns.RequestBarGlowUpdate then ns.RequestBarGlowUpdate(not settingsPass) end
 
     -- Authoritative final layout pass. Set by CDMFinishSetup (login) and
     -- ProcessSpecChange (spec swap). Gated on ns._spellsReadyForApply so it only
@@ -2630,9 +2555,7 @@ local function CollectAndReanchor()
             -- A repopulate queued through EllesmereUI.RequestCDMRepopulate: this
             -- is the settled point for the live spec, and outside the reanchor,
             -- which the repopulate's own rebuild runs again.
-            -- 12.2 ACCESS [CooldownViewer items]: it reads the viewers, so
-            -- a request stays queued for the next login while items refuse.
-            if ns.RunQueuedRepopulate and not (cdLocked or buffLocked) then
+            if ns.RunQueuedRepopulate then
                 ns.RunQueuedRepopulate()
             end
         end)
@@ -2699,9 +2622,6 @@ end
 -- alpha (Phase 2's rule), its bar's layout, its mouse state and Glow When
 -- Visible.
 function ns.MissingFlip(frame, fc, hide)
-    -- 12.2 ACCESS [CooldownViewer items]: a refusing buff item is left as it is;
-    -- the lift's refresh re-runs Show When Missing (ns.CdmSkip).
-    if EllesmereUI.IS_122 == true and ns.CdmSkip(frame) then return end
     local bk = fc.barKey
     if hide then
         fc._missingActiveHidden = true

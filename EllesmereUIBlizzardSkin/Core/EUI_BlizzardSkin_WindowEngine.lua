@@ -791,7 +791,14 @@ local function ApplyShellStyle(winKey)
                 -- Region alpha is show/hide only; the darken strength lives in
                 -- the overlay's color alpha (they multiply).
                 if d.bgOverlay then
-                    if tint then d.bgOverlay:SetColorTexture(tint.r, tint.g, tint.b, tint.a or 0.62) end
+                    if tint then
+                        d.bgOverlay:SetColorTexture(tint.r, tint.g, tint.b, tint.a or 0.62)
+                        d.overlayTinted = true
+                    elseif d.overlayTinted then
+                        -- only over our own tint: an adopted overlay keeps its file's color
+                        d.bgOverlay:SetColorTexture(0, 0, 0, 0.62)
+                        d.overlayTinted = nil
+                    end
                     d.bgOverlay:SetAlpha(opacity)
                 end
                 if d.modernBg then d.modernBg:SetColorTexture(0, 0, 0, 0) end
@@ -1511,7 +1518,8 @@ function WSkin.SortHeaderBar(list)
                     local t2 = col[k2]
                     if t2 and t2.SetTexture then t2:SetTexture("") end
                 end
-                WSkin.FadeRegions(col)
+                -- Blizzard's sort arrow stays: it shows and flips on the sorted column.
+                WSkin.FadeRegions(col, col.Arrow and { [col.Arrow] = true })
                 local bg = SolidTex(col, "BACKGROUND", 0.02, 0.02, 0.02, 0)
                 bg:SetPoint("TOPLEFT", 1, -1)
                 bg:SetPoint("BOTTOMRIGHT", -1, 1)

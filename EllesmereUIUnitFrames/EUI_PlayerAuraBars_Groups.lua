@@ -374,22 +374,23 @@ end
 -- Icon Effects Per-Filter Size override: icon size is entirely style-driven
 -- (button:SetSize(style.width, style.height)); a group's own elementWidth/Height in
 -- SetAuraGroupLayout feeds the FLOW MATH only, never resizes the button. A per-category
--- size needs its OWN style key, not a group-layout tweak. Keyed by size alone: the
--- variant is the bar's base style with width/height swapped, so two categories at the
--- same size share one variant, everything else riding along via the shallow copy.
--- Rebuilt unconditionally every pass (settings-apply frequency) rather than
+-- size needs its OWN style key, not a group-layout tweak. Keyed by the sized group
+-- (groupKey), never by the size: buttons keep the style key they were declared with, so
+-- a size change has to rewrite that key's table and restyle it. The variant is the bar's
+-- base style with width/height swapped, everything else riding along via the shallow
+-- copy. Rebuilt unconditionally every pass (settings-apply frequency) rather than
 -- fingerprint-cached.
-local function EnsurePabSizedStyle(baseKey, size, shape)
+local function EnsurePabSizedStyle(baseKey, groupKey, size, shape)
     local base = AK.styles[baseKey]
     if not base then return baseKey end
-    local variantKey = baseKey .. ":sz" .. tostring(size)
+    local variantKey = baseKey .. ":" .. groupKey
     local v = {}
     for k, val in pairs(base) do v[k] = val end
     -- Snapped like BuildStyle's own width/height (same button SetSize path, so a raw
-    -- value reintroduces the 1px border/icon disagreement); the variant KEY stays
-    -- keyed by the raw size. Shape-expand applies the same as BuildStyle's own
-    -- iconSize -- base already carries iconShape/shapeMaskPath/etc via the shallow
-    -- copy above, only width/height need recomputing for this variant's own size.
+    -- value reintroduces the 1px border/icon disagreement). Shape-expand applies the
+    -- same as BuildStyle's own iconSize -- base already carries iconShape/shapeMaskPath/
+    -- etc via the shallow copy above, only width/height need recomputing for this
+    -- variant's own size.
     v.width = PabSnap(PabShapedSize(size, shape))
     v.height = shape == "cropped"
         and PabSnap(ns.PAB_CroppedHeight(size, base)) or v.width
@@ -446,7 +447,7 @@ local function ApplyGroupConfig(container, chain, declaredSet, styleKey, effecti
         -- a Match All link carries a category list instead (link.cats, named by its key).
         local effKey = link.key .. "|" .. table.concat(link.tokens, "")
         if szOv then effKey = effKey .. "|sz" end
-        local linkStyleKey = szOv and EnsurePabSizedStyle(styleKey, szOv, cfg.iconShape) or styleKey
+        local linkStyleKey = szOv and EnsurePabSizedStyle(styleKey, effKey, szOv, cfg.iconShape) or styleKey
         local candidateFilters
         if link.cand then
             -- link.cand is from the shared class vocabulary -- copy it so the merges

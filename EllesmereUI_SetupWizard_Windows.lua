@@ -16,7 +16,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  side that fits the picked style is preselected and follows the Style step
 --  until a card here is clicked (EllesmereUI or WoW Forever skin their
 --  windows, Blizzard Style and Classic WoW UI keep Blizzard's). Shown only
---  while Blizzard Skins+ is loaded and kept on the Modules step. Finish runs
+--  while Blizzard Skins+ is loaded and kept on the Modules step, and never for
+--  a new profile (state.newProfile): the window choices are the account's, one
+--  set per look, and the style's apply brings the picked look's. Finish runs
 --  the apply after the style's (which swaps the window skins to the new
 --  look): Blizzard Skins+' EllesmereUI.SetAllBlizzWindowSkins sets every card
 --  at once. Frames are built once, at the step's first show; nothing is
@@ -458,6 +460,7 @@ end
 --  The step
 -------------------------------------------------------------------------------
 local function Available(state)
+    if state and state.newProfile then return false end
     if not EllesmereUI.SetAllBlizzWindowSkins then return false end
     if not (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded(BS_FOLDER)) then return false end
     return not (state and state.modules and state.modules[BS_FOLDER] == false)

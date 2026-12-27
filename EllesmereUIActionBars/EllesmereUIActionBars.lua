@@ -8,7 +8,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  + _childupdate-eab-page with explicit action attrs.
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePoint and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.PadGamepadUI and EllesmereUI.PadModeOn and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.CharData and EllesmereUI.ForeverNextSwingOf and EllesmereUI.ForeverNextSwingNames and EllesmereUI.GetActiveProfileData and EllesmereUI.ForeverClassSpec and EllesmereUI.EditModeOpen and EllesmereUI.BuildPopupShell and EllesmereUI.MakeActionButton and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.CropFactor and EllesmereUI.CropTexCoords and EllesmereUI.RoundedStyleOK and EllesmereUI.RoundAuraCorners and EllesmereUI.MaskRoundedIconLayer and EllesmereUI.ApplyRoundedIconSwipe and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.GradientEndColor and EllesmereUI._HookSwiftmendIcon and EllesmereUI._SwiftmendEnabled and EllesmereUI._RestoreSwiftmendIcons and EllesmereUI._SetIconTintPassSwiftmend) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the extra bars move Edit Mode systems through the parent's SetFramePoint, and Blizzard's main bar hides through its HideFrame; WoW Forever's Gamepad interface style is read through its PadGamepadUI, and Hide Bar When Using Gamepad follows its PadModeOn; the XP bar's Time This Level asks /played through RequestTimePlayed and its time texts read FormatDuration; its per-character data is in the parent's roster: CharData; the WoW Forever Swing Timer swipe finds its attacks through ForeverNextSwingOf and ForeverNextSwingNames; the Builder's action bar spells are read from the active profile (GetActiveProfileData), a WoW Forever class's under its retail spec key (ForeverClassSpec), with their per-character state in the roster (CharData), and the Choose Bars view is built on the popup shell (BuildPopupShell, MakeActionButton) and stays shut while Edit Mode is open (EditModeOpen); Relaxed Animations eases the XP bar's fill through its Motion; the XP bar's gradient paints through its Gradient, as do the XP bar and action bar backgrounds; the button borders' Border Gradient picks its painter through GetBorderGradientPainter; a Cropped bar's Adjust Crop sizes and crops its buttons through CropFactor and CropTexCoords; the buttons' Corner Radius rounds through RoundedStyleOK, RoundAuraCorners, MaskRoundedIconLayer, ApplyRoundedIconSwipe, TrackRoundedBorderColor and RoundedBorderColor, and the XP, Reputation and House Favor bars' through RoundCorners; the Border Gradient's and the Reputation and House Favor Gradients' End modes resolve through GradientEndColor; Prevent Swiftmend Icon Dim hooks a druid's button icons through _HookSwiftmendIcon, reads its switch through _SwiftmendEnabled and gives the tints back through _RestoreSwiftmendIcons, and Out of Range Coloring tints every class's icons through _SetIconTintPassSwiftmend)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePoint and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.PadGamepadUI and EllesmereUI.PadModeOn and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.CharData and EllesmereUI.ForeverNextSwingOf and EllesmereUI.ForeverNextSwingNames and EllesmereUI.GetActiveProfileData and EllesmereUI.ForeverClassSpec and EllesmereUI.EditModeOpen and EllesmereUI.BuildPopupShell and EllesmereUI.MakeActionButton and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.CropFactor and EllesmereUI.CropTexCoords and EllesmereUI.RoundedStyleOK and EllesmereUI.RoundAuraCorners and EllesmereUI.MaskRoundedIconLayer and EllesmereUI.ApplyRoundedIconSwipe and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.GradientEndColor and EllesmereUI._HookSwiftmendIcon and EllesmereUI._SwiftmendEnabled and EllesmereUI._RestoreSwiftmendIcons and EllesmereUI._SetIconTintPassSwiftmend and EllesmereUI.UnlockAnchorPlaces) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the extra bars move Edit Mode systems through the parent's SetFramePoint, and Blizzard's main bar hides through its HideFrame; WoW Forever's Gamepad interface style is read through its PadGamepadUI, and Hide Bar When Using Gamepad follows its PadModeOn; the XP bar's Time This Level asks /played through RequestTimePlayed and its time texts read FormatDuration; its per-character data is in the parent's roster: CharData; the WoW Forever Swing Timer swipe finds its attacks through ForeverNextSwingOf and ForeverNextSwingNames; the Builder's action bar spells are read from the active profile (GetActiveProfileData), a WoW Forever class's under its retail spec key (ForeverClassSpec), with their per-character state in the roster (CharData), and the Choose Bars view is built on the popup shell (BuildPopupShell, MakeActionButton) and stays shut while Edit Mode is open (EditModeOpen); Relaxed Animations eases the XP bar's fill through its Motion; the XP bar's gradient paints through its Gradient, as do the XP bar and action bar backgrounds; the button borders' Border Gradient picks its painter through GetBorderGradientPainter; a Cropped bar's Adjust Crop sizes and crops its buttons through CropFactor and CropTexCoords; the buttons' Corner Radius rounds through RoundedStyleOK, RoundAuraCorners, MaskRoundedIconLayer, ApplyRoundedIconSwipe, TrackRoundedBorderColor and RoundedBorderColor, and the XP, Reputation and House Favor bars' through RoundCorners; the Border Gradient's and the Reputation and House Favor Gradients' End modes resolve through GradientEndColor; Prevent Swiftmend Icon Dim hooks a druid's button icons through _HookSwiftmendIcon, reads its switch through _SwiftmendEnabled and gives the tints back through _RestoreSwiftmendIcons, and Out of Range Coloring tints every class's icons through _SetIconTintPassSwiftmend; a bar whose Unlock Mode anchor target is away stands at its saved spot through UnlockAnchorPlaces)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 local EAB = EllesmereUI.Lite.NewAddon(ADDON_NAME)
 ns.EAB = EAB
@@ -89,6 +89,14 @@ do -- Count text visibility
         if issecretvalue and issecretvalue(uc) then
             -- Telling the stacks from the charges needs the secret: Charges
             -- hidden rides it as the alpha, Stacks hidden fails open.
+            -- 12.2 UNTAGGED [C_ActionBar.GetActionUseCount]: a color curve makes
+            -- the alpha of a count that carries Scalar; this one does not yet, so
+            -- Charges hidden hides the count, stacks included. Once it does, keep
+            -- the CountAlpha line alone.
+            if hideCharges and EllesmereUI.IS_122 == true then
+                if not EllesmereUI.SecretTakes("GetActionUseCount", "Scalar", uc) then return "hide" end
+                return "gate", EllesmereUI.CountAlpha(uc)
+            end
             if hideCharges then return "gate", uc end
             return nil, nil, ci
         end
@@ -158,7 +166,13 @@ do -- Count text visibility
                 -- EllesmereUICdmHooks (EvalZeroChargeTextFrame).
                 if issecretvalue and issecretvalue(cc) then
                     fd._zeroCountAlpha = false
-                    fs:SetAlpha(cc)
+                    -- 12.2 CHANGE [SetAlpha asks for the Color capability]: the
+                    -- count itself is refused there.
+                    if EllesmereUI.IS_122 == true then
+                        fs:SetAlpha(EllesmereUI.CountAlpha(cc))
+                    else
+                        fs:SetAlpha(cc)
+                    end
                 elseif type(cc) ~= "number" then
                     if fd._zeroCountAlpha ~= 1 then
                         fd._zeroCountAlpha = 1
@@ -173,7 +187,7 @@ do -- Count text visibility
                 end
                 return
             end
-            -- Non-charge: mixin shows GetActionCount for consumables/stackables
+            -- Non-charge: mixin shows the use count for consumables/stackables
             -- (including 0); display string is only the cheap first check.
             -- issecretvalue FIRST: v is GetActionDisplayCount's return, which the
             -- API documents as secret whenever cooldowns are restricted, and
@@ -502,16 +516,9 @@ end
 function EAB.VisibilityCompat.Copy(dst, src, dstNoGroupModes)
     if not dst or not src then return end
 
+    -- Bar Opacity is not copied: ApplyMode parks and restores the target's own.
     local mode = EAB.VisibilityCompat.Normalize(src)
     EAB.VisibilityCompat.ApplyMode(dst, mode)
-
-    if mode == "mouseover" then
-        dst._savedBarAlpha = src._savedBarAlpha or src.mouseoverAlpha or 1
-        dst.mouseoverAlpha = 0
-    else
-        dst.mouseoverAlpha = src.mouseoverAlpha
-        dst._savedBarAlpha = nil
-    end
 
     -- Show During Drag / Show When Spellbook Is Open travel with the copy
     -- (inert unless target mode is Never).
@@ -1105,7 +1112,7 @@ local function ForceCooldownPaint(btn)
     if not btn then return end
     local cd = btn.cooldown
     local action = btn:GetAttribute("action")
-    if cd and action and C_ActionBar.HasAction(action) and C_ActionBar.GetActionCooldown then
+    if cd and action and C_ActionBar.HasAction(action) then
         local cdInfo = C_ActionBar.GetActionCooldown(action)
         local durObj = cdInfo and cdInfo.isActive and C_ActionBar.GetActionCooldownDuration
             and C_ActionBar.GetActionCooldownDuration(action)

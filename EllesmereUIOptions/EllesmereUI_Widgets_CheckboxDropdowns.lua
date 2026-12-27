@@ -166,6 +166,8 @@ end
 --  opts.undoDeep (true or fn -> root table) + opts.undoAfter (fn): each click
 --  is an undo step over every key of that root it changed; undo writes them
 --  back, then calls undoAfter. For setters that write several keys.
+--  opts.undoWhole: { [key] = true }, the keys of that root whose table the
+--  setter replaces on every write (the step's wholeKeys).
 --  Action rows and top actions with item.undo are steps the same way.
 --  Without an option each click is an undo barrier.
 --  Returns: ddBtn, refreshFn. refreshFn(true) also reads a dynamic items list
@@ -205,7 +207,9 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
     local function BeginListUndo()
         local UB = EllesmereUI._UndoBegin
         if opts.undoDeep then
-            return UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+            local u = UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+            if u then u.wholeKeys = opts.undoWhole end
+            return u
         end
         if not opts.undo then return nil end
         local list = items
@@ -1798,7 +1802,12 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
     local function BeginUndo(item, order)
         local UB = EllesmereUI._UndoBegin
         if opts.undoDeep then
-            return UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+            -- Many setters store a new order table per write: this step's undo
+            -- puts the replaced table itself back, as the steps before hold it.
+            local u = EllesmereUI._UndoDoBegin(ddBtn, nil, nil, opts.undoDeep, opts.undoAfter)
+            -- The card names the summary; a write outside the root stays a barrier.
+            if u then u.fmt, u.oldText, u.quiet = SummaryLabel, SummaryLabel(), nil end
+            return u
         end
         if not (item and opts.undo) then return nil end
         local k = item.key

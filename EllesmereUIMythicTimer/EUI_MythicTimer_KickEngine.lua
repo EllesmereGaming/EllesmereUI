@@ -265,11 +265,48 @@ local function IsPlayerUnit(unit)
     return ok and v == true
 end
 
+-- What the last read counted for a slot goes with its occupant. The meter keeps a
+-- leaver's list until it restarts, so their counts are kept for a return too.
+local gone = {}   -- GUID -> their counts
+local function SwapCounts(unit, was, now)
+    if was then gone[was] = { memo.n[unit], memo.a[unit], memo.g[unit] } end
+    local back = now and gone[now] or {}
+    if now then gone[now] = nil end
+    memo.n[unit], memo.a[unit], memo.g[unit] = back[1], back[2], back[3]
+end
+
+-- The party tokens close up when someone leaves: a member's record goes with
+-- them to the token they hold now, and so do the counts the meter was last
+-- read with, or the next read would take another member's list for theirs.
+-- An update a late plate could still pair with names the old tokens, so it
+-- counts as taken. Returns whether anyone moved.
+local function FollowMembers()
+    local moved = false
+    for i = 2, #GROUP_UNITS do
+        local unit = GROUP_UNITS[i]
+        local from = UnitExists(unit) and UnitOfGUID(PlainString(UnitGUID(unit)))
+        if from and from ~= unit then
+            local m, other = roster[from], roster[unit]
+            roster[unit], roster[from] = m, other
+            m.unit, other.unit = unit, from
+            local n, a, g = memo.n, memo.a, memo.g
+            n[unit], n[from] = n[from], n[unit]
+            a[unit], a[from] = a[from], a[unit]
+            g[unit], g[from] = g[from], g[unit]
+            memo.pairedT = memo.lastT
+            moved = true
+            -- Not read yet: asked again under the new token.
+            if not m.readAt then AskRead(unit, true) end
+        end
+    end
+    return moved
+end
+
 -- Reads every slot: a new GUID resets the record (and asks for an inspect),
 -- an empty slot clears it. Role, pet and the kick are re-read every time.
 local function SyncRoster()
     local now = GetTime()
-    local changed = false
+    local changed = FollowMembers()
     for i = 1, #GROUP_UNITS do
         local unit = GROUP_UNITS[i]
         local m = roster[unit] or NewMember(unit)
@@ -278,6 +315,7 @@ local function SyncRoster()
         if UnitExists(unit) and (unit == "player" or IsPlayerUnit(unit)) then
             local guid = PlainString(UnitGUID(unit))
             if guid ~= m.guid then
+                SwapCounts(unit, m.guid, guid)
                 wipe(m)
                 m.unit, m.guid, m.lastSure = unit, guid, false
                 changed = true
@@ -305,6 +343,7 @@ local function SyncRoster()
                 changed = true
             end
         elseif m.guid or m.class then
+            SwapCounts(unit, m.guid)
             wipe(m)
             m.unit, m.lastSure = unit, false
             changed = true
@@ -609,14 +648,16 @@ end
 -- their demon's. A demon with no readable source of its own takes the one
 -- row the meter keeps for a warlock with no spec icon, while one warlock in
 -- the group has a demon's interrupt (that row then can be no one else's).
-local function ReadRows(keys, nmap, amap, gmap)
+-- `s` is the Current session where the caller already fetched it this frame.
+local function ReadRows(keys, nmap, amap, gmap, s)
     wipe(keys)
     wipe(nmap)
     wipe(amap)
     wipe(gmap)
     local sid
     local demonRows, demonRowAmt = 0, nil
-    local ok, s = pcall(DM.GetCombatSessionFromType, CUR, INT)
+    local ok = type(s) == "table"
+    if not ok then ok, s = pcall(DM.GetCombatSessionFromType, CUR, INT) end
     if ok and type(s) == "table" and not Secret(s) then
         sid = SessionID(s)
         local src = s.combatSources
@@ -704,6 +745,7 @@ end
 -- know (KE.FightGen).
 local function ResetLists()
     for _, m in pairs(roster) do m.known, m.holes = nil, nil end
+    wipe(gone)
     fightGen = fightGen + 1
 end
 
@@ -741,16 +783,17 @@ end
 -- the baseline stays. A reset or a load forces it and forgets the lists.
 local function Rebase(force)
     local newSession = force
+    local ok, s
     if not force then
         if GetTime() == memo.frameT then return end
-        local ok, s = pcall(DM.GetCombatSessionFromType, CUR, INT)
+        ok, s = pcall(DM.GetCombatSessionFromType, CUR, INT)
         local sid = ok and SessionID(s) or nil
         if sid ~= nil then
             if sid == lastSession then return end
             newSession = true
         end
     end
-    local k, n, sid = ReadRows(spareKeys, spareN, spareA, spareG)
+    local k, n, sid = ReadRows(spareKeys, spareN, spareA, spareG, s)
     local a, g = spareA, spareG
     CarryCounts(n, a, g)
     if not newSession then
@@ -1630,6 +1673,9 @@ end
 function KE.Member(unit)
     return roster[unit]
 end
+
+-- The token the member holding `guid` has now, nil once they left the group.
+KE.UnitOf = UnitOfGUID
 
 -- A member's interrupt count as the meter last read it (their gate source's:
 -- their demon's for a demon's interrupt), hidden in combat and only ever to

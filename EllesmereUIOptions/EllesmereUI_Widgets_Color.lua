@@ -244,7 +244,8 @@ local function BuildColorPickerPopup()
 
     local function FireCallbacks()
         if swatchFunc then swatchFunc() end
-        if hasOpacity and opacityFunc then opacityFunc() end
+        -- A session that gives one function for both runs it once.
+        if hasOpacity and opacityFunc and opacityFunc ~= swatchFunc then opacityFunc() end
     end
 
     local function UpdateAllControls()
@@ -261,6 +262,16 @@ local function BuildColorPickerPopup()
         if newPreviewTex then newPreviewTex:SetColorTexture(r, g, b, currentA) end
         if UpdateResetBar then UpdateResetBar() end
         updating = false
+    end
+
+    -- One frame of a held pad: nothing while the cursor rests, and no callback for a
+    -- move that leaves the color as it is (the hue of a gray).
+    local function DragTo(h, s, v, a)
+        if h == currentH and s == currentS and v == currentV and a == currentA then return end
+        local r, g, b, oldA = outR, outG, outB, outA
+        currentH, currentS, currentV, currentA = h, s, v, a
+        UpdateAllControls()
+        if outR ~= r or outG ~= g or outB ~= b or outA ~= oldA then FireCallbacks() end
     end
 
     local svPad = CreateFrame("Frame", nil, popup)
@@ -327,8 +338,8 @@ local function BuildColorPickerPopup()
             UpdateAllControls(); FireCallbacks()
             self:SetScript("OnUpdate", function()
                 if not IsMouseButtonDown("LeftButton") then svDragging = false; self:SetScript("OnUpdate", nil); return end
-                currentS, currentV = SVFromCursor()
-                UpdateAllControls(); FireCallbacks()
+                local s, v = SVFromCursor()
+                DragTo(currentH, s, v, currentA)
             end)
         end
     end)
@@ -381,7 +392,7 @@ local function BuildColorPickerPopup()
             hueDragging = true; currentH = HueFromCursor(); UpdateAllControls(); FireCallbacks()
             self:SetScript("OnUpdate", function()
                 if not IsMouseButtonDown("LeftButton") then hueDragging = false; self:SetScript("OnUpdate", nil); return end
-                currentH = HueFromCursor(); UpdateAllControls(); FireCallbacks()
+                DragTo(HueFromCursor(), currentS, currentV, currentA)
             end)
         end
     end)
@@ -441,7 +452,7 @@ local function BuildColorPickerPopup()
             alphaDragging = true; currentA = AlphaFromCursor(); UpdateAllControls(); FireCallbacks()
             self:SetScript("OnUpdate", function()
                 if not IsMouseButtonDown("LeftButton") then alphaDragging = false; self:SetScript("OnUpdate", nil); return end
-                currentA = AlphaFromCursor(); UpdateAllControls(); FireCallbacks()
+                DragTo(currentH, currentS, currentV, AlphaFromCursor())
             end)
         end
     end)
@@ -535,7 +546,10 @@ local function BuildColorPickerPopup()
         popup:Hide()
     end)
     hexBox:SetScript("OnEditFocusLost", function()
-        if not hexEscaping then CommitHex() end
+        if hexEscaping then return end
+        -- Typed text was applied as it was typed. The box also loses its focus
+        -- as the popup hides, where a commit would write over a Cancel.
+        if hexBox:GetText():upper() == lastValidHex then UpdateAllControls() else CommitHex() end
     end)
     hexBox:SetScript("OnEditFocusGained", function()
         -- Locked: no typing (the focus goes, nothing is committed).
@@ -583,6 +597,12 @@ local function BuildColorPickerPopup()
         local n = tonumber(opacityBox:GetText())
         if n then
             n = math.max(0, math.min(100, math.floor(n + 0.5)))
+            -- Losing its focus after typing: applied already, as for Hex#.
+            if commit and n == lastOpacityPct and not opacityBox:HasFocus() then
+                opacityBox:SetText(tostring(n))
+                UpdateAllControls()
+                return true
+            end
             currentA = n / 100
             lastOpacityPct = n
             UpdateAllControls(); FireCallbacks()
@@ -1040,6 +1060,26 @@ WI.ColorPickerPopup = function()
     return EllesmereUI._colorPickerPopup or BuildColorPickerPopup()
 end
 
+-- EllesmereUI._PickerKeys(t, after, key, ...)
+-- For a setter that stores over keys its swatch reads another setting for while
+-- they are unset: called right before it writes them. A color picker's first
+-- write takes note of the ones t itself has unset, and its Cancel unsets those
+-- again, then runs after (optional: the repaint an unset key needs, where the
+-- setter did more than store the color). Does nothing outside that first write.
+local unsetKeys
+function EllesmereUI._PickerKeys(t, after, ...)
+    if not unsetKeys then return end
+    local noted
+    for i = 1, select("#", ...) do
+        local key = select(i, ...)
+        if rawget(t, key) == nil then
+            noted = { t = t, key = key }
+            unsetKeys[#unsetKeys + 1] = noted
+        end
+    end
+    if noted then noted.after = after end
+end
+
 -- Shared color swatch: border + fill + UpdateSwatch + OnClick. Returns swatch (Button), UpdateSwatch (function), caller positions it. Border textures are deferred until first show to keep page builds light.
 -- reset (optional): { color = fn() -> r, g, b (the default), reset = fn() }: the
 -- color picker offers Reset to Default above itself while the color differs from
@@ -1111,10 +1151,31 @@ local function BuildColorSwatch(parentFrame, baseLevel, getValue, setValue, hasA
         -- since (dressed again for another slot, or left on a parked row).
         local openSlot = EllesmereUI._SOAttribution(parentFrame, {})
         local undoGroup = {}   -- one undo step per opening (Cancel writes it back to the start)
-        -- A bound picker owns the record and its rollback for this opening.
-        local writeColor, restoreColor = userSet
+        -- A bound picker owns the record and its rollback for this opening; one
+        -- that hands no setter brings the rollback alone (a KeySnapshot).
+        local writeColor, restoreColor
         if bindPicker then writeColor, restoreColor = bindPicker() end
+        writeColor = writeColor or userSet
         local changed
+        local unset   -- the keys the first write found unset (_PickerKeys)
+        local function WriteColor(cr, cg, cb, ca)
+            if unset then return writeColor(cr, cg, cb, ca) end
+            unset = {}
+            unsetKeys = unset
+            local result = writeColor(cr, cg, cb, ca)
+            unsetKeys = nil
+            return result
+        end
+        -- Cancel without a bound restorer: the opening color through the same
+        -- setter, then the keys that had none are unset again.
+        local function PutBack(cr, cg, cb, ca)
+            local result = writeColor(cr, cg, cb, ca)
+            for i = 1, #unset do rawset(unset[i].t, unset[i].key, nil) end
+            for i = 1, #unset do
+                if unset[i].after then unset[i].after() end
+            end
+            return result
+        end
         -- Writes the setting the picker was opened for, naming that slot, and
         -- returns true while the swatch is still that dress (the caller then
         -- paints it); once it is not, nothing is painted and the frame is not
@@ -1140,19 +1201,21 @@ local function BuildColorSwatch(parentFrame, baseLevel, getValue, setValue, hasA
             local cr, cg, cb = popup:GetColorRGB()
             local ca = hasAlpha and popup:GetColorAlpha() or 1
             if not bindPicker and SameDress() then sFill:SetColorTexture(cr, cg, cb, ca) end
-            local applied, refreshed = Write(writeColor, cr, cg, cb, ca)
+            local applied, refreshed = Write(WriteColor, cr, cg, cb, ca)
             if applied then changed = true end
             if refreshed then UpdateSwatch() end
         end
         local info = {
-            swatchFunc = function() OnColorChanged() end,
+            swatchFunc = OnColorChanged,
             hasOpacity = hasAlpha,
-            opacityFunc = function() OnColorChanged() end,
+            opacityFunc = OnColorChanged,
             opacity = a,
             cancelFunc = function()
-                if bindPicker and not changed then return end
+                -- A look writes nothing: a color shown for an unset setting must
+                -- not become a picked one.
+                if not changed then return end
                 changed = false
-                local _, refreshed = Write(restoreColor or writeColor, snapR, snapG, snapB, snapA)
+                local _, refreshed = Write(restoreColor or PutBack, snapR, snapG, snapB, snapA)
                 if refreshed then UpdateSwatch() end
             end,
             r = r, g = g, b = b,

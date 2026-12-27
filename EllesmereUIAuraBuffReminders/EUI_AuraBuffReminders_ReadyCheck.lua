@@ -114,8 +114,9 @@ local SetupReadyCheckManaWarning = function()
     local rcFrame = CreateFrame("Frame")
     local _inRaid = false
 
-    local function UpdateReadyCheckRegistration()
-        local shouldListen = _inRaid and not InCombatLockdown() and EABR.RCWEnabled()
+    -- starting: combat is starting, whatever the lockdown reads inside that event.
+    local function UpdateReadyCheckRegistration(starting)
+        local shouldListen = _inRaid and not starting and not InCombatLockdown() and EABR.RCWEnabled()
         if shouldListen then
             rcFrame:RegisterEvent("READY_CHECK")
         else
@@ -137,7 +138,7 @@ local SetupReadyCheckManaWarning = function()
             return
         end
         if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
-            UpdateReadyCheckRegistration()
+            UpdateReadyCheckRegistration(event == "PLAYER_REGEN_DISABLED")
             return
         end
         -- READY_CHECK (only fires when out of combat AND in raid)
@@ -151,7 +152,14 @@ local SetupReadyCheckManaWarning = function()
         EABR.RCWApplySettings()
         if not warnCurve then return end
         -- Lets WoW's C side evaluate mana% against the curve: full alpha below 80%, zero above. SetVertexColor applies the secret RGBA directly -- no reads needed.
-        local color = UnitPowerPercent("player", Enum.PowerType.Mana, false, warnCurve)
+        local color
+        -- 12.2 CHANGE [UnitPowerPercent grants no Color]: the curve is read
+        -- with the plain percent, the same input the call gives it on live.
+        if EllesmereUI.IS_122 == true then
+            color = warnCurve:Evaluate(UnitPowerPercent("player", Enum.PowerType.Mana, false))
+        else
+            color = UnitPowerPercent("player", Enum.PowerType.Mana, false, warnCurve)
+        end
         if not color or not color.GetRGBA then return end
         warnFS:SetVertexColor(color:GetRGBA())
         warnFrame:Show()
@@ -179,7 +187,10 @@ local SetupReadyCheckManaWarning = function()
             warnFrame._breathe:Play()
         end
     end
-    _G._EABR_RCWarnHidePreview = HideWarning
+    -- Only a real ready check warning runs on the timer: that one stays up.
+    _G._EABR_RCWarnHidePreview = function()
+        if not warnTimer then HideWarning() end
+    end
     _G._EABR_RCWarnUpdateReg = UpdateReadyCheckRegistration
 end
 -- The warning reads retail spec roles and lives in the consumables options; WoW Forever skips it.

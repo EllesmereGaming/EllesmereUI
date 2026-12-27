@@ -185,7 +185,6 @@ local DB_DEFAULTS = {
         scale             = 1.0,
         standaloneAlpha   = 0,
         showAccent        = false,
-        showPreview       = false,
         enemyForcesPos    = "BOTTOM",
         enemyForcesPctPos = "LABEL",
         -- enemyForcesTextSize: intentionally unset so it falls back to objectivesSize
@@ -1062,20 +1061,41 @@ end
 -- combat is blocked (ADDON_ACTION_BLOCKED). In combat, suppress with alpha only
 -- (top-level frame, never children, never mouse state) and finish the real Hide once
 -- combat drops. Each new in-combat request re-queues the one-shot finish.
+local _trackerHeld = false -- we hide it while Blizzard's own code wants it shown
+local function HideTrackerNow(otf)
+    local held = _trackerHeld
+    otf:SetAlpha(1)  -- clear any combat alpha-suppression before hiding
+    otf:Hide()
+    _trackerHeld = held  -- cleared by the Hide hook below
+end
 local function FinishTrackerHide()
     local f = _G.ObjectiveTrackerFrame
     if not f then return end
-    f:SetAlpha(1)
-    if TrackerShouldBeHidden() then f:Hide() end
+    if TrackerShouldBeHidden() then HideTrackerNow(f) else f:SetAlpha(1) end
 end
 local function HideTracker(otf)
+    if otf:IsShown() then _trackerHeld = true end
     if InCombatLockdown() then
         otf:SetAlpha(0)
         ns.CombatQueue.Defer("TrackerHide", FinishTrackerHide)
     else
-        otf:SetAlpha(1)  -- clear any combat alpha-suppression before hiding
-        otf:Hide()
+        HideTrackerNow(otf)
     end
+end
+
+-- Gives Blizzard's tracker back where no Quest Tracker module does it, and only
+-- while we hold it: one that Blizzard emptied or another addon hid stays hidden.
+-- Show() is protected in combat like Hide().
+local function ReleaseTracker()
+    if not _trackerHeld or TrackerShouldBeHidden() then return end
+    local otf = _G.ObjectiveTrackerFrame
+    otf:SetAlpha(1)
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("TrackerShow", ReleaseTracker)
+        return
+    end
+    _trackerHeld = false
+    otf:Show()
 end
 
 local _trackerHookInstalled = false
@@ -1089,6 +1109,7 @@ local function InstallTrackerHook()
             HideTracker(otf)
         end
     end)
+    hooksecurefunc(otf, "Hide", function() _trackerHeld = false end)
 end
 
 -- Force a re-evaluation now (used at run start / option change). If we're
@@ -1102,12 +1123,19 @@ local function ApplyTrackerVisibility()
     end
 end
 
+local _mplusSuppressed = false
 local function SuppressBlizzardMPlus()
+    _mplusSuppressed = true
     ApplyTrackerVisibility()
     if _G._EQT_SetSuppressed then _G._EQT_SetSuppressed("MythicPlus", true) end
 end
 local function UnsuppressBlizzardMPlus()
-    if _G._EQT_SetSuppressed then _G._EQT_SetSuppressed("MythicPlus", false) end
+    _mplusSuppressed = false
+    if _G._EQT_SetSuppressed then
+        _G._EQT_SetSuppressed("MythicPlus", false)
+    else
+        ReleaseTracker()
+    end
 end
 
 -- Run lifecycle
@@ -1264,11 +1292,13 @@ end
 -- The timer's own repaint: the timer's options rows (the Mythic+ Timer page,
 -- its rows on the Fonts and Textures pages) call this on every write.
 _G._EMT_ApplyTimer = function()
+    ns.ResumeRunningKey()
     -- Render before CENTER re-apply so height is known (placeholder is 200px).
     if _G._EMT_StandaloneRefresh then _G._EMT_StandaloneRefresh() end
     if _G._EMT_ApplyStandalonePosition then
         _G._EMT_ApplyStandalonePosition()
     end
+    if db and db.profile.enabled then ns.RegisterTimerUnlock() end
 end
 
 -- The whole module: a profile switch or a Spec Override flip lands here, and
@@ -1667,10 +1697,6 @@ do
     local PLATE_UNITS = {}
     for i = 1, 40 do PLATE_UNITS[i] = "nameplate" .. i end
     local GROUP_UNITS = { "player", "party1", "party2", "party3", "party4" }
-    -- 12.2 UNTAGGED [C_ScenarioInfo.GetUnitCriteriaProgressValues]: SetValue
-    -- takes a secret only when it is tagged, and the forces values are not, so a
-    -- secret value places no segment there (UpdatePullSegments, tagged the same).
-    local IS_122 = EllesmereUI.IS_122 == true
 
     -- A secret never counts as true.
     local function IsPlainTrue(v)
@@ -1738,9 +1764,7 @@ do
                     -- only ever handed to SetValue, never read: the nil test
                     -- reads its type tag, never the (secret) value.
                     local value = C_ScenarioInfo.GetUnitCriteriaProgressValues(unit)
-                    -- 12.2 UNTAGGED [C_ScenarioInfo.GetUnitCriteriaProgressValues]:
-                    -- once tagged, drop the IS_122 test.
-                    if type(value) ~= "nil" and not (IS_122 and issecretvalue(value)) then
+                    if type(value) ~= "nil" then
                         n = n + 1
                         anchor = PlaceSegment(f, n, anchor, value)
                     end
@@ -2092,9 +2116,18 @@ local function CreateStandaloneFrame()
     return f
 end
 
+-- The settings page's sample run (its preview eye): ns.timerPreview, for this
+-- session only and never in a profile, so it holds across a profile switch
+-- until the panel closes or the timer is off. The Quest Tracker makes room for it.
+function ns.SetTimerPreview(on)
+    ns.timerPreview = on
+    if _G._EQT_SetSuppressed then _G._EQT_SetSuppressed("MTimerPreview", on) end
+end
+
 local function RenderStandalone()
     if not db or not db.profile.enabled then
         if standaloneFrame then standaloneFrame:Hide() end
+        if ns.timerPreview then ns.SetTimerPreview(false) end
         return
     end
 
@@ -2102,7 +2135,7 @@ local function RenderStandalone()
     local isPreview = false
     local run = currentRun
     if not run.active and not run.completed then
-        if p.showPreview or unlockLayoutActive then
+        if ns.timerPreview or unlockLayoutActive then
             run = PREVIEW_RUN
             LocalizePreview()
             isPreview = true
@@ -2907,24 +2940,31 @@ local function RenderStandalone()
         RenderThresholdText()
     end
 
-    -- Timer bar
-    if maxTime > 0 and p.showTimerBar ~= false then
-        local barW = math.min(p.barWidth or 210, innerW - TBAR_PAD * 2)
-        if barW < 60 then barW = 60 end
+    -- Timer bar. Its host is placed with the bar off too, since the threshold
+    -- texts anchor to it: Ticks hangs them 2px below the host, so a hidden host
+    -- sits just above their row; Gaps stands them on its top edge.
+    local timerBarShown = maxTime > 0 and p.showTimerBar ~= false
+    local barW = math.min(p.barWidth or 210, innerW - TBAR_PAD * 2)
+    if barW < 60 then barW = 60 end
+    local barHost, barClip = EnsureBarShell(f, "_barHost")
+    local barHostY = y
+    if not timerBarShown and p.timerBarStyle ~= "SEGMENTS" then
+        barHostY = y + TBAR_H + 2
+    end
+    barHost:ClearAllPoints()
+    local _barAlign = _ra(p.timerAlign or "CENTER")
+    if _barAlign == "RIGHT" then
+        barHost:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(PAD + TBAR_PAD), barHostY)
+    elseif _barAlign == "LEFT" then
+        barHost:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + TBAR_PAD, barHostY)
+    else
+        barHost:SetPoint("TOP", f, "TOP", 0, barHostY)
+    end
+    barHost:SetSize(barW, TBAR_H)
 
-        local barHost, barClip = EnsureBarShell(f, "_barHost")
+    if timerBarShown then
         EnsureShellTextures(barClip, f, "_barBg", "_barFill")
         local barInset = GetBarBleedInset(p, false)
-        barHost:ClearAllPoints()
-        local _barAlign = _ra(p.timerAlign or "CENTER")
-        if _barAlign == "RIGHT" then
-            barHost:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(PAD + TBAR_PAD), y)
-        elseif _barAlign == "LEFT" then
-            barHost:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + TBAR_PAD, y)
-        else
-            barHost:SetPoint("TOP", f, "TOP", 0, y)
-        end
-        barHost:SetSize(barW, TBAR_H)
         LayoutBarClip(barHost, barClip, barInset)
         barHost:Show()
 
@@ -3283,7 +3323,7 @@ local function RenderStandalone()
     local totalH = abs(y) + PAD
     f:SetHeight(totalH)
 
-    if isPreview and p.showPreview then
+    if isPreview and ns.timerPreview then
         SetFS(f._previewFS, 8)
         f._previewFS:SetTextColor(0.5, 0.5, 0.5, 0.6)
         f._previewFS:SetText(EllesmereUI.L("PREVIEW"))
@@ -3461,6 +3501,32 @@ local function SyncRunEvents()
     end
 end
 
+-- The timer turned on mid-key (its toggle, a profile switch, an override) takes
+-- the run up as a reload does. Called on every options write, so a run already
+-- shown stays as it is. The active map alone is no proof of a running key: a
+-- finished one has its timer stopped or every objective complete.
+-- Turned off with a run up, the timer only gives the quest tracker back: the run
+-- is kept until the next run event, because a finished one could not be taken up
+-- again if the timer is turned back on.
+function ns.ResumeRunningKey()
+    if not db then return end
+    local enabled = db.profile.enabled
+    if currentRun.active or currentRun.completed then
+        if enabled and not _mplusSuppressed then
+            SuppressBlizzardMPlus()
+        elseif not enabled and _mplusSuppressed then
+            UnsuppressBlizzardMPlus()
+        end
+        return
+    end
+    if not enabled then return end
+    if C_ChallengeMode.GetActiveChallengeMapID() and GetWorldElapsedTimers()
+            and not IsDungeonComplete() then
+        StartRun()
+        SyncRunEvents()
+    end
+end
+
 for _, ev in ipairs(_ALWAYS_EVENTS) do runtimeFrame:RegisterEvent(ev) end
 runtimeFrame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_ENTERING_WORLD" then
@@ -3488,10 +3554,6 @@ function EMT:OnInitialize()
                 pp[key] = type(value) == "table" and CopyTable(value) or value
             end
         end
-        -- showPreview is a transient options-panel state. /reload doesn't fire
-        -- the EUI window's OnHide auto-off, so the saved value can persist
-        -- as true across reloads. Force it off at every login.
-        pp.showPreview = false
     end
 
     -- Season-based data purge: clear split records from previous seasons.
@@ -3540,6 +3602,15 @@ function EMT:OnEnable()
     if ns.RS_OnEnable then ns.RS_OnEnable(db) end
     if ns.KT_OnEnable then ns.KT_OnEnable(db) end
     if not db or not db.profile.enabled then return end
+    ns.RegisterTimerUnlock()
+end
+
+-- The timer's Unlock Mode element and listener, registered once, the first time
+-- the timer is on: at login, or in _EMT_ApplyTimer when it is turned on later.
+local timerUnlockDone = false
+function ns.RegisterTimerUnlock()
+    if timerUnlockDone then return end
+    timerUnlockDone = true
 
     if EllesmereUI and EllesmereUI.RegisterUnlockModeListener then
         EllesmereUI:RegisterUnlockModeListener("EMT_MythicTimer", function(active)
@@ -3554,7 +3625,7 @@ function EMT:OnEnable()
                 RenderStandalone()
                 if not anchored then ApplyStandalonePosition() end
             else
-                if not db.profile.showPreview
+                if not ns.timerPreview
                     and not currentRun.active and not currentRun.completed then
                     if standaloneFrame then standaloneFrame:Hide() end
                 else
@@ -3562,6 +3633,9 @@ function EMT:OnEnable()
                 end
                 if not anchored then ApplyStandalonePosition() end
             end
+        end, function(on)
+            unlockLayoutActive = on
+            RenderStandalone()
         end)
     end
 
@@ -3583,7 +3657,7 @@ function EMT:OnEnable()
                     return 260, 200
                 end,
                 isHidden = function()
-                    return false
+                    return not db.profile.enabled
                 end,
                 savePos = function(_, point, relPoint, x, y)
                     -- Stored as delta in UIParent-logical units (matches the
@@ -3602,10 +3676,17 @@ function EMT:OnEnable()
                     -- Unlock Cancel hands back the pre-session snapshot, i.e. the
                     -- value already stored, while the frame still sits at the
                     -- dragged spot: keep the stored value, never the live read.
+                    --
+                    -- An override layout hands over loadPos coordinates for a frame
+                    -- that has not moved yet (or is not built): store those. Unlock
+                    -- Mode's own saves keep the live read, since a nudge steps in
+                    -- the frame's scaled units.
                     local f = standaloneFrame
                     local cur = db.profile.standalonePos
                     local isRestore = cur and x ~= nil and cur.centerX == x and cur.centerY == y
-                    if not isRestore and f and f:GetCenter() then
+                    if EllesmereUI._unlockLayerApplying then
+                        db.profile.standalonePos = { centerX = x, centerY = y }
+                    elseif not isRestore and f and f:GetCenter() then
                         local cx, cy = f:GetCenter()
                         local upX, upY = UIParent:GetCenter()
                         local fes = f:GetEffectiveScale() or 1

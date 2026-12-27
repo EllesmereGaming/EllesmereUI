@@ -21,14 +21,10 @@ local GetTime = GetTime
 local GetViewerFrame, hookFrameData = I.GetViewerFrame, I.hookFrameData
 local VIEWER_NAMES, ResolveFrameSpellID = I.VIEWER_NAMES, I.ResolveFrameSpellID
 local _activeCache, _activeStacksCache = I._activeCache, I._activeStacksCache
-local _smHookedIcons, SwiftmendEnabled = I._smHookedIcons, I.SwiftmendEnabled
+local _smHookedFrames, SwiftmendEnabled = I._smHookedFrames, I.SwiftmendEnabled
 local ProcessPresetCooldowns = I.ProcessPresetCooldowns
 local CollectAndReanchor, UpdateCustomBuffBars = I.CollectAndReanchor, I.UpdateCustomBuffBars
 local QueueViewerAnchor, RestoreViewerAnchors = I.QueueViewerAnchor, I.RestoreViewerAnchors
--- 12.2 ACCESS [CooldownViewer items]: the acquire hook and the buff ticker leave
--- an item that refuses our calls as Blizzard draws it (ns.CdmSkip, which owes
--- the lift's refresh).
-local IS_122 = EllesmereUI.IS_122 == true
 
 local reanchorDirty = false
 local reanchorFrame = nil
@@ -239,12 +235,6 @@ function ns.SetupViewerHooks()
                         -- Blizzard already hid the expired icon: one reanchor this frame, after
                         -- Blizzard's call returns, swaps in its placeholder before the draw.
                         local fcAS = _ecmeFC[itemFrame]
-                        -- 12.2 ACCESS [CooldownViewer items]: a Tracked Buffs item's
-                        -- routing is on its own-drawn twin (EUI_CDM_OwnDrawn.lua).
-                        if EllesmereUI.IS_122 == true and ns.OdTwinOf then
-                            local twAS = ns.OdTwinOf(itemFrame)
-                            if twAS then fcAS = _ecmeFC[twAS] end
-                        end
                         if fcAS and fcAS.barKey and not itemFrame:IsActive() then
                             if not _inactiveReanchorFrame then
                                 _inactiveReanchorFrame = ns.TakeShell()
@@ -315,8 +305,7 @@ function ns.SetupViewerHooks()
                     -- icons invisible with nothing to restore them. The SetPoint hook
                     -- already handles repositioning for these viewers.
                     if not isBuff then return end
-                    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-                    if itemFrame and (not IS_122 or not ns.CdmSkip(itemFrame)) then
+                    if itemFrame then
                         -- Only blank frames we haven't seen before. During
                         -- pool churn (e.g. Lightsmith Holy Armaments transform
                         -- every tick), Blizzard releases and re-acquires ALL
@@ -533,8 +522,7 @@ function ns.SetupViewerHooks()
                     if icons then
                         for fi = 1, #icons do
                             local frame = icons[fi]
-                            -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-                            if frame and (not IS_122 or not ns.CdmSkip(frame)) and frame:IsShown() then
+                            if frame and frame:IsShown() then
                                 local fc = _ecmeFC[frame]
                                 local sid = fc and fc.resolvedSid
                                 local fd = hookFrameData[frame]
@@ -631,7 +619,7 @@ function ns.SetupViewerHooks()
                                     -- thinner). Track the icon's base level and re-apply
                                     -- each pass, matching the primary glowOverlay (+16).
                                     fd.buffGlowOverlay:SetFrameLevel(frame:GetFrameLevel() + 16)
-                                    if not fd.buffGlowActive then
+                                    if fd.buffGlowActive ~= true then
                                         local cr, cg, cb
                                         if bd.buffGlowMode == "custom" then
                                             cr, cg, cb = bd.buffGlowR, bd.buffGlowG, bd.buffGlowB
@@ -659,6 +647,7 @@ function ns.SetupViewerHooks()
                                             } or nil,
                                         })
                                         fd.buffGlowActive = true
+                                        fd.buffGlowLook = ns.BuffGlowLook(bd)
                                     end
                                 elseif fd and fd.buffGlowActive and fd.buffGlowOverlay then
                                     ns.StopNativeGlow(fd.buffGlowOverlay)
@@ -880,10 +869,7 @@ function ns.SetupViewerHooks()
                     if vf and vf.itemFramePool and vf.itemFramePool.EnumerateActive then
                         for frame in vf.itemFramePool:EnumerateActive() do
                             local active = frame.wasSetFromAura == true or frame.auraInstanceID ~= nil
-                            -- 12.2 ACCESS [CooldownViewer items]: a refusing buff
-                            -- item counts by its aura fields alone (no IsShown read).
-                            if not active and isBuffViewer
-                               and (not IS_122 or not ns.CdmSkip(frame)) and frame:IsShown()
+                            if not active and isBuffViewer and frame:IsShown()
                                and not frame._isPlaceholderFrame then
                                 active = true
                             end
@@ -1202,16 +1188,16 @@ function ns.SetupEditModeLock()
 end
 
 -- Swiftmend Brightness Fix (CDM): hooks install via TryHookSwiftmend during
--- DecorateFrame. The scan hook only re-brightens already-hooked icons so the
+-- DecorateFrame. The scan hook only re-brightens hooked icons on Swiftmend so the
 -- General Settings toggle takes effect immediately when switched on (the
 -- SetVertexColor hook reads the toggle live for everything after that).
 _G._ECDM_ScanSwiftmend = function()
     if not SwiftmendEnabled() then return end
-    for i = 1, #_smHookedIcons do
-        -- 12.2 ACCESS [CooldownViewer items]: a refusing icon texture waits for
-        -- its own hook's next pass (ns.CdmSkip).
-        if not IS_122 or not ns.CdmSkip(_smHookedIcons[i]) then
-            _smHookedIcons[i]:SetVertexColor(1, 1, 1)
+    for i = 1, #_smHookedFrames do
+        local frame = _smHookedFrames[i]
+        local fd = hookFrameData[frame]
+        if frame.cooldownID == fd._smCdID then
+            fd.tex:SetVertexColor(1, 1, 1)
         end
     end
 end
