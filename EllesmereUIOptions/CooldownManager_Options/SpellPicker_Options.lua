@@ -5255,8 +5255,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 -- is active; the cooldown returns when it ends. Closes the menu (popup flow).
                 if not isBuffBar and not isHostedBuff and not (bd and bd.isGhostBar)
                    and type(spellID) == "number" and spellID > 0
-                   and not ((ns._myRacialsSet and ns._myRacialsSet[spellID])
-                            or (sd.customSpellIDs and sd.customSpellIDs[spellID])) then
+                   and not (ns._myRacialsSet and ns._myRacialsSet[spellID]) then
                     local repSID = rawget(ss, "replaceBuffID")
                     local repName = repSID and C_Spell.GetSpellName(repSID)
                     local rbRow = CreateFrame("Button", nil, inner)
