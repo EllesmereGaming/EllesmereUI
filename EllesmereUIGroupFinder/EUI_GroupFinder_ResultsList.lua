@@ -1656,10 +1656,10 @@ function ns.OwnListPreviewTip(r)
     tip:AddLine(string.format(LFG_LIST_TOOLTIP_AGE or "Created %s ago", SecondsToTime(PV[id].age)))
     tip:AddLine(" ")
     if enumerate then
-        local roleName = { TANK = TANK, HEALER = HEALER, DAMAGER = DAMAGER }
+        tip:AddLine(MEMBERS_COLON)
         for _, p in ipairs(players) do
             local cc = RAID_CLASS_COLORS[p.classFilename] or NORMAL_FONT_COLOR
-            tip:AddLine(string.format(LFG_LIST_TOOLTIP_CLASS_ROLE or "%s - %s", p.className, roleName[p.assignedRole] or ""),
+            tip:AddLine(string.format(LFG_LIST_TOOLTIP_CLASS_ROLE or "%s - %s", p.className, p.specName or ""),
                 cc.r, cc.g, cc.b)
         end
     else

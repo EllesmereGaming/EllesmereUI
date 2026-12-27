@@ -465,6 +465,25 @@ initFrame:SetScript("OnEvent", function(self)
                       set = function(v) ns.SetOwnListSize("scoreSize", v) end },
                 },
             })
+            -- the class icon themes are the friends list's
+            local Kit = EUI.FriendsKit
+            local values = { below = "Names Below", text = "Text", spec = "Default Spec Icons", specEUI = "EllesmereUI Spec Icons" }
+            local order = { "below", "text", "---1", "spec", "specEUI", "---2" }
+            for _, k in ipairs(Kit.ICON_STYLE_ORDER) do
+                values[k] = Kit.ICON_STYLE_VALUES[k]
+                order[#order + 1] = k
+            end
+            EUI.BuildInlineCog(rioRow._rightRegion, {
+                title = "Member Display",
+                disabled = function() return ns.Cfg().classTooltip == false end,
+                disabledTooltip = "Members in Tooltip",
+                rows = {
+                    { type = "dropdown", label = "Member Style", values = values, order = order, ddWidth = 170,
+                      tooltip = "Names Below keeps the game's member lines with the names under them. The others put each name on its member's line, beside the class and spec as text, a spec icon or a class icon.",
+                      get = function() return ns.Cfg().memberStyle or "below" end,
+                      set = function(v) ns.Cfg().memberStyle = v end },
+                },
+            })
         end
 
         _, h = W:SectionHeader(parent, "DISPLAY", y); y = y - h
