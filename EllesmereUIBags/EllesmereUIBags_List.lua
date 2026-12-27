@@ -821,7 +821,7 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
                         text = data._lvCount > 1 and data._lvCount or ""
                     end
                 elseif id == "sell" then
-                    text = data._lvSell > 0 and C_CurrencyInfo.GetCoinTextureString(data._lvSell) or ""
+                    text = data._lvSell > 0 and EllesmereUI.CoinString(data._lvSell) or ""
                 end
             end
             fs:SetText(text)
@@ -1132,7 +1132,7 @@ function ns.RenderListView(items, opts)
             count = "(" .. b.n .. " / " .. C_Container.GetContainerNumSlots(b.key) .. ")"
         else label, secKey = ns.TintText(cats[b.key].name, cats[b.key]._defaultName), cats[b.key]._defaultName end
         count = count or ("(" .. b.n .. ")")
-        if showValue and b.sell > 0 then count = count .. "  " .. C_CurrencyInfo.GetCoinTextureString(b.sell) end
+        if showValue and b.sell > 0 then count = count .. "  " .. EllesmereUI.CoinString(b.sell) end
         local h, collapsed = PlaceSection(secKey, label, count, x, y, rowW, false)
         if secKey == "recent" and BP().bagShowRecentClear == true then
             local s = _sections[_sectionsUsed]

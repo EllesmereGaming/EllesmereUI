@@ -313,14 +313,26 @@ local function NewCoins(parent)
     return c
 end
 
+-- What follows each number: nothing beside an icon, its letter in Colorblind Mode.
+local NO_LETTERS = { "", "", "" }
+local COIN_LETTERS = { GOLD_AMOUNT_SYMBOL, SILVER_AMOUNT_SYMBOL, COPPER_AMOUNT_SYMBOL }
+
 -- Font and coin size; a number column fits the widest pair of digits.
 local function StyleCoins(c, size)
     local cell = 0
+    local blind = C_CVar.GetCVarBool("colorblindMode")
+    local mark = blind and COIN_LETTERS or NO_LETTERS
+    c.blind, c.mark = blind, mark
+    -- Letters leave no room for the hidden icons (a zero width would unset it).
+    c.iconW = blind and 0.01 or size
     for i = 1, 3 do
         StyleFont(c.num[i], size)
-        c.icon[i]:SetSize(size, size)
+        c.icon[i]:SetSize(c.iconW, size)
     end
-    for d = 0, 9 do cell = math.max(cell, c.num[3]:GetUnboundedStringWidthForText(d .. d)) end
+    for d = 0, 9 do
+        cell = math.max(cell, c.num[3]:GetUnboundedStringWidthForText(d .. d .. mark[2]),
+            c.num[3]:GetUnboundedStringWidthForText(d .. d .. mark[3]))
+    end
     c.size, c.cell = size, math.ceil(cell)
     c.num[2]:SetWidth(c.cell)
     c.num[3]:SetWidth(c.cell)
@@ -329,24 +341,25 @@ end
 -- Shows copper, keeping room for the columns from reserve (a Lead) on.
 -- Returns the width its gold number needs (0 without gold).
 local function SetCoins(c, copper, reserve)
+    -- Colorblind Mode switched since the last styling
+    if c.blind ~= C_CVar.GetCVarBool("colorblindMode") then StyleCoins(c, c.size) end
     copper = math.floor(copper)
-    local lead = Lead(copper)
+    local lead, mark = Lead(copper), c.mark
     local gold = math.floor(copper / 10000)
     c.reserve = math.min(reserve or 3, lead)
-    c.num[1]:SetText(lead == 1 and BreakUpLargeNumbers(gold) or "")
-    c.num[2]:SetText(lead <= 2 and math.floor(copper / 100) % 100 or "")
-    c.num[3]:SetText(copper % 100)
-    c.icon[1]:SetShown(lead == 1)
-    c.icon[2]:SetShown(lead <= 2)
+    c.num[1]:SetText(lead == 1 and BreakUpLargeNumbers(gold) .. mark[1] or "")
+    c.num[2]:SetText(lead <= 2 and math.floor(copper / 100) % 100 .. mark[2] or "")
+    c.num[3]:SetText(copper % 100 .. mark[3])
+    for i = 1, 3 do c.icon[i]:SetShown(i >= lead and not c.blind) end
     return lead == 1 and math.ceil(c.num[1]:GetUnboundedStringWidth()) or 0
 end
 
 -- Sizes the set coins with a gold column goldW wide (0: none).
 local function FitCoins(c, goldW)
-    local part = c.cell + 1 + c.size
+    local part = c.cell + 1 + c.iconW
     local w = part
     if c.reserve <= 2 then w = w + COIN_GAP + part end
-    if goldW > 0 then w = w + COIN_GAP + goldW + 1 + c.size end
+    if goldW > 0 then w = w + COIN_GAP + goldW + 1 + c.iconW end
     c.num[1]:SetWidth(math.max(goldW, 1))
     c:SetSize(w, c.size)
 end
@@ -869,7 +882,7 @@ end
 --  Sources
 -------------------------------------------------------------------------------
 local function Money(copper)
-    return C_CurrencyInfo.GetCoinTextureString(copper, Get("textSize"))
+    return EllesmereUI.CoinString(copper, Get("textSize"))
 end
 
 -- The largest coin only, for an Icon Tray badge.

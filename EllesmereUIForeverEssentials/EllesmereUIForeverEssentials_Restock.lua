@@ -258,7 +258,7 @@ local function Report()
         parts[i] = bought[id] .. " x " .. (link or C_Item.GetItemNameByID(id) or tostring(id))
     end
     Print(EllesmereUI.Lf("Restocked %1$s for %2$s.", table.concat(parts, ", "),
-        C_CurrencyInfo.GetCoinTextureString(floor(spent + 0.5))))
+        EllesmereUI.CoinString(floor(spent + 0.5))))
 end
 
 -- Ends the run and says what was bought.

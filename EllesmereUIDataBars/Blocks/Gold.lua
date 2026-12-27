@@ -111,7 +111,13 @@ local function GetFreeBagSlots()
     return free
 end
 
-local function GoldOnEvent(_, event)
+local function GoldOnEvent(_, event, cvar)
+    if event == "CVAR_UPDATE" then
+        if cvar == "colorblindMode" then
+            for gi in pairs(goldInstances) do gi:QueueRefresh() end
+        end
+        return
+    end
     if event == "TOKEN_MARKET_PRICE_UPDATED" then
         if C_WowTokenPublic and C_WowTokenPublic.GetCurrentMarketPrice then
             local price = C_WowTokenPublic.GetCurrentMarketPrice()
@@ -140,6 +146,7 @@ local function UpdateGoldEvents()
         end
         goldEventFrame:RegisterEvent("BAG_UPDATE_DELAYED")
         goldEventFrame:RegisterEvent("TOKEN_MARKET_PRICE_UPDATED")
+        goldEventFrame:RegisterEvent("CVAR_UPDATE")
         GL.Register("databars-gold", GoldOnMoney)
     else
         if goldEventFrame then goldEventFrame:UnregisterAllEvents() end
