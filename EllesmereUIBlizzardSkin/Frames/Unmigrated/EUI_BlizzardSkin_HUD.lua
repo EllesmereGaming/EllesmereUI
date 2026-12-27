@@ -1596,6 +1596,14 @@ local GetFFD = I.GetFFD
     -- texts can be measured and which has no Blizzard code placing it.
     local function LOC_Dress(f, preview)
         local d = GetFFD(f)
+        -- The options page hands the preview's frame out again, reset, on every
+        -- build: what was made for the last build is gone with it.
+        local Pool = EllesmereUI._Pool
+        local gen = preview and Pool.Gen(f) or nil
+        if d.locGen ~= gen then
+            d.locGen = gen
+            d.locHost, d.auraRound, d.locBgAlpha, d.locCompact = nil, nil, nil, nil
+        end
         local icon, cd, timeLeft = f.Icon, f.Cooldown, f.TimeLeft
         local number, seconds = timeLeft.NumberText, timeLeft.SecondsText
 
@@ -1616,7 +1624,7 @@ local GetFFD = I.GetFFD
         -- Icon: crop, border, corners and swipe.
         local host = d.locHost
         if not host then
-            host = CreateFrame("Frame", nil, f)
+            host = (preview and Pool.CreateFrame or CreateFrame)("Frame", nil, f)
             host:SetAllPoints(icon)
             host:SetFrameLevel(cd:GetFrameLevel() + 1)
             timeLeft:SetFrameLevel(host:GetFrameLevel() + 5)
