@@ -2235,7 +2235,7 @@ function ns.ShowUnlockTip()
     if not UM.unlockTipFrame then
         -- The shared tip callout, its arrow pointing up at the banner
         local tip = EllesmereUI.BuildTipCallout(UIParent, {
-            width = 450, height = 175, pp = EllesmereUI.PP,
+            width = 450, pp = EllesmereUI.PP,
             strata = "TOOLTIP", level = 900, bgAlpha = 0.95,
             font = FONT_PATH, fontFlags = "OUTLINE, SLUG",
             text = EllesmereUI.L("This is where you can control the settings of Unlock Mode.\n\nElements can be repositioned by dragging or arrow keys (+shift)\nAnchor, Height Match, or Width match any element.\nSnapping is based on closest element, but you can snap only to\n a specific element via right click or the settings icon."),
