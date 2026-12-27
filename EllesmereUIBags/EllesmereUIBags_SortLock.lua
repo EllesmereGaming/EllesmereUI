@@ -13,9 +13,14 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  or frees it; Shift + middle-click does the same outside the mode. A locked
 --  item carries an accent-colored wedge in its icon's top-right corner.
 --  Locks are per character (EllesmereUI.CharData "bagSortLocks",
---  bag * 1000 + slot -> itemID). A lock holds while its slot still holds that
---  item; one whose item has left is dropped when a sort starts. Off, the locks
---  are kept for later and nothing reads them.
+--  bag * 1000 + slot -> itemID). A lock holds while its slot holds that item,
+--  and through a gear swap (an equipment set, Loadout Manager on a talent
+--  change): while its item is worn the slot stays locked, and the gear the
+--  swap left in it stands in for it, mark and all. Locked gear that is out of
+--  its slot (its own item, taken off into another slot; the stand-in, moved
+--  by hand) is moved back once a swap has settled, and before a sort. A lock
+--  whose item has left any other way is dropped when a sort starts. Off, the
+--  locks are kept for later and nothing reads them.
 --
 --  Taint: as Protected Items, one plain button of our own goes over the
 --  hovered slot while the mode is on and takes its clicks, out of combat
@@ -55,17 +60,69 @@ local function Locks(create)
     return EllesmereUI.CharData("bagSortLocks", create)
 end
 
+-- Worn: a gear swap has the item out of the bags.
+local Worn = C_Item.IsEquippedItem
+
+-- Slot key (bag * 1000 + slot) -> the gear a swap left in the slot while its
+-- lock's item is worn: its stand-in. Not saved: it is noted again whenever
+-- it is seen in the slot.
+local standIn = {}
+
+-- What the lock at key wants in its slot: its own item or, while that is
+-- worn, its stand-in. here: the item now in the slot, noted as the stand-in
+-- if it is gear. Nil: nothing stands in.
+local function Wants(t, key, here)
+    local id = t[key]
+    if here == id or not Worn(id) then return id end
+    if here and C_Item.IsEquippableItem(here) then standIn[key] = here end
+    return standIn[key]
+end
+
+-- The lock on slot key covers item id sitting in it: it is what the lock
+-- wants there.
+local function Covers(t, key, id)
+    return t[key] ~= nil and Wants(t, key, id) == id
+end
+
+-- Gear the lock at key wants (want) that sits in another slot: its bag, slot
+-- and whether a move in flight holds it, or nil. Its own item came off there
+-- (a gear swap does not always trade places); a stand-in was moved by hand.
+-- Gear only: any other item out of its slot was moved by hand and its lock
+-- ends. A copy its own lock holds in place is not it, nor one in a slot of
+-- skip.
+local function Stray(t, key, want, skip)
+    if key % 1000 > C_Container.GetContainerNumSlots(math.floor(key / 1000))
+       or not C_Item.IsEquippableItem(want) then
+        return nil
+    end
+    for bag = FIRST_BAG, LAST_BAG do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local at = bag * 1000 + slot
+            if t[at] ~= want and not (skip and skip[at]) then
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                if info and info.itemID == want then return bag, slot, info.isLocked end
+            end
+        end
+    end
+end
+
+-- The lock at key holds: its item id is in its slot, worn, or on its way
+-- back to it (SortLockReturn).
+local function Holds(t, key, id)
+    local info = C_Container.GetContainerItemInfo(math.floor(key / 1000), key % 1000)
+    return (info and info.itemID == id) or Worn(id) or Stray(t, key, id) ~= nil
+end
+
 -- The slots a sort leaves alone (bag * 1000 + slot -> true), or nil: the
--- feature off, or no lock that still holds its item. prune: a sort is
--- starting, so locks whose item has left their slot are dropped.
+-- feature off, or no lock that holds. prune: a sort is starting, so the locks
+-- that do not hold are dropped.
 function ns.SortLockedSlots(prune)
     if not On() then return nil end
     local t = Locks()
     if not t then return nil end
     local held
     for key, id in pairs(t) do
-        local info = C_Container.GetContainerItemInfo(math.floor(key / 1000), key % 1000)
-        if info and info.itemID == id then
+        if Holds(t, key, id) then
             held = held or {}
             held[key] = true
         elseif prune then
@@ -73,6 +130,40 @@ function ns.SortLockedSlots(prune)
         end
     end
     return held
+end
+
+-- Sends locked gear that is out of its slot back to it (each lock's own
+-- item, or its stand-in while that is worn), trading places with whatever
+-- sits there. Out of combat, with nothing on the cursor and no spell waiting
+-- for a target (a pickup would cast it on the item). Returns how many moves
+-- went out; one that has to wait (its slot is part of another move) goes out
+-- on a later call.
+function ns.SortLockReturn()
+    if not On() or InCombatLockdown() or GetCursorInfo() or SpellIsTargeting() then return 0 end
+    local t = Locks()
+    if not t then return 0 end
+    local used, moves = nil, 0
+    for key in pairs(t) do
+        local bag, slot = math.floor(key / 1000), key % 1000
+        local here = C_Container.GetContainerItemInfo(bag, slot)
+        local want = Wants(t, key, here and here.itemID)
+        local away = want and not (here and (here.itemID == want or here.isLocked))
+        if away and not (used and used[key]) then
+            local fromBag, fromSlot, inFlight = Stray(t, key, want, used)
+            if fromBag and not inFlight then
+                C_Container.PickupContainerItem(fromBag, fromSlot)
+                C_Container.PickupContainerItem(bag, slot)
+                if CursorHasItem() then
+                    ClearCursor()  -- refused: it goes back where it was
+                else
+                    used = used or {}
+                    used[key], used[fromBag * 1000 + fromSlot] = true, true
+                    moves = moves + 1
+                end
+            end
+        end
+    end
+    return moves
 end
 
 -- MultiBag's own sort: every slot of a bag marked Ignore Clean Up joins held,
@@ -110,10 +201,15 @@ local function Toggle(bag, slot)
     local t = Locks(true)
     if not t then return true end
     local key = bag * 1000 + slot
-    if t[key] == info.itemID then
+    if Covers(t, key, info.itemID) then
         t[key] = nil
     else
-        t[key] = info.itemID
+        t[key], standIn[key] = info.itemID, nil
+        -- An older lock the item has left (moved by hand, locked again here)
+        -- ends now: with the item worn it would hold its old slot again.
+        for at, id in pairs(t) do
+            if id == info.itemID and not Holds(t, at, id) then t[at] = nil end
+        end
     end
     Refresh()
     return true
@@ -127,7 +223,7 @@ local function IsLocked(s)
     local t = Locks()
     if not (t and s) then return false end
     local info = C_Container.GetContainerItemInfo(s.bag, s.slot)
-    return info ~= nil and t[s.bag * 1000 + s.slot] == info.itemID
+    return info ~= nil and Covers(t, s.bag * 1000 + s.slot, info.itemID)
 end
 
 local function HideCatcher()
@@ -228,6 +324,58 @@ local function OnSlotLeave(btn)
 end
 
 -------------------------------------------------------------------------------
+--  Gear swaps, watched while the feature is on. A swap is a burst of
+--  equipment changes; once they have been quiet for SWAP_SETTLE seconds,
+--  locked gear that came off into another slot goes back to its own
+--  (ns.SortLockReturn). Combat puts that off to its end (ns.CombatQueue).
+-------------------------------------------------------------------------------
+local SWAP_SETTLE = 0.6
+local SWAP_ROUNDS = 3   -- one piece can sit in another's slot: look again
+local swapWatch         -- the event frame, made when the feature first comes on
+local swapAt            -- GetTime() of the last equipment change
+local swapWaiting       -- a look is due: one timer or combat deferral at a time
+local swapRounds        -- looks since the last equipment change
+
+local function AfterSwap()
+    local wait = swapAt + SWAP_SETTLE - GetTime()
+    if wait > 0 then
+        C_Timer.After(wait, AfterSwap)  -- a later change: the quiet starts over
+    elseif InCombatLockdown() then
+        ns.CombatQueue.Defer("sortLockReturn", AfterSwap)
+    else
+        swapRounds = swapRounds + 1
+        if ns.SortLockReturn() > 0 and swapRounds < SWAP_ROUNDS then
+            swapAt = GetTime()
+            C_Timer.After(SWAP_SETTLE, AfterSwap)
+        else
+            swapWaiting = nil
+        end
+    end
+end
+
+local function OnSwapEvent()
+    local t = Locks()
+    if not (t and next(t)) then return end  -- no lock: nothing to bring back
+    swapAt, swapRounds = GetTime(), 0
+    if not swapWaiting then
+        swapWaiting = true
+        C_Timer.After(SWAP_SETTLE, AfterSwap)
+    end
+end
+
+local function SyncSwapWatch(on)
+    if on then
+        if not swapWatch then
+            swapWatch = CreateFrame("Frame")
+            swapWatch:SetScript("OnEvent", OnSwapEvent)
+        end
+        swapWatch:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+    elseif swapWatch then
+        swapWatch:UnregisterEvent("PLAYER_EQUIPMENT_CHANGED")
+    end
+end
+
+-------------------------------------------------------------------------------
 --  The painter (EUI_Bags.RunItemOverlays), registered while the feature is on
 -------------------------------------------------------------------------------
 local function Paint(btn, data)
@@ -249,7 +397,7 @@ local function Paint(btn, data)
     local t = inBags and Locks()
     local m = marks[btn]
     local host = btn._textOverlay
-    if t and host and t[bag * 1000 + slot] == id then
+    if t and host and Covers(t, bag * 1000 + slot, id) then
         if not m then
             m = host:CreateTexture(nil, "OVERLAY", nil, 7)
             m:SetColorTexture(1, 1, 1, 1)
@@ -280,6 +428,7 @@ local function SyncPainter()
     local want = On()
     if want == (painting or false) then return end
     painting = want or nil
+    SyncSwapWatch(want)
     if want then
         if not hideHooked then
             hideHooked = true

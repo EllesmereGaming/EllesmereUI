@@ -1116,9 +1116,20 @@ local function CreateHeader()
         -- mergeOnly: special and reagent bags still fill (an item assigned to a
         -- category stays put); the display sort saves its order and FinishSort
         -- refreshes the bags.
-        ConsolidateStacks(mergeOnly and function()
+        local afterMerge = mergeOnly and function()
             RouteSpecial(function() RouteReagents(function() DoVisualSort(true); FinishSort() end, true) end, true)
-        end or RunSort)
+        end or RunSort
+        -- Lock Item Positions: locked gear that a gear swap left in another
+        -- slot is sent back to its own first (that slot is in held), and the
+        -- run begins once those moves have landed.
+        if held and ns.SortLockReturn and ns.SortLockReturn() > 0 then
+            if not consolidateFrame then consolidateFrame = CreateFrame("Frame") end
+            local runToken = {}
+            consolidateFrame._runToken = runToken
+            WaitSettled(consolidateFrame, runToken, 0, 5, function() ConsolidateStacks(afterMerge) end)
+        else
+            ConsolidateStacks(afterMerge)
+        end
     end
 
     -- skipRefresh: the caller refreshes the bags (a category sort's merge run).
