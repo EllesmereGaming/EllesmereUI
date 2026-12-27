@@ -506,6 +506,13 @@ function EllesmereUI.AbbreviateNumberFixed(n, forceEnglish)
     return AbbreviateNumbers(tonumber(n) or 0, BuildConfig(forceEnglish))
 end
 
+-- Money with coin icons (height: their size), or with letters in Colorblind
+-- Mode, which the client's own coin string ignores.
+function EllesmereUI.CoinString(copper, height)
+    if C_CVar.GetCVarBool("colorblindMode") then return GetMoneyString(copper, true) end
+    return C_CurrencyInfo.GetCoinTextureString(copper, height)
+end
+
 --------------------------------------------------------------------------------
 --  WoW Forever only: helpers for modules that call the client function directly.
 --------------------------------------------------------------------------------

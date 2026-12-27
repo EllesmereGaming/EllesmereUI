@@ -112,21 +112,23 @@ local GOLD_ICON   = "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12:1:0|t"
 local SILVER_ICON = "|TInterface\\MoneyFrame\\UI-SilverIcon:12:12:1:0|t"
 local COPPER_ICON = "|TInterface\\MoneyFrame\\UI-CopperIcon:12:12:1:0|t"
 
-local function FormatValue(copper, short)
+local function FormatValue(copper, short, letters)
+    local gi, si, ci = GOLD_ICON, SILVER_ICON, COPPER_ICON
+    if letters then gi, si, ci = GOLD_AMOUNT_SYMBOL, SILVER_AMOUNT_SYMBOL, COPPER_AMOUNT_SYMBOL end
     local g = math.floor(copper / 10000)
     local s = math.floor((copper % 10000) / 100)
     local c = copper % 100
     if g > 0 then
-        local out = BreakUpLargeNumbers(g) .. GOLD_ICON
-        if s > 0 and not short then out = out .. " " .. s .. SILVER_ICON end
+        local out = BreakUpLargeNumbers(g) .. gi
+        if s > 0 and not short then out = out .. " " .. s .. si end
         return out
     end
     if s > 0 then
-        local out = s .. SILVER_ICON
-        if c > 0 and not short then out = out .. " " .. c .. COPPER_ICON end
+        local out = s .. si
+        if c > 0 and not short then out = out .. " " .. c .. ci end
         return out
     end
-    return c .. COPPER_ICON
+    return c .. ci
 end
 
 -------------------------------------------------------------------------------
@@ -570,11 +572,13 @@ local function PaintCell(cell, r)
     if r.count ~= cell.count then cell._count:SetText(r.count > 1 and r.count or "") end
     if r.icon ~= cell.icon then cell._icon:SetTexture(r.icon) end
     -- A price wider than its slot shows its largest coin alone, so prices never collide.
-    if r.total ~= cell.total or cell.fitW ~= priceFitW then
+    -- Colorblind Mode shows letters instead of coin icons.
+    local letters = C_CVar.GetCVarBool("colorblindMode")
+    if r.total ~= cell.total or cell.fitW ~= priceFitW or cell.letters ~= letters then
         local fs = cell._price
-        fs:SetText(FormatValue(r.total))
-        if fs:GetStringWidth() > priceFitW then fs:SetText(FormatValue(r.total, true)) end
-        cell.fitW = priceFitW
+        fs:SetText(FormatValue(r.total, false, letters))
+        if fs:GetStringWidth() > priceFitW then fs:SetText(FormatValue(r.total, true, letters)) end
+        cell.fitW, cell.letters = priceFitW, letters
     end
     -- A different stack under the cursor while Ctrl is held: see the double-click guard.
     if moved and cell.id and IsControlKeyDown() and cell:IsMouseOver() then FlagSwap(cell) end

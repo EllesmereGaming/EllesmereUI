@@ -104,9 +104,7 @@ local function CostText(index, info, bundles, iconSize)
     local parts = costParts
     wipe(parts)
     if info.price > 0 then
-        local amount = info.price * bundles
-        parts[#parts + 1] = iconSize and C_CurrencyInfo.GetCoinTextureString(amount, iconSize)
-            or C_CurrencyInfo.GetCoinTextureString(amount)
+        parts[#parts + 1] = EllesmereUI.CoinString(info.price * bundles, iconSize)
     end
     for i = 1, MAX_COSTS do
         local texture, value = GetMerchantItemCostItem(index, i)

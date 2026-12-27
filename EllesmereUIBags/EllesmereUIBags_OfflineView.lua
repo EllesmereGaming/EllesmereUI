@@ -869,7 +869,10 @@ local function PaintGold(v, gold)
         -- whole gold with separators, as the bags footer shows it
         local goldBtn = _G[v.moneyName .. "GoldButton"]
         local txt = goldBtn and goldBtn:GetFontString()
-        if txt and gold >= 10000 then txt:SetText(BreakUpLargeNumbers(math.floor(gold / 10000))) end
+        if txt and gold >= 10000 then
+            local text = BreakUpLargeNumbers(math.floor(gold / 10000))
+            txt:SetText(money.colorblind and text .. GOLD_AMOUNT_SYMBOL or text)
+        end
         money:Show()
         v.moneyHit:Show()
     else
