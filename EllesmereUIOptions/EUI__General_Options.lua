@@ -1669,11 +1669,12 @@ initFrame:SetScript("OnEvent", function(self)
                 ["itIT"] = { text = "Italiano" },
                 ["ptBR"] = { text = "Português (BR)" },
                 ["ruRU"] = { text = "Русский" },
+                ["ukUA"] = { text = "\208\163\208\186\209\128\208\176\209\151\208\189\209\129\209\140\208\186\208\176" },
                 ["koKR"] = { text = "한국어 (Korean)" },
                 ["zhCN"] = { text = "简体中文 (Simplified Chinese)" },
                 ["zhTW"] = { text = "繁體中文 (Traditional Chinese)" },
             }
-            local langOrder = { "auto", "enUS", "deDE", "frFR", "esES", "esMX", "itIT", "ptBR", "ruRU", "koKR", "zhCN", "zhTW" }
+            local langOrder = { "auto", "enUS", "deDE", "frFR", "esES", "esMX", "itIT", "ptBR", "ruRU", "ukUA", "koKR", "zhCN", "zhTW" }
             -- Pin each entry to the plain font its own script needs, independent
             -- of whichever display locale is currently active.
             for _, key in ipairs(langOrder) do
