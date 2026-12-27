@@ -87,11 +87,16 @@ local function ApplyAll()
     EAB:ApplyCooldownFonts()
     EAB:ApplyCooldownSwipeColor()
     EAB:ApplySlotBackgroundColor()
-    -- Gated so it's zero-touch at the default (100); the live handler + setValue
-    -- own the rest.
-    if EAB.db and EAB.db.profile and EAB.db.profile.alphaWhenOnCD ~= 100 then
-        EAB:ApplyCDAlphaAll()
+    -- Zero-touch while both cooldown looks are off and were off before; the
+    -- live handler + setValue own the rest. The painter returns early with both
+    -- off, so an apply that turns one off (a profile or override switch) clears
+    -- it here. No painter yet (login): nothing is greyed.
+    EAB:ApplyCDAlphaAll(true)
+    local desatOn = EAB.db.profile.desaturateOnCooldown
+    if ns._eabCDDesatOn and not desatOn and EAB._DesatSettingChanged then
+        EAB._DesatSettingChanged(false)
     end
+    ns._eabCDDesatOn = desatOn
     EAB:ApplyCooldownEdge()
     EAB:ApplyMiscTextures()
     EAB:ApplyCheckedTextures()
@@ -133,6 +138,8 @@ local function ApplyAll()
         -- The keybind routing pass the rebuilt bars left out, once for all of them.
         if rebuilt and _G._EAB_UpdateKeybinds then _G._EAB_UpdateKeybinds() end
         ns.RefreshPagingCycleMacros()
+        -- The arrows' own settings are not in bar 1's layout stamp.
+        ns.LayoutPagingFrame()
     end
     SetIsApplyingAll(false)
 end

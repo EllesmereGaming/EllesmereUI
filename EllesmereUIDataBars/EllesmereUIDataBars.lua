@@ -26,6 +26,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --   ns.ApplyBar(id)                        idempotent cfg -> runtime
 --   ns.ApplyTheme(id)                      theme-only fast path
 --   ns.RequestLayout(id)                   coalesced relayout
+--   ns.RestartLayout(id)                   apply, content settling as at login
 --   ns.AddBlock(barId, typeKey) -> blockCfg
 --   ns.RemoveBlock(barId, blockId)
 --   ns.MoveBlock(barId, blockId, delta)    delta = -1 | 1
@@ -61,7 +62,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --       preview strip re-solves from the block measurements that pass settled.
 
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI._Pool and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.SetFontFamily and EllesmereUI.Chars and EllesmereUI.CharData and EllesmereUI.CharFieldMap and EllesmereUI.CharGUID and EllesmereUI.ClearCharField and EllesmereUI.ForgetCharField and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI.Gradient and EllesmereUI.RoundCorners and EllesmereUI.MakeTooltipLook and EllesmereUI.PaintTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.ShowContextMenu and EllesmereUI.ContextMenuOwner and EllesmereUI.CloseContextMenu and EllesmereUI.WithSurname and EllesmereUI.FavoriteHearthPool and EllesmereUI.ForeverSpecGroupTalents) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Time Played block asks /played through RequestTimePlayed and formats through FormatDuration; the tooltip rows take font families through SetFontFamily; its per-character data is in the parent's roster: Chars, CharData, CharFieldMap, CharGUID, ClearCharField, ForgetCharField; the WoW Forever Dual Spec block reads both spec groups through ForeverSpecGroupTalents; Relaxed Animations eases the XP / Reputation and Profession bars through its Motion; the Modern background and the block backgrounds paint their gradients through its Gradient; a bar's and a block background's Corner Radius round through its RoundCorners; the Travel block's random hearthstone takes the Toy Box favorites first through FavoriteHearthPool; the Group Role and Loot Method blocks open their menus through ShowContextMenu, ContextMenuOwner and CloseContextMenu, and the Loot Method tooltip names the master looter through WithSurname)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI._Pool and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.SetFontFamily and EllesmereUI.Chars and EllesmereUI.CharData and EllesmereUI.CharFieldMap and EllesmereUI.CharGUID and EllesmereUI.ClearCharField and EllesmereUI.ForgetCharField and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI.Gradient and EllesmereUI.RoundCorners and EllesmereUI.MakeTooltipLook and EllesmereUI.PaintTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.ShowContextMenu and EllesmereUI.ContextMenuOwner and EllesmereUI.CloseContextMenu and EllesmereUI.WithSurname and EllesmereUI.InvalidateMouseoverTarget and EllesmereUI.UnlockAnchorPlaces and EllesmereUI.FavoriteHearthPool and EllesmereUI.ForeverSpecGroupTalents) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Time Played block asks /played through RequestTimePlayed and formats through FormatDuration; the tooltip rows take font families through SetFontFamily; its per-character data is in the parent's roster: Chars, CharData, CharFieldMap, CharGUID, ClearCharField, ForgetCharField; the WoW Forever Dual Spec block reads both spec groups through ForeverSpecGroupTalents; Relaxed Animations eases the XP / Reputation and Profession bars through its Motion; the Modern background and the block backgrounds paint their gradients through its Gradient; a bar's and a block background's Corner Radius round through its RoundCorners; the Travel block's random hearthstone takes the Toy Box favorites first through FavoriteHearthPool; the Group Role and Loot Method blocks open their menus through ShowContextMenu, ContextMenuOwner and CloseContextMenu, and the Loot Method tooltip names the master looter through WithSurname; a bar whose hover eligibility changes drops the hover scan's kept answer through InvalidateMouseoverTarget; a linked bar resized in Unlock Mode asks UnlockAnchorPlaces whether its link gives it its place)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 -- Relaxed Animations (EllesmereUI_Motion.lua): the engine's table on ns._motion,
 -- nil while the feature is off; the XP / Reputation and Profession blocks test it.
@@ -278,7 +279,7 @@ ns.BLOCK_DEFAULTS = {
     coords     = { showIcon = true, precision = 0, hideInInstance = true },
     gold       = { showIcons = true, showBagSpace = false, showSmall = false, coinIcons = false, abbreviate = false, forceEnglishUnits = false },
     bags       = { showIcon = true, value = "free", reagent = false, lowThreshold = 0 },
-    durability = { showIcon = true },
+    durability = { showIcon = true, showRepairCost = false },
     combat     = { onlyInCombat = false },
     xprep      = { mode = "auto" },
     spec       = { showLoadout = true, useUppercase = false },
@@ -1637,6 +1638,13 @@ local function ContentGapsOf(b)
 end
 ns.ContentGapsOf = ContentGapsOf
 
+-- A block's Content Scale as a factor.
+local function ContentScaleOf(b)
+    local s = (b.scale or 100) / 100
+    if s < 0.25 then s = 0.25 elseif s > 3 then s = 3 end
+    return s
+end
+
 -- L = usable content length (px). measure(b) returns the block's live content
 -- extent along the bar axis (auto mode only). Every segment carries seg.at
 -- (start offset from bar start) as well as seg.px: segments normally chain
@@ -1701,10 +1709,17 @@ function ns.SolveLayout(barCfg, L, measure)
 
     -- desired slot px for a sized (non-fill) block; also its leading gap
     -- and bare content width (for exact content-centering).
+    -- A block whose slotScale names its Content Scale (the options page writes
+    -- both) wants its slot at the scaled size: the 4th return is the px missing
+    -- for that, granted from empty room only. Any other scaled block keeps the
+    -- unscaled measure. Content cut to its slot (measure's 2nd return: the
+    -- least it then measures, 3rd: the px added to the cut width) counts here
+    -- with the width that measure settles at, however wide it is now.
     local function SizedPx(b)
-        local w = 0
+        local w, cut, cutAdd = 0, nil, nil
         if b.type ~= "spacer" and measure then
-            w = measure(b) or 0
+            w, cut, cutAdd = measure(b)
+            w = w or 0
             if w <= 0 then
                 -- Collapsed block (nothing rendered, e.g. xprep with no XP and no
                 -- watched faction): contributes nothing, gaps included, as if not
@@ -1713,32 +1728,80 @@ function ns.SolveLayout(barCfg, L, measure)
             end
         end
         local gl, gr = ContentGapsOf(b)
+        local s = ContentScaleOf(b)
+        if s > 1 and b.slotScale == b.scale and b.id ~= fillId then
+            local full = w * s
+            if cut and barCfg.orientation ~= "V" then
+                -- The passes the unscaled measure takes: whole px slot from
+                -- content, content cut to slot, until the slot holds still.
+                local slotW, lastW = floor(w + gl + gr + 0.5), nil
+                repeat
+                    lastW = slotW
+                    slotW = min(lastW, floor(max(cut, lastW / s + (cutAdd or 0)) + gl + gr + 0.5))
+                until slotW == lastW
+                w = min(w, slotW - gl - gr)
+            end
+            return w + gl + gr, gl, w, full - w
+        end
         return w + gl + gr, gl, w
     end
 
+    -- The px a block's content takes on screen.
+    local function DrawnPx(b)
+        if b.type == "spacer" or not measure then return 0 end
+        return (measure(b) or 0) * ContentScaleOf(b)
+    end
+
+    local fillIdx, anyWant
     for i = 1, n do
         local b = barCfg.blocks[i]
         local seg = { block = b, at = 0, px = 0 }
         if b.id == fillId then
             seg.isFill = true
+            fillIdx = i
         else
-            seg.desired = SizedPx(b)
+            local px, _, _, want = SizedPx(b)
+            seg.desired, seg.want = px, want
+            anyWant = anyWant or want
         end
         segs[i] = seg
     end
+    local fillNeed = anyWant and DrawnPx(barCfg.blocks[fillIdx]) or 0
 
     -- Lays a run of segments into [regionStart, regionEnd]: packs left (or
     -- right) with cumulative edge rounding so it telescopes; a fill segment
     -- absorbs the slack so the run spans the region. Bounds may be
     -- fractional; the pinned edge always rounds onto the region bound.
-    local function SolveRegion(first, last, regionStart, regionEnd, packRight)
-        if first > last then return end
+    -- Wants share the room nothing needs (reserve = px kept free besides the
+    -- fill block's content); returns the px granted. seg.room = the px the
+    -- block's content may grow into (K.HBudget); nil without spare room, where
+    -- it is cut to its slot like any other block's. The fill block has a room
+    -- beside any want: its content getting shorter is what frees px for one.
+    local function SolveRegion(first, last, regionStart, regionEnd, packRight, reserve)
+        if first > last then return 0 end
         local regionLen = regionEnd - regionStart
         if regionLen < 0 then regionLen = 0 end
-        local sumFixed, hasFill = 0, false
+        local sumFixed, hasFill, sumWant, granted = 0, false, 0, 0
         for i = first, last do
             if segs[i].isFill then hasFill = true
-            else sumFixed = sumFixed + segs[i].desired end
+            else
+                sumFixed = sumFixed + segs[i].desired
+                sumWant = sumWant + (segs[i].want or 0)
+            end
+        end
+        if sumWant > 0 then
+            -- Whole px only: less would come and go with the edge rounding.
+            local spare = floor(max(0, regionLen - sumFixed - reserve - (hasFill and fillNeed or 0)))
+            local part = min(1, spare / sumWant)
+            granted = part * sumWant
+            for i = first, last do
+                local s = segs[i]
+                if s.want and spare > 0 then
+                    s.desired = s.desired + part * s.want
+                    s.room = s.desired + spare - granted
+                end
+            end
+            sumFixed = sumFixed + granted
         end
         local scale, fillPx = 1, 0
         if sumFixed > regionLen then
@@ -1758,7 +1821,7 @@ function ns.SolveLayout(barCfg, L, measure)
                 segs[i].at = rEnd - edge
                 prevEdge = edge
             end
-            return
+            return granted
         end
         local base = floor(regionStart + 0.5)
         local cum, prevEdge = 0, 0
@@ -1776,10 +1839,12 @@ function ns.SolveLayout(barCfg, L, measure)
             s.at = base + prevEdge
             prevEdge = edge
         end
+        return granted
     end
 
     if not centerIdx then
-        SolveRegion(1, n, 0, L, false)
+        local granted = SolveRegion(1, n, 0, L, false, 0)
+        if anyWant then segs[fillIdx].room = segs[fillIdx].px + granted end
         return segs
     end
 
@@ -1788,16 +1853,33 @@ function ns.SolveLayout(barCfg, L, measure)
     -- matching the AnchorContent gap stepping).
     local cB = barCfg.blocks[centerIdx]
     local cIsFill = cB.id == fillId
-    local cDesired, cGl, cW = SizedPx(cB)
+    local cDesired, cGl, cW, cWant = SizedPx(cB)
+    local cSeg = segs[centerIdx]
+    local cGranted = 0
+    if cWant then
+        -- It grows by the same px on both sides, so the tighter side decides.
+        local left = L / 2 - cW / 2 - cGl
+        local right = L - left - cDesired
+        for i = 1, n do
+            local need = segs[i].isFill and fillNeed or segs[i].desired
+            if i < centerIdx then left = left - need
+            elseif i > centerIdx then right = right - need end
+        end
+        local spare = floor(2 * max(0, min(left, right)))
+        cGranted = min(cWant, spare)
+        cDesired, cW = cDesired + cGranted, cW + cGranted
+        if spare > 0 then cSeg.room = cDesired + spare - cGranted end
+    end
     local cPx = floor(cDesired + 0.5)
     local cAt = floor(L / 2 - cW / 2 - cGl + 0.5)
     if cAt < 0 then cAt = 0 end
     if cAt + cPx > L then cAt = floor(max(0, L - cPx) + 0.5) end
-    local cSeg = segs[centerIdx]
     cSeg.desired = nil
 
-    SolveRegion(1, centerIdx - 1, 0, cAt, false)
-    SolveRegion(centerIdx + 1, n, cAt + cPx, L, true)
+    -- Centered content drawn wider than its slot keeps that room on both sides.
+    local over = anyWant and max(0, (DrawnPx(cB) - cW) / 2) or 0
+    local gLeft = SolveRegion(1, centerIdx - 1, 0, cAt, false, over)
+    local gRight = SolveRegion(centerIdx + 1, n, cAt + cPx, L, true, over)
 
     if cIsFill then
         -- Centered fill: slot stretches over the whole middle span (sides packed to the
@@ -1819,6 +1901,12 @@ function ns.SolveLayout(barCfg, L, measure)
     else
         cSeg.at = cAt
         cSeg.px = cPx
+    end
+    if anyWant then
+        local granted
+        if cIsFill then granted = gLeft + gRight
+        else granted = (fillIdx < centerIdx and gLeft or gRight) + cGranted / 2 end
+        segs[fillIdx].room = segs[fillIdx].px + granted
     end
     return segs
 end
@@ -2285,8 +2373,7 @@ local function AnchorContent(slot, blockCfg, vertical, barCfg)
     -- Per-block content scale: the whole content tree (icons + texts) scales
     -- as a group inside its slot. Offsets divide by scale so stored X/Y stay
     -- screen-true regardless.
-    local s = (blockCfg.scale or 100) / 100
-    if s < 0.25 then s = 0.25 elseif s > 3 then s = 3 end
+    local s = ContentScaleOf(blockCfg)
     content:SetScale(s)
     content:ClearAllPoints()
     local a = blockCfg.align or "CENTER"
@@ -2350,6 +2437,22 @@ function ns.ReflowBlocks(id)
     ns.RequestLayout(id)
 end
 
+-- Applies a bar from the size new slots have, as at login: content cut to its
+-- slot settles by the size the slot had before (undo of a Content Scale edit).
+-- The fill block's slot is the remainder and keeps its size until the layout.
+function ns.RestartLayout(id)
+    local rec = live[id]
+    local cfg = ns.GetBar(id)
+    if not (rec and cfg) then return end
+    local fillId = ns.EnsureFillBlock(cfg)
+    for blockId, slot in pairs(rec.slots) do
+        if blockId ~= fillId then slot:SetSize(10, 10) end
+    end
+    for _, inst in pairs(rec.insts) do inst._edbRoom, inst._lastAuto = nil, nil end
+    wipe(rec.assigned)
+    ns.ApplyBar(id)
+end
+
 -- Coalesced re-layout: one pass per bar per frame at most.
 function ns.RequestLayout(id)
     local rec = live[id]
@@ -2386,7 +2489,7 @@ ApplyLayout = function(id)
         local inst = rec.insts[b.id]
         if inst and inst.GetAutoLength then
             local w = inst:GetAutoLength()
-            return w or 0
+            return w or 0, inst._edbCut, inst._edbCutAdd
         end
         return 0
     end
@@ -2396,6 +2499,8 @@ ApplyLayout = function(id)
         local seg = segs[i]
         local slot = rec.slots[seg.block.id]
         if slot then
+            local inst = rec.insts[seg.block.id]
+            if inst then inst._edbRoom = seg.room end
             local px = seg.px
             if px < 1 then px = 1 end
             -- Positions come from the solver (seg.at), never a running
@@ -2433,9 +2538,9 @@ ApplyLayout = function(id)
             -- share-based); re-render whenever the assignment changes, e.g.
             -- on a bar resize, so content re-fits its new slot.
             local prev = rec.assigned[seg.block.id]
-            if prev == nil or abs(prev - px) > 0.5 then
-                rec.assigned[seg.block.id] = px
-                local inst = rec.insts[seg.block.id]
+            local room = seg.room or px
+            if prev == nil or abs(prev - room) > 0.5 then
+                rec.assigned[seg.block.id] = room
                 if inst and inst.Refresh then inst:Refresh() end
             end
         end
@@ -2454,6 +2559,20 @@ function ns.VisIsNever(cfg)
     local ov = EllesmereUI.VisOverrideValue(cfg)
     if ov then return ov == "never" end
     return cfg.visibility == "never"
+end
+
+-- A bar's width and height from its cfg.
+function ns.BarCfgSize(cfg)
+    local vertical = cfg.orientation == "V"
+    local thickness = cfg.thickness or 30
+    local length
+    if cfg.lengthMode == "full" then
+        if vertical then length = UIParent:GetHeight() else length = UIParent:GetWidth() end
+    else
+        length = cfg.length or 400
+    end
+    if vertical then return thickness, length end
+    return length, thickness
 end
 
 -- Idempotent create-or-update of one bar from its cfg.
@@ -2526,18 +2645,7 @@ function ns.ApplyBar(id)
 
     -- Size (raw px; the border pixel-snaps itself)
     local vertical = cfg.orientation == "V"
-    local thickness = cfg.thickness or 30
-    local length
-    if cfg.lengthMode == "full" then
-        if vertical then length = UIParent:GetHeight() else length = UIParent:GetWidth() end
-    else
-        length = cfg.length or 400
-    end
-    if vertical then
-        rec.bar:SetSize(thickness, length)
-    else
-        rec.bar:SetSize(length, thickness)
-    end
+    rec.bar:SetSize(ns.BarCfgSize(cfg))
 
     ApplyBarPosition(id)
     -- Back onto its unlock anchor (nil until the unlock core is built).
@@ -2551,6 +2659,7 @@ function ns.ApplyBar(id)
     for i = 1, #cfg.blocks do
         want[cfg.blocks[i].id] = cfg.blocks[i]
     end
+    local rebound = false
     for blockId, inst in pairs(rec.insts) do
         local b = want[blockId]
         if not b or b.type ~= inst._edbType then
@@ -2571,6 +2680,11 @@ function ns.ApplyBar(id)
                     slot._edbContent = nil
                 end
             end
+        elseif inst.cfg ~= b then
+            -- The same block in another settings table (a profile switch): its
+            -- frames stay, its settings are the new table's.
+            inst:Rebind(b)
+            rebound = true
         end
     end
     for blockId, slot in pairs(rec.slots) do
@@ -2607,6 +2721,16 @@ function ns.ApplyBar(id)
 
     rec.bar:Show()
 
+    if rebound then
+        -- An open tooltip describes the old settings; a block that keeps its
+        -- own up to date shows it again from Refresh.
+        ns.Tip_Hide()
+        -- Some blocks only lay out out of combat: once more when it ends.
+        if InCombatLockdown() then
+            ns.DeferUntilOOC("applybar:" .. id, function() ns.ApplyBar(id) end)
+        end
+    end
+
     for i = 1, #cfg.blocks do
         local inst = rec.insts[cfg.blocks[i].id]
         if inst and inst.Refresh then inst:Refresh() end
@@ -2636,7 +2760,7 @@ function ns.GetLiveAutoLength(barId, blockId)
     local rec = live[barId]
     if not rec then return nil end
     local inst = rec.insts[blockId]
-    if inst and inst.GetAutoLength then return inst:GetAutoLength() end
+    if inst and inst.GetAutoLength then return inst:GetAutoLength(), inst._edbCut, inst._edbCutAdd end
     return nil
 end
 
@@ -2670,7 +2794,7 @@ function ns.NormalizedShare(barCfg, blockId)
     if L < 1 then L = 1 end
     local function measure(b)
         local inst = rec and rec.insts[b.id]
-        if inst and inst.GetAutoLength then return inst:GetAutoLength() or 0 end
+        if inst and inst.GetAutoLength then return inst:GetAutoLength() or 0, inst._edbCut, inst._edbCutAdd end
         return 0
     end
     local segs = ns.SolveLayout(barCfg, L, measure)
@@ -2701,13 +2825,37 @@ local function SetBarAlphaVisible(rec, visible)
     end
 end
 
+-- Protected slots whose buttons take no clicks for this fight anyway (OpenProtectedSlots).
+local mutedSlots = {}
+
+-- Over the content of a protected slot that has to stay up on a hidden bar: a plain
+-- frame of ours, which may come and go in combat, takes the clicks the buttons under
+-- it would act on. Hovering passes through.
+local function CatchClicks(slot, on)
+    local content = slot._edbContent
+    local catcher = content and content._edbClickCatcher
+    if on then
+        if not catcher then
+            catcher = CreateFrame("Frame", nil, content)
+            catcher:SetAllPoints(content)
+            catcher:EnableMouse(true)
+            catcher:SetMouseMotionEnabled(false)
+            content._edbClickCatcher = catcher
+        end
+        -- Every time: a new Bar Strata stacks the content's frames again.
+        catcher:SetFrameLevel(content:GetFrameLevel() + 50)
+    end
+    if catcher then catcher:SetShown(on) end
+end
+
 -- Alpha alone leaves SECURE travel/micromenu buttons click-interactive while invisible.
 -- Slots are OUR insecure frames, so toggling their shown state suppresses every child
 -- at once; the bar frame stays shown so the mouseover poll keeps measuring it (layout
 -- reads rec.contentShown for the same gate, so relayouts while hidden can't resurrect
 -- click-catchers). Slots hosting secure blocks are implicitly protected in combat --
 -- those flips defer (rec.contentDeferred) and REGEN_ENABLED re-applies them; alpha 0
--- covers the visual meanwhile, and micromenu buttons self-disable via combatlock.
+-- and CatchClicks cover a held hide, and OpenProtectedSlots shows them before the
+-- lockdown, so a bar that comes up mid-fight has them.
 local function SetBarContentShown(id, shown)
     local rec = live[id]
     if not rec then return end
@@ -2719,11 +2867,16 @@ local function SetBarContentShown(id, shown)
     rec.contentDeferred = nil
     local inCombat = InCombatLockdown()
     local function apply(slot, s)
-        if inCombat and slot:IsProtected() then
-            rec.contentDeferred = true
-        elseif slot:IsShown() ~= s then
-            slot:SetShown(s)
+        local held = false
+        if slot:IsShown() ~= s then
+            held = inCombat and slot:IsProtected()
+            if held then
+                rec.contentDeferred = true
+            else
+                slot:SetShown(s)
+            end
         end
+        CatchClicks(slot, held and not s and not mutedSlots[slot])
     end
     if not shown then
         for _, slot in pairs(rec.slots) do apply(slot, false) end
@@ -2767,11 +2920,10 @@ end
 local visRuntime = {}
 do
     local visFrame
-    local _inCombat = false
     local st = {}
 
     local VIS_EVENTS = {
-        "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+        "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_DEAD",
         "PLAYER_TARGET_CHANGED", "GROUP_ROSTER_UPDATE",
         "PLAYER_MOUNT_DISPLAY_CHANGED", "PLAYER_CAN_GLIDE_CHANGED",
         "ZONE_CHANGED_NEW_AREA", "UPDATE_SHAPESHIFT_FORM",
@@ -2779,15 +2931,22 @@ do
         "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE",
     }
 
+    -- The combat state an event itself brings, so its pass does not depend on the shared
+    -- dispatcher (EllesmereUI.IsInCombat) having handled it first. As there, a dead
+    -- player is out of combat: a death can come with no PLAYER_REGEN_ENABLED.
+    local COMBAT_EDGE = {
+        PLAYER_REGEN_DISABLED = true, PLAYER_REGEN_ENABLED = false, PLAYER_DEAD = false,
+    }
+
     -- Legacy scalar evaluation for the modes the multi engine declines.
     -- in_party and in_raid are disjoint: a raid group only matches in_raid.
-    local function LegacyScalar(mode)
+    local function LegacyScalar(mode, inCombat)
         mode = mode or "always"
         if mode == "always" then return true end
         if mode == "never" then return false end
         if mode == "mouseover" then return "mouseover" end
-        if mode == "in_combat" then return _inCombat end
-        if mode == "out_of_combat" then return not _inCombat end
+        if mode == "in_combat" then return inCombat end
+        if mode == "out_of_combat" then return not inCombat end
         local inRaid = IsInRaid()
         local inGroup = IsInGroup()
         if mode == "in_raid" then return inRaid end
@@ -2796,9 +2955,26 @@ do
         return true
     end
 
-    function ns.UpdateAllBarVisibility()
+    -- bar id -> the proxy registered with the hover scan. The scan keeps each answer
+    -- until the visibility dispatcher's next event, and a settings or profile apply is
+    -- none: a bar whose eligibility changes has its answer dropped.
+    local moProxies = {}
+
+    local function SetHoverEligible(id, on)
+        if ns._moEligible[id] == on then return end
+        ns._moEligible[id] = on
+        if moProxies[id] then EllesmereUI.InvalidateMouseoverTarget(moProxies[id]) end
+    end
+
+    function ns.UpdateAllBarVisibility(inCombat)
         local profile = ns.GetProfile()
         if not profile then return end
+        if inCombat == nil then
+            -- The shared state is read once as the world loads, where a /reload in a
+            -- fight can still read as out of combat: the lockdown itself counts too,
+            -- except on a dead player, whose combat can end without its event.
+            inCombat = EllesmereUI.IsInCombat() or (InCombatLockdown() and not UnitIsDeadOrGhost("player"))
+        end
         local bars = profile.bars
         for i = 1, #bars do
             local cfg = bars[i]
@@ -2808,39 +2984,91 @@ do
                 if EllesmereUI.CheckVisibilityOptions(cfg) then
                     vis = false
                 else
-                    st.inCombat = _inCombat
+                    st.inCombat = inCombat
                     st.inRaid = IsInRaid()
                     st.inParty = (not st.inRaid) and IsInGroup()
                     local ext
                     if EllesmereUI.EvalVisibilityExtended then
                         ext = EllesmereUI.EvalVisibilityExtended(cfg, "visibility", st, ns.EDB_VIS_CAPS)
                     end
-                    if ext ~= nil then vis = ext else vis = LegacyScalar(cfg.visibility) end
+                    if ext ~= nil then vis = ext else vis = LegacyScalar(cfg.visibility, inCombat) end
                 end
                 if vis == "mouseover" then
-                    ns._moEligible[cfg.id] = true
-                    SetBarAlphaVisible(rec, false)
-                    SetBarContentShown(cfg.id, false)
+                    -- The hover scan acts on edges only, so a bar that was already
+                    -- hover-gated keeps its state; a newly gated one starts hidden.
+                    local shown = ns._moEligible[cfg.id] and rec.contentShown
+                    SetHoverEligible(cfg.id, true)
+                    SetBarAlphaVisible(rec, shown)
+                    SetBarContentShown(cfg.id, shown)
                 else
-                    ns._moEligible[cfg.id] = nil
+                    SetHoverEligible(cfg.id, nil)
                     SetBarAlphaVisible(rec, vis and true or false)
                     SetBarContentShown(cfg.id, vis and true or false)
                 end
             else
-                ns._moEligible[cfg.id] = nil
+                SetHoverEligible(cfg.id, nil)
             end
         end
     end
 
-    local function OnVisEvent(_, event)
-        if event == "PLAYER_REGEN_DISABLED" then
-            _inCombat = true
-        elseif event == "PLAYER_REGEN_ENABLED" then
-            _inCombat = false
-        elseif event == "PLAYER_ENTERING_WORLD" then
-            _inCombat = InCombatLockdown() and true or false
+    -- Frames in our slots whose mouse is off for this fight: 1 = clicks, 2 = motion, 3 = both.
+    local mutedMouse = {}
+
+    local function RestoreMouse()
+        for frame, was in pairs(mutedMouse) do
+            if was ~= 2 then frame:SetMouseClickEnabled(true) end
+            if was ~= 1 then frame:SetMouseMotionEnabled(true) end
         end
-        ns.UpdateAllBarVisibility()
+        wipe(mutedMouse)
+        wipe(mutedSlots)
+    end
+
+    local function MuteMouse(frame, keepMotion)
+        local click = frame:IsMouseClickEnabled()
+        local motion = not keepMotion and frame:IsMouseMotionEnabled()
+        if click then frame:SetMouseClickEnabled(false) end
+        if motion then frame:SetMouseMotionEnabled(false) end
+        if click or motion then
+            mutedMouse[frame] = (click and 1 or 0) + (motion and 2 or 0)
+        end
+        for _, child in ipairs({ frame:GetChildren() }) do MuteMouse(child, keepMotion) end
+    end
+
+    -- PLAYER_REGEN_DISABLED only, after the visibility pass: InCombatLockdown() can report
+    -- true already, but protected calls are legal until the handler returns. Shows every
+    -- protected slot for the fight. On a bar that is hidden now they take no clicks until
+    -- combat ends, and no hover either unless hovering is what reveals the bar. One this
+    -- pass opens on a bar that is up takes no clicks either: the bar can hide again during
+    -- the fight, and the slot could not close with it.
+    local function OpenProtectedSlots()
+        RestoreMouse()
+        for id, rec in pairs(live) do
+            local cfg = rec.enabled and rec.ctx.cfg
+            if cfg then
+                for i = 1, #cfg.blocks do
+                    local slot = rec.slots[cfg.blocks[i].id]
+                    if slot and slot:IsProtected() then
+                        local hidden, opened = rec.contentShown == false, not slot:IsShown()
+                        slot:Show()
+                        if hidden then rec.contentDeferred = true end
+                        if hidden or opened then
+                            mutedSlots[slot] = true
+                            MuteMouse(slot, not hidden or ns._moEligible[id])
+                        end
+                    end
+                end
+            end
+        end
+        if next(mutedMouse) then ns.CombatQueue.Defer("edbmouse", RestoreMouse) end
+    end
+
+    local function OnVisEvent(_, event)
+        ns.UpdateAllBarVisibility(COMBAT_EDGE[event])
+        if event == "PLAYER_REGEN_DISABLED" then
+            OpenProtectedSlots()
+        elseif next(mutedMouse) and not InCombatLockdown() then
+            RestoreMouse()
+        end
     end
 
     local function AnyEnabledBar()
@@ -2865,7 +3093,6 @@ do
             if EllesmereUI._hasGlidingEvent then
                 visFrame:RegisterEvent("PLAYER_IS_GLIDING_CHANGED")
             end
-            _inCombat = InCombatLockdown() and true or false
         elseif visFrame then
             visFrame:UnregisterAllEvents()
         end
@@ -2874,12 +3101,11 @@ do
     -- Per-bar mouseover poll proxy: plain table, registered once per bar id.
     -- The shared poll only touches the proxy; Show/Hide route through
     -- SetBarAlphaVisible (alpha-only), never EnableMouse on the bar.
-    local moRegistered = {}
     RegisterBarMouseoverProxy = function(id)
-        if moRegistered[id] then return end
+        if moProxies[id] then return end
         if not EllesmereUI.RegisterMouseoverTarget then return end
-        moRegistered[id] = true
         local proxy = {}
+        moProxies[id] = proxy
         proxy.GetRect = function()
             local rec = live[id]
             if rec and rec.bar then return rec.bar:GetRect() end
@@ -2894,14 +3120,16 @@ do
         proxy.EnableMouse = function() end
         proxy.Show = function()
             local rec = live[id]
-            if rec and rec.bar then
+            -- The poll caches its isActive answer: a bar deleted in combat must
+            -- not come back on hover before it is torn down.
+            if rec and rec.bar and ns._moEligible[id] then
                 SetBarAlphaVisible(rec, true)
                 SetBarContentShown(id, true)
             end
         end
         proxy.Hide = function()
             local rec = live[id]
-            if rec and rec.bar then
+            if rec and rec.bar and ns._moEligible[id] then
                 SetBarAlphaVisible(rec, false)
                 SetBarContentShown(id, false)
             end
@@ -2994,17 +3222,18 @@ end
 --  nil (mover goes dormant, anchors survive); the retired id just is not
 --  registered again next login.
 -------------------------------------------------------------------------------
+local BAR_SIZE_FIELDS = { "length", "thickness" }
 local function MakeBarElement(barId, orderIdx)
     local function cfgOf() return ns.GetBar(barId) end
     local cfgNow = cfgOf()
     local label = "DataBar " .. barId
     if cfgNow and cfgNow.name then label = cfgNow.name end
     -- Unlock resize: ApplyBar moved the bar to its stored spot, so return it to
-    -- the mover. Snapped and anchored bars keep their edge or link.
+    -- the mover. A snapped bar keeps its edge, a linked one the place its link gives it.
     local function holdAtMover(cfg)
         if cfg.snapEdge and cfg.snapEdge ~= "none" then return end
         local key = "EDB_" .. barId
-        if EllesmereUI._unlockActive and not EllesmereUI.IsUnlockAnchored(key) then
+        if EllesmereUI._unlockActive and not EllesmereUI.UnlockAnchorPlaces(key) then
             EllesmereUI.RepositionBarToMover(key)
         end
     end
@@ -3029,8 +3258,23 @@ local function MakeBarElement(barId, orderIdx)
         end,
         getSize  = function()
             local rec = live[barId]
-            if rec and rec.bar then return rec.bar:GetSize() end
+            if rec and rec.enabled then return rec.bar:GetSize() end
+            -- A disabled bar has no frame, or one its settings have left behind.
+            -- Unlock Mode writes this size back through setWidth / setHeight on
+            -- a discard, so it has to be the stored one.
+            local cfg = cfgOf()
+            if cfg then return ns.BarCfgSize(cfg) end
             return 0, 0
+        end,
+        getSettingSize = function()
+            local cfg = cfgOf()
+            if cfg then return ns.BarCfgSize(cfg) end
+        end,
+        -- The on-screen size swaps with the orientation, and a Full Screen
+        -- bar's is the screen's, not its Length.
+        sizeFromStore = true,
+        sizeStore = function()
+            return cfgOf(), BAR_SIZE_FIELDS, function() ns.ApplyBar(barId) end
         end,
         savePos  = function(_, pt, rpt, x, y)
             local cfg = cfgOf()
@@ -3069,12 +3313,17 @@ local function MakeBarElement(barId, orderIdx)
             if not cfg then return end
             w = floor((w or 0) + 0.5)
             if w < 16 then w = 16 end
+            local oldW
             if cfg.orientation == "V" then
-                cfg.thickness = w
+                oldW, cfg.thickness = cfg.thickness, w
             else
                 if cfg.lengthMode == "full" then return end
-                cfg.length = w
+                oldW, cfg.length = cfg.length, w
             end
+            -- A size match re-applied at the size the bar already has (the
+            -- settle pass re-runs every match after any element resizes)
+            -- leaves nothing to rebuild.
+            if EllesmereUI._propagatingMatch and oldW == w then return end
             ns.ApplyBar(barId)
             holdAtMover(cfg)
         end,
@@ -3083,12 +3332,14 @@ local function MakeBarElement(barId, orderIdx)
             if not cfg then return end
             h = floor((h or 0) + 0.5)
             if h < 16 then h = 16 end
+            local oldH
             if cfg.orientation == "V" then
                 if cfg.lengthMode == "full" then return end
-                cfg.length = h
+                oldH, cfg.length = cfg.length, h
             else
-                cfg.thickness = h
+                oldH, cfg.thickness = cfg.thickness, h
             end
+            if EllesmereUI._propagatingMatch and oldH == h then return end
             ns.ApplyBar(barId)
             holdAtMover(cfg)
         end,
@@ -3398,14 +3649,29 @@ function ns.DeleteBar(id)
     end
     local rec = live[id]
     if rec then
-        for _, inst in pairs(rec.insts) do
-            if inst.Disable then inst:Disable() end
-            if inst.Destroy then inst:Destroy() end
+        local function Teardown()
+            for _, inst in pairs(rec.insts) do
+                if inst.Disable then inst:Disable() end
+                if inst.Destroy then inst:Destroy() end
+            end
+            wipe(rec.insts)
+            rec.bar:Hide()
+            rec.enabled = false
+            live[id] = nil
         end
-        wipe(rec.insts)
-        rec.bar:Hide()
-        rec.enabled = false
-        live[id] = nil
+        if InCombatLockdown() and rec.bar:IsProtected() then
+            -- The delete confirm outlives the options window, so it can be
+            -- answered in combat: invisible now, torn down on regen. The record
+            -- stays live until then, so a profile switch that brings this id
+            -- back first re-uses the bar, and the teardown leaves it alone.
+            SetBarAlphaVisible(rec, false)
+            SetBarContentShown(id, false)
+            ns.DeferUntilOOC("delbar:" .. id, function()
+                if not ns.GetBar(id) then Teardown() end
+            end)
+        else
+            Teardown()
+        end
     end
     ns._moEligible[id] = nil
     if profile.selectedBarId == id then profile.selectedBarId = nil end

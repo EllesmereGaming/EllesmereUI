@@ -56,7 +56,10 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
 
     -- Shorthand accessors for this mini frame's settings
     local function MGet(key) return settingsTable[key] end
-    local function MSet(key, val) settingsTable[key] = val; ReloadAndUpdate() end
+    local function MSet(key, val)
+        EllesmereUI._PickerKeys(settingsTable, nil, key)
+        settingsTable[key] = val; ReloadAndUpdate()
+    end
     local function MVal(key, default)
         local v = settingsTable[key]
         if v ~= nil then return v end
@@ -503,6 +506,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                 return DefaultFill()
             end,
             setCustom = function(r, g, b)
+                EllesmereUI._PickerKeys(settingsTable, nil, "customFillColor", "healthColorMode")
                 settingsTable.customFillColor = { r=r, g=g, b=b }
                 settingsTable.healthClassColored = false
                 settingsTable.healthColorMode = "none"
@@ -511,6 +515,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
             keys = { "dynamicColor100", "dynamicColor50", "dynamicColor0" },
             getStop = function(key) return settingsTable[key] end,
             setStop = function(key, r, g, b)
+                EllesmereUI._PickerKeys(settingsTable, nil, key)
                 settingsTable[key] = { r=r, g=g, b=b }
                 ReloadAndUpdate()
             end,
@@ -1251,6 +1256,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                   return 17/255, 17/255, 17/255
               end,
               setValue = function(r, g, b)
+                  EllesmereUI._PickerKeys(settingsTable, nil, "customPowerBgColor")
                   settingsTable.customPowerBgColor = { r=r, g=g, b=b }
                   ReloadAndUpdate()
               end,
@@ -1282,6 +1288,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                   return 0, 0, 1
               end,
               setValue = function(r, g, b)
+                  EllesmereUI._PickerKeys(settingsTable, nil, "customPowerFillColor")
                   settingsTable.customPowerFillColor = { r=r, g=g, b=b }
                   ReloadAndUpdate()
               end,
@@ -1381,6 +1388,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                   return 1, 1, 1
               end,
               setValue = function(r, g, b)
+                  EllesmereUI._PickerKeys(settingsTable, nil, "powerTextColor")
                   settingsTable.powerTextColor = { r=r, g=g, b=b }
                   ReloadAndUpdate()
               end,
@@ -1447,6 +1455,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                       return c.r, c.g, c.b, MVal("powerBorderAlpha", 1)
                   end,
                   setValue = function(r, g, b, a)
+                      EllesmereUI._PickerKeys(settingsTable, nil, "powerBorderColor", "powerBorderAlpha")
                       settingsTable.powerBorderColor = { r=r, g=g, b=b }
                       settingsTable.powerBorderAlpha = a
                       ReloadAndUpdate()
@@ -1672,6 +1681,91 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
     })
 end
 
+-- A mini frame's BUFFS AND DEBUFFS section (EllesmereUI frame only); the aura look comes
+-- from Copy Auras From. Getters read the profile live. Returns y, the header and the two rows.
+local function BuildMiniAuraSection(W, parent, y, unitKey)
+    if ns.GetUnitFrameSource(unitKey) ~= "eui" then return y end
+    local env = ns._UFO_OptEnv
+    local ReloadAndUpdate, SwapAuraSlot, db = env.ReloadAndUpdate, env.SwapAuraSlot, env.db
+    local auraHeader, buffRow, debuffRow, h
+    local function PGet(key, default)
+        local v = db.profile[unitKey][key]
+        if v == nil then return default end
+        return v
+    end
+    local function PSet(key, v) db.profile[unitKey][key] = v; ReloadAndUpdate() end
+    local function buffsOff() return db.profile[unitKey].showBuffs == false end
+    local function debuffsOff() return (db.profile[unitKey].debuffAnchor or "none") == "none" end
+    local function anyOn() return not (buffsOff() and debuffsOff()) end
+    -- The two stacks never share a spot (SwapAuraSlot). Copy Auras From shows only
+    -- while one is on, so turning the first on or the last off rebuilds the page.
+    local function PlaceAuras(key)
+        return EllesmereUI.DependentSetValue(anyOn, function(v)
+            SwapAuraSlot(db.profile[unitKey], key, v)
+            ReloadAndUpdate()
+            EllesmereUI:RefreshPage()
+        end)
+    end
+    auraHeader, h = W:SectionHeader(parent, "BUFFS AND DEBUFFS", y);  y = y - h
+
+    -- Buffs Location | Buff Size, then Debuffs Location | Debuff Size: the
+    -- settings cog on each Location, the position cog on each Size.
+    buffRow, h = W:DualRow(parent, y,
+        { type="dropdown", text="Buffs Location",
+          values=env.buffAnchorValues, order=env.buffAnchorOrder,
+          getValue=function()
+              local s = db.profile[unitKey]
+              if s.showBuffs == false then return "none" end
+              return s.buffAnchor or "topleft"
+          end,
+          setValue=PlaceAuras("buffAnchor") },
+        { type="slider", text="Buff Size", min=10, max=70, step=1,
+          disabled=buffsOff, disabledTooltip="Buffs Location",
+          getValue=function() return PGet("buffSize", 22) end,
+          setValue=function(v) PSet("buffSize", v) end });  y = y - h
+    debuffRow, h = W:DualRow(parent, y,
+        { type="dropdown", text="Debuffs Location",
+          values=env.buffAnchorValues, order=env.buffAnchorOrder,
+          getValue=function() return PGet("debuffAnchor", "none") end,
+          setValue=PlaceAuras("debuffAnchor") },
+        { type="slider", text="Debuff Size", min=10, max=70, step=1,
+          disabled=debuffsOff, disabledTooltip="Debuffs Location",
+          getValue=function() return PGet("debuffSize", 22) end,
+          setValue=function(v) PSet("debuffSize", v) end });  y = y - h
+
+    -- Copy Auras From | (blank: odd last slot). Shows the frame in use: the stored
+    -- pick while that frame can lend its look, else the Copy Look From frame.
+    if anyOn() then
+        _, h = W:DualRow(parent, y,
+            { type="dropdown", text="Copy Auras From",
+              values={ target="Target", focus="Focus", player="Player" },
+              order={ "target", "focus", "player" },
+              getValue=function() return ns.UF_MiniAuraSourceKey(unitKey) end,
+              setValue=function(v)
+                  if v == db.profile[unitKey].auraSource then return end
+                  db.profile[unitKey].auraSource = v
+                  ReloadAndUpdate()
+                  EllesmereUI:RefreshPage()
+              end,
+              -- Slot marks follow the stored pick alone: the frame shown
+              -- also reads the other frames' enable and Visibility keys.
+              accessors={ { getValue=function() return db.profile[unitKey].auraSource end } } },
+            EllesmereUI.BlankRowCfg());  y = y - h
+    end
+
+    do
+        EllesmereUI.BuildInlineCog(buffRow._leftRegion, { disabled=buffsOff, disabledTooltip="Buffs Location",
+            title="Buff Settings", rows=ns.UFO_AuraSettingsRows("buff", PGet, PSet, 40, 4) })
+        EllesmereUI.BuildInlineCog(buffRow._rightRegion, { disabled=buffsOff,
+            disabledTooltip="Buffs Location", title="Buff Position", rows=ns.UFO_AuraPositionRows("buff", PGet, PSet) })
+        EllesmereUI.BuildInlineCog(debuffRow._leftRegion, { disabled=debuffsOff, disabledTooltip="Debuffs Location",
+            title="Debuff Settings", rows=ns.UFO_AuraSettingsRows("debuff", PGet, PSet, 20, 10) })
+        EllesmereUI.BuildInlineCog(debuffRow._rightRegion, { disabled=debuffsOff,
+            disabledTooltip="Debuffs Location", title="Debuff Position", rows=ns.UFO_AuraPositionRows("debuff", PGet, PSet) })
+    end
+    return y, auraHeader, buffRow, debuffRow
+end
+
 -- Shared builder for the two independent mini frames (Target of Target,
 -- Focus Target). settingsTable/unitKey select which one; each renders its
 -- own single enable toggle + Show Portrait (right slot), Pet-style.
@@ -1734,6 +1828,9 @@ function ns.UFO_BuildFoTToTOptions(W, parent, y, settingsTable, unitKey)
     y, displayHeader, sizeRow, textHeader, textRow = BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enableRow, nil,
         totPower and { hasPowerBar = true, powerPositionMenu = true } or nil)
 
+    local auraHeader, buffRow, debuffRow
+    y, auraHeader, buffRow, debuffRow = BuildMiniAuraSection(W, parent, y, unitKey)
+
     -- Store click targets for hover highlight system
     parent._ufClickTargets = {
         healthBar  = { section = displayHeader,  target = sizeRow },
@@ -1742,6 +1839,8 @@ function ns.UFO_BuildFoTToTOptions(W, parent, y, settingsTable, unitKey)
         healthText = ns.UFO_TextClickTarget(parent, "rightText", textHeader or displayHeader, textRow or sizeRow),
         centerText = ns.UFO_TextClickTarget(parent, "centerText", textHeader or displayHeader, textRow or sizeRow),
         extraText = ns.UFO_TextClickTarget(parent, "extraText", textHeader or displayHeader, textRow or sizeRow),
+        buffIcon   = auraHeader and { section = auraHeader, target = buffRow,   slotSide = "left" } or nil,
+        debuffIcon = auraHeader and { section = auraHeader, target = debuffRow, slotSide = "left" } or nil,
     }
     if totPower and parent._powerHeaderFrame then
         local tg = parent._ufClickTargets
@@ -1862,97 +1961,8 @@ function ns.UFO_BuildPetOptions(W, parent, y)
     local displayHeader, sizeRow, textHeader, textRow
     y, displayHeader, sizeRow, textHeader, textRow = BuildMiniTextAndSize(W, parent, y, db.profile.pet, "pet", enableRow, nil, petOpts)
 
-    -- BUFFS AND DEBUFFS, on the EllesmereUI pet frame only (an inactive frame
-    -- shows the notice above instead). Location, size (Cropped Icons
-    -- included), position and layout are the pet's own; the aura look (border,
-    -- duration and stack text, zoom, dispel borders) comes from Copy Auras
-    -- From, a view over that frame's keys (EUI_UnitFrames_AuraContainers.lua).
-    -- Every getter reads db.profile.pet live (Spec Override slot marks trace
-    -- those reads) and writes nothing.
     local auraHeader, buffRow, debuffRow
-    if ns.GetUnitFrameSource("pet") == "eui" then
-        local SwapAuraSlot = env.SwapAuraSlot
-        local function PGet(key, default)
-            local v = db.profile.pet[key]
-            if v == nil then return default end
-            return v
-        end
-        local function PSet(key, v) db.profile.pet[key] = v; ReloadAndUpdate() end
-        local function buffsOff() return db.profile.pet.showBuffs == false end
-        local function debuffsOff() return (db.profile.pet.debuffAnchor or "none") == "none" end
-        local function anyOn() return not (buffsOff() and debuffsOff()) end
-        -- The two stacks never share a spot (SwapAuraSlot); the reload pass
-        -- builds the containers once one of them is on. Copy Auras From is
-        -- built only while one is on, so turning the first on or the last off
-        -- rebuilds the page.
-        local function PlaceAuras(key)
-            return EllesmereUI.DependentSetValue(anyOn, function(v)
-                SwapAuraSlot(db.profile.pet, key, v)
-                ReloadAndUpdate()
-                EllesmereUI:RefreshPage()
-            end)
-        end
-        auraHeader, h = W:SectionHeader(parent, "BUFFS AND DEBUFFS", y);  y = y - h
-
-        -- Buffs Location | Buff Size, then Debuffs Location | Debuff Size: the
-        -- settings cog on each Location, the position cog on each Size.
-        buffRow, h = W:DualRow(parent, y,
-            { type="dropdown", text="Buffs Location",
-              values=env.buffAnchorValues, order=env.buffAnchorOrder,
-              getValue=function()
-                  local pet = db.profile.pet
-                  if pet.showBuffs == false then return "none" end
-                  return pet.buffAnchor or "topleft"
-              end,
-              setValue=PlaceAuras("buffAnchor") },
-            { type="slider", text="Buff Size", min=10, max=70, step=1,
-              disabled=buffsOff, disabledTooltip="Buffs Location",
-              getValue=function() return PGet("buffSize", 22) end,
-              setValue=function(v) PSet("buffSize", v) end });  y = y - h
-        debuffRow, h = W:DualRow(parent, y,
-            { type="dropdown", text="Debuffs Location",
-              values=env.buffAnchorValues, order=env.buffAnchorOrder,
-              getValue=function() return PGet("debuffAnchor", "none") end,
-              setValue=PlaceAuras("debuffAnchor") },
-            { type="slider", text="Debuff Size", min=10, max=70, step=1,
-              disabled=debuffsOff, disabledTooltip="Debuffs Location",
-              getValue=function() return PGet("debuffSize", 22) end,
-              setValue=function(v) PSet("debuffSize", v) end });  y = y - h
-
-        -- Copy Auras From | (blank: odd last slot), built while buffs or
-        -- debuffs show. Shows the frame in use: the pick while that frame can
-        -- lend its look, else the pet's Copy Look From frame, which a pet with
-        -- no pick follows. Every pick is stored, so it sticks when Copy Look
-        -- From changes later.
-        if anyOn() then
-            _, h = W:DualRow(parent, y,
-                { type="dropdown", text="Copy Auras From",
-                  values={ target="Target", focus="Focus", player="Player" },
-                  order={ "target", "focus", "player" },
-                  getValue=function() return ns.UF_MiniAuraSourceKey("pet") end,
-                  setValue=function(v)
-                      if v == db.profile.pet.auraSource then return end
-                      db.profile.pet.auraSource = v
-                      ReloadAndUpdate()
-                      EllesmereUI:RefreshPage()
-                  end,
-                  -- Slot marks follow the stored pick alone: the frame shown
-                  -- also reads the other frames' enable and Visibility keys.
-                  accessors={ { getValue=function() return db.profile.pet.auraSource end } } },
-                EllesmereUI.BlankRowCfg());  y = y - h
-        end
-
-        do
-            EllesmereUI.BuildInlineCog(buffRow._leftRegion, { disabled=buffsOff, disabledTooltip="Buffs Location",
-                title="Buff Settings", rows=ns.UFO_AuraSettingsRows("buff", PGet, PSet, 40, 4) })
-            EllesmereUI.BuildInlineCog(buffRow._rightRegion, { disabled=buffsOff,
-                disabledTooltip="Buffs Location", title="Buff Position", rows=ns.UFO_AuraPositionRows("buff", PGet, PSet) })
-            EllesmereUI.BuildInlineCog(debuffRow._leftRegion, { disabled=debuffsOff, disabledTooltip="Debuffs Location",
-                title="Debuff Settings", rows=ns.UFO_AuraSettingsRows("debuff", PGet, PSet, 20, 10) })
-            EllesmereUI.BuildInlineCog(debuffRow._rightRegion, { disabled=debuffsOff,
-                disabledTooltip="Debuffs Location", title="Debuff Position", rows=ns.UFO_AuraPositionRows("debuff", PGet, PSet) })
-        end
-    end
+    y, auraHeader, buffRow, debuffRow = BuildMiniAuraSection(W, parent, y, "pet")
 
     -- CAST BAR, on the EllesmereUI pet frame only. Off by default; the bar is
     -- built at login, so turning it on asks for a reload. Move it in Unlock Mode.
@@ -2104,6 +2114,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                 ReloadAndUpdate()
                 EllesmereUI:RefreshPage(true)
                 PromptReloadIfUnspawned({ "boss" })
+                ns.UF_AskBossFramesReload(true)
               end },
             isEUI and EllesmereUI.BlizzStyle.Gate("unitframes", { type="toggle", text="Show Portrait",
               getValue=function() return EllesmereUI.BlizzStyle.Get("unitframes") or db.profile.boss.showPortrait ~= false end,
@@ -2203,6 +2214,10 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                       -- side, push it off (set to None) so they never overlap.
                       if ns.GetBossSimpleDebuffMode(db.profile.boss) == v then
                           db.profile.boss.simpleDebuffs = "none"
+                      end
+                      -- Debuffs Location on this side moves off it.
+                      if db.profile.boss.debuffAnchor == v then
+                          SwapAuraSlot(db.profile.boss, "buffAnchor", v)
                       end
                       -- Selecting a side takes over from the normal Buffs
                       -- Location, so force that setting to None.
@@ -2346,6 +2361,8 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                       if ns.GetBossSimpleBuffMode(db.profile.boss) == v then
                           db.profile.boss.simpleBuffs = "none"
                       end
+                      -- Buffs Location on this side moves off it.
+                      SwapAuraSlot(db.profile.boss, "debuffAnchor", v)
                       -- Selecting a side takes over from the normal Debuffs
                       -- Location, so force that setting to None.
                       db.profile.boss.debuffAnchor = "none"
@@ -2464,7 +2481,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
         -- (Show Duration toggle lives inside the Duration & Stack cog above.)
 
         bossAuraRow, hh = Ww:DualRow(pp, yy,
-            { type="dropdown", text="Buffs Location", values=buffAnchorValues, order=buffAnchorOrder,
+            { type="dropdown", text="Buffs Location", undoDeep=true, values=buffAnchorValues, order=buffAnchorOrder,
               disabled = function() return ns.GetBossSimpleBuffMode(db.profile.boss) ~= "none" end,
               disabledTooltip = "Simple Buff Display", requireState = "disabled",
               getValue=function()
@@ -2483,6 +2500,8 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                   else
                       s.showBuffs = true
                       SwapAuraSlot(s, "buffAnchor", v)
+                      -- Simple Debuff Display on this side is pushed off (set to None).
+                      if ns.GetBossSimpleDebuffMode(s) == v then s.simpleDebuffs = "none" end
                   end
                   ReloadAndUpdate()
                   if ns.RefreshBossPreviewDebuffs then ns.RefreshBossPreviewDebuffs() end
@@ -2492,7 +2511,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                       EllesmereUI:RefreshPage()
                   end
               end },
-            { type="dropdown", text="Debuffs Location", values=buffAnchorValues, order=buffAnchorOrder,
+            { type="dropdown", text="Debuffs Location", undoDeep=true, values=buffAnchorValues, order=buffAnchorOrder,
               disabled = function() return ns.GetBossSimpleDebuffMode(db.profile.boss) ~= "none" end,
               disabledTooltip = "Simple Debuff Display", requireState = "disabled",
               getValue=function()
@@ -2503,7 +2522,10 @@ function ns.UFO_BuildBossOptions(W, parent, y)
               end,
               setValue=function(v)
                   local prevState = BossAuraRowsState()
-                  SwapAuraSlot(db.profile.boss, "debuffAnchor", v)
+                  local s = db.profile.boss
+                  SwapAuraSlot(s, "debuffAnchor", v)
+                  -- Simple Buff Display on this side is pushed off (set to None).
+                  if ns.GetBossSimpleBuffMode(s) == v then s.simpleBuffs = "none" end
                   ReloadAndUpdate()
                   if ns.RefreshBossPreviewDebuffs then ns.RefreshBossPreviewDebuffs() end
                   -- Full rebuild when either aura row's visibility flipped;
@@ -3033,12 +3055,18 @@ function ns.UFO_BuildBossOptions(W, parent, y)
               tooltip="Fades the frame when out of range of your spells.",
               getValue=function() return math.floor(((db.profile.boss.oorAlpha or 0.4) * 100) + 0.5) end,
               setValue=function(v) db.profile.boss.oorAlpha = v / 100 end },
-            { type="toggle", text="Spell Target",
+            { type="toggle", text="Spell Target", undoDeep=true, undoCogShallow=true,
               tooltip = "Shows who the boss is casting on.",
               getValue=function() return db.profile.boss.showCastTarget == true end,
               setValue=function(v)
-                  db.profile.boss.showCastTarget = v
-                  ReloadAndUpdate()
+                  local B = db.profile.boss
+                  B.showCastTarget = v
+                  -- Conflict rule (mirrors the main frames): turning the target
+                  -- on sets a spell name on the target's side to None.
+                  if v and (B.castSpellNameSide or "left") == (B.castSpellTargetSide or "right") then
+                      B.castSpellNameSide = "none"
+                  end
+                  ReloadAndUpdate(); EllesmereUI:RefreshPage()
               end });  yy = yy - hh
         -- Inline cog on Spell Target: X/Y offsets for the cast target
         -- text. Boss-scoped copies of the shared castbar keys, which the
@@ -3199,6 +3227,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                         return c.r, c.g, c.b, 1
                     end,
                     function(r, g, b)
+                        EllesmereUI._PickerKeys(B, nil, colorKey)
                         B[colorKey] = { r=r, g=g, b=b }
                         ReloadAndUpdate()
                     end, false, EllesmereUI.INLINE_SWATCH_SIZE)
@@ -3316,7 +3345,10 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                     if c then return c.r, c.g, c.b end
                     return 0, 0, 0
                 end,
-                function(r, g, b) B.castBgColor = { r=r, g=g, b=b }; ReloadAndUpdate() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                function(r, g, b)
+                    EllesmereUI._PickerKeys(B, nil, "castBgColor")
+                    B.castBgColor = { r=r, g=g, b=b }; ReloadAndUpdate()
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             sw:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             sw:SetScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, "Cast Background") end)
             sw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
@@ -3326,7 +3358,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
         -- Row 4: Spell Name (dropdown + Size/X/Y cog + swatch) | Duration (same)
         local castTextRow
         castTextRow, hh = Ww:DualRow(pp, yy,
-            { type="dropdown", text="Spell Name",
+            { type="dropdown", text="Spell Name", undoDeep=true, undoCogShallow=true, undoColorShallow=true,
               values={ none="None", left="Left", right="Right", center="Center" },
               order={ "none", "left", "right", "center" },
               getValue=function() return B.castSpellNameSide or "left" end,

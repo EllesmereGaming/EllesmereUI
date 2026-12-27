@@ -7,7 +7,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  destination and you are on the map and from the way you face. A target
 --  with no map position falls back to the game's navigation frame
 --  (C_Navigation.GetFrame), the spot on screen where the game puts it; that
---  frame is only read.
+--  frame is only read. A client that keeps it from addons (WoW 12.2, WoW
+--  Forever 1.60.2) has no such fallback: more kinds of target are looked up on
+--  the map there (MoreOnMap), and one with no map position shows no arrow.
 --  No event reports your facing or your position, so a frame shown only while
 --  something is tracked reads them: the facing each frame, the position 20
 --  times a second (the rate of Show Coordinates on Map).
@@ -15,6 +17,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local _, ns = ...
 
 local IsSecret = EllesmereUI.IsSecret
+-- The game's navigation frame and its readings: nil where only Blizzard's own
+-- code may call them.
+local NAV = C_Navigation.GetFrame and C_Navigation or nil
 local NS = Enum.NavigationState
 local ST = Enum.SuperTrackingType
 local MP = Enum.SuperTrackingMapPinType
@@ -37,6 +42,7 @@ local STYLE_ORDER = { "dart", "arrow", "swept", "bold", "slim", "blizzard" }
 local BOX_PAD = 24           -- the box unlock mode moves is this much wider than the arrow
 local TEXT_H = 14            -- and this much taller again: the distance under the arrow
 local TICK = 0.05            -- seconds between position reads
+local LOOK_TICKS = 20        -- position reads between two looks at a target no event reports
 local NEAR = 5               -- yards: standing on the destination
 local ARRIVE_MARGIN = 5      -- yards past the arrival point before the arrow comes back
 -- On course: within about 9 degrees of dead ahead, until past about 11.
@@ -107,7 +113,7 @@ end
 local eventFrame = CreateFrame("Frame")
 local holder, arrow, text, driver
 local rangeFormat         -- the distance with a short unit (Build)
-local navFrame            -- the game's navigation frame while one exists
+local navFrame            -- the game's navigation frame while one exists (never without NAV)
 local tracking            -- something is tracked: the driver runs
 local kind                -- its type at the last look for it (Resolve)
 local bestMap             -- your map at the last position read
@@ -118,6 +124,7 @@ local bearing             -- to the destination, clockwise from north; nil with 
 local dist                -- yards to it, from the map or else from the game; nil when unknown
 local away = true         -- not there yet: the arrow may show
 local sinceTick = 0       -- seconds since the last position read
+local lookIn = 0          -- position reads until a destination is looked up again (no NAV)
 local shown, hasText = false, false  -- arrow and distance visibility applied
 local lastYards           -- distance written
 local lastRot             -- rotation applied
@@ -200,6 +207,32 @@ local function PinOnMap(mapID)
         local info = C_QuestLine.GetQuestLineInfo(id, mapID)
         if info then return info.x, info.y end
         return C_TaskQuest.GetQuestLocation(id, mapID)
+    elseif not NAV and pinType == MP.HousingPlot then
+        -- The plots of the neighborhood you stand in; the list names no map.
+        if mapID ~= bestMap or not C_Housing.IsOnNeighborhoodMap() then return end
+        local plots = C_HousingNeighborhood.GetNeighborhoodMapData()
+        for i = 1, #plots do
+            if plots[i].plotDataID == id then return plots[i].mapPosition.x, plots[i].mapPosition.y end
+        end
+    end
+end
+
+-- The targets the navigation frame's fallback covers while the client has one:
+-- a rare (or another vignette) and a tracked achievement or appearance.
+local function MoreOnMap(mapID)
+    if kind == ST.Vignette then
+        local guid = C_SuperTrack.GetSuperTrackedVignette()
+        local pos = guid and C_VignetteInfo.GetVignettePosition(guid, mapID)
+        if pos then return pos.x, pos.y end
+    elseif kind == ST.Content then
+        local what, id = C_SuperTrack.GetSuperTrackedContent()
+        if not what then return end
+        local _, stop = C_ContentTracking.GetNextWaypointForTrackable(what, id, mapID)
+        if stop then return stop.x, stop.y end
+        local _, list = C_ContentTracking.GetTrackablesOnMap(what, mapID)
+        for i = 1, #list do
+            if list[i].trackableID == id then return list[i].x, list[i].y end
+        end
     end
 end
 
@@ -231,6 +264,8 @@ local function OnMap(mapID)
         if pos then return pos.x, pos.y end
     elseif kind == ST.MapPin then
         return PinOnMap(mapID)
+    elseif not NAV then
+        return MoreOnMap(mapID)
     end
 end
 
@@ -254,19 +289,31 @@ end
 -- Every TICK, never per frame (GetPlayerMapPosition allocates): you against
 -- the destination, whether you are there, and the distance text. The
 -- destination is looked up again only when your map changes or an event says
--- it may have moved.
+-- it may have moved. Without the navigation frame no event reports a rare
+-- that walks or a spot whose data arrives late: those are looked up again once
+-- a second, and with nothing left to track the driver stops.
+local Sync
 local function Tick()
     local mapID = C_Map.GetBestMapForUnit("player")
     if mapID ~= bestMap then
         bestMap = mapID
         destMap = nil
     end
+    if not NAV then
+        lookIn = lookIn - 1
+        if lookIn <= 0 and (not destMap or kind == ST.Vignette) then destMap = nil end
+    end
     if destMap == nil then
         local oldX, oldY = destX, destY
+        lookIn = LOOK_TICKS
         destMap, destX, destY, mapW, mapH = Resolve(mapID)
         if not destMap then
             destMap = false
-        elseif destX ~= oldX or destY ~= oldY then
+            if not NAV and not kind then
+                bearing, dist = nil, nil
+                return Sync()
+            end
+        elseif (NAV or kind ~= ST.Vignette) and (destX ~= oldX or destY ~= oldY) then
             arrivedAt = nil  -- a new spot
         end
     end
@@ -280,7 +327,7 @@ local function Tick()
         bearing = math.atan2(east, north)
         dist = math.sqrt(east * east + north * north)
     elseif navFrame then
-        local d = C_Navigation.GetDistance()
+        local d = NAV.GetDistance()
         if not IsSecret(d) then dist = d end
     end
 
@@ -303,7 +350,7 @@ end
 -- For a target with no map position: the direction the game's own edge arrow
 -- shows, and whether the destination is ahead. Nothing while it cannot be read.
 local function ScreenTurn()
-    if not C_Navigation.HasValidScreenPosition() or C_Navigation.GetTargetState() == NS.Disabled then return end
+    if not NAV.HasValidScreenPosition() or NAV.GetTargetState() == NS.Disabled then return end
     -- The game's frame's geometry can be secret (its anchoring): no math on it,
     -- the arrow waits hidden until a pass can read it.
     local nx, ny = navFrame:GetCenter()
@@ -313,7 +360,7 @@ local function ScreenTurn()
     local cx, cy = UIParent:GetCenter()
     local s = scale / UIParent:GetEffectiveScale()
     local dx, dy = nx * s - cx, ny * s - cy
-    local edge = C_Navigation.WasClampedToScreen()
+    local edge = NAV.WasClampedToScreen()
     -- In view the destination is ahead whatever its height on screen, so only
     -- its side counts: the direction one at the top edge would give.
     if not edge then dy = UIParent:GetHeight() / 2 end
@@ -415,8 +462,9 @@ end
 -- Starts or stops the driver with what you track: at login, from the options,
 -- and each time the target or the game's navigation frame comes or goes.
 -- fresh: a new target, nothing is known about it yet.
-local function Sync(fresh)
-    local track = Enabled() and (navFrame ~= nil or C_SuperTrack.IsSuperTrackingAnything())
+function Sync(fresh)
+    local track = Enabled() and (navFrame ~= nil or C_SuperTrack.IsSuperTrackingAnything()
+        or (not NAV and C_SuperTrack.GetHighestPrioritySuperTrackingType() ~= nil))
     if fresh or track ~= tracking then
         bestMap, destMap, bearing, dist, arrivedAt = nil, nil, nil, nil, nil
         away = true
@@ -485,11 +533,16 @@ end
 -- built, nothing running.
 local function Apply()
     if Enabled() then
-        eventFrame:RegisterEvent("NAVIGATION_FRAME_CREATED")
-        eventFrame:RegisterEvent("NAVIGATION_FRAME_DESTROYED")
         eventFrame:RegisterEvent("SUPER_TRACKING_CHANGED")
+        if NAV then
+            eventFrame:RegisterEvent("NAVIGATION_FRAME_CREATED")
+            eventFrame:RegisterEvent("NAVIGATION_FRAME_DESTROYED")
+            navFrame = NAV.GetFrame()
+        else
+            eventFrame:RegisterEvent("PLAYER_ALIVE")    -- a corpse to run to
+            eventFrame:RegisterEvent("PLAYER_UNGHOST")  -- and back in it
+        end
         RegisterMover()
-        navFrame = C_Navigation.GetFrame()
     else
         eventFrame:UnregisterAllEvents()
         navFrame = nil
@@ -509,9 +562,34 @@ local function Restyle()
     end
 end
 
+-- Forever Essentials' Show Waypoints in the World ends with the navigation frame
+-- (WoW Forever 1.60.2): whoever had it on gets this arrow instead. Once: turned
+-- off afterwards, it stays off. The marker's switch was account-wide, so every
+-- profile takes the arrow, the ones without settings of their own through the
+-- account-wide table they read.
+local function TakeOverMarker()
+    if NAV or not EllesmereUI.IS_FOREVER then return end
+    local marker = EllesmereUIDB and EllesmereUIDB.inGameNavigation
+    if not marker or not marker.enabled or marker.arrowTookOver then return end
+    if not C_AddOns.IsAddOnLoaded("EllesmereUIForeverEssentials") then return end
+    marker.arrowTookOver = true
+    for _, profile in pairs(EllesmereUIDB.profiles or NONE) do
+        local own = profile.addons and profile.addons.EllesmereUIQoL
+        own = own and own.waypointArrow
+        if own then own.enabled = true end
+    end
+    local shared = EllesmereUIDB.waypointArrow
+    if not shared then
+        shared = {}
+        EllesmereUIDB.waypointArrow = shared
+    end
+    shared.enabled = true
+end
+
 eventFrame:SetScript("OnEvent", function(_, event, region)
     if event == "PLAYER_LOGIN" then
         eventFrame:UnregisterEvent("PLAYER_LOGIN")
+        TakeOverMarker()
         Apply()
     elseif event == "SUPER_TRACKING_CHANGED" then
         Sync(true)
@@ -522,11 +600,14 @@ eventFrame:SetScript("OnEvent", function(_, event, region)
     elseif event == "NAVIGATION_FRAME_DESTROYED" then
         navFrame = nil
         Sync()
+    elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+        destMap = nil
+        Sync()
     elseif event == "NAVIGATION_DESTINATION_REACHED" then
         -- Every arrival counts, whatever the payload's isWaypoint says: the
         -- game sets it on reaching the player's own map pin.
         -- At the distance the arrow shows, or else the game's own.
-        local d = dist or C_Navigation.GetDistance()
+        local d = dist or NAV and NAV.GetDistance()
         if not IsSecret(d) then arrivedAt = d end
     elseif kind == ST.Quest or (event ~= "QUEST_POI_UPDATE" and event ~= "QUEST_LOG_UPDATE") then
         -- The route, the map pin or the tracked quest's spot may have moved:

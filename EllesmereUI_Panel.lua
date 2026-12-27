@@ -223,6 +223,15 @@ function EllesmereUI:RegisterOnHide(fn)
     _onHideCallbacks[#_onHideCallbacks + 1] = fn
 end
 
+-- Ends an open color picker as its Cancel does. The picker writes into the
+-- settings that are live, so whatever puts other values there (a profile
+-- switch, an override session or layer) ends it first: its Cancel then still
+-- reaches the settings it was opened on.
+function EllesmereUI._EndColorPicker()
+    local picker = EllesmereUI._colorPickerPopup
+    if picker and picker:IsShown() then picker:Hide() end
+end
+
 -------------------------------------------------------------------------------
 --  Tab helpers  (forward-declared, defined before CreateMainFrame uses them)
 -------------------------------------------------------------------------------
@@ -268,6 +277,9 @@ local function BuildFrame()
         if EllesmereUI.PadNative() then EllesmereUI.RaiseGamePadCursor() end
     end)
     mainFrame:SetScript("OnHide", function()
+        -- Before anything else on a close: an override session that a later
+        -- OnHide hook ends still holds its own values here.
+        EllesmereUI._EndColorPicker()
         -- Relaxed Animations: a page fold still gliding lands.
         if M then PageFoldLand() end
         -- Every close path (Escape, combat, the mini window's X) unfolds a collapsed
@@ -2115,7 +2127,7 @@ local function BuildSidebar()
     do
         local artFile = CLASS_ART_MAP[playerClass] or "warrior.png"
         local classArt = sidebar:CreateTexture(nil, "BACKGROUND", nil, -1)
-        classArt:SetTexture(ICONS_PATH .. "sidebar\\class-accent\\" .. artFile)
+        classArt:SetTexture(ICONS_PATH .. "class-accent\\" .. artFile)
         classArt:SetSize(156, 145)
         classArt:SetPoint("BOTTOM", sidebar, "BOTTOM", 10, 200)
         classArt:SetAlpha(1)
@@ -3160,6 +3172,8 @@ local function BuildFooter(rightW, rightX)
             linkPopup._eb:SetText(url)
             linkPopup:ClearAllPoints()
             linkPopup:SetPoint("BOTTOM", anchorBtn, "TOP", 0, 8)
+            EllesmereUI._MarkPanelPrompt(linkBackdrop)
+            EllesmereUI._MarkPanelPrompt(linkPopup)
             linkBackdrop:SetAlpha(0); linkBackdrop:Show(); linkBackdrop._fadeIn:Play()
             linkPopup:SetAlpha(0); linkPopup:Show(); linkPopup._fadeIn:Play()
             linkPopup._eb:SetFocus(); linkPopup._eb:HighlightText()
@@ -3850,8 +3864,11 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
         end
     end
 
-    self:Show()
+    self:Show(preSelectFn ~= nil or moduleName ~= activeModule or pageName ~= activePage)
     self:SelectModule(moduleName)
+    -- The module did not open (locked during an override editing session): its
+    -- page name and pre-select mean nothing to the module that stays open.
+    if modules[moduleName] and activeModule ~= moduleName then return end
     self:SelectPage(pageName)
 
     -- Switch dropdown AFTER the page is loaded, then force a full rebuild.
@@ -3885,7 +3902,7 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
 
         local sections = CollectAllChildren(cached.wrapper)
         for _, sec in ipairs(sections) do
-            if sec.header._sectionName == sectionName then
+            if sec.header._sectionName == sectionName or sectionName and sec.header._searchSection == sectionName then
                 -- Find the row to scroll to; narrow the highlight to the matching
                 -- slot (DualRow half) when possible, otherwise pulse the whole row.
                 local target = sec.header
@@ -4842,8 +4859,9 @@ local function PagePassBody(cacheKey, pageName, config, refresh)
     local ok, totalH = true, 0
     if config.buildPage then
         EllesmereUI._passReadSearchFlag = nil
-        -- A card context left set by a build that errored.
+        -- A card or less-common section context left set by a build that errored.
         EllesmereUI._searchContext = nil
+        EllesmereUI._searchLessCommon = nil
         EllesmereUI._buildingModule = activeModule
         EllesmereUI._buildingPage = pageName
         local h
@@ -5272,7 +5290,12 @@ function EllesmereUI:SelectPage(pageName)
         return
     end
     if not activeModule or not modules[activeModule] then return end
-    if pageName == activePage then return end
+    -- Already open, but picked: from now on it is the module's page, also where an
+    -- override session opened it in place of a locked one.
+    if pageName == activePage then
+        _lastPagePerModule[activeModule] = pageName
+        return
+    end
 
     -- A link tab (config.pageLinks[pageName] = { module =, page = }) opens another
     -- module's page instead of one of its own. Nothing here changes, so coming
@@ -5283,9 +5306,16 @@ function EllesmereUI:SelectPage(pageName)
         if modules[link.module] then
             -- SelectModule opens a module on its last page: make that the target,
             -- so the module's previous page is never built on the way.
+            -- SelectModule refuses a module locked by an override editing session:
+            -- the click then does nothing, and that module keeps its last page.
+            local lastPage = _lastPagePerModule[link.module]
             _lastPagePerModule[link.module] = link.page
             self:SelectModule(link.module)
-            if activePage ~= link.page then self:SelectPage(link.page) end
+            if activeModule ~= link.module then
+                _lastPagePerModule[link.module] = lastPage
+            elseif activePage ~= link.page then
+                self:SelectPage(link.page)
+            end
         end
         return
     end
@@ -5571,13 +5601,38 @@ end
 --  character's own; default: the current profile), resetDisclaimer (its own
 --  scope line, for a module whose settings mix those) and resetMessage (a
 --  string, or a function returning one, in place of the standard question).
+--  resetGame puts the settings of the game its pages show back to the game's
+--  defaults: a reset runs it first (Reset ALL too) and the confirm says so.
+--  While profile sync carries the reset into other profiles, the confirm names them.
 --  The reset runs as RequestReload's pre-reload work, as Reset ALL's wipe does.
 -------------------------------------------------------------------------------
 local RESET_SCOPE_TEXT = {
     profile   = "Only your current profile is reset; your other profiles keep their settings.",
     account   = "These settings are shared by every profile, so all of them are reset.",
     character = "Only this character's settings are reset.",
+    synced    = "%1$s settings are synced, so they are also reset in: %2$s.",
+    game      = "Settings of the game shown on its pages are reset too.",
 }
+
+--- What a module reset does, as RequestReload's pre-reload work: the Reset Settings
+--- tab's and a module's own reset command.
+function EllesmereUI._RunModuleReset(key)
+    local c = modules[key]
+    if not (c and c.onReset) then return end
+    -- Automatic backup of what the reset clears (Profiles page).
+    EllesmereUI.ProfileBackup_Take("reset", key, c.resetScope == "account" and "account" or "profile")
+    if c.resetGame then c.resetGame() end
+    -- The shared values only: every spec's and condition's own overrides stay.
+    EllesmereUI.SpecOverrides_ResetShared(key, c.onReset)
+end
+
+--- Reset ALL: the settings of the game on every loaded module's pages.
+function EllesmereUI._ResetGameSettings()
+    EllesmereUI.ReleaseModuleHolds()
+    for key, c in pairs(modules) do
+        if c.resetGame and EUI_NS.IsSuiteKey(key) then c.resetGame() end
+    end
+end
 
 local function ConfirmModuleReset(key, name)
     local config = modules[key]
@@ -5585,21 +5640,29 @@ local function ConfirmModuleReset(key, name)
     local title = EllesmereUI.Lf("Reset %1$s", name)
     local msg = config.resetMessage
     if type(msg) == "function" then msg = msg() end
+    local scopeText = config.resetDisclaimer or RESET_SCOPE_TEXT[config.resetScope] or RESET_SCOPE_TEXT.profile
+    local disclaimer = EllesmereUI.L(scopeText)
+    local nav = EUI_NS.navInfo[key]
+    local synced = EUI_NS.SyncPushTargets(nav and nav.syncFolder or key)
+    if #synced > 0 then
+        local names = table.concat(synced, ", ", 1, #synced > 4 and 3 or #synced)
+        if #synced > 4 then names = EllesmereUI.Lf("%1$s and %2$d more", names, #synced - 3) end
+        local what = nav and nav.syncDisplay and EllesmereUI.L(nav.syncDisplay) or name
+        local line = EllesmereUI.Lf(RESET_SCOPE_TEXT.synced, what, names)
+        -- The profile line says no other profile is reset: this one takes its place.
+        disclaimer = scopeText == RESET_SCOPE_TEXT.profile and line or disclaimer .. "\n\n" .. line
+    end
+    if config.resetGame then disclaimer = disclaimer .. "\n\n" .. EllesmereUI.L(RESET_SCOPE_TEXT.game) end
     EllesmereUI:ShowConfirmPopup({
         title         = title,
         message       = msg or EllesmereUI.Lf("Are you sure you want to reset all %1$s settings to their defaults? This will reload your UI.", name),
-        disclaimer    = EllesmereUI.L(config.resetDisclaimer or RESET_SCOPE_TEXT[config.resetScope] or RESET_SCOPE_TEXT.profile),
+        disclaimer    = disclaimer,
         typeToConfirm = "Confirm",
         confirmText   = "Reset & Reload",
         cancelText    = "Cancel",
         onConfirm     = function()
             EllesmereUI.RequestReload(title, EllesmereUI.L("Reload to finish the reset."), function()
-                local c = modules[key]
-                if c and c.onReset then
-                    -- Automatic backup of what the reset clears (Profiles page).
-                    EllesmereUI.ProfileBackup_Take("reset", key, c.resetScope == "account" and "account" or "profile")
-                    c.onReset()
-                end
+                EllesmereUI._RunModuleReset(key)
             end)
         end,
     })
@@ -5611,7 +5674,8 @@ end
 -- other addons' pages keep the footer Reset instead. Each group: label (the
 -- group's English label) and entries { key, name (translated), scope
 -- ("profile", "account" or "character"), mixed (the module has its own scope
--- line: settings of more than one kind) }. A new list per call.
+-- line: settings of more than one kind; false under the "account" scope, whose
+-- card keeps saying that every profile is touched) }. A new list per call.
 function EllesmereUI._ModuleResetGroups()
     local out = {}
     local function Group(label, keys)
@@ -5624,7 +5688,7 @@ function EllesmereUI._ModuleResetGroups()
                     key   = key,
                     name  = EllesmereUI.L((nav and nav.display) or config.title or key),
                     scope = config.resetScope or "profile",
-                    mixed = config.resetDisclaimer ~= nil,
+                    mixed = config.resetDisclaimer ~= nil and config.resetScope ~= "account",
                 }
             end
         end
@@ -5786,11 +5850,26 @@ function EllesmereUI:SelectModule(folderName)
         end
     end
     local targetPage = validPage or (config.pages and config.pages[1])
+    -- SelectPage refuses a page locked for an override editing session, which would
+    -- leave the previous module's page showing: open the first page that is not locked.
+    -- It only stands in for the session: the module keeps its own last page.
+    local standIn = false
+    if targetPage and EllesmereUI.SpecOverrides_EditSessionActive
+       and EllesmereUI.SpecOverrides_EditSessionActive()
+       and EllesmereUI.SpecOverrides_PageExcluded
+       and EllesmereUI.SpecOverrides_PageExcluded(folderName, targetPage) then
+        targetPage = nil
+        standIn = true
+        for _, p in ipairs(config.pages) do
+            if not EllesmereUI.SpecOverrides_PageExcluded(folderName, p) then targetPage = p; break end
+        end
+    end
     -- Clear activePage so SelectPage doesn't bail when the target page
     -- has the same name as the previous module's page (e.g. both have "General").
     activePage = nil
     if targetPage then
         self:SelectPage(targetPage)
+        if standIn then _lastPagePerModule[folderName] = savedPage end
     else
         activePage = nil
         ClearContent()
@@ -6015,16 +6094,24 @@ end
 -- first-open split and the Settings button run it a frame later, and a deep
 -- link (NavigateToElementSettings) can come from a click on a game frame.
 -- Pages built then would call widget methods that are blocked in combat.
-function EllesmereUI:Show()
+function EllesmereUI:Show(noReread)
     if self._openPending then return end
     if InCombatLockdown() then
         EllesmereUI.PrintError("Cannot open options during combat.")
         return
     end
     if self:_SplitFirstOpen(function() EllesmereUI:Show() end) then return end
+    -- Reopened on a kept page: its settings may have changed while the panel was
+    -- closed (Unlock Mode), so it re-reads them, after the on-show callbacks (a
+    -- module may set there what its page opens on). A forced rebuild already
+    -- waiting for the show covers it. noReread: the caller replaces or rebuilds
+    -- that page itself right after.
+    local reread = not noReread and mainFrame and not mainFrame:IsShown()
+        and not self._pendingForceRefresh
     CreateMainFrame()
     RefreshSidebarStates()
     mainFrame:Show()
+    if reread then self:RefreshPage() end
     -- An open request while folded to the mini window unfolds it.
     if self._panelCollapsed then self._SetPanelCollapsed(false) end
     ShowSidebarUnlockTip()
@@ -6252,9 +6339,14 @@ function EllesmereUI:ShowModule(folderName)
     -- First-open split (see _SplitFirstOpen): the combat check above stays in
     -- the click execution; the deferred re-invoke re-checks it harmlessly.
     if self:_SplitFirstOpen(function() EllesmereUI:ShowModule(folderName) end) then return end
+    -- The kept page re-reads its values as in Show, unless another module's page
+    -- replaces it (SelectModule builds or re-reads that one).
+    local reread = mainFrame and not mainFrame:IsShown() and not self._pendingForceRefresh
+        and (folderName == activeModule or not modules[folderName])
     CreateMainFrame()
     RefreshSidebarStates()
     mainFrame:Show()
+    if reread then self:RefreshPage() end
     if self._panelCollapsed then self._SetPanelCollapsed(false) end
     ShowSidebarUnlockTip()
     if modules[folderName] or MOVED_MODULES[folderName] then

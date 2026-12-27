@@ -98,7 +98,7 @@ do
             "healAbsorbBarPosition", "healAbsorbBarHeight", "healAbsorbBarColor",
             "healAbsorbBarGrowDir",
             "healAbsorbStyle", "healAbsorbOpacity", "healAbsorbColor", "healAbsorbEdgeMode",
-            "healAbsorbBgOpacity",
+            "healAbsorbBgOpacity", "healAbsorbOverDispel",
             "maxHealthStyle", "maxHealthOpacity", "maxHealthColor", "maxHealthBgOpacity",
         },
         powerBar = {
@@ -123,7 +123,6 @@ do
         },
         indicators = {
             "roleIconStyle", "roleIconSize", "roleIconPosition", "roleIconOffsetX", "roleIconOffsetY", "roleIconHideInCombat",
-            "roleIconOnNameBar", "roleNameBarPosition", "roleNameBarOffsetX", "roleNameBarOffsetY",
             "roleIconBehindBorder", "roleText",
             "roleTextTankColor", "roleTextHealerColor", "roleTextDPSColor",
             "showRoleForTank", "showRoleForHealer", "showRoleForDPS",
@@ -174,6 +173,8 @@ do
             "topNameBarTextSize", "topNameBarTextColorMode", "topNameBarTextColor",
             "topNameBarTextOffsetX", "topNameBarTextOffsetY", "topNameBarTextAlign",
             "topNameBarBottom",
+            -- Attach Role Icons and its cog are drawn in this section.
+            "roleIconOnNameBar", "roleNameBarPosition", "roleNameBarOffsetX", "roleNameBarOffsetY",
         },
         rangeTooltip = {
             "oorAlpha", "showTooltip", "tooltipMode", "frameStrata",

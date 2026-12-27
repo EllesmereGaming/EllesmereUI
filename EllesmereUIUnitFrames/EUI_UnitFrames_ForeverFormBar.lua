@@ -8,12 +8,13 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  anchored to the power bar: an attached power bar sits in the frame's bar
 --  clip (clipped to the frame box), which would cut off a bar outside it. It
 --  hides and fades with the frame. The EllesmereUI look sets it against
---  the power bar on the side away from the health bar, sharing the border
---  line; a stock look (Blizzard, Classic, WoW Forever) sets it under the frame
---  art, lined up with the power bar. Texture, background, opacity and fill
---  direction follow the power bar; the fill is the form power's color. Its
---  text follows the power bar's text settings (Power Text, Text Position and
---  its cog, Text Color) with the form's power; Smart shows the value.
+--  the power bar on the side away from the health bar, in the frame's border
+--  style (the power bar's own when detached), sharing the border line; a stock
+--  look (Blizzard, Classic, WoW Forever) sets it under the frame art, lined up
+--  with the power bar. Texture, background, opacity and fill direction follow
+--  the power bar; the fill is the form power's color. Its text follows the
+--  power bar's text settings (Power Text, Text Position and its cog, Text
+--  Color) with the form's power; Smart shows the value.
 --
 --  The main file calls ns.UF_ForeverFormBar where the player power bar is
 --  built and restyled; on every other client and class it stays nil.
@@ -43,15 +44,20 @@ local evf = CreateFrame("Frame")
 -- "both" while the text shows, else nil) with its format strings fmtPct and
 -- fmtBoth (built per apply, so a paint builds no string), interp (Smooth
 -- Power Bars' interpolation for a value tick, else nil; a show, a form switch
--- and an apply land at once).
-local S = { on = false, live = false, shown = false }
+-- and an apply land at once), reachT / reachB (the border outside the bar).
+local S = { on = false, live = false, shown = false, reachT = 0, reachB = 0 }
 
 local Secret = EllesmereUI.IsSecret
 
 -- The bar while it shows, else nil: the bottom-anchored player auras reserve
--- the space it takes under the frame (EUI_UnitFrames_AuraContainers.lua).
+-- the space it takes under the frame (EUI_UnitFrames_AuraContainers.lua), with
+-- how far its border reaches above and below it.
 function ns.UF_ForeverFormBarShown()
-    if S.shown then return S.bar end
+    if S.shown then return S.bar, S.reachT, S.reachB end
+end
+-- The bar while the option is on, shown or not: a class resource at Top stands on it.
+function ns.UF_ForeverFormBarOn()
+    if S.on then return S.bar end
 end
 
 -- One re-anchor of the player auras on the next frame (a no-op unless they
@@ -229,38 +235,109 @@ end
 -- has a rim below it, so the bar drops past that.
 local FOREVER_RIM_DROP = 3
 
+-- Where a built-in style's top / bottom line is centered in its edge cell, from
+-- the cell's outer edge, measured as EllesmereUI._borderInk is. Others: the middle.
+local LINE = { blizz = 0.589, lightspark = 0.179, pixels = 0.464, ["pixels-textured"] = 0.464 }
+
+-- The border the bar wears (detached = the power bar's own): style, size, exact
+-- size, and the gap to the power bar that puts both borders on one line.
+local function BorderOf(s, detached, h, es)
+    local PP = EllesmereUI.PP
+    local tex, bs, raw, x, y, sx, sy, a
+    if detached then
+        tex, bs, raw = s.powerBorderStyle, s.powerBorderSize or 0, s.powerBorderSizePx
+        x, y, sx, sy = s.powerBorderOffsetX, s.powerBorderOffsetY, s.powerBorderShiftX, s.powerBorderShiftY
+        a = s.powerBorderAlpha
+    else
+        tex, bs, raw = s.borderTexture, s.borderSize or 1, s.borderSizePx
+        x, y, sx, sy = s.borderTextureOffset, s.borderTextureOffsetY, s.borderTextureShiftX, s.borderTextureShiftY
+        a = s.borderAlpha
+    end
+    if not tex or tex == "" then tex = "solid" end
+    local px = EllesmereUI.BorderPx(raw, bs, tex)
+    S.reachT, S.reachB = 0, 0
+    if tex == "solid" then return tex, bs, px, -(px or bs) * PP.mult end
+    if bs <= 0 then return tex, bs, px, 0 end
+    local function Place(p)
+        local edge, _, oy = EllesmereUI.BorderPlacement(bs, tex, x, y, sx, sy, "unitframes", bs, p, nil, es)
+        return edge, oy
+    end
+    local edge, oy = Place(px)
+    local line = LINE[tex] or 0.5
+    local gap = oy - line * edge
+    -- A bar too short for the corner art draws a smaller edge: overlapping
+    -- corners double their shading.
+    if h + 2 * oy < 2 * edge then
+        px = math.floor(edge / PP.mult)
+        repeat
+            px = px - 1
+            edge, oy = Place(px)
+        until px <= 1 or h + 2 * oy >= 2 * edge
+    end
+    -- Border offsets far inside the bars must not pull this bar over the power bar.
+    gap = PP.SnapForES(math.max(-4, gap + oy - line * edge), es)
+    -- Up only as far as the power bar: a border over it would undock the bar.
+    local _, _, t, b = EllesmereUI.BorderReach(bs, tex, x, y, sx, sy, "unitframes", bs, px, nil, a, es)
+    S.reachT, S.reachB = math.max(0, math.min(t or 0, gap)), math.max(0, b or 0)
+    return tex, bs, px, gap
+end
+
+-- Paints that border as the frame (or the detached power bar) paints its own.
+local function StyleBorder(s, detached, tex, bs, px)
+    local bdr = S.bar.border
+    if detached then
+        ns.UF_StylePowerBorder(bdr, s, tex, px)
+    else
+        local c = s.borderColor
+        local r, g, b = c and c.r or 0, c and c.g or 0, c and c.b or 0
+        if s.borderClassColored then
+            local ok, cr, cg, cb = ns.ResolveBgClassColor("player")
+            if ok then r, g, b = cr, cg, cb end
+        end
+        EllesmereUI.ApplyBorderStyle(bdr, bs, r, g, b, s.borderAlpha or 1, tex,
+            s.borderTextureOffset, s.borderTextureOffsetY, s.borderTextureShiftX, s.borderTextureShiftY,
+            "unitframes", bs, nil, px)
+        ns.UF_ApplyBorderGradient(bdr, s, "player")
+    end
+end
+
 local function Layout(frame, power, s)
     local bar, PP = S.bar, EllesmereUI.PP
     local pos = ns.UF_PowerPos(s)
     local detached = (pos == "detached_top" or pos == "detached_bottom")
     -- A stock look draws an attached power bar inside its frame art.
     local G = (not detached) and ns.UF_Blizz() and ns.UF_BlizzGeom(frame)
-    local bs, c, h
+    local h, under
     -- Form Bar X / Y Offset (Power Type cog).
     local ox, oy = s.foreverFormBarX or 0, s.foreverFormBarY or 0
     bar:ClearAllPoints()
     if G and G.power and G.vis and G.h then
         -- Just under the art, lined up with the power bar.
-        bs, h = 1, G.power.h
+        h = G.power.h
         local drop = ns.UF_Forever() and FOREVER_RIM_DROP or 0
         bar:SetPoint("TOPLEFT", power, "BOTTOMLEFT", ox, oy - drop)
         bar:SetPoint("TOPRIGHT", power, "BOTTOMRIGHT", ox, oy - drop)
+        S.reachT, S.reachB = 0, 0
+        EllesmereUI.ApplyBorderStyle(bar.border, 1, 0, 0, 0, 1, "solid")
     else
-        -- Against the power bar, overlapping by the border so the two share
-        -- one line: the frame's border on an attached bar, its own when detached.
-        if detached then
-            bs, c = s.powerBorderSize or 0, s.powerBorderColor
-        else
-            bs, c = s.borderSize or 1, s.borderColor
-        end
+        -- Against the power bar, the two borders sharing one line.
         h = power:GetHeight()
-        local overlap = bs * PP.mult
+        local tex, bs, px, gap = BorderOf(s, detached, h, bar:GetEffectiveScale())
         if pos == "above" or pos == "detached_top" then
-            bar:SetPoint("BOTTOMLEFT", power, "TOPLEFT", ox, oy - overlap)
-            bar:SetPoint("BOTTOMRIGHT", power, "TOPRIGHT", ox, oy - overlap)
+            -- A class resource above the health bar stands on an attached power bar.
+            if pos == "above" then oy = oy + PP.Scale(frame._classRowH or 0) end
+            bar:SetPoint("BOTTOMLEFT", power, "TOPLEFT", ox, oy + gap)
+            bar:SetPoint("BOTTOMRIGHT", power, "TOPRIGHT", ox, oy + gap)
         else
-            bar:SetPoint("TOPLEFT", power, "BOTTOMLEFT", ox, oy + overlap)
-            bar:SetPoint("TOPRIGHT", power, "BOTTOMRIGHT", ox, oy + overlap)
+            bar:SetPoint("TOPLEFT", power, "BOTTOMLEFT", ox, oy - gap)
+            bar:SetPoint("TOPRIGHT", power, "BOTTOMRIGHT", ox, oy - gap)
+        end
+        StyleBorder(s, detached, tex, bs, px)
+        -- Show Behind: under what the border it copies sits under.
+        if detached then
+            under = s.powerBorderBehind and power
+        else
+            under = s.borderBehind and frame
         end
     end
     bar:SetHeight(math.max(1, h or 1))
@@ -271,12 +348,7 @@ local function Layout(frame, power, s)
     bar:SetReverseFill(s.powerReverseFill and true or false)
     S.interp = s.smoothPowerBars and Enum and Enum.StatusBarInterpolation
         and Enum.StatusBarInterpolation.ExponentialEaseOut or nil
-    if bs > 0 then
-        PP.UpdateBorder(bar.border, bs, c and c.r or 0, c and c.g or 0, c and c.b or 0, 1)
-        bar.border:Show()
-    else
-        bar.border:Hide()
-    end
+    bar.border:SetFrameLevel(under and math.max(0, under:GetFrameLevel() - 1) or (bar:GetFrameLevel() + 5))
 end
 
 -- frame: the player frame; power: its power bar; s: the player settings.
@@ -300,7 +372,6 @@ function ns.UF_ForeverFormBar(frame, power, s)
     -- The power bar's strata (a detached one can sit higher) and a level over it.
     bar:SetFrameStrata(power:GetFrameStrata())
     bar:SetFrameLevel(power:GetFrameLevel() + 1)
-    bar.border:SetFrameLevel(bar:GetFrameLevel() + 5)
     bar.textFrame:SetFrameLevel(bar:GetFrameLevel() + 6)
     S.settings, S.frame, S.power = s, frame, power
     Layout(frame, power, s)

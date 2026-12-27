@@ -208,6 +208,29 @@ function ns.UF_LayoutPortraitSeparator(seam)
         seam:GetEffectiveScale())
 end
 
+-- Paints the power border settings onto a border frame (also the WoW Forever
+-- form bar's). style / px: as resolved by the caller.
+function ns.UF_StylePowerBorder(border, settings, style, px)
+    local size = settings.powerBorderSize or 0
+    local c = settings.powerBorderColor or { r = 0, g = 0, b = 0 }
+    local alpha = settings.powerBorderAlpha or 1
+    EllesmereUI.ApplyBorderStyle(border, size, c.r, c.g, c.b, alpha, style,
+        settings.powerBorderOffsetX, settings.powerBorderOffsetY,
+        settings.powerBorderShiftX, settings.powerBorderShiftY, "unitframes", size, nil, px)
+    -- Border Gradient (powerBorderGradientEnabled / Dir / Color; unset = off):
+    -- from the border color to its own color through the painted style's
+    -- painter, over the flat color the apply just wrote (a rounded ring follows
+    -- the painter). A style without a painter, or Border Size 0, stays flat.
+    if settings.powerBorderGradientEnabled and size > 0 then
+        local paint = EllesmereUI.GetBorderGradientPainter(style)
+        if paint then
+            local e = settings.powerBorderGradientColor or ns.UF_BorderGradientDefault
+            paint(border, c.r, c.g, c.b, e.r, e.g, e.b, alpha,
+                settings.powerBorderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
+        end
+    end
+end
+
 function ns.UpdatePowerBorder(power, settings)
     if not power or not settings then return end
     -- Before the lazy return below: the seam has its own host.
@@ -230,8 +253,6 @@ function ns.UpdatePowerBorder(power, settings)
     border:ClearAllPoints()
     PP.Point(border, "TOPLEFT", power, "TOPLEFT", 0, 0)
     PP.Point(border, "BOTTOMRIGHT", power, "BOTTOMRIGHT", 0, 0)
-    local c = settings.powerBorderColor or { r = 0, g = 0, b = 0 }
-    local alpha = settings.powerBorderAlpha or 1
     -- Attached bars are always Solid; their unused edges are hidden below so only
     -- the health/power seam stays visible.
     local style = isAttached and "solid" or (settings.powerBorderStyle or "solid")
@@ -239,21 +260,7 @@ function ns.UpdatePowerBorder(power, settings)
     -- painted: an attached bar is forced Solid, so a value paired with a textured
     -- style stands down there.
     local px = EllesmereUI.BorderPx(settings.powerBorderSizePx, size, style)
-    EllesmereUI.ApplyBorderStyle(border, size, c.r, c.g, c.b, alpha, style,
-        settings.powerBorderOffsetX, settings.powerBorderOffsetY,
-        settings.powerBorderShiftX, settings.powerBorderShiftY, "unitframes", size, nil, px)
-    -- Border Gradient (powerBorderGradientEnabled / Dir / Color; unset = off):
-    -- from the border color to its own color through the painted style's
-    -- painter, over the flat color the apply just wrote (a rounded ring follows
-    -- the painter). A style without a painter, or Border Size 0, stays flat.
-    if settings.powerBorderGradientEnabled and size > 0 then
-        local paint = EllesmereUI.GetBorderGradientPainter(style)
-        if paint then
-            local e = settings.powerBorderGradientColor or ns.UF_BorderGradientDefault
-            paint(border, c.r, c.g, c.b, e.r, e.g, e.b, alpha,
-                settings.powerBorderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
-        end
-    end
+    ns.UF_StylePowerBorder(border, settings, style, px)
     local edges = PP.GetBorders(border)
     if edges then
         edges._hideLeft = isAttached or nil
@@ -620,7 +627,9 @@ local function CreatePowerBar(frame, unit, settings)
         -- Power-colored bg tracks this unit's power color each update, following
         -- target/power-type changes (mirrors the fill). Opacity stays on
         -- customPowerBgAlpha; gated off = zero cost (custom/dark bg stands unchanged).
-        if s2.powerBgPowerColored and self.bg then
+        -- Never over the ordinary-enemy gray: PostUpdate paints that only as it starts,
+        -- and brings the power color back as it ends.
+        if s2.powerBgPowerColored and self.bg and not self._grayedOut then
             local pr, pg, pb = EllesmereUI.ResolveUnitPowerColor(unit)
             if pr then
                 local f = EllesmereUI.GetPowerBgDarkenFactor()

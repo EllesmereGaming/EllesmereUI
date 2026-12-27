@@ -662,7 +662,9 @@ local function RuleMatch(r, itemLink, bag, slot, quality)
         if r.expansion and expansion ~= r.expansion then return false end
         if r.bind then
             local bound = at and C_Item.IsBound and C_Item.DoesItemExist(ruleLoc) and C_Item.IsBound(ruleLoc)
+            -- Some warbound items report bind type 1 and carry an account-bind flag instead.
             local warbound = bindType == 7 or bindType == 8 or bindType == 9
+                or (bindType == 1 and C_Item.IsItemBindToAccount(itemLink))
                 or (at and not bound and C_Item.IsBoundToAccountUntilEquip
                     and C_Item.DoesItemExist(ruleLoc) and C_Item.IsBoundToAccountUntilEquip(ruleLoc))
             if r.bind == "warbound" and not warbound then return false end
@@ -895,9 +897,10 @@ function CategoryManager:ClassifyAll(items, separateReagentBag)
                 or (charHidden and charHidden[key] and self:CanDisableCategory(cat))) then
                 disabledIdxSet[i] = true
             end
-            -- Disabling the "Item Set Gear" anchor disables its set children too,
-            -- or split mode would silently bypass the user's choice.
-            if cat.isEquipSet and disabledCats and disabledCats["Item Set Gear"] then
+            -- Disabling or hiding the "Item Set Gear" anchor does the same to its set
+            -- children, or split mode would silently bypass the user's choice.
+            if cat.isEquipSet and ((disabledCats and disabledCats["Item Set Gear"])
+                or (charHidden and charHidden["Item Set Gear"])) then
                 disabledIdxSet[i] = true
             end
         end
@@ -944,6 +947,9 @@ function CategoryManager:RenameCategory(index, newName)
         self:RegenerateGroupName(oldGroup)
     end
     self:SaveState()
+    -- One that was deleted once and is back keeps its number under the new name
+    local key = cats[index]._defaultName
+    if (EllesmereUIDB.bagDeletedCategories or {})[key] then EllesmereUI.BagCategoriesGone(BP(), key) end
     return true
 end
 
@@ -993,6 +999,15 @@ function CategoryManager:GroupCategories(indices, groupName)
             groupName = "Group"
         end
     end
+    -- A new group starts plain: a group that ended can have left its Hide in All
+    -- Items mark, color and item order under the same name
+    if not self:GetGroupMembers(groupName)[1] then
+        local p = BP()
+        local hidden, colors, order = p.bagHiddenInAllItems, p.bagCategoryColor, p.bagVisualOrder
+        if hidden then hidden[groupName] = nil end
+        if colors then colors["group:" .. groupName] = nil end
+        if order then order[groupName] = nil end
+    end
     for _, idx in ipairs(indices) do
         if cats[idx] then
             cats[idx].groupName = groupName
@@ -1027,32 +1042,54 @@ function CategoryManager:UngroupCategory(catIndex)
     for i, cat in ipairs(cats) do
         if cat.groupName == oldGroup then remaining[#remaining + 1] = i end
     end
-    if #remaining == 0 then
-        -- No members left, nothing to do
-    elseif #remaining == 1 then
-        -- Only 1 member left, auto-disband
-        cats[remaining[1]].groupName = nil
+    if #remaining < 2 then
+        -- At most 1 member left, auto-disband (as DisbandGroup)
+        if remaining[1] then cats[remaining[1]].groupName = nil end
+        local hidden = BP().bagHiddenInAllItems
+        if hidden then hidden[oldGroup] = nil end
     elseif not wasCustom then
         self:RegenerateGroupName(oldGroup)
     end
     self:SaveState()
 end
 
--- Ungroup all members of a group.
+-- Ungroup all members of a group. Its Hide in All Items mark goes with it: a
+-- later group can get the same name.
 function CategoryManager:DisbandGroup(groupName)
     local cats = self:GetCategories()
     for _, cat in ipairs(cats) do
         if cat.groupName == groupName then cat.groupName = nil end
     end
+    local hidden = BP().bagHiddenInAllItems
+    if hidden then hidden[groupName] = nil end
     self:SaveState()
 end
 
--- Rename a group (updates all members).
+-- Rename a group (updates all members, its Hide in All Items setting, color and
+-- item order).
 function CategoryManager:RenameGroup(oldName, newName)
     if not newName or newName == "" then return end
     local cats = self:GetCategories()
+    local joins = self:GetGroupMembers(newName)[1]
     for _, cat in ipairs(cats) do
         if cat.groupName == oldName then cat.groupName = newName end
+    end
+    -- A shown group also clears a mark left under the new name; joining a group
+    -- of that name keeps that group's setting
+    local hidden = BP().bagHiddenInAllItems
+    if hidden then
+        if not joins then hidden[newName] = hidden[oldName] end
+        hidden[oldName] = nil
+    end
+    -- The same for the color and the item order; joining a group of that name
+    -- without one keeps that group's
+    local colors, order = BP().bagCategoryColor, BP().bagVisualOrder
+    local oldKey, newKey = "group:" .. oldName, "group:" .. newName
+    if colors and (colors[oldKey] or not joins) then
+        colors[newKey], colors[oldKey] = colors[oldKey], nil
+    end
+    if order and (order[oldName] or not joins) then
+        order[newName], order[oldName] = order[oldName], nil
     end
     self:SaveState()
 end
@@ -1146,13 +1183,14 @@ function CategoryManager:AddCustomCategory(name)
     if not name or name == "" then return nil end
     if not BP().bagUserCategories then BP().bagUserCategories = {} end
 
-    -- Generate a unique key
-    local maxN = 0
+    -- The next number, unless it means another category in another profile
+    local maxN, taken = 0, {}
     for _, uc in ipairs(BP().bagUserCategories) do
+        taken[uc.key] = true
         local n = tonumber(uc.key:match("Custom_(%d+)"))
         if n and n > maxN then maxN = n end
     end
-    local key = "Custom_" .. (maxN + 1)
+    local key = EllesmereUI.BagCategoryKey(name, "Custom_" .. (maxN + 1), taken)
 
     BP().bagUserCategories[#BP().bagUserCategories + 1] = { key = key, name = name }
 
@@ -1186,19 +1224,19 @@ end
 function CategoryManager:DuplicateCustomCategory(catIndex)
     local cat = self:GetCategories()[catIndex]
     if not (cat and cat.isUserCreated) then return nil end
+    -- Read before the copy exists. A field's table is there only while some
+    -- category has an entry in it.
+    local p, own = BP(), {}
+    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule", "bagCategoryRules", "bagCategoryBlock" }) do
+        local m = p[field]
+        local v = type(m) == "table" and m[cat._defaultName]
+        if v then own[field] = type(v) == "table" and CopyTable(v) or v end
+    end
     local idx = self:AddCustomCategory(EllesmereUI.Lf("%1$s (Copy)", cat.name))
     if not idx then return nil end
     local new = self:GetCategories()[idx]
     new.icon, new.isAtlas = cat.icon, cat.isAtlas
-    local from, to = cat._defaultName, new._defaultName
-    local p = BP()
-    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule", "bagCategoryRules", "bagCategoryBlock" }) do
-        local m = p[field]
-        local v = type(m) == "table" and m[from]
-        if v ~= nil then
-            m[to] = type(v) == "table" and CopyTable(v) or v
-        end
-    end
+    for field, v in pairs(own) do p[field][new._defaultName] = v end
     self:FilingChanged()
     self:SaveState()
     return idx
@@ -1210,9 +1248,10 @@ function CategoryManager:RemoveCustomCategory(catIndex)
     local cat = cats[catIndex]
     if not cat or not cat.isUserCreated then return false end
     local key = cat._defaultName
+    EllesmereUI.BagCategoriesGone(BP(), key)
 
     -- Remove item assignments pointing to this category, and Junk marks'
-    -- memory of it (its key comes back on the next new category)
+    -- memory of it (its key comes back with a new category of its name)
     self:DropAssignments(key)
     local prev = EllesmereUIDB and EllesmereUIDB.bagJunkPrev
     if prev then
@@ -1229,7 +1268,7 @@ function CategoryManager:RemoveCustomCategory(catIndex)
         p.bagCategoryRules[key] = nil
         if next(p.bagCategoryRules) == nil then p.bagCategoryRules = nil end
     end
-    -- its key comes back on the next new category: that one starts plain
+    -- its key comes back with a new category of its name: that one starts plain
     for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule" }) do
         local m = p[field]
         if type(m) == "table" then
@@ -1248,8 +1287,8 @@ function CategoryManager:RemoveCustomCategory(catIndex)
     end
 
     -- Remove from the disabled and the hidden list, and its List display
-    -- sections from the collapsed ones (its key comes back on the next new
-    -- category)
+    -- sections from the collapsed ones (its key comes back with a new category
+    -- of its name)
     if BP().bagDisabledCategories then
         BP().bagDisabledCategories[key] = nil
     end
@@ -1291,7 +1330,9 @@ end
 function CategoryManager:IsCategoryOff(cat, dc)
     if cat and cat.isKeyring then return BP().bagShowKeyring ~= true end
     if not cat then return false end
-    if cat.isEquipSet then return dc and dc["Item Set Gear"] and true or false end
+    if cat.isEquipSet then
+        return dc and dc["Item Set Gear"] and true or self:IsHiddenOnCharacter("Item Set Gear")
+    end
     if not self:CanDisableCategory(cat) then return false end
     if dc and dc[cat._defaultName] then return true end
     return self:IsHiddenOnCharacter(cat._defaultName)
@@ -1749,10 +1790,10 @@ function CategoryManager:ToggleJunk(itemID)
     end
 end
 
--- A mark came or went, or the Junk Marker was switched. WoW Forever's Junk
--- Items window (Forever Essentials) lists marked items, so it picks its list
--- again; that costs nothing while the window is inactive, and the window
--- exists on no other client.
+-- A mark or a pin came or went, or the Junk Marker was switched. WoW Forever's
+-- Junk Items window (Forever Essentials) lists marked items and leaves pinned
+-- ones out, so it picks its list again; that costs nothing while the window is
+-- inactive, and the window exists on no other client.
 function CategoryManager:OnJunkChanged()
     local junkItems = EUI._JunkItems
     if junkItems then junkItems.Refresh() end

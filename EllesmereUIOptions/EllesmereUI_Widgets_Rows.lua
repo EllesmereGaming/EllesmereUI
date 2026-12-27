@@ -356,7 +356,7 @@ end
 -- Slider:      { type="slider", text, min, max, step, getValue, setValue }
 -- Dropdown:    { type="dropdown", text, values, getValue, setValue, order }
 -- Toggle:      { type="toggle", text, getValue, setValue }
--- ColorPicker: { type="colorpicker", text, getValue, setValue, hasAlpha }
+-- ColorPicker: { type="colorpicker", text, getValue, setValue, hasAlpha, bindPicker (BuildColorSwatch's) }
 -- ReorderCheck: { type="reorderCheck", text, items, getValue(key), setValue(key, on), setOrder, openOrder, hint, grip }
 function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
     local ROW_H = 50
@@ -633,7 +633,7 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
             ApplyDisabledState()
 
         elseif t == "colorpicker" then
-            local swatch, _updateSwatch = BuildColorSwatch(region, frame:GetFrameLevel() + 2, cfg.getValue, cfg.setValue, cfg.hasAlpha)
+            local swatch, _updateSwatch = BuildColorSwatch(region, frame:GetFrameLevel() + 2, cfg.getValue, cfg.setValue, cfg.hasAlpha, nil, cfg.bindPicker)
             PP.Point(swatch, "RIGHT", region, "RIGHT", -SIDE_PAD, 0)
             controlFrame = swatch
             controlAnchor = swatch
@@ -825,8 +825,7 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
             end)
             -- A setter that rebuilds the page can dress this box again for
             -- another row (page reuse): that dress painted itself, so the
-            -- commit's own repaint is skipped (here and after Escape, whose
-            -- focus loss commits too).
+            -- commit's own repaint is skipped.
             local function CommitInput()
                 if committing then return end
                 committing = true
@@ -841,9 +840,11 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
             box:SetScript("OnEnterPressed", CommitInput)
             box:SetScript("OnEditFocusLost", CommitInput)
             box:SetScript("OnEscapePressed", function(self)
-                local gen = PoolGen(self)
+                -- Held over ClearFocus, whose focus loss would commit the discarded text.
+                committing = true
                 self:ClearFocus()
-                if PoolGen(self) == gen then RefreshInput() end
+                committing = false
+                RefreshInput()
             end)
             RefreshInput()
             controlFrame = box

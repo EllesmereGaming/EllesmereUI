@@ -553,6 +553,7 @@ initFrame:SetScript("OnEvent", function(self)
                     setStart = function(r, g, b, a)
                         local m = MinimapDB(); if not m then return end
                         local switched = MapBorderMode(m) ~= "custom"
+                        EllesmereUI._PickerKeys(m, nil, "borderColor", "borderA")
                         m.borderColor = { r = r, g = g, b = b }
                         m.borderA = a
                         if switched then
@@ -604,7 +605,36 @@ initFrame:SetScript("OnEvent", function(self)
                             "borderUseClassColor", "useClassColor")
                     end,
                 }) }
-
+        -- Corner Radius cog on Border Size (borderCornerRadius, 0 to 16, unset =
+        -- square, and borderCornerSides): Square and Rectangular under the
+        -- EllesmereUI look, with a border style that rounds. The map takes the
+        -- same corners (EBS._MapRound).
+        do
+            local function StockLook()
+                return EllesmereUI.BlizzStyle.Get("minimap") or ns.MinimapFvSquare()
+            end
+            local radiusCog = EllesmereUI.AuraRadiusCogCfg(
+                function() local m = MinimapDB(); return m and m.borderTexture end,
+                function() local m = MinimapDB(); return m and m.borderCornerRadius or 0 end,
+                function(v)
+                    local m = MinimapDB(); if not m then return end
+                    m.borderCornerRadius = v
+                    RefreshMinimap()
+                end,
+                function() return StockLook() or not ShapeUsesRectLayout() end,
+                function()
+                    return StockLook() and EllesmereUI.BlizzStyle.Label("minimap") or "Square or Rectangular Shape"
+                end,
+                function() return StockLook() and "disabled" or "enabled" end)
+            EllesmereUI.RoundedCornerRows(radiusCog.rows,
+                function() local m = MinimapDB(); return m and m.borderCornerSides end,
+                function(v)
+                    local m = MinimapDB(); if not m then return end
+                    m.borderCornerSides = v
+                    RefreshMinimap()
+                end)
+            EllesmereUI.BuildInlineCog(borderRow._rightRegion, radiusCog)
+        end
         -- Inline accent + class + custom color swatches on the Border Size
         -- slider, left of them the Gradient. Modes are mutually exclusive:
         -- class > accent > custom. Dimmed while the Gradient is on; a click then
@@ -628,6 +658,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end,
                   setValue = function(r, g, b, a)
                       local m = MinimapDB(); if not m then return end
+                      EllesmereUI._PickerKeys(m, nil, "borderColor", "borderA")
                       m.borderColor = { r = r, g = g, b = b }
                       m.borderA = a
                       RefreshMinimap()
@@ -1072,6 +1103,12 @@ initFrame:SetScript("OnEvent", function(self)
             local m = MinimapDB(); return (m and m.elementRowPosition) or "tlDown"
         end
 
+        -- Emptied in place: an undo step holds the table itself.
+        local function ClearBtnPositions()
+            local m = MinimapDB()
+            if m and m.btnPositions then wipe(m.btnPositions) end
+        end
+
         -- Button Row Position (+ spacing cog) | Free Move Buttons (+ cog: Button Backgrounds; "Reset" link)
         local btnRowRow
         btnRowRow, h = W:DualRow(parent, y,
@@ -1089,13 +1126,18 @@ initFrame:SetScript("OnEvent", function(self)
               end },
             { type="toggle", text="Free Move Buttons",
               tooltip="Shift+Click a button to drag it.",
+              -- Off erases the positions, so its undo brings them back. An undo or
+              -- redo that ends off leaves none behind, as the setter does.
+              undoDeep=true,
+              undoAfter=function()
+                local m = MinimapDB()
+                if m and not m.freeMoveBtns then ClearBtnPositions() end
+              end,
               getValue=function() local m = MinimapDB(); return m and m.freeMoveBtns end,
               setValue=function(v)
                 local m = MinimapDB(); if not m then return end
                 m.freeMoveBtns = v
-                if not v then
-                    m.btnPositions = {}
-                end
+                if not v then ClearBtnPositions() end
                 RefreshMinimap()
                 EllesmereUI:RefreshPage()
               end }
@@ -1165,8 +1207,12 @@ initFrame:SetScript("OnEvent", function(self)
                 hitBtn:SetScript("OnEnter", function() resetFS:SetTextColor(1, 0.3, 0.3, 1) end)
                 hitBtn:SetScript("OnLeave", function() resetFS:SetTextColor(1, 1, 1, 0.8) end)
                 hitBtn:SetScript("OnClick", function()
-                    local m = MinimapDB(); if not m then return end
-                    m.btnPositions = {}
+                    -- A transaction, not a plain step: when a button was dragged again
+                    -- since, undo stops here instead of going on to an older change.
+                    local ok = EllesmereUI._UndoCommitTransaction(rgn, nil, EllesmereUI.L("Reset"),
+                        MinimapDB, RefreshMinimap, ClearBtnPositions)
+                    -- Not recording (an override session): the reset runs without a step.
+                    if not ok then ClearBtnPositions() end
                     RefreshMinimap()
                 end)
                 local function UpdateResetVis()
@@ -2012,6 +2058,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end,
                   setValue = function(r, g, b)
                       local m = MinimapDB(); if not m then return end
+                      EllesmereUI._PickerKeys(m, nil, "fpsColor")
                       m.fpsColor = { r = r, g = g, b = b }
                       RefreshMinimap()
                   end,
@@ -2061,7 +2108,9 @@ initFrame:SetScript("OnEvent", function(self)
                 _G._EMM_DB:ResetProfile()
             end
             EllesmereUI:InvalidatePageCache()
-            if _G._EMM_ApplyMinimap then _G._EMM_ApplyMinimap() end
+            -- Blizzard's size and spot, saved before the logout reads the profile
+            -- (Profile Sync, Spec Overrides); the reload applies the rest.
+            ns.CaptureBlizzardMinimap()
         end,
     })
 

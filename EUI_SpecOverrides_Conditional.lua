@@ -15,20 +15,24 @@ local I = EUI_NS._soInternals
 if not I or I.broken then return end
 I.broken = true
 
-local BlacklistedFKey, CurrentSpecID, DBFor = I.BlacklistedFKey, I.CurrentSpecID, I.DBFor
+local ApplyLive, BlacklistedFKey, CurrentSpecID = I.ApplyLive, I.BlacklistedFKey, I.CurrentSpecID
+local DBFor = I.DBFor
 local DeepCopy, EntryOwning, FKeyLoaded = I.DeepCopy, I.EntryOwning, I.FKeyLoaded
 local GetGroups, GetProfileRoot, GetStore = I.GetGroups, I.GetProfileRoot, I.GetStore
 local HasRegisteredDefault, L, MatchOwnedFKey = I.HasRegisteredDefault, I.L, I.MatchOwnedFKey
 local NIL_SENT, PROFILES_MODULE, PxCo = I.NIL_SENT, I.PROFILES_MODULE, I.PxCo
 local ReadLive, RebuildFKeyIndex = I.ReadLive, I.RebuildFKeyIndex
-local RunRefreshers, SplitFKey, WriteLive = I.RunRefreshers, I.SplitFKey, I.WriteLive
+local RunRefreshers, SameValue = I.RunRefreshers, I.SameValue
+local SplitFKey, TableKey, WriteInto = I.SplitFKey, I.TableKey, I.WriteInto
 local BmApplyLayer, BmHarvestLayer, BmOwnerGid = I.BmApplyLayer, I.BmHarvestLayer, I.BmOwnerGid
 local BmSessionEngage, DmApplyLayer = I.BmSessionEngage, I.DmApplyLayer
 local DmHarvestLayer, DmOwnerGid = I.DmHarvestLayer, I.DmOwnerGid
 local DmSessionEngage, GetBmStore = I.DmSessionEngage, I.GetBmStore
 local GetCondBmStore, GetCondDmStore = I.GetCondBmStore, I.GetCondDmStore
 local GetDmStore, LiteProfile = I.GetDmStore, I.LiteProfile
-local SpecHolds = I.SpecHolds
+local HarvestLayer, SnapValue = I.HarvestLayer, I.SnapValue
+local LeftByLastSession = I.LeftByLastSession
+local SpecHolds, WriteDefaultValues = I.SpecHolds, I.WriteDefaultValues
 
 -- This file's copies of shared names; Set<Name> keeps every copy current
 -- (the lists are built at the end of EllesmereUI_SpecOverrides.lua).
@@ -659,6 +663,23 @@ local function SpecBase(fkey)
 end
 Cond.SpecBase = SpecBase
 
+--- The spec store is about to stop tracking fkey: base, its shared default (SpecBase
+--- until now), becomes the conditional entry's own recorded default. That one stood
+--- still while the spec store tracked fkey, and is written back when the condition ends.
+function Cond.TakeSpecBase(fkey, base)
+    local ce = Cond.EntryOwning(fkey)
+    if ce and (type(base) ~= "table" or TableKey(ce, fkey)) then
+        ce.values.default[fkey] = DeepCopy(base)
+    end
+end
+
+--- The same for every setting of a spec entry about to be removed.
+function Cond.TakeSpecEntryBases(entry)
+    for fkey, base in pairs(entry.values and entry.values.default or {}) do
+        Cond.TakeSpecBase(fkey, base)
+    end
+end
+
 -- True while the applied conditional's own value of a spec-tracked fkey is the
 -- live one: the spec harvest must not bank it as a spec value.
 function Cond.HoldsLive(fkey)
@@ -695,17 +716,11 @@ function Cond.WriteValues(gid, forSession)
                 if v == NIL_SENT then v = nil end
                 -- Same defaults-backed nil-poison skip as WriteSpecValues.
                 local nilPoison = (v == nil) and HasRegisteredDefault(fkey)
-                local cur = ReadLive(fkey)
-                -- Table values are never written or compared: a stored table
-                -- reference NEVER equals live, so it would register a "write"
-                -- and force a full module refresh on EVERY transition.
-                if not nilPoison and type(v) ~= "table" and type(cur) ~= "table" and cur ~= v then
-                    if WriteLive(fkey, v) then
-                        local folder = SplitFKey(fkey)
-                        if folder then
-                            touched = touched or {}
-                            touched[folder] = true
-                        end
+                if not nilPoison and ApplyLive(entry, fkey, v) then
+                    local folder = SplitFKey(fkey)
+                    if folder then
+                        touched = touched or {}
+                        touched[folder] = true
                     end
                 end
             end
@@ -740,16 +755,23 @@ function Cond.RestoreEntryDefaults(entry, touched)
             if tracked then v = SpecBase(fkey) end
             if v == NIL_SENT then v = nil end
             local nilPoison = (v == nil) and HasRegisteredDefault(fkey)
-            local cur = ReadLive(fkey)
-            if not nilPoison and type(v) ~= "table" and type(cur) ~= "table"
-               and cur ~= v then
-                if WriteLive(fkey, v) then
-                    local folder = SplitFKey(fkey)
-                    if folder then touched[folder] = true end
-                end
+            if not nilPoison and ApplyLive(entry, fkey, v) then
+                local folder = SplitFKey(fkey)
+                if folder then touched[folder] = true end
             end
         end
     end
+end
+
+--- First existing conditional group holding values on the entry, or nil. Sessions
+--- bank into the entry that tracks the setting whoever created it, so an entry whose
+--- creator is gone retags to a holder (mirror of the spec side's EntryHolderGroup).
+function Cond.EntryHolder(e)
+    for _, g in ipairs(EllesmereUI.Conditions_GetGroups() or {}) do
+        local m = e.values and e.values[g.id]
+        if type(m) == "table" and next(m) ~= nil then return g end
+    end
+    return nil
 end
 
 --- Garbage-collects conditional fkeys no group map holds a value for (the
@@ -816,9 +838,9 @@ function Cond.Harvest(gid, baseline)
     -- conditional wins it (Cond.SpecWins false: live is the conditional's or the
     -- spec base), compared with the spec base; never into the conditional's own
     -- default (the spec store's default is the base of such an fkey), and never
-    -- while the spec layer holds it (live reflects SPEC values). TABLE-typed
-    -- live values are never banked either (structure change; mirror of HarvestMap --
-    -- would alias store to profile).
+    -- while the spec layer holds it (live reflects SPEC values), nor a value the last
+    -- session left there (it can be another spec's own). A TABLE-typed live value banks
+    -- only where the entry records it whole (TableKey; mirror of HarvestMap).
     for _, entry in ipairs(store) do
         if gid and not baseline then
             local map = entry.values[gid]
@@ -831,18 +853,19 @@ function Cond.Harvest(gid, baseline)
                 if not (tracked and Cond.SpecWins(fkey)) and FKeyLoaded(fkey)
                    and not MatchOwnedFKey(fkey) then
                     local live = ReadLive(fkey)
-                    if type(live) ~= "table" then
+                    if type(live) ~= "table" or TableKey(entry, fkey) then
                         local defVal = dv
                         if tracked then defVal = SpecBase(fkey) end
                         if defVal == NIL_SENT then defVal = nil end
-                        if live == defVal then
+                        if SameValue(live, defVal)
+                           or (tracked and LeftByLastSession(fkey, live == nil and NIL_SENT or live)) then
                             -- Equality is NOT proof of a revert outside an edit session
                             -- (the default may have been edited onto the group's
                             -- value): retain the held value. Real reverts clear in
                             -- Cond.HarvestEdit, which has the session snapshot to prove them.
                         else
                             if not map then map = {}; entry.values[gid] = map end
-                            map[fkey] = (live == nil) and NIL_SENT or live
+                            map[fkey] = (live == nil) and NIL_SENT or DeepCopy(live)
                         end
                     end
                 end
@@ -855,14 +878,27 @@ function Cond.Harvest(gid, baseline)
                 if not EntryOwning(fkey) and FKeyLoaded(fkey)
                    and not MatchOwnedFKey(fkey) and not (held and held[fkey] ~= nil) then
                     local live = ReadLive(fkey)
-                    if type(live) ~= "table" then
-                        map[fkey] = live == nil and NIL_SENT or live
+                    if type(live) ~= "table" or TableKey(entry, fkey) then
+                        map[fkey] = live == nil and NIL_SENT or DeepCopy(live)
                     end
                 end
             end
         end
     end
     Cond.PruneRedundant()
+end
+
+--- Banks the open panel's edits as shared defaults while no spec override exists:
+--- there is no Default view then (nothing to swap) to bank them on its way out.
+--- Called while Cond._panelEdits (set where that view would open, cleared as the
+--- panel hides: EUI_SpecOverrides_Session.lua), before anything files live into
+--- the applied group or writes the recorded values back. Never while an establish
+--- is pending: live may hold values of a group the applied pointer does not name.
+function Cond.BankPanelEdits()
+    if EllesmereUI.Conditions_EstablishPending() then return end
+    local store = GetStore()
+    if store and #store > 0 then return end
+    Cond.Harvest(EllesmereUI.Conditions_AppliedGid(), true)
 end
 
 --- Values-only overlay for profile-apply paths (RefreshAllAddons): re-paints
@@ -1221,52 +1257,447 @@ function EllesmereUI.SpecOverrides_MergeImportedStores(merged, incoming)
     -- (per-folder partition above). A RebaselineDefaults follow-up here would
     -- overwrite those defaults with the imported LIVE blob -- the exporter's CURRENT
     -- SPEC's override values, not defaults -- destroying the true defaults and
-    -- bleeding one spec's values into every unassigned spec. RebaselineDefaults stays
-    -- defined but must NEVER be wired back into the import flow.
+    -- bleeding one spec's values into every unassigned spec. RebaselineDefaults is
+    -- for KEPT entries only (SpecOverrides_ImportKept).
 end
 
---- Rewrites override entry DEFAULT maps (both stores) from the live profile, then
---- rebuilds both fkey indexes. Runs once right after a profile import lands: kept
---- entries' defaults were captured against the PREVIOUS profile, and restoring
---- those stale values when an override deactivates would permanently overwrite the
---- imported profile's own settings. Per-spec/per-group values are absolute and
---- untouched. MUST run before the overlays re-apply (SpecOverrides_ApplyValues),
---- while live still holds the pure imported values. folderSet limits the re-bank
---- to the given addon folders (partial imports: kept folders' profile tables can
---- hold ACTIVE override values, which must never be banked as defaults); nil = all.
-function EllesmereUI.SpecOverrides_RebaselineDefaults(folderSet)
+--- Rewrites override entry DEFAULT maps (both stores) from a profile's module data,
+--- then rebuilds both fkey indexes. For a profile import that keeps the recipient's
+--- entries (SpecOverrides_ImportKept): their defaults were captured against the
+--- PREVIOUS profile, and restoring those stale values when an override deactivates
+--- would permanently overwrite the imported profile's own settings. Per-spec/
+--- per-group values are absolute and untouched. MUST run before the overlays
+--- re-apply (SpecOverrides_ApplyValues), while the data still holds the pure imported
+--- values. folderSet limits the re-bank to the given addon folders (kept folders'
+--- profile tables can hold ACTIVE override values, which must never be banked as
+--- defaults); nil = all. prof: the profile root, nil = the active one. fill: a setting
+--- the data leaves out is at the module's default, and that one is recorded.
+function EllesmereUI.SpecOverrides_RebaselineDefaults(folderSet, prof, fill)
     -- Never re-bank while an editing view holds swapped values live (the import
     -- flow closes sessions first; this guards any other caller).
     if _editGroup or _defaultView or Cond._edit then return end
+    prof = prof or GetProfileRoot()
+    local data = prof and prof.addons
+    if not data then return end
     local function Rebank(store)
         for _, entry in ipairs(store or {}) do
             local def = entry.values and entry.values.default
             if def then
                 for fkey in pairs(def) do
                     local folder = SplitFKey(fkey)
-                    -- Folder filter + loaded-module guard: an unloaded child
-                    -- addon has no Lite DB, so ReadLive returns nil for EVERY
-                    -- fkey and nil-poisons the whole default map.
-                    if folder and (not folderSet or folderSet[folder]) and DBFor(folder) then
-                        local live = ReadLive(fkey)
-                        -- Table values are never banked (aliasing/reference-
-                        -- compare policy); keep the stored default.
-                        if type(live) ~= "table" then
-                            def[fkey] = (live == nil) and NIL_SENT or live
+                    -- Folder filter + data guard: a module without data in the
+                    -- profile reads nil for EVERY fkey, which would nil-poison the
+                    -- whole default map. An applied Visibility override marker is
+                    -- never a shared value (StripStrandedVisOverrides).
+                    if folder and (not folderSet or folderSet[folder])
+                       and type(data[folder]) == "table"
+                       and not fkey:find("visibilityOverride", 1, true) then
+                        local live = SnapValue(data, fkey)
+                        if live == nil and fill then live = I.RegisteredDefault(fkey) end
+                        -- A table banks only where the entry records it whole
+                        -- (TableKey); else the stored default stays.
+                        if type(live) ~= "table" or TableKey(entry, fkey) then
+                            def[fkey] = (live == nil) and NIL_SENT or DeepCopy(live)
                         end
                     end
                 end
             end
         end
     end
-    Rebank(GetStore())
-    Rebank(Cond.GetStore())
+    Rebank(prof.specOverrides)
+    Rebank(prof.condOverrides)
     RebuildFKeyIndex()
     Cond.RebuildIndex()
 end
 
+local ElemFolder  -- assigned below
+
+--- Runs a module's reset over the shared values and layouts, so it puts those back to
+--- their defaults and leaves every group's own alone: they stay stored, and the login
+--- after the reset's reload applies them again. What the reset leaves is recorded as the
+--- folder's shared values here, since the logout records none outside the Default view.
+function EllesmereUI.SpecOverrides_ResetShared(folder, reset)
+    EllesmereUI.SpecOverrides_HarvestCurrent()
+    I.PutSharedLayouts(folder)
+    Cond.WriteValues(nil, true)
+    WriteDefaultValues()
+    reset()
+    -- The place the shared layout keeps for an element that some spec released from a
+    -- Tracking Bar goes too: the next bank takes the default one from live.
+    local s = GetProfileRoot().specUnlockOverrides
+    local elems = s and s.baselineLayout and s.baselineLayout.elems
+    for key in pairs(elems and EllesmereUI._TBBFreed and EllesmereUI._TBBFreed() or {}) do
+        if ElemFolder(key) == folder then elems[key] = nil end
+    end
+    EllesmereUI.SpecOverrides_RebaselineDefaults({ [folder] = true }, nil, true)
+end
+
+--- The active profile's note of modules (_ovRebank, SpecOverrides_ImportTaken) whose
+--- overrides came back in a restore while they were off. The shared value of a setting at
+--- its default was not known then. The first login with such a module on, or the first
+--- apply after a switch to that profile, records it: the module's data holds the shared
+--- values, and none of its overrides is applied yet. An own backup made before that keeps
+--- the note, and its restore goes on from there.
+function EllesmereUI.SpecOverrides_RebankNoted()
+    local prof = GetProfileRoot()
+    local noted = prof and prof._ovRebank
+    if not noted or _editGroup or _defaultView or Cond._edit then return end
+    local now = {}
+    for folder in pairs(noted) do
+        if DBFor(folder) then now[folder], noted[folder] = true, nil end
+    end
+    if not next(now) then return end
+    if not next(noted) then prof._ovRebank = nil end
+    EllesmereUI.SpecOverrides_RebaselineDefaults(now, prof, true)
+end
+
+-- ---- profile import ---------------------------------------------------------
+--  Overrides are taken or kept whole (ImportProfile), but the module data arrives
+--  per module, so the shared side of the store a profile ends up with (the value
+--  defaults and the baseline layouts) has to follow the module data: the imported
+--  modules' from the string, every other module's from the recipient. folders = set
+--  of the imported modules' LOCAL folders in all of these.
+
+local CDM_FOLDER, AB_FOLDER = "EllesmereUICooldownManager", "EllesmereUIActionBars"
+local RF_FOLDER, SKINS_ADDON = "EllesmereUIRaidFrames", "EllesmereUIBlizzardSkin"
+
+-- The module an unlock element's place belongs to; nil = not known on this client.
+function ElemFolder(key)
+    -- Kept on the profile root, not in a module's data: ImportProfile names the addon
+    -- itself for them.
+    if key == "EUI_TooltipAnchor" or key == "EBS_ShardTransfer" then return SKINS_ADDON end
+    local reg = EllesmereUI._unlockRegisteredElements
+    local elem = reg and reg[key]
+    local owner = EUI_NS.unlockKeyOwner
+    local folder = elem and elem.folder or owner[key] or owner[key:match("^%u+_")]
+        or EllesmereUI.ResolveKeyToFolder(key)
+    -- Blizzard Skins+ keeps its profile data under Dragon Riding.
+    if folder == SKINS_ADDON then folder = "EllesmereUIDragonRiding" end
+    return folder
+end
+
+--- prof (a string's data, or the copy of the active profile an import is built on) goes on
+--- without its override stores. Its module data holds the values of the override that was
+--- applied when it was saved: each setting on one of those gets the shared value its store
+--- records, and a group's own Buff / Debuff Manager makes room for the shared one. Reads
+--- and writes prof's stored data only: its modules need not be loaded. The places of a
+--- group's Unlock Mode layout stay, each element writes its own.
+--- spec: the spec the data was saved on where that is known (a string says it). Then no
+--- other spec's override can be the applied one: a shared value that only equals theirs
+--- stays, also where an older version left the store's record of it behind.
+function EllesmereUI.SpecOverrides_PutShared(prof, spec)
+    local addons = prof.addons
+    if not addons then return end
+    -- A noted module's data holds the shared values already (SpecOverrides_RebankNoted).
+    local noted = prof._ovRebank or {}
+    local shared, applied, whole = {}, {}, {}
+    -- The spec store last: its default is the shared value of a setting both track.
+    for _, field in ipairs({ "condOverrides", "specOverrides" }) do
+        for _, entry in ipairs(prof[field] or {}) do
+            local values = entry.values or {}
+            for fkey, def in pairs(values.default or {}) do
+                local isWhole = TableKey(entry, fkey)
+                shared[fkey], whole[fkey] = def, isWhole
+                local cur = SnapValue(addons, fkey)
+                for key, map in pairs(values) do
+                    -- Saved data leaves out what is at its default, an applied value too.
+                    if key ~= "default" and type(map) == "table" and map[fkey] ~= nil
+                       and (not spec or key == spec or field == "condOverrides")
+                       and (cur == nil or cur == map[fkey]
+                            or isWhole and SameValue(cur, map[fkey])) and not noted[SplitFKey(fkey)] then
+                        applied[fkey] = true
+                    end
+                end
+            end
+        end
+    end
+    for fkey in pairs(applied) do
+        local v = shared[fkey]
+        if v == NIL_SENT then v = nil end
+        if (type(v) ~= "table" or whole[fkey]) and not BlacklistedFKey(fkey) then
+            WriteInto(addons[SplitFKey(fkey)], fkey, DeepCopy(v))
+        end
+    end
+
+    local rf = addons[RF_FOLDER]
+    if not rf then return end
+    local bm, dm = prof.specBmOverrides, prof.specDmOverrides
+    local layer = bm and bm.active ~= nil and bm.baselineLayout
+    -- A layer older than bm2 is left alone: only the loaded module converts it.
+    if layer and layer.bm2 and rf.bm2 then
+        rf.bmIndicators, rf.bmSimple = DeepCopy(layer.indicators), DeepCopy(layer.simple)
+        rf.bmDisplayMode, rf.bmIconZoom = layer.displayMode, layer.iconZoom
+        rf.bm2.specs, rf.bm2.seeded = DeepCopy(layer.bm2.specs), DeepCopy(layer.bm2.seeded)
+    end
+    layer = dm and dm.active ~= nil and dm.baselineLayout
+    if layer then rf.dmDebuff = DeepCopy(layer.dm) end
+end
+
+-- Runs fn with every module's DB pointing at prof's data, so live reads and writes
+-- (fkeys, the unlock elements' own getters) work on that profile. A module prof has
+-- no data for gets an empty table: fn never reaches another profile's data.
+local function WithProfileData(prof, fn)
+    local was = {}
+    for _, db in ipairs(EllesmereUI.Lite._dbRegistry) do
+        local data = prof.addons[db.folder]
+        if type(data) ~= "table" then data = {} end
+        if data ~= db.profile then
+            was[db] = db.profile
+            db.profile = data
+            if db._profileDefaults then
+                EllesmereUI.Lite.DeepMergeDefaults(data, db._profileDefaults)
+            end
+        end
+    end
+    xpcall(fn, geterrorhandler())
+    for db, p in pairs(was) do db.profile = p end
+end
+
+--- The recipient's own overrides are about to be replaced: merged (a copy of the
+--- active profile, before the imported data goes over it) gets the shared value back
+--- wherever one of them is applied right now. The stored pass is for a module that is off:
+--- no DB to write through, and no converge can paint its managers.
+function EllesmereUI.SpecOverrides_ImportLeaveOwn(merged)
+    WithProfileData(merged, function()
+        Cond.WriteValues(nil, true)
+        WriteDefaultValues()
+    end)
+    EllesmereUI.SpecOverrides_PutShared(merged)
+end
+
+-- The Buff ("BmOverrides") or Debuff Manager in a stored Raid & Party Frames table as a
+-- layer (BmHarvestLayer / DmHarvestLayer read the loaded module's). Nothing stored = a
+-- fresh one; a layer without bm2 gets it from the module at the apply.
+local function StoredManager(kind, rf)
+    if kind == "DmOverrides" then return { dm = DeepCopy(rf.dmDebuff or {}) } end
+    local b = rf.bm2
+    return {
+        indicators = DeepCopy(rf.bmIndicators or {}), simple = DeepCopy(rf.bmSimple or {}),
+        displayMode = rf.bmDisplayMode or "custom", iconZoom = rf.bmIconZoom or 0.08,
+        bm2 = b and { specs = DeepCopy(b.specs), seeded = DeepCopy(b.seeded) } or nil,
+    }
+end
+
+--- merged carries the exporter's stores: leaves out what they hold for modules that
+--- are not imported and gives those modules the recipient's own shared layouts. Runs
+--- while the recipient's profile is still the active one and after the unlockLayout
+--- merge. The groups stay, with what is left.
+--- ownBackup: the stores are the player's own backup's. A module that is only off here,
+--- so that nothing of it could be imported, keeps its override values and the groups' own
+--- Buff / Debuff Managers from there, over the shared ones merged holds (ImportLeaveOwn).
+--- waiting: the backup's own note (_ovRebank): the stores' shared values of these modules
+--- were still to be recorded when it was made, their data holds them.
+function EllesmereUI.SpecOverrides_ImportTaken(merged, folders, ownBackup, waiting)
+    local own = GetProfileRoot() or {}
+    if type(waiting) ~= "table" then waiting = {} end
+    local function OffHere(folder)
+        return ownBackup and not folders[folder] and not EllesmereUI.IsModuleAddonLoaded(folder)
+    end
+    local noted = {}
+    for _, field in ipairs({ "specOverrides", "condOverrides" }) do
+        local store = merged[field] or {}
+        for i = #store, 1, -1 do
+            local values = store[i].values or {}
+            local def = values.default or {}
+            for fkey in pairs(def) do
+                local folder = SplitFKey(fkey)
+                if OffHere(folder) or folders[folder] and waiting[folder] then
+                    -- Left out of saved data = at the module's default, which only the
+                    -- module knows: recorded once it is on (SpecOverrides_RebankNoted).
+                    -- With nothing saved at all the module stays part of the profile, empty:
+                    -- a later backup of it carries the module, and its restore brings it.
+                    local v = SnapValue(merged.addons, fkey)
+                    if v == nil then
+                        noted[folder] = true
+                        merged.addons[folder] = merged.addons[folder] or {}
+                    elseif type(v) ~= "table" or TableKey(store[i], fkey) then
+                        def[fkey] = DeepCopy(v)
+                    end
+                elseif not folders[folder] then
+                    for _, map in pairs(values) do
+                        if type(map) == "table" then map[fkey] = nil end
+                    end
+                end
+            end
+            if not next(def) then table.remove(store, i) end
+        end
+    end
+    merged._ovRebank = next(noted) and noted or nil
+
+    -- Buff / Debuff Manager. The module data holds the recipient's shared one again, but
+    -- for a copy older than bm2 (PutShared): while an own custom manager is applied, the
+    -- banked copy stays for the converge after the reload to paint.
+    if not folders[RF_FOLDER] then
+        for _, kind in ipairs({ "BmOverrides", "DmOverrides" }) do
+            local s = own["spec" .. kind]
+            if OffHere(RF_FOLDER) then
+                s = merged["spec" .. kind] or merged["cond" .. kind] and { layouts = {} }
+                if s then
+                    merged.addons[RF_FOLDER] = merged.addons[RF_FOLDER] or {}
+                    s.active, s.baselineLayout = nil, StoredManager(kind, merged.addons[RF_FOLDER])
+                end
+                merged["spec" .. kind] = s
+            else
+                if s and s.active ~= nil and s.baselineLayout then
+                    s = DeepCopy(s)
+                    s.layouts, s.active = {}, nil
+                else
+                    s = nil
+                end
+                merged["spec" .. kind], merged["cond" .. kind] = s, nil
+            end
+        end
+    end
+
+    -- An element of a module that is not imported. One whose settings no profile
+    -- string carries (account-wide, or another addon's) has no import checkbox: its
+    -- place in a group's layout arrives with the overrides, its shared place is the
+    -- recipient's (below).
+    local hasCheckbox = { [SKINS_ADDON] = true }
+    for _, entry in ipairs(EllesmereUI._ADDON_DB_MAP) do hasCheckbox[entry.folder] = true end
+    local function NotImported(key)
+        local folder = ElemFolder(key)
+        return folder ~= nil and not folders[folder]
+    end
+    local function Left(key)
+        return NotImported(key) and hasCheckbox[ElemFolder(key)] == true
+    end
+    for child, byGroup in pairs(merged.unlockOverrideAnchors or {}) do
+        for gid, info in pairs(byGroup) do
+            if Left(child) or Left(info.target) then byGroup[gid] = nil end
+        end
+    end
+
+    -- Unlock layouts. A place a group's layout does not carry follows the baseline;
+    -- links have no such fallback, so the recipient's own go into every layout.
+    local function DropLeft(layer)
+        for key in pairs(layer.elems or {}) do
+            if Left(key) then layer.elems[key] = nil end
+        end
+        if not folders[CDM_FOLDER] then layer.cdmPos, layer.cdmGrow = nil, nil end
+        if not folders[AB_FOLDER] then layer.abPos, layer.abGrow = nil, nil end
+    end
+    local shared = merged.unlockLayout
+    local function OwnLinks(layer)
+        for _, field in ipairs({ "anchors", "widthMatch", "heightMatch" }) do
+            local links, extras = layer[field] or {}, layer[field .. "Extra"] or {}
+            for child, link in pairs(links) do
+                local target = link
+                if field == "anchors" then target = link.target end
+                if Left(child) or Left(target) then links[child], extras[child] = nil, nil end
+            end
+            for child, link in pairs(shared[field] or {}) do
+                if Left(child) then
+                    links[child] = DeepCopy(link)
+                    extras[child] = (shared[field .. "Extra"] or {})[child]
+                end
+            end
+            layer[field] = links
+            if field ~= "anchors" then layer[field .. "Extra"] = extras end
+        end
+    end
+    local s, forks = merged.specUnlockOverrides, false
+    for _, field in ipairs({ "specUnlockOverrides", "condUnlockOverrides" }) do
+        for _, layer in pairs(merged[field] and merged[field].layouts or {}) do
+            forks = true
+            DropLeft(layer)
+            OwnLinks(layer)
+        end
+    end
+    local ownS = own.specUnlockOverrides
+    if forks or (s and s.baselineLayout) or (ownS and ownS.active ~= nil) then
+        if not s then
+            s = { layouts = {} }
+            merged.specUnlockOverrides = s
+        end
+        local base = s.baselineLayout or {}
+        s.baselineLayout = base   -- its links: ImportProfile, right after this
+        DropLeft(base)
+        base.elems = base.elems or {}
+        local mine = ownS and ownS.baselineLayout or HarvestLayer()
+        for key in pairs(base.elems) do
+            if NotImported(key) then base.elems[key] = nil end
+        end
+        for key, e in pairs(mine.elems or {}) do
+            if NotImported(key) then base.elems[key] = DeepCopy(e) end
+        end
+        if not folders[CDM_FOLDER] then
+            base.cdmPos, base.cdmGrow = DeepCopy(mine.cdmPos), DeepCopy(mine.cdmGrow)
+        end
+        if not folders[AB_FOLDER] then
+            base.abPos, base.abGrow = DeepCopy(mine.abPos), DeepCopy(mine.abGrow)
+        end
+    end
+end
+
+--- prof keeps the recipient's own stores (its groups' values and layouts are
+--- untouched): wherever none of them applies, the imported modules' settings, places
+--- and Buff / Debuff Manager are the shared ones. Runs while prof's module data is the
+--- pure imported data, before any override is applied over it. from = the profile the
+--- import was built on.
+function EllesmereUI.SpecOverrides_ImportKept(prof, folders, from)
+    -- Read from a copy: the modules' defaults are filled in for the reads, and the
+    -- stored data has to stay as the string brought it (the next login's migrations
+    -- tell an older setting by the new one's absence).
+    local view = setmetatable({ addons = DeepCopy(prof.addons) }, { __index = prof })
+    -- Places on the profile root are read from the active profile, which prof is not
+    -- when its import could not be activated.
+    local profiles, active = EllesmereUIDB.profiles, EllesmereUIDB.activeProfile or "Default"
+    local was = profiles[active]
+    profiles[active] = prof
+    WithProfileData(view, function()
+        EllesmereUI.SpecOverrides_RebaselineDefaults(folders, view)
+        local s = prof.specUnlockOverrides
+        local base = s and s.baselineLayout
+        if base then
+            local new = HarvestLayer()
+            -- An element that measures its frame still reports the size on screen
+            -- before the import (the active layer's): its own setting is taken then
+            -- (getSettingSize). Without one such a size is left out, and the next
+            -- bank takes it from the reloaded frame.
+            local fs = from.specUnlockOverrides
+            local cgid = type(fs.active) == "string" and tonumber(fs.active:match("^cond:(%d+)$"))
+            local cs = from.condUnlockOverrides
+            local old = cgid and cs and cs.layouts and cs.layouts[cgid]
+                or fs.layouts and fs.active and fs.layouts[fs.active] or fs.baselineLayout
+            local shared = fs.baselineLayout and fs.baselineLayout.elems
+            local function Same(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 0.5 end
+            base.elems = base.elems or {}
+            for key in pairs(base.elems) do
+                if folders[ElemFolder(key) or false] then base.elems[key] = nil end
+            end
+            for key, e in pairs(new.elems) do
+                if folders[ElemFolder(key) or false] then
+                    local elem = EllesmereUI._unlockRegisteredElements[key]
+                    local o = old and old.elems and old.elems[key] or shared and shared[key]
+                    if elem.getSettingSize then
+                        e.w, e.h = elem.getSettingSize(key)
+                    elseif o then
+                        if Same(e.w, o.w) then e.w = nil end
+                        if Same(e.h, o.h) then e.h = nil end
+                    end
+                    base.elems[key] = e
+                end
+            end
+            if folders[CDM_FOLDER] then base.cdmPos, base.cdmGrow = new.cdmPos, new.cdmGrow end
+            if folders[AB_FOLDER] then base.abPos, base.abGrow = new.abPos, new.abGrow end
+        end
+        -- The imported managers are live now, so the pointer names no custom one.
+        if folders[RF_FOLDER] then
+            local bm, dm = prof.specBmOverrides, prof.specDmOverrides
+            if bm and (bm.baselineLayout or bm.active ~= nil) then
+                bm.baselineLayout, bm.active = BmHarvestLayer(), nil
+            end
+            if dm and (dm.baselineLayout or dm.active ~= nil) then
+                dm.baselineLayout, dm.active = DmHarvestLayer(), nil
+            end
+        end
+    end)
+    profiles[active] = was
+end
+
 --- Prune: strip blacklisted folders, drop excluded-context entries and entries
---- of deleted groups, and drop entries left empty.
+--- of deleted groups no other group holds values on, and drop entries left empty.
 function Cond.PruneEntries()
     local store = Cond.GetStore()
     if not store then return end
@@ -1285,7 +1716,8 @@ function Cond.PruneEntries()
         end
         if not drop and e.group ~= nil
            and not (EllesmereUI.Conditions_GroupById and EllesmereUI.Conditions_GroupById(e.group)) then
-            drop = true
+            local holder = Cond.EntryHolder(e)
+            if holder then e.group = holder.id else drop = true end
         end
         if not drop and e.values and e.values.default then
             -- Blacklisted paths strip; SPEC-OWNED fkeys are deliberately KEPT: the
@@ -1313,11 +1745,14 @@ end
 local _condBusy = false   -- re-entrancy latch (see SpecOverrides_CondTransition)
 
 local function CondTransitionBody(oldGid, newGid, establish)
+    -- A module whose settings load after the login pass (Chat): before the values go on.
+    EllesmereUI.SpecOverrides_RebankNoted()
     -- Values: bank the outgoing state, write the incoming one. An ESTABLISH transition
     -- (post profile-apply) has no outgoing owner: live is the incoming store's raw data
     -- (possibly the EXPORTER's overlaid state), so banking it corrupts the new
     -- profile's default maps and baseline layer. Apply only; never harvest.
     if not establish then
+        if Cond._panelEdits then Cond.BankPanelEdits() end
         Cond.Harvest(oldGid)
     end
     -- Unlock/BM layout: bank live into whichever layer is live now, BEFORE the
@@ -1372,6 +1807,7 @@ function EllesmereUI.SpecOverrides_CondTransition(oldGid, newGid, establish)
     -- the establish flag) converges it.
     if _condBusy then return false end
     _condBusy = true
+    EllesmereUI._EndColorPicker()
     -- An error must not leave the latch set (every later flip refused until a
     -- reload): report it, release, and leave the flip pending for a retry. Live
     -- may already hold the incoming values, so the retry establishes (applies

@@ -153,6 +153,9 @@ local function RegisterUnlockElements()
     end
 
     local function Rebuild() ERB:ApplyAll() end
+    -- The stored pair behind the on-screen size, which swaps with a bar's
+    -- orientation and, on the cast bar, adds its icon (sizeStore).
+    local SIZE_FIELDS, PIP_SIZE_FIELDS = { "width", "height" }, { "pipWidth", "pipHeight" }
     -- A size from a width/height match or the mover: the unlock system's settle
     -- pass hands every matched bar its size again after each resize burst (CDM
     -- bars resize all through combat), and a rebuild is a full ApplyAll, so an
@@ -191,6 +194,8 @@ local function RegisterUnlockElements()
                 return OrientedSize(s.width, s.height,
                     s.orientation or (g and g.orientation) or "HORIZONTAL")
             end,
+            sizeFromStore = true,
+            sizeStore = function() return SS(), SIZE_FIELDS, Rebuild end,
             -- Stock styles: the frame drawn outside the fill (Classic WoW UI's
             -- vanilla frame, Blizzard Style's panel rim), so size matches line
             -- up with the frame on screen. Under the EllesmereUI look: a textured
@@ -249,6 +254,8 @@ local function RegisterUnlockElements()
                 return OrientedSize(s.width or 214, s.height or 14,
                     s.orientation or (g and g.orientation) or "HORIZONTAL")
             end,
+            sizeFromStore = true,
+            sizeStore = function() return SS(), SIZE_FIELDS, Rebuild end,
             -- Stock styles: the frame outside the fill (see the health bar).
             getMatchPad = function()
                 local style = ns.ERB_BarsStyle()
@@ -321,6 +328,8 @@ local function RegisterUnlockElements()
                 return OrientedSize(s.pipWidth, s.pipHeight,
                     (s.pipOrientation or "HORIZONTAL") ~= "HORIZONTAL" and "VERTICAL_UP" or "HORIZONTAL")
             end,
+            sizeFromStore = true,
+            sizeStore = function() return SS(), PIP_SIZE_FIELDS, Rebuild end,
             -- Stock styles: the frame outside the row (see the health bar).
             getMatchPad = function()
                 local style = ns.ERB_BarsStyle()
@@ -400,6 +409,8 @@ local function RegisterUnlockElements()
                 local cb = S()
                 return cb.width + ns.ERB_CastIconW(cb), cb.height
             end,
+            sizeFromStore = true,
+            sizeStore = function() return S(), SIZE_FIELDS, Rebuild end,
             -- Stock styles: the frame outside the bar. Classic WoW UI: the
             -- vanilla frame, icon included (it wraps bar and icon together).
             -- Blizzard Style: the stock frame 2px round the fill (on the
@@ -475,6 +486,8 @@ local function RegisterUnlockElements()
                 local g = S()
                 return OrientedSize(g.width, g.height, g.orientation or "HORIZONTAL")
             end,
+            sizeFromStore = true,
+            sizeStore = function() return S(), SIZE_FIELDS, Rebuild end,
             -- The textured border's reach outside the bar (every look draws it).
             getMatchPad = function() return ns.ERB_EuiBorderPad(S()) end,
             setWidth = function(_, w)

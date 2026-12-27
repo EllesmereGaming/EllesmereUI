@@ -25,6 +25,15 @@ function EllesmereUI.DebugModeActive()
     return MyList() ~= nil
 end
 
+--- Suppress Lua Errors (suppressErrors) may have changed without its toggle: a full
+--- account restore or import, Reset ALL. The game's setting follows it while it still
+--- holds the value EllesmereUI last set; one the player set stays. Debug Mode keeps the
+--- error window on until it ends.
+function EllesmereUI.SyncScriptErrors()
+    if MyList() or EllesmereUI.CVarLastSet("scriptErrors") ~= GetCVar("scriptErrors") then return end
+    EllesmereUI.SetCVar("scriptErrors", EllesmereUIDB.suppressErrors == false and "1" or "0")
+end
+
 -- EllesmereUI's own addons, by exact folder name (never by the name's start:
 -- another addon may begin its name the same way): this addon (a standalone's
 -- own folder), the options and locales addons, every module of the roster and
@@ -74,6 +83,7 @@ function EllesmereUI.ExitDebugMode()
     local t = EllesmereUIDB.debugAddOns
     t[key] = nil
     if next(t) == nil then EllesmereUIDB.debugAddOns = nil end
+    EllesmereUI.SyncScriptErrors()
     C_AddOns.SaveAddOns()
 end
 

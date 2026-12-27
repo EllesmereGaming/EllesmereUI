@@ -193,6 +193,7 @@ end
 ns.BlockFactories.timeplayed = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
 
     local mouseOver = false
 
@@ -333,6 +334,7 @@ ns.BlockFactories.timeplayed = function(blockCfg, slot, content, barCtx)
                 message = "Clear the time played of every character? This character is recorded again at once, the others when they next log in.",
                 confirmText = "Reset",
                 cancelText = "Cancel",
+                outsidePanel = true,
                 onConfirm = ResetAll,
             })
         end

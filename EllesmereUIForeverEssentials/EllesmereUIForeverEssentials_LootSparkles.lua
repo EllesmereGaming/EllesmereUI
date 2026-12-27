@@ -174,6 +174,8 @@ local STAR_TEX = "Interface\\Cooldown\\star4"
 -- (FAR + NEAR) / (zoom + NEAR) (measured: a vein 60 px under its icon at zoom
 -- 38, 130 px at zoom 5).
 local GAP = 30
+-- The icon's middle above the nameplate's top (Blizzard_NamePlates.xml: 24 px tall, bottom at -8).
+local ICON_Y = 4
 local FAR, NEAR = 38, 8.5
 local SHAPES = {
     herbs = { 8, 0.6 },
@@ -411,18 +413,18 @@ end
 -- Spreads the stars over the object of that kind for the camera's distance
 -- now (read when the target changes: no event tells a zoom).
 local laidOut
-local function Layout(icon, kind)
+local function Layout(plate, kind)
     local z = tonumber(GetCameraZoom()) or FAR
     local k = (FAR + NEAR) / (math.max(z, 0) + NEAR)
     k = math.floor(math.min(math.max(k, 0.8), 4) * 10 + 0.5) / 10
     local key = kind .. k
-    if key == laidOut and host:GetParent() == icon then return end
+    if key == laidOut and host:GetParent() == plate then return end
     laidOut = key
     local shape = SHAPES[kind]
     local spread = shape[2] * k
-    host:SetParent(icon)
+    host:SetParent(plate)
     host:ClearAllPoints()
-    host:SetPoint("CENTER", icon, "CENTER", 0, -(GAP + shape[1] * k))
+    host:SetPoint("CENTER", plate, "TOP", 0, ICON_Y - (GAP + shape[1] * k))
     -- The stars grow with the camera as much as their spread: the object
     -- looks the same from near and far.
     for i, p in ipairs(STARS) do
@@ -460,10 +462,9 @@ local function Refresh()
         return
     end
     if not host then BuildMarker() end
-    -- A child of the game's icon frame for the target (the nameplate without
-    -- one): shown, faded and scaled with it.
-    local uf = plate.UnitFrame
-    Layout(uf and uf.SoftTargetFrame or plate, kind)
+    -- On the nameplate, not the game's icon frame: that one goes with the
+    -- UnitFrame when it is hidden.
+    Layout(plate, kind)
     if plateShown ~= plate then
         plateShown = plate
         host:Show()

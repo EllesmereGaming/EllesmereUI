@@ -8,10 +8,26 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local _, EUI_NS = ...
 EUI_NS = EUI_NS.__euiCoreNS or EUI_NS  -- standalone builds: the core's own table (EllesmereUI.lua)
+-- Owning module of the unlock keys EllesmereUI.ResolveKeyToFolder does not know
+-- or files under another module, by exact key or by prefix.
+local KEY_OWNER = {
+    Bar9 = "EllesmereUIActionBars", Bar10 = "EllesmereUIActionBars", FavorBar = "EllesmereUIActionBars",
+    TBBG_ = "EllesmereUICooldownManager", ECME_ = "EllesmereUICooldownManager",
+    EDM_ = "EllesmereUIDamageMeters",
+    EDB_ = "EllesmereUIDataBars",
+    PAB_ = "EllesmereUIUnitFrames",
+    EUI_ArcaneSoul = "EllesmereUIResourceBars",
+    EUI_TooltipAnchor = "EllesmereUIBlizzardSkin", EBS_ShardTransfer = "EllesmereUIBlizzardSkin",
+    EUI_ActiveForm = "EllesmereUIForeverEssentials", EUI_FishingBobber = "EllesmereUIForeverEssentials",
+    EUI_FlightTimer = "EllesmereUIForeverEssentials", EUI_JunkList = "EllesmereUIForeverEssentials",
+    EUI_LootFeed = "EllesmereUIForeverEssentials", EUI_ThreatMeter = "EllesmereUIForeverEssentials",
+}
+EUI_NS.unlockKeyOwner = KEY_OWNER
+
 EUI_NS.unlockParts = EUI_NS.unlockParts or {}
 EUI_NS.unlockParts.Anchors = function(UM)
 local ns, floor, PP, registeredElements = EUI_NS, UM.floor, UM.PP, UM.registeredElements
-local movers, pendingPositions, SELECT_ELEMENT_ALPHA, SELECT_ELEMENT_FADE = UM.movers, UM.pendingPositions, UM.SELECT_ELEMENT_ALPHA, UM.SELECT_ELEMENT_FADE
+local movers, SELECT_ELEMENT_ALPHA, SELECT_ELEMENT_FADE = UM.movers, UM.SELECT_ELEMENT_ALPHA, UM.SELECT_ELEMENT_FADE
 
 -------------------------------------------------------------------------------
 --  Anchor / Match DB helpers  -- eui-style: allow comment-budget
@@ -199,6 +215,16 @@ function EllesmereUI.RecenterBarAnchor(barKey)
             cRelX = PPr.SnapForES(cRelX, uiS)
             cRelY = PPr.SnapForES(cRelY, uiS)
         end
+    end
+
+    -- A nudged bar's unsaved spot is its center, and a resize around the fixed edge
+    -- moves that. A bar its link places takes its spot from the link.
+    local pos = anchor ~= "CENTER" and UM.pendingPositions[barKey]
+    if pos and pos.point == "CENTER" and not EllesmereUI.UnlockAnchorPlaces(barKey) then
+        if anchor == "LEFT" then pos.x = cRelX + w * 0.5
+        elseif anchor == "RIGHT" then pos.x = cRelX - w * 0.5
+        elseif anchor == "TOP" then pos.y = cRelY - h * 0.5
+        else pos.y = cRelY + h * 0.5 end
     end
 
     -- cRelX/cRelY are UIParent units; SetPoint offsets read in the frame's own space
@@ -477,43 +503,38 @@ end
 -------------------------------------------------------------------------------
 --  PruneStaleLinks -- removes all anchor/match links for a key, as child AND
 --  as target. Call on unregister so nothing points to a ghost key.
+--  PruneLinkTables does it for one set of link tables (any can be nil).
 -------------------------------------------------------------------------------
-local function PruneStaleLinks(key)
-    if not EllesmereUIDB then return end
-
+local function PruneLinkTables(key, anchors, wm, hm, wx, hx)
     -- Anchors: key as child
-    local anchors = EllesmereUIDB.unlockAnchors
     if anchors then
         anchors[key] = nil
         -- key as target -- scan all children
         for childKey, info in pairs(anchors) do
             if info and info.target == key then
                 anchors[childKey] = nil
+            elseif info and info.fallback and info.fallback.target == key then
+                info.fallback = nil
             end
         end
     end
 
     -- Match extras go with the links dropped below: the key's own, and those of
     -- the children matched to it (read before those links are gone).
-    local wx = EllesmereUIDB.unlockWidthMatchExtra
     if wx then
-        local wmL = EllesmereUIDB.unlockWidthMatch
         wx[key] = nil
         for childKey in pairs(wx) do
-            if wmL and wmL[childKey] == key then wx[childKey] = nil end
+            if wm and wm[childKey] == key then wx[childKey] = nil end
         end
     end
-    local hx = EllesmereUIDB.unlockHeightMatchExtra
     if hx then
-        local hmL = EllesmereUIDB.unlockHeightMatch
         hx[key] = nil
         for childKey in pairs(hx) do
-            if hmL and hmL[childKey] == key then hx[childKey] = nil end
+            if hm and hm[childKey] == key then hx[childKey] = nil end
         end
     end
 
     -- Width matches: key as child or target
-    local wm = EllesmereUIDB.unlockWidthMatch
     if wm then
         wm[key] = nil
         for childKey, targetKey in pairs(wm) do
@@ -522,13 +543,19 @@ local function PruneStaleLinks(key)
     end
 
     -- Height matches: key as child or target
-    local hm = EllesmereUIDB.unlockHeightMatch
     if hm then
         hm[key] = nil
         for childKey, targetKey in pairs(hm) do
             if targetKey == key then hm[childKey] = nil end
         end
     end
+end
+
+local function PruneStaleLinks(key)
+    local db = EllesmereUIDB
+    if not db then return end
+    PruneLinkTables(key, db.unlockAnchors, db.unlockWidthMatch, db.unlockHeightMatch,
+        db.unlockWidthMatchExtra, db.unlockHeightMatchExtra)
 end
 EllesmereUI.PruneStaleLinks = PruneStaleLinks
 
@@ -537,6 +564,107 @@ function EllesmereUI:UnregisterUnlockElement(key)
     self._unlockRegisteredElements[key] = nil
     self._unlockRegistrationDirty = true
     PruneStaleLinks(key)
+end
+
+-------------------------------------------------------------------------------
+--  RetireUnlockKey -- unregisters an element of module `folder` whose key never
+--  comes back. Whatever was anchored to it stays where it is on screen, saved
+--  as its own position. The links also go from the stored layouts of the active
+--  profile and of the profiles this module syncs with (the same element there);
+--  perProfile(name, PruneLinkTables) reaches link tables the module keeps, and
+--  returns where a synced profile has the element: center (from the screen's) and size.
+-------------------------------------------------------------------------------
+function EllesmereUI.RetireUnlockKey(key, folder, perProfile)
+    local active = EllesmereUI.GetProfilesDB().activeProfile or "Default"
+    -- Read while still linked: the shift an element adds to its place by itself.
+    local children = {}
+    for childKey, info in pairs(GetAnchorDB()) do
+        if info.target == key then children[childKey] = { EllesmereUI._ExtraAnchorOffset(childKey) } end
+    end
+    EllesmereUI:UnregisterUnlockElement(key)
+    EllesmereUI._anchorLinksStamp = (EllesmereUI._anchorLinksStamp or 0) + 1
+
+    local function KeepPlace(childKey)
+        local bar = UM.GetBarFrame(childKey)
+        if not (bar and bar:GetLeft()) then return end
+        -- An element its module holds elsewhere (at the cursor) never stood on
+        -- the link: its saved place stays.
+        local elem = registeredElements[childKey]
+        if elem and elem.isAnchored and elem.isAnchored(childKey) then return end
+        if InCombatLockdown() and bar:IsProtected() then
+            EllesmereUI._UnlockCombatQueue.Defer("KeepPlace:" .. childKey, function()
+                if EllesmereUI.GetProfilesDB().activeProfile == active then KeepPlace(childKey) end
+            end)
+            return
+        end
+        local extra = children[childKey]
+        if childKey == "RF_RaidFrames" or (extra[1] == 0 and extra[2] == 0) then
+            UM.SaveBarPosition(childKey, "TOPLEFT", "TOPLEFT", 0, 0)
+        else
+            -- The shift is added to the saved place again (the raid frames' save takes theirs out).
+            local _, _, cx, cy = EllesmereUI.ConvertToCenterPos(childKey, "TOPLEFT", "TOPLEFT", 0, 0)
+            UM.SaveBarPosition(childKey, "CENTER", "CENTER", cx - extra[1], cy - extra[2])
+        end
+    end
+    -- As in CommitPositions: a save moves nothing, so no rebuild per element.
+    EllesmereUI._propagatingSave = true
+    for childKey in pairs(children) do KeepPlace(childKey) end
+    EllesmereUI._propagatingSave = false
+
+    -- An action bar anchored to the key in a synced profile: its link's place there becomes
+    -- its saved one. No profile saves the size of a bar, so only a bar with the settings
+    -- of the one on screen is placed; any other goes to the place it has saved.
+    local function KeepStoredBars(prof, x, y, w, h)
+        local EAB = x and prof.unlockLayout and EllesmereUI.Lite.GetAddon("EllesmereUIActionBars", true)
+        local ab = EAB and EAB.db and prof.addons.EllesmereUIActionBars
+        if not ab then return end
+        local now, there = EAB.db.profile, EllesmereUI.Lite.DeepCopy(ab)
+        EllesmereUI.Lite.DeepMergeDefaults(there, EAB.db._profileDefaults)
+        if there.useBlizzardStyle ~= now.useBlizzardStyle or there.useClassicStyle ~= now.useClassicStyle then return end
+        for childKey, info in pairs(prof.unlockLayout.anchors or {}) do
+            local bar = info.target == key and EllesmereUI._abBarKeys[childKey] and UM.GetBarFrame(childKey)
+            if bar and tCompare(there.bars[childKey], now.bars[childKey], 10) then
+                local cx, cy = EllesmereUI.StoredAnchorCenter(info, bar:GetWidth(), bar:GetHeight(),
+                    x, y, w, h, GetBarGrowDirActual(childKey))
+                if cx then
+                    local point, px, py = EAB:ConvertCenterToEdge(childKey, "CENTER", cx, cy)
+                    ab.barPositions = ab.barPositions or {}
+                    ab.barPositions[childKey] = { point = point, relPoint = "CENTER", x = px, y = py }
+                end
+            end
+        end
+    end
+
+    local function PruneLayout(l)
+        if l then PruneLinkTables(key, l.anchors, l.widthMatch, l.heightMatch, l.widthMatchExtra, l.heightMatchExtra) end
+    end
+    local synced = EllesmereUIDB.syncedModules and EllesmereUIDB.syncedModules[folder]
+    if type(synced) ~= "table" or not synced[active] then synced = nil end
+    local overrides
+    for name, prof in pairs(EllesmereUIDB.profiles) do
+        if name == active or (synced and synced[name]) then
+            KeepStoredBars(prof, perProfile(name, PruneLinkTables))
+            PruneLayout(prof.unlockLayout)
+            for _, field in ipairs({ "specUnlockOverrides", "condUnlockOverrides" }) do
+                local s = prof[field]
+                if s then
+                    PruneLayout(s.baselineLayout)
+                    for _, l in pairs(s.layouts or {}) do PruneLayout(l) end
+                end
+            end
+            for childKey, ent in pairs(prof.unlockOverrideAnchors or {}) do
+                for gid, ov in pairs(ent) do
+                    if type(ov) == "table" and ov.target == key then
+                        ent[gid] = nil
+                        overrides = overrides or name == active
+                    end
+                end
+                if not next(ent) then prof.unlockOverrideAnchors[childKey] = nil end
+            end
+        end
+    end
+    -- An element held by an Override Anchor to it goes back to its own place.
+    if overrides then EllesmereUI._ReapplyOverrideAnchors() end
 end
 
 -------------------------------------------------------------------------------
@@ -632,11 +760,25 @@ local function ValidateStoredLinks()
     -- Tracking Bar keys are spec-scoped (registry holds only the current spec's
     -- bars), so a missing TBB_ key may exist for another spec; never prune over one
     -- (bar deletion re-keys/severs via ShiftIndexedAnchorKeys). Global tracking bar
-    -- groups (TBBG_) live in a per-profile registry too and may come back.
+    -- groups (TBBG_) live in a per-profile registry too and may come back, and
+    -- so does a Cooldown Manager bar that is out of it, because Anchor to Cursor is
+    -- on or was turned off without the reload that brings the bar back (its links
+    -- are only severed when the bar itself is deleted).
+    local cdm = EllesmereUI.Lite.GetAddon("EllesmereUICooldownManager", true)
+    local cdmBars = cdm and cdm.db and cdm.db.profile and cdm.db.profile.cdmBars
+    local function SavedCDMBar(key)
+        if key:sub(1, 4) ~= "CDM_" or not (cdmBars and cdmBars.bars) then return false end
+        local rawKey = key:sub(5)
+        for _, bar in ipairs(cdmBars.bars) do
+            if bar.key == rawKey then return true end
+        end
+        return false
+    end
     local function MissingForGood(key)
         if key ~= nil and elems[key] then return false end
         if type(key) == "string" and key:find("^TBB_%d+$") then return false end
         if type(key) == "string" and key:find("^TBBG_") then return false end
+        if type(key) == "string" and SavedCDMBar(key) then return false end
         return true
     end
 
@@ -658,11 +800,24 @@ local function ValidateStoredLinks()
         return EllesmereUI.IS_FOREVER == true
             and (key == "FavorBar" or key == "EUI_BattleRes" or key == "EUI_Bloodlust")
     end
+    -- A module that is not loaded registers none of its elements: its keys are
+    -- kept on the same terms until it is on again. The micro menu and the bag
+    -- bar are never elements, and a link left on one would move Blizzard's own
+    -- frame (GetBarFrame).
+    local function moduleOff(key)
+        if type(key) ~= "string" or key == "MicroBar" or key == "BagBar" then return false end
+        local folder = KEY_OWNER[key] or KEY_OWNER[key:match("^%u+_")]
+            or (resolveFolder and resolveFolder(key))
+        return folder ~= nil and not EllesmereUI.IsModuleAddonLoaded(folder)
+    end
+    local function MayReturn(key)
+        return ufKey(key) or clientAbsent(key) or moduleOff(key)
+    end
     local function LinkGone(childKey, targetKey)
-        local childGone, targetGone = MissingForGood(childKey), MissingForGood(targetKey)
-        if not (childGone or targetGone) then return false end
-        if childGone and (ufKey(childKey) or clientAbsent(childKey))
-           and (not targetGone or ufKey(targetKey) or clientAbsent(targetKey)) then
+        local targetGone = MissingForGood(targetKey)
+        if not (MissingForGood(childKey) or targetGone) then return false end
+        if not elems[childKey] and MayReturn(childKey)
+           and (not targetGone or MayReturn(targetKey)) then
             return false
         end
         return true
@@ -984,7 +1139,7 @@ local function ScheduleAnchorBatch()
             end -- abSkip else
         end
         -- No persistence here: only Save & Exit (CommitPositions) writes the DB; the chain just repositioned in-place.
-        wipe(pendingPositions)
+        -- A session combat hides keeps its unsaved moves in pendingPositions.
     end)
 end
 
@@ -1108,42 +1263,68 @@ function EllesmereUI.ScheduleSettleReapply()
     end)
 end
 
-function EllesmereUI.PropagateWidthMatch(key)
-    local db = MatchH.GetWidthMatchDB()
-    if not db then return end
-    -- Push width to elements matching this key, then recurse so chained
-    -- matches (A -> B -> C) propagate fully.
-    local visited = { [key] = true }
-    local function pushChildren(parentKey)
-        for childKey, tKey in pairs(db) do
-            if tKey == parentKey and not visited[childKey] then
-                visited[childKey] = true
-                MatchH.ApplyWidthMatch(childKey, parentKey)
-                UM._pendingAnchorKeys[childKey] = "width"
-                pushChildren(childKey)
+-- Push a resized element's size to everything matched to it on one axis, then to
+-- their matches, so chains (A -> B -> C) propagate fully. From a match the chain
+-- goes on through both stores where both sides changed: a new height can change the
+-- width too (square icons, a unit frame's attached portrait), a new width changes
+-- the height only with linked dimensions. Heights go first, and a new height is
+-- followed by the element's own width match, which may hang on an element outside
+-- the chain, so the width match has the last word. An element reached twice, through
+-- each of its matches, hands its last size on both times. None is reached from itself
+-- on the same side, so a loop across the two stores ends, and a resized element with
+-- linked dimensions is never set back.
+function MatchH.PushMatchChain(key, onHeight)
+    local wdb, hdb = MatchH.GetWidthMatchDB(), MatchH.GetHeightMatchDB()
+    if not (wdb and hdb) then return end
+    local function Linked(k)
+        local elem = registeredElements[k]
+        return elem and elem.linkedDimensions
+    end
+    local doneW, doneH = {}, {}
+    if onHeight or Linked(key) then doneH[key] = true end
+    if not onHeight or Linked(key) then doneW[key] = true end
+    local pending = UM._pendingAnchorKeys
+    local function PushChildren(parentKey, isH)
+        local done = isH and doneH or doneW
+        local axis = isH and "height" or "width"
+        for childKey, tKey in pairs(isH and hdb or wdb) do
+            if tKey == parentKey and not done[childKey] then
+                done[childKey] = true
+                if isH then
+                    MatchH.ApplyHeightMatch(childKey, parentKey)
+                    local wKey = wdb[childKey]
+                    if wKey and not Linked(childKey) then MatchH.ApplyWidthMatch(childKey, wKey) end
+                else
+                    MatchH.ApplyWidthMatch(childKey, parentKey)
+                end
+                local queued = pending[childKey]
+                pending[childKey] = (queued and queued ~= axis) and "all" or axis
+                if isH or Linked(childKey) then PushChildren(childKey, true) end
+                PushChildren(childKey, false)
+                done[childKey] = nil
             end
         end
     end
-    pushChildren(key)
+    PushChildren(key, onHeight)
     ScheduleAnchorBatch()
 end
 
+function EllesmereUI.PropagateWidthMatch(key)
+    MatchH.PushMatchChain(key, false)
+end
+
 function EllesmereUI.PropagateHeightMatch(key)
-    local db = MatchH.GetHeightMatchDB()
-    if not db then return end
-    local visited = { [key] = true }
-    local function pushChildren(parentKey)
-        for childKey, tKey in pairs(db) do
-            if tKey == parentKey and not visited[childKey] then
-                visited[childKey] = true
-                MatchH.ApplyHeightMatch(childKey, parentKey)
-                UM._pendingAnchorKeys[childKey] = "height"
-                pushChildren(childKey)
-            end
-        end
-    end
-    pushChildren(key)
-    ScheduleAnchorBatch()
+    MatchH.PushMatchChain(key, true)
+end
+
+-- In Unlock Mode whatever sizes an element hands the size on in the same call. An element
+-- whose frame takes it only later (a unit frame) reports here once it has, for what reads
+-- the frame itself: a Cooldown Manager bar's match, a link to one of its edges.
+function EllesmereUI.UnlockSizeLanded(key)
+    if not UM.isUnlocked then return end
+    EllesmereUI.PropagateHeightMatch(key)
+    EllesmereUI.PropagateWidthMatch(key)
+    UM.PropagateAnchorChain(key)
 end
 
 -------------------------------------------------------------------------------
@@ -1169,6 +1350,9 @@ EllesmereUI._layoutBarResizing = nil
 
 function EllesmereUI.NotifyElementResized(key)
     if UM.isUnlocked then return end  -- unlock mode owns positioning
+    -- An engaged override anchor places the frame's CENTER from its size, so every
+    -- size change re-places it, those the match guard and the throttle skip too.
+    EllesmereUI._TryOverrideAnchor(key)
     -- Skip if we're inside a width/height match propagation to avoid loops:
     -- setWidth/setHeight -> rebuild -> OnSizeChanged -> NotifyElementResized
     if _propagatingMatch then return end
@@ -1425,15 +1609,11 @@ function MatchH.CommitMatchExtra(axis, key, px)
     end
     local ai = GetAnchorInfo(key)
     if ai then UM.ApplyAnchorPosition(key, ai.target, ai.side, true) end
-    if isH then EllesmereUI.PropagateHeightMatch(key)
-    else EllesmereUI.PropagateWidthMatch(key) end
     -- A linked-dimensions element (square icons) resizes both sides from one
-    -- axis: re-push the other axis's match children too.
+    -- axis, and a new height can change the width (see PushMatchChain).
     local el = registeredElements[key]
-    if el and el.linkedDimensions then
-        if isH then EllesmereUI.PropagateWidthMatch(key)
-        else EllesmereUI.PropagateHeightMatch(key) end
-    end
+    if isH or (el and el.linkedDimensions) then EllesmereUI.PropagateHeightMatch(key) end
+    EllesmereUI.PropagateWidthMatch(key)
     UM.PropagateAnchorChain(key)
 end
 
@@ -1614,6 +1794,21 @@ local function HookFrameSizeChanged(key)
             NotifyElementMoved(key)
         end)
     end
+end
+
+-- An element that handed out no frame for a while (a Cooldown Manager bar at the
+-- cursor) stands in its own place again: its frame gets the hooks it could not take
+-- without one, what is matched to it its size, and what is linked to it its place.
+function EllesmereUI.UnlockElementBack(key)
+    HookFrameSizeChanged(key)
+    if UM.isUnlocked then return end
+    if EllesmereUI._specProfileSwitching or EllesmereUI._zoneTransitionActive then
+        EllesmereUI.ScheduleSettleReapply()  -- no match in here (see NotifyElementResized)
+    else
+        EllesmereUI.PropagateHeightMatch(key)
+        EllesmereUI.PropagateWidthMatch(key)
+    end
+    EllesmereUI.PropagateAnchorChain(key, "all")
 end
 
 -- Wrap RegisterUnlockElements so new elements get OnSizeChanged hooks
@@ -1832,10 +2027,9 @@ end
 -- Apply an anchor: place the child on `side` ("LEFT"/"RIGHT"/"TOP"/"BOTTOM") of  -- eui-style: allow comment-budget
 -- the target; offsetX/offsetY, if present, position it from the anchor edge.
 -------------------------------------------------------------------------------
---  Fallback anchors (opt-in, per anchored element): a target that doesn't exist
---  leaves the child unpositioned -- its saved position is skipped (anchor-linked)
---  and the anchor can't apply, so it lands wherever the default build put it. A
---  stored fallback gives it a concrete position. Scoped to targets absent by
+--  Fallback anchors (opt-in, per anchored element): while its target doesn't
+--  exist the child stands at its own saved spot, and a stored fallback gives it
+--  something else to hang on instead. Scoped to targets absent by
 --  config/gameplay: tracking bars/groups (per-spec) and the pet frame (no pet).
 --  Free until stored: one table lookup per apply; pet watcher created on first use.
 -------------------------------------------------------------------------------
@@ -1884,7 +2078,7 @@ do
     -- secondary anchor link {target, side}: with the primary target absent, the
     -- child snaps flush to that side of the fallback target, using the same
     -- absolute UIParent-space math as a fresh side-snap anchor.
-    function EllesmereUI._TryFallbackAnchor(childKey, targetKey, childBar, targetBar)
+    function EllesmereUI._TryFallbackAnchor(childKey, targetKey, childBar, targetBar, fresh)
         if UM.isUnlocked then return false end
         local db = GetAnchorDB()
         local info = db and db[childKey]
@@ -1903,10 +2097,16 @@ do
             return true
         end
         local tgt = UM.GetAnchorTargetFrame(fb.target)
-        if not tgt or not tgt:GetLeft() then
-            -- Fallback target unavailable as well: hold position.
+        local tL0 = tgt and tgt:GetLeft()
+        -- Secret edges (tested first: a secret takes no boolean test either):
+        -- hold position and park until regen.
+        if issecretvalue and issecretvalue(tL0) then
+            EllesmereUI._AnchorPark.Park(childKey)
             return true
         end
+        if fresh then pcall(EllesmereUI.ClearFramePoints, childBar) end
+        -- Fallback target unavailable as well: hold position.
+        if not tL0 then return true end
         local uiS = UIParent:GetEffectiveScale()
         local tS = tgt:GetEffectiveScale()
         local cS = childBar:GetEffectiveScale()

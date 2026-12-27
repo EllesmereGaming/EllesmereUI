@@ -59,8 +59,10 @@ local function GatherOnlineFriends()
                     if ci and ci.classFile then classFile = ci.classFile end
                 end
                 local zone = gameInfo.areaName or ""
-                -- Fix "Name-Realm-Realm" to "Name-Realm"
-                local full = EllesmereUI.BuildFullName(charName, gameInfo.realmName) or charName
+                -- Fix "Name-Realm-Realm" to "Name-Realm". None for a character of another
+                -- WoW version: nobody to invite here (a whisper goes by Battle.net name).
+                local full = (gameInfo.wowProjectID == WOW_PROJECT_ID or gameInfo.wowProjectID == nil)
+                    and (EllesmereUI.BuildFullName(charName, gameInfo.realmName) or charName) or nil
                 -- Battle tag without the #discriminator (fall back to accountName/RealID)
                 local rawTag = acct.battleTag or acct.accountName
                 local tagName = rawTag and rawTag:match("^([^#]+)") or rawTag
@@ -192,12 +194,16 @@ local function CancelFTTHide()
     EllesmereUI.KeepTooltipFrame(_friendsTT)
 end
 
-local function FTTHovered()
-    if _fttMenuOpen then return true end
+-- The cursor on the tooltip or on its button.
+local function FTTCursorOn()
     local tt = _friendsTT
     local r = _fttReach
     if tt and tt:IsShown() and tt:IsMouseOver(r[1], r[2], r[3], r[4]) then return true end
     return _fttOwner and _fttOwner:IsMouseOver() or false
+end
+
+local function FTTHovered()
+    return _fttMenuOpen or FTTCursorOn()
 end
 
 local function ScheduleFTTHide()
@@ -243,9 +249,23 @@ local function FTTOpenWhisper(charName, bnetName)
     end
 end
 
+local _fttMenu
+
+-- The cursor left the button, the tooltip, a row or the menu's side area (_side).
+-- An open menu holds the tooltip, but gets no OnLeave from a cursor that never
+-- entered it: with the cursor on none of them it closes here, and its OnHide hides
+-- the tooltip.
+local function FTTLeave()
+    if _fttMenuOpen and not _fttMenu:IsMouseOver() and not _fttMenu._side:IsMouseOver()
+        and not FTTCursorOn() then
+        _fttMenu:Hide()
+    else
+        ScheduleFTTHide()
+    end
+end
+
 -- Reusable right-click menu: plain buttons. Whisper -> FTTOpenWhisper (frame-scoped,
 -- no FCF taint); Invite -> C_PartyInfo.InviteUnit (taint-safe, opens no chat window).
-local _fttMenu
 local function GetFTTMenu()
     if _fttMenu then return _fttMenu end
     local PAD, RH, MW = 4, 18, 96
@@ -261,6 +281,11 @@ local function GetFTTMenu()
     bg:SetColorTexture(0.067, 0.067, 0.067, 0.95)
     EllesmereUI.MakeBorder(m, 1, 1, 1, 0.15, EllesmereUI.PanelPP)
 
+    -- The items ask too: a fast cursor leaves one without touching the menu's edge.
+    local function CloseIfLeft()
+        if not m:IsMouseOver() then m:Hide() end
+    end
+
     local function MakeItem(text, yOff, onClick)
         local b = CreateFrame("Button", nil, m)
         b:RegisterForClicks("AnyUp")
@@ -270,7 +295,7 @@ local function GetFTTMenu()
         local hl = b:CreateTexture(nil, "BACKGROUND")
         hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.10); hl:Hide()
         b:SetScript("OnEnter", function() hl:Show() end)
-        b:SetScript("OnLeave", function() hl:Hide() end)
+        b:SetScript("OnLeave", function() hl:Hide(); CloseIfLeft() end)
         b:SetScript("OnClick", function()
             onClick(m._target, m._bnet)
             m:Hide()
@@ -290,13 +315,22 @@ local function GetFTTMenu()
         end
     end)
 
-    m:SetScript("OnLeave", function(self)
-        if not self:IsMouseOver() then self:Hide() end
-    end)
+    m:SetScript("OnLeave", CloseIfLeft)
     m:SetScript("OnHide", function()
         _fttMenuOpen = false
         ScheduleFTTHide()
     end)
+    -- On the last rows the menu hangs out below the tooltip. This area, behind the
+    -- tooltip (level 200), spans from the row to the menu's bottom, so the cursor can
+    -- cut that corner on its way to a menu item. Hover only: a click goes to what is
+    -- beneath, through the template, since SetPropagateMouseClicks is blocked in combat.
+    local side = CreateFrame("Frame", nil, m, "InsecureMouseClicksPropagatorTemplate")
+    side:SetFrameLevel(199)
+    side:EnableMouse(true)
+    side:SetPoint("BOTTOMRIGHT", m, "BOTTOMLEFT", 0, 0)
+    side:SetScript("OnLeave", FTTLeave)
+    side:SetMouseClickEnabled(false)  -- after the script, which turns clicks on
+    m._side = side
     _fttMenu = m
     return m
 end
@@ -312,6 +346,7 @@ local function FTTShowRowMenu(rowBtn)
     CancelFTTHide()
     m:ClearAllPoints()
     m:SetPoint("TOPLEFT", rowBtn, "TOPRIGHT", 0, 0)
+    m._side:SetPoint("TOPLEFT", rowBtn, "TOPLEFT", 0, 0)
     m:Show()
 end
 
@@ -323,7 +358,7 @@ local function GetFriendsTT()
     f:SetClampedToScreen(true)
     f:EnableMouse(true)
     f:SetScript("OnEnter", CancelFTTHide)
-    f:SetScript("OnLeave", ScheduleFTTHide)
+    f:SetScript("OnLeave", FTTLeave)
     f:HookScript("OnHide", function() if _fttMenu then _fttMenu:Hide() end end)
     f:Hide()
     -- The tooltip look (the game tooltip's while Blizzard Skins+ reskins it).
@@ -407,7 +442,7 @@ local function EnsureFTTRow(idx)
     end)
     btn:SetScript("OnLeave", function(self)
         self._hl:Hide()
-        ScheduleFTTHide()
+        FTTLeave()
     end)
     -- Left-click whispers (frame-scoped, no FCF taint); right-click opens the menu.
     -- A row with no one to whisper (a Battle.net community member) takes no clicks.
@@ -622,8 +657,8 @@ function ShowFriendsTooltip(anchor)
             end
 
             row.button._entry = e
-            -- A Battle.net community member has no character name (no e.full): no target.
-            FTTSetRowTarget(row.button, e.full or (e.kind ~= "community" and e.name) or nil, e.bnetName)
+            -- No e.full (a Battle.net community member, a friend in another WoW version): no target.
+            FTTSetRowTarget(row.button, e.full, e.bnetName)
             row.button:ClearAllPoints()
             row.button:SetPoint("TOPLEFT", tt, "TOPLEFT", FTT_PAD, curY)
             row.button:SetPoint("TOPRIGHT", tt, "TOPRIGHT", -FTT_PAD, curY)
@@ -690,7 +725,7 @@ function ShowFriendsTooltip(anchor)
 end
 
 function HideFriendsTooltip()
-    ScheduleFTTHide()
+    FTTLeave()
 end
 end  -- friends tooltip do-block
 

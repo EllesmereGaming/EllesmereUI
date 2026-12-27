@@ -18,12 +18,13 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- Nothing here calls Blizzard's tracker code, writes a field on one of its
 -- tables or sets a script on one of its frames: it reads rects and shown
 -- states, anchors frames of ours to Blizzard's modules to hear their size
--- change and post-hooks the kept modules' EndLayout; the pop-up blocks alone
--- are moved and sized (native calls). What it asks of Blizzard's frames goes
--- through the files that do the same for the skinned tracker: native alpha
--- and mouse calls and the header look through the skin file, the tracker's
--- spot through the position file. Nothing runs until EQT.InitCustom has
--- built our tracker (EQT.InitRetail).
+-- change and post-hooks the kept modules' EndLayout and the two calls that
+-- change the tracker's roleset filter; the pop-up blocks alone are moved and
+-- sized (native calls). What it asks of Blizzard's frames goes through the
+-- files that do the same for the skinned tracker: native alpha and mouse
+-- calls and the header look through the skin file, the tracker's spot through
+-- the position file. Nothing runs until EQT.InitCustom has built our tracker
+-- (EQT.InitRetail).
 -------------------------------------------------------------------------------
 local _, ns = ...
 if EllesmereUI.IS_FOREVER == true then return end
@@ -135,15 +136,17 @@ end
 
 -------------------------------------------------------------------------------
 -- Where Blizzard's own tracker is hidden by the engine and ours is not: a pet
--- battle, and the game rule that turns the objective tracker off.
+-- battle, the game rule that turns the objective tracker off, and its rolesets.
 -------------------------------------------------------------------------------
 local petBattle = false
 -- 12.2 CHANGE [training room]: Blizzard's tracker hides itself inside a
 -- training room, and ours follows (the gates are below, at the events).
 local trainingRoom = false
+-- Blizzard's tracker is hidden while one of its rolesets is filtered; ours follows.
+local rolesetHidden = false
 
 function EQT.RetailBlocked()
-    if petBattle or trainingRoom then return true end
+    if petBattle or trainingRoom or rolesetHidden then return true end
     local rule = Enum.GameRule and Enum.GameRule.ObjectiveTrackerDisabled
     return rule ~= nil and C_GameRules.IsGameRuleActive(rule) == true
 end
@@ -702,6 +705,21 @@ function EQT.InitRetail()
     for _, e in ipairs({ "PET_BATTLE_OPENING_START", "PET_BATTLE_CLOSE", "PLAYER_ENTERING_WORLD", "SCENARIO_UPDATE",
         "SCENARIO_COMPLETED", "EDIT_MODE_LAYOUTS_UPDATED", "UI_SCALE_CHANGED", "CHALLENGE_MODE_START" }) do
         evt:RegisterEvent(e)
+    end
+    -- Read again as either side of the filter changes: the tracker's own
+    -- rolesets, and the filters Blizzard's UI modes (a pet battle) set and lift.
+    local bt = _G.ObjectiveTrackerFrame
+    if bt then
+        rolesetHidden = bt:IsRolesetFiltered()
+        local function Reread()
+            local now = bt:IsRolesetFiltered()
+            if now ~= rolesetHidden then
+                rolesetHidden = now
+                EQT.UpdateVisibility()
+            end
+        end
+        hooksecurefunc(bt, "SetRolesets", Reread)
+        hooksecurefunc(C_Roleset, "ApplyRolesetFilters", Reread)
     end
     -- Blizzard's tracker laid out again: a list following it moves along, and
     -- Edit Mode's close (which applies the layout) settles a layout read owed.

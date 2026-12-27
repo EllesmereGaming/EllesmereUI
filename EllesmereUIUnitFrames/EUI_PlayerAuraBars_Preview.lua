@@ -17,6 +17,7 @@ local PabShapeBorderSize, PabShapedSize = I.PabShapeBorderSize, I.PabShapedSize
 local BuildDispelColorMap, BuildStyle = I.BuildDispelColorMap, I.BuildStyle
 local PV_DISPEL_ICON_ATLAS = I.PV_DISPEL_ICON_ATLAS
 local PV_DISPEL_ICON_POINTS, ComputeGrid = I.PV_DISPEL_ICON_POINTS, I.ComputeGrid
+local DebuffChainFor = I.DebuffChainFor
 local DefaultBuffsCfg, DefaultDebuffsCfg = I.DefaultBuffsCfg, I.DefaultDebuffsCfg
 local CornerFor, SetMaybeRefreshPreview = I.CornerFor, I.SetMaybeRefreshPreview
 
@@ -530,7 +531,7 @@ local function PreviewScaleFactor()
 end
 
 -- Duplicates BuildStyle's own `or <default>` fallbacks for every scaled field
--- (32/5/1/11/0/11/0) since a size can't be scaled without first resolving what
+-- (32/5/12/1/11/0/11/0) since a size can't be scaled without first resolving what
 -- "unset" means -- keep in sync if BuildStyle's defaults change. Non-size fields
 -- (growDirection, iconsPerRow/maxRows/maxTotal, dispel colors, ...) pass through.
 local function ApplyPreviewScale(cfg, comp)
@@ -539,7 +540,7 @@ local function ApplyPreviewScale(cfg, comp)
     for k, v in pairs(cfg) do out[k] = v end
     out.iconSize = (cfg.iconSize or 32) * comp
     out.padding = (cfg.padding or 5) * comp
-    out.rowSpacing = cfg.rowSpacing and (cfg.rowSpacing * comp) or nil
+    out.rowSpacing = (cfg.rowSpacing or 12) * comp
     out.borderSize = (cfg.borderSize or 1) * comp
     -- Textured borders use a discrete 0-4 lookup for edge art. Preserve that raw
     -- key and scale the resolved edge/offset geometry separately; Solid continues
@@ -597,14 +598,37 @@ end
 -- shrinks (extra <= 1); horizontal and short vertical bars are unaffected.
 local MAX_PREVIEW_CONTENT_HEIGHT = 330
 
-local function ScaledPreviewCfg(cfg, isBuff)
+-- The grid the preview draws. A debuff bar's limits (Max Total, Max Rows) hold for each of
+-- its shown aura groups on its own (ApplyGroupConfig), one per checked Show filter, so with
+-- several the full bar is that many times as long: drawn that way, up to MAX_PREVIEW_ICONS.
+-- Second return: true for such a longer grid.
+local MAX_PREVIEW_ICONS = 80
+local function PreviewGrid(isBuff, cfg)
+    local grid = ComputeGrid(isBuff, cfg)
+    if isBuff then return grid, false end
+    local groups, chain = 0, DebuffChainFor(cfg)
+    for i = 1, #chain do
+        if not chain[i].hidden then groups = groups + 1 end
+    end
+    if groups < 2 then return grid, false end
+    local total = math.min(grid.effectiveMax * groups, MAX_PREVIEW_ICONS)
+    local cols = math.max(1, cfg.iconsPerRow or 8)
+    return ComputeGrid(false, setmetatable({ maxTotal = total, maxRows = math.ceil(total / cols) },
+        { __index = cfg })), true
+end
+
+local function ScaledPreviewCfg(cfg, isBuff, paneWidth)
     local comp = PreviewScaleFactor()
     local extra = 1
     if isBuff ~= nil then
         local probe = ApplyPreviewScale(cfg, comp)
-        local grid = ComputeGrid(isBuff, probe)
+        local grid, longer = PreviewGrid(isBuff, probe)
         if grid.height > MAX_PREVIEW_CONTENT_HEIGHT then
             extra = MAX_PREVIEW_CONTENT_HEIGHT / grid.height
+        end
+        -- Up/Down growth adds its lines sideways: a longer bar stays inside the pane.
+        if longer and grid.width > paneWidth and paneWidth > 0 then
+            extra = math.min(extra, paneWidth / grid.width)
         end
     end
     return ApplyPreviewScale(cfg, comp * extra)
@@ -737,7 +761,9 @@ local function BuildMixedRealSpells(cfg)
     return out
 end
 
-local function BuildPreviewSlots(isBuff, cfg, list, listLen, count)
+-- `savedCfg` is the bar's own table: `cfg` may be a scaled copy, and
+-- ns.PAB_EnchantsOn knows the default Buffs bar by its table.
+local function BuildPreviewSlots(isBuff, cfg, list, listLen, count, savedCfg)
     local hasFiller = HasFillerSource(isBuff, cfg)
     -- Sort Method/Direction must apply to the REAL extra icons too, not just the fake
     -- filler pool: with All Buffs off the content is mostly/only these real slots, so
@@ -752,8 +778,11 @@ local function BuildPreviewSlots(isBuff, cfg, list, listLen, count)
     -- content: they are not auras. They do take a cell each, though: Max Icons
     -- counts the whole bar, so the aura slots below are what is left after them.
     local numEnch, enchSlots = 0, nil
-    if isBuff and ns.PAB_EnchantsOn(cfg) then
+    if isBuff and ns.PAB_EnchantsOn(savedCfg) then
         enchSlots = PreviewEnchantSlots()
+        -- A grid too small for both weapons keeps the main hand (listed last),
+        -- the first slot the live bar declares.
+        while #enchSlots > count do table.remove(enchSlots, 1) end
         numEnch = #enchSlots
     end
     -- At most `count` cells, which is what Max Icons promises: the enchant
@@ -789,7 +818,8 @@ local function BuildPreviewSlots(isBuff, cfg, list, listLen, count)
             -- drops every subtracted spell, matching what the live catch-all's
             -- excludeSpellIDs removes.
             local subSet
-            if isBuff and (cfg.showAllBuffs ~= false or cfg.hasDuration == true) and cfg.negFilters then
+            local broadBuffs = isBuff and (cfg.showAllBuffs ~= false or cfg.hasDuration == true)
+            if broadBuffs and cfg.negFilters then
                 for filterId in pairs(cfg.negFilters) do
                     local f = ns.PAB_GetFilter and ns.PAB_GetFilter(filterId)
                     if f and f.spells then
@@ -801,6 +831,15 @@ local function BuildPreviewSlots(isBuff, cfg, list, listLen, count)
                             end
                         end
                     end
+                end
+            end
+            -- Extra Spells already have their own cells above, so the live
+            -- catch-all excludes them too.
+            if broadBuffs and cfg.spells then
+                for i = 1, #cfg.spells do
+                    subSet = subSet or {}
+                    subSet[cfg.spells[i]] = true
+                    ExpandFamily(subSet, cfg.spells[i])
                 end
             end
             -- Same select-before-sort fix as the real extra icons above, applied to
@@ -900,10 +939,11 @@ end
 -- `pool` is the box's own stable, pre-shuffled fake-icon pool (shuffled once per box
 -- build for BOTH polarities, see BuildBuffPreviewPool/BuildDebuffPreviewPool).
 local function RenderPreviewIcons(box, icons, isBuff, cfg, fontPath, pool)
-    cfg = ScaledPreviewCfg(cfg, isBuff)
+    local savedCfg = cfg
+    cfg = ScaledPreviewCfg(cfg, isBuff, box:GetParent():GetWidth())
     local style = BuildStyle(isBuff, cfg)
     local dcMap = (not isBuff) and BuildDispelColorMap(cfg) or nil
-    local grid = ComputeGrid(isBuff, cfg)
+    local grid = PreviewGrid(isBuff, cfg)
 
     -- The box itself (and the header darken band/divider below it, see
     -- ns.PAB_BuildPreviewBox) is FIXED at its build-time size: divider/box stay put,
@@ -932,7 +972,7 @@ local function RenderPreviewIcons(box, icons, isBuff, cfg, fontPath, pool)
     local listLen = #list
     -- Enchant cells are the leading `slots` entries and carry their own kind,
     -- so the packing below needs no separate count of them.
-    local slots = BuildPreviewSlots(isBuff, cfg, list, listLen, count)
+    local slots = BuildPreviewSlots(isBuff, cfg, list, listLen, count, savedCfg)
     -- The cells drawn: at most `count`, fewer when the bar's spells cannot fill it.
     local total = #slots
 
@@ -1331,7 +1371,7 @@ function ns.PAB_BuildPreviewBox(outerFrame, fontPath, startY, kind, id, cfg)
 
     -- Sized from the SCALED cfg (see ScaledPreviewCfg/PreviewScaleFactor) so the
     -- box's footprint matches what RenderPreviewIcons actually draws into it.
-    local grid = ComputeGrid(isBuff, ScaledPreviewCfg(cfg, isBuff))
+    local grid = PreviewGrid(isBuff, ScaledPreviewCfg(cfg, isBuff, outerFrame:GetWidth()))
     -- +30 (scaled) extra vertical room for duration/stack text above/below the icon
     -- grid -- ComputeGrid's width/height are the icon grid's bounding box only (same
     -- as the real bar), text can render outside it depending on Duration/Stacks Position.
@@ -1423,7 +1463,7 @@ PAB_MaybeRefreshPreview = function(kind, id)
     -- Re-derive the box's footprint from the SAME scaled grid RenderPreviewIcons is
     -- about to draw into, mirroring PAB_BuildPreviewBox's own boxHeight/bottomY math
     -- (kept in sync manually).
-    local grid = ComputeGrid(isBuff, ScaledPreviewCfg(cfg, isBuff))
+    local grid = PreviewGrid(isBuff, ScaledPreviewCfg(cfg, isBuff, activePreview.outerFrame:GetWidth()))
     local boxHeight = grid.height + 30 * PreviewScaleFactor()
     activePreview.box:SetSize(math.max(grid.width, 1), boxHeight)
 

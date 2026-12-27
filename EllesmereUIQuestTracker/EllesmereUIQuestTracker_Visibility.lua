@@ -186,6 +186,16 @@ local function InstallShowHook()
     end)
 end
 
+-- The hover scan keeps its answer until the visibility dispatcher's next event, and a
+-- boss pull or the Mythic+ Timer's suppression is none: a verdict that turns the hover
+-- on or off drops the kept answer.
+local _hoverTarget, _hoverable  -- the proxy registered with the scan; the last verdict
+local function SetHoverable(on)
+    if on == _hoverable then return end
+    _hoverable = on
+    if _hoverTarget then EllesmereUI.InvalidateMouseoverTarget(_hoverTarget) end
+end
+
 local function UpdateVisibility()
     InstallShowHook()
     local autoHide = ShouldAutoHide()
@@ -196,10 +206,16 @@ local function UpdateVisibility()
     -- Raid/arena auto-hide takes precedence and uses a hard Hide(); the
     -- Show-hook re-hides if Blizzard tries to bring it back.
     if autoHide then
+        SetHoverable(false)
         HardHide(otf)
         if _bgFrame then _bgFrame:Hide() end
         return
     end
+
+    -- Revealed and under the cursor, by the rect the hover scan tests (moProxy).
+    -- Read before the Show() below, which can bring back a hidden tracker at alpha 1.
+    local hoverRevealed = TrackerIsVisible(otf)
+        and (_bgFrame and _bgFrame:IsShown() and _bgFrame or otf):IsMouseOver()
 
     if not otf:IsShown() then
         -- Show() is protected in combat like Hide() (see HardHide). Skip;
@@ -215,13 +231,18 @@ local function UpdateVisibility()
     if EllesmereUI and EllesmereUI.EvalVisibility then
         vis = EllesmereUI.EvalVisibility(cfg)
     end
+    -- Not revealed on screen now, so this pass writes alpha 0: the scan asks again,
+    -- as it may have revealed a tracker that was still hidden (in a fight).
+    if vis == "mouseover" and not hoverRevealed then _hoverable = nil end
+    SetHoverable(not _eqtSuppressed and vis == "mouseover")
 
     local alpha
     if _eqtSuppressed or vis == false then
         alpha = 0
     elseif vis == "mouseover" then
-        -- Mouseover poll raises alpha to 1 on hover.
-        alpha = 0
+        -- Mouseover poll raises alpha to 1 on hover, only on a change of its own:
+        -- a tracker it holds revealed keeps its alpha.
+        alpha = hoverRevealed and 1 or 0
     else
         alpha = 1
     end
@@ -238,9 +259,9 @@ local function UpdateVisibility()
 end
 EQT.UpdateVisibility = UpdateVisibility
 
--- Kept as a no-op so the options-refresh path that used to trigger a state-
--- driver rebuild doesn't error.
-function EQT.RefreshStateDriver() UpdateVisibility() end
+-- The options pages' refresh: a shared visibility pass, not the bare updater,
+-- so the mouseover scan drops its cached answer after a settings change.
+function EQT.RefreshStateDriver() EllesmereUI.RequestVisibilityUpdate() end
 
 -------------------------------------------------------------------------------
 -- Entry point
@@ -301,9 +322,8 @@ local function ApplyTopDivider()
     local es = (otf and otf.GetEffectiveScale and otf:GetEffectiveScale()) or 1
     local onePixel = (es and es > 0) and (perfect / es) or (PP_SEC and PP_SEC.mult) or 1
     tex:SetHeight(onePixel)
-    local eg = EllesmereUI and EllesmereUI.ELLESMERE_GREEN
-    local r, g, b = (eg and eg.r) or 0.047, (eg and eg.g) or 0.824, (eg and eg.b) or 0.624
-    -- At the Header Line's Opacity (its cog).
+    -- In the Header Line's color, at its Opacity (its cog).
+    local r, g, b = EQT.GetLineRGB()
     tex:SetColorTexture(r, g, b, EQT.GetLineAlpha())
     tex:Show()
 end
@@ -399,11 +419,12 @@ local function ResizeBGToContent()
     if not lowest then
         if bg._lastLowest then
             -- Had content before -- keep BG visible at last known size.
-            -- A deferred check will hide if content truly went away.
+            -- One deferred check hides it if content truly went away: it
+            -- drops the memo first, so a pass that still finds none hides.
             if not bg._hideCheck then
-                bg._hideCheck = true
-                C_Timer.After(0.2, function()
+                bg._hideCheck = C_Timer.NewTimer(0.2, function()
                     bg._hideCheck = nil
+                    bg._lastLowest = nil
                     if EQT.ResizeBGToContent then EQT.ResizeBGToContent() end
                 end)
             end
@@ -413,7 +434,10 @@ local function ResizeBGToContent()
         if bg:IsShown() then bg:Hide() end
         return
     end
-    bg._hideCheck = nil
+    if bg._hideCheck then
+        bg._hideCheck:Cancel()
+        bg._hideCheck = nil
+    end
     if not bg:IsShown() then bg:Show() end
     local topOfs = TopGapOffset()
     local leftOfs = GetBGLeftOffset()
@@ -499,7 +523,8 @@ function EQT.InitVisibility()
     -- and OnHide won't fire again, leaving BG + divider visible alone.
     local function SyncBGToTracker()
         if not _bgFrame then return end
-        if TrackerIsVisible(otf) then _bgFrame:Show() else _bgFrame:Hide() end
+        -- Through the content check: a collapsed tracker is visible too.
+        ResizeBGToContent()
     end
     SyncBGToTracker()
     C_Timer.After(0.1, SyncBGToTracker)
@@ -562,11 +587,11 @@ function EQT.InitVisibility()
         end
         -- The monitor reveals via SetAlpha(1) + Show(). The BG may have been Hidden by
         -- a resize pass while idling at alpha 0 (TrackerIsVisible reads mouseover-idle
-        -- the same as the combat alpha-hide), so the reveal must re-Show it or hovering
-        -- brings back the tracker without its background. Hide() stays alpha-only; the
-        -- next resize pass re-hides the frame cleanly.
+        -- the same as the combat alpha-hide), so the reveal runs a resize pass, which
+        -- shows it again while there is content behind which it belongs. Hide() stays
+        -- alpha-only; the next resize pass re-hides the frame cleanly.
         moProxy.Show = function()
-            if _bgFrame then _bgFrame:Show() end
+            ResizeBGToContent()
             if EQT.ApplyTrackerMouse then EQT.ApplyTrackerMouse(true) end
         end
         moProxy.Hide = function()
@@ -578,10 +603,11 @@ function EQT.InitVisibility()
         EllesmereUI.RegisterMouseoverTarget(moProxy, function()
             if ShouldAutoHide() then return false end
             if _eqtSuppressed then return false end
-            -- Hover-gated sets only reveal while their conditions pass; a
-            -- legacy single "mouseover" behaves exactly as before.
-            return EllesmereUI.VisWantsMouseover(EQT.DB(), "visibility")
+            -- UpdateVisibility's own verdict: a mode or option row that
+            -- hides the tracker refuses the hover too.
+            return EllesmereUI.EvalVisibility(EQT.DB()) == "mouseover"
         end)
+        _hoverTarget = moProxy
     end
 
     C_Timer.After(0.5, UpdateVisibility)

@@ -62,11 +62,10 @@ initFrame:SetScript("OnEvent", function(self)
     end
 
     -- Add/RemoveTrackedSpell already rebuild routes + queue reanchor; force an immediate
-    -- CollectAndReanchor (not the throttled queue), then rebuild the page with
-    -- _skipNextApplyRebuild to skip the redundant FullCDMRebuild.
+    -- CollectAndReanchor (not the throttled queue), then rebuild the page. No Refresh()
+    -- here: a spell edit needs no FullCDMRebuild.
     local function RefreshCDPreview()
         if ns.CollectAndReanchor then ns.CollectAndReanchor() end
-        ns._skipNextApplyRebuild = true
         C_Timer.After(0.05, function()
             if ns.CDMApplyVisibility then ns.CDMApplyVisibility() end
             if ns.ApplyCachedKeybinds then ns.ApplyCachedKeybinds() end
@@ -176,6 +175,9 @@ initFrame:SetScript("OnEvent", function(self)
         -- fallback key belongs to the source bar, so they aren't listed while diverted
         -- (existing cdm_-keyed glows still RENDER -- the render pass is key-driven, not list-driven).
         if ns.CdmFrameOverflowBar and ns.CdmFrameOverflowBar(frame) then return true end
+        -- Only a tracked Blizzard buff's placeholder carries a cooldownID; one without
+        -- stands in for a preset or custom buff.
+        if frame._isPlaceholderFrame and not frame.cooldownID then return true end
         return (frame._isRacialFrame or frame._isTrinketFrame
             or frame._isPresetFrame or frame._isItemPresetFrame
             or frame._isCustomSpellFrame or frame._isCustomBuffFrame) and true or false
@@ -185,18 +187,23 @@ initFrame:SetScript("OnEvent", function(self)
     -- "missing" -- Show When Missing also injects inactive placeholders), so
     -- it's mutually exclusive with "Keep Buffs in Same Place".
     local function AnyIconAlwaysShowOn(barKey)
-        -- Per-spell entries live in the spec FAMILY store; rawget skips bar-tier
-        -- inheritance (checked separately below).
+        local sd = ns.GetBarSpellData and ns.GetBarSpellData(barKey)
+        -- Per-spell entries live in the spec FAMILY store and outlive the buff's icon,
+        -- so only the buffs Blizzard tracks now and this bar shows are asked; rawget
+        -- skips bar-tier inheritance (checked separately below).
         local st = ns.GetSpellSettingsStore and ns.GetSpellSettingsStore(barKey)
-        if st then
-            for _, ss in pairs(st) do
-                if type(ss) == "table" then
-                    local as = rawget(ss, "alwaysShow")
+        local viewer = _G.BuffIconCooldownViewer
+        if st and next(st) and viewer and viewer.itemFramePool then
+            for frame in viewer.itemFramePool:EnumerateActive() do
+                local cdID = frame.cooldownID
+                if cdID and ns.ResolveCDIDToBar(cdID, "buffs") == barKey then
+                    local ss = st["c" .. cdID]
+                        or ns.ResolveSpellSettings(frame, ns.GetCanonicalSpellIDForFrame(frame), sd, barKey)
+                    local as = ss and rawget(ss, "alwaysShow")
                     if as == "on" or as == "missing" then return true end
                 end
             end
         end
-        local sd = ns.GetBarSpellData and ns.GetBarSpellData(barKey)
         local tier = ns.GetBarTierSettings and ns.GetBarTierSettings(sd, barKey)
         if tier and (tier.alwaysShow == "on" or tier.alwaysShow == "missing") then return true end
         return false
@@ -342,12 +349,16 @@ initFrame:SetScript("OnEvent", function(self)
                     local bd = getBd(); if not bd then return end
                     if f == "style" then bd.buffGlowType = a
                     elseif f == "mode" then bd.buffGlowMode = a
-                    elseif f == "color" then bd.buffGlowR, bd.buffGlowG, bd.buffGlowB = a, b2, c2
+                    elseif f == "color" then
+                        EllesmereUI._PickerKeys(bd, nil, "buffGlowR", "buffGlowG", "buffGlowB")
+                        bd.buffGlowR, bd.buffGlowG, bd.buffGlowB = a, b2, c2
                     elseif f == "lines" then bd.buffGlowLines = a
                     elseif f == "thickness" then bd.buffGlowThickness = a
                     elseif f == "speed" then bd.buffGlowSpeed = a
                     elseif f == "bg" then bd.buffGlowBackground = a
-                    elseif f == "bgColor" then bd.buffGlowBackgroundR, bd.buffGlowBackgroundG, bd.buffGlowBackgroundB = a, b2, c2
+                    elseif f == "bgColor" then
+                        EllesmereUI._PickerKeys(bd, nil, "buffGlowBackgroundR", "buffGlowBackgroundG", "buffGlowBackgroundB")
+                        bd.buffGlowBackgroundR, bd.buffGlowBackgroundG, bd.buffGlowBackgroundB = a, b2, c2
                     end
                 end,
             }
@@ -376,7 +387,9 @@ initFrame:SetScript("OnEvent", function(self)
                     elseif f == "thickness" then bd.pixelGlowThickness = a
                     elseif f == "speed" then bd.pixelGlowSpeed = a
                     elseif f == "bg" then bd.pixelGlowBackground = a
-                    elseif f == "bgColor" then bd.pixelGlowBackgroundR, bd.pixelGlowBackgroundG, bd.pixelGlowBackgroundB = a, b2, c2
+                    elseif f == "bgColor" then
+                        EllesmereUI._PickerKeys(bd, nil, "pixelGlowBackgroundR", "pixelGlowBackgroundG", "pixelGlowBackgroundB")
+                        bd.pixelGlowBackgroundR, bd.pixelGlowBackgroundG, bd.pixelGlowBackgroundB = a, b2, c2
                     end
                 end,
             }
@@ -467,12 +480,16 @@ initFrame:SetScript("OnEvent", function(self)
                     local c = CdmBars(); if not c then return end
                     if f == "style" then c.rotationAssistStyle = a
                     elseif f == "mode" then c.rotationAssistColorMode = a
-                    elseif f == "color" then c.rotationAssistColorR, c.rotationAssistColorG, c.rotationAssistColorB = a, b2, c2
+                    elseif f == "color" then
+                        EllesmereUI._PickerKeys(c, nil, "rotationAssistColorR", "rotationAssistColorG", "rotationAssistColorB")
+                        c.rotationAssistColorR, c.rotationAssistColorG, c.rotationAssistColorB = a, b2, c2
                     elseif f == "lines" then c.rotationAssistLines = a
                     elseif f == "thickness" then c.rotationAssistThickness = a
                     elseif f == "speed" then c.rotationAssistSpeed = a
                     elseif f == "bg" then c.rotationAssistBackground = a
-                    elseif f == "bgColor" then c.rotationAssistBackgroundColor = { r = a, g = b2, b = c2 }
+                    elseif f == "bgColor" then
+                        EllesmereUI._PickerKeys(c, nil, "rotationAssistBackgroundColor")
+                        c.rotationAssistBackgroundColor = { r = a, g = b2, b = c2 }
                     end
                 end,
             }
@@ -1831,14 +1848,25 @@ initFrame:SetScript("OnEvent", function(self)
         end)
     end
 
-    --- Get the currently selected CDM bar data
+    --- Get the currently selected CDM bar data. The selection is an array
+    --- position, so in another profile it can point past the end or at the
+    --- internal Hidden CDs bar; that one is never shown: the first real bar is.
     local function SelectedCDMBar()
         local p = DB()
         if not p or not p.cdmBars or not p.cdmBars.bars then return nil end
         local bars = p.cdmBars.bars
         if optState.selectedCDMBarIndex < 1 then optState.selectedCDMBarIndex = 1 end
         if optState.selectedCDMBarIndex > #bars then optState.selectedCDMBarIndex = #bars end
-        return bars[optState.selectedCDMBarIndex]
+        local bar = bars[optState.selectedCDMBarIndex]
+        if bar and bar.isGhostBar then
+            for bi, bb in ipairs(bars) do
+                if not bb.isGhostBar then
+                    optState.selectedCDMBarIndex = bi
+                    return bb
+                end
+            end
+        end
+        return bar
     end
 
     -- Active state preview on first icon
@@ -2045,6 +2073,7 @@ initFrame:SetScript("OnEvent", function(self)
                       get = function() return BD().keybindBackgroundR or 0, BD().keybindBackgroundG or 0,
                           BD().keybindBackgroundB or 0, BD().keybindBackgroundA or 0 end,
                       set = function(r, g, b, a)
+                          EllesmereUI._PickerKeys(BD(), nil, "keybindBackgroundR", "keybindBackgroundG", "keybindBackgroundB", "keybindBackgroundA")
                           local d = BD(); d.keybindBackgroundR = r; d.keybindBackgroundG = g
                           d.keybindBackgroundB = b; d.keybindBackgroundA = a; RefreshKeybindStyle()
                       end },
@@ -2052,6 +2081,7 @@ initFrame:SetScript("OnEvent", function(self)
                       get = function() return BD().keybindBorderR or 1, BD().keybindBorderG or 1,
                           BD().keybindBorderB or 1, BD().keybindBorderA or 0 end,
                       set = function(r, g, b, a)
+                          EllesmereUI._PickerKeys(BD(), nil, "keybindBorderR", "keybindBorderG", "keybindBorderB", "keybindBorderA")
                           local d = BD(); d.keybindBorderR = r; d.keybindBorderG = g
                           d.keybindBorderB = b; d.keybindBorderA = a; RefreshKeybindStyle()
                       end },
@@ -2239,7 +2269,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         if not _cdmButtonTip then
             _cdmButtonTip = EllesmereUI.BuildTipCallout(EllesmereUI._panelBody, {
-                width = 360, height = 105,
+                width = 360,
                 text = EllesmereUI.L("CDM buttons can have their glow and active states\nset per icon or synced to the bar. Click a button\nto show its settings."),
                 font = (EllesmereUI.GetFontPath("cdm")) or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf",
                 textTop = 15, spacing = 4, btnBottom = 11,
@@ -2291,6 +2321,16 @@ initFrame:SetScript("OnEvent", function(self)
         HideBuffBarOverlay()
         ns._cdmBarsPageOpen = false
         if ns.UpdateCustomBuffBars then ns.UpdateCustomBuffBars() end
+    end)
+    -- Reopening on the same page runs neither buildPage nor onPageCacheRestore, so
+    -- the flag comes back here; the Cooldown Manager's own show callback then
+    -- repaints the previews from it.
+    EllesmereUI:RegisterOnShow(function()
+        if EllesmereUI:GetActiveModule() == "EllesmereUICooldownManager"
+            and EllesmereUI:GetActivePage() == PAGE_CDM_BARS then
+            ns._cdmBarsPageOpen = true
+            QueueCDMButtonTip()
+        end
     end)
 
 
@@ -2344,9 +2384,13 @@ initFrame:SetScript("OnEvent", function(self)
                 HideCDMButtonTip()
             end
             if pageName == PAGE_CDM_BARS then
+                local opening = not ns._cdmBarsPageOpen
                 ns._cdmBarsPageOpen = true
                 local h2 = ns.CDMO_BuildCDMBarsPage(pageName, parent, yOffset)
                 if ns.UpdateCustomBuffBars then ns.UpdateCustomBuffBars() end
+                -- Page opened: the reanchor injects the buff bars' previews. A
+                -- rebuild of the page already open has them on screen.
+                if opening and ns.QueueReanchor then ns.QueueReanchor() end
                 ShowBuffBarOverlay()
                 -- Show one-time button settings tip after preview renders
                 QueueCDMButtonTip()
@@ -2390,9 +2434,7 @@ initFrame:SetScript("OnEvent", function(self)
                     keys[#keys + 1] = b.key
                 end
             end
-            if optState.selectedCDMBarIndex < 1 then optState.selectedCDMBarIndex = 1 end
-            if optState.selectedCDMBarIndex > #bars then optState.selectedCDMBarIndex = #bars end
-            local currentBar = bars[optState.selectedCDMBarIndex]
+            local currentBar = SelectedCDMBar()
             return {
                 setter = EllesmereUI._setCDMBar,
                 keys = keys,
@@ -2421,6 +2463,8 @@ initFrame:SetScript("OnEvent", function(self)
             if pageName == PAGE_CDM_BARS then
                 ns._cdmBarsPageOpen = true
                 if ns.UpdateCustomBuffBars then ns.UpdateCustomBuffBars() end
+                -- Page opened: the reanchor injects the buff bars' previews.
+                if ns.QueueReanchor then ns.QueueReanchor() end
                 ShowBuffBarOverlay()
                 -- The undismissed tip returns with the Bars page
                 QueueCDMButtonTip()
@@ -2433,10 +2477,15 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             end
         end,
-        -- Leaving the module: the button settings tip is a child of the main
-        -- frame, so nothing else would take it down with the page.
+        -- Leaving the module runs no page callback of ours: take down the button
+        -- settings tip and the custom aura previews with the page.
         onModuleLeave = function()
             HideCDMButtonTip()
+            if ns._cdmBarsPageOpen then
+                ns._cdmBarsPageOpen = false
+                if ns.UpdateCustomBuffBars then ns.UpdateCustomBuffBars() end
+                if ns.QueueReanchor then ns.QueueReanchor() end
+            end
         end,
         onReset = function()
             if _G._ECME_AceDB then

@@ -223,13 +223,19 @@ ReloadFramesBody = function()
             local us = GetSettingsForUnit(unitKey)
             if us and us.frameStrata then strata = us.frameStrata end
             frame:SetFrameStrata(strata)
-            -- Re-apply or reset custom strata for detached bars
-            if frame.BottomTextBar and frame.BottomTextBar._isDetached then
-                if profile.enableCustomBarStratas then
-                    frame.BottomTextBar:SetFrameStrata(profile.detachedTextBarStrata or "DIALOG")
-                else
-                    frame.BottomTextBar:SetFrameStrata(strata)
+            -- Re-apply or reset custom strata for detached bars. The Text Bar's
+            -- flag follows the position here, ahead of the rounding that reads it;
+            -- a bar attached again goes back to the frame's strata.
+            local btb = frame.BottomTextBar
+            if btb then
+                local btbPos = us.btbPosition
+                local detached = btbPos == "detached_top" or btbPos == "detached_bottom"
+                if detached and profile.enableCustomBarStratas then
+                    btb:SetFrameStrata(profile.detachedTextBarStrata or "DIALOG")
+                elseif detached or btb._isDetached then
+                    btb:SetFrameStrata(strata)
                 end
+                btb._isDetached = detached
             end
             -- Same re-lift for a detached power bar: frame:SetFrameStrata above just
             -- reset it to the frame's strata (same reason the cast bar needs re-lifting
@@ -805,7 +811,7 @@ ReloadFramesBody = function()
                                 btb._applyBTBTextTags(settings)
                             end
                             if btb._applyBTBTextPositions then
-                                btb._applyBTBTextPositions(settings)
+                                btb._applyBTBTextPositions(settings, btbTW)
                                 if btb._applyBTBClassIcon then btb._applyBTBClassIcon(settings) end
                             end
                             btb:Show()
@@ -964,7 +970,7 @@ ReloadFramesBody = function()
                                 btb._applyBTBTextTags(settings)
                             end
                             if btb._applyBTBTextPositions then
-                                btb._applyBTBTextPositions(settings)
+                                btb._applyBTBTextPositions(settings, btbTW)
                                 if btb._applyBTBClassIcon then btb._applyBTBClassIcon(settings) end
                             end
                             btb:Show()
@@ -1242,7 +1248,7 @@ ReloadFramesBody = function()
                             btb._applyBTBTextTags(settings)
                         end
                         if btb._applyBTBTextPositions then
-                            btb._applyBTBTextPositions(settings)
+                            btb._applyBTBTextPositions(settings, btbTW)
                             if btb._applyBTBClassIcon then btb._applyBTBClassIcon(settings) end
                         end
                         btb:Show()
@@ -1543,6 +1549,22 @@ ReloadFramesBody = function()
             ns.ApplyHealthOrientation(frame.Health, settings)
             ApplyDarkTheme(frame.Health, unit)  -- re-anchors health.bg for the new axis
             UpdateAbsorbBarReverseFill(frame, settings.healthReverseFill and true or false, settings)
+            -- Absorb style, color and opacity: the painter restyles on a style key
+            -- change alone. The player's bar was styled in its branch above; boss
+            -- frames take the Target's styling. The stored key keeps the painter
+            -- from restyling again after the stock look has masked this fill. The
+            -- memo is cleared for None too: the closing repaint then hides the
+            -- shield and paints the strips even while the amount is unchanged.
+            local shieldBar = unit ~= "player" and frame.HealthPrediction and frame.HealthPrediction.damageAbsorb
+            if shieldBar then
+                local absSettings = unitKey == "boss" and db.profile.target or settings
+                local absStyle = absSettings.showPlayerAbsorb
+                if absStyle and absStyle ~= "none" then
+                    ApplyAbsorbStyle(shieldBar, absStyle, absSettings)
+                    shieldBar._lastAbsStyle = absStyle
+                end
+                shieldBar._mAbs = nil
+            end
             ns.UF_HealPredApply(frame, unit, settings)
             ns.UF_MaxHpApply(frame, unit)
             ns.UF_AbsorbGlowApply(frame, unit)
@@ -1623,8 +1645,9 @@ ReloadFramesBody = function()
                         self:SetStatusBarColor(bR, bG, bB)
                     end
                     -- Bar Background: power-colored bg tracks this unit's power
-                    -- color each update (mirrors the fill); see CreatePowerBar.
-                    if s2.powerBgPowerColored and self.bg then
+                    -- color each update (mirrors the fill), never over the
+                    -- ordinary-enemy gray; see CreatePowerBar.
+                    if s2.powerBgPowerColored and self.bg and not self._grayedOut then
                         local pr, pg, pb = EllesmereUI.ResolveUnitPowerColor(unit)
                         if pr then
                             local f = EllesmereUI.GetPowerBgDarkenFactor()
@@ -1687,7 +1710,17 @@ ReloadFramesBody = function()
 
             -- Apply castbar reverse fill
             if frame.Castbar then
-                frame.Castbar:SetReverseFill(settings.castReverseFill and true or false)
+                local wasReversed = frame.Castbar:GetReverseFill() and true or false
+                local reversed = settings.castReverseFill and true or false
+                frame.Castbar:SetReverseFill(reversed)
+                -- Below Fill Opacity 100 the background hangs from the fill's open side,
+                -- and the fill's direction is only final here.
+                ns.ApplyCastFillOpacity(frame.Castbar, settings)
+                -- The kick tick of a running cast was laid out above from the old
+                -- direction, and nothing lays it out again before the next cast.
+                if reversed ~= wasReversed and frame.Castbar:IsShown() then
+                    UpdateUnitFrameKickTick(frame.Castbar)
+                end
             end
 
             if frame.unifiedBorder then

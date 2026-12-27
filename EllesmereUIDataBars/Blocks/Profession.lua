@@ -47,6 +47,7 @@ local SECONDARY_SLOT = { [185] = 1, [356] = 2, [129] = 3 }   -- Cooking, Fishing
 local function MakeProfessionBlock(blockCfg, slot, content, barCtx, secondary)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = { "TRADE_SKILL_DETAILS_UPDATE", "SPELLS_CHANGED", "SKILL_LINES_CHANGED" }
 
     local MEDIA_PROF = MEDIA .. "profession\\"

@@ -488,7 +488,8 @@ local SLOT_KEYS = {
                               "healAbsorbStyle", "party_healAbsorbStyle",
                               "partyFrameStyle", "partyKitScale", "partyKitSpacing",
                               "partyKitDebuffSize", "partyKitDebuffX", "partyKitDebuffY",
-                              "partyKitBuffSize", "partyKitBuffX", "partyKitBuffY", "partyKitBuffAnchor" },
+                              "partyKitBuffSize", "partyKitBuffX", "partyKitBuffY", "partyKitBuffAnchor",
+                              "partyKitBuffAnchorRoom" },
                      seededBy = function(key)
                          if key == "partyFrameStyle" or key:find("^partyKit") then return true end
                          return "stockRaidSeeded"

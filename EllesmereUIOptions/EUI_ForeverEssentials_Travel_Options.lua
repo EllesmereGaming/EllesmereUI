@@ -132,6 +132,7 @@ _G._EUI_BuildFlightTimerPage = function(pageName, parent, yOffset)
     local borderRow
     borderRow, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Border Style", values = borderValues, order = borderOrder,
+          undoDeep = FT.Cfg, undoAfter = FT.ApplyStyle,
           disabled = off, disabledTooltip = "Flight Timer",
           getValue = function() return FT.Get("borderTexture") end,
           setValue = function(v)
@@ -226,6 +227,7 @@ _G._EUI_BuildFlightTimerPage = function(pageName, parent, yOffset)
               end,
               setValue = function(r, g, b)
                   local c = FT.Cfg()
+                  EllesmereUI._PickerKeys(c, nil, "fillR", "fillG", "fillB")
                   c.fillR, c.fillG, c.fillB = r, g, b
                   c.classColored = false
                   FT.ApplyStyle(); EllesmereUI:RefreshPage()

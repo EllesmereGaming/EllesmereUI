@@ -220,6 +220,14 @@ end
 -- One pass's refreshes: each distinct module refresh once (CDM bars share one
 -- rebuild), the touched modules' cached pages dropped, this page rebuilt.
 local function Settle(touched, refresh)
+    -- No undo step follows these writes, so undo stops here. The panel's own
+    -- frame: the pressed button is gone once a site's prompt resumes the pass.
+    -- Combat may have closed the panel under the prompt: undo keeps no barrier
+    -- while it is closed, so the history goes instead.
+    if next(touched) then
+        local mf = _G.EllesmereUIFrame
+        if mf:IsShown() then EllesmereUI._UndoBarrier(mf) else EllesmereUI._UndoWipe() end
+    end
     for fn in pairs(refresh) do fn() end
     for module in pairs(touched) do
         EllesmereUI:InvalidateModulePageCache(module)

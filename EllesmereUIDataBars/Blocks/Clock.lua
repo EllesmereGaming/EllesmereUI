@@ -33,6 +33,7 @@ local BlockColorOf         = K.BlockColorOf
 ns.BlockFactories.clock = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = { "PLAYER_UPDATE_RESTING", "PLAYER_REGEN_ENABLED",
                     "MAIL_INBOX_UPDATE", "UPDATE_PENDING_MAIL" }
 
@@ -420,6 +421,7 @@ ns.BlockFactories.clock = function(blockCfg, slot, content, barCtx)
         if dc.showMail ~= false and HasNewMail() then
             w = w + floor(CONTENT_BASE * 0.5 + 0.5) + 8 + 8
         end
+        self._edbCut, self._edbCutAdd = 60, w - (clockTextFrame:GetWidth() or 80)
         return max(w, 60)
     end
 

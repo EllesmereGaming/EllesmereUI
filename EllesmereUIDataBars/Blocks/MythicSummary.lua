@@ -87,6 +87,7 @@ local function ConfirmClear()
         message = "Delete every recorded Mythic+ run for this character?",
         confirmText = "Delete",
         cancelText = "Cancel",
+        outsidePanel = true,
         onConfirm = clear,
     })
 end
@@ -94,6 +95,7 @@ end
 ns.BlockFactories.mplussummary = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
 
     local mouseOver = false
 

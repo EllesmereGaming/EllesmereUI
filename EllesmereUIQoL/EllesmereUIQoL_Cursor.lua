@@ -15,6 +15,9 @@ local RING_TEXTURES = {
     thick  = "Interface\\AddOns\\EllesmereUIQoL\\Media\\ring_thick.tga",
 }
 
+-- Approximate inner radius ratio per ring texture for spark orbit
+local RING_INNER = { thin = 0.92, light = 0.85, normal = 0.78, heavy = 0.68, thick = 0.58 }
+
 local DEF_BASESIZE = 28
 local DEF_SCALE    = 1
 local DEF_HEX      = "0CD29D"
@@ -93,7 +96,7 @@ local UpdateVisibility
 -- Frame Strata (forward declaration -- defined beside the trail container)
 local ApplyStrata
 
-local lastUseClassColor
+local lastUseClassColor, lastUseAccentColor
 
 local function CursorSize(p)
     local size = floor((p.baseSize or DEF_BASESIZE) * (p.scale or DEF_SCALE) + 0.5)
@@ -127,8 +130,8 @@ local function Apply()
     end
 
     local hex = p.hex or DEF_HEX
-    local colorModeChanged = (p.useClassColor ~= lastUseClassColor)
-    lastUseClassColor = p.useClassColor
+    local colorModeChanged = p.useClassColor ~= lastUseClassColor or p.useAccentColor ~= lastUseAccentColor
+    lastUseClassColor, lastUseAccentColor = p.useClassColor, p.useAccentColor
     -- Recompute whenever hex, class mode, accent mode, or the mode flag
     -- changed. Accent mode also needs per-frame re-read since ELLESMERE_GREEN
     -- mutates in place when the user changes their accent color mid-session.
@@ -349,6 +352,14 @@ end
 --  (ring_thin, ring_light, ring_normal, ring_heavy, ring_thick).
 -------------------------------------------------------------------------------
 
+-- Centers a circle's root on the mouse cursor.
+local function PlaceAtCursor(root)
+    local s = UIParent:GetEffectiveScale()
+    local cx, cy = GetCursorPosition()
+    root:ClearAllPoints()
+    root:SetPoint("CENTER", UIParent, "BOTTOMLEFT", floor(cx / s + 0.5), floor(cy / s + 0.5))
+end
+
 --- Create a ring frame using cooldown swipe for smooth circular fill.
 --- @param parent Frame   parent frame
 --- @param radius number  half-size of the ring frame
@@ -436,7 +447,19 @@ local function CreateRing(parent, radius, ringTex, r, g, b, a)
         self:Hide()
     end
 
+    -- Cursor follow for an attached circle whose cursor circle is hidden. It moves
+    -- the parent from the ring's own scripts, so it runs only while the ring shows.
+    function ring:SetFollow(on)
+        self._follow = on
+        if on then PlaceAtCursor(parent) end
+    end
+
+    ring:SetScript("OnShow", function(self)
+        if self._follow then PlaceAtCursor(parent) end
+    end)
+
     ring:SetScript("OnUpdate", function(self, dt)
+        if self._follow then PlaceAtCursor(parent) end
         if self.maxDur <= 0 then return end
         self.dur = self.dur + dt
         if self.dur >= self.maxDur then
@@ -537,7 +560,7 @@ local function ApplyGCDCircle()
     if not enabled then
         if gcdRoot then
             gcdRoot:Hide()
-            gcdRoot:SetScript("OnUpdate", nil)
+            gcdRing:SetFollow(false)
             gcdRoot:UnregisterAllEvents()
         end
         return
@@ -577,30 +600,22 @@ local function ApplyGCDCircle()
         -- When the cursor circle is visible, anchor directly to it.
         -- When the cursor circle is hidden (e.g. instance-only outside an instance),
         -- the cursor frame's OnUpdate stops firing so it no longer tracks the mouse.
-        -- In that case we give the GCD circle its own cursor-tracking OnUpdate.
+        -- In that case the ring follows the cursor itself while it shows.
         local cursorVisible = f and f:IsShown()
         if cursorVisible then
-            gcdRoot:SetScript("OnUpdate", nil)
+            gcdRing:SetFollow(false)
             gcdRoot:ClearAllPoints()
             gcdRoot:SetPoint("CENTER", f, "CENTER", 0, 0)
         else
-            gcdRoot:ClearAllPoints()
-            gcdRoot:SetPoint("CENTER", UIParent, "BOTTOMLEFT", 0, 0)
-            local s = UIParent:GetEffectiveScale()
-            local cx, cy = GetCursorPosition()
-            gcdRoot:SetPoint("CENTER", UIParent, "BOTTOMLEFT", floor(cx / s + 0.5), floor(cy / s + 0.5))
-            gcdRoot:SetScript("OnUpdate", function()
-                local sc = UIParent:GetEffectiveScale()
-                local mx, my = GetCursorPosition()
-                gcdRoot:ClearAllPoints()
-                gcdRoot:SetPoint("CENTER", UIParent, "BOTTOMLEFT", floor(mx / sc + 0.5), floor(my / sc + 0.5))
-            end)
+            gcdRing:SetFollow(true)
         end
     else
-        gcdRoot:SetScript("OnUpdate", nil)
+        gcdRing:SetFollow(false)
         -- Skip repositioning during unlock mode (mover owns position)
         if not EllesmereUI._unlockActive then
             _G._ECL_ApplyGCDPosition()
+            -- The other circle may hang on this one, which was away until now.
+            if EllesmereUI.PropagateAnchorChain then EllesmereUI.PropagateAnchorChain("ECL_GCD") end
         end
     end
 end
@@ -692,11 +707,11 @@ UpdateVisibility = function()
     if wizard then
         if gcdRoot then
             gcdRoot:Hide()
-            gcdRoot:SetScript("OnUpdate", nil)
+            gcdRing:SetFollow(false)
         end
         if castRoot then
             castRoot:Hide()
-            castRoot:SetScript("OnUpdate", nil)
+            castRing:SetFollow(false)
         end
         return
     end
@@ -708,7 +723,7 @@ UpdateVisibility = function()
             if (g.instanceOnly and not InRealInstancedContent())
                 or (g.combatOnly and not InCombatLockdown()) then
                 gcdRoot:Hide()
-                gcdRoot:SetScript("OnUpdate", nil)
+                gcdRing:SetFollow(false)
             else
                 gcdRoot:Show()
                 -- Combat Only: the pull cast lands before combat starts, so the
@@ -722,19 +737,14 @@ UpdateVisibility = function()
                 if g.attached ~= false and not EllesmereUI._unlockActive then
                     local cursorVisible = f and f:IsShown()
                     if cursorVisible then
-                        gcdRoot:SetScript("OnUpdate", nil)
+                        gcdRing:SetFollow(false)
                         gcdRoot:ClearAllPoints()
                         gcdRoot:SetPoint("CENTER", f, "CENTER", 0, 0)
                     else
-                        gcdRoot:SetScript("OnUpdate", function()
-                            local sc = UIParent:GetEffectiveScale()
-                            local mx, my = GetCursorPosition()
-                            gcdRoot:ClearAllPoints()
-                            gcdRoot:SetPoint("CENTER", UIParent, "BOTTOMLEFT", floor(mx / sc + 0.5), floor(my / sc + 0.5))
-                        end)
+                        gcdRing:SetFollow(true)
                     end
                 elseif g.attached ~= false then
-                    gcdRoot:SetScript("OnUpdate", nil)
+                    gcdRing:SetFollow(false)
                 end
             end
         end
@@ -747,7 +757,7 @@ UpdateVisibility = function()
             if (c.instanceOnly and not InRealInstancedContent())
                 or (c.combatOnly and not InCombatLockdown()) then
                 castRoot:Hide()
-                castRoot:SetScript("OnUpdate", nil)
+                castRing:SetFollow(false)
             else
                 castRoot:Show()
                 -- Re-apply cursor tracking since cursor visibility may have changed.
@@ -756,19 +766,14 @@ UpdateVisibility = function()
                 if c.attached ~= false and not EllesmereUI._unlockActive then
                     local cursorVisible = f and f:IsShown()
                     if cursorVisible then
-                        castRoot:SetScript("OnUpdate", nil)
+                        castRing:SetFollow(false)
                         castRoot:ClearAllPoints()
                         castRoot:SetPoint("CENTER", f, "CENTER", 0, 0)
                     else
-                        castRoot:SetScript("OnUpdate", function()
-                            local sc = UIParent:GetEffectiveScale()
-                            local mx, my = GetCursorPosition()
-                            castRoot:ClearAllPoints()
-                            castRoot:SetPoint("CENTER", UIParent, "BOTTOMLEFT", floor(mx / sc + 0.5), floor(my / sc + 0.5))
-                        end)
+                        castRing:SetFollow(true)
                     end
                 elseif c.attached ~= false then
-                    castRoot:SetScript("OnUpdate", nil)
+                    castRing:SetFollow(false)
                 end
             end
         end
@@ -876,8 +881,9 @@ local function CreateCastCircle()
     castRoot._sparkGlow:SetAlpha(0.5)
     castRoot._sparkGlow:Hide()
 
-    -- Spark position updater: orbits the ring centerline each frame
-    sparkOverlay:SetScript("OnUpdate", function()
+    -- Spark position updater: orbits the ring centerline each frame. It rides the
+    -- ring's own OnUpdate, which runs only while a cast is drawn.
+    castRing:HookScript("OnUpdate", function()
         local spark = castRoot._spark
         local glow = castRoot._sparkGlow
         if not spark or not spark:IsShown() then return end
@@ -888,8 +894,6 @@ local function CreateCastCircle()
 
         local c2 = Cast_DB()
         local ringRadius = c2.radius or 36
-        -- Approximate inner radius ratio per ring texture for spark orbit
-        local RING_INNER = { thin = 0.92, light = 0.85, normal = 0.78, heavy = 0.68, thick = 0.58 }
         local innerRatio = RING_INNER[c2.ringTex or "normal"] or 0.78
         local sparkOrbitR = ringRadius * (1 + innerRatio) * 0.5
 
@@ -991,7 +995,7 @@ local function ApplyCastCircle()
     if not enabled then
         if castRoot then
             castRoot:Hide()
-            castRoot:SetScript("OnUpdate", nil)
+            castRing:SetFollow(false)
             castRoot:UnregisterAllEvents()
         end
         return
@@ -1063,30 +1067,22 @@ local function ApplyCastCircle()
         -- When the cursor circle is visible, anchor directly to it.
         -- When the cursor circle is hidden (e.g. instance-only outside an instance),
         -- the cursor frame's OnUpdate stops firing so it no longer tracks the mouse.
-        -- In that case we give the cast circle its own cursor-tracking OnUpdate.
+        -- In that case the ring follows the cursor itself while it shows.
         local cursorVisible = f and f:IsShown()
         if cursorVisible then
-            castRoot:SetScript("OnUpdate", nil)
+            castRing:SetFollow(false)
             castRoot:ClearAllPoints()
             castRoot:SetPoint("CENTER", f, "CENTER", 0, 0)
         else
-            castRoot:ClearAllPoints()
-            castRoot:SetPoint("CENTER", UIParent, "BOTTOMLEFT", 0, 0)
-            local s = UIParent:GetEffectiveScale()
-            local cx, cy = GetCursorPosition()
-            castRoot:SetPoint("CENTER", UIParent, "BOTTOMLEFT", floor(cx / s + 0.5), floor(cy / s + 0.5))
-            castRoot:SetScript("OnUpdate", function()
-                local sc = UIParent:GetEffectiveScale()
-                local mx, my = GetCursorPosition()
-                castRoot:ClearAllPoints()
-                castRoot:SetPoint("CENTER", UIParent, "BOTTOMLEFT", floor(mx / sc + 0.5), floor(my / sc + 0.5))
-            end)
+            castRing:SetFollow(true)
         end
     else
-        castRoot:SetScript("OnUpdate", nil)
+        castRing:SetFollow(false)
         -- Skip repositioning during unlock mode (mover owns position)
         if not EllesmereUI._unlockActive then
             _G._ECL_ApplyCastPosition()
+            -- The other circle may hang on this one, which was away until now.
+            if EllesmereUI.PropagateAnchorChain then EllesmereUI.PropagateAnchorChain("ECL_Cast") end
         end
     end
 end
@@ -1123,6 +1119,7 @@ local function RegisterUnlockElements()
             label = "GCD Circle",
             group = "Cursor Lite",
             order = 500,
+            linkedDimensions = true,  -- a circle: the radius drives both
             isHidden = function() return not GCDDetached() end,
             getFrame = function()
                 if not GCDDetached() then return nil end
@@ -1153,6 +1150,7 @@ local function RegisterUnlockElements()
                     EllesmereUI.RepositionBarToMover("ECL_GCD")
                 end
             end,
+            sizeStore = function() return ECL.db.profile.gcd, { "radius" }, ApplyGCDCircle end,
             savePos = function(key, point, relPoint, x, y)
                 local p = ECL.db and ECL.db.profile
                 if not p then return end
@@ -1182,6 +1180,7 @@ local function RegisterUnlockElements()
             label = "Cast Bar Circle",
             group = "Cursor Lite",
             order = 501,
+            linkedDimensions = true,  -- a circle: the radius drives both
             isHidden = function() return not CastDetached() end,
             getFrame = function()
                 if not CastDetached() then return nil end
@@ -1208,6 +1207,7 @@ local function RegisterUnlockElements()
                 ApplyCastCircle()
                 EllesmereUI.RepositionBarToMover("ECL_Cast")
             end,
+            sizeStore = function() return ECL.db.profile.castCircle, { "radius" }, ApplyCastCircle end,
             savePos = function(key, point, relPoint, x, y)
                 local p = ECL.db and ECL.db.profile
                 if not p then return end
@@ -1239,9 +1239,8 @@ end
 -- Position apply helpers (called from unlock mode and from ApplyGCDCircle/ApplyCastCircle)
 _G._ECL_ApplyGCDPosition = function()
     if not gcdRoot then return end
-    -- Skip for unlock-anchored elements (anchor system is authority)
-    local anchored = EllesmereUI and EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored("ECL_GCD")
-    if anchored and gcdRoot:GetLeft() then return end
+    -- A circle its Unlock Mode link places is left to the link.
+    if EllesmereUI.UnlockAnchorPlaces("ECL_GCD") then return end
     local g = GCD_DB()
     -- Attached: the cursor owns it (same as the cast circle below).
     if g.attached ~= false then return end
@@ -1272,9 +1271,8 @@ end
 
 _G._ECL_ApplyCastPosition = function()
     if not castRoot then return end
-    -- Skip for unlock-anchored elements (anchor system is authority)
-    local anchored = EllesmereUI and EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored("ECL_Cast")
-    if anchored and castRoot:GetLeft() then return end
+    -- A circle its Unlock Mode link places is left to the link.
+    if EllesmereUI.UnlockAnchorPlaces("ECL_Cast") then return end
     local c = Cast_DB()
     -- Attached: the cursor owns it. Unlock Mode's saved-positions pass calls this
     -- for every registered element, mover or not.
@@ -1485,17 +1483,17 @@ function ECL:OnEnable()
         RegisterUnlockElements()
 
         -- Every _unlockActive check in this file only stops a FUTURE re-arm
-        -- of the attached cursor-tracking OnUpdate -- none of them tear down
+        -- of the attached cursor follow -- none of them tear down
         -- one that's already running, so hook the real unlock open/close here.
         if EllesmereUI and EllesmereUI.RegisterUnlockModeListener then
-            EllesmereUI:RegisterUnlockModeListener("EllesmereUIQoL_Cursor", function(active)
+            local function OnUnlock(active)
                 if active then
                     if gcdRoot then
-                        gcdRoot:SetScript("OnUpdate", nil)
+                        gcdRing:SetFollow(false)
                         if gcdAttached then gcdRoot:Hide() end
                     end
                     if castRoot then
-                        castRoot:SetScript("OnUpdate", nil)
+                        castRing:SetFollow(false)
                         if castAttached then castRoot:Hide() end
                     end
                 else
@@ -1504,7 +1502,9 @@ function ECL:OnEnable()
                     ApplyGCDCircle()
                     ApplyCastCircle()
                 end
-            end)
+            end
+            -- Hidden for placing only: a fight that hides Unlock Mode has them.
+            EllesmereUI:RegisterUnlockModeListener("EllesmereUIQoL_Cursor", OnUnlock, OnUnlock)
         end
     end)
 

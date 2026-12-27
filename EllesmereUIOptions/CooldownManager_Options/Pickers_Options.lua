@@ -298,7 +298,7 @@ local function EnsureAssignedSpells(barKeyE)
             migrated = aprofM and aprofM._barFilterModelV6 and true or false
         end
         local catalog = migrated and ns.EnumerateCDMSettingsCatalog() or nil
-        if catalog and #catalog > 0 and IsPlayerSpell then
+        if catalog and #catalog > 0 then
             local evc = Enum and Enum.CooldownViewerCategory
             -- Per-bar category wantSet, not a single wantCat value: a
             -- SpecAgnostic/EquipSlot cooldown entry (Midnight's category
@@ -359,8 +359,8 @@ local function EnsureAssignedSpells(barKeyE)
                         local nsid = NormalizeToBase(ce.sid)
                         local isKnownM = true
                         if type(nsid) == "number" and nsid > 0 then
-                            isKnownM = (IsPlayerSpell(nsid) or IsPlayerSpell(ce.sid)
-                                or IsPlayerSpell(ResolveToLive(nsid))) and true or false
+                            isKnownM = (C_SpellBook.IsSpellKnown(nsid) or C_SpellBook.IsSpellKnown(ce.sid)
+                                or C_SpellBook.IsSpellKnown(ResolveToLive(nsid))) and true or false
                             if isKnownM and tcHidden
                                and (ns.ResolveVariantValue(tcHidden, nsid)
                                     or ns.ResolveVariantValue(tcHidden, ce.sid)) then
@@ -545,6 +545,7 @@ local function ShowCustomItemIDPopup(barKey, onAdded)
         local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
         dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
         dimmer:SetScript("OnMouseDown", function(self) self:Hide() end)
+        EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
 
         popup = CreateFrame("Frame", popupName, dimmer)
         popup:SetSize(POPUP_W, POPUP_H)
@@ -700,6 +701,7 @@ local function ShowEquipmentSlotPopup(barKey, onAdded)
         local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
         dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
         dimmer:SetScript("OnMouseDown", function(self) self:Hide() end)
+        EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
 
         popup = CreateFrame("Frame", popupName, dimmer)
         popup:SetSize(POPUP_W, POPUP_H)
@@ -851,8 +853,8 @@ end
 ---------------------------------------------------------------------------
 --  Buff Bar Spell Picker
 --  Shows ONLY spells from CDM buff categories (2, 3).
---  Selecting moves the spell to the target bar. The default Buffs bar's list
---  greys the buffs it can never show (see ns.DefaultBuffBlockerLookup).
+--  Selecting moves the spell to the target bar. Buffs the target bar can never
+--  show are greyed (see ns.DefaultBuffBlockerLookup).
 ---------------------------------------------------------------------------
 local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
     local env = ns._CDMO_OptEnv
@@ -880,10 +882,11 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
     -- Use the same data source as CD/utility: GetCDMSpellsForBar
     local allSpells = ns.GetCDMSpellsForBar and ns.GetCDMSpellsForBar(targetBarKey, true) or {}
 
-    -- Every buff spell is shown and every row is clickable. Clicking a spell routes
-    -- AddTrackedSpell, whose family sweep removes the spell from every other
-    -- buff-family bar (including the ghost hidden bar) before claiming it for the
-    -- target. Same model as CD/utility bars: one click, one move.
+    -- Every buff spell is shown. Clicking a spell routes AddTrackedSpell, whose
+    -- family sweep removes the spell from every other buff-family bar (including
+    -- the ghost hidden bar) before claiming it for the target. Same model as
+    -- CD/utility bars: one click, one move. A buff the sweep cannot take back is
+    -- locked below.
     local knownSpells = {}
     for _, sp in ipairs(allSpells) do
         if sp.cdmCatGroup == "buff" then
@@ -920,6 +923,7 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
         item:SetFrameLevel(menu:GetFrameLevel() + 2)
 
         local iconTex = item:CreateTexture(nil, "ARTWORK")
+        EllesmereUI.SkipListClip(iconTex)
         iconTex:SetSize(ITEM_H - 4, ITEM_H - 4)
         iconTex:SetPoint("LEFT", 4, 0)
         iconTex:SetTexture(sp.icon)
@@ -1045,6 +1049,7 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
                 si:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
                 si:SetFrameLevel(menu:GetFrameLevel() + 2)
                 local sIco = si:CreateTexture(nil, "ARTWORK")
+                EllesmereUI.SkipListClip(sIco)
                 sIco:SetSize(ITEM_H - 4, ITEM_H - 4)
                 sIco:SetPoint("LEFT", 4, 0)
                 sIco:SetTexture(EllesmereUI.ClientIcon(preset.icon)); sIco:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -1101,12 +1106,12 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
         -- claim tells them apart.
         local sdRows = ns.GetBarSpellData(targetBarKey)
         local cdTracked = sdRows and ns.CollectCdClaimSet(sdRows)
-        -- Default buffs bar: shows live viewer buffs only, and a pick cannot take one
-        -- back from a Cooldowns / Utility bar, a Replace with Buff or a legacy
-        -- custom_buff bar. An untalented buff another regular buff bar holds stays
-        -- clickable: the pick moves it, and it shows here once talented.
+        -- A pick cannot take a buff back from a Cooldowns / Utility bar or a Replace
+        -- with Buff. The default buffs bar shows live viewer buffs only and also
+        -- locks a legacy custom_buff bar's. An untalented buff another regular buff
+        -- bar holds stays clickable: the pick moves it, and it shows once talented.
         local isDefaultBuffs = (targetBarKey == "buffs")
-        local blockerOf = isDefaultBuffs and ns.DefaultBuffBlockerLookup and ns.DefaultBuffBlockerLookup()
+        local blockerOf = ns.DefaultBuffBlockerLookup and ns.DefaultBuffBlockerLookup(not isDefaultBuffs)
         for _, sp in ipairs(knownSpells) do
             local item = MakeSpellRow(sp)
             local ownBd, rbFor, onBuffBar
@@ -1473,6 +1478,7 @@ local function ShowDurationPopup(currentVal, onConfirm)
         local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
         dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
         dimmer:SetScript("OnMouseDown", function(self) self:Hide() end)
+        EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
 
         popup = CreateFrame("Frame", popupName, dimmer)
         popup:SetSize(300, 150)
@@ -1578,6 +1584,7 @@ local function ShowAlphaPopup(currentPct, onConfirm, title, hint)
         local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
         dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
         dimmer:SetScript("OnMouseDown", function(self) self:Hide() end)
+        EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
 
         popup = CreateFrame("Frame", popupName, dimmer)
         popup:SetSize(300, 150)
@@ -1686,6 +1693,7 @@ local function ShowThresholdSecondsPopup(currentVal, onConfirm, title, hint, max
         local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
         dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
         dimmer:SetScript("OnMouseDown", function(self) self:Hide() end)
+        EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
 
         popup = CreateFrame("Frame", popupName, dimmer)
         popup:SetSize(300, 150)
@@ -1795,6 +1803,7 @@ ns.ShowCDMCustomIconPopup = function(currentID, onConfirm)
         local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
         dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
         dimmer:SetScript("OnMouseDown", function(self) self:Hide() end)
+        EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
 
         popup = CreateFrame("Frame", popupName, dimmer)
         popup:SetSize(300, 196)

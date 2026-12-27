@@ -96,18 +96,6 @@ function ns.DMMotionFill(W, bar, hi, v)
     bar._mList, bar._mPaint = W._mList, n
 end
 
--- 12.2 UNTAGGED [C_DamageMeter amounts]: a bar takes a secret only when it is
--- tagged a quantity (unit health and power), and the meter's amounts are not.
--- While they are secret (combat) a row shows full, as the top row always does,
--- and its text carries the amount. Called only behind `EllesmereUI.IS_122 ==
--- true`, from every site tagged the same (rows, pinned row, breakdowns here;
--- tooltip rows in EUI_DamageMeters_Tooltip.lua). Once Blizzard tags the amounts,
--- drop those branches and this function.
-function ns.DMSecretFill(fill)
-    fill:SetMinMaxValues(0, 1)
-    fill:SetValue(1)
-end
-
 -- EDM Context Menu (shared)
 local _edmMenu, _edmSub
 local CTX_ITEM_H   = 22
@@ -885,6 +873,14 @@ local function CreateDMWindow(winIdx)
             for _, w in ipairs(_windows) do w.UpdateVisibility() end
             C_Timer.After(0, EUI.RequestVisibilityUpdate)
         end
+        -- A window with no saved spot sits at ApplyWinPosition's default, which is worked out from
+        -- its size: a typed size saves the spot it stands at, as the resize grip does. An
+        -- unlock-anchored window keeps its anchor.
+        local function KeepDefaultSpot()
+            if wdb.position or (EUI.IsUnlockAnchored and EUI.IsUnlockAnchored("EDM_Win" .. W.idx)) then return end
+            local left, top = frame:GetLeft(), frame:GetTop()
+            if left and top then wdb.position = { x = left, y = top } end
+        end
         local items = {
             { text = L("Hide in Dungeons"), isActive = wdb.hideInDungeon, onClick = function()
                 wdb.hideInDungeon = not wdb.hideInDungeon
@@ -914,6 +910,7 @@ local function CreateDMWindow(winIdx)
                   frame:SetSize(math.max(MIN_W, v), frame:GetHeight())
                   if left and top then frame:ClearAllPoints(); frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top) end
                   wdb.width = math.floor(frame:GetWidth() + 0.5)
+                  KeepDefaultSpot()
               end,
               min = MIN_W },
             { text = L("Height"), isInput = true,
@@ -923,6 +920,8 @@ local function CreateDMWindow(winIdx)
                   frame:SetSize(frame:GetWidth(), math.max(MIN_H, v))
                   if left and top then frame:ClearAllPoints(); frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top) end
                   wdb.height = math.floor(frame:GetHeight() + 0.5)
+                  KeepDefaultSpot()
+                  ns.DMWindowSetChanged()
               end,
               min = MIN_H },
             { text = W.snapDisabled and L("Enable Snapping") or L("Disable Snapping"), onClick = function()
@@ -1082,6 +1081,7 @@ local function CreateDMWindow(winIdx)
             -- Persist count
             local c = DB(); c.windowCount = newIdx2
             ns.RegisterDMUnlock()
+            ns.DMWindowSetChanged()
             nw.ShowHome()
         else
             W.Destroy()
@@ -1228,6 +1228,8 @@ local function CreateDMWindow(winIdx)
     -- Header drag (manual, with real-time X-axis snapping)
     header:EnableMouse(true)
     local dragging = false
+    -- Set once the pointer has travelled DRAG_START units: a plain click moves and saves nothing
+    local DRAG_START, dragMoved = 3, false
     local dragStartCX, dragStartCY, dragStartLeft, dragStartTop
     local dragFrame = CreateFrame("Frame"); dragFrame:Hide()
     dragFrame:SetScript("OnUpdate", function()
@@ -1235,6 +1237,7 @@ local function CreateDMWindow(winIdx)
         -- Stop drag if mouse button was released (catches cases where OnMouseUp doesn't fire)
         if not IsMouseButtonDown("LeftButton") then
             dragging = false; dragFrame:Hide()
+            if not dragMoved then return end
             local left, top = frame:GetLeft(), frame:GetTop()
             if left and top then
                 if PP and PP.Snap then left = PP.Snap(left); top = PP.Snap(top) end
@@ -1245,10 +1248,16 @@ local function CreateDMWindow(winIdx)
                 if EllesmereUIDB and EllesmereUIDB.unlockAnchors then
                     EllesmereUIDB.unlockAnchors["EDM_Win" .. W.idx] = nil
                 end
+                ns.DMWindowSetChanged()
                 if EUI.ScheduleSettleReapply then EUI.ScheduleSettleReapply() end
             end
+            return
         end
         local cx, cy = GetCursorPosition(); local es = frame:GetEffectiveScale()
+        if not dragMoved then
+            if math.abs(cx/es - dragStartCX) + math.abs(cy/es - dragStartCY) <= DRAG_START then return end
+            dragMoved = true
+        end
         local newLeft = dragStartLeft + (cx/es - dragStartCX)
         local newTop = dragStartTop + (cy/es - dragStartCY)
         -- Snap to closest window only (use unsnapped target to prevent oscillation)
@@ -1302,7 +1311,7 @@ local function CreateDMWindow(winIdx)
         dragStartCX = cx/es; dragStartCY = cy/es
         dragStartLeft = frame:GetLeft(); dragStartTop = frame:GetTop()
         if not dragStartLeft or not dragStartTop then return end
-        dragging = true; dragFrame:Show()
+        dragging = true; dragMoved = false; dragFrame:Show()
     end)
     header:SetScript("OnMouseUp", function(_, button)
         -- Right-click on the header toggles the meter-type home screen, matching the window body's right-click behavior
@@ -1312,6 +1321,7 @@ local function CreateDMWindow(winIdx)
         end
         if button ~= "LeftButton" or not dragging then return end
         dragging = false; dragFrame:Hide()
+        if not dragMoved then return end
         local left, top = frame:GetLeft(), frame:GetTop()
         if left and top then
             if PP and PP.Snap then left = PP.Snap(left); top = PP.Snap(top) end
@@ -1322,6 +1332,7 @@ local function CreateDMWindow(winIdx)
             if EllesmereUIDB and EllesmereUIDB.unlockAnchors then
                 EllesmereUIDB.unlockAnchors["EDM_Win" .. W.idx] = nil
             end
+            ns.DMWindowSetChanged()
             -- Reposition elements anchored to this window
             if EUI.ScheduleSettleReapply then EUI.ScheduleSettleReapply() end
         end
@@ -1436,6 +1447,7 @@ local function CreateDMWindow(winIdx)
         W.spellPool = {}
         for i = 1, BAR_POOL_SIZE do
             W.spellPool[i] = MakeSpellRow(W.srcContent)
+            W.spellPool[i].row:HookScript("OnEnter", W._startHoverPoll)
         end
         -- A rounded window masks the new rows (its Corner Radius).
         if W._dmWinRound then ns.DMWindowCorners(W) end
@@ -1513,6 +1525,11 @@ local function CreateDMWindow(winIdx)
     local resizeShiftWas = false
     resizeFrame:SetScript("OnUpdate", function()
         if not W.resizing then return end
+        -- A grip hidden mid-resize gets no OnMouseUp: its release runs from here
+        if not IsMouseButtonDown("LeftButton") then
+            W.resizeGrip:GetScript("OnMouseUp")(W.resizeGrip, "LeftButton")
+            return
+        end
         local cx, cy = GetCursorPosition(); local es = frame:GetEffectiveScale()
         local dx = cx/es - resizeStartX
         local dy = resizeStartY - cy/es
@@ -1589,6 +1606,7 @@ local function CreateDMWindow(winIdx)
             local left, top = frame:GetLeft(), frame:GetTop()
             if left and top then wdb.position = { x = left, y = top } end
         end
+        ns.DMWindowSetChanged()
         W.UpdateSticky(nil, W.visibleCount)
         if W._decorSync then ns.DMSyncRowDecor(W) end
         W.QueueRepopulate()
@@ -1619,9 +1637,12 @@ local function CreateDMWindow(winIdx)
             if over and not wasOver then
                 wasOver = true; W.isHovered = true
                 FadeIn()
-            elseif not over and wasOver then
-                wasOver = false; W.isHovered = false
-                FadeOut()
+            elseif not over then
+                -- The cursor can be gone again before the first tick: no fade-in ran then.
+                if wasOver then
+                    wasOver = false; W.isHovered = false
+                    FadeOut()
+                end
                 -- Stop polling until next OnEnter
                 if hoverTicker then hoverTicker:Cancel(); hoverTicker = nil end
             end
@@ -1638,6 +1659,9 @@ local function CreateDMWindow(winIdx)
         rightClickCatcher:HookScript("OnEnter", StartHoverPoll)
         W.resizeGrip:HookScript("OnEnter", StartHoverPoll)
         W.lockBtn:HookScript("OnEnter", StartHoverPoll)
+        W.sourceFrame:HookScript("OnEnter", StartHoverPoll)
+        for _, btn in ipairs(W.hdrBtns) do btn:HookScript("OnEnter", StartHoverPoll) end
+        -- Parts built later (breakdown rows, the home page and its cards) start it themselves
         W._startHoverPoll = StartHoverPoll
         -- Ends any hover at once (W.Park): the poll and the fade stop, and the grip and lock go to alpha 0.
         W._endHover = function()
@@ -1760,6 +1784,7 @@ local function CreateDMWindow(winIdx)
             SetDMFont(bar.pos, leftFS); SetDMFont(bar.label, leftFS); SetDMFont(bar.amount, rightFS)
             bar.label:SetWidth(math.max(20, (frame:GetWidth() or 200) * 0.60))
             W._stickyClassCache = false; W._stickySpecCache = nil  -- false: never a classFilename, forces the icon/color pass
+            bar._leftTextR = nil; bar._rightTextR = nil; bar._gradT = nil
         end
         bar.row:Show()
         -- Icon + color: only when class changes
@@ -1802,9 +1827,6 @@ local function CreateDMWindow(winIdx)
         -- Per-tick: value + text only
         if isDeaths then
             bar.fill:SetMinMaxValues(0, 1); bar.fill:SetValue(1)
-        -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop this branch.
-        elseif EUI.IS_122 == true and (issecretvalue(maxAmt) or issecretvalue(src.totalAmount)) then
-            ns.DMSecretFill(bar.fill)
         elseif ns._motion then
             ns.DMMotionFill(W, bar, maxAmt, src.totalAmount or 0)
         else
@@ -1837,15 +1859,10 @@ local function CreateDMWindow(winIdx)
         else
             bar.amount:SetText(FormatBarValue(src.totalAmount, src.amountPerSecond, c.numberFormat or 2))
         end
-        if c.rightTextUseThreatGradient then
-            if not W._valueGradientRange then ns.DMPrepareValueGradient(W, sources, #sources) end
-            ns.DMPaintValueGradient(bar, W, src, playerIdx)
-            bar._valueGradientActive = true
-        elseif bar._valueGradientActive then
-            bar._valueGradientActive, bar._gradT = nil, nil
-            local color = c.rightTextUseClassColor and classFile and EUI.GetClassColor(classFile) or c.rightTextColor
-            bar.amount:SetTextColor(color and color.r or 1, color and color.g or 1, color and color.b or 1)
+        if c.rightTextUseThreatGradient and not W._valueGradientRange then
+            ns.DMPrepareValueGradient(W, sources, #sources)
         end
+        ns.DMPaintRowText(bar, W, c, src, playerIdx)
         bar._src = src; bar._srcGUID = src.sourceGUID; bar._class = classFile
         W.stickySep:Show()
         if c.barSeparators or c.iconSeparator or c.showPlayerMarker or W._decorSync then
@@ -1959,6 +1976,7 @@ local function CreateDMWindow(winIdx)
                         -- false: never a classFilename, so the next visible pass always re-seats the fill cleared above
                         bar._cachedClass = false; bar._cachedSpecIcon = nil; bar._cachedColorClass = false
                         bar._cachedRank = nil; bar._cachedThreatColor = nil; bar._gradT = nil
+                        bar._leftTextR = nil; bar._rightTextR = nil
                     end
 
                     -- Per-tick content: only for visible bars
@@ -1997,9 +2015,6 @@ local function CreateDMWindow(winIdx)
                         if isDeaths then
                             bar.fill:SetMinMaxValues(0, 1)
                             bar.fill:SetValue(1)
-                        -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop this branch.
-                        elseif EUI.IS_122 == true and (issecretvalue(maxAmt) or issecretvalue(src.totalAmount)) then
-                            ns.DMSecretFill(bar.fill)
                         elseif mPaint then
                             ns.DMMotionFill(W, bar, maxAmt, src.totalAmount or 0)
                         else
@@ -2039,30 +2054,8 @@ local function CreateDMWindow(winIdx)
                             else local bc = c.barColor; bar.fill:SetStatusBarColor(bc and bc.r or 0.35, bc and bc.g or 0.55, bc and bc.b or 0.8) end
                         end
 
-                        -- Left text color (pos + label)
-                        if c.leftTextUseClassColor then
-                            local cc = classFile and RAID_CLASS_COLORS[classFile] and EUI.GetClassColor(classFile)
-                            local lr, lg, lb = cc and cc.r or 1, cc and cc.g or 1, cc and cc.b or 1
-                            bar.label:SetTextColor(lr, lg, lb)
-                            bar.pos:SetTextColor(lr, lg, lb)
-                        elseif fullRebuild then
-                            local tc = c.leftTextColor
-                            local lr, lg, lb = tc and tc.r or 1, tc and tc.g or 1, tc and tc.b or 1
-                            bar.label:SetTextColor(lr, lg, lb)
-                            bar.pos:SetTextColor(lr, lg, lb)
-                        end
-                        -- Right text color (amount)
-                        if c.rightTextUseThreatGradient then
-                            ns.DMPaintValueGradient(bar, W, src, i)
-                        elseif c.rightTextUseClassColor then
-                            local cc = classFile and RAID_CLASS_COLORS[classFile] and EUI.GetClassColor(classFile)
-                            local rr, rg, rb = cc and cc.r or 1, cc and cc.g or 1, cc and cc.b or 1
-                            bar.amount:SetTextColor(rr, rg, rb)
-                        elseif fullRebuild then
-                            local tc = c.rightTextColor
-                            local rr, rg, rb = tc and tc.r or 1, tc and tc.g or 1, tc and tc.b or 1
-                            bar.amount:SetTextColor(rr, rg, rb)
-                        end
+                        -- Text colors: the left (pos + label) and the right (amount)
+                        ns.DMPaintRowText(bar, W, c, src, i)
 
                         -- Name
                         local srcName = src.name
@@ -2272,6 +2265,8 @@ local function CreateDMWindow(winIdx)
         if not frame:IsVisible() then W._refreshPending = true; return end
         if not C_DamageMeter then return end
         EnsureSpellPool()
+        -- Only the spell breakdown below draws a Targets section, and shows these again when it does.
+        if W._targetDivider then W._targetDivider:Hide(); W._targetLabel:Hide() end
 
         local isDeathRecap = (W.curDMType == Enum.DamageMeterType.Deaths)
 
@@ -2400,6 +2395,7 @@ local function CreateDMWindow(winIdx)
             W.srcContent:SetHeight(math.max(10, srcTotalH))
             local srcViewH = W.srcViewport:GetHeight(); if srcViewH < 1 then srcViewH = 1 end
             _srcScrollMax = math.max(0, srcTotalH - srcViewH)
+            if (W.srcViewport:GetVerticalScroll() or 0) > _srcScrollMax then W.srcViewport:SetVerticalScroll(_srcScrollMax) end
             return
         end
 
@@ -2444,9 +2440,7 @@ local function CreateDMWindow(winIdx)
                     bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar.row, "TOPLEFT", iconOffset, 0)
                     bar.fill:SetPoint("TOPRIGHT", bar.row, "TOPRIGHT", 0, 0); bar.fill:SetHeight(barH)
                     ApplyBarTexture(bar.fill, texPath, texKey)
-                    -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop the IS_122 branch.
-                    if EUI.IS_122 == true and (issecretvalue(maxAmt) or issecretvalue(p.total)) then ns.DMSecretFill(bar.fill)
-                    else bar.fill:SetMinMaxValues(0, maxAmt); bar.fill:SetValue(p.total) end
+                    bar.fill:SetMinMaxValues(0, maxAmt); bar.fill:SetValue(p.total)
                     -- The breakdown row rounds as a meter row does, again only when its inputs moved.
                     ns.DMRowCornersIfMoved(bar, c, barH)
                     local cc = p.class and RAID_CLASS_COLORS[p.class] and EUI.GetClassColor(p.class)
@@ -2462,6 +2456,7 @@ local function CreateDMWindow(winIdx)
             W.srcContent:SetHeight(math.max(10, srcTotalH))
             local srcViewH = W.srcViewport:GetHeight(); if srcViewH < 1 then srcViewH = 1 end
             _srcScrollMax = math.max(0, srcTotalH - srcViewH)
+            if (W.srcViewport:GetVerticalScroll() or 0) > _srcScrollMax then W.srcViewport:SetVerticalScroll(_srcScrollMax) end
             return
         end
 
@@ -2523,9 +2518,7 @@ local function CreateDMWindow(winIdx)
                 bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar.row, "TOPLEFT", iconOffset, 0)
                 bar.fill:SetPoint("TOPRIGHT", bar.row, "TOPRIGHT", 0, 0); bar.fill:SetHeight(barH)
                 ApplyBarTexture(bar.fill, texPath, texKey)
-                -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop the IS_122 branch.
-                if EUI.IS_122 == true and (issecretvalue(maxAmt) or issecretvalue(entry.amount)) then ns.DMSecretFill(bar.fill)
-                else bar.fill:SetMinMaxValues(0, maxAmt); bar.fill:SetValue(entry.amount) end
+                bar.fill:SetMinMaxValues(0, maxAmt); bar.fill:SetValue(entry.amount)
                 -- The breakdown row rounds as a meter row does, again only when its inputs moved.
                 ns.DMRowCornersIfMoved(bar, c, barH)
                 if W.sourceClass and RAID_CLASS_COLORS[W.sourceClass] then
@@ -2590,9 +2583,7 @@ local function CreateDMWindow(winIdx)
                     bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar.row, "TOPLEFT", 0, 0)
                     bar.fill:SetPoint("TOPRIGHT", bar.row, "TOPRIGHT", 0, 0); bar.fill:SetHeight(barH)
                     ApplyBarTexture(bar.fill, texPath, texKey)
-                    -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop the IS_122 branch.
-                    if EUI.IS_122 == true and (issecretvalue(tMaxAmt) or issecretvalue(t.total)) then ns.DMSecretFill(bar.fill)
-                    else bar.fill:SetMinMaxValues(0, tMaxAmt); bar.fill:SetValue(t.total) end
+                    bar.fill:SetMinMaxValues(0, tMaxAmt); bar.fill:SetValue(t.total)
                     -- The breakdown row rounds as a meter row does, again only when its inputs moved.
                     ns.DMRowCornersIfMoved(bar, c, barH)
                     bar.fill:SetStatusBarColor(0xDD/255, 0x31/255, 0x31/255)
@@ -2619,6 +2610,7 @@ local function CreateDMWindow(winIdx)
         W.srcContent:SetHeight(math.max(10, srcTotalH))
         local srcViewH = W.srcViewport:GetHeight(); if srcViewH < 1 then srcViewH = 1 end
         _srcScrollMax = math.max(0, srcTotalH - srcViewH)
+        if (W.srcViewport:GetVerticalScroll() or 0) > _srcScrollMax then W.srcViewport:SetVerticalScroll(_srcScrollMax) end
     end
 
     function W.OpenSource(guid, creatureID, name, classFile, recapID, rawName)
@@ -2632,6 +2624,7 @@ local function CreateDMWindow(winIdx)
         if W.stickySep then W.stickySep:Hide() end
         if W._decorSync then ns.DMSyncRowDecor(W) end
         if frame._bg then frame._bg:Hide() end
+        W.srcViewport:SetVerticalScroll(0); _srcScrollMax = 0
         W.sourceFrame:Show(); W.RefreshBreakdown()
     end
 
@@ -2640,8 +2633,10 @@ local function CreateDMWindow(winIdx)
         W.sourceOpen = false; W.sourceGUID = nil; W.sourceCreatureID = nil; W.sourceRecapID = nil; W.sourceRawName = nil
         W._cachedTargets = nil
         if W.sourceFrame then W.sourceFrame:Hide() end
-        if viewport then viewport:Show() end
-        if frame._bg then frame._bg:Show() end
+        -- An open home page keeps the rows and the window background hidden; HideHome shows both.
+        local homeUp = homeFrame and homeFrame:IsShown()
+        if viewport and not homeUp then viewport:Show() end
+        if frame._bg and not homeUp then frame._bg:Show() end
         W.UpdateSticky(nil, W.visibleCount)
         if W._decorSync then ns.DMSyncRowDecor(W) end
         -- The last pass skipped the pin state while the source was up: rows it reveals need a fill.
@@ -2780,6 +2775,7 @@ local function CreateDMWindow(winIdx)
             end
 
             card:SetScript("OnEnter", function(self)
+                W._startHoverPoll()
                 if not ns.DMFvCard(self._bg, "hover") then
                     self._bg:SetColorTexture(CARD_BG_R + 0.06, CARD_BG_G + 0.06, CARD_BG_B + 0.06, CARD_BG_A + CARD_HL_A)
                 end
@@ -2851,6 +2847,7 @@ local function CreateDMWindow(winIdx)
             homeAddBtn:SetPoint("TOPLEFT", homeChild, "TOPLEFT", CARD_PAD_X, startY - addRow * (CARD_H + CARD_GAP))
             homeAddBtn:SetPoint("TOPRIGHT", homeChild, "TOPRIGHT", -CARD_PAD_X, startY - addRow * (CARD_H + CARD_GAP))
             homeAddBtn:SetScript("OnEnter", function(self)
+                W._startHoverPoll()
                 if not ns.DMFvCard(self._bg, "hover", 0.7) then
                     self._bg:SetColorTexture(CARD_BG_R + 0.04, CARD_BG_G + 0.04, CARD_BG_B + 0.04, CARD_BG_A * 0.7)
                 end
@@ -2899,6 +2896,7 @@ local function CreateDMWindow(winIdx)
             homeFrame:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, 0)
             homeFrame:SetFrameLevel(frame:GetFrameLevel() + 25)
             homeFrame:EnableMouse(true); homeFrame:Hide()
+            homeFrame:HookScript("OnEnter", W._startHoverPoll)
 
             local hBg = homeFrame:CreateTexture(nil, "BACKGROUND")
             hBg:SetAllPoints()
@@ -2949,9 +2947,10 @@ local function CreateDMWindow(winIdx)
     function W.HideHome()
         local wasUp = homeFrame and homeFrame:IsShown()
         if homeFrame then homeFrame:Hide() end
-        if viewport then viewport:Show() end
+        -- An open breakdown keeps the rows and the window background hidden; CloseSource shows both.
+        if viewport and not W.sourceOpen then viewport:Show() end
         if W._decorSync then ns.DMSyncRowDecor(W) end
-        if frame._bg then frame._bg:Show() end
+        if frame._bg and not W.sourceOpen then frame._bg:Show() end
         -- ShowHome hid the pinned row on its pinned anchors: re-run the pin pass (OpenSource sets sourceOpen first).
         if wasUp and not W.sourceOpen then W.QueueRepopulate() end
     end
@@ -2977,6 +2976,12 @@ local function CreateDMWindow(winIdx)
     -- Visibility
     function W.UpdateVisibility()
         if not frame then return end
+        -- The Combat Timer hangs on a window its own rules show.
+        local ruleHidden = InstanceHidden()
+        if W._ruleHidden ~= ruleHidden then
+            W._ruleHidden = ruleHidden
+            ns.DMWindowSetChanged()
+        end
         local c = DB()
         local watched = W._watchEmpty
         local hasDataRule = c and (c.visOnlyHasData or c.visHideHasData)
@@ -3006,6 +3011,7 @@ local function CreateDMWindow(winIdx)
             end
             if vis ~= W._emptyVis then
                 W._emptyVis = vis
+                ns.DMWindowSetChanged()
                 EUI.InvalidateMouseoverTarget(frame)
                 if vis == "mouseover" then frame:Hide() end
             end
@@ -3015,6 +3021,7 @@ local function CreateDMWindow(winIdx)
         end
         if W._emptyVis ~= nil then
             W._watchEmpty, W._isEmpty, W._emptyVis, W._visibilitySessionDirty = nil, nil, nil, nil
+            ns.DMWindowSetChanged()
             EUI.InvalidateMouseoverTarget(frame)
             if watched and W.curDMType == "threat" then ns.DMThreatSync() end
         end
@@ -3025,19 +3032,22 @@ local function CreateDMWindow(winIdx)
         if not vis or vis == false then frame:Hide(); return end
         -- Per-window instance visibility
         if InstanceHidden() then frame:Hide(); return end
-        if vis == "mouseover" then frame:Hide()
+        if vis == "mouseover" then
+            -- Under the cursor the hover scan owns the shown state: it writes only on a
+            -- change of its own, so a window hidden here would stay hidden.
+            if frame:IsShown() and not frame:IsMouseOver() then frame:Hide() end
         else frame:SetAlpha(1); frame:EnableMouse(true); frame:Show() end
     end
 
-    -- The mouseover scan's predicate (registered here and again by W.Reapply). Hover-gated
-    -- sets only reveal while their conditions pass; a legacy single "mouseover" behaves exactly as before
+    -- The mouseover scan's predicate (registered here and again by W.Reapply). It reveals only
+    -- while UpdateVisibility's own verdict is "mouseover", so a row that hides the window refuses the hover too
     local function MouseoverActive()
         if W._emptyVis ~= nil then return W._emptyVis == "mouseover" end
         -- The mouseover scanner shows the frame without going through UpdateVisibility,
         -- so the toggle and the window's instance rules have to be refused here as well
         if ns._toggleHidden or InstanceHidden() then return false end
         local c = DB()
-        return c ~= nil and EUI.VisWantsMouseover(c, "visibility")
+        return c ~= nil and EUI.EvalVisibility(c) == "mouseover"
     end
     EUI.RegisterVisibilityUpdater(W.UpdateVisibility)
     if EUI.RegisterMouseoverTarget then
@@ -3109,6 +3119,7 @@ local function CreateDMWindow(winIdx)
         -- Re-key unlock anchor/size-match links for the shifted window set and refresh registrations (drops the stale highest EDM_Win slot)
         if EUI.ShiftIndexedAnchorKeys then EUI.ShiftIndexedAnchorKeys("EDM_Win", removedIdx, oldCount) end
         ns.RegisterDMUnlock()
+        ns.DMWindowSetChanged()
     end
 
     -- The first paint of a built or re-applied window, a frame later (off the build or

@@ -60,12 +60,21 @@ RegisterCDMUnlockElements = function()
         local frame = cdmBarFrames[key]
         -- FocusKick is pinned to the focus nameplate, so it has no mover.
         if frame and barData.enabled and not barData.isGhostBar and key ~= FOCUSKICK_BAR_KEY then
-            -- Skip bars anchored to party frame, player frame, or mouse cursor
-            local isPartyAnchored = barData.anchorTo == "partyframe"
-            local isPlayerFrameAnchored = barData.anchorTo == "playerframe"
-            local isMouseAnchored = barData.anchorTo == "mouse"
-            if not isPartyAnchored and not isPlayerFrameAnchored and not isMouseAnchored then
-            local bd = barDataByKey[key]
+            -- Every bar registers, also one at the cursor, on a party frame or on the
+            -- player frame: a condition, a spec or a profile can give it its own place
+            -- back. Read live whether it has one. Without one it hands out no frame, so
+            -- what is linked to it rests instead of following the cursor. The bar as it
+            -- was built says so (Anchor to Cursor changes the setting at once and the
+            -- bar after a reload); a switch resizes other modules' bars before the new
+            -- profile's are built, so there the setting it brings counts too.
+            local function OnOther()
+                local f = cdmBarFrames[key]
+                if f and ns.CDMBarAway(f._builtAnchor) then return true end
+                for _, b in ipairs(ECME.db.profile.cdmBars.bars) do
+                    if b.key == key then return b ~= (f and f._builtFor) and ns.CDMBarAway(b.anchorTo) end
+                end
+                return false
+            end
             -- Additional Bar Offset: the unlock-anchored side folds through the
             -- shared _anchorExtraOffset registry (both ApplyAnchorPosition
             -- placement branches consume it). Registered for EVERY eligible bar
@@ -132,10 +141,11 @@ RegisterCDMUnlockElements = function()
                 getMatchPad = function() return ns.CdmBarMatchPad(key) end,
                 isHidden = function()
                     -- If this bar key is no longer in the current profile's barDataByKey, it is a stale registration from a previous profile and should not get a mover.
-                    return not barDataByKey[key]
+                    return not barDataByKey[key] or OnOther()
                 end,
-                getFrame = function() return cdmBarFrames[key] end,
+                getFrame = function() return not OnOther() and cdmBarFrames[key] or nil end,
                 getSize = function()
+                    if OnOther() then return end  -- no size to match either
                     local f = cdmBarFrames[key]
                     local bd2 = barDataByKey[key]
                     return GetStableCDMBarSize(key, f, bd2)
@@ -260,7 +270,6 @@ RegisterCDMUnlockElements = function()
                     return false
                 end,
             })
-            end -- not isPartyAnchored
         end
     end
 
@@ -279,7 +288,7 @@ end
 -- positions (_unlockActive is already set, the offset helper returns 0);
 -- restore (unlock exit) re-builds to re-apply the offset and re-runs the
 -- anchors of unlock-anchored offset bars (the build deliberately leaves those
--- positions alone). Everything self-gates on a nonzero offset existing, so a
+-- positions alone while the link places the bar). Everything self-gates on a nonzero offset existing, so a
 -- profile that never touches the setting schedules ZERO work. do-block: this
 -- file is at the 200-local cap, nothing here may persist a file-scope local.
 do
@@ -305,7 +314,7 @@ do
             -- revert un-saved mover drags on the combat-resume path
             -- (audit-caught). _unlockActive is already true here, so the
             -- offset helper reads 0 and each bar lands at its BASE position
-            -- for the snapshot. Unlock-ANCHORED offset bars are stripped by
+            -- for the snapshot. Offset bars their unlock anchor places are stripped by
             -- the wants-gated anchor reapply that follows; module-anchored
             -- bars have no movers and snapshot nothing.
             local p = ECME and ECME.db and ECME.db.profile
@@ -315,7 +324,7 @@ do
                 local bd = bars[i]
                 if bd.enabled and ((bd.addOffsetX or 0) ~= 0 or (bd.addOffsetY or 0) ~= 0)
                     and (bd.anchorTo or "none") == "none"
-                    and not (EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored("CDM_" .. bd.key)) then
+                    and not EllesmereUI.UnlockAnchorPlaces("CDM_" .. bd.key) then
                     local frame = cdmBarFrames[bd.key]
                     local pos = p.cdmBarPositions and p.cdmBarPositions[bd.key]
                     if frame and pos and pos.point then
@@ -346,9 +355,9 @@ end
 ns.RegisterCDMUnlockElements = RegisterCDMUnlockElements
 _G._ECME_RegisterUnlock = RegisterCDMUnlockElements
 
--- Positions-only re-apply for every enabled bar (no rebuild): un-anchored
--- bars from their saved position (Additional Bar Offset folded by
--- ApplyBarPositionCentered), unlock-anchored bars through the anchor chain
+-- Positions-only re-apply for every enabled bar (no rebuild): bars no unlock
+-- anchor places from their saved position (Additional Bar Offset folded by
+-- ApplyBarPositionCentered), the others through the anchor chain
 -- (offset folded by the _anchorExtraOffset getter). Module-anchored bars
 -- (party/player/ERB) are placed inside BuildCDMBar and are left to the next
 -- build. Used when a settings write lands but the follow-up rebuild is
@@ -364,7 +373,7 @@ ns.CDMReapplyBarPositions = function()
         local bd = bars[i]
         if bd.enabled and (bd.anchorTo or "none") == "none" then
             local ukey = "CDM_" .. bd.key
-            if EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(ukey) then
+            if EllesmereUI.UnlockAnchorPlaces(ukey) then
                 if EllesmereUI.PropagateAnchorChain then EllesmereUI.PropagateAnchorChain(ukey) end
             else
                 local frame = cdmBarFrames[bd.key]
@@ -427,9 +436,7 @@ function ECME:OnInitialize()
         -- Profile switches land here, so the cached glow gate is re-read before
         -- the rebuild restarts any glow under the new profile's setting.
         ns.RefreshGlowCombatGate()
-        if ns._skipNextApplyRebuild then
-            ns._skipNextApplyRebuild = false
-        elseif ns._specChangeJustRan then
+        if ns._specChangeJustRan then
             ns._specChangeJustRan = false
             -- The flag suppresses the profile system's follow-up rebuild right after a spec change
             -- -- but same-profile swaps never run that follow-up, leaving the flag armed until some LATER apply consumed it and silently skipped a rebuild the caller needed. Only honor the suppression while the spec change is recent.

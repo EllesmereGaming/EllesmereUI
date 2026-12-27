@@ -419,9 +419,10 @@ local function MigrateNames(p)
         -- A nested entry used to be handed a COPY of the palette's name when it
         -- was created, which then went stale the moment that palette was
         -- renamed. SlotDisplay reads the palette's own name whenever the entry
-        -- carries none, so the copy is simply dropped.
+        -- carries none, so the copy is simply dropped. A label typed in the
+        -- entry's own editor is marked ownName and stays.
         for _, slot in pairs(palette.slots or {}) do
-            if slot.kind == "palette" then slot.name = nil end
+            if slot.kind == "palette" and not slot.ownName then slot.name = nil end
             -- Toys dragged in from the Collections/Toy Box frame before
             -- SlotFromCursor reclassified them landed here as kind="item",
             -- which runs SlotUsability through C_Item.IsUsableItem -- always
@@ -448,7 +449,7 @@ local db
 -- Weak keys: the memo must not keep a profile table alive after the profile
 -- itself is deleted.
 local migrated = setmetatable({}, { __mode = "k" })
-local function P()
+local function CurrentProfile()
     local p = db and db.profile
     if p and not migrated[p] then
         migrated[p] = true
@@ -459,7 +460,18 @@ end
 -- Exported so the options page reads the profile through the same accessor
 -- rather than reaching into db.profile itself, which would skip the migration
 -- above on whichever side happened to touch a switched-in profile first.
-ns.Profile = P
+ns.Profile = CurrentProfile
+
+-- The profile the secure buttons were last pushed from, nil while the module is
+-- off (PushAllPalettes and ns.UpdateBindings set it). Combat refuses a push, so a
+-- profile switched to during a fight cannot reach the buttons or the keys: until
+-- the fight ends everything here goes on reading this one, and a menu draws what
+-- its key fires. OnRegenEnabled then brings the new profile in.
+local pushedProfile
+local function P()
+    if pushedProfile and InCombatLockdown() then return pushedProfile end
+    return CurrentProfile()
+end
 
 -- Does a blob hold anything a user actually arranged? Only the profile that is
 -- ALREADY LIVE needs asking: the login pass runs before the defaults are merged
@@ -925,10 +937,10 @@ ns.MAX_PALETTES = MAX_PALETTES
 ns.MAX_CHILDREN = MAX_CHILDREN
 
 -- Main-chunk locals the EUI_Quickdraw_*.lua files re-import by name.
--- dbSetters and the three lists beside it: every file that reads one of
--- these keeps its own copy and adds a setter here; the one place that
--- assigns it writes through SetDB, SetLiveView, SetScrollCatcher or
--- SetCancelButton, which runs them all.
+-- dbSetters and the four lists beside it: every file that reads one of
+-- these keeps its own copy and adds a setter here; whatever assigns it
+-- writes through SetDB, SetLiveView, SetScrollCatcher, SetCancelButton or
+-- SetPushedProfile, which runs them all.
 -- SetUsableSlots: EUI_Quickdraw_Actions.lua assigns the forward declaration.
 -- broken: true while an EUI_Quickdraw_*.lua file loads; a file that fails
 -- leaves it set, and the files behind it return at their first lines.
@@ -946,8 +958,10 @@ EllesmereUI.NewInternals(ns, "_qdInternals", {
     liveViewSetters = {},
     scrollCatcherSetters = {},
     cancelButtonSetters = {},
+    pushedProfileSetters = { function(v) pushedProfile = v end },
     SetUsableSlots = function(f) UsableSlots = f end,
 }, {
     SetDB = "dbSetters", SetLiveView = "liveViewSetters",
     SetScrollCatcher = "scrollCatcherSetters", SetCancelButton = "cancelButtonSetters",
+    SetPushedProfile = "pushedProfileSetters",
 })

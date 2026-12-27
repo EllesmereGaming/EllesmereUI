@@ -168,10 +168,51 @@ function ns.DMPaintValueGradient(bar, window, src, index)
     end
     t = math.max(0, math.min(1, t)) * 2
     -- Painted only when the color moves; the row's other color passes clear
-    -- the memo (a full rebuild, the pinned row's hand-back).
+    -- the memo (a full rebuild, DMPaintRowText without the gradient).
     if bar._gradT == t then return end
     bar._gradT = t
     bar.amount:SetTextColor(math.min(1, t), math.min(1, 2 - t), 0)
+end
+
+-- A row's text colors, a list row's and the pinned row's: Left Text (rank and
+-- name) and Right Text (the value), `index` its rank in the list. A custom color
+-- is painted when it differs from the row's own; the other modes drop that memo.
+function ns.DMPaintRowText(bar, window, c, src, index)
+    local classFile = src.classFilename
+    if c.leftTextUseClassColor then
+        bar._leftTextR = nil
+        local cc = classFile and RAID_CLASS_COLORS[classFile] and EUI.GetClassColor(classFile)
+        local lr, lg, lb = cc and cc.r or 1, cc and cc.g or 1, cc and cc.b or 1
+        bar.label:SetTextColor(lr, lg, lb)
+        bar.pos:SetTextColor(lr, lg, lb)
+    else
+        local tc = c.leftTextColor
+        local lr, lg, lb = tc and tc.r or 1, tc and tc.g or 1, tc and tc.b or 1
+        if lr ~= bar._leftTextR or lg ~= bar._leftTextG or lb ~= bar._leftTextB then
+            bar._leftTextR, bar._leftTextG, bar._leftTextB = lr, lg, lb
+            bar.label:SetTextColor(lr, lg, lb)
+            bar.pos:SetTextColor(lr, lg, lb)
+        end
+    end
+    if c.rightTextUseThreatGradient then
+        bar._rightTextR = nil
+        ns.DMPaintValueGradient(bar, window, src, index)
+        return
+    end
+    bar._gradT = nil
+    if c.rightTextUseClassColor then
+        bar._rightTextR = nil
+        local cc = classFile and RAID_CLASS_COLORS[classFile] and EUI.GetClassColor(classFile)
+        local rr, rg, rb = cc and cc.r or 1, cc and cc.g or 1, cc and cc.b or 1
+        bar.amount:SetTextColor(rr, rg, rb)
+    else
+        local tc = c.rightTextColor
+        local rr, rg, rb = tc and tc.r or 1, tc and tc.g or 1, tc and tc.b or 1
+        if rr ~= bar._rightTextR or rg ~= bar._rightTextG or rb ~= bar._rightTextB then
+            bar._rightTextR, bar._rightTextG, bar._rightTextB = rr, rg, rb
+            bar.amount:SetTextColor(rr, rg, rb)
+        end
+    end
 end
 
 local function Style(c)

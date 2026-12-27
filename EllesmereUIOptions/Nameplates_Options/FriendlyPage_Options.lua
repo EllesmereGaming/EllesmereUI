@@ -227,6 +227,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           setValue = function(r, g, b)
               local db = DB()
               local wasClass = NameClass()
+              EllesmereUI._PickerKeys(db, ApplyNameColor, "friendlyNameColor", "friendlyNameColorMode")
               db.friendlyNameColor = { r = r, g = g, b = b }
               -- A color picked while no pick is saved is a pick of Custom (the page
               -- refreshes where that changes which swatch is lit).
@@ -430,6 +431,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                 return c.r, c.g, c.b
             end,
             setColor = function(r, g, b)
+                EllesmereUI._PickerKeys(DB(), nil, item.col)
                 DB()[item.col] = { r = r, g = g, b = b }
                 RepaintAlliedColors()
             end,

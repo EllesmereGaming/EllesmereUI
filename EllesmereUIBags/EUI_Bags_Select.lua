@@ -75,6 +75,7 @@ function ns.PinCursorItem()
     if not pinned then ClearCursor(); return true end
     if not IsItemPinned(pinned, cursorLink, itemID) then
         pinned[NormalizePinKey(cursorLink, itemID)] = IsGearItem(cursorLink) and 1 or 999
+        EUI_CategoryManager:OnJunkChanged()
     end
     ClearCursor()
     EUI_Bags:RefreshInventory()
@@ -383,6 +384,13 @@ EnterAssignSelectMode = function(catKey, junk)
             hoverOv:Hide()
         end
         cf._clearHover = ClearHover
+        -- A refresh is about to repaint btn: with the hover on it, its own border
+        -- goes back first and the hover is tested again after
+        function cf._releaseHover(btn)
+            if btn ~= hoveredBtn then return end
+            ClearHover()
+            cf._hoverDirty = true
+        end
 
         -- Re-tests only when the cursor or the scroll moved, or on a show
         -- (_hoverDirty); the wheel scrolls under a still cursor
@@ -711,12 +719,20 @@ function EUI_Bags:SyncHeaderIcons()
     end
 end
 
+-- Did the player leave this bag out of junk selling (Blizzard's bag menu)?
+local function JunkSaleOff(bag)
+    if bag == 0 then return C_Container.GetBackpackSellJunkDisabled() end
+    return C_Container.GetBagSlotFlag(bag, Enum.BagSlotFlags.ExcludeJunkSell)
+end
+
 -- The slots one Sell Junk sweep may sell, gathered once as bag * 1000 + slot
 -- (ids holds each one's itemID): marked or grey junk worth something, outside
 -- WoW Forever's special bags, equipment sets and pins, and not still
 -- refundable (Blizzard's own right-click never sells those without asking, and
 -- a fresh purchase of a marked item would otherwise go unasked). Returns how
 -- many junk items it kept back (the summary counts them as not sold).
+-- A bag left out of junk selling keeps its greys, uncounted: only items marked
+-- as junk by hand sell from it.
 -- greys: every grey but the protected ones instead of what the Junk Marker
 -- calls junk (Auto Sell Junk with the marker off, see EllesmereUIQoL).
 local function GatherJunkSlots(slots, ids, greys)
@@ -726,12 +742,16 @@ local function GatherJunkSlots(slots, ids, greys)
     local kept = 0
     for bag = 0, 5 do
         if not (special and special[bag]) then
+            local markedOnly = JunkSaleOff(bag)
             for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
                 local info = C_Container.GetContainerItemInfo(bag, slot)
                 local junk = info and info.itemID and (greys
                     and info.quality == Enum.ItemQuality.Poor and not ns.IsItemProtected(info.itemID)
                         and not EUI_CategoryManager:IsJunkBlocked(info.itemID)
                     or not greys and EUI_CategoryManager:IsJunk(info.itemID, info.quality))
+                if junk and markedOnly then
+                    junk = not greys and EUI_CategoryManager:GetAssignment(info.itemID) == EUI_CategoryManager.JUNK_KEY
+                end
                 if junk then
                     local keep = info.hasNoValue or setGear[bag * 1000 + slot]
                         or (pinned and IsItemPinned(pinned, info.hyperlink, info.itemID))
@@ -845,11 +865,15 @@ function EUI_Bags:SellJunk(force, greys)
     step()
 end
 
--- Profile switch: the categories (Junk with them) and the header icons follow the new profile
+-- Profile switch: the window's spot, the categories (Junk with them) and the
+-- header icons follow the new profile
 function EUI_Bags:OnProfileApplied()
+    -- Before the refresh, which sizes the window by its scale. Not there until
+    -- StartAddon, which places the window itself.
+    if ns.PlaceBagsForProfile then ns.PlaceBagsForProfile(true) end
     self.InvalidateSetCategories()
     self:SyncHeaderIcons()
-    if self:IsShown() then self:RefreshInventory() end
+    if self:IsShown() then self:RefreshInventory() else self:QueuePoolWarm() end
     ns.RefreshOpenBank()
     EUI_CategoryManager:OnJunkChanged()  -- the new profile may switch the Junk Marker
 end
@@ -972,6 +996,7 @@ EnterPinSelectMode = function()
                         local itemLink = C_Container.GetContainerItemLink(bagID, slotID)
                         local pinKey = NormalizePinKey(itemLink, info.itemID)
                         pinned[pinKey] = (pinned[pinKey] or 0) + 1
+                        EUI_CategoryManager:OnJunkChanged()
                         ClearPinHover()
                         ExitPinSelectMode()
                         EUI_Bags:RefreshInventory()
@@ -988,17 +1013,10 @@ EnterPinSelectMode = function()
     end
     -- Position catcher over the scroll frame area
     local sf = EUI_Bags._scrollFrame
-    if sf and EUI.IS_FOREVER then
-        -- WoW Forever: the window can grow while open (fit to content), so the catcher follows the scroll frame.
+    if sf then
+        -- Anchored, not sized from GetRect: the window has its own scale and can grow while open.
         EUI_Bags._pinCatcher:ClearAllPoints()
         EUI_Bags._pinCatcher:SetAllPoints(sf)
-    elseif sf then
-        local l, b, w, h = sf:GetRect()
-        if l and b and w and h then
-            EUI_Bags._pinCatcher:ClearAllPoints()
-            EUI_Bags._pinCatcher:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", l, b)
-            EUI_Bags._pinCatcher:SetSize(w, h)
-        end
     end
     EUI_Bags._pinCatcher._hoverDirty = true
     EUI_Bags._pinCatcher:RegisterEvent("PLAYER_REGEN_DISABLED")

@@ -33,7 +33,26 @@ local PUSHED_TYPES = {
     [6] = "none",    -- No pushed effect
 }
 
+-- The mouse half of a press: the engine draws it with no Lua call, so the
+-- button's own mouse scripts drive it (press / release). OnHide drops a press a
+-- hidden bar would strand. A drag off the button may never deliver OnMouseUp:
+-- our own action buttons drop it on OnDragStart, the Stance and Pet bars'
+-- (Blizzard's) as the cursor leaves. Out of combat only: hooking a mouse script
+-- turns a button's mouse on, and a click-through or parked one gets its own
+-- state back.
+ns._hookMousePress = function(btn, press, release)
+    local clicks, motion = btn:IsMouseClickEnabled(), btn:IsMouseMotionEnabled()
+    btn:HookScript("OnMouseDown", press)
+    btn:HookScript("OnMouseUp", release)
+    btn:HookScript("OnHide", release)
+    btn:HookScript(_controllerButtons[btn] and "OnDragStart" or "OnLeave", release)
+    if btn:IsMouseClickEnabled() ~= clicks then btn:SetMouseClickEnabled(clicks) end
+    if btn:IsMouseMotionEnabled() ~= motion then btn:SetMouseMotionEnabled(motion) end
+end
+
 do
+-- driverTex (the pushed edges only): the texture whose Show / Hide, with the
+-- mouse, shows and hides the edges.
 local function _setupBorderEdges(btn, storeKey, driverTex)
     -- Edge state lives in EFD, never on the button table: StanceBar/PetBar
     -- flow through here with BLIZZARD-owned buttons (StanceButton/
@@ -42,20 +61,31 @@ local function _setupBorderEdges(btn, storeKey, driverTex)
     if not edges then
         edges = {}
         for j = 1, 4 do
-            local t = btn:CreateTexture(nil, "OVERLAY", nil, 2)
+            -- Pressed over hovered: a mouse press is always both.
+            local t = btn:CreateTexture(nil, "OVERLAY", nil, driverTex and 3 or 2)
             t:SetColorTexture(1, 1, 1, 1)
             t:Hide()
             edges[j] = t
         end
         EFD(btn)[storeKey] = edges
         if driverTex then
-            hooksecurefunc(driverTex, "Show", function()
+            edges._press = function()
                 if not edges._active then return end
                 for j = 1, 4 do edges[j]:Show() end
-            end)
-            hooksecurefunc(driverTex, "Hide", function()
+            end
+            edges._release = function()
                 for j = 1, 4 do edges[j]:Hide() end
-            end)
+            end
+            hooksecurefunc(driverTex, "Show", edges._press)
+            hooksecurefunc(driverTex, "Hide", edges._release)
+        end
+    end
+    if edges._press and not edges._mouseHooked then
+        if InCombatLockdown() then
+            ns._eabApplyDeferred = true
+        else
+            edges._mouseHooked = true
+            ns._hookMousePress(btn, edges._press, edges._release)
         end
     end
     return edges
@@ -215,11 +245,8 @@ ns._ixPressOff = function(btn)
 end
 
 -- Installed once per button, the first time the pushed role arms it. The
--- keybind flash path shows and hides PushedTexture from Lua; a mouse press is
--- drawn by the engine with no Lua call, so the button's own mouse scripts
--- drive that half, and OnHide drops a press a hidden bar would strand. A drag
--- off the button may never deliver OnMouseUp, so OnDragStart drops it too, on
--- our own action buttons only (the Stance and Pet bars reuse Blizzard's).
+-- keybind flash path shows and hides PushedTexture from Lua; the mouse half is
+-- ns._hookMousePress.
 ns._ixHookPress = function(btn, fd)
     fd.ixPressHooked = true
     local pt = btn.PushedTexture
@@ -227,10 +254,7 @@ ns._ixHookPress = function(btn, fd)
         hooksecurefunc(pt, "Show", function() ns._ixPressOn(btn) end)
         hooksecurefunc(pt, "Hide", function() ns._ixPressOff(btn) end)
     end
-    btn:HookScript("OnMouseDown", ns._ixPressOn)
-    btn:HookScript("OnMouseUp", ns._ixPressOff)
-    btn:HookScript("OnHide", ns._ixPressOff)
-    if _controllerButtons[btn] then btn:HookScript("OnDragStart", ns._ixPressOff) end
+    ns._hookMousePress(btn, ns._ixPressOn, ns._ixPressOff)
 end
 
 -- Reads the checked state and paints only when it really changed. A secret

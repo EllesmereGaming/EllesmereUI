@@ -31,6 +31,7 @@ local AcceptSocketsFn  = (CIS and CIS.AcceptSockets)   or _G.AcceptSockets
 local CloseSocketFn    = (CIS and CIS.CloseSocketInfo) or _G.CloseSocketInfo
 local SocketInvItem    = (CIS and CIS.SocketInventoryItem) or _G.SocketInventoryItem
 local GetNewSocketInfoFn = (CIS and CIS.GetNewSocketInfo) or _G.GetNewSocketInfo
+local GetNewSocketLinkFn = (CIS and CIS.GetNewSocketLink) or _G.GetNewSocketLink
 local GetItemNumSockets = C_Item and C_Item.GetItemNumSockets
 local GetItemGemFn     = C_Item and C_Item.GetItemGem
 local GetItemStatsFn   = C_Item and C_Item.GetItemStats
@@ -287,11 +288,17 @@ end
 -- Accept exactly once, and only after the session reports the placed gem as
 -- the socket's new gem (the same condition that enables the window's own
 -- Apply button); an accept issued before that does nothing. Updates after the
--- accept (the refresh that follows the result) change nothing here.
+-- accept (the refresh that follows the result) change nothing here. Another
+-- gem in the socket is the player's own: it ends the pick and waits for Apply.
 local function AcceptPlacedGem()
     if not pending or pending.accepted then return end
     local name = GetNewSocketInfoFn and GetNewSocketInfoFn(pending.socketIndex)
     if name then
+        local link = GetNewSocketLinkFn and GetNewSocketLinkFn(pending.socketIndex)
+        if not link or GetInfoInstant(link) ~= pending.gemItemID then
+            pending = nil
+            return
+        end
         pending.accepted = true
         if AcceptSocketsFn then AcceptSocketsFn() end
     end
@@ -322,12 +329,19 @@ local function OnSocketInfoUpdate()
     if C_Container and C_Container.PickupContainerItem then
         C_Container.PickupContainerItem(bag, slot)
     end
+    -- Placing takes the gem off the cursor. One that never got there (locked in
+    -- the bag) or is still there after the click (refused) was not placed.
+    local held = CHasItem and CHasItem()
     if ClickSocketBtn then ClickSocketBtn(pending.socketIndex) end
+    local placed = held and not CHasItem()
     if CClear then CClear() end
     -- The placement may already be reported (an update fired inside the
     -- click); otherwise the next SOCKET_INFO_UPDATE accepts it. Confirmation
     -- dialogs (binding, refunds) stay Blizzard's: the window is open for them.
     AcceptPlacedGem()
+    -- Not placed: the pick is over. The window stays open for the player; the
+    -- next gem click ends it as a leftover (DoSocket).
+    if not placed and pending and not pending.accepted then pending = nil end
 end
 
 --------------------------------------------------------------------------------
@@ -1090,6 +1104,8 @@ local SHOWN_EVENTS = {
 local function RegisterShownEvents()
     if shownEvents or not evtFrame then return end
     shownEvents = true
+    -- A session of ours that ended while the sheet was hidden was not heard.
+    if not (ItemSocketingFrame and ItemSocketingFrame:IsShown()) then ourSession = false end
     for _, ev in ipairs(SHOWN_EVENTS) do
         if EventValid(ev) then
             pcall(evtFrame.RegisterEvent, evtFrame, ev)
@@ -1100,6 +1116,7 @@ end
 local function UnregisterShownEvents()
     if not (shownEvents and evtFrame) then return end
     shownEvents = false
+    pending = nil  -- nothing hears its result from here on
     for _, ev in ipairs(SHOWN_EVENTS) do
         pcall(evtFrame.UnregisterEvent, evtFrame, ev)
     end

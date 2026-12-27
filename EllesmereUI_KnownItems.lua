@@ -40,6 +40,7 @@ local COLLECTION_EVENTS = {
     "TRANSMOG_COLLECTION_UPDATED",
     "TRANSMOG_COLLECTION_SOURCE_ADDED",
     "TRANSMOG_COLLECTION_SOURCE_REMOVED",
+    "TRANSMOG_COSMETIC_COLLECTION_SOURCE_ADDED",
     "PET_JOURNAL_PET_DELETED", -- also a caged pet (the journal's own pending cage clears on it)
     "PET_JOURNAL_PET_REVOKED",
     "PET_JOURNAL_PET_RESTORED",
@@ -161,13 +162,35 @@ end
 -- Bags and Flag/Hide Owned already have a tooltip, even with tint disabled.
 local function IsKnownItemLine(text)
     if not text then return false end
-    return text == ITEM_SPELL_KNOWN or (PET_COLLECTED and text:find(PET_COLLECTED) ~= nil) or false
+    return text == ITEM_SPELL_KNOWN or text == ERR_COSMETIC_KNOWN or (PET_COLLECTED and text:find(PET_COLLECTED) ~= nil) or false
 end
 EllesmereUI._IsKnownItemLine = IsKnownItemLine
 
-function EllesmereUI._IsKnownItemTooltip(lines)
+local LINE_TYPES = Enum and Enum.TooltipDataLineType
+local NESTED_BLOCK = LINE_TYPES and LINE_TYPES.NestedBlock or -1
+local TEACHES_LINE = LINE_TYPES and LINE_TYPES.ItemSpellTriggerLearn or -1
+
+local function TeachesLineAfter(lines, i)
+    for j = i + 1, #lines do
+        if lines[j] and lines[j].type == TEACHES_LINE then return true end
+    end
+    return false
+end
+
+-- A recipe nests the crafted item's tooltip up to its own Teaches line; a
+-- known line in there is the crafted item's, not the recipe's. learnedOnly: just
+-- "Already known" counts, no pet or cosmetic line.
+function EllesmereUI._IsKnownItemTooltip(lines, learnedOnly)
+    local nested = false
     for i = 1, #lines do
-        if IsKnownItemLine(lines[i] and lines[i].leftText) then return true end
+        local line = lines[i]
+        if line then
+            if line.type == NESTED_BLOCK then nested = true end
+            if IsKnownItemLine(line.leftText) and (not learnedOnly or line.leftText == ITEM_SPELL_KNOWN)
+               and not (nested and TeachesLineAfter(lines, i)) then
+                return true
+            end
+        end
     end
     return false
 end

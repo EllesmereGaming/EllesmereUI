@@ -7,6 +7,9 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  at the screen edge while it is out of sight; it steps aside where the game
 --  says you got there. Drawn on the game's navigation frame, which Forever
 --  places but shows no marker on (Invalid state); that frame is only read.
+--  WoW Forever 1.60.2 keeps that frame and its readings to Blizzard's own code:
+--  the marker is not available there (Available), its option is not shown, and
+--  the Waypoint Arrow takes over for whoever had it on (EllesmereUIQoL_WaypointArrow.lua).
 --  No timer: Build says how its moves and new distances are heard.
 -------------------------------------------------------------------------------
 local _, module = ...
@@ -17,6 +20,8 @@ local F = module.Feature("inGameNavigation", {
 })
 local Enabled = F.Enabled
 local IsSecret = EllesmereUI.IsSecret
+-- Whether the client hands addons its navigation frame.
+local AVAILABLE = C_Navigation.GetFrame ~= nil
 
 local ST = Enum.SuperTrackingType
 local NS = Enum.NavigationState
@@ -357,6 +362,7 @@ end)
 
 -- Login and the options; takes effect at once. Off: no event, nothing built.
 local function Apply()
+    if not AVAILABLE then return end
     if Enabled() then
         eventFrame:RegisterEvent("NAVIGATION_FRAME_CREATED")
         eventFrame:RegisterEvent("NAVIGATION_FRAME_DESTROYED")
@@ -376,6 +382,7 @@ end
 
 -- Options-page entry points.
 EllesmereUI._InGameNavigation = {
+    Available = AVAILABLE,
     Get = F.Get,
     Cfg = F.Cfg,
     Apply = Apply,

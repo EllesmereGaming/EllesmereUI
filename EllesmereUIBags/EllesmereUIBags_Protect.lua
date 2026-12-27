@@ -5,8 +5,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  destroyed. Auto Sell Junk and Sell Junk leave it, WoW Forever's Junk Items window never lists
 --  it (through EUI_Bags.IsItemProtected); while a merchant, the Auction House, the
 --  Scrapper, the Item Interaction window (the Catalyst), a trade or the mail's
---  Send tab is open, or Disenchant awaits its target, a click on it in the bags
---  does nothing; deleting it is called off (DELETE_ITEM_CONFIRM: the cursor is
+--  Send tab is open, or Disenchant awaits its target, a left or right click on it
+--  in the bags does nothing; deleting it is called off (DELETE_ITEM_CONFIRM: the cursor is
 --  cleared, and Blizzard's dialog hides itself once the cursor is empty; under
 --  the gamepad UI the dialog stays up and may delete by the item's GUID, so the
 --  chat line says to choose No) and Quick Actions never offers to disenchant it. The game's own Sell All Junk button
@@ -83,8 +83,10 @@ function ns.IsItemProtected(itemID)
     local t = List()
     return itemID ~= nil and t ~= nil and t[itemID] == true
 end
--- For WoW Forever's Junk Items window (EllesmereUIForeverEssentials).
+-- For WoW Forever's Junk Items window (EllesmereUIForeverEssentials), which leaves
+-- protected and pinned items out.
 EUI_Bags.IsItemProtected = ns.IsItemProtected
+EUI_Bags.PinnedItems, EUI_Bags.IsItemPinned = ns.PinnedItems, ns.IsItemPinned
 
 local function Shown(f) return f ~= nil and f:IsShown() end
 
@@ -137,19 +139,21 @@ end
 
 -- For Auto Sell Junk (EllesmereUIQoL): Blizzard's sweep sells every grey, a
 -- protected one too, so it asks first. A protected item whose quality has not
--- loaded counts too: the sweep would sell it if it is grey. So does an item on
--- Junk's Blacklist (the customization panel), which the bags keep too.
+-- loaded counts too: the sweep would sell it if it is grey. So do an item on
+-- Junk's Blacklist (the customization panel) and a pinned one, which the bags
+-- keep too.
 function EUI_Bags:HasProtectedJunk()
     local CM = _G.EUI_CategoryManager
     local blk = BP().bagCategoryBlock
     blk = blk and CM and blk[CM.JUNK_KEY]
-    local list = List()
-    if not (list or blk) then return false end
+    local list, pinned = List(), ns.PinnedItems()
+    if not (list or blk or pinned and next(pinned)) then return false end
     for bag = FIRST_BAG, LAST_BAG do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local id = info and info.itemID
-            if id and (list and ns.IsItemProtected(id) or blk and blk[id]) then
+            if id and (list and ns.IsItemProtected(id) or blk and blk[id]
+                or ns.IsItemPinned(pinned, info.hyperlink, id)) then
                 local q = Quality(info)
                 if q == nil or q == POOR then return true end
             end
@@ -193,6 +197,7 @@ local function ConfirmFree(itemID, link)
         message     = EllesmereUI.Lf("Stop protecting %s? It can be sold or destroyed again.", link or ""),
         confirmText = "Stop Protecting",
         cancelText  = "Cancel",
+        outsidePanel = true,
         onConfirm   = function() SetProtected(itemID, false) end,
     })
 end
@@ -290,6 +295,8 @@ end
 local function BuildCatcher()
     catcher = CreateFrame("Button", nil, UIParent)
     catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    -- The slot's own middle-click (pin, unassign) never loses the item.
+    catcher:SetPassThroughButtons("MiddleButton")
     -- Above the bag window: at the slot's own strata the slot keeps the mouse.
     catcher:SetFrameStrata("TOOLTIP")
     local hl = catcher:CreateTexture(nil, "HIGHLIGHT")
@@ -464,8 +471,9 @@ local function Paint(btn, data)
     elseif m then
         m:Hide()
     end
-    -- The item under the catcher changed: look again.
-    if catcher and catcher.owner == btn and not InCombatLockdown() then
+    -- The item under the mouse changed (a sale moves the next one in without a
+    -- new OnEnter): look again.
+    if (hovered == btn or (catcher and catcher.owner == btn)) and not InCombatLockdown() then
         HideCatcher()
         if btn:IsMouseOver() then OnSlotEnter(btn) end
     end

@@ -504,8 +504,8 @@ local function BuffBarChain(cfg)
     -- group (minus the hide lane, resolved in PAB_ResolveSpells).
     if cfg.showAllBuffs == false and cfg.hasDuration ~= true then return {} end
     local link = { key = "all", tokens = { "HELPFUL" } }
+    local ex
     if cfg.negFilters then
-        local ex
         for filterId in pairs(cfg.negFilters) do
             local f = ns.PAB_GetFilter and ns.PAB_GetFilter(filterId)
             if f and f.spells then
@@ -518,8 +518,18 @@ local function BuffBarChain(cfg)
                 end
             end
         end
-        if ex then link.cand = { excludeSpellIDs = ex } end
     end
+    -- Extra Spells show through their own spells group. The engine never dedupes an
+    -- aura between groups, so without this the catch-all would draw them again.
+    local spells = cfg.spells
+    if spells then
+        for i = 1, #spells do
+            ex = ex or {}
+            ex[spells[i]] = true
+            ExpandFamily(ex, spells[i])
+        end
+    end
+    if ex then link.cand = { excludeSpellIDs = ex } end
     return { link }
 end
 

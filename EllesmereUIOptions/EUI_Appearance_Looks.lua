@@ -751,6 +751,7 @@ Looks.UndoRecord = {
         return changed
     end,
     holds = function(u, side) return Valid(u, side == "old" and "had" or "now") end,
+    writes = function(u, t, k) return u.idx[t] ~= nil and u.idx[t][k] ~= nil end,
     apply = function(u, side)
         if flushFrame and flushFrame:IsShown() then Flush() end
         Looks.WriteSide(u, side == "old" and "had" or "now")
@@ -805,9 +806,11 @@ end
 -- One entry per available adapter of the tab: its state ("follows",
 -- "differs", "style", "skipped"), the style label while one keeps it, and
 -- its own most common value per control (values) with the controls where it
--- differs from the shown value (differs). One answer per frame and engine
--- write (the summary, the rows and the preview of one repaint share it):
--- callers read it and never change it.
+-- differs from the shown value (differs). A module is "style" once every part
+-- with a style key keeps its style's art, whatever its Bar Texture and its
+-- parts with no key (the GCD bar). One answer per frame and engine write (the
+-- summary, the rows and the preview of one repaint share it): callers read it
+-- and never change it.
 local rowsMemo = {}   -- [tab] = { t, gen, rows }
 function Looks.Rows(tab)
     local now = GetTime()
@@ -820,7 +823,7 @@ function Looks.Rows(tab)
     for _, def in ipairs(list) do
         if Available(def) then
             local r = { def = def, values = {}, differs = {} }
-            local covered, styled = false, false
+            local covered, shaped, styled = false, false, false
             for _, ctl in ipairs(tdef.ctls) do
                 local c = def.controls and def.controls[ctl]
                 if c then
@@ -833,6 +836,7 @@ function Looks.Rows(tab)
                             styled = true
                             r.styleLabel = r.styleLabel or lbl
                         elseif c.get then
+                            if shape and (insts[i].style or def.style) then shaped = true end
                             o = o + 1
                             Tally(t, ctl, Call(c.get, insts[i]), o)
                         end
@@ -847,9 +851,9 @@ function Looks.Rows(tab)
                     end
                 end
             end
-            if #r.differs > 0 then r.state = "differs"
+            if styled and not shaped then r.state = "style"
+            elseif #r.differs > 0 then r.state = "differs"
             elseif covered then r.state = "follows"
-            elseif styled then r.state = "style"
             else r.state = "skipped" end
             out[#out + 1] = r
         end

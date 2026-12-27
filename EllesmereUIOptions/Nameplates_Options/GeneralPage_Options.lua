@@ -528,22 +528,28 @@ local function BuildGeneralPage(pageName, parent, yOffset)
         })
     end
 
-    -- Row 5: Execute Pulse Glow | Hide Enemy Nameplates out of Combat
-    _, h = W:DualRow(parent, y,
-        { type="toggle", text="Execute Pulse Glow",
-          tooltip="Pulses a red glow below 30% health.",
-          getValue=function() return DBVal("lowHpGlow") == true end,
-          setValue=function(v)
-            DB().lowHpGlow = v
-            ns.RefreshAllSettings()
-          end },
+    -- Row 5: Execute Pulse Glow | Hide Enemy Nameplates out of Combat. The execute
+    -- windows are known for retail specs only, so WoW Forever does not build the
+    -- glow's toggle and shows its neighbor in row 7.
+    local hideOOCCfg =
         { type="toggle", text="Hide Enemy Nameplates out of Combat",
           tooltip="Same game setting as the Show Enemy Name Plates keybind.",
           getValue=function() return DBVal("hideEnemyPlatesOOC") == true end,
           setValue=function(v)
             DB().hideEnemyPlatesOOC = v
             if ns.ApplyOOCPlates then ns.ApplyOOCPlates() end
-          end });  y = y - h
+          end }
+    if not EllesmereUI.IS_FOREVER then
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Execute Pulse Glow",
+              tooltip="Pulses a red glow below 30% health.",
+              getValue=function() return DBVal("lowHpGlow") == true end,
+              setValue=function(v)
+                DB().lowHpGlow = v
+                ns.RefreshAllSettings()
+              end },
+            hideOOCCfg);  y = y - h
+    end
 
     -- Row 6: Minor Enemy Scale | Non-Elite Enemy Scale. Global Search also finds
     -- both by the section and the row they are known under.
@@ -562,7 +568,8 @@ local function BuildGeneralPage(pageName, parent, yOffset)
         TypeScaleCfg("Non-Elite Enemy Scale (Percent)", "nonEliteEnemyScale",
             "Applies to non-elite enemies in dungeons only."));  y = y - h
 
-    -- Row 7: Show Enemy Pet Nameplates | the class option, if any. Hide Copies
+    -- Row 7: Show Enemy Pet Nameplates | the class option, if any (WoW Forever: Hide
+    -- Enemy Nameplates out of Combat first, the class option in a row 8). Hide Copies
     -- of Blood Plague (Blood Death Knight only) and Show Sunder Armor (WoW Forever
     -- warriors only) are not built at all for anyone else -- each only affects
     -- that class's debuff.
@@ -598,7 +605,14 @@ local function BuildGeneralPage(pageName, parent, yOffset)
           end }
     -- (also found by the section name it is known under)
     SearchWords(petsCfg.text, SECTION_MISC, "OTHER NAMEPLATES")
-    _, h = W:DualRow(parent, y, petsCfg, classCfg or EllesmereUI.BlankRowCfg());  y = y - h
+    if EllesmereUI.IS_FOREVER then
+        _, h = W:DualRow(parent, y, hideOOCCfg, petsCfg);  y = y - h
+        if classCfg then
+            _, h = W:DualRow(parent, y, classCfg, EllesmereUI.BlankRowCfg());  y = y - h
+        end
+    else
+        _, h = W:DualRow(parent, y, petsCfg, classCfg or EllesmereUI.BlankRowCfg());  y = y - h
+    end
 
     return math.abs(y)
 end

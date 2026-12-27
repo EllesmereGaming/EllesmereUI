@@ -74,6 +74,7 @@ end
 ns.BlockFactories.supplies = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = K.InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = { "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED" }
     local _, class = UnitClass("player")
     -- Equipped ammo and thrown weapons change outside the bags. Ammo itself
@@ -92,8 +93,8 @@ ns.BlockFactories.supplies = function(blockCfg, slot, content, barCtx)
     local resources, byID = BuildResources(class)
     local itemCounts, itemOrder, pending, itemUses = {}, {}, {}, {}
     local rangedClass = RANGED_CLASS[class]
-    local ammoSlot = rangedClass and GetInventorySlotInfo("AmmoSlot")
-    local rangedSlot = rangedClass and GetInventorySlotInfo("RangedSlot")
+    local ammoSlot = rangedClass and C_PaperDollInfo.GetInventorySlotInfo("AmmoSlot")
+    local rangedSlot = rangedClass and C_PaperDollInfo.GetInventorySlotInfo("RangedSlot")
     local ammo, thrown, rangedCount
     if rangedClass then ammo, thrown = resources[1], resources[2] end
     -- Nothing to show: a dim "None" (no icon or count) keeps the hover and

@@ -156,6 +156,8 @@ local function Restore()
             end
         end
         EAB:RefreshRuntimeVisibility()
+        -- As at a drag's end: a bar the open spellbook shows as well stays up.
+        EAB._UpdateSpellbookNeverBars()
     end
 end
 

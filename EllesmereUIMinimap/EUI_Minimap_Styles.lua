@@ -171,6 +171,37 @@ EBS._MapCrop = function(p, mapSize)
     return 0
 end
 
+-- Corner Radius (borderCornerRadius, borderCornerSides: Square and Rectangular
+-- under the EllesmereUI look, with a border style that rounds). The Minimap
+-- takes no sliced mask, so each radius step and corner set is a whole mask for
+-- the canvas (Media/rounded: minimap[-rect]-rounded-<step>-<corners>.tga, the
+-- step in 256ths of the canvas, the corners in RoundCorners' bits). Returns
+-- the nearest step's mask and the radius it cuts at this size, which the
+-- border takes too, so both arcs are the same; nil and 0 = square corners.
+local ROUND_STEPS = { 3, 6, 9, 12, 16, 20, 26, 34 }
+local roundMasks = {}
+EBS._MapRound = function(p, mapSize)
+    local radius = p and p.borderCornerRadius or 0
+    local corners = p and p.borderCornerSides or 15
+    if radius <= 0 or corners == 0 or EBS._MinimapBlizz() or EBS._MinimapFvSquare() then return nil, 0 end
+    local shape = EBS._MapShape(p)
+    local rect = shape == "rectangular"
+    if not (rect or shape == "square") or not EllesmereUI.RoundedStyleOK(p.borderTexture) then return nil, 0 end
+    local target, best = radius * 256 / mapSize, ROUND_STEPS[1]
+    for i = 2, #ROUND_STEPS do
+        local step = ROUND_STEPS[i]
+        if math.abs(target - step) < math.abs(target - best) then best = step end
+    end
+    local key = (rect and "rect-rounded-" or "rounded-") .. best .. "-" .. corners
+    local mask = roundMasks[key]
+    if not mask then
+        mask = "Interface\\AddOns\\EllesmereUIMinimap\\Media\\rounded\\minimap-" .. key .. ".tga"
+        roundMasks[key] = mask
+    end
+    local cut = math.floor(best * mapSize / 256 + 0.5)
+    return mask, math.max(1, math.min(EllesmereUI.ROUNDED_MAX_RADIUS, cut))
+end
+
 -- Other addons' map pins place edge icons on the full square canvas, so a crop
 -- (Rectangular, or a WoW Forever square with its title bar) hides the top and
 -- bottom ones. While a crop is on, every unprotected child of the map gets a

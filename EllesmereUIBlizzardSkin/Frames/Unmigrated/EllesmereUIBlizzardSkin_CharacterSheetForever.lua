@@ -1232,6 +1232,9 @@ function ns.ForeverHideSceneArt(scene)
         local art = scene[SCENE_ART[i]]
         if art then art:Hide() end
     end
+    -- The pet page's own backdrop (WoW Forever 1.60.2), which Blizzard shows
+    -- and hides with the page: only see-through.
+    if scene.PetOverlay then scene.PetOverlay:SetAlpha(0) end
 end
 
 local function CreateSideArrow(button)

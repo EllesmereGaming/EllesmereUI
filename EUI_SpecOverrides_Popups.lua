@@ -27,9 +27,11 @@ local SpecInAnyGroup, SpecName = I.SpecInAnyGroup, I.SpecName
 local SpecStrandedOnEntry, OwnerGid, Cond = I.SpecStrandedOnEntry, I.OwnerGid, I.Cond
 local IsExcludedContext, RequestGoldWalk = I.IsExcludedContext, I.RequestGoldWalk
 local EnsurePanelHideHook, EnterGroupEdit = I.EnsurePanelHideHook, I.EnterGroupEdit
-local ExitGroupEdit, SetUpdateIndicator = I.ExitGroupEdit, I.SetUpdateIndicator
+local ExitGroupEdit, BankDefaultView = I.ExitGroupEdit, I.BankDefaultView
+local SetUpdateIndicator = I.SetUpdateIndicator
 local SetRefreshCardsPopup = I.SetRefreshCardsPopup
 local BmOwnerGid, DmOwnerGid = I.BmOwnerGid, I.DmOwnerGid
+local BmSessionEngage, DmSessionEngage = I.BmSessionEngage, I.DmSessionEngage
 
 -- This file's copies of shared names; Set<Name> keeps every copy current
 -- (the lists are built at the end of EllesmereUI_SpecOverrides.lua).
@@ -396,6 +398,7 @@ local function BuildNameIconPopup(defs, onCreate)
     -- panel is a blocker, not a stop.
     if EllesmereUI.PadCP() then p.CloseButton = cancel end
     EllesmereUI.TrackOverlay(p)
+    EllesmereUI._ModalPopup(p)
     EllesmereUI.PadHint(p, "nodepass")
     return p
 end
@@ -569,6 +572,20 @@ local function BuildCardRow(parent, y, opts)
     local name = row._nameFS
     name:SetTextColor(1, 1, 1, opts.dim and 0.55 or 0.9)
     name:SetText(opts.name)
+    -- A note under the name, which moves up for it.
+    local note = row._noteFS
+    if opts.note and not note then
+        note = EllesmereUI.MakeFont(row, 10, nil, 1, 1, 1, 0.5)
+        note:SetPoint("LEFT", icon, "RIGHT", 10, -8)
+        note:SetPoint("RIGHT", row, "RIGHT", -68, -8)
+        note:SetJustifyH("LEFT")
+        note:SetWordWrap(false)
+        row._noteFS = note
+    end
+    if note then
+        name:SetPoint("LEFT", icon, "RIGHT", 10, opts.note and 7 or 0)
+        note:SetText(opts.note or "")
+    end
     if opts.tooltip then
         row:SetScript("OnEnter", function(self)
             EllesmereUI.ShowWidgetTooltip(self, opts.tooltip, CARD_TIP_ANCHOR)
@@ -728,9 +745,17 @@ end
 -- stored values (reverting to the baseline on their next apply). The live profile
 -- re-syncs immediately so a current-spec join/leave takes effect without a spec swap.
 local function SetGroupSpecs(g, newSpecs)
-    if _editGroup == g then ExitGroupEdit(true) end
-    -- Bank live Buff/Debuff Manager edits into the layer that holds them before
-    -- the membership change can move fork ownership (the apply below never harvests).
+    -- The stores written here are the live profile's: never for another profile's group.
+    if GroupById(g.id) ~= g then return end
+    -- Edits not banked yet go where they were made first, against the old membership:
+    -- the apply below writes stored values over live. A session of any group ends.
+    if _editGroup then ExitGroupEdit(true) end
+    if Cond._edit then Cond.ExitEdit(nil, true) end
+    BankDefaultView()
+    -- Bank the live unlock layout and Buff/Debuff Manager edits into the layer that
+    -- holds them before the membership change can move layer ownership (the apply
+    -- below never harvests).
+    EllesmereUI.SpecOverrides_HarvestUnlockLayout()
     EllesmereUI.SpecOverrides_HarvestBmLayout()
     EllesmereUI.SpecOverrides_HarvestDmLayout()
     local oldSet, newSet = {}, {}
@@ -830,8 +855,8 @@ local function SetGroupSpecs(g, newSpecs)
     end
     -- WoW Forever: when the new membership moves the spec the class acts as,
     -- the converge banks the live layers and values into the outgoing state,
-    -- then applies the new spec (one apply). While an editing session or a
-    -- spec transition is open it stands down, and that exit applies it.
+    -- then applies the new spec (one apply). In a spec transition it stands
+    -- down, and that transition's apply resolves it.
     local r = EllesmereUI.IS_FOREVER and CurrentSpecID()
     if r and r ~= _activeSpec then
         EllesmereUI._SO_ForeverConverge()
@@ -859,6 +884,7 @@ local function EditGroupSpecs(g)
         subtitle  = L("Select the specs this group edits:"),
         buttonText = L("Next"),
         preCheckedSpecs = preChecked,
+        profileBound = true,
         onConfirm = function(assignments)
             local specs = {}
             for specID, on in pairs(assignments or {}) do
@@ -872,6 +898,25 @@ local function EditGroupSpecs(g)
             ShowNameIconPopup(nil, g)
         end,
     })
+end
+
+-- Deleting a group puts shared values and places back live, and under an open session
+-- they would count as its own edits. So the session banks and ends first; the returned
+-- function opens it again on what the delete left live, with the Buff / Debuff Manager
+-- a conditional session was showing.
+local function SuspendEditSession()
+    local spec, cond = _editGroup, Cond._edit
+    local bm, dm = EllesmereUI._bmSessionGid, EllesmereUI._dmSessionGid
+    if spec then ExitGroupEdit(true) end
+    if cond then Cond.ExitEdit(nil, true) end
+    return function()
+        if spec then EnterGroupEdit(spec, true) end
+        if cond then
+            Cond.EnterEdit(cond, true)
+            if bm then BmSessionEngage(bm) end
+            if dm then DmSessionEngage(dm) end
+        end
+    end
 end
 
 RefreshCardsPopup = function()
@@ -968,6 +1013,8 @@ RefreshCardsPopup = function()
                     cancelText = L("Cancel"),
                     onConfirm = function()
                         if _editGroup == g then ExitGroupEdit(true) end
+                        local resumeSession = SuspendEditSession()
+                        BankDefaultView()   -- a removed entry hands its default on below
                         local groups = GetGroups()
                         if groups then
                             for i, gg in ipairs(groups) do
@@ -986,13 +1033,25 @@ RefreshCardsPopup = function()
                             -- surviving group holding values on the entry; delete only when
                             -- none does (the group is already off the list, so
                             -- EntryHolderGroup sees only survivors).
+                            -- What its members hold on them is the group's own, also on a
+                            -- spec in another group too (locked there), and goes first. Such
+                            -- a spec then takes the value of the group it goes over to.
+                            local member = {}
+                            for _, sid in ipairs(g.specs or {}) do member[sid] = true end
                             for i = #st, 1, -1 do
                                 local e = st[i]
                                 if e.group == g.id then
+                                    for sid in pairs(member) do e.values[sid] = nil end
                                     local holder = EntryHolderGroup(e)
                                     if holder then
                                         e.group = holder.id
+                                        local held
+                                        for _, sid in ipairs(holder.specs) do held = held or e.values[sid] end
+                                        for _, sid in ipairs(holder.specs) do
+                                            if member[sid] then e.values[sid] = CopySeedMap(held) end
+                                        end
                                     else
+                                        Cond.TakeSpecEntryBases(e)
                                         table.remove(st, i)
                                     end
                                 end
@@ -1012,7 +1071,7 @@ RefreshCardsPopup = function()
                             end
                         end
                         -- The group's custom unlock mode goes with it; if it
-                        -- was live, the baseline layout is applied back.
+                        -- was live, the layout that now applies goes live.
                         EllesmereUI.SpecOverrides_RemoveUnlockLayout(g.id)
                         -- Same for its custom Buff Manager: otherwise the fork stays
                         -- orphaned AND live, with the BM page and preview showing it
@@ -1020,6 +1079,7 @@ RefreshCardsPopup = function()
                         EllesmereUI.SpecOverrides_RemoveBmLayout(g.id)
                         EllesmereUI.SpecOverrides_RemoveDmLayout(g.id)
                         RebuildFKeyIndex()
+                        resumeSession()
                         RequestGoldWalk()
                         -- WoW Forever: the delete can move the spec the class acts as.
                         if EllesmereUI.IS_FOREVER then EllesmereUI._SO_ForeverConverge() end
@@ -1078,6 +1138,7 @@ RefreshCardsPopup = function()
             locked = (bmLockKind and not (bmLockKind == "cond" and bmLockGid == g.id)) or nil,
             iconApply = function(tex) ApplyGroupIcon(tex, g.icon) end,
             tooltip = Cond.GroupTooltip(g),
+            note = Cond.KeyNote(g),
             deletable = true,
             -- Dark Mode groups are values-only: no custom unlock mode can exist
             -- for them, so the button is not built.
@@ -1104,6 +1165,9 @@ RefreshCardsPopup = function()
                     cancelText = L("Cancel"),
                     onConfirm = function()
                         if Cond._edit == g then Cond.ExitEdit() end
+                        local resumeSession = SuspendEditSession()
+                        -- Whether live holds this group's values.
+                        local isLive = EllesmereUI.Conditions_AppliedGid() == g.id
                         local groups = EllesmereUI.Conditions_GetGroups()
                         if groups then
                             for i, gg in ipairs(groups) do
@@ -1112,17 +1176,35 @@ RefreshCardsPopup = function()
                         end
                         local st = Cond.GetStore()
                         if st then
-                            -- Put each entry's recorded default back on the live profile
-                            -- BEFORE dropping it: while this conditional is applied its
-                            -- values ARE the live values (the Default view swap covers the
-                            -- spec store only), and a removed entry with no writer left would
-                            -- silently leave its values as the profile's settings.
-                            -- Value-equal no-op when the group was not applied.
+                            -- Put the recorded default of what this group held back on the
+                            -- live profile BEFORE dropping it: while this conditional is
+                            -- applied its values ARE the live values (the Default view swap
+                            -- covers the spec store only), and a removed entry with no writer
+                            -- left would silently leave its values as the profile's settings.
+                            -- Any other live value is the shared one and may carry default
+                            -- edits not banked yet: never written.
+                            -- An entry another group holds values on retags to it and
+                            -- loses only this group's map.
                             local touched = {}
                             for i = #st, 1, -1 do
-                                if st[i].group == g.id then
-                                    Cond.RestoreEntryDefaults(st[i], touched)
-                                    table.remove(st, i)
+                                local e = st[i]
+                                if e.group == g.id then
+                                    local own = e.values[g.id]
+                                    if own and isLive then
+                                        local def = {}
+                                        for fkey in pairs(own) do
+                                            def[fkey] = e.values.default[fkey]
+                                        end
+                                        Cond.RestoreEntryDefaults(
+                                            { values = { default = def }, tables = e.tables }, touched)
+                                    end
+                                    local holder = Cond.EntryHolder(e)
+                                    if holder then
+                                        e.values[g.id] = nil
+                                        e.group = holder.id
+                                    else
+                                        table.remove(st, i)
+                                    end
                                 end
                             end
                             if next(touched) then RunRefreshers(touched) end
@@ -1134,6 +1216,7 @@ RefreshCardsPopup = function()
                         -- the fork stays orphaned AND live until a reload.
                         EllesmereUI.Conditions_RemoveBmLayout(g.id)
                         EllesmereUI.Conditions_RemoveDmLayout(g.id)
+                        resumeSession()
                         if EllesmereUI.Conditions_RebuildKeyBindings then EllesmereUI.Conditions_RebuildKeyBindings() end
                         if EllesmereUI.Conditions_Recheck then EllesmereUI.Conditions_Recheck() end
                         RequestGoldWalk()
@@ -1381,6 +1464,24 @@ end
 --  one-for-one; the group icon picker reuses the class/role set.
 -------------------------------------------------------------------------------
 
+-- The names of the other groups a toggle key switches, or nil. The picker takes no
+-- such key; groups saved with one key before keep it, and one of them answers.
+function Cond.KeyHolders(key, except)
+    local names
+    for _, g in ipairs(EllesmereUI.Conditions_GetGroups() or {}) do
+        if g ~= except and g.key == key and g.conds and g.conds.keybind then
+            names = (names and names .. ", " or "") .. (g.name or "?")
+        end
+    end
+    return names
+end
+
+-- The card's note on a toggle key another group has too, or nil.
+function Cond.KeyNote(g)
+    local others = g.key and g.conds and g.conds.keybind and Cond.KeyHolders(g.key, g)
+    return others and EllesmereUI.Lf("Key also used by %1$s", others) or nil
+end
+
 function Cond.GroupTooltip(g)
     local parts = {}
     for _, def in ipairs(EllesmereUI.CONDITIONS or {}) do
@@ -1392,6 +1493,7 @@ function Cond.GroupTooltip(g)
             parts[#parts + 1] = line
         end
     end
+    parts[#parts + 1] = Cond.KeyNote(g)
     return table.concat(parts, "\n")
 end
 
@@ -1646,8 +1748,13 @@ function Cond.ShowPickerPopup(existing)
             if p.SetPropagateKeyboardInput then p:SetPropagateKeyboardInput(true) end
         end
         p._releaseKeys = ReleaseKeys
-        p:SetScript("OnHide", ReleaseKeys)
+        p:SetScript("OnHide", function()
+            ReleaseKeys()
+            EllesmereUI.HideWidgetTooltip()   -- a refused key's message
+        end)
+        keyBtn:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         keyBtn:SetScript("OnClick", function()
+            EllesmereUI.HideWidgetTooltip()
             if InCombatLockdown() then return end
             p._capturing = not p._capturing
             p:EnableKeyboard(p._capturing and true or false)
@@ -1670,7 +1777,16 @@ function Cond.ShowPickerPopup(existing)
                 if IsAltKeyDown() then mods = mods .. "ALT-" end
                 if IsControlKeyDown() then mods = mods .. "CTRL-" end
                 if IsShiftKeyDown() then mods = mods .. "SHIFT-" end
-                p._stagedKey = mods .. key
+                key = mods .. key
+                -- One group per key: a key another group has is refused, and the
+                -- key set before stays.
+                local others = Cond.KeyHolders(key, p._editing)
+                if others then
+                    EllesmereUI.ShowWidgetTooltip(keyBtn, EllesmereUI.Lf("%1$s is already the toggle key of %2$s.",
+                        GetBindingText and GetBindingText(key) or key, others), { force = true })
+                else
+                    p._stagedKey = key
+                end
             end
             ShowKeyText()
         end)
@@ -1743,6 +1859,7 @@ function Cond.ShowPickerPopup(existing)
         -- panel is a blocker, not a stop.
         if EllesmereUI.PadCP() then p.CloseButton = cancel end
         EllesmereUI.TrackOverlay(p)
+        EllesmereUI._ModalPopup(p)
         EllesmereUI.PadHint(p, "nodepass")
         Cond._pickerPopup = p
     end

@@ -72,6 +72,7 @@ end
 ns.BlockFactories.dualspec = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = K.InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     -- Talent edits land as trait updates, a group switch as a talent update.
     -- K.RegisterInstEvents skips an event the client does not know.
     inst.events = { "PLAYER_ENTERING_WORLD", "ACTIVE_TALENT_GROUP_CHANGED",

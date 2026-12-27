@@ -15,14 +15,15 @@ if not I or I.broken then return end
 I.broken = true
 
 local BlacklistedFKey, ConflictSpec = I.BlacklistedFKey, I.ConflictSpec
-local CurrentSpecID, DBFor = I.CurrentSpecID, I.DBFor
+local CurrentSpecID, DBFor, DeepCopy = I.CurrentSpecID, I.DBFor, I.DeepCopy
 local EDIT_B, EDIT_G, EDIT_R, EntryOwning = I.EDIT_B, I.EDIT_G, I.EDIT_R, I.EntryOwning
 local FKeyLoaded, FOLDER_BLACKLIST, GetGroups = I.FKeyLoaded, I.FOLDER_BLACKLIST, I.GetGroups
 local GetStore, HasRegisteredDefault, L = I.GetStore, I.HasRegisteredDefault, I.L
 local LayerOwnedFKey, MatchOwnedFKey, NIL_SENT = I.LayerOwnedFKey, I.MatchOwnedFKey, I.NIL_SENT
 local NumAllowedFKey, PS, PxCo, ReadLive = I.NumAllowedFKey, I.PS, I.PxCo, I.ReadLive
 local RebuildFKeyIndex, RunRefreshers, SegKey = I.RebuildFKeyIndex, I.RunRefreshers, I.SegKey
-local SnapValue, SplitFKey, WriteLive = I.SnapValue, I.SplitFKey, I.WriteLive
+local SameValue, SnapValue, SplitFKey = I.SameValue, I.SnapValue, I.SplitFKey
+local ApplyLive, TableKey, WriteLive = I.ApplyLive, I.TableKey, I.WriteLive
 local HarvestDefaults, HarvestGroup = I.HarvestDefaults, I.HarvestGroup
 -- The applied conditional over the spec values just written (Harvest.lua).
 local CondOverlay = I.CondOverlay
@@ -88,6 +89,8 @@ local _watchResync = false   -- absorb the next tick's diff (page rebuild seeds)
 I.watchResyncSetters[#I.watchResyncSetters + 1] = function(v) _watchResync = v end
 local _sessionIgnored = {}   -- fkeys written on excluded pages this session
                              -- (never captured, and skipped by the exit sweep)
+local _sessionSeeded = {}    -- fkeys whose shared value AutoCapture put into the
+                             -- edited conditional group's map this session
 
 local function PrettyKey(fkey)
     local _, path = SplitFKey(fkey)
@@ -218,6 +221,47 @@ local function RelabelOwnedSlot(owned)
     if entry then TakeOverEntry(entry, slotLabel, module, element, page, section) end
 end
 
+-- The entry of one store (the conditional one with cond) that records a change's
+-- fkey, or nil. A color that comes or goes under an fkey its entry does not record
+-- whole yet (TableKey) is recorded whole from now on; what the entry holds that never
+-- took effect (a table, or any value over a shared table) goes.
+local function ChangeOwner(c, cond)
+    local e
+    if cond then e = Cond.EntryOwning(c.fkey) else e = EntryOwning(c.fkey) end
+    if e and c.whole and not TableKey(e, c.fkey) then
+        for _, m in pairs(e.values) do
+            if type(c.old) == "table" or type(m[c.fkey]) == "table" then m[c.fkey] = nil end
+        end
+        local def = e.values.default
+        if def[c.fkey] == nil then
+            def[c.fkey] = (c.old == nil) and NIL_SENT or DeepCopy(c.old)
+        end
+        e.tables = e.tables or {}
+        e.tables[c.fkey] = true
+    end
+    return e
+end
+
+-- Records fkey's shared value from before the change (orig) in the entry's default
+-- map. whole: the setting is a color recorded as one (TableKey). For a cond-owned fkey
+-- orig may be an APPLIED conditional's overlay value, not the shared baseline: the
+-- cond store's recorded default stands in, unless orig is a table that store does not
+-- record. (Inert in a cond session: captured fkeys there are never cond-owned.)
+local function RecordDefault(entry, fkey, orig, whole)
+    local ce = Cond.EntryOwning(fkey)
+    if ce and (type(orig) ~= "table" or TableKey(ce, fkey)) then
+        orig = ce.values.default[fkey]
+        if orig == NIL_SENT then orig = nil end
+    end
+    if whole then
+        entry.tables = entry.tables or {}
+        entry.tables[fkey] = true
+    elseif type(orig) == "table" then
+        orig = nil
+    end
+    entry.values.default[fkey] = (orig == nil) and NIL_SENT or DeepCopy(orig)
+end
+
 -- changes: the edit's fkeys no entry of the session's store owns (captured here);
 -- owned (optional): the same edit's fkeys that store already owns (array of fkeys),
 -- read only to find the entry a renamed or moved slot already has.
@@ -248,7 +292,7 @@ local function AutoCapture(changes, owned)
     if not store then return end
 
     -- Validate + collect
-    local paths, skippedNum, skippedBlack, layerOwned = {}, false, nil, nil
+    local paths, byKey, skippedNum, skippedBlack, layerOwned = {}, {}, false, nil, nil
     for _, c in ipairs(changes) do
         -- Blacklist before the numeric guard: an array-shaped blacklisted key
         -- (bm2 indicator sets) reported as a list-position problem reads as
@@ -258,7 +302,7 @@ local function AutoCapture(changes, owned)
             layerOwned = layer
         elseif BlacklistedFKey(c.fkey) then
             skippedBlack = c.folder
-        elseif c.num and not NumAllowedFKey(c.fkey) then
+        elseif c.num and not NumAllowedFKey(c.fkey, c.whole) then
             skippedNum = true
         elseif MatchOwnedFKey(c.fkey) then
             -- Match-owned size keys are the match engine's territory: apply
@@ -267,6 +311,7 @@ local function AutoCapture(changes, owned)
             _sessionIgnored[c.fkey] = true
         else
             paths[#paths + 1] = c.fkey
+            byKey[c.fkey] = c
         end
     end
     if #paths == 0 then
@@ -349,22 +394,12 @@ local function AutoCapture(changes, owned)
     -- (permanent phantom override on an unassigned spec).
     for _, fkey in ipairs(paths) do
         if entry.values.default[fkey] == nil then
-            local orig = SnapValue(_watchSnap, fkey)
-            -- Spec-session capture of a cond-owned fkey: the snapshot may hold an
-            -- APPLIED conditional's overlay value, not the shared baseline. Seed from
-            -- the cond store's recorded default instead. (Inert in a cond session:
-            -- captured fkeys there are never cond-owned.)
-            local ce = Cond.EntryOwning(fkey)
-            if ce then
-                orig = ce.values.default[fkey]
-                if orig == NIL_SENT then orig = nil end
-            end
-            if type(orig) == "table" then orig = nil end
-            entry.values.default[fkey] = (orig == nil) and NIL_SENT or orig
+            RecordDefault(entry, fkey, byKey[fkey].old, byKey[fkey].whole)
             if condSession then
                 local gm = entry.values[condSession.id]
                 if not gm then gm = {}; entry.values[condSession.id] = gm end
-                gm[fkey] = entry.values.default[fkey]
+                gm[fkey] = DeepCopy(entry.values.default[fkey])
+                _sessionSeeded[fkey] = true
             end
         end
     end
@@ -375,18 +410,12 @@ local function AutoCapture(changes, owned)
         local partner = PxCo.Partner(fkey)
         local other = partner and (condSession and Cond.EntryOwning(partner) or EntryOwning(partner))
         if partner and entry.values.default[partner] == nil and not (other and other ~= entry) then
-            local orig = SnapValue(_watchSnap, partner)
-            local ce = Cond.EntryOwning(partner)
-            if ce then
-                orig = ce.values.default[partner]
-                if orig == NIL_SENT then orig = nil end
-            end
-            if type(orig) == "table" then orig = nil end
-            entry.values.default[partner] = (orig == nil) and NIL_SENT or orig
+            RecordDefault(entry, partner, SnapValue(_watchSnap, partner))
             if condSession then
                 local gm = entry.values[condSession.id]
                 if not gm then gm = {}; entry.values[condSession.id] = gm end
                 gm[partner] = entry.values.default[partner]
+                _sessionSeeded[partner] = true
             end
         end
     end
@@ -449,6 +478,20 @@ function EllesmereUI.SpecOverrides_KeyIsOwned(store, key)
     return StoreHoldsKey(GetStore(), store, key)
         or StoreHoldsKey(Cond.GetStore(), store, key)
 end
+end
+
+-- Puts a value the session itself just wrote live into its baseline (_enterSnap), so
+-- the exit sweep does not take it for an edit nobody captured.
+local function RebaseEnterSnap(fkey, v)
+    local parent, leaf = fkey:match("^(.*)" .. PS .. "(.-)$")
+    local t
+    if parent then
+        t = SnapValue(_enterSnap, parent)
+    else
+        parent, leaf = SplitFKey(fkey)
+        t = _enterSnap[parent]
+    end
+    if type(t) == "table" then t[SegKey(t, leaf)] = v end
 end
 
 --- Drop what the CURRENT session captured for ONE key across the given settings TABLES
@@ -522,7 +565,11 @@ function EllesmereUI.SpecOverrides_ClearStoreKey(stores, key)
             -- key the module registers a default for. Written either way: the session
             -- has to show the value it just gave up.
             if dv ~= nil or not HasRegisteredDefault(hit) then WriteLive(hit, dv) end
-            if not stillHeld then def[hit] = nil end
+            RebaseEnterSnap(hit, ReadLive(hit))
+            if not stillHeld then
+                if not condSession then Cond.TakeSpecBase(hit, def[hit]) end
+                def[hit] = nil
+            end
             cleared = true
         end
         -- Hoisted out of the hits loop: removing inside it would delete a DIFFERENT entry
@@ -570,13 +617,7 @@ local function WatchTick()
             -- conditional-over-default); at runtime the spec keeps such an
             -- fkey only on a spec holding its own value (Cond.SpecWins).
             -- Cond-owned fkeys bank at exit.
-            local owned
-            if Cond._edit then
-                owned = Cond.EntryOwning(c.fkey)
-            else
-                owned = EntryOwning(c.fkey)
-            end
-            if not owned then
+            if not ChangeOwner(c, Cond._edit) then
                 newOnes = newOnes or {}
                 newOnes[#newOnes + 1] = c
             else
@@ -739,13 +780,7 @@ local function ProcessNotifiedWrites()
         -- Ownership filter mirrors WatchTick's session branch: in a cond
         -- session cond-owned fkeys bank at exit (HarvestEdit); everything else
         -- captures immediately here.
-        local owned
-        if Cond._edit then
-            owned = Cond.EntryOwning(c.fkey)
-        else
-            owned = EntryOwning(c.fkey)
-        end
-        if not owned then
+        if not ChangeOwner(c, Cond._edit) then
             newOnes = newOnes or {}
             newOnes[#newOnes + 1] = c
         else
@@ -896,27 +931,18 @@ SweepUncaptured = function(group)
         -- MatchOwnedFKey: a match-owned size diff is the match engine's write,
         -- never a session edit; minting an entry from it hands the key to the
         -- harvest broadcast (proliferation vector).
-        if not EntryOwning(c.fkey) and (not c.num or NumAllowedFKey(c.fkey)) and not BlacklistedFKey(c.fkey)
+        if not ChangeOwner(c) and (not c.num or NumAllowedFKey(c.fkey, c.whole)) and not BlacklistedFKey(c.fkey)
            and not MatchOwnedFKey(c.fkey)
            and not _sessionIgnored[c.fkey] then
-            local orig = SnapValue(_enterSnap, c.fkey)
-            -- Same guard as AutoCapture: a cond-owned fkey's snapshot may be
-            -- an applied conditional's overlay; seed from the cond store's
-            -- recorded default instead.
-            local ce = Cond.EntryOwning(c.fkey)
-            if ce then
-                orig = ce.values.default[c.fkey]
-                if orig == NIL_SENT then orig = nil end
-            end
-            if type(orig) == "table" then orig = nil end
             local entry = {
                 label = PrettyKey(c.fkey),
                 crumb = (EllesmereUI:GetModuleTitle(c.folder)) or c.folder,
                 module = c.folder,
                 group = group.id,
-                values = { default = { [c.fkey] = (orig == nil) and NIL_SENT or orig } },
+                values = { default = {} },
             }
             -- The real spec's map is deliberately not seeded (see AutoCapture).
+            RecordDefault(entry, c.fkey, c.old, c.whole)
             store[#store + 1] = entry
             added = true
         end
@@ -953,6 +979,10 @@ EnsurePanelHideHook = function()
         if ExitGroupEdit then ExitGroupEdit() end
         if Cond.ExitEdit then Cond.ExitEdit() end
         if ExitDefaultView then ExitDefaultView() end
+        if Cond._panelEdits then
+            Cond.BankPanelEdits()
+            Cond._panelEdits = nil
+        end
         if EllesmereUI._specOvCardsPopup then EllesmereUI._specOvCardsPopup:Hide() end
         if Cond._cardsPopup then Cond._cardsPopup:Hide() end
         -- Name/icon popups parent to UIParent and would survive the panel closing; their
@@ -1098,6 +1128,7 @@ TeardownEditSession = function()
     _watchSnap = nil
     SetEnterSnap(nil)
     _sessionIgnored = {}
+    _sessionSeeded = {}
     HideEditBanner()
     SetEditOverlayShown(false)
     UpdateIndicator()
@@ -1164,7 +1195,16 @@ SetPanelShown(PanelShown)
 EnterDefaultView = function()
     if _defaultView or _editGroup or Cond._edit or _inTransition then return end
     local store = GetStore()
-    if not store or #store == 0 then return end
+    if not store or #store == 0 then
+        -- Nothing to swap in, but the panel's edits are shared-default edits all
+        -- the same (Cond.BankPanelEdits). What was live before it opened banks
+        -- first, as HarvestCurrent does below.
+        if not Cond._panelEdits then
+            Cond.Harvest(EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil)
+            Cond._panelEdits = true
+        end
+        return
+    end
     -- Bank the real spec's live edits first, then swap the defaults in.
     EllesmereUI.SpecOverrides_HarvestCurrent()
     SetDefaultView(true)
@@ -1179,6 +1219,7 @@ SetEnterDefaultView(EnterDefaultView)
 
 ExitDefaultView = function(restore)
     if not _defaultView then return end
+    EllesmereUI._EndColorPicker()
     SetDefaultView(false)
     HarvestDefaults()
     -- Conditional-only settings are canonical in this view: bank their edits as
@@ -1191,9 +1232,21 @@ ExitDefaultView = function(restore)
     UpdateIndicator()
 end
 
---- Steps OUT of the Default view for the duration of a CONDITIONAL flip, and back
---- in afterwards. Returns true when the view was actually suspended (caller must
---- then resume it).
+-- Banks the open panel's shared-default edits with live and the view left as they are:
+-- for a caller about to write stored values over live. Does nothing with the panel
+-- closed or in a session (its own exit banks).
+local function BankDefaultView()
+    if _defaultView then
+        ExitDefaultView(false)
+        SetDefaultView(true)
+    elseif Cond._panelEdits then
+        Cond.BankPanelEdits()
+    end
+end
+
+--- Steps OUT of the Default view for the duration of a CONDITIONAL flip or an unlock
+--- layout bank, and back in afterwards. Returns true when the view was actually
+--- suspended (caller must then resume it).
 ---
 --- Why not just refuse the flip: the Dark Mode condition's only inputs (the Colors
 --- page's Dark Mode rows, Class Resource Bar aside) live INSIDE the options panel,
@@ -1220,6 +1273,16 @@ function EllesmereUI.SpecOverrides_ResumeDefaultView()
     if PanelShown() then EnterDefaultView() end
 end
 
+-- Puts the view back after a bank that suspended it (SpecOverrides_HarvestUnlockLayout):
+-- live was only read in between, so nothing is banked again and the open page, which
+-- shows these values, is not rebuilt.
+local function RestoreDefaultView()
+    SetDefaultView(true)
+    local touched = WriteDefaultValues(true)
+    if touched then RunRefreshers(touched) end
+    UpdateIndicator()
+end
+
 --- noRecheck: this exit is a PREAMBLE inside another operation (entering a
 --- different session, a membership/delete rewrite, opening unlock mode, a profile
 --- apply) rather than the user finishing, so it must not have a conditional
@@ -1229,6 +1292,7 @@ end
 --- the live tables. Mirror of Cond.ExitEdit's noRecheck.
 ExitGroupEdit = function(noRecheck)
     if not _editGroup then return end
+    EllesmereUI._EndColorPicker()
     WatchTick()   -- catch trailing edits from the last sub-tick window
     local g = _editGroup
     SetEditGroup(nil)
@@ -1263,6 +1327,7 @@ SetExitGroupEdit(ExitGroupEdit)
 --- transition handler refuses under one, stranding the incoming profile
 --- un-overlaid until the next zone change.
 function EllesmereUI.SpecOverrides_CloseEditSessions()
+    EllesmereUI._EndColorPicker()
     -- Unlock-open window: remember the active session so the post-unlock reopen
     -- restores it. Same stash the panel-hide hook takes, but OpenUnlockMode closes
     -- sessions BEFORE the panel hides (the value snapshot must be taken over
@@ -1349,41 +1414,90 @@ end
 --  against in place of the conditional's own recorded default.
 -------------------------------------------------------------------------------
 
+-- The shared value of an fkey the conditional entry e records.
+local function SharedOf(e, fkey)
+    local v = e.values.default[fkey]
+    if EntryOwning(fkey) then v = Cond.SpecBase(fkey) end
+    if v == NIL_SENT then return nil end
+    return v
+end
+
+-- SameValue for two values of fkey. An exact border size that is not set is nil or false,
+-- and an opacity that is not set is the one its color is drawn with: full, half for a
+-- Cooldown Manager bar's background.
+local function SameFor(fkey, a, b)
+    if fkey:sub(-2) == "Px" then a, b = a or nil, b or nil end
+    if fkey:find("\30a$") or fkey:find("A$") then
+        local drawn = fkey:find("\30barBgA$") and 0.5 or 1
+        a, b = a or drawn, b or drawn
+    end
+    return SameValue(a, b)
+end
+
+-- The one setting fkey is a part of (a color stored part by part, a border size with its
+-- exact size, see PxCo), as the session leaves it. Two answers: it differs from the
+-- shared one, and it is not what the session began with.
+local function SettingState(fkey)
+    local differs, moved = false, false
+    local function Look(k)
+        local e = k and Cond.EntryOwning(k)
+        if not e then return end
+        local live = ReadLive(k)
+        if not SameFor(k, live, SharedOf(e, k)) then differs = true end
+        if not SameFor(k, live, SnapValue(_enterSnap, k)) then moved = true end
+    end
+    Look(fkey)
+    local stem, parts = fkey:match("^(.*\30)[rgba]$"), "rgba"
+    if not stem then stem, parts = fkey:match("^(.*)[RGBA]$"), "RGBA" end
+    for part in (stem and parts or ""):gmatch(".") do Look(stem .. part) end
+    Look(PxCo.Partner(fkey))
+    if fkey:sub(-2) == "Px" then Look(fkey:sub(1, -3)) end
+    return differs, moved
+end
+
 --- Banks live values into the edited group's maps. EVERY entry is examined, not just
 --- the group's own: an fkey first overridden by another conditional lives in THAT
 --- group's entry, and this session's edit to it must still bank here (entry.group is
 --- card bookkeeping, not harvest ownership; the spec side harvests the whole store
 --- the same way). Per fkey: live equal to the recorded default clears the group's
---- override, anything else banks; empty maps drop so cards only list entries the
---- group actually customizes.
+--- override, anything else banks; the parts of one setting (SettingState) bank and clear
+--- together. Empty maps drop so cards only list entries the group actually customizes.
 function Cond.HarvestEdit(g)
     for _, entry in ipairs(Cond.GetStore() or {}) do
         if entry.values and entry.values.default then
             local map = entry.values[g.id]
-            for fkey, dv in pairs(entry.values.default) do
+            for fkey in pairs(entry.values.default) do
                 local live = ReadLive(fkey)
-                -- Table-typed live: structure change, never bank (aliasing).
+                -- Table-typed live: banks only where the entry records it whole.
                 -- FKeyLoaded: a disabled module reads nil, never bank that.
                 -- MatchOwnedFKey: match-engine writes never bank (mirrors the
                 -- spec-side Harvest); the held value stays as-is.
-                if FKeyLoaded(fkey) and type(live) ~= "table"
+                if FKeyLoaded(fkey) and (type(live) ~= "table" or TableKey(entry, fkey))
                    and not MatchOwnedFKey(fkey) then
-                    local defVal = dv
-                    if EntryOwning(fkey) then defVal = Cond.SpecBase(fkey) end
-                    if defVal == NIL_SENT then defVal = nil end
-                    if live == defVal then
+                    local bank = not SameFor(fkey, live, SharedOf(entry, fkey))
+                    if not bank and _enterSnap then
                         -- Equal to the default: a REVERT only if this session
-                        -- moved it there. An untouched key that merely compares
-                        -- equal (the default was edited onto the group's value)
-                        -- keeps its held value instead of dissolving.
-                        local s = _enterSnap and SnapValue(_enterSnap, fkey)
-                        if type(s) == "table" then s = nil end
-                        if map and _enterSnap and s ~= live then
+                        -- moved it there, or holds no more than the capture's own
+                        -- seed (changed and changed back). A value from before the
+                        -- session that merely compares equal (the default was edited
+                        -- onto it) keeps its place instead of dissolving, and so does
+                        -- a part of a setting that differs in another part.
+                        local differs, moved = SettingState(fkey)
+                        bank = differs and moved
+                        if map and not differs and (moved or _sessionSeeded[fkey]) then
                             map[fkey] = nil
+                            -- The entry may go with it, and then restores nothing: an
+                            -- opacity the shared color does not have goes from live
+                            -- here. Guard as at the apply sites.
+                            local shared = SharedOf(entry, fkey)
+                            if shared ~= nil or not HasRegisteredDefault(fkey) then
+                                ApplyLive(entry, fkey, shared)
+                            end
                         end
-                    else
+                    end
+                    if bank then
                         if not map then map = {}; entry.values[g.id] = map end
-                        map[fkey] = (live == nil) and NIL_SENT or live
+                        map[fkey] = (live == nil) and NIL_SENT or DeepCopy(live)
                     end
                 end
             end
@@ -1404,19 +1518,18 @@ function Cond.SweepUncapturedEdit(g)
         -- Spec ownership does NOT block cond capture (coexistence: each store
         -- keeps its own value; spec wins only at runtime). MatchOwnedFKey:
         -- never mint from a match engine write (see SweepUncaptured).
-        if not Cond.EntryOwning(c.fkey)
-           and (not c.num or NumAllowedFKey(c.fkey)) and not BlacklistedFKey(c.fkey)
+        if not ChangeOwner(c, true)
+           and (not c.num or NumAllowedFKey(c.fkey, c.whole)) and not BlacklistedFKey(c.fkey)
            and not MatchOwnedFKey(c.fkey)
            and not _sessionIgnored[c.fkey] then
-            local orig = SnapValue(_enterSnap, c.fkey)
-            if type(orig) == "table" then orig = nil end
             local entry = {
                 label = PrettyKey(c.fkey),
                 crumb = (EllesmereUI:GetModuleTitle(c.folder)) or c.folder,
                 module = c.folder,
                 group = g.id,
-                values = { default = { [c.fkey] = (orig == nil) and NIL_SENT or orig } },
+                values = { default = {} },
             }
+            RecordDefault(entry, c.fkey, c.old, c.whole)
             store[#store + 1] = entry
             added = true
         end
@@ -1431,12 +1544,13 @@ end
 --- and must not have a conditional transition interleaved (see CloseEditSessions).
 Cond.ExitEdit = function(noRestore, noRecheck)
     if not Cond._edit then return end
+    EllesmereUI._EndColorPicker()
     WatchTick()   -- catch trailing edits from the last sub-tick window
     -- Release the Buff Manager session swap FIRST: banks the session's BM edits
     -- into the group's fork while live still holds them, then puts the runtime
-    -- layer back (skipped on noRestore: the transition's ApplyBm does it).
-    EllesmereUI.SpecOverrides_BmSessionRelease(noRestore and true or false)
-    EllesmereUI.SpecOverrides_DmSessionRelease(noRestore and true or false)
+    -- layer back.
+    EllesmereUI.SpecOverrides_BmSessionRelease()
+    EllesmereUI.SpecOverrides_DmSessionRelease()
     local g = Cond._edit
     Cond._edit = nil
     Cond.SweepUncapturedEdit(g)
@@ -1517,7 +1631,12 @@ Cond.EnterEdit = function(g, force)
     local touched
     if _defaultView then
         -- Panel already shows the defaults; bank its edits and keep them live
-        -- (no spec restore) -- that IS our baseline.
+        -- (no spec restore) -- that IS our baseline. The layers bank first: the unlock
+        -- layout is skipped while the session is open, and the condition's own Buff /
+        -- Debuff Manager goes live over the shared one.
+        EllesmereUI.SpecOverrides_HarvestUnlockLayout()
+        EllesmereUI.SpecOverrides_HarvestBmLayout()
+        EllesmereUI.SpecOverrides_HarvestDmLayout()
         ExitDefaultView(false)
     else
         EllesmereUI.SpecOverrides_HarvestCurrent()
@@ -1547,6 +1666,7 @@ Cond.EnterEdit = function(g, force)
 end
 
 I.EnsurePanelHideHook, I.EnterGroupEdit = EnsurePanelHideHook, EnterGroupEdit
-I.BuildEntryCrumb = BuildEntryCrumb
+I.BuildEntryCrumb, I.BankDefaultView = BuildEntryCrumb, BankDefaultView
+I.RestoreDefaultView = RestoreDefaultView
 I.ExitGroupEdit, I.OnPageRebuilt = ExitGroupEdit, OnPageRebuilt
 I.broken = false

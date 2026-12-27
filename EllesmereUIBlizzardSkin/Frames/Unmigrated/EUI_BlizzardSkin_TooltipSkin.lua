@@ -838,7 +838,10 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         local label = EllesmereUI.L("Targeting:")
         local tName, r, g, b
         if UnitExists(tu) then
-            if UnitIsUnit(tu, "player") then
+            -- By GUID: UnitIsUnit answers a secret for a "...target" token in instances,
+            -- also where the unit itself is readable.
+            local tg = UnitGUID(tu)
+            if tg and not (_isSecret and _isSecret(tg)) and tg == UnitGUID("player") then
                 tName = EllesmereUI.L("You")
                 r, g, b = 0.1, 1, 0.1
             else
@@ -1252,7 +1255,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             -- Re-activates after a mid-session toggle back on (login activation is in _ttInitData).
             if not _insp.active then _insp.Activate() end
             local ilvl
-            if unit and UnitIsUnit(unit, "player") then
+            if unit and guid == UnitGUID("player") then
                 local _, equipped = GetAverageItemLevel()
                 if equipped and equipped > 0 then ilvl = math.floor(equipped) end
             else

@@ -157,18 +157,22 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                                 ns.RF_TextPreviewTick(f, "hp")
                             end
 
-                            -- Fill color only moves in gradient modes.
-                            if s.healthColorMode == "classic" then
+                            -- Fill color only moves in gradient modes. Its alpha: the Fill
+                            -- Opacity, or the fill's share of it under a Health Bar Overlay.
+                            local mode = s.healthColorMode
+                            local fa = (mode == "classic" or mode == "customDynamic" or mode == "classReactive")
+                                and ns.RF_SetHealthFillAlpha(f._health, (s.healthBarOpacity or 100) / 100, true)
+                            if mode == "classic" then
                                 local pct = st.current / 100
                                 local r = pct < 0.5 and 1 or (1 - (pct - 0.5) * 2)
                                 local g = pct > 0.5 and 1 or (pct * 2)
-                                f._health:SetStatusBarColor(r, g, 0, (s.healthBarOpacity or 100) / 100)
-                            elseif s.healthColorMode == "customDynamic" then
+                                f._health:SetStatusBarColor(r, g, 0, fa)
+                            elseif mode == "customDynamic" then
                                 local r, g, b = ns.ResolveDynamicColor(s, st.current / 100)
-                                f._health:SetStatusBarColor(r, g, b, (s.healthBarOpacity or 100) / 100)
-                            elseif s.healthColorMode == "classReactive" then
+                                f._health:SetStatusBarColor(r, g, b, fa)
+                            elseif mode == "classReactive" then
                                 local r, g, b = ns.ResolveClassReactiveColor(s, f._classToken, st.current / 100)
-                                f._health:SetStatusBarColor(r, g, b, (s.healthBarOpacity or 100) / 100)
+                                f._health:SetStatusBarColor(r, g, b, fa)
                             end
                         end -- snapTimer ready
                     end
@@ -312,7 +316,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
           getValue=function() return SVal("bgDarkness", 50) end,
           setValue=function(v) SSet("bgDarkness", v) end });  y = y - h
     -- Fill Color's "dark" choice IS the Dark Mode condition's input, so lock the dropdown while a Dark Mode conditional is being edited -- else the override could capture a mode change that flips its own condition.
-    if EllesmereUI.SpecOverrides_AttachEditLock and not EllesmereUI._prebuilding then
+    if not EllesmereUI._prebuilding then
         EllesmereUI.SpecOverrides_AttachEditLock(row._leftRegion,
             "Fill Color's Dark Mode choice drives a Dark Mode override condition, so it can't be changed while editing an override",
             EllesmereUI.SpecOverrides_DarkCondEditActive)
@@ -831,9 +835,17 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         end)
     end  -- absorbs eyeball
 
+    -- The replayed pick painted the style's default opacity: the bump makes the
+    -- frames read the settings the undo or redo put back and paint again.
+    local function AbsorbUndoAfter()
+        if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
+        ReloadAndUpdate()
+    end
+
     local absorbRow
     absorbRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Absorb Style", values=absorbStyleValues, order=absorbStyleOrder,
+          undoDeep=true, undoAfter=AbsorbUndoAfter, undoColorShallow=true,
           getValue=function() return SVal("absorbStyle", "none") end,
           setValue=function(v)
               -- Blizzard Glow Line follows the pick: on with Default Blizz Frames, off when
@@ -1064,6 +1076,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
     local healAbsorbRow
     healAbsorbRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Heal Absorb Style", values=absorbStyleValues, order=healAbsorbStyleOrder,
+          undoDeep=true, undoAfter=AbsorbUndoAfter, undoCogShallow=true, undoColorShallow=true,
           getValue=function() return SVal("healAbsorbStyle", "clean") end,
           setValue=function(v)
               SSet("healAbsorbStyle", v)

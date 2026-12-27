@@ -89,10 +89,18 @@ end
 function EllesmereUI.MaxDurationDropdown(get, set, apply)
     local L = EllesmereUI.L
     local cur = get()
+    local cleared   -- the seconds an Unlimited pick cleared, for its undo
     local values = {
         unlimited = L("Unlimited"),
         custom = cur and (L("Custom") .. " (" .. tostring(cur) .. "s)") or (L("Custom") .. "..."),
     }
+    -- The prompt's undo step: picking Custom writes nothing, its confirm does.
+    local function StepGet() return get() or "unlimited" end
+    local function StepSet(v)
+        set(v ~= "unlimited" and v or nil)
+        if apply then apply() end
+        EllesmereUI:RefreshPage(true)
+    end
     return {
         type = "dropdown", text = "Max Duration",
         tooltip = "Hides debuffs whose full duration is longer.",
@@ -101,9 +109,17 @@ function EllesmereUI.MaxDurationDropdown(get, set, apply)
         setValue = function(v)
             if v == "unlimited" then
                 if get() ~= nil then
+                    cleared = get()
                     set(nil)
                     if apply then apply() end
                 end
+                EllesmereUI:RefreshPage(true)
+                return
+            end
+            -- Undo replays "custom": the seconds come back, no prompt.
+            if cleared and EllesmereUI._UndoReplaying() then
+                set(cleared)
+                if apply then apply() end
                 EllesmereUI:RefreshPage(true)
                 return
             end
@@ -119,8 +135,14 @@ function EllesmereUI.MaxDurationDropdown(get, set, apply)
                     if n and n > 0 then
                         n = math.floor(n)
                         if n ~= get() then
+                            local mf = _G.EllesmereUIFrame
+                            local u = EllesmereUI._UndoInputBegin(nil, mf, StepGet, StepSet, "dropdown", values)
+                            if u then u.label = "Max Duration" end
                             set(n)
                             if apply then apply() end
+                            -- The panel may have been closed under the prompt: nothing
+                            -- is recorded while it is closed, so the history goes instead.
+                            if mf:IsShown() then EllesmereUI._UndoInputEnd(u) else EllesmereUI._UndoWipe() end
                         end
                     end
                     EllesmereUI:RefreshPage(true)

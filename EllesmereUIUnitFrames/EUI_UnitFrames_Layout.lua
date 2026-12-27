@@ -63,7 +63,7 @@ function ns.UF_BorderOffsets(key, s, b)
     return ox, oy
 end
 
--- The frame a mini frame's auras take their look from (the pet's Copy Auras
+-- The frame a mini frame's auras take their look from (its own Copy Auras
 -- From, auraSource, no default): its pick while that frame can lend its look,
 -- else the frame its Copy Look From uses. Returns the key.
 function ns.UF_MiniAuraSourceKey(unitKey)
@@ -309,13 +309,15 @@ function ns.UF_RecolorTexts(frame, unit, s)
 end
 
 -- Colors changed (EllesmereUI.ApplyColorsToOUF): texts are colored once when set,
--- so the class-colored ones repaint here with the new palette.
+-- so the class-colored ones repaint here with the new palette. The class resource is
+-- colored as it is built: laid out again when its color differs.
 EllesmereUI._UFRecolorAllTexts = function()
     local frames = I.frames
     if not (frames and db) then return end
     for unit in pairs(unitSettingsKey) do
         if frames[unit] then ns.UF_RecolorTexts(frames[unit], unit) end
     end
+    if ns.UF_SyncClassPower then ns.UF_SyncClassPower() end
 end
 
 function ns.UF_HideBottomTextBar(bar)
@@ -335,6 +337,10 @@ local function CreateBottomTextBar(frame, unit, settings, anchorFrame, xOffset, 
     local btb = CreateFrame("Frame", nil, frame)
     PP.Size(btb, totalWidth, btbH)
     btb._isDetached = isDetached
+    -- A bar built mid-session comes after the reload pass has set the stratas.
+    if isDetached and db.profile.enableCustomBarStratas then
+        btb:SetFrameStrata(db.profile.detachedTextBarStrata or "DIALOG")
+    end
 
     if btbPos == "top" then
         PP.Point(btb, "BOTTOMLEFT", frame.Health or anchorFrame, "TOPLEFT", xOffset or 0, 0)
@@ -409,7 +415,7 @@ local function CreateBottomTextBar(frame, unit, settings, anchorFrame, xOffset, 
         ApplyBTBPowerColor(centerFS, s.btbCenterContent or "none", s.btbCenterPowerColor, s.btbCenterCustomFormat)
     end
 
-    local function ApplyBTBTextPositions(s)
+    local function ApplyBTBTextPositions(s, barWidth)
         local lc = s.btbLeftContent or "none"
         local rc = s.btbRightContent or "none"
         local cc = s.btbCenterContent or "none"
@@ -422,7 +428,7 @@ local function CreateBottomTextBar(frame, unit, settings, anchorFrame, xOffset, 
         if lc ~= "none" then
             leftFS:SetJustifyH("LEFT")
             PP.Point(leftFS, "LEFT", textOvr, "LEFT", 5 + (s.btbLeftX or 0), s.btbLeftY or 0)
-            PP.Width(leftFS, totalWidth * 0.9 * SlotWidthMul(s, "btbLeft"))
+            PP.Width(leftFS, barWidth * 0.9 * SlotWidthMul(s, "btbLeft"))
             leftFS:Show()
         else leftFS:Hide() end
 
@@ -431,7 +437,7 @@ local function CreateBottomTextBar(frame, unit, settings, anchorFrame, xOffset, 
         if rc ~= "none" then
             rightFS:SetJustifyH("RIGHT")
             PP.Point(rightFS, "RIGHT", textOvr, "RIGHT", -5 + (s.btbRightX or 0), s.btbRightY or 0)
-            PP.Width(rightFS, totalWidth * 0.9 * SlotWidthMul(s, "btbRight"))
+            PP.Width(rightFS, barWidth * 0.9 * SlotWidthMul(s, "btbRight"))
             rightFS:Show()
         else rightFS:Hide() end
 
@@ -440,7 +446,7 @@ local function CreateBottomTextBar(frame, unit, settings, anchorFrame, xOffset, 
         if cc ~= "none" then
             centerFS:SetJustifyH("CENTER")
             PP.Point(centerFS, "CENTER", textOvr, "CENTER", s.btbCenterX or 0, s.btbCenterY or 0)
-            PP.Width(centerFS, totalWidth * 0.9 * SlotWidthMul(s, "btbCenter"))
+            PP.Width(centerFS, barWidth * 0.9 * SlotWidthMul(s, "btbCenter"))
             centerFS:Show()
         else centerFS:Hide() end
 
@@ -453,7 +459,7 @@ local function CreateBottomTextBar(frame, unit, settings, anchorFrame, xOffset, 
     end
 
     ApplyBTBTextTags(settings)
-    ApplyBTBTextPositions(settings)
+    ApplyBTBTextPositions(settings, totalWidth)
 
     btb._applyBTBTextTags = ApplyBTBTextTags
     btb._applyBTBTextPositions = ApplyBTBTextPositions

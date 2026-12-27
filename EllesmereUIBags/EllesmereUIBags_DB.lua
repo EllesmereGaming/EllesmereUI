@@ -10,7 +10,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local _, ns = ...
 
 -- The groups and order a fresh profile starts with: the one-time seed below,
--- and the customization panel's Categories reset. Fresh tables each call.
+-- the customization panel's Categories reset and the module reset. Fresh tables each call.
 function ns.BagSeedCategories()
     return {
         ["Weapons / Trinkets"] = { groupName = "The Armory", groupNameCustom = true },

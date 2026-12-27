@@ -650,6 +650,13 @@ local function DataBarKit(parent)
                 if c then return c.r or 0, c.g or 0, c.b or 0, c.a or 1 end
                 return 0, 0, 0, 1
             end
+            -- Both pickers' Cancel: every key a first write through Wr() can touch.
+            local function BorderSnapshot()
+                return EllesmereUI.KeySnapshot(S(), Done, "borderGradientEnabled", "borderGradientDir",
+                    "borderGradientColor", "borderColor", "customBorder", "borderTexture",
+                    "borderThickness", "borderThicknessPx", "borderBehind", "borderTextureOffset",
+                    "borderTextureOffsetY", "borderTextureShiftX", "borderTextureShiftY")
+            end
             EllesmereUI.BuildInlineSwatches(brdRow._rightRegion, {
                 { tooltip = "Gradient", hasAlpha = false,
                   disabled = function() return GradientBlocked() ~= nil end,
@@ -670,19 +677,15 @@ local function DataBarKit(parent)
                           Wr().borderColor = { r = r, g = g, b = b, a = a or 1 }
                           Done()
                       end,
-                      snapshot = function()
-                          return EllesmereUI.KeySnapshot(S(), Done, "borderGradientEnabled", "borderGradientDir",
-                              "borderGradientColor", "borderColor", "customBorder", "borderTexture",
-                              "borderThickness", "borderThicknessPx", "borderBehind", "borderTextureOffset",
-                              "borderTextureOffsetY", "borderTextureShiftX", "borderTextureShiftY")
-                      end,
+                      snapshot = BorderSnapshot,
                   }, Wr) },
                 { tooltip = "Border Color", hasAlpha = true,
                   getValue = BorderRGB,
                   setValue = function(r, g, b, a)
                       ns.ABO_PickDataBarBorderColor(Wr(), { mode = "custom", r = r, g = g, b = b, a = a })
                       Done()
-                  end },
+                  end,
+                  bindPicker = function() return nil, BorderSnapshot() end },
             }, {
                 disabled = function() return _blizzDis() or BorderOff() end,
                 disabledTooltip = function()
@@ -770,6 +773,7 @@ local function DataBarKit(parent)
                     return rp[1], rp[2], rp[3], 1
                 end,
                 setStart = function(r, g, b)
+                    EllesmereUI._PickerKeys(S(), nil, "customColor")
                     S().customColor = { r = r, g = g, b = b }
                     S().colorMode = "custom"
                     Repaint()
@@ -822,6 +826,7 @@ local function DataBarKit(parent)
                         return 1, 1, 1
                     end,
                     setValue = function(r, g, b)
+                        EllesmereUI._PickerKeys(S(), nil, "customColor")
                         S().customColor = { r = r, g = g, b = b }
                         S().colorMode = "custom"
                         RefreshDataBar(barKey)

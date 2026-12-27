@@ -14,6 +14,7 @@ local EAB = ns.EAB
 local I = ns._internals
 local BAR_CONFIG, EXTRA_BARS, SHAPE_BTN_EXPAND = I.BAR_CONFIG, I.EXTRA_BARS, I.SHAPE_BTN_EXPAND
 local barFrames, BLIZZ_MOVABLE_OVERLAY = I.barFrames, I.BLIZZ_MOVABLE_OVERLAY
+local barBaseSize = I.barBaseSize
 local blizzMovableHolders = I.blizzMovableHolders
 local LayoutBar = I.LayoutBar
 
@@ -90,11 +91,11 @@ local function RestoreBarPositions()
         local pos = positions[key]
         local frame = barFrames[key]
         if pos and frame then
-            -- Skip bars owned by the unlock anchor system: position is computed
-            -- from the anchor chain, not saved barPositions.
-            local anchored = EllesmereUI and EllesmereUI.IsUnlockAnchored
-                             and EllesmereUI.IsUnlockAnchored(key)
-            if anchored then
+            -- Skip bars their unlock anchor places: position is computed from
+            -- the anchor chain, not saved barPositions. A bar whose anchor
+            -- target has no frame (yet) goes to its saved spot, never left at
+            -- the screen center it was created at.
+            if EllesmereUI.UnlockAnchorPlaces(key) then
                 -- skip: anchor system owns this bar's position
             else
             local pt = pos.point or "CENTER"
@@ -138,6 +139,65 @@ end
 --  Unlock Mode Integration
 --  Register bars with EUI_UnlockMode for positioning.
 -------------------------------------------------------------------------------
+-- Buttons per line and number of lines, counted as LayoutBar counts them, so a
+-- size solved from them is the size the bar gets. A Stance Bar with no forms
+-- (none loaded yet, or a class without any) keeps the stored count: solving for
+-- one button would save the whole bar's width as its button size.
+local function GetGridCounts(info, s)
+    local numIcons = s.overrideNumIcons or s.numIcons or info.count
+    if numIcons < 1 or numIcons > info.count then numIcons = info.count end
+    if info.isStance then
+        local numForms = GetNumShapeshiftForms() or 0
+        if numForms > 0 then numIcons = numForms end
+    end
+    local numRows = s.overrideNumRows or s.numRows or 1
+    if numRows < 1 then numRows = 1 end
+    local stride = math.ceil(numIcons / numRows)
+    return stride, math.ceil(numIcons / stride)
+end
+
+-- A Cropped bar's button size along one axis in physical pixels, rounded as
+-- LayoutBar rounds it (factor 1 for the width).
+local function CroppedButtonPx(size, factor, onePx)
+    return math.floor(size * factor / onePx + 0.5)
+end
+
+-- A Stance Bar with no forms is drawn as one button, while its size is solved
+-- for the stored count (GetGridCounts).
+local function StanceDrawnAsOne(info)
+    return info.isStance and (GetNumShapeshiftForms() or 0) < 1
+end
+
+-- True when a bar's saved button size and extra pixels already draw physTarget
+-- along one axis. Asked where the size cannot be read back from the drawn one: a
+-- Cropped bar (several sizes share one height) and a Stance Bar with no forms. A
+-- setter handed the bar's own size keeps what is saved.
+local function SavedSizeDraws(size, native, expand, factor, extra, count, physPad, onePx, physTarget)
+    if not size or size <= 0 then size = native end
+    return count * CroppedButtonPx(size + expand, factor, onePx) + (count - 1) * physPad + (extra or 0) == physTarget
+end
+
+-- What a Stance Bar with no forms had saved before the open Unlock Mode session
+-- first resized it. Exit Without Saving hands back only the size drawn at the
+-- open, and one button's size cannot be solved back to the saved one. Good for
+-- one bar settings table and one session (its position snapshot is new each time).
+local stanceReplaced
+local function StanceReplacedSize(s, note)
+    if not (EllesmereUI._unlockActive or EllesmereUI._unlockModeSessionActive) then return nil end
+    local session = EllesmereUI._unlockSnapRawPos
+    local was = stanceReplaced
+    if was and was.bar == s and was.session == session then return was end
+    if note then
+        stanceReplaced = { bar = s, session = session, w = s.buttonWidth, h = s.buttonHeight,
+            extraW = s._matchExtraPixels, extraH = s._matchExtraPixelsH }
+    end
+end
+
+local function RestoreStanceSize(s, was)
+    s.buttonWidth, s.buttonHeight = was.w, was.h
+    s._matchExtraPixels, s._matchExtraPixelsH = was.extraW, was.extraH
+end
+
 local function RegisterWithUnlockMode()
     if not EllesmereUI or not EllesmereUI.RegisterUnlockElements then return end
     local MK = EllesmereUI.MakeUnlockElement
@@ -197,11 +257,7 @@ local function RegisterWithUnlockMode()
                 if not s then return end
                 -- Reverse-engineer square button size from total bar width
                 -- using physical pixel math to distribute remainder pixels.
-                local numIcons = s.overrideNumIcons or s.numIcons or info.count
-                local numRows  = s.overrideNumRows  or s.numRows  or 1
-                if numRows < 1 then numRows = 1 end
-                local stride   = math.ceil(numIcons / numRows)
-                if stride < 1 then stride = 1 end
+                local stride, numRows = GetGridCounts(info, s)
                 local isVert   = (s.orientation == "vertical")
                 local pad      = s.buttonPadding or 2
                 local shape    = ns.AB_LayoutShape(s)
@@ -210,12 +266,31 @@ local function RegisterWithUnlockMode()
                 local onePx = PP and PP.mult or 1
                 local physTarget = math.floor(w / onePx + 0.5)
                 local physPad = math.floor(pad / onePx + 0.5)
+                local drawnAsOne = StanceDrawnAsOne(info)
+                if shape == "cropped" or drawnAsOne then
+                    local base = barBaseSize[info.key]
+                    local expand = (shape ~= "none" and shape ~= "cropped") and SHAPE_BTN_EXPAND or 0
+                    if SavedSizeDraws(s.buttonWidth, base and base.w or 45, expand, 1, s._matchExtraPixels,
+                                      drawnAsOne and 1 or cols, physPad, onePx, physTarget) then
+                        if not (EllesmereUI._propagatingMatch and InCombatLockdown()) then LayoutBar(info.key) end
+                        return
+                    end
+                    local was = drawnAsOne and not EllesmereUI._propagatingMatch and StanceReplacedSize(s)
+                    if was and SavedSizeDraws(was.w, base and base.w or 45, expand, 1, was.extraW,
+                                              1, physPad, onePx, physTarget) then
+                        RestoreStanceSize(s, was)
+                        LayoutBar(info.key)
+                        return
+                    end
+                end
                 local rawPhysBtn = (physTarget - (cols - 1) * physPad) / cols
                 if shape ~= "none" and shape ~= "cropped" then
                     rawPhysBtn = rawPhysBtn - math.floor((SHAPE_BTN_EXPAND or 10) / onePx + 0.5)
                 end
                 if rawPhysBtn < 8 then rawPhysBtn = 8 end
                 local basePhysBtn = math.floor(rawPhysBtn)
+                if drawnAsOne then StanceReplacedSize(s, true) end
+                local oldW, oldH, oldExtra = s.buttonWidth, s.buttonHeight, s._matchExtraPixels
                 s.buttonWidth  = basePhysBtn * onePx
                 s.buttonHeight = s.buttonWidth
                 -- Compute remainder pixels to distribute across columns
@@ -230,6 +305,14 @@ local function RegisterWithUnlockMode()
                 else
                     s._matchExtraPixels = nil
                 end
+                -- Drawn as one button, the replaced size's extra height pixels would
+                -- still count toward the bar's height (setHeight: its extra width).
+                if drawnAsOne and not EllesmereUI._propagatingMatch then s._matchExtraPixelsH = nil end
+                -- The settle pass re-runs every match after any element resizes: in
+                -- combat a size the bar already has must not owe a full apply.
+                if EllesmereUI._propagatingMatch and InCombatLockdown()
+                   and s.buttonWidth == oldW and s.buttonHeight == oldH
+                   and s._matchExtraPixels == oldExtra then return end
                 LayoutBar(info.key)
             end,
             setHeight = function(_, h)
@@ -237,11 +320,7 @@ local function RegisterWithUnlockMode()
                 if not s then return end
                 -- Reverse-engineer square button size from total bar height
                 -- using physical pixel math to distribute remainder pixels.
-                local numIcons = s.overrideNumIcons or s.numIcons or info.count
-                local numRows  = s.overrideNumRows  or s.numRows  or 1
-                if numRows < 1 then numRows = 1 end
-                local stride   = math.ceil(numIcons / numRows)
-                if stride < 1 then stride = 1 end
+                local stride, numRows = GetGridCounts(info, s)
                 local isVert   = (s.orientation == "vertical")
                 local pad      = s.buttonPadding or 2
                 local shape    = ns.AB_LayoutShape(s)
@@ -250,14 +329,40 @@ local function RegisterWithUnlockMode()
                 local onePx = PP and PP.mult or 1
                 local physTarget = math.floor(h / onePx + 0.5)
                 local physPad = math.floor(pad / onePx + 0.5)
+                local cropFactor = shape == "cropped" and ns.AB_CropFactor(s)
+                local drawnAsOne = StanceDrawnAsOne(info)
+                if cropFactor or drawnAsOne then
+                    local base = barBaseSize[info.key]
+                    local expand = (shape ~= "none" and shape ~= "cropped") and SHAPE_BTN_EXPAND or 0
+                    if SavedSizeDraws(s.buttonHeight, base and base.h or 45, expand, cropFactor or 1,
+                                      s._matchExtraPixelsH, drawnAsOne and 1 or rows, physPad, onePx, physTarget) then
+                        if not (EllesmereUI._propagatingMatch and InCombatLockdown()) then LayoutBar(info.key) end
+                        return
+                    end
+                    local was = drawnAsOne and not EllesmereUI._propagatingMatch and StanceReplacedSize(s)
+                    if was and SavedSizeDraws(was.h, base and base.h or 45, expand, cropFactor or 1, was.extraH,
+                                              1, physPad, onePx, physTarget) then
+                        RestoreStanceSize(s, was)
+                        LayoutBar(info.key)
+                        return
+                    end
+                end
                 local rawPhysBtn = (physTarget - (rows - 1) * physPad) / rows
                 if shape ~= "none" and shape ~= "cropped" then
                     rawPhysBtn = rawPhysBtn - math.floor((SHAPE_BTN_EXPAND or 10) / onePx + 0.5)
-                elseif shape == "cropped" then
-                    rawPhysBtn = rawPhysBtn / ns.AB_CropFactor(s)
+                elseif cropFactor then
+                    -- The size whose rounded height is a row's whole pixels: the
+                    -- current one when it fits, else the nearest.
+                    local rowPx = math.floor(rawPhysBtn)
+                    rawPhysBtn = CroppedButtonPx(s.buttonHeight or 0, 1, onePx)
+                    if CroppedButtonPx(rawPhysBtn * onePx, cropFactor, onePx) ~= rowPx then
+                        rawPhysBtn = math.floor(rowPx / cropFactor + 0.5)
+                    end
                 end
                 if rawPhysBtn < 8 then rawPhysBtn = 8 end
                 local basePhysBtn = math.floor(rawPhysBtn)
+                if drawnAsOne then StanceReplacedSize(s, true) end
+                local oldW, oldH, oldExtra = s.buttonWidth, s.buttonHeight, s._matchExtraPixelsH
                 s.buttonWidth  = basePhysBtn * onePx
                 s.buttonHeight = s.buttonWidth
                 -- Compute remainder pixels to distribute across rows
@@ -266,8 +371,8 @@ local function RegisterWithUnlockMode()
                     shapePhys = math.floor((SHAPE_BTN_EXPAND or 10) / onePx + 0.5)
                 end
                 local croppedH = basePhysBtn + shapePhys
-                if shape == "cropped" then
-                    croppedH = math.floor(basePhysBtn * ns.AB_CropFactor(s))
+                if cropFactor then
+                    croppedH = CroppedButtonPx(s.buttonHeight, cropFactor, onePx)
                 end
                 local idealPhys = rows * croppedH + (rows - 1) * physPad
                 local extra = physTarget - idealPhys
@@ -276,7 +381,17 @@ local function RegisterWithUnlockMode()
                 else
                     s._matchExtraPixelsH = nil
                 end
+                if drawnAsOne and not EllesmereUI._propagatingMatch then s._matchExtraPixels = nil end
+                -- As in setWidth: an unchanged match in combat owes nothing.
+                if EllesmereUI._propagatingMatch and InCombatLockdown()
+                   and s.buttonWidth == oldW and s.buttonHeight == oldH
+                   and s._matchExtraPixelsH == oldExtra then return end
                 LayoutBar(info.key)
+            end,
+            sizeStore = function()
+                return EAB.db.profile.bars[info.key],
+                    { "buttonWidth", "buttonHeight", "_matchExtraPixels", "_matchExtraPixelsH" },
+                    function() LayoutBar(info.key) end
             end,
             savePos = function(_, point, relPoint, x, y)
                 if point and x and y then
@@ -315,7 +430,8 @@ local function RegisterWithUnlockMode()
             end,
             applyPos = function()
                 EAB:RecalcFlyoutDirection(info.key)
-                if EllesmereUI.IsPointAnchored(info.key) then
+                local places = EllesmereUI.UnlockAnchorPlaces(info.key)
+                if places and EllesmereUI.IsPointAnchored(info.key) then
                     EllesmereUI.ReapplyOwnAnchor(info.key)
                     return
                 end
@@ -326,7 +442,8 @@ local function RegisterWithUnlockMode()
                    and EllesmereUI.IsUnlockAnchored(info.key) then
                     local s = EAB.db.profile.bars[info.key]
                     local gd = s and (s.growDirection or "up"):upper()
-                    if gd and gd ~= "CENTER" and gd ~= "UP" then
+                    local grows = gd and gd ~= "CENTER" and gd ~= "UP"
+                    if grows then
                         local pos = EAB.db.profile.barPositions[info.key]
                         local frame = barFrames[info.key]
                         if pos and frame then
@@ -356,7 +473,8 @@ local function RegisterWithUnlockMode()
                             end
                         end
                     end
-                    return
+                    -- With its target away the bar goes to its saved spot below.
+                    if grows or places then return end
                 end
                 local pos = EAB.db.profile.barPositions[info.key]
                 local frame = barFrames[info.key]
