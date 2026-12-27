@@ -10,10 +10,10 @@ local _, EUI_NS = ...
 EUI_NS = EUI_NS.__euiCoreNS or EUI_NS  -- standalone builds: the core's own table (EllesmereUI.lua)
 EUI_NS.unlockParts = EUI_NS.unlockParts or {}
 EUI_NS.unlockParts.Tools = function(UM)
-local ns, EAB, floor, abs = EUI_NS, UM.EAB, UM.floor, UM.abs
+local ns, floor, abs = EUI_NS, UM.floor, UM.abs
 local min, max, sqrt, sin = UM.min, UM.max, UM.sqrt, UM.sin
 local PP, FONT_PATH, GRID_SPACING, SNAP_THRESH = UM.PP, UM.FONT_PATH, UM.GRID_SPACING, UM.SNAP_THRESH
-local MOVER_ALPHA, MOVER_HOVER, BAR_LOOKUP, registeredElements = UM.MOVER_ALPHA, UM.MOVER_HOVER, UM.BAR_LOOKUP, UM.registeredElements
+local MOVER_ALPHA, MOVER_HOVER, registeredElements = UM.MOVER_ALPHA, UM.MOVER_HOVER, UM.registeredElements
 local guidePool, movers, pendingPositions, GridBaseAlpha = UM.guidePool, UM.movers, UM.pendingPositions, UM.GridBaseAlpha
 local GridCenterAlpha, _blizzOwnedOverlays, GetAnchorDB, GetAnchorInfo = UM.GridCenterAlpha, UM._blizzOwnedOverlays, UM.GetAnchorDB, UM.GetAnchorInfo
 local FadeOverlayForSelectElement, CancelPickMode, LoadBarPosition = UM.FadeOverlayForSelectElement, UM.CancelPickMode, UM.LoadBarPosition
@@ -832,10 +832,11 @@ local function NudgeMover(dx, dy, targetMover, skipCollapse)
     if not bar then return end
 
     -- An element that places itself (ownsPosition) moves like an unanchored one:
-    -- its links are inert.
+    -- its links are inert. So does one whose target has no frame now (a Cooldown
+    -- Manager bar on the cursor): the link cannot place it.
     local elem = registeredElements[m._barKey]
     local ai = not (elem and elem.ownsPosition) and GetAnchorInfo(m._barKey) or nil
-    if ai and ai.target then
+    if ai and ai.target and UM.GetAnchorTargetFrame(ai.target) then
         -- Anchored: adjust offset relative to target frame (not UIParent). Reading
         -- GetPoint(1) on an anchored element returns args relative to the target frame -- applying those to UIParent teleports the bar.
         ai.offsetX = (ai.offsetX or 0) + dx
@@ -959,9 +960,10 @@ EllesmereUI._unlockSetGrowDirection = function(barKey, val)
 
     -- Capture the bar's visual center before changing grow
     local barFrame = UM.GetBarFrame(barKey)
-    local preCX, preCY
+    local preCX, preCY, preW, preH
     if barFrame then
         preCX, preCY = barFrame:GetCenter()
+        preW, preH = barFrame:GetSize()
     end
 
     -- Write to the bar's actual settings DB and rebuild layout
@@ -1027,6 +1029,30 @@ EllesmereUI._unlockSetGrowDirection = function(barKey, val)
     -- that direction comes back. Centered growth keeps no hold.
     local ai = GetAnchorInfo(barKey)
     if ai and ai.target then
+        -- The link's offset as well, on the axis the old hold outranked it (it can
+        -- be stale there, and centered growth places the bar by it) and on one the
+        -- pick resized (a Player Aura Bars bar it turned). Another axis stays: the
+        -- bar was just snapped, so its rect can be half a pixel off. Not while the
+        -- bar stands at its fallback because no pet is out.
+        local tgt = UM.GetAnchorTargetFrame(ai.target)
+        local atFallback = ai.fallback and ai.target == "pet" and tgt and not tgt:IsShown()
+        if ai.mode ~= "POINT" and not atFallback then
+            local offX, offY = EllesmereUI._CaptureAnchorOffsets(barKey, ai.target, ai.side)
+            if offX ~= nil then
+                local w, h = barFrame:GetSize()
+                if ai.refX or ai.offsetX == nil or math.abs(w - preW) > 0.5 then ai.offsetX = offX end
+                if ai.refY or ai.offsetY == nil or math.abs(h - preH) > 0.5 then ai.offsetY = offY end
+                -- A second screen edge (Relative to Screen) places its axis alone.
+                local edge = ai.edge
+                if edge and edge.key then
+                    local resized = w - preW
+                    if EllesmereUI._ScreenEdgeAxis(edge.key) == "Y" then resized = h - preH end
+                    if math.abs(resized) > 0.5 then
+                        edge.offset = EllesmereUI._CaptureScreenEdgeOffset(barKey, edge.key, edge.side) or edge.offset
+                    end
+                end
+            end
+        end
         ai.refFor, ai.refX, ai.refY, ai.edgeOffX, ai.edgeOffY = nil, nil, nil, nil, nil
         if EllesmereUI._unlockCaptureGrowPin then
             EllesmereUI._unlockCaptureGrowPin(barKey, ai, ai.side)
@@ -1124,64 +1150,6 @@ local function SetupArrowKeyFrame()
     UM.arrowKeyFrame:SetScript("OnKeyUp", function(self, key)
         self:SetPropagateKeyboardInput(true)
     end)
-end
-
--------------------------------------------------------------------------------
---  Action bar visual size helper: computes the actual visual size of an action bar
---  accounting for overrideNumIcons, overrideNumRows, padding, and per-button scale.
---  Returns w, h in UIParent-relative pixels, or nil if not applicable.
--------------------------------------------------------------------------------
-local function GetActionBarVisualSize(barKey)
-    if not EAB or not EAB.db then return nil end
-    local info = BAR_LOOKUP[barKey]
-    if not info then return nil end
-    local s = EAB.db.profile.bars[lookupKey]
-    if not s then return nil end
-
-    -- Use standard button size (45x45) -- our LayoutBar uses this for MainBar
-    -- and reads from the button for others.
-    local btnW, btnH = 45, 45
-    local btn1 = _G[info.buttonPrefix .. "1"]
-    if btn1 and lookupKey ~= "MainBar" then
-        local bw = btn1:GetWidth()
-        if bw and bw > 1 then btnW, btnH = bw, btn1:GetHeight() end
-    end
-
-    local numVisible = s.overrideNumIcons or s.numIcons or info.count
-    if numVisible < 1 then numVisible = info.count end
-    local numRows = s.overrideNumRows or s.numRows or 1
-    if numRows < 1 then numRows = 1 end
-
-    local pad = s.buttonPadding or 2
-
-    -- Use explicit button dimensions if set
-    local bwOverride = (s.buttonWidth and s.buttonWidth > 0) and s.buttonWidth or nil
-    local bhOverride = (s.buttonHeight and s.buttonHeight > 0) and s.buttonHeight or nil
-    if bwOverride then btnW = bwOverride end
-    if bhOverride then btnH = bhOverride end
-
-    local shape = s.buttonShape or "none"
-    if shape ~= "none" and shape ~= "cropped" then
-        btnW = btnW + (ns.SHAPE_BTN_EXPAND or 10)
-        btnH = btnH + (ns.SHAPE_BTN_EXPAND or 10)
-    end
-    if shape == "cropped" then
-        btnH = btnH * 0.80
-    end
-
-    local isVert = (s.orientation == "vertical")
-    local stride = math.ceil(numVisible / numRows)
-
-    local gridW, gridH
-    if isVert then
-        gridW = numRows * btnW + (numRows - 1) * pad
-        gridH = stride * btnH + (stride - 1) * pad
-    else
-        gridW = stride * btnW + (stride - 1) * pad
-        gridH = numRows * btnH + (numRows - 1) * pad
-    end
-
-    return gridW, gridH
 end
 
 -------------------------------------------------------------------------------
@@ -1396,8 +1364,9 @@ end
 local function ShowBlizzOwnedOverlays(parent)
     for _, def in ipairs(BLIZZ_OWNED_OVERLAY_DEFS) do
         local anchorFrame = def.frame()
-        if not anchorFrame then
-            -- frame doesn't exist at all, skip
+        local existing = _blizzOwnedOverlays[def.label]
+        if not anchorFrame or (existing and existing._tempHidden) then
+            -- frame doesn't exist at all, or its box is hidden for this session: skip
         elseif anchorFrame:IsShown() and anchorFrame:GetWidth() > 1 then
             -- Visible frame: anchor directly
             local ov = _blizzOwnedOverlays[def.label]
@@ -1454,7 +1423,7 @@ end
 
 UM.GetAccent, UM.CreateGrid, UM.ClearSnapHighlight, UM.ShowSnapHighlight = GetAccent, CreateGrid, ClearSnapHighlight, ShowSnapHighlight
 UM.HideAllGuidesAndHighlight, UM.ShowAlignmentGuides, UM.SnapPosition, UM.SelectMover = HideAllGuidesAndHighlight, ShowAlignmentGuides, SnapPosition, SelectMover
-UM.DeselectMover, UM.ApplyDarkOverlays, UM.SetupArrowKeyFrame, UM.GetActionBarVisualSize = DeselectMover, ApplyDarkOverlays, SetupArrowKeyFrame, GetActionBarVisualSize
+UM.DeselectMover, UM.ApplyDarkOverlays, UM.SetupArrowKeyFrame = DeselectMover, ApplyDarkOverlays, SetupArrowKeyFrame
 UM.SortMoverFrameLevels, UM.ShowBlizzOwnedOverlays, UM.HideBlizzOwnedOverlays = SortMoverFrameLevels, ShowBlizzOwnedOverlays, HideBlizzOwnedOverlays
 UM.FlashSelectHighlight = FlashSelectHighlight
 end

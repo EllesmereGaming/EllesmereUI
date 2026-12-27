@@ -42,6 +42,7 @@ ns.AUDIO_CHANNEL_ORDER = AUDIO_CHANNEL_ORDER
 ns.BlockFactories.audio = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = { "CVAR_UPDATE", "PLAYER_ENTERING_WORLD" }
 
     local mouseOver = false
@@ -101,19 +102,32 @@ ns.BlockFactories.audio = function(blockCfg, slot, content, barCtx)
         SetVol((cx - left) / w)
     end
 
+    local function StopDrag()
+        dragging = false
+        hit:SetScript("OnUpdate", nil)
+    end
+    local function EndDrag()
+        if not dragging then return end
+        StopDrag()
+        inst:Refresh()
+    end
+    -- A release can miss the hit frame, so the drag also ends once the button is up.
+    local function DragOnUpdate()
+        if not IsMouseButtonDown("LeftButton") then EndDrag(); return end
+        SetFromCursor()
+    end
+
     hit:SetScript("OnMouseDown", function(_, btn)
         if btn ~= "LeftButton" then return end
         dragging = true
+        -- Set here, not on the first OnUpdate: a controller press has no mouse button down.
         SetFromCursor()
         -- OnUpdate lives only for the duration of the drag.
-        hit:SetScript("OnUpdate", SetFromCursor)
+        hit:SetScript("OnUpdate", DragOnUpdate)
     end)
-    hit:SetScript("OnMouseUp", function()
-        if not dragging then return end
-        dragging = false
-        hit:SetScript("OnUpdate", nil)
-        inst:Refresh()
-    end)
+    hit:SetScript("OnMouseUp", EndDrag)
+    -- A bar that hides mid-drag gets no release: without this the drag would go on at the next show.
+    hit:SetScript("OnHide", StopDrag)
 
     audioButton:SetScript("OnMouseWheel", function(_, delta)
         SetVol(WheelStep(GetVol(), delta))

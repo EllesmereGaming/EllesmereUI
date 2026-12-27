@@ -162,8 +162,12 @@ local function TileActionBars(parent, y, W, tile)
         local EAB = ns and ns.EAB
         return EAB and EAB.db and EAB.db.profile and EAB.db.profile.bars
     end
+    -- Blizzard's own data bars take no text size: greyed as on the module's page.
+    local function blizzBars() return ns.EAB.db.profile.useBlizzardDataBars end
     local function dataBarCfg(label, barKey)
         return { type = "slider", text = label, min = 6, max = 24, step = 1,
+            disabled = blizzBars, rawTooltip = true,
+            disabledTooltip = "This option does not work with Blizzard Bars. Please use Blizzard Edit Mode.",
             getValue = function()
                 local b = bars(); local s = b and b[barKey]
                 return (s and s.textSize) or 9

@@ -22,6 +22,7 @@ local SetShowGridInsecure, SHOWGRID = I.SetShowGridInsecure, I.SHOWGRID
 local barFrames = I.barFrames
 local hoverStates = I.hoverStates
 local _bindState, _eabBindOwner, UpdateKeybinds = I._bindState, I._eabBindOwner, I.UpdateKeybinds
+local IsSurfacedToPlace = I.IsSurfacedToPlace
 
 -------------------------------------------------------------------------------
 --  Vehicle Exit Button: reparent to UIParent so it stays visible when
@@ -164,6 +165,14 @@ do
     petBattleReclaimFrame:SetScript("OnEvent", TryReclaimAfterPetBattle)
 end
 
+-- The bar's mouse cannot change in combat (alpha can): true when the caller
+-- must leave it, with the whole pass queued for the end of combat.
+local function VehicleMouseDeferred()
+    if not InCombatLockdown() then return false end
+    ns.CombatQueue.Defer("VehicleBarVisibility", function() EAB:ApplyVehicleBarVisibility() end)
+    return true
+end
+
 function EAB:ApplyVehicleBarVisibility()
     local bar = OverrideActionBar
     if not bar then return end
@@ -173,13 +182,13 @@ function EAB:ApplyVehicleBarVisibility()
         bar:SetAlpha(0)
         -- Guarded: the restore below may only undo OUR disable, never switch
         -- on mouse Blizzard had off for its own reasons.
-        if not self._eabVehMouseOff then
+        if not self._eabVehMouseOff and not VehicleMouseDeferred() then
             self._eabVehMouseOff = true
             SafeEnableMouse(bar, false)
         end
     else
         bar:SetAlpha(1)
-        if self._eabVehMouseOff then
+        if self._eabVehMouseOff and not VehicleMouseDeferred() then
             self._eabVehMouseOff = nil
             SafeEnableMouse(bar, true)
         end
@@ -251,7 +260,7 @@ do
                 local ct = btn.CheckedTexture
                 if isSpecialPage then
                     local slot = i + (page - 1) * NUM_ACTIONBAR_BUTTONS
-                    if not HasAction(slot) then
+                    if not C_ActionBar.HasAction(slot) then
                         -- SetChecked might be protected during combat; pcall.
                         -- Also hide CheckedTexture as a visual fallback.
                         pcall(btn.SetChecked, btn, false)
@@ -443,15 +452,34 @@ function EAB._RestoreDragNeverBars()
     EAB._UpdateSpellbookNeverBars()
 end
 
+-- A Mouseover bar the open spellbook no longer holds goes back to its hover.
+local function ReleaseMouseoverBars(held, still)
+    for key in pairs(held or {}) do
+        local s = not (still and still[key]) and EAB.db.profile.bars[key]
+        local state = hoverStates[key]
+        if s and s.mouseoverEnabled and state and not state.isHovered then
+            EAB_VTABLE.Hover.FadeOut(key, state)
+        end
+    end
+end
+
 -- Show When Spellbook Is Open (per-bar opt-in, s.spellbookShow, ANY
 -- visibility mode): while the spellbook (PlayerSpellsFrame) or macro panel
 -- (MacroFrame) is open, opted-in bars force-show the same way a cursor drag
 -- surfaces them by default:
---   * non-always modes (Never, conditional drivers) plant the runtime
+--   * non-always modes (Never, conditional drivers), Hide rows alone (Hide: Out
+--     of Combat, saved beside "always") and bars with any visibility option
+--     (Show: Target, Hide: Mounted) plant the runtime
 --     _visOverride slot (never persisted) -- own forced-set so the drag
 --     trigger and this one restore independently; same combat guard
 --     (secure driver swaps are combat-blocked; a panel opened mid-combat
 --     surfaces once combat ends, through the module's combat queue).
+--     A bar whose toggle keybind already set that slot joins the set as
+--     "key": the slot stays the keybind's, here and when the panel closes,
+--     so a bar it shows comes up past its visibility options as well and
+--     one it hides stays hidden. A bar saved as Never that its keybind hid
+--     is back at its saved state: the panel shows it like one whose key was
+--     never pressed.
 --   * mouseover bars force alpha 1 (StopFade), re-asserted on every call
 --     because a drag's grid-hide fade can land while the panel stays open;
 --     released to the normal fade-out on close unless hovered.
@@ -465,46 +493,53 @@ function EAB._UpdateSpellbookNeverBars(resync)
         if forced then
             _gridState._sbNeverForced = nil
             if EAB._visOverride then
-                for key in pairs(forced) do
-                    if EAB._visOverride[key] == "always" then
+                for key, by in pairs(forced) do
+                    if by ~= "key" and EAB._visOverride[key] == "always" then
                         EAB._visOverride[key] = nil
                     end
                 end
             end
             EAB:RefreshRuntimeVisibility()
+            -- Advanced Fade leaves a surfaced bar alone: it catches up now.
+            EAB:RefreshAllCustomFade(true, false)
         end
         local mo = _gridState._sbMoForced
         if mo then
             _gridState._sbMoForced = nil
-            for key in pairs(mo) do
-                local s = EAB.db.profile.bars[key]
-                local state = hoverStates[key]
-                if s and s.mouseoverEnabled and state and not state.isHovered then
-                    EAB_VTABLE.Hover.FadeOut(key, state)
-                end
-            end
+            ReleaseMouseoverBars(mo)
         end
         if not open then return end
     end
     if InCombatLockdown() then
         -- The panel may close before combat ends: the queued pass reads it again.
         ns.CombatQueue.Defer("SpellbookNever", EAB._UpdateSpellbookNeverBars)
-    elseif not _gridState._sbNeverForced then
-        local forced
+    else
+        -- What the panel holds already stays as it is (a bar its keybind hid
+        -- meanwhile too); a pass only adds bars, such as one a drag let go.
+        local forced, added = _gridState._sbNeverForced, false
         for _, info in ipairs(BAR_CONFIG) do
             local s = EAB.db.profile.bars[info.key]
+            local ov = EAB._visOverride and EAB._visOverride[info.key]
+            local saved = s and (EllesmereUI.VisOverrideValue(s) or s.barVisibility or "always")
+            if ov == "never" and saved == "never" then ov = nil end
             if s and s.spellbookShow and s.enabled ~= false
-               and ((EllesmereUI.VisOverrideValue(s) or s.barVisibility or "always") ~= "always"
+               and not (forced and forced[info.key])
+               and (saved ~= "always"
+                    or EllesmereUI.GetActiveVisibilityModes(s, "barVisibility")
+                    or EllesmereUI.VisHasAnyOption(s)
                     or EAB.VisibilityCompat.IsNever(s)
                     or (EAB._padHide and s.gamepadHideBar == true))
-               and not (EAB._visOverride and EAB._visOverride[info.key]) then
-                EAB._visOverride = EAB._visOverride or {}
-                EAB._visOverride[info.key] = "always"
+               and not (ov and IsSurfacedToPlace(info.key)) then
+                if not ov then
+                    EAB._visOverride = EAB._visOverride or {}
+                    EAB._visOverride[info.key] = "always"
+                end
                 forced = forced or {}
-                forced[info.key] = true
+                forced[info.key] = ov and "key" or true
+                added = true
             end
         end
-        if forced then
+        if added then
             _gridState._sbNeverForced = forced
             EAB:RefreshRuntimeVisibility()
         end
@@ -528,7 +563,10 @@ function EAB._UpdateSpellbookNeverBars(resync)
             end
         end
     end
+    -- Not every bar of the last pass is held still where a profile or an override came in.
+    local was = _gridState._sbMoForced
     _gridState._sbMoForced = mo
+    ReleaseMouseoverBars(was, mo)
 end
 
 -- Trigger wiring: OnShow/OnHide HookScripts on the two panels (both are

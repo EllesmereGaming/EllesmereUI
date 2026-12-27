@@ -389,8 +389,15 @@ local function EmitSticky(fmt, value, c)
     fs.ag:Play()
 end
 
+-- 12.2 UNTAGGED [C_CombatText.GetCurrentEventInfo]: the amounts state no
+-- capability, and both formatters ask for Format: a secret one is shown as it
+-- comes, and never tested for zero (the callers below, tagged the same).
+local IS_122 = EllesmereUI.IS_122 == true
+
 -- Both formatters are C-side and accept secret numbers
 local function FormatAmount(n)
+    -- 12.2 UNTAGGED [C_CombatText.GetCurrentEventInfo]
+    if IS_122 and IsSecret(n) then return n end
     if S.abbreviate then return AbbreviateNumbers(n) end
     return BreakUpLargeNumbers(n)
 end
@@ -413,7 +420,8 @@ end
 local function EmitPower()
     local amount, token = C_CombatText.GetCurrentEventInfo()
     if IsSecret(amount) then
-        if IsZeroValue(amount) then return end
+        -- 12.2 UNTAGGED [C_CombatText.GetCurrentEventInfo]
+        if not IS_122 and IsZeroValue(amount) then return end
     elseif not ((amount and tonumber(amount) or 0) > 0) then
         return
     end
@@ -441,7 +449,8 @@ local function OnEvent(_, event, arg1, arg2)
         -- A partial absorb/block/resist is damage taken (Soul Link, shields)
         if partialFmt[arg1] then
             local data, arg3 = C_CombatText.GetCurrentEventInfo()
-            if arg3 ~= nil and not IsZeroValue(data) then
+            -- 12.2 UNTAGGED [C_CombatText.GetCurrentEventInfo]
+            if arg3 ~= nil and ((IS_122 and IsSecret(data)) or not IsZeroValue(data)) then
                 if S.damage then
                     Emit(partialFmt[arg1], FormatAmount(data), S.damageColor, false, arg3)
                 end

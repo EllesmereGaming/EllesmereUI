@@ -303,6 +303,13 @@ ns.BlockFactories.ldb = function(blockCfg, slot, content, barCtx)
         tipMode = nil
     end
 
+    function inst:Rebind(b)
+        -- An open plugin tooltip is taken away by the plugin that drew it, so
+        -- before the source changes. Refresh moves the callbacks (Bind).
+        if (b.settings or {}).source ~= D().source then HideTip() end
+        blockCfg, self.cfg = b, b
+    end
+
     local function ShowTip()
         local s = D()
         local ar, ag, ab = ns.GetAccent()

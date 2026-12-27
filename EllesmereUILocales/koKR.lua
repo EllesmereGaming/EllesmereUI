@@ -523,6 +523,7 @@ L["Runes"] = "룬"
 L["Runic"] = "룬"
 L["Scale Nameplate On Cast"] = "시전 중 이름표 크기 조정"
 L["Scale Target Nameplate"] = "대상 이름표 비율"
+L["When off, nameplates jump straight to their new size. Covers every nameplate scale, not only the target's."] = "끄면 이름표가 즉시 새 크기로 바뀝니다. 대상뿐 아니라 모든 이름표 비율에 적용됩니다."
 L["Minor Enemy Scale (Percent)"] = "하급 적 크기 비율 (퍼센트)"
 L["Applies to minor and trivial enemies."] = "하급 및 사소한 적에게 적용됩니다."
 L["Non-Elite Enemy Scale (Percent)"] = "비정예 적 크기 비율 (퍼센트)"
@@ -3353,7 +3354,7 @@ L["Fenwick"] = "펜윅"
 L["Fill Opacity"] = "채움 불투명도"
 L["Fill Overlay"] = "채움 오버레이"
 L["Flip Frame Growth"] = "프레임 확장 방향 뒤집기"
-L["For Icons: Left click to edit group, Right click to custom size individual"] = "아이콘: 왼쪽 클릭으로 그룹 편집, 오른쪽 클릭으로 개별 크기 지정"
+L["For Icons: Left click to edit group"] = "아이콘: 왼쪽 클릭으로 그룹 편집"
 L["Frame Alpha"] = "프레임 투명도"
 L["Frame Border"] = "프레임 테두리"
 L["Frame Height"] = "프레임 높이"
@@ -4325,7 +4326,7 @@ L["Rename Preset"] = "프리셋 이름 변경"
 L["Seconds left when threshold text starts (0 = off)"] = "임계값 글자가 표시되는 남은 시간 (초) (0 = 끔)"
 L["Shares name, layout and position across all specs."] = "이름, 배치, 위치를 모든 전문화가 공유합니다."
 L["This bar will always be attached to your current target's nameplate"] = "이 바는 항상 현재 대상의 이름표에 부착됩니다"
-L["This will reset all default bar spell assignments for the current spec to match Blizzard's CDM layout. Spells you added yourself (presets, custom IDs and racials) are kept. Continue?"] = "현재 전문화의 기본 바 주문 배치를 블리자드 CDM 배치로 초기화합니다. 직접 추가한 주문(프리셋/사용자 ID/종족 특성)은 유지됩니다. 계속할까요?"
+L["This will reset all default bar spell assignments for the current spec to match Blizzard's CDM layout. Blizzard's spells are also taken off your custom bars, extra buff bars and the FocusKick bar, and cooldowns you removed come back. Spells you added yourself (presets, custom IDs and racials) are kept. Continue?"] = "현재 전문화의 기본 바 주문 배치를 블리자드 CDM 배치로 초기화합니다. 블리자드 주문은 사용자 지정 바, 추가 강화 효과 바, 주시 차단 바에서도 제거되며, 제거했던 재사용 대기시간은 다시 나타납니다. 직접 추가한 주문(프리셋/사용자 ID/종족 특성)은 유지됩니다. 계속할까요?"
 L["Tracking Bars: %1$s"] = "추적 바: %1$s"
 L["Uncheck a spec to keep it. Confirm removes this custom spell and its settings from the checked specs."] = "유지할 전문화는 체크를 해제하세요. 확인 시 체크된 전문화에서 이 사용자 주문과 설정이 제거됩니다."
 L["Uncheck a spec to remove it from the sync. Removed specs keep their current trinkets, pots, racials & buff presets."] = "동기화에서 뺄 전문화는 체크를 해제하세요. 제외된 전문화는 현재 장신구/물약/종족 특성/강화 효과 프리셋을 유지합니다."
@@ -4549,6 +4550,7 @@ L["Timer Settings"] = "시간 설정"
 L["Totem Bar"] = "토템 바"
 L["Flyout Settings"] = "펼침 설정"
 L["Flyout Direction"] = "펼침 방향"
+L["Which side spell flyouts on this bar open to. Auto follows the bar's orientation and position."] = "이 바의 주문 펼침이 열리는 방향입니다. 자동은 바의 방향과 위치를 따릅니다."
 L["Unlock Elements"] = "요소 잠금 해제"
 L["Vertical (Down)"] = "세로 (아래쪽)"
 L["Vertical (Up)"] = "세로 (위쪽)"
@@ -5236,6 +5238,7 @@ L["Key Already Bound"] = "이미 사용 중인 키"
 L["Rebind"] = "다시 지정"
 L["Keep"] = "유지"
 L["Delete %1$s and its contents? Entries in other action menus that open it are removed too, and the menus after it move up one place."] = "%1$s(을)를 내용과 함께 삭제할까요? 이 메뉴를 여는 다른 동작 메뉴의 항목도 함께 제거되고, 뒤의 메뉴들이 한 자리씩 앞으로 당겨집니다."
+L["All profiles share the menu keys, so the keys of action menus in your other profiles move too."] = "모든 프로필이 메뉴 단축키를 함께 사용하므로, 다른 프로필에 있는 동작 메뉴의 단축키도 함께 이동합니다."
 L["Profession %1$d"] = "전문 기술 %1$d"
 L["%1$s Extra Ability"] = "%1$s 추가 능력"
 L["Spellbook and Talents"] = "마법책 및 특성"
@@ -6157,6 +6160,8 @@ L["Reskin Queue Popup"] = "대기열 팝업 모양 변경"
 L["Reskin Timer Bars"] = "초읽기 바 스킨 변경"
 L["Reskin Vehicle Leave Button"] = "탈것 내리기 버튼 스킨 변경"
 L["The button that leaves a vehicle or ends a taxi flight."] = "탈것에서 내리거나 비행을 끝내는 버튼입니다."
+L["Reskin Queue Status Button"] = "대기열 상태 버튼 스킨 변경"
+L["Replaces Blizzard's queue eye with a plain icon."] = "블리자드의 대기열 눈 아이콘을 단순한 아이콘으로 바꿉니다."
 L["Disabling the vehicle leave button reskin requires a UI reload to restore Blizzard's default style."] = "탈것 내리기 버튼 스킨을 비활성화하고 블리자드 기본 스타일로 복원하려면 UI를 다시 불러와야 합니다."
 L["Covers the breath, fatigue and feign death bars."] = "숨, 피로, 죽은 척하기 바를 포함합니다."
 L["Disabling the timer bar reskin requires a UI reload to restore Blizzard's default style."] = "초읽기 바 스킨을 비활성화하고 블리자드 기본 스타일로 복원하려면 UI를 다시 불러와야 합니다."
@@ -12415,7 +12420,7 @@ L["%1$s (custom)"] = "%1$s (사용자 지정)"
 L["%1$s uses its own settings:"] = "%1$s은(는) 자체 설정을 사용합니다:"
 L["Pick a value on this tab to set it here too."] = "이 탭에서 값을 고르면 여기에도 적용됩니다."
 L["Damage Meters rows stay square while Bar Separators is on."] = "구분선이 켜져 있는 동안 데미지 미터기 행은 직각을 유지합니다."
-L["A module on Blizzard Style starts from the game's own bar fill, and the Unit Frames cast bar keeps it."] = "블리자드 스타일 모듈은 게임 자체의 바 채우기에서 시작하며, 유닛 프레임 시전 바는 이를 유지합니다."
+L["A module on Blizzard Style starts from the game's own bar fill, and every cast bar on that style keeps it."] = "블리자드 스타일 모듈은 게임 자체의 바 채우기에서 시작하며, 해당 스타일의 모든 시전 바는 이를 유지합니다."
 L["Also rounds Blizzard's right-click menus."] = "블리자드 우클릭 메뉴의 모서리도 둥글게 만듭니다."
 L["Stay square whatever is set: the Character Sheet, Inspect, Great Vault and Flag Carriers windows, and Group Finder's own panels."] = "설정과 관계없이 직각을 유지합니다: 캐릭터 창, 살펴보기, 위대한 금고, 깃발 운반자 창, 파티 찾기 자체 패널."
 L["Unchecked follows Outline Mode"] = "체크 해제 시 외곽선 모드를 따름"
@@ -12761,7 +12766,7 @@ L["EVERYTHING AS IT IS NOW"] = "지금 그대로"
 L["A new profile with every setting, layout and look of the profile you are on now."] = "지금 사용하는 프로필의 모든 설정, 배치, 외형을 그대로 담은 새 프로필입니다."
 L["Run the Setup Wizard"] = "설정 마법사 실행"
 L["A FRESH START"] = "새로운 시작"
-L["A new profile from the defaults, set up step by step: style, motion, theme, layout and windows."] = "기본값에서 시작해 단계별로 설정하는 새 프로필입니다: 스타일, 모션, 테마, 배치, 창."
+L["A new profile from the defaults, set up step by step: style, theme and layout."] = "기본값에서 시작해 단계별로 설정하는 새 프로필입니다: 스타일, 테마, 배치."
 L["Start Setup"] = "설정 시작"
 L["The setup wizard reloads your UI to open, and once more when you finish. Nothing is made until then."] = "설정 마법사를 열 때 UI를 다시 불러오고, 완료할 때 한 번 더 불러옵니다. 그 전에는 아무것도 만들어지지 않습니다."
 L["Finish creates the profile \"%1$s\" from your picks and reloads the UI once."] = "완료하면 선택한 항목으로 \"%1$s\" 프로필을 만들고 UI를 한 번 다시 불러옵니다."
@@ -12826,6 +12831,7 @@ L["Before reset: %1$s"] = "초기화 전: %1$s"
 L["Before sync: %1$s"] = "동기화 전: %1$s"
 L["Before update"] = "업데이트 전"
 L["Character data and game settings are not in the backup."] = "캐릭터 데이터와 게임 설정은 백업에 포함되지 않습니다."
+L["Game settings are not in the backup."] = "게임 설정은 백업에 포함되지 않습니다."
 L["Choose a Profile"] = "프로필 선택"
 L["Copy the backup string, to keep it outside the game."] = "게임 밖에 보관할 수 있도록 백업 문자열을 복사합니다."
 L["Daily backup"] = "일일 백업"
@@ -13207,6 +13213,7 @@ L["Follow Last Gained Rep"] = "마지막으로 획득한 평판 따라가기"
 L["Gold per Visit"] = "방문당 최대 골드"
 L["Gold per Visit reached: some items were not restocked."] = "방문당 최대 골드에 도달하여 일부 아이템을 보충하지 못했습니다."
 L["Keep in Bags"] = "가방 보유 수량"
+L["Buys only your level's best rank and ignores lower ones."] = "내 레벨에 맞는 최고 등급만 구매하고 낮은 등급은 무시합니다."
 L["Most profitable"] = "최고 수익"
 L["Next Standing"] = "다음 평판 등급"
 L["No prices yet: scan the Auction House with Auctionator."] = "가격 정보가 없습니다: Auctionator로 경매장을 스캔하세요."
@@ -13557,6 +13564,7 @@ L["A minimap button listing your biome gear and its bonuses."] = "환경 장비�
 -- == Cooldown Manager: Bar Glows Show Regardless of Form/Stance (PR #4044) ==
 L["Show Regardless of Form/Stance"] = "변신/태세와 무관하게 표시"
 L["In another stance or form, glows whenever the ability is off cooldown."] = "다른 태세나 변신 상태에서는 기술이 재사용 대기 중이 아닐 때마다 빛납니다."
+L["In another stance or form, glows whenever the ability is off cooldown. In Defensive Stance, Execute glows only while your target is at 20% health or less."] = "다른 태세나 변신 상태에서는 기술이 재사용 대기 중이 아닐 때마다 빛납니다. 방어 태세에서는 대상의 생명력이 20% 이하일 때만 마무리 일격이 빛납니다."
 
 -- == Bags: the WoW Forever class tools on the options page (CLASS TOOLS) ==
 L["CLASS TOOLS"] = "직업 도구"
@@ -13571,6 +13579,37 @@ L["Self Cast Without Target"] = "대상 없을 때 자신에게 시전"
 L["When the mouse is over an enemy or no unit at all, this key casts the spell on yourself. Whatever else the key is bound to no longer fires."] = "마우스가 적이나 빈 공간 위에 있을 때 이 단축키로 자신에게 주문을 시전합니다. 해당 키에 지정된 다른 동작은 실행되지 않습니다."
 L["Queued Attack Icon"] = "예약 공격 아이콘"
 L["Shows the queued attack's icon on the Main Hand bar."] = "주무기 바에 예약된 다음 공격의 아이콘을 표시합니다."
+
+-- ============================================================================
+-- 2026-12-25 신규 UI 옵션 (가방 게임패드 / 내구도 수리비 / 이름표 / 미니맵 / 특성 전문화 / 최고 등급 / 쐐기 표시 / 프레임 스타일)
+-- ============================================================================
+-- 가방 게임패드 안내
+L["Bags and Bank are off under the Gamepad interface style."] = "게임패드 인터페이스 스타일에서는 가방과 은행이 비활성화됩니다."
+L["Blizzard's own bags open instead, so the D-pad can navigate them."] = "방향 패드로 조작할 수 있도록 블리자드 기본 가방이 대신 열립니다."
+L["|cff00ff00[EllesmereUI]|r Bags and Bank are off under the Gamepad interface style, so the D-pad can navigate Blizzard's own bags."] = "|cff00ff00[EllesmereUI]|r 게임패드 인터페이스 스타일에서는 방향 패드로 블리자드 기본 가방을 조작할 수 있도록 가방과 은행이 비활성화됩니다."
+
+-- 데이터 바: 내구도 예상 수리 비용
+L["Estimated Repair Cost"] = "예상 수리 비용"
+L["Show Repair Cost"] = "수리 비용 표시"
+L["Shows the estimated cost to repair your equipped gear in the Durability tooltip."] = "내구도 툴팁에 착용 장비의 예상 수리 비용을 표시합니다."
+L["Unavailable"] = "사용 불가"
+
+-- 이름표: 크기 변경 애니메이션
+L["Animate Scale Changes"] = "크기 변경 애니메이션"
+
+-- 미니맵: 대기열 상태 버튼 / 버튼 묶기 / 모서리 곡률
+L["Queue Status Button"] = "대기열 상태 버튼"
+L["Button Size"] = "버튼 크기"
+L["Pulse Animation"] = "맥박 애니메이션"
+
+-- WoW Forever: 최고 등급만
+L["Best Rank Only"] = "최고 등급만"
+
+-- 공통 표시 조건: 신화+
+L["From the start of a key until you leave the dungeon."] = "쐐기돌 시작부터 던전을 떠날 때까지 적용됩니다."
+
+-- 공격대/파티 프레임: 프레임 스타일 공유 안내
+L["Frame Style is shared by every spec and can't be changed while editing an override"] = "프레임 스타일은 모든 전문화가 공유하므로 재정의 편집 중에는 변경할 수 없습니다."
 
 -- ============================================================================
 -- v10.0 패치 노트 (Patch Notes v10.0)
@@ -14259,3 +14298,31 @@ L["The Addon Buttons flyout no longer opens empty after a loading screen or afte
 L["Scrolled quests in the EUI Quest Tracker no longer show inside its header."] = "엘스미어UI 퀘스트 추적기에서 스크롤된 퀘스트가 제목 표시줄 안쪽으로 겹쳐 보이던 문제를 수정했습니다."
 L["A wide EUI Quest Tracker and the Delve or bonus objective panel now share one background (a list you have not moved stays within the space beside Blizzard's tracker), and the list moves back up when a Delve or event ends."] = "넓은 엘스미어UI 퀘스트 추적기와 구렁 또는 추가 목표 패널이 하나의 배경을 공유하며(이동하지 않은 목록은 블리자드 추적기 옆 공간에 유지됨), 구렁이나 이벤트가 끝나면 목록이 다시 위로 올라옵니다."
 L["Korean and Traditional Chinese translations updated."] = "한국어 및 중국어 번체 번역이 업데이트되었습니다."
+
+-- ============================================================================
+-- v10.2.3 패치 노트 (Patch Notes v10.2.3)
+-- ============================================================================
+-- 주요 기능 (Features)
+L["Click to Edit Anything reaches almost every piece of the bags and bank, and pieces set in the Customization panel open it at their section"] = "'클릭하여 모두 편집'이 가방과 은행의 거의 모든 요소를 지원하며, 사용자 설정 패널에서 다루는 요소는 해당 섹션으로 바로 열립니다"
+L["Hide Slot Count"] = "가방 칸 수 숨기기"
+L["The bag window's slot count can be hidden: untick Slot Count in the Customization panel's Free Slots section"] = "사용자 설정 패널의 '남은 칸' 섹션에서 '가방 칸 수' 체크를 해제해 가방 창의 칸 수를 숨길 수 있습니다"
+L["Herb & Ore Sparkles"] = "약초 및 광석 반짝임"
+L["Herbs, Ore, Skinnable Corpses and Corpses with Loot replace Gathering Resources, each with its own color, and Longer Interact Reach makes them sparkle from up to 60 yards"] = "'채집 자원' 대신 개별 색상을 지정할 수 있는 '약초', '광석', '무두질 가능한 시체', '전리품이 있는 시체' 옵션이 추가되었으며, '상호작용 거리 확장'으로 최대 60미터 거리에서도 반짝이도록 표시합니다"
+L["A Click Casting Mouseover heal can cast on you when no friendly unit is under the mouse: turn on Self Cast Without Target on the binding"] = "단축키에서 '대상 없을 때 자신에게 시전'을 켜면 마우스 아래에 아군이 없을 때 클릭 시전 마우스오버 치유 주문을 자신에게 시전합니다"
+L["The swing timer can show the queued Heroic Strike, Cleave, Maul or Raptor Strike's icon on the Main Hand bar, in the middle or at the right end (Attack State cog)"] = "스윙 초읽기의 '공격 상태' 톱니바퀴 설정에서 주장비 바의 가운데 또는 오른쪽 끝에 예약된 영웅의 일격, 회전베기, 후려치기, 랩터의 일격 아이콘을 표시할 수 있습니다"
+L["Tier Column"] = "티어 열"
+L["The council window shows how many pieces of the item's tier set each candidate owns, worn or in their bags, and marks a piece that completes a set bonus"] = "위원회 창에서 각 후보가 해당 아이템의 티어 세트를 착용 중이거나 가방에 몇 부위 보유했는지 표시하고, 세트 효과를 완성하는 부위를 강조합니다"
+
+-- 수정 사항 (Fixes)
+L["The Flight Timer saves each route's flight time and learns the flight speed again after a normal landing, and Reset Forever Essentials keeps the learned times."] = "'비행 시간'이 정상 착륙 후 각 경로의 비행 시간과 비행 속도를 다시 학습해 저장하며, Forever Essentials를 초기화해도 학습된 시간은 유지됩니다."
+L["The What's New links for Hide Item Level and Key and Raider.IO Profile on Hover now open the Premade Search tab, where those settings are."] = "새 소식의 '아이템 레벨 및 단수 숨기기' 및 '마우스 오버 시 Raider.IO 프로필 표시' 링크가 이제 해당 설정이 있는 '파티 찾기 확장' 탭으로 열립니다."
+L["The Friends Online tooltip shows guild members' and friends' current zones without a reload, and updates while it is open."] = "'접속한 친구' 툴팁이 UI를 다시 불러오지 않아도 길드원과 친구의 현재 지역을 표시하며, 열려 있는 동안에도 갱신됩니다."
+L["Core Text Positions no longer lets two positions pick texts that share one nameplate text (such as Health % beside Health # / Max #, where one of them vanished): picking one removes the other with a note saying why, and the preview shows what the nameplate shows."] = "핵심 텍스트 위치에서 동일한 이름표 텍스트를 공유하는 두 항목(예: 생명력 %와 생명력 # / 최대 #)을 함께 선택해 하나가 사라지던 문제를 수정했습니다. 하나를 고르면 이유 안내와 함께 다른 쪽이 해제되며, 미리보기에도 실제 이름표와 동일하게 표시됩니다."
+L["The Important Cast Glow and Cast Targets You Glow show on all four sides again with Wrap Border Around Castbar on."] = "'시전바 테두리로 둘러싸기'가 켜져 있을 때 '중요한 시전 시 반짝임'과 '나를 대상으로 한 시전 반짝임'이 네 면 모두에 다시 표시됩니다."
+L["World quest icons in the EUI Quest Tracker sit on Blizzard's world quest pin under the Blizzard and Map Style Quest Icons, with the elite dragon and the low-time clock, and the focused quest's pin is highlighted."] = "엘스미어UI 퀘스트 추적기의 '퀘스트 아이콘'을 '블리자드' 또는 '지도 스타일'로 설정하면 전역 퀘스트 아이콘이 정예 용 장식 및 마감 임박 시계와 함께 블리자드 전역 퀘스트 핀 위에 표시되며, 집중 추적 중인 퀘스트의 핀이 강조됩니다."
+L["The Click Casting binding options scroll when they are taller than the window, so the last rows can be reached."] = "클릭 시전 단축키 설정이 창보다 길 때 스크롤할 수 있어 마지막 항목까지 확인할 수 있습니다."
+L["When a Spec or Conditional Override with its own Buff Manager starts or stops applying, the Buff Manager settings now show the indicator in use, and edits there change the frames again."] = "별도의 강화 효과 관리자를 사용하는 전문화 또는 조건부 재정의가 적용되거나 해제될 때 강화 효과 관리자 설정에 현재 사용 중인 표시기가 표시되며, 수정 사항도 프레임에 다시 정상 반영됩니다."
+L["The Real preview now follows a raid size's X / Y Offset and growth corner when your override group has its own Unlock Mode layout, and in Default Editing Mode it draws the sizes your spec's group uses."] = "재정의 그룹이 별도의 잠금 해제 모드 배치를 가질 때 실제 미리보기가 공격대 규모의 X/Y 오프셋과 확장 모서리를 따르며, '기본 편집 모드'에서는 해당 전문화 그룹이 사용하는 크기를 표시합니다."
+L["The Settings Overrides popup's card tooltips open beside the popup, so a long spec list no longer covers the cards."] = "'설정 재정의' 팝업의 카드 툴팁이 팝업 옆에 열려 긴 전문화 목록이 카드를 가리지 않습니다."
+L["Health percent text with Hide Trailing Zeros no longer errors on the 12.2 PTR."] = "12.2 PTR에서 '소수점 끝의 0 숨기기'를 켠 생명력 백분율 텍스트가 오류를 일으키던 문제를 수정했습니다."
+L["Spanish and Korean translations updated."] = "스페인어 및 한국어 번역이 업데이트되었습니다."

@@ -57,21 +57,29 @@ if not EllesmereUI.UnregisterUnlockElement then
 end
 
 -- Cross-addon listeners fire on real session open/close only; close passes
--- "exit"/"save"/"discard" as arg 2. Combat suspension does not end the session.
+-- "exit"/"save"/"discard" as arg 2. Combat suspension does not end the session:
+-- a listener that shows something only for placing (sample rows, sample bars)
+-- also passes onSamples, called with false when a fight hides the session and
+-- with true when the session comes back (internal: PLUGINS_API.md promises the
+-- first two arguments).
 if not EllesmereUI._unlockModeListeners then
     EllesmereUI._unlockModeListeners = {}
+    EllesmereUI._unlockModeSampleListeners = {}
 end
 
 if not EllesmereUI.RegisterUnlockModeListener then
-    function EllesmereUI:RegisterUnlockModeListener(owner, listener)
+    function EllesmereUI:RegisterUnlockModeListener(owner, listener, onSamples)
         self._unlockModeListeners[owner] = listener
+        self._unlockModeSampleListeners[owner] = onSamples
         if self._unlockModeSessionActive then
             pcall(listener, true)
+            if onSamples and self._unlockModePaused then pcall(onSamples, false) end
         end
     end
 
     function EllesmereUI:UnregisterUnlockModeListener(owner)
         self._unlockModeListeners[owner] = nil
+        self._unlockModeSampleListeners[owner] = nil
     end
 
     function EllesmereUI:IsUnlockModeActive()
@@ -80,8 +88,17 @@ if not EllesmereUI.RegisterUnlockModeListener then
 
     function EllesmereUI:_NotifyUnlockModeListeners(active, closeAction)
         self._unlockModeSessionActive = active == true
+        self._unlockModePaused = nil
         for _, listener in pairs(self._unlockModeListeners) do
             pcall(listener, self._unlockModeSessionActive, closeAction)
+        end
+    end
+
+    -- A fight hides the open session (paused) or it comes back (not paused).
+    function EllesmereUI:_NotifyUnlockModePaused(paused)
+        self._unlockModePaused = paused or nil
+        for _, onSamples in pairs(self._unlockModeSampleListeners) do
+            pcall(onSamples, not paused)
         end
     end
 end
@@ -275,6 +292,23 @@ if not EllesmereUI.IsUnlockAnchored then
     end
 end
 
+-- Does an element's link give it its place now? The target needs a frame with bounds; with
+-- no target frame the Fallback Anchor's target does. With neither (a Cooldown Manager bar on
+-- the cursor, another spec's Tracking Bar) the element stands at its own saved spot.
+-- waiting: the element's frame, from one that draws nothing until it is placed. While that
+-- has no point, a missing target counts as late until the elements first settle
+-- (_anchorFollowReady), so a login never shows the element at one spot and then at another.
+function EllesmereUI.UnlockAnchorPlaces(unlockKey, waiting)
+    local anchors = EllesmereUIDB and EllesmereUIDB.unlockAnchors
+    local info = anchors and anchors[unlockKey]
+    if not (info and info.target) then return false end
+    local target = ns.PointAnchors.TargetFrame(info.target)
+    if not target and info.fallback then target = ns.PointAnchors.TargetFrame(info.fallback.target) end
+    local left = target and target:GetLeft()
+    if issecretvalue(left) or left then return true end
+    return waiting ~= nil and waiting:GetNumPoints() == 0 and not EllesmereUI._anchorFollowReady
+end
+
 -- Authoritative position pass fallback: CDM owns this pass when loaded (fires from
 -- CollectAndReanchor once async icon population settles). Without CDM nobody
 -- triggers EnsureUnlockCore or the final layout pass, so fire it from here.
@@ -451,7 +485,7 @@ end
 -- On EllesmereUI to avoid an upvalue in CreateMover (Lua 5.1 limit: 60).
 function EllesmereUI.RepositionBarToMover(barKey)
     if not UM.isUnlocked then return end
-    if EllesmereUI.IsPointAnchored(barKey) then
+    if EllesmereUI.IsPointAnchored(barKey) and EllesmereUI.UnlockAnchorPlaces(barKey) then
         EllesmereUI.ReapplyOwnAnchor(barKey)
         return
     end
@@ -837,11 +871,43 @@ end
 --  Combat auto-suspend / resume: entering combat hides unlock mode UI but
 --  preserves all pending changes; leaving combat re-opens with the same state.
 -------------------------------------------------------------------------------
+-- The CENTER an element's saved position gives at its present size. Nil when it
+-- has none, loads an edge, or loads a center off its stored one for another
+-- reason than a growth edge (Expand Power Bar if No Resource).
+local function SavedCenter(barKey)
+    local elem = registeredElements[barKey]
+    if not (elem and elem.loadPosition) then return nil end
+    if elem.loadRawPosition and UM.GetBarGrowDirActual(barKey) == "CENTER" then return nil end
+    local ok, pos = pcall(elem.loadPosition, barKey)
+    if ok and pos and pos.point == "CENTER" then return pos.x, pos.y end
+end
+
 local function SuspendForCombat()
     if not UM.isUnlocked then return end
     if UM.PointPicker.Active() then UM.CancelPickMode() end
+    UM.CloseExitPrompt()
     UM.combatSuspended = true
+    -- A held mover or link ghost is let go where it stands: once hidden it may never
+    -- hear the button come up. Before the change mark is read, so the drop counts.
+    for _, m in pairs(movers) do
+        if m._dragging or m._pressX then m:GetScript("OnMouseUp")(m, "LeftButton") end
+    end
+    EllesmereUI._DropFallbackGhosts()
+    EllesmereUI._DropOverrideGhosts()
     preCombatChanges = UM.hasChanges and true or false
+    -- Where each unsaved move left its frame (its own scale): a resize or
+    -- rebuild during the fight re-places the frame from its saved position.
+    -- With every element's size and saved center, for UM.FollowResizes.
+    for barKey, m in pairs(movers) do
+        local bar = UM.GetBarFrame(barKey)
+        local held = bar and {}
+        m._held = held
+        if held then
+            if pendingPositions[barKey] then held.x, held.y = bar:GetCenter() end
+            held.w, held.h = bar:GetSize()
+            held.savedX, held.savedY = SavedCenter(barKey)
+        end
+    end
     if EllesmereUI._HideFallbackGhosts then EllesmereUI._HideFallbackGhosts() end
     if EllesmereUI._HideOverrideGhosts then EllesmereUI._HideOverrideGhosts() end
 
@@ -879,10 +945,13 @@ local function SuspendForCombat()
     -- force-show branch and this call is a no-op).
     if _G._EDR_UpdateVisibility then pcall(_G._EDR_UpdateVisibility) end
 
-    if UM.unlockFrame then
-        UM.unlockFrame:SetScript("OnUpdate", nil)
-        UM.unlockFrame:Hide()
-    end
+    -- Samples give way to the live content for the fight. After the positions
+    -- were held above: a listener may re-place its frame from its saved one.
+    EllesmereUI:_NotifyUnlockModePaused(true)
+
+    -- An opening animation still running keeps its OnUpdate: it stands still
+    -- while the frame is hidden and plays to its end once the session resumes.
+    if UM.unlockFrame then UM.unlockFrame:Hide() end
     if UM.logoFadeFrame then UM.logoFadeFrame:SetScript("OnUpdate", nil); UM.logoFadeFrame:Hide() end
     if UM.openAnimFrame then UM.openAnimFrame:Hide() end
     if lockAnimFrame then lockAnimFrame:Hide() end
@@ -900,6 +969,67 @@ local function SuspendForCombat()
     -- Restore action bar alpha from saved settings (so bars are usable during combat)
     if EAB and EAB.RefreshMouseover then
         EAB:RefreshMouseover()
+    end
+end
+
+-- A bar that resized in the fight stays on the edge or corner it grows from, so
+-- the centers the session keeps of it move: the open-time one as far as the saved
+-- center did, an unsaved move's by its present growth direction (its other axis
+-- as the saved center: a row growth pins a corner).
+UM.FollowResizes = function()
+    for barKey, m in pairs(movers) do
+        local held, bar = m._held, UM.GetBarFrame(barKey)
+        if held and bar then
+            local snap, pos = snapshotPositions[barKey], pendingPositions[barKey]
+            local dx, dy = 0, 0
+            local w, h = bar:GetSize()
+            local plain = not (issecretvalue(w) or issecretvalue(h))
+            -- The reminders move their saved position onto the edge of a direction
+            -- picked in the session: their open-time center follows the edge of the
+            -- direction they opened with instead.
+            local openDir = snapshotGrowDirs[barKey]
+            local turned = barKey == "EABR_Reminders" and openDir ~= UM.GetBarGrowDirActual(barKey)
+            if turned and plain and snap and snap.point == "CENTER" then
+                if openDir == "RIGHT" then snap.x = snap.x + (w - held.w) / 2
+                elseif openDir == "LEFT" then snap.x = snap.x - (w - held.w) / 2 end
+            end
+            local x, y = SavedCenter(barKey)
+            if x and held.savedX then
+                dx, dy = x - held.savedX, y - held.savedY
+                if snap and snap.point == "CENTER" and not turned then
+                    snap.x, snap.y = snap.x + dx, snap.y + dy
+                end
+            end
+            if pos and held.x and plain then
+                local r = bar:GetEffectiveScale() / UIParent:GetEffectiveScale()
+                local dir = UM.GetBarGrowDirActual(barKey)
+                if dir == "RIGHT" then dx = (w - held.w) * r / 2
+                elseif dir == "LEFT" then dx = (held.w - w) * r / 2
+                elseif dir == "UP" then dy = (h - held.h) * r / 2
+                elseif dir == "DOWN" then dy = (held.h - h) * r / 2 end
+                if pos.point == "CENTER" then pos.x, pos.y = pos.x + dx, pos.y + dy end
+                held.x, held.y = held.x + dx / r, held.y + dy / r
+            end
+        end
+    end
+end
+
+-- Put every unsaved move back where the suspend found it (an element its link
+-- places is placed from the link), before the movers re-sync.
+local function RestorePendingMoves()
+    UM.FollowResizes()
+    for barKey, m in pairs(movers) do
+        local held = pendingPositions[barKey] and m._held
+        local bar = UM.GetBarFrame(barKey)
+        if bar and held and held.x and not EllesmereUI.UnlockAnchorPlaces(barKey) then
+            pcall(function()
+                EllesmereUI.ClearFramePoints(bar)
+                EllesmereUI.SetFramePoint(bar, "CENTER", UIParent, "BOTTOMLEFT", held.x, held.y)
+            end)
+            local elem = registeredElements[barKey]
+            if elem and elem.onLiveMove then pcall(elem.onLiveMove, barKey) end
+            UM.PropagateAnchorChain(barKey)
+        end
     end
 end
 
@@ -930,6 +1060,10 @@ local function ResumeAfterCombat()
     -- element would stay invisible (and uneditable) until a mount/dismount re-runs UpdateVisibility.
     if _G._EDR_UpdateVisibility then pcall(_G._EDR_UpdateVisibility) end
 
+    -- The samples come back, at their size, before RestorePendingMoves below
+    -- compares sizes and puts the unsaved moves back.
+    EllesmereUI:_NotifyUnlockModePaused(false)
+
     -- Re-hide objective tracker
     local objTracker = _G.ObjectiveTrackerFrame
     if objTracker and objTracker:IsShown() then
@@ -953,6 +1087,7 @@ local function ResumeAfterCombat()
     -- Additional Bar Offset may have re-applied to un-anchored bars during the
     -- combat-suspend window)...
     EllesmereUI.RunAnchorShiftEnters()
+    RestorePendingMoves()
     -- ...then strip any temporary anchor-target shift (e.g. "Shift Elements if
     -- No Resource"/"...if No Bars") that may have re-applied while
     -- _unlockActive was false. _unlockActive is true again above, so the
@@ -975,6 +1110,10 @@ local function ResumeAfterCombat()
         end
     end
     SortMoverFrameLevels()
+    -- Full alpha: a box that was hidden during the opening's fade-in was left
+    -- see-through (a fade still running sets it again).
+    UM.ShowBlizzOwnedOverlays(UM.unlockFrame)
+    for _, ov in pairs(_blizzOwnedOverlays) do ov:SetAlpha(1) end
     if UM.unlockFrame and UM.unlockFrame._anchorLineDriver then
         UM.unlockFrame._anchorLineDriver:Show()
     end

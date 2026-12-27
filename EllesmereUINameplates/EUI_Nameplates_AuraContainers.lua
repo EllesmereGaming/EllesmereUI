@@ -2295,11 +2295,12 @@ local waiting = setmetatable({}, { __mode = "k" })
 
 local function ServiceWaiting()
     for plate in pairs(waiting) do
+        -- A plate that just appeared may have taken the bundle first: the rest keep waiting.
+        if #pool == 0 then return end
         waiting[plate] = nil
-        if plate.unit and #pool > 0 then
+        if plate.unit then
             ns.NPC_AttachPlate(plate, plate.unit)
         end
-        if #pool == 0 then return end
     end
 end
 
@@ -2914,6 +2915,9 @@ function QueueBundleBuild() -- forward-declared local (pool growth + login build
                 return "again"
             end
             ServiceWaiting()
+            -- A plate that appeared between the two stages takes the bundle without queuing
+            -- one: with no build left to come, a plate still waiting needs its own.
+            if next(waiting) and built == queuedBundles then QueueBundleBuild() end
             if built == POOL_SIZE then ns.NPC_ReloadAll() end
         end, "np:cc+pool")
     end

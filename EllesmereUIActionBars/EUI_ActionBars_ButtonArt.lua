@@ -23,11 +23,6 @@ local SHAPE_MASKS, SHAPE_BORDERS, SHAPE_INSETS = ns.SHAPE_MASKS, ns.SHAPE_BORDER
 local SHAPE_ZOOM_DEFAULTS, SHAPE_ICON_EXPAND, SHAPE_ICON_EXPAND_OFFSETS = ns.SHAPE_ZOOM_DEFAULTS, ns.SHAPE_ICON_EXPAND, ns.SHAPE_ICON_EXPAND_OFFSETS
 local I = ns._internals
 local SHAPE_EDGE_SCALES, _quickKeybindState, HideSlotArt = I.SHAPE_EDGE_SCALES, I._quickKeybindState, I.HideSlotArt
--- 12.2 ACCESS [ActionButtonSpellAlertTemplate]: Blizzard's proc alert
--- (btn.SpellActivationAlert) refuses every call of ours while auras are secret;
--- the four masking sites below (tagged the same) skip it then.
-local IS_122 = EllesmereUI.IS_122 == true
-local CanAccessObject = EllesmereUI.CanAccessObject
 
 -------------------------------------------------------------------------------
 --  Visual Customization Button Appearance
@@ -226,7 +221,7 @@ function ns.AB_PaintClassicButton(btn, w, h)
     if fd.classicFilled == nil then
         local a = btn.GetAttribute and btn:GetAttribute("action")
         if a then
-            fd.classicFilled = HasAction(a) and true or false
+            fd.classicFilled = C_ActionBar.HasAction(a) and true or false
         else
             fd.classicFilled = ButtonHasAction(btn) and true or false
         end
@@ -710,6 +705,10 @@ local function ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey,
     local fd = EFD(btn)
     if not on then
         if fd.borders then
+            -- Transparent as well as hidden: the slot passes show this frame
+            -- again (it also carries the flyout arrow). The next border on
+            -- writes its own color back.
+            PP.SetBorderColor(btn, 0, 0, 0, 0)
             PP.HideBorder(btn)
         end
         -- Also hide textured border if present
@@ -750,15 +749,11 @@ local function ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey,
         if texKey == "solid" then
             EnsureBorders(btn)
         elseif fd.borders then
-            -- Switching from solid to textured: hide existing PP borders
+            -- Switching from solid to textured: hide existing PP borders,
+            -- transparent through their kept color, which a UI scale change
+            -- paints on the strips again.
+            PP.SetBorderColor(btn, 0, 0, 0, 0)
             PP.HideBorder(btn)
-            local ppC = PP.GetBorders(btn)
-            if ppC then
-                if ppC._top then ppC._top:SetAlpha(0) end
-                if ppC._bottom then ppC._bottom:SetAlpha(0) end
-                if ppC._left then ppC._left:SetAlpha(0) end
-                if ppC._right then ppC._right:SetAlpha(0) end
-            end
         end
         EllesmereUI.ApplyBorderStyle(btn, sz, cr, cg, cb, ca, textureKey, texOffset, texOffsetY, shiftX, shiftY, addonKey, sizeKey, nil, edgePx)
         -- "Show Behind": textured border frame is a child of btn; equal level draws
@@ -778,7 +773,7 @@ local function ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey,
         -- The Border Gradient over the flat color just written (the border is
         -- shown here; a custom shape hides it below with its gradient kept).
         if gs then ns.AB_PaintBorderGradient(btn, gs) end
-        if fd.borders and fd.shapeMask and fd.shapeMask:IsShown() then
+        if fd.shapeMask and fd.shapeMask:IsShown() then
             PP.HideBorder(btn)
             if EllesmereUI._bdBorderData then
                 local bdFrame = EllesmereUI._bdBorderData[btn]
@@ -856,9 +851,7 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
             if btn.Border then pcall(btn.Border.RemoveMaskTexture, btn.Border, omask) end
             local nt = btn.NormalTexture or btn:GetNormalTexture()
             if nt then pcall(nt.RemoveMaskTexture, nt, omask) end
-            -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
-            if btn.SpellActivationAlert
-               and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
+            if btn.SpellActivationAlert then
                 UnmaskFrameTextures(btn.SpellActivationAlert, omask)
                 EFD(btn.SpellActivationAlert).shapeMasked = nil
             end
@@ -878,9 +871,7 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
             if btn.Border then pcall(btn.Border.RemoveMaskTexture, btn.Border, mask) end
             local nt = btn.NormalTexture or btn:GetNormalTexture()
             if nt then pcall(nt.RemoveMaskTexture, nt, mask) end
-            -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
-            if btn.SpellActivationAlert
-               and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
+            if btn.SpellActivationAlert then
                 UnmaskFrameTextures(btn.SpellActivationAlert, mask)
                 EFD(btn.SpellActivationAlert).shapeMasked = nil
             end
@@ -931,17 +922,24 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
                 end
             end
         end
-        -- Show square borders only if border is enabled
-        if fd.borders and brdOn then
+        -- Show square borders only if border is enabled. A button that was only
+        -- ever textured has no strips: its backdrop is restored once a custom
+        -- shape has hidden it.
+        local backdrop = EllesmereUI._bdBorderData and EllesmereUI._bdBorderData[btn]
+        if brdOn and (fd.borders or (backdrop and not backdrop:IsShown())) then
             -- Re-apply border style to restore correct type (PP or textured)
             local barKey = fd.barKey
             local texKey = barKey and EAB.db and EAB.db.profile.bars[barKey] and EAB.db.profile.bars[barKey].borderTexture or "solid"
             if texKey ~= "solid" then
                 local s = EAB.db.profile.bars[barKey]
                 local c = s and s.borderColor or { r=0, g=0, b=0, a=1 }
+                local cr, cg, cb = c.r, c.g, c.b
+                -- brdR/G/B hold the class color while Class Colored is on, else
+                -- the shape's own color.
+                if s.borderClassColor then cr, cg, cb = brdR, brdG, brdB end
                 local sz, px = ResolveBorderThickness(s)
                 local thKey = s.borderThickness or "thin"
-                EllesmereUI.ApplyBorderStyle(btn, sz, c.r, c.g, c.b, c.a or 1, texKey, s.borderTextureOffset, s.borderTextureOffsetY, s.borderTextureShiftX, s.borderTextureShiftY, "actionbars", thKey, nil, px)
+                EllesmereUI.ApplyBorderStyle(btn, sz, cr, cg, cb, c.a or 1, texKey, s.borderTextureOffset, s.borderTextureOffsetY, s.borderTextureShiftX, s.borderTextureShiftY, "actionbars", thKey, nil, px)
                 if EllesmereUI._bdBorderData then
                     local bdFrame = EllesmereUI._bdBorderData[btn]
                     if bdFrame then
@@ -1017,9 +1015,7 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
         if btn.Border then pcall(btn.Border.RemoveMaskTexture, btn.Border, omask) end
         local nt2 = btn.NormalTexture or btn:GetNormalTexture()
         if nt2 then pcall(nt2.RemoveMaskTexture, nt2, omask) end
-        -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
-        if btn.SpellActivationAlert
-           and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
+        if btn.SpellActivationAlert then
             UnmaskFrameTextures(btn.SpellActivationAlert, omask)
             EFD(btn.SpellActivationAlert).shapeMasked = nil
         end
@@ -1112,12 +1108,10 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
     if icon then icon:SetTexCoord(-expand, 1 + expand, -expand, 1 + expand) end
 
     -- Hide square borders (both PP and textured)
-    if fd.borders then
-        PP.HideBorder(btn)
-        if EllesmereUI._bdBorderData then
-            local bdFrame = EllesmereUI._bdBorderData[btn]
-            if bdFrame then bdFrame:Hide() end
-        end
+    PP.HideBorder(btn)
+    if EllesmereUI._bdBorderData then
+        local bdFrame = EllesmereUI._bdBorderData[btn]
+        if bdFrame then bdFrame:Hide() end
     end
 
     -- Shape border texture
@@ -1154,9 +1148,7 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
     end
 
     -- Mask proc glow animation frames
-    -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
-    if btn.SpellActivationAlert
-       and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
+    if btn.SpellActivationAlert then
         MaskFrameTextures(btn.SpellActivationAlert, overlayMask)
         EFD(btn.SpellActivationAlert).shapeMasked = true
     end

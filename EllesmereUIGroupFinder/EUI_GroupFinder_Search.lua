@@ -252,7 +252,23 @@ local function AllDungeonGroups()
     local all = {}
     for _, g in ipairs(GroupsFor(SeasonFilter())) do all[#all + 1] = g end
     for _, g in ipairs(GroupsFor(bit.bor(F.CurrentExpansion, F.NotCurrentSeason, F.PvE))) do all[#all + 1] = g end
+    if PlayerIsTimerunning() then
+        for _, g in ipairs(GroupsFor(bit.bor(F.Timerunning, F.PvE))) do all[#all + 1] = g end
+    end
     return all
+end
+
+-- every dungeon group, nil while the game has no season dungeons to give
+function XF.Pool()
+    return #GroupsFor(SeasonFilter()) > 0 and AllDungeonGroups() or nil
+end
+
+-- a list of group ids as text, whatever its order
+function XF.GroupKey(list)
+    local ids = {}
+    for i, g in ipairs(list or XF.EMPTY) do ids[i] = g end
+    table.sort(ids)
+    return table.concat(ids, ",")
 end
 
 local function BuildDungeons()
@@ -318,10 +334,49 @@ local PICK_KEYS = { "activities", "minimumRating", "hasTank", "hasHealer", "need
 
 local function DimOn() return ns.OwnListGet and ns.OwnListGet("visibility") == "dimmed" end
 
-local function Picks(f)
+-- what a dungeon list was picked from: "all" = every dungeon, else the pool's
+-- key; nil while the pool can't be read
+function XF.PoolMark(acts)
+    if #(acts or XF.EMPTY) == 0 then return "all" end
+    local pool = XF.Pool()
+    if not pool then return nil end
+    for _, g in ipairs(pool) do
+        if not Contains(acts, g) then return XF.GroupKey(pool) end
+    end
+    return "all"
+end
+
+-- prev: the picks these replace; an unchanged dungeon list keeps its mark
+local function Picks(f, prev)
     local p = {}
     for _, k in ipairs(PICK_KEYS) do p[k] = f[k] end
+    if type(prev) == "table" and prev.pool and XF.GroupKey(prev.activities) == XF.GroupKey(p.activities) then
+        p.pool = prev.pool
+    else
+        p.pool = XF.PoolMark(p.activities)
+    end
     return p
+end
+
+-- saved picks meet today's dungeons: "all" takes every one of them, a list from
+-- another pool is dropped (no mark: one with a dungeon today's pool lacks). A
+-- kept list with no mark gets one here: dimmed picks aren't saved again on restore
+function XF.FitPool(p)
+    if type(p) ~= "table" then return end
+    local pool = XF.Pool()
+    local all = p.pool == "all"
+    if not all and pool then
+        if p.pool then
+            all = p.pool ~= XF.GroupKey(pool)
+        else
+            for _, g in ipairs(p.activities or XF.EMPTY) do
+                if not Contains(pool, g) then all = true break end
+            end
+        end
+    end
+    -- none picked is every dungeon to blizzard too
+    if all then p.activities, p.pool = pool or {}, "all" end
+    if not p.pool then p.pool = XF.PoolMark(p.activities) end
 end
 
 local function Widen(f)
@@ -334,8 +389,8 @@ local function Widen(f)
 end
 
 -- keep this character's picks so another character's don't carry over
-function XF.Remember(f)
-    if f then ns.SetCharBlizzFilter(Picks(f)) end
+function XF.Remember(f, prev)
+    if f then ns.SetCharBlizzFilter(Picks(f, prev or ns.CharBlizzFilter())) end
 end
 
 function XF.GetFilter()
@@ -350,7 +405,7 @@ end
 -- filter changes only save, the search waits for search again
 local function Apply(f)
     if DimOn() then
-        Cfg().dimPicks = Picks(f)
+        Cfg().dimPicks = Picks(f, Cfg().dimPicks)
         Widen(f)
     end
     C_LFGList.SaveAdvancedFilter(f)
@@ -369,19 +424,44 @@ function XF.RestoreCharFilter()
     local f = C_LFGList.GetAdvancedFilter()
     if not f then return end
     local saved = ns.CharBlizzFilter()
+    local c = Cfg()
+    local dim = c.dimPicks
+    XF.FitPool(saved)
+    XF.FitPool(dim)
+    XF.poolFit = XF.Pool() ~= nil
     if type(saved) == "table" then
         for _, k in ipairs(PICK_KEYS) do f[k] = saved[k] end
     end
     XF.filterRestored = true
     -- dimmed keeps the picks with us and blizzard's search wide
-    local c = Cfg()
     if DimOn() then
-        if type(c.dimPicks) ~= "table" then c.dimPicks = Picks(f) end
+        if type(dim) ~= "table" then c.dimPicks = Picks(f, saved) end
         Widen(f)
-    elseif type(c.dimPicks) == "table" then
-        for _, k in ipairs(PICK_KEYS) do f[k] = c.dimPicks[k] end
+    elseif type(dim) == "table" then
+        for _, k in ipairs(PICK_KEYS) do f[k] = dim[k] end
         c.dimPicks = nil
+        saved = dim
     end
+    C_LFGList.SaveAdvancedFilter(f)
+    XF.Remember(f, saved)
+end
+
+-- the dungeon list can come in after the picks were put back: fit them to it then
+function XF.PoolArrived(ev)
+    if XF.filterRestored and not XF.poolFit and XF.Pool() then
+        XF.filterRestored = nil
+        XF.RestoreCharFilter()
+        if SP:IsVisible() then Paint() end
+    end
+    if XF.poolFit then ev:UnregisterEvent("LFG_LIST_AVAILABILITY_UPDATE") end
+end
+
+-- the module reset: blizzard's own filter holds the picks too, so it goes back
+-- to no restriction as well
+function ns.ResetBlizzFilter()
+    local f = C_LFGList.GetAdvancedFilter()
+    if not f then return end
+    Widen(f)
     C_LFGList.SaveAdvancedFilter(f)
     XF.Remember(f)
 end
@@ -391,7 +471,8 @@ local function ToggleDungeon(gid)
     if DungeonsDefault(f) then
         f.activities = { gid }
     else
-        local acts = f.activities
+        local acts = { unpack(f.activities) }  -- dimmed, the list is the saved picks' own
+        f.activities = acts
         local at = Contains(acts, gid)
         if at then table.remove(acts, at) else acts[#acts + 1] = gid end
         if #acts == 0 or DungeonsDefault(f) then f.activities = AllDungeonGroups() end
@@ -423,8 +504,10 @@ local function ChosenRegions()
     return type(c.regions) == "table" and c.regions or nil
 end
 
+-- only on the tabs whose filter menu shows the regions
 local function RegionFilterActive()
-    local r = RegionsAvailable() and ChosenRegions()
+    local cat = SP and SP.categoryID
+    local r = (cat == DUNGEONS or cat == RAIDS) and RegionsAvailable() and ChosenRegions()
     if not r then return false end
     local n = 0
     for _, d in ipairs(Regions()) do if r[d.key] then n = n + 1 end end
@@ -761,9 +844,15 @@ function XF.AnyRaidHidden()
     return false
 end
 
+-- the boss picks, nil unless one has a square: a pick from a raid that isn't
+-- listed or shown stays saved but doesn't filter
 local function ChosenBosses()
-    local c = Cfg()
-    return type(c.bosses) == "table" and next(c.bosses) and c.bosses or nil
+    local picks = Cfg().bosses
+    if type(picks) ~= "table" or not next(picks) then return nil end
+    for _, b in ipairs(bosses or XF.EMPTY) do
+        if picks[b.key] and RaidShown(b.raid) then return picks end
+    end
+    return nil
 end
 
 local function BossFilterActive()
@@ -785,9 +874,9 @@ local function BossKeep(resultID, info)
         dead[name] = true
     end
     -- c.bosses[key]: true = must be alive, "dead" = must be dead
-    local chosen, wanted = ChosenBosses(), false
+    local picks, wanted = Cfg().bosses, false
     for _, b in ipairs(bosses or {}) do
-        local pick = b.raid == raid and chosen[b.key]
+        local pick = b.raid == raid and RaidShown(raid) and picks[b.key]
         if pick then
             if (pick == "dead") ~= (dead[b.name] == true) then return false end
             wanted = true
@@ -1058,23 +1147,37 @@ function XF.Pass()
     P.raidOn = RaidListFilterActive()
     P.extraOn = XF.ExtraFilterActive()
     P.dimOn = XF.DimActive()
+    P.picks = nil  -- worked out by XF.PicksOf when a caller needs them
     P.any = P.regions or P.delveOn or P.bossOn or P.raidOn or P.extraOn or P.dimOn
     P.need = (P.extraOn and Cfg().partyFit) and XF.PartyNeeds(P.needT) or nil
     return P
 end
 function XF.NewPass() XF.pass.at = nil end
 
--- any picks waiting on our side?
-function XF.DimActive()
-    local p = SP and SP.categoryID == DUNGEONS and DimOn() and Cfg().dimPicks
-    if type(p) ~= "table" then return false end
+-- do these dungeon picks leave any group out?
+function XF.PicksRestrict(p)
     return (not DungeonsDefault(p) or not DiffAllOrNone(p) or DungeonPlaystyles(p) or DungeonRolesSet(p)
         or (tonumber(p.minimumRating) or 0) > 0) and true or false
 end
 
--- blizzard's search would have done this if it wasn't wide
-function XF.DimKeep(id, info)
-    local p = Cfg().dimPicks
+-- any picks waiting on our side?
+function XF.DimActive()
+    local p = SP and SP.categoryID == DUNGEONS and DimOn() and Cfg().dimPicks
+    return type(p) == "table" and XF.PicksRestrict(p)
+end
+
+-- the ticked dungeon picks wherever they are kept (hidden: in blizzard's filter),
+-- false when they leave nothing out. Read once per pass
+function XF.PicksOf(P)
+    if P.picks == nil then
+        local p = SP.categoryID == DUNGEONS and XF.GetFilter()
+        P.picks = p and XF.PicksRestrict(p) and p or false
+    end
+    return P.picks
+end
+
+-- a group against the dungeon picks p, as blizzard's search does it
+function XF.DimKeep(id, info, p)
     if not info then return true end
     local acts = info.activityIDs
     local act = type(acts) == "table" and not IsSecret(acts) and acts[1]
@@ -1125,18 +1228,19 @@ function ns.DimFiltersChanged()
     local f = C_LFGList.GetAdvancedFilter()
     if not f then return end
     local c = Cfg()
+    local p
     if DimOn() then
-        c.dimPicks = Picks(f)
+        c.dimPicks = Picks(f, ns.CharBlizzFilter())
         Widen(f)
     else
-        local p = c.dimPicks
+        p = c.dimPicks
         if type(p) == "table" then
             for _, k in ipairs(PICK_KEYS) do f[k] = p[k] end
         end
         c.dimPicks = nil
     end
     C_LFGList.SaveAdvancedFilter(f)
-    XF.Remember(f)
+    XF.Remember(f, p)
     pending = true
     Paint()
     PaintRefresh()
@@ -1144,11 +1248,15 @@ end
 
 -- does a group pass the client-side filters? info: readable info, false if none,
 -- nil to fetch it
--- asIfNew: judge an application as a group you haven't applied to (no longer matches)
+-- asIfNew: judge an application as a group you haven't applied to (no longer matches),
+-- also by the dungeon picks blizzard's search applies for us (hidden)
 function XF.PassesFilters(id, info, asIfNew)
     local P = XF.Pass()
-    if not SP or P.secret or not P.any then return true end
+    if not SP or P.secret then return true end
     local c = Cfg()
+    local picks
+    if asIfNew then picks = XF.PicksOf(P) elseif P.dimOn then picks = c.dimPicks end
+    if not P.any and not picks then return true end
     local _, appStatus = C_LFGList.GetApplicationInfo(id)
     if IsSecret(appStatus) then return true end
     if info == nil then info = ResultInfo(id) or false end
@@ -1156,7 +1264,7 @@ function XF.PassesFilters(id, info, asIfNew)
         -- applied groups stay lit, unless declined with not declined on.
         return not (P.extraOn and c.notDeclined and XF.IsDeclinedResult(id, info))
     end
-    if P.dimOn and not XF.DimKeep(id, info) then return false end
+    if picks and not XF.DimKeep(id, info, picks) then return false end
     if P.regions then
         local region = LeaderRegion(info)
         if region ~= nil and not ChosenRegions()[region] then return false end
@@ -3222,33 +3330,39 @@ local function CogFilterButton(btn)
     end)
     d.catcher = catcher
 
-    -- reset uses blizzard's own defaults.
+    -- reset clears the tab in view: its own picks, and of the filters both
+    -- tabs have the copy the settings proxy reads there. The dungeon picks go
+    -- back to blizzard's own defaults.
     resetBtn = GlyphButton(row, BTN, X_TEX)
     resetBtn.Glyph:SetVertexColor(XF.GLYPH, XF.GLYPH, XF.GLYPH)
     resetBtn:SetScript("OnClick", function()
-        local f = XF.GetFilter()
-        f.needsTank, f.needsHealer, f.needsDamage, f.needsMyClass = false, false, false, false
-        f.hasTank, f.hasHealer = false, false
-        f.minimumRating = 0
-        Cfg().ratingOn = nil
-        for i = 1, 4 do f["generalPlaystyle" .. i] = true end
-        for _, d in ipairs(DIFFS) do f[d.key] = true end
-        f.activities = AllDungeonGroups()
-        local c = Cfg()
-        if type(c.regions) == "table" then wipe(c.regions) end
-        if type(c.delves) == "table" then wipe(c.delves) end
-        if type(c.delveTiers) == "table" then wipe(c.delveTiers) end
-        if type(c.bosses) == "table" then wipe(c.bosses) end
-        if type(c.raidDiffs) == "table" then wipe(c.raidDiffs) end
-        if type(c.raidPlaystyles) == "table" then wipe(c.raidPlaystyles) end
-        if type(c.raidRoles) == "table" then wipe(c.raidRoles) end
-        c.partyFit, c.notDeclined, c.hasLust, c.hasBrez = nil, nil, nil, nil
-        c.extraMyClass, c.raidMyClass = nil, nil
-        if ns.ExtraExprReset then ns.ExtraExprReset() end
-        if type(c.roleCounts) == "table" then wipe(c.roleCounts) end
+        local c, cat = Cfg(), SP.categoryID
+        local function Clear(...)
+            for i = 1, select("#", ...) do
+                local t = c[(select(i, ...))]
+                if type(t) == "table" then wipe(t) end
+            end
+        end
         PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-        Apply(f)
+        if cat == DUNGEONS or cat == RAIDS then
+            Clear("regions")
+            c.partyFit, c.notDeclined, c.hasLust, c.hasBrez = nil, nil, nil, nil
+            if ns.ExtraExprReset then ns.ExtraExprReset() end
+            Clear("roleCounts")
+        end
+        if cat == DUNGEONS then
+            c.ratingOn, c.extraMyClass = nil, nil
+            local f = XF.GetFilter()
+            Widen(f)
+            Apply(f)
+        elseif cat == RAIDS then
+            Clear("bosses", "raidDiffs", "raidPlaystyles", "raidRoles")
+            c.raidMyClass = nil
+        elseif cat == DELVES then
+            Clear("delves", "delveTiers")
+        end
         Refilter()
+        Paint()
     end)
     resetBtn:SetScript("OnEnter", function(self)
         self.Glyph:SetAlpha(1)
@@ -3896,6 +4010,9 @@ local function PaintSwitch(cb)
     local r, g, b = Accent()
     sw.trackOn:SetColorTexture(r, g, b, 0.75)
     if IsSecret(raw) then
+        -- 12.2 UNTAGGED [CheckButton:GetChecked]: a state no setter takes leaves
+        -- the switch's last look. Once tagged, drop this line.
+        if EllesmereUI.IS_122 == true and not EllesmereUI.SecretTakes("GetChecked", "Toggle", raw) then return end
         -- secret: draw both looks and let the value pick one.
         sw.trackOn:SetAlphaFromBoolean(raw, 1, 0)
         sw.knobOn:SetAlphaFromBoolean(raw, 1, 0)
@@ -4191,12 +4308,16 @@ local function Init()
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("CHALLENGE_MODE_MAPS_UPDATE")
     ev:RegisterEvent("LFG_LIST_SEARCH_FAILED")
+    ev:RegisterEvent("LFG_LIST_AVAILABILITY_UPDATE")
     XF.AdoptRating()
     ev:SetScript("OnEvent", function(_, event)
         if event == "LFG_LIST_SEARCH_FAILED" then
             -- server refused a search: wait longer.
             pending = true
             StartCooldown(CD_FAILED)
+            return
+        elseif event == "LFG_LIST_AVAILABILITY_UPDATE" then
+            XF.PoolArrived(ev)
             return
         end
         -- new m+ maps: squares rebuild on the next layout

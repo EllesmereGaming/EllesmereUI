@@ -548,7 +548,8 @@ local function StyleGhost(g, isActive)
         local br, bgr, bb, ba = ResolveModeColor(K("ColorMode", "custom"),
             K("Color", nil), { r = 1, g = 1, b = 1, a = K("Opacity", nil)
                 or ((K("ColorMode", "custom") == "custom") and 0.18 or 0.5) })
-        if cfg.activeTabBorder ~= false and isActive and cfg.tabBorderColorActive then
+        -- Synced, every tab wears the panel's border, the selected one too.
+        if not sync and cfg.activeTabBorder ~= false and isActive and cfg.tabBorderColorActive then
             local ac = cfg.tabBorderColorActive
             br, bgr, bb = ac.r or br, ac.g or bgr, ac.b or bb
             ba = ac.a == nil and ba or ac.a

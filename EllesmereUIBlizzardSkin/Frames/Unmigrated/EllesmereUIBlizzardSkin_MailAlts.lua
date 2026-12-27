@@ -696,6 +696,7 @@ MENU = {
               message     = EllesmereUI.Lf("Remove %s from the Alt List? It comes back when you next log into it.", e.name),
               confirmText = "Remove",
               cancelText  = "Cancel",
+              outsidePanel = true,
               onConfirm   = function()
                   if MC.RemoveChar(guid) then Changed() end
               end,

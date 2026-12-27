@@ -110,6 +110,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             tex:SetTexture(texPath)
             tex:SetVertexColor(br, bg, bb, 1)
         else
+            -- SetColorTexture keeps the vertex colors a gradient or a tint left.
+            tex:SetVertexColor(1, 1, 1, 1)
             tex:SetColorTexture(br, bg, bb, 1)
         end
     end
@@ -126,13 +128,11 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
 
     side = side or "left"
 
-    -- Mini frames (ToT/FoT/Pet) have no cast bar or auras at runtime, except
-    -- the pet's opt-in buffs and debuffs. Their EUI-look power bar is drawn
+    -- Mini frames (ToT/FoT/Pet) preview no cast bar. Their EUI-look power bar is drawn
     -- (ToT/FoT, and the pet on WoW Forever); stock styles paint their own.
     local isMiniPreview = (unitKey == "targettarget" or unitKey == "focustarget" or unitKey == "pet")
     local noPowerPreview = isMiniPreview
         and not (ns.UF_MiniHasPower(unitKey) and not ResolveBlizzPreview(unitKey, settings))
-    local noDebuffPreview = isMiniPreview and unitKey ~= "pet"
     local noCastbarPreview = isMiniPreview
 
     local hasPortraitSupport = (settings.showPortrait ~= nil or settings.portraitMode ~= nil)
@@ -545,13 +545,16 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             if trim then return AbbreviateNumbers(trim.curve:Evaluate(p01), trim.cfg) end
             return string.format("%.1f", p01 * 100)
         end
-        local function _pvName()
+        -- mode: a name tag's own modifier ("first", "last", "abbr"), in place
+        -- of the slot's Name Format.
+        local function _pvName(mode)
+            -- Live twin: [name:last] of your own unit with its surname hidden.
+            if mode == "last" and unitKey == "player" and EllesmereUI.OwnSurnameHidden("player") then return "" end
             -- The player's name as the live frame shows it (Forever surname).
             local n = (unitKey == "player") and (EllesmereUI.WithSurname(UnitName("player")) or "Player")
                 or (_previewCreatureNames[unitKey] or unitKey)
-            -- The slot's Name Format.
-            if prefix and s then
-                n = EllesmereUI.ShortName(n, s[prefix .. "NameFormat"])
+            if mode or (prefix and s) then
+                n = EllesmereUI.ShortName(n, mode or s[prefix .. "NameFormat"])
             end
             return n
         end
@@ -672,14 +675,27 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             local maxPP = UnitPowerMax("player") or 100
             local ppPct = optState._previewPowerPct or 0.85
             local curPP = math.floor(maxPP * ppPct)
+            -- The level sample as an attackable unit of your level. Live twin of the
+            -- tags' coloring: a classification takes the color of a level beside it.
+            local lvl = UnitLevel("player")
+            lvl = (type(lvl) == "number" and lvl > 0) and lvl or 80
+            local function LevelColored(text)
+                return EllesmereUI.ColorText(text, EllesmereUI.GetLevelDifficultyColor(lvl, true))
+            end
+            local colorClass = parsed.has["level:diff"] or (parsed.has.level and s.levelDifficultyColor)
             for i = 1, #keys do
                 local key, v = keys[i]
                 if key == "name" then v = _pvName()
-                elseif key == "target" then v = "Target"
+                elseif key == "name:first" or key == "name:last" or key == "name:abbr" then
+                    v = _pvName(key:sub(6))
+                elseif key == "target" or key == "target:first" or key == "target:last" or key == "target:abbr" then
+                    v = "Target"
                 elseif key == "group" then v = "3"
                 elseif key == "level" then v = PreviewTextForContent("level", s, prefix)
+                elseif key == "level:diff" then v = LevelColored(tostring(lvl))
                 elseif key == "classification" or key == "classification:abbr" then
                     v = ns.UF_TextTags.schema.keys[key].sample
+                    if colorClass then v = LevelColored(v) end
                 elseif key == "hp" then v = EllesmereUI.FormatFullValue(curHP)
                 elseif key == "hp:abr" then v = _pvAbbrev(curHP, "health")
                 elseif key == "hp:max" then v = EllesmereUI.FormatFullValue(maxHP)
@@ -1259,38 +1275,16 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
     -- Class Power Pips (player only preview) -- matches nameplate pip style
     local cpPipContainer, cpPips
     if unitKey == "player" then
-        local CLASS_POWER_MAP = {
-            ROGUE={5}, DRUID={[103]=5,[104]=5,[105]=5}, PALADIN={5}, MONK={5},
-            WARLOCK={5}, MAGE={4}, EVOKER={5}, DEATHKNIGHT={6},
-            DEMONHUNTER={[581]=6, [1480]=5}, SHAMAN={[263]=10}, HUNTER={[255]=3}, WARRIOR={[72]=4},
-        }
-        local _, playerClass = UnitClass("player")
-        local cpInfo = CLASS_POWER_MAP[playerClass]
-        local cpMax = 0
-        if cpInfo then
-            if cpInfo[1] then
-                cpMax = cpInfo[1]
-            else
-                local spec = C_SpecializationInfo and C_SpecializationInfo.GetSpecialization()
-                local specID = spec and C_SpecializationInfo.GetSpecializationInfo(spec)
-                cpMax = specID and cpInfo[specID] or 0
-            end
-        end
+        local cpMax, cpIsBar = ns.UF_ClassPowerCount()
         -- Resolve fill color from global system
-        local cpColor = { 1.00, 0.84, 0.30 }
-        if EllesmereUI.GetResourceColor then
-            local rc = EllesmereUI.GetResourceColor(playerClass)
-            if rc then cpColor = { rc.r, rc.g, rc.b } end
-        elseif EllesmereUI.GetClassColor then
-            local cc = EllesmereUI.GetClassColor(playerClass)
-            if cc then cpColor = { cc.r, cc.g, cc.b } end
-        end
+        local cpColor = { ns.UF_ClassResourceColor() }
 
         if cpMax > 0 then
         cpPipContainer = CreateFrame("Frame", nil, pf)
         cpPipContainer:SetFrameLevel(pf:GetFrameLevel() + 4)
         -- A pooled container's rounding hosts belong to an earlier build.
         cpPipContainer._pvRnd = nil
+        cpPipContainer._isBar = cpIsBar
         -- Background texture behind all pips
         local cpBgTex = cpPipContainer:CreateTexture(nil, "BACKGROUND")
         cpBgTex:SetAllPoints()
@@ -1638,7 +1632,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             stackText:Hide()
             df._stackText = stackText
             debuffIcons[i] = df
-            if noDebuffPreview or (settings.debuffAnchor or "bottomleft") == "none" then df:Hide() end
+            if (settings.debuffAnchor or "bottomleft") == "none" then df:Hide() end
         end
     end
 
@@ -2316,15 +2310,15 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         pf._previewScale = (pf._previewBaseScale or pf._previewScale or 1)
             * (blizzG and pf._blizzScale(s) or 1)
 
-        -- The aura settings the live containers read: the pet's through its
+        -- The aura settings the live containers read: a mini frame's through its
         -- Copy Auras From view (its own size, crop and placement, the source
         -- frame's look), every other unit's own table.
         local as = s
-        if unitKey == "pet" then as = ns.UF_AuraSettings("pet") or s end
+        if isMiniPreview then as = ns.UF_AuraSettings(unitKey) or s end
 
         -- Apply after the preview's icon sizes and fit scale settle.
         local applyPreviewAuraBorder
-        if unitKey == "player" or unitKey == "target" or unitKey == "focus" or unitKey == "boss" or unitKey == "pet" then
+        do
             -- Blizzard Style: the live frames draw no custom aura border, so
             -- the preview keeps the plain 1px edge and hides it too.
             local blizzAura = blizzG ~= nil
@@ -2458,7 +2452,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         -- counts toward the content header so they push content above/below.
         local cpTopH = 0
         local cpBottomH = 0
-        if cpStyle == "modern" and (cpPos == "top" or cpPos == "bottom") then
+        if cpStyle == "modern" and (cpPos == "top" or cpPos == "bottom") and cpPips then
             local cpSizeAdj = s.classPowerSize or 8
             local cpPipH = math.max(3, math.floor(cpSizeAdj * 0.375))
             local cpYOff = s.classPowerBarY or 0
@@ -2958,6 +2952,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                     seg:SetTexture(curTP)
                     seg:SetVertexColor(r, g, b, 1)
                 else
+                    -- SetColorTexture keeps the tint the textured branch left.
+                    seg:SetVertexColor(1, 1, 1, 1)
                     seg:SetColorTexture(r, g, b, 1)
                 end
                 seg:SetAlpha(pOpacity)
@@ -3342,6 +3338,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 local pipW = cpSizeAdj
                 local pipH = math.max(3, math.floor(cpSizeAdj * 0.375))
                 local pipGap = cpSpacingAdj
+                -- A continuous bar takes the width of five pips, as live.
+                if cpPipContainer._isBar then pipW = 5 * pipW + 4 * pipGap end
 
                 local cpBgCol = s.classPowerBgColor or { r=0.082, g=0.082, b=0.082, a=1.0 }
                 if cpPipContainer._bgTex then
@@ -3361,8 +3359,10 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                     local totalGapW = (cpMax - 1) * gapPx
                     local totalPipW = intW - totalGapW
                     local basePipW = totalPipW / cpMax
-                    cpPipContainer:SetPoint("BOTTOMLEFT", health, "TOPLEFT", 0, 0)
-                    cpPipContainer:SetPoint("BOTTOMRIGHT", health, "TOPRIGHT", 0, 0)
+                    -- On the power bar when that one is above the health bar too, as live.
+                    local cpBase = (pvPpPos == "above" and ph > 0) and power or health
+                    cpPipContainer:SetPoint("BOTTOMLEFT", cpBase, "TOPLEFT", 0, 0)
+                    cpPipContainer:SetPoint("BOTTOMRIGHT", cpBase, "TOPRIGHT", 0, 0)
                     cpPipContainer:SetHeight(pipH)
                     for i = 1, cpMax do
                         -- Snap pip i's proportional left/right edges.
@@ -3387,7 +3387,14 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                     if cpPos == "top" then
                         local cpXOff = s.classPowerBarX or 0
                         local cpYOff = s.classPowerBarY or 0
-                        PP.Point(cpPipContainer, "BOTTOM", health, "TOP", cpXOff, cpYOff)
+                        -- On a power bar above the health bar while no Y offset is set, as live
+                        -- (not beside a WoW Forever form bar the player moved: ns.UF_ClassRowTopBase).
+                        local cpOnPower = cpYOff == 0 and pvPpPos == "above" and ph > 0
+                        if cpOnPower and ns.UF_ForeverFormBarOn and ns.UF_ForeverFormBarOn() then
+                            cpOnPower = (s.foreverFormBarX or 0) == 0 and (s.foreverFormBarY or 0) == 0
+                        end
+                        local cpBase = cpOnPower and power or health
+                        PP.Point(cpPipContainer, "BOTTOM", cpBase, "TOP", cpXOff, cpYOff)
                     else
                         local cpXOff = s.classPowerBarX or 0
                         local cpYOff = s.classPowerBarY or 0
@@ -3418,21 +3425,13 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                     end
                 end
                 -- Re-color pips based on class color toggle
-                local _, cpPlayerClass = UnitClass("player")
                 local cpUseCC = s.classPowerClassColor ~= false
                 local cpCr, cpCg, cpCb
                 if not cpUseCC then
                     local cc = s.classPowerCustomColor or { r = 1, g = 0.82, b = 0 }
                     cpCr, cpCg, cpCb = cc.r, cc.g, cc.b
                 else
-                    local rc = EllesmereUI.GetResourceColor(cpPlayerClass)
-                    if rc then
-                        cpCr, cpCg, cpCb = rc.r, rc.g, rc.b
-                    else
-                        local cc = EllesmereUI.GetClassColor(cpPlayerClass)
-                        if cc then cpCr, cpCg, cpCb = cc.r, cc.g, cc.b
-                        else cpCr, cpCg, cpCb = 1, 0.84, 0.30 end
-                    end
+                    cpCr, cpCg, cpCb = ns.UF_ClassResourceColor()
                 end
                 local cpEmptyCol = s.classPowerEmptyColor or { r=0.2, g=0.2, b=0.2, a=1.0 }
                 local previewFilled = math.min(3, cpMax)
@@ -3916,7 +3915,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         -- Debuff Display forces Left anchor + frame-height-matched size; must
         -- match the live runtime override.
         local debuffExtra = 0
-        if #debuffIcons > 0 and not noDebuffPreview then
+        if #debuffIcons > 0 then
             local dAnc = s.debuffAnchor or "bottomleft"
             local effectiveDebuffSize = s.debuffSize or 22
             local simpleMode = (unitKey == "boss") and ns.GetBossSimpleDebuffMode(s) or "none"
@@ -4104,7 +4103,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         -- preview icons (mirrors the live boss aura buttons); sizing and visibility
         -- follow the boss aura settings so those controls live-update here.
         do
-            local showExtras = (unitKey == "boss") and not noDebuffPreview
+            local showExtras = (unitKey == "boss")
             local showCDText, cdTextSize, cdTOffX, cdTOffY, stackTextSize, stackTextPosition, stackTOffX, stackTOffY, cdTextColor, stackTextColor
             if showExtras then
                 if ns.GetBossSimpleDebuffMode(s) ~= "none" then
@@ -4247,11 +4246,6 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         end
         if castbar then
             if PP.GetBorders(castbar) then PP.SetBorderSize(castbar, 1) end
-            if castFill then
-                castFill:ClearAllPoints()
-                PP.Point(castFill, "TOPLEFT", castbar, "TOPLEFT", 1, 0)
-                PP.Point(castFill, "BOTTOMLEFT", castbar, "BOTTOMLEFT", 1, 1)
-            end
         end
         if castIconFrame then
             PP.SetBorderSize(castIconFrame, 1)

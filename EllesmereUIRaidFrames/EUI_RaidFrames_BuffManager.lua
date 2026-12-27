@@ -326,9 +326,9 @@ local function CurrentSpecKey()
         local spec = SPEC_BY_ID[sid]
         return spec and spec.key or nil
     end
-    local specIdx = GetSpecialization and GetSpecialization()
+    local specIdx = C_SpecializationInfo.GetSpecialization()
     if not specIdx then return nil end
-    local specID = GetSpecializationInfo and GetSpecializationInfo(specIdx)
+    local specID = C_SpecializationInfo.GetSpecializationInfo(specIdx)
     if not specID then return nil end
     -- Borrow specs resolve to the spec they reuse, so options + lookup tables operate on that shared configuration.
     local borrow = BORROW_SPECS[specID]
@@ -375,6 +375,8 @@ end
 -- 212641 is Guardian of Ancient Kings with Glyph of the Queen applied; Blizzard's
 -- client reports it under the same name as the base buff (86659).
 STORED_NAME_BY_ID[212641] = "Guardian of Ancient Kings (Glyph of the Queen)"
+-- WoW Forever names this buff "Flask of Natural Accuracy", the same as 1293740.
+STORED_NAME_BY_ID[1293743] = "Flask of Natural Swiftness"
 -- Display-name lookup. Curated names win: they distinguish variants the client
 -- API cannot ("Echo Reversion" vs "Reversion") and localize via L(); the client
 -- name is the uncurated fallback. No cache -- L() must stay live for locale swaps.
@@ -700,8 +702,8 @@ local BAR_POOL_SIZE  = 4
 -- preview so they stay 1:1. Full Width/Height off = slider size at the anchor;
 -- on = edge-pinned to the health bar (pixel-for-pixel), anchor still drives the free axis.
 local function BM_PlaceBar(bar, health, ind, iscale)
-    local w = ind.barWidth or 30
-    local h = ind.barHeight or 4
+    local w = (ind.barWidth or 30) * iscale
+    local h = (ind.barHeight or 4) * iscale
     local isVert = (ind.orientation or "HORIZONTAL") == "VERTICAL"
     bar:SetOrientation(isVert and "VERTICAL" or "HORIZONTAL")
     bar:ClearAllPoints()
@@ -1054,8 +1056,9 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
     if not iconPool then return end
     -- A manager page replica built in party style keeps reading the party view.
     s = f._bmPvS or s
-    -- Party preview passes the party proxy as `s`; use the party scale.
-    local iscale = ((s == ns._scaledPartyProxy) and ns._partyBmScale or ns._bmScale) or 1
+    -- Party preview passes the party proxy as `s`; use the party scale. The raid
+    -- replica has the base frame size, so the live raid size's scale does not apply.
+    local iscale = (s == ns._scaledPartyProxy) and ns._partyBmScale or 1
     -- The frames this preview stands for, which each indicator's Show In is
     -- tested against as the live frames test it (ns.BM2_SpecIndicators).
     local pvKind = (f._bmPvS or (s ~= nil and s == ns._scaledPartyProxy)) and "party" or "raid"
@@ -1224,10 +1227,11 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
             out = ns.RF_KitBmView(out, true)
         end
         -- Anchor To: stamp members with their terminal root and order them right after it, so the preview renders each set as one run.
+        -- A switched-off target breaks the link, as on the live frames.
         do
             local byId, isMember = {}, {}
             for i = 1, #out do
-                if out[i].id ~= nil then byId[out[i].id] = out[i] end
+                if out[i].id ~= nil and out[i].enabled then byId[out[i].id] = out[i] end
             end
             for i = 1, #out do
                 local v = out[i]
@@ -1288,7 +1292,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                                 f._bmBGOverlay:SetColorTexture(c.r, c.g, c.b, (ind.opacity or 100) / 100)
                                 f._bmBGOverlay:Show()
                             elseif indType == "border" and f._bmEffectBorder and PP then
-                                local c = ind.color or { r=0, g=1, b=0 }
+                                local c = ind.color or { r=0.05, g=0.82, b=0.62 }
                                 ApplyEffectBorder(f._bmEffectBorder, ind, c.r, c.g, c.b, (ind.borderOpacity or 100) / 100)
                                 f._bmEffectBorder:Show()
                             elseif indType == "framealpha" then
@@ -1304,7 +1308,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                             if bar then
                                 BM_ApplyBarLevel(bar, ind, pvBaseLvl)
                                 bar:SetReverseFill(ind.reverseFill or false)
-                                local c = ind.color or { r=0, g=1, b=0 }
+                                local c = ind.color or { r=0x0C/255, g=0xD2/255, b=0x9D/255 }
                                 bar:SetStatusBarColor(c.r, c.g, c.b, (ind.barColorOpacity or 100) / 100)
                                 if bar._bg then
                                     local bgc = ind.barBgColor or { r=0, g=0, b=0 }
@@ -1455,7 +1459,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                                     else
                                         -- Per-ability color (preview): this spell's color, then legacy ind.color, then default.
                                         local c = (ind.spellColors and ind.spellColors[sid])
-                                            or ind.color or { r=0, g=1, b=0 }
+                                            or ind.color or { r=0x0C/255, g=0xD2/255, b=0x9D/255 }
                                         -- Reset vertex first (as live): a reused icon frame can carry a faded tint that blanks it.
                                         fr._tex:SetVertexColor(1, 1, 1, 1)
                                         fr._tex:SetColorTexture(c.r, c.g, c.b, 1)
@@ -1574,6 +1578,7 @@ local selectedSpecKey = nil
 
 -- WoW Forever: the page opens on All Specs each time it is entered (a tab
 -- switch, or the panel opening on it); rebuilds while on it keep the pick.
+-- True when that moved the pick: a page already drawn shows the old one.
 function ns.BM_EnterAllSpecs()
     if not EllesmereUI.IS_FOREVER then return end
     ns._bm2SpecInited = true
@@ -1581,6 +1586,7 @@ function ns.BM_EnterAllSpecs()
     selectedSpecKey = "allspecs"
     selectedIndicator = nil
     ns._bm2InhSel = nil
+    return true
 end
 
 -- Class token of the EDITED bucket (dropdown selection): healer keys map
@@ -1811,14 +1817,12 @@ function ns.BM_BuildSimplePreview(parent, s, fontPath, PP, centerX, topY, opts)
         local r = pct < 0.5 and 1 or (1 - (pct - 0.5) * 2)
         local g = pct > 0.5 and 1 or (pct * 2)
         health:SetStatusBarColor(r, g, 0, (s.healthBarOpacity or 100) / 100)
-        if fillTex then fillTex:SetAlpha(1) end
         bg:SetAllPoints()
         bg:SetColorTexture(bgc.r, bgc.g, bgc.b, (s.bgDarkness or 50) / 100)
     elseif mode == "custom" then
         local cfc = s.customFillColor or { r = 37/255, g = 193/255, b = 29/255 }
         ns.RF_PaintHealthFill(health, s, mode, cfc.r, cfc.g, cfc.b, (s.healthBarOpacity or 100) / 100,
             nil, nil, previewClass or false)
-        if fillTex then fillTex:SetAlpha(1) end
         bg:SetAllPoints()
         bg:SetColorTexture(bgc.r, bgc.g, bgc.b, (s.bgDarkness or 50) / 100)
     else
@@ -1826,7 +1830,6 @@ function ns.BM_BuildSimplePreview(parent, s, fontPath, PP, centerX, topY, opts)
             ns.RF_PaintHealthFill(health, s, mode, cc.r, cc.g, cc.b, (s.healthBarOpacity or 100) / 100,
                 nil, nil, previewClass or false)
         end
-        if fillTex then fillTex:SetAlpha(1) end
         bg:SetAllPoints()
         bg:SetColorTexture(bgc.r, bgc.g, bgc.b, (s.bgDarkness or 50) / 100)
     end
@@ -1863,13 +1866,8 @@ function ns.BM_BuildSimplePreview(parent, s, fontPath, PP, centerX, topY, opts)
                 PP.CreateBorder(pwBdr, 0, 0, 0, 1, 1)
                 if not (matchPowerBorder and ns.RF_ApplyPowerBorderArt(pwBdr, s, true, true)) then
                     local pBc = s.powerBorderColor or { r=0, g=0, b=0 }
-                    PP.UpdateBorder(pwBdr, pbSize, pBc.r, pBc.g, pBc.b, s.powerBorderAlpha or 1)
-                    local ppC = PP.GetBorders(pwBdr)
-                    if ppC and s.powerBorderStyle == "divider" then
-                        if ppC._bottom then ppC._bottom:SetAlpha(0) end
-                        if ppC._left then ppC._left:SetAlpha(0) end
-                        if ppC._right then ppC._right:SetAlpha(0) end
-                    end
+                    ns.RF_PaintPowerBorder(pwBdr, s.powerBorderStyle == "divider", pbSize,
+                        pBc.r, pBc.g, pBc.b, s.powerBorderAlpha or 1)
                 end
             end
         end
@@ -2290,8 +2288,8 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         -- player sees everything their spec actually renders. The shared
         -- bucket stays one dropdown pick away.
         if landKey == "nonhealer" then
-            local specIdx = GetSpecialization and GetSpecialization()
-            local sid = specIdx and GetSpecializationInfo and GetSpecializationInfo(specIdx)
+            local specIdx = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
+            local sid = specIdx and C_SpecializationInfo.GetSpecializationInfo(specIdx)
             if sid then landKey = "spec" .. sid end
         end
         selectedSpecKey = landKey
@@ -2735,6 +2733,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         local list = GetSpecIndicators(db, selectedSpecKey)
                         for i = #list, 1, -1 do
                             if list[i].id == ind.id then tremove(list, i); break end
+                        end
+                        for i = 1, #list do
+                            if list[i].anchorTo == ind.id then list[i].anchorTo = nil end
                         end
                         if selectedIndicator and selectedIndicator.id == ind.id then
                             selectedIndicator = nil
@@ -3391,7 +3392,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             hintFS:SetJustifyH("CENTER")
             hintFS:SetWordWrap(false)
             hintFS:SetTextColor(0.75, 0.75, 0.75, 0.65)
-            hintFS:SetText(EllesmereUI.L("For Icons: Left click to edit group, Right click to custom size individual"))
+            hintFS:SetText(EllesmereUI.L("For Icons: Left click to edit group"))
             hintBtn:SetSize(hintFS:GetStringWidth() + 8, 14)
             hintBtn:SetScript("OnEnter", function() hintFS:SetTextColor(1, 1, 1, 0.85) end)
             hintBtn:SetScript("OnLeave", function() hintFS:SetTextColor(0.75, 0.75, 0.75, 0.65) end)
@@ -3555,15 +3556,20 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         if ind.name then
             spellsTitle:SetText("(" .. EllesmereUI.L(ind.name) .. ")")
         else
-            local spellNames = {}
-            if ind.spells then
-                for _, sid in ipairs(ind.spells) do
-                    spellNames[#spellNames + 1] = SPELL_NAME_BY_ID[sid]
-                        or (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(sid))
-                        or tostring(sid)
+            local function UpdateSpellNames()
+                local spellNames = {}
+                if ind.spells then
+                    for _, sid in ipairs(ind.spells) do
+                        spellNames[#spellNames + 1] = SPELL_NAME_BY_ID[sid]
+                            or (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(sid))
+                            or tostring(sid)
+                    end
                 end
+                spellsTitle:SetText(#spellNames > 0 and ("(" .. table.concat(spellNames, ", ") .. ")") or EllesmereUI.L("(no spells)"))
             end
-            spellsTitle:SetText(#spellNames > 0 and ("(" .. table.concat(spellNames, ", ") .. ")") or EllesmereUI.L("(no spells)"))
+            UpdateSpellNames()
+            -- Extra Spells picks only refresh the widgets (their menu stays open).
+            EllesmereUI.RegisterWidgetRefresh(UpdateSpellNames)
         end
 
         -- Helper: build a DualRow inside leftFrame
@@ -3736,9 +3742,18 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 } }
                 tinsert(posOrder, 1, "__anchor")
             end
-            local Anchored = function() return ind.anchorTo ~= nil end
+            -- The indicator whose run this one continues (the terminal Anchor To
+            -- target). nil while it stands alone (no link, or a broken one),
+            -- which the frames draw from the indicator's own settings.
+            local function AnchorRoot()
+                local _, root = ns.BM2_EffectiveShowIn(ind, list)
+                return root
+            end
+            local Anchored = function() return AnchorRoot() ~= nil end
             local posCfg =
                 { type="dropdown", text="Position", values=posValues, order=posOrder,
+                  -- undoDeep: the setter also writes the growth (and the Anchor To link).
+                  undoDeep=function() return ind end, undoAfter=ReloadAndUpdate, undoCogShallow=true,
                   getValue=function()
                       local ak = ind.anchorTo and ("@" .. ind.anchorTo)
                       if ak and anchorVals[ak] then return ak end
@@ -3799,19 +3814,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 -- has no engine expression in a shared flow); Frame Level is inert
                 -- on continuation groups. Run axis comes from the anchor target's growth (terminal root).
                 local function AnchorRunVertical()
-                    if not ind.anchorTo then return nil end
-                    local list = GetSpecIndicators(db, selectedSpecKey) or {}
-                    local byId2 = {}
-                    for i = 1, #list do
-                        if list[i].id ~= nil then byId2[list[i].id] = list[i] end
-                    end
-                    local seen, cur = {}, byId2[ind.anchorTo]
-                    while cur and cur.anchorTo and not seen[cur] do
-                        seen[cur] = true
-                        cur = byId2[cur.anchorTo]
-                    end
-                    if not cur then return nil end
-                    local g = cur.growDirection or "RIGHT"
+                    local root = AnchorRoot()
+                    if not root then return nil end
+                    local g = root.growDirection or "RIGHT"
                     return g == "UP" or g == "DOWN"
                 end
                 EllesmereUI.BuildInlineCog(rgn, {
@@ -3828,7 +3833,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                           get=function() return ind.offsetY or 0 end,
                           set=function(v) ind.offsetY = v; ReloadAndUpdate() end },
                         { type="dropdown", label="Frame Level", values=FRAMELVL_VALUES, order=FRAMELVL_ORDER,
-                          disabled=function() return ind.anchorTo ~= nil end,
+                          disabled=Anchored,
                           disabledTooltip="An Unanchored Position",
                           get=function() return ind.frameLevel or "medium" end,
                           set=function(v) ind.frameLevel = v; ReloadAndUpdate() end },
@@ -4016,6 +4021,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         end,
                         function(r, g, b)
                             if not ind.spellColors then ind.spellColors = {} end
+                            EllesmereUI._PickerKeys(ind.spellColors, ReloadAndUpdate, mySid)
                             ind.spellColors[mySid] = { r=r, g=g, b=b }
                             ReloadAndUpdate()
                         end, false, EllesmereUI.INLINE_SWATCH_SIZE)
@@ -4054,6 +4060,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                             end,
                             function(r, g, b)
                                 if not ind.filterColors then ind.filterColors = {} end
+                                EllesmereUI._PickerKeys(ind.filterColors, ReloadAndUpdate, myFid)
                                 ind.filterColors[myFid] = { r=r, g=g, b=b }
                                 ReloadAndUpdate()
                             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
@@ -4404,7 +4411,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 SettingsRow(
                     { type="colorpicker", text="Color", hasAlpha=false,
                       getValue=function()
-                          local c = ind.color or { r=0x0C/255, g=0xD2/255, b=0x9D/255 }
+                          local c = ind.color or { r=0, g=1, b=0 }
                           return c.r, c.g, c.b
                       end,
                       setValue=function(r, g, b)

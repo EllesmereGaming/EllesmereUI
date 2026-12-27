@@ -17,6 +17,39 @@ local db = EllesmereUI._bagsDB
 -- parent it is the plain CreateFrame.
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
+-- A page's two centered info lines. Returns the height used.
+local function InfoLabel(parent, y, text1, text2)
+    local fontPath = (EllesmereUI.GetFontPath("bags")) or "Fonts\\FRIZQT__.TTF"
+    local infoFrame = CreateFrame("Frame", nil, parent)
+    infoFrame:SetSize(parent:GetWidth(), 34)
+    infoFrame:SetPoint("TOP", parent, "TOP", 0, y - 10)
+    infoFrame._isSpacer = true
+    local line1 = infoFrame:CreateFontString(nil, "OVERLAY")
+    line1:SetFont(fontPath, 15, "")
+    line1:SetTextColor(1, 1, 1, 0.75)
+    line1:SetPoint("TOP", infoFrame, "TOP", 0, 0)
+    line1:SetJustifyH("CENTER")
+    line1:SetText(text1)
+    local line2 = infoFrame:CreateFontString(nil, "OVERLAY")
+    line2:SetFont(fontPath, 15, "")
+    line2:SetTextColor(1, 1, 1, 0.75)
+    line2:SetPoint("TOP", line1, "BOTTOM", 0, -2)
+    line2:SetJustifyH("CENTER")
+    line2:SetText(text2)
+    return 50
+end
+
+-- WoW Forever's Gamepad style: the bags and bank stood down this session.
+-- Returns the page's next y.
+local function PadStyleNote(parent, y)
+    local BagsNS = EllesmereUI._ModuleNS["EllesmereUIBags"]
+    if not (BagsNS.PadUIStandDown and BagsNS.PadUIStandDown()) then return y end
+    return EllesmereUI.BuildNoteRow(parent, y - 14,
+        EllesmereUI.L("Bags and Bank are off under the Gamepad interface style.") .. "\n"
+            .. EllesmereUI.L("Blizzard's own bags open instead, so the D-pad can navigate them."),
+        { warn = true }) - 10
+end
+
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
 initFrame:SetScript("OnEvent", function(self)
@@ -43,27 +76,11 @@ initFrame:SetScript("OnEvent", function(self)
                     if bank and bank.RefreshBank then bank:RefreshBank() end
                 end
 
-                -- Info label
-                do
-                    local fontPath = (EllesmereUI.GetFontPath("bags")) or "Fonts\\FRIZQT__.TTF"
-                    local infoFrame = CreateFrame("Frame", nil, parent)
-                    infoFrame:SetSize(parent:GetWidth(), 34)
-                    infoFrame:SetPoint("TOP", parent, "TOP", 0, y - 10)
-                    infoFrame._isSpacer = true
-                    local line1 = infoFrame:CreateFontString(nil, "OVERLAY")
-                    line1:SetFont(fontPath, 15, "")
-                    line1:SetTextColor(1, 1, 1, 0.75)
-                    line1:SetPoint("TOP", infoFrame, "TOP", 0, 0)
-                    line1:SetJustifyH("CENTER")
-                    line1:SetText(EllesmereUI.L("Right-click a tab in the bank sidebar to rename it or set its deposit filters."))
-                    local line2 = infoFrame:CreateFontString(nil, "OVERLAY")
-                    line2:SetFont(fontPath, 15, "")
-                    line2:SetTextColor(1, 1, 1, 0.75)
-                    line2:SetPoint("TOP", line1, "BOTTOM", 0, -2)
-                    line2:SetJustifyH("CENTER")
-                    line2:SetText(EllesmereUI.L("Window scale, icon zoom and item level settings are shared with the Bags page."))
-                    y = y - 50
-                end
+                y = PadStyleNote(parent, y)
+
+                y = y - InfoLabel(parent, y,
+                    EllesmereUI.L("Right-click a tab in the bank sidebar to rename it or set its deposit filters."),
+                    EllesmereUI.L("Window scale, icon zoom and item level settings are shared with the Bags page."))
 
                 _, h = W:SectionHeader(parent, "DISPLAY", y); y = y - h
 
@@ -311,6 +328,8 @@ initFrame:SetScript("OnEvent", function(self)
             end
             local NO_SLOT_GRID = "This option requires the Grid or Compact display in the bags or the bank"
 
+            y = PadStyleNote(parent, y)
+
             ---------------------------------------------------------------------------
             --  LAYOUT
             ---------------------------------------------------------------------------
@@ -432,6 +451,7 @@ initFrame:SetScript("OnEvent", function(self)
                                   return 0, 0, 0, 0.25
                               end,
                               setStart = function(r, g, b, a)
+                                  EllesmereUI._PickerKeys(db.profile, nil, "bagBgColor")
                                   db.profile.bagBgColor = { r = r, g = g, b = b, a = a }
                                   ApplyBackgrounds()
                               end,
@@ -448,6 +468,7 @@ initFrame:SetScript("OnEvent", function(self)
                           return 0, 0, 0, 0.25
                       end,
                       setValue = function(r, g, b, a)
+                          EllesmereUI._PickerKeys(db.profile, nil, "bagBgColor")
                           db.profile.bagBgColor = { r = r, g = g, b = b, a = a }
                           ApplyBackgrounds()
                       end },
@@ -466,6 +487,7 @@ initFrame:SetScript("OnEvent", function(self)
                     return 1, 1, 1, 1
                 end,
                 setValue=function(r, g, b, a)
+                    EllesmereUI._PickerKeys(db.profile, nil, "bagSlotBgColor")
                     db.profile.bagSlotBgColor = { r = r, g = g, b = b, a = a }
                     -- the picker fires every frame while dragging: retint, don't re-lay out
                     BagsNS.RetintSlotBackgrounds()
@@ -660,6 +682,7 @@ initFrame:SetScript("OnEvent", function(self)
                                 return 1, 1, 1, 1
                             end,
                             function(r, g, b)
+                                EllesmereUI._PickerKeys(db.profile, nil, "itemlevelCustomColor")
                                 db.profile.itemlevelCustomColor = { r = r, g = g, b = b }
                                 if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
@@ -1209,11 +1232,17 @@ initFrame:SetScript("OnEvent", function(self)
             -- Wipe per-profile data and re-apply defaults
             local bdb = EllesmereUI._bagsDB
             local p = bdb and bdb.profile
+            local bagsNS = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS["EllesmereUIBags"]
             if p then
+                EllesmereUI.BagCategoriesGone(p)
                 for k in pairs(p) do p[k] = nil end
                 if bdb._profileDefaults then
                     EllesmereUI.Lite.DeepMergeDefaults(p, bdb._profileDefaults)
                 end
+                -- The login seed's groups, order and hidden categories, written here: its
+                -- marks are account-wide, and clearing them would seed other profiles too
+                p.bagCategoryState, p.bagCategoryOrder = bagsNS.BagSeedCategories()
+                p.bagDisabledCategories = { ["Housing"] = true, ["Quest Items"] = true }
             end
             if _G.EUI_Bags and _G.EUI_Bags.ApplyWindowLayering then
                 _G.EUI_Bags:ApplyWindowLayering()
@@ -1221,6 +1250,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Wipe per-character data from root DB
             if EllesmereUIDB then
                 EllesmereUIDB.bagPinnedItems = nil
+                EllesmereUIDB.bagPinsSeeded = nil  -- the next open pins the default items again
                 EllesmereUI.ClearCharField("bagPinned")
                 EllesmereUIDB.bagPinsPerCharacter = nil
                 EllesmereUIDB.bagItemAssignments = nil
@@ -1243,7 +1273,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.bagAutoGoldAmount = nil
                 EllesmereUIDB.bagAutoGoldChat = nil
             end
-            local bagsNS = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS["EllesmereUIBags"]
             local Offline = bagsNS and bagsNS.Offline
             -- the switch went off: take Syndicator's callbacks back too
             if Offline then Offline.Sync(); Offline.SyncButton() end

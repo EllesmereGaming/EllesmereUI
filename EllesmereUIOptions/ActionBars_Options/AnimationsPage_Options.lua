@@ -74,6 +74,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
             if f == "style" then p.procGlowType = a; p.procGlowEnabled = (a ~= 0)
             elseif f == "mode" then
                 -- The class flag stays in step (Bar Interactions' unified class toggle writes it too).
+                EllesmereUI._PickerKeys(p, nil, "procGlowColorMode", "procGlowUseClassColor")
                 p.procGlowColorMode = a
                 p.procGlowUseClassColor = (a == "class")
             else EllesmereUI.GlowOptions.FlatSet(p, "procGlow", f, a, b2, c2)
@@ -414,6 +415,11 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
               end,
               setValue=function(r, g, b, a)
                   SetUnifiedColor(r, g, b, a)
+              end,
+              -- Cancel puts every effect's own color back: the proc glow has one of its own.
+              bindPicker=function()
+                  return nil, EllesmereUI.KeySnapshot(p, ApplyAllInteractionColors, "pushedCustomColor",
+                      "highlightCustomColor", "cooldownEdgeColor", "procGlowColor", "procGlowColorMode")
               end,
               hasAlpha=true },
             { type="toggle", text="Class Colored Bar Interactions",

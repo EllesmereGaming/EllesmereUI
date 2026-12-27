@@ -22,6 +22,25 @@ local MARKER_NAMES, MarkerIcon = I.MARKER_NAMES, I.MarkerIcon
 local RANDOM_FAVORITE_MOUNT, SpecIndexFor = I.RANDOM_FAVORITE_MOUNT, I.SpecIndexFor
 local WORLD_MARKER_ENGINE, SetUsableSlots = I.WORLD_MARKER_ENGINE, I.SetUsableSlots
 
+-- Pings presets save "/ping N", but esES and koKR register no "/ping" alias:
+-- swap each such line for the client's own command when the slot is pushed.
+local LocalizePing
+do
+    local cmd = SLASH_PING1
+    if cmd == "/ping" or SLASH_PING2 == "/ping" then cmd = nil end
+    local function Swap(line)
+        if line:sub(1, 5):lower() == "/ping" and not line:find("^%S", 6) then
+            return cmd .. line:sub(6)
+        end
+        return line
+    end
+    LocalizePing = function(text)
+        if not cmd or not text:lower():find("/ping", 1, true) then return text end
+        local out = ("\n" .. text):gsub("\n([^\n]*)", function(line) return "\n" .. Swap(line) end)
+        return out:sub(2)
+    end
+end
+
 -- Assigned below with the usability filter; EllesmereUIQuickdraw.lua holds
 -- the forward declaration ChildSlots reads through.
 local UsableSlots
@@ -274,11 +293,12 @@ end
 end
 
 -- The filtered answers, one per palette table. Wiped ONLY at the top of
--- PushAllPalettes: the memo is what keeps the drawn menu and the pushed
--- secure attributes reading the SAME list even when the spellbook shifts
--- between the push and the open (a pet swap mid-fight, say) -- usability is
--- allowed to go stale until the next push rather than ever disagreeing with
--- what a cell index fires. Every input that can change an answer lands here
+-- PushAllPalettes, and not while a menu is on screen: the memo is what keeps
+-- the drawn menu and the pushed secure attributes reading the SAME list even
+-- when the spellbook shifts between the push and the open (a pet swap
+-- mid-fight, say) -- usability is allowed to go stale until the next push
+-- rather than ever disagreeing with what a cell index fires. Every input that
+-- can change an answer lands here
 -- through that same wipe: SPELLS_CHANGED, UPDATE_MACROS and the player's
 -- UNIT_PET (the pet's book, for a pet macro) request a push, every slot
 -- edit, the toggle itself and an Assign to Spec pick request one through
@@ -310,7 +330,7 @@ local function SlotUsable(slot)
     elseif k == "spell" then
         return SpellKnownHere(tonumber(slot.id))
     elseif k == "macro" then
-        return MacroUsableHere(slot.name or slot.id)
+        return MacroUsableHere(ns.MacroRef(slot))
     elseif k == "outfit" then
         return ns.OutfitInfo(slot) ~= nil
     elseif k == "equipmentset" then
@@ -451,13 +471,21 @@ local function ResolveAction(slot, p)
         -- the other branch -- a macrotext slot must clear a stale "macro", or
         -- the earlier slot's macro name wins. This branch clears macrotext for
         -- symmetry, so neither key can outlive the slot that set it.
-        local nameOrIndex = slot.name or slot.id
+        --
+        -- An index only where the name names more than one macro: the macro
+        -- set cannot change in combat, and any other change to it pushes again
+        -- (UPDATE_MACROS).
+        local nameOrIndex = ns.MacroRef(slot)
         if not nameOrIndex then return nil end
+        if type(nameOrIndex) == "number" and slot.name
+           and not ns.MacroNameShared(slot.name) then
+            nameOrIndex = slot.name
+        end
         return "macro", "macro", nameOrIndex, "macrotext"
 
     elseif k == "macrotext" then
         if type(slot.macrotext) ~= "string" or slot.macrotext == "" then return nil end
-        return "macro", "macrotext", slot.macrotext, "macro"
+        return "macro", "macrotext", LocalizePing(slot.macrotext), "macro"
 
     elseif k == "mount" then
         -- C_MountJournal.SummonByID is protected, so the mount is summoned
@@ -661,6 +689,91 @@ function ns.MacroIndex(nameOrIndex)
     return index
 end
 
+-- Two macros may share a name, one in each tab or both in one, and a lookup by
+-- name then answers only one of them. So a macro entry carries more than the
+-- name: the tab it was picked from (macroChar, true or false, as Click Casting
+-- keeps it), a checksum of its body (macroSum) and its place among the tab's
+-- macros of that name (macroNth). None of them moves when other macros come, go
+-- or are renamed, as the index does. An entry without them is looked up by name.
+do
+local LibDeflate = LibStub("LibDeflate")
+
+local function MacroTab(isChar)
+    local numAccount, numChar = GetNumMacros()
+    if not isChar then return 1, numAccount or 0 end
+    local before = Constants.MacroConsts.MAX_ACCOUNT_MACROS
+    return before + 1, before + (numChar or 0)
+end
+
+-- A new entry for the macro at index, or nil when there is none.
+function ns.MacroSlot(index)
+    local name, _, body = GetMacroInfo(index)
+    if not name then return nil end
+    local isChar = index > Constants.MacroConsts.MAX_ACCOUNT_MACROS
+    local nth = 0
+    for i = MacroTab(isChar), index do
+        if GetMacroInfo(i) == name then nth = nth + 1 end
+    end
+    return { kind = "macro", name = name, macroChar = isChar,
+             macroNth = nth, macroSum = LibDeflate:Adler32(body or "") }
+end
+
+-- Where each entry's macro was last found, and its body there: while that index
+-- still holds that name and body it is the same macro, and nothing is searched.
+local lastIndex = setmetatable({}, { __mode = "k" })
+local lastBody = setmetatable({}, { __mode = "k" })
+
+-- What an entry hands the macro calls: its macro's index, or the name (else the
+-- id) of an entry saved without a tab. nil when its tab has no macro of the name
+-- any more: a namesake in the other tab is another macro, unless its body is the
+-- same, which is the macro moved there.
+function ns.MacroRef(slot)
+    local name = slot.name
+    if slot.macroChar == nil or not name then return name or slot.id end
+    local first, last = MacroTab(slot.macroChar)
+    local index = lastIndex[slot]
+    if index and index >= first and index <= last then
+        local held, _, body = GetMacroInfo(index)
+        if held == name and (body or "") == lastBody[slot] then return index end
+    end
+    -- The body decides, then the place: an edited macro no longer matches its
+    -- checksum but keeps its place. Past both, the last one stands.
+    local best, nth, foundBody = 0, 0, nil
+    index = nil
+    for i = first, last do
+        local held, _, body = GetMacroInfo(i)
+        if held == name then
+            nth = nth + 1
+            body = body or ""
+            local score = (LibDeflate:Adler32(body) == slot.macroSum and 2 or 0)
+                        + (nth == slot.macroNth and 1 or 0)
+            if score >= best then best, index, foundBody = score, i, body end
+        end
+    end
+    if not index then
+        first, last = MacroTab(not slot.macroChar)
+        for i = first, last do
+            local held, _, body = GetMacroInfo(i)
+            if held == name and LibDeflate:Adler32(body or "") == slot.macroSum then return i end
+        end
+    end
+    lastIndex[slot], lastBody[slot] = index, foundBody
+    return index
+end
+
+-- Does more than one macro, whatever its tab, carry this name?
+function ns.MacroNameShared(name)
+    local count = 0
+    for tab = 1, 2 do
+        local first, last = MacroTab(tab == 2)
+        for i = first, last do
+            if GetMacroInfo(i) == name then count = count + 1 end
+        end
+    end
+    return count > 1
+end
+end
+
 -- A mount's summon spell; slot.id is a mountID, never a spellID.
 function ns.MountSpellID(slot)
     if slot.spellID or type(slot.id) ~= "number" then return slot.spellID end
@@ -716,7 +829,7 @@ end
 -- spellID, itemID a macro entry would fire right now (its current branch), for
 -- its cooldown and count. Statement guard on GetMacroItem: see MacroIcon.
 function ns.MacroTarget(slot)
-    local index = ns.MacroIndex(slot.name or slot.id)
+    local index = ns.MacroIndex(ns.MacroRef(slot))
     if not index then return nil end
     local spellID = GetMacroSpell(index)
     if spellID then return spellID end
@@ -784,8 +897,9 @@ local function SlotDisplay(slot)
         return icon or slot.icon or QUESTION_MARK, name or slot.name or "Equipment Set"
 
     elseif k == "macro" then
-        local nameOrIndex = slot.name or slot.id
-        local name, icon = GetMacroInfo(nameOrIndex)
+        local nameOrIndex = ns.MacroRef(slot)
+        local name, icon
+        if nameOrIndex then name, icon = GetMacroInfo(nameOrIndex) end
         -- A question mark here means the macro carries no icon of its own, so
         -- what it is about to fire is the only thing left to draw. Anything else
         -- is an icon the player picked, and it stands. See MacroIcon.
@@ -1016,7 +1130,7 @@ function ns.SlotTooltip(tt, slot)
         local mountSpell = ns.MountSpellID(slot)
         if mountSpell then tt:SetMountBySpellID(mountSpell) end
     elseif kind == "macro" then
-        local index = ns.MacroIndex(slot.name or slot.id)
+        local index = ns.MacroIndex(ns.MacroRef(slot))
         if index then
             local macroSpell = GetMacroSpell(index)
             local link = not macroSpell and GetMacroItem and select(2, GetMacroItem(index))
@@ -1307,9 +1421,7 @@ local function SlotFromCursor()
         return { kind = "item", id = itemID }
 
     elseif cursorType == "macro" then
-        local name = GetMacroInfo(a)
-        if not name then return nil end
-        return { kind = "macro", id = a, name = name }
+        return ns.MacroSlot(a)
 
     elseif cursorType == "mount" then
         -- Position 2 is the mountID: Blizzard reads it exactly this way at

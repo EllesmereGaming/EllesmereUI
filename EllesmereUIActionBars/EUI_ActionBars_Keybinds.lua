@@ -86,7 +86,7 @@ local function UpdateKeybinds()
     -- Empower detection for one action slot, shared by the current-page
     -- and base-slot checks in pass 1.
     local function SlotIsPH(slot)
-        if not (slot and HasAction(slot)) then return false end
+        if not (slot and C_ActionBar.HasAction(slot)) then return false end
         local actionType, id, subType = GetActionInfo(slot)
         if actionType == "flyout" then return true end
         if C_Spell and C_Spell.IsPressHoldReleaseSpell then
@@ -111,7 +111,7 @@ local function UpdateKeybinds()
     -- was received. Empowers have no popup to anchor, so they're unaffected
     -- and must stay on the native command (see routing comment below).
     local function SlotIsFlyout(slot)
-        if not (slot and HasAction(slot)) then return false end
+        if not (slot and C_ActionBar.HasAction(slot)) then return false end
         return GetActionInfo(slot) == "flyout"
     end
     -- Pass 1: compute per-button routing signature (k1, k2, useClick, isPH)

@@ -34,8 +34,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  ns.BarGlowStackGateCanBind() holds, ahead of need, and are painted again after
 --  every build and at the restriction's lift for that. A gate is built, changed
 --  and released only out of combat (in combat it stays as built; a new one waits
---  with the plain read meanwhile); an aura on another unit (the entry's selfAura
---  false) and a refused formatter or binding keep the plain read.
+--  with the plain read meanwhile). It reads the unit the spell's aura sits on
+--  (the player, or the target for a debuff there: ns.CdmAuraUnit); of entries on
+--  both, the spell's own one decides, then the target's for a harmful spell and
+--  the player's for any other. A spell whose unit cannot be told and a refused
+--  formatter or binding keep the plain read.
 --
 --  Cost: nothing exists until an At Stacks glow is set inside an instance or
 --  under /euidev; then one container per spell and comparison, released when
@@ -43,7 +46,6 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local _, ns = ...
 
-local IsSecret = EllesmereUI.IsSecret
 local max = math.max
 
 local STYLE = "cdmBarGlowStackGate"
@@ -67,12 +69,14 @@ local function Report(err)
     if ns.CdmReportTwinError then ns.CdmReportTwinError(err) end
 end
 
--- Whether a Cooldown Manager entry names the spell (its spell, override or a
--- linked spell).
+-- Whether a Cooldown Manager entry is the spell's own (its spell or override).
+local function Owns(info, sid)
+    return info.spellID == sid or info.overrideSpellID == sid or info.overrideTooltipSpellID == sid
+end
+
+-- Whether a Cooldown Manager entry names the spell (its own or a linked spell).
 local function Names(info, sid)
-    if info.spellID == sid or info.overrideSpellID == sid or info.overrideTooltipSpellID == sid then
-        return true
-    end
+    if Owns(info, sid) then return true end
     local linked = info.linkedSpellIDs
     if type(linked) == "table" then
         for i = 1, #linked do
@@ -82,30 +86,40 @@ local function Names(info, sid)
     return false
 end
 
--- The aura ids of the spell's Cooldown Manager buff entries that are auras on
--- the player (Blizzard's copy of each entry, never secret), with their override
--- and base forms. Kept until spells change. nil: no gate can draw it.
+-- The aura ids of the spell's Cooldown Manager buff entries (Blizzard's copy of
+-- each entry, never secret), with their override and base forms, and the unit
+-- they sit on with its filter. Kept until spells change. nil: no gate can draw it.
 local function IdsOf(sid)
     local m = idsMemo[sid]
-    if m and m.gen == idsGen then return m.ids, m.include end
+    if m and m.gen == idsGen then return m.ids, m.include, m.unit, m.filter end
     if not m then m = {}; idsMemo[sid] = m end
-    m.gen, m.ids, m.include = idsGen, nil, nil
+    m.gen, m.ids, m.include, m.unit, m.filter = idsGen, nil, nil, nil, nil
     local CV, add = C_CooldownViewer, ns.CdmAddAuraID
     local E = Enum and Enum.CooldownViewerCategory
     if not (CV and E and add and CV.GetCooldownViewerCategorySet and CV.GetCooldownViewerCooldownInfo) then
         return nil
     end
     CATS = CATS or { E.TrackedBuff, E.TrackedBar }
-    local include
+    local found = {}  -- [unit] = { ids, filter, own }: the entries of each unit
+    local untold      -- an entry of the spell's own has no unit that can be told
     for c = 1, #CATS do
         local ok, cdIDs = pcall(CV.GetCooldownViewerCategorySet, CATS[c], true)
         if ok and type(cdIDs) == "table" then
             for _, cdID in ipairs(cdIDs) do
                 local info = CV.GetCooldownViewerCooldownInfo(cdID)
                 if type(info) == "table" and Names(info, sid) then
-                    local selfAura = info.selfAura
-                    if not IsSecret(selfAura) and selfAura == true then
-                        include = include or {}
+                    local u, uf = ns.CdmAuraUnit(info, cdID)
+                    local own = Owns(info, sid)
+                    if not u then
+                        untold = untold or own
+                    else
+                        local f = found[u]
+                        if not f then
+                            f = { ids = {}, filter = uf }
+                            found[u] = f
+                        end
+                        f.own = f.own or own
+                        local include = f.ids
                         add(include, info.spellID)
                         add(include, info.overrideSpellID)
                         add(include, info.overrideTooltipSpellID)
@@ -118,24 +132,36 @@ local function IdsOf(sid)
             end
         end
     end
-    if not include then return nil end
+    -- One gate reads one unit: a debuff's own entry on the target goes before a
+    -- buff's entry that only links it, else the player's goes first. A debuff's
+    -- entry that only links a spell counts for a harmful one alone.
+    local p, t = found.player, found.target
+    local debuff = t and (t.own or (C_Spell.IsSpellHarmful and C_Spell.IsSpellHarmful(sid)))
+    if untold and not debuff then t = nil end
+    local unit = (t and (not p or debuff and not p.own)) and "target" or "player"
+    local f = found[unit]
+    if not f then return nil end
+    local include, filter = f.ids, f.filter
     add(include, sid)
     local list = {}
     for id in pairs(include) do list[#list + 1] = id end
     table.sort(list)
-    m.ids, m.include = table.concat(list, ","), include
-    return m.ids, include
+    -- The unit is part of what the gate is built from.
+    m.ids, m.include = unit .. ":" .. table.concat(list, ","), include
+    m.unit, m.filter = unit, filter
+    return m.ids, include, unit, filter
 end
 
--- What an entry's gate wants now: its ids, include set and range (nil = none).
+-- What an entry's gate wants now: its ids, include set, range, formatter, and
+-- the unit and filter its slot reads (nil = none).
 local function Want(w)
     if not (ns.CdmCountsMayHide and ns.CdmCountsMayHide()) then return nil end
-    local ids, include = IdsOf(w.sid)
+    local ids, include, unit, filter = IdsOf(w.sid)
     if not ids then return nil end
     local lo, hi = ns.CdmGateRange(w.op, w.n)
     local fmt = ns.CdmGateFormatter and ns.CdmGateFormatter(lo, hi)
     if not fmt then return nil end
-    return ids, include, lo, hi, fmt
+    return ids, include, lo, hi, fmt, unit, filter
 end
 
 local function NewProxy()
@@ -170,7 +196,7 @@ local function InitSlot(g, button, rw, rh, fmt)
     g.mask = mask
 end
 
-local function Build(g, include, fmt)
+local function Build(g, include, fmt, unit, filter)
     local proxy = g.proxy
     if not proxy then
         proxy = table.remove(spare) or NewProxy()
@@ -187,11 +213,11 @@ local function Build(g, include, fmt)
     AK.styles[STYLE] = AK.styles[STYLE] or { width = 1, height = 1, noRegions = true, noTooltips = true }
     -- An uncaught error in the creation window aborts the engine's frame batch:
     -- caught and reported.
-    g.container = AK.CreateContainer(proxy, "player", {
+    g.container = AK.CreateContainer(proxy, unit, {
         point = { "CENTER", proxy, "CENTER", 0, 0 },
         slots = { {
             key = "gate",
-            filter = { "HELPFUL" },
+            filter = { filter[1], filter[2] },
             candidateFilters = { includeSpellIDs = include },
             style = STYLE,
             extraInit = function(button)
@@ -200,13 +226,16 @@ local function Build(g, include, fmt)
             end,
         } },
     })
+    g.unit = unit
+    if unit == "target" then ns.CdmTargetContainer(g.container, true) end
 end
 
 -- Out of combat only (Judge): the empty proxy is left for the next build.
 local function Release(g)
     if not g.container then return end
+    if g.unit == "target" then ns.CdmTargetContainer(g.container, false) end
     AK.ReleaseContainer(g.container)
-    g.container, g.mask, g.ids, g.lo, g.hi = nil, nil, nil, nil, nil
+    g.container, g.mask, g.ids, g.lo, g.hi, g.unit = nil, nil, nil, nil, nil, nil
     g.proxy:Hide()
 end
 
@@ -223,8 +252,8 @@ end
 -- the change waits for combat's end.
 local function Judge(gkey)
     local w, g = wants[gkey], gates[gkey]
-    local ids, include, lo, hi, fmt
-    if w then ids, include, lo, hi, fmt = Want(w) end
+    local ids, include, lo, hi, fmt, unit, filter
+    if w then ids, include, lo, hi, fmt, unit, filter = Want(w) end
     if g and g.container and ids == g.ids and lo == g.lo and hi == g.hi then return false end
     if InCombatLockdown() then
         if ids or (g and g.container) then ns.CombatQueue.Defer("CDMBarGlowStackGates", JudgeAll) end
@@ -253,7 +282,7 @@ local function Judge(gkey)
     end
     g.sid, g.op, g.n = w.sid, w.op, w.n
     g.ids, g.lo, g.hi = ids, lo, hi
-    Build(g, include, fmt)
+    Build(g, include, fmt, unit, filter)
     return true
 end
 

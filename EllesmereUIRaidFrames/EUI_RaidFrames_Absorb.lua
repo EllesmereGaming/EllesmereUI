@@ -995,6 +995,10 @@ local function UpdateAbsorb(button, unit, now)
                     ha._lastOverDispel = overDispel
                     if overDispel then
                         ha:SetFrameLevel(button:GetFrameLevel() + ns.LVL_DISPEL_OVERLAY + 1)
+                    elseif d.pt and d.pt._absRaised then
+                        -- Health Bar Overlay portrait: beside the other absorbs, above its veil
+                        -- (SetAbsorbOverlayLevels, which skips this bar while the toggle holds it).
+                        ha:SetFrameLevel(button:GetFrameLevel() + 7)
                     else
                         ha:SetFrameLevel(hp:GetFrameLevel() + 1)
                     end

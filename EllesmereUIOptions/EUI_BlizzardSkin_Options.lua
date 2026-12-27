@@ -60,6 +60,82 @@ function Look.BorderStyle(prefix, v)
     db[prefix.."BorderColor"] = c
     if db[prefix.."BorderThicknessPx"] then db[prefix.."BorderThicknessPx"] = false end
 end
+-- The color of a Button Border Style pick (called before the style is written):
+-- Shadow and Pixels seed their own, every other style keeps the one set. Shadow's
+-- black goes with it, so the next style is not left drawing black; its mark
+-- (fromShadow) tells it from a black the player picked, which stays.
+function Look.PopupButtonStyleColor(v)
+    local db = EllesmereUIDB
+    local seed = EllesmereUI.GetBorderSelectColor(v)
+    if v == "shadow" then
+        seed = EllesmereUI.GetBorderStyleSelectDefaults(v)
+        seed.fromShadow = true
+    end
+    local c = db.popupMenuButtonBorderColor
+    if seed then
+        db.popupMenuButtonBorderColor = seed
+    elseif db.popupMenuButtonBorderTexture == "shadow" and c and c.fromShadow then
+        db.popupMenuButtonBorderColor = nil
+    end
+end
+-- Undo of a Border Style pick: its slot's own record (EUI_Options_Undo.lua) of the
+-- <prefix>Border keys a pick writes, so undo and redo bring the color, offsets, size
+-- and Show Behind back too (the keys sit in EllesmereUIDB itself, which is no undo
+-- root). repaint: what the row draws after a pick, if anything; it writes no setting.
+-- also: a key the pick writes beside them.
+do
+    local KEYS = { "Texture", "Color", "OffsetX", "OffsetY", "Thickness", "ThicknessPx", "Behind", "Opacity",
+        "Sizes" }   -- the Window Skins' size per style
+    local WHITE = { r = 1, g = 1, b = 1 }   -- what an unset color shows
+    local function Copy(v)
+        if type(v) ~= "table" then return v end
+        local c = {}
+        for k, x in pairs(v) do c[k] = x end
+        return c
+    end
+    local function Same(a, b)
+        if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+        for k, v in pairs(a) do if b[k] ~= v then return false end end
+        for k in pairs(b) do if a[k] == nil then return false end end
+        return true
+    end
+    function Look.BorderStyleUndo(prefix, repaint, also)
+        local P = prefix.."Border"
+        local function Read()
+            local t = {}
+            for _, k in ipairs(KEYS) do t[k] = Copy(EllesmereUIDB[P..k]) end
+            if also then t.also = EllesmereUIDB[also] end
+            return t
+        end
+        return {
+            new = function() return {} end,
+            open = function(rec) rec.old = Read() end,
+            close = function(rec)
+                rec.new = Read()
+                rec.keys = {}
+                for _, k in ipairs(KEYS) do
+                    if not Same(rec.old[k], rec.new[k]) then rec.keys[#rec.keys + 1] = k end
+                end
+                rec.also = rec.old.also ~= rec.new.also
+                return rec.keys[1] ~= nil or rec.also
+            end,
+            -- The style and the color are still this side's
+            holds = function(rec, side)
+                local s = rec[side]
+                local a, b = EllesmereUIDB[P.."Color"] or WHITE, s.Color or WHITE
+                return (EllesmereUIDB[P.."Texture"] or "solid") == (s.Texture or "solid")
+                    and a.r == b.r and a.g == b.g and a.b == b.b and a.fromShadow == b.fromShadow
+            end,
+            apply = function(rec, side)
+                for _, k in ipairs(rec.keys) do EllesmereUIDB[P..k] = Copy(rec[side][k]) end
+                if rec.also then EllesmereUIDB[also] = rec[side].also end
+                if repaint then repaint() end
+                EllesmereUI:RefreshPage(true)
+            end,
+        }
+    end
+    Look.PopupButtonStyleUndo = Look.BorderStyleUndo("popupMenuButton")
+end
 -- A Border Style dropdown whose first entry, Default, leaves <prefix>BorderTexture
 -- unset (the surface's own border): the write for a pick.
 function Look.DefaultableBorderStyle(prefix, v)
@@ -80,17 +156,27 @@ function Look.DefaultableBorderStyle(prefix, v)
     db[prefix.."BorderOffsetY"] = nil
     if db[prefix.."BorderThicknessPx"] then db[prefix.."BorderThicknessPx"] = false end
 end
+-- The mark of Shadow's own black at key, for a write that leaves the color as it
+-- is (a new opacity, the gradient picker's Custom chip).
+function Look.ShadowMark(key, r, g, b)
+    local c = EllesmereUIDB[key]
+    return c and c.fromShadow and r == c.r and g == c.g and b == c.b or nil
+end
 -- A color mode swatch's pick, and a picked color (colorKey: where it saves,
 -- default the Custom color), which selects its mode.
 function Look.SetBorderMode(prefix, mode) EllesmereUIDB[prefix.."BorderColorMode"] = mode end
-function Look.SetBorderColor(prefix, mode, r, g, b, a, colorKey)
-    EllesmereUIDB[colorKey or (prefix.."BorderColor")] = { r = r, g = g, b = b }
+-- fromShadow: undo and redo say whether the color carried the mark (true / false).
+function Look.SetBorderColor(prefix, mode, r, g, b, a, colorKey, fromShadow)
+    local key = colorKey or (prefix.."BorderColor")
+    if fromShadow == nil then fromShadow = Look.ShadowMark(key, r, g, b) end
+    EllesmereUIDB[key] = { r = r, g = g, b = b, fromShadow = fromShadow or nil }
     EllesmereUIDB[prefix.."BorderOpacity"] = a
     EllesmereUIDB[prefix.."BorderColorMode"] = mode
 end
 -- A border Gradient's start (the Custom color, which selects Custom) and end.
 function Look.GradientStart(prefix, r, g, b)
-    EllesmereUIDB[prefix.."BorderColor"] = { r = r, g = g, b = b }
+    local key = prefix.."BorderColor"
+    EllesmereUIDB[key] = { r = r, g = g, b = b, fromShadow = Look.ShadowMark(key, r, g, b) }
     EllesmereUIDB[prefix.."BorderColorMode"] = "custom"
 end
 function Look.GradientColor(prefix, r, g, b) EllesmereUIDB[prefix.."BorderGradientColor"] = { r = r, g = g, b = b } end
@@ -356,11 +442,17 @@ initFrame:SetScript("OnEvent", function(self)
         -- row is off a click does nothing and the swatch dims to .15.
         local function ModeSwatch(mode, tip, getColor, pickable, colorKey)
             local function Off() return disabledFn and disabledFn() end
+            local function SetColor(r, g, b, a, fromShadow)
+                Look.SetBorderColor(prefix, mode, r, g, b, a, colorKey, fromShadow)
+                if apply then apply() end
+            end
             return { tooltip = tip, hasAlpha = pickable, getValue = getColor,
-                setValue = function(r,g,b,a)
-                    Look.SetBorderColor(prefix, mode, r, g, b, a, colorKey)
-                    if apply then apply() end
-                end,
+                setValue = SetColor,
+                -- The buttons' Cancel puts the saved color itself back, Shadow's mark included.
+                bindPicker = prefix == "popupMenuButton" and pickable and function()
+                    return SetColor, EllesmereUI.KeySnapshot(EllesmereUIDB, apply,
+                        prefix.."BorderColor", prefix.."BorderOpacity", prefix.."BorderColorMode")
+                end or nil,
                 onClick = function(self)
                     if Off() then return end
                     if not pickable or (EllesmereUIDB[prefix.."BorderColorMode"] or "custom")~=mode then
@@ -382,7 +474,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local function CustomColor()
             local c = EllesmereUIDB[prefix.."BorderColor"] or {r=1,g=1,b=1}
-            return c.r, c.g, c.b, EllesmereUIDB[prefix.."BorderOpacity"] or EllesmereUI.RESKIN.BRD_ALPHA
+            return c.r, c.g, c.b, EllesmereUIDB[prefix.."BorderOpacity"] or EllesmereUI.RESKIN.BRD_ALPHA, c.fromShadow == true
         end
         -- Left to right: Gradient, Quality, then the color modes (the last one
         -- sits beside the control).
@@ -650,6 +742,7 @@ initFrame:SetScript("OnEvent", function(self)
             outer,h=W:DualRow(parent,y,
                 {type="dropdown",text="Border Style",disabled=popupOff,values=texValues,order=texOrder,getValue=function() return EllesmereUIDB.popupMenuBorderTexture or "solid" end,setValue=function(v) Look.BorderStyle("popupMenu", v); EllesmereUI:RefreshPage(true) end},
                 BorderSizeSlider("popupMenu","Border Size",popupOff,PopupPreviewRepaint)); y=y-h
+            outer._leftRegion._undoRecord = Look.BorderStyleUndo("popupMenu")
             -- Corner Radius (popupMenuBorderCornerRadius, unset = square): the cog beside
             -- Border Size, the color swatches left of it. The static popups and Blizzard's
             -- right-click menus round their background and this border on a Solid, Glow or
@@ -669,8 +762,9 @@ initFrame:SetScript("OnEvent", function(self)
             BorderOffsetRow("popupMenu",popupOff,PopupPreviewRepaint)
             local buttons
             buttons,h=W:DualRow(parent,y,
-                {type="dropdown",text="Button Border Style",disabled=popupOff,values=texValues,order=texOrder,getValue=function() return EllesmereUIDB.popupMenuButtonBorderTexture or "solid" end,setValue=function(v) EllesmereUIDB.popupMenuButtonBorderTexture=v; local sc=EllesmereUI.GetBorderSelectColor(v); if sc then EllesmereUIDB.popupMenuButtonBorderColor=sc end; EllesmereUIDB.popupMenuButtonBorderOffsetX=nil; EllesmereUIDB.popupMenuButtonBorderOffsetY=nil; if EllesmereUIDB.popupMenuButtonBorderThicknessPx then EllesmereUIDB.popupMenuButtonBorderThicknessPx=false end; EllesmereUI:RefreshPage(true) end},
+                {type="dropdown",text="Button Border Style",disabled=popupOff,values=texValues,order=texOrder,getValue=function() return EllesmereUIDB.popupMenuButtonBorderTexture or "solid" end,setValue=function(v) Look.PopupButtonStyleColor(v); EllesmereUIDB.popupMenuButtonBorderTexture=v; EllesmereUIDB.popupMenuButtonBorderOffsetX=nil; EllesmereUIDB.popupMenuButtonBorderOffsetY=nil; if EllesmereUIDB.popupMenuButtonBorderThicknessPx then EllesmereUIDB.popupMenuButtonBorderThicknessPx=false end; EllesmereUI:RefreshPage(true) end},
                 BorderSizeSlider("popupMenuButton","Button Border Size",popupOff,PopupPreviewRepaint)); y=y-h
+            buttons._leftRegion._undoRecord = Look.PopupButtonStyleUndo
             AttachBorderControls(buttons,"popupMenuButton",popupOff,nil,{ apply = PopupPreviewRepaint, gradient = "Reskin Popups and Menus" })
             BorderOffsetRow("popupMenuButton",popupOff,PopupPreviewRepaint)
         end
@@ -1257,6 +1351,7 @@ initFrame:SetScript("OnEvent", function(self)
             tooltipBorder,h=W:DualRow(parent,y,
                 {type="dropdown",text="Border Style",disabled=ttReskinOff,values=texValues,order=texOrder,getValue=function() return EllesmereUIDB.tooltipBorderTexture or "solid" end,setValue=function(v) Look.BorderStyle("tooltip", v); if EllesmereUI.SyncAuraTooltipSkin then EllesmereUI.SyncAuraTooltipSkin() end; EllesmereUI:RefreshPage(true) end},
                 BorderSizeSlider("tooltip","Border Size",ttReskinOff,function() if EllesmereUI.SyncAuraTooltipSkin then EllesmereUI.SyncAuraTooltipSkin() end end)); y=y-h
+            tooltipBorder._leftRegion._undoRecord = Look.BorderStyleUndo("tooltip", EllesmereUI.SyncAuraTooltipSkin)
             -- The engine aura tooltip follows the border only when synced (the sync repaints the preview too)
             local function TooltipBorderApply()
                 if EllesmereUI.SyncAuraTooltipSkin then EllesmereUI.SyncAuraTooltipSkin() else TooltipPreviewRepaint() end
@@ -1378,7 +1473,7 @@ initFrame:SetScript("OnEvent", function(self)
                   })
               end }
         local extraCfg = not EllesmereUI.IS_FOREVER and
-            { type="toggle", text="Reskin Extra Action Buttons",
+            { type="toggle", text="Reskin Extra Action Buttons", undoReload=true,
               getValue=function()
                   -- DEFAULT OFF: opt-in, so nil reads as unchecked.
                   return EllesmereUIDB and EllesmereUIDB.reskinExtraActionButton == true
@@ -1386,6 +1481,15 @@ initFrame:SetScript("OnEvent", function(self)
               setValue=function(v)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
                   EllesmereUIDB.reskinExtraActionButton = v and true or false
+                  if not v then
+                      EllesmereUI:ShowConfirmPopup({
+                          title       = "Reload Required",
+                          message     = "Disabling the extra action button reskin requires a UI reload to restore Blizzard's default style.",
+                          confirmText = "Reload Now",
+                          cancelText  = "Later",
+                          reload      = true,
+                      })
+                  end
               end } or nil
         local queueCfg =
             { type="toggle", text="Reskin Queue Popup", undoReload=true,
@@ -1482,21 +1586,40 @@ initFrame:SetScript("OnEvent", function(self)
                       })
                   end
               end }
+        local function QueueButtonOff()
+            return not (EllesmereUIDB and EllesmereUIDB.reskinQueueButton == true)
+        end
+        local function SetQueueButton(key, v)
+            if not EllesmereUIDB then EllesmereUIDB = {} end
+            EllesmereUIDB[key] = v
+            ns.ApplyQueueButton()
+        end
+        local queueButtonCfg =
+            { type="toggle", text="Reskin Queue Status Button",
+              tooltip="Replaces Blizzard's queue eye with a plain icon.",
+              getValue=function() return not QueueButtonOff() end,
+              setValue=function(v)
+                  SetQueueButton("reskinQueueButton", v and true or false)
+                  EllesmereUI:RefreshPage()  -- its cog and swatches
+              end }
         -- The regions the inline controls below sit on, whichever slot their
         -- toggle took.
-        local hudRow, queueRow, widgetRgn, queueRgn, timerRgn
+        local hudRow, queueRow, lastRow, widgetRgn, queueRgn, timerRgn, queueButtonRgn
         if extraCfg then
             hudRow, h = W:DualRow(parent, y, widgetCfg, extraCfg);  y = y - h
             queueRow, h = W:DualRow(parent, y, queueCfg, timerCfg);  y = y - h
             _, h = W:DualRow(parent, y, timerBarsCfg, vehicleLeaveCfg);  y = y - h
-            _, h = W:DualRow(parent, y, locCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            lastRow, h = W:DualRow(parent, y, queueButtonCfg, locCfg);  y = y - h
+            queueButtonRgn = lastRow and lastRow._leftRegion
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = queueRow and queueRow._leftRegion
             timerRgn = queueRow and queueRow._rightRegion
         else
             hudRow, h = W:DualRow(parent, y, widgetCfg, queueCfg);  y = y - h
             queueRow, h = W:DualRow(parent, y, timerCfg, timerBarsCfg);  y = y - h
-            _, h = W:DualRow(parent, y, vehicleLeaveCfg, locCfg);  y = y - h
+            lastRow, h = W:DualRow(parent, y, vehicleLeaveCfg, queueButtonCfg);  y = y - h
+            queueButtonRgn = lastRow and lastRow._rightRegion
+            _, h = W:DualRow(parent, y, locCfg, EllesmereUI.BlankRowCfg());  y = y - h
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = hudRow and hudRow._rightRegion
             timerRgn = queueRow and queueRow._leftRegion
@@ -1620,6 +1743,40 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
+        -- Style cog, then the border and background swatches, on Reskin Queue
+        -- Status Button. The look's unset values live with the runtime.
+        if queueButtonRgn then
+            local QLook = ns.QueueButtonLook
+            local function LookSlider(label, key, lo, hi)
+                return { type="slider", label=label, min=lo, max=hi, step=1,
+                    get=function() return QLook(key) end,
+                    set=function(v) SetQueueButton("queueButton" .. key, v) end }
+            end
+            local function LookSwatch(tooltip, key)
+                return { tooltip = tooltip, hasAlpha = true,
+                    getValue = function() local c = QLook(key); return c.r, c.g, c.b, c.a or 1 end,
+                    setValue = function(r, g, b, a) SetQueueButton("queueButton" .. key, { r = r, g = g, b = b, a = a or 1 }) end }
+            end
+            EllesmereUI.BuildInlineCog(queueButtonRgn, {
+                disabled = QueueButtonOff, disabledTooltip = "Reskin Queue Status Button",
+                title = "Queue Status Button",
+                rows = {
+                    LookSlider("Button Size", "Size", 20, 48),
+                    LookSlider("Icon Size", "IconSize", 12, 36),
+                    LookSlider("Border Size", "BorderSize", 0, 4),
+                    EllesmereUI.AuraRadiusRow(function() return QLook("CornerRadius") end,
+                        function(v) SetQueueButton("queueButtonCornerRadius", v) end),
+                    { type="toggle", label="Pulse Animation",
+                      get=function() return QLook("Pulse") end,
+                      set=function(v) SetQueueButton("queueButtonPulse", v and true or false) end },
+                },
+            })
+            EllesmereUI.BuildInlineSwatches(queueButtonRgn, {
+                LookSwatch("Border Color", "BorderColor"),
+                LookSwatch("Background Color", "BgColor"),
+            }, { disabled = QueueButtonOff, disabledTooltip = "Reskin Queue Status Button" })
+        end
+
         -----------------------------------------------------------------------
         --  Timer Bars: Blizzard's breath, fatigue and feign death bars
         --  (EUI_BlizzardSkin_HUD.lua). Shown only while "Reskin Timer Bars"
@@ -1692,6 +1849,7 @@ initFrame:SetScript("OnEvent", function(self)
                     ModeSwatch("custom", "Custom Color",
                         function() if EllesmereUIDB.timerBarsFillColor then return GetColor("timerBarsFillColor") end return AccentFill() end,
                         function(r, g, b)
+                            EllesmereUI._PickerKeys(EllesmereUIDB, nil, "timerBarsFillColor")
                             EllesmereUIDB.timerBarsFillMode = "custom"
                             Set("timerBarsFillColor", { r = r, g = g, b = b })
                         end),
@@ -1775,6 +1933,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end },
                 BorderSizeSlider(prefix, "Border Size", borderOff, apply, "Border Style")
             ); y = y - h
+            borderRow._leftRegion._undoRecord = Look.BorderStyleUndo(prefix, apply)
             -- Corner Radius (EllesmereUI_RoundedCorners.lua): the cog beside Border Size, the
             -- color swatches left of it. Only a picked Solid, Glow or Shadow style rounds.
             do
@@ -2311,8 +2470,12 @@ initFrame:SetScript("OnEvent", function(self)
         end
         -- Gear flyout item levels: its own section on retail, beside
         -- Durability on WoW Forever (the section's only option there).
+        -- Quality of Life draws the flyout's item levels and stat letters, so
+        -- their rows grey out while that module is not loaded.
+        local function flyoutOff() return EllesmereUI._ModuleNS["EllesmereUIQoL"] == nil end
         local flyoutLevelsCfg = { type="toggle",
               text=EllesmereUI.IS_FOREVER and "Flyout Item Levels" or "Show Item Levels",
+              disabled=flyoutOff, disabledTooltip="Quality of Life",
               getValue=function() return EllesmereUIDB and EllesmereUIDB.flyoutItemLevels or false end,
               setValue=function(v)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -2422,6 +2585,7 @@ initFrame:SetScript("OnEvent", function(self)
 
             local flyoutStatsCfg = { type="toggle", text="Show Item Stats",
                   tooltip="Letters: C Crit, H Haste, M Mastery, V Versatility.",
+                  disabled=flyoutOff, disabledTooltip="Quality of Life",
                   getValue=function() return EllesmereUIDB and EllesmereUIDB.flyoutItemStats or false end,
                   setValue=function(v)
                       if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -2433,8 +2597,8 @@ initFrame:SetScript("OnEvent", function(self)
             _, h = W:DualRow(parent, y,
                 { type="toggle", text="Tertiary Stat Letters",
                   tooltip="Letters: L Leech, A Avoidance, S Speed.",
-                  disabled=function() return not (EllesmereUIDB and EllesmereUIDB.flyoutItemStats) end,
-                  disabledTooltip="Show Item Stats",
+                  disabled=function() return flyoutOff() or not (EllesmereUIDB and EllesmereUIDB.flyoutItemStats) end,
+                  disabledTooltip=function() return flyoutOff() and "Quality of Life" or "Show Item Stats" end,
                   getValue=function() return EllesmereUIDB and EllesmereUIDB.flyoutItemStatsTertiary == true or false end,
                   setValue=function(v)
                       if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -3275,6 +3439,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end },
                 BorderSizeSlider(prefix, "Border Size", lootOff, refresh, "Loot Window")
             ); y = y - h
+            row._leftRegion._undoRecord = Look.BorderStyleUndo(prefix, refresh)
 
             -- Accent | Class | Custom | Quality swatches beside Border Size, as on the Tooltips page.
             AttachBorderControls(row, prefix, lootOff, false, { apply = refresh, gradient = "Loot Window", defaultable = true,
@@ -3290,7 +3455,8 @@ initFrame:SetScript("OnEvent", function(self)
         _, h = WSCardSection(parent, "ICON BORDER", y);  y = y - h
 
         local iconValues, iconOrder = EllesmereUI.GetBorderTextureDropdown()
-        _, h = W:DualRow(parent, y,
+        local iconRow
+        iconRow, h = W:DualRow(parent, y,
             { type="toggle", text="Icon Borders",
               disabled=lootOff, disabledTooltip="Loot Window",
               getValue=function() return EllesmereUIDB.lootIconBorder == true end,
@@ -3313,6 +3479,7 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI:RefreshPage(true)
               end }
         ); y = y - h
+        iconRow._rightRegion._undoRecord = Look.BorderStyleUndo(iconPrefix, refresh)
 
         local iconSize = BorderSizeSlider(iconPrefix, "Icon Border Size", iconOff, refresh, "Icon Borders")
         iconSize.trackWidth = nil  -- no swatches beside it: the full track
@@ -3648,8 +3815,12 @@ initFrame:SetScript("OnEvent", function(self)
             blizzDefault = "blizzard",
             setEnabled = function(v)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
+                -- The inspect sheet turns on and off with the card; a change
+                -- between two looks leaves Enable Inspect Sheet as it is set.
+                if (EllesmereUIDB.themedCharacterSheet ~= false) ~= v then
+                    EllesmereUIDB.themedInspectSheet = v
+                end
                 EllesmereUIDB.themedCharacterSheet = v
-                EllesmereUIDB.themedInspectSheet = v
                 -- Individual feature toggles retain their values.
             end,
             buildContent = BuildCharacterSheetContent,
@@ -4982,6 +5153,8 @@ initFrame:SetScript("OnEvent", function(self)
               end },
             BorderSizeSlider("blizzWin", "Border Size", borderOff, refreshBorder, "a custom Border Style"))
         y = y - h
+        borderRow._leftRegion._undoRecord = Look.BorderStyleUndo("blizzWin", function() ns.WSkin.RefreshBorders() end,
+            "foreverLootGlobalBorder")
         AttachBorderControls(borderRow, "blizzWin", borderOff, false, { apply = refreshBorder, classAndCustom = true })
 
         local function backgroundStyle()
@@ -5984,11 +6157,11 @@ initFrame:SetScript("OnEvent", function(self)
             if pageName == PAGE_DRAGONRIDING and ns.EDR_RepaintSample then ns.EDR_RepaintSample() end
         end,
         resetScope = "account",
+        resetDisclaimer = EllesmereUI.IS_FOREVER and "Chat Bubbles, the tooltip's Unlock Mode position and the Disable Window Skins switch are reset only in your current profile. All other settings are shared by every profile and are reset for all of them."
+            or "Skyriding, Chat Bubbles, the tooltip's Unlock Mode position and the Disable Window Skins switch are reset only in your current profile. All other settings are shared by every profile and are reset for all of them.",
         onReset = function()
-            if EllesmereUIDragonRidingDB then
-                EllesmereUIDragonRidingDB.profiles = nil
-                EllesmereUIDragonRidingDB.profileKeys = nil
-            end
+            -- Per-profile Skyriding HUD (no DB on WoW Forever).
+            if ns.edrDB then ns.edrDB:ResetProfile() end
             -- Per-profile master kill switch: reset re-enables skins for the
             -- ACTIVE profile (other profiles keep their own choice).
             do
@@ -6145,6 +6318,14 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinTrade = nil
                 EllesmereUIDB.reskinFlagCarriers = nil
                 EllesmereUIDB.reskinVehicleLeaveButton = nil
+                EllesmereUIDB.reskinQueueButton = nil
+                EllesmereUIDB.queueButtonSize = nil
+                EllesmereUIDB.queueButtonIconSize = nil
+                EllesmereUIDB.queueButtonBorderSize = nil
+                EllesmereUIDB.queueButtonCornerRadius = nil
+                EllesmereUIDB.queueButtonPulse = nil
+                EllesmereUIDB.queueButtonBgColor = nil
+                EllesmereUIDB.queueButtonBorderColor = nil
                 EllesmereUIDB.windowSkinsStockSeeded = nil
                 EllesmereUIDB.windowSkinStyleSlots = nil
                 EllesmereUIDB.reskinWidgetBars = nil
@@ -6225,6 +6406,18 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.highlightTertiaryItems = nil
                 EllesmereUIDB.statCategoryColors = nil
                 EllesmereUIDB.statSectionsOrder = nil
+                EllesmereUIDB.showStatCategory_Attributes = nil
+                EllesmereUIDB.showStatCategory_SecondaryStats = nil
+                EllesmereUIDB.showStatCategory_Tertiary = nil
+                EllesmereUIDB.showStatCategory_Attack = nil
+                EllesmereUIDB.showStatCategory_Defense = nil
+                EllesmereUIDB.showStatCategory_Crests = nil
+                EllesmereUIDB.showStatCategory_PvP = nil
+                EllesmereUIDB.showCrest_Myth = nil
+                EllesmereUIDB.showCrest_Hero = nil
+                EllesmereUIDB.showCrest_Champion = nil
+                EllesmereUIDB.showCrest_Veteran = nil
+                EllesmereUIDB.showCrest_Adventurer = nil
                 EllesmereUIDB.charSheetCollapsedSections = nil
                 EllesmereUIDB.charSheetBlizzColors = nil
                 EllesmereUIDB.inspectEnchantNames = nil

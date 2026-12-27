@@ -899,11 +899,18 @@ local function PostUpdateFriendButton(button)
     local isOnline, isAFK, isDND = false, false, false
     local _isv = issecretvalue
     if bnetInfo then
-        isOnline = bnetInfo.gameAccountInfo and bnetInfo.gameAccountInfo.isOnline
+        local gi = bnetInfo.gameAccountInfo
+        isOnline = gi and gi.isOnline
         local rawAFK = bnetInfo.isAFK
         local rawDND = bnetInfo.isDND
         isAFK = (not _isv or not _isv(rawAFK)) and rawAFK or false
         isDND = (not _isv or not _isv(rawDND)) and rawDND or false
+        -- Away or busy can also be set for the game account alone.
+        if gi then
+            local gameAFK, gameBusy = gi.isGameAFK, gi.isGameBusy
+            isAFK = isAFK or ((not _isv or not _isv(gameAFK)) and gameAFK) or false
+            isDND = isDND or ((not _isv or not _isv(gameBusy)) and gameBusy) or false
+        end
     elseif wowInfo then
         isOnline = wowInfo.connected
         local rawAFK = wowInfo.afk
@@ -925,10 +932,11 @@ local function PostUpdateFriendButton(button)
         orb:SetPoint("TOPLEFT", nm, "TOPLEFT", textW - 1, 2)
     end
     if isOnline then
-        if isDND then
-            orb:SetVertexColor(1, 0.2, 0.2, 1)
-        elseif isAFK then
+        -- Away before busy, the order of the status icon this orb replaces.
+        if isAFK then
             orb:SetVertexColor(1, 0.8, 0, 1)
+        elseif isDND then
+            orb:SetVertexColor(1, 0.2, 0.2, 1)
         else
             orb:SetVertexColor(0.2, 1, 0.2, 1)
         end
@@ -1701,6 +1709,8 @@ local function SkinFriendsFrame()
         local sf, tabIdx = entry[1], entry[2]
         if sf then
             sf:HookScript("OnShow", function()
+                -- Blizzard reselects the Friends sub-tab by itself on every bottom tab click.
+                if tabIdx == 1 then _activeSubTab = 1 end
                 UpdateCustomTabs(tabIdx)
                 if tabIdx == 3 then C_Timer.After(0, SkinRaidTab); C_Timer.After(0.2, SkinRaidTab) end
             end)
@@ -2329,9 +2339,12 @@ local function SkinFriendsFrame()
                 local cached = row._cached
 
                 if cached and targetType == FRIENDS_BUTTON_TYPE_BNET then
-                    if cached.gameAccountInfo and cached.gameAccountInfo.isOnline then
-                        local charName = cached.gameAccountInfo.characterName
-                        local realmName = cached.gameAccountInfo.realmName
+                    -- A character of another WoW version is nobody to invite here.
+                    local gi = cached.gameAccountInfo
+                    if gi and gi.isOnline and gi.clientProgram == BNET_CLIENT_WOW
+                        and (gi.wowProjectID == WOW_PROJECT_ID or gi.wowProjectID == nil) then
+                        local charName = gi.characterName
+                        local realmName = gi.realmName
                         if charName then
                             -- Canonical "Name-Realm" (the helper returns nil for an
                             -- empty name; fall back rather than invite nil).

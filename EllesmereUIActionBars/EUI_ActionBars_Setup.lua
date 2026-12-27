@@ -34,7 +34,7 @@ local SyncPagingAlpha = I.SyncPagingAlpha
 local SetupBar = I.SetupBar
 local ComputeBarLayout, LayoutBar = I.ComputeBarLayout, I.LayoutBar
 local AttachHoverHooks, hoverStates = I.AttachHoverHooks, I.hoverStates
-local BuildVisibilityString = I.BuildVisibilityString
+local ApplyBarDriver = I.ApplyBarDriver
 local _bindState, ApplyKeyDownCVar, UpdateKeybinds = I._bindState, I.ApplyKeyDownCVar, I.UpdateKeybinds
 local IsHouseEditorActive, OnGridChange = I.IsHouseEditorActive, I.OnGridChange
 local ApplyAll = I.ApplyAll
@@ -384,9 +384,12 @@ function EAB:FinishSetup()
                         StopFade(frame, s._savedBarAlpha or 1)
                         if key == "MainBar" then SyncPagingAlpha(s._savedBarAlpha or 1) end
                     else
+                        -- Resting alpha, not 0: an Always override keeps the bar shown.
+                        local resting = EAB_VTABLE.Hover.RestingAlpha(key, s)
                         if state then state.isHovered = false; state.fadeDir = "out" end
-                        StopFade(frame, 0)
-                        if key == "MainBar" then SyncPagingAlpha(0) end
+                        StopFade(frame, resting)
+                        if key == "MainBar" then SyncPagingAlpha(resting) end
+                        EAB_VTABLE.Hover.RefreshCustomFadeBar(key, false, true)
                     end
                 end
             end
@@ -748,10 +751,11 @@ function EAB:FinishSetup()
                     if s.mouseoverEnabled and not info.noManagedVisibility
                        and not EAB_VTABLE.Hover.SpellbookHolds(key) then
                         if not (state and state.isHovered) then
+                            local resting = EAB_VTABLE.Hover.RestingAlpha(key, s)
                             StopFade(frame)
-                            FadeTo(frame, 0, s.mouseoverSpeed or 0.15)
+                            FadeTo(frame, resting, s.mouseoverSpeed or 0.15)
                             if state then state.fadeDir = "out" end
-                            if key == "MainBar" then SyncPagingAlpha(0) end
+                            if key == "MainBar" then SyncPagingAlpha(resting) end
                         end
                     end
                 end
@@ -853,6 +857,7 @@ function EAB:FinishSetup()
     end)
 
     self:RegisterEvent("PLAYER_REGEN_DISABLED", function()
+        _quickKeybindState.RestoreActionsBeforeCombat()
         _quickKeybindState.ReassertButtonsAfterCombatChange()
     end)
 
@@ -924,7 +929,9 @@ function EAB:FinishSetup()
     -- regions after our hooks ran. Deferred re-apply ensures our cosmetic
     -- overrides (squaring, borders, slot art hiding) are re-enforced after
     -- Blizzard finishes processing the spec change.
-    self:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED", function()
+    self:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED", function(_, _, unit)
+        -- Also fires for other group members.
+        if unit and unit ~= "player" then return end
         C_Timer.After(0.5, function()
             if not InCombatLockdown() then
                 ApplyAll()
@@ -977,45 +984,21 @@ function EAB:FinishSetup()
     end
     -- Immediate soft-target override: when the only "target" is a soft-interact NPC
     -- (dialogue in view cone), the [noexists] state driver instantly shows the bar.
-    -- Override to "hide" in the same frame so the bar never visibly flashes. The
-    -- deferred UpdateHousingVisibility that follows handles the general case and
-    -- restores the normal driver string when the soft target clears.
+    -- Rewrite the driver in the same frame (ApplyBarDriver hides such a bar out of
+    -- combat) so the bar never visibly flashes. The deferred UpdateHousingVisibility
+    -- that follows handles the general case.
     local function ImmediateSoftTargetCheck()
         -- Fully gated (same flag the 0.1s poll already uses): without a
-        -- "Hide when No Target" bar, the four UnitExists calls and the
-        -- all-bars walk below are dead weight on every soft-target flip --
-        -- and soft-interact churns constantly near NPCs.
+        -- "Hide when No Target" bar, the all-bars walk below is dead weight on
+        -- every soft-target flip -- and soft-interact churns constantly near NPCs.
         if not self._anyHideNoTarget then return end
         if InCombatLockdown() then return end
-        -- [noexists] in macro conditionals considers soft-interact/
-        -- softenemy/softfriend as "target exists", but UnitExists("target")
-        -- does NOT. Check the soft-target unit tokens directly.
-        local hasSoftInteract = UnitExists("softinteract")
-        local hasSoftEnemy = UnitExists("softenemy")
-        local hasSoftFriend = UnitExists("softfriend")
-        local hasHardTarget = UnitExists("target")
-        local softOnly = (hasSoftInteract or hasSoftEnemy or hasSoftFriend) and not hasHardTarget
         for _, info in ipairs(ALL_BARS) do
             local s = self.db.profile.bars[info.key]
             if s and (s.visHideNoTarget or (s.visHideWithTarget and s.visibilityMatch == "any"))
                     and not (self._visOverride and self._visOverride[info.key]) then
                 local frame = barFrames[info.key]
-                if frame then
-                    -- Under Any a literal "hide" would veto the whole disjunction on this
-                    -- one lane; the rebuild below lets the shared builder drop just it.
-                    if softOnly and s.visHideNoTarget and s.visibilityMatch ~= "any" then
-                        if frame._eabLastVisStr ~= "hide" then
-                            frame._eabLastVisStr = "hide"
-                            RegisterAttributeDriver(frame, "state-visibility", "hide")
-                        end
-                    else
-                        local newStr = BuildVisibilityString(info, s)
-                        if frame._eabLastVisStr ~= newStr then
-                            frame._eabLastVisStr = newStr
-                            RegisterAttributeDriver(frame, "state-visibility", newStr)
-                        end
-                    end
-                end
+                if frame then ApplyBarDriver(frame, info, s) end
             end
         end
     end
@@ -1081,27 +1064,23 @@ function EAB:FinishSetup()
     C_Timer.NewTicker(0.1, PollSoftTargetState)
     -- Combat exit: synchronously restore all visHideNoTarget bar state drivers. During
     -- combat, ImmediateSoftTargetCheck and UpdateHousingVisibility are blocked by
-    -- InCombatLockdown. If a bar's driver was overridden to "hide" (soft-target
-    -- override) before combat started, it stays stuck the entire fight. The shared
-    -- visibility dispatcher uses a double-deferred path that can miss rapid combat
-    -- re-entry; this handler runs at the exact frame lockdown lifts, with no deferral,
-    -- guaranteeing restoration.
+    -- InCombatLockdown, so a driver written for a soft target before the fight still
+    -- hides the bar out of combat. The shared visibility dispatcher uses a
+    -- double-deferred path that can miss rapid combat re-entry; this handler runs at
+    -- the exact frame lockdown lifts, with no deferral, guaranteeing restoration.
     do
         local regenFrame = ns.TakeShell()
         regenFrame:RegisterEvent("PLAYER_REGEN_ENABLED") -- guardrails-allow: combat-deferral by Ellesmere: moved verbatim from EllesmereUIActionBars.lua
         regenFrame:SetScript("OnEvent", function()
+            -- A mount, form, zone, resting or target change during the fight: the
+            -- whole pass, before the drivers left from the pull are evaluated again.
+            if self._optionVisOwed then self:_SyncOptionVisibility() end
             for _, info in ipairs(ALL_BARS) do
                 local s = self.db.profile.bars[info.key]
                 if s and (s.visHideNoTarget or (s.visHideWithTarget and s.visibilityMatch == "any"))
                     and not (self._visOverride and self._visOverride[info.key]) then
                     local frame = barFrames[info.key]
-                    if frame then
-                        local newStr = BuildVisibilityString(info, s)
-                        if frame._eabLastVisStr ~= newStr then
-                            frame._eabLastVisStr = newStr
-                            RegisterAttributeDriver(frame, "state-visibility", newStr)
-                        end
-                    end
+                    if frame then ApplyBarDriver(frame, info, s) end
                 end
             end
         end)
@@ -1296,7 +1275,7 @@ function EAB:FinishSetup()
     local asbSlotFilled = {}
     self:RegisterEvent("ACTIONBAR_SLOT_CHANGED", function(_, _, slot)
         if slot and slot ~= 0 then
-            local filled = HasAction(slot) and true or false
+            local filled = C_ActionBar.HasAction(slot) and true or false
             if asbSlotFilled[slot] == filled then return end
             asbSlotFilled[slot] = filled
         end
@@ -1525,7 +1504,7 @@ function EAB:FinishSetup()
             if petInfo and petFrame and petS and not EAB.VisibilityCompat.IsNever(petS)
                and not (self._visOverride and self._visOverride.PetBar)
                and not (self._padHide and petS.gamepadHideBar == true) then
-                RegisterAttributeDriver(petFrame, "state-visibility", BuildVisibilityString(petInfo, petS))
+                ApplyBarDriver(petFrame, petInfo, petS, true)
             end
         end
     end

@@ -15,6 +15,23 @@ local frames, GetSettingsForUnit, GetFrameDimensions = I.frames, I.GetSettingsFo
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
 
+local function Rebuild() ns.ReloadFrames() end
+-- The frames take a new size in the reload pass, a frame after the setters below:
+-- the elements sized since the last pass, handed to Unlock Mode at the end of it. What
+-- follows them there can size a unit frame again, which then waits for the next pass.
+local sized = {}
+local function RebuildSized(k)
+    sized[k] = true
+    Rebuild()
+end
+function ns.UF_SizesLanded()
+    if not next(sized) then return end
+    local keys = sized
+    sized = {}
+    if not EllesmereUI.UnlockSizeLanded then return end
+    for k in pairs(keys) do EllesmereUI.UnlockSizeLanded(k) end
+end
+
 -------------------------------------------------------------------------------
 --  Register unit frame elements with Unlock Mode. Called synchronously from
 --  OnEnable (right after InitializeFrames) so registration lands inside the
@@ -39,7 +56,7 @@ local function RegisterUFUnlockElements()
         local elements = {}
         local orderBase = 100
 
-        local function Rebuild() ns.ReloadFrames() end
+        local SIZE_FIELDS = { "frameWidth", "healthHeight" }
 
         -- Which frame's Visibility governs each mover: the minis follow their
         -- owner (ns.UF_MINI_OWNER), and so does a class resource bar unlocked
@@ -100,6 +117,12 @@ local function RegisterUFUnlockElements()
                 getSettingSize = function(k)
                     if k == "classPower" then return nil end
                     return GetFrameDimensions((k == "boss") and "boss1" or k, true)
+                end,
+                -- The reported size adds the portrait, power bar and text bar.
+                sizeFromStore = true,
+                sizeStore = function(k)
+                    if k == "classPower" then return nil end
+                    return GetSettingsForUnit((k == "boss") and "boss1" or k), SIZE_FIELDS, Rebuild
                 end,
                 -- Blizzard Style: the mover outlines the visible art.
                 getInsets = function(k)
@@ -166,7 +189,7 @@ local function RegisterUFUnlockElements()
                     -- (the settle pass re-runs every match after any anchored
                     -- element resizes) leaves nothing to rebuild.
                     if EllesmereUI._propagatingMatch and s.frameWidth == oldW then return end
-                    Rebuild()
+                    RebuildSized(k)
                 end,
                 setHeight = function(k, h)
                     if k == "classPower" then return end
@@ -178,6 +201,10 @@ local function RegisterUFUnlockElements()
                     if not s then return end
                     local powerPos = s.powerPosition or "below"
                     local powerIsAtt = (powerPos == "below" or powerPos == "above")
+                    -- A small frame without a power bar has no height to give it,
+                    -- whatever position is stored (GetFrameDimensions).
+                    local miniUnit = unit == "pet" or unit == "targettarget" or unit == "focustarget"
+                    if miniUnit and not ns.UF_MiniHasPower(unit) then powerIsAtt = false end
                     local powerH = powerIsAtt and (s.powerHeight or 6) or 0
                     local btbPos = s.btbPosition or "bottom"
                     local btbIsAtt = (btbPos == "top" or btbPos == "bottom")
@@ -185,7 +212,7 @@ local function RegisterUFUnlockElements()
                     local oldH = s.healthHeight
                     s.healthHeight = math.max(PP.Snap(h - powerH - btbH), 8)
                     if EllesmereUI._propagatingMatch and s.healthHeight == oldH then return end
-                    Rebuild()
+                    RebuildSized(k)
                 end,
                 loadPos = function(k)
                     local pos = db.profile.positions[k]
@@ -282,8 +309,10 @@ local function RegisterUFUnlockElements()
                             end
                         end
                     elseif k == "classPower" then
+                        -- The bar may already hang on the health bar, so having
+                        -- bounds does not mean its link placed it.
                         local cpb = frames._classPowerBar
-                        if cpb and not (anchored and cpb:GetLeft()) then
+                        if cpb and not EllesmereUI.UnlockAnchorPlaces(k) then
                             px, py = SnapForFrame(cpb, px, py)
                             cpb:ClearAllPoints()
                             cpb:SetPoint(pt, UIParent, rpt, px, py)
@@ -351,6 +380,26 @@ local function RegisterUFUnlockElements()
             local function GetHeightKey()
                 return unitKey == "player" and "playerCastbarHeight" or "castbarHeight"
             end
+            -- The holder and the icon at the saved size.
+            local function ApplySavedSize()
+                local s, f = GetCBSettings(), GetCBFrame()
+                local h = s[GetHeightKey()] or 14
+                if f then PP.Size(f, s[GetWidthKey()] or 181, h) end
+                local uf = frames[unitKey]
+                local cbar = uf and uf.Castbar
+                if cbar and cbar._blizzCast then
+                    -- Blizzard Style: the icon spans the bar and its text box.
+                    cbar._icoSide = h
+                    ns.UF_BlizzCastIcon(cbar)
+                elseif cbar and cbar._blizzFrame and ns.UF_BLIZZ.cast then
+                    -- Classic kit: the vanilla frame's overhangs scale with
+                    -- the height, so the whole cast pass re-runs.
+                    cbar._icoSide = h
+                    ns.UF_ApplyBlizzCastbar(cbar)
+                elseif cbar and cbar._iconFrame then
+                    cbar._iconFrame:SetSize(h, h)
+                end
+            end
             return MK({
                 key = cbKey,
                 label = UNIT_LABELS[cbKey] or cbKey,
@@ -412,24 +461,11 @@ local function RegisterUFUnlockElements()
                     if not EllesmereUI._unlockActive and not EllesmereUI._unlockLayerApplying then return end
                     local s = GetCBSettings()
                     if not s then return end
-                    local newH = math.max(PP.Snap(h), 5)
-                    s[GetHeightKey()] = newH
-                    local f = GetCBFrame()
-                    if f then PP.Size(f, s[GetWidthKey()] or 181, newH) end
-                    local uf = frames[unitKey]
-                    local cbar = uf and uf.Castbar
-                    if cbar and cbar._blizzCast then
-                        -- Blizzard Style: the icon spans the bar and its text box.
-                        cbar._icoSide = newH
-                        ns.UF_BlizzCastIcon(cbar)
-                    elseif cbar and cbar._blizzFrame and ns.UF_BLIZZ.cast then
-                        -- Classic kit: the vanilla frame's overhangs scale with
-                        -- the height, so the whole cast pass re-runs.
-                        cbar._icoSide = newH
-                        ns.UF_ApplyBlizzCastbar(cbar)
-                    elseif cbar and cbar._iconFrame then
-                        cbar._iconFrame:SetSize(newH, newH)
-                    end
+                    s[GetHeightKey()] = math.max(PP.Snap(h), 5)
+                    ApplySavedSize()
+                end,
+                sizeStore = function()
+                    return GetCBSettings(), { GetWidthKey(), GetHeightKey() }, ApplySavedSize
                 end,
                 loadPos = function()
                     local pos = db.profile.positions[cbKey]
@@ -453,13 +489,10 @@ local function RegisterUFUnlockElements()
                     if not pos then return end
                     local f = GetCBFrame()
                     if not f then return end
-                    -- Unlock-anchored castbars: the anchor system owns the
-                    -- position (castbars are anchored to their unit frame by
-                    -- default). Only bootstrap while the frame has no bounds.
-                    if EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(cbKey)
-                       and f:GetLeft() then
-                        return
-                    end
+                    -- A cast bar its link places is left to the link (cast bars
+                    -- are anchored to their unit frame by default). The frame is
+                    -- made under its unit frame, so its bounds say nothing.
+                    if EllesmereUI.UnlockAnchorPlaces(cbKey) then return end
                     local pt, rpt = pos.point, pos.relPoint or pos.point
                     local px, py = pos.x, pos.y
                     local PPa = EllesmereUI and EllesmereUI.PP

@@ -36,9 +36,10 @@ end
 local UnitHealthMax = UnitHealthMax
 local UnitPowerMax = UnitPowerMax
 local UnitClass = UnitClass
--- Vanilla-based clients (WoW Forever) have no specialization API: every
--- reader then sees "no spec", the state a fresh character is in anyway.
-local GetSpecialization = GetSpecialization or function() return nil end
+-- WoW Forever has no specs: every reader there sees "no spec", the state a
+-- fresh character is in anyway.
+local GetSpecialization = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization
+    or function() return nil end
 local GetShapeshiftFormID = GetShapeshiftFormID
 
 -------------------------------------------------------------------------------

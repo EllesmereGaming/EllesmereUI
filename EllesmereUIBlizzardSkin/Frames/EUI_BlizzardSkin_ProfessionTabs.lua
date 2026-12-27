@@ -541,7 +541,8 @@ local function LayoutTabs(f, reserve, forever)
         local book = f.ProfessionsOverviewTab
         local bookText = book and book.tooltipText
         if type(bookText) ~= "string" then bookText = _G.TRADE_SKILLS end
-        if book and not book:IsForbidden() and type(bookText) == "string" then
+        -- Blizzard hides it while someone else crafts for you.
+        if book and not book:IsForbidden() and book:IsShown() and type(bookText) == "string" then
             n = n + 1
             over = BookTab(f)
             DressTab(over, bookText)
@@ -2013,6 +2014,11 @@ local function Setup()
             if line == lastLine then return end
             lastLine = line
             relayout()
+        end)
+        -- Each of retail's pages has a width of its own: a layout made on a wider
+        -- one is redone once the recipes, and the toggles with them, are back.
+        f:HookScript("OnSizeChanged", function()
+            if cp:IsVisible() then relayout() end
         end)
     end
     -- Blizzard refills names and icons on every refresh (opening, learning).

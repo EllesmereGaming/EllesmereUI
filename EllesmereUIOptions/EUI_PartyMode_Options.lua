@@ -778,6 +778,8 @@ do
                 EllesmereUIDB.partyModeTriggerRandom = nil
                 EllesmereUIDB.partyModeRandomCooldown = nil
                 EllesmereUIDB.partyModeDimLights = nil
+                EllesmereUIDB.partyModeSpinBars = nil
+                EllesmereUIDB.partyModeSpinSpeed = nil
                 EllesmereUIDB.partyModeSoundKey = nil
                 EllesmereUIDB.partyModeAfk = nil
                 EllesmereUIDB.partyModeAfkSpeed = nil

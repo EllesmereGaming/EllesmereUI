@@ -5,9 +5,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Which totem slot a spell of the player's filled (12.2 only).
 --
 --  While the game hides values, GetTotemInfo names nothing and Blizzard's own
---  Cooldown Manager item can hide which slot its totem stands in, so an
---  own-drawn icon (EUI_CDM_OwnDrawn.lua) can ask neither for the slot whose
---  timer it should draw. What stays readable there (measured in game with the
+--  Cooldown Manager item can hide which slot its totem stands in, so a Tracking
+--  Bar (TotemBarFill, EUI_CDM_BuffBarTick.lua) can ask neither for the slot
+--  whose timer it should draw. What stays readable there (measured in game with the
 --  totem probe, 2026-12-09): the player's own cast (UNIT_SPELLCAST_SUCCEEDED
 --  names its spell), PLAYER_TOTEM_UPDATE and its slot, and whether a slot is
 --  filled (the game hands out a timer for it that is not zero). So a slot
@@ -38,14 +38,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  ns.TotemSlotForEntry(cooldownID): the slot for a Cooldown Manager entry
 --  (its spell, override and linked ids, from Blizzard's copy of the entry),
---  or nil. ns.TotemSlotsWatch(on): the own-drawn file asks for the listening
---  where times can hide (an instance, /euidev). It also runs in the open
---  world for a spec whose Tracked Buffs / Tracked Bars catalogue holds an
---  entry that tracks no aura (a totem's or a guardian's timer): that is where
---  the learning happens, and a totem cast before a key stays paired inside.
+--  or nil. ns.TotemSlotsWatch(on): the listening, on while the profile has a
+--  time-based Tracking Bar (CollectDesired, EllesmereUICdmTbbDecimals.lua), in
+--  the open world too: that is where the learning happens, and a totem cast
+--  before a key stays paired inside.
 --  ns.TotemSlotsSpellsChanged(): the entries' ids are read again.
---  ns.OdTotemPaired() (EUI_CDM_OwnDrawn.lua) is called when a slot gains a
---  pairing, for an icon that asked before the pairing was known.
 --  ns._totemGen: one step per totem update (and per change of the listening),
 --  for a reader that keeps a slot's timer (a Tracking Bar's fill, TotemBarFill
 --  in EUI_CDM_BuffBarTick.lua) and must take it again when the totems change.
@@ -61,7 +58,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local _, ns = ...
 
--- 12.2 ACCESS [CooldownViewer items]: the whole file. Live 12.1 and WoW
+-- 12.2 UNTAGGED [Blizzard buff bar GetValue]: the whole file. Live 12.1 and WoW
 -- Forever stop here: nothing below is defined, registered or hooked there.
 if EllesmereUI.IS_122 ~= true then return end
 
@@ -84,7 +81,6 @@ local castSpell, castAt, castSeq = nil, nil, 0
 local scanAt            -- GetTime() of the last pass over the slots
 local castSinceScan     -- a cast arrived after that pass
 local watching = false
-local learnWanted          -- this spec has a totem's or a guardian's timer (nil: not judged)
 local frame = ns.TakeShell()
 ns._totemGen = 0
 
@@ -219,10 +215,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, _, arg3)
         ns._totemGen = ns._totemGen + 1
         gained = Scan(slot)
     end
-    if gained then
-        Assign(castSpell, castSeq)
-        if ns.OdTotemPaired then ns.OdTotemPaired() end
-    end
+    if gained then Assign(castSpell, castSeq) end
 end)
 
 -- The ids a cast for this entry can carry: the entry's spell, its override
@@ -281,36 +274,10 @@ end
 
 function ns.TotemSlotsSpellsChanged()
     wipe(entryIds)
-    learnWanted = nil
-end
-
--- Whether this spec's catalogue holds a totem's or a guardian's timer: a
--- Tracked Buff or Tracked Bar entry that tracks no aura. Judged once the
--- Cooldown Manager's data has loaded, again after a spell change.
-local function LearnWanted()
-    if learnWanted ~= nil then return learnWanted end
-    if not ns._cdmDataLoaded then return false end
-    learnWanted = false
-    local cats = Enum.CooldownViewerCategory
-    local getSet = C_CooldownViewer.GetCooldownViewerCategorySet
-    local getInfo = C_CooldownViewer.GetCooldownViewerCooldownInfo
-    for c = 1, 2 do
-        local set = getSet(c == 1 and cats.TrackedBuff or cats.TrackedBar, true)
-        if type(set) == "table" then
-            for k = 1, #set do
-                local info = getInfo(set[k])
-                if type(info) == "table" and info.hasAura == false then
-                    learnWanted = true
-                    return true
-                end
-            end
-        end
-    end
-    return false
 end
 
 function ns.TotemSlotsWatch(on)
-    on = ((on or LearnWanted()) and GetTotemDuration) and true or false
+    on = (on and GetTotemDuration) and true or false
     if on == watching then return end
     watching = on
     ns._totemGen = ns._totemGen + 1

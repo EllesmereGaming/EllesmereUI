@@ -538,7 +538,7 @@ end
 
 -- Re-read encounter and keystone state directly (zone-in, or events re-registered).
 function ns.RefreshInstanceState(st)
-    st.inEncounter = IsEncounterInProgress() or false
+    st.inEncounter = C_InstanceEncounter.IsEncounterInProgress() or false
     if st.inEncounter then
         local _, instanceType = GetInstanceInfo()
         st.encounterIsRaid = (instanceType == "raid")
@@ -825,6 +825,7 @@ local function Apply()
     ApplyPosition()
     _syncEventRegistration()
     UpdateVisibility()
+    ns.BloodlustFollowLook()
 end
 _G._EUI_BattleRes_Apply = Apply
 
@@ -886,6 +887,7 @@ local function RegisterUnlock()
     local MK = EllesmereUI.MakeUnlockElement
     if not MK then return end
     local loadPos, clearPos = ns.CenterPosFns(P)
+    local SIZE_FIELDS = { "iconSize", "textSize" }
 
     EllesmereUI:RegisterUnlockElements({
         MK({
@@ -914,6 +916,9 @@ local function RegisterUnlock()
                 local s = (p and p.iconSize) or 40
                 return s, s
             end,
+            -- Which of the two gives the size depends on the Display Style.
+            sizeFromStore = true,
+            sizeStore = function() return P(), SIZE_FIELDS, Apply end,
             linkedDimensions = true,  -- always square; one slider drives both
             setWidth = function(_, w)
                 local p = P(); if not p then return end

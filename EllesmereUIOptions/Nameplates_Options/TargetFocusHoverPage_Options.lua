@@ -591,6 +591,25 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             suffixFS:SetText(EllesmereUI.L("(Percent)"))
         end
     end
+    -- Inline cog on Scale Target Nameplate: whether scale changes ease or snap. The setting
+    -- covers every scale change (target, cast, minor/non-elite enemy).
+    do
+        local rgn = tfScaleRow._leftRegion
+        EllesmereUI.BuildInlineCog(rgn, {
+            title = "Scale Target Nameplate",
+            rows = {
+                { type="toggle", label="Animate Scale Changes",
+                  tooltip="When off, nameplates jump straight to their new size. Covers every nameplate scale, not only the target's.",
+                  get=function() return DBVal("animateScale") ~= false end,
+                  set=function(v)
+                    DB().animateScale = v
+                    for _, plate in pairs(plates) do
+                        plate:ApplyScale()
+                    end
+                  end },
+            },
+        })
+    end
     -- Inline cog on Non-Target Opacity: the focus exemption, which Out of Combat
     -- Opacity (Extras) reads too, and the casting one.
     do
@@ -1194,6 +1213,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         hvBSwatch, hvUpdateBSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
             function() local c = ns.GetHoverBorderColor(); return c.r, c.g, c.b end,
             function(r, g, b)
+                EllesmereUI._PickerKeys(DB(), nil, "hoverBorderColor")
                 DB().hoverBorderColor = { r = r, g = g, b = b }
                 RepaintHoverBorder()
             end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
@@ -1222,6 +1242,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         local hvGSwatch, hvUpdateGSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
             function() local c = ns.GetHoverGlowColor(); return c.r, c.g, c.b end,
             function(r, g, b)
+                EllesmereUI._PickerKeys(DB(), nil, "hoverGlowColor")
                 DB().hoverGlowColor = { r = r, g = g, b = b }
                 ns.RefreshHoverEffect()
                 UpdatePreview()

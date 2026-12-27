@@ -216,10 +216,12 @@ function EBS._WatchLateButtons()
     end)
 end
 
--- For another suite module's minimap button (Forever Essentials' Biome Gear
--- Button): the late pass after it shows or hides it, laying the row out even
--- with the same set (nothing before the first apply, which collects it anyway),
--- and whether this module places the button now (it then leaves it alone).
+-- The late pass, laying the row out even with the same set (nothing before the
+-- first apply, which collects every button anyway): run when an addon shows a
+-- button it had hidden, and by another suite module after it shows or hides its
+-- minimap button (Forever Essentials' Biome Gear Button). The same pass follows an
+-- addon button moved off the map or back onto it (EUI_Minimap_Buttons.lua). The second function
+-- tells that module whether this one places the button now (it then leaves it alone).
 _G._EBS_RelayoutAddonButtons = function()
     if not lateButtonWatch then return end
     lateForce = true
@@ -411,7 +413,9 @@ local function ApplyMinimap()
     -- way, with the crop mask cut for its size (EBS._MapCrop).
     minimap:SetSize(mapSize, mapSize)
     local crop, cropMask = EBS._MapCrop(p, mapSize)
-    local maskID = isCircle and 186178 or cropMask or 130937
+    -- Corner Radius swaps in a mask with the picked corners cut (EBS._MapRound).
+    local roundMask, roundRadius = EBS._MapRound(p, mapSize)
+    local maskID = roundMask or (isCircle and 186178) or cropMask or 130937
     minimap:SetMaskTexture(maskID)
     -- Minimap button libraries and map pins read this global to place their
     -- buttons and pins on the map's edge; the 4:3 crop keeps square corners.
@@ -450,6 +454,9 @@ local function ApplyMinimap()
         end
     end
 
+    -- An open Farming HUD keeps the EUI borders hidden; its show and hide edges
+    -- (EUI_Minimap_Lifecycle.lua) follow IsVisible, so this agrees with the last edge.
+    local borderAlpha = (FarmHud and FarmHud:IsVisible()) and 0 or 1
     if blizz then
         -- Stock styles: the stock chrome (compass ring + top bar, or the vanilla
         -- ring + banner) instead of any EUI border.
@@ -465,6 +472,10 @@ local function ApplyMinimap()
                 if ab then ab.AB_ForeverEyeRelayout() end
             end
         end
+        -- Zone Text Style None: no empty top bar. Alpha, not Hide: the bar's
+        -- buttons and the map's hover test still use the frame.
+        local _, zoneMode = GetElementModes(p)
+        GetFFD(minimap).blizzHeader:SetAlpha(zoneMode == "none" and 0 or 1)
         if GetFFD(minimap).borderHost then GetFFD(minimap).borderHost:Hide() end
         if GetFFD(minimap).circBorder then GetFFD(minimap).circBorder:Hide() end
         if GetFFD(minimap).texCircBorder then GetFFD(minimap).texCircBorder:Hide() end
@@ -498,7 +509,7 @@ local function ApplyMinimap()
         host:SetAllPoints(GetFFD(minimap).layoutFrame or minimap)
         -- Same level as the minimap keeps the border under all child buttons; Show Behind drops it under the map surface for the Shadow style.
         host:SetFrameLevel(p.borderBehind and math.max(0, minimap:GetFrameLevel() - 1) or minimap:GetFrameLevel())
-        host:SetAlpha(1)
+        host:SetAlpha(borderAlpha)
         -- Exact size beside the legacy step (nil = the legacy path unchanged).
         local px = EllesmereUI.BorderPx(p.borderSizePx, bs, p.borderTexture or "solid")
         -- The Gradient, when on, stays through the restyle and is painted over it.
@@ -508,6 +519,15 @@ local function ApplyMinimap()
             p.borderTextureShiftX, p.borderTextureShiftY,
             "minimap", bs, nil, px, EBS._BorderGradientPainter(p) and true or nil)
         EBS._PaintSquareBorder(host, p, r, g, b, borderA)
+        -- At the map mask's own radius; no body to mask (roots empty), the
+        -- terrain is cut by the canvas mask.
+        EllesmereUI.RoundCorners(host, roundRadius, roundMask and {
+            style = p.borderTexture or "solid",
+            border = host,
+            rect = host,
+            corners = p.borderCornerSides,
+            roots = {},
+        })
         if GetFFD(minimap).circBorder then GetFFD(minimap).circBorder:Hide() end
         if GetFFD(minimap).texCircBorder then GetFFD(minimap).texCircBorder:Hide() end
     elseif p.shape == "circle" then
@@ -520,6 +540,7 @@ local function ApplyMinimap()
             tex:SetAllPoints(disc)
             tex:SetTexture("Interface\\Common\\CommonMaskCircle")
             disc._tex = tex
+            disc:SetAlpha(borderAlpha)
             GetFFD(minimap).circBorder = disc
         end
         local bs = p.borderSize or 1
@@ -545,6 +566,7 @@ local function ApplyMinimap()
         texCircBorder:SetPoint("TOPLEFT", minimap, "TOPLEFT", -inset, inset)
         texCircBorder:SetPoint("BOTTOMRIGHT", minimap, "BOTTOMRIGHT", inset, -inset)
         texCircBorder:SetVertexColor(r, g, b, 1)
+        texCircBorder:SetAlpha(borderAlpha) -- after the color write, which sets the texture's alpha too
         texCircBorder:Show()
     end
 
@@ -571,7 +593,10 @@ local function ApplyMinimap()
                 end
                 local tcb = GetFFD(minimap).texCircBorder
                 if accentStart and tcb and tcb:IsShown() then
+                    -- The color write sets the alpha too: keep the ring's own (0 under an open Farming HUD).
+                    local alpha = tcb:GetAlpha()
                     tcb:SetVertexColor(ar, ag, ab, 1)
+                    tcb:SetAlpha(alpha)
                 end
             end
         end
@@ -581,33 +606,7 @@ local function ApplyMinimap()
     -- Custom housing overlay: our own texture behind the minimap showing the housing indoor map when Blizzard hides the real content. No Blizzard frame manipulation.
     if not GetFFD(minimap).housingTex then
         local frame = CreateFrame("Frame", nil, minimap)
-        frame:SetAllPoints(GetFFD(minimap).layoutFrame or minimap)
-        frame:SetFrameLevel(minimap:GetFrameLevel() + 1)
         local tex = frame:CreateTexture(nil, "ARTWORK")
-        if isCircle then
-            local inset = -mapSize * 0.10
-            tex:SetPoint("TOPLEFT", frame, "TOPLEFT", inset, -inset)
-            tex:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -inset, inset)
-        elseif crop > 0 then
-            tex:SetSize(mapSize, mapSize)
-            tex:SetPoint("CENTER", frame, "CENTER")
-        else
-            tex:SetAllPoints(frame)
-        end
-        if isCircle or crop > 0 then
-            local mask = frame:CreateMaskTexture()
-            mask:SetAllPoints(frame)
-            -- The housing frame already has the visible size, so it takes a
-            -- whole-frame mask: Rectangular's full rectangular one, a square
-            -- frame's crop the plain square (the canvas takes the crop masks).
-            mask:SetTexture(isRectangular
-                and "Interface\\AddOns\\EllesmereUIMinimap\\Media\\minimap_rectangular-mask.blp"
-                or (isCircle and maskID) or 130937)
-            tex:AddMaskTexture(mask)
-            frame._mask = mask
-            frame._maskAttached = true
-        end
-        frame._isCircle = isCircle
         frame._tex = tex
         frame:Hide()
         GetFFD(minimap).housingFrame = frame
@@ -652,8 +651,9 @@ local function ApplyMinimap()
                 end)
             end
         end
-    else
-        -- Update existing housing frame on reapply (shape/mask can change live).
+    end
+    do
+        -- Laid out on every pass: shape, size and mask can change live.
         local frame = GetFFD(minimap).housingFrame
         if frame then
             frame:ClearAllPoints()
@@ -673,18 +673,20 @@ local function ApplyMinimap()
                     frame._tex:SetAllPoints(frame)
                 end
             end
-            if isCircle or crop > 0 then
-                if not frame._mask then
-                    local mask = frame:CreateMaskTexture()
-                    mask:SetAllPoints(frame)
-                    frame._mask = mask
-                end
+            if isCircle or crop > 0 or roundMask then
+                if not frame._mask then frame._mask = frame:CreateMaskTexture() end
                 if frame._tex and not frame._maskAttached then
                     frame._tex:AddMaskTexture(frame._mask)
                     frame._maskAttached = true
                 end
-                frame._mask:SetTexture(isRectangular
-                    and "Interface\\AddOns\\EllesmereUIMinimap\\Media\\minimap_rectangular-mask.blp"
+                -- The housing frame already has the visible size, so it takes a
+                -- whole-frame mask: Rectangular's full rectangular one, a square
+                -- frame's crop the plain square (the canvas takes the crop masks).
+                -- A Corner Radius mask is cut for the whole canvas and lies on it.
+                frame._mask:ClearAllPoints()
+                frame._mask:SetAllPoints(roundMask and minimap or frame)
+                frame._mask:SetTexture(roundMask or (isRectangular
+                    and "Interface\\AddOns\\EllesmereUIMinimap\\Media\\minimap_rectangular-mask.blp")
                     or (isCircle and maskID) or 130937)
                 frame._mask:Show()
             elseif frame._mask then
@@ -1058,17 +1060,21 @@ local function ApplyMinimap()
     coordFrame:SetScale(p and p.coordsScale or 1.0)
     _G._EBS_CoordFrame = coordFrame
     if not coordTicker then
-        I.SetCoordTicker(CreateFrame("Frame"))  -- kept for Show/Hide API
-        coordTicker._ticker = nil
-        coordTicker.Show = function(self)
-            if self._ticker then return end
-            self._ticker = C_Timer.NewTicker(0.5, function()
-                UpdateCoords()
-            end)
-        end
-        coordTicker.Hide = function(self)
+        -- A child of the map, so a hidden map also stops the ticker, and the map's
+        -- return repaints the text at once.
+        I.SetCoordTicker(CreateFrame("Frame", nil, minimap))
+        coordTicker:Hide()
+        coordTicker:SetScript("OnShow", function(self)
+            if not self._ticker then
+                self._ticker = C_Timer.NewTicker(0.5, function()
+                    UpdateCoords()
+                end)
+            end
+            UpdateCoords()
+        end)
+        coordTicker:SetScript("OnHide", function(self)
             if self._ticker then self._ticker:Cancel(); self._ticker = nil end
-        end
+        end)
     end
     if coordsMode == "always" then
         coordFrame:Show()
@@ -1392,11 +1398,19 @@ end
 -- left of and 0.5 above the map centre at the stock 198px map, scaled with
 -- the map); the other looks the map's top-left corner at the folio's scale.
 -- Above the ping blocker so it takes the mouse. Method calls on Blizzard's
--- plain button only, every apply pass (Blizzard anchors it once, at load).
+-- plain button only, every apply pass; newer clients anchor it again when the
+-- map's scale changes, and each of those is followed by ours.
+local eventButtonHooked = false
 function EBS._ApplyExternalEventButton()
     local backdrop = _G.MinimapBackdrop
     local btn = backdrop and backdrop.ExternalEventURLButton
     if not (btn and Minimap) then return end
+    if not eventButtonHooked and btn.UpdateTransform then
+        eventButtonHooked = true
+        hooksecurefunc(MinimapCluster, "ApplyExternalEventURLButtonAnchor", function()
+            if GetFFD(Minimap).active then EBS._ApplyExternalEventButton() end
+        end)
+    end
     btn:ClearAllPoints()
     if EBS._MinimapBlizz() and not EBS._MinimapClassic() then
         btn:SetScale(1)

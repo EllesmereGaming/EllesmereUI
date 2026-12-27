@@ -40,6 +40,8 @@ local WARN_BTN = {
 local function ResetAllNow()
     -- Automatic backup first: the active profile and the account settings.
     EllesmereUI.ProfileBackup_Take("resetAll", nil, "account")
+    -- While the modules' own settings still stand.
+    EllesmereUI._ResetGameSettings()
     -- Nuclear wipe: same logic as the beta-exit popup
     local svNames = {
         "EllesmereUIActionBarsDB",
@@ -87,7 +89,11 @@ local function ResetAllNow()
         -- off for good.
         "profileBackups", "profileBackupsEnabled", "profileBackupsKeep",
         "profileBackupsDaily", "profileBackupsDailyDay", "profileBackupsAllProfiles",
+        "bagDeletedCategories",  -- the backups' bag categories, below
     }
+    for _, prof in pairs(EllesmereUIDB.profiles or {}) do
+        EllesmereUI.BagCategoriesGone(prof.addons and prof.addons.EllesmereUIBags)
+    end
     local savedQoL = {}
     for _, k in ipairs(qolKeys) do
         if EllesmereUIDB[k] ~= nil then
@@ -100,6 +106,7 @@ local function ResetAllNow()
     local oldRestore = EllesmereUIDB.restoreOnUninstall
     local oldGfx = EllesmereUIDB.gfxBackup
     local oldDebug = EllesmereUIDB.debugAddOns
+    local hidTutorials = EllesmereUIDB.hideTutorials
     _G["EllesmereUIDB"] = {}
     EllesmereUIDB = _G["EllesmereUIDB"]
     EllesmereUIDB.restoreOnUninstall = oldRestore
@@ -116,6 +123,12 @@ local function ResetAllNow()
     for k, v in pairs(savedQoL) do
         EllesmereUIDB[k] = v
     end
+    EllesmereUI.SyncScriptErrors()
+    -- As in a full account restore: the game's tutorials come back with the option off.
+    if hidTutorials then
+        EllesmereUI.PutBackCVar("showTutorials", "EllesmereUIQoL")
+        EllesmereUI.PutBackCVar("hideHelptips", "EllesmereUIQoL")
+    end
 end
 
 -- Reset ALL: a typed confirm, then the wipe and a reload (the wipe runs
@@ -125,7 +138,8 @@ local function ConfirmResetAll()
         title         = "Reset ALL Settings",
         -- The wipe replaces the whole account store, profiles included.
         message       = "Are you sure you want to reset ALL EUI addon settings to their defaults? This deletes ALL of your profiles, not just the current one, and reloads your UI.",
-        disclaimer    = "Every profile on this account is deleted. Export any profile you want to keep first.",
+        disclaimer    = EllesmereUI.L("Every profile on this account is deleted. Export any profile you want to keep first.")
+            .. "\n\n" .. EllesmereUI.L("Settings of the game shown on EUI's pages are reset too."),
         typeToConfirm = "Confirm",
         confirmText   = "Reset All & Reload",
         cancelText    = "Cancel",

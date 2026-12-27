@@ -243,9 +243,9 @@ local function GetPlayerClass()
 end
 
 local function GetSpecID()
-    if not GetSpecialization then return nil end  -- legacy global, not registered on WoW Forever
-    local s = GetSpecialization(); if not s then return nil end
-    return GetSpecializationInfo(s)
+    if EllesmereUI.IS_FOREVER then return nil end  -- no specs there
+    local s = C_SpecializationInfo.GetSpecialization(); if not s then return nil end
+    return C_SpecializationInfo.GetSpecializationInfo(s)
 end
 
 -------------------------------------------------------------------------------

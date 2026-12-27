@@ -189,7 +189,11 @@ end
 
 function ns.ResetSettings()
     if db then db:ResetProfile() end
-    if charDB then wipe(charDB.filters) end
+    if charDB then
+        wipe(charDB.filters)
+        charDB.blizz = nil
+    end
+    if ns.Enabled() and ns.ResetBlizzFilter then ns.ResetBlizzFilter() end
 end
 
 function GF:OnInitialize()

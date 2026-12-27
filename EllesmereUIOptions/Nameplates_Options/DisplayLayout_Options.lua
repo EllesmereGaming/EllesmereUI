@@ -812,6 +812,8 @@ local function BuildDisplayLayout(parent, y, ctx)
             RepaintHealthBgs()
           end }),
         { type="dropdown", text="Absorb Style", values=absorbStyleValues, order=absorbStyleOrder,
+          undoDeep=true, undoCogShallow=true, undoColorShallow=true,
+          undoAfter=function() ns.ApplyAbsorbStyleAll(); UpdatePreview() end,
           getValue=function() return DBVal("absorbStyle") or "blizzard" end,
           setValue=function(v)
             DB().absorbStyle = v
@@ -1918,7 +1920,7 @@ local function BuildDisplayLayout(parent, y, ctx)
     local NPF_KIND_TITLES = {
         debuffs = "Debuff Custom Spell IDs", cc = "CC Custom Spell IDs", dcc = "Debuffs + CC Custom Spell IDs",
     }
-    local function ShowFilterPopup(kind)
+    local function ShowFilterPopup(kind, link)
         local root = ns.NPF_Root and ns.NPF_Root()
         if not root then return end
         -- List side + Show All availability: only debuffs has Show All; dcc is always CC+Default, cc is always CC.
@@ -1945,6 +1947,7 @@ local function BuildDisplayLayout(parent, y, ctx)
                 if am then am[id] = nil end
             end,
             onChanged = Reload,
+            undoFrame = link,
             -- One Icon per Spell, per list side (unset = on; off stores false).
             -- Engine: ns.NPF_OneIcon / NPF_ApplyContainer.
             oneIcon = {
@@ -2335,7 +2338,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             link:SetScript("OnLeave", function() lfs:SetAlpha(0.85) end)
             link:SetScript("OnClick", function()
                 local k = LinkKind()
-                if k then ShowFilterPopup(k) end
+                if k then ShowFilterPopup(k, link) end
             end)
             EllesmereUI.RegisterWidgetRefresh(UpdLink)
             UpdLink()
@@ -2781,21 +2784,29 @@ local function BuildDisplayLayout(parent, y, ctx)
     end
 
     -- A combined health text cannot sit Left or Right while a name is centered
-    -- on the health bar (the texts would overlap).
-    local function COMBO_VS_CENTER_NAME(k)
-        if ns.IsComboHealthText(k) and ns.IsNameElement(DBVal("textSlotCenter")) then
+    -- on the health bar, nor a name go to Center beside one (the texts would
+    -- overlap): why text k cannot go to position P (nil when it can).
+    local function COMBO_VS_CENTER_NAME(P, k)
+        local overlaps
+        if P == "textSlotCenter" then
+            overlaps = ns.IsNameElement(k) and (ns.IsComboHealthText(DBVal("textSlotLeft"))
+                or ns.IsComboHealthText(DBVal("textSlotRight")))
+        elseif P == "textSlotLeft" or P == "textSlotRight" then
+            overlaps = ns.IsComboHealthText(k) and ns.IsNameElement(DBVal("textSlotCenter"))
+        end
+        if overlaps then
             return "Disabled when the Name/Level text is centered on the health bar due to overlapping text"
         end
     end
     -- A text's position menu: its own position selected (picking it does
-    -- nothing), a taken one greyed, Left / Right greyed by the rule above;
+    -- nothing), a taken one greyed, Left / Right / Center greyed by the rule above;
     -- every item greyed on a cell gone stale.
     local function MoveDisabled(S)
         return function(v)
             if not IsAssigned(S) then return true end
             if v == S then return nil end
             if IsAssigned(v) then return true end
-            if v == "textSlotLeft" or v == "textSlotRight" then return COMBO_VS_CENTER_NAME(DBVal(S)) end
+            return COMBO_VS_CENTER_NAME(v, DBVal(S))
         end
     end
 
@@ -2816,7 +2827,7 @@ local function BuildDisplayLayout(parent, y, ctx)
           values=values, order=textElementOrder,
           getValue=get,
           setValue=function(v) TextSlotSetValue(s.key, v) end,
-          disabledValues = (s.key == "textSlotLeft" or s.key == "textSlotRight") and COMBO_VS_CENTER_NAME or nil }
+          disabledValues = function(v) return COMBO_VS_CENTER_NAME(s.key, v) end }
     end
     local addOpen   -- the Add Text Slot menu's toggle, once its row is built
     local addCfg = { type="button", text="+ Add Text Slot", width=220,
@@ -2849,7 +2860,11 @@ local function BuildDisplayLayout(parent, y, ctx)
                 addFrame = rgn._control
                 addOpen = EllesmereUI.AttachButtonMenu(rgn._control, { width = 220, order = POS_ORDER,
                     values = POS_VALUES, setValue = AddText,
-                    itemDisabled = function(v) if IsAssigned(v) or not AddCandidate() then return true end end })
+                    itemDisabled = function(v)
+                        local cand = AddCandidate()
+                        if IsAssigned(v) or not cand then return true end
+                        return COMBO_VS_CENTER_NAME(v, cand)
+                    end })
             end
             return
         end

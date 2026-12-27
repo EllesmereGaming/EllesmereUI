@@ -757,7 +757,14 @@ end
 
 local function Apply()
     if not tipHooked then
-        hooksecurefunc("TaxiNodeOnButtonEnter", AddFlightTime)
+        -- WoW Forever 1.60.2 moves the hover into the flight buttons' own
+        -- mixin; they are made on the first visit to a flight master, so they
+        -- take the hooked method.
+        if TaxiButtonMixin then
+            hooksecurefunc(TaxiButtonMixin, "OnEnter", AddFlightTime)
+        else
+            hooksecurefunc("TaxiNodeOnButtonEnter", AddFlightTime)
+        end
         tipHooked = true
     end
     if Enabled() then

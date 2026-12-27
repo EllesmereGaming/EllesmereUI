@@ -77,6 +77,25 @@ EAB_UpdateQuickKeybindButtons = function(show)
     end
 end
 
+-- PLAYER_REGEN_DISABLED with the mode open: the suppressed action type goes
+-- back while protected writes are still legal, since a close during the fight
+-- could not write it and the buttons would stay dead until combat ends.
+-- InCombatLockdown() already answers true in that handler, so it is not asked.
+-- The combat-end reassert suppresses again if the mode is still open.
+_quickKeybindState.RestoreActionsBeforeCombat = function()
+    if not _quickKeybindState.open then return end
+    for _, info in ipairs(BAR_CONFIG) do
+        local buttons = barButtons[info.key]
+        if buttons then
+            for _, btn in ipairs(buttons) do
+                if btn.commandName and btn:GetAttribute("action") then
+                    btn:SetAttribute("type", "action")
+                end
+            end
+        end
+    end
+end
+
 _quickKeybindState.macroButtons = setmetatable({}, { __mode = "k" })
 
 -- Macro quick-keybind uses our OWN capture overlay instead of Blizzard's
@@ -140,7 +159,7 @@ _quickKeybindState.BindMacroInput = function(input)
         -- path below (which clears both old keys before setting the new one).
         if old1 then SetBinding(old1, nil, context) end
         if old2 then SetBinding(old2, nil, context) end
-        _quickKeybindState.SetOutput(KEY_UNBOUND)
+        _quickKeybindState.SetOutput(nil)
         _quickKeybindState.SetMacroButtonTooltip(button)
         return
     end

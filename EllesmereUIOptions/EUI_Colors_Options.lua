@@ -238,6 +238,12 @@ function EllesmereUI._BuildAccentThemeRow(parent, y)
                   return EllesmereUI.DEFAULT_ACCENT_R, EllesmereUI.DEFAULT_ACCENT_G, EllesmereUI.DEFAULT_ACCENT_B, 1
               end,
               setValue = function(r, g, b)
+                  local p = EllesmereUI.GetActiveProfileData()
+                  if p and p.euiAccent then
+                      EllesmereUI._PickerKeys(p.euiAccent, EllesmereUI.RefreshAccent, "custom", "useClass")
+                  elseif p then
+                      EllesmereUI._PickerKeys(p, EllesmereUI.RefreshAccent, "euiAccent")
+                  end
                   -- Persists per-profile (custom + useClass=false), applies live.
                   EllesmereUI.SetAccentColor(r, g, b)
               end,
@@ -285,8 +291,10 @@ function EllesmereUI._BuildAccentThemeRow(parent, y)
             if sa then return sa.r, sa.g, sa.b, 1 end
             return EllesmereUI.GetAccentColor()
         end
+        local tcUnset = function() EllesmereUI._applyBgTint(EllesmereUI.ResolveThemeColor("Custom Color")) end
         local tcSet = function(r, g, b)
             if not EllesmereUIDB then EllesmereUIDB = {} end
+            EllesmereUI._PickerKeys(EllesmereUIDB, tcUnset, "accentColor")
             EllesmereUIDB.accentColor = { r = r, g = g, b = b }
             -- Only update the window background, not the accent color
             if EllesmereUI._applyBgTint then
@@ -336,6 +344,7 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
     local function SaveColorEntry(category, key, data)
         local db = GetCustomColorsDB()
         if not db[category] then db[category] = {} end
+        EllesmereUI._PickerKeys(db[category], EllesmereUI.ApplyColorsToOUF, key)
         db[category][key] = data
         EllesmereUI.ApplyColorsToOUF()
     end

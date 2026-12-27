@@ -302,9 +302,10 @@ BuildCardInto = function()
 end
 
 -- Only shown on the Dungeons search, the only category it counts.
+-- IsVisible: the panel keeps its own shown flag while another finder tab is up.
 local function InDungeonSearch()
     local sp = _G.LFGListFrame and _G.LFGListFrame.SearchPanel
-    return sp and sp:IsShown() and sp.categoryID == (GROUP_FINDER_CATEGORY_ID_DUNGEONS or 2) or false
+    return sp and sp:IsVisible() and sp.categoryID == (GROUP_FINDER_CATEGORY_ID_DUNGEONS or 2) or false
 end
 
 -- The status event is registered only while the bar is on.
@@ -331,7 +332,8 @@ local function Apply()
         elseif not on and card.lblSize then
             -- Off: title back to its own size.
             local lbl = _G.LFGListFrame and _G.LFGListFrame.CategorySelection and _G.LFGListFrame.CategorySelection.Label
-            local lpath, _, lflags = lbl and lbl:GetFont()
+            local lpath, _, lflags
+            if lbl then lpath, _, lflags = lbl:GetFont() end
             if lpath then lbl:SetFont(lpath, card.lblSize, lflags) end
         end
     end

@@ -61,7 +61,19 @@ local function ProfileNameTaken(name)
     return true
 end
 
--- The name prompt both ways share; onName(name) runs inside the confirm click.
+-- The profile assigned to the current spec, which every login and reload loads
+-- over the active one; nil when there is none.
+local function CurrentSpecProfile()
+    local si = C_SpecializationInfo.GetSpecialization() or 0
+    local sid = si > 0 and C_SpecializationInfo.GetSpecializationInfo(si) or nil
+    local assigned = sid and EllesmereUI.GetSpecProfile(sid)
+    local _, profiles = EllesmereUI.GetProfileList()
+    return assigned and profiles[assigned] and assigned or nil
+end
+
+-- The name prompt both ways share; onName(name) runs inside the confirm click:
+-- the prompt's own, or the notice's when the spec's assigned profile will be
+-- loaded instead of the new one.
 local function AskProfileName(title, confirmText, onName)
     EllesmereUI:ShowInputPopup({
         title       = title,
@@ -72,7 +84,15 @@ local function AskProfileName(title, confirmText, onName)
         onConfirm   = function(name)
             name = name and strtrim(name) or ""
             if name == "" or ProfileNameTaken(name) then return end
-            onName(name)
+            local assigned = CurrentSpecProfile()
+            if not assigned then onName(name); return end
+            EllesmereUI:ShowConfirmPopup({
+                title       = title,
+                message     = EllesmereUI.Lf("Your current spec has an assigned profile, so \"%1$s\" will be loaded after the reload. \"%2$s\" will be saved but not loaded. Switch specs or remove the spec assignment to use it.", assigned, name),
+                confirmText = EllesmereUI.L("Continue"),
+                cancelText  = EllesmereUI.L("Cancel"),
+                onConfirm   = function() onName(name) end,
+            })
         end,
     })
 end
@@ -193,7 +213,7 @@ end
 -- The setup wizard: its step dots over three small pick cards, the pick
 -- moving from card to card and the step moving on each round.
 local function DrawWizardStage(stage, MakeBorder, font, INK)
-    local DOT, CUR, GAP, STEPS = 8, 22, 8, 5
+    local DOT, CUR, GAP, STEPS = 8, 22, 8, 3
     local total = (STEPS - 1) * (DOT + GAP) + CUR
     local dotX0 = math.floor((NP_STAGE_W - total) / 2)
     local dots = {}
@@ -318,7 +338,7 @@ local function BuildNewProfilePopup()
               draw = function(stage, _, MakeBorder, _, font) DrawCopyStage(stage, MakeBorder, font, NP_INK, b) end },
             { key = "wizard", r = EG.r, g = EG.g, b = EG.b,
               title = "Run the Setup Wizard", tag = "A FRESH START",
-              caption = "A new profile from the defaults, set up step by step: style, motion, theme, layout and windows.",
+              caption = "A new profile from the defaults, set up step by step: style, theme and layout.",
               draw = function(stage, _, MakeBorder, _, font) DrawWizardStage(stage, MakeBorder, font, NP_INK) end },
         },
         buttonText = { copy = "Copy Profile", wizard = "Start Setup" },
@@ -458,6 +478,12 @@ end
 -- Profile import/export module lists: shared row geometry.
 local SIDE_PAD, ROW_H_A, CHK_SZ, STATUS_W = 26, 48, 18, 70
 local INCLUDE_CENTER_X = -(SIDE_PAD + STATUS_W + 30 + CHK_SZ / 2)
+-- The Blizzard Skins+ row: its key in a string (split literal: the standalone packager
+-- must not rename it) and what a profile holds of the module on this client.
+local SKINS_KEY = "Ellesmere" .. "UIDragonRiding"
+local SKINS_ROW_DESC = EllesmereUI.IS_FOREVER
+    and "Chat Bubbles, Disable Window Skins, and the tooltip and World Refresh Timer positions."
+    or "Skyriding, Chat Bubbles, Disable Window Skins and the tooltip's position."
 
 -- One module-list checkbox row. o: active (clickable), inactiveText +
 -- inactiveColor {r,g,b,a}, visuals (repaint list), onToggle(apply) after
@@ -962,7 +988,8 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
     -------------------------------------------------------------------
     --  IMPORT PAGE BUILDER (shared by presets + import profile)
     -------------------------------------------------------------------
-    ShowImportPage = function(exportString, payload, defaultName, editModeString, editModeLayoutName, applyImportedScale)
+    -- ownBackup: a restore from the Backups page, for ImportProfile.
+    ShowImportPage = function(exportString, payload, defaultName, editModeString, editModeLayoutName, applyImportedScale, ownBackup)
         -- The previous import page goes: its frames and texts are reset and
         -- dressed again below (options page pool), or dropped where the page
         -- is no pool host.
@@ -985,6 +1012,8 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             for folder in pairs(payload.data.addons) do
                 includedAddons[folder] = true
             end
+            -- Blizzard Skins+ also has settings on the profile root, on WoW Forever only those.
+            if EllesmereUI.PayloadHasSkins(payload) then includedAddons[SKINS_KEY] = true end
         end
 
         -- Spec->profile assignments in the string gate the "Auto Assign to Specs" toggle (and grow the footer by one stacked row); without
@@ -1016,7 +1045,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             EllesmereUIRaidFrames        = "Incredibly light performance, modern raid and party frames with endless flexibility.",
             EllesmereUIAuraBuffReminders = "Simple raid buff, auras, consumables and talent reminders.",
             EllesmereUIQoL               = "Lightweight quality of life tools and enhancements.",
-            EllesmereUIDragonRiding      = "Skyriding HUD with speed, vigor and second wind tracking.",
+            EllesmereUIDragonRiding      = SKINS_ROW_DESC,
             EllesmereUIBlizzardSkin       = "Clean and beautiful visual refreshes for Blizzard UI elements.",
             EllesmereUIFriends           = "A modern friends list with built-in organization tools.",
             EllesmereUIMythicTimer       = "Mythic+ timer, targeted spell bars, and standalone cast bars.",
@@ -1613,17 +1642,22 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             local filteredPayload = EllesmereUI._DeepCopy(payload)
             local isPartialImport = false
             if filteredPayload and filteredPayload.data and filteredPayload.data.addons then
-                for folder in pairs(filteredPayload.data.addons) do
+                local addons = filteredPayload.data.addons
+                for folder in pairs(addons) do
                     if not selectedImports[folder] then
-                        filteredPayload.data.addons[folder] = nil
-                        isPartialImport = true
+                        addons[folder] = nil
+                        -- A module this client cannot import was not the player's to leave out.
+                        if importCanImport[folder] then isPartialImport = true end
                     end
                 end
+                -- Blizzard Skins+' settings on the profile root follow its row, which a WoW Forever string has no addon data for.
+                EllesmereUI.PayloadPickSkins(filteredPayload.data, selectedImports[SKINS_KEY])
+                if importCanImport[SKINS_KEY] and not selectedImports[SKINS_KEY] then isPartialImport = true end
             end
             -- CDM spell allocation is top-level (the per-module loop misses it): kept ONLY when the CDM module is selected, and then every
-            -- spec in the string imports as-is (no spec picker).
+            -- spec in the string imports as-is (no spec picker). Split literal: the standalone packager must not rename this canonical key.
             if filteredPayload and filteredPayload.data then
-                if not selectedImports["EllesmereUICooldownManager"] then
+                if not selectedImports["Ellesmere" .. "UICooldownManager"] then
                     filteredPayload.data.cdmSpells = nil
                 end
             end
@@ -1668,8 +1702,8 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 filteredPayload.data.applyUIScale = nil
             end
             if isPartialImport and filteredPayload and filteredPayload.data then
-                -- Overrides (values AND forks) are governed solely by the Include Overrides checkbox; module deselection never strips them
-                -- here. partialImport gates the override legacy keep-mine default at the store merge.
+                -- Overrides (values AND forks) are governed by the Include Overrides checkbox; ImportProfile leaves out what they hold for a
+                -- deselected module. partialImport gates the override legacy keep-mine default at the store merge.
                 filteredPayload.data.partialImport = true
             end
             -- Unlock-layer FORKS are whole cross-module position layers, so "Include layout" must gate them exactly like unlockLayout above
@@ -1680,25 +1714,13 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 filteredPayload.data.layoutExcluded = true
             end
             -- Include Overrides (all-or-nothing): checked -> stamp the marker so ImportProfile takes the exporter's whole override system
-            -- even on subset strings; unchecked -> strip every override store and stamp the exclusion so nils read as "keep mine", not "wipe".
+            -- even on subset strings; unchecked -> stamp the exclusion: ImportProfile keeps the recipient's overrides and uses the
+            -- string's own only for the shared values they record.
             if filteredPayload and filteredPayload.data then
                 if includeOverridesImport then
                     filteredPayload.data.overridesIncluded = true
                     filteredPayload.data.overridesExcluded = nil
                 else
-                    filteredPayload.data.specOverrides       = nil
-                    filteredPayload.data.specOverrideGroups  = nil
-                    filteredPayload.data.specOverrideNextId  = nil
-                    filteredPayload.data.condOverrides       = nil
-                    filteredPayload.data.condOverrideGroups  = nil
-                    filteredPayload.data.condOverrideNextId  = nil
-                    filteredPayload.data.specUnlockOverrides = nil
-                    filteredPayload.data.condUnlockOverrides = nil
-                    filteredPayload.data.specBmOverrides     = nil
-                    filteredPayload.data.condBmOverrides     = nil
-                    filteredPayload.data.specDmOverrides     = nil
-                    filteredPayload.data.condDmOverrides     = nil
-                    filteredPayload.data.unlockOverrideAnchors = nil
                     filteredPayload.data.overridesExcluded   = true
                     filteredPayload.data.overridesIncluded   = nil
                 end
@@ -1728,7 +1750,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     EllesmereUI.RequestReload(EllesmereUI.L("Profile Imported"), EllesmereUI.ImportReloadMessage(filteredPayload))
                 end
                 if apiSession then apiSession.committing = true end
-                local ok, err, status = EllesmereUI.ImportProfile(filteredPayload, name)
+                local ok, err, status = EllesmereUI.ImportProfile(filteredPayload, name, ownBackup)
                 if apiSession then apiSession.committing = nil end
                 -- Apply the preset's Blizzard Edit Mode layout (if supplied) right before the reload so profile + layout land together.
                 -- pcall-guarded so a Blizzard Edit Mode error cannot block the reload. No-op on the manual paste path (no stored string).
@@ -1921,7 +1943,10 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     -- FULL ACCOUNT string: its own flow, routed BEFORE the normal import machinery sees the payload (no module selection,
                     -- include toggles, or store merging). Typed confirmation: it overwrites account-wide settings.
                     if EllesmereUI.IsFullAccountPayload(payload) then
-                        pastePage:Hide()
+                        -- The paste page stays up behind the popup, so a cancel lands
+                        -- on it; its box lets go of the keyboard, or it would take the
+                        -- popup's first Escape.
+                        pasteBox:ClearFocus()
                         -- An all-profiles backup string adds its profiles
                         -- under new names, as its restore does; an export
                         -- string (one profile) replaces the same name.
@@ -1987,6 +2012,14 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             EllesmereUIAuraBuffReminders = true,
             EllesmereUIGroupFinder       = true,
             EllesmereUIBags              = true,
+        }
+        -- Profile-scope resets that also clear settings of the game (their config's
+        -- resetGame). Chat's is the font size, which its profile holds.
+        local GAME_RESET = {
+            EllesmereUINameplates   = true,
+            EllesmereUIActionBars   = true,
+            EllesmereUIDamageMeters = true,
+            EllesmereUIQuestTracker = true,
         }
         local restoreRun
         -- The profile picker of one backup, or nil for the list.
@@ -2083,7 +2116,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             backupsPage:Hide()
             MaybeConfirmUIScale(payload, function(applyScale)
                 if not SameDress(backupsPage, pageGen) then return end
-                ShowImportPage(nil, payload, FreeBackupName(base), nil, nil, applyScale)
+                ShowImportPage(nil, payload, FreeBackupName(base), nil, nil, applyScale, true)
             end)
         end
 
@@ -2106,7 +2139,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 onConfirm = function()
                     if InCombatLockdown() then return end
                     EllesmereUI.ProfileBackup_RenameAccountPayload(payload, names)
-                    EllesmereUI.ImportFullAccountData(payload)
+                    EllesmereUI.ImportFullAccountData(payload, true)
                 end,
             })
         end
@@ -2517,10 +2550,12 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             local otherVer = entry.ver and entry.ver ~= EllesmereUI.VERSION
             if otherVer then meta = meta .. ", v" .. tostring(entry.ver) end
             local notes = {}
-            if entry.reason == "reset" and entry.kind == "account" then
+            if entry.reason == "resetAll" or (entry.reason == "reset" and entry.kind == "account") then
                 notes[#notes + 1] = EllesmereUI.L("Character data and game settings are not in the backup.")
             elseif entry.reason == "reset" and PARTIAL_RESET[entry.arg] then
                 notes[#notes + 1] = EllesmereUI.L("Account and character parts of this reset are not in the backup.")
+            elseif entry.reason == "reset" and GAME_RESET[entry.arg] then
+                notes[#notes + 1] = EllesmereUI.L("Game settings are not in the backup.")
             elseif entry.reason == "delete" then
                 notes[#notes + 1] = EllesmereUI.L("Spec assignments and sync groups are not in the backup.")
             elseif entry.reason == "sync" then
@@ -2832,7 +2867,8 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
         local PAD_X   = 40
         local PAD_Y   = 20
         local GAP     = 40
-        local ROW_H   = PAD_Y + LABEL_H + 4 + CTRL_H + PAD_Y
+        local CHECK_H = 18
+        local ROW_H   = PAD_Y + LABEL_H + 4 + CTRL_H + 10 + CHECK_H + 14
 
         local totalW = parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2
         local innerW = totalW - PAD_X * 2
@@ -3088,6 +3124,8 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                                 confirmText = EllesmereUI.L("Delete"),
                                 cancelText  = EllesmereUI.L("Cancel"),
                                 onConfirm   = function()
+                                    -- Its profile key or a spec change can make it the active profile while this popup is open.
+                                    if capName == EllesmereUI.GetActiveProfileName() then return end
                                     EllesmereUI.ProfileBackup_Take("delete", nil, "profile", capName)
                                     EllesmereUI.DeleteProfile(capName)
                                     ddLabel:SetText(EllesmereUI.GetActiveProfileName())
@@ -3212,6 +3250,50 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             })
         end)
 
+        -- What a spec (class) with no assigned profile does: the answer to the
+        -- one-time question of the spec handler (EllesmereUI_Profiles.lua). No
+        -- RegisterWidgetRefresh here: this page counts on RefreshPage building it
+        -- again, so the box re-reads its value as it shows.
+        do
+            local backBtn = CreateFrame("Button", nil, rowFrame)
+            PP.Size(backBtn, BTN_W * 2 + GAP, CHECK_H)
+            PP.Point(backBtn, "TOPLEFT", assignBtn, "BOTTOMLEFT", 0, -10)
+            backBtn:SetFrameLevel(rowFrame:GetFrameLevel() + 2)
+            backBtn._labelText = "Go Back to Last Unassigned Profile"
+            local box, _, _, paintBox = EllesmereUI.BuildCheckboxControl(backBtn, rowFrame:GetFrameLevel() + 3)
+            PP.Point(box, "LEFT", backBtn, "LEFT", 0, 0)
+            local backLbl = EllesmereUI.MakeFont(backBtn, 12, nil, 1, 1, 1, 0.6)
+            PP.Point(backLbl, "LEFT", box, "RIGHT", 8, 0)
+            PP.Point(backLbl, "RIGHT", backBtn, "RIGHT", 0, 0)
+            backLbl:SetJustifyH("LEFT")
+            backLbl:SetWordWrap(false)
+            backLbl:SetText(EllesmereUI.L("Go Back to Last Unassigned Profile"))
+
+            local function GetBack() return EllesmereUIDB.unassignedSpecRule == "back" end
+            local function SetBack(v) EllesmereUIDB.unassignedSpecRule = v and "back" or "stay" end
+            local function Paint(hover) paintBox(GetBack(), hover) end
+            Paint()
+            backBtn:SetScript("OnShow", function() Paint() end)
+            backBtn:SetScript("OnClick", function()
+                local u = EllesmereUI._UndoBegin(backBtn, GetBack, SetBack, "toggle")
+                SetBack(not GetBack())
+                if u then EllesmereUI._UndoEnd(u) end
+                Paint(true)
+            end)
+            backBtn:SetScript("OnEnter", function()
+                Paint(true)
+                backLbl:SetTextColor(1, 1, 1, 0.9)
+                EllesmereUI.ShowWidgetTooltip(backBtn, EllesmereUI.IS_FOREVER
+                    and EllesmereUI.L("At login, a class with no assigned profile goes back to the last profile you used that is assigned to no class.")
+                    or EllesmereUI.L("After a spec change or a login, a spec with no assigned profile goes back to the last profile you used that is assigned to no spec."))
+            end)
+            backBtn:SetScript("OnLeave", function()
+                Paint()
+                backLbl:SetTextColor(1, 1, 1, 0.6)
+                EllesmereUI.HideWidgetTooltip()
+            end)
+        end
+
         -- "New Profile" label
         local newLabel = EllesmereUI.MakeFont(rowFrame, 12, nil, 1, 1, 1, 0.45)
         PP.Point(newLabel, "LEFT", specLabel, "LEFT", BTN_W + GAP, 0)
@@ -3254,7 +3336,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             EllesmereUIRaidFrames        = "Incredibly light performance, modern raid and party frames with endless flexibility.",
             EllesmereUIAuraBuffReminders = "Simple raid buff, auras, consumables and talent reminders.",
             EllesmereUIQoL               = "Lightweight quality of life tools and enhancements.",
-            EllesmereUIDragonRiding      = "Skyriding HUD with speed, vigor and second wind tracking.",
+            EllesmereUIDragonRiding      = SKINS_ROW_DESC,
             EllesmereUIBlizzardSkin       = "Clean and beautiful visual refreshes for Blizzard UI elements.",
             EllesmereUIFriends           = "A modern friends list with built-in organization tools.",
             EllesmereUIMythicTimer       = "Mythic+ timer, targeted spell bars, and standalone cast bars.",
@@ -3266,7 +3348,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             EllesmereUIQuickdraw         = "Hold a key to open a menu of actions; point or scroll to choose, release to fire.",
         }
 
-        local SCROLL_MAX_H = 285
+        local SCROLL_MAX_H = 263
         local contentH = #ADDON_DB_MAP_LOCAL * ROW_H_A
         local scrollH = math.min(contentH, SCROLL_MAX_H)
         local SECTION_H = HDR_H + COL_HDR_H + scrollH + 8 + FOOTER_H

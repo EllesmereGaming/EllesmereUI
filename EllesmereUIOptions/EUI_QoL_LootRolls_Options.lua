@@ -189,6 +189,7 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
               setValue = function(r, g, b)
                   local p = LR.Cfg()
                   if not p then return end
+                  EllesmereUI._PickerKeys(p, nil, colorKey)
                   Look.SetColor(p, modeKey, colorKey, r, g, b)
                   LR.ApplyStyle()
               end,
@@ -475,6 +476,7 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
     local borderValues, borderOrder = EllesmereUI.GetBorderTextureDropdown()
     row, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Border Style", values = borderValues, order = borderOrder,
+          undoAfter = LR.ApplyStyle,
           disabled = noBarBorder, disabledTooltip = "Show Bar Border",
           getValue = function() return LR.Get("barBorderStyle") or "solid" end,
           setValue = function(v)

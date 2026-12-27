@@ -199,11 +199,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     if not bars or #bars == 0 then return math.abs(yOffset) end
 
 
-    -- Clamp selection
-    if optState.selectedCDMBarIndex < 1 then optState.selectedCDMBarIndex = 1 end
-    if optState.selectedCDMBarIndex > #bars then optState.selectedCDMBarIndex = #bars end
-
-    local barData = bars[optState.selectedCDMBarIndex]
+    local barData = SelectedCDMBar()
     if not barData then return math.abs(yOffset) end
 
     -- Tag every option registered by this build with the selected bar, so a global-search
@@ -305,7 +301,10 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 self:SetVerticalScroll(new); UpdateThumb()
             end)
             dimmer:SetScript("OnMouseDown", function() dimmer:Hide() end)
+            -- It sits on UIParent, so it closes with the panel, which closes as combat starts.
+            EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
             popup:SetScript("OnMouseDown", function() end)
+            EllesmereUI._ModalPopup(dimmer)
             P.dimmer, P.popup, P.search, P.ph, P.list, P.DDW = dimmer, popup, search, ph, listF, DDW
             P.scroll, P.updateThumb = scrollF, UpdateThumb
         end
@@ -362,7 +361,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         P.ph:Show()
         Rebuild()
         P.dimmer:Show()
-        C_Timer.After(0.05, function() P.search:SetFocus() end)
+        C_Timer.After(0.05, function() if P.dimmer:IsShown() then P.search:SetFocus() end end)
     end
 
     -- Sync Generic CDs/Buffs across specs (per profile): trinkets, pots, racials
@@ -407,6 +406,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 specs       = specs,
                 lockedSpecs = { [sourceKey] = "This is the spec you're syncing from -- it's always included." },
                 foreverActiveKey = curKey,
+                profileBound = true,
                 onConfirm   = function(selectedSpecs)
                     selectedSpecs[sourceKey] = true
                     local cnt = 0
@@ -454,6 +454,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             confirmText = "Save",
             specs       = specs,
             foreverActiveKey = EllesmereUI.IS_FOREVER and ns.GetActiveSpecKey and ns.GetActiveSpecKey() or nil,
+            profileBound = true,
             onConfirm   = function(selectedSpecs)
                 local cnt = 0
                 for _, v in pairs(selectedSpecs) do if v then cnt = cnt + 1 end end
@@ -491,12 +492,13 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         function()
             EllesmereUI:ShowConfirmPopup({
                 title = "Repopulate Bars",
-                message = "This will reset all default bar spell assignments for the current spec to match Blizzard's CDM layout. Spells you added yourself (presets, custom IDs and racials) are kept. Continue?",
+                message = "This will reset all default bar spell assignments for the current spec to match Blizzard's CDM layout. Blizzard's spells are also taken off your custom bars, extra buff bars and the FocusKick bar, and cooldowns you removed come back. Spells you added yourself (presets, custom IDs and racials) are kept. Continue?",
                 confirmText = "Repopulate",
                 cancelText = "Cancel",
                 onConfirm = function()
-                    if ns.RepopulateFromBlizzard then
-                        ns.RepopulateFromBlizzard()
+                    if ns.RepopulateFromBlizzard and ns.RepopulateFromBlizzard() then
+                        -- The spell lists have no undo step: Undo stops here.
+                        EllesmereUI._UndoBarrier(EllesmereUI._cdmHeaderPreview)
                     end
                     C_Timer.After(0.15, function()
                         if optState._cdmPreview and optState._cdmPreview.Update then
@@ -1196,7 +1198,11 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             onClick = function()
                 local src = BD()
                 ForEachSyncBar(function(b)
-                    if b ~= src then EllesmereUI.VisFullCopy(b, src, "barVisibility") end
+                    if b ~= src then
+                        EllesmereUI.VisFullCopy(b, src, "barVisibility")
+                        -- Off must be a stored false here (see trueDefaultOpts above).
+                        b.visHideHousing = src.visHideHousing or false
+                    end
                 end)
                 ns.CDMApplyVisibility(); EllesmereUI:RefreshPage()
             end,
@@ -1278,6 +1284,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             { tooltip = "Background Color", hasAlpha = true,
               getValue = function() return BD().barBgR or 0, BD().barBgG or 0, BD().barBgB or 0, BD().barBgA or 0.5 end,
               setValue = function(r, g, b, a)
+                  EllesmereUI._PickerKeys(BD(), nil, "barBgR", "barBgG", "barBgB", "barBgA")
                   BD().barBgR = r; BD().barBgG = g; BD().barBgB = b; BD().barBgA = a
                   ApplyBarBg()
               end },
@@ -2335,10 +2342,13 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 local zoom = bd.iconZoom or 0.08
                 local crop = bd.iconCropPercent
                 ForEachSyncBar(function(b)
+                    local old = b.iconShape or "none"
+                    local wasCS = (old ~= "none" and old ~= "cropped")
                     b.iconShape = v; b.iconZoom = zoom; b.iconCropPercent = crop
                     local isCS = (v ~= "none" and v ~= "cropped")
-                    if isCS then b.borderThickness = "strong"; b.borderSize = BORDER_SIZES["strong"]
-                    else b.borderThickness = "thin"; b.borderSize = BORDER_SIZES["thin"] end
+                    -- The Border Size default applies only to a bar that changes to or from a custom shape.
+                    if isCS and not wasCS then b.borderThickness = "strong"; b.borderSize = BORDER_SIZES["strong"]
+                    elseif wasCS and not isCS then b.borderThickness = "thin"; b.borderSize = BORDER_SIZES["thin"] end
                     b._matchIconPhys = nil
                     b._matchExtraPixels = nil
                     b._matchStride = nil
@@ -2978,10 +2988,13 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             local zoom = bd.iconZoom or 0.08
             local crop = bd.iconCropPercent
             ForEachSyncBar(function(b)
+                local old = b.iconShape or "none"
+                local wasCS = (old ~= "none" and old ~= "cropped")
                 b.iconShape = v; b.iconZoom = zoom; b.iconCropPercent = crop
                 local isCS = (v ~= "none" and v ~= "cropped")
-                if isCS then b.borderThickness = "strong"; b.borderSize = BORDER_SIZES["strong"]
-                else b.borderThickness = "thin"; b.borderSize = BORDER_SIZES["thin"] end
+                -- The Border Size default applies only to a bar that changes to or from a custom shape.
+                if isCS and not wasCS then b.borderThickness = "strong"; b.borderSize = BORDER_SIZES["strong"]
+                elseif wasCS and not isCS then b.borderThickness = "thin"; b.borderSize = BORDER_SIZES["thin"] end
                 b._matchIconPhys = nil
                 b._matchExtraPixels = nil
                 b._matchStride = nil
@@ -3076,6 +3089,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 leftRgn, durationRow:GetFrameLevel() + 3,
                 function() return BD().cooldownTextR or 1, BD().cooldownTextG or 1, BD().cooldownTextB or 1 end,
                 function(r, g, b)
+                    EllesmereUI._PickerKeys(BD(), nil, "cooldownTextR", "cooldownTextG", "cooldownTextB")
                     BD().cooldownTextR = r; BD().cooldownTextG = g; BD().cooldownTextB = b
                     ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
                 end,
@@ -3177,6 +3191,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 rightRgn, durationRow:GetFrameLevel() + 3,
                 function() return BD().stackCountR or 1, BD().stackCountG or 1, BD().stackCountB or 1 end,
                 function(r, g, b)
+                    EllesmereUI._PickerKeys(BD(), nil, "stackCountR", "stackCountG", "stackCountB")
                     BD().stackCountR = r; BD().stackCountG = g; BD().stackCountB = b
                     ns.RefreshCDMIconAppearance(BD().key); ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
                 end,
@@ -3245,6 +3260,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     { type="colorpicker", label="Background Color",
                       get=function() return BD().pixelGlowBackgroundR or 0, BD().pixelGlowBackgroundG or 0, BD().pixelGlowBackgroundB or 0 end,
                       set=function(r, g, b)
+                          EllesmereUI._PickerKeys(BD(), nil, "pixelGlowBackgroundR", "pixelGlowBackgroundG", "pixelGlowBackgroundB")
                           BD().pixelGlowBackgroundR = r; BD().pixelGlowBackgroundG = g; BD().pixelGlowBackgroundB = b
                           ns.BuildAllCDMBars(); if ns.RequestBarGlowUpdate then ns.RequestBarGlowUpdate() end
                       end,
@@ -3301,6 +3317,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     { type="colorpicker", label="Background Color",
                       get=function() return BD().buffGlowBackgroundR or 0, BD().buffGlowBackgroundG or 0, BD().buffGlowBackgroundB or 0 end,
                       set=function(r, g, b)
+                          EllesmereUI._PickerKeys(BD(), nil, "buffGlowBackgroundR", "buffGlowBackgroundG", "buffGlowBackgroundB")
                           BD().buffGlowBackgroundR = r; BD().buffGlowBackgroundG = g; BD().buffGlowBackgroundB = b
                           ns.BuildAllCDMBars(); if ns.RefreshBuffGlows then ns.RefreshBuffGlows() end
                       end,

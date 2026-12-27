@@ -44,6 +44,34 @@ local _isTankRole      = false
 -- rebuild lazily off ns._otherTanksDirty (set by RefreshThreatCache's existing
 -- roster/role/zone events -- zero new registrations; own-group role reads are
 -- plain). On ns (file is at the 200-local cap).
+--
+-- 12.2 UNTAGGED [UnitDetailedThreatSituation isTanking]: a secret isTanking that
+-- no fold takes is answered by the call's scaled percent, which a color curve
+-- takes: the tank holding the mob is at 100. One curve per color pair: the base
+-- color with alpha 0 below 100, the off-tank color with alpha 1 at it. A curve
+-- point cannot be secret, so the first other tank alone counts there.
+local OffTankCurve
+if EllesmereUI.IS_122 == true then
+    local curves, n = {}, 0
+    local function Pack(r, g, b)
+        return floor(r * 255 + 0.5) * 65536 + floor(g * 255 + 0.5) * 256 + floor(b * 255 + 0.5)
+    end
+    OffTankCurve = function(br, bg, bb, otr, otg, otb)
+        local base, ot = Pack(br, bg, bb), Pack(otr, otg, otb)
+        local row = curves[base]
+        local c = row and row[ot]
+        if c then return c end
+        -- A dragged color picker makes a pair per step: start over then.
+        if n >= 32 then wipe(curves); n = 0; row = nil end
+        if not row then row = {}; curves[base] = row end
+        c = C_CurveUtil.CreateColorCurve()
+        c:SetType(Enum.LuaCurveType.Step)
+        c:AddPoint(0, CreateColor(br, bg, bb, 0))
+        c:AddPoint(100, CreateColor(otr, otg, otb, 1))
+        row[ot], n = c, n + 1
+        return c
+    end
+end
 function ns.ComputeOffTankFold(unit, br, bg, bb, otr, otg, otb)
     local eval = C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
     if not eval then return false end
@@ -73,7 +101,12 @@ function ns.ComputeOffTankFold(unit, br, bg, bb, otr, otg, otb)
     local r, g, b, a = br, bg, bb, 0
     if not (r and otr) then return false end
     for i = 1, #toks do
-        local isTanking = UnitDetailedThreatSituation(toks[i], unit)
+        local isTanking, _, pct = UnitDetailedThreatSituation(toks[i], unit)
+        -- 12.2 UNTAGGED [UnitDetailedThreatSituation isTanking]
+        if EllesmereUI.IS_122 == true and not EllesmereUI.SecretTakes("isTanking", "Toggle", isTanking) then
+            local c = OffTankCurve(br, bg, bb, otr, otg, otb):Evaluate(pct)
+            return true, c.r, c.g, c.b, c.a
+        end
         -- type() is legal on secrets and reports the underlying type, so one
         -- check admits both plain and secret booleans; a refused call (nil)
         -- skips and the accumulator keeps the safe tankNoAggro color.

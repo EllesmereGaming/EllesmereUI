@@ -233,6 +233,7 @@ local function DoBuy()
             message     = msg,
             confirmText = "Buy",
             cancelText  = "Cancel",
+            outsidePanel = true,
             onConfirm   = start,
             onCancel    = function() confirm = nil; SyncEvents() end,
         })

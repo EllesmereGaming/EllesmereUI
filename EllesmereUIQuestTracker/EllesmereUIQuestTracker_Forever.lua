@@ -5,7 +5,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- The quest tools: quest sorting, filtering and zone auto-track, objective
 -- progress colors, completion sounds and party progress announcements. Our
 -- own tracker reads them on both clients (its list is a view of the watch
--- list, never an edit of it). Under Blizzard's tracker they act on WoW
+-- list, never an edit of it, but for the one pass that takes back what the
+-- tools changed there: GiveBackWatches). Under Blizzard's tracker they act on WoW
 -- Forever alone, behind the Experimental Quest Tools switch: on retail the
 -- entry points the loader and the skin reach do nothing there (the end of
 -- this file).
@@ -66,6 +67,7 @@ end
 -------------------------------------------------------------------------------
 local watchFrame
 local watchPending = false
+local fullPass = false      -- the next pass was asked for by more than a zone border
 local sortStuck = false     -- last rebuild did not take; see ApplySort
 local restoreOrder = false  -- the tools turned off: the next pass sorts by quest log
 local sortWasOn = false
@@ -144,10 +146,12 @@ local function CharDB()
 end
 
 -- Leftovers from a feature that was turned off still need undoing. Reads only.
-local function HasLeftovers()
+-- UNDO_SETS: the two that stand for watch edits of ours (GiveBackWatches).
+local UNDO_SETS = { "hidden", "auto" }
+local function HasLeftovers(sets)
     local sv = EllesmereUI.CharData("questWatch")
     if not sv then return false end
-    for _, k in ipairs(CHAR_SETS) do
+    for _, k in ipairs(sets or CHAR_SETS) do
         if type(sv[k]) == "table" and next(sv[k]) ~= nil then return true end
     end
     return false
@@ -431,6 +435,30 @@ local function ApplyAutoTrack()
     end
 end
 
+-- Under the custom tracker, whose list filters and auto-tracks by itself, the
+-- watch list goes back to the player's own: what auto-track added under
+-- Blizzard's tracker leaves it, what a filter took off returns. A quest the
+-- full list has no room for stays noted for the next session.
+local function GiveBackWatches()
+    local db = CharDB()
+    local hidden, auto = db.hidden, db.auto
+    FillWatched()
+    for questID in pairs(auto) do
+        auto[questID] = nil
+        if watched[questID] then RemoveWatch(questID) end
+    end
+    local free = Constants.QuestWatchConsts.MAX_QUEST_WATCHES - C_QuestLog.GetNumQuestWatches()
+    for questID in pairs(hidden) do
+        if watched[questID] or not C_QuestLog.IsOnQuest(questID) then
+            hidden[questID] = nil
+        elseif free > 0 then
+            hidden[questID] = nil
+            free = free - 1
+            AddWatch(questID)
+        end
+    end
+end
+
 local function CompareQuests(a, b)
     if sortGroup[a] ~= sortGroup[b] then return sortGroup[a] < sortGroup[b] end
     if sortKey[a] ~= sortKey[b] then return sortKey[a] < sortKey[b] end
@@ -534,8 +562,10 @@ local function SortList(ids, mode, completed, thenBy)
 end
 
 -- mode / completed / thenBy: the settings' choices, or the restore pass's
--- plain quest log order.
-local function ApplySort(mode, completed, thenBy)
+-- plain quest log order. keepID (a zone border's pass): the super-tracked quest,
+-- never re-added, which would clear its super-track. Quests that move land above
+-- it, so it may stand lower than its place until the next full pass.
+local function ApplySort(mode, completed, thenBy, keepID)
     local count = 0
     for i = 1, C_QuestLog.GetNumQuestWatches() do
         local questID = C_QuestLog.GetQuestIDForQuestWatchIndex(i)
@@ -546,12 +576,29 @@ local function ApplySort(mode, completed, thenBy)
     end
     for i = #sortIDs, count + 1, -1 do sortIDs[i] = nil end
     SortList(sortIDs, mode, completed, thenBy)
+    local keepAt = keepID and sortRank[keepID]
+    if keepAt then
+        local place = 1
+        for i = 1, count do
+            if sortIDs[i] == keepID then table.remove(sortIDs, i); place = i; break end
+        end
+        -- Up from the bottom, past the quests that stand below it in this order
+        -- already, to its own place at most
+        local at, below = count, count + 1
+        while at > place do
+            local r = sortRank[sortIDs[at - 1]]
+            if r <= keepAt or r >= below then break end
+            at, below = at - 1, r
+        end
+        table.insert(sortIDs, at, keepID)
+    end
 
     -- AddQuestWatch inserts at the top, so re-add the out-of-place head in
-    -- reverse; the already-correct tail is left alone.
+    -- reverse; the tail that stands in this order already is left alone (keepID
+    -- is always in it).
     local last
-    for i = count, 1, -1 do
-        if sortRank[sortIDs[i]] ~= i then last = i; break end
+    for i = count - 1, 1, -1 do
+        if sortRank[sortIDs[i]] > sortRank[sortIDs[i + 1]] then last = i; break end
     end
     if not last then sortStuck = false; return end
     -- The previous rebuild did not produce its order: skip one pass so an
@@ -623,8 +670,8 @@ end
 -- encounters, never with the map open (its quest pin rebuild would run tainted
 -- too), and in the open world. The one instance edit is the pass as the player
 -- enters a 5-player dungeon (out of combat, from its loading screen), which
--- brings its quests back under Current Zone Only and auto-track; leaving an
--- instance (loading screen + zone events) re-runs the pass.
+-- brings its quests back (Current Zone Only, auto-track) or to the top (Zone
+-- sort); leaving an instance (loading screen + zone events) re-runs the pass.
 local function MapOpen() return WorldMapFrame ~= nil and WorldMapFrame:IsShown() end
 
 local function CanEditWatches()
@@ -636,6 +683,8 @@ local function CanEditWatches()
 end
 
 local QueueWatches  -- defined below; the map callback needs it
+-- A pass that had to wait: what it was asked for stands.
+local function RetryWatches() QueueWatches(true) end
 local mapDeferred = false
 
 -- Retry when the map closes. EventRegistry dispatches through
@@ -645,7 +694,7 @@ local function OnMapHide()
     EventRegistry:UnregisterCallback("WorldMapOnHide", EQT)
     if not mapDeferred then return end
     mapDeferred = false
-    QueueWatches()
+    RetryWatches()
 end
 
 local function ApplyWatches()
@@ -658,17 +707,35 @@ local function ApplyWatches()
             EventRegistry:RegisterCallback("WorldMapOnHide", OnMapHide, EQT)
         end
         -- Combat / open-world encounter: retry when it ends. Instances wait
-        -- for the zone events on the way out.
-        if not IsInInstance() then
-            if InCombatLockdown() then ns.CombatQueue.Defer("QuestWatches", QueueWatches) end
+        -- for the loading screen on the way out, a zone border like any other.
+        if IsInInstance() then
+            fullPass = false
+            watchFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+        else
+            if InCombatLockdown() then ns.CombatQueue.Defer("QuestWatches", RetryWatches) end
             watchFrame:RegisterEvent("ENCOUNTER_END")
         end
         return
     end
     instancePass = false
     watchFrame:UnregisterEvent("ENCOUNTER_END")
+    local custom = ns.UseCustomTracker()
     -- Log not loaded yet (loading screens): nothing reliable to act on.
-    if C_QuestLog.GetNumQuestLogEntries() == 0 then return end
+    if C_QuestLog.GetNumQuestLogEntries() == 0 then
+        fullPass = false
+        if custom then watchFrame:RegisterEvent("QUEST_LOG_UPDATE") end
+        return
+    end
+    if custom then
+        watchFrame:UnregisterAllEvents()
+        GiveBackWatches()
+        -- What the full list had no room for waits on (OnWatchEvent).
+        if HasLeftovers(UNDO_SETS) then watchFrame:RegisterEvent("QUEST_WATCH_LIST_CHANGED") end
+        return
+    end
+    -- A Zone sort at a zone border works around the super-tracked quest.
+    local keepID = not fullPass and SortUses("zone") and C_SuperTrack.GetSuperTrackedQuestID() or nil
+    fullPass = false
     Snapshot()
     ApplyFilter()
     ApplyAutoTrack()
@@ -678,12 +745,14 @@ local function ApplyWatches()
         restoreOrder = false
         ApplySort("log", "mixed", "none")
     end
-    if SortOn() then ApplySort(SortMode(), SortCompleted(), SortThenBy()) end
+    if SortOn() then ApplySort(SortMode(), SortCompleted(), SortThenBy(), keepID) end
     -- Last pass after everything was turned off: put the frame to sleep.
     if not WatchesActive() then watchFrame:UnregisterAllEvents() end
 end
 
-function QueueWatches()
+-- border: asked for by a zone border, or again by a pass that had to wait.
+function QueueWatches(border)
+    if not border then fullPass = true end
     if watchPending then return end
     watchPending = true
     C_Timer.After(0, ApplyWatches)
@@ -692,9 +761,28 @@ end
 -- QUEST_WATCH_UPDATE fires before the log holds the new counts, so the probe
 -- waits for the QUEST_LOG_UPDATE that follows it, and a pass runs only when
 -- a quest turned complete or back (or Progress sorts the list).
-local function OnWatchEvent(_, event, arg1)
-    if event == "QUEST_WATCH_LIST_CHANGED" then
-        if not selfEdit then QueueWatches() end
+local function OnWatchEvent(_, event, arg1, arg2)
+    if ns.UseCustomTracker() then
+        -- Only while the give-back waits. A quest the player tracks or untracks
+        -- meanwhile is theirs again; every other event asks for the pass again.
+        if event ~= "QUEST_WATCH_LIST_CHANGED" then
+            QueueWatches(true)
+        elseif arg1 and arg2 ~= nil then
+            local db = CharDB()
+            db.hidden[arg1] = nil
+            if not arg2 then db.auto[arg1] = nil end
+            if not HasLeftovers(UNDO_SETS) then watchFrame:UnregisterAllEvents() end
+        end
+    elseif event == "QUEST_WATCH_LIST_CHANGED" then
+        if not selfEdit then
+            -- A quest a filter took off can only be untracked again after the player
+            -- tracked it: it is theirs from here on, also where the pass has to wait
+            -- (an instance, a fight, the open map), so nothing tracks it again later,
+            -- and one they track once more before that pass is not taken off by it.
+            local db = arg1 and arg2 == false and CharDB()
+            if db and db.hidden[arg1] then db.hidden[arg1], db.exempt[arg1] = nil, true end
+            QueueWatches()
+        end
     elseif event == "QUEST_WATCH_UPDATE" then
         if arg1 then updated[arg1] = true end
         logUpdatePending = true
@@ -713,9 +801,9 @@ local function OnWatchEvent(_, event, arg1)
     elseif event == "PLAYER_ENTERING_WORLD" then
         local inInstance, kind = IsInInstance()
         instancePass = inInstance and kind == "party"
-        QueueWatches()
+        QueueWatches(true)
     else
-        QueueWatches()
+        QueueWatches(event == "ZONE_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" or event == "ENCOUNTER_END")
     end
 end
 
@@ -778,11 +866,25 @@ local function ApplyFilterToggle()
     btn:SetAlpha(Cfg("filterEnabled") and 1 or 0.4)
 end
 
+local function BuildWatchFrame()
+    if watchFrame then return end
+    watchFrame = CreateFrame("Frame")
+    watchFrame:SetScript("OnEvent", OnWatchEvent)
+end
+
 -- Options / profile entry point.
 function EQT.ApplyQuestWatches()
-    -- The custom tracker keeps its own list; the watch list is left alone.
+    -- The custom tracker keeps its own list; the watch list is left alone but
+    -- for one pass that undoes our edits from under Blizzard's tracker (inside
+    -- an instance it waits for the loading screen out).
     if ns.UseCustomTracker() then
         if EQT.RefreshCustom then EQT.RefreshCustom() end
+        if HasLeftovers(UNDO_SETS) then
+            BuildWatchFrame()
+            watchFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+            watchFrame:RegisterEvent("QUEST_WATCH_LIST_CHANGED")
+            QueueWatches(true)
+        end
         return
     end
     ApplyBlizzardSort()
@@ -796,8 +898,7 @@ function EQT.ApplyQuestWatches()
     local on = WatchesActive()
     if not watchFrame then
         if not (on or restoreOrder) then return end
-        watchFrame = CreateFrame("Frame")
-        watchFrame:SetScript("OnEvent", OnWatchEvent)
+        BuildWatchFrame()
     end
     watchFrame:UnregisterAllEvents()
     sortStuck, logUpdatePending, instancePass = false, false, false
@@ -807,7 +908,7 @@ function EQT.ApplyQuestWatches()
         if restoreOrder then QueueWatches() end
         return
     end
-    local zoneModes = FilterCfg("filterZone") or AutoOn()
+    local zoneModes = FilterCfg("filterZone") or AutoOn() or (sortOn and SortUses("zone"))
     watchFrame:RegisterEvent("QUEST_WATCH_LIST_CHANGED")
     -- The current area changes on these.
     if zoneModes then

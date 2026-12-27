@@ -614,6 +614,14 @@ local function AskAdopt(id)
     })
 end
 
+-- A switch or reset writes across modules with no undo step: the panel's Undo
+-- stops there instead of reverting an older change under it. rep: the
+-- engine's report (nil when it refused); a click that changed nothing keeps
+-- the history as it is.
+local function EndUndo(rep)
+    if rep and rep.changed then EllesmereUI._UndoBarrier(page.host) end
+end
+
 -- A click on a card: the engine switches (it refuses in combat and while an
 -- override is edited, with its own red line) and repaints the page. The theme
 -- in use offers Save as My Custom Setup instead (its card is pickable only
@@ -624,7 +632,8 @@ local function Pick(id)
         return
     end
     if id == page.active and not (id == CUSTOM and page.customPick) then return end
-    EllesmereUI._Themes.Switch(id)
+    local _, rep = EllesmereUI._Themes.Switch(id)
+    EndUndo(rep)
 end
 
 -- Reset drops a theme's own changes for good: asked first.
@@ -635,7 +644,10 @@ local function AskReset(id)
         message = EllesmereUI.L("Your own changes to this theme are dropped. Where it is in use, its own values are set again."),
         confirmText = EllesmereUI.L("Reset"),
         cancelText = EllesmereUI.L("Cancel"),
-        onConfirm = function() EllesmereUI._Themes.Reset(id) end,
+        onConfirm = function()
+            local _, rep = EllesmereUI._Themes.Reset(id)
+            EndUndo(rep)
+        end,
     })
 end
 

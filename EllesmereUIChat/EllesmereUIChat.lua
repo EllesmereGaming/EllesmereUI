@@ -970,6 +970,9 @@ function ECHAT.ApplyFonts()
     if ECHAT.EngineApplyFonts then ECHAT.EngineApplyFonts() end
 end
 
+-- The chat font size last applied or picked; nil until the login pass.
+local fontSizeInUse
+
 -- One size for every chat window (the options slider). Persistence rides
 -- Blizzard's own per-window storage -- SetChatWindowSize is a plain C write.
 -- The EUI profile mirrors the latest size selected either here or through a
@@ -979,8 +982,9 @@ end
 -- control rippled through Blizzard's tab-resize/dock machinery measuring
 -- secret label widths under our taint (the v7.15-era removal). Under the
 -- engine, size only touches storage, SetFont, and OUR frames.
-function ECHAT.ApplyChatFontSize(size)
+function ECHAT.ApplyChatFontSize(size, atLogin)
     if type(size) ~= "number" or size <= 0 then return end
+    fontSizeInUse = size
     for i = 1, 10 do
         if _G["ChatFrame" .. i] then EllesmereUI.SetChatWindowSize(i, size) end
     end
@@ -997,6 +1001,9 @@ function ECHAT.ApplyChatFontSize(size)
         end
     end
     ECHAT.ApplyFonts()
+    -- Not at login: the server's stored windows can still arrive after that
+    -- pass, and they are no pick of the player's either.
+    if not atLogin then ECHAT.FollowNoteFontSizes() end
 end
 
 -- Profile-wide font size: cfg.chatFontSize (NO static default -- absence
@@ -1007,9 +1014,13 @@ end
 -- later login re-asserts the profile value across windows. The interaction
 -- follower mirrors native tab-menu changes because that menu writes the
 -- frame font directly without emitting UPDATE_CHAT_WINDOWS.
-function ECHAT.SyncChatFontSize()
+-- refresh (a profile switch, an override): acts only when the profile's size is
+-- not the one in use, so a size picked for one window alone stays, and leaves a
+-- size to the login pass until that ran. Returns true when it wrote the size.
+function ECHAT.SyncChatFontSize(refresh)
     local cfg = ECHAT.DB()
     if not cfg then return end
+    if refresh and (not fontSizeInUse or cfg.chatFontSize == fontSizeInUse) then return end
     if cfg.chatFontSize == nil then
         local cf = _G.ChatFrame1
         if cf and cf.GetFont then
@@ -1018,9 +1029,11 @@ function ECHAT.SyncChatFontSize()
                 cfg.chatFontSize = math.floor(fh + 0.5)
             end
         end
+        fontSizeInUse = cfg.chatFontSize
         return -- live sizes already match what was just captured
     end
-    ECHAT.ApplyChatFontSize(cfg.chatFontSize)
+    ECHAT.ApplyChatFontSize(cfg.chatFontSize, not refresh)
+    return true
 end
 
 -- Class-colored names in message BODIES only: the engine's display
@@ -1757,6 +1770,11 @@ do
             if size and size > 0 then lastFontSize[i] = size end
         end
     end
+    -- After our own size write: the sizes as they are now, or the follower
+    -- would save ours into the profile as a pick in Blizzard's tab menu.
+    function ECHAT.FollowNoteFontSizes()
+        for i in pairs(lastFontSize) do lastFontSize[i] = GetFrameFontSize(i) end
+    end
 
     follower:SetScript("OnUpdate", function(_, elapsed)
         -- Geometry every frame while armed: drags need per-frame follow.
@@ -1812,6 +1830,7 @@ do
                         if cfg and cfg.chatFontSize ~= size then
                             cfg.chatFontSize = size
                         end
+                        fontSizeInUse = size
                     end
                     if lastFontSize[i] and ECHAT.EngineApplyFontTo then
                         -- The tab menu raw-SetFonts Blizzard's frame, dropping

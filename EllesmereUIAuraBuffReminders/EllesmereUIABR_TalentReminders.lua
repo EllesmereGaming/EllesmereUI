@@ -26,6 +26,11 @@ local function InCombat()
     return InCombatLockdown and InCombatLockdown()
 end
 
+local function KnowsSpell(id)
+    return C_SpellBook.IsSpellKnown(id)
+        or C_SpellBook.IsSpellInSpellBook(id, Enum.SpellBookSpellBank.Player, false)
+end
+
 -- A garrison or a house shows no reminder, whatever activity it reads as.
 local function InGarrisonOrHouse()
     if C_Garrison and C_Garrison.IsOnGarrisonMap and C_Garrison.IsOnGarrisonMap() then
@@ -346,12 +351,12 @@ local function Collect()
     local currentInstance = inInstance and GetInstanceInfo() or nil
     if act == nil and currentInstance == nil then return end
     local _, playerClass = UnitClass("player")
-    local playerSpecID = GetSpecializationInfo(GetSpecialization() or 1)
+    local playerSpecID = C_SpecializationInfo.GetSpecializationInfo(C_SpecializationInfo.GetSpecialization() or 1)
 
     for _, reminder in ipairs(reminders) do
         -- One-time migration: stamp class/spec on old reminders
         if _migPending and not reminder.class
-            and (IsPlayerSpell(reminder.spellID) or IsSpellKnown(reminder.spellID)) then
+            and KnowsSpell(reminder.spellID) then
             _migStamped = true
             reminder.class = playerClass
             if C_ClassTalents and C_ClassTalents.GetActiveConfigID then
@@ -395,7 +400,7 @@ local function Collect()
             -- on the options page applies at once.
             local zoneMatch = TRActs.Has(reminder, act) or TRActs.LegacyMatch(reminder, currentInstance)
 
-            local hasTalent = IsPlayerSpell(reminder.spellID) or IsSpellKnown(reminder.spellID)
+            local hasTalent = KnowsSpell(reminder.spellID)
 
             if zoneMatch and not hasTalent then
                 _missing[#_missing + 1] = {

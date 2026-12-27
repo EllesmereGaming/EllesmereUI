@@ -21,7 +21,7 @@ local Tex, texCache, FLASK_ITEMS, FOOD_ITEMS = I.Tex, I.texCache, I.FLASK_ITEMS,
 local WEAPON_ENCHANT_ITEMS, ApplyGlow = I.WEAPON_ENCHANT_ITEMS, I.ApplyGlow
 local ICON_SIZE, RemoveGlow, LayoutIcons = I.ICON_SIZE, I.RemoveGlow, I.LayoutIcons
 local CursorAttachActive, ReleaseCursorAnchor = I.CursorAttachActive, I.ReleaseCursorAnchor
-local OnTaxi = I.OnTaxi
+local OnTaxi, CacheInstanceInfo, InRealInstancedContent = I.OnTaxi, I.CacheInstanceInfo, I.InRealInstancedContent
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
@@ -53,7 +53,8 @@ do
 end
 
 -------------------------------------------------------------------------------
---  Standalone Beacon Reminders -- IsSpellOverlayed-based, combat-safe, independent from the main aura/buff system.
+--  Standalone Beacon Reminders -- IsSpellOverlayed-based, combat-safe, independent from the main aura/buff system
+--  except for the Auras section's Where to Show, which they follow like its other reminders.
 -------------------------------------------------------------------------------
 _B.frame = CreateFrame("Frame")
 _B.isPaladin = false
@@ -65,6 +66,7 @@ _B.glowState = {}
 _B.cachedInInstance = false
 _B.refreshPending = false
 _B.onCursor = false  -- shown beacons are placed on the cursor anchor
+ns.Beacons = _B  -- read only by Click to Edit Anything (each shown icon an element)
 local _cursorBeacons = {}  -- BeaconLayoutIcons' scratch list, reused
 _B.BOL = 53563
 _B.BOF = 156910
@@ -114,6 +116,7 @@ local function BeaconMakeIcon(spellID)
     icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     f._icon = icon
     f._spellID = spellID
+    f._dismissKey = spellID == _B.BOL and "aura:bol" or "aura:bof"  -- names the reminder, as on the buttons
     EABR.ApplyIconBorder(f, false)
     local text = EABR.GetIconTextOverlay(f):CreateFontString(nil, "OVERLAY")
     text:SetPoint("TOP", f, "BOTTOM", 0, -2)
@@ -242,7 +245,8 @@ end
 
 local function BeaconRefresh()
     if not _B.isPaladin then return end
-    if euiPanelOpen or not IsSpellOverlayed then
+    if euiPanelOpen or not IsSpellOverlayed
+       or db.profile.display.remindersEnabled == false then
         BeaconSetVisible(_B.BOL, false)
         BeaconSetVisible(_B.BOF, false)
         return
@@ -253,6 +257,13 @@ local function BeaconRefresh()
         return
     end
     if not _B.cachedInInstance or not (IsInGroup() or IsInRaid()) then
+        BeaconSetVisible(_B.BOL, false)
+        BeaconSetVisible(_B.BOF, false)
+        return
+    end
+    -- Where the player is, read afresh: this can run before the main refresh does.
+    CacheInstanceInfo()
+    if not EABR.SectionShows(db.profile.auras.whereToShow, InRealInstancedContent()) then
         BeaconSetVisible(_B.BOL, false)
         BeaconSetVisible(_B.BOF, false)
         return
@@ -271,11 +282,14 @@ local function BeaconRefresh()
 end
 
 -- Combat edges (the main event handler, right after the combat flag moves):
--- with Only on Cursor in Combat on, shown beacons move between the reminder
--- row and the cursor. Their layout otherwise runs only when one shows or
--- hides. Nothing to do for a non-Paladin or with the option off.
+-- with In Combat off in the Auras section's Where to Show the beacons hide and
+-- come back; with Only on Cursor in Combat on, shown beacons move between the
+-- reminder row and the cursor. Their layout otherwise runs only when one shows
+-- or hides. Nothing to do for a non-Paladin or with neither.
 local function BeaconCombatEdge()
     if not _B.isPaladin then return end
+    local where = db and db.profile.auras.whereToShow
+    if where and where.in_combat == false then BeaconRefresh(); return end
     local p = db and db.profile.display
     if p and p.cursorAttach and p.cursorAttachCombatOnly then BeaconLayoutIcons() end
 end
@@ -313,6 +327,9 @@ local function BeaconInit()
     BeaconUpdateInstanceCache()
     BeaconUpdateOverlayEvents()
     BeaconRefresh()
+    -- The options page, profile switches and overrides all apply through this
+    -- refresh; the module's own events call the local one and skip the hook.
+    hooksecurefunc("_EABR_RequestRefresh", BeaconRefresh)
 end
 
 -- Expose for options and anchor positioning
@@ -329,6 +346,12 @@ if not EABR.FOREVER then
     _B.frame:RegisterEvent("TRAIT_CONFIG_UPDATED")
     _B.frame:RegisterEvent("GROUP_ROSTER_UPDATE")
     _B.frame:RegisterEvent("PLAYER_LEVEL_CHANGED")
+    _B.frame:RegisterEvent("PLAYER_DIFFICULTY_CHANGED")
+end
+local function BeaconPlaceRefresh()
+    BeaconUpdateInstanceCache()
+    BeaconUpdateOverlayEvents()
+    BeaconRefresh()
 end
 _B.frame:SetScript("OnEvent", function(_, e, id)
     if not _B.isPaladin then return end
@@ -338,9 +361,12 @@ _B.frame:SetScript("OnEvent", function(_, e, id)
         end
         return
     end
-    if e == "PLAYER_ENTERING_WORLD" or e == "ZONE_CHANGED_NEW_AREA" or e == "GROUP_ROSTER_UPDATE" then
-        BeaconUpdateInstanceCache()
-        BeaconUpdateOverlayEvents()
+    if e == "PLAYER_ENTERING_WORLD" or e == "ZONE_CHANGED_NEW_AREA" or e == "GROUP_ROSTER_UPDATE"
+       or e == "PLAYER_DIFFICULTY_CHANGED" then
+        BeaconPlaceRefresh()
+        -- The first frame after a loading screen can still report the last place.
+        if e == "PLAYER_ENTERING_WORLD" then C_Timer.After(0.5, BeaconPlaceRefresh) end
+        return
     end
     if e == "TRAIT_CONFIG_UPDATED" or e == "PLAYER_TALENT_UPDATE"
        or e == "SPELLS_CHANGED" or e == "PLAYER_SPECIALIZATION_CHANGED"

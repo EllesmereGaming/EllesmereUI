@@ -910,8 +910,9 @@ local function BuildMainChatResizeGrip(cf)
     local combatGate = CreateFrame("Frame")
     combatGate:RegisterEvent("PLAYER_REGEN_DISABLED")
     combatGate:RegisterEvent("PLAYER_REGEN_ENABLED")
-    combatGate:SetScript("OnEvent", function()
-        if ECHAT.ApplyLockChatSize then ECHAT.ApplyLockChatSize() end
+    combatGate:SetScript("OnEvent", function(_, event)
+        -- The lockdown can still read off while combat starts.
+        if ECHAT.ApplyLockChatSize then ECHAT.ApplyLockChatSize(event == "PLAYER_REGEN_DISABLED") end
     end)
 end
 ns._BuildMainChatResizeGrip = BuildMainChatResizeGrip
@@ -956,7 +957,7 @@ ns._KeepMainChatSizeCorner = KeepMainChatSizeCorner
 -- Lock Main Chat Size: hides OUR grip (main chat's sole resize surface).
 -- Blizzard's ChatFrame1ResizeButton stays permanently dead -- alpha + mouse
 -- only, never isLocked/FCF_SetLocked (the dock-list/isLocked poison class).
-function ECHAT.ApplyLockChatSize()
+function ECHAT.ApplyLockChatSize(combatStarts)
     local cfg = ECHAT.DB()
     local locked = cfg and cfg.lockChatSize == true
     local btn = _G.ChatFrame1ResizeButton
@@ -972,7 +973,7 @@ function ECHAT.ApplyLockChatSize()
         -- window lockdown class). The grip's OnHide ends any drag that was
         -- live when combat started; the regen listener in the grip build
         -- recomputes this on both combat edges.
-        grip:SetShown(not locked and not InCombatLockdown())
+        grip:SetShown(not locked and not combatStarts and not InCombatLockdown())
     end
 end
 

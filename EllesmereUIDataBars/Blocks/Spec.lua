@@ -57,6 +57,7 @@ end
 ns.BlockFactories.spec = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     specInstances[#specInstances + 1] = inst
     HookLoadoutPointer()
     inst.events = { "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_LOOT_SPEC_UPDATED",
@@ -234,13 +235,12 @@ ns.BlockFactories.spec = function(blockCfg, slot, content, barCtx)
             btn:SetPoint("TOPLEFT", popup, "TOPLEFT", PAD, -yOff)
             btn:EnableMouse(true); btn:RegisterForClicks("AnyUp")
             -- Full-row white hover wash (house style 0.10), same as the shared tip's
-            -- clickable rows; HIGHLIGHT layer needs no scripts. Color RE-ASSERTED every
-            -- build: the pool resetter nils the highlight texture on every release.
-            if not btn._hl then
-                btn._hl = btn:CreateTexture(nil, "HIGHLIGHT")
-                btn._hl:SetAllPoints()
-            end
+            -- clickable rows; HIGHLIGHT layer needs no scripts. FULL re-assert every
+            -- build: the pool resetter hides and strips regions on release.
+            if not btn._hl then btn._hl = btn:CreateTexture(nil, "HIGHLIGHT") end
+            btn._hl:SetAllPoints()
             btn._hl:SetColorTexture(1, 1, 1, 0.10)
+            btn._hl:Show()
 
             if not btn._icon then btn._icon = btn:CreateTexture(nil, "OVERLAY") end
             btn._icon:SetSize(iconSz, iconSz)

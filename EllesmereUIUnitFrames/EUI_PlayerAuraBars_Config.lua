@@ -23,7 +23,8 @@ local VisibleTokenClasses = I.VisibleTokenClasses
 -- maxFrameCount to rows*cols; the anchor frame's footprint is our own bounding-box
 -- estimate from the same three numbers, not something AK reports back.
 --
--- Settings: maxTotal (overall cap), iconsPerRow (columns), maxRows. Effective cap =
+-- Settings: maxTotal (cap of one aura group: a debuff bar has one per checked Show
+-- filter), iconsPerRow (columns), maxRows. Effective cap =
 -- min(maxTotal, maxRows * iconsPerRow) -- e.g. maxTotal=10 on a 5x5 grid still shows
 -- at most 10, using 2 rows. iconsPerRow/maxRows/maxTotal fallbacks are
 -- isBuff-conditional (11x3=32 buffs, 8x2=16 debuffs), reached only when a bar doesn't
@@ -325,11 +326,11 @@ local function EnsureFilterLanes(s)
 end
 ns.PAB_EnsureFilterLanes = EnsureFilterLanes
 
--- Content-source tests for the no-empty-selection rule: a bar always keeps at
--- least one content source (a broad mode, a Show-lane filter, an Extra
--- Spell). The hide lane is not a content source, and weapon enchants ride the
--- broad modes (ns.PAB_EnchantsOn) rather than counting as one. Shared by the
--- enable migration below and the options dropdowns' guards.
+-- Content-source tests: does a bar have at least one (a broad mode, a Show-lane
+-- filter, an Extra Spell)? One without any shows nothing, which is allowed. The
+-- hide lane is not a content source, and weapon enchants ride the broad modes
+-- (ns.PAB_EnchantsOn) rather than counting as one. Shared by the enable
+-- migration below and the options page's empty-selection notice.
 local function BuffBarHasContent(bar, isDefault)
     if bar.showAllBuffs ~= false or bar.hasDuration == true then return true end
     if bar.filters and next(bar.filters) then return true end
@@ -539,7 +540,7 @@ local function EnsureExtDefCustomBar(s)
     s.extDefPos = nil
 end
 
-I.BuffBarHasContent, I.ComputeGrid = BuffBarHasContent, ComputeGrid
+I.ComputeGrid = ComputeGrid
 I.DefaultBuffsCfg, I.DefaultDebuffsCfg = DefaultBuffsCfg, DefaultDebuffsCfg
 I.EnsureBarEnable, I.EnsureDebuffFilterV2 = EnsureBarEnable, EnsureDebuffFilterV2
 I.EnsureExtDefCustomBar, I.EnsureFilterLanes = EnsureExtDefCustomBar, EnsureFilterLanes

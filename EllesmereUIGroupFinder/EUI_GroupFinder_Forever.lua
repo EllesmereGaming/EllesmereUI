@@ -48,7 +48,12 @@ function ns.OwnListGet(k)
     if v == nil then return LOOKS[k] end
     return v
 end
-function ns.SetOwnListValue(k, v) DB()[k] = v; Restyled() end
+function ns.SetOwnListValue(k, v)
+    -- A color tried in the picker and cancelled leaves an unset one unset.
+    if EUI._PickerKeys then EUI._PickerKeys(DB(), nil, k) end
+    DB()[k] = v
+    Restyled()
+end
 -- the user's border colour, else the style's, else the skin's grey (the Custom
 -- mode; the mode itself is resolved by ns.OwnListBorderColor, the main file)
 function ns.OwnListBorderCustomColor()
@@ -405,10 +410,12 @@ local function TextSize(fs, size)
     if path then fs:SetFont(path, size, flags or "") end
 end
 
--- a row's look: only again for a new height or a display change
+-- a row's look: only again for a new height, a display change or another
+-- profile's settings table
 local function Layout(r, h)
-    if r.layH == h and r.layGen == styleGen then return end
-    r.layH, r.layGen = h, styleGen
+    local s = DB()
+    if r.layH == h and r.layGen == styleGen and r.layDB == s then return end
+    r.layH, r.layGen, r.layDB = h, styleGen, s
     NameFont(r.name, ns.OwnListSize("titleSize"))
     TextSize(r.level, ns.OwnListSize("lineSize"))
     TextSize(r.zone, ns.OwnListSize("lineSize"))
@@ -706,6 +713,8 @@ local function Fill(r, id)
         r.sel:Hide()
     end
     r:Show()
+    -- a row refilled under a still cursor gets no new OnEnter
+    if GameTooltip:IsOwned(r) then ShowTip(r) end
 end
 
 -------------------------------------------------------------------------------
@@ -1385,8 +1394,9 @@ do
 
     -- the browser row's layout: name and level, race and class, zone; invite on the right
     local function WhoLayout(r, h)
-        if r.layH == h and r.layGen == styleGen then return end
-        r.layH, r.layGen = h, styleGen
+        local s = DB()
+        if r.layH == h and r.layGen == styleGen and r.layDB == s then return end
+        r.layH, r.layGen, r.layDB = h, styleGen, s
         local tS, nS, lS = ns.OwnListSize("titleSize"), ns.OwnListSize("nameSize"), ns.OwnListSize("lineSize")
         NameFont(r.name, tS)
         TextSize(r.level, lS)
@@ -1444,6 +1454,7 @@ do
         r.invite:SetEnabled(can)
         r.invite.glyph:SetAlpha(can and 0.9 or 0.3)
         r:Show()
+        if GameTooltip:IsOwned(r) then WhoTip(r) end
     end
 
     local function WhoPaint()

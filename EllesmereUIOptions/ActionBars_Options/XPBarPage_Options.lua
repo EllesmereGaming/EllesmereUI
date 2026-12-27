@@ -87,9 +87,10 @@ local addedKey
 --  Header preview: the XP bar as the live bar draws it (ns.StyleDataBarFrame,
 --  ns.PaintXPFill and ns.PaintXPText on a frame of its own, never the live
 --  bar) at sample values: 62% XP, 20% rested, and for the Quest XP Overlay 5%
---  completed and 10% incomplete. Shown while the bar is ours and not Never;
---  ns.ApplyDataBarLayout repaints it. Built once and hung into each new
---  header (a header rebuild drops frames the page pool does not own).
+--  completed and 10% incomplete (none under Completed Quests Only). Shown
+--  while the bar is ours and not Never; ns.ApplyDataBarLayout repaints it.
+--  Built once and hung into each new header (a header rebuild drops frames
+--  the page pool does not own).
 --  The same code draws the Reputation Bar's on WoW Forever's Menu, Bags &
 --  Rep Bars page (ns.ABO_DataBarPreview): each preview has its own pv.
 ---------------------------------------------------------------------------
@@ -164,7 +165,8 @@ end
 -- the style pass reads it).
 local function XPPreviewStyle(f, s)
     ns.StyleDataBarFrame(f, s)
-    f._xpQuestXP, f._xpQuestDone, f._xpQuestInc = PV_QDONE, PV_QDONE, PV_QINC
+    -- Completed Quests Only leaves the incomplete part out, as on the live bar.
+    f._xpQuestXP, f._xpQuestDone, f._xpQuestInc = PV_QDONE, PV_QDONE, s.questOverlayCompleted and 0 or PV_QINC
     ns.PaintXPFill(f, s, PV_CUR, PV_MAX, PV_RESTED)
     ns.PaintXPText(f, s, nil, PV_CUR, PV_MAX, PV_RESTED, UnitLevel("player"))
 end
@@ -431,6 +433,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   return 220/255, 167/255, 127/255, 0.9
               end,
               setValue = function(r, g, b, a)
+                  EllesmereUI._PickerKeys(S(), nil, "tick5Color")
                   S().tick5Color = { r = r, g = g, b = b, a = a or 0.9 }
                   ns.ApplyDataBarLayout(XP)
               end },
@@ -441,6 +444,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   return 1, 1, 1, 0.9
               end,
               setValue = function(r, g, b, a)
+                  EllesmereUI._PickerKeys(S(), nil, "tick10Color")
                   S().tick10Color = { r = r, g = g, b = b, a = a or 0.9 }
                   ns.ApplyDataBarLayout(XP)
               end },
@@ -512,6 +516,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                           return 1, 1, 1
                       end,
                       set=function(r, g, b)
+                          EllesmereUI._PickerKeys(S(), nil, "dividerTextColor")
                           S().dividerTextColor = { r = r, g = g, b = b }
                           ns.ApplyDataBarLayout(XP)
                       end },
@@ -1112,6 +1117,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   return 0.06, 0.06, 0.08, 0.9
               end,
               setValue = function(r, g, b, a)
+                  EllesmereUI._PickerKeys(S(), nil, "textBgColor")
                   S().textBgColor = { r = r, g = g, b = b, a = a or 0.9 }
                   ns.ApplyDataBarLayout(XP)
               end },
@@ -1185,6 +1191,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
               return 0.15, 0.30, 0.60, 0.5
           end,
           setValue=function(r, g, b, a)
+              EllesmereUI._PickerKeys(S(), nil, "restedColor")
               S().restedColor = { r = r, g = g, b = b, a = a or 0.5 }
               ns.ApplyDataBarLayout(XP)
           end });  y = y - h
@@ -1329,6 +1336,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   return r, g, b
               end,
               setValue = function(r, g, b)
+                  EllesmereUI._PickerKeys(S(), nil, "barBgColor")
                   S().barBgColor = { r = r, g = g, b = b }
                   ns.ApplyDataBarLayout(XP)
               end },
@@ -1386,6 +1394,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
             { tooltip = "Completed Color", hasAlpha = true,
               getValue = function() return ns.XPQuestColor(S(), true) end,
               setValue = function(r, g, b, a)
+                  EllesmereUI._PickerKeys(S(), nil, "questOverlayDoneColor")
                   S().questOverlayDoneColor = { r = r, g = g, b = b, a = a or 0.6 }
                   ns.ApplyDataBarLayout(XP)
               end },
@@ -1402,6 +1411,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
               rawTooltip = _blizzDis,
               getValue = function() return ns.XPQuestColor(S(), false) end,
               setValue = function(r, g, b, a)
+                  EllesmereUI._PickerKeys(S(), nil, "questOverlayColor")
                   S().questOverlayColor = { r = r, g = g, b = b, a = a or 0.6 }
                   ns.ApplyDataBarLayout(XP)
               end },

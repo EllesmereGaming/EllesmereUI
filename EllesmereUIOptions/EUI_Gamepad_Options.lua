@@ -83,6 +83,7 @@ local function SetBarHidden(key, v)
     -- Controller verdict first: the Never map and the drivers read it.
     EAB._PadSync()
     EAB:RefreshRuntimeVisibility()
+    EAB._UpdateSpellbookNeverBars()  -- an open spellbook shows a bar this hides
 end
 
 -------------------------------------------------------------------------------

@@ -286,8 +286,10 @@ eventFrame:SetScript("OnEvent", function(_, event, id)
 end)
 
 -- The Minimap module, while on, places the button (its row or its Addon Buttons
--- group): the angle and the drag are ours only otherwise.
+-- group), and so does an addon that took it into a frame of its own: the angle
+-- and the drag are ours only otherwise.
 local function Managed()
+    if button:GetParent() ~= Minimap then return true end
     local fn = _G._EBS_ManagesAddonButton
     return fn and fn(button) or false
 end

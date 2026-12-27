@@ -1206,7 +1206,7 @@ local function PlayerDebuffChain(s)
         return BuildChain("HARMFUL", false, s, "player")
     end
     local chain, negations = {}, {}
-    local subCand, excludeDispelTypes, npOwned
+    local subCand, excludeDispelTypes, npOwned, anyOwned
     local function Checked(class)
         if class.buffOnly then return false end
         local neg = s.debuffNegClasses
@@ -1232,8 +1232,9 @@ local function PlayerDebuffChain(s)
                 for n = 1, #negations do tokens[#tokens + 1] = negations[n] end
                 chain[#chain + 1] = { key = class.key .. "|" .. table.concat(tokens, ""),
                     tokens = tokens, cand = cc, hidden = true }
-                if cc.includeDispelTypes then excludeDispelTypes = cc.includeDispelTypes end
-                if cc.isFromPlayerOrPlayerPet == false then npOwned = true end
+                if cc.includeDispelTypes then excludeDispelTypes = MergeDispelTypes(excludeDispelTypes, cc.includeDispelTypes) end
+                if cc.isFromPlayerOrPlayerPet == false then npOwned = true
+                elseif cc.isFromPlayerOrPlayerPet == true then anyOwned = true end
             else
                 subCand = subCand or {}
                 for k, v in pairs(cc) do
@@ -1252,7 +1253,8 @@ local function PlayerDebuffChain(s)
         for k, v in pairs(subCand) do cand[k] = v end
     end
     if excludeDispelTypes then cand.excludeDispelTypes = excludeDispelTypes end
-    if npOwned then cand.isFromPlayerOrPlayerPet = true end
+    if npOwned then cand.isFromPlayerOrPlayerPet = true
+    elseif anyOwned then cand.isFromPlayerOrPlayerPet = false end
     local allTokens = { "HARMFUL" }
     for n = 1, #negations do allTokens[#allTokens + 1] = negations[n] end
     chain[#chain + 1] = { key = "pdall|" .. table.concat(allTokens, "") .. "|" .. CandFP(cand),
@@ -1264,11 +1266,12 @@ end
 -- Buff Filter. An empty (show-all) chain already shows them; a narrowed one
 -- gets the include links, at any duration. With One Icon per Spell on, a
 -- show-all row becomes its explicit catch-all plus one-icon links (from any
--- caster, as the catch-all showed them).
-local function BuffTrackAdd(chain, isBuff, unit, s)
+-- caster, as the catch-all showed them). allAny: the chain is a show-all row
+-- Has Duration made explicit, so its links ignore the MINE tags too.
+local function BuffTrackAdd(chain, isBuff, unit, s, allAny)
     if isBuff and BuffTrack.Active(unit, s) then
         if #chain > 0 then
-            AppendIncludeLinks(chain, s, unit, INC_BUFF)
+            AppendIncludeLinks(chain, s, unit, INC_BUFF, allAny)
         elseif OneIconOn(s, INC_BUFF) and AnyActive(s.buffInclude) then
             chain[1] = { key = "all", tokens = { "HELPFUL" } }
             AppendIncludeLinks(chain, s, unit, INC_BUFF, true)
@@ -1312,7 +1315,8 @@ local function ChainFor(unit, base, s)
     if not dur then return BuffTrackAdd(chain, isBuff, unit, s) end
     -- Non-player buffs with nothing shown or hidden run the plain show-all
     -- group (ApplyGroupConfig); narrowed, it becomes an explicit link.
-    if isBuff and #chain == 0 then
+    local showAll = isBuff and #chain == 0
+    if showAll then
         chain[1] = { key = "all", tokens = { base } }
     end
     -- Show All's catch-all is what shows the Tracked Auras there (no include
@@ -1340,7 +1344,7 @@ local function ChainFor(unit, base, s)
                 important = c.important, own = c.own }
         end
     end
-    return BuffTrackAdd(chain, isBuff, unit, s)
+    return BuffTrackAdd(chain, isBuff, unit, s, showAll)
 end
 
 local function ChainSignature(chain)
@@ -1357,7 +1361,7 @@ local registry = {}
 ns.UF_AuraRegistry = registry -- read only, by Click to Edit Anything (EllesmereUIOptions/ClickToEdit_Parts/UnitFrames_Parts.lua)
 
 -- Units whose build job is queued but has not run its first atom (the entry is
--- born there): a repeat request in between queues nothing more (the pet's lazy
+-- born there): a repeat request in between queues nothing more (the mini frames' lazy
 -- build is asked on every reload pass).
 local buildQueued = {}
 
@@ -1369,28 +1373,29 @@ local PetSwap = {}
 -- creation combat-legal (/euit3 field PASS): builds now birth their own
 -- shells inline wherever the job runs, combat included.
 
--- The pet's aura settings: a read-only VIEW over two live tables, nothing is
--- copied into the profile. Placement, size (Cropped Icons included: it sets
--- the icon height) and the Location switches are the pet's own; the aura look
+-- A mini frame's (pet, targettarget, focustarget) aura settings: a read-only
+-- VIEW over two live tables, nothing is copied into the profile. Placement, size
+-- (Cropped Icons included: it sets the icon height) and the Location switches
+-- are the frame's own; the aura look
 -- comes from the frame its Copy Auras From names (ns.UF_MiniAuraTables); every
--- other key reads nil, so the pet keeps the runtime defaults for content
+-- other key reads nil, so the frame keeps the runtime defaults for content
 -- (every buff and debuff, Sated hidden, no Tracked Auras, no Purgeable Buff
 -- Glow, no merge with the debuffs, no cast bar reserve) whatever either table
 -- holds. Values per key:
---   1 = the pet's own key, 2 = the source frame's key, 3 = the source frame's
+--   1 = the mini frame's own key, 2 = the source frame's key, 3 = the source frame's
 --   key unless that frame is the player (the player frame never shows it),
 --   4 = the source frame's key only when that frame is the player (only the
 --   player frame shows it).
--- A key the aura code newly reads for every unit lands here too, or the pet
--- reads nil for it.
-local PET_AURA_KEYS = {
+-- A key the aura code newly reads for every unit lands here too, or a mini
+-- frame reads nil for it.
+local MINI_AURA_KEYS = {
     showBuffs = 1, buffAnchor = 1, debuffAnchor = 1,
     buffSize = 1, debuffSize = 1, buffGrowth = 1, debuffGrowth = 1,
     maxBuffs = 1, maxDebuffs = 1, buffMaxPerRow = 1, debuffMaxPerRow = 1,
     buffOffsetX = 1, buffOffsetY = 1, debuffOffsetX = 1, debuffOffsetY = 1,
     buffSpacingX = 1, buffSpacingY = 1, debuffSpacingX = 1, debuffSpacingY = 1,
     buffCropIcons = 1, debuffCropIcons = 1, buffCropPercent = 1, debuffCropPercent = 1,
-    -- Show Tooltip For > Main Frames Auras writes it on the pet too.
+    -- Show Tooltip For > Main Frames Auras writes it on the mini frames too.
     showAuraTooltips = 1,
     buffIconZoom = 2, debuffIconZoom = 2,
     auraBorderR = 2, auraBorderG = 2, auraBorderB = 2, auraBorderA = 2,
@@ -1409,38 +1414,43 @@ local PET_AURA_KEYS = {
     debuffStackTextOffsetX = 2, debuffStackTextOffsetY = 2,
     debuffDispelUsePalette = 4,
 }
-local petView = { own = nil, src = nil, player = false }
-local PET_VIEW = setmetatable({}, {
-    __index = function(_, k)
-        local c = PET_AURA_KEYS[k]
-        if c == 1 then return petView.own[k] end
-        if c == 2 or (c == 3 and not petView.player) or (c == 4 and petView.player) then
-            return petView.src[k]
-        end
-        return nil
-    end,
-    -- Read-only: the runtime writes only the player's table (EnsurePlayerAuraLanes).
-    __newindex = function() end,
-})
+local function NewMiniView()
+    local live = { own = nil, src = nil, player = false }
+    live.view = setmetatable({}, {
+        __index = function(_, k)
+            local c = MINI_AURA_KEYS[k]
+            if c == 1 then return live.own[k] end
+            if c == 2 or (c == 3 and not live.player) or (c == 4 and live.player) then
+                return live.src[k]
+            end
+            return nil
+        end,
+        -- Read-only: the runtime writes only the player's table (EnsurePlayerAuraLanes).
+        __newindex = function() end,
+    })
+    return live
+end
+local MINI_VIEWS = { pet = NewMiniView(), targettarget = NewMiniView(), focustarget = NewMiniView() }
 -- Points the view at the current tables (a profile switch, import or layer
 -- paint can replace either one) and returns it.
-local function PetAuraSettings()
-    local own, src, srcKey = ns.UF_MiniAuraTables("pet")
+local function MiniAuraSettings(unit)
+    local own, src, srcKey = ns.UF_MiniAuraTables(unit)
     if not (own and src) then return nil end
-    petView.own, petView.src, petView.player = own, src, srcKey == "player"
-    return PET_VIEW
+    local live = MINI_VIEWS[unit]
+    live.own, live.src, live.player = own, src, srcKey == "player"
+    return live.view
 end
 
 local function SettingsFor(unit)
-    if unit == "pet" then return PetAuraSettings() end
+    if MINI_VIEWS[unit] then return MiniAuraSettings(unit) end
     if ns.UF_GetSettings then return ns.UF_GetSettings(unit) end
     local db = ns.db
     if not db then return nil end
     local key = unit:match("^boss%d+$") and "boss" or unit
     return db.profile[key]
 end
--- What the containers read for a unit (the pet's view, another unit's own
--- table): the pet's lazy build and the options preview read the same.
+-- What the containers read for a unit (a mini frame's view, another unit's own
+-- table): the mini frames' lazy build and the options preview read the same.
 ns.UF_AuraSettings = SettingsFor
 
 -- Anchor/growth tables: initial anchor, frame point + offset direction, and
@@ -1927,9 +1937,9 @@ local function BuildStyle(unit, base, s, unitFrame, own)
             and border.texture ~= "solid" and border.texture ~= "" then
             dispelTex = border.texture
         end
-        -- Use Dispel Colors: the player's rings, and the pet's while it copies
+        -- Use Dispel Colors: the player's rings, and a mini frame's while it copies
         -- the player frame's aura look (its view hands the key on only then).
-        if dispel and not isBuff and (unit == "player" or unit == "pet") and s.debuffDispelUsePalette == true then
+        if dispel and not isBuff and (unit == "player" or MINI_VIEWS[unit]) and s.debuffDispelUsePalette == true then
             dcMap, dcFP = PlayerDispelPalette()
         end
     end
@@ -2173,7 +2183,8 @@ local function ResourceStackBelowFrame(unit, frame)
     if unit ~= "player" then return 0 end
     frame = frame or _G[CB_FRAME_NAMES.player]
     local getBars = EllesmereUI.ERB_PlayerStackBars
-    local formBar = ns.UF_ForeverFormBarShown and ns.UF_ForeverFormBarShown()
+    local formBar, reachT, reachB
+    if ns.UF_ForeverFormBarShown then formBar, reachT, reachB = ns.UF_ForeverFormBarShown() end
     if not (frame and (getBars or formBar)) then return 0 end
     local bars = getBars and getBars()
     if formBar then
@@ -2182,7 +2193,7 @@ local function ResourceStackBelowFrame(unit, frame)
         if l and r and t and b then
             local s = formBar:GetEffectiveScale() or 1
             bars = bars or {}
-            bars[#bars + 1] = { l = l * s, r = r * s, t = t * s, b = b * s }
+            bars[#bars + 1] = { l = l * s, r = r * s, t = (t + reachT) * s, b = (b - reachB) * s }
         end
     end
     if not bars then return 0 end
@@ -3103,6 +3114,13 @@ local function CfgFP(unit, base, s, frame)
         fp = fp .. "|adb" .. FP(MergeLead(unit, s), s.buffAnchor, s.buffGrowth,
             s.buffOffsetX, s.buffOffsetY, s.buffSpacingY, (MergeSlack(unit, s)))
     end
+    -- Blizzard Style: a bottom debuff stack holds the cast bar's aura block
+    -- (PointBlizzAuraBlock), so the buff element re-anchors when that stack
+    -- comes or goes and can take the block over.
+    if isBuff and CB_FRAME_NAMES[unit] and ns.UF_BlizzVis and ns.UF_BlizzVis(frame)
+        and (s.debuffAnchor == "bottomleft" or s.debuffAnchor == "bottomright") then
+        fp = fp .. "|db"
+    end
     -- Hide Exhaustion (debuffs; nil = on) feeds ApplyGroupConfig's excludes.
     -- Marked only while off, so a default fingerprint stays as it was.
     if not isBuff and s.debuffHideExhaustion == false then fp = fp .. "|lx0" end
@@ -3780,7 +3798,7 @@ function ns.UF_ReloadPlayerDispelSlots()
 end
 
 -- The poison capability behind UF_TokenBlindDispel is a talent (Poison
--- Cleansing Totem). Talent edits fire no spec event, and IsPlayerSpell can lag
+-- Cleansing Totem). Talent edits fire no spec event, and IsSpellKnown can lag
 -- the trait event itself (the spellbook grant lands with SPELLS_CHANGED), so
 -- shamans re-check on both; the reload runs only when the cached capability
 -- actually flips. No combat gate: the restyle routes through AK.RestyleSoon,
@@ -3841,7 +3859,13 @@ function ns.UF_ReloadAuraContainers(frame, unit)
     entry.cfgDirty = nil
 
     local anyOn = false
-    for base, field in pairs({ HELPFUL = "buffs", HARMFUL = "debuffs" }) do
+    -- A merged stack's leader goes first: it moves to the frame before the other
+    -- row rides it. A rider placed while the leader still hangs from it (the
+    -- merge just changed direction) would be a circular anchor.
+    local lead = MergeLead(unit, s)
+    for pass = 1, 2 do
+        local base = ((pass == 1) == (lead == "buffs")) and "HELPFUL" or "HARMFUL"
+        local field = Pick(base == "HELPFUL", "buffs", "debuffs")
         local key = StyleKey(unit, base)
         local st = ufFP[key]
         if not st then st = {}; ufFP[key] = st end
@@ -3858,7 +3882,11 @@ function ns.UF_ReloadAuraContainers(frame, unit)
         if base == "HARMFUL" then OwnBig.Register(unit, s, entry.frame, font) end
         if base == "HELPFUL" and unit ~= "player" then
             PurgeGlow.Register(unit, s, entry.frame, font)
-            PurgeGlow.SetWatch(unit, PurgeGlow.On(unit, s))
+            -- Stamped here as well as in BuildChain: Only Tracked Auras on a
+            -- friend skips BuildChain, and PurgeGlow.Check compares with it.
+            local pgOn = PurgeGlow.On(unit, s)
+            PurgeGlow.SetWatch(unit, pgOn)
+            if pgOn then PurgeGlow.Friendly(unit) end
             -- Buff Tracked Auras: hold the unit's friendly watch while it has
             -- lists, and stamp the friendly answer this pass builds with, so
             -- BuffTrack.Check compares against what is actually configured.
@@ -3964,6 +3992,9 @@ do
         if not frame or entry.building then return end
         local s = SettingsFor("player")
         if not s then return end
+        -- The debuffs let go first: they may still ride the buffs that are about
+        -- to ride them (a merge that changed direction before its reload ran).
+        if entry.debuffs then entry.debuffs:ClearAllPoints() end
         if entry.buffs then AnchorContainer(entry.buffs, frame, "player", "HELPFUL", s, entry.debuffs, true) end
         if entry.debuffs then AnchorContainer(entry.debuffs, frame, "player", "HARMFUL", s, entry.buffs, true) end
     end
@@ -3998,6 +4029,8 @@ local function RefreshUnit(unitKey)
     if entry.dispelFill then entry.dispelFill:UpdateAllAuras() end
     if entry.dispelIcons then entry.dispelIcons:UpdateAllAuras() end
 end
+-- Target of Target / Focus Target: the engine file calls it when their occupant changes.
+ns.UF_RefreshUnitAuras = RefreshUnit
 
 -- Pet swap (a different pet summoned while one is out): the frame stays shown
 -- and the token stays "pet", so the containers see no show/hide and keep the

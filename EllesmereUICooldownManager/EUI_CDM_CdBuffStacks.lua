@@ -52,10 +52,6 @@ if not I or I.broken then return end
 local GetViewerFrame, hookFrameData = I.GetViewerFrame, I.hookFrameData
 local IsSecret = EllesmereUI.IsSecret
 local CV = C_CooldownViewer
--- 12.2 ACCESS [CooldownViewer items]: a push from a buff item that refuses our
--- calls, or onto a cooldown item that does (our text hangs on it), waits for
--- the lift's reanchor, which pushes every count again (ns.CdmSkip).
-local IS_122 = EllesmereUI.IS_122 == true
 
 -- cooldown frame -> our FontString
 local texts = setmetatable({}, { __mode = "k" })
@@ -218,8 +214,6 @@ end
 -- between passes shows or hides.
 local function Push(buff)
     if enN == 0 then return end
-    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-    if IS_122 and ns.CdmSkip(buff) then return end
     local a, b = SpellsOf(buff.cooldownID)
     if not a and not b then return end
     -- A hooked item Blizzard re-pointed to a spell no icon names.
@@ -232,8 +226,7 @@ local function Push(buff)
         if (a and (a == ea or a == eb)) or (b and (b == ea or b == eb)) then
             local frame = enFrame[i]
             local fs = texts[frame]
-            -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-            if fs and (not IS_122 or not ns.CdmSkip(frame)) then
+            if fs then
                 if shown then
                     -- Possibly secret: passed on untouched.
                     fs:SetText(afs:GetText())
@@ -314,12 +307,6 @@ function ns.CDM_CdBuffStacksPlaced()
         local pool = vf and vf.itemFramePool
         if pool and pool.EnumerateActive then
             for frame in pool:EnumerateActive() do
-                -- 12.2 ACCESS [CooldownViewer items]: the count goes on the
-                -- item's own-drawn twin, the icon on the bar
-                -- (EUI_CDM_OwnDrawn.lua).
-                if IS_122 then
-                    frame = ns.OdTwinOf(frame) or frame
-                end
                 local cdID = PlainID(frame.cooldownID)
                 local fc = cdID and eligibleCd[cdID] and fcs and fcs[frame]
                 if fc and fc.barKey then
@@ -348,10 +335,7 @@ function ns.CDM_CdBuffStacksPlaced()
         if pool and pool.EnumerateActive then
             for buff in pool:EnumerateActive() do
                 local a, b = SpellsOf(buff.cooldownID)
-                -- 12.2 ACCESS [CooldownViewer items]: an item that refuses our
-                -- calls cannot take HookScript (a /reload inside a restriction);
-                -- it is hooked by the lift's reanchor, which Push waits for too.
-                if (a or b) and Wanted(a, b) and not (IS_122 and ns.CdmSkip(buff)) then
+                if (a or b) and Wanted(a, b) then
                     Hook(buff)
                     Push(buff)
                 end

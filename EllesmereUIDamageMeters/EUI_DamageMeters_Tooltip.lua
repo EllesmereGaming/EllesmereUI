@@ -253,9 +253,7 @@ local function PaintAttackerRow(b, p, maxAmt, texPath, texKey, numFmt)
         b._lastHasIcon = false
     end
     ApplyBarTexture(b.fill, texPath, texKey)
-    -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop the IS_122 branch.
-    if EUI.IS_122 == true and (issecretvalue(maxAmt) or issecretvalue(p.total)) then ns.DMSecretFill(b.fill)
-    else b.fill:SetMinMaxValues(0, maxAmt); b.fill:SetValue(p.total) end
+    b.fill:SetMinMaxValues(0, maxAmt); b.fill:SetValue(p.total)
     local cc = p.class and RAID_CLASS_COLORS[p.class] and EUI.GetClassColor(p.class)
     if cc then b.fill:SetStatusBarColor(cc.r, cc.g, cc.b)
     else b.fill:SetStatusBarColor(0x33/255, 0x33/255, 0x33/255) end
@@ -419,7 +417,7 @@ end
 local function GatedEnemyPreview(bar, curSession, curSessionID, ApplyTTHeader, ttStride, ttSp)
     -- 12.2 UNTAGGED [C_DamageMeter sourceCreatureID]: once a tagged (or plain)
     -- value, drop this line. The gate bars take the row's secret creature ID, and a bar takes a
-    -- secret only when it is a tagged quantity: no panel can be chosen, so the
+    -- secret only when it carries the Scalar capability: no panel can be chosen, so the
     -- row waits for combat to end, as it does outside this season's dungeons.
     if EUI.IS_122 == true and issecretvalue(bar._src.sourceCreatureID) then return false end
     local mobs = SeasonMobsHere()
@@ -748,9 +746,7 @@ local function PopulatePreview(bar, curSession, curSessionID, curDMType)
                 end
             end
             ApplyBarTexture(b.fill, texPath, texKey)
-            -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop the IS_122 branch.
-            if EUI.IS_122 == true and (issecretvalue(maxAmt) or issecretvalue(entry.amount)) then ns.DMSecretFill(b.fill)
-            else b.fill:SetMinMaxValues(0, maxAmt); b.fill:SetValue(entry.amount) end
+            b.fill:SetMinMaxValues(0, maxAmt); b.fill:SetValue(entry.amount)
             b.fill:SetStatusBarColor(0x33/255, 0x33/255, 0x33/255)
             local spellName
             if spell.spellID then
@@ -815,9 +811,7 @@ local function PopulatePreview(bar, curSession, curSessionID, curDMType)
                     tb.row:SetPoint("TOPLEFT", _ttFrame, "TOPLEFT", 0, tStartY - ((ti-1) * ttStride))
                     tb.row:SetPoint("TOPRIGHT", _ttFrame, "TOPRIGHT", 0, tStartY - ((ti-1) * ttStride))
                     ApplyBarTexture(tb.fill, texPath, texKey)
-                    -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop the IS_122 branch.
-                    if EUI.IS_122 == true and (issecretvalue(tMaxAmt) or issecretvalue(t.total)) then ns.DMSecretFill(tb.fill)
-                    else tb.fill:SetMinMaxValues(0, tMaxAmt); tb.fill:SetValue(t.total) end
+                    tb.fill:SetMinMaxValues(0, tMaxAmt); tb.fill:SetValue(t.total)
                     tb.fill:SetStatusBarColor(0xDD/255, 0x31/255, 0x31/255)
                     tb.label:SetTextColor(1, 1, 1); tb.amount:SetTextColor(1, 1, 1)
                     tb.label:SetText(t.name)

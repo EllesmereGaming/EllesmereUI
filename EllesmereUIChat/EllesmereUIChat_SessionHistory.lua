@@ -125,6 +125,13 @@ local function ShouldTrackFrame(cf)
     return not IsCombatLogChatFrame(cf)
 end
 
+-- How many lines our own view of a window holds: Max Lines to Keep where this
+-- history restores into, never below the 128 of Blizzard's frame.
+function ECHAT.HistoryWindowLines(cf)
+    if PersistEnabled() and ShouldTrackFrame(cf) then return math.max(128, MaxLines()) end
+    return 128
+end
+
 local function GetSV()
     local sv = _G[SV_NAME]
     if type(sv) ~= "table" then
@@ -219,6 +226,9 @@ end
 local function NormalizeForDedup(msg)
     local text = StripTimestampPrefix(msg)
     if not text then return nil end
+    -- A channel counts by its link, never its label: a line can be saved with
+    -- one label ([Guild], [2]) and shown with another ([G], [T]).
+    text = text:gsub("|H(channel:.-)|h.-|h", "%1 ")
     text = text:gsub("|H.-|h(.-)|h", "%1")
     text = text:gsub("|c%x%x%x%x%x%x%x%x", "")
     text = text:gsub("|r", "")
@@ -263,6 +273,7 @@ local function SanitizeLineList(lines)
                 out[#out + 1] = {
                     message = msg,
                     event = L.event,
+                    guid = L.guid,
                     r = (type(L.r) == "number" and L.r) or 1,
                     g = (type(L.g) == "number" and L.g) or 1,
                     b = (type(L.b) == "number" and L.b) or 1,
@@ -270,6 +281,7 @@ local function SanitizeLineList(lines)
                     timestamp = (type(L.timestamp) == "number" and L.timestamp) or GetTime(),
                     serverTime = (type(L.serverTime) == "number" and L.serverTime) or GetServerTime(),
                     captureSeq = (type(L.captureSeq) == "number" and L.captureSeq) or nil,
+                    windows = (type(L.windows) == "number" and L.windows) or nil,
                 }
             end
         end
@@ -287,9 +299,60 @@ local function SanitizeSV()
     end
 end
 
-local function FrameShowsEvent(cf, event)
-    if not cf or not event then return false end
+-- A saved line notes its windows by number, and a new window takes the number
+-- of a closed one. Blizzard gives a window a new channel list when it closes,
+-- opens or resets it (ChatFrameMixin:RemoveAllChannels) and at no other time:
+-- another list = no longer the window that showed the saved lines.
+local windowLists = {} -- [window number] = its channel list, this session
+local function NoteWindow(cf)
+    local id, list = cf:GetID(), cf.channelList
+    local was = windowLists[id]
+    if was == list then return end
+    windowLists[id] = list
+    if not was then return end
+    local gone = 2 ^ (id - 1)
+    for _, L in ipairs(GetSV().sessionLog) do
+        if L.windows and bit.band(L.windows, gone) ~= 0 then L.windows = L.windows - gone end
+    end
+end
+local function NoteWindows()
+    for i = 1, 10 do
+        local cf = _G["ChatFrame" .. i]
+        if cf then NoteWindow(cf) end
+    end
+end
+
+-- Whether a window's channel list has a channel by the name a line shows:
+-- "Trade" stands for "Trade - City" (a colon in some languages), "Services" for
+-- "Trade (Services) - City", which is no line of Trade's. A community's
+-- ("Community:<club>:<stream>") never matches: its lines are not saved.
+local function ListsChannel(list, name)
+    name = strlower(name)
+    for _, value in pairs(list) do
+        value = strlower(value)
+        local rest = strsub(name, #value + 1)
+        if strsub(name, 1, #value) == value and (rest == "" or rest:find("^[ :]") and not rest:find("^ %("))
+           or name:find("(" .. value .. ")", 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+-- For a line saved before lines carried their windows: by what the window
+-- listens to. Blizzard shows a channel line by the window's own channels; the
+-- CHANNEL group, which every new window has, is the channel notices only. It
+-- decides for a line whose shortened label no longer says which channel it was.
+local function FrameShowsLine(cf, entry)
+    local event, channels = entry.event, cf.channelList
+    if event == "CHAT_MSG_CHANNEL" then
+        if type(channels) ~= "table" then return true end
+        if next(channels) == nil then return false end
+        local name = entry.message:match("|Hchannel:channel:%d+|h%[%d+%.%s*(.-)%]|h")
+        if name then return ListsChannel(channels, name) end
+    end
     local chatType = gsub(strsub(event, 10), "_INFORM", "")
+    if chatType == "TEXT_EMOTE" then chatType = "EMOTE" end
     local list = cf.messageTypeList
     if type(list) ~= "table" then return true end
     for i = 1, #list do
@@ -306,10 +369,14 @@ local function AppendLogEntry(entry)
     local norm = NormalizeForDedup(entry.message)
     if norm then
         -- The bridge tail fires once per window that displays the line, so
-        -- the same message can arrive more than once back to back.
+        -- the same message can arrive more than once back to back: the saved
+        -- line notes each of its windows.
         local checkN = math.min(#log, 10)
         for i = #log, #log - checkN + 1, -1 do
-            if NormalizeForDedup(log[i].message) == norm then return end
+            if NormalizeForDedup(log[i].message) == norm then
+                log[i].windows = bit.bor(log[i].windows or 0, entry.windows)
+                return
+            end
         end
     end
     log[#log + 1] = entry
@@ -335,6 +402,10 @@ end
 -- token format never matters. Returns nil when any token is left unresolved
 -- (friend removed mid-session, non-friend token) -- wrong attribution is
 -- worse than a missing line, so such lines are never stored.
+-- savedTokens keeps what each token was saved as: the windows go on showing
+-- the token, and a restore must know the two for the same line, also once the
+-- friend is gone from the list.
+local savedTokens = {} -- escaped token -> BattleTag, this session
 local function ResolveBNetTokens(text)
     if not text:find("|K", 1, true) then return text end
     local map
@@ -355,18 +426,22 @@ local function ResolveBNetTokens(text)
     end
     if map then
         for token, tag in pairs(map) do
-            text = text:gsub(token:gsub("(%W)", "%%%1"), tag)
+            local pattern = token:gsub("(%W)", "%%%1")
+            local n
+            text, n = text:gsub(pattern, tag)
+            if n > 0 then savedTokens[pattern] = tag end
         end
     end
     if text:find("|K", 1, true) then return nil end
     return text
 end
 
-local function OnBridgeLine(cf, msg, r, g, b, chatTypeID, event)
+local function OnBridgeLine(cf, msg, r, g, b, chatTypeID, event, eventArgs)
     if not event or not CAPTURE_EVENTS[event] then return end
     if not sessionEpochTime or GetTime() < sessionEpochTime then return end
     if not CaptureAllowed() then return end
     if not ShouldTrackFrame(cf) then return end
+    NoteWindow(cf)
 
     local body = MessageForStorage(msg)
     if not body then return end
@@ -378,6 +453,8 @@ local function OnBridgeLine(cf, msg, r, g, b, chatTypeID, event)
     captureSeq = captureSeq + 1
     AppendLogEntry({
         event = event,
+        -- The sender's GUID (nil when secret): a report names the player by it.
+        guid = MessageForStorage(type(eventArgs) == "table" and eventArgs[12]),
         message = body,
         r = (type(r) == "number" and r) or 1,
         g = (type(g) == "number" and g) or 1,
@@ -386,7 +463,17 @@ local function OnBridgeLine(cf, msg, r, g, b, chatTypeID, event)
         timestamp = GetTime(),
         serverTime = GetServerTime(),
         captureSeq = captureSeq,
+        windows = 2 ^ (cf:GetID() - 1), -- the windows that showed it, a bit each
     })
+end
+
+-- Blizzard removes a reported player's lines from its windows by GUID; the
+-- saved log drops the same lines, or the next restore would bring them back.
+local function DropReportedSender(guid)
+    local log = GetSV().sessionLog
+    for i = #log, 1, -1 do
+        if log[i].guid == guid then table.remove(log, i) end
+    end
 end
 
 local function InstallCapture()
@@ -394,11 +481,13 @@ local function InstallCapture()
     if not ECHAT.EngineSetTailObserver then return end
     observerInstalled = true
     ECHAT.EngineSetTailObserver(OnBridgeLine)
+    eventFrame:RegisterEvent("PLAYER_REPORT_SUBMITTED")
 end
 
 local function UninstallCapture()
     if not observerInstalled then return end
     observerInstalled = false
+    eventFrame:UnregisterEvent("PLAYER_REPORT_SUBMITTED")
     if ECHAT.EngineSetTailObserver then
         ECHAT.EngineSetTailObserver(nil)
     end
@@ -415,6 +504,7 @@ end
 
 function ECHAT.SnapshotChatSessionHistory()
     if not PersistEnabled() then return end
+    NoteWindows()
     SanitizeSV()
 end
 
@@ -437,6 +527,10 @@ local function BuildWindowMessageSet(cf)
     for i = 1, #raw do
         local stored = MessageForStorage(raw[i])
         if stored then
+            -- As the saved copy has it: BattleTags for the |K tokens.
+            if stored:find("|K", 1, true) then
+                for pattern, tag in pairs(savedTokens) do stored = stored:gsub(pattern, tag) end
+            end
             local ok, norm = pcall(NormalizeForDedup, stored)
             if ok and norm then set[norm] = true end
         end
@@ -444,15 +538,46 @@ local function BuildWindowMessageSet(cf)
     return set
 end
 
-local function RestoreWindow(cf, frameName, log)
-    if not cf or not log or #log == 0 then return false end
-    if not ShouldTrackFrame(cf) then return false end
-    if restoredFrames[frameName] then return false end
-    if not (ns._chatWins and ns._chatWins[cf]) then return false end
+-- The windows a restore can fill, a bit each: open, remembered and ours.
+local function OpenWindows()
+    local open = 0
+    for i = 1, 10 do
+        local cf = _G["ChatFrame" .. i]
+        if cf and ShouldTrackFrame(cf) and ns._chatWins and ns._chatWins[cf]
+            and FCF_IsChatWindowIndexActive(i) then
+            open = bit.bor(open, 2 ^ (i - 1))
+        end
+    end
+    return open
+end
 
-    local lines = SanitizeLineList(log)
-    if not lines or #lines == 0 then return false end
-    lines = SortLinesChronological(lines)
+-- The windows that listen to a line saved without its windows, nil for none. A
+-- channel no window carries goes to the first window, if that has channels.
+local function ListeningWindows(entry, open)
+    local windows = 0
+    for i = 1, 10 do
+        local own = 2 ^ (i - 1)
+        if bit.band(open, own) ~= 0 and FrameShowsLine(_G["ChatFrame" .. i], entry) then
+            windows = windows + own
+        end
+    end
+    if windows > 0 then return windows end
+    local first = _G.ChatFrame1.channelList
+    if entry.event == "CHAT_MSG_CHANNEL" and type(first) == "table" and next(first) ~= nil then return 1 end
+    return nil
+end
+
+-- A saved line goes back to the windows that showed it, to the first window
+-- when none of them is open any more.
+local function WindowTakesLine(cf, entry, open)
+    if not entry.windows then return false end
+    local mine = bit.band(entry.windows, open)
+    if mine == 0 then mine = 1 end
+    return bit.band(mine, 2 ^ (cf:GetID() - 1)) ~= 0
+end
+
+local function RestoreWindow(cf, frameName, lines, open)
+    if restoredFrames[frameName] then return false end
 
     local existingSet = BuildWindowMessageSet(cf)
 
@@ -461,7 +586,7 @@ local function RestoreWindow(cf, frameName, log)
     -- on-screen order is chronological, above whatever login produced.
     for i = #lines, 1, -1 do
         local entry = lines[i]
-        if entry and entry.event and entry.message and FrameShowsEvent(cf, entry.event) then
+        if entry and entry.event and entry.message and WindowTakesLine(cf, entry, open) then
             local norm = NormalizeForDedup(entry.message)
             if not (norm and existingSet[norm]) then
                 local text = RestoreDisplayMessage(entry)
@@ -487,11 +612,20 @@ local function RunRestore(token)
     local log = GetSV().sessionLog
     if not log or #log == 0 then return false end
 
+    -- Copies of the saved lines: the windows found here are not saved.
+    local lines = SanitizeLineList(log)
+    if not lines or #lines == 0 then return false end
+    lines = SortLinesChronological(lines)
+    local open = OpenWindows()
+    for i = 1, #lines do
+        local entry = lines[i]
+        if entry.event and not entry.windows then entry.windows = ListeningWindows(entry, open) end
+    end
+
     local any = false
     for i = 1, 10 do
         local name = "ChatFrame" .. i
-        local cf = _G[name]
-        if cf and RestoreWindow(cf, name, log) then
+        if bit.band(open, 2 ^ (i - 1)) ~= 0 and RestoreWindow(_G[name], name, lines, open) then
             any = true
         end
     end
@@ -526,6 +660,7 @@ end
 TryRestore = function(token, attempt)
     if token ~= restoreToken then return end
     if not PersistEnabled() then return end
+    NoteWindows()
     if not SessionHistorySafe() then
         ArmDeferredRestore(token)
         return
@@ -556,6 +691,7 @@ function ECHAT.RestoreChatSessionHistory()
 end
 
 function ECHAT.OnSessionHistoryToggled(enabled)
+    ECHAT.EngineApplyMaxLines()
     if enabled then
         ECHAT.InitChatSessionHistory()
         ECHAT.RestoreChatSessionHistory()
@@ -587,6 +723,11 @@ eventFrame:RegisterEvent("PLAYER_LOGOUT")
 eventFrame:RegisterEvent("PLAYER_LEAVING_WORLD")
 
 eventFrame:SetScript("OnEvent", function(_, event, ...)
+    if event == "PLAYER_REPORT_SUBMITTED" then
+        DropReportedSender((...))
+        return
+    end
+
     if event == "PLAYER_LOGOUT" or event == "PLAYER_LEAVING_WORLD" then
         if PersistEnabled() then
             ECHAT.SnapshotChatSessionHistory()

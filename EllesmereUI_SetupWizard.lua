@@ -34,9 +34,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  standalone build has no wizard.
 --
 --  A new profile (Profiles & Presets > Create New, W.RequestNewProfile): the
---  same wizard in the session after a reload, with no Modules step (a
---  module's on/off state is the account's, not a profile's), no "Use my
---  Blizzard Edit Mode layout" card, and Cancel in the first step's Back slot.
+--  same wizard in the session after a reload, with no Modules, Motion or
+--  Windows step (module states, motion and window skins are the account's, not
+--  a profile's), no "Use my Blizzard Edit Mode layout" card, and Cancel in the
+--  first step's Back slot.
 --  Finish makes the profile with the module defaults (SaveFreshProfile), makes
 --  it active, then applies the picks and the new-user seeds into it.
 -------------------------------------------------------------------------------
@@ -1308,13 +1309,15 @@ local SEEDS = {
         -- tracker keeps its line at the top), with the Header Line Settings
         -- cog's Opacity at 50 (lineAlpha, 0 to 100, unset = 100). 1 px is the
         -- step itself on Solid, the unset style, whose unset color is white
-        -- at 18%.
+        -- at 18%. cleanBorderSize: the border the Appearance theme Clean draws
+        -- in this profile, in place of the module's default (none).
         run = function(S)
             local q = S.Module("EllesmereUIQuestTracker", "questTracker")
             q.topLinePos = "below"
             q.lineAlpha = 50
             q.bgBorderSize = 1
             if q.bgBorderSizePx then q.bgBorderSizePx = false end
+            q.cleanBorderSize = 1
         end,
     },
     {
@@ -1331,6 +1334,7 @@ local SEEDS = {
             q.bgAlpha = 0
             q.bgBorderSize = 0
             if q.bgBorderSizePx then q.bgBorderSizePx = false end
+            q.cleanBorderSize = nil
             q.showTopLine = false
         end,
     },

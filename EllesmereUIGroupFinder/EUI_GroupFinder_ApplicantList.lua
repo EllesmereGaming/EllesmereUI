@@ -152,6 +152,7 @@ local function Invite(self)
             title = INVITE or "Invite",
             message = LFG_LIST_CONVERT_TO_RAID_WARNING or "Inviting this player will convert your party to a raid.",
             confirmText = INVITE or "Invite",
+            outsidePanel = true,
             onConfirm = function()
                 C_PartyInfo.ConfirmConvertToRaid()
                 DoInvite(id)
@@ -386,6 +387,9 @@ local function RioPanel()
     if not rioTip then
         rioTip = CreateFrame("GameTooltip", "EllesmereUIGroupFinderRioTip", UIParent, "SharedTooltipTemplate")
         rioTip:SetClampedToScreen(true)
+        -- raider.io asks every tooltip it drew on for its unit when a modifier changes;
+        -- this template lacks the method it checks, and without it raider.io errors
+        rioTip.IsTooltipType = function() return false end
     end
     -- the owner has no OnEnter, so raider.io redraws it in place on shift
     rioTip:SetOwner(PVEFrame or AV, "ANCHOR_NONE")
@@ -1298,7 +1302,10 @@ local function CensorBar(key, fs, on, maxW, h)
     end
     bar:SetShown(on and true or false)
     if not on then return end
-    local w = math.max(40, math.min(fs:GetStringWidth() or maxW, maxW))
+    -- the game can keep the text's width secret: then the bar covers the whole field
+    local w = fs:GetStringWidth()
+    if Secret(w) then w = maxW end
+    w = math.max(40, math.min(w or maxW, maxW))
     bar:ClearAllPoints()
     bar:SetPoint("LEFT", fs, "LEFT", -2, 0)
     bar:SetSize(w + 4, h)

@@ -53,6 +53,32 @@ function EllesmereUI.GetUnlockAnchorSide(info)
     end
 end
 
+-- The element's point and the target's point a side link stands for.
+local SIDE_POINTS = { LEFT = { "RIGHT", "LEFT" }, RIGHT = { "LEFT", "RIGHT" },
+    TOP = { "BOTTOM", "TOP" }, BOTTOM = { "TOP", "BOTTOM" } }
+
+-- Where a link puts the center of an element of size w x h on a target with the center
+-- tx, ty and the size tw x th: ApplyAnchorPosition's place from saved data, for a layout
+-- that is not on screen. grow: the direction a bar grows. Nil for a link this cannot place.
+function EllesmereUI.StoredAnchorCenter(info, w, h, tx, ty, tw, th, grow)
+    local point, sides = PA.Is(info), SIDE_POINTS[info.side]
+    if info.edge or (point and not PA.Valid(info)) then return end
+    local s = POINTS[point and info.sourcePoint or sides and sides[1] or "CENTER"]
+    local t = POINTS[point and info.targetPoint or sides and sides[2] or "CENTER"]
+    local x = tx + (t[1] - 0.5) * tw + (info.offsetX or 0) - (s[1] - 0.5) * w
+    local y = ty + (t[2] - 0.5) * th + (info.offsetY or 0) - (s[2] - 0.5) * h
+    -- A bar pinned by its growth edge (_unlockCaptureGrowPin) keeps that edge.
+    if not point and grow and info.refFor == grow then
+        local ref = POINTS[info.refX or info.refY or "CENTER"]
+        if grow == "LEFT" or grow == "RIGHT" then
+            x = tx + (ref[1] - 0.5) * tw + (info.edgeOffX or 0) + (grow == "RIGHT" and w or -w) / 2
+        else
+            y = ty + (ref[2] - 0.5) * th + (info.edgeOffY or 0) + (grow == "UP" and h or -h) / 2
+        end
+    end
+    return x, y
+end
+
 function EllesmereUI.IsPointAnchored(key)
     local db = EllesmereUIDB and EllesmereUIDB.unlockAnchors
     return db and PA.Is(db[key]) or false
