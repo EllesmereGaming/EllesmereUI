@@ -623,6 +623,7 @@ end
 -- character it shows): the window follows.
 function ns.FitBagsToOffline(offlineH)
     FitWindowHeight(offlineH, EUI_Bags.Header:GetHeight(), EUI_Bags._footerH or FOOTER_H, GetSidebarWidth())
+    ns.FitWindowWidth(EUI_Bags)
 end
 
 local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
@@ -689,12 +690,15 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
         EUI_Bags:SetItemCount(countText)
     end
 
+    -- The footer wraps at the width without the scrollbar's room, so its height
+    -- never depends on whether the scrollbar shows
+    EUI_Bags._baseW = totalW
     local currencyFooterH = UpdateCurrencyDisplays(totalW) or FOOTER_H
 
-    EUI_Bags:SetWidth(totalW)
     if not FitWindowHeight(contentH, headerH, currencyFooterH, sidebarW) then
         EUI_Bags:SetHeight(userH or (FIXED_H + currencyFooterH - FOOTER_H))
     end
+    ns.FitWindowWidth(EUI_Bags)
 
     UpdateBagMoneyDisplay()
     ns.ApplyWindowBackground(EUI_Bags.bg, EUI_Bags.bgOverlay)
@@ -705,6 +709,7 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
     -- items, not the grid it covers, are then what a content fit sizes to
     local offlineH = ns.OfflinePanel and ns.OfflinePanel(sidebarW)
     if offlineH then FitWindowHeight(offlineH, headerH, currencyFooterH, sidebarW) end
+    ns.FitWindowWidth(EUI_Bags)
     -- Relaxed Animations: the bags just showed, so their slots wave in
     if ns._motion and EUI_Bags._waveAt == GetTime() then WaveSlots(EUI_Bags) end
 end
@@ -1304,7 +1309,8 @@ function EUI_Bags:RefreshInventory()
         if child then child:SetWidth(gridW + gridPadX * 2 + scrollbarPad) end
     end
 
-    FinishRefresh(curY, gridW + gridPadX * 2 + scrollbarPad + 2, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
+    -- The same gap on both sides of the cells (RenderGridView starts them at gridPadX + 5)
+    FinishRefresh(curY, gridW - SPACING + (gridPadX + 5) * 2, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
 
     -- A held group outgrew its cells: lay out once more without the hold
     if held and ns.Hold.ReleaseOutgrown("bags") then EUI_Bags:RefreshInventory() end
@@ -1403,7 +1409,7 @@ function EUI_BagsReagent:RefreshInventory()
         end
     end
 
-    EUI_BagsReagent:SetWidth((REAGENT_COLUMNS * (SLOT_SIZE + SPACING)) + 30)
+    EUI_BagsReagent:SetWidth(REAGENT_COLUMNS * (SLOT_SIZE + SPACING) - SPACING + startX * 2)
     EUI_BagsReagent:SetHeight(math.abs(startY) + (math.ceil(#tempItems / REAGENT_COLUMNS) * (SLOT_SIZE + SPACING)) + 40)
     -- Relaxed Animations: the reagent bag just showed, so its slots wave in
     if ns._motion and EUI_BagsReagent._waveAt == GetTime() then WaveSlots(EUI_BagsReagent) end

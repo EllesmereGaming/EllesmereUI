@@ -1351,6 +1351,8 @@ local track, thumb, UpdateThumb = ns.AttachGridScrollbar(EUI_Bank, sf, false, tr
 track:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", -1, -1)
 track:SetPoint("BOTTOMRIGHT", EUI_Bank, "BOTTOMRIGHT", -1, FOOTER_H)
 
+sf:SetScript("OnScrollRangeChanged", UpdateThumb)
+
 EUI_Bank._scrollFrame = sf
 EUI_Bank._scrollChild = child
 EUI_Bank._scrollTrack = track
@@ -2560,9 +2562,14 @@ function EUI_Bank:RefreshBank()
     local contentPad = gridPadX * 2 + SCROLLBAR_HIT_W + 1 - rightInset
 
     -- Set frame size BEFORE rendering so scroll frame has non-zero bounds
-    local totalW = sidebarW + gridW + gridPadX * 2 + SCROLLBAR_HIT_W + 2
-    EUI_Bank:SetWidth(totalW)
+    -- The grid has the same gap on both sides of its cells
+    if EUI_Bank.IsListMode() then
+        EUI_Bank._baseW = sidebarW + gridW + gridPadX * 2 + SCROLLBAR_HIT_W + 2
+    else
+        EUI_Bank._baseW = sidebarW + gridW - SPACING + startX * 2
+    end
     EUI_Bank:SetHeight(GetBankHeight())
+    ns.FitWindowWidth(EUI_Bank)
     child:SetWidth(gridW + contentPad)
 
     -- Helper: check if a slot passes the search filter
@@ -2990,7 +2997,7 @@ function EUI_Bank:RefreshBank()
         else
             EUI_Bank._compactCols, EUI_Bank._compactW = COLUMNS, gridW
         end
-        EUI_Bank:SetWidth(sidebarW + gridW + gridPadX * 2 + SCROLLBAR_HIT_W + 2)
+        EUI_Bank._baseW = sidebarW + gridW - SPACING + startX * 2
         child:SetWidth(gridW + contentPad)
     end
 
@@ -2999,6 +3006,7 @@ function EUI_Bank:RefreshBank()
 
     -- Set scroll child height from layout
     child:SetHeight(math.abs(curY) + 10)
+    ns.FitWindowWidth(EUI_Bank)
 
     -- Phase 2: render the layout, 100 entries per frame (all at once while the resize grip is dragged).
     EUI_Bank._layout = _layout
@@ -4055,7 +4063,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
         -- Set initial size so frame is visible immediately
         local gridW = GetBankColumns() * (SLOT_SIZE + SPACING)
-        EUI_Bank:SetWidth(GetBankSidebarWidth() + gridW + 10 * 2 + SCROLLBAR_HIT_W + 2)
+        EUI_Bank:SetWidth(GetBankSidebarWidth() + gridW - SPACING + 15 * 2)
         EUI_Bank:SetHeight(GetBankHeight())
         -- Bank item data loads asynchronously after BANKFRAME_OPENED.
         -- Defer discovery + refresh to next frame via OnUpdate.

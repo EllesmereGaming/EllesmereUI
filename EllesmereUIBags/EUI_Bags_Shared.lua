@@ -569,6 +569,25 @@ function ns.CreateSidebarHeader(sidebar, label, dbKey)
     return hdr, collapseBtn, UpdateArrow
 end
 
+local SCROLLBAR_W = 4   -- thumb width
+
+-- Room a showing scrollbar takes at a window's right edge: the thumb and its inset.
+function ns.ScrollbarRoom()
+    return SCROLLBAR_W + (ns.BagsForever() and 7 or 1)
+end
+
+-- Sets a window's width: win._baseW, plus the scrollbar's room while its items
+-- scroll. List rows keep that room in their Right Gap.
+function ns.FitWindowWidth(win)
+    local w = win._baseW
+    if not w then return end  -- before its first refresh
+    if not win.IsListMode() then
+        local sf = ns.OfflineScroll and ns.OfflineScroll(win) or win._scrollFrame
+        if sf:GetScrollChild():GetHeight() > sf:GetHeight() then w = w + ns.ScrollbarRoom() end
+    end
+    win:SetWidth(w)
+end
+
 -- Item-grid scrollbar: a 4px thumb in a 16px hit strip; the caller anchors the
 -- returned track. Scrolls instantly, not smoothed (so not AttachSmoothScrollbar).
 -- clamp: pull the scroll back into range on every update (content may have
@@ -576,7 +595,6 @@ end
 -- thumb metrics, which give up when the track is too short for a thumb.
 local SCROLLBAR_HIT_W = 16  -- invisible hit area width
 function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
-    local SCROLLBAR_W = 4   -- thumb width
     local SCROLL_STEP = 40  -- pixels per mouse wheel tick
     local THUMB_MIN_H = 20  -- minimum thumb height
 
@@ -619,6 +637,8 @@ function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
             if cur > range then sf:SetVerticalScroll(range) end
         end
         local pct, thumbH, maxTravel = GetScrollMetrics()
+        -- Hidden, the hit strip would take clicks meant for the last column
+        track:EnableMouse(pct ~= nil)
         if not pct then
             thumb:Hide()
             trackBg:Hide()

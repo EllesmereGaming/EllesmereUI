@@ -1003,7 +1003,11 @@ Paint = function(v, force)
     PaintGold(v, Gold(v))
 
     local width = v.panel:GetWidth()
-    local cols = math.max(math.floor((width - PAD * 2 - 10) / (SLOT_SIZE + SPACING)), 1)
+    -- As many columns as the window's own grid. A List window's width holds no
+    -- room for this scrollbar, so its room comes off here.
+    local avail = width + (ns.BagsForever() and 7 or 1) - (PAD + 5) * 2
+    if v.win.IsListMode() then avail = avail - ns.ScrollbarRoom() end
+    local cols = math.max(math.floor((avail + SPACING) / (SLOT_SIZE + SPACING)), 1)
     v.child:SetWidth(math.max(width, 1))
     local titleSize = BP().bagCatTitleSize or 11
 
@@ -1103,8 +1107,9 @@ local function RunSoon(v)
     if v == bagsView and AltKey(v) then I.BuildSidebarButtons(ns.OfflineCounts()) end
     local fitH = v.fitH
     Paint(v, f)
-    -- the bags: a content-fit window follows items that took another height
-    if v == bagsView and v.fitH ~= fitH then ns.FitBagsToOffline(v.fitH) end
+    -- the window follows items that took another height
+    if v.fitH == fitH then return end
+    if v == bagsView then ns.FitBagsToOffline(v.fitH) else ns.FitWindowWidth(v.win) end
 end
 local function Soon(v, force)
     if force then v.force = true end
@@ -1176,6 +1181,13 @@ bagsView.count = function() return EUI_Bags.Header and EUI_Bags.Header.itemCount
 -- the list display's column bar too, or its labels show through the panel's bar
 bagsView.under = function() return { EUI_Bags._scrollFrame, EUI_Bags._scrollTrack, ns.ListHeaderBar(EUI_Bags) } end
 bagsView.goldRef = function() return EUI_Bags.Money end
+
+-- the scroll frame shown over a window's own items, nil while none is up
+function ns.OfflineScroll(win)
+    for _, v in ipairs(views) do
+        if v.win == win and v.mode then return v.scroll end
+    end
+end
 
 -- an alt or bank is up in the bags: no live items under it, so select modes stay off
 function ns.OfflineUp() return bagsView.mode ~= nil end
@@ -1354,6 +1366,7 @@ if EUI_Bank then
             if bankView.pick or bankView.mode then
                 SyncTitle(bankView, EUI_Bank._headerTitle, EUI_Bank._headerItemCount)
                 Place(bankView, nil)
+                ns.FitWindowWidth(EUI_Bank)
             end
             return
         end
@@ -1380,6 +1393,7 @@ if EUI_Bank then
             if barTop then top = barTop end
         end
         Place(bankView, AltKey(bankView) and "bank" or nil, left or 0, -(top or -30), bottom or 30)
+        ns.FitWindowWidth(EUI_Bank)
     end
 
     hooksecurefunc(EUI_Bank, "RefreshBank", SyncBank)

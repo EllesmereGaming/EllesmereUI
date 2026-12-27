@@ -577,7 +577,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     local leftOffset = coinBox and 5 or 10
     if ns.SyncVisibilityButton then ns.SyncVisibilityButton() end
     local rightMargin = 180
-    footerWidth = footerWidth or footer:GetWidth() or EUI_Bags:GetWidth() or 0
+    footerWidth = footerWidth or EUI_Bags._baseW or footer:GetWidth() or EUI_Bags:GetWidth() or 0
     if footerWidth <= 0 then footerWidth = EUI_Bags:GetWidth() or 400 end
     local availableWidth = math.max(40, footerWidth - leftOffset - rightMargin)
     local count = footer.itemCount
@@ -731,12 +731,12 @@ local function SyncBagFrameToFooter(live)
         if userCap then newH = math.min(newH, capH) end
         EUI_Bags._asMaxH = newH
         EUI_Bags:SetHeight(newH)
-    elseif BP().bagHeight then
-        -- Grip-set height is the whole window; the content area absorbs it
-        return
-    else
+    elseif not BP().bagHeight then
         EUI_Bags:SetHeight(EUI_Bags:GetHeight() + delta)
     end
+    -- A grip-set or capped height: the content area absorbed it, so the
+    -- scrollbar may have come or gone
+    ns.FitWindowWidth(EUI_Bags)
 end
 
 -------------------------------------------------------------------------------
