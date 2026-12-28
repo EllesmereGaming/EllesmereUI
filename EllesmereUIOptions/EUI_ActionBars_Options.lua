@@ -734,7 +734,8 @@ initFrame:SetScript("OnEvent", function(self)
             end
 
             local textOverlays = {}
-            if optState.activePreview then
+            -- Not in a hidden build: the preview is the live page's.
+            if optState.activePreview and not EllesmereUI._prebuilding then
                 local pv = optState.activePreview
                 local pvButtons = pv._buttons
                 local iconLevel = (pvButtons[1] and pvButtons[1].frame and pvButtons[1].frame:GetFrameLevel() or 5) + 10

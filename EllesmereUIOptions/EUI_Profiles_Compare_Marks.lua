@@ -176,6 +176,7 @@ local function EnsureMark(region)
     hit:SetAllPoints()
     hit:SetFrameLevel(region:GetFrameLevel() + 27)
     hit:SetMouseClickEnabled(false)
+    EllesmereUI.PadHint(hit, "nodeignore")
     local function OpenCard(on)
         if not (on and m._diffs) then
             if Take.cardOwner == region then HideCard() end

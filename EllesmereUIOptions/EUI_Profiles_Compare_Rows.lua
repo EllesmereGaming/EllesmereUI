@@ -16,7 +16,7 @@ local PP = EllesmereUI.PanelPP
 local L = EllesmereUI.L
 local AccDiffers, AlignCopy, ApplyOverrides = I.AccDiffers, I.AlignCopy, I.ApplyOverrides
 local BuildCopy, ChipText, CMP_B, CMP_G = I.BuildCopy, I.ChipText, I.CMP_B, I.CMP_G
-local CMP_R, ComputeRaw, ComputeRootRaw = I.CMP_R, I.ComputeRaw, I.ComputeRootRaw
+local CMP_R, RawOf = I.CMP_R, I.RawOf
 local Excluded, FS, GatedOff, LiveProfileOf = I.Excluded, I.FS, I.GatedOff, I.LiveProfileOf
 local Ov, Pack, POSITION_KEYS, ProfilesDB = I.Ov, I.Pack, I.POSITION_KEYS, I.ProfilesDB
 local PS, ReadAccessor, ResolveBGid = I.PS, I.ReadAccessor, I.ResolveBGid
@@ -982,7 +982,8 @@ function EllesmereUI.CompareExtraRow(row, lbl, onImport, why)
     lbl:SetPoint("RIGHT", note, "LEFT", -6, 0)
     local btn = row._cmpImport
     if not btn and onImport then
-        btn = CreateFrame("Button", nil, row)
+        -- a pooled row (the CDM bar menu) hands out the button of its last open
+        btn = EllesmereUI._Pool.CreateFrame("Button", nil, row)
         PP.Size(btn, 56, 16)
         PP.Point(btn, "RIGHT", row, "RIGHT", -6, 0)
         btn:SetFrameLevel(row:GetFrameLevel() + 2)
@@ -1710,8 +1711,9 @@ end
 -- Frames whose position differs, per POSITION_KEYS subtree (one per entry
 -- under it): counted in the tooltip, not as rows.
 local function PositionCount(folder)
-    local keys, raw = POSITION_KEYS[folder], S.raw[folder]
-    if not (keys and raw) then return 0 end
+    local keys = POSITION_KEYS[folder]
+    local raw = keys and RawOf(folder)
+    if not raw then return 0 end
     local seen, n = {}, 0
     local pat = "^[^" .. FS .. "]+" .. FS .. "([^" .. PS .. "]+)" .. PS .. "([^" .. PS .. "]+)"
     for fkey in pairs(raw) do
@@ -1791,9 +1793,9 @@ local function PushCounts(clear)
             unlockList[#unlockList + 1] = { text = L(title or folder), n = m }
         end
     end
-    local names = AnchorNames(S.raw["_EUIGlobal"])
-    local gN = not byElem and S.rawN["_EUIGlobal"] or 0
-    if gN > 0 then
+    local links = not byElem and RawOf("_EUIGlobal")
+    if links and next(links) then
+        local names, gN = AnchorNames(links), S.rawN["_EUIGlobal"]
         unlockN = unlockN + (#names > 0 and #names or gN)
         unlockLines[#unlockLines + 1] = #names > 0
             and EllesmereUI.Lf("Anchors: %1$s", table.concat(names, ", "))
@@ -1856,9 +1858,9 @@ function EllesmereUI.CompareUnread(report)
     local Walker = EllesmereUI.WalkPageRows
     if not (S.active and S.passDone and Walker) or S.cancelPass or S.peeking then return end
     local token, left = S.token, {}
-    for folder, keys in pairs(S.raw) do
+    for folder in pairs(S.copies) do
         local pos, own = POSITION_KEYS[folder], {}
-        for fkey in pairs(S.copies[folder] and keys or {}) do
+        for fkey in pairs(RawOf(folder)) do
             local segs = Segments(fkey:sub(#folder + #FS + 1))
             if not (pos and pos[segs[1]]) then own[fkey] = segs end
         end
@@ -1952,15 +1954,13 @@ end
 local function Walk()
     local root = _G.EllesmereUIFrame
     if not (root and root:IsShown()) then return end
-    -- A slider drag writes every frame; the drag end refreshes the page,
-    -- which walks once with the final value.
-    if EllesmereUI._sliderDragging then return end
+    -- A slider or color picker drag writes every frame; the drag end asks for
+    -- one walk with the final value.
+    if EllesmereUI._sliderDragging or EllesmereUI._colorDragging then return end
     if not StillValid() or SessionActive() then I.End(); return end
     if Take.Pv then return end   -- a standing preview shows B: no marks, no counts
 
-    -- A slider drag writes every frame: the recount waits for the drag end
-    -- (its page refresh marks the module dirty again).
-    local recount = next(S.dirty) ~= nil and not EllesmereUI._sliderDragging and not S.peeking
+    local recount = next(S.dirty) ~= nil and not S.peeking
     if recount then
         local rebuilt = false
         for folder in pairs(S.dirty) do
@@ -1975,8 +1975,8 @@ local function Walk()
             end
             AlignCopy(folder, S.copies[folder])
             AlignCopy(folder, S.peekCopies[folder])
-            if S.copies[folder] then ComputeRaw(folder) end
-            if ROOT_MODULES[folder] then ComputeRootRaw() end
+            S.raw[folder] = nil
+            if ROOT_MODULES[folder] then S.raw["_EUIGlobal"] = nil end
         end
         wipe(S.dirty)
         -- A rebuilt synced copy can flip B's Dark Mode tier: B's conditional

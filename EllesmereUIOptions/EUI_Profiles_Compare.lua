@@ -133,9 +133,9 @@ local S = {
     aRoot = nil, bRoot = nil,   -- profile tables at start (replaced = mode ends)
     copies = {},         -- folder -> B copy
     renum = setmetatable({}, { __mode = "k" }), -- B copy -> { map, prefixes } (AlignCopy)
-    raw = {},            -- folder -> { [fkey] = true } raw differences
+    raw = {},            -- folder -> { [fkey] = true } raw differences, filled by RawOf
     rawN = {},           -- folder -> count
-    dirty = {},          -- folder -> true: raw diff to recompute
+    dirty = {},          -- folder -> true: written to, B's copy to align again
     bGid = nil,          -- B's conditional group that would apply now
     view = false,        -- A was in Default Editing Mode at the start: B is read the same way
     ovOn = false,        -- A has an override group with the current spec (at the start)
@@ -728,7 +728,8 @@ end
 -- pixels) and every other key; bookkeeping and per-character keys are left
 -- out.
 local function ComputeRaw(folder)
-    local a, b = LiveProfileOf(folder), S.copies[folder]
+    -- (Hold to Peek has the copies with B's spec values in their place)
+    local a, b = LiveProfileOf(folder), (S.baseCopies or S.copies)[folder]
     local out = {}
     if a and b then
         local skip, internal, pos = PRIVATE_KEYS[folder], INTERNAL_KEYS[folder], POSITION_KEYS[folder]
@@ -840,6 +841,15 @@ local function ComputeRootRaw()
         end
     end
     CountRaw("_EUIGlobal", glob)
+end
+
+-- The stored differences of a module, or of the anchor links ("_EUIGlobal"):
+-- worked out when first read. A write drops them (Walk).
+local function RawOf(folder)
+    if not S.raw[folder] then
+        if folder == "_EUIGlobal" then ComputeRootRaw() else ComputeRaw(folder) end
+    end
+    return S.raw[folder]
 end
 
 -- Style latches: each module reads its look from its profile once a session
@@ -1025,6 +1035,8 @@ UnderB = function(fn, ...)
         -- The palette rebuilds lazily from the root fields: drop it so a read
         -- under B rebuilds from B, never from a palette A left behind.
         if r.colorDiff and EllesmereUI.InvalidateColorCache then pcall(EllesmereUI.InvalidateColorCache) end
+        -- Only the cache: RefreshNumberFormat would redraw the live frames in B's format.
+        if r.nfDiff then pcall(EllesmereUI.DropNumberFormat) end
     end
     if spells then EllesmereUI._cdmCompareSpecProfiles, EllesmereUI._cdmCompareTbbSmooth = spells, S.smoothB end
     local okL, was = pcall(Latch.Read, saved)
@@ -1644,7 +1656,7 @@ EllesmereUI.NewInternals(ns, "_compareInternals", {
     AccDiffers = AccDiffers, AlignCopy = AlignCopy, ApplyOverrides = ApplyOverrides,
     BuildCopy = BuildCopy, BuildRootCopies = BuildRootCopies, BuildSpellCopy = BuildSpellCopy,
     ChipText = ChipText, CMP_B = CMP_B, CMP_G = CMP_G, CMP_HEX = CMP_HEX, CMP_R = CMP_R,
-    ComputeRaw = ComputeRaw, ComputeRootRaw = ComputeRootRaw, Excluded = Excluded, FS = FS,
+    RawOf = RawOf, Excluded = Excluded, FS = FS,
     GatedOff = GatedOff, LiveProfileOf = LiveProfileOf, Ov = Ov, Pack = Pack,
     POSITION_KEYS = POSITION_KEYS, ProfilesDB = ProfilesDB, PS = PS,
     ReadAccessor = ReadAccessor, Registry = Registry, ResolveBGid = ResolveBGid,

@@ -2159,6 +2159,7 @@ do
         hit:SetAllPoints()
         hit:SetFrameLevel(m:GetFrameLevel() + 1)
         hit:SetMouseClickEnabled(false)
+        EllesmereUI.PadHint(hit, "nodeignore")
         hit:SetScript("OnEnter", function()
             if not m._diffs then return end
             -- an icon's card has Import all only, no button per line (a lone

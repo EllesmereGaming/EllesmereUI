@@ -16,12 +16,13 @@ local PP = EllesmereUI.PanelPP
 local L = EllesmereUI.L
 local AlignCopy, ApplyOverrides, BuildCopy = I.AlignCopy, I.ApplyOverrides, I.BuildCopy
 local BuildRootCopies, BuildSpellCopy, CMP_B = I.BuildRootCopies, I.BuildSpellCopy, I.CMP_B
-local CMP_G, CMP_R, ComputeRaw = I.CMP_G, I.CMP_R, I.ComputeRaw
-local ComputeRootRaw, Excluded, FS = I.ComputeRootRaw, I.Excluded, I.FS
+local CMP_G, CMP_R = I.CMP_G, I.CMP_R
+local Excluded, FS = I.Excluded, I.FS
 local LiveProfileOf, Ov, ProfilesDB, PS = I.LiveProfileOf, I.Ov, I.ProfilesDB, I.PS
 local Registry, ResolveBGid, ROOT_MODULES, S = I.Registry, I.ResolveBGid, I.ROOT_MODULES, I.S
 local UnderB, UnderBKey, ClearStrikes = I.UnderB, I.UnderBKey, I.ClearStrikes
-local EnsureBanner, Ghosts, HideMark, marked = I.EnsureBanner, I.Ghosts, I.HideMark, I.marked
+local EnsureBanner, Ghosts, HideCard = I.EnsureBanner, I.Ghosts, I.HideCard
+local HideMark, marked = I.HideMark, I.marked
 local PreviewRepaint, ShortName, StrikeSlot = I.PreviewRepaint, I.ShortName, I.StrikeSlot
 local STRIP_H, Take, UpdateBanner = I.STRIP_H, I.Take, I.UpdateBanner
 local UpdateOnlyButton, UpdateShows = I.UpdateOnlyButton, I.UpdateShows
@@ -245,6 +246,7 @@ StartPeek = function()
         pcall(EllesmereUI.RefreshPage, EllesmereUI, true)
     end
     if S.peekBuild then
+        if EllesmereUI:GetActivePage() == I.CDM_PAGE and not S.peekGone then Take.HoldIcons(EllesmereUI._cdmHeaderPreview) end
         S.filterPending = true
         WalkNow()
         -- A build that shows its preview a frame later (Raid Frames:
@@ -336,15 +338,18 @@ function Take.InPreview(fn)
     return ok
 end
 -- The CDM icon preview is redrawn by the running game (every reanchor):
--- while the page preview stands, each redraw reads B. The rebuild that ends
--- the preview sets Update anew.
+-- while the page preview or Hold to Peek stands, each redraw reads B. The
+-- rebuild that ends either sets Update anew.
 function Take.HoldIcons(pf)
     local own = pf and pf.Update
     if not own then return end
     pf.Update = function(...)
-        if not Take.Pv or S.swapped then return own(...) end
+        local peek = S.peeking and S.peekBuild and not S.peekGone
+        if S.swapped or not (Take.Pv or peek) then return own(...) end
         local a = { n = select("#", ...), ... }
-        Take.InPreview(function() own(unpack(a, 1, a.n)) end)
+        local function Draw() own(unpack(a, 1, a.n)) end
+        if Take.Pv then Take.InPreview(Draw); return end
+        UnderBKey(EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage(), Draw, Spells.Scratch)
     end
 end
 -- The page's selector (and what stands beside it, btn._cmpBeside) while a
@@ -2044,7 +2049,7 @@ local function InstallHooks()
         local gen = flushGen
         C_Timer.After(1, function()
             if gen ~= flushGen or not S.active then return end
-            if S.peeking or EllesmereUI._sliderDragging then RequestPassFlush(); return end
+            if S.peeking or EllesmereUI._sliderDragging or EllesmereUI._colorDragging then RequestPassFlush(); return end
             for folder in pairs(S.passDirty) do
                 S.passDirty[folder] = nil
                 RunPass(folder)
@@ -2052,7 +2057,7 @@ local function InstallHooks()
         end)
     end
     -- A slider drag writes without a page refresh: every widget write
-    -- re-marks, and the written module's raw count is recomputed.
+    -- re-marks, and the written module's raw differences are dropped.
     local function OnWrite()
         if not S.active then return end
         local module = EllesmereUI:GetActiveModule()
@@ -2085,6 +2090,9 @@ local function InstallHooks()
     -- Not while Unlock Mode opens (it hides the panel): compare keeps running
     -- and shows its ghosts there (Ghosts.OnUnlock ends it if the panel stays shut).
     EllesmereUI:RegisterOnHide(function()
+        -- a fade-out stands still in a hidden window: the card goes at once
+        HideCard()
+        Take.HideDock(true)
         if not Ghosts.UnlockOpen() then End(); return end
         -- The custom Buff and Debuff Manager are live meanwhile: a pull suspends
         -- Unlock Mode without telling, the frames would fight with the base ones.
@@ -2229,7 +2237,7 @@ Start = function(bName, keep)
     end
     -- Pass 1 builds every copy; pass 2 needs them all (B's Dark Mode tier
     -- reads several modules) to resolve B's conditional, then lays B's
-    -- overrides over each copy and counts the raw differences.
+    -- overrides over each copy.
     local build, finish = {}, {}
     for i = 1, #folders do
         local folder = folders[i]
@@ -2244,7 +2252,6 @@ Start = function(bName, keep)
             -- once more, over B's override values
             AlignCopy(folder, S.copies[folder])
             AlignCopy(folder, S.peekCopies[folder])
-            ComputeRaw(folder)
         end
     end
     local function Step(fn)
@@ -2261,7 +2268,6 @@ Start = function(bName, keep)
         Spells.FillDefaults()
         EllesmereUI.RunBudgeted(finish, 8, Step(function()
             if not StillValid() then End(); return end
-            ComputeRootRaw()
             Ov.Refresh()
             S.active = true
             -- Unlock Mode opened and closed while this was building
