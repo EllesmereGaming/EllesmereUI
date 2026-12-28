@@ -342,6 +342,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             setToggle = function(v)
                 LS.Cfg()[key] = v
                 LS.Apply()
+                EllesmereUI:RefreshPage()  -- the row's warning
             end,
             getColor = function() return LS.KindColor(key) end,
             setColor = function(r, g, b)
@@ -392,6 +393,11 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         disabled = function() return not LS.Get("enabled") end,
         disabledTooltip = "Sparkles",
     })
+    -- On the half row, not its toggle: the bubble would run off the page's edge.
+    if not EllesmereUI._prebuilding then
+        EllesmereUI.AttachEmptyFilterWarn(sparkleRow._rightRegion, sparkleRow._rightRegion, LS.InteractOffText(),
+            function() return not LS.InteractOff() end)
+    end
 
     local SAB = EllesmereUI._SyncActionBars
     local syncRow
