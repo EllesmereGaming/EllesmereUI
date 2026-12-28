@@ -296,9 +296,12 @@ end
 
 -- Whether a frame belongs to the page: shown, or hidden by the page's search or
 -- Only differences, which keep the anchor of every row they lay out (_origAnchor,
--- ApplyInlineSearch). The counts are those of the whole page.
+-- ApplyInlineSearch). The counts are those of the whole page. With neither on, a
+-- hidden row was hidden by the page itself (it keeps an anchor from before).
 local function OnPage(kid)
     if kid:IsShown() then return true end
+    local box = EllesmereUI._tabBar and EllesmereUI._tabBar._searchBox
+    if not (S.onlyDiff or box and box:GetText() ~= "") then return false end
     if not kid._origAnchor or kid._searchIgnore then return false end
     local Pool = EllesmereUI._Pool
     return not (Pool and Pool.IsIdle and Pool.IsIdle(kid))
@@ -918,20 +921,20 @@ end
 -- out until a walk reaches it. onlyA: the entry
 -- exists in A only. Entries in B only count one each (r.onlyB, read again
 -- when A's entries change). shared: RowWeight's; the page adds those rows
--- once (r.shared; every entry shows the same, the last one read counts).
+-- once (every entry shows the same, the last one read that has the row counts).
 local function SetVariant(folder, page, key, n, labels, onlyA, spells, shared)
     local pages = S.rows[folder]
     if not pages then pages = {}; S.rows[folder] = pages end
     local r = pages[page]
     if not (r and r.variants) then r = { variants = {} }; pages[page] = r end
+    r.reads = (r.reads or 0) + 1
     r.variants[key] = { n = n, labels = labels, onlyA = onlyA or nil,
-        spells = spells and spells > 0 and spells or nil }
-    r.shared = r.shared or {}
-    for t, differs in pairs(shared or {}) do r.shared[t] = differs end
+        spells = spells and spells > 0 and spells or nil, shared = shared, read = r.reads }
     local PV = EllesmereUI.PageVariants
     local v = PV and PV(folder, page)
     local keys = v and v.keys or {}
     local sum, all, sig = 0, {}, {}
+    local differ, read = {}, {}   -- shared row -> differs, the read that said so
     for _, k in ipairs(keys) do
         sig[#sig + 1] = tostring(k) .. FS .. tostring(v.identity and v.identity(k))
         local e = r.variants[k]
@@ -943,10 +946,13 @@ local function SetVariant(folder, page, key, n, labels, onlyA, spells, shared)
             else
                 for i = 1, #e.labels do all[#all + 1] = e.labels[i] end
             end
+            for t, differs in pairs(e.shared or {}) do
+                if e.read > (read[t] or 0) then differ[t], read[t] = differs, e.read end
+            end
         end
     end
     r.sharedLabels = {}
-    for t, differs in pairs(r.shared) do
+    for t, differs in pairs(differ) do
         if differs then r.sharedLabels[#r.sharedLabels + 1] = t end
     end
     table.sort(r.sharedLabels)

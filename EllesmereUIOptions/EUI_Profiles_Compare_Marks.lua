@@ -1690,7 +1690,7 @@ local function UpdateBanner(excluded)
         -- Beside a page that is not compared (the start is on one): what to do
         -- next. Two equal profiles say so on every page.
         local rest = S.passDone and S.same and S.unshown
-        local text = rest and EllesmereUI.L("No differences to show. Some saved values that are not compared differ.")
+        local text = rest and EllesmereUI.L("No differences to show, but some saved values differ.")
             or S.passDone and S.same and EllesmereUI.L("No differences found")
             or excluded and (S.passDone and EllesmereUI.L("Open a module on the left: the numbers show where the profiles differ.")
                 or EllesmereUI.L("Counting differences...")) or nil

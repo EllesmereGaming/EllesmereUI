@@ -668,7 +668,13 @@ initFrame:SetScript("OnEvent", function(self)
     local GetFFD = ns.GetFFD
 
     -- An import runs many setters: held, one reload at its end stands for all.
-    local reloadHeld, reloadDue
+    local reloadHeld, reloadDue   -- reloadDue: the reloads asked for, each once
+    -- True while held: fn(done) runs at the end instead (the other pages' too).
+    function ns.RF_HoldReload(fn)
+        if not reloadHeld then return false end
+        if not reloadDue[fn] then reloadDue[fn], reloadDue[#reloadDue + 1] = true, fn end
+        return true
+    end
     -- done: the frames were reloaded a moment ago, only the previews follow.
     local function Reload(done)
         if ReloadFrames and not done then ReloadFrames() end
@@ -684,19 +690,19 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
     local function ReloadAndUpdate()
-        if reloadHeld then reloadDue = true else Reload() end
+        if not ns.RF_HoldReload(Reload) then Reload() end
     end
     EllesmereUI._compareHold = EllesmereUI._compareHold or {}
     EllesmereUI._compareHold.EllesmereUIRaidFrames = function(on, done)
         local due = reloadDue
-        reloadHeld, reloadDue = on, nil
+        reloadHeld, reloadDue = on, on and {} or nil
         if on then
             -- never longer than this frame, whatever stops the import
             C_Timer.After(0, function()
                 if reloadHeld then EllesmereUI._compareHold.EllesmereUIRaidFrames(false) end
             end)
         elseif due then
-            Reload(done)
+            for i = 1, #due do due[i](done) end
         end
     end
 

@@ -1778,7 +1778,8 @@ end
 --- Buff Manager it owns (want, its layer), which is painted for them and the base
 --- one again. Nothing owned before and after: the frames follow live. Only for a
 --- spec: an import or its undo changes the owner too, and paints made inside that
---- step would be recorded in it.
+--- step would be recorded in it. The pointer moves with each paint, as in
+--- SpecOverrides_ApplyBm: cut off between them, live is banked where it belongs.
 function EllesmereUI._SO_BaseMoved(want, layer, specID)
     local held, Hold, s = EllesmereUI._soBmHeld, _G._ERF_BMHold, GetBmStore()
     if not Hold or specID == EllesmereUI._soBmHeldSpec
@@ -1793,10 +1794,18 @@ function EllesmereUI._SO_BaseMoved(want, layer, specID)
     EllesmereUI.SpecOverrides_HarvestBmLayout()
     if not s.baselineLayout then return end
     if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(false, want, specID) end
-    BmApplyLayer(layer, true)
+    if BmApplyLayer(layer, true) then s.active = want end
     Hold(true)
     if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(false, nil) end
-    BmApplyLayer(s.baselineLayout, true)
+    if BmApplyLayer(s.baselineLayout, true) then s.active = nil end
+end
+
+--- The same after a condition changed the owner: Compare's restart calls it, a
+--- frame later and outside any undo step.
+function EllesmereUI._SO_BaseFollow()
+    if not EllesmereUI._soBaseManagers then return end
+    EllesmereUI._soBmHeldSpec = nil
+    EllesmereUI.SpecOverrides_ApplyBm()
 end
 
 --- Which manager's values are live for a manager page: the owning layer's

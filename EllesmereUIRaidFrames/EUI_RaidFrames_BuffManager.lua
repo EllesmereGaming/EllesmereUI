@@ -2289,13 +2289,17 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     end
 
     -- Light update: rebuild lookup + refresh frames/preview, no page rebuild (sliders/settings that don't change structure).
-    local function ReloadAndUpdate()
+    local function Reload(done)
         RebuildLookup(db)
-        if ns.ReloadFrames then ns.ReloadFrames() end
+        if ns.ReloadFrames and not done then ns.ReloadFrames() end
         local pv = ns._bmPreviewFrame
         if pv and pv._health and ns.BM_ApplyPreviewIndicators then
             ns.BM_ApplyPreviewIndicators(pv, 1, db.profile)
         end
+    end
+    -- (Compare Profiles' import: held, one reload at its end)
+    local function ReloadAndUpdate()
+        if not (ns.RF_HoldReload and ns.RF_HoldReload(Reload)) then Reload() end
     end
     -- The Assigned Buffs filter picks (the manager-pages file) update the
     -- frames and preview in place through this.
@@ -2303,8 +2307,10 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
 
     -- Full update: also rebuilds the page (preview, sidebar, settings) -- used by create/delete/toggle/dropdown changes that alter structure.
     local function ReloadAndRebuild()
-        RebuildLookup(db)
-        if ns.ReloadFrames then ns.ReloadFrames() end
+        if not (ns.RF_HoldReload and ns.RF_HoldReload(Reload)) then
+            RebuildLookup(db)
+            if ns.ReloadFrames then ns.ReloadFrames() end
+        end
         EllesmereUI:RefreshPage(true)
     end
 

@@ -190,11 +190,14 @@ local function GetPvCDSeed(i)
     return v
 end
 
-local function DmApply()
-    if ns.ReloadFrames then ns.ReloadFrames() end
+local function DmReload(done)
+    if ns.ReloadFrames and not done then ns.ReloadFrames() end
     -- Live preview parity with the BM page: every setting change re-renders
     -- the page's preview band immediately.
     if ns.DMP_RefreshPreview then ns.DMP_RefreshPreview() end
+end
+local function DmApply()
+    if not (ns.RF_HoldReload and ns.RF_HoldReload(DmReload)) then DmReload() end
 end
 
 -- Undo: a Debuff Manager sidebar action (add, delete, copy, toggle, rename)
@@ -4360,7 +4363,8 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                         local on, n = {}, 0
                         for id, v in pairs(f.spells or {}) do if v then on[id], n = true, n + 1 end end
                         out[#out + 1] = { key = "s:" .. key, text = EllesmereUI.Lf("Filter '%1$s': spells", f.name), value = on,
-                            chip = n .. " " .. EllesmereUI.L("spells"), pairOnly = true, diffTip = EllesmereUI.CompareSpellDiff,
+                            chip = n == 1 and EllesmereUI.L("1 spell") or EllesmereUI.Lf("%1$d spells", n),
+                            pairOnly = true, diffTip = EllesmereUI.CompareSpellDiff,
                             idle = not (FilterGet(f.id, true) or FilterGet(f.id)),
                             copy = { spells = f.spells or {}, custom = f.custom or {}, exact = f.exact } }
                     end

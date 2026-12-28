@@ -2028,7 +2028,10 @@ local function InstallHooks()
         end
     end
     if EllesmereUI.SpecOverrides_CondTransition then
-        hooksecurefunc(EllesmereUI, "SpecOverrides_CondTransition", RequestRestart)
+        hooksecurefunc(EllesmereUI, "SpecOverrides_CondTransition", function()
+            S.condMoved = S.active
+            RequestRestart()
+        end)
     end
     -- A context change (party, instance, keybind tier) that flips only B's
     -- ladder never transitions A: B's group is resolved again on every
@@ -2217,6 +2220,9 @@ Start = function(bName, keep)
     if S.active then End(keep) end
     -- (not while Unlock Mode is open: OnHide in InstallHooks)
     if EllesmereUI.SpecOverrides_BaseManagers and not Ghosts.UnlockOpen() then EllesmereUI.SpecOverrides_BaseManagers(true) end
+    -- A condition brought or took a custom Buff Manager: the raid frames follow
+    if S.condMoved and EllesmereUI._SO_BaseFollow then EllesmereUI._SO_BaseFollow() end
+    S.condMoved = nil
     -- A profile switch leaves Default Editing Mode until the next page build:
     -- A would show its spec's override values against B's defaults.
     if EllesmereUI.SpecOverrides_ResumeDefaultView then EllesmereUI.SpecOverrides_ResumeDefaultView() end

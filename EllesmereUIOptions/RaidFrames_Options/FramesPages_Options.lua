@@ -1724,14 +1724,17 @@ end
 ---------------------------------------------------------------------------
 -- Party reuses BuildPreviewModeRow (same previewMode key + pvModeDropdowns).
 
-local function PartyReloadAndUpdate()
+local function PartyReload(done)
     -- ReloadPartyFrames handles container sizing internally.
-    if ns.ReloadPartyFrames then
+    if ns.ReloadPartyFrames and not done then
         ns.ReloadPartyFrames()
     end
     if ns.partyPvActive and ns.partyPvActive() and ns.ShowPartyPreview then
         ns.ShowPartyPreview()
     end
+end
+local function PartyReloadAndUpdate()
+    if not (ns.RF_HoldReload and ns.RF_HoldReload(PartyReload)) then PartyReload() end
 end
 
 -- The settings that together put the party buffs above a frame at a custom scale, each with

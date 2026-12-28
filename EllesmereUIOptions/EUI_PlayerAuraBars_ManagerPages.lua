@@ -434,7 +434,8 @@ function ns.PABMP_CompareFilters(rgn, label, head, Get, Set, black)
                 local ticked, n = {}, 0
                 for id, on in pairs(f.spells or {}) do if on then ticked[id], n = true, n + 1 end end
                 out[#out + 1] = { key = "s:" .. name, text = EllesmereUI.Lf("Filter '%1$s': spells", name),
-                    value = ticked, copy = Copy(f.spells or {}), chip = n .. " " .. EllesmereUI.L("spells"),
+                    value = ticked, copy = Copy(f.spells or {}),
+                    chip = n == 1 and EllesmereUI.L("1 spell") or EllesmereUI.Lf("%1$d spells", n),
                     idle = Lane(f.id) == nil, pairOnly = true, diffTip = EllesmereUI.CompareSpellDiff }
             end
         end
