@@ -713,6 +713,16 @@ do
                         if not t then return end
                         t[k] = DC(v)
                         if v == nil and not toCas and (rawget(t, k) == nil) and t[k] ~= nil then t[k] = UNSET_ON[k] or false end
+                        -- as the menu's pick: the buff and its slot together, and
+                        -- A's other spells let go of it
+                        if buff and not toCas then
+                            local sid, cd = eb.flat.replaceBuffID, eb.flat.replaceBuffCdID
+                            t.replaceBuffID, t.replaceBuffCdID = sid, cd
+                            local pb = Spec(S.spellB)
+                            if sid then
+                                ns.ReleaseBuffReplacement(ns.GetSpellSettingsStore(barKey), t, sid, cd, pb and pb.spellSettingsCD)
+                            end
+                        end
                         Spells.Touch(barKey, nil, true, toCas, buff)
                     end
                 end

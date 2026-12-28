@@ -2465,6 +2465,25 @@ function ns.AddBuffToCDUtilBar(barKey, spellID)
     return true
 end
 
+--- One buff stands in for one cooldown: every entry of `store` but `mine` lets
+--- go of the named buff. stays: another profile's store (Compare & Import); an
+--- entry that has the buff there too keeps it.
+function ns.ReleaseBuffReplacement(store, mine, buffSID, buffCdID, stays)
+    local function Holds(e)
+        if type(e) ~= "table" then return false end
+        local oSid, oCd = rawget(e, "replaceBuffID"), rawget(e, "replaceBuffCdID")
+        return (buffCdID and oCd == buffCdID)
+            or (not buffCdID and not oCd and oSid and IsVariantOf(oSid, buffSID))
+    end
+    for key, other in pairs(store) do
+        if other ~= mine and Holds(other) and not (stays and Holds(stays[key])) then
+            other.replaceBuffID = nil
+            other.replaceBuffCdID = nil
+            if next(other) == nil then store[key] = nil end
+        end
+    end
+end
+
 --- "Replace with Buff": name a tracked buff whose viewer frame takes this
 --- cooldown's slot while the aura is active (nil buffSID clears it). Per-spell
 --- only, in the cooldown family store, so it rides the spec/override capture
@@ -2477,22 +2496,8 @@ function ns.SetCooldownBuffReplacement(barKey, targetSID, buffSID, buffCdID)
     if buffSID ~= nil and (type(buffSID) ~= "number" or buffSID <= 0) then return false end
     local store = ns.GetSpellSettingsStore(barKey, true)
     if not store then return false end
-    if buffSID then
-        for key, other in pairs(store) do
-            if key ~= targetSID and type(other) == "table" then
-                local oSid = rawget(other, "replaceBuffID")
-                local oCd = rawget(other, "replaceBuffCdID")
-                local same = (buffCdID and oCd == buffCdID)
-                    or (not buffCdID and not oCd and oSid and IsVariantOf(oSid, buffSID))
-                if same then
-                    other.replaceBuffID = nil
-                    other.replaceBuffCdID = nil
-                    if next(other) == nil then store[key] = nil end
-                end
-            end
-        end
-    end
     local ss = store[targetSID]
+    if buffSID then ns.ReleaseBuffReplacement(store, ss, buffSID, buffCdID) end
     if not ss then
         if not buffSID then return true end
         ss = {}
