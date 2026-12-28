@@ -548,14 +548,33 @@ local function RowTipX(row)
     return (edge * pve:GetEffectiveScale() - right * row:GetEffectiveScale()) / GameTooltip:GetEffectiveScale()
 end
 
--- a row's tooltip, built from an empty one
+-- a hidden sign up status (keys, encounters): our rows couldn't tell if a group can be picked
+local function AppSecret(id)
+    local _, status, pending = C_LFGList.GetApplicationInfo(id)
+    return Secret(status) or Secret(pending)
+end
+
+-- one result's secrecy, as AnySecret reads the whole list
+local function ResultSecret(id)
+    if Secret(id) or AppSecret(id) then return true end
+    local info = C_LFGList.GetSearchResultInfo(id)
+    return info ~= nil and (not Readable(info) or Secret(info.activityIDs) or Secret(info.isDelisted))
+end
+
+-- a row's tooltip, built from an empty one. blizzard's builder errors on secret
+-- results when we call it, so those hand the panel back instead (true: drawn)
 local inRowTip
 local function RowTip(row)
+    if ResultSecret(row.resultID) then
+        ns.OwnListRefresh()
+        return
+    end
     inRowTip = true
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT", RowTipX(row), 0)
     LFGListUtil_SetSearchEntryTooltip(GameTooltip, row.resultID)
     GameTooltip:Show()
     inRowTip = nil
+    return true
 end
 
 -- shift / ctrl / alt while a row's tooltip shows: other addons add to it again
@@ -828,8 +847,7 @@ local function MakeRow(i, parent)
             return
         end
         if not self.resultID then return end
-        RowTip(self)
-        WatchModifiers(self)
+        if RowTip(self) then WatchModifiers(self) end
     end)
     r:SetScript("OnLeave", function()
         WatchModifiers(nil)
@@ -1870,19 +1888,6 @@ local function HoldHidden(f, a)
     guard = false
 end
 
--- a hidden sign up status (keys, encounters): our rows couldn't tell if a group can be picked
-local function AppSecret(id)
-    local _, status, pending = C_LFGList.GetApplicationInfo(id)
-    return Secret(status) or Secret(pending)
-end
-
--- one result's secrecy, as AnySecret reads the whole list
-local function ResultSecret(id)
-    if Secret(id) or AppSecret(id) then return true end
-    local info = C_LFGList.GetSearchResultInfo(id)
-    return info ~= nil and (not Readable(info) or Secret(info.activityIDs) or Secret(info.isDelisted))
-end
-
 local function RowFor(id)
     for i = 1, #rows do
         local r = rows[i]
@@ -2101,6 +2106,10 @@ local function Build()
             -- applications reorder the list (applied groups on top)
             fullDirty = true
             flusher:Show()
+        elseif event == "ADDON_RESTRICTION_STATE_CHANGED" then
+            -- the results may have gone secret with the list open
+            fullDirty = true
+            flusher:Show()
         else
             PaintSignBtn()
         end
@@ -2146,6 +2155,7 @@ function ns.OwnListRefresh()
         if active then
             frame:RegisterEvent("LFG_LIST_SEARCH_RESULT_UPDATED")
             frame:RegisterEvent("LFG_LIST_APPLICATION_STATUS_UPDATED")
+            frame:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
             -- keep the sign up button current
             frame:RegisterEvent("GROUP_ROSTER_UPDATE")
             frame:RegisterEvent("LFG_LIST_AVAILABILITY_UPDATE")
