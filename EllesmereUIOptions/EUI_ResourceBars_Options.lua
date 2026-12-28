@@ -1671,8 +1671,8 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Sized from the static sample when its font changed (a font not
                 -- loaded yet measures 0: the text size stands in, and deferred
                 -- updates measure again, 0.2s doubling up to about 6s in all),
-                -- then straight back to the replay. The title names the variant
-                -- the sample replays (Arcane Soul or Hyperthermia).
+                -- then straight back to the static sample. The title names the
+                -- variant shown (Arcane Soul or Hyperthermia).
                 local size, changed, title = styleAS(asf._fs)
                 asTitle = title
                 if changed then asf._asTries = 0 end
@@ -1689,8 +1689,6 @@ initFrame:SetScript("OnEvent", function(self)
                         end)
                     end
                 end
-                local tick = _G._ERB_ArcaneSoulDemoTick
-                if tick then tick(asf) end
             end
             if asf then asf:SetShown(showAS and true or false) end
 
@@ -1877,9 +1875,8 @@ initFrame:SetScript("OnEvent", function(self)
         _previewFrames.powerBar = PreviewBar.Build(container)
         _previewFrames.healthBar = PreviewBar.Build(container)
         -- Arcane Soul: its section exists for retail Mages only, so does its
-        -- element. The element replays the live sequence (the eye hides only
-        -- it); the watcher keeps the on-screen sample running while this
-        -- header shows.
+        -- static sample. The watcher keeps the on-screen sample visible while
+        -- this header shows.
         _previewFrames.arcaneSoul, _previewFrames.asDivider = nil, nil
         if classFile == "MAGE" and not EllesmereUI.IS_FOREVER then
             local asf = CreateFrame("Frame", nil, container)
@@ -1887,7 +1884,6 @@ initFrame:SetScript("OnEvent", function(self)
             asf._fs:SetPoint("CENTER", asf, "CENTER", 0, 0)
             asf._fs._asStamp = nil  -- a reused font string is reset: style it again
             asf:SetSize(1, 1)
-            if _G._ERB_ArcaneSoulDemoOnUpdate then asf:SetScript("OnUpdate", _G._ERB_ArcaneSoulDemoOnUpdate) end
             _previewFrames.arcaneSoul = asf
 
             local div = container:CreateTexture(nil, "ARTWORK")

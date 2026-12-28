@@ -98,8 +98,8 @@ local CAST_IDS = { [SURGE_CAST_ID] = true, [COMBUST_ID] = true }
 
 -- proxy, queued, buildErr, gcdLen, dirty, fsErr, ev/evCast, sample/sampleHost,
 -- class; ph[phase] = { variant, kind, include, host, container, btn, fs,
--- stamp }; options live preview: demo (driver), demoOwner/demoPending (page
--- watcher), demoApplied/demoCombat/demoEv (SyncDemo)
+-- stamp }; options sample: demoOwner/demoPending (page watcher),
+-- demoApplied/demoCombat/demoEv (SyncDemo)
 local S = {
     ph = {
         surge   = { variant = VARIANTS.arcane, kind = "pre",
@@ -135,7 +135,7 @@ end
 local function PreEnabled(v)
     if not v.preKey then return true end
     local p = P()
-    return (p and p[v.preKey] ~= false) and true or false
+    return (p and p[v.preKey] == true) and true or false
 end
 
 local function AnyEnabled()
@@ -843,9 +843,9 @@ local function StyleSample(fs)
 end
 _G._ERB_StyleArcaneSoulSample = StyleSample
 
--- The sample sits on its own host over the proxy, so it can show while the
--- proxy (and with it any engine slot built earlier) stays hidden. Showing the
--- proxy is Activate's: every caller runs it first.
+-- The static sample sits on its own host over the proxy, so it can show while
+-- the proxy (and with it any engine slot built earlier) stays hidden. Showing
+-- the proxy is Activate's: every caller runs it first.
 local function ShowSample()
     EnsureProxy()
     local fs = S.sample
@@ -860,97 +860,18 @@ local function ShowSample()
         S.sample = fs
     end
     StyleSample(fs)
-    if S.demo then S.demo:Hide() end
     fs:Show()
     S.sampleHost:Show()
 end
 
 local function HideSample()
     if S.sampleHost then S.sampleHost:Hide() end
-    if S.demo then S.demo:Hide() end
 end
 
 -------------------------------------------------------------------------------
---  Live preview: the combat sequence replayed for the options page, in its
---  header and, while that page shows out of combat, as this sample at its real
---  spot. Texts and colors follow the formatters and curves above. The driver
---  only runs while a frame using it shows.
+--  The options page uses the static sample above. Live countdowns are rendered
+--  by AuraKit's duration formatter; they do not need a Lua replay or ticker.
 -------------------------------------------------------------------------------
-
-local WIN_LEN, DEMO_GAP, DEMO_GCD_AGE = 4, 1, 5
-
--- ceil(left / gcd) with the band boundary rule of GcdBandPoints.
-local function DemoGcdCount(left, gcd)
-    local n = math.floor((left - BAND_EPS) / gcd) + 1
-    return (n < 1) and 1 or n
-end
-
-local function DemoText(fs, t, gcd)
-    local v = DemoVariant()
-    -- A variant with its countdown off replays the window alone.
-    local pre = PreEnabled(v) and Thr() or 0
-    t = t % (pre + WIN_LEN + DEMO_GAP)
-    if t >= pre + WIN_LEN then fs:SetText(""); return end
-    local r, g, b
-    if t < pre then
-        -- The hide rule owns thr itself: the first visible value is below it.
-        local left = math.min(pre - t, pre - 0.01)
-        if PhaseMode("pre") == "gcd" then
-            fs:SetFormattedText(EllesmereUI.L(v.preCount), DemoGcdCount(left, gcd))
-        else
-            fs:SetFormattedText(EllesmereUI.L(v.preTenths), math.floor(left * 10) / 10)
-        end
-        r, g, b = PreColor()
-    else
-        local left = pre + WIN_LEN - t
-        if PhaseMode("win") ~= "gcd" then
-            fs:SetFormattedText("%.1f", math.floor(left * 10) / 10)
-            r, g, b = SoulColor()
-        else
-            local n = DemoGcdCount(left, gcd)
-            if n == 1 then
-                fs:SetText(EllesmereUI.L("LAST"))
-                r, g, b = LastColor()
-            else
-                fs:SetFormattedText("%d", n)
-                r, g, b = SoulColor()
-            end
-        end
-    end
-    fs:SetTextColor(r, g, b, 1)
-end
-
--- One step for a driver frame holding its font string in _fs. The GCD is the
--- driver's own (re-read every few seconds while a phase counts GCDs), never
--- the live binding's S.gcdLen.
-local function DemoTick(self)
-    local t = self._demoT or 0
-    if NeedsGcd() and (not self._demoGcd or t - (self._demoGcdAt or 0) > DEMO_GCD_AGE) then
-        self._demoGcd, self._demoGcdAt = CalcGcdLen(), t
-    end
-    if self._fs then DemoText(self._fs, t, self._demoGcd) end
-end
-_G._ERB_ArcaneSoulDemoTick = DemoTick
-
-local function DemoOnUpdate(self, elapsed)
-    self._demoT = (self._demoT or 0) + elapsed
-    self._demoAcc = (self._demoAcc or 0) + elapsed
-    if self._demoAcc < 0.1 then return end
-    self._demoAcc = 0
-    DemoTick(self)
-end
-_G._ERB_ArcaneSoulDemoOnUpdate = DemoOnUpdate
-
-local function ShowDemo()
-    ShowSample()
-    if not S.demo then
-        S.demo = CreateFrame("Frame", nil, S.sampleHost)
-        S.demo:SetScript("OnUpdate", DemoOnUpdate)
-    end
-    S.demo._fs = S.sample
-    S.demo:Show()
-    DemoTick(S.demo)
-end
 
 -------------------------------------------------------------------------------
 --  Showing
@@ -1111,7 +1032,7 @@ function ns.AS_Apply()
     -- unlock mode). The engine slots only for a Mage the gate passes.
     if S.demoApplied and not S.demoCombat then
         Activate(not GateOK())
-        ShowDemo()
+        ShowSample()
         return
     end
     if not GateOK() then

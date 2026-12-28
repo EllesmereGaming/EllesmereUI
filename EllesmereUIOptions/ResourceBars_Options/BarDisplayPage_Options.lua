@@ -1500,7 +1500,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
             { type = "toggle", text = "Combustion Countdown",
               tooltip = "Also count down the last seconds of Combustion itself. This reads the live buff, so Combustion extensions are honored. Off: only the Hyperthermia window shows.",
               disabled = asFireOff, disabledTooltip = "Hyperthermia Helper",
-              getValue = function() local p = DB(); return p and p.arcaneSoul.fireCountdown ~= false end,
+              getValue = function() local p = DB(); return p and p.arcaneSoul.fireCountdown == true end,
               setValue = function(v) local p = DB(); if not p then return end; p.arcaneSoul.fireCountdown = v; RefreshAS() end }
         );  y = y - h
 
