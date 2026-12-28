@@ -69,7 +69,9 @@ end
 -------------------------------------------------------------------------------
 -- Settings access
 -------------------------------------------------------------------------------
+local dmHeld   -- read in place of the live one, only inside ns.DM_TipModHold
 local function DM()
+    if dmHeld then return dmHeld end
     -- Exclude set is internal: only the hardcoded sated/always-hide presets are blacklistable (merged in
     -- BuildRecords). Saved dm.excludeSpellIDs / dm.excludeSeedV keys are inert orphans.
     local p = ns.db and ns.db.profile
@@ -778,12 +780,15 @@ local tipModKeyApplied = false
 -- Feature wanted at all: a key is set AND some debuff display is in the
 -- "modifier" mode. The apply pass gates every footprint/ensure write on this.
 function ns.DM_TipModWanted()
-    return ns.DM_TipMod() ~= "none" and TipModeInUse()
+    if ns.DM_TipMod() == "none" then return false end
+    local held = EllesmereUI._soDmHeld and ns._dmTipHeld   -- ns.DM_TipModHold
+    if held then return held.used end
+    return TipModeInUse()
 end
 
 function ns.DM_TipModSync(d)
     local key = ns.DM_TipMod()
-    local want = key ~= "none" and TipModeInUse()
+    local want = ns.DM_TipModWanted()
     local wantKey = want and key or false
     if want == tipModArmed and wantKey == tipModKeyApplied then return end
     if InCombatLockdown() then
@@ -979,7 +984,8 @@ local function EnsureEater(d, slot, host, container, active, pinHost, point, cor
         end
         return
     end
-    local lvl = (container:GetFrameLevel() or 1) + 30
+    -- No container: one not built yet (ns.DM_TipModHold), at the level it will get.
+    local lvl = (container and container:GetFrameLevel() or host:GetFrameLevel() + (ns.LVL_AURA or 13)) + 30
     local geoChanged = not e or e._euiRel ~= hostRel or e._euiCorner ~= corner
         or e._euiOX ~= ex or e._euiOY ~= ey or e._euiHost ~= pinHost
         or e._euiW ~= ew or e._euiH ~= eh
@@ -1045,7 +1051,10 @@ end
 function ns.DM_TipModEnsure(button, d, s)
     -- Compare Profiles shows the standard Debuff Manager while an own one is set
     -- aside: its eaters stay, a pull could not bring them back (SpecOverrides_BaseManagers).
-    if EllesmereUI._soDmHeld then return end
+    -- One that came meanwhile gets its eaters from what ns.DM_TipModHold worked out.
+    dmHeld = nil   -- left by a pass the game cut off
+    local held = EllesmereUI._soDmHeld and ns._dmTipHeld
+    if EllesmereUI._soDmHeld and not held then return end
     ns.DM_TipModSync(d)
     -- Off (no key, or no display in the mode): the sync above parked any
     -- eaters on the flip, so there is nothing per button to do -- zero cost.
@@ -1054,6 +1063,7 @@ function ns.DM_TipModEnsure(button, d, s)
     local health = d.rfcHealth
     local pinHost = health and ((ns.RF_AnchorHost and ns.RF_AnchorHost(health, s)) or health)
     local geo = d.dmTipGeo
+    if held then geo = held[ClassToken(d)] end
     if d.rfcDebuffs then
         local active = baseMode == "modifier"
         local point, corner, offX, offY, w, h
@@ -1069,22 +1079,28 @@ function ns.DM_TipModEnsure(button, d, s)
     end
     tipPass = tipPass + 1
     local hosts = d.dmTiles
-    if hosts then
-        local list = ns.DM_ActiveTiles()
+    if hosts or held then
+        local list
+        if held then list = held.tiles else list = ns.DM_ActiveTiles() end
         if list then
             for i = 1, #list do
                 local t = list[i]
-                local c = hosts[t.id]
-                if c and (t.type == "icons" or t.type == "square") and c._dmType == t.type then
+                local c = hosts and hosts[t.id]
+                if c and c._dmType ~= t.type then c = nil end
+                if (c or held) and (t.type == "icons" or t.type == "square") then
                     local eff = t.hideTooltips
                     if eff == nil then eff = baseMode end
                     -- IsShown: the apply hides a grid tile with no records, so nothing renders under the eater.
-                    local active = t.enabled ~= false and eff == "modifier" and c:IsShown()
+                    local g = geo and geo.tiles and geo.tiles[t.id]
+                    local shown
+                    if held then shown = g ~= nil else shown = c:IsShown() end
+                    local active = t.enabled ~= false and eff == "modifier" and shown
                     local point, corner, offX, offY, w, h
                     if active and pinHost then
-                        point, corner, offX, offY = TilePin(t, s, d)
-                        local grow = ns.DM_KitTileY(t, s, d) and "RIGHT" or (t.growDirection or "CENTER")
-                        local g = geo and geo.tiles and geo.tiles[t.id]
+                        local seat = d
+                        if held then seat = d.kit and geo or nil end
+                        point, corner, offX, offY = TilePin(t, s, seat)
+                        local grow = ns.DM_KitTileY(t, s, seat) and "RIGHT" or (t.growDirection or "CENTER")
                         local cell = (g and g.cell) or EffectiveIconSize(d, t.size or 18)
                         w, h = TipFootprint((g and g.n) or (t.cap or s.debuffCap or 3),
                             cell, t.spacing or 1,
@@ -2918,6 +2934,79 @@ local function EnsureTileContainer(d, t)
     return nil
 end
 
+-- Does the base row's cc group show (see the apply pass)?
+local function BaseShowsCC(dm, claims, fxCats, matchOn)
+    local bv = BaseView(dm)
+    local allOn = bv.all ~= false
+    local ccHidden = bv.neg ~= nil and bv.neg.cc == true
+    local ccPicked = (allOn and not ccHidden) or (not allOn and bv.cc == true and not matchOn)
+    return (ccPicked or (fxCats and fxCats.cc)) and not claims.cc
+end
+
+-- Compare Profiles: the current spec's or condition's own Debuff Manager changed
+-- while the standard one is shown (SpecOverrides_DmMoved). dm: its layer, or nil.
+-- Its tooltip eaters are needed at a pull, when none can be made and it was never
+-- painted: the footprints the apply pass would leave in d.dmTipGeo, per frame class,
+-- for DM_TipModEnsure.
+function ns.DM_TipModHold(dm)
+    ns._dmTipHeld = nil
+    if type(dm) ~= "table" then return end
+    dmHeld = CopyTable(dm)
+    EnsureFilterV2(dmHeld)
+    EnsureFilterLanes(dmHeld)
+    local held = { used = TipModeInUse(), tiles = ns.DM_ActiveTiles() }
+    for class, s in pairs(held.used and { raid = ns._scaledProfile or false, party = ns._scaledPartyProxy or false,
+        extra = ns._scaledExtraProxy or false } or {}) do
+        if s then
+            local recs, _, claims, _, fxCats, matchOn = BuildRecords(s, dmHeld)
+            local cap, size, sizedCC = s.debuffCap or 3, ns.RFC_DebuffSize(s), false
+            local base, tiles, byId = { n = 0, cell = size }, {}, {}
+            for i = 1, #(held.tiles or {}) do byId[held.tiles[i].id] = held.tiles[i] end
+            for i = 1, #recs do
+                local r = recs[i]
+                local t = r.tile and byId[r.tile.id]
+                local g = base
+                if r.tile then
+                    g = tiles[r.tile.id]
+                    if not g then
+                        g = { n = 0, cell = EffectiveIconSizeForClass(r.tile.size or 18, class) }
+                        tiles[r.tile.id] = g
+                    end
+                elseif r.key == "cc" then
+                    sizedCC = true
+                end
+                g.n = g.n + (t and t.cap or cap)
+                local cell = r.fxSize and EffectiveIconSizeForClass(r.fxSize, class)
+                if cell and cell > g.cell then g.cell = cell end
+            end
+            if BaseShowsCC(dmHeld, claims, fxCats, matchOn) and not sizedCC then base.n = base.n + cap end
+            base.cellH = ns.RFC_IconH(s, base.cell)
+            -- The Party Frames kit's seats, one block per tile below the base row.
+            local _, _, _, seat, _, gap, per, vertical = ns.RFC_DebuffPin(s)
+            local _, down = TipFootprint(base.n, base.cell, gap, per, vertical, base.cellH)
+            if down > 0 then seat = seat - down - gap end
+            for i = 1, #(held.tiles or {}) do
+                local t = held.tiles[i]
+                local g = tiles[t.id]
+                if g then
+                    g.cellH = ns.DM_TileIconH(s, t, g.cell)
+                    if t.enabled and (t.type == "icons" or t.type == "square") then
+                        g.kitY = seat
+                        local _, th = TipFootprint(g.n, g.cell, t.spacing or 1, tonumber(t.iconsPerRow) or 0, false, g.cellH)
+                        if th > 0 then seat = seat - th - (t.spacing or 1) end
+                    end
+                end
+            end
+            local geo = { base = base, tiles = tiles, kit = true }
+            geo.dmTipGeo = geo   -- read like a button's data by DM_KitTileY
+            held[class] = geo
+        end
+    end
+    dmHeld = nil
+    ns._dmTipHeld = held
+end
+_G._ERF_DMTipHold = ns.DM_TipModHold
+
 -------------------------------------------------------------------------------
 -- The apply pass (owns the whole debuff-container config while active)
 -------------------------------------------------------------------------------
@@ -2988,12 +3077,7 @@ function ns.DM_ApplyDebuffConfig(container, d, s, styleKey)
         -- mode it is on exactly when the show lane checks it; fx routing forces it either way. Has Duration never
         -- flips this: cc surfaces are exempt from the duration fold (declaration-fixed candidates). Under Match
         -- All a picked cc lives inside the conjunction record (AND the rest), so the lead group stays parked.
-        local bv = BaseView(dm)
-        local allOn = bv.all ~= false
-        local ccHidden = bv.neg ~= nil and bv.neg.cc == true
-        local ccPicked = (allOn and not ccHidden) or (not allOn and bv.cc == true and not matchOn)
-        local ccBase = (ccPicked or (fxCats and fxCats.cc)) and not claims.cc
-            and not baseSizedCC
+        local ccBase = BaseShowsCC(dm, claims, fxCats, matchOn) and not baseSizedCC
         ccParkCount = ccBase and cap or 0
         EllesmereUI.AuraKit.SetGroupCap(container, "cc", ccParkCount)
         container:SetAuraGroupCandidateFilters("cc", ccCand)

@@ -1700,9 +1700,7 @@ function EllesmereUI.SpecOverrides_ApplyDm(specID, force, noPageRefresh)
     if not specID then return end
     local want = DmOwnerGid(specID)
     local target
-    if EllesmereUI._soBaseManagers then   -- SpecOverrides_BaseManagers
-        want = nil
-    elseif want then
+    if want then
         target = s.layouts[want]
     else
         local cond = EllesmereUI._CondOv and EllesmereUI._CondOv.ResolveGid
@@ -1714,6 +1712,10 @@ function EllesmereUI.SpecOverrides_ApplyDm(specID, force, noPageRefresh)
                 target = cs.layouts[cond]
             end
         end
+    end
+    if EllesmereUI._soBaseManagers then   -- SpecOverrides_BaseManagers
+        EllesmereUI._SO_DmBaseMoved(want, target, specID)
+        want, target = nil, nil
     end
     -- WoW Forever: publish the spec the wanted layer serves (see the BM
     -- twin); with no paint, re-drive the frames and the open Debuff Manager
@@ -1769,7 +1771,8 @@ function EllesmereUI.SpecOverrides_BaseManagers(on)
     -- The Debuff Manager's displays switch in combat too, only the areas of its
     -- tooltip key do not: those stay the owned one's (DM_TipModEnsure).
     local ds, dmHeld = GetDmStore(), EllesmereUI._soDmHeld
-    EllesmereUI._soDmHeld = on and ds and ds.active ~= nil or nil
+    EllesmereUI._soDmHeld = on and ds and ds.active or nil
+    if _G._ERF_DMTipHold then _G._ERF_DMTipHold(nil) end
     EllesmereUI.SpecOverrides_ApplyDm()
     if dmHeld and _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
 end
@@ -1800,7 +1803,18 @@ function EllesmereUI._SO_BaseMoved(want, layer, specID)
     if BmApplyLayer(s.baselineLayout, true) then s.active = nil end
 end
 
---- The same after a condition changed the owner: Compare's restart calls it, a
+--- The same for the Debuff Manager, for a spec, a condition or an import: nothing
+--- is painted, only the areas of its tooltip key are made for the new owner.
+function EllesmereUI._SO_DmBaseMoved(want, layer, specID)
+    if want == EllesmereUI._soDmHeld or not _G._ERF_DMTipHold then return end
+    if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(true, want, specID) end
+    EllesmereUI._soDmHeld = want
+    _G._ERF_DMTipHold(layer and layer.dm)
+    if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(true, nil) end
+    if _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+end
+
+--- For the Buff Manager after a condition changed the owner: Compare's restart calls it, a
 --- frame later and outside any undo step.
 function EllesmereUI._SO_BaseFollow()
     if not EllesmereUI._soBaseManagers then return end
