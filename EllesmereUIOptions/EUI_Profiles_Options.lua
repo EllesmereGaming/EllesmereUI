@@ -2872,21 +2872,25 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
           title = EllesmereUI.L("Profile Backups"), desc = EllesmereUI.L("Create or restore backups."),
           pulse = true,
           onClick = function() ShowBackupsPage() end },
-        -- Compare Profiles (EUI_Profiles_Compare.lua): picks the other profile,
-        -- then marks differing rows on the real pages. The last card, behind Backups.
-        { icon = MEDIA .. "icons\\eui-compare.png",
-          title = EllesmereUI.L("Compare & Import"), desc = EllesmereUI.L("Pick settings from another profile."),
-          onClick = function()
-              local PC = ns._profileCompare
-              if PC then PC.OpenPicker() end
-          end },
     }
     -- The presets are the full suite's profiles.
     if IS_STANDALONE then table.remove(cardSpecs, 2) end
+    local backupsAt = #cardSpecs
+    -- Compare Profiles (EUI_Profiles_Compare.lua): picks the other profile, then
+    -- marks differing rows on the real pages. The standalone Friends List has
+    -- account-wide settings alone, so nothing to compare.
+    if not EllesmereUI._FRIENDS_ONLY then
+        cardSpecs[#cardSpecs + 1] = { icon = MEDIA .. "icons\\eui-compare.png",
+            title = EllesmereUI.L("Compare & Import"), desc = EllesmereUI.L("Pick settings from another profile."),
+            onClick = function()
+                local PC = ns._profileCompare
+                if PC then PC.OpenPicker() end
+            end }
+    end
     y, actionCards = EllesmereUI.BuildActionCardRow(parent, y, cardSpecs, { tight = true })
     -- Global Settings > General > BACKUPS' "Go to Backups" lands here: the
     -- Backups card flashes once (one fade of the card's pulse outline).
-    local backupsCard = actionCards and actionCards[#cardSpecs - 1]
+    local backupsCard = actionCards and actionCards[backupsAt]
     EllesmereUI._ProfilesFlashBackups = function()
         if not (backupsCard and backupsCard.SetPulse and backupsCard:IsVisible()) then return end
         backupsCard:SetPulse(true)

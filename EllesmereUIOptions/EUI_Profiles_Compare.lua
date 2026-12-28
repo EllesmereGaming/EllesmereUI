@@ -114,8 +114,9 @@ for folder, keys in pairs(EllesmereUI._PrivateAddonKeys or {}) do
 end
 
 -- Bookkeeping no row shows: an id counter, the bar picked in the menu, the
--- spec whose bar glows the page edits.
+-- spec whose bar glows the page edits. Bags: keys nothing reads any more.
 local INTERNAL_KEYS = {
+    ["EllesmereUIBags"]            = { bankHideEmptyWhenNested = true, bankSubGroupBy = true },
     ["EllesmereUIDataBars"]        = { nextBarId = true, selectedBarId = true },
     ["EllesmereUICooldownManager"] = { activeSpecKey = true },
 }
@@ -990,7 +991,6 @@ do
         { "EllesmereUIRaidFrames", nil, { "_rfStyle" } },
         { "EllesmereUIResourceBars", nil, { "_erbCastStyle", "_erbFvCast", "_erbBarsStyle" } },
         { "EllesmereUIQuestTracker", nil, { "_qtStyle" } },
-        { "EllesmereUIFriends", nil, { "_frStyle" } },
         { "EllesmereUIChat", nil, { "_chatStyle", "_chatForeverFlag", "_chatForever", "_chatFvKind" } },
         { "EllesmereUIBlizzardSkin", "EllesmereUIDragonRiding", { "_edrStyle" } },
     }
