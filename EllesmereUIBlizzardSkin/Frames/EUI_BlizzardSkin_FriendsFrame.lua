@@ -2027,7 +2027,7 @@ local function SkinFriendsFrame()
                 end
             end)
             orbBtn:SetScript("OnEnter", function(self)
-                EllesmereUI.ShowWidgetTooltip(self, "Status: " .. GetPlayerStatusName() .. "\nClick to change")
+                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.Lf("Status: %1$s\nClick to change", GetPlayerStatusName()))
             end)
             orbBtn:SetScript("OnLeave", function()
                 EllesmereUI.HideWidgetTooltip()
@@ -2154,7 +2154,7 @@ local function SkinFriendsFrame()
         sPh:SetFont(fontPath, 10, "")
         sPh:SetTextColor(0.5, 0.5, 0.5, 0.6)
         sPh:SetPoint("LEFT", search, "LEFT", 6, 0)
-        sPh:SetText("Invite Friend...")
+        sPh:SetText(EllesmereUI.L("Invite Friend..."))
 
         local clearBtn = CreateFrame("Button", nil, search)
         clearBtn:SetSize(14, 14)
@@ -2348,7 +2348,7 @@ local function SkinFriendsFrame()
                     row._name:SetTextColor(0.5, 0.5, 0.5)
                 end
                 row._name:SetText(nameText)
-                row._info:SetText(m.online and "|cff33ff33Online|r" or "|cff666666Offline|r")
+                row._info:SetText(m.online and ("|cff33ff33" .. EllesmereUI.L("Online") .. "|r") or ("|cff666666" .. EllesmereUI.L("Offline") .. "|r"))
 
                 row._matchType = m.buttonType
                 row._matchId = m.id
