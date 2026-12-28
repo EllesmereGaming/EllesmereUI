@@ -615,6 +615,8 @@ local function OnEvent(self, event, ...)
             UpdateVisibility()
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
+        -- A cast running through a /reload sends no new start event.
+        ns.RB_ShowRunningCast()
         C_Timer.After(0.5, function()
             -- WoW Forever swing timer: a talent read the login apply made before
             -- the talent data was in is read again by this apply.

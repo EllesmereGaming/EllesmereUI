@@ -390,17 +390,24 @@ local _curViewFrozenDur = 0    -- final Current-session duration, pinned when co
 I.combatEndTimeSetters[#I.combatEndTimeSetters + 1] = function(v) _combatEndTime = v end
 I.needsFinalRefreshSetters[#I.needsFinalRefreshSetters + 1] = function(v) _needsFinalRefresh = v end
 I.curViewFrozenDurSetters[#I.curViewFrozenDurSetters + 1] = function(v) _curViewFrozenDur = v end
--- Tracks feigned GUIDs since C_DamageMeter can give a feign a valid deathRecapID, which the
--- deathRecapID > 0 filter would treat as a real death. Cleared at combat/encounter start, on the
--- player's own PLAYER_DEAD and on a readable 0 HP (confirmed real death); UnitIsFeignDeath can remain true through a feign-then-die transition so it can't be used to clear safely.
+-- Feign Death casts of the running fight: player GUID -> the fight clock at each cast.
+-- C_DamageMeter can give a feign an entry with a valid deathRecapID, which the
+-- deathRecapID > 0 filter would treat as a real death: CleanupFeignCache looks up each cast's
+-- entry and marks that one alone, so every other death of the player stays listed. Cleared at
+-- the start of a new fight, on the player's own PLAYER_DEAD and on a readable 0 HP (confirmed
+-- real death); UnitIsFeignDeath can remain true through a feign-then-die transition so it can't be used to clear safely.
 local _feignDeathGUIDs = {}
+-- The deathRecapIDs marked. Overall and the segments keep those entries, so a mark holds until
+-- the meter's data is reset.
+local _feignRecaps = {}
 
--- In-combat death time placeholders, keyed by deathRecapID (NeverSecret, unique
--- per death). deathTimeSeconds is SECRET while in combat, so a Deaths row read
+-- Death times by deathRecapID (NeverSecret, unique per death), for the passes that
+-- cannot read them. deathTimeSeconds is SECRET while in combat, so a Deaths row read
 -- 0:00 until combat ended; the row's first appearance is stamped with the plain
 -- live session duration instead (accurate to one refresh interval) and the
--- engine's exact value replaces it as soon as it reads plain. Wiped at every
--- combat start with the feign cache.
+-- engine's exact value replaces it as soon as it reads plain. Your own combat can
+-- start again in the same fight (a battle res), so only a boss pull and a data
+-- reset wipe them.
 local _deathStamps = {}
 
 -- Switch a window to a segment (sessionID) or session type (Current/Overall); windows with
@@ -497,7 +504,8 @@ local function IsGroupInCombat()
     return false
 end
 
--- Clear cached feign GUIDs before filtering so real deaths after Feign Death are not hidden by stale entries
+-- Run before the Deaths filter: drops the casts of a player who died for real since, then marks
+-- the entries the remaining casts left.
 local function CleanupFeignCache()
     if not next(_feignDeathGUIDs) then return end
     -- Build GUID -> unit map for the group so iteration below runs O(N+M) instead of O(N*M)
@@ -524,6 +532,35 @@ local function CleanupFeignCache()
             end
         end
     end
+    -- A cast's entry is that player's first one from the cast on. The client may list none, and then
+    -- the first one is a real death: another player's counts only in the seconds after the cast, your
+    -- own for longer, as your real death drops the casts (PLAYER_DEAD). GUIDs and times are secret in
+    -- combat, so it is looked up out of combat.
+    if InCombatLockdown() or not next(_feignDeathGUIDs) then return end
+    local session = C_DamageMeter and C_DamageMeter.GetCombatSessionFromType
+        and C_DamageMeter.GetCombatSessionFromType(Enum.DamageMeterSessionType.Current, Enum.DamageMeterType.Deaths)
+    local srcs = session and session.combatSources
+    if not srcs then return end
+    local me = UnitGUID("player")
+    if EUI.IsSecret(me) then me = nil end
+    for guid, casts in pairs(_feignDeathGUIDs) do
+        local within = guid == me and 30 or 3
+        for c = #casts, 1, -1 do
+            for i = #srcs, 1, -1 do -- oldest first
+                local src = srcs[i]
+                local g, t = src.sourceGUID, src.deathTimeSeconds
+                if not EUI.IsSecret(g) and not EUI.IsSecret(t) and g == guid
+                   and t >= casts[c] - 2 and t < casts[c] + within then
+                    if src.deathRecapID > 0 then
+                        _feignRecaps[src.deathRecapID] = true
+                        table.remove(casts, c)
+                    end
+                    break
+                end
+            end
+        end
+        if #casts == 0 then _feignDeathGUIDs[guid] = nil end
+    end
 end
 
 local StopSharedTicker   -- forward declaration (defined in EUI_DamageMeters_Lifecycle.lua)
@@ -538,11 +575,23 @@ I.sharedTickerSetters[#I.sharedTickerSetters + 1] = function(v) _sharedTicker = 
 -- instance) do not ask. The "Auto" mode is Blizzard's damageMeterResetOnNewInstance,
 -- which wins while both are on (the options row reads Auto then).
 local _prevInstanceID, _lastInstanceID, _corpseRun
+-- The meter's data is gone, whoever cleared it: no pinned duration, no kept death times or feigns, and
+-- a window on a past segment goes back to its Current or Overall view. The caller refreshes the windows.
+local function DataCleared()
+    SetCombatEndTime(0); SetCurViewFrozenDur(0)
+    wipe(_deathStamps); wipe(_feignDeathGUIDs); wipe(_feignRecaps)
+    for _, w in ipairs(_windows) do
+        if w.curSessionID then
+            w.curSessionID = nil
+            if w.CloseSource then w.CloseSource() end
+        end
+    end
+end
 -- The one reset of every session: the header button, the Reset Data key and Ask.
 local function ResetAllData()
     if not (C_DamageMeter and C_DamageMeter.ResetAllCombatSessions) then return end
     C_DamageMeter.ResetAllCombatSessions()
-    SetCombatEndTime(0); SetCurViewFrozenDur(0)
+    DataCleared()
     for _, w in ipairs(_windows) do w.Refresh() end
 end
 ns.DMResetAllData = ResetAllData
@@ -600,7 +649,7 @@ instanceFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         if C_DamageMeter and C_DamageMeter.ResetAllCombatSessions then
             C_DamageMeter.ResetAllCombatSessions()
         end
-        SetCombatEndTime(0); SetCurViewFrozenDur(0)
+        DataCleared()
         -- Auto-swap: Overall -> Current on key start
         for _, w in ipairs(_windows) do
             local wdb2 = WinDB(w.idx)
@@ -680,7 +729,7 @@ instanceFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         end
     elseif event == "DAMAGE_METER_RESET" then
         -- Blizzard cleared all session data (auto-reset CVar, manual reset, etc.)
-        SetCombatEndTime(0); SetCurViewFrozenDur(0)
+        DataCleared()
         if _targetsCache then wipe(_targetsCache) end
         for _, w in ipairs(_windows) do
             w._barCacheKey = nil
@@ -728,7 +777,7 @@ instanceFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
 end)
 
 I._combatEndTime, I._deathStamps = _combatEndTime, _deathStamps
-I._feignDeathGUIDs, I._inCombat = _feignDeathGUIDs, _inCombat
+I._feignDeathGUIDs, I._feignRecaps, I._inCombat = _feignDeathGUIDs, _feignRecaps, _inCombat
 I._needsFinalRefresh, I._targetsCache, I._windows = _needsFinalRefresh, _targetsCache, _windows
 I.ApplyHeaderButtonsHoverVisibility = ApplyHeaderButtonsHoverVisibility
 I.CleanupFeignCache, I.FreezeCombat = CleanupFeignCache, FreezeCombat

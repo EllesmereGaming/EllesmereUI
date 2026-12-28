@@ -324,8 +324,8 @@ end
 -- value. map (CopyMapped): a key whose table object changed, came or went is
 -- one identity entry. wholeKeys: a table under one of these keys is always one
 -- value, compared by content and never written into. colors (a Border Style
--- step): a color table is one value too, whether the setters around the step
--- store a new one per write or write into the one there.
+-- or a color step): a color table is one value too, whether the setters around
+-- the step store a new one per write or write into the one there.
 local function DiffInto(snap, live, stack, out, byKey, wholeTables, map, wholeKeys, colors)
     local path
     for k, lv in pairs(live) do
@@ -978,7 +978,8 @@ local function CloseDiff(e)
     -- subtables whole, so a subtable coming or going is a value there; a
     -- swatch click sets or clears a color table the same way.
     local whole = e.kind == "diff" or e.kind == "swatch"
-    if not DiffInto(snap, e.root, { n = 0 }, d, byKey, whole, e.map, e.wholeKeys, e.style) then return false end
+    if not DiffInto(snap, e.root, { n = 0 }, d, byKey, whole, e.map, e.wholeKeys,
+        e.style or e.kind == "color") then return false end
     -- Re-read the new values; drop the paths that are back at their old
     -- value, and the keys the caller keeps out of the step (keepKeys: an id
     -- counter, never handed back).

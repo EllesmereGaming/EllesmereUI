@@ -196,6 +196,15 @@ local function HiddenRank(w) return w._ruleHidden and 2 or w._emptyVis == false 
 local function RepositionSATimer()
     if not _saTimer then return end
     local cfg = DB()
+    local anchor = cfg.standaloneTimerAnchor or "free"
+    -- Lock Position & Disable Click, or anchored to the windows: click-through and
+    -- immovable; the shift+drag lane only exists for an unlocked Free Move timer.
+    -- Set before the return below: it holds for a timer an unlock anchor places too.
+    -- Our own frame, so the direct mouse-state writes are safe.
+    local mouse = anchor == "free" and cfg.standaloneTimerLocked ~= true
+    _saTimer:SetMovable(mouse)
+    _saTimer:EnableMouse(mouse)
+    if _saTimer.EnableMouseMotion then _saTimer:EnableMouseMotion(mouse) end
     -- While the timer has a live unlock anchor link, the anchor system owns
     -- its position -- do not fight it. A timer built after login (switched on
     -- for the first time) has no spot yet and asks for it. With its anchor target
@@ -206,18 +215,10 @@ local function RepositionSATimer()
         end
         return
     end
-    local anchor = cfg.standaloneTimerAnchor or "free"
 
     _saTimer:ClearAllPoints()
 
     if anchor == "free" then
-        -- Lock Position & Disable Click: click-through and immovable; the
-        -- shift+drag lane only exists while unlocked. Our own frame, so the
-        -- direct mouse-state writes are safe.
-        local locked = cfg.standaloneTimerLocked == true
-        _saTimer:SetMovable(not locked)
-        _saTimer:EnableMouse(not locked)
-        if _saTimer.EnableMouseMotion then _saTimer:EnableMouseMotion(not locked) end
         local pos = cfg.standaloneTimerPos
         if pos and pos.point then
             _saTimer:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
@@ -234,10 +235,6 @@ local function RepositionSATimer()
         end
         return
     end
-
-    _saTimer:SetMovable(false)
-    _saTimer:EnableMouse(false)
-    if _saTimer.EnableMouseMotion then _saTimer:EnableMouseMotion(false) end
 
     -- Find the highest (max top) and lowest (min bottom) window: among those no rule
     -- of their own hides, else those hidden for their data alone, else all of them. Not
@@ -309,21 +306,37 @@ local function CreateSATimer()
     _saTimer:SetSize(1, 1)
     _saTimer:SetClampedToScreen(true)
     _saTimer:SetFrameStrata("HIGH")
+    local fromLeft, fromTop -- where a Shift-drag picked the timer up, nil without one
     _saTimer:SetScript("OnMouseDown", function(self, button)
         if button == "LeftButton" and IsShiftKeyDown() then
             local c = DB()
             -- Belt and braces: locked timers are click-through (EnableMouse
             -- off), so this handler should never fire while locked.
             if c.standaloneTimerLocked then return end
-            if (c.standaloneTimerAnchor or "free") == "free" then self:StartMoving() end
+            if (c.standaloneTimerAnchor or "free") == "free" then
+                fromLeft, fromTop = self:GetLeft(), self:GetTop()
+                self:StartMoving()
+            end
         end
     end)
     _saTimer:SetScript("OnMouseUp", function(self)
+        -- Only a drag that moved it places the timer: a click saves nothing.
+        if not fromLeft then return end
         self:StopMovingOrSizing()
+        local left, top = self:GetLeft(), self:GetTop()
+        local moved = left and top and math.abs(left - fromLeft) + math.abs(top - fromTop) > 1
+        fromLeft = nil
         local c = DB()
-        if (c.standaloneTimerAnchor or "free") == "free" then
-            local left, top = self:GetLeft(), self:GetTop()
-            if left and top then c.standaloneTimerPos = { x = left, y = top } end
+        if moved and (c.standaloneTimerAnchor or "free") == "free" then
+            c.standaloneTimerPos = { x = left, y = top }
+            -- Manual placement overrides an unlock-mode anchor, as on the meter windows.
+            if EllesmereUIDB and EllesmereUIDB.unlockAnchors then
+                EllesmereUIDB.unlockAnchors["EDM_CombatTimer"] = nil
+            end
+        else
+            -- StartMoving took it off its anchors: back onto window 1 or its unlock anchor
+            RepositionSATimer()
+            if EUI.ReapplyOwnAnchor then EUI.ReapplyOwnAnchor("EDM_CombatTimer") end
         end
     end)
 

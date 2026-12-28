@@ -813,14 +813,7 @@ local function BuildDisplayBars(parent, y, ctx)
             { tooltip = "Class Color",
               disabled = classPowerDisabled,
               disabledTooltip = "Show Class Resource",
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  if ct and RAID_CLASS_COLORS[ct] then
-                      local cc = RAID_CLASS_COLORS[ct]
-                      return cc.r, cc.g, cc.b, 1
-                  end
-                  return 1, 1, 1, 1
-              end,
+              getValue = ns.NP_ClassPipColor,
               setValue = function() end,
               onClick = function()
                   DB().classPowerClassColors = true

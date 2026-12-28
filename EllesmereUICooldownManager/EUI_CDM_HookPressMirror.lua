@@ -66,7 +66,7 @@ do
             local cr, cg, cb = c.r, c.g, c.b
             if p.pushedUseClassColor then
                 local _, ct = UnitClass("player")
-                if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
+                if ct then local cc = EllesmereUI.GetOwnClassColor(ct); if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
             end
             tex:SetTexCoord(0, 1, 0, 1)
             if p.useClassicStyle then
@@ -95,7 +95,7 @@ do
             if pType <= 3 then
                 tex:SetAtlas(nil); tex:SetTexture(AB_HIGHLIGHT[pType] or AB_HIGHLIGHT[2]); tex:SetVertexColor(cr, cg, cb, 1)
             elseif pType == 4 then
-                tex:SetColorTexture(cr, cg, cb, 0.35)
+                tex:SetVertexColor(1, 1, 1, 1); tex:SetColorTexture(cr, cg, cb, 0.35)
             end
             return true
         end

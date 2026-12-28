@@ -637,13 +637,15 @@ local function SetOverlayTitle(overlay, unit)
     overlay.title:Hide()
 end
 
--- UNIT_NAME_UPDATE: the server sent the name after the plate came up.
+-- UNIT_NAME_UPDATE: the server sent the name after the plate came up, and the
+-- subtitle with it.
 -- UNIT_FLAGS / UNIT_FACTION: the unit changed side, so its color did.
 local function OnOverlayEvent(self, event)
     local unit = self.unit
     if not unit then return end
     if event == "UNIT_NAME_UPDATE" then
         PaintOverlayName(self, unit)
+        SetOverlayTitle(self, unit)
     elseif event == "UNIT_FLAGS" or event == "UNIT_FACTION" then
         ApplyOverlayStyle(self, unit)
     end
@@ -2925,7 +2927,7 @@ end
 -- Repaints every live full plate's bar and name (color settings, the class
 -- palette, profile switches), the same way the spawn path paints them.
 -- paletteChanged: the class palette moved, so a Class Colored guild line
--- (either friendly mode) is repainted too.
+-- (either friendly mode) and Class Color target arrows are repainted too.
 function ns.RefreshFriendlyColors(paletteChanged)
     -- Class Colored Health Bar decides whether the group tint can show
     ns.NP_FriendlyGroupWatch()
@@ -2936,6 +2938,7 @@ function ns.RefreshFriendlyColors(paletteChanged)
     if paletteChanged and fp and fp.friendlyBelowNameClassColor then
         ns.RefreshFriendlyBelowName()
     end
+    if paletteChanged then ns.NP_RetintClassArrows(friendlyPlates, fp) end
 end
 
 -- Re-apply the full-plate friendly name text size to all live plates so the

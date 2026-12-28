@@ -37,12 +37,14 @@ local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 local FIRST_BAG, LAST_BAG = Enum.BagIndex.Backpack, Enum.BagIndex.ReagentBag  -- not the bank
 local POOR = Enum.ItemQuality.Poor
 local DISENCHANT = 13262
--- The lock: WoW Forever's own locked bank slot padlock (atlas
+local ICON = "Interface\\AddOns\\EllesmereUIBags\\Media\\protect-lock.png"
+ns.PROTECT_ICON = ICON  -- the Top Bar Icons row
+-- The lock on items and in tooltips: WoW Forever's own locked bank slot padlock (atlas
 -- bankslot-icon-lock-c60, Forever client build 1.60.1.71309) where the client
 -- has it, else the quest-sharing padlock both clients' action buttons use.
 -- MARK is the part of the Forever art an item shows: the padlock, widened to
 -- the 15:17 of the item's quarter so it is not stretched. Resolved once.
-local LOCK_W, LOCK_H, TIP = 15, 15, ":16:16"
+local TIP = ":16:16"
 local MARK_L, MARK_R, MARK_T, MARK_B = 0.123, 0.877, 0.056, 0.907
 local lockAtlas, lockCrop
 local function Lock()
@@ -55,7 +57,6 @@ local function Lock()
     end
     return lockAtlas, lockCrop
 end
-ns.ProtectLock = Lock  -- the customization panel's row
 
 local enabled     -- the Protect Icon is on (true or nil)
 local active      -- the mode is on (true or nil)
@@ -137,29 +138,35 @@ local function ProtectedJunk()
     return links
 end
 
--- For Auto Sell Junk (EllesmereUIQoL): Blizzard's sweep sells every grey, a
--- protected one too, so it asks first. A protected item whose quality has not
--- loaded counts too: the sweep would sell it if it is grey. So do an item on
--- Junk's Blacklist (the customization panel) and a pinned one, which the bags
--- keep too.
+-- For Auto Sell Junk (EllesmereUIQoL): Blizzard's sweep sells every grey, also
+-- one that is no junk (IsGreyJunk: protected, filed in a category by hand or by its
+-- rule, on Junk's Blacklist) and a pinned one, so it asks first. One of these whose
+-- quality has not loaded counts too: the sweep would sell it if it is grey.
 function EUI_Bags:HasProtectedJunk()
     local CM = _G.EUI_CategoryManager
-    local blk = BP().bagCategoryBlock
-    blk = blk and CM and blk[CM.JUNK_KEY]
-    local list, pinned = List(), ns.PinnedItems()
-    if not (list or blk or pinned and next(pinned)) then return false end
+    local pinned = ns.PinnedItems()
+    if not (List() or pinned and next(pinned) or CM:CanKeepGreys()) then return false end
+    local found = false
+    CM:GetSetGearLookup()
+    CM:BeginFiling()
     for bag = FIRST_BAG, LAST_BAG do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local id = info and info.itemID
-            if id and (list and ns.IsItemProtected(id) or blk and blk[id]
-                or ns.IsItemPinned(pinned, info.hyperlink, id)) then
+            if id then
                 local q = Quality(info)
-                if q == nil or q == POOR then return true end
+                local pin = ns.IsItemPinned(pinned, info.hyperlink, id)
+                if q == POOR and (pin or not CM:IsGreyJunk(id, nil, info.hyperlink, bag, slot))
+                    or q == nil and (pin or ns.IsItemProtected(id) or CM:IsJunkBlocked(id)) then
+                    found = true
+                    break
+                end
             end
         end
+        if found then break end
     end
-    return false
+    CM:EndFiling()
+    return found
 end
 
 -- The game's Sell All Junk button: its confirmation is open.
@@ -292,22 +299,6 @@ local function CatcherOnClick(self, button)
     if self.owner and self:IsMouseOver() then CatcherOnEnter(self) end
 end
 
-local function BuildCatcher()
-    catcher = CreateFrame("Button", nil, UIParent)
-    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    -- The slot's own middle-click (pin, unassign) never loses the item.
-    catcher:SetPassThroughButtons("MiddleButton")
-    -- Above the bag window: at the slot's own strata the slot keeps the mouse.
-    catcher:SetFrameStrata("TOOLTIP")
-    local hl = catcher:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetAllPoints()
-    hl:SetColorTexture(1, 1, 1, 0.15)
-    catcher:SetScript("OnEnter", CatcherOnEnter)
-    catcher:SetScript("OnLeave", CatcherOnLeave)
-    catcher:SetScript("OnClick", CatcherOnClick)
-    catcher:Hide()
-end
-
 -- Whether the catcher belongs over this slot now.
 local function Wants(btn)
     if not slots[btn] or InCombatLockdown() then return false end
@@ -322,7 +313,7 @@ function Place(btn)
         if catcher and catcher.owner == btn then HideCatcher() end
         return
     end
-    if not catcher then BuildCatcher() end
+    if not catcher then catcher = ns.NewSlotCatcher(CatcherOnEnter, CatcherOnLeave, CatcherOnClick) end
     if catcher.owner ~= btn then
         catcher:ClearAllPoints()
         catcher:SetAllPoints(btn)
@@ -534,30 +525,7 @@ function SetActive(on)
 end
 
 local function BuildIcon()
-    local b = CreateFrame("Button", nil, EUI_Bags._bagsBtn:GetParent())
-    b:SetSize(22, 22)
-    b:SetAlpha(0.9)
-    -- A round medallion like the coin and the brush beside it, built as the
-    -- Keyring Icon is: the lock on a dark disc inside the bag slots' gold rim
-    -- (bag-border), drawn 24 px as the coin is. The rim's ring sits 1 px up and
-    -- left of its art's centre (a drop shadow fills the bottom right), so the
-    -- disc and the lock are centred on the ring, not on the button.
-    local disc = b:CreateTexture(nil, "BACKGROUND")
-    disc:SetColorTexture(0.26, 0.23, 0.2)
-    disc:SetSize(18, 18)
-    disc:SetPoint("CENTER", -1, 1)
-    local mask = b:CreateMaskTexture()
-    mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    mask:SetAllPoints(disc)
-    disc:AddMaskTexture(mask)
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetAtlas((Lock()))
-    b.icon:SetSize(LOCK_W, LOCK_H)
-    b.icon:SetPoint("CENTER", -1, 1)
-    local rim = b:CreateTexture(nil, "OVERLAY")
-    rim:SetAtlas("bag-border")
-    rim:SetSize(24, 24)
-    rim:SetPoint("CENTER")
+    local b = ns.NewHeaderMedallion(ICON, 14)
     b:SetScript("OnEnter", function(self)
         self:SetAlpha(1)
         EUI.ShowWidgetTooltip(self, active and EllesmereUI.L("Leave Protected Items.")

@@ -37,6 +37,8 @@ ns._spellOrderDirty = true  -- start dirty so first reanchor builds caches
 local hookFrameData, FD = EllesmereUI.NewFrameData()
 ns._hookFrameData = hookFrameData
 
+local FreshAura  -- below (Also Show Below): a read past what was stored in combat
+
 -- Glow at Stacks (per-spell): REPLACES the Buff Glow for icons with a stack
 -- comparison, using the spell's effective Buff Glow style (resolved in
 -- RefreshCDMIconAppearance).
@@ -96,6 +98,9 @@ do
     -- so the cached -- possibly secret -- applications value stays the
     -- gate's source there. Secret probes come FIRST everywhere: even a
     -- boolean or `~= nil` test on a secret is a hard error.
+    -- What was stored in combat stays secret after it, until that aura
+    -- changes: once auras can be read again, a fresh read answers for the
+    -- player's own (FreshAura).
     -- Returns a plain number, a SECRET number, or nil (unknown). With nil, the
     -- second return says why: true while the game hides the aura's data (a
     -- secret instance id, unit or cached table), false when there is none.
@@ -119,10 +124,17 @@ do
         local ad = frame.auraDataCached
         -- The whole cached aura can be a secret table (restricted unit
         -- auras): indexing it is a hard error, so it reads as unknown.
-        if issecretvalue and issecretvalue(ad) then return nil, true end
+        if issecretvalue and issecretvalue(ad) then hidden, ad = true, nil end
         local apps = ad and ad.applications
         if (issecretvalue and issecretvalue(apps)) or apps ~= nil then
             return apps
+        end
+        if hidden then
+            local unit = frame.auraDataUnit
+            if (issecretvalue and issecretvalue(unit)) or unit ~= "target" then
+                local fresh = FreshAura(frame)
+                if fresh then return fresh.applications, true end
+            end
         end
         return nil, hidden
     end
@@ -175,6 +187,22 @@ do
         if ns.SetBarGlowTargetAuras then ns.SetBarGlowTargetAuras(ns._bgWantTargetAuras) end
     end
 
+    -- The end of the game's restriction makes a count readable again and is no
+    -- aura event: one more pass of the buff ticker then, while a glow counts
+    -- stacks (an icon's here, or a Bar Glow's: SetupOverlays asks too).
+    local gated = {}
+    local liftHooked = false
+    function ns.StackCountLift()
+        if liftHooked then return end
+        liftHooked = true
+        EllesmereUI.AuraKit.OnRestrictionLift(function()
+            if not (next(gated) or ns._barGlowStackSids) then return end
+            ns._acGen = (ns._acGen or 0) + 1
+            ns._btDirty = true
+            if ns.ArmBuffTicker then ns.ArmBuffTicker() end
+        end)
+    end
+
     -- (Re)configure or retire an icon's threshold controller. Called from
     -- RefreshCDMIconAppearance with everything pre-resolved; called with only
     -- the icon to tear down (toggle off, frame pooled onto a non-buff spell).
@@ -191,6 +219,7 @@ do
             if ns.StackGlowTwin_Configure then ns.StackGlowTwin_Configure(icon, nil) end
             if st and st.threshold then
                 st.threshold = nil
+                gated[icon] = nil
                 StopStackGlow(st)
                 SetTargetStackIcon(icon, false)
                 ns._btDirty = true
@@ -240,6 +269,8 @@ do
             or st.background ~= background or st.bgR ~= bgR
             or st.bgG ~= bgG or st.bgB ~= bgB
         st.threshold, st.operator, st.style = threshold, operator, style
+        gated[icon] = true
+        ns.StackCountLift()
         st.r, st.g, st.b = r, g, b
         st.lines, st.thickness, st.speed = lines, thickness, speed
         st.background, st.bgR, st.bgG, st.bgB = background, bgR, bgG, bgB
@@ -474,7 +505,7 @@ do
     -- else the spell's aura, only one the player or their pet cast (the
     -- viewer caches the player's own auras, and a by-spell read can answer
     -- with another caster's copy).
-    local function FreshAura(frame)
+    FreshAura = function(frame)
         if InCombatLockdown() then return nil end
         local restricted = C_Secrets.ShouldAurasBeSecret()
         if issecretvalue(restricted) or restricted ~= false then return nil end

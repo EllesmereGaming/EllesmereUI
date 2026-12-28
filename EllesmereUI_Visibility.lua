@@ -78,6 +78,7 @@ local updaters = {}
 function EUI.RegisterVisibilityUpdater(fn)
     if type(fn) ~= "function" then return end
     updaters[#updaters + 1] = fn
+    if EUI._ArmVisEvents then EUI._ArmVisEvents() end
 end
 
 function EUI.UnregisterVisibilityUpdater(fn)
@@ -120,6 +121,7 @@ function EUI.RegisterMouseoverTarget(frame, isActive, getAlpha, keepShown)
     -- First target arms the shared 0.15s scan on the Mouse service (same-key
     -- subscribe is idempotent). No targets registered = the scan never runs.
     EllesmereUI.Mouse.SubscribeTick("visMouseover", 0.15, MouseoverScan)
+    if EUI._ArmVisEvents then EUI._ArmVisEvents() end
 end
 
 -- Closable panels (Friends) unregister while hidden so the scan never spends
@@ -170,22 +172,38 @@ local visFrame = CreateFrame("Frame")
 visFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
 visFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 visFrame:RegisterEvent("PLAYER_DEAD")
-visFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
-visFrame:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
-visFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 visFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-visFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
-visFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
--- Resting edge: IsResting() itself has no dedicated poll, so without this the Resting
--- checklist row only re-evaluates when some unrelated event (mount/zone/combat) happens
--- to fire the dispatcher afterward -- e.g. it looked "bound to landing" because dismounting
--- fires PLAYER_MOUNT_DISPLAY_CHANGED, not because resting is actually tied to mounting.
-visFrame:RegisterEvent("PLAYER_UPDATE_RESTING")
--- Vehicle edges: same reasoning as Resting -- the In Vehicle axis needs its
--- own edge or it only re-evaluates on incidental traffic. Player-filtered:
--- other units' vehicle changes are irrelevant to these axes.
-visFrame:RegisterUnitEvent("UNIT_ENTERED_VEHICLE", "player")
-visFrame:RegisterUnitEvent("UNIT_EXITED_VEHICLE", "player")
+local function RegisterStateEvents()
+    visFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
+    visFrame:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+    visFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+    visFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
+    visFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+    -- Resting edge: IsResting() itself has no dedicated poll, so without this the Resting
+    -- checklist row only re-evaluates when some unrelated event (mount/zone/combat) happens
+    -- to fire the dispatcher afterward -- e.g. it looked "bound to landing" because dismounting
+    -- fires PLAYER_MOUNT_DISPLAY_CHANGED, not because resting is actually tied to mounting.
+    visFrame:RegisterEvent("PLAYER_UPDATE_RESTING")
+    -- Vehicle edges: same reasoning as Resting -- the In Vehicle axis needs its
+    -- own edge or it only re-evaluates on incidental traffic. Player-filtered:
+    -- other units' vehicle changes are irrelevant to these axes.
+    visFrame:RegisterUnitEvent("UNIT_ENTERED_VEHICLE", "player")
+    visFrame:RegisterUnitEvent("UNIT_EXITED_VEHICLE", "player")
+end
+-- A standalone build whose module never registers with this file runs none of
+-- them: they start with the first updater, mouseover target or visibility edge.
+-- The combat state above and the gliding probe below are there at once.
+do
+    local host = ...
+    if type(host) == "string" and host:find("Standalone") then
+        function EUI._ArmVisEvents()
+            EUI._ArmVisEvents = nil
+            RegisterStateEvents()
+        end
+    else
+        RegisterStateEvents()
+    end
+end
 -- Dragonriding edges: mount-capability changes fire PLAYER_CAN_GLIDE_CHANGED
 -- (repo-proven event); takeoff/landing while staying mounted fires
 -- PLAYER_IS_GLIDING_CHANGED, which is probed because nothing registered it before this

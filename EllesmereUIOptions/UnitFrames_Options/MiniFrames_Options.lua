@@ -641,12 +641,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                   return MVal("bgClassColored", false) and 0.3 or 1
               end },
             { tooltip = "Class Colored Background", hasAlpha = false,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  local cc = ct and RAID_CLASS_COLORS[ct]
-                  if cc then return cc.r, cc.g, cc.b end
-                  return 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB() end,
               setValue = function() end,
               onClick = function()
                   settingsTable.bgClassColored = true
@@ -1330,7 +1325,10 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
             ns.UFO_RefreshMenus(pwrTextRow and pwrTextRow._leftRegion)
         end
         pwrTextRow, h = W:DualRow(parent, y,
+            -- undoDeep: the setter also writes Text Position.
             { type="dropdown", text="Power Text",
+              undoDeep=function() return settingsTable end, undoCogShallow=true, undoColorShallow=true,
+              undoAfter=ReloadAndUpdate,
               values = ns.UFO_CustomTextValues(
                   { ["none"]="None", ["smart"]="Smart Text", ["curpp"]="Power Value", ["perpp"]="Power %", ["both"]="Value | %" },
                   function() return MVal("powerTextFormat", "perpp") end,
@@ -1699,6 +1697,9 @@ local function BuildMiniAuraSection(W, parent, y, unitKey)
     local function anyOn() return not (buffsOff() and debuffsOff()) end
     -- The two stacks never share a spot (SwapAuraSlot). Copy Auras From shows only
     -- while one is on, so turning the first on or the last off rebuilds the page.
+    -- Both rows take undoDeep (the frame's own settings): a pick can move the
+    -- other stack.
+    local function UnitTable() return db.profile[unitKey] end
     local function PlaceAuras(key)
         return EllesmereUI.DependentSetValue(anyOn, function(v)
             SwapAuraSlot(db.profile[unitKey], key, v)
@@ -1712,6 +1713,7 @@ local function BuildMiniAuraSection(W, parent, y, unitKey)
     -- settings cog on each Location, the position cog on each Size.
     buffRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Buffs Location",
+          undoDeep=UnitTable, undoCogShallow=true, undoAfter=ReloadAndUpdate,
           values=env.buffAnchorValues, order=env.buffAnchorOrder,
           getValue=function()
               local s = db.profile[unitKey]
@@ -1725,6 +1727,7 @@ local function BuildMiniAuraSection(W, parent, y, unitKey)
           setValue=function(v) PSet("buffSize", v) end });  y = y - h
     debuffRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Debuffs Location",
+          undoDeep=UnitTable, undoCogShallow=true, undoAfter=ReloadAndUpdate,
           values=env.buffAnchorValues, order=env.buffAnchorOrder,
           getValue=function() return PGet("debuffAnchor", "none") end,
           setValue=PlaceAuras("debuffAnchor") },

@@ -22,6 +22,16 @@ local db -- assigned by EllesmereUF:OnInitialize below, no setter
 
 local EllesmereUF = EllesmereUI.Lite.NewAddon("EllesmereUIUnitFrames")
 
+-- Starts Target of Target on the Target frame's look (a profile that has a
+-- look source, or none of the frame's settings, keeps what it has).
+local function SeedTotLook()
+    local tot = db.profile.targettarget
+    if tot and tot.lookSource == nil then tot.lookSource = "target" end
+end
+-- A standalone has no setup wizard: a new account's first session, once the
+-- store above is open and before anything is built.
+if EllesmereUI._IS_STANDALONE then EllesmereUI.OnFreshStandalone(SeedTotLook) end
+
 function EllesmereUF:OnInitialize()
     db = EllesmereUI.Lite.NewDB("EllesmereUIUnitFramesDB", defaults, true)
     I.SetDB(db)
@@ -29,10 +39,7 @@ function EllesmereUF:OnInitialize()
     -- A fresh install starts Target of Target on the Target frame's look; a
     -- profile from an earlier version keeps Automatic (no lookSource). Written
     -- here, not a default: the logout strip drops a value equal to its default.
-    if EllesmereUI._firstInstallPending then
-        local tot = db.profile.targettarget
-        if tot and tot.lookSource == nil then tot.lookSource = "target" end
-    end
+    if EllesmereUI._firstInstallPending then SeedTotLook() end
 
     ResolveFontPath()
 

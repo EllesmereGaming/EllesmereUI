@@ -392,6 +392,7 @@ function NameplateFrame:UpdateHealthColor()
     -- path verified non-secret). Threat events fire constantly with an unchanged result, so
     -- compare against the last applied values and skip the setter. Cache nil'd in ClearUnit.
     local hr, hg, hb = GetReactionColor(unit, self._castSeen)
+    self._colorCombat = ns._reactionCombat
     -- Enemy player whose class token was redacted (instanced PvP): the token still keys
     -- C_ClassColor, Blizzard's palette as step 6 paints a readable token. The color may be
     -- secret, so it skips the skip-if-unchanged compare, goes straight to the setter and is

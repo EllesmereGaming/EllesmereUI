@@ -72,7 +72,11 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
     local hdr
     hdr, h = W:SectionHeader(parent, "HEALTH BAR", y);  y = y - h
     -- Move in Unlock Mode on the title; handed back so the page's preview eye sits after it.
-    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_Health", disabled = healthOff, disabledTooltip = "Health Bar" })
+    -- A bar on the cursor has no mover.
+    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_Health",
+        disabled = function() return healthOff() or cfg().anchorTo == "mouse" end,
+        disabledTooltip = function() return healthOff() and "Health Bar" or "Anchor to Cursor" end,
+        requireState = function() return healthOff() and "enabled" or "disabled" end })
     local _hdrBotY = y  -- the header's bottom; the style note can sit between it and the content
     y = EllesmereUI.BlizzStyle.Note(parent, y, "resourcebars")
 
@@ -878,12 +882,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                   return isClassColored and 0.3 or 1
               end },
             { tooltip = "Class Colored",
-              getValue = function()
-                  local _, classFile = UnitClass("player")
-                  local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-                  if cc then return cc.r, cc.g, cc.b, 1 end
-                  return 1, 1, 1, 1
-              end,
+              getValue = ClassRGB,
               setValue = function() end,
               onClick = function()
                   local c = cfg(); if not c then return end

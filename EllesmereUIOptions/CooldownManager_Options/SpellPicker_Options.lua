@@ -5249,8 +5249,8 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 -- (The per-setting "Apply to Bar / (All Specs)" strip superseded
                 -- "Sync All Bar Buttons"; cdm_spell_settings_tiers_v1 migrated it.)
 
-                -- Replace with Buff (cd/util family, real spells only; per-spell ONLY like
-                -- Custom Icon -- a slot identity choice, no tiers, no apply strip). Picks a
+                -- Replace with Buff (cd/util family, spells and Custom Spell IDs, no racials;
+                -- per-spell ONLY like Custom Icon -- no tiers, no apply strip). Picks a
                 -- tracked buff whose viewer frame takes this cooldown's slot while the aura
                 -- is active; the cooldown returns when it ends. Closes the menu (popup flow).
                 if not isBuffBar and not isHostedBuff and not (bd and bd.isGhostBar)

@@ -100,6 +100,17 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  copy of the fill moving with the time. Contract: bar._tbbTimeTwin (set and cleared ONLY here)
 --  while the fill is bound; the tick then holds the bar's own fill empty,
 --  hides its spark, and calls ns.TBBTwin_Set(bar, on).
+--
+--  THRESHOLD COLORS alone (live 12.1 and WoW Forever: the game gives the time
+--  fill away, but where a count can hide it can hide the count). There a
+--  time-based bar Blizzard draws with a Stack Threshold gets a COLOR TWIN: a
+--  time twin's threshold slots and nothing else, over the bar's own fill and
+--  under its spark, beside a Decimals timer twin if the bar has one. It reads
+--  the unit ns.CdmAuraUnit names; an entry it names none for keeps the plain
+--  read, and so does a bar whose fill runs against another length
+--  (ns.CDM_RecastBarFull). Contract: bar._tbbColorTwin = its record (set and
+--  cleared ONLY here); the tick turns it on (ns.TBBColorTwin_Set) in the passes
+--  in which the bar mirrors the aura's time and its count cannot be read.
 --------------------------------------------------------------------------------
 
 local _, ns = ...
@@ -250,6 +261,7 @@ ns.CdmAddAuraID = AddCleanID
 -- entry's selfAura (the API copy's; nil while unknown): false = an aura a slot reading
 -- the player's helpful auras can never draw (on another unit, or WoW Forever's
 -- debuff on the caster that Blizzard's bar finds through its linked lookup).
+-- The last two returns: the entry's info and its cooldown ID.
 local function AddCooldownInfoIDs(include, cfg)
     local frame = ns.FindTBBChild and ns.FindTBBChild(cfg)
     if not frame then return nil end
@@ -281,7 +293,7 @@ local function AddCooldownInfoIDs(include, cfg)
     -- Third return: the aura can sit on another unit (Shatter's Freezing on the
     -- target), the Bar Glows test (EllesmereUICdmBarGlows.lua, loaded first).
     local other = ns.EntryOnOtherUnit(info, C_Spell and C_Spell.IsSpellHarmful)
-    return selfAura, hasAura, other
+    return selfAura, hasAura, other, info, cdID
 end
 
 local pendingRegen      -- true while a combat-deferred rebuild is queued
@@ -512,7 +524,7 @@ local function CountsMayHide()
 end
 ns.CdmCountsMayHide = CountsMayHide
 
-local stackInUse        -- the last collect saw a Stack Based Bar a stack twin could serve
+local stackInUse        -- the last collect saw a bar whose count a stack or color twin could draw
 local hideState         -- CountsMayHide() as the last collect read it
 local hideGen = 0       -- counts hideState's changes (ns.TBBStackTwin_Ask)
 
@@ -748,6 +760,18 @@ local function CollectDesired()
                 if mayHide == nil then mayHide = CountsMayHide() end
                 timeFill = mayHide and not engine and ready
                     and ns.FindTBBChild and ns.FindTBBChild(cfg) and true or false
+            elseif thrs and thrsFit and not StackFill(cfg) then
+                -- A color twin (header: THRESHOLD COLORS), an entry of its own beside
+                -- a Decimals one; the answer is read for every such bar, as above.
+                stackInUse = true
+                if mayHide == nil then mayHide = CountsMayHide() end
+                local child = mayHide and not engine and ready
+                    and ns.FindTBBChild and ns.FindTBBChild(cfg)
+                local recast = ns.CDM_RecastBarFull
+                if child and not (recast and recast(child)) then
+                    work = work or {}
+                    work[#work + 1] = { index = i, cfg = cfg, colors = true, thrs = thrs }
+                end
             end
             if engine or cfg.timerDecimals or partial or timeFill then
                 work = work or {}
@@ -793,7 +817,7 @@ local function CollectDesired()
         local include = own[w.index]
         if next(include) then
             wipe(extra)
-            local selfAura, hasAura, otherUnit = AddCooldownInfoIDs(extra, w.cfg)
+            local selfAura, hasAura, otherUnit, info, cdID = AddCooldownInfoIDs(extra, w.cfg)
             -- A timer twin reads the player's auras: an entry whose aura lands on
             -- another unit keeps the tick's whole-second passthrough.
             -- A time twin only for an entry whose unit is known: the player's
@@ -803,8 +827,15 @@ local function CollectDesired()
             local onTarget = w.timeFill and selfAura == false and hasAura == true
             local timeFill = w.timeFill and (selfAura == true or onTarget)
             local part = w.partial or timeFill
-            if (w.engine or selfAura ~= false or onTarget)
-               and (w.engine or part or w.cfg.timerDecimals) then
+            local wanted, unit, filter
+            if w.colors then
+                if info then unit, filter = ns.CdmAuraUnit(info, cdID) end
+                wanted = unit
+            else
+                wanted = (w.engine or selfAura ~= false or onTarget)
+                    and (w.engine or part or w.cfg.timerDecimals)
+            end
+            if wanted then
                 for id in pairs(extra) do
                     local owner = claimed[id]
                     if owner == nil or owner == w.index then
@@ -815,13 +846,16 @@ local function CollectDesired()
                 for id in pairs(include) do ids[#ids + 1] = id end
                 table.sort(ids)
                 local stack = (w.engine or part) and StackFill(w.cfg)
-                local want = { index = w.index, include = include, ids = ids,
+                -- key: the bar's index, negative for its color twin (SyncTwins).
+                local want = { index = w.index, key = w.colors and -w.index or w.index,
+                    include = include, ids = ids,
                     thr = ClampThr(w.cfg.timerDecimalThreshold),
                     decimals = w.cfg.timerDecimals and true or false,
-                    timerOnly = not (w.engine or part),
+                    timerOnly = not (w.engine or part or w.colors),
                     partial = part or nil,
-                    timeFill = timeFill or nil,
-                    unit = onTarget and "target" or nil,
+                    colors = w.colors,
+                    timeFill = timeFill or w.colors or nil,
+                    unit = unit or (onTarget and "target") or nil, filter = filter,
                     stack = stack or nil,
                     maxApps = stack and StackMax(w.cfg) or nil }
                 -- A twin is built again only when what its slot is built with
@@ -831,7 +865,9 @@ local function CollectDesired()
                 -- restyles in place, and the timer's formatter (Decimals and its
                 -- threshold) is registered again in place (SyncTwins).
                 local kind
-                if w.engine then
+                if w.colors then
+                    kind = "|c" .. (TwinSmooth() and "s" or "") .. unit .. ThresholdSlots(want, w.thrs)
+                elseif w.engine then
                     kind = (TwinSmooth() and "|s" or "|") .. (stack and ("k" .. want.maxApps) or "")
                 elseif timeFill then
                     kind = "|q" .. (TwinSmooth() and "s" or "") .. (want.decimals and "d" or "")
@@ -870,11 +906,11 @@ end
 --  refused while auras are restricted and retried by a later sync).
 -------------------------------------------------------------------------------
 local IsSecret = EllesmereUI.IsSecret
-local twins = {}         -- bar index -> twin record
-local proxies = {}       -- bar index -> its proxy (built once, reused by each twin)
+local twins = {}         -- bar index (negative: its color twin) -> twin record
+local proxies = {}       -- the same key -> its proxy (built once, reused by each twin)
 local twinOf = setmetatable({}, { __mode = "k" })      -- bar -> its twin record
 local twinHooked = setmetatable({}, { __mode = "k" })  -- bars whose moves we follow
-local twinWant = {}      -- scratch: bar index -> wanted entry
+local twinWant = {}      -- scratch: the same key -> wanted entry
 local twinDue = {}       -- records to place on the next frame
 local twinWaitLift       -- true while a twin's restyle waits for the restriction to lift
 local TWIN_STYLE = "tbbTwin"
@@ -982,8 +1018,9 @@ end
 -- value on, the whole fill recolored, as on the bar itself. Each threshold has a
 -- level of its own, ascending over the twin's fill (+3, +4: two unrelated frames
 -- at one level have no set order, and the bar's ticks are at +5), so the highest
--- reached draws on top; hence at most TWIN_THRESHOLDS of them. Writes only, on
--- our own frames.
+-- reached draws on top; hence at most TWIN_THRESHOLDS of them. A color twin's
+-- colors end at +3, the level of the bar's own: its spark is at +4. Writes only,
+-- on our own frames.
 local function PaintThreshold(rec, th, i, cfg, bar)
     local I = ns._buffBarInternals
     local w, h, isVert, _, _, _, fw, fh, ox, oy = TwinFootprint(cfg, bar)
@@ -995,7 +1032,7 @@ local function PaintThreshold(rec, th, i, cfg, bar)
     tb:ClearAllPoints()
     tb:SetPoint("TOPLEFT", root, "TOPLEFT", ox, oy)
     tb:SetSize(fw, fh)
-    tb:SetFrameLevel(base + 2 + i)
+    tb:SetFrameLevel(base + (rec.colors and 3 - rec.nThr or 2) + i)
     tb:SetOrientation(isVert and "VERTICAL" or "HORIZONTAL")
     tb:SetReverseFill(cfg.reverseFill and true or false)
     local texPath = stock and "Interface\\Buttons\\WHITE8x8"
@@ -1013,6 +1050,20 @@ local function PaintThreshold(rec, th, i, cfg, bar)
     local list = ThresholdList(cfg)
     local c = list and list[i]
     if c then th.fill:SetVertexColor(c.r, c.g, c.b, c.a) end
+end
+
+-- A color twin's paint. With two colors the lower sits at +2, the level of the
+-- bar's gradient, which goes down to the level of the fill it hangs from: a
+-- child draws over its parent there.
+local function PaintColors(rec, cfg, bar)
+    local base = bar:GetFrameLevel()
+    rec.proxy:SetFrameLevel(base)
+    rec.container:SetFrameLevel(base + 1)
+    if rec.nThr > 1 and bar._gradClip then bar._gradClip:SetFrameLevel(base + 1) end
+    for i = 1, rec.nThr do
+        local th = rec.thrs[i]
+        if th then PaintThreshold(rec, th, i, cfg, bar) end
+    end
 end
 
 -- Style the twin from the bar's settings: the geometry, fill, background,
@@ -1476,8 +1527,9 @@ local function TwinPlace(rec)
         rec.needPaint = nil
         local tbb = ns.GetTrackedBuffBars and ns.GetTrackedBuffBars()
         local cfg = tbb and tbb.bars and tbb.bars[rec.index]
-        if cfg and rec.root then
-            local ok, err = pcall(rec.timerOnly and PaintTimerTwin or PaintTwin, rec, cfg, bar)
+        if cfg and (rec.root or rec.colors) then
+            local ok, err = pcall(rec.colors and PaintColors or rec.timerOnly and PaintTimerTwin
+                or PaintTwin, rec, cfg, bar)
             -- A stack twin's target slots wear the same look.
             if ok and rec.alt and rec.alt.root then
                 ok, err = pcall(PaintTwin, rec.alt, cfg, bar)
@@ -1551,8 +1603,9 @@ end
 -- A bar's size changed: its twin is cut for the new size (and the bars after
 -- it may have moved).
 local function OnTwinBarSized(self)
-    local rec = twinOf[self]
+    local rec, colors = twinOf[self], self._tbbColorTwin
     if rec then rec.needPaint = true end
+    if colors then colors.needPaint = true end
     OnTwinBarMoved()
 end
 
@@ -1581,19 +1634,19 @@ do
 end
 
 local function BuildTwin(e, bar, cfg)
-    local proxy = proxies[e.index]
+    local proxy = proxies[e.key]
     if not proxy then
         proxy = CreateFrame("Frame", nil, UIParent)
         proxy:SetSize(1, 1)
         proxy:EnableMouse(false)
-        proxies[e.index] = proxy
+        proxies[e.key] = proxy
     end
     proxy:SetAlpha(0)
     proxy:Show()
     local rec = { index = e.index, sig = e.tsig, ids = e.ids, proxy = proxy, bar = bar,
         thr = e.thr, decimals = e.decimals, timerOnly = e.timerOnly, partial = e.partial,
         timeFill = e.timeFill, unit = e.unit, stack = e.stack, maxApps = e.maxApps,
-        on = false, a = 0 }
+        colors = e.colors, on = false, a = 0 }
     local init = e.timerOnly and InitTimerTwin or InitTwin
     AK.styles[TWIN_STYLE] = AK.styles[TWIN_STYLE] or { width = 1, height = 1, noRegions = true }
     -- Every slot of the twin sits on the proxy, display-only (never a click or
@@ -1614,9 +1667,12 @@ local function BuildTwin(e, bar, cfg)
             end,
         }
     end
-    local vals = e.partial and e.thrValues
+    local vals = (e.partial or e.colors) and e.thrValues
     local function Fill(r, unit, filter)
-        local slots = { Slot("twin", filter, function(button) init(r, button, cfg, bar) end) }
+        local slots = {}
+        if not e.colors then
+            slots[1] = Slot("twin", filter, function(button) init(r, button, cfg, bar) end)
+        end
         -- The Stack Threshold colors: a slot each, made after the twin's
         -- own, in ascending order (PaintThreshold: the draw order).
         if vals then
@@ -1663,6 +1719,11 @@ local function ReleaseTwin(rec)
     if not InCombatLockdown() then rec.proxy:Hide() end
     twinDue[rec] = nil
     local bar = rec.bar
+    if bar and bar._tbbColorTwin == rec then
+        bar._tbbColorTwin = nil
+        -- The bar's own colors take over: the tick reads the count again at once.
+        bar._cChild = nil
+    end
     if bar and twinOf[bar] == rec then
         twinOf[bar] = nil
         if rec.timerOnly or rec.partial then
@@ -1739,7 +1800,7 @@ local function SyncTwins(list)
     local bars = tbb and tbb.bars
     wipe(twinWant)
     if list then
-        for n = 1, #list do twinWant[list[n].index] = list[n] end
+        for n = 1, #list do twinWant[list[n].key] = list[n] end
         -- Every bar's moves place the twins again (a twin's bar can hang from
         -- another bar): hooked once, from the first twin wanted.
         if bars then
@@ -1749,30 +1810,34 @@ local function SyncTwins(list)
             end
         end
     end
-    for idx, rec in pairs(twins) do
-        local e = twinWant[idx]
-        local bar = ns.GetTBBFrame and ns.GetTBBFrame(idx)
+    for key, rec in pairs(twins) do
+        local e = twinWant[key]
+        local bar = ns.GetTBBFrame and ns.GetTBBFrame(rec.index)
         if not e or e.tsig ~= rec.sig or bar ~= rec.bar
            or (bar and not InCombatLockdown() and bar:GetFrameStrata() ~= rec.buildStrata) then
             ReleaseTwin(rec)
-            twins[idx] = nil
+            twins[key] = nil
         end
     end
     local deferred = false
-    for idx, e in pairs(twinWant) do
-        local bar = ns.GetTBBFrame and ns.GetTBBFrame(idx)
-        local cfg = bars and bars[idx]
+    for key, e in pairs(twinWant) do
+        local bar = ns.GetTBBFrame and ns.GetTBBFrame(e.index)
+        local cfg = bars and bars[e.index]
         if bar and cfg then
-            local rec = twins[idx]
+            local rec = twins[key]
             if not rec then
                 if InCombatLockdown() then
                     deferred = true
                 else
                     rec = BuildTwin(e, bar, cfg)
-                    twins[idx] = rec
+                    twins[key] = rec
                 end
             end
-            if rec then
+            if rec and rec.colors then
+                bar._tbbColorTwin = rec
+                rec.needPaint = true
+                Due(rec)
+            elseif rec then
                 twinOf[bar] = rec
                 if rec.timerOnly or rec.partial then
                     if rec.bound then bar._tbbEngineFS = rec.timerFS end
@@ -1840,6 +1905,16 @@ function ns.TBBTwin_Set(bar, on)
     end
 end
 
+-- The tick's switch for a color twin, asked on every pass while the bar has one.
+-- atOnce: placed in this pass, in which the bar's own colors come or go too; a
+-- bar that shows in this pass can still be moved by its group's reflow.
+function ns.TBBColorTwin_Set(bar, on, atOnce)
+    local rec = bar._tbbColorTwin
+    if rec.on == on then return end
+    rec.on = on
+    if atOnce then TwinPlace(rec) else Due(rec) end
+end
+
 -- A bar restyled outside the tick (an Accent Colored border after an accent
 -- change): its engine twin paints again, border included.
 function ns.TBBTwin_Restyle(bar)
@@ -1883,9 +1958,10 @@ function ns.TBBDecimals_RequestSync(bar)
     C_Timer.After(0, RunRequestedSync)
 end
 
--- A Stack Based Bar Blizzard draws that has no stack twin, from the tick's stack
--- fill: where a count can hide, one more sync, once per change of that answer,
--- out of combat (Blizzard's frame can pair after the sync that read the answer).
+-- A bar Blizzard draws whose count needs a twin it does not have (a Stack Based
+-- Bar, or Stack Threshold colors on a time-based one), from the tick: where a
+-- count can hide, one more sync, once per change of that answer, out of combat
+-- (Blizzard's frame can pair after the sync that read the answer).
 local stackAsked = setmetatable({}, { __mode = "k" })  -- bar -> the hideGen it asked in
 function ns.TBBStackTwin_Ask(bar)
     if not hideState or stackAsked[bar] == hideGen or InCombatLockdown() then return end

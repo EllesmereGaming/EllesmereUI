@@ -26,7 +26,11 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
     local hdr
     hdr, h = W:SectionHeader(parent, "POWER BAR", y);  y = y - h
     -- Move in Unlock Mode on the title; handed back so the page's preview eye sits after it.
-    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_Power", disabled = powerOff, disabledTooltip = powerDisTip })
+    -- A bar on the cursor has no mover.
+    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_Power",
+        disabled = function() return powerOff() or cfg().anchorTo == "mouse" end,
+        disabledTooltip = function() return powerOff() and powerDisTip or "Anchor to Cursor" end,
+        requireState = function() return powerOff() and "enabled" or "disabled" end })
 
     local _advTop = y  -- content top; also used by the Simple override overlay
     -- Row 1: Show Power Bar | Orientation

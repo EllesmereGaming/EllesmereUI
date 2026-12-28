@@ -27,20 +27,19 @@ local FRIENDS_ATLAS = "housefinder_neighborhood-friends-icon"
 
 local function GatherOnlineFriends()
     local guild, favorites, friends = {}, {}, {}
+    -- One character on two lists is told by its GUID: a namesake is someone else.
     local seenBNet = {}
-    local myName = UnitName("player")
     -- Notes are stored raw: the tooltip cleans only the rows it shows, and only with Show Notes on.
 
     if IsInGuild and IsInGuild() then
         local total = GetNumGuildMembers() or 0
+        local myGUID = UnitGUID("player")
         for i = 1, total do
-            local name, _, _, level, _, zone, publicNote, _, online, _, classFile = GetGuildRosterInfo(i)
-            if online and name then
+            local name, _, _, level, _, zone, publicNote, _, online, _, classFile, _, _, _, _, _, guid = GetGuildRosterInfo(i)
+            if online and name and guid ~= myGUID then
                 local short = name:match("^([^%-]+)") or name
-                if short ~= myName then
-                    -- Fix "Name-Realm-Realm" to "Name-Realm"
-                    guild[#guild + 1] = { name = short, full = EllesmereUI.BuildFullName(name) or name, class = classFile, zone = zone or "", level = level, note = publicNote, kind = "guild" }
-                end
+                -- Fix "Name-Realm-Realm" to "Name-Realm"
+                guild[#guild + 1] = { name = short, full = EllesmereUI.BuildFullName(name) or name, guid = guid, class = classFile, zone = zone or "", level = level, note = publicNote, kind = "guild" }
             end
         end
     end
@@ -52,6 +51,7 @@ local function GatherOnlineFriends()
             local gameInfo = acct.gameAccountInfo
             if gameInfo and gameInfo.isOnline and gameInfo.clientProgram == "WoW" then
                 local charName = gameInfo.characterName
+                if charName == "" then charName = nil end -- no character, as nil
                 local classFile = (gameInfo.classFilename ~= "" and gameInfo.classFilename)
                     or EllesmereUI.ClassTokenFromLocalized(gameInfo.className)
                 if gameInfo.classID and C_CreatureInfo and C_CreatureInfo.GetClassInfo then
@@ -69,6 +69,8 @@ local function GatherOnlineFriends()
                 local entry = {
                     name = charName or tagName or "???",
                     full = full,
+                    noChar = not charName,
+                    guid = gameInfo.playerGuid,
                     class = classFile,
                     zone = zone,
                     level = gameInfo.characterLevel,
@@ -79,7 +81,7 @@ local function GatherOnlineFriends()
                     note = acct.note,
                     kind = "bnet",
                 }
-                if charName then seenBNet[charName] = true end
+                if entry.guid then seenBNet[entry.guid] = true end
                 if acct.isFavorite then
                     favorites[#favorites + 1] = entry
                 else
@@ -95,10 +97,11 @@ local function GatherOnlineFriends()
         local info = C_FriendList.GetFriendInfoByIndex(i)
         if info and info.connected then
             local charName = info.name
-            if charName and not seenBNet[charName] then
+            if charName and not seenBNet[info.guid] then
                 friends[#friends + 1] = {
                     name = charName:match("^([^%-]+)") or charName,
                     full = EllesmereUI.BuildFullName(charName) or charName,
+                    guid = info.guid,
                     class = EllesmereUI.ClassTokenFromLocalized(info.className),
                     zone = info.area or "",
                     level = info.level,
@@ -111,12 +114,14 @@ local function GatherOnlineFriends()
 
     -- Guild members are removed from the friends lists to avoid duplicates.
     local guildSet = {}
-    for _, g in ipairs(guild) do guildSet[g.name] = true end
+    for _, g in ipairs(guild) do
+        if g.guid then guildSet[g.guid] = true end
+    end
     for i = #friends, 1, -1 do
-        if guildSet[friends[i].name] then table.remove(friends, i) end
+        if guildSet[friends[i].guid] then table.remove(friends, i) end
     end
     for i = #favorites, 1, -1 do
-        if guildSet[favorites[i].name] then table.remove(favorites, i) end
+        if guildSet[favorites[i].guid] then table.remove(favorites, i) end
     end
 
     -- Sort by zone (empty zones last), then name -- groups same-location together
@@ -637,9 +642,9 @@ function ShowFriendsTooltip(anchor)
             local cc = e.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.class]
                 and EllesmereUI.GetClassColor(e.class)
             local colored = cc and EllesmereUI.ColorText(e.name, cc.r, cc.g, cc.b) or e.name
-            -- BNet friends: show battle tag before the in-game name, e.g. "Bigmacz (Unholyftw)"
+            -- BNet friends: show battle tag before the in-game name, e.g. "Bigmacz (Unholyftw)"; the tag alone with no character.
             if e.bnetTag then
-                colored = "|cffffd100" .. e.bnetTag .. "|r (" .. colored .. ")"
+                colored = "|cffffd100" .. e.bnetTag .. "|r" .. (e.noChar and "" or " (" .. colored .. ")")
             end
             -- Level to the right of the in-game name, e.g. "Unholyftw 80"
             local lvl = tonumber(e.level)

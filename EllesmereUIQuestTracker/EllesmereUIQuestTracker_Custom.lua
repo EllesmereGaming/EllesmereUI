@@ -993,6 +993,55 @@ local function LineW(y, w)
     return y < itemBottom and math.max(TITLE_MIN_W, w - itemCut) or w
 end
 
+-- The gold a quest asks for, under its objectives while the player carries less,
+-- as Blizzard's tracker shows it. The purse is heard only while a listed quest
+-- asks for any. All fields: the main chunk is at its local cap.
+do
+    -- most: the highest price this render met; price: the last render's;
+    -- short: the purse was below that price.
+    local most, price, short = 0, 0, false
+
+    -- "have / need"; nil while the player carries enough (or nothing is asked).
+    function EQT.GoldText(need)
+        local have = GetMoney()
+        if need > have then return GetMoneyString(have) .. " / " .. GetMoneyString(need) end
+    end
+
+    function EQT.AddGold(questID, y, width, x)
+        local need = C_QuestLog.GetRequiredMoney(questID)
+        if need > most then most = need end
+        local text = EQT.GoldText(need)
+        if not text then return y end
+        local l, h = AcquireLine("obj", questID, "- " .. text, x, y, LineW(y, width - x))
+        l.text:SetTextColor(OBJ_RGB.r, OBJ_RGB.g, OBJ_RGB.b, 1)
+        return y + h + (Cfg("customObjSpacing") or 1)
+    end
+
+    -- Render's end.
+    function EQT.GoldEnd()
+        if (most > 0) ~= (price > 0) then
+            if most > 0 then evt:RegisterEvent("PLAYER_MONEY") else evt:UnregisterEvent("PLAYER_MONEY") end
+        end
+        price, most = most, 0
+        short = GetMoney() < price
+    end
+
+    -- The purse changed: false while it was and stays above every price, where
+    -- no line shows or comes to show.
+    function EQT.GoldMoved()
+        local was = short
+        short = GetMoney() < price
+        return was or short
+    end
+end
+
+-- A finished auto-complete quest: a plain click completes it through Blizzard's
+-- header, whatever Quest Click Behavior says (owner 2026-12-27).
+function EQT.CompletesOnClick(questID)
+    local info = EQT.QuestLogInfo(questID)
+    return info ~= nil and info.isAutoComplete == true and C_QuestLog.IsComplete(questID) == true
+end
+
 local function AddObjectives(questID, y, width, x)
     local gap = Cfg("customObjSpacing") or 1
     local w = width - x
@@ -1003,17 +1052,25 @@ local function AddObjectives(questID, y, width, x)
         return y + h + gap
     end
     if C_QuestLog.IsComplete(questID) then
+        -- An auto-complete quest has no turn-in: Blizzard's two lines for it.
+        local auto = EQT.CompletesOnClick(questID)
         local logIndex = C_QuestLog.GetLogIndexForQuestID(questID)
-        local text = logIndex and GetQuestLogCompletionText(logIndex)
+        local text = auto and QUEST_WATCH_QUEST_COMPLETE or logIndex and GetQuestLogCompletionText(logIndex)
             or C_QuestLog.GetNextWaypointText(questID) or QUEST_WATCH_QUEST_READY
         l, h = AcquireLine("obj", questID, "- " .. text, x, y, LineW(y, w))
         local r, g, b = OBJ_RGB.r, OBJ_RGB.g, OBJ_RGB.b
         if EQT.CompletedColorOn() then r, g, b = EQT.GetCompletedRGB() end
         l.text:SetTextColor(r, g, b, 1)
-        return y + h + gap
+        y = y + h + gap
+        if auto then
+            l, h = AcquireLine("obj", questID, "- " .. QUEST_WATCH_CLICK_TO_COMPLETE, x, y, LineW(y, w))
+            l.text:SetTextColor(r, g, b, 1)
+            y = y + h + gap
+        end
+        return y
     end
     local objectives = Ring.Take(questID)
-    if not objectives then return y end
+    if not objectives then return EQT.AddGold(questID, y, width, x) end
     -- First sight of a quest records its texts without flashing.
     local prev = Cfg("customFlashUpdates") and prevObj[questID]
     if Cfg("customFlashUpdates") and not prev then prev = {}; prevObj[questID] = prev end
@@ -1034,7 +1091,7 @@ local function AddObjectives(questID, y, width, x)
             y = y + h + gap
         end
     end
-    return y
+    return EQT.AddGold(questID, y, width, x)
 end
 
 -------------------------------------------------------------------------------
@@ -2059,6 +2116,7 @@ end
 local function Render()
     pending = false
     if not frame then return end
+    EQT.QuestListChanged()
     -- Hidden only for being empty: still render, to see the first quest come
     -- in. Hidden by anything else, the render waits for the next show.
     if not frame:IsShown() and not emptyOnly then stale = true; return end
@@ -2235,6 +2293,7 @@ local function Render()
         cdRegistered = not cdRegistered
         if cdRegistered then evt:RegisterEvent("BAG_UPDATE_COOLDOWN") else evt:UnregisterEvent("BAG_UPDATE_COOLDOWN") end
     end
+    EQT.GoldEnd()
     SyncItems()
     ArmTick(GetTime())
     -- Unlock Mode keeps it shown, so the mover stays visible; so does the
@@ -2277,6 +2336,13 @@ function Queue()
     if pending then return end
     pending = true
     C_Timer.After(0, Render)
+end
+
+-- The quests listed, for the Quest Item Hotkey (_QoL.lua). A render keeps them
+-- current; with one skipped (hidden) or due they are gathered here.
+function EQT.CustomQuests()
+    if stale or pending then BuildList() end
+    return order
 end
 
 -- Options / profile entry point. A Distance sort re-sorts when the player
@@ -2454,7 +2520,8 @@ function OnLineClick(self, button)
         -- A click does what Quest Click Behavior says (customQuestClick; the
         -- old Quest Click's key is never read): Open Quest Details (in combat
         -- too), or Open Quest Log, the overlay's own click on Blizzard's
-        -- header, which reaches here only in combat or for a quest Blizzard's
+        -- header (which also completes a finished auto-complete quest under
+        -- either), which reaches here only in combat or for a quest Blizzard's
         -- tracker has no block for (then shown in our details window, out of
         -- combat). A click with a modifier held folds the quest, as the title's
         -- arrow does. Unset reads as Open Quest Log, the default (as the
@@ -2546,10 +2613,11 @@ end
 -- Shift by default) untracks the quest in the game's own watch list, so the
 -- quest log follows (or, with the chat box open, puts its link in chat); under
 -- Quest Click Behavior's Open Quest Log a plain left click goes to the header
--- too, which opens the quest log at the quest. Any other click goes to
--- PostClick, our own line click (a plain one opens Quest Details). Over a tracked recipe it takes every left and right click to the
--- recipe's block, whose own code opens the recipe, untracks it, links it or
--- opens its menu. Only for a quest or recipe Blizzard's tracker lists; placed by
+-- too, which opens the quest log at the quest, and on a finished auto-complete
+-- quest it always does, which completes it. Any other click goes to PostClick,
+-- our own line click (a plain one opens Quest Details). Over a tracked recipe
+-- it takes every left and right click to the recipe's block, whose own code
+-- opens the recipe, untracks it, links it or opens its menu. Only for a quest or recipe Blizzard's tracker lists; placed by
 -- screen position like the item buttons; out of combat only: it hides when
 -- combat starts, and a click then takes our own path (none for a recipe).
 -- Quest Details is our own window (Details.lua).
@@ -2591,11 +2659,12 @@ local function Overlay()
     -- other kind's row too): every left and right click. A quest: the untrack
     -- modifier, and the plain left click under Quest Click Behavior's Open
     -- Quest Log (Blizzard's header click opens the quest log at the quest;
-    -- otherwise a plain left click is our own, Quest Details). Unset reads as
-    -- Open Quest Log, the default.
+    -- otherwise a plain left click is our own, Quest Details) or on a quest
+    -- that click completes. Unset reads as Open Quest Log, the default.
     overlay.Arm = function(l, header)
         local recipe = l.kind ~= "quest"
-        local plain = header and (recipe or Cfg("customQuestClick") ~= "details")
+        local done = not recipe and EQT.CompletesOnClick(l.id)
+        local plain = header and (recipe or done or Cfg("customQuestClick") ~= "details")
         overlay:SetAttribute("type1", plain and "click" or nil)
         overlay:SetAttribute("clickbutton1", plain and header or nil)
         local untrack = UNTRACK_PREFIX[GetModifiedClick("QUESTWATCHTOGGLE") or ""]
@@ -2607,15 +2676,16 @@ local function Overlay()
         local right = header and recipe
         overlay:SetAttribute("type2", right and "click" or nil)
         overlay:SetAttribute("clickbutton2", right and header or nil)
-        overlay.header = header
+        overlay.header, overlay.done = header, done
     end
     -- Blizzard pools its blocks, and a render may have given the row another
-    -- entry since the hover: the click's target is read again at the click.
+    -- entry since the hover, or the quest is finished by now: the click's
+    -- target is read again at the click.
     overlay:SetScript("PreClick", function(self)
         if InCombatLockdown() then return end
         local l = self.line
         local header = l:IsVisible() and l.kind ~= "obj" and l.kind ~= "zone" and self.Resolve(l) or nil
-        if header ~= self.header then self.Arm(l, header) end
+        if header ~= self.header or l.kind == "quest" and EQT.CompletesOnClick(l.id) ~= self.done then self.Arm(l, header) end
     end)
     overlay:SetScript("PostClick", function(self, button)
         -- A recipe (retail: any other kind's row too): Blizzard's block took the click.
@@ -3239,6 +3309,8 @@ evt:SetScript("OnEvent", function(_, event, questID, added)
             if b:IsShown() then UpdateItemCooldown(b) end
         end
         return
+    elseif event == "PLAYER_MONEY" then
+        if not EQT.GoldMoved() then return end
     elseif event == "EDIT_MODE_LAYOUTS_UPDATED" then
         SeedSoon()
         return
@@ -3260,8 +3332,13 @@ evt:SetScript("OnEvent", function(_, event, questID, added)
         db.ctPinned[questID] = nil
         prevObj[questID] = nil
     elseif event == "ENCOUNTER_START" or event == "ENCOUNTER_END" or event == "PLAYER_ENTERING_WORLD" then
-        if event == "PLAYER_ENTERING_WORLD" then worldReady = true end
-        inEncounter = event == "ENCOUNTER_START"
+        if event == "PLAYER_ENTERING_WORLD" then
+            worldReady = true
+            -- A fight under way at a reload or a loading screen sends no second start.
+            inEncounter = C_InstanceEncounter.IsEncounterInProgress()
+        else
+            inEncounter = event == "ENCOUNTER_START"
+        end
         UpdateVisibility()
     end
     if seedWait then SeedSoon() end
@@ -3313,6 +3390,7 @@ function EQT.QuestGroup() end                 -- (questID): a group of its own u
 function EQT.Following() return false end     -- the list follows Blizzard's tracker (a preset layout)
 function EQT.FollowSpot() end                 -- the list's spot while it follows (a point), else nil
 function EQT.FollowMaxH() end                 -- its max height while it follows, else nil
+function EQT.QuestListChanged() end           -- a render is due: the Quest Item Hotkey scans again (_QoL.lua)
 EQT.cardKinds = { quest = true }              -- row kinds whose hover shows the quest card
 
 -- The row pool for those files, laid out as the recipes are (AddRecipes).

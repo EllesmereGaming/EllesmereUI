@@ -12,7 +12,8 @@ local I = ns._internals
 if not I or I.last ~= "Dialogs" then return end
 
 -------------------------------------------------------------------------------
---  UberTooltips CVar enforcement (only if user has manually set it in EUI)
+--  UberTooltips CVar enforcement (only if user has manually set it in EUI).
+--  Never picked: on in the suite, the game's own setting in a standalone build.
 -------------------------------------------------------------------------------
 do
     local f = CreateFrame("Frame")
@@ -22,7 +23,7 @@ do
         if not EllesmereUIDB then EllesmereUIDB = {} end
         if EllesmereUIDB.uberTooltipsManual then
             EllesmereUI.SetCVar("UberTooltips", EllesmereUIDB.uberTooltips and "1" or "0", "EllesmereUIBlizzardSkin")
-        else
+        elseif not EllesmereUI._IS_STANDALONE then
             EllesmereUI.SetCVar("UberTooltips", "1", "EllesmereUIBlizzardSkin")
         end
     end)

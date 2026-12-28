@@ -105,7 +105,7 @@ function _AC.BarSwipe(bd)
     local mode = tier and tier.cdSwipeColor
     if mode == "none" then return true, 0, 0, 0 end
     if mode == "class" then
-        local cc = _playerClass and RAID_CLASS_COLORS[_playerClass]
+        local cc = _playerClass and EllesmereUI.GetOwnClassColor(_playerClass)
         if cc then return false, cc.r, cc.g, cc.b end
     elseif mode == "custom" then
         return false, tier.cdSwipeColorR or 1, tier.cdSwipeColorG or 0.776, tier.cdSwipeColorB or 0.376
@@ -118,6 +118,11 @@ end
 function _AC.StyleSig(bd)
     if not bd then return "" end
     local swipeOff, swipeR, swipeG, swipeB = _AC.BarSwipe(bd)
+    -- The colors a Class Colored border and a Gradient's End mode draw now.
+    local cc = bd.borderClassColor and _playerClass and EllesmereUI.GetOwnClassColor(_playerClass)
+    local endMode = bd.borderGradientEnabled and bd.borderGradientEndMode
+    local endR, endG, endB
+    if endMode then endR, endG, endB = EllesmereUI.GradientEndColor(endMode) end
     return table.concat({
         swipeOff and 1 or 0, swipeR, swipeG, swipeB,
         bd.iconShape or "none", bd.iconZoom or 0.08,
@@ -130,6 +135,7 @@ function _AC.StyleSig(bd)
         bd.borderGradientEnabled and 1 or 0, bd.borderGradientDir or "HORIZONTAL",
         bd.borderGradientColor and bd.borderGradientColor.r or "", bd.borderGradientColor and bd.borderGradientColor.g or "",
         bd.borderGradientColor and bd.borderGradientColor.b or "", bd.borderGradientEndMode or "",
+        cc and cc.r or "", cc and cc.g or "", cc and cc.b or "", endR or "", endG or "", endB or "",
         bd.bgR or 0.08, bd.bgG or 0.08, bd.bgB or 0.08, bd.bgA or 0.6,
         bd.swipeAlpha or 0.7, bd.onlyShowNumbers and 1 or 0,
         ns.CdmDurationTextOn(bd) and 1 or 0, bd.cooldownFontSize or 12,
@@ -210,7 +216,7 @@ function _AC.BuildStyle(bd, fixedIcon)
     local brdSize = (bd and bd.borderSize) or 1
     local brdR, brdG, brdB = (bd and bd.borderR) or 0, (bd and bd.borderG) or 0, (bd and bd.borderB) or 0
     if bd and bd.borderClassColor then
-        local cc = _playerClass and RAID_CLASS_COLORS[_playerClass]
+        local cc = _playerClass and EllesmereUI.GetOwnClassColor(_playerClass)
         if cc then brdR, brdG, brdB = cc.r, cc.g, cc.b end
     end
     local brdA = (bd and bd.borderA) or 1

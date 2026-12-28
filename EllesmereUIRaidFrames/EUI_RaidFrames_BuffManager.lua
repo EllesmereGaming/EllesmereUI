@@ -1331,7 +1331,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                             local growDir = ind.growDirection or "RIGHT"
                             local sz = (ind.size or 12) * iscale
                             local snap = ns.PixelSnap or function(v) return v end
-                            local gap = snap((ind.spacing or 1) * iscale)
+                            local gap = snap((ind.spacing or 0) * iscale)
                             -- Anchor To: members continue the root's run with its growth/anchor/cursor (member wrap previews linear; live wraps properly).
                             local anchorPos = ind.position or "TOPLEFT"
                             local anchorOX = (ind.offsetX or 0) * iscale
@@ -1484,13 +1484,13 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                                     if ind.showStacks and previewStacks then
                                         local sSz = (ind.stacksTextSize or 8) * iscale
                                         local sc = ind.stacksTextColor or { r=1, g=1, b=1 }
-                                        local sOX = (ind.stacksOffsetX or 0) * iscale
-                                        local sOY = (ind.stacksOffsetY or 0) * iscale
+                                        local sOX = (ind.stacksOffsetX or -1) * iscale
+                                        local sOY = (ind.stacksOffsetY or 2) * iscale
                                         local fp = (EllesmereUI.GetFontPath("raidFrames")) or "Fonts\\FRIZQT__.TTF"
                                         EllesmereUI.ApplyIconTextFont(fr._count, fp, sSz, "raidFrames")
                                         fr._count:SetTextColor(sc.r, sc.g, sc.b)
                                         fr._count:ClearAllPoints()
-                                        fr._count:SetPoint("BOTTOMRIGHT", fr, "BOTTOMRIGHT", 1 + sOX, -1 + sOY)
+                                        fr._count:SetPoint("BOTTOMRIGHT", fr, "BOTTOMRIGHT", sOX, sOY)
                                         fr._count:SetText(previewStacks)
                                     else
                                         fr._count:SetText("")
@@ -3847,12 +3847,14 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             _, h = W:SectionHeader(leftFrame, "DISPLAY", sy); sy = sy - h
 
             local IconHidden = function() return indType == "icon" and ind.hideIcon == true end
+            -- A new indicator stores no Spacing and no Stacks Text offsets: the unset
+            -- values here are the ones the frames draw (EUI_RaidFrames_AuraContainers.lua).
             local sizeRow = SettingsRow(
                 { type="slider", text="Size", min=4, max=80, step=1,
                   getValue=function() return ind.size or 12 end,
                   setValue=function(v) ind.size = v; ReloadAndUpdate() end },
                 { type="slider", pixel=true, text="Spacing", min=-1, max=10, step=1,
-                  getValue=function() return ind.spacing or 1 end,
+                  getValue=function() return ind.spacing or 0 end,
                   setValue=function(v) ind.spacing = v; ReloadAndUpdate() end })
 
             -- Icon Zoom cog (icon type only): one profile-wide value shared by all icon indicators,
@@ -3940,10 +3942,10 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                           get=function() return ind.stacksTextSize or 8 end,
                           set=function(v) ind.stacksTextSize = v; ReloadAndUpdate() end },
                         { type="slider", label="Offset X", min=-20, max=20, step=1,
-                          get=function() return ind.stacksOffsetX or 0 end,
+                          get=function() return ind.stacksOffsetX or -1 end,
                           set=function(v) ind.stacksOffsetX = v; ReloadAndUpdate() end },
                         { type="slider", label="Offset Y", min=-20, max=20, step=1,
-                          get=function() return ind.stacksOffsetY or 0 end,
+                          get=function() return ind.stacksOffsetY or 2 end,
                           set=function(v) ind.stacksOffsetY = v; ReloadAndUpdate() end },
                     },
                 })

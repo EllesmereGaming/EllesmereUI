@@ -538,7 +538,7 @@ local function ResolveAction(slot, p)
         --
         -- It also clears more than the loop could: RemoveRaidTargets reaches
         -- marks on units the client cannot currently name, which no clear-all
-        -- macro can. In a group it needs lead or assist, and quietly does
+        -- macro can. In a raid it needs lead or assist, and quietly does
         -- nothing without them -- the same rule as marking itself.
         return "raidtarget", "action", "clear-all"
 

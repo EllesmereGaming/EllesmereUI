@@ -111,7 +111,8 @@ end
 -- chain was born under). Ours is a plain frame + STATIC texture cloned from
 -- Blizzard's art: no scripts, no animation, nothing billed, free to stay
 -- visible out of combat. The Blizzard frame stays permanently hidden via the
--- UpdateAssistedCombatRotationFrame hook.
+-- UpdateAssistedCombatRotationFrame hook. rtf: Blizzard's frame, nil on a
+-- button its code has not built one on.
 function ns.EnsureAssistSpinner(btn, rtf)
     local fd = EFD(btn)
     local spin = fd.assistSpin
@@ -123,7 +124,7 @@ function ns.EnsureAssistSpinner(btn, rtf)
         -- The rotation-helper marker art, stretched to this frame's rect.
         -- Fallback: clone whatever Blizzard's own texture carries.
         local ok = pcall(tex.SetAtlas, tex, "UI-HUD-RotationHelper-Inactive-2x", false)
-        if not ok then
+        if not ok and rtf then
             local src = rtf.InactiveTexture
             local atlas = src and src.GetAtlas and src:GetAtlas()
             if atlas then
@@ -149,8 +150,35 @@ function ns.EnsureAssistSpinner(btn, rtf)
         spin:SetPoint("TOPLEFT", btn, "TOPLEFT", -outset, outset)
         spin:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", outset, -outset)
     end
-    spin:SetFrameLevel(rtf:GetFrameLevel())
+    -- Without Blizzard's frame: the level its OnLoad takes.
+    spin:SetFrameLevel(rtf and rtf:GetFrameLevel() or MainActionBar:GetEndCapsFrameLevel() + 1)
     return spin
+end
+
+-- The ring follows the action its button holds: on Blizzard's own refresh (a
+-- page change, a hover: the UpdateAssistedCombatRotationFrame hook) and on a
+-- slot's content change (a drop, a pickup), which Blizzard's code never gets
+-- for our buttons. Suggested-spell icon updates ride the assist ticker, armed
+-- here on the only signal that identifies an assist button (see
+-- ns._ArmAssistTicker for cost discipline); when the assist action leaves, the
+-- ticker stops if no assist button remains. True for a button that did not hold
+-- the assist action before.
+function ns.AB_SyncAssistRing(btn, isAssist)
+    local fd = EFD(btn)
+    if isAssist then
+        local p = EAB.db and EAB.db.profile
+        ns.EnsureAssistSpinner(btn, btn.AssistedCombatRotationFrame):SetShown(not p or p.obaIconEnabled ~= false)
+        ns._ArmAssistTicker()
+        local isNew = not fd.assistHost
+        fd.assistHost = true
+        return isNew
+    elseif fd.assistSpin then
+        fd.assistHost = nil
+        fd.assistSpin:Hide()
+        if ns._assistTicker and ns._assistTicker.IsPlaying() and ns.RepaintAssistIcons() == 0 then
+            ns._assistTicker.Stop()
+        end
+    end
 end
 
 -- Repaint the assist button's icon with the SUGGESTED spell's texture;
@@ -630,6 +658,8 @@ ns.ApplyBarDormancy = function(key, dormant)
             if info.isStance and ns._eabStanceReconcile then ns._eabStanceReconcile() end
             if info.isPetBar and ns._eabPetReconcile then ns._eabPetReconcile() end
         end
+        -- The Pet Bar's range timer runs only while the bar is on screen.
+        if info and info.isPetBar then ns._eabPetRangeSync() end
         return
     end
     local btns = barButtons[key]
@@ -689,6 +719,13 @@ ns.ApplyBarDormancy = function(key, dormant)
     if ns._eabBarNeverWas[key] then
         ns._eabBarNeverWas[key] = nil
         if EAB.ApplyAlwaysShowButtons then EAB:ApplyAlwaysShowButtons(key) end
+        -- The slot refresh that moves the assist ring skipped it too.
+        for _, btn in ipairs(btns) do
+            local a = btn:GetAttribute("action")
+            if a and EFD(btn).rotHooked then
+                ns.AB_SyncAssistRing(btn, C_ActionBar.IsAssistedCombatAction(a))
+            end
+        end
     end
     -- Re-seed the cooldown walk for this bar exactly as a cast does: the
     -- dirty flag rebuilds the tier lists first, the kick delivers a full
@@ -1189,6 +1226,12 @@ do
                     icon:SetTexture(C_ActionBar.GetActionTexture(action))
                     icon:SetShown(C_ActionBar.HasAction(action))
                 end
+                -- Dropped here just now: the ring, and the suggested spell's
+                -- icon and swipe (the ticker paints them on a change only). The
+                -- stock looks keep Blizzard's own frame and take no hook.
+                if EFD(btn).rotHooked and ns.AB_SyncAssistRing(btn, true) then
+                    ns.RepaintAssistIcons()
+                end
             else
                 -- Slot CONTENTS changed while slot number stayed (spec swap,
                 -- drag-drop): needs the forced refresh path (ForceButtonRefresh).
@@ -1206,6 +1249,7 @@ do
                 -- background hidden. Raw read (not EFD()): don't allocate
                 -- per-button state for options never built.
                 local bfd = ns._eabFD[btn]
+                if bfd and bfd.assistSpin then ns.AB_SyncAssistRing(btn) end
                 local clip = bfd and bfd.iconBgClip
                 if clip then
                     local p2 = EAB.db and EAB.db.profile

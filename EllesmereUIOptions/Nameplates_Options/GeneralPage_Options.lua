@@ -370,6 +370,8 @@ local function BuildGeneralPage(pageName, parent, yOffset)
           getValue=function() return DBVal("castScale") or defaults.castScale end,
           setValue=function(v)
             DB().castScale = v
+            -- A plate that is casting right now takes the new size at once
+            for _, plate in pairs(ns.plates) do plate:ApplyScale() end
           end },
         { type="toggle", text="Hide Enemy Name While Casting",
           getValue=function() return DBVal("hideEnemyNameWhileCasting") == true end,

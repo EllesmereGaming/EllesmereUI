@@ -154,8 +154,8 @@ local function BuildCustomIndicators(minimap)
         EllesmereUI.HideWidgetTooltip()
     end)
 
-    -- Calendar (day-of-month atlas)
-    local calDay = tonumber(date("%d")) or 1
+    -- Calendar (day-of-month atlas): the realm calendar's day, as Blizzard's button shows it.
+    local calDay = C_DateAndTime.GetCurrentCalendarTime().monthDay
     local calPrefix = "UI-HUD-Calendar-" .. calDay
     _customIndicators.calendar = CreateIndicatorBtn("_gameTime", minimap,
         calPrefix .. "-Up", calPrefix .. "-Mouseover", calPrefix .. "-Down",
@@ -492,6 +492,10 @@ local function SyncIndicatorVisibility()
     if _customIndicators.crafting then
         local blizCraft = indicator and indicator.CraftingOrderFrame
         local hasCraft = blizCraft and blizCraft:IsShown()
+        local mp = EBS.db and EBS.db.profile.minimap
+        if mp and mp.hideCraftingOrder then
+            hasCraft = false
+        end
         _customIndicators.crafting:SetShown(hasCraft or false)
     end
 end
@@ -872,7 +876,7 @@ local function LayoutIndicatorFrames(minimap, p, circleMode)
     ResizeIndicator(ci.tracking)
     -- Update calendar day if it changed (midnight rollover)
     if ci.calendar then
-        local today = tonumber(date("%d")) or 1
+        local today = C_DateAndTime.GetCurrentCalendarTime().monthDay
         if ci.calendar._calDay ~= today then
             ci.calendar._calDay = today
             local prefix = "UI-HUD-Calendar-" .. today

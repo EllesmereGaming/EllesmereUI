@@ -302,28 +302,40 @@ end
 -- saved bindings. Override bindings avoid both: they execute a click on our
 -- button directly, and they never touch anything persistent.
 -------------------------------------------------------------------------------
+-- The item the key uses, the first in the log of the best rank: of a quest the
+-- tracker in use lists, then of any other, then of a finished quest whose item
+-- the game no longer offers (Blizzard's own test: QuestUtil.QuestShowsItemByIndex).
 local function ScanForQuestItem()
     if not C_QuestLog then return nil end
     local num = C_QuestLog.GetNumQuestLogEntries() or 0
-    local fallback = nil
+    local best, bestRank, list
     for i = 1, num do
         local info = C_QuestLog.GetInfo(i)
         if info and not info.isHeader and info.questID then
             local logIdx = C_QuestLog.GetLogIndexForQuestID
                 and C_QuestLog.GetLogIndexForQuestID(info.questID) or i
-            local link = GetQuestLogSpecialItemInfo(logIdx)
+            local link, _, _, showDone = GetQuestLogSpecialItemInfo(logIdx)
             if link then
                 local name = link:match("%[(.-)%]")
                 if name then
-                    local wt = C_QuestLog.GetQuestWatchType
-                        and C_QuestLog.GetQuestWatchType(info.questID)
-                    if wt ~= nil then return name end
-                    fallback = fallback or name
+                    -- Our tracker untracks and filters in its own list; the game's
+                    -- watch list tells for Blizzard's, and for a task on both.
+                    local listed
+                    if ns.UseCustomTracker() and not info.isTask then
+                        list = list or EQT.CustomQuests()
+                        listed = tContains(list, info.questID)
+                    else
+                        listed = C_QuestLog.GetQuestWatchType(info.questID) ~= nil
+                    end
+                    local rank = listed and 0 or 1
+                    if C_QuestLog.IsComplete(info.questID) and not showDone then rank = rank + 2 end
+                    if rank == 0 then return name end
+                    if not best or rank < bestRank then best, bestRank = name, rank end
                 end
             end
         end
     end
-    return fallback
+    return best
 end
 
 -- One-time repair for profiles that ran the SetBinding version below. That
@@ -473,6 +485,18 @@ local function InstallQuestItemHotkey()
         scanPending = false
         UpdateQuestItemAttribute()
     end
+    -- In a fight nothing is asked: its end scans anyway.
+    local function QueueQuestItemScan()
+        if InCombatLockdown() or not Cfg("questItemHotkey") then return end
+        dirty = true
+        if not scanPending then
+            scanPending = true
+            C_Timer.After(0.3, FlushQuestItemScan)
+        end
+    end
+    -- Our tracker's list changes with no quest event too (Stop Tracking, a pin,
+    -- a filter, the zone).
+    EQT.QuestListChanged = QueueQuestItemScan
 
     local qItemFrame = CreateFrame("Frame")
     qItemFrame:RegisterEvent("QUEST_LOG_UPDATE")
@@ -517,12 +541,7 @@ local function InstallQuestItemHotkey()
             ApplyBinding()
             return
         end
-        if not Cfg("questItemHotkey") then return end
-        dirty = true
-        if not scanPending then
-            scanPending = true
-            C_Timer.After(0.3, FlushQuestItemScan)
-        end
+        QueueQuestItemScan()
     end)
 
     C_Timer.After(1.5, function()

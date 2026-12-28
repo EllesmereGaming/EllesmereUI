@@ -1908,8 +1908,8 @@ end
 -- or uses the item; presence goes through PlayerHasAuraByID. Hunter target
 -- tracking is a visual-only combat reminder; every other reminder here is
 -- out of combat. Camp Benefits, the Sleeping Bag, Well Fed, the mage armors,
--- the class buffs, the trackers and the custom consumables nothing in PvP
--- either. The one-slot id
+-- the class buffs, the trackers, Weapon Stones and Oils and the custom
+-- consumables nothing in PvP either. The one-slot id
 -- table, the cached families, the kept minimap answer and the dismiss-key memo
 -- keep the pass allocation-free; the weapon pass reads the game's enchant
 -- lists, a table per weapon. Two sections, each gated by its own Where to
@@ -1942,7 +1942,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
         and ((fo.gather == true and fo.gatherClassTrack ~= false) or fo.treasure == true)) or false)
     local wantImbue = selfShows and fo.weaponImbue == true and EABR.FvClassHasImbue(GetPlayerClass()) or false
     local weaponCond = fo and fo.weapon == true and fo.weaponCondition
-    local wantTemp = itemShows and fo.weapon == true
+    local wantTemp = itemShows and not inPvP and fo.weapon == true
         and EABR.FvCustomConditionMet(weaponCond, inInstance) or false
     EABR.FvSyncWeaponEvents(wantImbue or wantTemp)
     local wantBag = itemShows and fo.sleepingBag == true and not inPvP
@@ -2016,7 +2016,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
         and EABR.FvCustomConditionNeedsRoster(wellFedCond) then
         wantCustomRoster = true
     end
-    if not wantCustomRoster and itemShows and weaponCond
+    if not wantCustomRoster and itemShows and not inPvP and weaponCond
         and EABR.FvCustomConditionNeedsRoster(weaponCond) then
         wantCustomRoster = true
     end

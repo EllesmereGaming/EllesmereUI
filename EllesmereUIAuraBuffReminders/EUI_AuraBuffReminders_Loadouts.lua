@@ -1828,6 +1828,19 @@ EVENT_HANDLERS.PLAYER_ENTERING_WORLD = function(_, initialLogin, reloading)
         -- Logging in or reloading is no entry: note where you are.
         CancelRequests()
         NoteCurrentPlace()
+        -- A ride goes on over a reload (PLAYER_LOGOUT below), not over a login. One saved
+        -- longer ago is from before the addon was off, and nobody watched the gear since.
+        local ride = IS_FOREVER and EllesmereUI.CharData("loadoutRide")
+        if ride then
+            EllesmereUI.ForgetCharField(EllesmereUI.CharGUID(), "loadoutRide")
+            if reloading and time() - ride.at < 300 then
+                ridingOn, ridingReturn = true, ride.back
+                ridingID, ridingWorn, ridingBase = ride.id, ride.worn, ride.base
+                UpdateRequestEvents()
+                -- The swap back was waiting, or the mount went in the meantime.
+                if not IsMounted() then OnMountChanged() end
+            end
+        end
     else
         HandlePossibleInstanceEntry()
         ResumeRequests()
@@ -1893,6 +1906,16 @@ EVENT_HANDLERS.PLAYER_REGEN_DISABLED = function()
 end
 
 EVENT_HANDLERS.PLAYER_MOUNT_DISPLAY_CHANGED = OnMountChanged
+
+-- Registered only while the Riding set still has to come off: what the ride knows,
+-- for the session after a reload, in the character roster's "loadoutRide" field.
+EVENT_HANDLERS.PLAYER_LOGOUT = function()
+    if requests.gear then DropRequest(requests.gear) end -- a swap back that waits is owed again
+    local ride = ridingOn and EllesmereUI.CharData("loadoutRide", true)
+    if not ride then return end
+    ride.at, ride.back = time(), ridingReturn
+    ride.id, ride.worn, ride.base = ridingID, ridingWorn, ridingBase
+end
 
 EVENT_HANDLERS.PLAYER_STOPPED_MOVING = function()
     ResumeRequests("availability")
@@ -2051,6 +2074,7 @@ UpdateRequestEvents = function()
     SetEventState("ZONE_CHANGED_NEW_AREA", context)
     SetEventState("CHALLENGE_MODE_START", context)
     SetEventState("PLAYER_MOUNT_DISPLAY_CHANGED", RidingWatchWanted())
+    SetEventState("PLAYER_LOGOUT", ridingOn or (gear and gear.fromRiding))
     SetEventState("PLAYER_SPECIALIZATION_CHANGED", specWatch, true)
     -- Catalogs: a request on that channel, or the open page.
     SetEventState("EQUIPMENT_SETS_CHANGED", gear or pageShown)

@@ -5,7 +5,6 @@ if EllesmereUI.IS_FOREVER then return end -- one spec per class on WoW Forever, 
 
 local ADDON_NAME, ns = ...
 local L = ns.L
-local MEDIA = ns.MEDIA
 local K = ns.BlockKit
 
 -- Upvalues
@@ -71,7 +70,7 @@ ns.BlockFactories.spec = function(blockCfg, slot, content, barCtx)
                     -- Refresh runs in combat too (our frames only); regen is a cheap catch-up for anything a combat path missed.
                     "PLAYER_REGEN_ENABLED" }
 
-    local SPEC_MEDIA = MEDIA .. "spec\\"
+    local SPEC_MEDIA = "Interface\\AddOns\\EllesmereUI\\media\\icons\\spec\\"
     local _specFitBuf1 = { "" }
     local _specFitBuf2 = { "" }
     local SPEC_ICON_FILES = EllesmereUI.SPEC_ICON_FILES

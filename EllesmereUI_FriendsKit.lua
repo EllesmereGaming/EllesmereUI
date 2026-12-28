@@ -1,14 +1,13 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EllesmereUI_FriendsKit.lua
---  The friends list pieces two modules share, so neither keeps a copy: the
---  Friends List module on retail, and Blizzard Skins+ on WoW Forever, where
---  the Friends List module never loads and the Window Skins "Friends List"
---  card hosts them (EllesmereUIBlizzardSkin_FriendsForever.lua):
+--  The friends list pieces both clients share, for the Blizzard Skins+ "Friends
+--  List" window card (EUI_BlizzardSkin_FriendsFrame.lua on retail,
+--  EllesmereUIBlizzardSkin_FriendsForever.lua on WoW Forever):
 --    - the realm -> region lookup and the region icons (public API);
 --    - the 12.1 Social UI friend tiles (EllesmereUI.FriendsKit.StartTiles);
 --    - auto-accepting group invites from friends (FriendsKit.SyncAutoAccept);
---    - the Class Icon Theme choices both settings pages offer.
+--    - the Class Icon Theme choices.
 --  At load this file only defines functions and constant tables: nothing
 --  runs, registers or builds until a host starts it.
 -------------------------------------------------------------------------------
@@ -961,7 +960,7 @@ end
 local CLASS_SPRITE_COORDS = EllesmereUI.CLASS_ICON_SPRITE_COORDS
 
 -- The class icon sprite sheet of a Class Icon Theme style (the tiles and the
--- Friends module's legacy rows)
+-- retail's friends window rows)
 function Kit.ClassIconSprite(style)
     return CLASS_ICON_SPRITE_TEX[style] or (CLASS_ICON_SPRITE_BASE .. style .. ".tga")
 end
@@ -988,7 +987,7 @@ local function LookUpOrb()
 end
 
 -- Paints the status orb's art (the atlas' first of 6 columns, top of 2 rows)
--- on tex (the tiles and the Friends module's legacy rows)
+-- on tex (the tiles and retail's friends window rows)
 function Kit.StatusOrbArt(tex)
     if not _orbLooked then LookUpOrb() end
     if _orbFile then
@@ -1003,9 +1002,8 @@ end
 -------------------------------------------------------------------------------
 --  Helpers
 -------------------------------------------------------------------------------
--- The host this session (Kit.StartTiles): its settings table (the Friends
--- List profile's friends table, or the Blizzard Skins+ card's), its look and
--- its font key.
+-- The host this session (Kit.StartTiles): its settings table (the card's), its
+-- look and its font key.
 local host
 
 local function Settings()

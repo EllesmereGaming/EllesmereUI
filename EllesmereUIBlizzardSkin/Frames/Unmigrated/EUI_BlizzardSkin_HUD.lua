@@ -535,6 +535,9 @@ local GetFFD = I.GetFFD
         c:SetMinMaxValues(0, 1)
         c:SetValue(1)
         c:SetValue(0)
+        -- The right bar of a double bar (a score) fills from its right edge.
+        local okR, reverse = SafeRead(bar, "GetReverseFill")
+        if okR and reverse then c:SetReverseFill(true) end
         -- OPAQUE trough, not the usual 0.85: this one has to hide Blizzard's
         -- bar and border underneath rather than merely sit behind our own fill.
         -- Spans the whole cover, so there is no dark margin anywhere.

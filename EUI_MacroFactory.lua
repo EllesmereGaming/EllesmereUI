@@ -667,6 +667,14 @@ end)
 itemUpkeep:RegisterEvent("PLAYER_ENTERING_WORLD")
 itemUpkeep:RegisterEvent("UPDATE_MACROS")
 
+-- Whether another account macro fits; says so in chat when none does.
+local function HasFreeMacroSlot()
+    if GetNumMacros() < Constants.MacroConsts.MAX_ACCOUNT_MACROS then return true end
+    EllesmereUI.Print(EllesmereUI.COLOR_CODES.BRAND .. "EllesmereUI:|r "
+        .. EllesmereUI.L("All account macro slots are in use. Delete one to create the macro."))
+    return false
+end
+
 function EllesmereUI.BuildMacroFactory(parent, startY, PP)
     -- The options frame pool: this file is resident, and the options addon
     -- (whose Quality of Life page is the only caller of this builder) fills
@@ -1268,6 +1276,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                         local db = GetDB()
                         local body = BuildMacroBody(def, db)
                         if body == nil then return end -- spell data not cached yet
+                        if not HasFreeMacroSlot() then return end
                         CreateMacro(def.name, ResolveMacroIcon(def), body, nil)
                         lastAvailableItems[def.name] = GetMacroInventoryKey(def, db)
                         if def.checkboxes then ArmItemUpkeep() end
@@ -1656,6 +1665,8 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                 menuFrame:Show(); btn._cogPopup = menuFrame
                 if keep then MF.openMenu = menuFrame end
             end
+            -- The menu is a child of UIParent: it closes with its icon (the window, a page switch).
+            btn:SetScript("OnHide", function() if menuFrame then menuFrame:Hide() end end)
 
             btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             btn:SetScript("OnEnter", function(self)
@@ -1678,6 +1689,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                 local db = GetDB()
                 local body = BuildMacroBody(def, db)
                 if body == nil then return end -- spell data not cached yet
+                if not HasFreeMacroSlot() then return end
                 CreateMacro(def.name, ResolveMacroIcon(def), body, nil)
                 lastAvailableItems[def.name] = GetMacroInventoryKey(def, db)
                 if def.checkboxes then ArmItemUpkeep() end

@@ -1017,7 +1017,7 @@ local function SuppressSlotChrome(slot)
     VisitSlotChrome(slot, HideSlotTexture)
 end
 
-local ACTION_BAR_MEDIA = "Interface\\AddOns\\EllesmereUIActionBars\\Media\\"
+local ACTION_BAR_MEDIA = "Interface\\AddOns\\EllesmereUIBlizzardSkin\\Media\\"  -- our own copies of the action bars' slot art
 local GLOW_GOLD = { r = 1, g = 0.75, b = 0.24 }
 local function BuildSlotHover(slot, bounds)
     local glow = slot:CreateTexture(nil, "HIGHLIGHT")

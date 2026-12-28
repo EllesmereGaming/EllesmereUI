@@ -122,6 +122,32 @@ I.locationFrameSetters[#I.locationFrameSetters + 1] = function(v) locationFrame 
 local locationBg
 I.locationBgSetters[#I.locationBgSetters + 1] = function(v) locationBg = v end
 
+-- The shown border and the clock and zone Edge Boxes in the border color given
+-- (an accent or class color change): colors alone, any time.
+function EBS._RecolorBorder(p, r, g, b, a)
+    if EBS._fvSquare then return end
+    local fd = GetFFD(Minimap)
+    local host, disc, ring = fd.borderHost, fd.circBorder, fd.texCircBorder
+    if host and host:IsShown() then EBS._PaintSquareBorder(host, p, r, g, b, a, true) end
+    if disc and disc:IsShown() then EBS._PaintCircleBorder(disc._tex, p, r, g, b) end
+    if ring and ring:IsShown() then
+        -- The color write sets the alpha too: keep the ring's own (0 under an open Farming HUD).
+        local alpha = ring:GetAlpha()
+        ring:SetVertexColor(r, g, b, 1)
+        ring:SetAlpha(alpha)
+    end
+    -- A box without a fill (Inside, or its text on a bar) has a clear backdrop.
+    for _, box in pairs({ clockBg, locationBg }) do
+        if (select(4, box:GetBackdropColor()) or 0) > 0 then box:SetBackdropColor(r, g, b, 1) end
+    end
+end
+EllesmereUI.OnClassColorChanged(function()
+    local p = EBS.db and EBS.db.profile.minimap
+    if p and (p.borderUseClassColor or (p.borderGradientEnabled and p.borderGradientEndMode == "class")) then
+        EBS._RecolorBorder(p, GetBorderStyleColor(p))
+    end
+end)
+
 local clockTicker
 local fpsBg
 local diffTextFrame
@@ -583,21 +609,7 @@ local function ApplyMinimap()
                 local accentStart = mp.useClassColor and not mp.borderUseClassColor
                 local sr, sg, sb, sa = ar, ag, ab, mp.borderA or 1
                 if not accentStart then sr, sg, sb, sa = GetBorderStyleColor(mp) end
-                local host = GetFFD(minimap).borderHost
-                if host and host:IsShown() then
-                    EBS._PaintSquareBorder(host, mp, sr, sg, sb, sa, true)
-                end
-                local cb = GetFFD(minimap).circBorder
-                if cb and cb:IsShown() then
-                    EBS._PaintCircleBorder(cb._tex, mp, sr, sg, sb)
-                end
-                local tcb = GetFFD(minimap).texCircBorder
-                if accentStart and tcb and tcb:IsShown() then
-                    -- The color write sets the alpha too: keep the ring's own (0 under an open Farming HUD).
-                    local alpha = tcb:GetAlpha()
-                    tcb:SetVertexColor(ar, ag, ab, 1)
-                    tcb:SetAlpha(alpha)
-                end
+                EBS._RecolorBorder(mp, sr, sg, sb, sa)
             end
         end
         EllesmereUI.RegAccent({ type = "callback", fn = GetFFD(minimap).accentBorderCB })
@@ -1246,6 +1258,7 @@ local function ApplyMinimap()
                 [14] = "N", [15] = "H", [16] = "M", [233] = "M",          -- raids
                 [3] = "N", [4] = "N", [5] = "H", [6] = "H",               -- legacy raids
                 [9] = "N", [148] = "N", [173] = "N", [174] = "H",
+                [242] = "N", [243] = "N",                                 -- 20 and 10 player classic raids
                 [7] = "LFR", [17] = "LFR", [205] = "F",
             }
             local FLEX = { [14] = true, [15] = true, [233] = true }       -- size = current group
@@ -1269,7 +1282,7 @@ local function ApplyMinimap()
                 local out = self._text
                 local mp2 = EBS.db and EBS.db.profile.minimap
                 if not (mp2 and mp2.diffTextEnabled) then out:SetText("") return end
-                local _, instanceType, diffID, _, maxPlayers, _, _, instanceID, groupSize = GetInstanceInfo()
+                local _, instanceType, diffID, diffName, maxPlayers, _, _, instanceID, groupSize = GetInstanceInfo()
                 if not diffID or diffID == 0 or instanceType == "none" or GARRISON[instanceID] then
                     out:SetText("")
                     return
@@ -1298,6 +1311,13 @@ local function ApplyMinimap()
                         tier = tostring(info.tierText):match("%d+")
                     end
                     out:SetFormattedText("|cff%sT|r%s", hex, tier or "")
+                    return
+                end
+                if diffID == 220 then
+                    -- Story raid: the game's own word while it is short enough for the readout, no count
+                    if reactive then hex = "9d9d9d" end
+                    local word = diffName ~= "" and strlenutf8(diffName) <= 8 and diffName or "Story"
+                    out:SetFormattedText("|cff%s%s|r", hex, word)
                     return
                 end
                 local letter

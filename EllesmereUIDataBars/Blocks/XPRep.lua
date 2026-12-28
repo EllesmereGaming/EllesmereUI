@@ -76,7 +76,7 @@ ns.BlockFactories.xprep = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
     function inst:Rebind(b) blockCfg, self.cfg = b, b end
-    inst.events = { "PLAYER_XP_UPDATE", "UPDATE_FACTION", "PLAYER_ENTERING_WORLD" }
+    inst.events = { "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION", "UPDATE_FACTION", "PLAYER_ENTERING_WORLD" }
 
     local _dbFitBuf = { "" }
     local mode = "rep"
@@ -147,6 +147,8 @@ ns.BlockFactories.xprep = function(blockCfg, slot, content, barCtx)
             local d = D()
             if mode == "xp" then d.mode = "rep" else d.mode = "xp" end
             inst:Refresh()
+            -- The tooltip stays up through the click: draw it again in the new mode.
+            if ns.Tip_IsOwned(barButton) then barButton:GetScript("OnEnter")(barButton) end
         end
     end)
     local nameText = content:CreateFontString(nil, "OVERLAY")
@@ -268,8 +270,9 @@ ns.BlockFactories.xprep = function(blockCfg, slot, content, barCtx)
         if maxV <= minV then maxV = minV + 1 end
         curV = max(minV, min(maxV, curV))
         local progress, total = GetProgressValues(curV, minV, maxV)
-        local dname = name
-        if #name > 20 then dname = name:sub(1, 20) .. "..." end
+        -- 20 letters, not bytes: a cut inside one draws garbage.
+        local dname = EllesmereUI.Utf8Prefix(name, 20)
+        if dname ~= name then dname = dname .. "..." end
         local label, context = ProgressLabel(progress, total)
         if context then label = dname .. " " .. label end
         local cr, cg, cb

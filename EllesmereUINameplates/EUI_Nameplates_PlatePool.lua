@@ -108,7 +108,7 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
         else
             ns.HideCustomBorder(plate)
             if IsBorderEnabled() then
-                PP.SetBorderSize(plate.health, ns.NP_BorderSize())
+                ns.NP_BasicBorderSize(plate, ns.NP_BorderSize())
                 PP.ShowBorder(plate.health)
             else
                 PP.HideBorder(plate.health)
@@ -380,7 +380,7 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
                     PP.SetBorderColor(region, r, g, b, a)
                 end
                 PP.ShowBorder(region)
-                PP.SetBorderSize(plate.health, sz)
+                ns.NP_BasicBorderSize(plate, sz)
                 -- The re-snap just re-applied _bdColor to the health strips.
                 if thr then
                     ns.NP_BasicBorderColor(plate, plate._threatBdR, plate._threatBdG, plate._threatBdB, 1)
@@ -416,7 +416,7 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
                     local tbsz = ns.GetTargetBorderSizeValue()
                     if tbsz then sz = tbsz end
                 end
-                PP.SetBorderSize(plate.health, sz)
+                ns.NP_BasicBorderSize(plate, sz)
                 -- The re-snap re-applied the last clean color: put a threat tint back.
                 if plate._hbThreatTint and plate._threatBdOn then
                     ns.NP_BasicBorderColor(plate, plate._threatBdR, plate._threatBdG, plate._threatBdB, 1)

@@ -184,15 +184,7 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
                     p.castBar[key] = v; RefreshCast()
                 end }
         end
-        EllesmereUI.BuildInlineCog(rgn, {
-            disabled = function()
-                local p = DB(); return p and (not p.castBar.enabled or p.castBar.showIcon == false)
-            end,
-            disabledTooltip = function()
-                local p = DB(); return (p and not p.castBar.enabled) and "Player Cast Bar" or "Show Spell Icon"
-            end,
-            title = "Spell Icon Settings",
-            rows = {
+        local iconRows = {
                 { type = "toggle", label = "Embed in Player Portrait",
                   disabled = PlayerPortraitOff,
                   disabledTooltip = function()
@@ -258,7 +250,19 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
                     "0 matches the bar height. Any other size or offset detaches the icon."),
                 IconSlider("iconOffsetX", "Offset X", -100, 100),
                 IconSlider("iconOffsetY", "Offset Y", -100, 100),
-            },
+        }
+        -- A standalone has no Unit Frames portrait to take the icon: it offers
+        -- no Embed row (a saved pick stays and draws nothing).
+        if EllesmereUI._IS_STANDALONE then table.remove(iconRows, 1) end
+        EllesmereUI.BuildInlineCog(rgn, {
+            disabled = function()
+                local p = DB(); return p and (not p.castBar.enabled or p.castBar.showIcon == false)
+            end,
+            disabledTooltip = function()
+                local p = DB(); return (p and not p.castBar.enabled) and "Player Cast Bar" or "Show Spell Icon"
+            end,
+            title = "Spell Icon Settings",
+            rows = iconRows,
         })
     end
 

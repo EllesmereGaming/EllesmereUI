@@ -628,6 +628,8 @@ function EQT.QuestLogSnapshot()
     Snapshot()
     return logList, logHeader
 end
+-- A quest's entry in that snapshot; nil for one not in the log.
+function EQT.QuestLogInfo(questID) return logInfo[questID] end
 EQT.QuestInArea = InArea
 function EQT.IsQuestFiltered(questID)
     return FilterOn() and IsFiltered(questID, C_SuperTrack.GetSuperTrackedQuestID())

@@ -532,7 +532,10 @@ local function PlayerHasWellFed()
     for i = 1, AURA_SCAN_LIMIT do
         local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
         if not ok then return true end -- can't verify absence
-        if not aura then break end
+        if not aura then
+            if i == 1 then return false end -- no buff at all
+            break
+        end
         local ic = aura.icon
         if ic and not isSecret(ic) then
             sawReadableIcon = true
@@ -582,7 +585,10 @@ local function PlayerHasInkyBlackness()
     for i = 1, AURA_SCAN_LIMIT do
         local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
         if not ok then return true end -- can't verify absence
-        if not aura then break end
+        if not aura then
+            if i == 1 then return false end -- no buff at all
+            break
+        end
         local sid = aura.spellId
         local ic = aura.icon
         if (sid and not isSecret(sid)) or (ic and not isSecret(ic)) then
@@ -722,6 +728,27 @@ local function FindFoodItem(preferredKey, lastUsedItemID)
     return bestID
 end
 
+-- Whether an enchant item goes on a weapon of this type.
+local function EnchantFits(itemID, targetCat)
+    for _, we in ipairs(WEAPON_ENCHANT_ITEMS) do
+        if we.itemID == itemID then
+            return we.weaponType == "NEUTRAL" or we.weaponType == targetCat
+        end
+    end
+    return false
+end
+
+-- The first item of a dropdown pick, whether owned or not.
+local function PickedEnchantItem(preferredKey)
+    for _, choice in ipairs(WEAPON_ENCHANT_CHOICES) do
+        if choice.key == preferredKey then
+            for _, we in ipairs(WEAPON_ENCHANT_ITEMS) do
+                if we.name == choice.name then return we.itemID end
+            end
+        end
+    end
+end
+
 local function FindWeaponEnchantItem(preferredKey, lastUsedItemID, targetCat)
     if preferredKey == "last_used" then
         if lastUsedItemID and CachedGetItemCount(lastUsedItemID) > 0 then
@@ -839,21 +866,15 @@ function EABR.ResolveConsumables()
         local r = R.we[slot]
         local cat = GetWeaponCategory(slot)
         r.cat = cat
-        local bestItemID = FindWeaponEnchantItem(pwe, luwe, cat)
+        -- A stone that does not go on this hand's weapon is not offered for it:
+        -- a pick that does not fit counts as Last Used, a last used one as none.
+        local last = EnchantFits(luwe, cat) and luwe or nil
+        local picked = PickedEnchantItem(pwe)
+        if not EnchantFits(picked, cat) then picked = nil end
+        local bestItemID = FindWeaponEnchantItem(picked and pwe or "last_used", last, cat)
         r.hasBags = (bestItemID ~= nil)
         if not bestItemID then
-            if pwe == "last_used" then
-                bestItemID = luwe
-            else
-                for _, choice in ipairs(WEAPON_ENCHANT_CHOICES) do
-                    if choice.key == pwe then
-                        for _, we in ipairs(WEAPON_ENCHANT_ITEMS) do
-                            if we.name == choice.name then bestItemID = we.itemID; break end
-                        end
-                        break
-                    end
-                end
-            end
+            bestItemID = picked or last
             if not bestItemID then
                 for _, we in ipairs(WEAPON_ENCHANT_ITEMS) do
                     if we.weaponType == "NEUTRAL" or we.weaponType == cat then

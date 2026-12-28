@@ -269,7 +269,9 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
               -- Full rebuild so the Background label re-renders
               EllesmereUI:RefreshPage(true)
           end },
+        -- undoDeep: the row, its color and its cog write several bars, each with its own background.
         { type = "slider", text = bgLabel, min = 0, max = 100, step = 1, trackWidth = 120,
+          undoDeep = true, undoAfter = SmoothRefresh,
           getValue = function()
               local p = DB(); if not p then return 75 end
               if p.splitBg == true then

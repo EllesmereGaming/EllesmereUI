@@ -136,9 +136,8 @@ local BORDER_PX = { none = 0, thin = 1, normal = 2, heavy = 3, strong = 4 }
 local function _resolveBorderColor(p)
     if p.borderUseClass then
         local _, ct = UnitClass("player")
-        if ct and RAID_CLASS_COLORS[ct] then
-            return RAID_CLASS_COLORS[ct].r, RAID_CLASS_COLORS[ct].g, RAID_CLASS_COLORS[ct].b, 1
-        end
+        local cc = ct and EllesmereUI.GetOwnClassColor(ct)
+        if cc then return cc.r, cc.g, cc.b, 1 end
     end
     local c = p.borderColor
     if c then return c.r or 0, c.g or 0, c.b or 0, c.a or 1 end
@@ -828,6 +827,16 @@ local function Apply()
     ns.BloodlustFollowLook()
 end
 _G._EUI_BattleRes_Apply = Apply
+
+-- A Class Colored border, and a Gradient that ends in the class color, follow a new
+-- class color: the look alone.
+EllesmereUI.OnClassColorChanged(function()
+    local p = P()
+    if p and not IsTextMode() and (p.borderUseClass
+        or (p.borderGradientEnabled and p.borderGradientEndMode == "class")) then
+        ApplyShape()
+    end
+end)
 
 -- QoL Reset: the Battle Res and Bloodlust slices back to their defaults (both
 -- live in this file's defaults table).

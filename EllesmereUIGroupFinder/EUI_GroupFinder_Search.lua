@@ -1068,6 +1068,15 @@ function XF.IsDeclinedResult(id, info)
     return (declines and guid and not IsSecret(guid) and declines[guid]) and true or false
 end
 
+-- blizzard remembers a party that declined you by its GUID: a listing of it you have no application to
+-- (a new search, a relist) is still declined. one that only delisted counts as fresh when it relists
+function ns.GFPartyDecline(info)
+    local declines = LFGListFrame and LFGListFrame.declines
+    local guid = declines and info and info.partyGUID
+    local was = guid and not IsSecret(guid) and declines[guid]
+    return was ~= "declined_delisted" and was or nil
+end
+
 -- your party's roles, nil while one reads secret
 function XF.PartyNeeds(need)
     need.TANK, need.HEALER, need.DAMAGER = 0, 0, 0
@@ -1166,6 +1175,7 @@ function XF.Pass()
     return P
 end
 function XF.NewPass() XF.pass.at = nil end
+ns.NewFilterPass = XF.NewPass
 
 -- do these dungeon picks leave any group out?
 function XF.PicksRestrict(p)
@@ -1318,7 +1328,8 @@ local function Opt(key)
     return v and true or false
 end
 
-local seenResults, prevResults = {}, nil  -- latest / previous search's result IDs
+-- the result IDs this search brought (nil until it is answered) and the ones it is compared with
+local seenResults, prevResults
 local prevCategory
 
 -- spec icons by class + spec name (the search API only gives names).
@@ -1652,7 +1663,7 @@ function XF.ShouldCancelOldest(resultID)
     local _, status, pendingStatus = C_LFGList.GetApplicationInfo(resultID)
     if status ~= "none" or pendingStatus then return false end
     local info = ResultInfo(resultID)
-    return info ~= nil and not IsSecret(info.isDelisted) and not info.isDelisted
+    return info ~= nil and not IsSecret(info.isDelisted) and not info.isDelisted and not ns.GFPartyDecline(info)
 end
 
 -- same for our rows
@@ -1703,10 +1714,12 @@ local function DecorateEntry(entry)
     if IsSecret(delisted) or IsSecret(censored) then XF.ClearIcons(entry) return end
     if Cfg().nameColors == true and entry.Name and not delisted and not censored then
         local _, appStatus = C_LFGList.GetApplicationInfo(resultID)
+        local noApp = appStatus == "none" or appStatus == nil
         local declined = appStatus == "declined" or appStatus == "declined_full" or appStatus == "declined_delisted"
+            or noApp and ns.GFPartyDecline(info)
         if declined or LockedOut(ai, resultID) then
             entry.Name:SetTextColor(1, 0.25, 0.25)
-        elseif prevResults and not prevResults[resultID] and (appStatus == "none" or appStatus == nil) then
+        elseif prevResults and not prevResults[resultID] and noApp then
             entry.Name:SetTextColor(0.3, 1, 0.3)
         end
     end
@@ -1760,9 +1773,11 @@ function ns.GFNameColor(resultID, info, ai)
     if IsSecret(delisted) or IsSecret(censored) or delisted or censored then return nil end
     local _, appStatus = C_LFGList.GetApplicationInfo(resultID)
     if IsSecret(appStatus) then return nil end
+    local noApp = appStatus == "none" or appStatus == nil
     local declined = appStatus == "declined" or appStatus == "declined_full" or appStatus == "declined_delisted"
+        or noApp and ns.GFPartyDecline(info)
     if declined or LockedOut(ai, resultID) then return 1, 0.25, 0.25 end
-    if prevResults and not prevResults[resultID] and (appStatus == "none" or appStatus == nil) then return 0.3, 1, 0.3 end
+    if prevResults and not prevResults[resultID] and noApp then return 0.3, 1, 0.3 end
     return nil
 end
 
@@ -1820,7 +1835,7 @@ function XF.MemberIcon(p, style)
         local art = style == "specEUI" and spec and XF.specArt[cls] and XF.specArt[cls][spec]
         if art then
             local c = RAID_CLASS_COLORS[cls] or NORMAL_FONT_COLOR
-            return ("|TInterface\\AddOns\\EllesmereUIDataBars\\media\\spec\\%s.png:14:14:0:0:64:64:0:64:0:64:%d:%d:%d|t"):format(
+            return ("|TInterface\\AddOns\\EllesmereUI\\media\\icons\\spec\\%s.png:14:14:0:0:64:64:0:64:0:64:%d:%d:%d|t"):format(
                 art, c.r * 255, c.g * 255, c.b * 255)
         end
         if icon then return ("|T%s:14:14:0:0:64:64:5:59:5:59|t"):format(icon) end
@@ -4395,6 +4410,9 @@ local function Init()
     hooksecurefunc("LFGListSearchPanel_UpdateResultList", function()
         local res = SP.results
         if SP.searching or type(res) ~= "table" or not SP:IsVisible() then return end
+        -- a refused search with nothing to show is no answer to compare the next one with
+        if SP.searchFailed and #res == 0 then return end
+        seenResults = seenResults or {}
         for i = 1, #res do
             local id = res[i]
             if not IsSecret(id) then seenResults[id] = true end
@@ -4407,10 +4425,11 @@ local function Init()
     if LFGListSearchEntry_Update then hooksecurefunc("LFGListSearchEntry_Update", DecorateEntry) end
     -- every search clears the changed hint and starts the sweep
     hooksecurefunc("LFGListSearchPanel_DoSearch", function()
-        -- previous search, same category only.
-        prevResults = (prevCategory == SP.categoryID) and seenResults or nil
+        -- the last results shown, same category only: a search that brought none keeps them
+        if prevCategory ~= SP.categoryID then prevResults = nil
+        elseif seenResults then prevResults = seenResults end
         prevCategory = SP.categoryID
-        seenResults = {}
+        seenResults = nil
         if XF.filterRestored then XF.Remember(C_LFGList.GetAdvancedFilter()) end
         pending = false
         StartCooldown(CD_SEARCH)

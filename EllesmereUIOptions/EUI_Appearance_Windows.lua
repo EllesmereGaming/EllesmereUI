@@ -181,12 +181,21 @@ Looks.RegisterPreview(TAB, {
 --  The Per module line's own part: each module's own texture cards, then the
 --  windows no look rounds or borders.
 -------------------------------------------------------------------------------
+-- The windows of Blizzard Skins+ are named only where that module can be: the
+-- suite, and its own standalone build.
+local function NamesSkins()
+    return not EllesmereUI._IS_STANDALONE or EllesmereUI.ModuleNS("EllesmereUIBlizzardSkin") ~= nil
+end
 local function PerModuleExtra(parent, y, W)
-    local _, h = W:SectionHeader(parent, "EACH MODULE'S OWN TEXTURES", y);  y = y - h
-    y = _G._EUI_BuildTextureCards(parent, y, WINDOW_TEXTURE_CARDS)
+    if EllesmereUI._Offers("cards", TAB) then
+        local _, h = W:SectionHeader(parent, EllesmereUI._IS_STANDALONE and "OWN TEXTURES" or "EACH MODULE'S OWN TEXTURES", y);  y = y - h
+        y = _G._EUI_BuildTextureCards(parent, y, WINDOW_TEXTURE_CARDS)
+    end
     -- Right-click menus round with the popups since 2026-11-30: WoW Forever has nothing left to name.
-    if EllesmereUI.IS_FOREVER then return y end
-    return EllesmereUI.BuildNoteRow(parent, y, EllesmereUI.L("Stay square whatever is set: the Character Sheet, Inspect, Great Vault and Flag Carriers windows, and Group Finder's own panels."))
+    if EllesmereUI.IS_FOREVER or not NamesSkins() then return y end
+    return EllesmereUI.BuildNoteRow(parent, y, EllesmereUI._IS_STANDALONE
+        and EllesmereUI.L("Stay square whatever is set: the Character Sheet, Inspect, Great Vault and Flag Carriers windows.")
+        or EllesmereUI.L("Stay square whatever is set: the Character Sheet, Inspect, Great Vault and Flag Carriers windows, and Group Finder's own panels."))
 end
 
 function _G._EUI_BuildAppearanceWindowsPage(pageName, parent, yOffset)
@@ -196,12 +205,12 @@ function _G._EUI_BuildAppearanceWindowsPage(pageName, parent, yOffset)
     parent._showRowDivider = true
 
     y = Looks.BuildStyleBanner(parent, y, TAB,
-        EllesmereUI.L("Tooltips, popups and window skins follow on every style."))
+        NamesSkins() and EllesmereUI.L("Tooltips, popups and window skins follow on every style.") or nil)
     y = Looks.BuildPreview(parent, y, TAB)
     y = Looks.BuildLookRows(parent, y, TAB)
     y = Looks.BuildPerModule(parent, y, W, TAB, PerModuleExtra)
     -- The active theme (EUI_Appearance_Theme.lua).
-    y = _G._EUI_BuildAppearanceThemeFooter(parent, y)
+    y = Looks.BuildThemeFooter(parent, y)
 
     -- Framework contract: return the positive total content height.
     return math.abs(y)

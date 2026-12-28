@@ -205,7 +205,7 @@ local function DecorateFrame(frame, barData)
         end
         local brdR, brdG, brdB = barData.borderR or 0, barData.borderG or 0, barData.borderB or 0
         if barData.borderClassColor then
-            local cc = _playerClass and RAID_CLASS_COLORS[_playerClass]
+            local cc = _playerClass and EllesmereUI.GetOwnClassColor(_playerClass)
             if cc then brdR, brdG, brdB = cc.r, cc.g, cc.b end
         end
         local textureKey = barData.borderTexture or "solid"
@@ -430,7 +430,7 @@ local function DecorateFrame(frame, barData)
                     local mode = ssB and ssB.cdSwipeColor
                     if mode == "class" then
                         local _, ct = UnitClass("player")
-                        local cc = ct and RAID_CLASS_COLORS[ct]
+                        local cc = ct and EllesmereUI.GetOwnClassColor(ct)
                         if cc then sr, sg, sb = cc.r, cc.g, cc.b end
                     elseif mode == "custom" then
                         sr, sg, sb = ssB.cdSwipeColorR, ssB.cdSwipeColorG, ssB.cdSwipeColorB
@@ -619,7 +619,7 @@ local function DecorateFrame(frame, barData)
                     if ss2 and ss2.activeSwipeClassColor then
                         local _, ct = UnitClass("player")
                         if ct then
-                            local cc = RAID_CLASS_COLORS[ct]
+                            local cc = EllesmereUI.GetOwnClassColor(ct)
                             if cc then cr, cg, cb = cc.r, cc.g, cc.b end
                         end
                     end

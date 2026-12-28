@@ -521,6 +521,13 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
         -- Rested areas hide the reminders: an Open World one shows again as you
         -- leave a city, which brings no zone change.
         eventFrame:RegisterEvent("PLAYER_UPDATE_RESTING")
+        -- So do death, a vehicle and flying, and none of their ends brings one.
+        eventFrame:RegisterEvent("PLAYER_UNGHOST")
+        eventFrame:RegisterUnitEvent("UNIT_ENTERED_VEHICLE", "player")
+        eventFrame:RegisterUnitEvent("UNIT_EXITED_VEHICLE", "player")
+        eventFrame:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+        -- A started key locks the talents: nothing to remind of any more.
+        eventFrame:RegisterEvent("CHALLENGE_MODE_START")
 
         C_Timer.After(1, RequestRefresh)
         return

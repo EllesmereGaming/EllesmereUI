@@ -247,12 +247,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
               return NameClass() and 0.3 or 1
           end },
         { tooltip = "Class Color", hasAlpha = false,
-          getValue = function()
-              local _, ct = UnitClass("player")
-              local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct)
-              if cc then return cc.r, cc.g, cc.b end
-              return 1, 1, 1
-          end,
+          getValue = function() return EllesmereUI.PlayerClassRGB() end,
           setValue = function() end,
           onClick = function()
               DB().friendlyNameColorMode = "class"
@@ -546,12 +541,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
               return BarClass() and 0.3 or 1
           end },
         { tooltip = "Class Color", hasAlpha = false,
-          getValue = function()
-              local _, ct = UnitClass("player")
-              local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct)
-              if cc then return cc.r, cc.g, cc.b end
-              return 1, 1, 1
-          end,
+          getValue = function() return EllesmereUI.PlayerClassRGB() end,
           setValue = function() end,
           onClick = function()
               DB().classColorFriendly = true
@@ -725,12 +715,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                   return (DBVal("friendlyBelowNameClassColor") == true) and 0.3 or 1
               end },
             { tooltip = "Class Guild Color", hasAlpha = false,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct)
-                  if cc then return cc.r, cc.g, cc.b end
-                  return 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB() end,
               setValue = function() end,
               onClick = function()
                   DB().friendlyBelowNameClassColor = true

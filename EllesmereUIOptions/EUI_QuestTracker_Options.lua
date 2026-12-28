@@ -175,14 +175,23 @@ initFrame:SetScript("OnEvent", function(self)
                 fosBtn:SetSize(fosFS:GetStringWidth() + 12, 18)
             end
             UpdateForceOnScreenLabel()
+            EllesmereUI.RegisterWidgetRefresh(UpdateForceOnScreenLabel)
+            local function ForcedOnScreen() return Cfg("forceOnScreen") == true end
+            -- What a click writes, and its undo or redo (which open no Edit Mode).
+            local function SetForceOnScreen(v)
+                Set("forceOnScreen", v)
+                if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
+                UpdateForceOnScreenLabel()
+            end
             fosBtn:SetPoint("TOP", infoLabel, "BOTTOM", 0, -10)
             fosBtn:SetScript("OnEnter", function() fosFS:SetTextColor(EG.r, EG.g, EG.b, 1) end)
             fosBtn:SetScript("OnLeave", function() fosFS:SetTextColor(EG.r, EG.g, EG.b, 0.75) end)
             fosBtn:SetScript("OnClick", function()
                 if InCombatLockdown() then return end
-                Set("forceOnScreen", not (Cfg("forceOnScreen") == true))
-                if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
-                UpdateForceOnScreenLabel()
+                local u = EllesmereUI._UndoBegin(fosBtn, ForcedOnScreen, SetForceOnScreen, "toggle")
+                if u then u.label = "Force Quest Tracker on Screen" end
+                SetForceOnScreen(not ForcedOnScreen())
+                if u then EllesmereUI._UndoEnd(u) end
                 if EditModeManagerFrame and not CUSTOM then ShowUIPanel(EditModeManagerFrame) end
             end)
             y = y - 68
@@ -1172,14 +1181,15 @@ initFrame:SetScript("OnEvent", function(self)
         local function BuildExtras()
             _, h = W:SectionHeader(parent, "EXTRAS", y); y = y - h
 
+            -- undoDeep: the cogs' two Hold Shift toggles switch each other off.
             row, h = W:DualRow(parent, y,
-                { type="toggle", text="Auto Accept Quests",
+                { type="toggle", text="Auto Accept Quests", undoDeep=true,
                   getValue=function() return Cfg("autoAccept") or false end,
                   setValue=function(v)
                       Set("autoAccept", v)
                       if EQT.SyncAutoQuests then EQT.SyncAutoQuests() end
                   end },
-                { type="toggle", text="Auto Turn In Quests",
+                { type="toggle", text="Auto Turn In Quests", undoDeep=true,
                   getValue=function() return Cfg("autoTurnIn") or false end,
                   setValue=function(v)
                       Set("autoTurnIn", v)

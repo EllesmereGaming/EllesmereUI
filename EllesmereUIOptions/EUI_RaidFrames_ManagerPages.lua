@@ -3109,8 +3109,13 @@ function ns.BMP_ShowFilterEditor(show, hide)
     end
     local function Apply()
         if ns.BM2_Invalidate then ns.BM2_Invalidate() end
-        if ns.ReloadFrames then ns.ReloadFrames() end
-        if ns.BM2_RanksEnabled() then EllesmereUI:RefreshPage() end
+        -- As for a filter pick on the page: frames, preview and the selected tile now.
+        if ns._bmReloadAndUpdate then
+            ns._bmReloadAndUpdate()
+        elseif ns.ReloadFrames then
+            ns.ReloadFrames()
+        end
+        EllesmereUI:RefreshPage()
     end
     -- The standard input popup is a lazily-created singleton that predates
     -- this (later-created) editor, so at equal strata it renders BEHIND it.

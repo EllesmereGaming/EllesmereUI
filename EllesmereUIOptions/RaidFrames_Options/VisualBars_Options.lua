@@ -252,7 +252,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         if not optState._partyCtx and not (EllesmereUIDB and EllesmereUIDB.rfEyeHintSeen) then
             if not eyeHintTip then
                 eyeHintTip = EllesmereUI.BuildTipCallout(EllesmereUI._panelBody, {
-                    width = 310, height = 82, pp = PP,
+                    width = 310, pp = PP,
                     text = EllesmereUI.L("Click this eye icon to preview live\nhealth bar effects like absorbs and healing."),
                     fontSize = 10, textTop = 12, textInset = 24, spacing = 4, bgAlpha = 0.95,
                     btnW = 70, btnH = 22, btnBottom = 10, btnFontSize = 10,

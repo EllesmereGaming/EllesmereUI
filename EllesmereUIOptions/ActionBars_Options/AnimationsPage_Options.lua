@@ -161,7 +161,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
             local cr, cg, cb, ca
             if p[prefix .. "UseClassColor"] then
                 local _, class = UnitClass("player")
-                local cc = RAID_CLASS_COLORS[class]
+                local cc = EllesmereUI.GetOwnClassColor(class)
                 cr, cg, cb = cc and cc.r or 1, cc and cc.g or 1, cc and cc.b or 1
                 ca = 1
             else
@@ -177,7 +177,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
             local cr, cg, cb, ca
             if p[prefix .. "UseClassColor"] then
                 local _, class = UnitClass("player")
-                local cc = RAID_CLASS_COLORS[class]
+                local cc = EllesmereUI.GetOwnClassColor(class)
                 cr, cg, cb = cc and cc.r or 1, cc and cc.g or 1, cc and cc.b or 1
                 ca = 1
             else
@@ -196,7 +196,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
             ov:SetTexCoord(0, 1, 0, 1)
             if p[prefix .. "UseClassColor"] then
                 local _, class = UnitClass("player")
-                local cc = RAID_CLASS_COLORS[class]
+                local cc = EllesmereUI.GetOwnClassColor(class)
                 ov:SetDesaturated(true)
                 ov:SetVertexColor(cc and cc.r or 1, cc and cc.g or 1, cc and cc.b or 1, 1)
             else
@@ -399,9 +399,10 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
             EllesmereUI:RefreshPage()
         end
 
+        -- undoDeep: both rows write every effect, each with a color of its own.
         _, h = W:DualRow(parent, y,
             { type="colorpicker", text="Bar Interactions Color",
-              tooltip=INTERACTIONS_TIP,
+              tooltip=INTERACTIONS_TIP, undoDeep=true, undoAfter=ApplyAllInteractionColors,
               disabled=function() return EllesmereUI.BlizzStyle.Get("actionbars") or p.pushedUseClassColor end,
               disabledTooltip=function()
                   if EllesmereUI.BlizzStyle.Get("actionbars") then return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("actionbars"), "disabled") end
@@ -423,7 +424,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
               end,
               hasAlpha=true },
             { type="toggle", text="Class Colored Bar Interactions",
-              tooltip=INTERACTIONS_TIP,
+              tooltip=INTERACTIONS_TIP, undoDeep=true, undoAfter=ApplyAllInteractionColors,
               disabled=function() return EllesmereUI.BlizzStyle.Get("actionbars") end,
               disabledTooltip=EllesmereUI.BlizzStyle.Label("actionbars"), requireState="disabled",
               getValue=function() return p.pushedUseClassColor end,

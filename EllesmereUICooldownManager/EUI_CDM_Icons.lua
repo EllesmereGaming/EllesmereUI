@@ -140,7 +140,7 @@ ApplyShapeToCDMIcon = function(icon, shape, barData, ssb)
     local brdB = barData.borderB or 0
     local brdA = barData.borderA or 1
     if barData.borderClassColor then
-        local cc = ns._playerClass and RAID_CLASS_COLORS[ns._playerClass]
+        local cc = ns._playerClass and EllesmereUI.GetOwnClassColor(ns._playerClass)
         if cc then brdR, brdG, brdB = cc.r, cc.g, cc.b end
     end
     -- Per-icon Border override (buff-family bars): size + color only, NEVER style. ssb is the
@@ -1438,6 +1438,16 @@ function ns.RefreshCDMIconSettings(barKey)
         if bk ~= barKey then RefreshCDMIconAppearance(bk) end
     end
 end
+
+-- Class Colored icon borders, and a Gradient that ends in the class color, follow a
+-- new class color.
+EllesmereUI.OnClassColorChanged(function()
+    for barKey, bd in pairs(barDataByKey) do
+        if bd.borderClassColor or (bd.borderGradientEnabled and bd.borderGradientEndMode == "class") then
+            RefreshCDMIconAppearance(barKey)
+        end
+    end
+end)
 
 I.RefreshCDMIconAppearance = RefreshCDMIconAppearance
 I.broken = false

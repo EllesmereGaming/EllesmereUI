@@ -127,6 +127,25 @@ local TABS = {
 }
 Looks.TABS = TABS
 
+-- Whether a tab's control reaches a module of this build (a standalone build
+-- has one: EllesmereUI._Offers, EllesmereUI_Panel.lua; the suite has them all).
+local function Offered(tab, ctl) return EllesmereUI._Offers(tab, ctl) end
+Looks.Offered = Offered
+if EllesmereUI._IS_STANDALONE then
+    -- The rows again from the controls the module has, two by two, no slot left open between them.
+    for tab, t in pairs(TABS) do
+        local ctls = {}
+        for _, pair in ipairs(t.rows) do
+            for _, ctl in ipairs(pair) do
+                if Offered(tab, ctl) then ctls[#ctls + 1] = ctl end
+            end
+        end
+        t.rows = {}
+        for i = 1, #ctls, 2 do t.rows[#t.rows + 1] = { ctls[i], ctls[i + 1] } end
+        if t.cogs and not Offered(tab, "corners") then t.cogs = nil end
+    end
+end
+
 -------------------------------------------------------------------------------
 --  The adapter registry
 -------------------------------------------------------------------------------
@@ -1248,10 +1267,11 @@ function Looks.ControlCfg(tab, ctl)
     elseif ctl == "crop" then
         local row = EllesmereUI.CropRow(function() return Looks.Shown(tab, ctl) end, function() end)
         -- Live only while the icons crop (Icon Shape: Cropped, as most modules
-        -- show it); the page's refresh after a set-all re-reads it.
+        -- show it); the page's refresh after a set-all re-reads it. A standalone
+        -- build with no Icon Shape has its cropping on the module's own pages.
         return { type = "slider", text = row.label, min = row.min, max = row.max, step = 1,
             tooltip = row.tooltip,
-            disabled = function() return Looks.Shown(tab, "shape") ~= "cropped" end,
+            disabled = function() return Offered(tab, "shape") and Looks.Shown(tab, "shape") ~= "cropped" end,
             disabledTooltip = "This option requires the Icon Shape to be Cropped.",
             getValue = function() return EllesmereUI.CropPercent(Looks.Shown(tab, ctl)) end,
             setValue = function(v) Looks.SetAll(tab, ctl, math.floor(v + 0.5)) end }
@@ -1404,6 +1424,13 @@ function Looks.BuildStyleBanner(parent, y, tab, suffix)
     return y - 10
 end
 
+-- The look tabs' last line, the active theme (EUI_Appearance_Theme.lua; not in
+-- a standalone build whose module takes no theme).
+function Looks.BuildThemeFooter(parent, y)
+    local build = _G._EUI_BuildAppearanceThemeFooter
+    return build and build(parent, y) or y
+end
+
 -------------------------------------------------------------------------------
 --  The preview host: built once, placed in the page's content header on every
 --  header build (the panel's preview strip, as every module's preview: the
@@ -1424,7 +1451,8 @@ end
 -- dropped.
 function Looks.HeaderBuilder(tab)
     local p = previews[tab]
-    if not p then return nil end
+    -- A look tab whose preview draws nothing of a standalone build's module has none.
+    if not p or (TABS[tab] and not EllesmereUI._Offers("samples", tab)) then return nil end
     if p.header then return p.header end
     p.header = function(header, width)
         local h = p.spec.height or 120

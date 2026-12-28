@@ -808,8 +808,8 @@ local function ApplyShellStyle(winKey)
     end
 end
 
--- Outside painters that follow a window's style (the Friends module's own
--- window chrome) repaint on the same live refresh as the shells.
+-- Outside painters that follow a window's style (retail's friends window)
+-- repaint on the same live refresh as the shells.
 local _styleCallbacks = {}
 function WSkin.OnStylesChanged(fn)
     _styleCallbacks[#_styleCallbacks + 1] = fn

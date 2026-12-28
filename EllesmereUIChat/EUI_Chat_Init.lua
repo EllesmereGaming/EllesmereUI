@@ -134,10 +134,11 @@ initFrame:SetScript("OnEvent", function(self)
     local URL_EVENTS = {
         "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER",
         "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID",
-        "CHAT_MSG_RAID_LEADER", "CHAT_MSG_INSTANCE_CHAT",
+        "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING", "CHAT_MSG_INSTANCE_CHAT",
         "CHAT_MSG_INSTANCE_CHAT_LEADER", "CHAT_MSG_WHISPER",
         "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_BN_WHISPER",
         "CHAT_MSG_BN_WHISPER_INFORM", "CHAT_MSG_CHANNEL",
+        "CHAT_MSG_COMMUNITIES_CHANNEL",
     }
     local function UrlFilter(self, event, msg, ...)
         if not msg or not ContainsURL(msg) then return false end
@@ -971,6 +972,7 @@ initFrame:SetScript("OnEvent", function(self)
     --  7. Accent color + timestamps
     ---------------------------------------------------------------------------
     EUI.RegAccent({ type = "callback", fn = UpdateTabColors })
+    EUI.OnClassColorChanged(ECHAT.OnClassColor)
 
     -- Enable scroll-to-scroll chat (Blizzard disables by default)
     EllesmereUI.SetCVar("chatMouseScroll", 1, "EllesmereUIChat")
@@ -1139,6 +1141,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         if _redraw and ECHAT.EngineQueueRebuildAll then ECHAT.EngineQueueRebuildAll() end
         if ECHAT.EngineApplyMaxLines then ECHAT.EngineApplyMaxLines() end
+        if ECHAT.SyncSessionHistory then ECHAT.SyncSessionHistory() end
         ECHAT.ApplyChatterClassColor()
         ECHAT.ApplyLootFilter()
     end

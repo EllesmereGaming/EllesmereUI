@@ -76,7 +76,6 @@ local EXCLUDED_CONTEXTS = {
     ["EllesmereUIDamageMeters"]      = true,
     ["EllesmereUIMythicTimer"]       = true,
     ["EllesmereUIQuestTracker"]      = true,
-    ["EllesmereUIFriends"]           = true,
     ["EllesmereUIBags"]              = true,
     ["EllesmereUIQoL"]               = true,   -- whole module
     ["EllesmereUIAuraBuffReminders"] = true,

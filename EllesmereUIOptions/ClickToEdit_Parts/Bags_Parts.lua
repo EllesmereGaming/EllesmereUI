@@ -11,12 +11,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  that edits it (the UI Builder's bag window opens the Bags page's Layout).
 --  Their pieces open their own rows: the slot count, the brush and the alt
 --  button by the title, the top bar's icons, the sidebar, the footer's money,
---  currencies and free slots, the category titles, each item slot's texts
+--  currencies and free slots, the bank tabs' rows, the category titles, each item slot's texts
 --  and badges and the slot itself, a list row's icon and text. What the
 --  customization panel holds (the top bar icons, the views and categories,
 --  the coins, the currencies, the free slots) opens that panel at its section
 --  and row (open: the module's own ns.ShowCustomizationSection), else, when
---  the bags cannot open, the page's Open Customization row (the nav).
+--  the bags cannot open, the page's Bags Customization row (the nav).
 --
 --  The item slots and the titles are pooled per window (more of them than
 --  the engine reads per element), so their parts are pieces (span) of the
@@ -55,7 +55,7 @@ local function Nav(section, row, page)
 end
 local BAGS_NAV = Nav("LAYOUT", "Bag Style")
 -- What the customization panel holds: its row on the page
-local ICONS_NAV = Nav("EXTRAS", "Open Customization")
+local ICONS_NAV = Nav("EXTRAS", "Bags Customization")
 local SLOT_NAV = Nav("LAYOUT", "Slot Size")
 local SLOT_BG_NAV = Nav("LAYOUT", "Slot Background")
 local OFFLINE_NAV = Nav("LAYOUT", "Offline (Alt) Bags & Bank")
@@ -63,7 +63,9 @@ local TITLE_NAV = Nav("CATEGORIES", "Category Title Size")
 local COLLAPSED_NAV = Nav("CATEGORIES", "Hide Sidebar Icons When Collapsed")
 local JUNK_NAV = Nav("EXTRAS", "Junk Item Visuals")
 local BADGE_NAV = Nav("EXTRAS", "Reagent Bag Icon")
-local BANK_SIDEBAR_NAV = Nav("SIDEBAR", "Category Sidebar", "Bank")
+local BANK_TABS_NAV = Nav("LAYOUT", "Hide Bank Tabs in Sidebar", "Bank")
+-- the bind text's row, by its name on this client
+local BIND_TEXT = EllesmereUI.IS_FOREVER and "Show BoE Text" or "Show BoE / Warbound Text"
 local WARBAND_NAV = Nav("WARBAND GOLD", "Auto Deposit/Withdraw", "Bank")
 
 -- A row of a display section: offered only while the page builds it.
@@ -83,10 +85,13 @@ local function ListNav(row)
 end
 
 -- A collapsed sidebar shows its icon strip; open, it lists the views and
--- categories the customization panel turns on.
-local function SidebarNav()
+-- categories the customization panel turns on (the bank's lists the same ones).
+local function Collapsed(ctx)
     local p = Profile()
-    if p and p.bagSidebarCollapsed then return COLLAPSED_NAV end
+    return p ~= nil and p[ctx.key == "bags.bank" and "bankSidebarCollapsed" or "bagSidebarCollapsed"] or false
+end
+local function SidebarNav(ctx)
+    if Collapsed(ctx) then return COLLAPSED_NAV end
     return ICONS_NAV
 end
 
@@ -158,9 +163,9 @@ local function FooterCount(frame)
 end
 
 -- The brush and the alt buttons by the titles (built on first need)
-local function Brush()
+local function Brush(frame)
     local ns = NS()
-    return ns and ns.BuiltCustomizeButton and ns.BuiltCustomizeButton()
+    return ns and ns.BuiltCustomizeButton and ns.BuiltCustomizeButton(frame)
 end
 local function AltButton(_, ctx)
     local ns = NS()
@@ -356,7 +361,7 @@ local function RowTextPiece(btn, sx, sy, rs)
     return nil
 end
 
--- The category titles of the bag window's item area: the Grid display's
+-- The category titles of a window's item area: the Grid display's
 -- headers, the Compact display's labels and the List display's sections.
 local function TitleIn(pool, sx, sy, rs)
     if type(pool) ~= "table" then return nil end
@@ -370,17 +375,35 @@ local function TitleIn(pool, sx, sy, rs)
     end
     return nil
 end
-local function TitleSpan(region, _, x, y)
-    if x == nil then return nil end
+local function TitlePools(ctx)
+    if ctx.key == "bags.bank" then
+        local bank = ctx.frame
+        return rawget(bank, "_catHeaders"), rawget(bank, "_compactLabels"), rawget(bank, "_listSections")
+    end
     local ns = NS()
-    if not ns then return nil end
+    if ns then return ns.catHeaders, ns.CompactBagLabels, ns.ListSections end
+end
+local function TitleSpan(region, ctx, x, y)
+    if x == nil then return nil end
+    local grid, compact, list = TitlePools(ctx)
     local rs = ScaleOf(region)
     local sx, sy = x * rs, y * rs
-    local l, b, w, h = TitleIn(ns.catHeaders, sx, sy, rs)
+    local l, b, w, h = TitleIn(grid, sx, sy, rs)
     if l then return l, b, w, h end
-    l, b, w, h = TitleIn(ns.CompactBagLabels, sx, sy, rs)
+    l, b, w, h = TitleIn(compact, sx, sy, rs)
     if l then return l, b, w, h end
-    return TitleIn(ns.ListSections, sx, sy, rs)
+    return TitleIn(list, sx, sy, rs)
+end
+
+-- The bank tabs' rows in the bank's sidebar (their index: -101 and down, the Buy
+-- Tab rows from -200; EllesmereUIBags_BankWindow.lua)
+local function BankTabsSpan(region, ctx, x, y)
+    if x == nil then return nil end
+    local rs = ScaleOf(region)
+    local btn = Scan(rawget(ctx.frame, "_sidebarBtns"), x * rs, y * rs)
+    local idx = btn and rawget(btn, "_catIdx")
+    if not idx or idx >= -100 or idx <= -200 then return nil end
+    return PieceAt(btn, false, x * rs, y * rs, rs)
 end
 
 -- The footer's texts: the tracked currencies, and the free slots by bag type
@@ -423,8 +446,7 @@ local function ShownFree() return shown.free or nil end
 -- keeps its row on the page (the nav)
 local CATS = Panel("cats")
 local function SidebarOpen(ctx)
-    local p = Profile()
-    if p and p.bagSidebarCollapsed then return false end
+    if Collapsed(ctx) then return false end
     return CATS(ctx)
 end
 local function Footer(frame) return rawget(frame, "Footer") end
@@ -465,6 +487,9 @@ CTE.Register(FOLDER, {
         { id = "bags.protectIcon", label = "Protect Icon", element = "bags.main",
           find = HeaderIcon("_protectBtn"), nav = ICONS_NAV,
           open = Panel("topbar", "Protected Items") },
+        { id = "bags.sortLockIcon", label = "Lock Item Positions", element = "bags.main",
+          find = HeaderIcon("_sortLockBtn"), nav = ICONS_NAV,
+          open = Panel("topbar", "Lock Item Positions") },
         { id = "bags.keyringIcon", label = "Keyring Icon", element = "bags.main",
           find = HeaderIcon("_keyringBtn"), nav = ICONS_NAV,
           open = Panel("topbar", "Keyring Icon") },
@@ -472,7 +497,7 @@ CTE.Register(FOLDER, {
         -- By the title: the brush, the alt button and the slot count (one
         -- line, or two with Separate Reagent Slots; in the footer with Show
         -- in Footer)
-        { id = "bags.customize", label = "Customization", element = "bags.main",
+        { id = "bags.customize", label = "Customization", element = ROW_ELS,
           find = Brush, nav = ICONS_NAV, open = Panel() },
         { id = "bags.alt", label = "Offline (Alt) Bags & Bank", element = { "bags.main", "bags.bank" },
           find = AltButton, nav = OFFLINE_NAV },
@@ -492,11 +517,13 @@ CTE.Register(FOLDER, {
           find = function(frame) return rawget(frame, "_headerItemCount") end, span = TextExtent, nav = ICONS_NAV,
           open = FREE_COUNT },
 
-        -- The sidebars
+        -- The sidebars, and the bank tabs' rows
         { id = "bags.sidebar", label = "Sidebar", element = "bags.main",
           find = function(frame) return rawget(frame, "_sidebar") end, nav = SidebarNav, open = SidebarOpen },
         { id = "bags.bankSidebar", label = "Sidebar", element = "bags.bank",
-          find = BankSidebar, nav = BANK_SIDEBAR_NAV },
+          find = BankSidebar, nav = SidebarNav, open = SidebarOpen },
+        { id = "bags.bankTabs", label = "Bank Tabs", element = "bags.bank",
+          find = function(frame) return rawget(frame, "_sidebarSF") end, span = BankTabsSpan, nav = BANK_TABS_NAV },
 
         -- The footers: the money, the tracked currencies, the free slots by
         -- bag type, the warband's gold
@@ -510,8 +537,8 @@ CTE.Register(FOLDER, {
           find = function(frame) return rawget(frame, "_warbandGoldText") end, span = TextExtent,
           nav = WarbandNav },
 
-        -- The category titles of the bag window
-        { id = "bags.titles", label = "Category Title Size", element = "bags.main",
+        -- The category titles of the bag window and the bank
+        { id = "bags.titles", label = "Category Title Size", element = ROW_ELS,
           find = ItemArea, span = TitleSpan, nav = TITLE_NAV },
 
         -- Each item slot (the bags, the bank, the reagent bag): its texts,
@@ -520,8 +547,8 @@ CTE.Register(FOLDER, {
           find = ItemArea, span = SlotSpan(ItemLevelPiece), nav = GridNav("Show Item Level") },
         { id = "bags.itemCount", label = "Item Count", element = SLOT_ELS,
           find = ItemArea, span = SlotSpan(CountPiece), nav = GridNav("Item Count Text Size") },
-        { id = "bags.bindText", label = "Show BoE / Warbound Text", element = SLOT_ELS,
-          find = ItemArea, span = SlotSpan(TextPiece("BindTypeText")), nav = GridNav("Show BoE / Warbound Text") },
+        { id = "bags.bindText", label = BIND_TEXT, element = SLOT_ELS,
+          find = ItemArea, span = SlotSpan(TextPiece("BindTypeText")), nav = GridNav(BIND_TEXT) },
         { id = "bags.setName", label = "Show Set Name on Gear", element = SLOT_ELS,
           find = ItemArea, span = SlotSpan(TextPiece("SetNameText")), nav = GridNav("Show Set Name on Gear") },
         { id = "bags.junkCoin", label = "Show Coin Icon", element = SLOT_ELS,

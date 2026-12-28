@@ -62,7 +62,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --       preview strip re-solves from the block measurements that pass settled.
 
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI._Pool and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.SetFontFamily and EllesmereUI.Chars and EllesmereUI.CharData and EllesmereUI.CharFieldMap and EllesmereUI.CharGUID and EllesmereUI.ClearCharField and EllesmereUI.ForgetCharField and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI.Gradient and EllesmereUI.RoundCorners and EllesmereUI.MakeTooltipLook and EllesmereUI.PaintTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.ShowContextMenu and EllesmereUI.ContextMenuOwner and EllesmereUI.CloseContextMenu and EllesmereUI.WithSurname and EllesmereUI.InvalidateMouseoverTarget and EllesmereUI.UnlockAnchorPlaces and EllesmereUI.FavoriteHearthPool and EllesmereUI.ForeverSpecGroupTalents and EllesmereUI.SPEC_ICON_FILES) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Time Played block asks /played through RequestTimePlayed and formats through FormatDuration; the tooltip rows take font families through SetFontFamily; its per-character data is in the parent's roster: Chars, CharData, CharFieldMap, CharGUID, ClearCharField, ForgetCharField; the WoW Forever Dual Spec block reads both spec groups through ForeverSpecGroupTalents; Relaxed Animations eases the XP / Reputation and Profession bars through its Motion; the Modern background and the block backgrounds paint their gradients through its Gradient; a bar's and a block background's Corner Radius round through its RoundCorners; the Travel block's random hearthstone takes the Toy Box favorites first through FavoriteHearthPool; the Group Role and Loot Method blocks open their menus through ShowContextMenu, ContextMenuOwner and CloseContextMenu, and the Loot Method tooltip names the master looter through WithSurname; a bar whose hover eligibility changes drops the hover scan's kept answer through InvalidateMouseoverTarget; a linked bar resized in Unlock Mode asks UnlockAnchorPlaces whether its link gives it its place; the Spec block draws the art SPEC_ICON_FILES lists)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI._Pool and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.SetFontFamily and EllesmereUI.Chars and EllesmereUI.CharData and EllesmereUI.CharFieldMap and EllesmereUI.CharGUID and EllesmereUI.ClearCharField and EllesmereUI.ForgetCharField and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI.Gradient and EllesmereUI.RoundCorners and EllesmereUI.MakeTooltipLook and EllesmereUI.PaintTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.ShowContextMenu and EllesmereUI.ContextMenuOwner and EllesmereUI.CloseContextMenu and EllesmereUI.WithSurname and EllesmereUI.InvalidateMouseoverTarget and EllesmereUI.UnlockAnchorPlaces and EllesmereUI.GetOwnClassColor and EllesmereUI.OnClassColorChanged and EllesmereUI.Utf8Prefix and EllesmereUI.SPEC_ICON_FILES and EllesmereUI.FavoriteHearthPool and EllesmereUI.ForeverSpecGroupTalents) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Time Played block asks /played through RequestTimePlayed and formats through FormatDuration; the tooltip rows take font families through SetFontFamily; its per-character data is in the parent's roster: Chars, CharData, CharFieldMap, CharGUID, ClearCharField, ForgetCharField; the WoW Forever Dual Spec block reads both spec groups through ForeverSpecGroupTalents; Relaxed Animations eases the XP / Reputation and Profession bars through its Motion; the Modern background and the block backgrounds paint their gradients through its Gradient; a bar's and a block background's Corner Radius round through its RoundCorners; the Travel block's random hearthstone takes the Toy Box favorites first through FavoriteHearthPool; the Group Role and Loot Method blocks open their menus through ShowContextMenu, ContextMenuOwner and CloseContextMenu, and the Loot Method tooltip names the master looter through WithSurname; a bar whose hover eligibility changes drops the hover scan's kept answer through InvalidateMouseoverTarget; a linked bar resized in Unlock Mode asks UnlockAnchorPlaces whether its link gives it its place; Class Colored elements read GetOwnClassColor and repaint through OnClassColorChanged; the XP / Reputation block cuts a faction name by whole letters through Utf8Prefix; the Spec block draws the art SPEC_ICON_FILES lists)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 -- Relaxed Animations (EllesmereUI_Motion.lua): the engine's table on ns._motion,
 -- nil while the feature is off; the XP / Reputation and Profession blocks test it.
@@ -2540,11 +2540,14 @@ ApplyLayout = function(id)
             end
             -- EVERY block renders INTO its assigned share (sizing is purely
             -- share-based); re-render whenever the assignment changes, e.g.
-            -- on a bar resize, so content re-fits its new slot.
+            -- on a bar resize, so content re-fits its new slot. A vertical
+            -- bar's content wraps in the slot's width too.
             local prev = rec.assigned[seg.block.id]
             local room = seg.room or px
-            if prev == nil or abs(prev - room) > 0.5 then
+            local wrapW = vertical and sw or 0
+            if prev == nil or abs(prev - room) > 0.5 or abs(slot._edbWrapW - wrapW) > 0.5 then
                 rec.assigned[seg.block.id] = room
+                slot._edbWrapW = wrapW
                 if inst and inst.Refresh then inst:Refresh() end
             end
         end
@@ -3362,9 +3365,13 @@ function ns.RegisterAllUnlockElements()
     for i = 1, #profile.bars do
         local barId = profile.bars[i].id
         elements[#elements + 1] = MakeBarElement(barId, i)
-        -- Cog deep-link: unlock cog on this element opens the DataBars page.
+        -- Cog deep-link: unlock cog on this element opens the DataBars page on this bar.
         EllesmereUI._ELEMENT_SETTINGS_MAP = EllesmereUI._ELEMENT_SETTINGS_MAP or {}
-        EllesmereUI._ELEMENT_SETTINGS_MAP["EDB_" .. barId] = { module = "EllesmereUIDataBars", page = "DataBars" }
+        EllesmereUI._ELEMENT_SETTINGS_MAP["EDB_" .. barId] = { module = "EllesmereUIDataBars", page = "DataBars",
+            preSelectFn = function()
+                local p = ns.GetProfile()
+                if p then p.selectedBarId = barId end
+            end }
     end
     if #elements > 0 then
         EllesmereUI:RegisterUnlockElements(elements, "EllesmereUIDataBars")
@@ -3844,6 +3851,22 @@ _G._EDB_Apply = function()
     ns.RegisterAllUnlockElements()
     AfterBarStateChange()
 end
+
+-- Class colored block texts and icons follow a new class color (a Spec block's icon
+-- is class colored by default).
+EllesmereUI.OnClassColorChanged(function()
+    for _, rec in pairs(live) do
+        if rec.enabled then
+            for _, inst in pairs(rec.insts) do
+                local b = inst.cfg
+                if b and (b.useClassColor or b.useIconClassColor or b.type == "spec" or b.type == "dualspec")
+                    and inst.Refresh then
+                    inst:Refresh()
+                end
+            end
+        end
+    end
+end)
 
 _G._EDB_RegisterUnlock = function()
     ns.RegisterAllUnlockElements()

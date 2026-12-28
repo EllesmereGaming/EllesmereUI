@@ -99,7 +99,7 @@ local function ResolveModeColor(mode, stored, fallback)
     end
     if mode == "class" then
         local _, class = UnitClass("player")
-        local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+        local c = class and EUI.GetOwnClassColor(class)
         if c then return c.r, c.g, c.b, (stored and stored.a) or fallback.a or 1 end
     end
     local c = stored or fallback
@@ -545,10 +545,15 @@ local function StyleGhost(g, isActive)
         -- Exact pixel size under the same prefix as the step (nil = the legacy
         -- step path); the hidden 0 passed below is a substitute, so no px then.
         local px = showBorder and EUI.BorderPx(K("ThicknessPx", nil), size, texKey) or nil
-        local br, bgr, bb, ba = ResolveModeColor(K("ColorMode", "custom"),
-            K("Color", nil), { r = 1, g = 1, b = 1, a = K("Opacity", nil)
-                or ((K("ColorMode", "custom") == "custom") and 0.18 or 0.5) })
         -- Synced, every tab wears the panel's border, the selected one too.
+        local br, bgr, bb, ba
+        if sync then
+            br, bgr, bb, ba = ECHAT.PanelBorderColor(cfg)
+        else
+            br, bgr, bb, ba = ResolveModeColor(K("ColorMode", "custom"),
+                K("Color", nil), { r = 1, g = 1, b = 1, a = K("Opacity", nil)
+                    or ((K("ColorMode", "custom") == "custom") and 0.18 or 0.5) })
+        end
         if not sync and cfg.activeTabBorder ~= false and isActive and cfg.tabBorderColorActive then
             local ac = cfg.tabBorderColorActive
             br, bgr, bb = ac.r or br, ac.g or bgr, ac.b or bb

@@ -955,16 +955,18 @@ end
 
 -- An opt-in unit event the raid and party views switch apart: registered on the raid
 -- tokens while the raid key is on, on party1-4 while the party view's is, on the player
--- while either is. Off = no tracker listens. The stamp (both wants) keeps the 45-tracker
--- walk to real flips; nothing else registers these events on the trackers, which are
--- built once. Event (un)registration is combat-legal. Extra Frames trackers gate
--- separately in XF_Apply.
+-- while either is. In an arena or a Small Raid the party buttons stand on raid tokens,
+-- which then follow the party view's too (re-synced with the power events). Off = no
+-- tracker listens. The stamp (the wants) keeps the 45-tracker walk to real flips;
+-- nothing else registers these events on the trackers, which are built once. Event
+-- (un)registration is combat-legal. Extra Frames trackers gate separately in XF_Apply.
 local splitEventWant = {}
 local function SyncSplitEvent(event, key)
     if not (db and db.profile) or not next(unitTrackers) then return end
     local raidWant  = db.profile[key] and true or false
     local partyWant = ns._partyProxy[key] and true or false
-    local stamp = (raidWant and 1 or 0) + (partyWant and 2 or 0)
+    local raidTokens = raidWant or (partyWant and ns._PartyInRaid()) or false
+    local stamp = (raidWant and 1 or 0) + (partyWant and 2 or 0) + (raidTokens and 4 or 0)
     if splitEventWant[event] == stamp then return end
     splitEventWant[event] = stamp
     for unit, tracker in pairs(unitTrackers) do
@@ -974,7 +976,7 @@ local function SyncSplitEvent(event, key)
         elseif unit:find("^party%d") then
             want = partyWant
         else
-            want = raidWant
+            want = raidTokens
         end
         if want then
             tracker:RegisterUnitEvent(event, unit)
@@ -1090,6 +1092,13 @@ function ERF:UpdateAllFrames()
                 -- buttons take it from the full paint above): one field read while it is off.
                 local pd = GetFFD(btn)
                 if pd._pwtOn then ns.RF_TextPowerColor(pd, u, ns._scaledPartyProxy, GetPowerColor(u)) end
+                -- So do the names' colors.
+                if UnitExists(u) then
+                    ns.RF_TextNameColors(pd, u)
+                    if pd.topNameBarText and pp.topNameBarEnabled then
+                        pd.topNameBarText:SetTextColor(GetTopNameBarColor(u, pp))
+                    end
+                end
                 if partyClassBorder and pd.ApplyBorderColor and not (pd.kit or pd.stockEdge or pd._compactBorder) then
                     pd.ApplyBorderColor()
                 end
@@ -1182,6 +1191,21 @@ ns._UpdateRoleIcons = function()
     for unit, btn in pairs(unitToButton) do updateRole(unit, btn) end
     for unit, btn in pairs(ns._partyUnitToButton) do updateRole(unit, btn) end
     for unit, btn in pairs(ns._xfUnitToButton) do updateRole(unit, btn) end
+end
+
+-- Your own spec changed, and your role with it (ns._ResolvePowerRole): the
+-- role-gated state of your own buttons on screen, nobody else's.
+ns._RefreshOwnRole = function()
+    for _, map in ipairs({ unitToButton, ns._partyUnitToButton, ns._xfUnitToButton }) do
+        for unit, btn in pairs(map) do
+            local own = UnitIsUnit(unit, "player")
+            if not issecretvalue(own) and own and btn:IsVisible() then
+                local d = GetFFD(btn)
+                local s = d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile
+                ns._RefreshRosterState(btn, d, s, unit)
+            end
+        end
+    end
 end
 
 -- Lightweight: refresh leader/assistant icons only (combat transitions; "Show

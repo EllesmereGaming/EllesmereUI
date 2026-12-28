@@ -233,8 +233,13 @@ local function CachedNPCTitle(unit)
     if issecretvalue(guid) then return nil end
     local title = titleByGUID[guid]
     if title == nil then
-        if titleCount >= 512 then wipe(titleByGUID); titleCount = 0 end
         title = Allied.GetNPCTitle(unit) or false
+        if not title then
+            -- An NPC whose data is still loading: no answer to keep yet.
+            local name = UnitName(unit)
+            if not issecretvalue(name) and name == UNKNOWNOBJECT then return nil end
+        end
+        if titleCount >= 512 then wipe(titleByGUID); titleCount = 0 end
         titleByGUID[guid] = title
         titleCount = titleCount + 1
     end

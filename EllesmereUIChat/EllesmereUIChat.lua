@@ -15,7 +15,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    - Copy Chat button + session history (own message store)
 -------------------------------------------------------------------------------
 local addonName, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.PadGamepadUI and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedRadiusCap and EllesmereUI.Communities and EllesmereUI.ApplyModuleFontFamily) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the panel and tab backgrounds paint their gradients through Gradient, and the panel border its gradient through GetBorderGradientPainter; the panel border's and the selected tab's Gradient ends follow their End mode through GradientEndColor; the panel's Corner Radius rounds through RoundCorners, capped by RoundedRadiusCap; the Communities icon counts and opens through Communities; the Whisper Alert's texts take a font family through ApplyModuleFontFamily)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.PadGamepadUI and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedRadiusCap and EllesmereUI.Communities and EllesmereUI.GetOwnClassColor and EllesmereUI.OnClassColorChanged and EllesmereUI.ApplyModuleFontFamily) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the panel and tab backgrounds paint their gradients through Gradient, and the panel border its gradient through GetBorderGradientPainter; the panel border's and the selected tab's Gradient ends follow their End mode through GradientEndColor; the panel's Corner Radius rounds through RoundCorners, capped by RoundedRadiusCap; the Communities icon counts and opens through Communities; the Whisper Alert's texts take a font family through ApplyModuleFontFamily; the tabs' Class colors read GetOwnClassColor; a new class color repaints the panel border and the tabs through OnClassColorChanged)
 EllesmereUI._ModuleNS[addonName] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 local EUI = _G.EllesmereUI
@@ -445,6 +445,40 @@ function ECHAT.PanelBorderGradient(cfg, style)
     return paint, cfg.panelBorderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL", er, eg, eb
 end
 
+-- The panel border's flat color and opacity; a tab synced with it draws the same.
+function ECHAT.PanelBorderColor(cfg)
+    local mode = cfg.panelBorderColorMode or "custom"
+    local alpha = cfg.panelBorderOpacity
+    if alpha == nil then alpha = mode == "custom" and 0.18 or 0.5 end
+    if mode == "accent" then
+        local r, g, b = EllesmereUI.GetAccentColor()
+        return r, g, b, alpha
+    end
+    local c
+    if mode == "class" then
+        -- Custom class colors, without Dark Mode's Class Color Darken
+        -- (a border is an accent, not a bar fill).
+        local _, class = UnitClass("player")
+        c = EllesmereUI.GetRawClassColor(class)
+    else
+        c = cfg.panelBorderColor
+    end
+    if c then return c.r, c.g, c.b, alpha end
+    return 1, 1, 1, alpha
+end
+
+-- The player's class color moved: the border draws again while its color or its
+-- Gradient's end follows it, the tabs with it; else the tabs alone (their own Class modes).
+function ECHAT.OnClassColor()
+    local cfg = ECHAT.DB()
+    if not ns.ChatStock() and (cfg.panelBorderColorMode == "class"
+        or (cfg.panelBorderGradientEnabled and cfg.panelBorderGradientEndMode == "class")) then
+        ECHAT.ApplyExtendedBackground()
+    elseif ECHAT.TabsRefresh then
+        ECHAT.TabsRefresh()
+    end
+end
+
 -- The panel border follows a live accent change while its color (Accent
 -- Color) or its Gradient's end follows the accent: the callback is registered
 -- the first time either is used and returns at once otherwise. Called by
@@ -798,7 +832,7 @@ function ECHAT.ApplyExtendedBackground()
                     div:SetPoint("TOPRIGHT", sext, "TOPRIGHT", 0, 0)
                     div:SetPoint("BOTTOMRIGHT", sext, "BOTTOMRIGHT", 0, 0)
                 end
-                div:SetShown(not cfg.hideBorders)
+                div:SetShown(not cfg.hideBorders and cfg.sidebarSeparate ~= true)
             end
             sext:SetShown(showSb)
         end
@@ -851,21 +885,7 @@ function ECHAT.ApplyExtendedBackground()
         if EllesmereUI.ApplyBorderStyle then
             local sizes = { none=0, thin=1, normal=2, heavy=3, strong=4 }
             local thicknessKey = cfg.panelBorderThickness or "none"
-            local mode = cfg.panelBorderColorMode or "custom"
-            local color
-            if mode == "accent" then
-                local r, g, b = EllesmereUI.GetAccentColor()
-                color = { r=r, g=g, b=b }
-            elseif mode == "class" then
-                -- Custom class colors, without Dark Mode's Class Color Darken
-                -- (a border is an accent, not a bar fill).
-                local _, class = UnitClass("player")
-                color = EllesmereUI.GetRawClassColor(class) or { r=1, g=1, b=1 }
-            else
-                color = cfg.panelBorderColor or { r=1, g=1, b=1 }
-            end
-            local alpha = cfg.panelBorderOpacity
-            if alpha == nil then alpha = mode == "custom" and 0.18 or 0.5 end
+            local cR, cG, cB, alpha = ECHAT.PanelBorderColor(cfg)
             local bSize = sizes[thicknessKey] or 1
             local bTex = cfg.panelBorderTexture or "solid"
             -- Exact pixel size beside the step (nil = the legacy step path).
@@ -876,10 +896,10 @@ function ECHAT.ApplyExtendedBackground()
             -- An accent color or Gradient end follows live accent changes.
             ECHAT.HookPanelBorderAccent(cfg)
             EllesmereUI.ApplyBorderStyle(border, bSize,
-                color.r, color.g, color.b, alpha, bTex,
+                cR, cG, cB, alpha, bTex,
                 cfg.panelBorderOffsetX, cfg.panelBorderOffsetY,
                 cfg.panelBorderShiftX, cfg.panelBorderShiftY, "chat", thicknessKey, nil, bPx, gPaint and true or nil)
-            if gPaint then gPaint(border, color.r, color.g, color.b, gR, gG, gB, alpha, gDir) end
+            if gPaint then gPaint(border, cR, cG, cB, gR, gG, gB, alpha, gDir) end
             local solidBorder = PP and PP.GetBorders and PP.GetBorders(border)
             if solidBorder then solidBorder:SetFrameLevel(borderLevel + (showBehind and 0 or 1)) end
             border:Show()
@@ -905,10 +925,10 @@ function ECHAT.ApplyExtendedBackground()
                     sbBorder:SetFrameStrata(showBehind and "BACKGROUND" or "MEDIUM")
                     sbBorder:SetFrameLevel(borderLevel)
                     EllesmereUI.ApplyBorderStyle(sbBorder, bSize,
-                        color.r, color.g, color.b, alpha, bTex,
+                        cR, cG, cB, alpha, bTex,
                         cfg.panelBorderOffsetX, cfg.panelBorderOffsetY,
                         cfg.panelBorderShiftX, cfg.panelBorderShiftY, "chat", thicknessKey, nil, bPx, gPaint and true or nil)
-                    if gPaint then gPaint(sbBorder, color.r, color.g, color.b, gR, gG, gB, alpha, gDir) end
+                    if gPaint then gPaint(sbBorder, cR, cG, cB, gR, gG, gB, alpha, gDir) end
                     local sbSolid = PP and PP.GetBorders and PP.GetBorders(sbBorder)
                     if sbSolid then sbSolid:SetFrameLevel(borderLevel + (showBehind and 0 or 1)) end
                     sbBorder:Show()
@@ -1178,7 +1198,8 @@ function ECHAT.ApplyBorders()
         end
         if CFD(cf1).sidebarDiv then
             CFD(cf1).sidebarDiv:SetColorTexture(r, g, b, a)
-            CFD(cf1).sidebarDiv:SetShown(not hide)
+            -- The joint line between sidebar and panel: none in separate mode.
+            CFD(cf1).sidebarDiv:SetShown(not hide and cfg.sidebarSeparate ~= true)
         end
     end
     -- Mirror border visibility onto the behind-tabs divider continuation.

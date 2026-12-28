@@ -164,7 +164,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         function()
             -- Undo and redo skip selecting a bar the page already shows, but its index may have moved.
             _tbbReselect()
-            ns.BuildTrackedBuffBars()
+            ns.BuildTBBOnAnchors()
         end)
     -- A preset apply ends its step on what the bars' rebuild and size matches
     -- would write next (a group keeps its first bar's orientation, a match its
@@ -2076,14 +2076,14 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local cfg = t.bars and t.bars[idx]
             if not cfg then return end
             if ns.TBBBarGroupID(cfg) == gid then return end
-            ns.TBBSetBarGroup(cfg, gid)
+            ns.MoveTrackedBuffBarToGroup(idx, gid)
             if gid ~= 0 then
                 local src = ns.TBBGroupStyleSource(gid)
                 if src and src ~= cfg then ns.CopyTBBStyle(src, cfg) end
             end
             _tbbSelectedBar = idx
             _tbbSelectedGroup = nil
-            ns.BuildTrackedBuffBars()
+            ns.BuildTBBOnAnchors()
             EllesmereUI:RefreshPage(true)
         end)
 
@@ -5003,7 +5003,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     EllesmereUI.BuildSyncIcon({
                         region = tbbPanRow._leftRegion,
                         undoBarrier = true,   -- also writes Nameplates and other bars' stores
-                        tooltip = "Apply this pandemic glow to Nameplates, all CDM bars, and other tracking bars. A surface that can't show a style uses its closest match.",
+                        tooltip = EllesmereUI._IS_STANDALONE
+                            and "Apply this pandemic glow to all CDM bars and other tracking bars. A surface that can't show a style uses its closest match."
+                            or "Apply this pandemic glow to Nameplates, all CDM bars, and other tracking bars. A surface that can't show a style uses its closest match.",
                         isSynced = function()
                             local src = SelectedTBB(); if not src then return true end
                             return EllesmereUI.IsPandemicGlowSyncedToAll(EllesmereUI.PandemicPayloadFromRectBar(src), { skipTbbBar = src })

@@ -258,10 +258,23 @@ end
 -- while the fill is opaque, with the flat background under it painted clear.
 do
     local SetColor  -- the stock SetColorTexture
-    local function PaintTinted(self, r, g, b, a) self:SetVertexColor(r, g, b, a) end
+    -- The options page pool hands a used texture out again with our keys wiped but
+    -- this method still on it: without its key a painter takes itself off.
+    local function PaintTinted(self, r, g, b, a)
+        if not self._rfTexBgPath then
+            self.SetColorTexture = nil
+            return SetColor(self, r, g, b, a)
+        end
+        self:SetVertexColor(r, g, b, a)
+    end
     local function PaintLayer(self, r, g, b, a)
+        local layer = self._rfTexBgLayer
+        if not layer then
+            self.SetColorTexture = nil
+            return SetColor(self, r, g, b, a)
+        end
         SetColor(self, r, g, b, 0)
-        self._rfTexBgLayer:SetVertexColor(r, g, b, a)
+        layer:SetVertexColor(r, g, b, a)
     end
     -- The background texture path in settings s (nil = flat); the previews share it.
     function ns.RF_TexBgPath(s)
@@ -290,7 +303,7 @@ do
             end
             if vertical then bg:SetTexCoord(1, 0, 0, 0, 1, 1, 0, 1) else bg:SetTexCoord(0, 1, 0, 1) end
             bg.SetColorTexture = PaintTinted
-        elseif bg._rfTexBgPath then
+        elseif bg.SetColorTexture == PaintTinted then
             bg._rfTexBgPath = nil
             bg.SetColorTexture = nil
             bg:SetVertexColor(1, 1, 1, 1)
@@ -321,7 +334,7 @@ do
             bg.SetColorTexture = PaintLayer
         elseif bg.SetColorTexture == PaintLayer then
             bg.SetColorTexture = nil
-            bg._rfTexBgLayer:Hide()
+            if bg._rfTexBgLayer then bg._rfTexBgLayer:Hide() end
         end
     end
     -- Buttons that show a health layer at an opaque fill, whatever the fill is now:

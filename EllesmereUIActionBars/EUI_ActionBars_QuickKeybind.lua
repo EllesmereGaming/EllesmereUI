@@ -544,7 +544,7 @@ _quickKeybindState.InitButtons = function()
                                     local hr, hg, hb = cc.r, cc.g, cc.b
                                     if useCC then
                                         local _, ct = UnitClass("player")
-                                        local c2 = ct and RAID_CLASS_COLORS[ct]
+                                        local c2 = ct and EllesmereUI.GetOwnClassColor(ct)
                                         if c2 then hr, hg, hb = c2.r, c2.g, c2.b end
                                     end
                                     hl:SetVertexColor(hr, hg, hb, 1)
@@ -557,7 +557,7 @@ _quickKeybindState.InitButtons = function()
                                     local cr, cg, cb, ca = c.r, c.g, c.b, c.a or 1
                                     if s.borderClassColor then
                                         local _, ct = UnitClass("player")
-                                        local cc = ct and RAID_CLASS_COLORS[ct]
+                                        local cc = ct and EllesmereUI.GetOwnClassColor(ct)
                                         if cc then cr, cg, cb = cc.r, cc.g, cc.b end
                                     end
                                     local sz, px = ResolveBorderThickness(s)

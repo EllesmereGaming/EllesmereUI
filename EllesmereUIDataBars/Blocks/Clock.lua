@@ -337,14 +337,17 @@ ns.BlockFactories.clock = function(blockCfg, slot, content, barCtx)
 
         local numInstances = 0
         if GetNumSavedInstances then numInstances = GetNumSavedInstances() end
-        if numInstances > 0 then
-            ns.Tip_AddLine(" ")
-            ns.Tip_AddLine(L["SAVED_INSTANCES"], 1, 0.82, 0)
-            for i = 1, numInstances do
-                local name, _, reset, _, locked, extended = GetSavedInstanceInfo(i)
-                if locked or extended then
-                    ns.Tip_AddDouble(name, ns.FormatTimeLeft(reset), 1, 1, 1, 0.6, 0.6, 0.6)
+        local titled = false
+        for i = 1, numInstances do
+            -- The game keeps listing expired ones, neither locked nor extended.
+            local name, _, reset, _, locked, extended = GetSavedInstanceInfo(i)
+            if locked or extended then
+                if not titled then
+                    titled = true
+                    ns.Tip_AddLine(" ")
+                    ns.Tip_AddLine(L["SAVED_INSTANCES"], 1, 0.82, 0)
                 end
+                ns.Tip_AddDouble(name, ns.FormatTimeLeft(reset), 1, 1, 1, 0.6, 0.6, 0.6)
             end
         end
         ns.Tip_AddLine(" ")

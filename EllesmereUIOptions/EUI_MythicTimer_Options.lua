@@ -1876,7 +1876,7 @@ initFrame:SetScript("OnEvent", function(self)
 
             row, h = W:DualRow(parent, y,
                 { type="toggle", text=enableLabel,
-                  tooltip="Separate from the Unit Frames cast bars.",
+                  tooltip=not EllesmereUI._IS_STANDALONE and "Separate from the Unit Frames cast bars." or nil,
                   getValue=On,
                   setValue=function(v)
                       local c = C(); if not c then return end

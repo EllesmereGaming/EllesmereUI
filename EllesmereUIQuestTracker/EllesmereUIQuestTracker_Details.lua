@@ -807,6 +807,14 @@ function FillCard()
             any = true
         end
     end
+    -- The gold it still asks for, as the tracker's row shows it.
+    local gold = not C_QuestLog.IsComplete(id) and not C_QuestLog.IsFailed(id)
+        and EQT.GoldText(C_QuestLog.GetRequiredMoney(id))
+    if gold then
+        CardMark(false, y)
+        y = y + CardText(gold, 18, y, 12, 1, 1, 1) + 3
+        any = true
+    end
 
     -- The party's progress in a group (the game's own lines, the player left out).
     if IsInGroup() then

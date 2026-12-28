@@ -525,6 +525,8 @@ local function Build()
     book.prev = NewArrow("Prev", 50, -1)
     book.next = NewArrow("Next", 314, 1)
     if EllesmereUI._ShifterAdopt then EllesmereUI._ShifterAdopt("EUI_ClassicSpellbook") end
+    -- The bars with Show When Spellbook Is Open follow this window too.
+    if EllesmereUI._BarsSpellbookAdopt then EllesmereUI._BarsSpellbookAdopt("EUI_ClassicSpellbook") end
 end
 
 -- The click layer's click: out of combat, where an addon may show the book.

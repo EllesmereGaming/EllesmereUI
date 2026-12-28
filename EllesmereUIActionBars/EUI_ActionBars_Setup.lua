@@ -443,6 +443,8 @@ function EAB:FinishSetup()
         -- Cancel any pending restore (swap case: drop + immediate pickup)
         _gridRestorePending = false
         if not InCombatLockdown() then
+            -- First: it writes every bar's driver and may build a bar's buttons.
+            if GetCursorInfo() then EAB._ShowDragNeverBars() end
             for btn in pairs(_controllerButtons) do
                 SetShowGridInsecure(btn, true, SHOWGRID.GAME_EVENT)
             end
@@ -789,31 +791,10 @@ function EAB:FinishSetup()
                         end
                     end
                 end
-                -- Show During Drag (per-bar opt-in, s.dragShow): surface bars saved as
-                -- Never so the drag can be dropped onto them. Surgical -- every other
-                -- visibility mode already shows during a drag (mouseover forcing
-                -- above, conditional drivers). Reuses the runtime _visOverride slot
-                -- (never persisted) and skips bars the toggle keybind already
-                -- overrides. Secure driver swaps are combat-blocked, so combat drags
-                -- leave Never bars hidden.
-                if not InCombatLockdown() and not _gridState._dragNeverForced then
-                    local forced
-                    for _, info in ipairs(BAR_CONFIG) do
-                        local s = EAB.db.profile.bars[info.key]
-                        if s and s.dragShow and s.enabled ~= false
-                           and EAB.VisibilityCompat.IsNever(s)
-                           and not (EAB._visOverride and EAB._visOverride[info.key]) then
-                            EAB._visOverride = EAB._visOverride or {}
-                            EAB._visOverride[info.key] = "always"
-                            forced = forced or {}
-                            forced[info.key] = true
-                        end
-                    end
-                    if forced then
-                        _gridState._dragNeverForced = forced
-                        EAB:RefreshRuntimeVisibility()
-                    end
-                end
+                EAB._ShowDragNeverBars()
+            elseif _gridState.shown then
+                -- A swap on a bar leaves the grid up: its next item keeps the bars.
+                EAB._ShowDragNeverBars()
             end
         else
             SetDragVisible(false)
@@ -1423,6 +1404,7 @@ function EAB:FinishSetup()
                         end
                     end
                 end
+                ns._eabPetRangeSync()
                 return
             end
             -- Full update path: only safe out of combat.
@@ -1443,6 +1425,7 @@ function EAB:FinishSetup()
                         end
                     end
                 end
+                ns._eabPetRangeSync()
                 return
             end
             -- Blizzard's bar update paints the pet buttons, and with no pet bar
@@ -1475,6 +1458,8 @@ function EAB:FinishSetup()
                     end
                 end
             end
+            -- The icons have their own color again: the range color goes over it.
+            ns._eabPetRangeSync()
             -- Layout only when the populated-slot SHAPE changed (summon,
             -- dismiss, swap): re-laying the whole bar per aura/usable event
             -- was the pet handler's dominant cost. Every other writer of the

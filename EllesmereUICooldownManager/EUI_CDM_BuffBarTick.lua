@@ -330,6 +330,10 @@ function ns.UpdateTrackedBuffBarTimers()
 
     for i, cfg in ipairs(bars) do
         local bar = tbbFrames[i]
+        -- Whether the bar's color twin (EllesmereUICdmTbbDecimals.lua, THRESHOLD
+        -- COLORS) draws in this pass, and whether at once or a frame later: a bar
+        -- that shows in this pass can still be moved by its group's reflow.
+        local colorOn, colorNow = false, true
         if not bar or not bar._tbbReady then
             -- skip
         elseif ns._tbbPlaceholderMode then
@@ -831,6 +835,18 @@ function ns.UpdateTrackedBuffBarTimers()
                 -- Threshold feed (gated)
                 if _anyThreshold and cfg.stackThresholdEnabled then
                     FeedTBBThresholdOverlay(bar)
+                    -- Only over the aura's own time: not over a totem's (Consecration),
+                    -- nor over the full bar of an item without bar data.
+                    if bar._tbbColorTwin then
+                        local td = blzChild.totemData
+                        colorOn = blizzBar ~= nil and bar._stackUnreadable == true
+                            and not issecretvalue(td) and td == nil
+                        colorNow = wasShown
+                    -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: there the time twin
+                    -- draws the colors. Live: a frame that paired after the last sync.
+                    elseif content and not IS_122 then
+                        ns.TBBStackTwin_Ask(bar)
+                    end
                 end
 
                 -- Deferred tick marks
@@ -1055,6 +1071,7 @@ function ns.UpdateTrackedBuffBarTimers()
                 end
             end
         end
+        if bar and bar._tbbColorTwin then ns.TBBColorTwin_Set(bar, colorOn, colorNow) end
     end
 
     -- Re-pack visible grouped Tracking Bars after the active/inactive pass so hidden buffs do not reserve a slot in the group.

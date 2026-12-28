@@ -503,11 +503,12 @@ local function DefaultLook() return IS_FOREVER and "forever" or "eui" end
 
 -- Every loaded module to one look through the Style page's registry (options
 -- addon). False when the options addon cannot load. The caller reloads.
-function W.ApplyLook(styleKey)
+-- off: BlizzStyle.ApplyAll's, for ticked modules that are off this session.
+function W.ApplyLook(styleKey, off)
     if not EllesmereUI.EnsureOptionsLoaded() then return false end
     local BS = EllesmereUI.BlizzStyle
     if not (BS and BS.ApplyAll) then return false end
-    BS.ApplyAll(styleKey)
+    BS.ApplyAll(styleKey, off)
     return true
 end
 EllesmereUI.ApplyFirstInstallLook = W.ApplyLook
@@ -596,7 +597,12 @@ W.Register({
         -- flags of no look until one is written (as the old picker did), and
         -- for a new profile (this session renders the profile it was made from).
         if key == renderedAtOpen and (not IS_FOREVER or st.resume) and not st.newProfile then return end
-        W.ApplyLook(key)
+        -- The modules ticked on the Modules step that load only at the reload.
+        local off = {}
+        for folder, on in pairs(st.modules or off) do
+            if on and not C_AddOns.IsAddOnLoaded(folder) then off[folder] = true end
+        end
+        W.ApplyLook(key, off)
     end,
 })
 
@@ -1225,7 +1231,10 @@ end
 --  An entry: key (unique), date and why (the owner's ask), options (true: it
 --  needs the options addon, loaded first), run(S, st), st the wizard's picks
 --  (a seed that follows a pick reads it through a test such as W.PickedEui).
---  Each runs in its own pcall, in list order. The kit S:
+--  Each runs in its own pcall, in list order. ready(S, st), optional, runs
+--  before the Theme step's switch too: it makes what that step dresses of the
+--  bars the seed turns on (a theme skips a bar the profile does not have).
+--  The kit S:
 --    S.Module(folder, sub)    the active profile's table for a module (sub:
 --                             one of its sub-tables), each made when missing
 --    S.WithProfileStyles(fn)  fn with the style gates answering from the
@@ -1272,6 +1281,19 @@ end
 -- The same for WoW Forever Style.
 function W.PickedForever(st)
     return st ~= nil and not st.resume and st.style == "forever"
+end
+
+-- Action Bars' one Blizzard data bar switch (useBlizzardDataBars: the XP,
+-- reputation and House Favor bars together, so the reputation bar follows the
+-- XP bar) off, and no XP frame art: the XP Bar Style's EllesmereUI pick.
+-- WoW Forever defaults to Blizzard's bars; retail already starts on these.
+local function EuiDataBars(S, st)
+    if not W.PickedEui(st) then return end
+    local ab = S.Module("EllesmereUIActionBars")
+    ab.useBlizzardDataBars = false
+    local bars = ab.bars
+    local xp = type(bars) == "table" and bars.XPBar
+    if type(xp) == "table" then xp.xpArt = nil end
 end
 
 local SEEDS = {
@@ -1354,19 +1376,8 @@ local SEEDS = {
     {
         key = "euiDataBars", date = "2026-11-30",
         why = "EllesmereUI Style picked: the EllesmereUI XP and reputation bars, WoW Forever included.",
-        -- Action Bars' one Blizzard data bar switch (useBlizzardDataBars: the
-        -- XP, reputation and House Favor bars together, so the reputation bar
-        -- follows the XP bar) off, and no XP frame art: the XP Bar Style's
-        -- EllesmereUI pick. WoW Forever defaults to Blizzard's bars; retail
-        -- already starts on these.
-        run = function(S, st)
-            if not W.PickedEui(st) then return end
-            local ab = S.Module("EllesmereUIActionBars")
-            ab.useBlizzardDataBars = false
-            local bars = ab.bars
-            local xp = type(bars) == "table" and bars.XPBar
-            if type(xp) == "table" then xp.xpArt = nil end
-        end,
+        run = EuiDataBars,
+        ready = EuiDataBars,
     },
     {
         key = "euiAuraBars", date = "2026-11-30",
@@ -1376,6 +1387,14 @@ local SEEDS = {
         run = function(S, st)
             if not W.PickedEui(st) then return end
             S.Module("EllesmereUIUnitFrames", "playerAuraBars").enabled = true
+        end,
+        -- The two default bars' tables, which the module makes as it first
+        -- builds the bars. The switch itself stays for run: it builds them.
+        ready = function(S, st)
+            if not W.PickedEui(st) then return end
+            local s = S.Module("EllesmereUIUnitFrames", "playerAuraBars")
+            s.defaultBuffs = s.defaultBuffs or {}
+            s.defaultDebuffs = s.defaultDebuffs or {}
         end,
     },
     {
@@ -1417,6 +1436,11 @@ local function RunSeeds(st)
     for _, seed in ipairs(SEEDS) do
         if SeedRuns(seed, st) then Safe(seed.run, Seed, st) end
     end
+end
+
+-- The Theme step's, before its switch (EllesmereUI_SetupWizard_MotionTheme.lua).
+function W.ReadySeeds(st)
+    for _, seed in ipairs(SEEDS) do Safe(seed.ready, Seed, st) end
 end
 
 -------------------------------------------------------------------------------

@@ -291,10 +291,11 @@ do
 
     local watcher
     local installed = false
-    local spellToItem = {}  -- on-use spellID -> itemID, for potions seen in bags
+    -- on-use spellID -> the potions seen in bags that cast it: ranks and Fleeting versions share one
+    local spellItems = {}
     local seen = {}         -- itemID -> true (mapped potion) / false (not a potion)
-    local timers = {}       -- itemID -> the timer to the end of its cooldown
-    local used = {}         -- itemID -> true while its cooldown has not started yet
+    local timers = {}       -- on-use spellID -> the timer to the end of its cooldown
+    local used = {}         -- on-use spellID -> true while its cooldown has not started yet
 
     local function ShowAlert(preview)
         local D = Alerts.DEFAULTS.potionAlert
@@ -302,9 +303,17 @@ do
         Alerts.Line("potion").Show(DB("potionAlertText") or D.text, r, g, b, preview)
     end
 
-    -- start, duration; nil if the item has no cooldown data.
-    local function ReadCD(itemID)
-        local start, dur = C_Container.GetItemCooldown(itemID)
+    -- The first of a spell's potions still in the bags, nil once all are gone.
+    local function Carried(spellID)
+        for _, id in ipairs(spellItems[spellID]) do
+            if (C_Item.GetItemCount(id) or 0) > 0 then return id end
+        end
+    end
+
+    -- start, duration; nil if the potion has no cooldown data.
+    local function ReadCD(spellID)
+        local items = spellItems[spellID]
+        local start, dur = C_Container.GetItemCooldown(items[2] and Carried(spellID) or items[1])
         if not start or issecretvalue(start) or issecretvalue(dur) then return nil end
         return start, dur
     end
@@ -318,44 +327,44 @@ do
         end
     end
 
-    local function CancelTimer(itemID)
-        if timers[itemID] then timers[itemID]:Cancel(); timers[itemID] = nil end
+    local function CancelTimer(spellID)
+        if timers[spellID] then timers[spellID]:Cancel(); timers[spellID] = nil end
     end
 
     local ArmTimer
 
-    local function OnReady(itemID)
-        timers[itemID] = nil
+    local function OnReady(spellID)
+        timers[spellID] = nil
         -- Last one used up: nothing to be ready for.
-        if (C_Item.GetItemCount(itemID) or 0) <= 0 then UpdateCooldownEvent(); return end
+        if not Carried(spellID) then UpdateCooldownEvent(); return end
         -- A cooldown extended since we armed is re-read here, so the alert is
         -- only for a potion that is really ready.
-        local start, dur = ReadCD(itemID)
+        local start, dur = ReadCD(spellID)
         if start and dur and dur > MIN_CD then
             local left = start + dur - GetTime()
-            if left > 0.5 then ArmTimer(itemID, left); return end
+            if left > 0.5 then ArmTimer(spellID, left); return end
         end
         UpdateCooldownEvent()
         ShowAlert()
     end
 
-    ArmTimer = function(itemID, delay)
-        CancelTimer(itemID)
-        timers[itemID] = C_Timer.NewTimer(math.max(delay, 0), function() OnReady(itemID) end)
+    ArmTimer = function(spellID, delay)
+        CancelTimer(spellID)
+        timers[spellID] = C_Timer.NewTimer(math.max(delay, 0), function() OnReady(spellID) end)
         UpdateCooldownEvent()
     end
 
     -- Try to start tracking a potion just used. Returns true once armed or given up.
-    local function TrackUsed(itemID)
-        local start, dur = ReadCD(itemID)
+    local function TrackUsed(spellID)
+        local start, dur = ReadCD(spellID)
         if not start then
-            used[itemID] = nil
+            used[spellID] = nil
             UpdateCooldownEvent()
             return true
         end
         if dur > MIN_CD then
-            used[itemID] = nil
-            ArmTimer(itemID, start + dur - GetTime())
+            used[spellID] = nil
+            ArmTimer(spellID, start + dur - GetTime())
             return true
         end
         return false   -- cooldown not started yet; wait for BAG_UPDATE_COOLDOWN
@@ -369,7 +378,12 @@ do
                 local _, _, _, _, _, classID, subID = GetInstant(id)
                 if classID == POTION_CLASS and subID == POTION_SUBCLASS then
                     local _, spellID = GetUseSpell(id)
-                    if spellID then spellToItem[spellID] = id; seen[id] = true end
+                    if spellID then
+                        local items = spellItems[spellID]
+                        if not items then items = {}; spellItems[spellID] = items end
+                        items[#items + 1] = id
+                        seen[id] = true
+                    end
                 else
                     seen[id] = false
                 end
@@ -393,24 +407,23 @@ do
         if event == "UNIT_SPELLCAST_SUCCEEDED" then
             local _, _, spellID = ...
             if issecretvalue(spellID) then return end
-            local itemID = spellToItem[spellID]
-            if not itemID then return end
-            used[itemID] = true
-            if not TrackUsed(itemID) then
+            if not spellItems[spellID] then return end
+            used[spellID] = true
+            if not TrackUsed(spellID) then
                 UpdateCooldownEvent()
                 -- No cooldown ever appeared (nothing to wait for): stop listening.
                 C_Timer.After(2, function()
-                    if used[itemID] then used[itemID] = nil; UpdateCooldownEvent() end
+                    if used[spellID] then used[spellID] = nil; UpdateCooldownEvent() end
                 end)
             end
         elseif event == "BAG_UPDATE_COOLDOWN" then
-            for itemID in pairs(used) do TrackUsed(itemID) end
-            for itemID in pairs(timers) do
+            for spellID in pairs(used) do TrackUsed(spellID) end
+            for spellID in pairs(timers) do
                 -- A reset (encounter end, death) makes the potion ready early.
-                local start, dur = ReadCD(itemID)
+                local start, dur = ReadCD(spellID)
                 if start and dur and dur <= MIN_CD then
-                    CancelTimer(itemID)
-                    OnReady(itemID)
+                    CancelTimer(spellID)
+                    OnReady(spellID)
                 end
             end
         elseif event == "BAG_UPDATE" then
@@ -432,7 +445,7 @@ do
         elseif not on and installed then
             watcher:UnregisterAllEvents()
             installed = false
-            for itemID in pairs(timers) do CancelTimer(itemID) end
+            for spellID in pairs(timers) do CancelTimer(spellID) end
             wipe(used)
             Alerts.Hide("potion")
         end
@@ -460,10 +473,10 @@ end
 --  Same check and trigger events as Blizzard's own talent micro button alert
 --  (C_ClassTalents.HasUnspent*), evaluated once after a burst of events.
 --  The line stays up while points are unspent, until the talent window opens
---  (Blizzard's PlayerSpellsFrame.TalentTab.Show, an EventRegistry callback); it
---  comes back when new points appear (a level-up), and waits for combat to end
---  before showing. One that came due while Unlock Mode was open shows once it
---  closes.
+--  (Blizzard's PlayerSpellsFrame.TalentTab.Show, an EventRegistry callback, or
+--  Classic Talents' EllesmereUI._talentsOpened); it comes back when new points
+--  appear (a level-up), and waits for combat to end before showing. One that
+--  came due while Unlock Mode was open shows once it closes.
 -------------------------------------------------------------------------------
 do
     -- Blizzard's own trigger events for its talent alert.
@@ -513,6 +526,12 @@ do
         C_Timer.After(0, Evaluate)   -- next frame: one pass per burst of events
     end
 
+    -- Opening the talents counts as seeing the alert.
+    local function Opened()
+        if installed then Line().Dismiss() end
+    end
+    EUI._talentsOpened = Opened
+
     local listening = false
     local function Apply()
         local on = DB("talentAlertEnabled")
@@ -525,10 +544,7 @@ do
                 EUI:RegisterUnlockModeListener("EUI_TalentAlert", function(active)
                     if not active and installed then MarkDirty() end
                 end)
-                -- Opening the talents counts as seeing the alert.
-                EventRegistry:RegisterCallback("PlayerSpellsFrame.TalentTab.Show", function()
-                    if installed then Line().Dismiss() end
-                end, "EUI_TalentAlert")
+                EventRegistry:RegisterCallback("PlayerSpellsFrame.TalentTab.Show", Opened, "EUI_TalentAlert")
             end
             MarkDirty()
         elseif not on and installed then

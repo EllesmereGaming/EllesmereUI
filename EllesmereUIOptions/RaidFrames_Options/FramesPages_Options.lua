@@ -285,6 +285,20 @@ local function BuildSortByControl(rgn, opts)
             self:SetPoint("TOPRIGHT", menuFrame, "TOPRIGHT", -1, cY - mT)
         end)
 
+        -- A row hidden while held gets no OnMouseUp: cancel its press or drag,
+        -- so the next open starts with the row in its place.
+        row:SetScript("OnHide", function(self)
+            if dragRow ~= self then return end
+            dsY, dragRow = nil, nil
+            if not isDragging then return end
+            isDragging = false; insLine:Hide()
+            rl:SetTextColor(0.75, 0.75, 0.75, 1); rHL:SetColorTexture(1, 1, 1, 0)
+            self:SetFrameLevel(menuFrame:GetFrameLevel() + 2); self:SetAlpha(1)
+            self:ClearAllPoints()
+            self:SetPoint("TOPLEFT", menuFrame, "TOPLEFT", 1, self._baseY)
+            self:SetPoint("TOPRIGHT", menuFrame, "TOPRIGHT", -1, self._baseY)
+        end)
+
         row:SetScript("OnMouseUp", function(self, b)
             if b ~= "LeftButton" then return end
             if dragRow ~= self then return end
@@ -343,6 +357,8 @@ local function BuildSortByControl(rgn, opts)
     sortBtn:SetScript("OnClick", function()
         if menuFrame:IsShown() then menuFrame:Hide() else menuFrame:Show() end
     end)
+    -- The menu is a child of UIParent: it closes with its button (the window, a page switch).
+    sortBtn:SetScript("OnHide", function() menuFrame:Hide() end)
 
     rgn._control = sortBtn
     rgn._lastInline = nil

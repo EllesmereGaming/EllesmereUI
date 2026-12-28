@@ -1176,7 +1176,7 @@ initFrame:SetScript("OnEvent", function(self)
                             local cr, cg, cb = brdColor.r, brdColor.g, brdColor.b
                             if brdClassColor then
                                 local _, ct = UnitClass("player")
-                                if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
+                                if ct then local cc = EllesmereUI.GetOwnClassColor(ct); if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
                             end
                             sbt:SetVertexColor(cr, cg, cb, brdColor.a or 1)
                         else
@@ -1188,7 +1188,7 @@ initFrame:SetScript("OnEvent", function(self)
                     local cr, cg, cb, ca = brdColor.r, brdColor.g, brdColor.b, brdColor.a or 1
                     if brdClassColor then
                         local _, ct = UnitClass("player")
-                        if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
+                        if ct then local cc = EllesmereUI.GetOwnClassColor(ct); if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
                     end
                     local PP = EllesmereUI and EllesmereUI.PP
                     if PP then PP.CreateBorder(bf, cr, cg, cb, ca, brdSize, "OVERLAY", 7) end
@@ -2501,6 +2501,9 @@ initFrame:SetScript("OnEvent", function(self)
             -- system never reach, so a pair learned wrong would survive every
             -- other reset. This is the only path that clears them.
             if ns.ResetVariantBaseStore then ns.ResetVariantBaseStore() end
+            -- A standalone holds the /cd row on this page (the suite resets it
+            -- with Quality of Life).
+            if EllesmereUI._IS_STANDALONE and EllesmereUIDB then EllesmereUIDB.blizzCDMSlash = nil end
             -- Wipe spell assignments for the current spec so the init snapshot re-populates
             -- from Blizzard's CDM. Spell data lives in EllesmereUIDB (per-profile store), not the
             -- AceDB profile, so ResetProfile doesn't touch it. Only clear the ACTIVE profile's current spec to preserve other specs and other profiles.

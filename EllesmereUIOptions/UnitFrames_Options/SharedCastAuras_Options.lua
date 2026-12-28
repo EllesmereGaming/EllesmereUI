@@ -71,7 +71,8 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
     -- Player-only hint: this is the compact mini cast bar under the player frame;
     -- the full-size one belongs to Resource & Cast Bars, deep-linked here. The page
     -- fully rebuilds on unit change, so gating on selectedUnit re-evaluates per unit.
-    if optState.selectedUnit == "player" then
+    -- A standalone has no Resource & Cast Bars to link to, so no hint.
+    if optState.selectedUnit == "player" and not EllesmereUI._IS_STANDALONE then
         local ar, ag, ab = EllesmereUI.GetAccentColor()
         ar, ag, ab = ar or 12/255, ag or 210/255, ab or 157/255
         local accentHex = EllesmereUI.HexColor(ar, ag, ab)
@@ -1347,7 +1348,10 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Buffs: Location | Icon Size + inline directions cog (X/Y)
     local sharedAddRow2
     sharedAddRow2, h = W:DualRow(parent, y,
+        -- undoDeep: a pick can move the debuffs or leave their merged stack. The
+        -- frame's own settings only: the repaint may seed the aura bar filters.
         { type="dropdown", text="Buff Display", values=buffDispValues, order=buffDispOrder,
+          undoDeep=SDB, undoCogShallow=true, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
           -- Needs debuffs at a spot of their own (not None, not Anchor to Buffs).
           itemDisabled=function(v)
               return v == "anchor_debuffs" and not DebuffsPlaced()
@@ -1573,7 +1577,9 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Debuffs: Location | Icon Size + inline directions cog (X/Y)
     local sharedAddRow3
     sharedAddRow3, h = W:DualRow(parent, y,
+        -- undoDeep: a pick can move the buffs or leave their merged stack.
         { type="dropdown", text="Debuff Display", values=debuffDispValues, order=debuffDispOrder,
+          undoDeep=SDB, undoCogShallow=true, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
           -- Needs buffs at a spot of their own (not None, not Anchor to Debuffs).
           itemDisabled=function(v)
               return v == "anchor_buffs" and not BuffsPlaced(UNIT_DB_MAP[optState.selectedUnit]())

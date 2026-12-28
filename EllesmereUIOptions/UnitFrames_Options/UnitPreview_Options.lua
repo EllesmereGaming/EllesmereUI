@@ -408,18 +408,12 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             if unitKey == "boss" then
                 hR, hG, hB = 0.8, 0.2, 0.2
             else
-                local _, classToken = UnitClass("player")
-                local cc = RAID_CLASS_COLORS[classToken]
-                if cc then hR, hG, hB = cc.r, cc.g, cc.b
-                else hR, hG, hB = 37/255, 193/255, 29/255 end
+                hR, hG, hB = EllesmereUI.PlayerClassRGB()
             end
         elseif cFill then
             hR, hG, hB = cFill.r, cFill.g, cFill.b
         elseif unitKey == "player" then
-            local _, classToken = UnitClass("player")
-            local cc = RAID_CLASS_COLORS[classToken]
-            if cc then hR, hG, hB = cc.r, cc.g, cc.b
-            else hR, hG, hB = 37/255, 193/255, 29/255 end
+            hR, hG, hB = EllesmereUI.PlayerClassRGB()
         elseif unitKey == "pet" then
             hR, hG, hB = 37/255, 193/255, 29/255
         else
@@ -530,20 +524,25 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
     -- Resolve preview text for a content key
     local function PreviewTextForContent(content, s, prefix)
         -- Mirror "Show Decimal on Text": one decimal on abbrevs/percents when the
-        -- global flag is on, else the Number Format for valueType like the live
-        -- tags (boss frames read "bossHealth" for health).
+        -- global flag is on (two on boss health with "Show 2 for Boss"), else the
+        -- Number Format for valueType like the live tags (boss frames read
+        -- "bossHealth" for health).
+        local isBoss = unitKey:match("^boss")
+        local boss2 = isBoss and _G._EUI_BossExtraDecimal
         local function _pvAbbrev(v, valueType)
+            local bossHealth = isBoss and valueType ~= "absorb"
             local cfg = _G._EUI_AbbrevDecimalCfg
+            if bossHealth and boss2 then cfg = _G._EUI_AbbrevDecimalCfg2 end
             -- The live tags' function (WoW Forever: none under 10,000 abbreviates).
             if cfg then return ns.AbbreviateNumbers(v, cfg) end
-            if valueType ~= "absorb" and unitKey:match("^boss") then valueType = "bossHealth" end
-            return ns.AbbreviateValue(v, valueType)
+            return ns.AbbreviateValue(v, bossHealth and "bossHealth" or valueType)
         end
         local function _pvPct(p01)
             if not _G._EUI_TextDecimals then return tostring(math.floor(p01 * 100)) end
             local trim = _G._EUI_PctTrim
+            if boss2 then trim = _G._EUI_PctTrim2 end
             if trim then return AbbreviateNumbers(trim.curve:Evaluate(p01), trim.cfg) end
-            return string.format("%.1f", p01 * 100)
+            return string.format(boss2 and "%.2f" or "%.1f", p01 * 100)
         end
         -- mode: a name tag's own modifier ("first", "last", "abbr"), in place
         -- of the slot's Name Format.
@@ -2602,18 +2601,12 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                     if unitKey == "boss" then
                         uHR, uHG, uHB = 0.8, 0.2, 0.2
                     else
-                        local _, ct = UnitClass("player")
-                        local cc = RAID_CLASS_COLORS[ct]
-                        if cc then uHR, uHG, uHB = cc.r, cc.g, cc.b
-                        else uHR, uHG, uHB = 37/255, 193/255, 29/255 end
+                        uHR, uHG, uHB = EllesmereUI.PlayerClassRGB()
                     end
                 elseif cFill then
                     uHR, uHG, uHB = cFill.r, cFill.g, cFill.b
                 elseif unitKey == "player" then
-                    local _, ct = UnitClass("player")
-                    local cc = RAID_CLASS_COLORS[ct]
-                    if cc then uHR, uHG, uHB = cc.r, cc.g, cc.b
-                    else uHR, uHG, uHB = 37/255, 193/255, 29/255 end
+                    uHR, uHG, uHB = EllesmereUI.PlayerClassRGB()
                 elseif unitKey == "pet" then
                     uHR, uHG, uHB = 37/255, 193/255, 29/255
                 else
@@ -3175,8 +3168,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                     -- Update fill color from per-unit settings (class colored only for player)
                     local fillC
                     if unitKey == "player" and s.castbarClassColored then
-                        local _, classToken = UnitClass("player")
-                        if classToken then fillC = RAID_CLASS_COLORS[classToken] end
+                        fillC = EllesmereUI.GetClassColor(EllesmereUI._playerClass)
                     end
                     if not fillC then fillC = s.castbarFillColor end
                     -- Cast fill reuses the unit's health bar texture unless the cast
@@ -4519,8 +4511,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                         combatInd:SetTexCoord(0, 1, 0, 1)
                     end
                     if ciColor == "classcolor" then
-                        local cc = RAID_CLASS_COLORS[classToken] or { r=1, g=1, b=1 }
-                        combatInd:SetVertexColor(cc.r, cc.g, cc.b, 1)
+                        combatInd:SetVertexColor(EllesmereUI.PlayerClassRGB())
                     elseif ciColor == "custom" then
                         local cc = s.combatIndicatorCustomColor or { r=1, g=1, b=1 }
                         combatInd:SetVertexColor(cc.r or 1, cc.g or 1, cc.b or 1, 1)

@@ -411,5 +411,11 @@ local function ModifyReopenedMenu(owner, rootDescription, contextData)
     end
 end
 
+-- A standalone build changes them only where its module opens unit menus.
+do
+    local host = ...
+    if type(host) == "string" and host:find("Standalone")
+       and host ~= "EllesmereUIUnitFrames" and host ~= "EllesmereUIRaidFrames" then return end
+end
 Menu.ModifyMenu("MENU_UNIT_RAID_PLAYER", ModifyReopenedMenu)
 Menu.ModifyMenu("MENU_UNIT_PARTY", ModifyReopenedMenu)

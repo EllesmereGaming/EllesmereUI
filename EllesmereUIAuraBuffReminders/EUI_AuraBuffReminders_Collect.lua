@@ -654,9 +654,14 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
             if playerClass == "PALADIN" then
                 for _, rite in ipairs(PALADIN_RITES) do
                     if co.enabled[rite.key] and Known(rite.castSpell) then
-                        local hasMH, mhExpire = EABR.WeaponEnchants()
+                        local _, mhExpire, _, mhEnchID = EABR.WeaponEnchants()
+                        -- Only a rite's own enchant counts, not an oil.
+                        local hasRite = false
+                        for _, r in ipairs(PALADIN_RITES) do
+                            if mhEnchID == r.wepEnchID[1] then hasRite = true end
+                        end
                         local show = false
-                        if not hasMH then
+                        if not hasRite then
                             show = true
                         elseif mhExpire and mhExpire > 0 and IsUnderDuration(3600, mhExpire / 1000 + GetTime(), "consumable") then
                             show = true

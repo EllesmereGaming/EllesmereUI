@@ -1018,7 +1018,7 @@ local EDGE_TEXTURE = "Interface\\AddOns\\EllesmereUIActionBars\\Media\\edge.png"
 
 local function GetClassColor()
     local _, class = UnitClass("player")
-    local c = RAID_CLASS_COLORS[class]
+    local c = EllesmereUI.GetOwnClassColor(class)
     if c then return c.r, c.g, c.b end
     return 1, 1, 1
 end
@@ -1242,7 +1242,7 @@ function EAB:ApplyMiscTextures()
     local cr, cg, cb, ca = customC.r, customC.g, customC.b, customC.a or 1
     if useCC then
         local _, ct = UnitClass("player")
-        if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
+        if ct then local cc = EllesmereUI.GetOwnClassColor(ct); if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
     end
     for _, info in ipairs(BAR_CONFIG) do
         local buttons = barButtons[info.key]
