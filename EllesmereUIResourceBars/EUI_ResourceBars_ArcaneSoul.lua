@@ -88,7 +88,7 @@ local CAST_IDS = { [SURGE_CAST_ID] = true, [COMBUST_ID] = true }
 
 -- proxy, queued, buildErr, gcdLen, dirty, fsErr, ev/evCast, sample/sampleHost,
 -- class; ph[phase] = { variant, kind, include, host, container, btn, fs,
--- stamp }; options sample: demoOwner (page watcher),
+-- stamp }; options preview: demo (driver), demoOwner (page watcher),
 -- demoApplied/demoCombat/demoEv (SyncDemo)
 local S = {
     ph = {
@@ -806,7 +806,7 @@ local function StyleSample(fs)
 end
 _G._ERB_StyleArcaneSoulSample = StyleSample
 
--- The static sample sits on its own host over the proxy, so it can show while
+-- The sample sits on its own host over the proxy, so it can show while
 -- the proxy (and with it any engine slot built earlier) stays hidden. Showing
 -- the proxy is Activate's: every caller runs it first.
 local function ShowSample()
@@ -823,18 +823,89 @@ local function ShowSample()
         S.sample = fs
     end
     StyleSample(fs)
+    if S.demo then S.demo:Hide() end
     fs:Show()
     S.sampleHost:Show()
 end
 
 local function HideSample()
     if S.sampleHost then S.sampleHost:Hide() end
+    if S.demo then S.demo:Hide() end
 end
 
 -------------------------------------------------------------------------------
---  The options page uses the static sample above. Live countdowns are rendered
---  by AuraKit's duration formatter; they do not need a Lua replay or ticker.
+--  Options preview: replay the countdown and window in the header and at the
+--  helper's position. The driver runs only while its preview frame is shown.
 -------------------------------------------------------------------------------
+
+local WINDOW_LEN, DEMO_GAP, DEMO_GCD_AGE = 4, 1, 5
+
+local function DemoGcdCount(left, gcd)
+    local n = math.floor((left - BAND_EPS) / gcd) + 1
+    return (n < 1) and 1 or n
+end
+
+local function DemoText(fs, t, gcd)
+    local thr = Thr()
+    t = t % (thr + WINDOW_LEN + DEMO_GAP)
+    if t >= thr + WINDOW_LEN then fs:SetText(""); return end
+    local r, g, b
+    if t < thr then
+        local left = math.min(thr - t, thr - 0.01)
+        local v = DemoVariant()
+        if PhaseMode("pre") == "gcd" then
+            fs:SetFormattedText(EllesmereUI.L(v.preCount), DemoGcdCount(left, gcd))
+        else
+            fs:SetFormattedText(EllesmereUI.L(v.preTenths), math.floor(left * 10) / 10)
+        end
+        r, g, b = PreColor()
+    else
+        local left = thr + WINDOW_LEN - t
+        if PhaseMode("win") ~= "gcd" then
+            fs:SetFormattedText("%.1f", math.floor(left * 10) / 10)
+            r, g, b = SoulColor()
+        else
+            local n = DemoGcdCount(left, gcd)
+            if n == 1 then
+                fs:SetText(EllesmereUI.L("LAST"))
+                r, g, b = LastColor()
+            else
+                fs:SetFormattedText("%d", n)
+                r, g, b = SoulColor()
+            end
+        end
+    end
+    fs:SetTextColor(r, g, b, 1)
+end
+
+local function DemoTick(self)
+    local t = self._demoT or 0
+    if NeedsGcd() and (not self._demoGcd or t - (self._demoGcdAt or 0) > DEMO_GCD_AGE) then
+        self._demoGcd, self._demoGcdAt = CalcGcdLen(), t
+    end
+    if self._fs then DemoText(self._fs, t, self._demoGcd) end
+end
+_G._ERB_ArcaneSoulDemoTick = DemoTick
+
+local function DemoOnUpdate(self, elapsed)
+    self._demoT = (self._demoT or 0) + elapsed
+    self._demoAcc = (self._demoAcc or 0) + elapsed
+    if self._demoAcc < 0.1 then return end
+    self._demoAcc = 0
+    DemoTick(self)
+end
+_G._ERB_ArcaneSoulDemoOnUpdate = DemoOnUpdate
+
+local function ShowDemo()
+    ShowSample()
+    if not S.demo then
+        S.demo = CreateFrame("Frame", nil, S.sampleHost)
+        S.demo:SetScript("OnUpdate", DemoOnUpdate)
+    end
+    S.demo._fs = S.sample
+    S.demo:Show()
+    DemoTick(S.demo)
+end
 
 -------------------------------------------------------------------------------
 --  Showing
@@ -1014,7 +1085,7 @@ function ns.AS_Apply()
     -- unlock mode). The engine slots only for a Mage the gate passes.
     if S.demoApplied and not S.demoCombat then
         Activate(not GateOK())
-        ShowSample()
+        ShowDemo()
         return
     end
     if not GateOK() then
