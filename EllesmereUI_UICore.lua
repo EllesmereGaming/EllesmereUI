@@ -442,6 +442,9 @@ local function GetTooltipFrame()
         EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY,
             math.floor(TIP_FOOT_SIZE * scale + 0.5), "", false)
     end
+    -- Built before the client had read the panel font: it takes it on a later show.
+    local path = EllesmereUI.EXPRESSWAY
+    if EllesmereUI._fontPathPending[path] then EllesmereUI._FontRetestPending(path) end
     return tooltipFrame
 end
 
