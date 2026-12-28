@@ -1319,21 +1319,22 @@ end
 local fitSoon = WSkin.Debounce(Fit)
 
 -- Blizzard runs the form's Init on every list update: the panel is redone
--- only for another recipe, or the same one at another skill.
-local shownInfo, shownRecipe, shownSkill, shownLearned, shownCan, shownWidth
+-- only for another recipe, or the same one at another skill or difficulty.
+local shownInfo, shownRecipe, shownSkill, shownLearned, shownCan, shownDiff, shownWidth
 local function ShowPanel(form, recipeInfo)
     local p, st = EnsurePanel(form), EnsureStrip(form)
     local id = recipeInfo and recipeInfo.recipeID
     local skill = CurrentSkill()
     local learned = recipeInfo and recipeInfo.learned
     local can = recipeInfo and recipeInfo.canSkillUp
+    local diff = recipeInfo and recipeInfo.relativeDifficulty
     local w = form:GetWidth()
     shownInfo = recipeInfo
     if form == fitForm and id == shownRecipe and skill == shownSkill and learned == shownLearned
-        and can == shownCan and w == shownWidth then
+        and can == shownCan and diff == shownDiff and w == shownWidth then
         return
     end
-    shownRecipe, shownSkill, shownLearned, shownCan, shownWidth = id, skill, learned, can, w
+    shownRecipe, shownSkill, shownLearned, shownCan, shownDiff, shownWidth = id, skill, learned, can, diff, w
     fitForm, fitWanted = form, false
     p:Hide()
     st:Hide()
