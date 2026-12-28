@@ -1449,7 +1449,7 @@ local function PrebuildJob(job)
             if not ok then geterrorhandler()(err) end
         end
     elseif job.onCached then
-        local ok, err = pcall(job.onCached, ns.pageCache[cacheKey])
+        local ok, err = pcall(job.onCached, ns.pageCache[cacheKey].wrapper)
         if not ok then geterrorhandler()(err) end
     end
     -- Set on the LAST variant job of a page: restore whatever the player actually had
@@ -1584,8 +1584,11 @@ end
 --  WalkPageRows(onPage, onDone[, onlyFolder]) -> cancel, for Compare Profiles:
 --  the index pass's frameless builds of every page and variant not locked.
 --  onPage(folder, page, key, cfgs) runs while the variant is selected; a
---  cached page passes (folder, page, nil, nil, entry).
+--  cached page passes (folder, page, key, nil, wrapper), never its cache entry.
 -------------------------------------------------------------------------------
+-- Public functions below walk the private module registry: a replaced global
+-- iterator must not be handed it.
+local pairs, ipairs = pairs, ipairs
 -- A page's selector for Compare Profiles: getPrebuildVariants(page, true)
 -- read now (setter, keys, currentKey, optional restore and identity), or nil.
 local function PageVariants(config, page)
@@ -1676,9 +1679,9 @@ function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
                 onPage(folder, page, key, cfgs)
             end,
             -- The cached page's live frames show the current selection only.
-            onCached = function(entry)
+            onCached = function(wrapper)
                 local v = PageVariants(config, page)
-                onPage(folder, page, v and v.currentKey, nil, entry)
+                onPage(folder, page, v and v.currentKey, nil, wrapper)
             end,
         }
     end

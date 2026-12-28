@@ -1666,15 +1666,15 @@ local CDM_FOLDER, CDM_PAGE = "EllesmereUICooldownManager", "CDM Bars"
 local Spells = {}   -- filled in EUI_Profiles_Compare_Spells.lua
 local RequestWalk   -- forward
 
-local function OnPassPage(token, folder, page, key, cfgs, entry)
+local function OnPassPage(token, folder, page, key, cfgs, wrapper)
     if token ~= S.token then return end
     local ex = Excluded(folder)
     if ex == true or (type(ex) == "table" and ex[page]) then return end
     -- the list of hidden spells: no bar of the menu, filled per character
     if folder == CDM_FOLDER and key == "__ghost_cd" then return end
-    if entry then
+    if wrapper then
         cfgs = {}
-        if entry.wrapper then CollectCfgs(entry.wrapper, cfgs) end
+        CollectCfgs(wrapper, cfgs)
     end
     cfgs = cfgs or {}
     local n, labels, onlyA = CountRows(cfgs, folder, page)
@@ -1862,13 +1862,13 @@ function EllesmereUI.CompareUnread(report)
         end
         return rows
     end
-    local function Page(folder, page, _, cfgs, entry)
+    local function Page(folder, page, _, cfgs, wrapper)
         local own = left[folder]
         local ex = Excluded(folder)
         if not own or ex == true or (type(ex) == "table" and ex[page]) then return end
-        if entry then
+        if wrapper then
             cfgs = {}
-            if entry.wrapper then CollectCfgs(entry.wrapper, cfgs) end
+            CollectCfgs(wrapper, cfgs)
         end
         local live = LiveProfileOf(folder)
         UnderBKey(folder, page, function()

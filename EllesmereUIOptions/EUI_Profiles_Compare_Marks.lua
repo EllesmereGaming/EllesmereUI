@@ -1491,7 +1491,8 @@ local function EnsureBanner()
     -- Press and hold: the page shows B while the button is down. Every
     -- release path (mouse up anywhere, the banner hiding) shows A again.
     local peek = BannerButton(box, 120, EllesmereUI.L("Hold to Peek"))
-    peek:SetScript("OnMouseDown", function()
+    peek:SetScript("OnMouseDown", function(_, button)
+        if button ~= "LeftButton" then return end
         if Take.Pv then return end   -- the page shows B already
         PeekGlow(peek, true)
         I.StartPeek()

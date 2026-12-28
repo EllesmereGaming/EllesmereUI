@@ -193,16 +193,23 @@ end
 function Spells.Scratch()
     if not S.spellB or EllesmereUI:GetActiveModule() ~= CDM_FOLDER then return nil end
     local ns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[CDM_FOLDER]
-    local key = ns and ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+    local key = I.SpecKeyB(ns)
     local t = {}
     for k, v in pairs(S.spellB) do t[k] = k == key and EllesmereUI.Lite.DeepCopy(v) or v end
     return t
 end
 -- A typed value not yet entered is written on focus loss: now, into A, not
--- while the page is built under B.
+-- while the page is built under B. Only a box of the options window or of one
+-- of its popups: the chat's would run Blizzard's code tainted.
 function Take.DropFocus()
     local f = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
-    if f then f:ClearFocus() end
+    local p = f
+    while p and not p:IsForbidden() do
+        local own = p == EllesmereUIFrame
+        for _, e in ipairs(EllesmereUI._popupFrames or {}) do own = own or p == e.popup end
+        if own then f:ClearFocus(); return end
+        p = p:GetParent()
+    end
 end
 
 -- An entry B lacks (inB false): the widgets stay on A, the peek only strikes
@@ -259,7 +266,7 @@ end
 
 StopPeek = function()
     if not S.peeking then return end
-    S.peeking, S.peekGone = false, nil
+    S.peeking, S.peekGone, S.peekBuilding = false, nil, nil
     Ov.PeekSwap(false)
     ApplyStrikes()
     if EllesmereUI.SetStrike then ClearStrikes() end
@@ -301,6 +308,10 @@ function Take.InPreview(fn)
     -- a custom manager (Take.PreviewManager): its copy in place of B's; A's own
     -- beside nothing else of B
     local copies, root = S.copies, S.root
+    local depth = S.PushBack(function()
+        S.copies, S.root = copies, root
+        if v and v.restore then pcall(v.restore) elseif v then pcall(v.setter, v.currentKey) end
+    end)
     if mgr then
         S.copies = setmetatable({ [pv.module] = mgr.view }, { __index = mgr.isB and copies or nil })
         if not mgr.isB then S.root = nil end
@@ -321,8 +332,7 @@ function Take.InPreview(fn)
         if EllesmereUI.RunCompareRebinds then EllesmereUI.RunCompareRebinds() end
         fn()
     end)
-    S.copies, S.root = copies, root
-    if v and v.restore then pcall(v.restore) elseif v then pcall(v.setter, v.currentKey) end
+    S.Unwind(depth)
     return ok
 end
 -- The CDM icon preview is redrawn by the running game (every reanchor):
@@ -2129,6 +2139,8 @@ end
 -- keep: a restart (Start right after) keeps the shown counts, the row
 -- filter and the expanded sections until the new pass has finished.
 End = function(keep)
+    S.Unwind(0)   -- a peek the game cut off
+    S.peekBuilding = nil
     Take.EndPreview(true)
     local wasPeeking = S.peeking
     local peekBuilt = S.peekBuild
@@ -2148,6 +2160,7 @@ End = function(keep)
     S.listSig = nil
     wipe(S.copies); wipe(S.raw); wipe(S.rawN); wipe(S.dirty)
     S.aRoot, S.bRoot, S.bGid, S.root, S.spellB, S.smoothB, S.glows = nil, nil, nil, nil, nil, nil, nil
+    S.specA, S.specB = nil, nil
     S.ovA, S.ovB, S.ovName = nil, nil, nil
     wipe(S.ovCand); wipe(S.ovCond); wipe(S.ovSig); wipe(S.peekCopies)
     if I.TourSync then I.TourSync() end

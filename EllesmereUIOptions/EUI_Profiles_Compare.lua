@@ -472,11 +472,21 @@ S.login = {
     EllesmereUIMinimap = function(ns, p) ns.MigrateExtraBtns(p.minimap) end,
 }
 -- Runs them with the module's profile, look and Unlock Mode links on B
--- (S.latches: Latch below); all of it is put back, an error included.
+-- (S.latches: Latch below); all of it is put back (S.PushBack).
 function S.RunLogin(folder, copy)
     local fn, ns = S.login[folder], EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[folder]
     if not (fn and copy and type(ns) == "table") or S.swapped then return end
-    local saved, links = {}, {}
+    local saved, links, latch, setNP = {}, {}, nil, nil
+    local depth = S.PushBack(function()
+        S.latches.Put(latch)
+        for k, v in pairs(links) do EllesmereUIDB[k] = v or nil end
+        for db, real in pairs(saved) do
+            db.profile = real
+            if setNP then pcall(setNP, real) end
+        end
+        -- Raid Frames keeps per-section flags read from the profile
+        if folder == "EllesmereUIRaidFrames" and ns._RefreshProxyModes then pcall(ns._RefreshProxyModes) end
+    end)
     for _, db in ipairs(Registry() or {}) do
         if db.folder == folder and type(db.profile) == "table" then
             saved[db] = db.profile
@@ -484,7 +494,7 @@ function S.RunLogin(folder, copy)
         end
     end
     local I = rawget(ns, "_npInternals")
-    local setNP = type(I) == "table" and rawget(I, "SetProfile")
+    setNP = type(I) == "table" and rawget(I, "SetProfile")
     if setNP then pcall(setNP, copy) end
     local layout = folder == "EllesmereUIResourceBars" and S.bRoot and S.bRoot.unlockLayout
     if type(layout) == "table" then
@@ -494,16 +504,10 @@ function S.RunLogin(folder, copy)
             EllesmereUIDB[k] = layout[from] or {}
         end
     end
-    local latch = S.latches.Take(saved)
+    latch = S.latches.Read(saved)
+    S.latches.Clear(latch)
     local ok, err = pcall(fn, ns, copy)
-    S.latches.Put(latch)
-    for k, v in pairs(links) do EllesmereUIDB[k] = v or nil end
-    for db, real in pairs(saved) do
-        db.profile = real
-        if setNP then pcall(setNP, real) end
-    end
-    -- Raid Frames keeps per-section flags read from the profile
-    if folder == "EllesmereUIRaidFrames" and ns._RefreshProxyModes then ns._RefreshProxyModes() end
+    S.Unwind(depth)
     if not ok then geterrorhandler()(err) end
 end
 
@@ -768,6 +772,23 @@ BuildSpellCopy = function()
     -- the Tracking Bars' Smooth Bars, beside the specs (GetTBBSmoothSettings)
     local sm = type(bucket) == "table" and bucket.tbbSmooth
     S.smoothB = (DeepCopy and type(sm) == "table") and DeepCopy(sm) or {}
+    -- WoW Forever: each store keeps the class under a key of its own, so B's is
+    -- resolved against B's store (ComputeLiveSpecKey, EUI_CDM_Spec.lua). Unset
+    -- on Retail: both stores use the live spec's.
+    S.specA, S.specB = nil, nil
+    local ns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUICooldownManager
+    if EllesmereUI.IS_FOREVER and ns and ns.GetActiveSpecKey then
+        local i = C_SpecializationInfo.GetSpecialization()
+        local id = i and i ~= 0 and C_SpecializationInfo.GetSpecializationInfo(i)
+        if id and id ~= 0 then
+            S.specA = ns.GetActiveSpecKey()
+            S.specB = tostring(EllesmereUI.SpecFor(id, EllesmereUI.SpecHasStringEntry, S.spellB))
+        end
+    end
+end
+-- The key S.spellB (and a Spells.Scratch of it) holds the current spec under.
+local function SpecKeyB(ns)
+    return S.specB or ns and ns.GetActiveSpecKey and ns.GetActiveSpecKey() or nil
 end
 
 -- Unlock Mode anchor links (Global Settings): B's snapshot against the live
@@ -820,7 +841,8 @@ do
             end
         end
     end
-    function Latch.Take(saved)
+    -- The latches of the swapped folders as they are; Latch.Clear empties them.
+    function Latch.Read(saved)
         local folders, rec = {}, {}
         for db in pairs(saved) do
             if db.folder then folders[db.folder] = true end
@@ -834,7 +856,6 @@ do
                 end
             end
         end
-        Clear(rec)
         return rec
     end
     Latch.Clear = Clear
@@ -846,8 +867,40 @@ do
 end
 
 -------------------------------------------------------------------------------
+--  The way back. What points anything at B first hands in the function that
+--  puts it back (S.PushBack -> depth) and runs it with S.Unwind(depth). The
+--  game may cut a call off ("script ran too long") before it gets there: the
+--  next frame, the end of Compare and the logout run what is left. An entry
+--  goes only once it has run through, so each can run again from its start.
+-------------------------------------------------------------------------------
+do
+    local back = {}
+    -- No parent: it runs while the interface is hidden too.
+    local watch = CreateFrame("Frame")
+    watch:Hide()
+    function S.PushBack(fn)
+        local depth = #back
+        if depth == 0 then watch:Show() end
+        back[depth + 1] = fn
+        return depth
+    end
+    function S.Unwind(depth)
+        for i = #back, depth + 1, -1 do
+            back[i]()
+            back[i] = nil
+        end
+        if depth == 0 then watch:Hide() end
+    end
+    watch:SetScript("OnUpdate", function() S.Unwind(0) end)
+    -- Before Lite writes db.profile into the saved copy.
+    if EllesmereUI.Lite and EllesmereUI.Lite.RegisterPreLogout then
+        EllesmereUI.Lite.RegisterPreLogout(function() S.Unwind(0) end)
+    end
+end
+
+-------------------------------------------------------------------------------
 --  The swap. fn runs with every db.profile of a copied folder pointing at its
---  B copy; the real tables are put back on every path before UnderB returns.
+--  B copy; the real tables are put back on every path (S.PushBack).
 --  No nesting, and never while the gold walk's trace holds the profiles
 --  (that one is synchronous too, so the two never overlap).
 -------------------------------------------------------------------------------
@@ -857,6 +910,46 @@ UnderB = function(fn, ...)
     S.spellDraw = nil
     if S.swapped or not reg then return false end
     local saved = {}
+    local r, aRoot = S.root, S.aRoot
+    local rebind = EllesmereUI.RunCompareRebinds
+    local npDB, npSet, latch
+    local savedFields, savedFonts, fontsSwapped
+    local depth = S.PushBack(function()
+        EllesmereUI._cdmCompareSpecProfiles, EllesmereUI._cdmCompareTbbSmooth = nil, nil
+        pcall(Latch.Put, latch)
+        S.latch = nil
+        for db, real in pairs(saved) do db.profile = real end
+        if npSet then pcall(npSet, npDB.profile) end
+        if rebind then rebind() end
+        S.held = nil
+        if savedFields then
+            for _, f in ipairs(ROOT_FIELDS) do aRoot[f] = savedFields[f] end
+        end
+        -- Also when nil: a nil account font table (after Appearance reset) goes back as nil.
+        if fontsSwapped then EllesmereUIDB.fonts = savedFonts end
+        S.swapped, S.npSet, S.npDB = nil, nil, nil
+        -- Caches filled from B during the call are dropped (each rebuilds from A).
+        if savedFields then
+            if fontsSwapped and EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
+            if r.nfDiff and EllesmereUI.RefreshNumberFormat then pcall(EllesmereUI.RefreshNumberFormat) end
+            if r.colorDiff then
+                if EllesmereUI.GetCustomColorsDB then pcall(EllesmereUI.GetCustomColorsDB) end
+                if EllesmereUI.InvalidateColorCache then pcall(EllesmereUI.InvalidateColorCache) end
+            end
+        end
+        -- The CDM keeps the last key it resolved: A's again, or its spec check
+        -- takes B's for a change of spec.
+        if S.specB and spells then pcall(EllesmereUI._ModuleNS.EllesmereUICooldownManager.GetActiveSpecKey) end
+        -- A module that keeps values worked out from its profile (Raid Frames)
+        -- works them out from A again: its live frames read them.
+        for db in pairs(saved) do
+            local after = EllesmereUI._compareAfter and EllesmereUI._compareAfter[db.folder]
+            if after then
+                local okA, errA = pcall(after)
+                if not okA then geterrorhandler()(errA) end
+            end
+        end
+    end)
     S.swapped = saved
     for _, db in ipairs(reg) do
         local c = db.folder and S.copies[db.folder]
@@ -868,7 +961,6 @@ UnderB = function(fn, ...)
     -- Nameplates keeps a profile alias per file (p, set through SetProfile):
     -- pointed at B for the call, then at the real table, so getters reading
     -- it follow the swap and none is left on the copy.
-    local npDB, npSet
     for db in pairs(saved) do
         if db.folder == "EllesmereUINameplates" then
             local mns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUINameplates
@@ -881,17 +973,14 @@ UnderB = function(fn, ...)
     S.npSet, S.npDB = npSet, npDB
     -- Page builders that keep a profile table for their getters follow the
     -- swap the same way (EllesmereUI.CompareRebind), here and after it.
-    local rebind = EllesmereUI.RunCompareRebinds
     S.held = rebind and rebind()   -- none is collected before the swap back
-    -- Profile-root data: the same rule, put back before UnderB returns.
-    local r, aRoot = S.root, S.aRoot
-    local savedFields, savedFonts, fontsSwapped
+    -- Profile-root data: the same rule. All of A's noted before the first is
+    -- swapped: the way back writes every one.
     if r and aRoot then
-        savedFields = {}
-        for _, f in ipairs(ROOT_FIELDS) do
-            savedFields[f] = aRoot[f]
-            aRoot[f] = r.fields[f]
-        end
+        local own = {}
+        for _, f in ipairs(ROOT_FIELDS) do own[f] = aRoot[f] end
+        savedFields = own
+        for _, f in ipairs(ROOT_FIELDS) do aRoot[f] = r.fields[f] end
         if r.fonts then
             savedFonts, fontsSwapped = EllesmereUIDB.fonts, true
             EllesmereUIDB.fonts = r.fonts
@@ -903,40 +992,13 @@ UnderB = function(fn, ...)
         if r.colorDiff and EllesmereUI.InvalidateColorCache then pcall(EllesmereUI.InvalidateColorCache) end
     end
     if spells then EllesmereUI._cdmCompareSpecProfiles, EllesmereUI._cdmCompareTbbSmooth = spells, S.smoothB end
-    local okL, latch = pcall(Latch.Take, saved)
-    S.latch = okL and latch or nil
+    local okL, was = pcall(Latch.Read, saved)
+    if okL then
+        latch, S.latch = was, was
+        pcall(Latch.Clear, was)
+    end
     local ok, err = pcall(fn, ...)
-    EllesmereUI._cdmCompareSpecProfiles, EllesmereUI._cdmCompareTbbSmooth = nil, nil
-    pcall(Latch.Put, S.latch)
-    S.latch = nil
-    for db, real in pairs(saved) do db.profile = real end
-    if npSet then pcall(npSet, npDB.profile) end
-    if rebind then rebind() end
-    S.held = nil
-    if savedFields then
-        for _, f in ipairs(ROOT_FIELDS) do aRoot[f] = savedFields[f] end
-    end
-    -- Unconditional: a nil account font table (after Appearance reset) goes back as nil.
-    if fontsSwapped then EllesmereUIDB.fonts = savedFonts end
-    S.swapped, S.npSet, S.npDB = nil, nil, nil
-    -- Caches filled from B during the call are dropped (each rebuilds from A).
-    if savedFields then
-        if fontsSwapped and EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
-        if r.nfDiff and EllesmereUI.RefreshNumberFormat then pcall(EllesmereUI.RefreshNumberFormat) end
-        if r.colorDiff then
-            if EllesmereUI.GetCustomColorsDB then pcall(EllesmereUI.GetCustomColorsDB) end
-            if EllesmereUI.InvalidateColorCache then pcall(EllesmereUI.InvalidateColorCache) end
-        end
-    end
-    -- A module that keeps values worked out from its profile (Raid Frames)
-    -- works them out from A again: its live frames read them.
-    for db in pairs(saved) do
-        local after = EllesmereUI._compareAfter and EllesmereUI._compareAfter[db.folder]
-        if after then
-            local okA, errA = pcall(after)
-            if not okA then geterrorhandler()(errA) end
-        end
-    end
+    S.Unwind(depth)
     if not ok and err then geterrorhandler()(err) end
     return ok, err
 end
@@ -956,6 +1018,9 @@ local function UnderBKey(folder, page, fn, scratch)
     if key == nil then return UnderB(fn), true, nil end
     local idA = v.identity and v.identity(key)
     local inB = false
+    local depth = S.PushBack(function()
+        if v.restore then pcall(v.restore) else pcall(v.setter, key) end
+    end)
     local ok = UnderB(function()
         local vb = PV(folder, page)
         if not vb then return end
@@ -969,7 +1034,7 @@ local function UnderBKey(folder, page, fn, scratch)
         if EllesmereUI.RunCompareRebinds then EllesmereUI.RunCompareRebinds() end
         fn()
     end)
-    if v.restore then pcall(v.restore) else pcall(v.setter, key) end
+    S.Unwind(depth)
     -- refused (a swap runs) or failed: no answer, never "only in A"
     if not ok then inB = nil end
     return ok, inB, key
@@ -1384,19 +1449,23 @@ do
                 if v == nil and up and next(t) == nil and segs[#segs]:find("^[rgba]$") and not tonumber(upKey) then up[upKey] = nil end
             end
         end
+        local npSet
+        local rebind = EllesmereUI.RunCompareRebinds
+        local depth = S.PushBack(function()
+            db.profile = saved
+            if npSet then pcall(npSet, saved) end
+            if rebind then rebind() end
+        end)
         db.profile = root
         -- Nameplates' alias and the kept tables follow, as in UnderB
         local mns = folder == "EllesmereUINameplates" and EllesmereUI._ModuleNS
             and EllesmereUI._ModuleNS.EllesmereUINameplates
         local nI = type(mns) == "table" and rawget(mns, "_npInternals")
-        local npSet = type(nI) == "table" and rawget(nI, "SetProfile") or nil
-        local rebind = EllesmereUI.RunCompareRebinds
+        npSet = type(nI) == "table" and rawget(nI, "SetProfile") or nil
         if npSet then pcall(npSet, root) end
         local _held = rebind and rebind()   -- none is collected before the way back
         local p = ReadAccessor(acc)
-        db.profile = saved
-        if npSet then pcall(npSet, saved) end
-        if rebind then rebind() end
+        S.Unwind(depth)
         return p
     end
 
@@ -1544,7 +1613,7 @@ EllesmereUI.NewInternals(ns, "_compareInternals", {
     GatedOff = GatedOff, LiveProfileOf = LiveProfileOf, Ov = Ov, Pack = Pack,
     POSITION_KEYS = POSITION_KEYS, ProfilesDB = ProfilesDB, PS = PS,
     ReadAccessor = ReadAccessor, Registry = Registry, ResolveBGid = ResolveBGid,
-    ROOT_MODULES = ROOT_MODULES, S = S, Same = Same, SameDeep = SameDeep,
+    ROOT_MODULES = ROOT_MODULES, S = S, Same = Same, SameDeep = SameDeep, SpecKeyB = SpecKeyB,
     SamePacked = SamePacked, SamePixels = SamePixels, SegKey = SegKey, Segments = Segments,
     UnderB = UnderB, UnderBKey = UnderBKey,
 })

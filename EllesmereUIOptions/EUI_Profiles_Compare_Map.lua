@@ -227,7 +227,7 @@ function Ghosts.Init()
     end
     local function TbbLinks(t, ownLayout)
         local ns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS["EllesmereUICooldownManager"]
-        local sk = ns and ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+        local sk = I.SpecKeyB(ns)
         local spec = sk and S.spellB and S.spellB[sk]
         if type(spec) ~= "table" then return end
         local own = spec.tbbUnlockLinks
@@ -1324,8 +1324,7 @@ function Ghosts.Init()
         if not live then return end
         local r = Map.rings[field]
         if not r then
-            r = MakeBox(Map.up and Map.arrows or _G.EllesmereUnlockMode, false)
-            r._umCatcher = true
+            r = MakeBox(Map.up and Map.arrows or Map.host, false)
             Paint(r, "b")
             r._fill:SetColorTexture(0, 0, 0, 0)
             Map.rings[field] = r
@@ -1808,13 +1807,18 @@ function Ghosts.Init()
 
     function Map.Make(uf)
         if Map.frame then return end
-        local f = CreateFrame("Frame", nil, uf)
+        -- Everything the map puts on the screen hangs on this one, so
+        -- Map.Aside takes it all away whatever is shown meanwhile.
+        Map.host = CreateFrame("Frame", nil, uf)
+        Map.host:SetAllPoints(UIParent)
+        Map.host:EnableMouse(false)
+        Map.host._umCatcher = true   -- not an element for the top bar's hover mode
+        local f = CreateFrame("Frame", nil, Map.host)
         f:SetAllPoints(UIParent)
         f:SetFrameLevel(uf:GetFrameLevel() + 60)
         f:EnableMouse(true)
         f:EnableMouseWheel(true)
         f:SetScript("OnMouseWheel", function() end)
-        f._umCatcher = true   -- not an element for the top bar's hover mode
         Map.bg = f:CreateTexture(nil, "BACKGROUND")
         Map.bg:SetAllPoints()
         Map.bg:SetColorTexture(0.075, 0.09, 0.11, 0.98)
@@ -1834,19 +1838,19 @@ function Ghosts.Init()
         f:Hide()
         -- Edit Layout: the world dimmed under one mover, and the map's ground
         -- fading out over everything. Neither takes the mouse.
-        Map.dim = CreateFrame("Frame", nil, uf)
+        Map.dim = CreateFrame("Frame", nil, Map.host)
         Map.dim:SetAllPoints(UIParent)
         Map.dim:SetFrameLevel(uf:GetFrameLevel() + 3)
         local t = Map.dim:CreateTexture(nil, "BACKGROUND")
         t:SetAllPoints()
         t:SetColorTexture(0, 0, 0, 0.5)
-        Map.veil = CreateFrame("Frame", nil, uf)
+        Map.veil = CreateFrame("Frame", nil, Map.host)
         Map.veil:SetAllPoints(UIParent)
         Map.veil:SetFrameLevel(uf:GetFrameLevel() + 890)
         t = Map.veil:CreateTexture(nil, "BACKGROUND")
         t:SetAllPoints()
         t:SetColorTexture(0.075, 0.09, 0.11, 0.98)
-        for _, v in ipairs({ Map.dim, Map.veil }) do v:EnableMouse(false); v._umCatcher = true; v:Hide() end
+        for _, v in ipairs({ Map.dim, Map.veil }) do v:EnableMouse(false); v:Hide() end
         Map.clock = CreateFrame("Frame", nil, uf)
         Map.clock:SetScript("OnUpdate", Map.Tick)
         Map.clock:Hide()
@@ -1918,8 +1922,8 @@ function Ghosts.Init()
         Map.mover = nil
         if not it then return end
         if not g then
-            g = MakeBox(uf, false)
-            g._umCatcher = true
+            g = MakeBox(Map.host, false)
+            g:Hide()   -- an element only A has returns below, without a place
             g._set = {}
             Map.goal = g
         end
@@ -1929,8 +1933,7 @@ function Ghosts.Init()
             if kids[i]._barKey == it.key and kids[i]:IsShown() then Map.mover = kids[i] end
         end
         local function Say(owner, field, text, white)
-            local t = Map.Plate(owner, field, uf)
-            t._umCatcher = true
+            local t = Map.Plate(owner, field, Map.host)
             t:SetClampedToScreen(true)
             t:SetScale(Map.z)
             t:SetFrameLevel(top + 112)
@@ -2047,7 +2050,42 @@ function Ghosts.Init()
     -- Mode frame and never hidden with the window, so a Shift released in
     -- between (or outside the game) is seen.
     local OPEN = 1.3
+    -- Blizzard's windows that wait for an answer to a group: a queue pop, a
+    -- ready check, a role check, an invite. They stand below the map, which
+    -- would take their clicks. Only read, and only while the map's clock runs.
+    local ASKS = { "LFGDungeonReadyPopup", "PVPReadyDialog", "PlunderstormFramePopup", "ReadyCheckListenerFrame",
+        "LFDRoleCheckPopup", "RolePollPopup", "LFGInvitePopup", "LFGListInviteDialog" }
+    local function GroupAsks()
+        for i = 1, #ASKS do
+            local f = _G[ASKS[i]]
+            if f and f:IsVisible() then return true end
+        end
+        if StaticPopup_Visible and (StaticPopup_Visible("PARTY_INVITE") or StaticPopup_Visible("GROUP_INVITE_CONFIRMATION")) then return true end
+        -- the same two with Party Sync on
+        local q = _G.QuestSessionManager
+        for i = 1, q and 2 or 0 do
+            local f = q[i == 1 and "ConfirmInviteToGroupReceivedDialog" or "ConfirmInviteToGroupDialog"]
+            if f and f:IsVisible() then return true end
+        end
+        return false
+    end
+    -- The map steps aside while one of them stands; the view stays as it was.
+    function Map.Aside(away)
+        if away == Map.host:IsShown() then
+            if away then
+                Map.Drop()
+                EllesmereUI.HideWidgetTooltip()
+            end
+            Map.host:SetShown(not away)
+        end
+    end
+
     function Map.Tick(_, dt)
+        Map.askAt = (Map.askAt or 0) - dt
+        if Map.askAt <= 0 then
+            Map.askAt = 0.1
+            Map.Aside(GroupAsks())
+        end
         local uf = _G.EllesmereUnlockMode
         local hud = Map.hud
         local typing = hud and hud._filterBox and hud._filterBox:HasFocus() or Map.box:HasFocus()
@@ -2149,13 +2187,12 @@ function Ghosts.Init()
     -- bar's strata above every mover, but not its child: Hover Top Bar would
     -- take it away.
     local BAR_Z = 0.85   -- smaller than the map's window
-    local function EnsureBar(uf)
+    local function EnsureBar()
         if bar then return end
-        bar = CreateFrame("Frame", nil, uf)
+        bar = CreateFrame("Frame", nil, Map.host)
         bar:SetFrameStrata("TOOLTIP")
         bar:SetFrameLevel(880)
         bar:EnableMouse(true)
-        bar._umCatcher = true
         EllesmereUI.MakeRoundedCard(bar, 0.2, 0.97, nil, 0.085, 0.10, 0.12)
         bar._back = Button(bar, EllesmereUI.L("Back to Map"), nil, function() Map.Edit(false) end)
         local bw = (bar._back._lbl:GetStringWidth() or 70) + 24
@@ -2199,7 +2236,7 @@ function Ghosts.Init()
         Map.hud = TopBar(uf, top)
         Map.Make(uf)
         Map.Layout()
-        EnsureBar(uf)
+        EnsureBar()
         bar:SetScale(Map.z * BAR_Z)
         bar:ClearAllPoints()
         -- Under the top bar's visible edge, right of the logo that hangs
@@ -2230,12 +2267,11 @@ function Ghosts.Init()
             end)
         end
         if not screenFrame then
-            screenFrame = CreateFrame("Frame", nil, uf)
+            screenFrame = CreateFrame("Frame", nil, Map.host)
             screenFrame:SetAllPoints(UIParent)
             screenFrame:EnableMouse(false)
             screenFrame:SetFrameStrata("FULLSCREEN_DIALOG")
             screenFrame:SetFrameLevel(uf:GetFrameLevel() + 810)
-            screenFrame._umCatcher = true
             EllesmereUI.PP.CreateBorder(screenFrame, CMP_R, CMP_G, CMP_B, 0.9, 2)
             screenFrame:SetAlpha(0.35)
         end

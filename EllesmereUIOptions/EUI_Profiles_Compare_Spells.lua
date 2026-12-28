@@ -98,10 +98,18 @@ do
     end
     Spells.Label = Human
     local function CDM() return EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[CDM_FOLDER] end
+    -- The current spec's entry of a store, by that store's own key (WoW
+    -- Forever: S.specA, S.specB). The one a swap hands out (Spells.Scratch):
+    -- the CDM resolves its key itself.
     local function Spec(sp)
-        local ns = CDM()
-        local key = ns and ns.GetActiveSpecKey and ns.GetActiveSpecKey()
-        return type(sp) == "table" and key and sp[key] or nil
+        if type(sp) ~= "table" then return nil end
+        local ns, key = CDM(), nil
+        if sp == S.spellB then key = I.SpecKeyB(ns)
+        else
+            key = sp ~= EllesmereUI._cdmCompareSpecProfiles and S.specA
+                or ns and ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+        end
+        return key and sp[key] or nil
     end
     -- The settings key of a bar list entry, and the family store a hosted buff uses.
     local function EntryKey(ns, id)
@@ -2923,7 +2931,7 @@ do
         -- glow data, so B's copy takes A's for the build.
         function Spells.GlowPeek()
             local ns = CDM()
-            local key = ns and S.spellB and ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+            local key = S.spellB and I.SpecKeyB(ns)
             if not key or EllesmereUI:GetActiveModule() ~= CDM_FOLDER or EllesmereUI:GetActivePage() ~= Spells.GLOW_PAGE then return end
             DataB()
             local prof = S.spellB[key]
