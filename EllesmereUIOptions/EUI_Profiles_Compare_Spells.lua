@@ -1667,7 +1667,12 @@ do
         shim[now], shim[FS] = o.prof, spA[now]   -- still scanned for empty slot ids
         local off = { "SetNativeRacial", "UpdateCustomBuffAuraTracking", "RefreshFocusKickProxies" }
         local kept, was = {}, EllesmereUI._cdmCompareSpecProfiles
-        for _, f in ipairs(off) do kept[f] = ns[f]; ns[f] = nil end
+        for _, f in ipairs(off) do kept[f] = ns[f] end
+        local depth = S.PushBack(function()
+            EllesmereUI._cdmCompareSpecProfiles, ns._cdmStoreMemo = was, nil
+            for _, f in ipairs(off) do ns[f] = kept[f] end
+        end)
+        for _, f in ipairs(off) do ns[f] = nil end
         EllesmereUI._cdmCompareSpecProfiles, ns._cdmStoreMemo = shim, nil
         local ok, err = pcall(function()
             local ba = ns.GetBarSpellData(key)
@@ -1675,8 +1680,7 @@ do
             if type(o.bb.barSettings) == "table" then ba.barSettings = EllesmereUI.Lite.DeepCopy(o.bb.barSettings) end
             Spells.WriteList(key, o.src, o.bb, o.pb, nil, nil, true)
         end)
-        EllesmereUI._cdmCompareSpecProfiles, ns._cdmStoreMemo = was, nil
-        for _, f in ipairs(off) do ns[f] = kept[f] end
+        S.Unwind(depth)
         if not ok then geterrorhandler()(err) end
         local nat = EllesmereUI.CharData and EllesmereUI.CharData("cdmNativeRacials")
         nat = type(nat) == "table" and nat[o.key]
