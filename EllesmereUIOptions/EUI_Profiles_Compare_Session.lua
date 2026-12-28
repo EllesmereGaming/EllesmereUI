@@ -354,7 +354,8 @@ function Take.HoldIcons(pf)
 end
 -- The page's selector (and what stands beside it, btn._cmpBeside) while a
 -- preview stands: unseen under the banner, its place kept, so the header
--- keeps its height. on again after a header rebuild: hidden again.
+-- keeps its height. One further down the page stays in use (btn._cmpUsable, its
+-- row). on again after a header rebuild: hidden again.
 function Take.HideSelectors(on)
     local was = Take.pvHidden or {}
     if on then
@@ -367,7 +368,7 @@ function Take.HideSelectors(on)
         -- the entry belongs
         local tiles = Take.TilePage()
         for btn, info in pairs(tiles and {} or menuButtons) do
-            if info.folder == pv.module and info.page == pv.page then
+            if info.folder == pv.module and info.page == pv.page and not btn._cmpUsable then
                 Hide(btn)
                 for _, f in ipairs(btn._cmpBeside or {}) do Hide(f) end
             end
@@ -380,6 +381,15 @@ function Take.HideSelectors(on)
     else
         for f, a in pairs(was) do f:SetAlpha(a) end
         Take.pvHidden = nil
+    end
+end
+-- The selector that stays in use while a preview stands, or nil. The cover hands
+-- it the mouse (Take.PvClick): it scrolls with the page.
+function Take.UsableSelector()
+    local pv = Take.Pv
+    if not pv or pv.tiles or pv.mgr then return nil end
+    for btn, info in pairs(menuButtons) do
+        if btn._cmpSel == info and btn._cmpUsable and info.folder == pv.module and info.page == pv.page and btn:IsVisible() then return btn end
     end
 end
 -- The wheel turns the innermost list under the cursor (f or inside it): some
@@ -445,6 +455,8 @@ function Take.PvClick()
         return
     end
     if not pv then return end
+    local sel = Take.UsableSelector()
+    if sel and sel:IsMouseOver() then sel:GetScript("OnClick")(sel, "LeftButton"); return end
     local hit, key, ghost
     if pv.tiles then hit, key, ghost = Take.TileUnder() end
     if not hit then Take.LockHint(); return end
@@ -503,18 +515,20 @@ function EllesmereUI.ComparePreviewShows() return Take.Pv ~= nil and S.swapped a
 -- opened): fn runs under B, as the page was built. False: no preview, draw as usual.
 function EllesmereUI.ComparePreviewRun(fn)
     if not (Take.Pv and Take.Pv.ready) or S.swapped then return false end
+    Take.Pv.picture = fn   -- drawn once more when a rebuild ends the preview
     Take.InPreview(fn)
     return true
 end
 -- The veil over the previewed settings: from under the picture to the page's
--- end, but for the list on its right (its tiles take clicks). Above it only
+-- end, but for the list on its right (its tiles take clicks) and the row of a
+-- selector that stays in use. Above it only
 -- the page's background changes: a little darker, with a breath of the shown
 -- side's colour, on a frame of the panel's own under everything the page
 -- draws (the page's scroll frame sits three levels over it, this one two).
 Take.VEIL = 0.3
 Take.BAND_DARK, Take.BAND_TINT = 0.25, 0.01
 function Take.MakeVeil(g)
-    local t, u
+    local t, u, t2
     local L = EllesmereUI.MakePixelLayer(g, function(L, k)
         if not t then return end
         local function Px(v) return v and math.floor(v * k + 0.5) end
@@ -530,6 +544,18 @@ function Take.MakeVeil(g)
         t:ClearAllPoints()
         t:SetPoint("TOPLEFT", L._frame, "TOPLEFT", 0, y - top)
         t:SetSize(right - left, y - bottom)
+        local sel = Take.UsableSelector()
+        local rowT, rowB = sel and Px(sel._cmpUsable:GetTop()), sel and Px(sel._cmpUsable:GetBottom())
+        local cut = rowT and rowB and rowT > bottom and rowB < y
+        t2:SetShown(cut and rowB > bottom or false)
+        if cut then
+            rowT = math.min(rowT, y)
+            t:SetShown(rowT < y)
+            if rowT < y then t:SetSize(right - left, y - rowT) end
+            t2:ClearAllPoints()
+            t2:SetPoint("TOPLEFT", L._frame, "TOPLEFT", 0, rowB - top)
+            t2:SetSize(right - left, math.max(1, rowB - bottom))
+        end
         u:SetShown(y < top and hdr ~= nil)
         if not u:IsShown() then return end
         u:GetParent():SetScale(L._frame:GetScale())
@@ -556,6 +582,9 @@ function Take.MakeVeil(g)
     u = under:CreateTexture(nil, "BACKGROUND")
     t = L._frame:CreateTexture(nil, "BACKGROUND")
     t:SetColorTexture(0, 0, 0, Take.VEIL)
+    t2 = L._frame:CreateTexture(nil, "BACKGROUND")
+    t2:SetColorTexture(0, 0, 0, Take.VEIL)
+    t2:Hide()
     L.tex, L.band, g._veil = t, u, L
 end
 -- The banner's bottom line and the open tab above it (L.cell), in one piece: on
@@ -624,6 +653,15 @@ function Take.PreviewGuard()
     g._hov:Hide()
     g:SetScript("OnUpdate", function()
         local pv = Take.Pv
+        -- a selector that stays in use: its own hover
+        local sel = g:IsMouseOver() and not g._bar:IsMouseOver() and Take.UsableSelector()
+        sel = sel and sel:IsMouseOver() and sel or nil
+        if sel ~= g._sel then
+            local old = g._sel
+            g._sel = sel
+            if old and old._cmpUsable then old:GetScript("OnLeave")(old) end
+            if sel then sel:GetScript("OnEnter")(sel) end
+        end
         if not (pv and (pv.tiles or pv.mgr)) then return end
         local tile, key, ghost
         -- (an open menu, Editing Spec's, lies over the page)
@@ -667,6 +705,7 @@ function Take.PreviewGuard()
     if EllesmereUI._contentHeader then
         EllesmereUI._contentHeader:HookScript("OnSizeChanged", function() if Take.Pv and Take.Pv.ready then g._veil:Fit() end end)
     end
+    sf:HookScript("OnVerticalScroll", function() if Take.UsableSelector() then g._veil:Fit() end end)
     g._pre = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.6)
     g._pre:SetText(EllesmereUI.L("Preview:"))
     g._txt = EllesmereUI.MakeFont(bar, 12, nil, 1, 1, 1, 0.9)
@@ -1185,7 +1224,15 @@ end
 -- shown. mgr: a custom manager instead of an entry (Take.PreviewManager). False
 -- when no preview starts.
 function EllesmereUI.ComparePreviewEntry(key, label, onImport, group, mgr)
-    if not (S.active and S.passDone) or S.peeking or Take.Pv or IsExcludedPage() then return false end
+    if not (S.active and S.passDone) or S.peeking or IsExcludedPage() then return false end
+    local was = Take.Pv
+    if was then
+        -- another entry, picked in the selector that stays in use
+        if mgr or not Take.UsableSelector() then return false end
+        if was.key == key then return true end
+        Take.PvDown()
+        S.peekBuild = nil
+    end
     Take.DropFocus()
     local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
     local PV = EllesmereUI.PageVariants
@@ -1985,8 +2032,10 @@ local function InstallHooks()
             -- (undo) shows A again and ends it, a re-read is done under B.
             if Take.Pv and Take.Pv.ready then
                 if force then
+                    local picture = Take.Pv.picture
                     Take.PvDown()
                     S.peekBuild = nil
+                    if picture then picture() end
                 elseif not S.swapped then
                     Take.RereadPv()
                     Take.HideSelectors(true)

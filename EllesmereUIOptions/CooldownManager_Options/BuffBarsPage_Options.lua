@@ -3932,7 +3932,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
             local mgmtDD = BuildManagementDropdown(ceRow)
             PP.Point(mgmtDD, "TOP", ceRow, "TOP", 0, -16 - 6)
-            mgmtDD._cmpBeside = { ceLbl }   -- Compare Profiles' preview hides both
+            mgmtDD._cmpUsable = ceRow   -- stays in use during Compare Profiles' preview
             y = y - 16 - 6 - 34 - 14
         end
 

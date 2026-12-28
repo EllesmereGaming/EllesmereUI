@@ -418,9 +418,10 @@ do
 
     -- Why nothing on the page can be taken right now, or nil. bars: the
     -- dialog, which still offers Tracking Bars only in B beside an entry in A only.
-    local function Blocked(bars)
+    -- pv: a preview is no reason (it ends first).
+    local function Blocked(bars, pv)
         if not (S.active and StillValid()) then return EllesmereUI.L("Compare has ended") end
-        if Take.Pv then return EllesmereUI.L("Not available during a preview. Click Back first.") end
+        if Take.Pv and not pv then return EllesmereUI.L("Not available during a preview. Click Back first.") end
         if S.peeking then return EllesmereUI.L("Not while peeking") end
         if InCombatLockdown() then return EllesmereUI.L("Not in combat") end
         if S.onlyInA and not (bars and #Spells.BarSlots() > 0) then return EllesmereUI.Lf("Only in '%1$s'", S.aName or "?") end
@@ -2493,7 +2494,10 @@ do
     -- bar's key, or a group's "g:<bar keys>"). test: whether the page dialog
     -- imports it, and if not why; else opens that dialog with only its bars ticked.
     function EllesmereUI.CompareImportEntry(key, test)
-        if type(key) ~= "string" or Blocked(true) or IsExcludedPage() then return false end
+        -- (from the menu that stays in use during a preview)
+        local pv = Take.UsableSelector() ~= nil
+        if type(key) ~= "string" or Blocked(true, pv) or IsExcludedPage() then return false end
+        if pv and not test then Take.EndPreview() end
         local want = {}
         if key:sub(1, 2) == "g:" then
             for k in key:sub(3):gmatch("[^,]+") do want[k] = true end
@@ -2501,7 +2505,13 @@ do
             want[key] = true
         end
         local hit, why = false, nil
-        for _, s in ipairs(Spells.BarSlots()) do
+        -- a standing preview (peekBuild) lists none otherwise
+        local held = S.peekBuild
+        local depth = S.PushBack(function() S.peekBuild = held end)
+        if pv and test then S.peekBuild = nil end
+        local list = Spells.BarSlots()
+        S.Unwind(depth)
+        for _, s in ipairs(list) do
             for _, it in ipairs(s.items) do
                 if want[it.tbbKey] and not it.reason then hit = true end
                 if want[it.tbbKey] and it.reason then why = it.reason end
