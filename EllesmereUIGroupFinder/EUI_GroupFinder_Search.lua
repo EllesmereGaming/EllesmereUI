@@ -10,8 +10,8 @@ local FOLDER = ADDON_NAME
 local CM = EllesmereUI
 
 local DUNGEONS = GROUP_FINDER_CATEGORY_ID_DUNGEONS or 2
-local DELVES   = GROUP_FINDER_CATEGORY_ID_DELVES or 121
-local RAIDS    = GROUP_FINDER_CATEGORY_ID_RAIDS or 3
+local DELVES   = 121
+local RAIDS    = 3
 local GOLD_R, GOLD_G, GOLD_B = 1, 0.82, 0
 local MEDIA    = "Interface\\AddOns\\EllesmereUI\\media\\icons\\"
 local COG_TEX  = EllesmereUI.COGS_ICON  -- the inline cogs' icon

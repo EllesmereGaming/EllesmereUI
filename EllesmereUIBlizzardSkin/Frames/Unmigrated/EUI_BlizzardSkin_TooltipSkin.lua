@@ -1588,7 +1588,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
 
     local function _popupInit()
-        for i = 1, STATICPOPUP_NUMDIALOGS or 4 do
+        for i = 1, 4 do
             local popup = _G["StaticPopup" .. i]
             if popup then
                 popup:HookScript("OnShow", function(self) _popupSkin(self) end)
@@ -1682,7 +1682,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
 
     local function _resGlowRefreshAll()
-        for i = 1, STATICPOPUP_NUMDIALOGS or 4 do
+        for i = 1, 4 do
             local popup = _G["StaticPopup" .. i]
             if popup and not popup:IsForbidden() then _resGlowRefresh(popup) end
         end
@@ -1692,7 +1692,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     local function _resGlowInit()
         if _resGlowHooked then return end
         _resGlowHooked = true
-        for i = 1, STATICPOPUP_NUMDIALOGS or 4 do
+        for i = 1, 4 do
             local popup = _G["StaticPopup" .. i]
             if popup then
                 popup:HookScript("OnShow", function(self)

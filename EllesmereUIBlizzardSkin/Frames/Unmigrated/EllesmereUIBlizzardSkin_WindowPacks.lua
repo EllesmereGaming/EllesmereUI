@@ -2018,10 +2018,9 @@ local function RecolorProfessions()
                     end
                 end
             end
-            -- Bar cluster rises 20px on learned primaries to close the gap the
-            -- title drop opens. MUST run before text seating, or a bar-anchored
-            -- skill line double-shifts (targets need post-raise geometry).
-            SkinProfStatusBar(bar, isPrimary and 20 or 0)
+            -- MUST run before text seating: it can move the bar, and a skill
+            -- line anchored to the bar would then shift twice.
+            SkinProfStatusBar(bar)
             if isPrimary then
                 local ub = fr.unlearn or fr.UnlearnButton or _G[n .. "Unlearn"] or _G[n .. "UnlearnButton"]
                 if ub and not GetFFD(ub).raised and not InCombatLockdown() then
@@ -16866,12 +16865,7 @@ function LP.SkinRollFrame(f)
         if f.rollID and type(_G.GetLootRollItemInfo) == "function" then
             local _, _, _, quality = GetLootRollItemInfo(f.rollID)
             if type(quality) == "number" then
-                local cr, cg, cb
-                if C_Item and C_Item.GetItemQualityColor then
-                    cr, cg, cb = C_Item.GetItemQualityColor(quality)
-                elseif GetItemQualityColor then
-                    cr, cg, cb = GetItemQualityColor(quality)
-                end
+                local cr, cg, cb = C_Item.GetItemQualityColor(quality)
                 -- Same uncommon-and-up rule the other surfaces get from
                 -- WSkin.RingQuality, applied to the same chroma test so a
                 -- common drop looks identical across all of them.

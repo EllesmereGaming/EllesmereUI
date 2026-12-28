@@ -6376,13 +6376,6 @@ function EllesmereUI._ClickToEditFromSidebar()
     EllesmereUI.ToggleClickToEdit()
 end
 
---- Apply a user-defined panel scale on top of the pixel-perfect base scale.
---- @param userScale number  multiplier (1.0 = default, PANEL_SCALE_MIN-MAX)
---- @param pin table|string|nil  what stays put on screen while the panel glides to
----   the new scale: a region of the panel (the header's Window Scale slider passes
----   its track, so it never slides out from under the cursor), "cursor" (Shift +
----   mouse wheel zooms about the point under the mouse), or nil for the panel's
----   own centre.
 do
     local scaleAnimFrame = CreateFrame("Frame")
     local scaleFrom, scaleTo, scaleElapsed
@@ -6461,6 +6454,13 @@ do
         end
     end
 
+    --- Apply a user-defined panel scale on top of the pixel-perfect base scale.
+    --- @param userScale number  multiplier (1.0 = default, PANEL_SCALE_MIN-MAX)
+    --- @param pin table|string|nil  what stays put on screen while the panel glides to
+    ---   the new scale: a region of the panel (the header's Window Scale slider passes
+    ---   its track, so it never slides out from under the cursor), "cursor" (Shift +
+    ---   mouse wheel zooms about the point under the mouse), or nil for the panel's
+    ---   own centre.
     function EllesmereUI:SetPanelScale(userScale, pin)
         if not mainFrame then return end
         local physW = (GetPhysicalScreenSize())
