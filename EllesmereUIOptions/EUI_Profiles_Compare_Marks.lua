@@ -351,8 +351,8 @@ local function ShowMark(region, title, diffs, own)
     Take.SeatOvBadge(region, true)
     m._shade(false)
     m._hovHost:Show()
-    -- a slot marked again under the cursor (a refresh) gets no new enter
-    if m._hit:IsMouseOver() then m._openCard(true) end
+    -- a slot marked again under the cursor (a refresh) gets no new enter (not one the search hides)
+    if m._hit:IsVisible() and m._hit:IsMouseOver() then m._openCard(true) end
     marked[region] = true
     local gone, slotGone = #diffs > 0, false
     for i = 1, #diffs do

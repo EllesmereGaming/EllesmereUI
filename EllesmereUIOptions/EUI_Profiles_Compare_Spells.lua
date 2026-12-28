@@ -455,6 +455,9 @@ do
         if id and id < 0 and C_Item and C_Item.GetItemNameByID then
             local item = id <= -100 and -id or (GetInventoryItemID and GetInventoryItemID("player", -id))
             name = item and C_Item.GetItemNameByID(item)
+            -- not loaded yet: asked for, so the next look has it
+            if item and not name then C_Item.RequestLoadItemDataByID(item) end
+            name = name or ((id == -13 or id == -14) and _G.INVTYPE_TRINKET or EllesmereUI.L("Item"))
         end
         return name or tostring(key)
     end
@@ -597,8 +600,9 @@ do
         for _, k in ipairs(scans) do pcall(ns[k]) end
     end
     -- sync: a write (not its undo), so synced specs follow as after a picker edit;
-    -- cas: into a preset's or custom spell's settings, which act by rules of their own
-    function Spells.Touch(barKey, rank, sync, cas)
+    -- cas: into a preset's or custom spell's settings, which act by rules of their own;
+    -- rank, buff (Replace with Buff): what the route map is built from changed
+    function Spells.Touch(barKey, rank, sync, cas, buff)
         local ns = CDM()
         if not ns then return end
         if sync then
@@ -607,10 +611,11 @@ do
             if cas and ns.FakeActive_Rearm then pcall(ns.FakeActive_Rearm) end
         end
         ns._cdmResGen = (ns._cdmResGen or 0) + 1
-        if rank then
+        if rank or buff then
             ns._spellOrderDirty = true
             if ns.RebuildSpellRouteMap then pcall(ns.RebuildSpellRouteMap) end
         end
+        if buff and ns.CDMApplyVisibility then pcall(ns.CDMApplyVisibility) end   -- as SetCooldownBuffReplacement
         if ns.RefreshCDMIconSettings then pcall(ns.RefreshCDMIconSettings, barKey) end
         if ns.QueueReanchor then pcall(ns.QueueReanchor) end
         -- custom buffs drawn by an engine container the reanchor never reaches
@@ -650,9 +655,10 @@ do
             end
             for _, d in ipairs(r.diffs) do
                 if d.pos then break end   -- the Position line (last): the list row imports it
+                local buff = d.k == "replaceBuffID" or d.k == "replaceBuffCdID"
                 local it = { part = d.part, a = d.a, b = d.b, aR = d.aR, aG = d.aG, aB = d.aB,
                     bR = d.bR, bG = d.bG, bB = d.bB, spell = true, frame = slot.frame, kind = "dropdown",
-                    after = function() Spells.Touch(barKey, ea.rank ~= nil) end }
+                    after = function() Spells.Touch(barKey, ea.rank ~= nil, nil, nil, buff) end }
                 -- a hosted buff writes its buff-family entry (Target: no bar tiers)
                 it.reason = blocked
                 local why = EllesmereUI.Lf("Set by Apply to Bar in '%1$s'", S.aName or "?")
@@ -707,7 +713,7 @@ do
                         if not t then return end
                         t[k] = DC(v)
                         if v == nil and not toCas and (rawget(t, k) == nil) and t[k] ~= nil then t[k] = UNSET_ON[k] or false end
-                        Spells.Touch(barKey, nil, true, toCas)
+                        Spells.Touch(barKey, nil, true, toCas, buff)
                     end
                 end
                 slot.items[#slot.items + 1] = it
@@ -1465,6 +1471,7 @@ do
             return false
         end
         Spells.tbbRoot = Spells.tbbRoot or (EllesmereUI._UndoUnlockRoot and EllesmereUI._UndoUnlockRoot(function() Spells.tbbMain = Spells.tbbMain or {}; return Spells.tbbMain end))
+        local function Build() if ns.BuildTrackedBuffBars then ns.BuildTrackedBuffBars() end end
         for bi, b in ipairs(tb.bars) do
             local k = bKeys[bi]
             if not have[k] and k:sub(1, 2) ~= "n:" then
@@ -1494,7 +1501,7 @@ do
                         if v == true and not it.held and Spells.TbbAdd(bi, k, into) then it.held = true end
                     end,
                     deepFn = Spells.tbbRoot,
-                    after = function() if ns.BuildTrackedBuffBars then ns.BuildTrackedBuffBars() end end }
+                    build = Build, after = Build }
                 slot.items[#slot.items + 1] = it
             end
         end

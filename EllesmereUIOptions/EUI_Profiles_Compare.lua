@@ -54,6 +54,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    _compareAlign       (copy, live, bRoot): numbers B's entries as A does
 --    _compareAfter       refills runtime tables from A after a read under B
 --    _compareBars        entries only in B, for the import dialog
+--    _compareHold        (on, done): holds the setters' reload while an import
+--                        runs; off: one reload if any was due, only of
+--                        the previews when done (a full refresh ran)
 --    _compareCards, _compareTiles   [folder][page]: the same drawn on the page
 --    _compareUnlockElements   (any key) the frames of the profile in use for the
 --      map, as a list, read only, UIParent units. key; label, w, h; est: the size is an
@@ -423,6 +426,36 @@ function EllesmereUI.CompareSpellDiff(a, b)
     return table.concat(lines, "\n")
 end
 
+-- The FocusKick bar, which the Cooldown Manager gives every profile it builds:
+-- B gets it where A has it. Its function also clears the bar's spells, here in
+-- a throwaway store. Overrides name a bar by its place: with any behind it, the
+-- new bar goes to the end instead.
+function S.LoginFocusKick(cdm, p, live)
+    local function At(prof)
+        for i, bd in ipairs(prof and prof.cdmBars and prof.cdmBars.bars or {}) do
+            if bd.key == cdm.FOCUSKICK_BAR_KEY then return i end
+        end
+    end
+    local bars = p.cdmBars and p.cdmBars.bars
+    if not (bars and cdm.EnsureFocusKickBar and At(live)) or At(p) then return end
+    local was = EllesmereUI._cdmCompareSpecProfiles
+    local depth = S.PushBack(function()
+        EllesmereUI._cdmCompareSpecProfiles, cdm._cdmStoreMemo = was, nil
+    end)
+    EllesmereUI._cdmCompareSpecProfiles, cdm._cdmStoreMemo = {}, nil
+    local ok, err = pcall(cdm.EnsureFocusKickBar)
+    S.Unwind(depth)
+    if not ok then geterrorhandler()(err) end
+    local at = At(p)
+    for i = at or #bars, #bars - 1 do
+        if ns._compareInternals.Spells.CdmBarOv(S.bRoot, i) > 0 then
+            local bd = table.remove(bars, at)
+            bars[#bars + 1] = bd
+            break
+        end
+    end
+end
+
 -- The one-time steps a module runs at login on the profile in use only (style
 -- seeds, conversions): B's copy gets them from the module's own functions, or
 -- a profile not used since would show them as differences. A step added to a
@@ -459,7 +492,8 @@ S.login = {
     EllesmereUIDamageMeters = function(ns, p)
         if ns.DMClassic() then ns.DMSeedClassic(p.dm) end
     end,
-    EllesmereUICooldownManager = function(ns, p)
+    EllesmereUICooldownManager = function(ns, p, live)
+        S.LoginFocusKick(ns, p, live)
         if not (p.cdmBars and p.cdmBars.enabled) then return end
         ns.MigrateAlwaysShowBuffsToPerBar()
         ns.MigrateCustomBuffBarsToBuffBars()
@@ -477,6 +511,7 @@ function S.RunLogin(folder, copy)
     local fn, ns = S.login[folder], EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[folder]
     if not (fn and copy and type(ns) == "table") or S.swapped then return end
     local saved, links, latch, setNP = {}, {}, nil, nil
+    local live = LiveProfileOf(folder)
     local depth = S.PushBack(function()
         S.latches.Put(latch)
         for k, v in pairs(links) do EllesmereUIDB[k] = v or nil end
@@ -506,7 +541,7 @@ function S.RunLogin(folder, copy)
     end
     latch = S.latches.Read(saved)
     S.latches.Clear(latch)
-    local ok, err = pcall(fn, ns, copy)
+    local ok, err = pcall(fn, ns, copy, live)
     S.Unwind(depth)
     if not ok then geterrorhandler()(err) end
 end

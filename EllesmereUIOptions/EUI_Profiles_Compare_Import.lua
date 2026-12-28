@@ -553,6 +553,58 @@ do
         return root[1] and root or nil
     end
 
+    -- What an import wrote though B leaves it unset (a setting that follows
+    -- another one) goes again, key by key, as long as every imported value
+    -- stands without it. Only in the module's own profile, against B's copy;
+    -- lists are paired by id or key, an entry of A alone is left as it is.
+    -- was: a copy of the profile before the import. Returns whether a key went.
+    local function ClearFollowers(module, was, items)
+        local live, copy = LiveProfileOf(module), S.copies[module]
+        if not (was and live and copy) then return false end
+        local keys = {}
+        local function Mate(list, e)
+            local id = type(e) == "table" and (e.id or e.key)
+            for _, x in ipairs(id ~= nil and id ~= false and list or {}) do
+                if type(x) == "table" and (x.id or x.key) == id then return x end
+            end
+        end
+        -- one value: anything but a table of settings (a color, a list of names)
+        local function Leaf(v)
+            return type(v) ~= "table" or type(v.r) == "number" or v[1] ~= nil and type(v[1]) ~= "table"
+        end
+        local function Walk(t, old, b, depth)
+            for k, v in pairs(t) do
+                local o, vb = old[k], b[k]
+                local list = type(k) == "number" and #t > 0
+                if list then o, vb = Mate(old, v), Mate(b, v) end
+                if list and not (o and vb) or SameDeep(v, o) or type(k) == "string" and k:sub(1, 1) == "_" then
+                    -- not written, no pair to read B from, or a marker
+                elseif vb == nil and (Leaf(v) or type(o) ~= "table") then
+                    keys[#keys + 1] = { t, k }
+                elseif not Leaf(v) and type(o) == "table" and depth < 20 then
+                    Walk(v, o, type(vb) == "table" and vb or {}, depth + 1)
+                end
+            end
+        end
+        Walk(live, was, copy, 0)
+        local hold = {}
+        for _, it in ipairs(items) do if Holds(it) then hold[#hold + 1] = it end end
+        local gone, again = false, true
+        while again do   -- a key may go only once another one has
+            again = false
+            for i = #keys, 1, -1 do
+                local t, k = keys[i][1], keys[i][2]
+                local v, ok = t[k], true
+                t[k] = nil
+                for _, it in ipairs(hold) do
+                    if not Holds(it) then ok = false; break end
+                end
+                if ok then table.remove(keys, i); gone, again = true, true else t[k] = v end
+            end
+        end
+        return gone
+    end
+
     -- Writes items whose value in A still differs from B's. One plain
     -- setting: a step with its value, as a click on its row. More:
     -- one diff step over ImportRoot, as Apply to All records (undo writes
@@ -582,6 +634,8 @@ do
         local Notify = EllesmereUI._NotifySettingWrite
         local one = #live == 1 and not elements and #ovr == 0 and type(live[1].val[1]) ~= "table"
             and not live[1].spell and not live[1].whole
+        local own = LiveProfileOf(module)
+        local hold = EllesmereUI._compareHold and EllesmereUI._compareHold[module]
         if one then
             -- over ImportRoot too, so the neighbours its setter resets come
             -- back; not a row that asks first (its prompt records the step)
@@ -598,7 +652,12 @@ do
                     if type(rowAfter) == "function" then pcall(rowAfter) end
                 end
             end
+            local was = u and u.import and own and DeepCopy(own)
+            if hold then hold(true) end
             Run(it)
+            local ok, gone = Take.Try(ClearFollowers, module, was, live)
+            local done = ok and gone and Refresh(module)
+            if hold then Take.Try(hold, false, done) end
             Notify(it.frame)
             EllesmereUI._UndoInputEnd(u)
             if u and u.import then u.t = nil end   -- no slider drag merges into it
@@ -624,6 +683,7 @@ do
             -- through each setter, run once with the value undo put back
             -- (not a row that asks for a reload).
             local function after()
+                if hold then hold(true) end
                 if not Refresh(module) then
                     for _, it in ipairs(live) do
                         -- (a whole one's setter may write more than its getter reads: its undoAfter applies)
@@ -636,6 +696,7 @@ do
                     end
                 end
                 for _, f in ipairs(afters) do pcall(f) end
+                if hold then hold(false, true) end
                 if stores and EllesmereUI.SpecOverrides_StoreChanged then pcall(EllesmereUI.SpecOverrides_StoreChanged) end
             end
             -- an item's guard (a CDM bar's): false takes the step out of undo
@@ -671,9 +732,35 @@ do
                     end
                 end
             end
-            for _, it in ipairs(live) do Run(it) end
+            local plain, was = {}, root and not keep and own and DeepCopy(own)
             for _, it in ipairs(live) do
-                if not Holds(it) then Run(it) end
+                if not it.ovr then plain[#plain + 1] = it end
+                if it.stores then was = nil end
+            end
+            local gone, done   -- keys cleared again; the module's full refresh ran
+            if hold then hold(true) end
+            Take.Try(function()
+                -- a setting that holds B's value by now follows one written
+                -- before it: not written, or it would stop following
+                for _, it in ipairs(plain) do
+                    if not it.acc or it.whole or not Holds(it) then Run(it) end
+                end
+                for _, it in ipairs(plain) do
+                    if not Holds(it) then Run(it) end
+                end
+                -- before the overrides, which write the live profile too
+                gone = was and ClearFollowers(module, was, plain)
+                for _, it in ipairs(ovr) do Run(it) end
+                for _, it in ipairs(#ovr > 0 and live or ovr) do
+                    if not Holds(it) then Run(it) end
+                end
+            end)
+            local built = {}   -- what only a build shows (Tracking Bars)
+            for _, it in ipairs(live) do
+                if it.build and not built[it.build] then
+                    built[it.build] = true
+                    Take.Try(it.build)
+                end
             end
             -- counted before the clean-up, which may turn an id of B into its base
             for _, it in ipairs(live) do
@@ -689,7 +776,8 @@ do
                 pcall(EllesmereUI.SpecOverrides_ResumeDefaultView)
             end
             -- a new element shows only after its module and page are rebuilt
-            if elements then Refresh(module) end
+            if elements or gone then done = Refresh(module) end
+            if hold then Take.Try(hold, false, done) end
             -- without a step (a noUndo row) this notice is the barrier
             Notify(frame)
             if u and keep then Take.Try(EllesmereUI.RefreshPage, EllesmereUI, true) end
@@ -2388,6 +2476,8 @@ do
         end
         dlg._msg:SetText(not dlg._msgStd and dlg._msgBase or "")   -- UpdateCount writes the rest
         local module = EllesmereUI:GetActiveModule()
+        -- Skyriding syncs under a folder of its own, not the module's (syncFolder)
+        if EllesmereUI:GetActivePage() == "Dragon Riding" then module = "EllesmereUIDragonRiding" end
         local synced = EllesmereUI.IsProfileSynced
         if module and synced and synced(module, S.aName) then
             dlg._note:SetText(EllesmereUI.Lf("'%1$s' is synced for this module: the synced profiles get these values at the next logout or profile switch.", S.aName))

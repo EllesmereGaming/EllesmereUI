@@ -224,7 +224,17 @@ do
     end
 end
 
--- Visible slots with a capture cfg, in walk order; every other visible frame
+-- Whether a frame belongs to the page: shown, or hidden by the page's search or
+-- Only differences, which keep the anchor of every row they lay out (_origAnchor,
+-- ApplyInlineSearch). The counts are those of the whole page.
+local function OnPage(kid)
+    if kid:IsShown() then return true end
+    if not kid._origAnchor or kid._searchIgnore then return false end
+    local Pool = EllesmereUI._Pool
+    return not (Pool and Pool.IsIdle and Pool.IsIdle(kid))
+end
+
+-- The page's slots with a capture cfg, in walk order; every other frame of it
 -- loses a stale marker on the way (pooled regions change use). A Compare-only
 -- cfg (_cmpCfg) wins over the slot's Spec Overrides cfg (a checklist's placeholder),
 -- a cog's checklists join it (EllesmereUI.CompareSlotCfg).
@@ -237,7 +247,7 @@ local function CollectSlots(frame, out, forceOff)
     local kids = { frame:GetChildren() }
     for i = 1, #kids do
         local kid = kids[i]
-        if kid:IsShown() then CollectSlots(kid, out, forceOff) end
+        if OnPage(kid) then CollectSlots(kid, out, forceOff) end
     end
 end
 
@@ -682,7 +692,7 @@ local function CollectCfgs(frame, out)
     if cfg then out[#out + 1] = cfg end
     local kids = { frame:GetChildren() }
     for i = 1, #kids do
-        if kids[i]:IsShown() then CollectCfgs(kids[i], out) end
+        if OnPage(kids[i]) then CollectCfgs(kids[i], out) end
     end
 end
 
@@ -2037,15 +2047,6 @@ local function Walk()
     else
         Spells.ClearMarks()
     end
-    if not peekBuild then
-        -- the import button also counts B's bars A lacks (dialog lines only)
-        local tbbN = 0
-        for _, s in ipairs(Spells.BarSlots()) do
-            for _, it in ipairs(s.items) do if it.tbbKey then tbbN = tbbN + 1 end end
-        end
-        -- an entry only in A holds nothing to import
-        S.pageCount = (S.onlyInA and 0 or pageN) + tbbN
-    end
     -- The page on screen replaces its pass count; on a selector page the
     -- selected entry's count, and the page sum follows.
     if S.passDone and module and page and not peekBuild then
@@ -2064,7 +2065,17 @@ local function Walk()
             SetPageRows(module, page, pageN, labels)
         end
     end
-    if not peekBuild then PushCounts() end
+    if not peekBuild then
+        -- the import button also counts B's bars A lacks (dialog lines only):
+        -- after the lists above, which an undo may just have changed
+        local tbbN = 0
+        for _, s in ipairs(Spells.BarSlots()) do
+            for _, it in ipairs(s.items) do if it.tbbKey then tbbN = tbbN + 1 end end
+        end
+        -- an entry only in A holds nothing to import
+        S.pageCount = (S.onlyInA and 0 or pageN) + tbbN
+        PushCounts()
+    end
     -- Only differences: applied after the marks of a new page are known, never
     -- on a write (a row would vanish under the control being dragged).
     local differs = #markedNow > 0 or glows and Spells.glowRows

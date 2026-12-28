@@ -1962,7 +1962,7 @@ local function InstallHooks()
             typed = now
             if not S.active then return end
             if now then Take.FilterNote(false)
-            elseif S.onlyDiff then S.filterPending = true; RequestWalk() end
+            else S.filterPending = S.filterPending or S.onlyDiff; RequestWalk() end
         end)
     end
     if EllesmereUI.SelectModule then hooksecurefunc(EllesmereUI, "SelectModule", onNewPage) end

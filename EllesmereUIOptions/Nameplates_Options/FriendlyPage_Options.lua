@@ -150,12 +150,11 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
         if DBVal("showFriendlyPlayers") == false then return "blizzard" end
         return DBVal("friendlyNameOnly") ~= false and "nameonly" or "plate"
     end
-    local function SetStyle(v)
-        local was = StyleOf()
-        if v == was then return end
+    -- The game's CVars for style v, coming from style was.
+    local function StyleCVars(v, was)
         local db = DB()
+        ns._friendlyCVarStyle = v
         if v == "blizzard" then
-            db.showFriendlyPlayers = false
             -- Reset the three CVars EUI uniquely manages (name-only override + class color) to Blizzard defaults for a clean slate; visibility CVars stay untouched so Blizzard's panel keeps the user's values.
             if GetCVarDefault then
                 for _, cvar in ipairs({
@@ -169,37 +168,59 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                     if d ~= nil then pcall(EllesmereUI.SetCVar, cvar, d, "EllesmereUINameplates") end
                 end
             end
-        else
-            local nameOnly = v == "nameonly"
-            db.friendlyNameOnly = nameOnly
-            if was == "blizzard" then
-                db.showFriendlyPlayers = true
-                -- Back from Blizzard Default: re-assert the friendly-player CVars SetupAuraCVars sets on load (it skips these under Blizzard Default) -- runtime is the only restore path short of /reload.
-                -- One of only two places EUI is allowed to force friendly plates visible; also clears any follower-dungeon capture.
-                if ns.ForceFriendlyPlayerCVarsOn then ns.ForceFriendlyPlayerCVarsOn() end
-                -- As on load: Blizzard's world-name checkbox only while names are not force-shown (else it stays the user's).
-                if not GetCVarBool("nameplateForceShowUnitName") then
-                    pcall(EllesmereUI.SetCVar, "UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
-                end
-                pcall(EllesmereUI.SetCVar, "nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
-                pcall(EllesmereUI.SetCVar, "ShowClassColorInFriendlyNameplate", (db.classColorFriendly ~= false) and 1 or 0, "EllesmereUINameplates")
-            else
-                pcall(EllesmereUI.SetCVar, "nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
-                -- Picking Name Only means the user wants to SEE friendly plates -- the second sanctioned force-visible point.
-                if nameOnly and ns.ForceFriendlyPlayerCVarsOn then ns.ForceFriendlyPlayerCVarsOn() end
-            end
-            -- Blizzard colors the names it draws by this CVar, and the two styles can answer differently.
-            pcall(EllesmereUI.SetCVar, "nameplateUseClassColorForFriendlyPlayerUnitNames", ns.FriendlyNameClassCVar(db), "EllesmereUINameplates")
+            return
         end
+        local nameOnly = v == "nameonly"
+        if was == "blizzard" then
+            -- Back from Blizzard Default: re-assert the friendly-player CVars SetupAuraCVars sets on load (it skips these under Blizzard Default) -- runtime is the only restore path short of /reload.
+            -- One of only two places EUI is allowed to force friendly plates visible; also clears any follower-dungeon capture.
+            if ns.ForceFriendlyPlayerCVarsOn then ns.ForceFriendlyPlayerCVarsOn() end
+            -- As on load: Blizzard's world-name checkbox only while names are not force-shown (else it stays the user's).
+            if not GetCVarBool("nameplateForceShowUnitName") then
+                pcall(EllesmereUI.SetCVar, "UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
+            end
+            pcall(EllesmereUI.SetCVar, "nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
+            pcall(EllesmereUI.SetCVar, "ShowClassColorInFriendlyNameplate", (db.classColorFriendly ~= false) and 1 or 0, "EllesmereUINameplates")
+        else
+            pcall(EllesmereUI.SetCVar, "nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
+            -- Picking Name Only means the user wants to SEE friendly plates -- the second sanctioned force-visible point.
+            if nameOnly and ns.ForceFriendlyPlayerCVarsOn then ns.ForceFriendlyPlayerCVarsOn() end
+        end
+        -- Blizzard colors the names it draws by this CVar, and the two styles can answer differently.
+        pcall(EllesmereUI.SetCVar, "nameplateUseClassColorForFriendlyPlayerUnitNames", ns.FriendlyNameClassCVar(db), "EllesmereUINameplates")
+    end
+    -- The plates after a change of style.
+    local function StylePlates(v, was)
+        if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
+        -- Re-assert stacking after EUI takes or hands back the friendly plates (Blizzard can reset the stacking bitfield as a side effect).
+        if v == "blizzard" or was == "blizzard" then ns.RefreshStackingMotion() end
+        ns.NPO_FriendlyPreviewUpdate()
+    end
+    local function SetStyle(v)
+        local was = StyleOf()
+        if v == was then return end
+        local db = DB()
+        if v == "blizzard" then
+            db.showFriendlyPlayers = false
+        else
+            db.friendlyNameOnly = v == "nameonly"
+            if was == "blizzard" then db.showFriendlyPlayers = true end
+        end
+        StyleCVars(v, was)
         -- The page first, so the tab always repaints with the new style: this
         -- dropdown swaps whole row sets, and the plate/CVar pass below churns
         -- Blizzard's nameplates, which must never be able to leave the rebuilt
         -- tab unpainted.
         EllesmereUI:RefreshPage(true)
-        if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
-        -- Re-assert stacking after EUI takes or hands back the friendly plates (Blizzard can reset the stacking bitfield as a side effect).
-        if v == "blizzard" or was == "blizzard" then ns.RefreshStackingMotion() end
-        ns.NPO_FriendlyPreviewUpdate()
+        StylePlates(v, was)
+    end
+    -- The undo and redo of an import write the keys only: the CVars follow, from
+    -- the style they were last set for.
+    local function StyleUndone()
+        local v, was = StyleOf(), ns._friendlyCVarStyle
+        if was == nil or v == was then return end
+        StyleCVars(v, was)
+        StylePlates(v, was)
     end
 
     -- Name Color: the friendly players' names in both styles, a Custom | Class
@@ -369,6 +390,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           values={ blizzard="Blizzard Default", nameonly="Name Only", plate="Nameplate" },
           order={ "blizzard", "nameonly", "plate" },
           getValue=StyleOf,
+          undoAfter=StyleUndone,
           setValue=SetStyle },
         { type="multiSwatch", text="Name Color",
           disabled=friendlyPlayersOff,

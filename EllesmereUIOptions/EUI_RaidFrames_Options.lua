@@ -667,17 +667,36 @@ initFrame:SetScript("OnEvent", function(self)
     ---------------------------------------------------------------------------
     local GetFFD = ns.GetFFD
 
-    local function ReloadAndUpdate()
-        if ReloadFrames then ReloadFrames() end
+    -- An import runs many setters: held, one reload at its end stands for all.
+    local reloadHeld, reloadDue
+    -- done: the frames were reloaded a moment ago, only the previews follow.
+    local function Reload(done)
+        if ReloadFrames and not done then ReloadFrames() end
         -- Preview refresh keeps health values, updates layout/colors.
         if ns.previewActive and ns.previewActive() and ns.ShowPreview then
             ns.ShowPreview()
         end
         if ns.RefreshPvAuraVisuals then ns.RefreshPvAuraVisuals() end
         -- Party frames share all settings except width/height.
-        if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
+        if ns.ReloadPartyFrames and not done then ns.ReloadPartyFrames() end
         if ns.partyPvActive and ns.partyPvActive() and ns.ShowPartyPreview then
             ns.ShowPartyPreview()
+        end
+    end
+    local function ReloadAndUpdate()
+        if reloadHeld then reloadDue = true else Reload() end
+    end
+    EllesmereUI._compareHold = EllesmereUI._compareHold or {}
+    EllesmereUI._compareHold.EllesmereUIRaidFrames = function(on, done)
+        local due = reloadDue
+        reloadHeld, reloadDue = on, nil
+        if on then
+            -- never longer than this frame, whatever stops the import
+            C_Timer.After(0, function()
+                if reloadHeld then EllesmereUI._compareHold.EllesmereUIRaidFrames(false) end
+            end)
+        elseif due then
+            Reload(done)
         end
     end
 
