@@ -1331,9 +1331,7 @@ function EllesmereUI.SpecOverrides_ApplyBm(specID, force, noPageRefresh)
     if not specID then return end
     local want = BmOwnerGid(specID)
     local target
-    if EllesmereUI._soBaseManagers then   -- SpecOverrides_BaseManagers
-        want = nil
-    elseif want then
+    if want then
         target = s.layouts[want]
     else
         local cond = EllesmereUI._CondOv and EllesmereUI._CondOv.ResolveGid
@@ -1345,6 +1343,10 @@ function EllesmereUI.SpecOverrides_ApplyBm(specID, force, noPageRefresh)
                 target = cs.layouts[cond]
             end
         end
+    end
+    if EllesmereUI._soBaseManagers then   -- SpecOverrides_BaseManagers
+        EllesmereUI._SO_BaseMoved(want, target, specID)
+        want, target = nil, nil
     end
     -- WoW Forever: publish the spec the wanted layer serves before any paint
     -- (the paint's refresh reads it); with no paint, re-drive the frames and
@@ -1747,15 +1749,54 @@ end
 --- Compare Profiles: on, the base Buff and Debuff Manager are live whatever
 --- the spec or condition owns, as Default Editing Mode shows the base values;
 --- off, the owned ones again. Runtime only. Live is banked under its own
---- pointer first, each way.
+--- pointer first, each way. The raid frames stay on an owned Buff Manager
+--- meanwhile (_ERF_BMHold): a pull ends the comparison too late to rebuild them.
 function EllesmereUI.SpecOverrides_BaseManagers(on)
     on = on and true or nil
     if EllesmereUI._soBaseManagers == on then return end
     EllesmereUI.SpecOverrides_HarvestBmLayout()
     EllesmereUI.SpecOverrides_HarvestDmLayout()
     EllesmereUI._soBaseManagers = on
+    local s, Hold = GetBmStore(), _G._ERF_BMHold
+    local held = EllesmereUI._soBmHeld
+    EllesmereUI._soBmHeld = on and s and s.active or nil
+    EllesmereUI._soBmHeldSpec = on and (_activeSpec or CurrentSpecID()) or nil
+    if Hold and (held or EllesmereUI._soBmHeld) then Hold(EllesmereUI._soBmHeld) end
     EllesmereUI.SpecOverrides_ApplyBm()
+    -- The frames follow again, also where the apply had nothing to paint (the
+    -- owned manager is gone, the profile changed meanwhile).
+    if held and _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+    -- The Debuff Manager's displays switch in combat too, only the areas of its
+    -- tooltip key do not: those stay the owned one's (DM_TipModEnsure).
+    local ds, dmHeld = GetDmStore(), EllesmereUI._soDmHeld
+    EllesmereUI._soDmHeld = on and ds and ds.active ~= nil or nil
     EllesmereUI.SpecOverrides_ApplyDm()
+    if dmHeld and _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+end
+
+--- The spec changed while the base ones are shown: the raid frames move on to the
+--- Buff Manager it owns (want, its layer), which is painted for them and the base
+--- one again. Nothing owned before and after: the frames follow live. Only for a
+--- spec: an import or its undo changes the owner too, and paints made inside that
+--- step would be recorded in it.
+function EllesmereUI._SO_BaseMoved(want, layer, specID)
+    local held, Hold, s = EllesmereUI._soBmHeld, _G._ERF_BMHold, GetBmStore()
+    if not Hold or specID == EllesmereUI._soBmHeldSpec
+       or s.active ~= nil then return end   -- set: the base one is not live yet
+    if not (want or held) then EllesmereUI._soBmHeldSpec = specID; return end
+    EllesmereUI._soBmHeld, EllesmereUI._soBmHeldSpec = want, specID
+    Hold(nil)
+    if not want then
+        if _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+        return
+    end
+    EllesmereUI.SpecOverrides_HarvestBmLayout()
+    if not s.baselineLayout then return end
+    if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(false, want, specID) end
+    BmApplyLayer(layer, true)
+    Hold(true)
+    if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(false, nil) end
+    BmApplyLayer(s.baselineLayout, true)
 end
 
 --- Which manager's values are live for a manager page: the owning layer's

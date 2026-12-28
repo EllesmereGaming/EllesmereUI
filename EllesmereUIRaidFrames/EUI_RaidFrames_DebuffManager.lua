@@ -1043,6 +1043,9 @@ end
 -- base mode) is "modifier". Cheap when the feature is off -- a few reads and
 -- existing eaters just park hidden.
 function ns.DM_TipModEnsure(button, d, s)
+    -- Compare Profiles shows the standard Debuff Manager while an own one is set
+    -- aside: its eaters stay, a pull could not bring them back (SpecOverrides_BaseManagers).
+    if EllesmereUI._soDmHeld then return end
     ns.DM_TipModSync(d)
     -- Off (no key, or no display in the mode): the sync above parked any
     -- eaters on the flip, so there is nothing per button to do -- zero cost.

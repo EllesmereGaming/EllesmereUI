@@ -1235,7 +1235,35 @@ local function BmCropKey()
     return on and ("c" .. tostring(pct)) or "-"
 end
 
+-- Compare Profiles shows the standard Buff Manager on its page while a spec's or
+-- condition's own one is set aside (SpecOverrides_BaseManagers). The frames stay on
+-- the own one: those already built are left alone (ReloadBm), and one built meanwhile
+-- reads this copy of it, taken before the switch. A copy, because both managers count
+-- their indicators from the same id: they would share views and style keys.
+local HELD_KINDS = { "raid", "party", "all" }
+function _G._ERF_BMHold(on)
+    ns._rfcBmHeld = nil
+    if not (on and ns.db and ns.BM2_SpecIndicators) then return end
+    local held = { zoom = ns.RFC_BmZoom() }
+    for i = 1, #HELD_KINDS do
+        local kind = HELD_KINDS[i]
+        local inds, specKey, mode = ns.BM2_SpecIndicators(kind ~= "all" and kind or nil)
+        held[kind] = { inds = inds and CopyTable(inds), specKey = specKey, mode = mode }
+    end
+    ns._rfcBmHeld = held
+end
+
+function ns.RFC_BmZoom()
+    local held, p = ns._rfcBmHeld, ns.db and ns.db.profile
+    return held and held.zoom or p and p.bmIconZoom or 0.08
+end
+
 local function BmIndicators(d)
+    local held = ns._rfcBmHeld
+    if held then
+        held = held[not d and "all" or d._isParty and "party" or "raid"]
+        return held.inds, held.specKey, held.mode
+    end
     -- Buff Manager v2 (spell -> filter -> indicator): the adapter returns legacy-
     -- shaped indicators with resolved spell unions. d: the button asking; its
     -- frame kind applies each indicator's Show In (party header buttons are party,
@@ -1737,7 +1765,7 @@ end
 
 local function BuildBmIconStyle(ind, iscale, size)
     local hideIcon = ind.hideIcon == true
-    local zoom = (ns.db and ns.db.profile and ns.db.profile.bmIconZoom) or 0.08
+    local zoom = ns.RFC_BmZoom()
     -- Cropped Icons: the cropped height and its texcoords (the aura kit takes
     -- texCoord over its square zoom).
     local cl, cr, ct, cb = ns.RFC_BmIconCoords(zoom)
@@ -2524,7 +2552,7 @@ local function BmVisualKey(kind, ind, size, font, spellID)
     -- BmTipsOff joins every interactive kind's key so the "Hide Buff
     -- Tooltips" toggle restyles (the fingerprint guards skip otherwise).
     if kind == "icon" then
-        return FP(font, size, (ns.db and ns.db.profile and ns.db.profile.bmIconZoom) or 0.08, BmCropKey(),
+        return FP(font, size, ns.RFC_BmZoom(), BmCropKey(),
             ind.iconOpacity, ind.hideIcon, ind.showRank,
             ind.showRank == true and ns.BM2_IndicatorRank and ns.BM2_IndicatorRank(ind),
             ind.indBorderSize, CK(ind.indBorderColor),
@@ -2866,6 +2894,7 @@ local function DispelSlotSpecs(button, health, d, s)
 end
 
 local function CreateBmContainer(button, health, d, unit)
+    d.rfcBmFromHeld = ns._rfcBmHeld and true or nil
     local inds, specKey, mode = BmIndicators(d)
     -- Party Frames kit: every buff icon joins one run right of the frame.
     if d.kit and inds and ns.RF_KitBmView then inds = ns.RF_KitBmView(inds) end
@@ -2973,6 +3002,7 @@ end
 local function BmRebindPendingChains(button, d, cls)
     if not d.rfcBmChainsPending then return end
     if not cls.inds or not d.rfcHealth then return end
+    if ns._rfcBmHeld then d.rfcBmFromHeld = true end
     local health = d.rfcHealth
     local iscale = cls.iscale
     local counters = {}
@@ -3102,7 +3132,13 @@ function ns.RFC_BmSyncDashSize(meta)
 end
 
 local function ReloadBm(button, d, s, cls)
-    if cls.sig ~= d.rfcBmSig then
+    -- The own manager is set aside: a built button keeps it (_ERF_BMHold).
+    if ns._rfcBmHeld and d.rfcBmSig ~= nil then
+        BmRebindPendingChains(button, d, cls)
+        return
+    end
+    -- Built from the held copy: rebuilt once on the live views, whose edits it follows.
+    if d.rfcBmFromHeld or cls.sig ~= d.rfcBmSig then
         if InCombatLockdown() then
             d.rfcBmPending = true
             return
