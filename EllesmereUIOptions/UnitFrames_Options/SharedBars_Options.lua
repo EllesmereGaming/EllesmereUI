@@ -2652,6 +2652,11 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
             local labelSpec = GetSpec()
             FillPowerTypeValues(labelSpec)
 
+            local function PowerTypeOn()
+                local s = GetSpec()
+                return optState.selectedUnit == "player" and s and classAlts[s] and true or false
+            end
+            local rowMark = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(parent)
             local sharedPowerRow5
             sharedPowerRow5, h = W:DualRow(parent, y,
                 { type="dropdown", text="Power Type", tooltip = classAlts.tip,
@@ -2690,6 +2695,8 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
                       ReloadAndUpdate()
                   end },
                 { type="label", text="" }); y = y - h
+            -- The row stays built on the other units: hidden, and not compared there.
+            if rowMark then EllesmereUI.CompareGateRows(parent, rowMark, PowerTypeOn) end
 
             local function UpdatePowerTypeRow()
                 local s = GetSpec()
@@ -2699,11 +2706,7 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
                     local dd = sharedPowerRow5._leftRegion and sharedPowerRow5._leftRegion._control
                     if dd and dd._invalidateMenu then dd._invalidateMenu() end
                 end
-                if optState.selectedUnit == "player" and s and classAlts[s] then
-                    sharedPowerRow5:Show()
-                else
-                    sharedPowerRow5:Hide()
-                end
+                sharedPowerRow5:SetShown(PowerTypeOn())
             end
             RegisterWidgetRefresh(UpdatePowerTypeRow)
             UpdatePowerTypeRow()
