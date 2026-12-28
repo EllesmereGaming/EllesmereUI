@@ -1077,7 +1077,7 @@ local BUFF_TRACKED_TITLES = {
     target = "Target Tracked Buffs",
     focus  = "Focus Tracked Buffs",
 }
-function ns.UFOpt_ShowBuffTrackedAuras(unitKey)
+function ns.UFOpt_ShowBuffTrackedAuras(unitKey, ddBtn)
     local choices = TrackedChoices(BUFF_TRACKED_UNITS, unitKey)
     local Changed = TrackedChanged
     EllesmereUI.ShowTrackedAurasPopup({
@@ -1095,6 +1095,7 @@ function ns.UFOpt_ShowBuffTrackedAuras(unitKey)
         excludePrompt = "Enter the spell ID of the buff to hide on this frame.",
         oneIcon = ns.UFOpt_TrackedOneIcon(unitKey, "buffIncludeOneIcon"),
         onChanged = Changed,
+        undoFrame = ddBtn,
         copyFrom = {
             label = "Copy Included/Excluded Buffs From:",
             choices = choices,
