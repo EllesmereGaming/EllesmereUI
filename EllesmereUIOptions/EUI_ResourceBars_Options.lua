@@ -1666,6 +1666,10 @@ initFrame:SetScript("OnEvent", function(self)
             local asf = _previewFrames.arcaneSoul
             local styleAS = _G._ERB_StyleArcaneSoulSample
             local showAS = asf and styleAS and not pvHidden.arcaneSoul and not PreviewBar.Avail(p, "arcaneSoul")
+            local asWatch = _previewFrames.asWatch
+            if asWatch then
+                asWatch:SetShown(p.arcaneSoul and (p.arcaneSoul.enabled or p.arcaneSoul.fireEnabled) and true or false)
+            end
             local asTitle
             if showAS then
                 -- Sized from the static sample when its font changed (a font not
@@ -1877,7 +1881,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Arcane Soul: its section exists for retail Mages only, so does its
         -- static sample. The watcher keeps the on-screen sample visible while
         -- this header shows.
-        _previewFrames.arcaneSoul, _previewFrames.asDivider = nil, nil
+        _previewFrames.arcaneSoul, _previewFrames.asDivider, _previewFrames.asWatch = nil, nil, nil
         if classFile == "MAGE" and not EllesmereUI.IS_FOREVER then
             local asf = CreateFrame("Frame", nil, container)
             asf._fs = asf:CreateFontString(nil, "OVERLAY")
@@ -1897,9 +1901,10 @@ initFrame:SetScript("OnEvent", function(self)
                 local watch = CreateFrame("Frame", nil, container)
                 watch:SetSize(1, 1)
                 watch:SetPoint("CENTER")
+                watch:Hide()
                 watch:SetScript("OnShow", function(self) screenDemo(self, true) end)
                 watch:SetScript("OnHide", function(self) screenDemo(self, false) end)
-                if watch:IsVisible() then screenDemo(watch, true) end
+                _previewFrames.asWatch = watch
             end
         end
         -- Element titles at header scale (the hint's size), on a child frame so

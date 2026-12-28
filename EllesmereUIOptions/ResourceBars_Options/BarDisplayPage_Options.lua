@@ -1487,24 +1487,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
             })
         end
 
-        -- Row: Enable Hyperthermia Helper | Combustion Countdown
-        local asFireOff = function() local p = DB(); return p and not p.arcaneSoul.fireEnabled end
-        _, h = W:DualRow(parent, y,
-            { type = "toggle", text = "Enable Hyperthermia Helper",
-              tooltip = "Countdown to the Hyperthermia window Memory of Al'ar grants when Combustion ends. Sunfury Fire Mages only. Shares the position, format and colors of the Arcane Soul helper.",
-              getValue = function() local p = DB(); return p and p.arcaneSoul.fireEnabled end,
-              setValue = function(v)
-                  local p = DB(); if not p then return end
-                  p.arcaneSoul.fireEnabled = v; RefreshAS(); EllesmereUI:RefreshPage()
-              end },
-            { type = "toggle", text = "Combustion Countdown",
-              tooltip = "Also count down the last seconds of Combustion itself. This reads the live buff, so Combustion extensions are honored. Off: only the Hyperthermia window shows.",
-              disabled = asFireOff, disabledTooltip = "Hyperthermia Helper",
-              getValue = function() local p = DB(); return p and p.arcaneSoul.fireCountdown == true end,
-              setValue = function(v) local p = DB(); if not p then return end; p.arcaneSoul.fireCountdown = v; RefreshAS() end }
-        );  y = y - h
-
-        -- Row: Countdown Format | Text Size
+        -- Row: Enable Hyperthermia Helper | Countdown Format
         local asFormatValues = {
             ["seconds"]    = { text = "Seconds" },
             ["gcd"]        = { text = "GCD Count" },
@@ -1518,22 +1501,19 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
             return m == "gcd" or m == "secondsGcd"
         end
         _, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Enable Hyperthermia Helper",
+              tooltip = "Track the live Combustion countdown and Hyperthermia buff for Sunfury Fire Mages. Shares the position, format and colors of the Arcane Soul helper.",
+              getValue = function() local p = DB(); return p and p.arcaneSoul.fireEnabled end,
+              setValue = function(v)
+                  local p = DB(); if not p then return end
+                  p.arcaneSoul.fireEnabled = v; RefreshAS(); EllesmereUI:RefreshPage()
+              end },
             { type = "dropdown", text = "Countdown Format",
               tooltip = "GCD Count shows how many Arcane Barrages (or Pyroblasts) still fit inside the window.",
               disabled = asOff, disabledTooltip = AS_TIP,
               values = asFormatValues, order = asFormatOrder,
               getValue = function() local p = DB(); return p and p.arcaneSoul.countMode or "seconds" end,
-              setValue = function(v) local p = DB(); if not p then return end; p.arcaneSoul.countMode = v; RefreshAS() end },
-            { type = "slider", text = "Text Size", min = 10, max = 48, step = 1,
-              disabled = asOff, disabledTooltip = AS_TIP,
-              getValue = function() local p = DB(); return p and p.arcaneSoul.textSize or 24 end,
-              setValue = function(v)
-                  local p = DB(); if not p then return end
-                  p.arcaneSoul.textSize = v; RefreshAS()
-                  if EllesmereUI.NotifyElementResized then
-                      EllesmereUI.NotifyElementResized("EUI_ArcaneSoul")
-                  end
-              end }
+              setValue = function(v) local p = DB(); if not p then return end; p.arcaneSoul.countMode = v; RefreshAS() end }
         );  y = y - h
 
         -- Row: Font | Font Outline (mirrors the Battle Res text controls)
@@ -1560,7 +1540,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
             );  y = y - h
         end
 
-        -- Row: Colors (countdown / inside the window / final GCD)
+        -- Row: Colors (countdown / inside the window / final GCD) | Text Size
         _, h = W:DualRow(parent, y,
             { type = "multiSwatch", text = "Colors",
               disabled = asOff, disabledTooltip = AS_TIP,
@@ -1608,7 +1588,16 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                       RefreshAS()
                   end },
               } },
-            { type = "label", text = "" }
+            { type = "slider", text = "Text Size", min = 10, max = 48, step = 1,
+              disabled = asOff, disabledTooltip = AS_TIP,
+              getValue = function() local p = DB(); return p and p.arcaneSoul.textSize or 24 end,
+              setValue = function(v)
+                  local p = DB(); if not p then return end
+                  p.arcaneSoul.textSize = v; RefreshAS()
+                  if EllesmereUI.NotifyElementResized then
+                      EllesmereUI.NotifyElementResized("EUI_ArcaneSoul")
+                  end
+              end }
         );  y = y - h
 
         _, h = W:Spacer(parent, y, 16);  y = y - h

@@ -9,13 +9,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- secret value the moment you pull. Predicting the window from the CAST (what
 -- the reference helper addons do) is therefore wrong by up to 2.4s.
 --
--- Fire is the same shape: Hyperthermia (383874) for a fixed 4s the instant
--- Combustion (190319) ends -- and Combustion's length is not fixed either
--- (Fired Up extends it per proc), so a timer started at the cast drifts the
--- same way.
+-- Fire tracks the live Combustion aura (190319), then the Hyperthermia aura
+-- (383874). Neither countdown depends on predicting Combustion's duration.
 --
--- So this tracks the LIVE ending buff, whose remaining duration already
--- carries every extension -- and never reads it. Hidden one-slot aura
+-- Hidden one-slot aura
 -- containers on the player (includeSpellIDs -- helpful-on-self passes the
 -- identity gate regardless of secrecy) whose slot subtrees ARE the display:
 -- the button shows only while its aura is up, and a bound FontString renders
@@ -23,17 +20,14 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- restricted content, and zero Lua per frame -- no OnUpdate, no polling, no
 -- duration ever crossing into Lua.
 --
--- One VARIANT per spec, two PHASES each ("pre": the countdown through the
--- ending buff; "win": the window itself). Both variants share the settings
+-- Both variants have countdown and window phases and share the settings
 -- (profile.arcaneSoul), the one movable proxy, the mover, the sample and the
 -- live preview: the specs are exclusive, so at most one variant ever runs.
 -- One container per phase rather than one multi-slot container: AddAuraSlot
 -- has no per-slot layout override, so a shared container would lay the slots
 -- out side by side. Each phase's container hangs off a plain host frame of
 -- ours filling the proxy (the EbonMight121-proven shape, one level down), and
--- a phase the gate does not want -- the other spec's, or Fire's countdown
--- with Combustion Countdown off -- hides by hiding its host, never by
--- touching the engine subtree.
+-- a phase the gate does not want hides by hiding its host.
 --
 -- Everything the display does beyond "show remaining" is a formatter
 -- breakpoint, because the subtree is denied to addon code after creation:
@@ -75,21 +69,17 @@ local FOREVER         = EllesmereUI.IS_FOREVER == true
 
 local DEFAULT_POS = { point = "CENTER", relPoint = "CENTER", x = 0, y = -150 }
 
--- The two Sunfury specs. enabledKey / preKey index profile.arcaneSoul; a nil
--- preKey means the countdown phase always shows. pre / win name the phases in
--- S.ph. preCount / preTenths are the countdown formats (L() keys).
+-- The two Sunfury specs share profile.arcaneSoul settings.
 local VARIANTS = {
     arcane = {
         key = "arcane", specID = ARCANE_SPEC_ID,
-        enabledKey = "enabled", preKey = nil,
+        enabledKey = "enabled",
         title = "Arcane Soul", preCount = "Soul in %d", preTenths = "Soul in %.1f",
-        pre = "surge", win = "soul",
     },
     fire = {
         key = "fire", specID = FIRE_SPEC_ID,
-        enabledKey = "fireEnabled", preKey = "fireCountdown",
+        enabledKey = "fireEnabled",
         title = "Hyperthermia", preCount = "Hyper in %d", preTenths = "Hyper in %.1f",
-        pre = "combust", win = "hyper",
     },
 }
 local VARIANT_ORDER = { VARIANTS.arcane, VARIANTS.fire }
@@ -98,7 +88,7 @@ local CAST_IDS = { [SURGE_CAST_ID] = true, [COMBUST_ID] = true }
 
 -- proxy, queued, buildErr, gcdLen, dirty, fsErr, ev/evCast, sample/sampleHost,
 -- class; ph[phase] = { variant, kind, include, host, container, btn, fs,
--- stamp }; options sample: demoOwner/demoPending (page watcher),
+-- stamp }; options sample: demoOwner (page watcher),
 -- demoApplied/demoCombat/demoEv (SyncDemo)
 local S = {
     ph = {
@@ -128,14 +118,6 @@ end
 local function VariantEnabled(v)
     local p = P()
     return (p and p[v.enabledKey]) and true or false
-end
-
--- Whether the variant's countdown phase shows at all (Fire: Combustion
--- Countdown; Arcane: always).
-local function PreEnabled(v)
-    if not v.preKey then return true end
-    local p = P()
-    return (p and p[v.preKey] == true) and true or false
 end
 
 local function AnyEnabled()
@@ -258,13 +240,10 @@ local function DemoVariant()
     return VARIANTS.arcane
 end
 
--- Whether a phase's slot should be on screen: its variant is the active one,
--- and a countdown phase has its countdown turned on.
 local function PhaseWanted(key)
     local st = S.ph[key]
     local v = ActiveVariant()
-    if not v or v ~= st.variant then return false end
-    return st.kind == "win" or PreEnabled(v)
+    return v ~= nil and v == st.variant
 end
 
 -------------------------------------------------------------------------------
@@ -757,7 +736,7 @@ local function ApplySettings()
 end
 
 -- Builds every phase the gate wants that has no container yet; a phase
--- turned on later (the other spec's helper, Combustion Countdown) is built by
+-- turned on later (the other spec's helper) is built by
 -- the next EnsureBuilt. Containers are never torn down: an unwanted one hides.
 local function Build()
     local AK = EllesmereUI.AuraKit
@@ -769,16 +748,6 @@ local function Build()
         if PhaseWanted(key) then BuildPhase(key) end
     end
 
-    -- Self-guarded dirty flag: lift callbacks are never unregistered, so an
-    -- idle firing must cost one boolean test.
-    if not S.liftHooked and AK.OnRestrictionLift then
-        S.liftHooked = true
-        AK.OnRestrictionLift(function()
-            if not S.dirty then return end
-            S.dirty = nil
-            if ns.AS_Apply then ns.AS_Apply() end
-        end)
-    end
 end
 
 local function NeedsBuild()
@@ -796,6 +765,7 @@ local function EnsureBuilt()
     S.queued = true
     AKWorker:Queue(function()
         S.queued = nil
+        if not EnabledForClass() then return end
         -- Latched, not retried: every ERB:ApplyAll would otherwise re-enter a
         -- hard build failure and turn one broken container into an error storm.
         -- The display stays absent until a /reload; the reason sits in S.buildErr.
@@ -815,30 +785,23 @@ end
 --  plain string on our own frame -- no engine restrictions.
 -------------------------------------------------------------------------------
 
--- Sample look and text, shared with the options preview header, in the demo
--- variant's words (its countdown, or its window when the countdown is off).
+-- Sample look and text, shared with the options preview header.
 -- The font is set again only when it changed; returns the text size, whether
 -- it did, and the variant's title for the preview's label.
 local function StyleSample(fs)
     local v = DemoVariant()
-    local showPre = PreEnabled(v)
     local font, flags, size = GetASFont(), GetASOutline(), TextSize()
-    local mode = PhaseMode(showPre and "pre" or "win")
-    local stamp = font .. "|" .. size .. "|" .. flags .. "|" .. mode .. "|" .. v.key .. "|" .. tostring(showPre)
+    local mode = PhaseMode("pre")
+    local stamp = font .. "|" .. size .. "|" .. flags .. "|" .. mode .. "|" .. v.key
     local changed = fs._asStamp ~= stamp
     if changed then
         EllesmereUI.PrimeFontShadow(fs, flags == "")
         fs:SetFont(font, size, flags)
         fs._asStamp = stamp
     end
-    if showPre then
-        fs:SetTextColor(PreColor())
-        fs:SetText(mode == "gcd" and string.format(EllesmereUI.L(v.preCount), 3)
-            or string.format(EllesmereUI.L(v.preTenths), 3.2))
-    else
-        fs:SetTextColor(SoulColor())
-        fs:SetText(mode == "gcd" and "3" or "3.2")
-    end
+    fs:SetTextColor(PreColor())
+    fs:SetText(mode == "gcd" and string.format(EllesmereUI.L(v.preCount), 3)
+        or string.format(EllesmereUI.L(v.preTenths), 3.2))
     return size, changed, EllesmereUI.L(v.title)
 end
 _G._ERB_StyleArcaneSoulSample = StyleSample
@@ -916,20 +879,6 @@ end
 --  Combustion cast, which is where the GCD length is worth re-reading.
 -------------------------------------------------------------------------------
 
-local applyPending
-local function RunPendingApply()
-    applyPending = nil
-    if ns.AS_Apply then ns.AS_Apply() end
-end
-
--- Talent/loadout changes fire in a burst (a loadout swap applies many nodes at
--- once); coalesce into one gate re-evaluation.
-local function ScheduleApply()
-    if applyPending then return end
-    applyPending = true
-    C_Timer.After(0.1, RunPendingApply)
-end
-
 local function OnGateEvent(_, event, _, _, spellID)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not CAST_IDS[spellID] then return end
@@ -945,7 +894,7 @@ local function OnGateEvent(_, event, _, _, spellID)
         BindAllPhases()
         return
     end
-    ScheduleApply()
+    if ns.AS_Apply then ns.AS_Apply() end
 end
 
 local function EnsureGateEvents()
@@ -1014,12 +963,45 @@ end
 --  options change) and from this module's own gate events.
 -------------------------------------------------------------------------------
 
+local function OnUnlock(active)
+    if active then
+        if EnabledForClass() then
+            Activate()
+            ShowSample()
+        end
+    else
+        HideSample()
+        if ns.AS_Apply then ns.AS_Apply() end
+    end
+end
+
+local function OnRestrictionLift()
+    if not EnabledForClass() or not S.dirty then return end
+    S.dirty = nil
+    if ns.AS_Apply then ns.AS_Apply() end
+end
+
 function ns.AS_Apply()
     SyncDemo()
     if not EnabledForClass() then
+        if S.unlockHooked then
+            EllesmereUI:UnregisterUnlockModeListener(UNLOCK_KEY)
+            S.unlockHooked = nil
+        end
+        if S.removeLift then
+            S.removeLift()
+            S.removeLift = nil
+        end
         DropGateEvents()
         Park()
         return
+    end
+    if not S.unlockHooked and EllesmereUI.RegisterUnlockModeListener then
+        S.unlockHooked = true
+        EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, OnUnlock, OnUnlock)
+    end
+    if not S.removeLift and EllesmereUI.AuraKit.OnRestrictionLift then
+        S.removeLift = EllesmereUI.AuraKit.OnRestrictionLift(OnRestrictionLift)
     end
     EnsureGateEvents()
     if EllesmereUI and EllesmereUI._unlockActive then
@@ -1042,12 +1024,6 @@ function ns.AS_Apply()
     Activate()
 end
 
--- Applied a frame later, once: a rebuild hides and shows the watcher in one pass.
-local function ApplyDemoState()
-    S.demoPending = nil
-    if SyncDemo() and ns.AS_Apply then ns.AS_Apply() end
-end
-
 _G._ERB_ArcaneSoulScreenDemo = function(owner, on)
     if on then
         S.demoOwner = owner
@@ -1056,10 +1032,7 @@ _G._ERB_ArcaneSoulScreenDemo = function(owner, on)
     else
         return
     end
-    if not S.demoPending then
-        S.demoPending = true
-        C_Timer.After(0, ApplyDemoState)
-    end
+    if SyncDemo() and ns.AS_Apply then ns.AS_Apply() end
 end
 
 -------------------------------------------------------------------------------
@@ -1068,22 +1041,6 @@ end
 
 function ns.AS_MakeUnlockElement(MK)
     if not MK or S.class ~= "MAGE" or FOREVER then return nil end
-
-    if not S.unlockHooked and EllesmereUI and EllesmereUI.RegisterUnlockModeListener then
-        S.unlockHooked = true
-        local function OnUnlock(active)
-            if active then
-                if EnabledForClass() then
-                    Activate()
-                    ShowSample()
-                end
-            else
-                HideSample()
-                if ns.AS_Apply then ns.AS_Apply() end
-            end
-        end
-        EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, OnUnlock, OnUnlock)
-    end
 
     return MK({
         key = UNLOCK_KEY, label = "Arcane Soul / Hyperthermia", group = "Resource Bars", order = 507,
