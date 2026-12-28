@@ -1929,14 +1929,14 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
         local rgn = sharedPowerRow3._rightRegion
         local function ApplyBgTo(keys)
             local src = UNIT_DB_MAP[optState.selectedUnit]()
-            local bc = src.customPowerBgColor or { r=17/255, g=17/255, b=17/255 }
+            local bc = src.customPowerBgColor
             local bgA = src.customPowerBgAlpha or 100
             local bgPwr = src.powerBgPowerColored or false
             local gc = src.powerBgGradientColor
             for _, key in ipairs(keys) do
                 if key ~= optState.selectedUnit then
                     local d = UNIT_DB_MAP[key]()
-                    d.customPowerBgColor = { r=bc.r, g=bc.g, b=bc.b }
+                    d.customPowerBgColor = bc and { r=bc.r, g=bc.g, b=bc.b } or nil
                     d.customPowerBgAlpha = bgA
                     d.powerBgPowerColored = bgPwr
                     d.powerBgGradientEnabled = src.powerBgGradientEnabled

@@ -345,6 +345,24 @@ EllesmereUI.CLASS_ICON_SPRITE_COORDS = {
     DEMONHUNTER = { 0.375, 0.5,   0.25,  0.375 },
 }
 
+-- The suite's spec art: one PNG per spec in EllesmereUIDataBars\media\spec\, by class in
+-- spec index order (GetSpecializationInfo order is fixed). Read-only; new specs append.
+EllesmereUI.SPEC_ICON_FILES = {
+    WARRIOR     = { "warrior-arms", "warrior-fury", "warrior-prot" },
+    PALADIN     = { "paladin-holy", "paladin-prot", "paladin-ret" },
+    HUNTER      = { "hunter-beastmaster", "hunter-marksman", "hunter-survival" },
+    ROGUE       = { "rogue-assasin", "rogue-outlaw", "rogue-sub" },
+    PRIEST      = { "priest-disc", "priest-holy", "priest-shadow" },
+    DEATHKNIGHT = { "dk-blood", "dk-frost", "dk-unholy" },
+    SHAMAN      = { "shaman-ele", "shaman-enhance", "shaman-resto" },
+    MAGE        = { "mage-arcane", "mage-fire", "mage-frost" },
+    WARLOCK     = { "warlock-aff", "warlock-demo", "warlock-destro" },
+    MONK        = { "monk-brew", "monk-mw", "monk-ww" },
+    DRUID       = { "druid-balance", "druid-feral", "druid-bear", "druid-resto" },
+    DEMONHUNTER = { "dh-havoc", "dh-vengeance", "dh-devourer" },
+    EVOKER      = { "evoker-dev", "evoker-pres", "evoker-aug" },
+}
+
 -- EUI LEGENDS event roster (PERMANENT): the event winners + team members who
 -- earned a spot in the suite's previews, with class-balancing filler names. The
 -- Raid & Party Frames preview fills its slots 2-20 with these in this order (Name,

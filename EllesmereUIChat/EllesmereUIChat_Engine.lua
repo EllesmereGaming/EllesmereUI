@@ -79,7 +79,8 @@ ns._chatWins = WINS
 --      fade writes the BAR's alpha; the track's own alpha stays ours), plus
 --      arrows into the container and both mouse channels off so the dead bar
 --      never intercepts input meant for our thin bar in the same gutter
---  Their FontStringContainer keeps its hyperlink hit-zones ARMED on purpose:
+--  Their FontStringContainer keeps its hyperlink hit-zones ARMED on purpose
+--  while the mouse is over the window (SetLinkZones; hidden otherwise):
 --  invisible under our identical, lockstep-scrolled text they serve link
 --  clicks from Blizzard's own secure scripts (the buffer write-back keeps
 --  their layout identical to ours even for width-transformed lines).
@@ -107,6 +108,46 @@ local function SuppressChatFrameVisuals(cf)
         if bar.Forward and bar.Forward:GetParent() ~= void then bar.Forward:SetParent(void) end
         if bar.Track then bar.Track:SetAlpha(0) end
         SetBarMouse(bar, false)
+    end
+end
+
+-- Blizzard's text costs draw time even at alpha 0, so a window's copy is shown
+-- only while the mouse is over it, or while the combat log is hosted.
+local function SetLinkZones(win, on)
+    if win.zones == on then return end
+    win.zones = on
+    local fsc = win.cf.FontStringContainer
+    if not fsc then return end
+    -- Chat frames can be protected in combat while a whisper window is open.
+    if InCombatLockdown() then
+        pcall(fsc.SetShown, fsc, on)
+    else
+        fsc:SetShown(on)
+    end
+end
+
+local function UpdateLinkZones()
+    for cf, win in pairs(WINS) do
+        local on = ns._clHosted and IsCombatLog and IsCombatLog(cf)
+        if not on and cf:IsVisible() then
+            on = cf:IsMouseOver()
+            -- An unreadable rect keeps the links clickable.
+            if issecretvalue and issecretvalue(on) then on = true end
+        end
+        SetLinkZones(win, on and true or false)
+    end
+end
+
+-- The client has no hover event for a click-through frame, so this is one rect
+-- test per open window, stopped while the chat is fully hidden.
+local LINK_ZONE_INTERVAL = 0.1
+local _linkZoneTicker
+local function SetLinkZoneWatch(on)
+    if on and not _linkZoneTicker then
+        _linkZoneTicker = C_Timer.NewTicker(LINK_ZONE_INTERVAL, UpdateLinkZones)
+    elseif not on and _linkZoneTicker then
+        _linkZoneTicker:Cancel()
+        _linkZoneTicker = nil
     end
 end
 
@@ -1251,6 +1292,7 @@ function ECHAT.EngineIntegrateAll()
         end
     end
     ECHAT.EngineUpdateCombatLogHost()
+    SetLinkZoneWatch(not ns._chatPassthrough)
 end
 
 -------------------------------------------------------------------------------
@@ -1281,6 +1323,7 @@ function ECHAT.EngineUpdateCombatLogHost()
             SetBarMouse(bar, true)
         end
         if win then
+            SetLinkZones(win, true)
             win.smf:Hide()
         end
     else
@@ -1486,5 +1529,8 @@ function ECHAT.EngineSetPassthrough(on)
             end
             UpdateScrollbar(win)
         end
+        if on then SetLinkZones(win, false) end
     end
+    SetLinkZoneWatch(not on)
+    if not on then UpdateLinkZones() end
 end
