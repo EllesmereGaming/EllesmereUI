@@ -702,14 +702,18 @@ do
     local COPPER_ICON = "|TInterface\\MoneyFrame\\UI-CopperIcon:14:14:0:0|t"
     -- gold, plus silver and copper if there's any (the warbank takes both)
     local function FormatGold(copper)
-        if not copper or copper == 0 then return "0" .. GOLD_ICON end
+        local g, s, c = GOLD_ICON, SILVER_ICON, COPPER_ICON
+        if C_CVar.GetCVarBool("colorblindMode") then
+            g, s, c = GOLD_AMOUNT_SYMBOL, SILVER_AMOUNT_SYMBOL, COPPER_AMOUNT_SYMBOL
+        end
+        if not copper or copper == 0 then return "0" .. g end
         local gold = math.floor(copper / 10000)
         local silver = math.floor(copper / 100) % 100
         local cop = copper % 100
         local parts = {}
-        if gold > 0 then parts[#parts + 1] = BreakUpLargeNumbers(gold) .. GOLD_ICON end
-        if silver > 0 then parts[#parts + 1] = silver .. SILVER_ICON end
-        if cop > 0 then parts[#parts + 1] = cop .. COPPER_ICON end
+        if gold > 0 then parts[#parts + 1] = BreakUpLargeNumbers(gold) .. g end
+        if silver > 0 then parts[#parts + 1] = silver .. s end
+        if cop > 0 then parts[#parts + 1] = cop .. c end
         return table.concat(parts, " ")
     end
 

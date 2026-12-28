@@ -821,7 +821,7 @@ function EUI_Bags:SellJunk(force, greys)
         local tag = EllesmereUI.COLOR_CODES.BRAND .. "EllesmereUI:|r "
         if sold > 0 then
             local msg = EllesmereUI.Lf("Sold %1$d junk item(s)", sold)
-            if earned > 0 then msg = msg .. "  " .. C_CurrencyInfo.GetCoinTextureString(earned) end
+            if earned > 0 then msg = msg .. "  " .. EllesmereUI.CoinString(earned) end
             EllesmereUI.Print(tag .. msg)
         end
         if left > 0 then

@@ -117,6 +117,9 @@ local function ReportRestore(report)
     if #report.missing > 0 then
         FishError(EllesmereUI.Lf("Not in your bags, not put back: %s", table.concat(report.missing, " ")))
     end
+    if #report.refused > 0 then
+        FishError(EllesmereUI.Lf("Could not be put back on, still in your bags: %s", table.concat(report.refused, " ")))
+    end
     if #report.noSpace > 0 then
         FishError(EllesmereUI.Lf("No bag space to take off: %s", table.concat(report.noSpace, " ")))
     end
@@ -514,6 +517,10 @@ local function BuildButton()
             state.paused, paused = nil, false
             if not gear.Restore(state, IsFishingItem, ReportRestore) then
                 FishError(EllesmereUI.L("No gear saved to put back."))
+            elseif gear.Casting() then
+                -- The gear waits for the line: this press takes it in.
+                self:SetAttribute("type", "macro")
+                self:SetAttribute("macrotext", "/stopcasting")
             end
             toggling = false
         else
@@ -639,7 +646,8 @@ ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
             if not InCombatLockdown() then
                 castButton:SetAttribute("useOnKeyDown", IsWheelKey(CastKey()))
                 PauseForCombat(GearState())
-                local macro = not paused and (modeActive or gear.Restoring()) and gear.CombatMacro(GearState())
+                -- Set while paused too: the automatic swap waits for the line, the key does not.
+                local macro = (modeActive or gear.Restoring()) and gear.CombatMacro(GearState())
                 restoreButton:SetAttribute("type", macro and "macro" or nil)
                 restoreButton:SetAttribute("macrotext", macro or nil)
             end

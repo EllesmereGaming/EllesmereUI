@@ -587,7 +587,7 @@ ns.BlockFactories.durability = function(blockCfg, slot, content, barCtx)
             -- From 1 gold up, the last coin icon spills a few pixels past its text
             -- onto the tooltip's right edge, on both clients; three trailing spaces
             -- keep it in line. Silver and copper alone fit without them.
-            local pad = (cost and cost >= 10000) and "   " or ""
+            local pad = (cost and cost >= 10000 and ns.CoinIconsShown(true)) and "   " or ""
             local amount = cost and (ns.FormatMoney(cost, true, true, true) .. pad) or EllesmereUI.L("Unavailable")
             ns.Tip_AddDouble(EllesmereUI.L("Estimated Repair Cost"), amount, 0.6, 0.6, 0.6, 1, 1, 1)
         end

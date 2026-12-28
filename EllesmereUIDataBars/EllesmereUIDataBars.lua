@@ -447,12 +447,16 @@ local COIN_TEX = {
     "|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t",
     "|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t",
 }
+-- Coin Icons as drawn: Colorblind Mode takes priority and shows the letters.
+function ns.CoinIconsShown(coinIcons)
+    return coinIcons and not C_CVar.GetCVarBool("colorblindMode")
+end
 -- Trailer for denomination i: coin texture when Coin Icons is on, else the localized
 -- suffix letter (colored on request). Every money renderer routes through this so Coin
 -- Icons/Coin Colored/Show Silver&Copper compose identically everywhere --
 -- GetCoinTextureString can't, it always emits all three coins welded into one string.
 local function CoinMarker(i, coinIcons, coloured)
-    if coinIcons then return COIN_TEX[i] end
+    if ns.CoinIconsShown(coinIcons) then return COIN_TEX[i] end
     local d = DENOMINATIONS[i]
     if coloured then return d.color .. d.symbol .. "|r" end
     return d.symbol
