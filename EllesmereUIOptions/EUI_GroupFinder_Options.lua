@@ -650,7 +650,11 @@ initFrame:SetScript("OnEvent", function(self)
             { type = "toggle", text = "Class Colored Role Icons",
               getValue = function() return ns.OwnListGet("roleClassColors") == true end,
               setValue = function(v) ns.SetOwnListValue("roleClassColors", v and true or false) end },
-            EUI.BlankRowCfg())
+            { type = "dropdown", text = "Applicant Icon Position",
+              tooltip = "Where the leaver icon and the friend, guild and recent ally icon sit.",
+              values = { left = "Left of Name", right = "Right of Name" }, order = { "left", "right" },
+              getValue = function() return ns.OwnListGet("applicantIconSide") end,
+              setValue = function(v) ns.SetOwnListValue("applicantIconSide", v) end })
         y = y - h
         return y
     end
