@@ -503,6 +503,30 @@ local function ThresholdKeys(bd)
     return keys
 end
 
+-- What two entries of one key differ in, by the editor's row names.
+local function ThresholdDiff(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return nil end
+    local out, seen = {}, {}
+    local function Walk(from)
+        for k in pairs(from) do
+            if type(k) == "string" and not EllesmereUI.CompareSameDeep(a[k], b[k]) then
+                local row = k == "thresholdTextInstead" and "Recolor Text Instead Of Bar"
+                    or k:find("^threshold") and "Threshold Color" or k:find("[bB]and") and "Multi-band Coloring"
+                    or k:find("^buff") and "Buff Colors" or k:find("^spender") and "Spender Colors"
+                    or k:find("^hash") and "Hash Lines"
+                if row and not seen[row] then
+                    seen[row] = true
+                    out[#out + 1] = EllesmereUI.L(row)
+                end
+            end
+        end
+    end
+    Walk(a)
+    Walk(b)
+    table.sort(out)
+    return table.concat(out, "\n"), EllesmereUI.L("Differs")
+end
+
 function ns.ERB_ThresholdCompare(rgn, getBarData, field)
     if not EllesmereUI.CompareItems then return end
     EllesmereUI.CompareItems(rgn, "Threshold & Hash Lines", function()
@@ -513,7 +537,14 @@ function ns.ERB_ThresholdCompare(rgn, getBarData, field)
             local text = ns.EntryLabel and ns.EntryLabel(ent) or key
             if ent.talentName then text = text .. " (" .. ent.talentName .. ")" end
             local v = ent[field or "thresholdPct"]
-            out[#out + 1] = { key = key, text = text, value = ent, chip = v ~= nil and tostring(v) or nil }
+            local chip = v ~= nil and tostring(v) or nil
+            -- Multi-band replaces the threshold: the bands' limits instead
+            if ent.multiBandEnabled and type(ent.bands) == "table" and ent.bands[1] then
+                local to = {}
+                for i, band in ipairs(ent.bands) do to[i] = tostring(band.to or 0) end
+                chip = EllesmereUI.L("Bands") .. " " .. table.concat(to, ", ")
+            end
+            out[#out + 1] = { key = key, text = text, value = ent, chip = chip, diffTip = ThresholdDiff }
         end
         return out
     end, function(key, ent)

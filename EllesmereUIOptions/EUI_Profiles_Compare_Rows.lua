@@ -213,10 +213,11 @@ do
     -- CompareItems: elements a profile may have or lack, read under A and B.
     -- fn() -> { { key, text, value, chip, copy, idle, pairOnly, diffTip }, ... }
     -- (idle: no effect there; pairOnly: only where both have it; diffTip(a, b):
-    -- the line's tooltip). Each differing one counts a row. put(key, data) writes
-    -- B's into A (nil removes it, for undo; put = true: the checklist on rgn ticks
-    -- its box). ready(key): why A cannot take it now. menu: the dropdown lists what
-    -- only B has (CompareListExtras). after: run by an import's undo and redo.
+    -- the line's tooltip, and what B reads where both chips are equal). Each
+    -- differing one counts a row. put(key, data) writes B's into A (nil removes it,
+    -- for undo; put = true: the checklist on rgn ticks its box). ready(key): why A
+    -- cannot take it now. menu: the dropdown lists what only B has
+    -- (CompareListExtras). after: run by an import's undo and redo.
     function EllesmereUI.CompareItems(rgn, label, fn, put, ready, menu, after)
         if type(rgn) ~= "table" or type(fn) ~= "function" then return end
         rawset(rgn, "_cmpItems", { text = label, fn = fn, put = put, ready = ready, menu = menu and true or nil, after = after })
@@ -688,15 +689,18 @@ local function RowDiffs(cfg, aRow, bRow)
             diffs = diffs or {}
             -- in one profile only: one card line naming it (only, onlyText)
             local only = not eb and "a" or not ea and "b" or nil
+            local ta = ea and (ea.chip or EllesmereUI.L("On")) or EllesmereUI.L("None")
+            local tb = eb and (eb.chip or EllesmereUI.L("On")) or EllesmereUI.L("None")
             -- diffTip(aValue, bValue): what differs in detail, the line's tooltip
             local tipFn, tip = (eb and eb.diffTip) or (ea and ea.diffTip), nil
             if type(tipFn) == "function" then
-                local ok, t = pcall(tipFn, ea and ea.value, eb and eb.value)
+                local ok, t, alike = pcall(tipFn, ea and ea.value, eb and eb.value)
                 if ok and type(t) == "string" and t ~= "" then tip = t end
+                if ok and alike and ta == tb then tb = alike end
             end
             diffs[#diffs + 1] = { part = L(e.text or tostring(k)), item = true, key = k,
                 bData = eb and (eb.copy ~= nil and eb.copy or eb.value) or nil,
-                a = ea and (ea.chip or EllesmereUI.L("On")) or EllesmereUI.L("None"), b = eb and (eb.chip or EllesmereUI.L("On")) or EllesmereUI.L("None"),
+                a = ta, b = tb,
                 aR = ar, aG = ag, aB = ab, bR = br, bG = bg, bB = bb,
                 only = only, onlyText = only and EllesmereUI.Lf("Only in '%1$s'", ShortName(only == "a" and S.aName or S.bName)),
                 bGone = (eb == nil) or nil, tip = tip }
