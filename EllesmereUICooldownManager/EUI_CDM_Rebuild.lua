@@ -1026,6 +1026,7 @@ BuildAllCDMBars = function()
     if ns.RescanSwingSweepFlag then ns.RescanSwingSweepFlag() end
     -- WoW Forever Mages: the Frigid Power Glow gate (EUI_CDM_ForeverFrigidPower.lua).
     if ns.RescanFrigidPowerFlag then ns.RescanFrigidPowerFlag() end
+    if ns.RescanWeakenedSoulFlag then ns.RescanWeakenedSoulFlag() end
 
     local p = ECME.db.profile
 

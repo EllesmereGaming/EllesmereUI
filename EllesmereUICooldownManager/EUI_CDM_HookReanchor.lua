@@ -2651,6 +2651,7 @@ local function CollectAndReanchor()
     if ns.CDM_SwingSweepSync then ns.CDM_SwingSweepSync() end
     -- WoW Forever Mages: the Frigid Power Glow follows the icons this pass placed.
     if ns.CDM_FrigidPowerSync then ns.CDM_FrigidPowerSync() end
+    if ns.CDM_WeakenedSoulSync then ns.CDM_WeakenedSoulSync() end
     -- WoW Forever Shamans: Fire Nova reads unusable with no Fire totem down
     -- (EUI_CDM_ForeverFireNova.lua) on the icons this pass placed.
     if ns.CDM_FireNovaSync then ns.CDM_FireNovaSync() end
