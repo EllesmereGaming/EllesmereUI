@@ -499,6 +499,13 @@ function EllesmereUI.ComparePreviewClicks(btns)
 end
 -- True while a page is built or redrawn for a preview.
 function EllesmereUI.ComparePreviewShows() return Take.Pv ~= nil and S.swapped and true or false end
+-- A page draws its picture again while its preview stands (the panel folded and
+-- opened): fn runs under B, as the page was built. False: no preview, draw as usual.
+function EllesmereUI.ComparePreviewRun(fn)
+    if not (Take.Pv and Take.Pv.ready) or S.swapped then return false end
+    Take.InPreview(fn)
+    return true
+end
 -- The veil over the previewed settings: from under the picture to the page's
 -- end, but for the list on its right (its tiles take clicks). Above it only
 -- the page's background changes: a little darker, with a breath of the shown
@@ -1183,8 +1190,8 @@ function EllesmereUI.ComparePreviewEntry(key, label, onImport, group, mgr)
     local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
     local PV = EllesmereUI.PageVariants
     local v = PV and module and page and PV(module, page)
-    local empty = not v and module and page and EllesmereUI._compareCards and EllesmereUI._compareCards[module]
-        and EllesmereUI._compareCards[module][page] or false
+    -- A lists nothing here: no selection to come back to
+    local empty = not v and not mgr and module and page and EllesmereUI.CompareMenuExtras(module, page) ~= nil
     local g = (v or empty or mgr) and Take.PreviewGuard()
     if not g then return false end
     Take.Pv = { key = key, module = module, page = page, onImport = onImport, group = group, empty = empty, mgr = mgr,

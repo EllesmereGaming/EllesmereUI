@@ -354,6 +354,13 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         hint:SetPoint("BOTTOM", oc, "BOTTOM", 0, 7)
         hint:SetTextColor(1, 1, 1, 0.4)
         oc._hint = hint
+        -- Compare Profiles' preview of a bar or group: the picture takes no clicks
+        local cover = CreateFrame("Frame", nil, oc)
+        cover:SetAllPoints()
+        cover:SetFrameLevel(oc:GetFrameLevel() + 200)
+        cover:EnableMouse(true)
+        cover:Hide()
+        oc._cover = cover
         _tbbPopout = oc
         return oc
     end
@@ -558,6 +565,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             HideTBBPopout()
             return
         end
+        if EllesmereUI.ComparePreviewRun and EllesmereUI.ComparePreviewRun(RefreshTBBPopout) then return end
         local t = ns.GetTrackedBuffBars()
         local bars = t and t.bars or {}
 
@@ -578,6 +586,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         if #list == 0 then HideTBBPopout(); return end
 
         local oc = GetTBBPopout()
+        local readOnly = EllesmereUI.ComparePreviewShows and EllesmereUI.ComparePreviewShows() or false
+        oc._cover:SetShown(readOnly)
 
         -- Build/refresh each preview bar with the LIVE bar code
         for n, e in ipairs(list) do
@@ -687,7 +697,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
         -- Footer hint
         local hintH = 0
-        if mode == "bar" then
+        if readOnly then
+            oc._hint:Hide()
+        elseif mode == "bar" then
             if not (EllesmereUIDB and EllesmereUIDB.previewHintDismissed) then
                 oc._hint:SetText(EllesmereUI.L("Click elements to scroll to and highlight their options"))
                 oc._hint:Show()
@@ -2092,8 +2104,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         local hidden = EllesmereUI._prebuilding
         -- The live bars and their placeholders: Compare Profiles' Hold to
         -- Peek builds this page under the other profile, the bars on screen
-        -- stay the active profile's (CompareInA, nil outside the peek).
+        -- stay the active profile's (CompareInA, nil outside the peek). The
+        -- preview of an entry only the other one has leaves them as they are.
         local function Live(fn)
+            if EllesmereUI.ComparePreviewing and EllesmereUI.ComparePreviewing() then return end
             local CIA = EllesmereUI.CompareInA
             -- in the peek a failing fn must not run again under the other profile
             if CIA and CIA(function() return true end) then CIA(fn) else fn() end
@@ -2962,7 +2976,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 end
 
                 -- Compare Profiles: the other profile's entries missing here
-                -- (CompareExtraRow), not selectable; one the import can add shows an
+                -- (CompareExtraRow); one the import can add shows an
                 -- Import button on hover that opens the import dialog for it.
                 local cmpExtras = EllesmereUI.CompareMenuExtras
                     and EllesmereUI.CompareMenuExtras("EllesmereUICooldownManager", PAGE_BUFF_BARS)
@@ -2974,6 +2988,16 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 if cmpExtras or cmpPairs then
                     for i, k in ipairs(ns._TBBCompareKeys(t.bars)) do aIdx[k] = i end
                 end
+                -- A click on one of them shows its settings, read only.
+                local function CmpPreview(row, key, text, onImport)
+                    row._cmpPvKey = key
+                    row:EnableMouse(true)
+                    row:SetScript("OnMouseUp", function(_, button)
+                        if button ~= "LeftButton" then return end
+                        menu:Hide()
+                        EllesmereUI.ComparePreviewEntry(key, text, onImport)
+                    end)
+                end
                 -- One of the other profile's bars: its icon darkened, its name in
                 -- the compare colour, its own import on hover.
                 local function CmpDressBar(row, ico, lbl, be, k)
@@ -2982,10 +3006,12 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     lbl:SetText(be.text)
                     local imp = cmpImport and cmpImport(k, true)
                     if be.style then
-                        be.style(row, lbl, imp and function()
+                        local onImport = imp and function()
                             menu:Hide()
                             cmpImport(k)
-                        end or nil)
+                        end or nil
+                        CmpPreview(row, k, be.text, onImport)
+                        be.style(row, lbl, onImport)
                     else
                         local cc = EllesmereUI.COMPARE_RGB or { 1, 1, 1 }
                         lbl:SetTextColor(cc[1], cc[2], cc[3], 1)
@@ -3109,10 +3135,12 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             local cc = EllesmereUI.COMPARE_RGB or { 1, 1, 1 }
                             hLbl:SetText(cmpNamed[e.key] and EllesmereUI.CompareGroupLabel(e.group, cc[1], cc[2], cc[3]) or e.group)
                             if e.style then
-                                e.style(head, hLbl, imp and function()
+                                local onImport = imp and function()
                                     menu:Hide()
                                     cmpImport(e.key)
-                                end or nil)
+                                end or nil
+                                CmpPreview(head, e.key, e.text, onImport)
+                                e.style(head, hLbl, onImport)
                             end
                             mH = mH + 22
                             for k in e.key:sub(3):gmatch("[^,]+") do
@@ -3224,10 +3252,12 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     lbl:SetPoint("LEFT", ico, "RIGHT", 6, 0)
                     lbl:SetText(e.text)
                     if e.style then
-                        e.style(row, lbl, imp and function()
+                        local onImport = imp and function()
                             menu:Hide()
                             cmpImport(e.key)
-                        end or nil)
+                        end or nil
+                        if e.key then CmpPreview(row, e.key, e.text, onImport) end
+                        e.style(row, lbl, onImport)
                     end
                     mH = mH + ITEM_H
                   end
@@ -3356,6 +3386,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         if not hidden then
             EllesmereUI:ClearContentHeader()
             _tbbNavigateFn = NavigateToSetting
+            -- the banner of Compare Profiles' preview covers the page's top
+            if EllesmereUI.ComparePreviewTop then y = y - EllesmereUI.ComparePreviewTop() end
         end
 
         -------------------------------------------------------------------
@@ -3900,6 +3932,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
             local mgmtDD = BuildManagementDropdown(ceRow)
             PP.Point(mgmtDD, "TOP", ceRow, "TOP", 0, -16 - 6)
+            mgmtDD._cmpBeside = { ceLbl }   -- Compare Profiles' preview hides both
             y = y - 16 - 6 - 34 - 14
         end
 
