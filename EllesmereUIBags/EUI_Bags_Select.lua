@@ -656,6 +656,9 @@ function EUI_Bags:SyncHeaderIcons()
     self._sortBtn:SetShown(sortOn)
     local forever = ns.BagsForever()
     if sortOn or forever then prev, gap = self._sortBtn, 6 end
+    -- Lock Item Positions (EllesmereUIBags_SortLock.lua), off by default: beside Sort
+    local sortLock = ns.SyncSortLockIcon and ns.SyncSortLockIcon(prev, gap)
+    if sortLock then prev, gap = sortLock, 6 end
     local bagsOn = p.bagShowBagsIcon ~= false
     bags:ClearAllPoints()
     bags:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
@@ -818,7 +821,7 @@ function EUI_Bags:SellJunk(force, greys)
         local tag = EllesmereUI.COLOR_CODES.BRAND .. "EllesmereUI:|r "
         if sold > 0 then
             local msg = EllesmereUI.Lf("Sold %1$d junk item(s)", sold)
-            if earned > 0 then msg = msg .. "  " .. C_CurrencyInfo.GetCoinTextureString(earned) end
+            if earned > 0 then msg = msg .. "  " .. EllesmereUI.CoinString(earned) end
             EllesmereUI.Print(tag .. msg)
         end
         if left > 0 then

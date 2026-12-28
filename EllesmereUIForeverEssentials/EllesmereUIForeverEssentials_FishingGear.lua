@@ -218,6 +218,34 @@ local function WhenAlive(job, pass)
     aliveWait:RegisterEvent("PLAYER_UNGHOST")
 end
 
+-- The game refuses gear swaps during a cast or channel, the fishing line included.
+-- The names can read secret: only their type is tested.
+function G.Casting()
+    return type((UnitCastingInfo("player"))) ~= "nil" or type((UnitChannelInfo("player"))) ~= "nil"
+end
+
+-- Passes held during a cast, run again as it ends; the frame listens only while one is held.
+local castWait, castHeld
+local function RunCastHeld()
+    local waiting = castHeld
+    castHeld = {}
+    for i = 1, #waiting do Pass(waiting[i][1], waiting[i][2]) end
+end
+local function WhenCastEnds(job, pass)
+    if not castWait then
+        castHeld = {}
+        castWait = CreateFrame("Frame")
+        castWait:SetScript("OnEvent", function(self)
+            self:UnregisterAllEvents()
+            -- A frame later: the ending cast can still read as running.
+            C_Timer.After(0, RunCastHeld)
+        end)
+    end
+    castHeld[#castHeld + 1] = { job, pass }
+    castWait:RegisterUnitEvent("UNIT_SPELLCAST_STOP", "player")
+    castWait:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_STOP", "player")
+end
+
 -- One move per slot per pass: an off-hand can't go on until the pole has left both hands.
 Pass = function(job, pass)
     local worn, report = job.worn, job.report
@@ -227,6 +255,10 @@ Pass = function(job, pass)
     end
     if UnitIsDeadOrGhost("player") then
         WhenAlive(job, pass)
+        return
+    end
+    if next(job.worn) and G.Casting() then
+        WhenCastEnds(job, pass)
         return
     end
     ClearCursor()
@@ -245,8 +277,11 @@ Pass = function(job, pass)
         return
     end
     for slot = FIRST_SLOT, LAST_SLOT do
-        if worn[slot] then
-            report.missing[#report.missing + 1] = worn[slot]
+        local want = worn[slot]
+        if want then
+            local bag, _, locked = FindInBags(want, LinkID(want), {})
+            local list = (bag or locked) and report.refused or report.missing
+            list[#list + 1] = want
         elseif worn[slot] == false then
             report.noSpace[#report.noSpace + 1] = GetInventoryItemLink("player", slot)
         end
@@ -264,7 +299,7 @@ local function Run(job)
     Pass(job, 1)
 end
 
-local function NewReport() return { missing = {}, noSpace = {}, kept = {} } end
+local function NewReport() return { missing = {}, refused = {}, noSpace = {}, kept = {} } end
 
 -- Weapons are the only gear the game lets you swap in combat.
 local COMBAT_SLOTS = { INVSLOT_MAINHAND, INVSLOT_OFFHAND, INVSLOT_RANGED }
@@ -288,10 +323,11 @@ function G.CombatMacro(state)
         end
     end
     if #lines == 0 then return nil end
-    return table.concat(lines, "\n")
+    -- The fishing line would block the swap.
+    return "/stopcasting\n" .. table.concat(lines, "\n")
 end
 
--- done(report): links in report.missing, report.noSpace and report.kept; restorePending outlives a reload.
+-- done(report): links in report.missing, report.refused, report.noSpace and report.kept; restorePending outlives a reload.
 function G.Restore(state, isFishingItem, done)
     if restoring or not state.normal then return false end
     restoring, state.restorePending = true, true

@@ -1887,16 +1887,25 @@ local function SquareEnter(self)
         lv = (LEVEL or "Level") .. " " .. d.lo
         if d.hi > d.lo then lv = lv .. "-" .. d.hi end
     end
-    Tip(self, d.name, lv, d.ok and EUI.L("Click to toggle") or nil)
+    Tip(self, d.name, lv, d.ok and EUI.L("Click to toggle") or nil,
+        d.ok and EUI.L("Right-click to remove") or nil)
 end
 
-local function Toggle(self)
+-- right-click drops one dungeon and keeps the rest; dropping the last goes back to all
+local function Toggle(self, button)
     local d = self.dungeon
     if not (d and d.ok) then return end
     local c = ns.Cfg()
     if type(c.foreverDungeons) ~= "table" then c.foreverDungeons = {} end
     local p = c.foreverDungeons
-    p[d.id] = (not p[d.id]) or nil
+    if button == "RightButton" then
+        if not LivePicks() then
+            for _, id in ipairs(Available()) do p[id] = true end
+        end
+        p[d.id] = nil
+    else
+        p[d.id] = (not p[d.id]) or nil
+    end
     -- all picked is the same as none
     local all = true
     for _, id in ipairs(Available()) do
@@ -1925,6 +1934,7 @@ local function MakeSquare()
     b.label:SetWordWrap(false)
     b:SetScript("OnEnter", SquareEnter)
     b:SetScript("OnLeave", Untip)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:SetScript("OnClick", Toggle)
     return b
 end

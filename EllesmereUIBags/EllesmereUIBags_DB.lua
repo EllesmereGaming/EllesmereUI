@@ -87,6 +87,7 @@ local BAGS_DEFAULTS = {
         bagShowQuickIcon      = false,   -- Quick Actions: dim all but items a spell works on; click or Alt-click casts it
         bagShowProtectIcon    = false,   -- Protected Items, the whole feature; click (in its mode) or Ctrl-right-click protects an item
         bagShowSortIcon       = true,
+        bagShowSortLockIcon   = false,   -- Lock Item Positions, the whole feature; click (in its mode) or Shift + middle-click locks an item in its slot (EllesmereUIBags_SortLock.lua)
         bagShowKeyringIcon    = true,    -- WoW Forever only: opens the keyring above the icon
         bagShowKeyring        = false,   -- WoW Forever only: the Keyring category in the bags
         bagShardTrim          = false,   -- WoW Forever warlocks: Delete Extra Soul Shards (EUI_Bags_Shards.lua)

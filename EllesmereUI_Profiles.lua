@@ -219,6 +219,75 @@ local function StripAddonKeys(addons, list)
 end
 local function StripPrivateAddonData(addons) StripAddonKeys(addons, PRIVATE_ADDON_KEYS) end
 
+-- On-screen Quality of Life elements: the account-wide values a profile without
+-- its own reads (EllesmereUI.QoLExtrasGet).
+local QOL_FALLBACK_KEYS = {
+    "repairWarning",
+    "announceGroupDeaths", "groupDeathTextSize", "groupDeathRoleIcon", "groupDeathAlertPos",
+    "groupDeathSound", "groupDeathSoundKey",
+    "combatAlertEnabled", "combatAlertMode", "combatAlertTextSize", "combatAlertPos",
+    "combatAlertEnterText", "combatAlertLeaveText", "combatAlertEnterColor", "combatAlertLeaveColor",
+    "combatAlertEnterUseClassColor", "combatAlertLeaveUseClassColor", "alertsPos",
+    "potionAlertEnabled", "potionAlertText", "potionAlertTextSize", "potionAlertColor",
+    "potionAlertUseClassColor",
+    "talentAlertEnabled", "talentAlertText", "talentAlertTextSize", "talentAlertColor",
+    "talentAlertUseClassColor",
+    "legacyAlertEnabled", "legacyAlertText", "legacyAlertTextSize", "legacyAlertColor",
+    "legacyAlertUseClassColor",
+    "durWarnThreshold", "durWarnTextSize", "durWarnColor", "durWarnYOffset", "durWarnPos",
+    "durWarnIgnoreThrown", "waypointArrow",
+    "targetDistanceEnabled", "targetDistanceFormat", "targetDistanceAlign", "targetDistanceAttach",
+    "targetDistanceOffsetX", "targetDistanceOffsetY", "targetDistanceTextSize", "targetDistanceStrata",
+    "targetDistancePos",
+    "showFPS", "fpsTextSize", "fpsColorMode", "fpsColor", "fpsShowWorldMS", "fpsShowLocalMS",
+    "fpsHideLabel", "fpsAttachToStats", "fpsUpdateInterval", "fpsPos",
+    "showSecondaryStats", "coloredPercentages", "secondaryStatsAbbreviateLabels",
+    "showSecondaryStatsRaw", "showSecondaryStatsBoth", "secondaryStatsColorMode",
+    "secondaryStatsColor", "tertiaryStatsColorMode", "tertiaryStatsColor",
+    "secondaryStatsOrder", "secondaryStatsHidden", "secondaryStatsPos",
+}
+local RESTED_FALLBACK_KEYS = {
+    "showRestedIndicator", "restedIndicatorAnchor", "restedIndicatorAnimated",
+    "restedIndicatorAnimatedSize", "restedIndicatorXOffset", "restedIndicatorYOffset",
+}
+
+-- Writes the account-wide values (root) a profile without its own reads into an
+-- export copy's addons (local folder keys): the string has no other place for them.
+local function FillAccountFallbacks(addons, root)
+    if type(addons) ~= "table" or type(root) ~= "table" then return end
+    local function Fill(t, k)
+        if t[k] == nil and root[k] ~= nil then t[k] = EllesmereUI.Lite.DeepCopy(root[k]) end
+    end
+    local qol = addons["EllesmereUIQoL"]
+    if type(qol) == "table" then
+        for _, k in ipairs(QOL_FALLBACK_KEYS) do Fill(qol, k) end
+        -- The crosshair's own values sit in the cursor's table.
+        local cursor = type(qol.cursor) == "table" and qol.cursor or {}
+        for k in pairs(root) do
+            if type(k) == "string" and k:find("^crosshair") then Fill(cursor, k) end
+        end
+        if next(cursor) ~= nil then qol.cursor = cursor end
+    end
+    local uf = addons["EllesmereUIUnitFrames"]
+    if type(uf) == "table" then
+        local rested = type(uf.restedIndicator) == "table" and uf.restedIndicator or {}
+        for _, k in ipairs(RESTED_FALLBACK_KEYS) do Fill(rested, k) end
+        if next(rested) ~= nil then uf.restedIndicator = rested end
+    end
+    -- The old "show in combat" switch, as ns._ResolveTooltipMode reads it. Party
+    -- frames with their own Extras settings get theirs, or they would take raid's.
+    local rf = addons["EllesmereUIRaidFrames"]
+    if type(rf) == "table" and root.showUnitTooltipsInCombat and rf.tooltipMode == nil then
+        local sync = rf.partySyncSections
+        if type(sync) == "table" and sync.rangeTooltip == false and rf.party_tooltipMode == nil then
+            local shown = rf.party_showTooltip
+            if shown == nil then shown = rf.showTooltip end
+            rf.party_tooltipMode = shown == false and "never" or "always"
+        end
+        if rf.showTooltip ~= false then rf.tooltipMode = "always" end
+    end
+end
+
 -------------------------------------------------------------------------------
 --  Unlock-element key -> owning module (LOCAL folder) resolver
 --
@@ -2832,6 +2901,7 @@ function EllesmereUI.ExportProfile(profileName, includedFolders, includeLayout, 
     -- a shared string -- see PRIVATE_ADDON_KEYS. exportData is already a deep
     -- copy, so this strips the payload without touching the stored profile.
     StripPrivateAddonData(exportData.addons)
+    FillAccountFallbacks(exportData.addons, EllesmereUIDB)
     -- Normalize local db.folder keys -> canonical (suite) keys so the string
     -- imports correctly into any build. No-op in the suite (canon == folder).
     exportData.addons = AddonsToCanon(exportData.addons)
@@ -3257,7 +3327,7 @@ do
         "hideSyncIcons", "hideSyncIconsOnlyFull", "hideGameMenuButton", "hideReloadMenuButton",
         "hideUnlockMenuButton", "showMinimapButton", "patchDotDisabled",
         "unlockOverlapMethod", "unlockPointHandles", "unlockPointColors",
-        "brightenSwiftmend", "timerSecondsDown", "suppressErrors", "crosshairSize", "repairWarning",
+        "brightenSwiftmend", "timerSecondsDown", "suppressErrors", "crosshairSize",
     })
     -- Quality of Life
     add({
@@ -3284,30 +3354,8 @@ do
         "shifterEnabled", "shifterNoShift", "shifterLootUnlock", "shifterLootHideOverlays",
         "shifterTopBarUnlock", "shifterTopBarHideOverlay", "shifterBattlegroundUnlock",
         "shifterBattlegroundHideOverlays",
-        -- On-screen elements: the account-wide values a profile without its own reads
-        "announceGroupDeaths", "groupDeathTextSize", "groupDeathRoleIcon", "groupDeathAlertPos",
-        "groupDeathSound", "groupDeathSoundKey",
-        "combatAlertEnabled", "combatAlertMode", "combatAlertTextSize", "combatAlertPos",
-        "combatAlertEnterText", "combatAlertLeaveText", "combatAlertEnterColor", "combatAlertLeaveColor",
-        "combatAlertEnterUseClassColor", "combatAlertLeaveUseClassColor", "alertsPos",
-        "potionAlertEnabled", "potionAlertText", "potionAlertTextSize", "potionAlertColor",
-        "potionAlertUseClassColor",
-        "talentAlertEnabled", "talentAlertText", "talentAlertTextSize", "talentAlertColor",
-        "talentAlertUseClassColor",
-        "legacyAlertEnabled", "legacyAlertText", "legacyAlertTextSize", "legacyAlertColor",
-        "legacyAlertUseClassColor",
-        "durWarnThreshold", "durWarnTextSize", "durWarnColor", "durWarnYOffset", "durWarnPos",
-        "durWarnIgnoreThrown", "waypointArrow",
-        "targetDistanceEnabled", "targetDistanceFormat", "targetDistanceAlign", "targetDistanceAttach",
-        "targetDistanceOffsetX", "targetDistanceOffsetY", "targetDistanceTextSize", "targetDistanceStrata",
-        "targetDistancePos",
-        "showFPS", "fpsTextSize", "fpsColorMode", "fpsColor", "fpsShowWorldMS", "fpsShowLocalMS",
-        "fpsHideLabel", "fpsAttachToStats", "fpsUpdateInterval", "fpsPos",
-        "showSecondaryStats", "coloredPercentages", "secondaryStatsAbbreviateLabels",
-        "showSecondaryStatsRaw", "showSecondaryStatsBoth", "secondaryStatsColorMode",
-        "secondaryStatsColor", "tertiaryStatsColorMode", "tertiaryStatsColor",
-        "secondaryStatsOrder", "secondaryStatsHidden", "secondaryStatsPos",
     })
+    add(QOL_FALLBACK_KEYS)
     -- Party Mode (not partyMode itself: whether it runs right now)
     add({
         "partyModeKey", "partyModeMPlusDuration", "partyModeBrightness", "partyModeDimLights",
@@ -4186,6 +4234,7 @@ do
         end
         out.unlockLayout, out.unlockLayoutMeta = EllesmereUI.BuildExportUnlockLayout(out.unlockLayout, true, nil)
         StripPrivateAddonData(out.addons)
+        FillAccountFallbacks(out.addons, data)
         out.addons = AddonsToCanon(out.addons)
         local p = { version = EllesmereUI.LayoutExportVersion(out), type = "full", data = out, bagFiled = BagFiled(data) }
         EllesmereUI.StampPayloadClient(p)
@@ -4403,6 +4452,7 @@ function EllesmereUI.ExportCurrentProfile(includeLayout, includeCDM, cdmSpecs)
     -- otherwise ship its character list through this path. A shared string,
     -- so the share-stripped settings stay out too (SHARE_STRIPPED_ADDON_KEYS).
     StripPrivateAddonData(profileData.addons)
+    FillAccountFallbacks(profileData.addons, EllesmereUIDB)
     StripAddonKeys(profileData.addons, SHARE_STRIPPED_ADDON_KEYS)
     -- UI scale (account-wide) rides with the full profile (see ExportProfile).
     profileData.uiScale = (EllesmereUIDB and type(EllesmereUIDB.ppUIScale) == "number")

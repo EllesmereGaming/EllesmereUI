@@ -465,6 +465,25 @@ initFrame:SetScript("OnEvent", function(self)
                       set = function(v) ns.SetOwnListSize("scoreSize", v) end },
                 },
             })
+            -- the class icon themes are the friends list's
+            local Kit = EUI.FriendsKit
+            local values = { below = "Names Below", text = "Text", spec = "Default Spec Icons", specEUI = "EllesmereUI Spec Icons" }
+            local order = { "below", "text", "---1", "spec", "specEUI", "---2" }
+            for _, k in ipairs(Kit.ICON_STYLE_ORDER) do
+                values[k] = Kit.ICON_STYLE_VALUES[k]
+                order[#order + 1] = k
+            end
+            EUI.BuildInlineCog(rioRow._rightRegion, {
+                title = "Member Display",
+                disabled = function() return ns.Cfg().classTooltip == false end,
+                disabledTooltip = "Members in Tooltip",
+                rows = {
+                    { type = "dropdown", label = "Member Style", values = values, order = order, ddWidth = 170,
+                      tooltip = "Names Below keeps the game's member lines with the names under them. The others put each name on its member's line, beside the class and spec as text, a spec icon or a class icon.",
+                      get = function() return ns.Cfg().memberStyle or "below" end,
+                      set = function(v) ns.Cfg().memberStyle = v end },
+                },
+            })
         end
 
         _, h = W:SectionHeader(parent, "DISPLAY", y); y = y - h
@@ -650,7 +669,23 @@ initFrame:SetScript("OnEvent", function(self)
             { type = "toggle", text = "Class Colored Role Icons",
               getValue = function() return ns.OwnListGet("roleClassColors") == true end,
               setValue = function(v) ns.SetOwnListValue("roleClassColors", v and true or false) end },
-            EUI.BlankRowCfg())
+            { type = "dropdown", text = "Applicant Icon Position",
+              tooltip = "Where the leaver icon and the friend, guild and recent ally icon sit.",
+              values = { left = "Left of Name", right = "Right of Name" }, order = { "left", "right" },
+              getValue = function() return ns.OwnListGet("applicantIconSide") end,
+              setValue = function(v) ns.SetOwnListValue("applicantIconSide", v) end })
+        y = y - h
+        _, h = W:DualRow(parent, y,
+            { type = "dropdown", text = "Group Marker",
+              tooltip = "How applicants who signed up together are marked.",
+              values = { dot = "Dot", branch = "Branch", bracket = "Bracket" },
+              order = { "dot", "branch", "bracket" },
+              getValue = function() return ns.OwnListGet("groupMarker") end,
+              setValue = function(v) ns.SetOwnListValue("groupMarker", v) end },
+            { type = "toggle", text = "Group Icon",
+              tooltip = "Shows a group icon and the group's size after the leader's name.",
+              getValue = function() return ns.OwnListGet("groupIcon") == true end,
+              setValue = function(v) ns.SetOwnListValue("groupIcon", v and true or false) end })
         y = y - h
         return y
     end

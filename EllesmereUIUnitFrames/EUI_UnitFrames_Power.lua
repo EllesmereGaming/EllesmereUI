@@ -413,9 +413,8 @@ function ns.UF_PowerShouldGray(u)
     local lvlOk = lvl and not (issecretvalue and issecretvalue(lvl))
     local pLvlOk = pLvl and not (issecretvalue and issecretvalue(pLvl))
     if isElite and lvlOk and (lvl == -1 or (pLvlOk and lvl >= pLvl + 1)) then return false end
-    local uCls = UnitClassBase and UnitClassBase(u)
-    if issecretvalue(uCls) then uCls = nil end
-    if uCls == "PALADIN" then return false end
+    -- Mana is real power, whatever the NPC's class.
+    if UnitPowerType(u) == Enum.PowerType.Mana then return false end
     return true
 end
 
