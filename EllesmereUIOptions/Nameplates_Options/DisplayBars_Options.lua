@@ -35,24 +35,12 @@ local function BuildDisplayBars(parent, y, ctx)
     local timerPosOrder, timerPosValues = ctx.timerPosOrder, ctx.timerPosValues
     local W = ctx.W
     -- An inline cog that opens the shared position popup: o.popup() -> its
-    -- opts. Compare Profiles reads the same getters (opts.cmpRows).
+    -- opts. Compare Profiles reads and imports the same rows (opts.cmpRows).
     local function PopupCog(o)
         local popup = o.popup
         o.popup, o.isOpen = nil, CogPopupOpen
         o.show = function(self) ShowCogPopup(self, popup()) end
-        o.cmpRows = function()
-            local p, rows = popup(), {}
-            local function Row(t, label, get)
-                if get then rows[#rows + 1] = { type = t, label = label, get = get } end
-            end
-            Row("slider", p.sizeLabel or "Size", p.sizeGet)
-            Row("slider", "X Offset", p.xGet)
-            Row("slider", "Y Offset", p.yGet)
-            Row("slider", "Width %", p.widthGet)
-            Row("toggle", p.toggleLabel, p.toggleLabel and p.toggleGet)
-            Row("toggle", "Wrap", p.wrapGet)
-            return rows, p.title
-        end
+        o.cmpRows = function() return ns.NPO_CogPopupRows(popup()) end
         return o
     end
     local _, h

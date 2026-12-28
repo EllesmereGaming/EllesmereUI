@@ -1381,10 +1381,8 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
         -- Expose the power-text row so the preview's power-text click overlay
         -- can scroll here (mirrors parent._powerHeightRow / _powerHeaderFrame).
         parent._powerTextRow = pwrTextRow
-        if not EllesmereUI._prebuilding then
-            ns.UFO_AddCustomFormatAccessor(pwrTextRow._leftRegion, "Power Text", "powerText",
-                MVal("powerTextFormat", "perpp"), function() return settingsTable end, ReloadAndUpdate)
-        end
+        ns.UFO_AddCustomFormatAccessor(pwrTextRow._leftRegion, "Power Text", "powerText",
+            MVal("powerTextFormat", "perpp"), function() return settingsTable end, ReloadAndUpdate)
         -- Show % cog on Power Text (left)
         do
             local rgn = pwrTextRow._leftRegion

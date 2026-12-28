@@ -1560,10 +1560,8 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
               SSet("powerBarOpacity", v)
               UpdatePreview()
           end });  y = y - h
-    if not EllesmereUI._prebuilding then
-        ns.UFO_AddCustomFormatAccessor(sharedPowerRow2._leftRegion, "Power Text", "powerText",
-            SVal("powerTextFormat", "perpp"), SDB, function() ReloadAndUpdate(); UpdatePreview() end)
-    end
+    ns.UFO_AddCustomFormatAccessor(sharedPowerRow2._leftRegion, "Power Text", "powerText",
+        SVal("powerTextFormat", "perpp"), SDB, function() ReloadAndUpdate(); UpdatePreview() end)
     -- Cogwheel on Power Text for Show % toggle
     do
         local fmtRgn = sharedPowerRow2._leftRegion

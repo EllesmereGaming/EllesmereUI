@@ -2205,7 +2205,7 @@ initFrame:SetScript("OnEvent", function(self)
                       set = function(v) BD().keybindPadding = v; RefreshKeybindStyle() end },
                     -- Global, not per-bar: there is one shared keybind cache
                     -- for every CDM bar, so this toggle is labelled as such.
-                    { type = "toggle", label = "Keep Keys on Bar Swap (global)",
+                    { cmpShared = true, type = "toggle", label = "Keep Keys on Bar Swap (global)",
                       tooltip = "Keeps keybind text the same when your bar swaps, such as stealth or forms.",
                       get = function()
                           local p = DB()

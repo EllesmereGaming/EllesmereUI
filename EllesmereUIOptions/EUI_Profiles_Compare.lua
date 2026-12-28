@@ -35,6 +35,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    cmpNoImport   a reason, or function(bValue) -> reason or nil
 --    cmpAsks       true, or function(bValue): the setter opens a question
 --    cmpWhole      the setter writes several keys: undo covers the profile
+--    cmpShared     on a selector page: one setting for every entry, counted once
 --  The other cmp* and _cmp* names are set by the widgets and by Compare.
 --
 --  A page:
@@ -174,12 +175,21 @@ local function ProfilesDB()
 end
 
 -------------------------------------------------------------------------------
---  Value comparison: numbers with a tolerance, colours as one
---  leaf with a missing alpha read as 1, tables compared deep.
+--  Value comparison: numbers with a tolerance, a missing alpha read as 1,
+--  tables compared deep. Only a table of nothing but r, g, b, a is one leaf:
+--  an entry with a color of its own (a threshold band) has values beside it.
 -------------------------------------------------------------------------------
-local function IsColor(t)
+local function HasColor(t)
     return type(t) == "table" and type(t.r) == "number" and type(t.g) == "number"
         and type(t.b) == "number"
+end
+
+local function IsColor(t)
+    if not HasColor(t) then return false end
+    for k in pairs(t) do
+        if k ~= "r" and k ~= "g" and k ~= "b" and k ~= "a" then return false end
+    end
+    return true
 end
 
 local function Same(a, b)
@@ -208,16 +218,15 @@ end
 local function SameDeep(a, b, depth)
     if Blank(a) and Blank(b) then return true end
     if type(a) ~= "table" or type(b) ~= "table" then return Same(a, b) end
-    if IsColor(a) and IsColor(b) then
-        return Same(a.r, b.r) and Same(a.g, b.g) and Same(a.b, b.b) and Same(a.a or 1, b.a or 1)
-    end
+    local color = HasColor(a) and HasColor(b)
+    if color and not Same(a.a or 1, b.a or 1) then return false end
     depth = (depth or 0) + 1
     if depth > 20 then return true end
     for k, v in pairs(a) do
-        if not SameDeep(v, b[k], depth) then return false end
+        if not (color and k == "a") and not SameDeep(v, b[k], depth) then return false end
     end
     for k, v in pairs(b) do
-        if a[k] == nil and v ~= nil then return false end
+        if a[k] == nil and v ~= nil and not (color and k == "a") then return false end
     end
     return true
 end
@@ -230,7 +239,7 @@ EllesmereUI.CompareSameDeep = SameDeep
 -- are positions, compared in whole pixels (POSITION_KEYS, anchor links).
 local function RawWalk(a, b, folder, prefix, out, depth, px)
     if depth > 30 then return end
-    local seen = {}
+    local seen, color = {}, HasColor(a) and HasColor(b)
     for pass = 1, 2 do
         local t = (pass == 1) and a or b
         if type(t) == "table" then
@@ -240,6 +249,7 @@ local function RawWalk(a, b, folder, prefix, out, depth, px)
                     local va, vb
                     if type(a) == "table" then va = a[k] end
                     if type(b) == "table" then vb = b[k] end
+                    if color and k == "a" then va, vb = va or 1, vb or 1 end
                     local path = prefix and (prefix .. PS .. tostring(k)) or tostring(k)
                     if Blank(va) and Blank(vb) then
                         -- nothing on either side
@@ -1170,7 +1180,7 @@ end
 
 local function ColorOf(p)
     if not p then return nil end
-    if IsColor(p[1]) then return p[1].r, p[1].g, p[1].b end
+    if HasColor(p[1]) then return p[1].r, p[1].g, p[1].b end
     if type(p[1]) == "number" and type(p[2]) == "number" and type(p[3]) == "number" then
         return p[1], p[2], p[3]
     end
@@ -1186,7 +1196,7 @@ local function ChipText(acc, p, full)
         local r, g, b = ColorOf(p)
         if r then
             local text = string.format("#%02x%02x%02x", r * 255 + 0.5, g * 255 + 0.5, b * 255 + 0.5)
-            local a = IsColor(p[1]) and p[1].a or p[4]
+            local a = HasColor(p[1]) and p[1].a or p[4]
             if type(a) == "number" and a < 1 - EPS and acc.hasAlpha ~= false then
                 text = text .. " " .. math.floor(a * 100 + 0.5) .. "%"
             end

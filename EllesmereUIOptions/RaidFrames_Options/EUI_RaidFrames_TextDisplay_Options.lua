@@ -235,6 +235,13 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         EllesmereUI.BuildInlineCog(rgn, {
             title = EllesmereUI.Lf("%1$s Settings", EllesmereUI.L(t.label)),
             rows = rows,
+            -- Compare Profiles: the text's position, picked in its label's menu
+            cmpRows = function()
+                return { { type = "dropdown", label = "Position", values = POS, order = POSITIONS,
+                    hidden = function() return not Shown(t) end,
+                    get = function() return PosOf(t) end,
+                    set = function(v) SWrite(t.pos, v); Apply() end } }, t.label
+            end,
         })
         if t.kind ~= "level" then
             local modeKey = t.cm

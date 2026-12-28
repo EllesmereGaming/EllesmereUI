@@ -84,6 +84,23 @@ do
     }
     EllesmereUI.COMPARE_BTN = Take.BTN_COLOURS
 end
+-- The tint's place: the whole slot, under its controls. region._cmpBox (a
+-- segmented switch in a host of its own): on that opaque box alone, rounded
+-- as it is, and the edge stands left of it.
+local function SeatTint(region, m)
+    local box, host = rawget(region, "_cmpBox"), m._hovHost
+    host:ClearAllPoints()
+    host:SetAllPoints(box or region)
+    host:SetFrameLevel(region:GetFrameLevel() + (box and 26 or 0))
+    if box and not m._tintBox then
+        m._tintBox = host:CreateTexture(nil, "BACKGROUND", nil, 7)
+        m._tintBox:SetAllPoints()
+        EllesmereUI.RoundBody(host, m._tintBox)
+    end
+    m._tintSlot:SetShown(not box)
+    if m._tintBox then m._tintBox:SetShown(box ~= nil) end
+    m._tint = box and m._tintBox or m._tintSlot
+end
 local function EnsureMark(region)
     local m = region._euiCmpMark
     if m then
@@ -91,7 +108,7 @@ local function EnsureMark(region)
             m._stale = nil
             m:SetFrameLevel(region:GetFrameLevel() + 28)
             m._hit:SetFrameLevel(region:GetFrameLevel() + 27)
-            m._hovHost:SetFrameLevel(region:GetFrameLevel())
+            SeatTint(region, m)
         end
         return m
     end
@@ -103,15 +120,15 @@ local function EnsureMark(region)
     -- frame of its own at the slot's level (under its controls), since a
     -- texture of the slot itself is the pool's to reset and hand out again.
     local hovHost = CreateFrame("Frame", nil, region)
-    hovHost:SetAllPoints()
-    hovHost:SetFrameLevel(region:GetFrameLevel())
     hovHost:EnableMouse(false)
     hovHost:Hide()
-    local hov = hovHost:CreateTexture(nil, "BACKGROUND", nil, 7)
-    hov:SetAllPoints()
+    m._tintSlot = hovHost:CreateTexture(nil, "BACKGROUND", nil, 7)
+    m._tintSlot:SetAllPoints()
     m._hovHost = hovHost
+    SeatTint(region, m)
     function m._shade(hovered)
         if hovered ~= nil then m._hovered = hovered or nil end
+        local hov = m._tint
         local c = m._dashed and Take.GREY_EDGE or m._gold and (EllesmereUI._SPECOV_GOLD or Take.GOLD) or Take.CMP_RGB
         local a = (Take.Pv and Take.Pv.mgr and Take.PV_ROW or Take.TINT)[m._hovered and 2 or 1]
         -- grey or gold runs into the compare colour (left to right): still reads as a difference
@@ -162,7 +179,8 @@ local function EnsureMark(region)
         for i = 1, #dash do
             local t = (i - 1) / (#dash - 1)
             dash[i]:SetColorTexture(ge[1] + (CMP_R - ge[1]) * t, ge[2] + (CMP_G - ge[2]) * t, ge[3] + (CMP_B - ge[3]) * t, 1)
-            dash[i]:SetShown(on and true or false)
+            -- a switch's box is lower than a row: four dashes reach its foot
+            dash[i]:SetShown(on and (i <= 4 or not rawget(region, "_cmpBox")) or false)
         end
         m._dashed = on or nil
         m._shade()

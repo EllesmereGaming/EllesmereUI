@@ -1040,7 +1040,7 @@ local function BuildBarAppearance(parent, y, ctx)
     -- Icon Background | Blizzard Icon Background
     local slotBgRow
     slotBgRow, h = W:DualRow(parent, y,
-        EllesmereUI.BlizzStyle.Gate("actionbars", { type="slider", text="Icon Background", min=0, max=100, step=1,
+        EllesmereUI.BlizzStyle.Gate("actionbars", { cmpShared=true, type="slider", text="Icon Background", min=0, max=100, step=1,
           disabled=BlizzStyleOn, disabledTooltip=EllesmereUI.BlizzStyle.Label("actionbars"), requireState="disabled",
           getValue=function()
               local v = EAB.db.profile.slotBgOpacity
@@ -1051,7 +1051,7 @@ local function BuildBarAppearance(parent, y, ctx)
               EAB.db.profile.slotBgOpacity = v
               EAB:ApplySlotBackgroundColor()
           end }),
-        { type="toggle", text="Blizzard Icon Background",
+        { cmpShared=true, type="toggle", text="Blizzard Icon Background",
           getValue=function() return EAB.db.profile.showBlizzIconBg or false end,
           setValue=function(v)
               EAB.db.profile.showBlizzIconBg = v
@@ -1806,7 +1806,7 @@ local function BuildBarAppearance(parent, y, ctx)
     -- Desaturate on Cooldown | Alpha on Cooldown
     RowSearch("Alpha on Cooldown", { "Alpha when on CD" })
     _, h = W:DualRow(parent, y,
-        { type="toggle", text="Desaturate on Cooldown",
+        { cmpShared=true, type="toggle", text="Desaturate on Cooldown",
           -- setValue runs a one-shot catch-up sweep: cooldown repaints happen on edges only, so an icon grey at uncheck time would stay grey.
           tooltip="Grays out icons on cooldown, except the global cooldown.",
           getValue=function() return EAB.db.profile.desaturateOnCooldown or false end,
@@ -1818,7 +1818,7 @@ local function BuildBarAppearance(parent, y, ctx)
                   EAB._DesatSettingChanged(v and true or false)
               end
           end },
-        { type="slider", text="Alpha on Cooldown", min=0, max=100, step=5,
+        { cmpShared=true, type="slider", text="Alpha on Cooldown", min=0, max=100, step=5,
           getValue=function() return EAB.db.profile.alphaWhenOnCD or 100 end,
           setValue=function(v)
               EAB.db.profile.alphaWhenOnCD = v
@@ -1841,7 +1841,7 @@ local function BuildBarAppearance(parent, y, ctx)
               SSet("outOfRangeColoring", v, function() EAB:ApplyRangeColoring() end)
               EllesmereUI:RefreshPage()
           end },
-        { type="slider", text="Cooldown Swipe Opacity", min=0, max=100, step=5, trackWidth=120,
+        { cmpShared=true, type="slider", text="Cooldown Swipe Opacity", min=0, max=100, step=5, trackWidth=120,
           getValue=function() return EAB.db.profile.cdSwipeAlpha or 80 end,
           setValue=function(v)
               EAB.db.profile.cdSwipeAlpha = v
@@ -1979,7 +1979,7 @@ local function BuildBarAppearance(parent, y, ctx)
             "Show Item Rank", "Show Equipped Item Color" })
         local itemRow
         itemRow, h = W:DualRow(parent, y,
-            { type="toggle", text="Hide Charge Count at 0",
+            { cmpShared=true, type="toggle", text="Hide Charge Count at 0",
               getValue=function() return EAB.db.profile.hideZeroCount or false end,
               setValue=function(v)
                   EAB.db.profile.hideZeroCount = v or nil
@@ -1992,7 +1992,7 @@ local function BuildBarAppearance(parent, y, ctx)
         BuildChecklist(itemRow._rightRegion, {
             { key = "rank", label = "Item Rank",
               tooltip = "Shows the quality diamond on consumables." },
-            { key = "equipped", label = "Equipped Item Color",
+            { key = "equipped", label = "Equipped Item Color", cmpShared = true,
               lockedFn = BlizzStyleOn,
               lockedTooltip = function()
                   return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("actionbars"), "disabled")
@@ -2052,7 +2052,7 @@ local function BuildBarAppearance(parent, y, ctx)
     -- One Button Assist Icon | blank
     local obaRow
     obaRow, h = W:DualRow(parent, y,
-        { type="toggle", text="One Button Assist Icon",
+        { cmpShared=true, type="toggle", text="One Button Assist Icon",
           getValue=function() return EAB.db.profile.obaIconEnabled ~= false end,
           setValue=function(v)
               EAB.db.profile.obaIconEnabled = v
@@ -2499,7 +2499,7 @@ local function BuildBarAppearance(parent, y, ctx)
             disabled = TextOff.cooldown,
             disabledTooltip = "Cooldown Numbers",
             rows = {
-                { type="toggle", label="Charge Recharge Numbers",
+                { cmpShared=true, type="toggle", label="Charge Recharge Numbers",
                   tooltip="Also shows the recharge timer while a charge is banked.",
                   get=function() return EAB.db.profile.showChargeRechargeNumbers ~= false end,
                   set=function(v)

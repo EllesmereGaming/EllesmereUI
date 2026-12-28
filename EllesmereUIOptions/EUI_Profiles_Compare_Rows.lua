@@ -636,22 +636,38 @@ end
 
 -- What a row with differences adds to its page: one for its settings, one
 -- per differing element (cmpItems); the labels follow the same split.
-local function RowWeight(cfg, diffs, labels)
-    local n, plain = 0, false
-    for i = 1, #diffs do
+-- shared (a selector's entry): row title -> whether a setting every entry has in
+-- common (cmpShared, on a slot's first setting: the whole slot) differs. The
+-- page counts those once (SetVariant); a row with nothing else is not in the
+-- entry's own number and returns as the second one.
+local function RowWeight(cfg, diffs, labels, shared)
+    local accs = shared and Accessors(cfg) or nil
+    local whole, common = accs and accs[1] and accs[1].cmpShared, false
+    for i = 1, accs and #accs or 0 do common = common or accs[i].cmpShared or false end
+    local function IsShared(d)
+        if not common then return false end
+        if whole then return true end
+        for _, j in ipairs(d.list or {}) do if not accs[j].cmpShared then return false end end
+        return d.list ~= nil or (d.accRef and d.accRef.cmpShared) or false
+    end
+    local n, plain, extra = 0, false, false
+    for i = 1, diffs and #diffs or 0 do
         if diffs[i].item then
             n = n + 1
             -- the list's name ("Extra Spells"), as a checklist row is named
             labels[#labels + 1] = cfg.cmpItemsText and L(cfg.cmpItemsText) or diffs[i].part
+        elseif IsShared(diffs[i]) then
+            extra = true
         else
             plain = true
         end
     end
+    if common then shared[RowTitle(cfg)] = extra end
     if plain then
         n = n + 1
         labels[#labels + 1] = RowTitle(cfg)
     end
-    return n
+    return n, extra and not plain and 1 or 0
 end
 
 -------------------------------------------------------------------------------
@@ -666,8 +682,8 @@ local function OnlyInA()
     return 1, { EllesmereUI.Lf("Only in '%1$s'", S.aName or "?") }, true
 end
 
-local function CountRows(cfgs, folder, page)
-    local n, labels = 0, {}
+local function CountRows(cfgs, folder, page, key)
+    local n, labels, shared = 0, {}, key ~= nil and {} or nil
     local aVals, bVals, inB
     -- in the page's own read context (a pass reads after the build is done)
     local function Read()
@@ -682,9 +698,9 @@ local function CountRows(cfgs, folder, page)
     if #cfgs == 0 or not bVals then return n, labels end
     for i = 1, #cfgs do
         local diffs = RowDiffs(cfgs[i], aVals[i], bVals[i])
-        if diffs then n = n + RowWeight(cfgs[i], diffs, labels) end
+        if diffs or shared then n = n + (RowWeight(cfgs[i], diffs, labels, shared)) end
     end
-    return n, labels
+    return n, labels, nil, shared
 end
 
 local function CollectCfgs(frame, out)
@@ -831,14 +847,17 @@ end
 -- keys: the selector's entries now; an entry without a count yet is left
 -- out until a walk reaches it. onlyA: the entry
 -- exists in A only. Entries in B only count one each (r.onlyB, read again
--- when A's entries change).
-local function SetVariant(folder, page, key, n, labels, onlyA, spells)
+-- when A's entries change). shared: RowWeight's; the page adds those rows
+-- once (r.shared; every entry shows the same, the last one read counts).
+local function SetVariant(folder, page, key, n, labels, onlyA, spells, shared)
     local pages = S.rows[folder]
     if not pages then pages = {}; S.rows[folder] = pages end
     local r = pages[page]
     if not (r and r.variants) then r = { variants = {} }; pages[page] = r end
     r.variants[key] = { n = n, labels = labels, onlyA = onlyA or nil,
         spells = spells and spells > 0 and spells or nil }
+    r.shared = r.shared or {}
+    for t, differs in pairs(shared or {}) do r.shared[t] = differs end
     local PV = EllesmereUI.PageVariants
     local v = PV and PV(folder, page)
     local keys = v and v.keys or {}
@@ -856,6 +875,13 @@ local function SetVariant(folder, page, key, n, labels, onlyA, spells)
             end
         end
     end
+    r.sharedLabels = {}
+    for t, differs in pairs(r.shared) do
+        if differs then r.sharedLabels[#r.sharedLabels + 1] = t end
+    end
+    table.sort(r.sharedLabels)
+    sum = sum + #r.sharedLabels
+    for _, t in ipairs(r.sharedLabels) do all[#all + 1] = t end
     sig = table.concat(sig, PS)
     if r.onlyBSig ~= sig then
         r.onlyB, r.onlyBSig = OnlyInBEntries(folder, page) or {}, sig
@@ -1075,6 +1101,10 @@ local function SelectorEntries(folder, page, side)
                 out[#out + 1] = { text = text }
             end
         end
+    end
+    -- settings every entry has in common: a line of their own, no entry
+    if #(r.sharedLabels or {}) > 0 then
+        out[#out + 1] = { text = EllesmereUI.L("Shared by all"), n = #r.sharedLabels, shared = true }
     end
     for _, e in ipairs(r.onlyB or {}) do out[#out + 1] = { text = e.text, n = 1, only = S.bName } end
     out[#out + 1] = own
@@ -1412,7 +1442,7 @@ local function UpdateSelectorBadges()
             local n, rows = 0, {}
             for _, e in ipairs(entries or {}) do
                 if e.n and e.n > 0 then
-                    n = n + 1
+                    if not e.shared then n = n + 1 end
                     rows[#rows + 1] = { text = e.text, n = not e.only and e.n or nil, only = e.only }
                 end
             end
@@ -1688,7 +1718,7 @@ local function OnPassPage(token, folder, page, key, cfgs, wrapper)
         CollectCfgs(wrapper, cfgs)
     end
     cfgs = cfgs or {}
-    local n, labels, onlyA = CountRows(cfgs, folder, page)
+    local n, labels, onlyA, shared = CountRows(cfgs, folder, page, key)
     local sn = 0
     if key ~= nil and not onlyA then
         local sl
@@ -1705,7 +1735,7 @@ local function OnPassPage(token, folder, page, key, cfgs, wrapper)
         SetPageRows(folder, page, n, labels)
         return
     end
-    SetVariant(folder, page, key, n, labels, onlyA, sn)
+    SetVariant(folder, page, key, n, labels, onlyA, sn, shared)
 end
 
 -- Frames whose position differs, per POSITION_KEYS subtree (one per entry
@@ -2011,12 +2041,17 @@ local function Walk()
     local _, inB, selKey = UnderBKey(module, page, function() bVals = ReadCfgs(cfgs, module, tr) end)
     S.onlyInA = inB == false
 
-    local pageN, labels, markedNow = 0, {}, {}
+    -- sharedN: marked rows that count with the page, not with the entry
+    local pageN, sharedN, labels, markedNow = 0, 0, {}, {}
+    local shared = selKey ~= nil and bVals and {} or nil
     for i = 1, #slots do
         local region, cfg = slots[i], cfgs[i]
         local diffs = bVals and RowDiffs(cfg, aVals[i], bVals[i])
+        if diffs or shared then
+            local own, common = RowWeight(cfg, diffs, labels, shared)
+            pageN, sharedN = pageN + own, sharedN + common
+        end
         if diffs then
-            pageN = pageN + RowWeight(cfg, diffs, labels)
             ShowMark(region, RowTitle(cfg), diffs)
             markedNow[#markedNow + 1] = region
         else
@@ -2056,7 +2091,7 @@ local function Walk()
             -- count of the pass stays
             local had = r and r.variants and r.variants[selKey]
             if #slots > 0 or S.onlyInA or spellN > 0 or not had then
-                SetVariant(module, page, selKey, pageN, labels, S.onlyInA, spellN)
+                SetVariant(module, page, selKey, pageN, labels, S.onlyInA, spellN, shared)
             end
         elseif not (r and r.variants) or not (EllesmereUI.PageVariants and EllesmereUI.PageVariants(module, page)) then
             -- a selector page with no entry selected (Buff Manager without
@@ -2073,7 +2108,7 @@ local function Walk()
             for _, it in ipairs(s.items) do if it.tbbKey then tbbN = tbbN + 1 end end
         end
         -- an entry only in A holds nothing to import
-        S.pageCount = (S.onlyInA and 0 or pageN) + tbbN
+        S.pageCount = (S.onlyInA and 0 or pageN + sharedN) + tbbN
         PushCounts()
     end
     -- Only differences: applied after the marks of a new page are known, never

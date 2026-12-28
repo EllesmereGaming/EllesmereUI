@@ -339,6 +339,26 @@ local function CogOwnerGone()
     return g ~= cogPopupOwnerGen or not owner:IsVisible()
 end
 
+-- Compare Profiles: the rows of that popup (p: ShowCogPopup's opts below), its
+-- opts.cmpRows. The toggle comes first: the cast text's Width % follows it.
+function ns.NPO_CogPopupRows(p)
+    local rows = {}
+    local function Row(t, label, get, set, values, order)
+        if get then rows[#rows + 1] = { type = t, label = label, get = get, set = set, values = values, order = order } end
+    end
+    Row("toggle", p.toggleLabel, p.toggleLabel and p.toggleGet, p.toggleSet)
+    Row("slider", p.sizeLabel or "Size", p.sizeGet, p.sizeSet)
+    Row("slider", "X Offset", p.xGet, p.xSet)
+    Row("slider", "Y Offset", p.yGet, p.ySet)
+    Row("slider", "Width %", p.widthGet, p.widthSet)
+    Row("toggle", "Wrap", p.wrapGet, p.wrapSet)
+    if p.dropdown2Get then
+        rows[#rows + 1] = EllesmereUI.NameFormatCogRow(p.dropdown2Get, p.dropdown2Set, { label = p.dropdown2Label })
+    end
+    Row("dropdown", "Strata", p.strataGet, p.strataSet, EllesmereUI.FRAME_STRATA_LABELS, EllesmereUI.FRAME_STRATA_ORDER_BASE)
+    return rows, p.title
+end
+
 local function BuildDisplayLayout(parent, y, ctx)
     local env = ns._NPO_OptEnv
     local DB, DBVal, defaults, GetNPOptOutline = env.DB, env.DBVal, env.defaults, env.GetNPOptOutline
@@ -2612,16 +2632,8 @@ local function BuildDisplayLayout(parent, y, ctx)
 
     local function MakeTextCogIcon(row, regionKey, slotKey, slotLabel)
         local rgn = row[regionKey]
-        -- The shared boxed cog; its click opens this page's popup (OpenCog below).
-        local OpenCog
-        local btn = EllesmereUI.BuildInlineCog(rgn, {
-            disabled = function() return TextPosDisabled(slotKey) end,
-            disabledTooltip = TEXT_DISABLED_TIP, rawTooltip = true,
-            isOpen = CogPopupOpen,
-            show = function(self) OpenCog(self) end,
-        })
-        OpenCog = function(self)
-            if TextPosDisabled(slotKey) then return end
+        -- What this text's cog popup holds (ShowCogPopup's opts).
+        local function CogOpts()
             local sizeKey = slotKey .. "Size"
             local cogOpts = {
                 title = EllesmereUI.Lf("%1$s Settings", EllesmereUI.L(slotLabel)),
@@ -2694,9 +2706,18 @@ local function BuildDisplayLayout(parent, y, ctx)
                 DB()[slotKey .. "Strata"] = v
                 ns.RefreshAllSettings(); UpdatePreview()
             end
-            ShowCogPopup(self, cogOpts)
+            return cogOpts
         end
-        return btn
+        -- The shared boxed cog; its click opens this page's popup.
+        EllesmereUI.BuildInlineCog(rgn, {
+            disabled = function() return TextPosDisabled(slotKey) end,
+            disabledTooltip = TEXT_DISABLED_TIP, rawTooltip = true,
+            isOpen = CogPopupOpen,
+            show = function(self)
+                if not TextPosDisabled(slotKey) then ShowCogPopup(self, CogOpts()) end
+            end,
+            cmpRows = function() return ns.NPO_CogPopupRows(CogOpts()) end,
+        })
     end
 
     parent._showRowDivider = true
@@ -2926,7 +2947,11 @@ local function BuildDisplayLayout(parent, y, ctx)
                     function(v) DB()[fk] = v; ns.RefreshAllSettings(); UpdatePreview() end)
             end
         end
-        if EllesmereUI._prebuilding then FormatAccessor(); return end
+        if EllesmereUI._prebuilding then
+            MakeTextCogIcon(row, side, c.key, c.label)
+            FormatAccessor()
+            return
+        end
         EllesmereUI.BuildRowLabelMenu(rgn, { order = POS_ORDER, values = POS_VALUES,
             getValue = function() return c.key end,
             setValue = function(v) MoveText(c.key, v, rgn) end,

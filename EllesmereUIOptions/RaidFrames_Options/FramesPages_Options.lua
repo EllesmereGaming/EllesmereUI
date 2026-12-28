@@ -23,8 +23,25 @@ local PoolKept = EllesmereUI._Pool.Kept
 --      opts.readRoles()   -> { role, role, role }  (read-only)
 --      opts.writeRoles(t) -- persist role order + trigger reload/preview
 --      opts.reload()      -- the writes' reload/preview alone (after undo / redo)
+--  A hidden build makes no frames: only what Compare Profiles reads and imports.
 ---------------------------------------------------------------------------
+local ROLE_LABELS = { TANK = "Tank", HEALER = "Healer", DAMAGER = "DPS" }
+local function SortRoles(opts)
+    local roles = opts.readRoles()
+    if type(roles) ~= "table" or #roles < 3 then roles = { "TANK", "HEALER", "DAMAGER" } end
+    return roles
+end
 local function BuildSortByControl(rgn, opts)
+    EllesmereUI.CompareSetting(rgn, { type = "multi", text = "Sort By", accessors = {
+        { type = "dropdown", text = "Sort By", values = { INDEX = "Group", ROLE = "Role", FRAMESORT = "FrameSort" },
+          order = { "INDEX", "ROLE", "FRAMESORT" }, getValue = opts.readMode, setValue = opts.writeMode },
+        { type = "order", cmpOrder = true, cmpPre = "Sort By", text = "Order",
+          getValue = function() return SortRoles(opts), ROLE_LABELS end,
+          setValue = function(roles) opts.writeRoles({ unpack(roles) }) end,
+          -- the menu's role rows are laid out by a page build
+          cmpClosed = function() EllesmereUI:RefreshPage(true) end },
+    } })
+    if EllesmereUI._prebuilding then return end
     local env = ns._RFO_OptEnv
     local PP = env.PP
     if rgn._control then rgn._control:Hide() end
@@ -163,6 +180,11 @@ local function BuildSortByControl(rgn, opts)
         radioRows[#radioRows + 1] = rr
         mY = mY - MH
     end
+    -- An import writes the mode from outside the menu.
+    EllesmereUI.RegisterWidgetRefresh(function()
+        UpdateSortLabel()
+        for _, r2 in ipairs(radioRows) do r2._updateRadio() end
+    end)
 
     local dv = CreateFrame("Frame", nil, menuFrame)
     dv:SetHeight(DH)
@@ -187,14 +209,9 @@ local function BuildSortByControl(rgn, opts)
     mY = mY - 18
 
     -- Draggable role rows
-    local roleLabels = { TANK = "Tank", HEALER = "Healer", DAMAGER = "DPS" }
     local roleItems = {}
-    local roleOrder = opts.readRoles()
-    if type(roleOrder) ~= "table" or #roleOrder < 3 then
-        roleOrder = { "TANK", "HEALER", "DAMAGER" }
-    end
-    for i, rk in ipairs(roleOrder) do
-        roleItems[i] = { key = rk, label = roleLabels[rk] or rk }
+    for i, rk in ipairs(SortRoles(opts)) do
+        roleItems[i] = { key = rk, label = ROLE_LABELS[rk] or rk }
     end
 
     local cbBaseY = mY
@@ -1493,7 +1510,6 @@ local function BuildMainPage(pageName, parent, yOffset)
               end });  y = y - h
 
         -- Swap the placeholder dropdown for the shared Sort By control, wired to the raid keys.
-        if not EllesmereUI._prebuilding then
         BuildSortByControl(sortRow._leftRegion, {
             readMode   = function() return SVal("sortMode", "INDEX") end,
             writeMode  = function(v) SSet("sortMode", v) end,
@@ -1501,7 +1517,6 @@ local function BuildMainPage(pageName, parent, yOffset)
             writeRoles = function(ro) db.profile.roleOrder = ro; ReloadAndUpdate() end,
             reload     = ReloadAndUpdate,
         })
-        end
 
         -- Cog next to Sort By: Prioritize Class toggle plus a drag-to-reorder
         -- Class Order list the toggle disables (the party cog, on the raid keys).
@@ -2069,7 +2084,6 @@ local function BuildPartyPage(pageName, parent, yOffset)
           getValue=function() return "__placeholder" end,
           setValue=function() end });  y = y - h
 
-    if not EllesmereUI._prebuilding then
     BuildSortByControl(pSortRow._rightRegion, {
         readMode   = function() return SVal("partySortMode", "ROLE") end,
         writeMode  = function(v) PSSet("partySortMode", v) end,
@@ -2077,7 +2091,6 @@ local function BuildPartyPage(pageName, parent, yOffset)
         writeRoles = function(ro) db.profile.partyRoleOrder = ro; PartyReloadAndUpdate() end,
         reload     = PartyReloadAndUpdate,
     })
-    end
 
     -- Cog next to Sort By (party only): Prioritize Class toggle plus a drag-to-reorder Class Order list the toggle disables.
     do

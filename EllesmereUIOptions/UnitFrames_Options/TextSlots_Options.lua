@@ -381,8 +381,17 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         if not cell.key then return end
         targets[cell.key] = { row=row, side=side }
         cell.rgn = rgn
-        -- Index pass: only the slot's cogs, for search
-        if EllesmereUI._prebuilding then pcall(cell.decorate, rgn) return end
+        local function FormatAccessor()
+            if cell.cfg.values and cell.cfg.values.custom then
+                ns.UFO_AddCustomFormatAccessor(rgn, cell.position, cell.key, cell.cfg.getValue(), opts.db, opts.apply)
+            end
+        end
+        -- A hidden build: the slot's cogs, for search and Compare Profiles, and its template
+        if EllesmereUI._prebuilding then
+            pcall(cell.decorate, rgn)
+            FormatAccessor()
+            return
+        end
         EllesmereUI.BuildRowLabelMenu(rgn, { order=order, values=values,
             getValue=function() return cell.key end,
             setValue=function(v) Move(cell.key, v, rgn) end,
@@ -392,9 +401,7 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
             end,
             tooltip="Choose this text's slot position." })
         cell.decorate(rgn)
-        if cell.cfg.values and cell.cfg.values.custom then
-            ns.UFO_AddCustomFormatAccessor(rgn, cell.position, cell.key, cell.cfg.getValue(), opts.db, opts.apply)
-        end
+        FormatAccessor()
         local pending = ns._ufTextNotify
         if pending and pending.unit == opts.unit and pending.key == cell.key then
             ns._ufTextNotify = nil

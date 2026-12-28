@@ -48,14 +48,16 @@ function Look.BorderStyle(cfg, v)
 end
 -- Border Size in exact pixels (EllesmereUI.BorderPxSliderCfg) over borderSize
 -- (a numeric step, the "databars" registry's size key) and its borderSizePx
--- companion; extra: the row's own fields.
+-- companion; cfg: the bar's table, or a function returning it (Compare Profiles
+-- reads the other profile's bar); extra: the row's own fields.
 function Look.BorderSizeSpec(cfg, extra)
     local spec = extra or {}
-    spec.getStep = function() return tonumber(cfg.borderSize) or 1 end
-    spec.setStep = function(step) cfg.borderSize = step end
-    spec.getTex = function() return cfg.borderTexture or "solid" end
-    spec.getPx = function() return cfg.borderSizePx end
-    spec.setPx = function(v) cfg.borderSizePx = v end
+    local Bar = type(cfg) == "function" and cfg or function() return cfg end
+    spec.getStep = function() return tonumber(Bar().borderSize) or 1 end
+    spec.setStep = function(step) Bar().borderSize = step end
+    spec.getTex = function() return Bar().borderTexture or "solid" end
+    spec.getPx = function() return Bar().borderSizePx end
+    spec.setPx = function(v) Bar().borderSizePx = v end
     return spec
 end
 -- The border style a Corner Radius has to round on: Solid while the outline
@@ -2084,23 +2086,34 @@ initFrame:SetScript("OnEvent", function(self)
         y = y - 15
         do
             local BTN_W, BTN_H = 150, 26
+            local labels = { auto = "Auto Sized", even = "Even Split" }
+            local function SetMode(key)
+                if ns.BarSizingMode(cfg) == key then return end
+                cfg.sizingMode = key
+                ns.ApplyBar(barId)
+                HardRefresh()
+            end
+            -- Compare Profiles marks host: its edge stands 4 px left of the
+            -- box, as high as it, the tint lies on the box (_cmpBox).
+            local host = CreateFrame("Frame", nil, parent)
             local seg = EllesmereUI.BuildSegmentedControl({
-                parent     = parent,
+                parent     = host,
                 keys       = { "auto", "even" },
-                labels     = { auto = "Auto Sized", even = "Even Split" },
+                labels     = labels,
                 undo       = true,   -- one value: cfg.sizingMode
                 width      = BTN_W * 2,
                 square     = true,
                 height     = BTN_H,
                 getChecked = function(key) return ns.BarSizingMode(cfg) == key end,
-                onToggle   = function(key)
-                    if ns.BarSizingMode(cfg) == key then return end
-                    cfg.sizingMode = key
-                    ns.ApplyBar(barId)
-                    HardRefresh()
-                end,
+                onToggle   = SetMode,
             })
-            seg:SetPoint("TOP", parent, "TOP", 0, y)
+            EllesmereUI.PanelPP.Size(host, seg:GetWidth() + 18, BTN_H + 10)
+            host:SetPoint("TOP", parent, "TOP", 0, y + 5)
+            host._cmpBox = seg
+            seg:SetPoint("CENTER", host, "CENTER", 0, 0)
+            EllesmereUI.CompareSetting(host, { type = "dropdown", text = "Block Sizing",
+                values = labels, order = { "auto", "even" },
+                getValue = function() return ns.BarSizingMode(cfg) end, setValue = SetMode })
             y = y - (BTN_H + 15)
         end
 
@@ -2203,7 +2216,7 @@ initFrame:SetScript("OnEvent", function(self)
                   BorderRepaint()
                   EllesmereUI:RefreshPage()
               end },
-            EllesmereUI.BorderPxSliderCfg(Look.BorderSizeSpec(cfg, { text = "Border Size",
+            EllesmereUI.BorderPxSliderCfg(Look.BorderSizeSpec(function() return cfg end, { text = "Border Size",
               disabled = BorderHidden, disabledTooltip = "Hide Border", requireState = "disabled",
               apply = BorderRepaint })));  y = y - h
         EllesmereUI.BuildInlineSwatches(borderRow._rightRegion, {

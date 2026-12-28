@@ -281,7 +281,7 @@ local function ShowsOne(folder)
     if not r.variants then return r.n > 0 end
     local v = EllesmereUI.PageVariants(folder, page)
     local e = v and v.currentKey ~= nil and r.variants[v.currentKey]
-    return e and not e.onlyA and e.n > (e.spells or 0) or false
+    return e and not e.onlyA and (e.n > (e.spells or 0) or #(r.sharedLabels or {}) > 0) or false
 end
 
 -- The first sidebar row with a count that is in view, one that shows a marked

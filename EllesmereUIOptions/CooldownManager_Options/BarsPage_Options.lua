@@ -3546,7 +3546,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     if not EllesmereUI.IS_FOREVER then
     _, h = W:DualRow(parent, y,
         trinketCfg,
-        { type="toggle", text="Show Rotation Helper",
+        { cmpShared=true, type="toggle", text="Show Rotation Helper",
           tooltip = "Highlights Blizzard's next recommended ability. It never casts for you.",
           disabled=function() return not ns.RotationAssistAvailable() end,
           disabledTooltip="This option requires Blizzard's Assisted Highlight to be enabled",
@@ -3597,7 +3597,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     if not ns._CDM_RotationHelperOff() then
     local rotStyleRow
     rotStyleRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Rotation Assist Style",
+        { cmpShared=true, type="dropdown", text="Rotation Assist Style",
           values={
               blizzard="Blizzard Default", solid="Solid Border",
               pixel="Pixel Glow", shape="Shape Glow",
@@ -3685,7 +3685,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 type = "multi", text = "Rotation Assist Color",
                 accessors = {
                     {
-                        type = "dropdown", text = "Rotation Assist Color Mode",
+                        type = "dropdown", text = "Rotation Assist Color Mode", cmpShared = true,
                         values = { default = "Default", custom = "Custom", class = "Class Color" },
                         order = { "default", "custom", "class" },
                         getValue = function()
@@ -3730,7 +3730,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     -- RotRowsKey). Outset alone takes the left slot with a blank right slot.
     local rotRows = RotRowsKey()
     if rotRows > 0 then
-        local thicknessCfg = { type="slider", text="Rotation Assist Thickness", min=1, max=8, step=1, trackWidth=120,
+        local thicknessCfg = { cmpShared=true, type="slider", text="Rotation Assist Thickness", min=1, max=8, step=1, trackWidth=120,
           tooltip="Applies to Solid Border and Pixel Glow only.",
           getValue=function()
               local c = RotationBars(); return (c and c.rotationAssistThickness) or 3
@@ -3740,7 +3740,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
               if c then c.rotationAssistThickness = v end
               if ns.UpdateRotationHighlights then ns.UpdateRotationHighlights() end
           end }
-        local outsetCfg = { type="slider", text="Rotation Assist Outset", min=0, max=12, step=1, trackWidth=120,
+        local outsetCfg = { cmpShared=true, type="slider", text="Rotation Assist Outset", min=0, max=12, step=1, trackWidth=120,
           getValue=function()
               local c = RotationBars(); return (c and c.rotationAssistOutset) or 1
           end,
@@ -3816,7 +3816,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     -- Global, not per-bar: one gate for every glow the Cooldown Manager
     -- draws, hence the label. Beside Bar Strata on buff-family bars; on
     -- cooldown/utility bars it leads the row under the cooldown edge row.
-    local glowCombatCfg = { type="toggle", text="Show Glows Only in Combat (global)",
+    local glowCombatCfg = { cmpShared=true, type="toggle", text="Show Glows Only in Combat (global)",
           getValue=function()
               local p = DB()
               return (p and p.cdmBars and p.cdmBars.glowsOnlyInCombat) == true

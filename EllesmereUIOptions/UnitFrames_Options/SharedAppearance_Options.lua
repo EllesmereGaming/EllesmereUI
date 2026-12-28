@@ -1111,7 +1111,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
     -- and health percent (77.3%) for every unit. Default off.
     local decRow
     decRow, h = W:DualRow(parent, y,
-        { type="toggle", text="Show Decimal on Health Text",
+        { cmpShared=true, type="toggle", text="Show Decimal on Health Text",
           tooltip="Adds one decimal, like 240.5k and 77.3%. Health text only.",
           getValue=function() return db.profile.showDecimalOnText end,
           setValue=function(v)
@@ -2709,7 +2709,7 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
           disabledTooltip="Text Bar",
           getValue=function() return SVal("btbRightContent", "none") end,
           setValue=SetBtbRight });  y = y - h
-    if not EllesmereUI._prebuilding then
+    do
         local apply = function() ReloadAndUpdate(); UpdatePreview() end
         ns.UFO_AddCustomFormatAccessor(sharedBtbTextRow._leftRegion, "BTB Left Text", "btbLeft",
             SVal("btbLeftContent", "none"), ctx.SDB, apply)
@@ -2990,10 +2990,8 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
           disabledTooltip="Text Bar",
           getValue=function() return SVal("btbClassIcon", "none") end,
           setValue=function(v) SSet("btbClassIcon", v); UpdatePreview() end });  y = y - h
-    if not EllesmereUI._prebuilding then
-        ns.UFO_AddCustomFormatAccessor(sharedBtbCenterRow._leftRegion, "BTB Center Text", "btbCenter",
-            SVal("btbCenterContent", "none"), ctx.SDB, function() ReloadAndUpdate(); UpdatePreview() end)
-    end
+    ns.UFO_AddCustomFormatAccessor(sharedBtbCenterRow._leftRegion, "BTB Center Text", "btbCenter",
+        SVal("btbCenterContent", "none"), ctx.SDB, function() ReloadAndUpdate(); UpdatePreview() end)
     -- Cogwheel on BTB Center Text
     do
         local btbCRgn = sharedBtbCenterRow._leftRegion

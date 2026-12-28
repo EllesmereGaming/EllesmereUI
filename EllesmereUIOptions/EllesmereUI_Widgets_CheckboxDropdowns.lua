@@ -224,7 +224,8 @@ local function DualWrite(setFn, k, v)
 end
 -- setFn (optional): setFn(key, on[, hideLane]) ticks or clears one item, so
 -- Compare can import a box (a dual item's lanes as clicks).
--- group (optional): CompareCheckItems' whole-list import.
+-- group (optional): CompareCheckItems' whole-list import. An item's cmpShared:
+-- one box for every entry of the page's selector.
 local function CheckAccessors(accs, items, getFn, prefix, setFn, group)
     if type(items) == "function" then
         local ok, r = pcall(items); items = ok and r or nil
@@ -245,7 +246,7 @@ local function CheckAccessors(accs, items, getFn, prefix, setFn, group)
                     end,
                     setValue = setFn and function(v) DualWrite(setFn, k, v) end or nil }
             else
-                accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix, cmpList = true, cmpKey = k, cmpGroup = grp,
+                accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix, cmpList = true, cmpKey = k, cmpGroup = grp, cmpShared = it.cmpShared,
                     getValue = function() return getFn(k) and true or false end,
                     setValue = setFn and function(v) setFn(k, v and true or false) end or nil }
             end

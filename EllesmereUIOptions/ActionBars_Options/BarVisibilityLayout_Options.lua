@@ -236,7 +236,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                 { key = "dragShow", label = "Show During Drag",
                   lockedFn = NeverOnly,
                   lockedTooltip = function() return EllesmereUI.DisabledTooltip("Visibility set to Never") end },
-                { key = "mouseoverShowAll", label = "Show All Bars on Mouseover",
+                { key = "mouseoverShowAll", label = "Show All Bars on Mouseover", cmpShared = true,
                   lockedFn = function() return not AnyMouseoverBar() end,
                   lockedTooltip = "This option requires a bar set to Mouseover" },
             }
