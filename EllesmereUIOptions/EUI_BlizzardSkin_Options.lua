@@ -21,6 +21,11 @@ function ns.WS_ShifterBannerWanted()
         and not (EllesmereUIDB and EllesmereUIDB.shifterEnabled == true)
 end
 
+-- The standalone Friends List is this module with its Friends List card alone:
+-- one page, the window look's settings and that card.
+local FRIENDS_ONLY = EllesmereUI._FRIENDS_ONLY
+if FRIENDS_ONLY then EllesmereUI.TAB_LABEL_OVERRIDES[PAGE_WINDOWSKINS] = "Friends List" end
+
 -- The look picks of the account-wide <prefix>Border* surfaces (tooltips,
 -- popups and menus, the Loot Window card, Timer Bars), the Window Skins and
 -- popup radii and the Skyriding HUD. The rows below and the Appearance look
@@ -2244,9 +2249,10 @@ initFrame:SetScript("OnEvent", function(self)
         end
         -- Gear flyout item levels: its own section on retail, beside
         -- Durability on WoW Forever (the section's only option there).
-        -- Quality of Life draws the flyout's item levels and stat letters, so
-        -- their rows grey out while that module is not loaded.
-        local function flyoutOff() return EllesmereUI._ModuleNS["EllesmereUIQoL"] == nil end
+        -- Quality of Life draws the flyout's item levels and stat letters
+        -- (EllesmereUIQoL_GearFlyout.lua, which this module's standalone build
+        -- brings along), so their rows grey out while that file did not load.
+        local function flyoutOff() return EllesmereUI._gearFlyout ~= true end
         local flyoutLevelsCfg = { type="toggle",
               text=EllesmereUI.IS_FOREVER and "Flyout Item Levels" or "Show Item Levels",
               disabled=flyoutOff, disabledTooltip="Quality of Life",
@@ -2714,53 +2720,62 @@ initFrame:SetScript("OnEvent", function(self)
     end
 
     ---------------------------------------------------------------------------
-    --  Friends List card content (WoW Forever only, where the Friends List
-    --  module never loads): what that module offers retail's friends list,
-    --  from the shared friends kit, and the custom friends list (its switch,
-    --  Custom Friends List Tiles, and its Tile Height), on the card's own
-    --  settings (EllesmereUIDB.friendsListCard through ns.FriendsCardGet / Set,
-    --  in EllesmereUIBlizzardSkin_FriendsForever.lua). The switch follows the
-    --  card's look until picked (on while the card is skinned, off under
-    --  Blizz Default); the tile settings grey out while neither the tiles on
-    --  Blizzard's cards nor the custom list draws; auto-accept runs whatever
-    --  the skin.
+    --  Friends List card content, on the card's own settings
+    --  (EllesmereUIDB.friendsListCard through ns.FriendsCardGet / Set,
+    --  EUI_BlizzardSkin_FriendsCard.lua): the friend entries' class icons, names
+    --  and region icons and auto-accept, which runs whatever the card's look.
+    --  Retail also colors the window's tabs and buttons in the accent; faction
+    --  banners and that color are the EllesmereUI look's alone there. WoW Forever
+    --  adds the custom friends list (its switch, Custom Friends List Tiles, and
+    --  its Tile Height): the switch follows the card's look until picked (on
+    --  while the card is skinned, off under Blizz Default), and the tile settings
+    --  grey out while neither the tiles on Blizzard's cards nor that list draws.
     ---------------------------------------------------------------------------
     local function BuildFriendsCardContent(parent, y)
         local W = EllesmereUI.Widgets
         local _, row, h
         local Kit = EllesmereUI.FriendsKit
+        local FOREVER = EllesmereUI.IS_FOREVER
 
         local CUSTOM = "Custom Friends List Tiles"
+        local TILES = FOREVER and CUSTOM or "Friends List"
         local function customOff()
             return ns.FriendsCardGet("customTiles") ~= true
         end
-        -- Blizz Default keeps Blizzard's cards, so only the custom list draws tiles there
+        -- WoW Forever's Blizz Default keeps Blizzard's cards, so only the custom
+        -- list draws tiles there; retail's Off touches nothing.
         local function tilesOff()
-            return EllesmereUI.GetBlizzWindowStyle("socialui") == "off" and customOff()
+            return EllesmereUI.GetBlizzWindowStyle("socialui") == "off" and (not FOREVER or customOff())
         end
         local function tileGate(cfg, off)
             cfg.disabled = off or tilesOff
-            cfg.disabledTooltip = CUSTOM
+            cfg.disabledTooltip = TILES
             return cfg
+        end
+        -- Retail: the EllesmereUI look's own pieces.
+        local function notSkinned()
+            return EllesmereUI.GetBlizzWindowStyle("socialui") ~= "eui"
         end
 
         _, h = WSCardSection(parent, "DISPLAY", y);  y = y - h
 
         -- Custom Friends List Tiles | Tile Height: the custom friends list
         -- (EllesmereUI_FriendsList.lua) and its own height
-        local tileMin, tileMax = EllesmereUI.FriendsList.TileRange()
-        row, h = W:DualRow(parent, y,
-            { type="toggle", text=CUSTOM,
-              tooltip="Right-click a friend to set its group.",
-              getValue=function() return not customOff() end,
-              setValue=function(v)
-                  ns.FriendsCardSet("customTiles", v and true or false)
-                  EllesmereUI:RefreshPage()  -- the tile settings' disabled state
-              end },
-            tileGate({ type="slider", text="Tile Height", min=tileMin, max=tileMax, step=1,
-              getValue=function() return ns.FriendsCardGet("tileHeight") end,
-              setValue=function(v) ns.FriendsCardSet("tileHeight", v) end }, customOff)
-        );  y = y - h
+        if FOREVER then
+            local tileMin, tileMax = EllesmereUI.FriendsList.TileRange()
+            row, h = W:DualRow(parent, y,
+                { type="toggle", text=CUSTOM,
+                  tooltip="Right-click a friend to set its group.",
+                  getValue=function() return not customOff() end,
+                  setValue=function(v)
+                      ns.FriendsCardSet("customTiles", v and true or false)
+                      EllesmereUI:RefreshPage()  -- the tile settings' disabled state
+                  end },
+                tileGate({ type="slider", text="Tile Height", min=tileMin, max=tileMax, step=1,
+                  getValue=function() return ns.FriendsCardGet("tileHeight") end,
+                  setValue=function(v) ns.FriendsCardSet("tileHeight", v) end }, customOff)
+            );  y = y - h
+        end
 
         -- Tile Features | Class Icon Theme
         row, h = W:DualRow(parent, y,
@@ -2779,9 +2794,14 @@ initFrame:SetScript("OnEvent", function(self)
         if not EllesmereUI._prebuilding then
             local rgn = row._leftRegion
             if rgn._control then rgn._control:Hide() end
+            local banners = { key="factionBanners", label="Faction Banners" }
+            if not FOREVER then
+                banners.lockedFn, banners.excludeFromSummaryFn = notSkinned, notSkinned
+                banners.lockedTooltip = EllesmereUI.DisabledTooltip("Friends List: EllesmereUI")
+            end
             local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 220, rgn:GetFrameLevel() + 2,
                 {
-                    { key="factionBanners", label="Faction Banners" },
+                    banners,
                     { key="showRegionIcons", label="Region Icons",
                       tooltip="Only shown for friends outside your region." },
                     { key="classColorNames", label="Class Colored Names" },
@@ -2789,14 +2809,14 @@ initFrame:SetScript("OnEvent", function(self)
                 function(key) return ns.FriendsCardGet(key) == true end,
                 function(key, v) ns.FriendsCardSet(key, v and true or false) end,
                 nil, nil, nil, nil, nil,
-                { undo = true, disabled = tilesOff, disabledTooltip = CUSTOM })
+                { undo = true, disabled = tilesOff, disabledTooltip = TILES })
             EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = dd
             rgn._lastInline = nil
             EllesmereUI.RegisterWidgetRefresh(refresh)
         end
 
-        -- Auto-Accept Friend Invites
+        -- Auto-Accept Friend Invites | Accent Colors (retail)
         row, h = W:DualRow(parent, y,
             { type="toggle", text="Auto-Accept Friend Invites",
               tooltip="Accepts group invites from friends.",
@@ -2805,7 +2825,11 @@ initFrame:SetScript("OnEvent", function(self)
                   ns.FriendsCardSet("autoAcceptFriendInvites", v)
                   EllesmereUI:RefreshPage()  -- the guildmate cog's disabled state
               end },
-            EllesmereUI.BlankRowCfg()
+            FOREVER and EllesmereUI.BlankRowCfg() or { type="toggle", text="Accent Colors",
+              tooltip="Colors the window's tabs and buttons.",
+              disabled=notSkinned, disabledTooltip="Friends List: EllesmereUI",
+              getValue=function() return ns.FriendsCardGet("accentColors") == true end,
+              setValue=function(v) ns.FriendsCardSet("accentColors", v and true or false) end }
         );  y = y - h
 
         -- Guildmates in a cog on Auto-Accept Friend Invites: it only extends
@@ -3511,8 +3535,10 @@ initFrame:SetScript("OnEvent", function(self)
     -- The Character Sheet's own: its Blizz Default keeps Blizzard's sheet
     -- with the EllesmereUI stats, slot text and socket panel; Off leaves the
     -- sheet untouched.
-    local WS_CHARSHEET_VALUES = { eui = "EllesmereUI", blizzard = "Blizz Default", off = "Off" }
-    local WS_CHARSHEET_ORDER  = { "eui", "blizzard", "off" }
+    -- The cards whose Blizz Default is a look of ours over Blizzard's window
+    -- (STYLE_CARDS in EUI_BlizzardSkin_Core.lua): it and Off are two picks.
+    local WS_THREE_VALUES = { eui = "EllesmereUI", blizzard = "Blizz Default", off = "Off" }
+    local WS_THREE_ORDER  = { "eui", "blizzard", "off" }
 
     local function WSLook(key)
         return EllesmereUIDB and EllesmereUIDB[key]
@@ -3583,8 +3609,8 @@ initFrame:SetScript("OnEvent", function(self)
             title = "Character Sheet",
             desc  = "Equipment panel with stat categories, item level, enchants, gems, and the inspect sheet.",
             reloadMsg = "Character Sheet theme setting requires a UI reload to fully apply.",
-            styleValues = WS_CHARSHEET_VALUES,
-            styleOrder  = WS_CHARSHEET_ORDER,
+            styleValues = WS_THREE_VALUES,
+            styleOrder  = WS_THREE_ORDER,
             -- What the set-all row's Blizz Default gives this card.
             blizzDefault = "blizzard",
             setEnabled = function(v)
@@ -3598,6 +3624,23 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Individual feature toggles retain their values.
             end,
             buildContent = BuildCharacterSheetContent,
+        },
+        {
+            key   = "socialui",
+            title = "Friends List",
+            desc  = EllesmereUI.IS_FOREVER
+                and "The Social window frame, border, title bar, Battle.net bar, search boxes, filter dropdowns and buttons, and the friend tiles with class icons, class-colored names and region icons. The side tab icons stay untouched."
+                or "The friends window: its backdrop, border, tabs, search boxes and buttons, and friend entries with class icons, class-colored names and region icons. Blizz Default keeps Blizzard's window and adds those to its friend entries.",
+            reloadMsg = "Changing the Friends List reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
+            styleValues  = not EllesmereUI.IS_FOREVER and WS_THREE_VALUES or nil,
+            styleOrder   = not EllesmereUI.IS_FOREVER and WS_THREE_ORDER or nil,
+            blizzDefault = not EllesmereUI.IS_FOREVER and "blizzard" or nil,
+            setEnabled = function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.reskinSocialUI = v
+            end,
+            searchText = EllesmereUI.IS_FOREVER and { "Custom Friends List Tiles", "Tile Height", "Tile Features", "Class Icon Theme", "Auto-Accept Friend Invites" } or { "Tile Features", "Class Icon Theme", "Accent Colors", "Auto-Accept Friend Invites" },
+            buildContent = BuildFriendsCardContent,
         },
         {
             key   = "lfg",
@@ -4073,25 +4116,6 @@ initFrame:SetScript("OnEvent", function(self)
             end,
         },
         {
-            key   = "socialui",
-            title = "Friends List",
-            -- Retail: the Friends List module repaints its window to this card
-            -- live. WoW Forever: the card drives that client's friends packs
-            -- and hosts the friend tiles and auto-accept the module gives retail.
-            desc  = EllesmereUI.IS_FOREVER
-                and "The Social window frame, border, title bar, Battle.net bar, search boxes, filter dropdowns and buttons, and the friend tiles with class icons, class-colored names and region icons. The side tab icons stay untouched."
-                or "The friends window backdrop, frame border, tabs, search boxes, bottom buttons and close button. Friend entries stay untouched; Blizz Default keeps the Friends List module's own flat look.",
-            reloadMsg = EllesmereUI.IS_FOREVER
-                and "Changing the Friends List reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles."
-                or nil,
-            setEnabled = function(v)
-                if not EllesmereUIDB then EllesmereUIDB = {} end
-                EllesmereUIDB.reskinSocialUI = v
-            end,
-            buildContent = EllesmereUI.IS_FOREVER and BuildFriendsCardContent or nil,
-            searchText = EllesmereUI.IS_FOREVER and { "Custom Friends List Tiles", "Tile Height", "Tile Features" } or nil,
-        },
-        {
             key   = "queuestatus",
             title = "Queue Status",
             desc  = "The panel the minimap Group Finder eye shows on hover: queue titles, role icons and counts, and time in queue.",
@@ -4134,7 +4158,10 @@ initFrame:SetScript("OnEvent", function(self)
         {
             key   = "flagcarrier",
             title = "Flag Carriers",
-            desc  = "The battleground flag and orb carrier frames, dressed like EllesmereUI unit frames: health in the carrier's class color and power in its power color inside a thin black border, a square spec icon, a bordered trinket and cast bar, and the carrier's pet. The faction icon and the cast bar's fill stay as Blizzard draws them. To move them, turn on Move Flag Carriers in Unlock Mode on the Quality of Life Shifter page.",
+            -- A standalone build has no Shifter to move them with.
+            desc  = EllesmereUI._IS_STANDALONE
+                and "The battleground flag and orb carrier frames, dressed like EllesmereUI unit frames: health in the carrier's class color and power in its power color inside a thin black border, a square spec icon, a bordered trinket and cast bar, and the carrier's pet. The faction icon and the cast bar's fill stay as Blizzard draws them."
+                or "The battleground flag and orb carrier frames, dressed like EllesmereUI unit frames: health in the carrier's class color and power in its power color inside a thin black border, a square spec icon, a bordered trinket and cast bar, and the carrier's pet. The faction icon and the cast bar's fill stay as Blizzard draws them. To move them, turn on Move Flag Carriers in Unlock Mode on the Quality of Life Shifter page.",
             reloadMsg = "Changing the Flag Carriers reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
             setEnabled = function(v)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -4158,7 +4185,14 @@ initFrame:SetScript("OnEvent", function(self)
             foreverDropped.keyring = true
         end
         for i = #WINDOWS, 1, -1 do
-            if foreverDropped[WINDOWS[i].key] then table.remove(WINDOWS, i) end
+            local win = WINDOWS[i]
+            if foreverDropped[win.key] then
+                table.remove(WINDOWS, i)
+            elseif win.key == "worldmap" and EllesmereUI._IS_STANDALONE then
+                -- Blizzard Quest Log Styling turns off a look only the EUI Quest
+                -- Tracker brings, which a standalone build never has.
+                win.buildContent, win.searchText = nil, nil
+            end
         end
     else
         -- The Bag Bar, Progress Legacy, Pet Stable, Keyring and World Refresh
@@ -4176,18 +4210,15 @@ initFrame:SetScript("OnEvent", function(self)
         return EllesmereUI.GetBlizzWindowStyle(win.key)
     end
 
-    -- Window skins a module's Style page choice overrides: while that module
-    -- renders a stock style its pack stands down, so the card's style
-    -- dropdown is blocked and Apply to All leaves the card alone.
-    local WS_STYLE_OWNERS = { socialui = "friends" }
-    local function WSStyleOwned(win)
-        local owner = WS_STYLE_OWNERS[win.key]
-        return owner and EllesmereUI.BlizzStyle and EllesmereUI.BlizzStyle.Get(owner) or false
+    if FRIENDS_ONLY then
+        for i = #WINDOWS, 1, -1 do
+            if WINDOWS[i].key ~= "socialui" then table.remove(WINDOWS, i) end
+        end
+        _wsExpanded.socialui = true
     end
 
     -- Applies a style to one window. Returns true when the change crosses the
-    -- on/off boundary, or the character sheet's Blizz Default one (= needs a
-    -- reload). Apply to All refreshes once after writing the whole batch.
+    -- on/off boundary, or a card's Blizz Default one (= needs a reload). Apply to All refreshes once after writing the whole batch.
     local function WSSetStyle(win, style, batch)
         local old = WSGetStyle(win)
         if old == style then return false end
@@ -4203,10 +4234,9 @@ initFrame:SetScript("OnEvent", function(self)
             local styles = EllesmereUIDB.blizzWindowSkinStyles
             if style ~= "eui" or styles[win.key] ~= "modern" then styles[win.key] = style end
         end
-        -- A card with no reloadMsg swaps live both ways (retail Friends List).
         local oldClass = (old == "off" and 0) or (old == "blizzard" and 1) or 2
         local newClass = (style == "off" and 0) or (style == "blizzard" and 1) or 2
-        local crossed = win.reloadMsg ~= nil and oldClass ~= newClass
+        local crossed = oldClass ~= newClass
         if not batch then
             ns.WSkin.RefreshStyles()
             if crossed then WSReloadPopup(win.reloadMsg) end
@@ -4225,9 +4255,7 @@ initFrame:SetScript("OnEvent", function(self)
             local styles = EllesmereUIDB and EllesmereUIDB.blizzWindowSkinStyles
             rec.dd = { old = _wsAppliedStyle }
             for _, win in ipairs(WINDOWS) do
-                if not WSStyleOwned(win) then
-                    rec.cards[win] = { old = WSGetStyle(win), oldPick = styles and styles[win.key] }
-                end
+                rec.cards[win] = { old = WSGetStyle(win), oldPick = styles and styles[win.key] }
             end
         end,
         close = function(rec)
@@ -4438,8 +4466,6 @@ initFrame:SetScript("OnEvent", function(self)
             layoutCog:ClearAllPoints()
             PP.Point(layoutCog, "RIGHT", dd, "LEFT", -8, 0)
         end
-        local owner = WS_STYLE_OWNERS[win.key]
-        if owner and EllesmereUI.BlizzStyle then EllesmereUI.BlizzStyle.BlockInline(owner, dd) end
 
         local strip  -- accent strip on the header's left edge (created with bg)
         local function RefreshCardState()
@@ -4519,9 +4545,10 @@ initFrame:SetScript("OnEvent", function(self)
                     if not IsIdle(kids[i]) then before[kids[i]] = true end
                 end
             end
-            EllesmereUI._searchContext = win.title
+            local above = parent._currentSection
+            EllesmereUI._searchContext, EllesmereUI._searchNotSection = win.title, above and above._sectionName
             y = win.buildContent(parent, y)
-            EllesmereUI._searchContext = nil
+            EllesmereUI._searchContext, EllesmereUI._searchNotSection = nil, nil
             if IsIdle then
                 local kids = { parent:GetChildren() }
                 for i = 1, #kids do
@@ -4677,7 +4704,8 @@ initFrame:SetScript("OnEvent", function(self)
         local BULLETS = {
             "Every major Blizzard window themed to match EUI",
             "Recolor the theme to any color and opacity you like",
-            "Scale any window larger or smaller with Shifter",
+            -- The Shifter is Quality of Life's: a standalone build has none.
+            not EllesmereUI._IS_STANDALONE and "Scale any window larger or smaller with Shifter" or nil,
         }
         local prev
         for i, text in ipairs(BULLETS) do
@@ -4810,6 +4838,7 @@ initFrame:SetScript("OnEvent", function(self)
             return math.abs(y2)
         end
 
+        if not FRIENDS_ONLY then
         _, h = W:Spacer(parent, y, 14);  y = y - h
 
         -- Hosted on a sized frame (not a raw region on the wrapper) so the
@@ -4860,7 +4889,7 @@ initFrame:SetScript("OnEvent", function(self)
         local function appliedName()
             for _, win in ipairs(WINDOWS) do
                 local want = (_wsAppliedStyle == "off" and win.blizzDefault) or _wsAppliedStyle
-                if not WSStyleOwned(win) and WSGetStyle(win) ~= want then return nil end
+                if WSGetStyle(win) ~= want then return nil end
             end
             return L(WS_STYLE_VALUES[_wsAppliedStyle] or _wsAppliedStyle)
         end
@@ -4871,11 +4900,9 @@ initFrame:SetScript("OnEvent", function(self)
             local changed, crossed = false, false
             for _, win in ipairs(WINDOWS) do
                 local style = (_wsApplyAllStyle == "off" and win.blizzDefault) or _wsApplyAllStyle
-                if not WSStyleOwned(win) then
-                    local needsReload, didChange = WSSetStyle(win, style, true)
-                    changed = changed or didChange
-                    crossed = crossed or needsReload
-                end
+                local needsReload, didChange = WSSetStyle(win, style, true)
+                changed = changed or didChange
+                crossed = crossed or needsReload
             end
             if changed then ns.WSkin.RefreshStyles() end
             _wsAppliedStyle = _wsApplyAllStyle
@@ -4886,6 +4913,7 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end)
         y = y - 30 - 26
+        end -- not FRIENDS_ONLY
 
         -- Moving the windows is Quality of Life's Shifter (owner 2026-12-01): a
         -- banner whose click opens the Shifter page on its Enable Shifter toggle,
@@ -4910,7 +4938,7 @@ initFrame:SetScript("OnEvent", function(self)
         local db = EllesmereUIDB
         local function borderOff() return not db.blizzWinBorderTexture end
         local function refreshBorder()
-            ns.AdoptForeverLootBorder()
+            if not FRIENDS_ONLY then ns.AdoptForeverLootBorder() end
             ns.WSkin.RefreshBorders()
         end
         local values = EllesmereUI.GetBorderTextureDropdown()
@@ -4987,6 +5015,11 @@ initFrame:SetScript("OnEvent", function(self)
         end
         y = y - h
 
+        -- Retail's friends window has no bars, skinned tabs, links or rounded
+        -- frame; Blizzard's Social window, a switch of theirs there, has.
+        if not FRIENDS_ONLY or EllesmereUI.IS_FOREVER
+           or (C_SocialUI and C_SocialUI.IsSystemEnabled and C_SocialUI.IsSystemEnabled()) then
+        if not FRIENDS_ONLY then
         local fillRow
         local textureValues, textureOrder = BarTextureMenu()
         fillRow, h = W:DualRow(parent, y,
@@ -5006,6 +5039,7 @@ initFrame:SetScript("OnEvent", function(self)
               setValue = function(v) WSLookSet("blizzWinBarFill", "alpha", v / 100) end })
         if not EllesmereUI._prebuilding then AttachLookSwatches(fillRow._rightRegion, fillRow, "blizzWinBarFill") end
         y = y - h
+        end -- not FRIENDS_ONLY
 
         local accentRow
         accentRow, h = W:DualRow(parent, y,
@@ -5015,13 +5049,13 @@ initFrame:SetScript("OnEvent", function(self)
               disabledTooltip = "Select a non-Pixels border style", rawTooltip = true,
               getValue = ns.WSkin.AccentBarShown,
               setValue = function(v) WSLookSet("blizzWinAccentBar", "enabled", v) end },
-            { type = "toggle", text = "Link Color",
+            FRIENDS_ONLY and EllesmereUI.BlankRowCfg() or { type = "toggle", text = "Link Color",
               tooltip = "Tints links in skinned text, like quest rewards.",
               getValue = ns.WSkin.LinkColorEnabled,
               setValue = function(v) WSLookSet("blizzWinLinks", "enabled", v) end })
         if not EllesmereUI._prebuilding then
             AttachLookSwatches(accentRow._leftRegion, accentRow, "blizzWinAccentBar", false, ns.WSkin.UsesPixelBorders)
-            AttachLookSwatches(accentRow._rightRegion, accentRow, "blizzWinLinks", true)
+            if not FRIENDS_ONLY then AttachLookSwatches(accentRow._rightRegion, accentRow, "blizzWinLinks", true) end
         end
         y = y - h
         _, h = W:DualRow(parent, y,
@@ -5054,6 +5088,7 @@ initFrame:SetScript("OnEvent", function(self)
               end },
             EllesmereUI.BlankRowCfg())
         y = y - h
+        end -- a skinned frame
 
         -- Breathing room between the global settings and the window cards.
         y = y - 30
@@ -5871,6 +5906,7 @@ initFrame:SetScript("OnEvent", function(self)
     -- Shifter, not a tab of its own.
     local pages = EllesmereUI.IS_FOREVER and { PAGE_WINDOWSKINS, PAGE_TOOLTIPS, PAGE_CHATBUBBLES }
         or { PAGE_WINDOWSKINS, PAGE_TOOLTIPS, PAGE_CHATBUBBLES, PAGE_DRAGONRIDING }
+    if FRIENDS_ONLY then pages = { PAGE_WINDOWSKINS } end
     -- Panel shown, or unfolded from its mini window (no page callback runs then): a shown
     -- sample catches up on writes it skipped while hidden (Unlock Mode, other pages). Each
     -- repaint checks that its own sample is the one on screen.
@@ -5879,15 +5915,19 @@ initFrame:SetScript("OnEvent", function(self)
         PopupPreviewRepaint()
         if ns.EDR_RepaintSample then ns.EDR_RepaintSample() end
     end
-    EllesmereUI:RegisterOnShow(CatchUpPreviews)
-    EllesmereUI:RegisterOnCollapse(function(on)
-        if not on then CatchUpPreviews() end
-    end)
+    if not FRIENDS_ONLY then
+        EllesmereUI:RegisterOnShow(CatchUpPreviews)
+        EllesmereUI:RegisterOnCollapse(function(on)
+            if not on then CatchUpPreviews() end
+        end)
+    end
     EllesmereUI:RegisterModule("EllesmereUIBlizzardSkin", {
-        title       = "Blizzard Skins+",
-        description = EllesmereUI.IS_FOREVER and "Themed Blizzard frames: window skins, tooltips, menus, popups, chat bubbles."
+        title       = FRIENDS_ONLY and "Friends List" or "Blizzard Skins+",
+        description = FRIENDS_ONLY and "A clean, modern friends list with class icons, class colors and region icons."
+            or EllesmereUI.IS_FOREVER and "Themed Blizzard frames: window skins, tooltips, menus, popups, chat bubbles."
             or "Themed Blizzard frames: window skins, tooltips, menus, popups, chat bubbles, Dragon Riding HUD.",
-        searchTerms = "blizzard skin character sheet tooltip menu popup dragon riding skyriding window skins lfg group finder premade queue pause game menu great vault inspect collections mounts pets toys spellbook talents adventure guide encounter journal professions guild communities calendar achievements mail catalyst gem socket item upgrade upgrades crest loot window loot toast you received popup micro menu modern delves companion brann loot roll need greed pass disenchant loot rolls pending rolls group invite invited to a group role chat bubbles bubble speech balloon",
+        searchTerms = FRIENDS_ONLY and "friends list battle.net social window tiles class icons region auto accept invites border background"
+            or "blizzard skin friends list battle.net social character sheet tooltip menu popup dragon riding skyriding window skins lfg group finder premade queue pause game menu great vault inspect collections mounts pets toys spellbook talents adventure guide encounter journal professions guild communities calendar achievements mail catalyst gem socket item upgrade upgrades crest loot window loot toast you received popup micro menu modern delves companion brann loot roll need greed pass disenchant loot rolls pending rolls group invite invited to a group role chat bubbles bubble speech balloon",
         pages       = pages,
         buildPage   = function(pageName, parent, yOffset)
             if pageName == PAGE_WINDOWSKINS then
@@ -5931,8 +5971,15 @@ initFrame:SetScript("OnEvent", function(self)
             if pageName == PAGE_DRAGONRIDING and ns.EDR_RepaintSample then ns.EDR_RepaintSample() end
         end,
         resetScope = "account",
-        resetDisclaimer = EllesmereUI.IS_FOREVER and "Chat Bubbles, the tooltip's Unlock Mode position and the Disable Window Skins switch are reset only in your current profile. All other settings are shared by every profile and are reset for all of them."
-            or "Skyriding, Chat Bubbles, the tooltip's Unlock Mode position and the Disable Window Skins switch are reset only in your current profile. All other settings are shared by every profile and are reset for all of them.",
+        resetDisclaimer = not FRIENDS_ONLY and (EllesmereUI.IS_FOREVER and "Chat Bubbles, the tooltip's Unlock Mode position and the Disable Window Skins switch are reset only in your current profile. All other settings are shared by every profile and are reset for all of them."
+            or "Skyriding, Chat Bubbles, the tooltip's Unlock Mode position and the Disable Window Skins switch are reset only in your current profile. All other settings are shared by every profile and are reset for all of them.") or nil,
+        -- Detailed Tooltips in a standalone build, which leaves the CVar alone until a
+        -- pick: a value set here goes back to the game's default (the suite sets it at login).
+        resetGame = EllesmereUI._IS_STANDALONE and function()
+            if EllesmereUI.CVarLastSet("UberTooltips", "EllesmereUIBlizzardSkin") == GetCVar("UberTooltips") then
+                EllesmereUI.ResetCVar("UberTooltips", "EllesmereUIBlizzardSkin")
+            end
+        end or nil,
         onReset = function()
             -- Per-profile Skyriding HUD (no DB on WoW Forever).
             if ns.edrDB then ns.edrDB:ResetProfile() end
@@ -6213,8 +6260,8 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._refreshStatFormats then EllesmereUI._refreshStatFormats() end
             if EllesmereUI._refreshCharSheetSlotLabels then EllesmereUI._refreshCharSheetSlotLabels() end
             if EllesmereUI._refreshInspectSlotLabels then EllesmereUI._refreshInspectSlotLabels() end
-            -- WoW Forever's Friends List card (auto-accept and the tiles)
-            if ns.FriendsCardRefresh then ns.FriendsCardRefresh() end
+            -- The Friends List card (auto-accept and the tiles)
+            ns.FriendsCardRefresh()
             -- The Mail card's Alt List (retail)
             if ns.MailAlts then ns.MailAlts.Refresh() end
         end,
@@ -6253,6 +6300,20 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             end
             return origNav(self, moduleName, pageName, sectionName, preSelectFn, highlightText)
+        end
+    end
+
+    -- /efr: the Friends List card, opened on the page.
+    SLASH_EFR1 = "/efr"
+    SlashCmdList.EFR = function()
+        if InCombatLockdown() then return end
+        for _, win in ipairs(WINDOWS) do
+            if win.key == "socialui" then
+                local section = win.title .. " " .. win.desc
+                for _, label in ipairs(win.searchText) do section = section .. " " .. label end
+                EllesmereUI:NavigateToElementSettings("EllesmereUIBlizzardSkin", PAGE_WINDOWSKINS, section)
+                return
+            end
         end
     end
 

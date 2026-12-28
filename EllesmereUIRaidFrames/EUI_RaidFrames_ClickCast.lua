@@ -270,6 +270,7 @@ local ccInitialized    = false
 local ccEventFrame     = nil
 local lastBindingCount = 0
 local lastHoverCount   = 0
+local wheelBound       = false -- an active binding is on the mouse wheel
 local pendingSetEnabled = nil  -- deferred CC_SetEnabled value when toggled in combat
 
 -------------------------------------------------------------------------------
@@ -716,6 +717,10 @@ ns.CC_ParseKeyString = ParseKeyString
 local function UsesDirectClickAttributes(parsed)
     return parsed.isMouseButton and parsed.buttonNum and parsed.buttonNum <= 5
         and not parsed.modifiers:find("META-", 1, true)
+end
+
+local function IsWheelKey(key)
+    return key ~= nil and key:find("MOUSEWHEEL", 1, true) ~= nil
 end
 
 -- Heals saved keys with non-canonical modifier order (WoW matches ALT-CTRL-SHIFT; other
@@ -2146,7 +2151,12 @@ local function DoUnregisterFrame(frame)
         -- Never captured (shouldn't happen): fall back to the raid default.
         EllesmereUI.SetLeftClickTarget(frame)
     end
-    if EllesmereUI.AttachSecureUnitMenu then
+    if frame._ptOwner then
+        -- A party target frame has no right-click menu of its own.
+        frame:SetAttribute("type2", nil)
+        frame:SetAttribute("*type2", nil)
+        frame:SetAttribute("*macrotext2", nil)
+    elseif EllesmereUI.AttachSecureUnitMenu then
         EllesmereUI.AttachSecureUnitMenu(frame)
     else
         frame:SetAttribute("type2", "togglemenu")
@@ -2331,11 +2341,25 @@ function ns.CC_SetAllFrames(enabled)
     end
 end
 
+-- Trigger Bindings on Down for the two buttons that bound keys click (a unit
+-- frame follows it through RegisterForClicks). A wheel notch has no release, so
+-- the wheel keys all click the bind proxy, which keeps the game's own edge while
+-- one is bound and the switch is off.
+local function SyncKeyEdge()
+    if not ccInitialized then return end
+    local cc = GetClickCastDB()
+    local down = (cc and cc.downClick) and true or false
+    globalBtn:SetAttribute("useOnKeyDown", down)
+    if wheelBound and not down then down = nil end
+    bindProxy:SetAttribute("useOnKeyDown", down)
+end
+
 function ns.CC_SetDownClick(enabled)
     local cc = GetClickCastDB()
     if not cc then return end
     cc.downClick = enabled
     if InCombatLockdown() then pendingApply = true; return end
+    SyncKeyEdge()
     local dir = enabled and "AnyDown" or "AnyUp"
     for frame in pairs(registeredFrames) do
         if frame.RegisterForClicks then
@@ -2531,21 +2555,24 @@ function ns.CC_ApplyBindings()
         pcall(function() header:Execute(header._ccClearScript) end)
     end
     ClearHoverAttrs(globalBtn, lastHoverCount)
+    ClearHoverAttrs(bindProxy, lastHoverCount)
 
     local hoverSetLines = {}
     local hoverClearLines = {}
     local hoverSharedLines = {}
     local hoverAlwaysLines = {}
     local guardKeys = false
-    local gbName = globalBtn:GetName()
 
     -- Keys the per-frame keyboard setup/teardown also writes on this header.
     local frameKeys = {}
+    wheelBound = false
     for _, b in ipairs(bindings) do
+        if IsWheelKey(b.key) then wheelBound = true end
         if IsFrameBinding(b) and b.key and not UsesDirectClickAttributes(ParseKeyString(b.key)) then
             frameKeys[b.key] = true
         end
     end
+    SyncKeyEdge()
 
     local hi = 0
     for i = 1, #plan do
@@ -2556,25 +2583,26 @@ function ns.CC_ApplyBindings()
             local aType = r.aType
             if aType then
                 local mt = r.hoverMT
+                local btn = IsWheelKey(r.b.key) and bindProxy or globalBtn
                 if mt then
-                    globalBtn:SetAttribute("type-" .. suffix, "macro")
-                    globalBtn:SetAttribute("macrotext-" .. suffix, mt)
+                    btn:SetAttribute("type-" .. suffix, "macro")
+                    btn:SetAttribute("macrotext-" .. suffix, mt)
                 else
                     -- menu/target carry no macro conditional, so honor oocOnly via
                     -- the combat driver (present out of combat, cleared in combat).
-                    SetGatedType(globalBtn, "type-" .. suffix, aType,
+                    SetGatedType(btn, "type-" .. suffix, aType,
                         r.b.oocOnly and (aType == "togglemenu" or aType == "target"))
                 end
                 local always = mt and HasSelfFallback(r.b)
                 -- A secure button drops the click when its unit does not exist.
-                globalBtn:SetAttribute("unit-" .. suffix, always and "player" or "mouseover")
-                -- Routes the key/button to the global button for EVERY action type
-                -- (not just spell/macro): the global button is a SecureActionButton,
+                btn:SetAttribute("unit-" .. suffix, always and "player" or "mouseover")
+                -- Routes the key/button to that button for EVERY action type
+                -- (not just spell/macro): it is a SecureActionButton,
                 -- which the 12.0.7 SecureUnitButton menu gate does NOT touch, so
                 -- togglemenu/target work here once the click is routed to it.
                 local setLine = string.format(
                     [[self:SetBindingClick(true, %q, %q, %q)]],
-                    r.b.key, gbName, suffix)
+                    r.b.key, btn:GetName(), suffix)
                 if mt and not always then
                     guardKeys = true
                     setLine = string.format(
@@ -2759,10 +2787,20 @@ local function SpecReplacesGlobal(specBinding, globalBinding)
         and GetReplacingSpecBinding(globalBinding) ~= nil
 end
 
--- Calls fn for every OTHER active binding sharing the key and cast path, over
--- the globals and the active spec only (other specs are never active at the
--- same time). With side (the list excludeBinding is in, "global" or "spec") a
--- spec binding and a global one it replaces count across cast paths too. fn
+-- Two bindings whose Active In choices share no content are never applied at
+-- the same time, so neither can take the other's key.
+local function BindingsShareCtx(a, b)
+    for _, ctx in ipairs(CC_CTX_ORDER) do
+        if CtxEnabled(a, ctx) and CtxEnabled(b, ctx) then return true end
+    end
+    return false
+end
+
+-- Calls fn for every OTHER active binding sharing the key, cast path and some
+-- Active In content, over the globals and the active spec only (other specs
+-- are never active at the same time). With side (the list excludeBinding is in,
+-- "global" or "spec") a spec binding and a global one it replaces count across
+-- cast paths too. fn gets the binding and its list ("global" or "spec");
 -- returning true stops the walk; returns whether it stopped.
 local function ForEachKeySharer(excludeBinding, fn, side)
     local keyStr = excludeBinding.key
@@ -2770,8 +2808,9 @@ local function ForEachKeySharer(excludeBinding, fn, side)
     if not cc then return false end
     for _, b in ipairs(cc.globals) do
         if b ~= excludeBinding and IsBindingActive(b) and b.key == keyStr
+            and BindingsShareCtx(excludeBinding, b)
             and (BindingsShareCastPath(excludeBinding, b)
-                or (side == "spec" and SpecReplacesGlobal(excludeBinding, b))) and fn(b) then
+                or (side == "spec" and SpecReplacesGlobal(excludeBinding, b))) and fn(b, "global") then
             return true
         end
     end
@@ -2780,8 +2819,9 @@ local function ForEachKeySharer(excludeBinding, fn, side)
     if activeList then
         for _, b in ipairs(activeList) do
             if b ~= excludeBinding and IsBindingActive(b) and b.key == keyStr
+                and BindingsShareCtx(excludeBinding, b)
                 and (BindingsShareCastPath(excludeBinding, b)
-                    or (side == "global" and SpecReplacesGlobal(b, excludeBinding))) and fn(b) then
+                    or (side == "global" and SpecReplacesGlobal(b, excludeBinding))) and fn(b, "spec") then
                 return true
             end
         end
@@ -2792,11 +2832,15 @@ end
 -- Finds all bindings (excluding the given one, which is in the side list) that
 -- compete for its key; returns a list of names or an empty table. A spell the
 -- character has not got never owns the key, so it neither raises nor receives a
--- conflict.
+-- conflict. A preset, Target Unit, Context Menu or Frames macro competes in its
+-- own list only, where one of the two never fires; a global one that a spec
+-- binding takes the key from dims instead (GetReplacingSpecBinding).
 local function FindKeyConflicts(keyStr, excludeBinding, side)
     if not keyStr or not IsBindingKnown(excludeBinding) then return {} end
     local conflicts = {}
-    ForEachKeySharer(excludeBinding, function(b)
+    local ownList = not IsReactionBinding(excludeBinding)
+    ForEachKeySharer(excludeBinding, function(b, list)
+        if ownList and list ~= side then return end
         if not ns.CC_AreComplementaryReactionBindings(excludeBinding, b) and IsBindingKnown(b) then
             -- A pinned WoW Forever rank is listed with its rank.
             local rank = ns.CC_GetBindingRankText(b)
@@ -3535,7 +3579,7 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
             -- real collisions, positioned in the sidebar action area so the marker
             -- never obscures the spell icon.
             if warning then warning:Hide() end
-            if not ((side == "spec" or side == "global") and IsReactionBinding(binding)
+            if not ((side == "spec" or side == "global")
                 and IsBindingActive(binding) and binding.key) then return end
             local conflicts = FindKeyConflicts(binding.key, binding, side)
             if #conflicts == 0 then return end

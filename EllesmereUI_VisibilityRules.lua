@@ -413,6 +413,8 @@ do
     local pending = false
     function EllesmereUI.RegisterVisEdge(fn)
         if type(fn) == "function" then callbacks[#callbacks + 1] = fn end
+        -- Standalone builds: the dispatcher's events wait for a user.
+        if EllesmereUI._ArmVisEvents then EllesmereUI._ArmVisEvents() end
     end
     local function Run()
         pending = false

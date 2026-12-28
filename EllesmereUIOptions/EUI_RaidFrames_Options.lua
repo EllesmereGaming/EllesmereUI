@@ -396,12 +396,7 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
               end },
             { tooltip = "Class Colored",
               hasAlpha = false,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  local c = ct and RAID_CLASS_COLORS[ct]
-                  if c then return c.r, c.g, c.b end
-                  return 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB() end,
               setValue = function() end,
               onClick = function()
                   PtSet("partyPortraitBorderClassColor", true)

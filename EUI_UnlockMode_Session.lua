@@ -929,6 +929,17 @@ local function SnapshotPositions()
     UM.snapshotOverrideProfile = ovProf
     UM.snapshotOverrideAnchors = ovStore and CopyTable(ovStore) or nil
 
+    -- The screen point an element with a Relative to Screen of its own measures
+    -- its saved spot from (main chat; false: none picked).
+    UM.snapshotScreenPoints = {}
+    for _, key in ipairs(registeredOrder) do
+        local elem = registeredElements[key]
+        if elem and elem.getScreenPoint then
+            local _, picked = elem.getScreenPoint(key)
+            UM.snapshotScreenPoints[key] = picked or false
+        end
+    end
+
     -- Snapshot element sizes so we can revert width/height changes on discard:
     -- the saved settings a size comes from (sizeStore), and the size itself.
     wipe(snapshotSizes)
@@ -1037,6 +1048,11 @@ local function SnapshotPositions()
             if e then rawSnap[bk] = CopyTable(e) end
         end
     end
+    -- The reminders too: the center above was read before getSize gave an empty
+    -- row its width, and the row's width follows the reminders that show.
+    local abr = registeredElements.EABR_Reminders
+    local abrPos = abr and abr.loadRawPosition and abr.loadRawPosition("EABR_Reminders")
+    if abrPos and abrPos.point then rawSnap.EABR_Reminders = CopyTable(abrPos) end
 end
 
 -------------------------------------------------------------------------------
@@ -1270,13 +1286,16 @@ end
 
 -- Puts the entry an action bar or Cooldown Manager bar had stored back verbatim:
 -- its saved edge PLUS the tgt* follow baselines, which the center-only snapshot
--- lacks, and no frame is read (in combat it still has the session's size).
+-- lacks, and no frame is read (in combat it still has the session's size). The
+-- reminders' the same way, for their saved edge.
 local function RestoreRawPosition(barKey)
     local raw = EllesmereUI._unlockSnapRawPos[barKey]
     if not raw then return false end
     if barKey:sub(1, 4) == "CDM_" then
         local cdm = EllesmereUI.Lite.GetAddon("EllesmereUICooldownManager")
         cdm.db.profile.cdmBarPositions[barKey:sub(5)] = CopyTable(raw)
+    elseif barKey == "EABR_Reminders" then
+        registeredElements[barKey].saveRawPosition(barKey, raw)
     else
         local eab = EllesmereUI.Lite.GetAddon("EllesmereUIActionBars")
         eab.db.profile.barPositions[barKey] = CopyTable(raw)
@@ -1413,6 +1432,21 @@ local function RevertPositions()
     -- can outlive this (closed in the combat resume delay), and ghosts edit in place.
     local ovProf, ovSnap = UM.snapshotOverrideProfile, UM.snapshotOverrideAnchors
     if ovProf then ovProf.unlockOverrideAnchors = ovSnap and CopyTable(ovSnap) or nil end
+    -- ...and the screen points, only while that profile is the active one: the
+    -- element writes into it.
+    if ovProf == EllesmereUI.GetActiveProfileData() then
+        for key, was in pairs(UM.snapshotScreenPoints) do
+            local elem, snap = registeredElements[key], snapshotPositions[key]
+            local _, picked = elem.getScreenPoint(key)
+            if (picked or false) ~= was then
+                elem.setScreenPoint(key, was or nil)
+                -- An apply during a fight may have re-expressed the saved spot from it.
+                if snap and not snap._fromLiveFrame then
+                    elem.savePosition(key, snap.point, snap.relPoint, snap.x, snap.y)
+                end
+            end
+        end
+    end
 
     -- 2) Restore width/height match DBs: a Cooldown Manager bar takes its size
     -- from its match, so they go back before the sizes
@@ -1538,8 +1572,9 @@ local function RevertPositions()
             if bar then
                 local snap = snapshotPositions[barKey]
                 local revElem = registeredElements[barKey]
-                if revElem and revElem.noInitHook then
-                    -- Self-positioning: its own authority, from the restored save.
+                if revElem and (revElem.noInitHook or barKey == "EABR_Reminders") then
+                    -- Self-positioning (or the reminders, by the edge just put back):
+                    -- its own authority, from the restored save.
                     if revElem.applyPosition then pcall(revElem.applyPosition, barKey) end
                 elseif snap and not snap._fromLiveFrame then
                     if not UM.ApplyCenterPosition(barKey, snap) then

@@ -974,6 +974,12 @@ local function OnTimerTick()
     local deathCount, timeLost = C_ChallengeMode.GetDeathCount()
     currentRun.deaths = deathCount or 0
     currentRun.deathTimeLost = timeLost or 0
+    -- The first real time read tells a key taken up mid-run (a reload, coming back) by the
+    -- deaths it already has: who died then is not known, so the tooltip lists nobody.
+    if currentRun._checkDeaths and elapsed > 0 then
+        currentRun._checkDeaths = nil
+        currentRun._earlierDeaths = currentRun.deaths > 0
+    end
 
     -- Detect per-player deaths, then refresh alive snapshot for next tick
     CheckForNewDeaths(deathCount or 0)
@@ -1166,6 +1172,8 @@ local function StartRun()
     currentRun.elapsed       = 0
     currentRun.deaths        = 0
     currentRun.deathTimeLost = 0
+    currentRun._checkDeaths  = true
+    currentRun._earlierDeaths = nil
     wipe(playerDeaths)
     _prevDeathCount = 0
     ScanPartyAlive()
@@ -2000,14 +2008,10 @@ local function CreateStandaloneFrame()
     end
 
     f._deathHit:SetScript("OnEnter", function(self)
-        local deaths = playerDeaths
-        if not next(deaths) and currentRun.deaths and currentRun.deaths > 0 then
-            deaths = { [UnitName("player") or "You"] = currentRun.deaths }
-        end
-        if not next(deaths) then return end
+        if currentRun._earlierDeaths or not next(playerDeaths) then return end
 
         local list = {}
-        for name, count in pairs(deaths) do
+        for name, count in pairs(playerDeaths) do
             list[#list + 1] = { name = name, count = count }
         end
         table.sort(list, function(a, b)

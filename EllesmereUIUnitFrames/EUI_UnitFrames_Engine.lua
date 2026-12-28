@@ -313,6 +313,9 @@ do
                 element[isHoriz and "GetWidth" or "GetHeight"](element) * ratio)
         end
 
+        -- A direct switch between two casting units gets here without a reset:
+        -- the stage marks of the last one's empowered cast go first.
+        for _, pip in next, element.Pips do pip:Hide() end
         if element.empowering and element.UpdatePips then
             element:UpdatePips(UnitEmpoweredStagePercentages(unit))
         end
@@ -800,6 +803,12 @@ pollTicker:SetScript("OnUpdate", function(self, elapsed)
                 Paint(frame, "power", "Poll")
                 Paint(frame, "text", "Poll")
                 Paint(frame, "absorb", "Poll")
+                -- Painted while the unit was out of sight or offline, the portrait
+                -- shows the question mark: a unit back in view keeps its GUID.
+                local unit, portrait = frame._euiUnit, frame.Portrait
+                if portrait and portrait.state == false and UnitIsConnected(unit) and UnitIsVisible(unit) then
+                    Paint(frame, "portrait", "Poll")
+                end
             end
         end
     end

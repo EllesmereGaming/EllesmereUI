@@ -706,7 +706,8 @@ end
 --  Permission gating
 -------------------------------------------------------------------------------
 
--- Ready check, role check, countdown and markers all require lead or assist.
+-- Ready check, role check and countdown require lead or assist, markers only in
+-- a raid: in a party everybody may set them.
 --
 -- Solo counts as permitted. You are the only member, so nothing is being taken from
 -- anyone, and the game already no-ops whatever does not apply outside a group -- gating
@@ -820,9 +821,9 @@ local function RefreshPermissions(force)
 
     -- Secure buttons: cosmetic only, never Enable/Disable (see header).
     -- 0.8 is the grid's resting opacity (hover lifts to 1); 0.4 is the
-    -- no-assist dim, which also suppresses the hover lift.
+    -- no-assist dim of a raid, which also suppresses the hover lift.
     for _, b in ipairs(markerButtons) do
-        b._baseAlpha = assist and 0.8 or 0.4
+        b._baseAlpha = (assist or not raid) and 0.8 or 0.4
         b.icon:SetAlpha(b._baseAlpha)
     end
 

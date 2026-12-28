@@ -27,7 +27,6 @@ local function StripUIEscapes(text)
     text = text:gsub("|H.-|h(.-)|h", "%1")   -- hyperlinks -> display text
     text = text:gsub("|T.-|t", "")            -- textures
     text = text:gsub("|A.-|a", "")            -- atlas
-    text = text:gsub("|K.-|k", "")            -- secret value placeholders
     text = text:gsub("|n", "\n")              -- newlines
     text = text:gsub("||", "|")               -- escaped pipes
     -- Keep |cXXXXXXXX and |r color codes so the copy popup preserves colors.
@@ -64,10 +63,17 @@ local function ReadActiveChatText()
         end
     end
     if #raw == 0 then return "(No chat history)" end
-    local lines = {}
+    local lines, tags = {}, nil
     for i = 1, #raw do
         local text = raw[i]
         if text and not (issecretvalue and issecretvalue(text)) then
+            -- A Battle.net name is a |K token that only the game's own text
+            -- draws: a friend's becomes the BattleTag, any other stays as the
+            -- chat window has it.
+            if tags ~= false and string.find(text, "|K", 1, true) then
+                tags = tags or ECHAT.BNetTokenTags() or false
+                for token, tag in pairs(tags or {}) do text = text:gsub(token, tag) end
+            end
             local sok, stripped = pcall(StripUIEscapes, text)
             if sok and stripped then
                 lines[#lines + 1] = stripped
@@ -267,15 +273,6 @@ end
 -------------------------------------------------------------------------------
 --  URL detection + inline copy popup
 -------------------------------------------------------------------------------
-local URL_PATTERNS = {
-    "%f[%S](%a[%w+.-]+://%S+)",
-    "^(%a[%w+.-]+://%S+)",
-    "%f[%S](www%.[-%w_%%]+%.%a%a+/%S+)",
-    "^(www%.[-%w_%%]+%.%a%a+/%S+)",
-    "%f[%S](www%.[-%w_%%]+%.%a%a+)",
-    "^(www%.[-%w_%%]+%.%a%a+)",
-}
-
 -- Literal pre-check so the regex pass is skipped entirely for messages with no
 -- URL-like substring (the overwhelming majority).
 local function ContainsURL(text)
@@ -289,18 +286,56 @@ local function _GetUrlSubstitution()
     if not _urlSubstitution then
         local eg = EUI.ELLESMERE_GREEN or { r = 0.05, g = 0.82, b = 0.61 }
         local hex = EllesmereUI.HexColor(eg.r, eg.g, eg.b)
-        _urlSubstitution = hex .. "|H" .. addonName .. "url:%1|h[%1]|h|r"
+        _urlSubstitution = hex .. "|H" .. addonName .. "url:%s|h[%s]|h|r"
     end
     return _urlSubstitution
 end
 
+-- The address a word starts with, without what follows it: it ends at an
+-- escape sequence, at a closing bracket it did not open itself, and before the
+-- punctuation at its end.
+local OPENED_BY = { [")"] = "(", ["]"] = "[", ["}"] = "{", [">"] = "<" }
+local function TrimAddress(word)
+    local opened, pos, last = {}, 1, #word
+    while true do
+        local at = word:find("[%(%)%[%]{}<>|]", pos)
+        if not at then break end
+        local c = word:sub(at, at)
+        local opener = OPENED_BY[c]
+        pos = at + 1
+        if c == "|" then
+            if word:sub(pos, pos) ~= "|" then last = at - 1; break end
+            pos = pos + 1 -- a typed pipe comes doubled
+        elseif not opener then
+            opened[c] = (opened[c] or 0) + 1
+        elseif (opened[opener] or 0) > 0 then
+            opened[opener] = opened[opener] - 1
+        else
+            last = at - 1
+            break
+        end
+    end
+    return (word:sub(1, last):gsub("[.,;:!?\"']+$", ""))
+end
+
+-- One word of a line: an address at its start, or right after an opening
+-- bracket or quote, becomes a link. A www address needs a name and an ending,
+-- and goes on after its host only with a path.
+local function WrapWord(word)
+    if not ContainsURL(word) then return end
+    local before, rest = word:match("^([%(%[{<\"']*)(.*)$")
+    local url = TrimAddress(rest)
+    if not url:find("^%a[%w+.-]+://.") then
+        local host = url:gsub("%.%..*", ""):match("^www%.[-%w_%%.]+%.%a%a+")
+        if not host then return end
+        if not url:find("^/.", #host + 1) then url = host end
+    end
+    return before .. _GetUrlSubstitution():format(url, url) .. rest:sub(#url + 1)
+end
+
 local function WrapURLs(text)
     if not text then return text end
-    local sub = _GetUrlSubstitution()
-    for _, p in ipairs(URL_PATTERNS) do
-        text = text:gsub(p, sub)
-    end
-    return text
+    return (text:gsub("%S+", WrapWord))
 end
 
 local urlBackdrop, urlPopup

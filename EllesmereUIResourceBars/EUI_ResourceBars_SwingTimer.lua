@@ -1536,6 +1536,32 @@ local function ResetRanged(cfg)
     if row._live then row._reset = true end
 end
 
+-- A weapon swap starts every running swing over at the equipped weapon's speed, as Blizzard's timer does.
+-- While that speed is secret only the old weapon's countdown ends: the row is idle until its next swing.
+-- True when a row went idle.
+local function RestartRunning(cfg)
+    local mh, oh, ranged = UnitAttackSpeed("player")
+    local idled = false
+    for i = 1, #S.rows do
+        local row = S.rows[i]
+        if row._live and not row._waiting then
+            local speed = mh
+            if row._def.type == SWING.OffHand then speed = oh
+            elseif row._def.type == SWING.Ranged then speed = ranged end
+            row._due = nil
+            if Plain(speed) and type(speed) == "number" and speed > 0 then
+                local reset = row._reset
+                StartRow(row, speed, cfg)
+                row._reset = reset
+            else
+                IdleRow(row, cfg)
+                idled = true
+            end
+        end
+    end
+    return idled
+end
+
 shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
     local cfg = P()
     if not (cfg and cfg.enabled and S.built) then return end
@@ -1631,16 +1657,18 @@ shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
         -- UNIT_ATTACK_SPEED / PLAYER_ENTERING_WORLD
         if event == "PLAYER_EQUIPMENT_CHANGED" and a1 ~= OFFHAND_SLOT then return end
         if RefreshRows(cfg) then RestyleMarked(cfg) end
+        local idled = event == "WEAPON_SLOT_CHANGED" and RestartRunning(cfg)
         if TracksAttack(cfg) then
             -- A loading screen can end an attack without its edge reaching us.
             if event == "PLAYER_ENTERING_WORLD" then
                 SeedActive()
                 ApplyMoveEvents(cfg)
             end
-            -- A row the weapon change just showed takes its attack's state.
+            -- A row the weapon change just showed or idled takes its attack's state.
             SyncWaiting(cfg)
             PaintActive(cfg)
         end
+        if idled and cfg.hideWhenIdle then ns.ST_UpdateVisibility() end
     end
 end)
 

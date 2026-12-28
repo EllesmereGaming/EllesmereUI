@@ -61,9 +61,26 @@ end
 -- copied WTF folder) never turns the list on there, nor the other way round.
 local ENABLED_KEY = (EllesmereUI.IS_FOREVER == true) and "foreverEnabled" or "enabled"
 
-function ns.Enabled()
+-- A standalone is on until it is switched off. While another premade groups
+-- filter hooks the same panel it stands down for the session and saves nothing,
+-- so it is back as soon as the other one is gone; that is settled here, before
+-- any file hooks in, as the other one may load after this one.
+local STANDALONE = EllesmereUI._IS_STANDALONE == true
+local OTHER_FILTER = "PremadeGroupsFilter"
+local standDown = STANDALONE and (C_AddOns.IsAddOnLoaded(OTHER_FILTER)
+    or C_AddOns.IsAddOnLoadable(OTHER_FILTER, UnitName("player")) == true)
+
+-- The saved switch.
+local function SwitchedOn()
     local t = EllesmereUIDB and EllesmereUIDB.groupFinder
-    return type(t) == "table" and t[ENABLED_KEY] == true or false
+    local on
+    if type(t) == "table" then on = t[ENABLED_KEY] end
+    if on == nil then return STANDALONE end
+    return on == true
+end
+
+function ns.Enabled()
+    return not standDown and SwitchedOn()
 end
 
 function ns.SetEnabled(v)
@@ -90,7 +107,7 @@ end
 -- True while another premade groups filter that hooks the same panel is loaded:
 -- Group Finder can't be turned on then (its page and the login announcement ask).
 function ns.Blocked()
-    return C_AddOns.IsAddOnLoaded("PremadeGroupsFilter") and true or false
+    return standDown or C_AddOns.IsAddOnLoaded(OTHER_FILTER) and true or false
 end
 
 -- Read-only defaults until the profile's ready.
@@ -218,10 +235,10 @@ function GF:OnInitialize()
 end
 
 function GF:OnEnable()
-    if not ns.Enabled() then return end
+    if not SwitchedOn() then return end
     -- PGF hooks the same panel, so we turn ourselves off while it's loaded.
     if ns.Blocked() then
-        ns.SetEnabled(false)
+        if STANDALONE then standDown = true else ns.SetEnabled(false) end
         EllesmereUI.Print(EllesmereUI.COLOR_CODES.BRAND .. "EllesmereUI|r "
             .. EllesmereUI.L("Group Finder has been turned off because Premade Groups Filter is loaded."))
         return

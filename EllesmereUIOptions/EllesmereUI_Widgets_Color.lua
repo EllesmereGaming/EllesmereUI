@@ -511,7 +511,8 @@ local function BuildColorPickerPopup()
     local hexBox = CreateFrame("EditBox", nil, rightCol)
     hexBox:SetSize(RIGHT_W, 24); hexBox:SetPoint("TOPLEFT", hexLbl, "BOTTOMLEFT", 0, -4)
     hexBox:SetFont(EXPRESSWAY, 10, ""); hexBox:SetTextColor(TEXT_DIM_R, TEXT_DIM_G, TEXT_DIM_B, TEXT_DIM_A)
-    hexBox:SetMaxLetters(6); hexBox:SetAutoFocus(false); hexBox:EnableMouse(true)
+    hexBox:SetMaxLetters(7)  -- six digits and the "#" of a pasted code
+    hexBox:SetAutoFocus(false); hexBox:EnableMouse(true)
     hexBox:SetJustifyH("CENTER")
     local hbg = hexBox:CreateTexture(nil, "BACKGROUND")
     hbg:SetAllPoints(); hbg:SetColorTexture(0.213, 0.204, 0.196, 0.5)
@@ -527,8 +528,9 @@ local function BuildColorPickerPopup()
         local hex = string.format("%02X%02X%02X", ri, gi, bi)
         lastValidHex = hex; hexBox:SetText(hex)
     end
+    local function HexDigits() return (hexBox:GetText():upper():gsub("[^%dA-F]", "")) end
     local function CommitHex()
-        local txt = hexBox:GetText():upper():gsub("[^%dA-F]", "")
+        local txt = HexDigits()
         if #txt == 6 then
             local ri, gi, bi = tonumber(txt:sub(1,2),16)/255, tonumber(txt:sub(3,4),16)/255, tonumber(txt:sub(5,6),16)/255
             currentH, currentS, currentV = RGBtoHSV(ri, gi, bi)
@@ -549,7 +551,9 @@ local function BuildColorPickerPopup()
         if hexEscaping then return end
         -- Typed text was applied as it was typed. The box also loses its focus
         -- as the popup hides, where a commit would write over a Cancel.
-        if hexBox:GetText():upper() == lastValidHex then UpdateAllControls() else CommitHex() end
+        if HexDigits() == lastValidHex then
+            hexBox:SetText(lastValidHex); UpdateAllControls()
+        else CommitHex() end
     end)
     hexBox:SetScript("OnEditFocusGained", function()
         -- Locked: no typing (the focus goes, nothing is committed).
@@ -561,8 +565,12 @@ local function BuildColorPickerPopup()
     end)
     hexBox:SetScript("OnTextChanged", function(self, userInput)
         if not self:HasFocus() then return end
-        local txt = self:GetText():upper():gsub("[^%dA-F]", "")
-        if #txt == 6 then
+        local txt = HexDigits()
+        if #txt == 7 then
+            -- No "#" in it: the digit just entered goes again.
+            local at = math.max(self:GetCursorPosition(), 1)
+            self:SetText(txt:sub(1, at - 1) .. txt:sub(at + 1)); self:SetCursorPosition(at - 1)
+        elseif #txt == 6 then
             local ri, gi, bi = tonumber(txt:sub(1,2),16)/255, tonumber(txt:sub(3,4),16)/255, tonumber(txt:sub(5,6),16)/255
             currentH, currentS, currentV = RGBtoHSV(ri, gi, bi)
             lastValidHex = txt; UpdateAllControls(); FireCallbacks()

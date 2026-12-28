@@ -58,6 +58,7 @@ local function PickValue(p, now)
 end
 local function PickKey(e)
     if e.kind == "page" then return "\2" .. e.module .. "\1" .. e.page end
+    if e.key then return e.key end
     local key = e.module .. "\1" .. e.page .. "\1" .. e.label
     if e.host or e.cogTitle then key = key .. "\1" .. (e.host or "") .. "\1" .. (e.cogTitle or "") end
     if e.cogSection then key = key .. "\1" .. e.cogSection end
@@ -151,11 +152,26 @@ function EllesmereUI._RegisterSearchEntry(label, labelLoc, tooltip, moduleFolder
     -- emptiness check so those don't register as inert, unmatchable junk entries.
     if label then label = label:match("^%s*(.-)%s*$") end
     if not label or label == "" or not moduleFolder or not page then return end
+    -- A Window Skins card starts with no section: the page's still names the last
+    -- one of the card above, until the card makes one of its own.
+    if isSection then
+        EllesmereUI._searchNotSection = nil
+    elseif sectionName == EllesmereUI._searchNotSection then
+        sectionName = nil
+    end
     -- Cog rows repeat their labels ("Size") across a page: keyed by host and popup too.
     local key = moduleFolder .. "\1" .. page .. "\1" .. label
     if host or cogTitle then key = key .. "\1" .. (host or "") .. "\1" .. (cogTitle or "") end
     if cogSection then key = key .. "\1" .. cogSection end
     local seen = _seenKeys[key]
+    -- A row of the same name in another section of the page (the target's and the
+    -- focus cast bar's Width) is a setting of its own: its key takes the section,
+    -- the first one's stays plain.
+    local first
+    if seen and sectionName and not isSection and seen.section and seen.section ~= sectionName then
+        first, key = seen, key .. "\3" .. sectionName
+        seen = _seenKeys[key]
+    end
     if seen then
         NoteLiveRow(seen, selectorKey, sectionName)
         return seen
@@ -198,6 +214,11 @@ function EllesmereUI._RegisterSearchEntry(label, labelLoc, tooltip, moduleFolder
     if card then entry.card = card end
     if host or cogTitle then entry.host, entry.cogTitle = host, cogTitle end
     if cogSection then entry.cogSection = cogSection end
+    -- same: how many sections hold the name; nth: which of them this row is in.
+    if first then
+        first.same = (first.same or 1) + 1
+        entry.key, entry.nth = key, first.same
+    end
     -- The "Show Less Common" section the row sits in, expanded by a jump to it.
     if EllesmereUI._searchLessCommon then entry.lessCommon = EllesmereUI._searchLessCommon end
     _searchIndex[#_searchIndex + 1] = entry
@@ -363,7 +384,8 @@ local function SortResults(a, b)
     end
     if ea.order and eb.order and ea.order ~= eb.order then return ea.order < eb.order end
     if ea.page ~= eb.page then return ea.page < eb.page end
-    return ea.label < eb.label
+    if ea.label ~= eb.label then return ea.label < eb.label end
+    return (ea.nth or 1) < (eb.nth or 1)
 end
 
 -------------------------------------------------------------------------------
@@ -1470,11 +1492,17 @@ end
 local function TitleCaseSection(s)
     -- Only ALL-CAPS names need the conversion. Already mixed-case section
     -- labels (window-skin card titles like "LFG Menu") pass through
-    -- untouched -- lowering them first would mangle acronyms ("Lfg Menu").
-    if s ~= s:upper() then return s end
+    -- untouched -- lowering them first would mangle acronyms ("Lfg Menu"). So
+    -- does a name with accented letters: only its plain ones would change.
+    if s:find("[\128-\255]") or s ~= s:upper() then return s end
     return (s:lower():gsub("(%a)([%w']*)", function(first, rest)
         return first:upper() .. rest
     end))
+end
+
+-- A section named beside a result, in the client's language.
+local function SectionText(section)
+    return section and TitleCaseSection(EllesmereUI.L(section))
 end
 
 local function JumpToResult(entry, sidebarSearchBox)
@@ -1491,7 +1519,7 @@ local function JumpToResult(entry, sidebarSearchBox)
     -- never hides anything, so a row it can't currently find (same bar-type case)
     -- just means no scroll/glow happens -- the page is left exactly as the player
     -- already had it, not blanked out.
-    if entry.kind == "page" or not entry.section then
+    if entry.kind == "page" then
         EllesmereUI:SelectModule(entry.module)
         -- A locked module (override editing session) does not open: the page stays.
         if EllesmereUI:GetActiveModule() == entry.module then EllesmereUI:SelectPage(entry.page) end
@@ -1659,8 +1687,9 @@ local function EnsureSearchUI()
         local cogHost = entry.host ~= "" and entry.host or entry.cogTitle
         return entry.labelLoc and (entry.label .. "  (" .. entry.labelLoc .. ")") or entry.label,
             JoinBreadcrumb(GetModuleDisplayName(entry.module), PageLabel(entry.module, entry.page),
-                entry.card and EllesmereUI.L(entry.card), cogHost and EllesmereUI.L(cogHost),
-                entry.cogSection and EllesmereUI.L(entry.cogSection))
+                entry.card and EllesmereUI.L(entry.card),
+                (entry.same or entry.nth) and SectionText(entry.section),
+                cogHost and EllesmereUI.L(cogHost), entry.cogSection and EllesmereUI.L(entry.cogSection))
     end
 
     -- A merged row's sub-line names what tells its members apart: the first
@@ -1674,7 +1703,7 @@ local function EnsureSearchUI()
             return h and EllesmereUI.L(h)
         end,
         function(e) return e.cogSection and EllesmereUI.L(e.cogSection) end,
-        function(e) return e.section and TitleCaseSection(e.section) end,
+        function(e) return SectionText(e.section) end,
     }
     local function GroupPlaces(g)
         local names

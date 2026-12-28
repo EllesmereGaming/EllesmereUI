@@ -177,6 +177,10 @@ local function CreateBarFrame(info)
             -- passes cannot rely on (it fires before the state driver runs)
             if ns._eabRangePageEdge then ns._eabRangePageEdge(f._barKey) end
             if ns._eabQueueGlowRescan then ns._eabQueueGlowRescan() end
+            -- The quality diamonds belong to the page's items.
+            if ns._eabRankPageEdge then ns._eabRankPageEdge(f._barKey) end
+            -- Hide Charge Count at 0 and Charge Numbers go by the page's actions.
+            ns._eabCountPageEdge(f._barKey)
             -- An empty slot on the new page resets its keybind to white, and
             -- no event repaints it: put the bar's custom color back now.
             EAB:ReapplyBarHotkeyColors(f._barKey, true)

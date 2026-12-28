@@ -8,10 +8,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  column) plus its tallest block's rows. CompactPack picks the bands and the
 --  block widths: the least height, then the least awkward block shapes
 --  within a grid row of that, then blocks widen into the band's spare width.
---  Shared by the bag window (the grid pass feeds its groups to the collector
---  below, then CompactBagsPlace draws them, with drop zones that assign or
---  pin a carried item) and the bank (RefreshBank re-places its layout entries
---  with CompactSegmentLayout + CompactPack).
+--  Shared by the bags and the bank (the grid pass feeds its groups to the
+--  collector below, then CompactBagsPlace draws them, with drop zones that
+--  assign or pin a carried item) and the saved items' views (CompactPack).
 --  At load this file only defines functions, constants and empty work tables:
 --  frames and the pack output are made on the first compact pass, so the Grid
 --  and List displays never build anything here.
@@ -54,8 +53,6 @@ local GetCatTitleSize = ns.GetCatTitleSize
 local GetOrCreateSlot = ns.GetOrCreateSlot
 local RenderButton = ns.RenderButton
 local ShowRecentClearButton = ns.ShowRecentClearButton
-local BuildSlotBuckets = ns.BuildSlotBuckets
-local BuildExpansionBuckets = ns.BuildExpansionBuckets
 local PlaceEmptyPad = ns.PlaceEmptyPad
 
 -- Height of a label band for a label font size (default: the bags' Category Title Size)
@@ -454,75 +451,6 @@ function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
 end
 
 -------------------------------------------------------------------------------
---  Bank layout segmentation (pure)
--------------------------------------------------------------------------------
--- Splits a bank layout (header and slot entries as RefreshBank's view builders
--- emit them) into compact groups and compacts it in place: each group keeps
--- one header entry, its label, followed by its slot entries. A group's label
--- joins the names (entry.name, else entry.label) of the headers that open it,
--- outermost first, the innermost by its counted label, entry.label ("Midnight:
--- Armor (8)"). A header with no slots under it is
--- dropped, unless the layout has no slot at all (it then stays as a label-only
--- group); slots before the first header form a group with no label.
--- Fills size[g], labelText[g] (string or false), labelEntry[g] (the kept
--- header entry or false) and returns the group count.
-do
-    local path = {}
-    local function Join(lo, hi)
-        local s
-        for d = lo, hi do
-            local p = path[d]
-            if p then s = s and (s .. ": " .. p) or p end
-        end
-        return s or false
-    end
-    -- The chain's label, its innermost header by that header's counted label
-    local function ChainLabel(lo, hi, last)
-        local inner = path[hi]
-        path[hi] = last.label or inner
-        local s = Join(lo, hi)
-        path[hi] = inner
-        return s
-    end
-
-    function ns.CompactSegmentLayout(layout, size, labelText, labelEntry)
-        local n, w, total = 0, 0, #layout
-        local chainLast, freshMin, curDepth, maxDepth = nil, nil, 0, -1
-        for i = 1, total do
-            local e = layout[i]
-            if e.isHeader then
-                local d = e.depth or 0
-                path[d] = e.name or e.label
-                for k = d + 1, maxDepth do path[k] = nil end
-                if d > maxDepth then maxDepth = d end
-                if not freshMin or d < freshMin then freshMin = d end
-                curDepth, chainLast = d, e
-            else
-                if chainLast then
-                    n = n + 1
-                    size[n], labelText[n], labelEntry[n] = 0, ChainLabel(freshMin, curDepth, chainLast), chainLast
-                    w = w + 1; layout[w] = chainLast
-                    chainLast, freshMin = nil, nil
-                elseif n == 0 then
-                    n = 1
-                    size[1], labelText[1], labelEntry[1] = 0, false, false
-                end
-                size[n] = size[n] + 1
-                w = w + 1; layout[w] = e
-            end
-        end
-        if chainLast and n == 0 then
-            n = 1
-            size[1], labelText[1], labelEntry[1] = 0, ChainLabel(freshMin, curDepth, chainLast), chainLast
-            w = 1; layout[1] = chainLast
-        end
-        for i = w + 1, total do layout[i] = nil end
-        for d = 0, maxDepth do path[d] = nil end
-        return n
-    end
-end
-
--------------------------------------------------------------------------------
 --  Group labels (bags and bank): pooled plain frames
 -------------------------------------------------------------------------------
 -- A label is a frame the size of its room in the band: one left-aligned line
@@ -650,11 +578,14 @@ local cData = {}
 local holdOn = false
 local gHKey, gCells, holdList
 -- A counted label per group index and what it was made from, so an
--- unchanged label makes no string
-local lblA, lblB, lblN, lblText = {}, {}, {}, {}
+-- unchanged label makes no string (each window keeps its own)
+local lblA, lblB, lblN, lblText
 local bagLabels = {}
 ns.CompactBagLabels = bagLabels  -- read by Click to Edit Anything
-local bagOut
+EUI_Bags._compactLabels = bagLabels  -- the bags' label pool (each window keeps its own)
+-- CW: the window of the pass (ns.CompactBagsBegin sets it)
+local CW = EUI_Bags
+local bagOut  -- its packing (CW._compactOut)
 -- Drop zones are never shown in OneBag / MultiBag (read once per pass)
 local zonesOn = false
 
@@ -685,16 +616,26 @@ local function AddCell(data)
     gSize[gN] = gSize[gN] + 1
 end
 
--- Starts a pass: called by ns.RenderGridView right after its per-pass reset
-function ns.CompactBagsBegin(hold)
+-- Starts a pass: called by ns.RenderGridView right after its per-pass reset.
+-- win: the window laid out; its labels and hold keys are its own. The drop
+-- zones are one pool on the bags' window, so only the bags get them
+function ns.CompactBagsBegin(hold, win)
     gN, cN = 0, 0
-    zonesOn = ns.GetSelection() >= 0
+    CW = win
+    bagLabels, bagOut = win._compactLabels, win._compactOut
+    local memo = win._compactMemo
+    if not memo then
+        memo = { {}, {}, {}, {} }
+        win._compactMemo = memo
+    end
+    lblA, lblB, lblN, lblText = memo[1], memo[2], memo[3], memo[4]
+    zonesOn = win == EUI_Bags and win.GetSelection() >= 0
     holdOn = hold
     if hold and not gCells then gHKey, gCells, holdList = {}, {}, {} end
 end
 
 -- One grid section as compact groups. kind: "flat" | "slot" (armory slot
--- buckets) | "exp" (expansion buckets) | "pinned" | "recent". assignKey: the
+-- buckets) | "exp" (expansion buckets) | "both" | "pinned" | "recent". assignKey: the
 -- category a drop zone over the section's blocks assigns to. keepEmpty: show
 -- the name even with no cells. hint: a flat group's label tooltip line (the
 -- single Pinned / Recent views). reagent: a Reagent Bag section (no Reagent
@@ -710,22 +651,23 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
     if zonesOn then
         if pin then zone = ZONE_PIN elseif assignKey then zone = ZONE_ASSIGN end
     end
-    local nested = (kind == "slot" or kind == "exp") and count > 0
+    local nested = (kind == "slot" or kind == "exp" or kind == "both") and count > 0
     local hk = holdOn and (holdKey or ns.Hold.LABEL .. name)
     if nested or (hk and count == 0) then
         local buckets = items  -- no items: no buckets, only held ones
         if nested then
-            buckets = (kind == "slot") and BuildSlotBuckets(items) or BuildExpansionBuckets(items)
+            buckets = ns.BuildSubSections(items, kind)
         end
         local keys
-        if hk then buckets, keys = ns.Hold.Buckets("bags", hk, buckets, holdList, "items") end
+        if hk then buckets, keys = ns.Hold.Buckets(CW.key, hk, buckets, holdList, "items") end
         local first = true
         for b = 1, #buckets do
             local bucket = buckets[b]
             local bItems = bucket.items
             local bn = #bItems
             if bn > 0 or (keys and bItems == ns.Hold.NONE) then
-                AddGroup(CountLabel(gN + 1, first and name, bucket.label, bn), false, false, false, zone, assignKey, reagent, keys and keys[b])
+                AddGroup(CountLabel(gN + 1, first and name,
+                    bucket.band and bucket.band .. ": " .. bucket.label or bucket.label, bn), false, false, false, zone, assignKey, reagent, keys and keys[b])
                 for j = 1, bn do AddCell(bItems[j]) end
                 first = false
             end
@@ -737,13 +679,13 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
     if pin or kind == "recent" then
         hint = pin and EllesmereUI.L("Middle Click to Add or Remove")
             or EllesmereUI.L("Extra quickview display, your items are also in their category")
-        local recent = EUI_Bags._recentItems
+        local recent = CW._recentItems
         clear = not pin and BP().bagShowRecentClear == true and recent ~= nil and next(recent) ~= nil
     end
     -- An empty section is dropped, but the Pinned block and an assignable
     -- category stay as a label-only block (a drop target), as does a held one
     if count == 0 and not pin and not assignKey and not keepEmpty
-        and not (hk and ns.Hold.Cells("bags", hk, 0) > 0) then return end
+        and not (hk and ns.Hold.Cells(CW.key, hk, 0) > 0) then return end
     AddGroup(name ~= "" and CountLabel(gN + 1, false, name, count) or false, hint, false, clear, zone, assignKey, reagent, hk)
     for j = 1, count do AddCell(items[j]) end
 end
@@ -770,7 +712,9 @@ end
 -- Categories it shows only in the Pinned block.
 -- The zones register no events: the bag window's cursor watch (StartAddon,
 -- registered only while the window shows) calls ns.CompactZonesSync on every
--- cursor change and on every lock change under a held item.
+-- cursor change and on every lock change under a held item, and
+-- ns.SyncPlusCells on every Shift change with Show + Cells on While Holding
+-- Shift, where the zones show only while Shift is held (on Never, not at all).
 local zones = {}
 local zoneN = 0                         -- zones placed by the last pass
 local zoneItem, zoneItemKey = {}, {}    -- item IDs in the last pass's assign blocks, and their category
@@ -779,8 +723,8 @@ local zoneHeld = {}                     -- categories whose blocks hold the curs
 local zoneHooks = false                 -- the window's show / hide hooks, installed with the first zone
 local zoneDirty = true                  -- zones placed, or the window shown, since the last sync
 -- The cursor item the zones were last synced to, its link, and whether it
--- came from outside the bags
-local syncedID, syncedLink, syncedExt
+-- came from outside the bags; whether Show + Cells hid them all
+local syncedID, syncedLink, syncedExt, syncedOff
 
 -- Shows each placed zone that takes the cursor item, hides the others
 local function SyncZones()
@@ -791,12 +735,14 @@ local function SyncZones()
     -- dropped: no zone takes it (the drop target's bag scan in StartAddon,
     -- cached until the cursor or an item lock changes)
     local ext = itemID and ns.CursorItemExternalCached() or false
-    -- Memo inputs: the cursor item, its link and ext, and zoneDirty for the
+    local mode = BP().bagPlusCells
+    local off = mode == "never" or (mode == "shift" and not IsShiftKeyDown())
+    -- Memo inputs: the cursor item, its link, ext and off, and zoneDirty for the
     -- zones and their blocks (pins and assignments refresh, which places the
     -- zones again)
-    if not zoneDirty and itemID == syncedID and link == syncedLink and ext == syncedExt then return end
-    zoneDirty, syncedID, syncedLink, syncedExt = false, itemID, link, ext
-    if ext then itemID = nil end
+    if not zoneDirty and itemID == syncedID and link == syncedLink and ext == syncedExt and off == syncedOff then return end
+    zoneDirty, syncedID, syncedLink, syncedExt, syncedOff = false, itemID, link, ext, off
+    if ext or off then itemID = nil end
     local pinned = false
     if itemID then
         wipe(zoneHeld)
@@ -925,7 +871,7 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
         local text = gLabel[g]
         if text then
             k = k + 1
-            local w = ns.CompactMeasureLabel(ns.CompactLabel(bagLabels, k, EUI_Bags), text, size)
+            local w = ns.CompactMeasureLabel(ns.CompactLabel(bagLabels, k, CW), text, size)
             gW[g], gLi[g] = w, k
             -- Recent Items' Clear link is planned into its block's width
             gPlanW[g] = gClear[g] and (w + CLEAR_RESERVE) or w
@@ -941,8 +887,8 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
         for g = 1, n do
             local key, cells = gHKey[g], gSize[g]
             if key then
-                gPlanW[g] = Hold.PlanW("bags", key, gPlanW[g], gLabel[g], size)
-                cells = Hold.Cells("bags", key, cells)
+                gPlanW[g] = Hold.PlanW(CW.key, key, gPlanW[g], gLabel[g], size)
+                cells = Hold.Cells(CW.key, key, cells)
             end
             gCells[g] = cells
         end
@@ -950,11 +896,11 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
     ns.CompactHideLabels(bagLabels, k + 1)
     if n == 0 then
         if bagOut then bagOut.contentW = nil end
-        PlaceZones(child, startX, nil, 0)
+        if CW == EUI_Bags then PlaceZones(child, startX, nil, 0) end
         return slotIdx, startY
     end
 
-    if not bagOut then bagOut = ns.CompactNewOut() end
+    if not bagOut then bagOut = ns.CompactNewOut(); CW._compactOut = bagOut end
     local out = bagOut
     local bandH = size + BAND_PAD
     local _, _, bottomY = ns.CompactPack(sizes, gPlanW, n, columns, bandH, startY, out)
@@ -1009,6 +955,6 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
             end
         end
     end
-    PlaceZones(child, startX, out, n)
+    if CW == EUI_Bags then PlaceZones(child, startX, out, n) end
     return slotIdx, bottomY
 end

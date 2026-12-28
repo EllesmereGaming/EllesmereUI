@@ -1275,6 +1275,8 @@ initFrame:SetScript("OnEvent", function(self)
                 if _pvPartialOnly == nil then _pvPartialOnly = sp.thresholdPartialOnly end
                 local _pvReverse = _pvTsEntry2 and _pvTsEntry2.thresholdReverse
                 if _pvReverse == nil then _pvReverse = sp.thresholdReverse end
+                -- A warrior's charge bars take every card as "From", as live.
+                if cf == "WARRIOR" then _pvReverse = false end
                 if _pvReverse then _pvPartialOnly = false end
                 -- The random fill only: a threshold or band colors it when the value reaches it, as live.
                 local filledCount = _previewPipCount

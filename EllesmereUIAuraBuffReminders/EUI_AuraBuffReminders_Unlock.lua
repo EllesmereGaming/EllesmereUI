@@ -179,7 +179,7 @@ local function RegisterUnlockElements()
             loadPos = function()
                 local pos = db.profile.unlockPos
                 -- A stored grow edge (LEFT/RIGHT of UIParent's CENTER) reports the row's CENTER, the form unlock mode works in.
-                -- That CENTER follows the live width, so a Discard after the icon count changed moves the edge by half the change.
+                -- That CENTER follows the live width, so a Discard puts the stored table back instead (loadRawPos / saveRawPos).
                 if not pos or (pos.point ~= "LEFT" and pos.point ~= "RIGHT") or pos.relPoint ~= "CENTER" then
                     return pos
                 end

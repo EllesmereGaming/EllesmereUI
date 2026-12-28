@@ -1767,9 +1767,6 @@ initFrame:SetScript("OnEvent", function(self)
     local SOLID_BACKDROP = { bgFile = "Interface\\Buttons\\WHITE8X8" }
     local BORDER_BACKDROP = { edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 
-    -- Generic portrait image for NPC previews (player uses SetPortraitTexture)
-    local ENEMY_PORTRAIT_PATH = "Interface\\AddOns\\EllesmereUI\\media\\enemy-portrait.png"
-
     -- Portrait mask/border media paths (for detached portrait shape preview)
     local PORTRAIT_MASKS_P = EllesmereUI.SHAPE_MASKS
     local PORTRAIT_BORDERS_P = EllesmereUI.SHAPE_BORDERS
@@ -1811,11 +1808,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         local bR, bG, bB = borderColor.r, borderColor.g, borderColor.b
         if useClassColor then
-            local _, ct = UnitClass("player")
-            if ct then
-                local c = RAID_CLASS_COLORS[ct]
-                if c then bR, bG, bB = c.r, c.g, c.b end
-            end
+            bR, bG, bB = EllesmereUI.PlayerClassRGB()
         end
 
         if pFrame._previewBg then

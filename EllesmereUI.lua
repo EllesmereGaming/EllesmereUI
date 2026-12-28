@@ -11,6 +11,8 @@ local EUI_HOST_ADDON, EUI_NS = ...
 -- Build renames "EllesmereUI" -> "EUICoreStandalone<Module>" but never the word
 -- "Standalone", so host name contains it iff standalone; false in the suite (branches inert).
 local IS_STANDALONE = type(EUI_HOST_ADDON) == "string" and EUI_HOST_ADDON:find("Standalone") ~= nil
+-- The standalone Friends List: Blizzard Skins+ with its Friends List card alone.
+EllesmereUI._FRIENDS_ONLY = IS_STANDALONE and EUI_HOST_ADDON:find("Friends") ~= nil
 -- A standalone build is ONE addon: its module files share this vararg table
 -- and publish it through _ModuleNS. So there the core's private state lives in
 -- a table of its own, handed to the later core files through __euiCoreNS until
@@ -129,6 +131,10 @@ do
     preload:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10000, 10000)
     preload:Show()
     local lazy = EllesmereUI._THEME_BG_LAZY
+    -- A standalone build holds the art of its own theme alone (the call below).
+    if IS_STANDALONE then
+        for theme in pairs(THEME_BG_FILES) do lazy[theme] = true end
+    end
     for theme, file in pairs(THEME_BG_FILES) do
         if not lazy[theme] then
             local tex = preload:CreateTexture()
@@ -136,13 +142,21 @@ do
             tex:SetAllPoints()
         end
     end
-    local baseTex = preload:CreateTexture()
-    baseTex:SetTexture(mp .. "backgrounds\\eui-bg.png")
-    baseTex:SetAllPoints()
+    local function PreloadBase()
+        local baseTex = preload:CreateTexture()
+        baseTex:SetTexture(mp .. "backgrounds\\eui-bg.png")
+        baseTex:SetAllPoints()
+    end
+    if not IS_STANDALONE then PreloadBase() end
     -- The saved theme is known only once SavedVariables load, so the PLAYER_LOGIN
     -- theme block calls this (once): a lazy theme's own player then opens the
     -- panel with its art, and its accent overlay, already resident.
     function EllesmereUI._PreloadLazyThemeBG(theme)
+        if IS_STANDALONE then
+            theme = ResolveFactionTheme(theme)
+            if not lazy[theme] then theme = "EllesmereUI" end
+            PreloadBase()
+        end
         if not lazy[theme] then return end
         local tex = preload:CreateTexture()
         tex:SetTexture(mp .. THEME_BG_FILES[theme])
@@ -345,7 +359,7 @@ EllesmereUI.CLASS_ICON_SPRITE_COORDS = {
     DEMONHUNTER = { 0.375, 0.5,   0.25,  0.375 },
 }
 
--- The suite's spec art: one PNG per spec in EllesmereUIDataBars\media\spec\, by class in
+-- The suite's spec art: one PNG per spec in media\icons\spec\, by class in
 -- spec index order (GetSpecializationInfo order is fixed). Read-only; new specs append.
 EllesmereUI.SPEC_ICON_FILES = {
     WARRIOR     = { "warrior-arms", "warrior-fury", "warrior-prot" },
@@ -750,7 +764,6 @@ local ADDON_ROSTER = {
     { folder = "EllesmereUIQoL",               display = "Quality of Life",      search_name = "EllesmereUI Quality of Life"         },
     { folder = "EllesmereUIForeverEssentials", display = "Forever Essentials",   search_name = "EllesmereUI Forever Essentials"      },
     { folder = "EllesmereUIBlizzardSkin",      display = "Blizzard Skins+",      search_name = "EllesmereUI Blizzard Skins+",      syncFolder = "EllesmereUIDragonRiding", syncDisplay = "Skyriding" },
-    { folder = "EllesmereUIFriends",           display = "Friends List",         search_name = "EllesmereUI Friends List"            },
     { folder = "EllesmereUIMythicTimer",       display = "Mythic+ Tools",        search_name = "EllesmereUI Mythic+ Tools Timer"     },
     { folder = "EllesmereUIQuestTracker",      display = "Quest Tracker",        search_name = "EllesmereUI Quest Tracker"           },
     { folder = "EllesmereUIMinimap",           display = "Minimap",              search_name = "EllesmereUI Minimap"                 },
@@ -761,6 +774,8 @@ local ADDON_ROSTER = {
     { folder = "EllesmereUIQuickdraw",         display = "Quickdraw",            search_name = "EllesmereUI Quickdraw"               },
     { folder = "EllesmereUIGroupFinder",       display = "Group Finder",         search_name = "EllesmereUI Group Finder Premade Groups" },
     { folder = "EllesmereUIPartyMode",         display = "Party Mode",           search_name = "EllesmereUI Party Mode",             alwaysLoaded = true },
+    -- Not a module: the page of a separate addon (WispAndRuin), its settings where it is installed and where to
+    -- get it where it is not (EUI_WispAndRuin_Options.lua).
     { folder = "EllesmereUIWispAndRuin",       display = "Wisp & Ruin",          search_name = "EllesmereUI Wisp & Ruin Game",       alwaysLoaded = true },
     { folder = "EllesmereUISimpleLootCouncil", display = "Simple Loot Council",  search_name = "EllesmereUI Simple Loot Council Loot Council" },
 }
@@ -816,7 +831,6 @@ EllesmereUI.ADDON_GROUPS = {
             "EllesmereUIBags",
             "EllesmereUIQuestTracker",
             "EllesmereUIGroupFinder",
-            "EllesmereUIFriends",
             "EllesmereUIMinimap",
         },
     },
@@ -833,6 +847,14 @@ if IS_STANDALONE then
         if info.folder:find("Standalone") and not info.folder:find("Core") then
             selfFolder = info.folder
             break
+        end
+    end
+    if EllesmereUI._FRIENDS_ONLY then
+        for _, info in ipairs(ADDON_ROSTER) do
+            if info.folder == selfFolder then
+                info.display, info.search_name = "Friends List", "EllesmereUI Friends List"
+                info.syncFolder, info.syncDisplay = nil, nil
+            end
         end
     end
     if selfFolder then
@@ -856,7 +878,7 @@ end
 -- and the groups -- sidebar, install picker, font and texture cards -- rather
 -- than sit in them disabled. Extend the set whenever a TOC gets that line.
 EllesmereUI.FOREVER_HIDDEN_ADDONS = {
-    EllesmereUIMythicTimer = true, EllesmereUIFriends = true,
+    EllesmereUIMythicTimer = true,
     -- Not an addon: the Dragon Riding profile pseudo-folder (its file returns at
     -- load on Forever). Its host's row stays in the profile import/export
     -- checklists (VisibleProfileAddons).
@@ -877,21 +899,12 @@ EllesmereUI.FOREVER_ONLY_ADDONS = {
 -- held back (listed here, with the hold line in both its TOCs, and .pkgmeta
 -- ignoring it); to switch it on locally for the guild's raid tests, drop it
 -- here and drop the hold line from both TOCs.
--- Wisp & Ruin is held back by its folder: the game's own addon folder stays
--- out of the repository and out of every release, and its entry is added
--- below the list wherever the client has no such addon. Its TOC is load on
--- demand by design, not as a hold: the parent's resident file is what loads
--- it, and that file stops at its top while the game is listed here.
 -- The Loadout Manager is no module any more (2026-11-17: a tab of AuraBuff
 -- Reminders); it stays listed so a copy of its old folder left in an AddOns
 -- folder by a tester build stays inert (its runtime returns on this list).
 EllesmereUI.HELD_BACK_ADDONS = {
     EllesmereUILoadoutManager = true, -- NOT a module (an AuraBuff Reminders tab): keeps an old tester folder inert
 }
--- Added only where held, never as false: the list's readers count its keys.
-if not C_AddOns.DoesAddOnExist("EllesmereUIWispAndRuin") then
-    EllesmereUI.HELD_BACK_ADDONS.EllesmereUIWispAndRuin = true
-end
 -- The set the running client leaves out.
 do
     local hidden = {}
@@ -900,8 +913,9 @@ do
         hidden[folder] = true
     end
     for folder in pairs(EllesmereUI.HELD_BACK_ADDONS) do hidden[folder] = true end
-    -- Wisp & Ruin is the suite's alone: no standalone carries the game.
-    if IS_STANDALONE then hidden.EllesmereUIWispAndRuin = true end
+    -- Until Wisp & Ruin can be downloaded, its page shows only where the game is installed. Drop this line
+    -- once it is public: it covers the suite and every standalone.
+    if not C_AddOns.DoesAddOnExist("WispAndRuin") then hidden.EllesmereUIWispAndRuin = true end
     EllesmereUI._CLIENT_HIDDEN_ADDONS = hidden
 end
 -- The profile import/export checklists read the profile data map, which stays
@@ -1709,6 +1723,20 @@ function EllesmereUI.BuildAlertSoundTables()
     end
     return paths, names, order
 end
+-- The alert sound list AuraBuff Reminders' own sounds read (its runtime and its
+-- options) is Quality of Life's; that module's standalone build makes its own.
+-- SharedMedia sounds join at login, once other addons have registered theirs.
+if IS_STANDALONE and EUI_HOST_ADDON == "EllesmereUIAuraBuffReminders" then
+    local paths, names, order = EllesmereUI.BuildAlertSoundTables()
+    EllesmereUI._groupDeathSoundPaths, EllesmereUI._groupDeathSoundNames = paths, names
+    EllesmereUI._groupDeathSoundOrder = order
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        EllesmereUI.AppendSharedMediaSounds(paths, names, order)
+    end)
+end
 
 -- Plays one catalogue path: a file path, a SoundKit id (1 = silent), or a
 -- FileDataID when isFile is set (a number the catalogue cannot tell apart).
@@ -2038,7 +2066,7 @@ do
     local en = C_AddOns and C_AddOns.GetAddOnEnableState
     local need = en and (
         (en("EllesmereUIBags") or 0) > 0
-        or ((en("EllesmereUIBlizzardSkin") or 0) > 0
+        or ((en("EllesmereUIBlizzardSkin") or 0) > 0 and not EllesmereUI._FRIENDS_ONLY
             and (not EllesmereUIDB
                  or EllesmereUIDB.themedCharacterSheet ~= false
                  or EllesmereUIDB.themedInspectSheet ~= false))
@@ -3100,11 +3128,13 @@ EllesmereUI._IS_STANDALONE  = IS_STANDALONE
 --               so no link becomes a third owner of the frame (one stored on
 --               it is deleted when Unlock Mode opens). Mover drags and nudges
 --               still move it and save through savePos
---    getScreenPoint / setScreenPoint (function(key) -> point,
+--    getScreenPoint / setScreenPoint (function(key) -> point, picked,
 --               function(key, point))  an ownsPosition element that keeps its
 --               own screen relation: the cog's Relative to Screen menu reads
 --               and picks one of UIParent's nine points through these (CENTER
---               = centered) instead of a screen-edge link. Without them an
+--               = centered) instead of a screen-edge link. picked is the
+--               player's stored pick, nil with none; a discard puts it back
+--               through setScreenPoint (nil: none). Without them an
 --               ownsPosition element offers no Relative to Screen
 --    isPositionHeld (function(key)) -> bool  true while something else places
 --               the frame (the quest tracker inside Blizzard's managed frame
@@ -3567,18 +3597,20 @@ end
 -- Loads the LoadOnDemand options surface. False (with a user-facing message)
 -- only when the EllesmereUIOptions addon is missing or disabled in the AddOn List.
 function EllesmereUI.EnsureOptionsLoaded()
-    -- Standalone builds bundle the options files FLAT into the one addon --
-    -- they are resident from startup, and the LoadOnDemand addon named below
-    -- does not exist there under any name (the rename would point this at a
-    -- nonexistent "<coreToken>Options", printing MISSING and dead-ending every
-    -- options open). Loaded is simply true; EnsureLoaded's deferred-init drain
-    -- does the rest, exactly like the pre-split resident options.
-    if IS_STANDALONE then return true end
+    -- A standalone build has an options addon of its own beside the main one: the
+    -- build's rename turns the name below into its folder ("<core name>Options").
     if C_AddOns.IsAddOnLoaded("EllesmereUIOptions") then return true end
     -- Inside the suite registration window: the options files register the
     -- suite's module pages while they load (see RegisterModule).
     local ok, reason = EUI_NS.RunCoreRegistration(C_AddOns.LoadAddOn, "EllesmereUIOptions")
-    if not ok then
+    if not ok and IS_STANDALONE then
+        -- Named as the AddOn List does; the folder of an update made while the game
+        -- runs is not known to it before a restart.
+        local title = C_AddOns.GetAddOnMetadata(EUI_HOST_ADDON, "Title") or EUI_HOST_ADDON
+        EllesmereUI.PrintError("The settings could not load (" .. tostring(reason) .. "). Enable the settings addon of "
+            .. title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+            .. " in the AddOn List. If you just installed or updated it, restart the game.")
+    elseif not ok then
         EllesmereUI.PrintError("Options could not load (" .. tostring(reason) .. "). Enable the \"EllesmereUI Options\" addon in the AddOn List.")
     end
     return ok and true or false
@@ -3592,23 +3624,28 @@ end
 -- over this one -- then re-dispatches, so subcommands like "/erf reset"
 -- behave exactly as before the split. A real handler that never installs
 -- (child module disabled) leaves the command a silent no-op, matching the
--- pre-split not-loaded behavior.
+-- pre-split not-loaded behavior. A standalone build keeps its own module's alone.
 do
     local LOD_SLASH = {
-        { key = "EABR",                "/eabr", "/ebr" },
-        { key = "EBSK",                "/ebsk" },
-        { key = "ECMEOPT",             "/ecmeopt" },
-        { key = "EFR",                 "/efr" },
-        { key = "EMM",                 "/emm" },
-        { key = "ELLESMERENAMEPLATES", "/enp" },
-        { key = "EQOL",                "/qol" },
-        { key = "EQTOPTS",             "/eqtopts" },
-        { key = "EUIQUICKDRAW",        "/eqd", "/quickdraw" },
-        { key = "ELLESMERERAIDFRAMES", "/erf" },
-        { key = "ERBOPT",              "/erbopt" },
-        { key = "ELLESMEREUNITFRAMES", "/euf" },
-        { key = "ELLESMEREDATABARS",   "/edb" },
+        { key = "EABR",                "/eabr", "/ebr", folder = "EllesmereUIAuraBuffReminders" },
+        { key = "EBSK",                "/ebsk", folder = "EllesmereUIBlizzardSkin" },
+        { key = "ECMEOPT",             "/ecmeopt", folder = "EllesmereUICooldownManager" },
+        { key = "EFR",                 "/efr", folder = "EllesmereUIBlizzardSkin" },
+        { key = "EMM",                 "/emm", folder = "EllesmereUIMinimap" },
+        { key = "ELLESMERENAMEPLATES", "/enp", folder = "EllesmereUINameplates" },
+        { key = "EQOL",                "/qol", folder = "EllesmereUIQoL" },
+        { key = "EQTOPTS",             "/eqtopts", folder = "EllesmereUIQuestTracker" },
+        { key = "EUIQUICKDRAW",        "/eqd", "/quickdraw", folder = "EllesmereUIQuickdraw" },
+        { key = "ELLESMERERAIDFRAMES", "/erf", folder = "EllesmereUIRaidFrames" },
+        { key = "ERBOPT",              "/erbopt", folder = "EllesmereUIResourceBars" },
+        { key = "ELLESMEREUNITFRAMES", "/euf", folder = "EllesmereUIUnitFrames" },
+        { key = "ELLESMEREDATABARS",   "/edb", folder = "EllesmereUIDataBars" },
     }
+    if IS_STANDALONE then
+        for i = #LOD_SLASH, 1, -1 do
+            if LOD_SLASH[i].folder ~= EUI_HOST_ADDON then table.remove(LOD_SLASH, i) end
+        end
+    end
     for _, e in ipairs(LOD_SLASH) do
         local key = e.key
         for i = 1, #e do
@@ -3665,7 +3702,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "10.2.5"
+EllesmereUI.VERSION = "10.2.6"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end
@@ -3753,6 +3790,7 @@ EllesmereUI._RunConflictCheck = function()
         --     skin), or a clashing option is on in the other addon
         -- Blizzard UI Enhanced has sub-features stored as flags on EllesmereUIDB; conflicts against a specific sub-feature only fire when that feature is actually enabled.
         local function BlizzardSkinSubEnabled(key)
+            if EllesmereUI._FRIENDS_ONLY then return false end
             if not EllesmereUIDB then return true end
             return EllesmereUIDB[key] ~= false
         end
@@ -4290,17 +4328,16 @@ do
             if button == "LeftButton" then
                 if EllesmereUI then EllesmereUI:Toggle() end
             elseif button == "RightButton" then
+                -- a standalone build whose module has nothing to move (EllesmereUI_Panel.lua)
+                if IS_STANDALONE and not EllesmereUI._Offers("movers") then return end
                 if EllesmereUI then EllesmereUI:EnsureUnlockCore() end
                 if EllesmereUI and EllesmereUI._openUnlockMode then
                     EllesmereUI._openUnlockMode()
                 end
             elseif button == "MiddleButton" then
-                if not EllesmereUIDB then EllesmereUIDB = {} end
-                EllesmereUIDB.showMinimapButton = false
-                btn:Hide()
-                -- an open page re-reads its rows (a closed panel catches up when it next shows)
-                local rl = EllesmereUI and EllesmereUI._widgetRefreshList
-                if rl and #rl > 0 then EllesmereUI:RefreshPage() end
+                -- its own setting: the EUI Buttons list, opened on Show Minimap Button
+                EUI_NS.navOpenRow = "minimap"
+                EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "DISPLAY", nil, "EUI Buttons")
             end
         end)
 
@@ -4328,8 +4365,10 @@ do
             GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -2, 0)
             GameTooltip:AddLine("|cff0cd29fEllesmereUI|r")
             GameTooltip:AddLine(EllesmereUI.L("|cff0cd29dLeft-click:|r |cffE0E0E0Toggle EllesmereUI|r"))
-            GameTooltip:AddLine(EllesmereUI.L("|cff0cd29dRight-click:|r |cffE0E0E0Enter Unlock Mode|r"))
-            GameTooltip:AddLine(EllesmereUI.L("|cff0cd29dMiddle-click:|r |cffE0E0E0Hide Minimap Button|r"))
+            if not IS_STANDALONE or EllesmereUI._Offers("movers") then
+                GameTooltip:AddLine(EllesmereUI.L("|cff0cd29dRight-click:|r |cffE0E0E0Enter Unlock Mode|r"))
+            end
+            GameTooltip:AddLine(EllesmereUI.L("|cff0cd29dMiddle-click:|r |cffE0E0E0Open Minimap Button Settings|r"))
             GameTooltip:Show()
         end)
         btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -4359,9 +4398,12 @@ end
 -- Spell ID on Tooltip (Blizzard Skins+ > Tooltips & Menus, Global Settings >
 -- Developer): on unless turned off. Accounts from before that default keep it
 -- off through the spellid_default_on_v1 migration (EllesmereUI_Migration.lua).
+-- A standalone build is one module, not a tooltip addon: off there unless turned on.
 function EllesmereUI.SpellIDOn()
     local db = EllesmereUIDB
-    return db ~= nil and db.showSpellID ~= false
+    if db == nil then return false end
+    if IS_STANDALONE then return db.showSpellID == true end
+    return db.showSpellID ~= false
 end
 
 -- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
@@ -4441,6 +4483,9 @@ initFrame:SetScript("OnEvent", function(self, event)
     --              shown again in one frame, it never left the screen: no fade
     --    closeAtOnce  with arrive: only the opening fades; Escape hides it at
     --              once (the bag windows: their closes all hide at once)
+    --    itemFirst while an item is on the cursor, the press that would close
+    --              this window puts the item back and leaves the window open (the
+    --              bag windows, the bank)
     --  Controller Back while the gamepad pointer is in control closes every open
     --  window in one pass: Blizzard turns the pointer off after that press.
     ---------------------------------------------------------------------------
@@ -4548,14 +4593,22 @@ initFrame:SetScript("OnEvent", function(self, event)
             -- Controller Back (a real Hide, the gamepad pointer in control):
             -- close everything now, newest controller-counted window first.
             if not self:IsShown() and PadNative() and CanAutoSetGamePadCursorControl(false) then
-                local n = 0
+                local n, stays = 0, false
                 for i = #padOpen, 1, -1 do
                     local f = padOpen[i]
                     if f:IsShown() and not IsModal(f) then n = n + 1; closeList[n] = f end
                 end
                 for i = #escFrames, 1, -1 do
                     local f = escFrames[i]
-                    if f:IsShown() and not IsModal(f) and not (M and M.Departing(f)) then n = n + 1; closeList[n] = f end
+                    if f:IsShown() and not IsModal(f) and not (M and M.Departing(f)) then
+                        if escOpts[f].itemFirst and GetCursorInfo() == "item" then stays = true else n = n + 1; closeList[n] = f end
+                    end
+                end
+                if stays then
+                    ClearCursor()
+                    -- Blizzard turns the pointer off once this press is handled: it
+                    -- comes back for the windows that stay
+                    C_Timer.After(0, EllesmereUI.RaiseGamePadCursor)
                 end
                 -- A failing onEscape must not leave the proxy stuck in `closing`.
                 closing = true
@@ -4579,7 +4632,7 @@ initFrame:SetScript("OnEvent", function(self, event)
             for i = #escFrames, 1, -1 do
                 local f = escFrames[i]
                 if f:IsShown() and not IsModal(f) and not (M and M.Departing(f)) then
-                    CloseOne(f)
+                    if escOpts[f].itemFirst and GetCursorInfo() == "item" then ClearCursor() else CloseOne(f) end
                     if AnyOpen() then self:Show() end
                     return
                 end
@@ -4658,7 +4711,11 @@ initFrame:SetScript("OnEvent", function(self, event)
             return true
         end
 
-        if not RegisterVaultEscapeClose() then
+        -- A standalone build only where its module has a vault shortcut (ToggleGreatVault).
+        local vaultHere = not IS_STANDALONE or EUI_HOST_ADDON == "EllesmereUIMinimap"
+            or EUI_HOST_ADDON == "EllesmereUIDataBars"
+            or (EUI_HOST_ADDON == "EllesmereUIBlizzardSkin" and not EllesmereUI._FRIENDS_ONLY)
+        if vaultHere and not RegisterVaultEscapeClose() then
             local vaultLoader = CreateFrame("Frame")
             vaultLoader:RegisterEvent("ADDON_LOADED")
             vaultLoader:SetScript("OnEvent", function(self, event, addonName)
@@ -4740,6 +4797,7 @@ initFrame:SetScript("OnEvent", function(self, event)
             -- Determine which buttons are visible
             local showEUI = not (EllesmereUIDB and EllesmereUIDB.hideGameMenuButton)
             local showUnlock = EllesmereUIDB and EllesmereUIDB.hideUnlockMenuButton == false
+                and (not IS_STANDALONE or EllesmereUI._Offers("movers"))
             local showReload = EllesmereUIDB and EllesmereUIDB.hideReloadMenuButton == false
 
             if not showEUI then btn:Hide() end
@@ -4930,6 +4988,10 @@ initFrame:SetScript("OnEvent", function(self, event)
             end
             local want = (on and ModifierHeld("spellIDModifier")) and "1" or "0"
             if GetCVar("tooltipShowAuraSpellIDs") == want then return end
+            -- A standalone build with the option off takes back the value it wrote
+            -- itself; one the player set stays.
+            if IS_STANDALONE and not on
+               and EllesmereUI.CVarLastSet("tooltipShowAuraSpellIDs") ~= GetCVar("tooltipShowAuraSpellIDs") then return end
             pcall(EllesmereUI.SetCVar, "tooltipShowAuraSpellIDs", want)
         end
         do
@@ -4946,7 +5008,8 @@ initFrame:SetScript("OnEvent", function(self, event)
             -- per-call overhead to every addon and only changes effect on
             -- reload). Ignore or Esc keeps it quiet until the next reload;
             -- the flag is set on SHOW, so nothing re-fires on later zones.
-            local perfPromptShown = false
+            -- Never in a standalone build: its module has no part in either CVar.
+            local perfPromptShown = IS_STANDALONE
             cvarBoot:SetScript("OnEvent", function()
                 EllesmereUI.SyncAuraSpellIDCVar()
                 if perfPromptShown or not IsInInstance() then return end

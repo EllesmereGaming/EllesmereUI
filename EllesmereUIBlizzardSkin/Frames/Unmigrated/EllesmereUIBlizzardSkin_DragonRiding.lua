@@ -250,8 +250,9 @@ end
 -------------------------------------------------------------------------------
 --  Visibility
 -------------------------------------------------------------------------------
+-- canGlide alone, with no mounted test before it: flight forms that are no
+-- mounts (Soar) can glide too, and off a mount or form it is false.
 local function IsOnSkyridingMount()
-    if not EllesmereUI.IsPlayerMountedLike() then return false end
     local _, canGlide = C_PlayerInfo.GetGlidingInfo()
     return canGlide == true
 end

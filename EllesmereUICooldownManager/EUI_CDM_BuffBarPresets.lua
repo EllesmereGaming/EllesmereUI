@@ -112,7 +112,10 @@ local function UpdateStacks(bar, blzChild, cfg)
             end
             -- Stack count for the threshold overlay: applications can be a secret number we
             -- cannot compare, but the overlay consumes it via SetValue (FeedTBBThresholdOverlay), which accepts secrets.
-            bar._stackCount = ReadStackApplications(blzChild) or 0
+            -- One we cannot read is a color twin's to draw (EllesmereUICdmTbbDecimals.lua).
+            local apps = ReadStackApplications(blzChild)
+            bar._stackCount = apps or 0
+            if not apps then bar._stackUnreadable = true end
             return
         end
     end
@@ -126,7 +129,9 @@ local function UpdateStacks(bar, blzChild, cfg)
                     bar._stacksText:SetText(txt)
                     bar._stacksText:Show()
                 end
-                bar._stackCount = ReadStackApplications(blzChild) or 0
+                local apps = ReadStackApplications(blzChild)
+                bar._stackCount = apps or 0
+                if not apps then bar._stackUnreadable = true end
                 return
             end
         end

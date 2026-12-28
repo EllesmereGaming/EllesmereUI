@@ -1087,7 +1087,7 @@ local function UpdateIronfurBar()
     for i = shown + 1, #ironfurTickTex do ironfurTickTex[i]:Hide() end
 
     -- Fill color: class/custom/dark base, swapped to the per-spec threshold
-    -- color while the active Ironfur stack count is at or above the threshold.
+    -- color while the active Ironfur stack count is on the threshold's side.
     local r, g, b, a
     if sp.darkTheme then
         local _dfr, _dfg, _dfb = EllesmereUI.GetDarkModeFill()
@@ -1131,7 +1131,9 @@ local function UpdateIronfurBar()
         end
     elseif tsEntry and tsEntry.thresholdEnabled ~= false then
         local threshCount = tsEntry.thresholdCount or sp.thresholdCount or 3
-        if count >= threshCount then
+        -- Direction: "From" (>=, default) or "Up to" (<=, thresholdReverse).
+        local reverse = tsEntry.thresholdReverse
+        if (reverse and count <= threshCount) or (not reverse and count >= threshCount) then
             arR = tsEntry.thresholdR or sp.thresholdR or r
             arG = tsEntry.thresholdG or sp.thresholdG or g
             arB = tsEntry.thresholdB or sp.thresholdB or b
@@ -2243,11 +2245,14 @@ local function UpdateSecondaryResource()
                         if _tsEntry.thresholdMode ~= "value" and maxC and maxC > 0 then
                             threshVal = maxC * threshVal / 100
                         end
+                        -- Direction: "From" (>=, default) or "Up to" (<=, thresholdReverse).
+                        local trig
+                        if _tsReverse then trig = cur <= threshVal else trig = cur >= threshVal end
                         if _spTextInstead then
-                            -- Fill at base; tint the count text when at/over the threshold.
+                            -- Fill at base; tint the count text on the threshold's side.
                             ft:SetVertexColor(r, g, b, a)
-                            colorText(true, cur >= threshVal, _tsR or 1, _tsG or 0.2, _tsB or 0.2, _spTextBaseR, _spTextBaseG, _spTextBaseB)
-                        elseif cur >= threshVal then
+                            colorText(true, trig, _tsR or 1, _tsG or 0.2, _tsB or 0.2, _spTextBaseR, _spTextBaseG, _spTextBaseB)
+                        elseif trig then
                             ft:SetVertexColor(_tsR or 1, _tsG or 0.2, _tsB or 0.2, _tsA or 1)
                         else
                             ft:SetVertexColor(r, g, b, a)
@@ -2531,6 +2536,15 @@ local function UpdateSecondaryResource()
             -- proportionally, giving a binary active/inactive look for integer
             -- counts. Threshold coloring adds a second overlay per pip.
             local _useThresh = _tsEntry and _tsThreshCount and _tsThreshCount > 0
+            -- "Up to" one count is drawn as one "Up to" band: its color as far as
+            -- the count, the base fill above it.
+            if _useThresh and _tsReverse and not _tsBandOn then
+                local one = ns._upToBand
+                if not one then one = { {} }; ns._upToBand = one end
+                one[1].to = _tsThreshCount
+                one[1].r, one[1].g, one[1].b = _tsR or 1, _tsG or 0.2, _tsB or 0.2
+                _tsBandOn, _tsBands, _tsBandReverse = true, one, false
+            end
             -- Multi-band: precompute each band's start count. A band overlay fills
             -- pip i when cur >= max(i, start_k); higher bands sit on higher frame
             -- levels so the topmost filled band wins.
@@ -2767,7 +2781,7 @@ local function UpdateSecondaryResource()
             if _enhOverflow then cur = 5 end  -- all 5 pips active when overflowing
 
             -- Direction: "From" (>=, default) or "Up to" (<=, thresholdReverse).
-            local useThresh = _tsEntry and ((_tsReverse and cur <= _tsThreshCount)
+            local useThresh = _tsEntry and ((_tsReverse and _enhRealCur <= _tsThreshCount)
                 or ((not _tsReverse) and (cur >= _tsThreshCount or _enhRealCur >= _tsThreshCount)))
             local tr, tg, tb = _tsR, _tsG, _tsB
             -- Multi-band: whole bar takes the color of the band containing `cur`.
@@ -3589,8 +3603,17 @@ end, 0.05)
 -- them. The palette is not in the points early-out's key: the memo is dropped
 -- first. This hook runs after the one that wipes POWER_COLORS
 -- (EllesmereUIResourceBars.lua). A bar that is off is painted when it is turned on.
+-- The health and power bars repaint here too; a text of theirs in the class or
+-- power color is painted by the build alone, so it is painted first (a text a
+-- threshold colors takes that color back in the update).
 if hooksecurefunc then
     hooksecurefunc(EllesmereUI, "ApplyColorsToOUF", function()
+        local tc = healthBar and _G._ERB_ResolveHealthCfg().textCustomColored == false and CLASS_COLORS[cachedClass]
+        if tc then healthBar._text:SetTextColor(tc[1], tc[2], tc[3], 1) end
+        tc = primaryBar and _G._ERB_ResolvePowerCfg().textCustomColored == false and POWER_COLORS[cachedPrimary]
+        if tc then primaryBar._text:SetTextColor(tc[1], tc[2], tc[3], 1) end
+        UpdateHealthBar()
+        UpdatePrimaryBar()
         local typ = cachedSecondary and cachedSecondary.type
         if typ ~= "runes" and typ ~= "points" then return end
         if ns.SecSt then ns.SecSt.gen = nil end
@@ -3877,6 +3900,29 @@ ns.GCDTick = EllesmereUI.Tick.NewAnimTicker(CreateFrame("Frame"), function()
     UpdateGCDBar()
     return gcdBarFrame and gcdBarFrame._gcdStart ~= nil
 end, 0.05)
+
+-- Power Text's Smart Text: whether this character's bar reads as a percent.
+-- Unit Frames publishes the rule in the suite (EUI_IsSmartPowerPercent in
+-- EUI_UnitFrames_Text.lua); a standalone has no Unit Frames, so it takes this
+-- copy. CO-MAINTAIN: the two answer alike. WoW Forever lists no Smart Text.
+if EllesmereUI._IS_STANDALONE and not EllesmereUI.IS_FOREVER then
+    -- true = every spec, a table = these spec indexes: Holy and Protection,
+    -- Arcane, Preservation.
+    local PERCENT_SPECS = {
+        PRIEST = true, SHAMAN = true,
+        PALADIN = { true, true }, MAGE = { true }, EVOKER = { [2] = true },
+    }
+    function EllesmereUI.IsSmartPowerPercent(displayedPowerType)
+        local _, cls = UnitClass("player")
+        -- Their form or spec changes the power shown: a percent for mana only.
+        if cls == "DRUID" or cls == "MONK" then
+            return (displayedPowerType or UnitPowerType("player")) == Enum.PowerType.Mana
+        end
+        local rule = PERCENT_SPECS[cls]
+        if type(rule) == "table" then return rule[GetSpecialization() or 0] == true end
+        return rule == true
+    end
+end
 
 I.HandleIronfurCast, I.ShouldShowBar = HandleIronfurCast, ShouldShowBar
 I.ShouldShowSecondary, I.UpdateHealthBar = ShouldShowSecondary, UpdateHealthBar

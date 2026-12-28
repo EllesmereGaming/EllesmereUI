@@ -11,7 +11,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  each view is a panel over the window's item area. the bags lay out no live
 --  items under it, the bank's just fade out (alpha only, the secure buttons
 --  never move). the bags call ns.OfflinePanel after every refresh, the bank
---  hooks RefreshBank, and a paint only happens when something it shows moved.
+--  hooks its RefreshInventory, and a paint only happens when something it shows moved.
 --  our item buttons are display only and never touch a real slot, so it's all
 --  safe in combat. hover for tooltips, shift-click links, ctrl-click previews,
 --  and the window's search filters it too.
@@ -68,13 +68,14 @@ end)
 local function ShownKey(v) return v.key or Offline.CurrentKey() end
 
 -- v.viewTab: "bank" | "warband" (all tabs, by category), "onebank" |
--- "onewarband" (all tabs, one block) or "bank:2" | "warband:1" (one tab)
+-- "onewarband" (all tabs, one block), "tabsbank" | "tabswarband" (a section a
+-- tab) or "bank:2" | "warband:1" (one tab). Returns bank, tab, one, tabs
 local function TabKind(v)
     local key = v.viewTab
-    local one = key:sub(1, 3) == "one"
-    if one then key = key:sub(4) end
+    local one, tabs = key:sub(1, 3) == "one", key:sub(1, 4) == "tabs"
+    if one then key = key:sub(4) elseif tabs then key = key:sub(5) end
     local kind, i = key:match("^(%a+):?(%d*)$")
-    return kind or "bank", tonumber(i), one
+    return kind or "bank", tonumber(i), one, tabs
 end
 
 -- whose per-character item filings a Syndicator key ("Name-Realm") reads: nil
@@ -134,11 +135,19 @@ local function Query()
     return (EUI_Bags._appliedSearch or ""):lower()
 end
 
-local Paint, PaintSide, SyncBank  -- forward
+local Paint, PaintSide, SyncSide, SyncBank  -- forward
+
+-- the window follows items that took another height (was: the one before)
+local function Follow(v, was)
+    if v.fitH == was then return end
+    if v == bagsView then ns.FitBagsToOffline(v.fitH) else ns.FitWindowWidth(v.win) end
+end
 
 local function Repaint(v)
     if v.scroll then v.scroll:SetVerticalScroll(0) end
+    local was = v.fitH
     Paint(v, true)
+    Follow(v, was)
 end
 
 -- rebuild the window around a new pick
@@ -197,7 +206,7 @@ local function OpenPicker(v, owner)
     if #chars < 2 then
         items[#items + 1] = { text = EllesmereUI.L("No other characters saved yet."), noLoc = true, isDisabled = Off }
     end
-    EUI.ShowContextMenu(owner, items, { below = true, fontKey = "bags" })
+    EUI.ShowContextMenu(owner, items, { below = true, fontKey = "bags", closeWith = owner })
 end
 
 -- a small square icon button, the alt button's look (also the bags' visibility
@@ -267,14 +276,15 @@ local function SyncTitle(v, title, count)
     end
     local p = v.pick
     if p then p.btn:SetShown(on) end
-    -- the bags' customization cog leads, the alt button after it
+    -- the customization brush leads, the alt button after it. in the forever style
+    -- the brush has its own place beside the search box
     local hdr = title:GetParent()
-    local cog = v == bagsView and ns.CustomizeButton and ns.CustomizeButton(hdr)
+    local cog = ns.CustomizeButton and ns.CustomizeButton(hdr)
     -- runs on every refresh: one kept list per view, never a new table
     local lead = v.lead
     if not lead then lead = {}; v.lead = lead end
     lead[1], lead[2] = nil, nil
-    if cog then lead[1] = cog end
+    if cog and not hdr._foreverTitleY then lead[1] = cog end
     if on then lead[#lead + 1] = p.btn end
     if on then
         -- this character's from the game: reading it from Syndicator would rebuild its lists
@@ -357,6 +367,31 @@ local function TabButton(v, text, key)
     return b
 end
 
+-- The bags' offline Bank: a view button (All Items, Combined, All Tabs) sets the
+-- view of the bank it shows, each remembered on its own (bagOfflineBankViews:
+-- "bank" / "warband" -> "all" | "onebag" | "multibag"; BankLayout reads it)
+local function ViewButton(v, text, key)
+    local b = TabButton(v, text, key)
+    b:SetScript("OnClick", function()
+        local p = BP()
+        if type(p.bagOfflineBankViews) ~= "table" then p.bagOfflineBankViews = {} end
+        p.bagOfflineBankViews[TabKind(v)] = key
+        Repaint(v)
+    end)
+    -- the bar has no room for the live bank's names of these views: on hover
+    local names = key == "onebag" and { bank = "OneBank", warband = "OneWarbank" }
+        or key == "multibag" and { bank = "All Bank Tabs", warband = "All Warbank Tabs" }
+    b:SetScript("OnEnter", function(self)
+        if not self.on then self.text:SetTextColor(1, 1, 1) end
+        if names then EUI.ShowWidgetTooltip(self, EllesmereUI.L(names[TabKind(v)])) end
+    end)
+    b:SetScript("OnLeave", function(self)
+        if not self.on then self.text:SetTextColor(0.6, 0.6, 0.6) end
+        EUI.HideWidgetTooltip()
+    end)
+    return b
+end
+
 local function PaintTabs(v)
     local r, g, b = EUI.GetAccentColor()
     local kind = TabKind(v)
@@ -401,6 +436,19 @@ local function Build(v)
         if prev then t:SetPoint("LEFT", prev, "RIGHT", 0, 0) else t:SetPoint("LEFT", 6, 0) end
         v.tabs[#v.tabs + 1] = t
         prev = t
+    end
+    -- the bags' offline Bank: the shown bank's view, after the bank buttons
+    -- (PaintViews places them after the last one that shows)
+    if v == bagsView then
+        v.views = {}
+        local views = { { EllesmereUI.L("All Items"), "all" }, { EllesmereUI.L("Combined"), "onebag" },
+            { EllesmereUI.L("All Tabs"), "multibag" } }
+        for _, d in ipairs(views) do
+            local t = ViewButton(v, d[1], d[2])
+            if prev then t:SetPoint("LEFT", prev, "RIGHT", 0, 0) else t:SetPoint("LEFT", 6, 0) end
+            v.views[#v.views + 1] = t
+            prev = t
+        end
     end
 
     -- gold looks like the bags footer's (SmallMoneyFrameTemplate, 11pt)
@@ -458,7 +506,7 @@ local function Build(v)
     -- only a tooltip one of its slots opened
     panel:SetScript("OnHide", function()
         local owner = GameTooltip:GetOwner()
-        if owner and owner:GetParent() == child then GameTooltip:Hide() end
+        if owner and owner._offlineView == v then GameTooltip:Hide() end
     end)
 end
 
@@ -484,10 +532,9 @@ local function SlotOnClick(self)
     if link then HandleModifiedItemClick(link) end
 end
 
-local function Slot(v, i)
-    local b = v.slots[i]
-    if b then return b end
-    b = CreateFrame("Button", nil, v.child)
+local function MakeSlot(v, parent)
+    local b = CreateFrame("Button", nil, parent)
+    b._offlineView = v
     ns.SizeSlot(b)
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetAllPoints()
@@ -505,7 +552,15 @@ local function Slot(v, i)
     b:SetScript("OnEnter", SlotOnEnter)
     b:SetScript("OnLeave", SlotOnLeave)
     b:SetScript("OnClick", SlotOnClick)
-    v.slots[i] = b
+    return b
+end
+
+local function Slot(v, i)
+    local b = v.slots[i]
+    if not b then
+        b = MakeSlot(v, v.child)
+        v.slots[i] = b
+    end
     return b
 end
 
@@ -624,13 +679,12 @@ local function Classified(list, bags, src, owner)
     local items, used, total, wait = {}, 0, 0, false
     local mgr = _G.EUI_CategoryManager
     local cats = mgr and mgr:GetCategories()
-    -- the catch-all and reagent bag once, not per item; disabled categories land in the catch-all
-    local catchAll, reagent
+    -- the reagent bag once, not per item, and the settings filing reads
+    local reagent
     for i, cat in ipairs(cats or {}) do
-        if cat.isCatchAll then catchAll = i end
         if bags and cat.isReagentBag then reagent = i end
     end
-    local disabled = BP().bagDisabledCategories or _emptyP
+    if cats then mgr:BeginFiling(not bags) end
     for pos, t in ipairs(type(list) == "table" and list or {}) do
         if type(t) == "table" then
             total = total + (t.size or 0)
@@ -651,10 +705,8 @@ local function Classified(list, bags, src, owner)
                 if separateReagentBag and inReagent then
                     idx = inReagent
                 elseif cats then
-                    idx = mgr:ClassifyItem(str, id, nil, nil, q or 1, nil, owner) or catchAll or #cats
+                    idx = mgr:ClassifyItem(str, id, nil, nil, q or 1, nil, owner)
                 end
-                local cat = cats and cats[idx]
-                if catchAll and cat and cat._defaultName and disabled[cat._defaultName] then idx = catchAll end
                 name = name or ""
                 local _, _, _, _, instIcon, classID = GetItemInfoInstant(id or str)
                 items[#items + 1] = {
@@ -666,6 +718,7 @@ local function Classified(list, bags, src, owner)
             end
         end
     end
+    if cats then mgr:EndFiling() end
     if key then
         passes[key] = { rev = rev, cat = catGen, dis = dis, bags = bags, owner = owner,
             separateReagentBag = separateReagentBag, waiting = wait,
@@ -743,14 +796,43 @@ local function Group(items, categoryIndex)
 end
 
 -- The offline bank's view in the bags window ("all" | "onebag" | "multibag"):
+-- for kind ("bank" | "warband"), the one its bar's view buttons picked; else
 -- the one picked on the Bank page, else the view the bags open on (their
 -- Default Selected Bag), read live so it follows that setting.
-local function BankLayout()
-    local v = BP().bagOfflineBankType
-    if v == "all" or v == "onebag" or v == "multibag" then return v end
+local function Layout(v) return v == "all" or v == "onebag" or v == "multibag" end
+local function BankLayout(kind)
+    local per = BP().bagOfflineBankViews
+    local v = kind and type(per) == "table" and per[kind]
+    if Layout(v) then return v end
+    v = BP().bagOfflineBankType
+    if Layout(v) then return v end
     return EUI._GetBagDefaultType and EUI._GetBagDefaultType() or "all"
 end
 Offline.BankLayout = BankLayout
+
+-- the view buttons: shown with the bank, the shown bank's view lit, placed
+-- after the last bank button that shows
+local function PaintViews(v)
+    if not v.views then return end
+    local show = v.mode == "bank"
+    local layout = BankLayout((TabKind(v)))
+    local r, g, b = EUI.GetAccentColor()
+    local last
+    for _, t in ipairs(v.tabs) do
+        if t:IsShown() then last = t end
+    end
+    for i, t in ipairs(v.views) do
+        t.on = t.key == layout
+        t.text:SetTextColor(t.on and 1 or 0.6, t.on and 1 or 0.6, t.on and 1 or 0.6)
+        t.line:SetColorTexture(r, g, b, 1)
+        t.line:SetShown(t.on)
+        t:SetShown(show)
+        if i == 1 then
+            t:ClearAllPoints()
+            if last then t:SetPoint("LEFT", last, "RIGHT", 16, 0) else t:SetPoint("LEFT", v.bar, "LEFT", 6, 0) end
+        end
+    end
+end
 
 local function BankSlotGroups(list, items, layout, showEmpty)
     local groups, empties = {}, {}
@@ -838,7 +920,8 @@ local function PaintSlot(b, it)
     b.icon:SetTexture(it.icon or 134400)
     b.icon:SetTexCoord(z, 1 - z, z, 1 - z)
     EUI.ApplyIconTextFont(b.Count, GetFont(), BP().bagCountFontSize or 11, "bags")
-    b.Count:SetText(it.n > 1 and it.n or "")
+    local n = it._mergedCount or it.n
+    b.Count:SetText(n > 1 and n or "")
     b.Level:SetFont(GetFont(), BP().itemlevelFontSize or 12, EUI.SlugFlag("OUTLINE, SLUG"))
     local lvl = it.gear and BP().showItemlevelInBags ~= false and C_Item.GetDetailedItemLevelInfo(it.str)
     if lvl and lvl > 1 then
@@ -938,6 +1021,90 @@ local function PaintCompact(v, groups, cols, x, y, paint)
     return bottomY
 end
 
+-------------------------------------------------------------------------------
+--  All Items: the Grid pass itself (ns.RenderGridView), on a window of the
+--  view's own that only displays: plain buttons, no "+" cells, nothing pinned,
+--  recent or held. Groups, sub-sections and folding are the live windows'
+-------------------------------------------------------------------------------
+-- merging follows the open item panels (mail, bank, vendor), as in the bags
+local panelOpen = false
+I.anyItemPanelOpenSetters[#I.anyItemPanelOpenSetters + 1] = function(on) panelOpen = on end
+
+local function GridWindow(v)
+    local w = v.grid
+    if w then return w end
+    w = CreateFrame("Frame", nil, v.child)
+    w:SetAllPoints(v.child)
+    w.key, w.readOnly = "offline", true
+    w._itemSlots, w._catHeaders, w._expSubHeaders, w._emptyPads, w._compactLabels = {}, {}, {}, {}, {}
+    w.GetSelection = function() return 0, nil end
+    w.IsCompactMode = function() return CompactOn(v) end
+    w.PaintItem = PaintSlot
+    w.Repaint = function() Paint(v) end
+    -- each button in a holder, which the pass places and hides
+    w.MakeSlot = function()
+        local holder = CreateFrame("Frame", nil, w)
+        ns.SizeSlot(holder)
+        local b = MakeSlot(v, holder)
+        b:SetAllPoints(holder)
+        return b
+    end
+    v.grid = w
+    return w
+end
+
+-- a saved item as the Grid pass reads one (the saved fields stay for
+-- PaintSlot); kept on the item, which lasts until it is classified again. bag:
+-- clear of the live bags' numbers, but the reagent bag keeps its own
+local function GridItem(it, bags)
+    local d = it.gridItem
+    if not d then
+        d = { str = it.str, icon = it.icon, n = it.n, gear = it.gear, q = it.q, name = it.name,
+            itemLink = it.str, categoryIndex = it.cat, _isGear = it.gear,
+            bag = bags and it.bag == 6 and 5 or 100 + it.bag, slot = it.slot,
+            info = { itemID = it.id, stackCount = it.n, quality = it.q } }
+        it.gridItem = d
+    end
+    return d
+end
+
+local function BySlot(a, b)
+    if a.bag ~= b.bag then return a.bag < b.bag end
+    return a.slot < b.slot
+end
+
+-- draws the items; returns the bottom y
+local function PaintGrid(v, items, cols)
+    local w, list = GridWindow(v), {}
+    for i, it in ipairs(items) do list[i] = GridItem(it, v.mode == "bags") end
+    table.sort(list, BySlot)
+    w.showsBank = v.mode ~= "bags"
+    I.ReleaseAllSlotTables(w)
+    w:Show()
+    return ns.RenderGridView(w, list, list, _emptyP, w, cols, cols * (SLOT_SIZE + SPACING), PAD, false, nil)
+end
+
+-- the settings the Grid pass lays out by, as one string (tables by their entries)
+local GRID_KEYS = { "bagNestByExpansion", "bagNestByExpansionOverride", "bagGearSlotOverride", "bagSplitGroupsByCategory",
+    "bagSplitGroupOverride", "bagArmoryGroupBySlot", "bagCompactSubSections", "bagCompactArmorySlotGroups",
+    "bagFillRowPads", "bagCategoryHeaders", "bagHeaderCounts", "bagHeaderIcons", "bagSectionsFolded", "bagHiddenInAllItems", "bagCategoryColor", "bagCategorySort", "bagGroupIcon",
+    "bagMergeDuplicates", "bankViewOrder", "bankHiddenViews" }
+local function GridKey()
+    local p, out = BP(), { tostring(panelOpen) }
+    local function Add(x)
+        if type(x) ~= "table" then out[#out + 1] = tostring(x); return end
+        for k, e in pairs(x) do
+            out[#out + 1] = tostring(k)
+            Add(e)
+        end
+    end
+    for _, k in ipairs(GRID_KEYS) do
+        out[#out + 1] = "/"
+        Add(p[k])
+    end
+    return table.concat(out, ",")
+end
+
 -- everything the grid draws from; the same signature twice means nothing moved.
 -- gold is painted on its own, outside it
 local function Signature(v, list, src, query)
@@ -953,9 +1120,9 @@ local function Signature(v, list, src, query)
         tostring(color.r), tostring(color.g), tostring(color.b),
         tostring(p.showItemlevelInBags), tostring(p.bagQualityBorder), tostring(p.bagCatTitleSize),
         tostring(p.bankSidebarCollapsed), tostring(p.bankHideTabsInSidebar), tostring(p.bankCategorySidebar),
-        tostring(p.bagOfflineBankShowEmpty), BankLayout(),
+        tostring(p.bagOfflineBankShowEmpty), BankLayout((TabKind(v))),
         tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b,
-        tostring(CompactOn(v)))
+        tostring(CompactOn(v)), GridKey())
 end
 
 -- the panel's bottom edge sits on the window's footer
@@ -1001,30 +1168,47 @@ Paint = function(v, force)
         PaintCount(v)
         return
     end
+    if v.side and SyncSide(v) then
+        list, src = Containers(v)
+        sig = Signature(v, list, src, query)
+    end
     v.sig = sig
     PaintTabs(v)
+    PaintViews(v)
     PaintGold(v, Gold(v))
 
     local width = v.panel:GetWidth()
-    local cols = math.max(math.floor((width - PAD * 2 - 10) / (SLOT_SIZE + SPACING)), 1)
+    -- As many columns as the window's own grid. A List window's width holds no
+    -- room for this scrollbar, so its room comes off here. The panel's width is
+    -- measured between two edges, so it can read a hair low.
+    local avail = width + (ns.BagsForever() and 7 or 1) - (PAD + 5) * 2
+    if v.win.IsListMode() then avail = avail - ns.ScrollbarRoom() end
+    local cols = math.max(math.floor((avail + SPACING) / (SLOT_SIZE + SPACING) + 0.01), 1)
     v.child:SetWidth(math.max(width, 1))
     local titleSize = BP().bagCatTitleSize or 11
 
     local items, used, total = Collect(list, v.mode == "bags", query, filter, reagent, src, OfflineOwner(v))
     local y, shown, nh, nItems = -6, 0, 0, 0
-    local sel = ns.GetSelection()
+    local gridUp = false
+    local sel, selGroup = ns.GetSelection()
     local slotView = v.mode == "bags" and (sel == -1 or sel == -2)
     if list then
-        local layout = v == bagsView and v.mode == "bank" and BankLayout()
+        local _, _, one, tabs = TabKind(v)
+        local layout = v.mode == "bank" and (v == bagsView and BankLayout((TabKind(v))) or tabs and "multibag")
         local groups
         if slotView then
             groups = AltSlotGroups(list, items, sel == -2, query == "")
         elseif layout == "multibag" or layout == "onebag" then
-            groups = BankSlotGroups(list, items, layout, BP().bagOfflineBankShowEmpty and query == "")
+            -- (the bank window's own All Tabs view has its empty slots)
+            groups = BankSlotGroups(list, items, layout, (tabs or BP().bagOfflineBankShowEmpty) and query == "")
+        elseif #items > 0 and (v.mode == "bags" and sel == 0 and not selGroup or v.mode == "bank" and not one) then
+            -- All Items: as the live windows lay it out
+            gridUp, nItems, groups = true, #items, _emptyP
+            y = PaintGrid(v, items, cols)
         else
             groups = Group(items, reagent)
         end
-        if v == bankView and v.mode == "bank" and select(3, TabKind(v)) then
+        if v == bankView and v.mode == "bank" and one then
             local all = {}
             for _, g in ipairs(groups) do
                 for _, it in ipairs(g.items) do all[#all + 1] = it end
@@ -1038,7 +1222,7 @@ Paint = function(v, force)
             ns.PlaceGridSlot(button, col, row, x, top)
             PaintSlot(button, item)
         end
-        local compact = CompactOn(v)
+        local compact = CompactOn(v) and not gridUp
         if compact then
             y = PaintCompact(v, groups, cols, PAD + 5, y, PaintSavedSlot)
             groups = _emptyP
@@ -1058,6 +1242,7 @@ Paint = function(v, force)
         end
     end
     if not list and v.compactLabels then ns.CompactHideLabels(v.compactLabels, 1) end
+    if v.grid and not gridUp then v.grid:Hide() end
     for i = shown + 1, #v.slots do v.slots[i]:Hide() end
     for i = nh + 1, #v.heads do v.heads[i]:Hide() end
     v.child:SetHeight(math.max(-y, 1))
@@ -1103,11 +1288,10 @@ local function RunSoon(v)
     v.force = nil
     if not (v.panel and v.panel:IsVisible()) then return end
     -- an alt's sidebar counts come from these same items: just the sidebar, not a full refresh
-    if v == bagsView and AltKey(v) then I.BuildSidebarButtons(ns.OfflineCounts()) end
+    if v == bagsView and AltKey(v) then I.BuildSidebarButtons(EUI_Bags, ns.OfflineCounts()) end
     local fitH = v.fitH
     Paint(v, f)
-    -- the bags: a content-fit window follows items that took another height
-    if v == bagsView and v.fitH ~= fitH then ns.FitBagsToOffline(v.fitH) end
+    Follow(v, fitH)
 end
 local function Soon(v, force)
     if force then v.force = true end
@@ -1179,6 +1363,13 @@ bagsView.count = function() return EUI_Bags.Header and EUI_Bags.Header.itemCount
 -- the list display's column bar too, or its labels show through the panel's bar
 bagsView.under = function() return { EUI_Bags._scrollFrame, EUI_Bags._scrollTrack, ns.ListHeaderBar(EUI_Bags) } end
 bagsView.goldRef = function() return EUI_Bags.Money end
+
+-- the scroll frame shown over a window's own items, nil while none is up
+function ns.OfflineScroll(win)
+    for _, v in ipairs(views) do
+        if v.win == win and v.mode then return v.scroll end
+    end
+end
 
 -- an alt or bank is up in the bags: no live items under it, so select modes stay off
 function ns.OfflineUp() return bagsView.mode ~= nil end
@@ -1273,60 +1464,47 @@ if EUI_Bank then
         return n
     end
 
-    PaintSide = function(v)
-        local side = v.side
-        local c = Offline.Char(ShownKey(v))
-        local entries = {}
-        -- same layout as the live sidebar: all (tabs nested under it) and one, per kind
-        local oneFirst = ns.BankDefaultsToOne()
-        local function Add(kind, all, one, icon, oneIcon, tabs, bagKey)
+    -- the rows (v.sideRows): the bank window's own, its shown views in their order,
+    -- each bank's tabs under one of them. A view that shows no longer gives way
+    -- to the first; returns whether it did
+    local VIEW_TABS = { ["bank:all"] = "bank", ["bank:one"] = "onebank", ["bank:tabs"] = "tabsbank",
+        ["bank:wall"] = "warband", ["bank:wone"] = "onewarband", ["bank:wtabs"] = "tabswarband" }
+    SyncSide = function(v)
+        local c, entries, found = Offline.Char(ShownKey(v)), {}, false
+        local function Add(e)
+            entries[#entries + 1] = e
+            found = found or e.key == v.viewTab
+        end
+        for _, view in ipairs(ns.SavedBankViews(Offline.HasWarband())) do
+            local tabs, kind, bagKey = c and c.bank, "bank", "CharacterBankTab_"
+            if view.warband then tabs, kind, bagKey = Offline.Warband().tabs, "warband", "AccountBankTab_" end
             local total = 0
-            for _, t in ipairs(tabs or {}) do total = total + Used(t) end
-            local function All()
-                entries[#entries + 1] = { key = kind, name = all, icon = icon, n = total }
-                if BP().bankHideTabsInSidebar and BP().bankCategorySidebar then return end
-                for i, t in ipairs(tabs or {}) do
+            for _, t in ipairs(tabs or _emptyP) do total = total + Used(t) end
+            Add({ key = VIEW_TABS[view.key], name = view.name, icon = view.icon, n = total })
+            if view.tabs and not (BP().bankHideTabsInSidebar and BP().bankCategorySidebar) then
+                for i, t in ipairs(tabs or _emptyP) do
                     if type(t) == "table" then
                         local bagID = Enum.BagIndex[bagKey .. i]
-                        entries[#entries + 1] = { key = kind .. ":" .. i, nested = true,
+                        Add({ key = kind .. ":" .. i, nested = true,
                             name = (t.name and t.name ~= "") and t.name or EllesmereUI.Lf("Tab %1$d", i),
-                            icon = ns.BankTabIcon(bagID, t.icon) or t.icon or icon, n = Used(t) }
+                            icon = ns.BankTabIcon(bagID, t.icon) or t.icon or view.icon, n = Used(t) })
                     end
                 end
             end
-            local function One() entries[#entries + 1] = { key = "one" .. kind, name = one, icon = oneIcon, n = total } end
-            local first = #entries + 1
-            if oneFirst then One(); All() else All(); One() end
-            -- the warbank's views sit apart from the bank's
-            if first > 1 then entries[first].split = true end
         end
-        Add("bank", EllesmereUI.L("All Bank Tabs"), EllesmereUI.L("OneBank"), 413587, 1542860, c and c.bank, "CharacterBankTab_")
-        if Offline.HasWarband() then
-            Add("warband", EllesmereUI.L("All Warbank Tabs"), EllesmereUI.L("OneWarbank"), 1542854, 1542854, Offline.Warband().tabs, "AccountBankTab_")
-        end
+        v.sideRows = entries
+        if found or not entries[1] then return false end
+        v.viewTab = entries[1].key
+        return true
+    end
 
+    PaintSide = function(v)
+        local side, entries = v.side, v.sideRows
         local collapsed = BP().bankSidebarCollapsed
         local w = side:GetWidth()
         local r, g, b = EUI.GetAccentColor()
         local y = 0
-        local px = EUI.PP.mult
-        if not side._div then
-            side._div = side:CreateTexture(nil, "ARTWORK")
-            side._div:SetColorTexture(0.2, 0.2, 0.2, 1)
-        end
-        side._div:Hide()
         for i, e in ipairs(entries) do
-            -- a divider like the live sidebar's
-            if e.split then
-                y = y - 4
-                local inset = math.floor(w * 0.08)
-                side._div:ClearAllPoints()
-                side._div:SetHeight(px)
-                side._div:SetPoint("TOPLEFT", side, "TOPLEFT", inset, y)
-                side._div:SetPoint("TOPRIGHT", side, "TOPRIGHT", -inset, y)
-                side._div:Show()
-                y = y - px - 4
-            end
             local row = Row(i)
             row.key, row.name, row.n = e.key, e.name, e.n
             row.on = e.key == v.viewTab
@@ -1354,14 +1532,16 @@ if EUI_Bank then
     SyncBank = function()
         if not EUI_Bank:IsShown() then return end
         if not Offline.Enabled() then
-            if bankView.pick or bankView.mode then
-                SyncTitle(bankView, EUI_Bank._headerTitle, EUI_Bank._headerItemCount)
-                Place(bankView, nil)
-            end
+            -- the title row still places the customization cog
+            SyncTitle(bankView, EUI_Bank._headerTitle, EUI_Bank._headerItemCount)
+            if bankView.mode then Place(bankView, nil); ns.FitWindowWidth(EUI_Bank) end
             return
         end
         SyncTitle(bankView, EUI_Bank._headerTitle, EUI_Bank._headerItemCount)
         local sf, list = EUI_Bank._scrollFrame, EUI_Bank._sidebarSF
+        -- the shared item area comes with the bank's first refresh, after its
+        -- OnShow: that refresh syncs again (the RefreshInventory hook)
+        if not sf then return end
         if not bankView.side and list then
             bankView.side = CreateFrame("Frame", nil, EUI_Bank)
             bankView.side:EnableMouse(true)
@@ -1383,9 +1563,10 @@ if EUI_Bank then
             if barTop then top = barTop end
         end
         Place(bankView, AltKey(bankView) and "bank" or nil, left or 0, -(top or -30), bottom or 30)
+        ns.FitWindowWidth(EUI_Bank)
     end
 
-    hooksecurefunc(EUI_Bank, "RefreshBank", SyncBank)
+    hooksecurefunc(EUI_Bank, "RefreshInventory", SyncBank)
     EUI_Bank:HookScript("OnShow", SyncBank)
     EUI_Bank:HookScript("OnHide", function()
         if EUI_Bank:IsShown() then return end

@@ -961,7 +961,7 @@ local function ShowAccountMenu(btn, index)
             }
         end
     end
-    if #menu > 0 then EllesmereUI.ShowContextMenu(btn, menu) end
+    if #menu > 0 then EllesmereUI.ShowContextMenu(btn, menu, { closeWith = root }) end
 end
 
 local function InviteClick(btn)

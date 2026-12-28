@@ -23,6 +23,24 @@ local function StandIn(parent)
     return EllesmereUI._widgetInternals.PrebuildStandIn(parent)
 end
 
+-- Opens the list of a checkbox dropdown (BuildVisOptsCBDropdown) from outside,
+-- a list still open closing first, and pulses the row of that key.
+local ROW_PULSE = 2         -- seconds the row pulses before its glow fades
+local rowGlow
+function EllesmereUI._OpenDropdownOnRow(ddBtn, key)
+    local open = EllesmereUI._openDropdownMenu
+    if open then open:Hide() end
+    ddBtn:Click()
+    for _, r in ipairs(ddBtn._ddMenu._rows) do
+        if r.key == key then
+            rowGlow = rowGlow or EllesmereUI.MakeSettingGlow({ color = EllesmereUI.ELLESMERE_GREEN })
+            local stop = GetTime() + ROW_PULSE
+            rowGlow(r.frame, function() return GetTime() < stop end)
+            return
+        end
+    end
+end
+
 -- Empty-selection warning for a filter dropdown whose selection is allowed
 -- to reach "shows nothing" (PAB buff/debuff Filters, RF Debuff Manager base
 -- Filters): while hasContentFn() is false, the dropdown carries a red border
@@ -172,6 +190,7 @@ end
 --  Without an option each click is an undo barrier.
 --  Returns: ddBtn, refreshFn. refreshFn(true) also reads a dynamic items list
 --  again while the menu is closed, for a change made outside the menu.
+--  A link opens the list on one of its rows: EllesmereUI._OpenDropdownOnRow.
 -------------------------------------------------------------------------------
 function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, getFn, setFn, onChanged, maxVisibleItems, searchable, closeButton, onMenuClosed, opts)
     -- Search prebuild on an absorber row: the dropdown indexes nothing, so none is built.
@@ -1100,7 +1119,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             end
             -- Marks the contiguous run the override overlay below seals off.
             row._ovBlock = item.ovLockedFn and true or nil
-            _allRows[#_allRows + 1] = { frame = row, isHeader = false, label = item.label, height = ITEM_H }
+            _allRows[#_allRows + 1] = { frame = row, isHeader = false, label = item.label, height = ITEM_H, key = item.key }
             yOff = yOff - ITEM_H
 
             end -- isHeader else

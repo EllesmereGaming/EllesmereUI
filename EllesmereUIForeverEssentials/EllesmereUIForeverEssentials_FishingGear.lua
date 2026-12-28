@@ -32,6 +32,20 @@ function G.SetItems(setID)
     return put
 end
 
+-- Keeps the chosen set's saved name (login, the options, a set changed). A renamed set still has its ID
+-- and its items, and its new name is saved; a deleted set's ID can go to a new one, with other items.
+local setItems  -- the chosen set's, as last seen under the saved name
+function G.FollowSet(state)
+    local id = state and state.fishingSet
+    local items = G.SetItems(id)
+    if not items then return end
+    if not G.SetValid(id, state.fishingSetName) then
+        if not (setItems and tCompare(items, setItems)) then return end
+        state.fishingSetName = C_EquipmentSet.GetEquipmentSetInfo(id)
+    end
+    setItems = items
+end
+
 -- normal[slot]: the last item worn there that isn't fishing gear (false: empty); false return: items moving, retry.
 -- An item of the fishing set (inSet) can be everyday gear too: it is fishing gear only where it was
 -- first seen worn while fishing (fishing: the mode on, or a pole in hand). cameOn[slot] keeps that
@@ -219,7 +233,6 @@ local function WhenAlive(job, pass)
 end
 
 -- The game refuses gear swaps during a cast or channel, the fishing line included.
--- The names can read secret: only their type is tested.
 function G.Casting()
     return type((UnitCastingInfo("player"))) ~= "nil" or type((UnitChannelInfo("player"))) ~= "nil"
 end

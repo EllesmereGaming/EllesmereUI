@@ -18,7 +18,7 @@ local EFD = ns.EFD
 local EAB, EAB_VTABLE, barButtons = ns.EAB, ns.EAB_VTABLE, ns.barButtons
 local I = ns._internals
 local BAR_CONFIG, NUM_ACTIONBAR_BUTTONS, BAR_SLOT_OFFSETS = I.BAR_CONFIG, I.NUM_ACTIONBAR_BUTTONS, I.BAR_SLOT_OFFSETS
-local barFrames, buttonToBar = I.barFrames, I.buttonToBar
+local barFrames, buttonToBar, _fadeAlpha = I.barFrames, I.buttonToBar, I._fadeAlpha
 
 -------------------------------------------------------------------------------
 --  Out-of-Range Icon Coloring: ACTION_RANGE_CHECK_UPDATE tints action button
@@ -81,7 +81,9 @@ local function ApplyRangeTint(btn, outOfRange, barSettings)
         if btn.UpdateUsable then
             btn:UpdateUsable()
         else
-            ico:SetVertexColor(1, 1, 1)
+            -- A pet button has none: the shade its painter gives the slot.
+            local shade = GetPetActionSlotUsable(buttonToBar[btn].index) and 1 or 0.4
+            ico:SetVertexColor(shade, shade, shade)
         end
     end
 end
@@ -230,6 +232,97 @@ ns._eabRangeBarDormancy = function(barKey, dormant)
         return
     end
     EnableRangeCheckForBar(barKey)
+end
+
+-------------------------------------------------------------------------------
+--  Pet Bar: its actions sit in no action slot and the game announces no range
+--  change for them, so they are asked on a timer, as Blizzard's own pet bar
+--  does. The timer frame is hidden, and its target event unregistered, unless
+--  the option is on for the Pet Bar, the bar is on screen (its alpha above 0)
+--  and there is a pet bar; without a target it is hidden too. The edges:
+--    option, color, profile: EAB:ApplyRangeColoring
+--    bar shown / hidden (its driver: pet, vehicle, pet battle): ns.ApplyBarDormancy
+--    alpha (mouseover, fades, Bar Opacity): the SetAlpha post-hook below
+--    pet bar gained / lost, buttons repainted: the pet handler's full pass
+--    (EUI_ActionBars_Setup.lua, PetBarDeferred)
+--    target: PLAYER_TARGET_CHANGED on the timer frame
+-------------------------------------------------------------------------------
+local PET_RANGE_INTERVAL = 0.2
+
+-- Paints the slots whose answer changed; repaint: every slot out of range, for
+-- icons that just got their own color back or a new range color. An answer the
+-- game keeps secret counts as in range.
+local function PaintPetRange(ask, repaint)
+    local s = EAB.db.profile.bars.PetBar
+    for i, btn in ipairs(barButtons.PetBar) do
+        local out = false
+        if ask then
+            local _, _, _, _, _, _, _, checksRange, inRange = GetPetActionInfo(i)
+            if not (issecretvalue and (issecretvalue(checksRange) or issecretvalue(inRange))) then
+                out = (checksRange and not inRange) and true or false
+            end
+        end
+        if repaint or out ~= (EFD(btn).rangeTinted == true) then
+            ApplyRangeTint(btn, out, s)
+        end
+    end
+end
+
+-- Every edge but the target's lands here. On ns: the pet handler and the
+-- dormancy edges call it.
+ns._eabPetRangeSync = function()
+    local timer = _range.petTimer
+    if not timer then return end
+    if not (_range.petOn and _range.petSeen and barFrames.PetBar:IsVisible() and PetHasActionBar()) then
+        if timer.live then
+            timer.live = nil
+            timer:UnregisterEvent("PLAYER_TARGET_CHANGED")
+            timer:Hide()
+            PaintPetRange(false)
+        end
+        return
+    end
+    if not timer.live then
+        timer.live = true
+        timer:RegisterEvent("PLAYER_TARGET_CHANGED")
+    end
+    local hasTarget = UnitExists("target")
+    PaintPetRange(hasTarget, true)
+    timer.wait = PET_RANGE_INTERVAL
+    timer:SetShown(hasTarget)
+end
+
+local function ApplyPetRange(on)
+    _range.petOn = on
+    local bar = barFrames.PetBar
+    if on and bar and not _range.petTimer then
+        local timer = ns.TakeShell()
+        timer:Hide()
+        timer:SetScript("OnUpdate", function(self, elapsed)
+            self.wait = self.wait - elapsed
+            if self.wait > 0 then return end
+            self.wait = PET_RANGE_INTERVAL
+            local hasTarget = UnitExists("target")
+            PaintPetRange(hasTarget)
+            if not hasTarget then self:Hide() end
+        end)
+        -- UnitExists can still give the old answer while the event runs: the
+        -- next update asks, and hides the timer again without a target.
+        timer:SetScript("OnEvent", function(self)
+            self.wait = 0
+            self:Show()
+        end)
+        _range.petTimer = timer
+        _range.petSeen = (_fadeAlpha[bar] or 1) > 0
+        hooksecurefunc(bar, "SetAlpha", function(_, a)
+            local seen = (issecretvalue and issecretvalue(a)) or a > 0
+            if seen ~= _range.petSeen then
+                _range.petSeen = seen
+                ns._eabPetRangeSync()
+            end
+        end)
+    end
+    ns._eabPetRangeSync()
 end
 
 function EAB:ApplyRangeColoring()
@@ -397,7 +490,7 @@ function EAB:ApplyRangeColoring()
                     local bars = EAB.db.profile.bars
                     for _, info in ipairs(BAR_CONFIG) do
                         local s = bars[info.key]
-                        if s and s.outOfRangeColoring
+                        if s and s.outOfRangeColoring and not info.isPetBar
                             and not ns._eabBarDormant[info.key] then
                             local btns = barButtons[info.key]
                             if btns then
@@ -425,7 +518,9 @@ function EAB:ApplyRangeColoring()
     for _, info in ipairs(BAR_CONFIG) do
         local key = info.key
         local s = self.db.profile.bars[key]
-        if s and s.outOfRangeColoring then
+        if info.isPetBar then
+            ApplyPetRange(s and s.outOfRangeColoring)
+        elseif s and s.outOfRangeColoring then
             anyEnabled = true
             -- The acquire path sweeps: EnableActionRangeCheck fires no initial
             -- event, so slots already out of range need the live poll.

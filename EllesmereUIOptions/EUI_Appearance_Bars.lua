@@ -49,6 +49,11 @@ local RepaintPreview
 --  resource colors inside the color getters, reaching every module with no
 --  extra wiring.
 -------------------------------------------------------------------------------
+-- Dark Mode belongs to three modules: a standalone build of another one has no
+-- half for it (what it darkens stands on the Colors tab there), and Resource
+-- Bars' own no opacities (EllesmereUI._Offers, EllesmereUI_Panel.lua).
+local HAS_DARK = EllesmereUI._Offers("dark")
+local HAS_OPACITY = EllesmereUI._Offers("dark", "opacity")
 -- The active profile's Dark Mode table, read only: the preview kit's reader
 -- (a read never makes one). Defaults per field.
 local DMRead = PK.DarkPalette
@@ -109,7 +114,7 @@ local function DMCogSections()
                 EllesmereUI.RefreshDarkMode()
             end }
     end
-    return {
+    local sections = {
         { title = "Dark Mode Fill", rows = {
             Opacity("fillA", "Fill Opacity"),
             Color("fill", "Fill Color") } },
@@ -122,6 +127,14 @@ local function DMCogSections()
             Darken("powerDarken", "Power"),
             Darken("powerBgDarken", "BG Power", "Darkens power-colored bar backgrounds.") } },
     }
+    if not HAS_OPACITY then
+        table.remove(sections[1].rows, 1)
+        table.remove(sections[2].rows, 1)
+        table.remove(sections[3].rows)       -- power-colored backgrounds are the frames' own
+    elseif not EllesmereUI._Offers("resource") then
+        table.remove(sections[3].rows, 2)
+    end
+    return sections
 end
 
 -- The FILL row's Dark Mode half (rgn): one checkbox dropdown with each
@@ -371,9 +384,12 @@ local function PerModuleExtra(parent, y, W)
     end
     -- Only while a module renders another style (latched for the session).
     if Looks.BannerText(TAB) then
-        y = EllesmereUI.BuildNoteRow(parent, y, EllesmereUI.L("A module on Blizzard Style starts from the game's own bar fill, and every cast bar on that style keeps it."))
+        y = EllesmereUI.BuildNoteRow(parent, y, EllesmereUI._IS_STANDALONE
+            and EllesmereUI.L("Blizzard Style starts from the game's own bar fill, and a cast bar on that style keeps it.")
+            or EllesmereUI.L("A module on Blizzard Style starts from the game's own bar fill, and every cast bar on that style keeps it."))
     end
-    local _, h = W:SectionHeader(parent, "EACH MODULE'S OWN TEXTURES", y);  y = y - h
+    if not EllesmereUI._Offers("cards", TAB) then return y end
+    local _, h = W:SectionHeader(parent, EllesmereUI._IS_STANDALONE and "OWN TEXTURES" or "EACH MODULE'S OWN TEXTURES", y);  y = y - h
     return _G._EUI_BuildTextureCards(parent, y, BAR_TEXTURE_CARDS)
 end
 
@@ -384,8 +400,9 @@ function _G._EUI_BuildAppearanceBarsPage(pageName, parent, yOffset)
 
     parent._showRowDivider = true
 
-    y = Looks.BuildStyleBanner(parent, y, TAB,
-        EllesmereUI.L("Bar textures and Dark Mode reach every style."))
+    y = Looks.BuildStyleBanner(parent, y, TAB, HAS_DARK
+        and EllesmereUI.L("Bar textures and Dark Mode reach every style.")
+        or EllesmereUI.L("Bar textures reach every style."))
     y = Looks.BuildPreview(parent, y, TAB)
     y = Looks.BuildLookRows(parent, y, TAB)
 
@@ -393,19 +410,19 @@ function _G._EUI_BuildAppearanceBarsPage(pageName, parent, yOffset)
     _, h = W:SectionHeader(parent, "FILL", y);  y = y - h
     local fillRow
     fillRow, h = W:DualRow(parent, y, Looks.ControlCfg(TAB, "texture"),
-        { type = "dropdown", text = "Dark Mode",
+        HAS_DARK and { type = "dropdown", text = "Dark Mode",
           values = { ["_placeholder"] = "..." }, order = { "_placeholder" },
           getValue = function() return "_placeholder" end,
-          setValue = function() end });  y = y - h
+          setValue = function() end } or EllesmereUI.BlankRowCfg());  y = y - h
     -- Bar Texture's options undo steps keep each module's own texture, as
     -- the look rows do (Dark Mode keeps its own undo root).
     if fillRow then fillRow._leftRegion._undoRecord = Looks.UndoRecord end
-    BuildDarkModeHalf(fillRow._rightRegion)
+    if HAS_DARK then BuildDarkModeHalf(fillRow._rightRegion) end
     y = Looks.BuildNoteSlot(parent, y, TAB, { "texture" })
 
     y = Looks.BuildPerModule(parent, y, W, TAB, PerModuleExtra)
     -- The active theme (EUI_Appearance_Theme.lua).
-    y = _G._EUI_BuildAppearanceThemeFooter(parent, y)
+    y = Looks.BuildThemeFooter(parent, y)
 
     -- Framework contract: return the positive total content height.
     return math.abs(y)

@@ -939,20 +939,16 @@ local function TileBags(parent, y, W, tile)
             end }
     end
     _, h = W:DualRow(parent, y, ModuleOutlineCfg(tile.folder, tile.display),
-        size("Category Title Size", "bagCatTitleSize", 8, 16, 11, function()
-            if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-        end));  y = y - h
+        size("Category Title Size", "bagCatTitleSize", 8, 16, 11, ns.RepaintShared));  y = y - h
     _, h = W:DualRow(parent, y,
         size("Item Count Text Size", "bagCountFontSize", 8, 16, 11, TextSizes),
         size("Item Level Text Size", "itemlevelFontSize", 8, 16, 12, TextSizes));  y = y - h
     _, h = W:DualRow(parent, y,
         size("Set Name Text Size", "bagSetNameFontSize", 7, 14, 9, TextSizes),
-        size("BoE / Warbound Text Size", "bagBindTypeFontSize", 8, 16, 11, TextSizes));  y = y - h
+        -- WoW Forever has no warbound items
+        size(EllesmereUI.IS_FOREVER and "BoE Text Size" or "BoE / Warbound Text Size", "bagBindTypeFontSize", 8, 16, 11, TextSizes));  y = y - h
     _, h = W:DualRow(parent, y,
-        size("List Text Size", "bagListFontSize", 8, 16, 11, function()
-            if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-            if _G.EUI_BankFrame and _G.EUI_BankFrame.RefreshBank then _G.EUI_BankFrame:RefreshBank() end
-        end),
+        size("List Text Size", "bagListFontSize", 8, 16, 11, ns.RepaintShared),
         BLANK());  y = y - h
     return y
 end
@@ -1173,7 +1169,6 @@ end
 -- card's module font override is blocked while one of them is active.
 local TILE_STYLE_KEYS = {
     EllesmereUIQuestTracker = "questtracker",
-    EllesmereUIFriends      = "friends",
 }
 
 local TILE_BUILDERS = {
@@ -1189,7 +1184,6 @@ local TILE_BUILDERS = {
     EllesmereUIForeverEssentials = { TileFontOnly,         "Font face and outline only" },
     EllesmereUIBlizzardSkin      = { TileBlizzardSkin,     EllesmereUI.IS_FOREVER and "Tooltip text scale and enchant text"
                                                                or "Tooltip text scale, enchant text and dragonriding speed" },
-    EllesmereUIFriends           = { TileFontOnly,         "Font face and outline only" },
     EllesmereUIMythicTimer       = { TileMythicTimer,      "M+ timer, objectives, thresholds and spell bar text" },
     EllesmereUIQuestTracker      = { TileQuestTracker,     "Tracker font and per-line text sizes" },
     EllesmereUIMinimap           = { TileMinimap,          "Clock, zone, coordinates, FPS and difficulty text" },
@@ -1201,11 +1195,13 @@ local TILE_BUILDERS = {
     EllesmereUISimpleLootCouncil = { TileFontOnly,         "Font face and outline only" },
 }
 
+-- A standalone build lists its own module's card and the engine text's.
 local function BuildTileList()
     local tiles = {}
     local roster = EllesmereUI.ADDON_ROSTER or {}
     for _, entry in ipairs(roster) do
         local def = not entry.comingSoon and TILE_BUILDERS[entry.folder]
+        if EllesmereUI._IS_STANDALONE and not NS(entry.folder) then def = nil end
         if def then
             tiles[#tiles + 1] = {
                 key = entry.folder, folder = entry.folder, display = entry.display,
@@ -1733,7 +1729,20 @@ function _G._EUI_BuildFontsPage(pageName, parent, yOffset, beforeModuleFonts)
     -- every outline (body/icon/aura text, Outline Mode itself). Off by
     -- default; both need a reload. Outside the prebuild guard: the search
     -- pass indexes the cog's rows.
-    EllesmereUI.BuildInlineCog(globalFontRow._leftRegion, {
+    -- (A standalone build offers its own module's icon text, or no such row.)
+    local iconText = {
+        { key = "actionBars", label = "Action Bars Icons",         fixed = true },
+        { key = "unitFrames", label = "Unit Frames Icons",         fixed = true },
+        { key = "cdm",        label = "CDM Icons",                 fixed = true },
+        { key = "raidFrames", label = "Raid & Party Frames Icons", fixed = true },
+        { key = "bags",       label = "Bags Icons",                fixed = true },
+    }
+    if EllesmereUI._IS_STANDALONE then
+        for i = #iconText, 1, -1 do
+            if not EllesmereUI._Offers("iconText", iconText[i].key) then table.remove(iconText, i) end
+        end
+    end
+    local gfCog = {
         title = "Global Font",
         rows = {
             { type="toggle", label="Apply to All Game Text",
@@ -1747,13 +1756,7 @@ function _G._EUI_BuildFontsPage(pageName, parent, yOffset, beforeModuleFonts)
             { type="reordercheck", label="Outline Icon Text", ddWidth=190,
               undoDeep=EllesmereUI.GetFontsDB, undoAfter=function() FontReload() end,
               hint=EllesmereUI.L("Unchecked follows Outline Mode"),
-              items={
-                  { key = "actionBars", label = "Action Bars Icons",         fixed = true },
-                  { key = "unitFrames", label = "Unit Frames Icons",         fixed = true },
-                  { key = "cdm",        label = "CDM Icons",                 fixed = true },
-                  { key = "raidFrames", label = "Raid & Party Frames Icons", fixed = true },
-                  { key = "bags",       label = "Bags Icons",                fixed = true },
-              },
+              items=iconText,
               get=function(k)
                   local f = EllesmereUI.GetFontsDB()
                   local t = (f and f.outlineIconText) or (EllesmereUIDB and EllesmereUIDB.outlineIconText)
@@ -1781,7 +1784,9 @@ function _G._EUI_BuildFontsPage(pageName, parent, yOffset, beforeModuleFonts)
                   FontReload()
               end },
         },
-    })
+    }
+    if #iconText == 0 then table.remove(gfCog.rows, 2) end
+    EllesmereUI.BuildInlineCog(globalFontRow._leftRegion, gfCog)
 
     -- Outline Mode | Game Text Scale. Game Text Scale multiplies Blizzard
     -- font-object sizes in the same login pass as Apply to All Game Text
@@ -1862,6 +1867,14 @@ function _G._EUI_BuildFontsPage(pageName, parent, yOffset, beforeModuleFonts)
             yy = BuildFontCard(par, yy, WW, tile)
         end
         return yy
+    end
+    -- One module: its card stands on the page itself, no line over it.
+    if EllesmereUI._IS_STANDALONE then
+        y = pm.buildContent(parent, y, W)
+        if EllesmereUI._Offers("theme") then
+            y = EllesmereUI.BuildNoteRow(parent, y, EllesmereUI.L("Fonts are not part of a theme: switching themes leaves them as they are."))
+        end
+        return math.abs(y)
     end
     y = EllesmereUI.BuildModuleCard(parent, y, W, pm, {
         enabled = true, noSearch = true, descW = 600,

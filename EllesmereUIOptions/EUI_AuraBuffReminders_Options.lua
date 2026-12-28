@@ -978,10 +978,17 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 ApplyVisual()
 
-                btn:SetScript("OnClick", function()
-                    item.setVal(not item.getVal())
+                -- What a click writes, and its undo or redo.
+                local function Set(v)
+                    item.setVal(v)
                     ApplyVisual()
                     if refreshFn then refreshFn() end
+                end
+                btn:SetScript("OnClick", function()
+                    local u = EllesmereUI._UndoBegin(cell, item.getVal, Set, "toggle")
+                    if u then u.label = item.label end
+                    Set(not item.getVal())
+                    if u then EllesmereUI._UndoEnd(u) end
                 end)
                 btn:SetScript("OnEnter", function()
                     if not item.getVal() then label:SetAlpha(0.8) end
@@ -1753,11 +1760,12 @@ initFrame:SetScript("OnEvent", function(self)
         -- the Cooldown Manager's Buffs bar while that module is loaded; then, on
         -- both clients, how a reminder is clicked and that none shows in a rested
         -- area (Refresh hides every reminder there). Each banner advances alone in
-        -- the search prebuild.
+        -- the search prebuild. A standalone has no Cooldown Manager to send
+        -- players to, so not the first.
         do
             local INFO_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-info.png"
             y = y - 14
-            if FOREVER then
+            if FOREVER and not EllesmereUI._IS_STANDALONE then
                 local openCDM
                 if EllesmereUI._ModuleNS["EllesmereUICooldownManager"] then
                     openCDM = { text = EllesmereUI.L("Open Cooldown Manager"), onClick = function()
@@ -1860,7 +1868,8 @@ initFrame:SetScript("OnEvent", function(self)
                           EllesmereUI:RefreshPage()
                       end }
                 end
-                if not BeaconRowShown(parent) then return EllesmereUI.BlankRowCfg() end
+                -- It glows on the Raid & Party Frames module, which a standalone does not have.
+                if EllesmereUI._IS_STANDALONE or not BeaconRowShown(parent) then return EllesmereUI.BlankRowCfg() end
                 return { type="toggle", text="Beacon M+ Reminders",
                   tooltip="Shows a red glow on your tank's raid frame in Mythic+ boss fights.",
                   disabled=function() return not EllesmereUI._ModuleNS["EllesmereUIRaidFrames"] end,
@@ -3321,7 +3330,11 @@ initFrame:SetScript("OnEvent", function(self)
                         end,
                     },
                     onConfirm = function(text)
-                        local cc = CDB(); if cc then cc.inkyBlackZones = text or ""; RefreshAll() end
+                        local cc = CDB(); if not cc then return end
+                        EllesmereUI._UndoDo(zoneBtn, "Choose Zones", false, CDB, RefreshAll, function()
+                            cc.inkyBlackZones = text or ""
+                        end)
+                        RefreshAll()
                     end,
                 })
             end)

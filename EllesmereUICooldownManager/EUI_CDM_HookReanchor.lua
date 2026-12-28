@@ -133,6 +133,22 @@ local function BuffIconAlpha(frame, barData, container)
     end
 end
 
+-- Whether an icon a bar just took is to have a Buff Glow and has none yet. The
+-- buff ticker starts it, on the icons it finds on a bar, and it can have made
+-- its last pass before this one placed the icon. barGlow: the bar's Buff Glow
+-- (0 off a buff bar). Glow at Stacks asks for the ticker itself.
+local function GlowOwed(icons, count, barGlow)
+    for i = 1, count do
+        local icon = icons[i]
+        local fd = hookFrameData[icon]
+        if fd and fd.buffGlowActive ~= true and not fd._bgThreshold and icon:IsShown()
+           and (fd._bgVisible or ((fd._bgT or barGlow or 0) > 0 and not icon._isPlaceholderFrame)) then
+            return true
+        end
+    end
+    return false
+end
+
 -- Bars whose Show When Missing icon flipped this pass without their icon list
 -- changing: Phase 2 lays them out in the same pass (the end of the pass
 -- queues any it did not reach).
@@ -896,6 +912,7 @@ local function CollectAndReanchor()
         ns._cdmBuffOrderDirty = nil
         ns.ReconcileBuffDisplayOrder()
     end
+    local glowOwed = false
     for barKey, list in pairs(barLists) do
         local barData = barDataByKey[barKey]
         if barData and barData.enabled and barData.barType ~= "custom_buff" then
@@ -1113,9 +1130,10 @@ local function CollectAndReanchor()
                     icons[i] = nil
                 end
 
-                -- Conditional layout for buffs (existing iconsChanged detection)
-                local prevCount = container._prevVisibleCount or 0
-                local iconsChanged = count ~= prevCount
+                -- Conditional layout for buffs (existing iconsChanged detection).
+                -- A cleared count (nil) asks for a layout, at 0 icons too: the
+                -- empty layout is what hides the bar's background.
+                local iconsChanged = count ~= container._prevVisibleCount
                 if not iconsChanged and container._prevIconRefs then
                     for idx = 1, count do
                         if container._prevIconRefs[idx] ~= icons[idx] then
@@ -1134,6 +1152,7 @@ local function CollectAndReanchor()
                     if RefreshCDMIconAppearance then RefreshCDMIconAppearance(barKey) end
                     if LayoutCDMBar then LayoutCDMBar(barKey) end
                     if ApplyCDMTooltipState then ApplyCDMTooltipState(barKey) end
+                    glowOwed = glowOwed or GlowOwed(icons, count, barData.buffGlowType)
                     if not container._prevIconRefs then container._prevIconRefs = {} end
                     for idx = 1, count do container._prevIconRefs[idx] = icons[idx] end
                     for idx = count + 1, #container._prevIconRefs do container._prevIconRefs[idx] = nil end
@@ -2206,9 +2225,9 @@ local function CollectAndReanchor()
                 -- previous reanchor. During rotation spam, OnCooldownIDSet fires per
                 -- spell cast and queues a reanchor at the 0.2s throttle; the vast
                 -- majority of those reanchors produce the exact same icon list and
-                -- don't need the full layout pipeline re-run.
-                local prevCount = container._prevVisibleCount or 0
-                local iconsChanged = newCount ~= prevCount
+                -- don't need the full layout pipeline re-run. A cleared count
+                -- (nil) asks for a layout, at 0 icons too, as in Phase 2.
+                local iconsChanged = newCount ~= container._prevVisibleCount
                 if not iconsChanged and container._prevIconRefs then
                     for idx = 1, newCount do
                         if container._prevIconRefs[idx] ~= icons[idx] then
@@ -2222,6 +2241,7 @@ local function CollectAndReanchor()
                     RefreshCDMIconAppearance(barKey)
                     LayoutCDMBar(barKey)
                     ApplyCDMTooltipState(barKey)
+                    glowOwed = glowOwed or GlowOwed(icons, newCount, 0)
                     if not container._prevIconRefs then container._prevIconRefs = {} end
                     for idx = 1, newCount do container._prevIconRefs[idx] = icons[idx] end
                     for idx = newCount + 1, #container._prevIconRefs do
@@ -2427,8 +2447,9 @@ local function CollectAndReanchor()
     if ns.ReapplyOverrideRanges then ns.ReapplyOverrideRanges() end
     -- A settings apply asked for one buff ticker pass after the placement it
     -- queued (_ECME_Apply): the placeholders shown here take Desaturate Off CD.
+    -- So does an icon placed above that is to glow.
     local settingsPass = EllesmereUI._cdmRebuilding or ns._btDirtyOnPlace
-    if ns._btDirtyOnPlace then
+    if ns._btDirtyOnPlace or glowOwed then
         ns._btDirtyOnPlace = nil
         ns._btDirty = true
         if ns.ArmBuffTicker then ns.ArmBuffTicker() end

@@ -191,6 +191,11 @@ local MAX_CONTENT_H = 300
 local popup, rowFrames
 local ShowKeystonePopup  -- forward declaration
 
+-- The pass for data that arrives late: a popup closed by then stays closed.
+local function RepaintIfOpen()
+    if popup and popup:IsShown() then ShowKeystonePopup() end
+end
+
 local function ResolveFont()
     return (EUI.GetFontPath("extras")) or "Fonts\\FRIZQT__.TTF"
 end
@@ -289,7 +294,7 @@ local function BuildPopup()
         RecordOwnKey()
         if IsInGroup() then QueryPartyKeys() end
         ShowKeystonePopup()
-        if IsInGroup() then C_Timer.After(1.0, ShowKeystonePopup) end
+        if IsInGroup() then C_Timer.After(1.0, RepaintIfOpen) end
         C_Timer.After(2, function()
             refLocked = false
             refBtn:EnableMouse(true)
@@ -616,7 +621,7 @@ local function RefreshPopupIfOpen()
     refreshQueued = true
     C_Timer.After(0.2, function()
         refreshQueued = false
-        if popup and popup:IsShown() then ShowKeystonePopup() end
+        RepaintIfOpen()
     end)
 end
 _G._EUI_RefreshKeystonePopup = RefreshPopupIfOpen
@@ -661,6 +666,6 @@ do
         RecordOwnKey()
         QueryPartyKeys()
         ShowKeystonePopup()
-        C_Timer.After(1.0, ShowKeystonePopup)
+        C_Timer.After(1.0, RepaintIfOpen)
     end
 end

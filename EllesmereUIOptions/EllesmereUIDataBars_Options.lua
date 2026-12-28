@@ -1479,6 +1479,8 @@ initFrame:SetScript("OnEvent", function(self)
             menu._openGuard = true
             menu:Show()
         end
+        -- The menu is a child of UIParent: it closes with the preview (the window, a page switch).
+        strip:SetScript("OnHide", function() if _edbMenus.seg then _edbMenus.seg:Hide() end end)
 
         -- Manual 3px drag threshold (CDM preview pattern -- WoW's native
         -- drag threshold is too coarse for small segments). Left press arms
@@ -2012,7 +2014,9 @@ initFrame:SetScript("OnEvent", function(self)
         -- Orientation | Theme (inline cog = EllesmereUI Backdrop Dim)
         local themeRow
         themeRow, h = W:DualRow(parent, y,
+            -- undoDeep: the setter also moves an edge snap.
             { type = "dropdown", text = "Orientation",
+              undoDeep = true, undoAfter = BarAfter,
               values = { H = "Horizontal", V = "Vertical" }, order = { "H", "V" },
               getValue = function()
                   if cfg.orientation == "V" then return "V" end
@@ -2033,6 +2037,8 @@ initFrame:SetScript("OnEvent", function(self)
               end },
             { type = "dropdown", text = "Background Style",
               tooltip = "EllesmereUI matches the window-skin shell; Modern is a flat color.",
+              -- undoDeep: Modern also sets Bar Opacity.
+              undoDeep = true, undoCogShallow = true, undoAfter = BarAfter,
               values = { eui = "EllesmereUI", modern = "Modern" }, order = { "eui", "modern" },
               getValue = function()
                   if theme.style == "modern" then return "modern" end
@@ -2588,13 +2594,7 @@ initFrame:SetScript("OnEvent", function(self)
                           return (b.useClassColor or b.useAccentColor) and 0.3 or 1
                       end },
                     { tooltip = "Class Colored", hasAlpha = false,
-                      getValue = function()
-                          local _, classFile = UnitClass("player")
-                          local cc = classFile and RAID_CLASS_COLORS
-                              and RAID_CLASS_COLORS[classFile]
-                          if cc then return cc.r, cc.g, cc.b end
-                          return 1, 1, 1
-                      end,
+                      getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
                       setValue = function() end,
                       onClick = function()
                           b.useClassColor = true
@@ -2923,13 +2923,7 @@ initFrame:SetScript("OnEvent", function(self)
                           return (IconFlagsOff() and b.iconColor ~= nil) and 1 or 0.3
                       end },
                     { tooltip = "Class Colored", hasAlpha = false,
-                      getValue = function()
-                          local _, classFile = UnitClass("player")
-                          local cc = classFile and RAID_CLASS_COLORS
-                              and RAID_CLASS_COLORS[classFile]
-                          if cc then return cc.r, cc.g, cc.b end
-                          return 1, 1, 1
-                      end,
+                      getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
                       setValue = function() end,
                       onClick = function()
                           b.useIconClassColor = true
@@ -3265,7 +3259,7 @@ initFrame:SetScript("OnEvent", function(self)
                       setValue = function(v) EllesmereUI.GetGoldLedger().SetTracking(v) end },
                 }
                 -- WoW Forever: which characters the gold tooltip lists, the ledger's account-wide
-                -- choice shared with the Bags Gold Tracking Options cog (noCapture, as above).
+                -- choice shared with Gold Tracking and History in the bags' panel (noCapture, as above).
                 if EllesmereUI.IS_FOREVER then
                     typeRows[#typeRows + 1] = { type = "dropdown", text = "Factions", noCapture = true,
                         values = { faction = "My Faction", all = "All Factions" },
@@ -3598,7 +3592,7 @@ initFrame:SetScript("OnEvent", function(self)
                         getValue = function() return s[key] or "" end,
                         setValue = function(text)
                             text = strtrim(text or "")
-                            if text == "" then s[key] = nil else s[key] = text:sub(1, 32) end
+                            if text == "" then s[key] = nil else s[key] = EllesmereUI.Utf8Prefix(text, 32) end
                             Apply()
                         end }
                 end
@@ -3815,13 +3809,7 @@ initFrame:SetScript("OnEvent", function(self)
                       end,
                       refreshAlpha = function() return FlagsOff() and 1 or 0.3 end },
                     { tooltip = "Class Colored", hasAlpha = false,
-                      getValue = function()
-                          local _, classFile = UnitClass("player")
-                          local cc = classFile and RAID_CLASS_COLORS
-                              and RAID_CLASS_COLORS[classFile]
-                          if cc then return cc.r, cc.g, cc.b, 1 end
-                          return 1, 1, 1, 1
-                      end,
+                      getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
                       setValue = function() end,
                       onClick = function()
                           ClearFlags(); b.useIconClassColor = true

@@ -920,7 +920,7 @@ local function BuildCDMLivePreview(parent, yOff)
                         if bdHov.borderClassColor then
                             local _, ct = UnitClass("player")
                             if ct then
-                                local cc = RAID_CLASS_COLORS[ct]
+                                local cc = EllesmereUI.GetOwnClassColor(ct)
                                 if cc then bR, bG, bB = cc.r, cc.g, cc.b end
                             end
                         end
@@ -1033,7 +1033,7 @@ local function BuildCDMLivePreview(parent, yOff)
                 if bd.borderClassColor then
                     local _, ct = UnitClass("player")
                     if ct then
-                        local cc = RAID_CLASS_COLORS[ct]
+                        local cc = EllesmereUI.GetOwnClassColor(ct)
                         if cc then bR, bG, bB = cc.r, cc.g, cc.b end
                     end
                 end
@@ -1250,7 +1250,7 @@ local function BuildCDMLivePreview(parent, yOff)
                     if bd2.borderClassColor then
                         local _, ct = UnitClass("player")
                         if ct then
-                            local cc = RAID_CLASS_COLORS[ct]
+                            local cc = EllesmereUI.GetOwnClassColor(ct)
                             if cc then bR2, bG2, bB2 = cc.r, cc.g, cc.b end
                         end
                     end
@@ -1852,7 +1852,7 @@ local function BuildCDMLivePreview(parent, yOff)
         if bd.borderClassColor then
             local _, ct = UnitClass("player")
             if ct then
-                local cc = RAID_CLASS_COLORS[ct]
+                local cc = EllesmereUI.GetOwnClassColor(ct)
                 if cc then bR, bG, bB = cc.r, cc.g, cc.b end
             end
         end

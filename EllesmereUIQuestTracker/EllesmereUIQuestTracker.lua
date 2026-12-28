@@ -10,7 +10,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- Blizzard_ObjectiveTracker has loaded.
 -------------------------------------------------------------------------------
 local addonName, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.CharData and EllesmereUI.Gradient and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.CloseWindow and EllesmereUI.RoundCorners and EllesmereUI.RoundedRadiusCap and EllesmereUI.InvalidateMouseoverTarget) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (its per-character data is in the parent's roster: CharData; the background's Gradient paints through its Gradient; the WoW Forever tracker's quest card takes the tooltip look and fade through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; Relaxed Animations folds the WoW Forever tracker through its Motion, and Quest Details closes through its CloseWindow; its Corner Radius rounds through RoundCorners and refits by RoundedRadiusCap, and Visibility's Mouseover drops the hover scan's kept answer through InvalidateMouseoverTarget)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.CharData and EllesmereUI.Gradient and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.CloseWindow and EllesmereUI.RoundCorners and EllesmereUI.RoundedRadiusCap and EllesmereUI.OnClassColorChanged and EllesmereUI.InvalidateMouseoverTarget) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (its per-character data is in the parent's roster: CharData; the background's Gradient paints through its Gradient; the WoW Forever tracker's quest card takes the tooltip look and fade through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; Relaxed Animations folds the WoW Forever tracker through its Motion, and Quest Details closes through its CloseWindow; its Corner Radius rounds through RoundCorners and refits by RoundedRadiusCap, and Visibility's Mouseover drops the hover scan's kept answer through InvalidateMouseoverTarget; a Class Colored border repaints through OnClassColorChanged)
 EllesmereUI._ModuleNS[addonName] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 
@@ -305,6 +305,12 @@ function EQT.ApplyChrome(host, t1, t2)
     st.drawn = radius > 0 and DrawnRadius(host, radius) or nil
     anyRounded = radius > 0
 end
+
+-- A Class Colored border follows a new class color, on either tracker.
+EllesmereUI.OnClassColorChanged(function()
+    if EQT.DB().bgBorderColorMode ~= "class" then return end
+    for host, st in pairs(chrome) do EQT.ApplyChrome(host, st.t1, st.t2) end
+end)
 
 -- The trackers' resize passes: a rounded background whose drawn radius would
 -- differ at its size now is fitted again (one test while none is rounded).

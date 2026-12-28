@@ -948,7 +948,9 @@ function _G._EUI_BuildAppearanceThemePage(pageName, parent, yOffset)
     if MostOnOtherStyles(mods, loaded) then
         -- One centred warning line right above the section title.
         y = EllesmereUI.BuildNoteRow(parent, y,
-            EllesmereUI.L("Most of your modules use another style. Themes are made for EllesmereUI Style and change very little elsewhere."),
+            EllesmereUI._IS_STANDALONE
+                and EllesmereUI.L("This addon uses another style. Themes are made for EllesmereUI Style and change very little elsewhere.")
+                or EllesmereUI.L("Most of your modules use another style. Themes are made for EllesmereUI Style and change very little elsewhere."),
             { warn = true })
     else
         local banner = BannerText(mods)

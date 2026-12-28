@@ -987,12 +987,14 @@ local TILE_BUILDERS = {
     EllesmereUIDataBars        = { TileDataBars,        "Per-bar background textures" },
 }
 
--- filter (optional): a set of module folders, the cards to list.
+-- filter (optional): a set of module folders, the cards to list. A standalone
+-- build lists its own module's card alone.
 local function BuildTileList(filter)
     local tiles = {}
     local roster = EllesmereUI.ADDON_ROSTER or {}
     for _, entry in ipairs(roster) do
         local def = not entry.comingSoon and TILE_BUILDERS[entry.folder]
+        if EllesmereUI._IS_STANDALONE and not NS(entry.folder) then def = nil end
         if def and (not filter or filter[entry.folder]) then
             tiles[#tiles + 1] = {
                 key = entry.folder, folder = entry.folder, display = entry.display,

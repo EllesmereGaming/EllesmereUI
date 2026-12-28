@@ -152,10 +152,10 @@ function EAB:OnInitialize()
             end
             local tex = fd.rankIconTex
             if not tex then
-                -- First paint creates the holder. A new cosmetic child frame
-                -- writes nothing onto the secure button's table; skip only
-                -- in combat lockdown (next out-of-combat scan paints it).
-                if InCombatLockdown() then return end
+                -- First paint creates the holder: a cosmetic child frame that
+                -- writes nothing onto the secure button's table, in combat too
+                -- (a page first seen in a fight), since the scan hides
+                -- Blizzard's own diamond there.
                 local holder = CreateFrame("Frame", nil, btn)
                 holder:SetAllPoints(btn)
                 holder:SetFrameLevel((btn:GetFrameLevel() or 1) + 18)
@@ -240,8 +240,9 @@ function EAB:OnInitialize()
 
         -- A scan covers every button (_qFull) or only the buttons showing the
         -- slots that changed: a slot event or a hover names its slot, and
-        -- empowered casts re-fire slot events many times a minute.
-        local _qFull, _qSlots = false, {}
+        -- empowered casts re-fire slot events many times a minute. A bar whose
+        -- page moved (_qBars) scans its own buttons.
+        local _qFull, _qSlots, _qBars = false, {}, {}
         local function QualityScan()
             _qPending = false
             local full = _qFull
@@ -253,8 +254,9 @@ function EAB:OnInitialize()
                     local s = bars[info.key]
                     if btns and s then
                         local featureOn = s.showRankIcon and true or false
+                        local all = full or _qBars[info.key]
                         for _, btn in ipairs(btns) do
-                            if full or _qSlots[btn:GetAttribute("action") or 0] then
+                            if all or _qSlots[btn:GetAttribute("action") or 0] then
                                 ScanButton(btn, featureOn)
                             end
                         end
@@ -262,6 +264,7 @@ function EAB:OnInitialize()
                 end
             end
             wipe(_qSlots)
+            wipe(_qBars)
         end
 
         local function ArmQualityScan()
@@ -286,6 +289,13 @@ function EAB:OnInitialize()
             ArmQualityScan()
         end
         EAB._QueueRankScan = QueueQualityScan
+        -- A bar's page edge (the state-page hook in EUI_ActionBars_Bars.lua): no
+        -- event names the slots its buttons show now. Blizzard's own update there
+        -- can make its overlay too, which the scan hides.
+        ns._eabRankPageEdge = function(barKey)
+            _qBars[barKey] = true
+            ArmQualityScan()
+        end
 
         qf:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
         -- Loadout/spec swap changes slot CONTENTS but does not reliably fire

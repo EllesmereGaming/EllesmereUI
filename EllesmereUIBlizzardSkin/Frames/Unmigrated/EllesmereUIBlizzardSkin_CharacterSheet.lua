@@ -2933,28 +2933,24 @@ local function SkinCharacterSheet()
             rightBar:SetPoint("LEFT",  sectionTitle, "RIGHT", 6, 0)
             rightBar:SetPoint("RIGHT", downBtn,      "LEFT", -6, 0)
 
-            upBtn:SetScript("OnClick", function()
-                for i, sec in ipairs(GetFFD(frame).statsSections) do
-                    if sec == sectionData and i > 1 then
-                        GetFFD(frame).statsSections[i], GetFFD(frame).statsSections[i - 1] =
-                            GetFFD(frame).statsSections[i - 1], GetFFD(frame).statsSections[i]
+            -- Swaps the category with the next one shown above (-1) or below (1):
+            -- the ones turned off in between keep their places in the order.
+            local function MoveSection(dir)
+                local sections = GetFFD(frame).statsSections
+                for i, sec in ipairs(sections) do
+                    if sec == sectionData then
+                        local j = i + dir
+                        while sections[j] and not sections[j].container:IsShown() do j = j + dir end
+                        if not sections[j] then return end
+                        sections[i], sections[j] = sections[j], sections[i]
                         SaveOrder()
                         GetFFD(frame).recalculateSections()
                         return
                     end
                 end
-            end)
-            downBtn:SetScript("OnClick", function()
-                for i, sec in ipairs(GetFFD(frame).statsSections) do
-                    if sec == sectionData and i < #GetFFD(frame).statsSections then
-                        GetFFD(frame).statsSections[i], GetFFD(frame).statsSections[i + 1] =
-                            GetFFD(frame).statsSections[i + 1], GetFFD(frame).statsSections[i]
-                        SaveOrder()
-                        GetFFD(frame).recalculateSections()
-                        return
-                    end
-                end
-            end)
+            end
+            upBtn:SetScript("OnClick", function() MoveSection(-1) end)
+            downBtn:SetScript("OnClick", function() MoveSection(1) end)
 
             -- Stored so RecalculateSectionPositions can gray out boundary arrows
             sectionData.upBtn   = upBtn
@@ -3035,8 +3031,9 @@ local function SkinCharacterSheet()
     local _STATS_EVENTS = {
         "UNIT_STATS", "COMBAT_RATING_UPDATE", "PLAYER_EQUIPMENT_CHANGED",
         "UNIT_ATTACK_POWER", "UNIT_RANGED_ATTACK_POWER", "UNIT_SPELL_HASTE",
-        "UNIT_MAXPOWER",
-        "MASTERY_UPDATE", "SPELL_POWER_CHANGED", "PLAYER_DAMAGE_DONE_MODS",
+        "UNIT_MAXPOWER", "UNIT_MAXHEALTH", "UNIT_RESISTANCES", "UNIT_ATTACK_SPEED",
+        "MASTERY_UPDATE", "SPEED_UPDATE", "LIFESTEAL_UPDATE", "AVOIDANCE_UPDATE",
+        "SPELL_POWER_CHANGED", "PLAYER_DAMAGE_DONE_MODS",
         "PLAYER_SPECIALIZATION_CHANGED",
         "HONOR_XP_UPDATE", "HONOR_LEVEL_UPDATE", "CURRENCY_DISPLAY_UPDATE",
     }
@@ -3428,8 +3425,9 @@ local function SkinCharacterSheet()
     -- Alias: some call sites say RefreshTitlesList().
     local RefreshTitlesList = FilterTitlesList
 
-    -- Learning a title invalidates the build cache so the next filter rebuilds;
-    -- the event is rare enough that one full rebuild on that edge is fine.
+    -- Learning a title invalidates the build cache: an open list fills again at
+    -- once, a closed one at its next show. The event is rare enough that one
+    -- full rebuild on that edge is fine.
     local _titlesInvalidator = CreateFrame("Frame")
     _titlesInvalidator:RegisterEvent("KNOWN_TITLES_UPDATE")
     _titlesInvalidator:SetScript("OnEvent", function()
@@ -3439,6 +3437,7 @@ local function SkinCharacterSheet()
             if data.btn then data.btn:Hide() end
             titleButtons[idx] = nil
         end
+        if titlesPanel:IsVisible() then RefreshTitlesList() end
     end)
 
     titlesSearchBox:SetScript("OnTextChanged", function(self)

@@ -154,12 +154,7 @@ local function PickEndMode(set, proxied, id)
     elseif proxied then set(END_MODE_KEY, false)
     else set(END_MODE_KEY, nil) end
 end
-local function PlayerClassRGB()
-    local _, ct = UnitClass("player")
-    local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-    if cc then return cc.r, cc.g, cc.b, 1 end
-    return 1, 1, 1, 1
-end
+local function PlayerClassRGB() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end
 local function BorderGradientSwatch(get, set, refresh, slice, proxied)
     local view = setmetatable({}, { __index = function(_, k) return get(k) end })
     local endModes = EllesmereUI.GradientEndModes(function() return slice() and view end, END_MODE_KEY, refresh,
@@ -265,12 +260,7 @@ local function MakeBorderColorSwatches()
           end },
         { tooltip = "Class Colored",
           hasAlpha = false,
-          getValue = function()
-              local _, ct = UnitClass("player")
-              local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-              if cc then return cc.r, cc.g, cc.b end
-              return 1, 1, 1
-          end,
+          getValue = PlayerClassRGB,
           setValue = function() end,
           onClick = function()
               PickUseClass(Set, true)
@@ -822,12 +812,7 @@ local function MakeBloodlustBorderColorSwatches()
           end },
         { tooltip = "Class Colored",
           hasAlpha = false,
-          getValue = function()
-              local _, ct = UnitClass("player")
-              local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-              if cc then return cc.r, cc.g, cc.b end
-              return 1, 1, 1
-          end,
+          getValue = PlayerClassRGB,
           setValue = function() end,
           onClick = function()
               PickUseClass(BL_Set, true)

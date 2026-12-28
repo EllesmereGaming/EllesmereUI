@@ -578,6 +578,96 @@ function EUILite.StoreFromBeforeLoad()
     return db ~= nil and db.sv == EllesmereUIDB
 end
 
+-- STANDALONE BUILDS ONLY (all of it nil or unused in the suite): what one addon
+-- needs to load the way the suite's many do.
+local _RunLateFiles, _RunFreshStarts, _DecideFresh
+if IS_STANDALONE then
+    -- Late files. In the suite a module's files run after the parent's saved
+    -- data loaded; here every file runs first. The builder wraps the module
+    -- files that read saved data while they load in RunLate(function(...)
+    -- <file> end, ...): they run in the order given once the store is real,
+    -- its migrations are done and early dbs are re-rooted, before any
+    -- OnInitialize.
+    local late, lateDone = {}, false
+    function EUILite.RunLate(fn, ...)
+        if lateDone then return safecall(fn, ...) end
+        late[#late + 1] = { fn = fn, n = select("#", ...), ... }
+    end
+    function _RunLateFiles()
+        lateDone = true
+        for i = 1, #late do
+            local f = late[i]
+            safecall(f.fn, unpack(f, 1, f.n))
+        end
+        wipe(late)
+    end
+
+    -- Fresh starts: a brand-new account of this standalone starts with the look
+    -- the setup wizard gives a new suite user (the wizard is not bundled).
+    -- Judged from the saved data alone, before anything here touches it: no
+    -- saved data; or no profile holding any module's settings and no login on
+    -- record (Reset ALL's wipe; lastLoginVersion is stamped at every login, so
+    -- a module that keeps nothing in a profile is not new each time).
+    local fresh, starts, startsRun = nil, {}, false
+    function _DecideFresh()
+        local db = EllesmereUIDB
+        fresh = true
+        if type(db) ~= "table" or EUILite.StoreFromBeforeLoad() then return end
+        if db.lastLoginVersion ~= nil then fresh = false; return end
+        if type(db.profiles) == "table" then
+            for _, prof in pairs(db.profiles) do
+                if type(prof) == "table" and type(prof.addons) == "table" and next(prof.addons) then
+                    fresh = false
+                    return
+                end
+            end
+        end
+    end
+
+    -- The active profile's table for a module (sub: one of its sub-tables), each
+    -- made when missing: it is there also for a module that opens its db later.
+    local function Module(folder, sub)
+        if type(EllesmereUIDB) ~= "table" then EllesmereUIDB = {} end
+        local db = EllesmereUIDB
+        if type(db.profiles) ~= "table" then db.profiles = {} end
+        local name = db.activeProfile or "Default"
+        if type(db.profiles[name]) ~= "table" then db.profiles[name] = {} end
+        local prof = db.profiles[name]
+        if type(prof.addons) ~= "table" then
+            prof.addons = {}
+            EllesmereUI.StampNewProfile(prof)
+        end
+        local t = prof.addons[folder]
+        if type(t) ~= "table" then t = {}; prof.addons[folder] = t end
+        if sub == nil then return t end
+        if type(t[sub]) ~= "table" then t[sub] = {} end
+        return t[sub]
+    end
+
+    --- fn(Module) runs once in a brand-new account's first session, after every
+    --- OnInitialize and before any OnEnable (this addon's ADDON_LOADED), so the
+    --- module's db is open and nothing is built yet; never for an account that
+    --- has a session behind it. Module(folder, sub) is the kit above. Call it
+    --- from a file that loads with the addon, under EllesmereUI._IS_STANDALONE.
+    function EllesmereUI.OnFreshStandalone(fn)
+        if startsRun then
+            if fresh then safecall(fn, Module) end
+            return
+        end
+        starts[#starts + 1] = fn
+    end
+    --- True in a brand-new standalone account's first session (false before the
+    --- saved data loaded).
+    function EllesmereUI.IsFreshStandalone() return fresh == true end
+    function _RunFreshStarts()
+        startsRun = true
+        if fresh then
+            for i = 1, #starts do safecall(starts[i], Module) end
+        end
+        wipe(starts)
+    end
+end
+
 local lifecycleFrame = CreateFrame("Frame")
 lifecycleFrame:RegisterEvent("ADDON_LOADED")
 lifecycleFrame:RegisterEvent("PLAYER_LOGIN")
@@ -585,9 +675,13 @@ lifecycleFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "ADDON_LOADED" then
         if arg1 == ADDON_NAME then
             _parentDBRef = EllesmereUIDB
+            if IS_STANDALONE then _DecideFresh() end
             for i = 1, #_svLoadedHooks do safecall(_svLoadedHooks[i]) end
             wipe(_svLoadedHooks)
             if IS_STANDALONE then
+                -- Before the re-root and every OnInitialize merge defaults: a
+                -- migration tells old data by the key it lacks.
+                safecall(EllesmereUI._RunStandaloneMigrations)
                 _svLoaded = true
                 RerootPreSVDBs()
                 -- Runtime files can cache default fonts before this addon's
@@ -595,6 +689,7 @@ lifecycleFrame:SetScript("OnEvent", function(self, event, arg1)
                 if EllesmereUI.InvalidateFontCache then
                     EllesmereUI.InvalidateFontCache()
                 end
+                _RunLateFiles()
             end
         elseif _dbGuardArmed and _parentDBRef and EllesmereUIDB ~= _parentDBRef then
             -- A stale SavedVariables copy from a child's WTF file replaced the central
@@ -612,6 +707,7 @@ lifecycleFrame:SetScript("OnEvent", function(self, event, arg1)
         safecall(addon.OnInitialize, addon)
         tinsert(enableQueue, addon)
     end
+    if IS_STANDALONE and event == "ADDON_LOADED" and arg1 == ADDON_NAME then _RunFreshStarts() end
 
     -- Process the enable (OnEnable) queue once logged in. WHEN we run it
     -- depends on which event delivered us here, and both cases matter:

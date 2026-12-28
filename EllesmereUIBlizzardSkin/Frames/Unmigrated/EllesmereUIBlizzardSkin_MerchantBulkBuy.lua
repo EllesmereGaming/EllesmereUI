@@ -411,12 +411,14 @@ end
 local refreshSoon = WSkin.Debounce(Validate)
 
 -- A shift-click on an item sold one at a time, unless it went into a focused
--- edit box (not the window's own) as a link.
+-- edit box as a link. The window's own box and the search boxes of the vendor
+-- and the bags take no link, and a click with Shift held leaves the cursor in.
 local function SingleBuyClick(index)
     local focus = GetCurrentKeyBoardFocus()
     return (MerchantFrame.selectedTab or 1) == 1 and IsModifiedClick("SPLITSTACK")
         and GetMerchantItemMaxStack(index) == 1
-        and (not focus or (dialog ~= nil and focus == dialog._eb))
+        and (not focus or (dialog ~= nil and focus == dialog._eb)
+            or focus == ns.MerchantSearchBox or focus == _G.EUI_BagSearchBox)
         and not EUI.PadGamepadUI()
 end
 

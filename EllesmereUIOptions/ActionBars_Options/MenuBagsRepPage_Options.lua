@@ -500,7 +500,6 @@ local function DataBarKit(parent)
             if implicit and s.customBorder ~= true then return NO_BORDER end
             return s
         end
-        local turnedOn = false
         local function Wr()
             local s = S()
             if implicit and s.customBorder ~= true then
@@ -509,20 +508,14 @@ local function DataBarKit(parent)
                 s.borderTextureOffset, s.borderTextureOffsetY = nil, nil
                 s.borderTextureShiftX, s.borderTextureShiftY = nil, nil
                 s.customBorder = true
-                turnedOn = true
             end
             return s
         end
-        -- After a write: lay the bar out and refresh the page, or rebuild it
-        -- when that write turned the border on (its sync links appear).
+        -- After a write: lay the bar out and refresh the page. Never a rebuild
+        -- here: it would take the swatch from under an open color picker.
         local function Done()
             ns.ApplyDataBarLayout(barKey)
-            if turnedOn then
-                turnedOn = false
-                EllesmereUI:RefreshPage(true)
-            else
-                EllesmereUI:RefreshPage()
-            end
+            EllesmereUI:RefreshPage()
         end
         local texValues, texOrder = EllesmereUI.GetBorderTextureDropdown()
         local function Textured() return DataBarTextured(V()) end
@@ -541,7 +534,9 @@ local function DataBarKit(parent)
                   Done()
               end) },
             -- The step, label and exact size: ns.ABO_DataBarBorderSizeSpec.
+            -- undoDeep: a first write turns the border on (Wr), a color pick a gradient off.
             EllesmereUI.BorderPxSliderCfg(ns.ABO_DataBarBorderSizeSpec(V, Wr, { text="Border Size", trackWidth=120,
+              undoDeep=S, undoAfter=function() ns.ApplyDataBarLayout(barKey) end,
               disabled=_blizzDis, disabledTooltip=BLIZZ_DIS_TIP, rawTooltip=true,
               apply=Done })));  y = y - h
 

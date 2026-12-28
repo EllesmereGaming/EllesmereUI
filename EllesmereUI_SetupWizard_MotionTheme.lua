@@ -297,7 +297,8 @@ W.Register({
 
     -- Clean is a fresh install's look: nothing to write. Another theme
     -- switches through the theme engine after the style (its own red line
-    -- when it refuses: combat, an override being edited); under every one
+    -- when it refuses: combat, an override being edited), once the bars the
+    -- new-user seeds turn on are there to dress (W.ReadySeeds); under every one
     -- but Soft, Chat, Damage Meters and the Quest Tracker then go back to
     -- square (owner 2026-11-30: of those themes only Nightfall rounds them).
     -- The windows' Corner Radius 6 is a new-user seed, run after every step,
@@ -306,6 +307,7 @@ W.Register({
         local id = state.theme
         local Themes = EllesmereUI._Themes
         if id ~= nil and id ~= "clean" and Themes and Themes.IsTheme(id) then
+            W.ReadySeeds(state)
             WithProfileStyles(function()
                 Themes.Switch(id)
                 if id ~= "soft" then KeepWindowsSquare() end

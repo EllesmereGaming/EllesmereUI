@@ -15,9 +15,11 @@ local CATEGORIES = {
     { title = "INDICATORS & EXTRAS", kinds = { "raidMarker", "rareIndicator", "questIndicator", "questText", "factionIndicator", "classPower", "arrows", "kick" } },
 }
 -- The Level Box exists only on WoW Forever's plates, and the Kick Tracker's Mythic+ Tools
--- never loads there: each client lists only the elements it can draw.
+-- never loads there: each client lists only the elements it can draw. A standalone has no
+-- Mythic+ Tools on either client.
 do
     local hidden = EUI.IS_FOREVER == true and { kick = true } or { levelBox = true }
+    if EUI._IS_STANDALONE then hidden.kick = true end
     for _, cat in ipairs(CATEGORIES) do
         for i = #cat.kinds, 1, -1 do
             if hidden[cat.kinds[i]] then table.remove(cat.kinds, i) end

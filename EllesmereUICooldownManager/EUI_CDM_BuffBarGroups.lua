@@ -591,6 +591,17 @@ do
         end,
     })
 
+    -- What the group is anchored to on screen hangs on the key that holds its place: its first
+    -- bar's (TBB_<i>), or its own (TBBG_<gkey>) while it is global. The link, or that there is
+    -- none, goes to the key that takes over, so the group stays where it is and keeps following.
+    local function HandLinkOver(fromKey, toKey)
+        local anchors = EllesmereUIDB.unlockAnchors
+        if not anchors then return end
+        local link = anchors[fromKey]
+        anchors[toKey] = link and EllesmereUI.Lite.DeepCopy(link) or nil
+        EllesmereUI._anchorLinksStamp = (EllesmereUI._anchorLinksStamp or 0) + 1
+    end
+
     -- Opt in: seed the registry from the group's current per-spec settings and anchor
     -- position. Detach: materialize shared values back into the per-spec store so nothing
     -- moves; the registry entry persists for other specs (full removal is TBBDeleteGlobalGroup).
@@ -617,6 +628,7 @@ do
             end
             reg[gkey] = entry
             g.globalKey = gkey
+            if ai then HandLinkOver("TBB_" .. ai, "TBBG_" .. gkey) end
         else
             local gkey = g.globalKey
             g.globalKey = nil
@@ -638,6 +650,8 @@ do
                         end
                     end
                 end
+                local ai = ns.TBBGroupAnchorIndex(gid)
+                if ai then HandLinkOver("TBBG_" .. gkey, "TBB_" .. ai) end
             end
         end
     end
@@ -916,6 +930,10 @@ do
         local reg = TBBGlobalDB(false)
         local entry = reg and reg[gkey]
         if not entry then return end
+        -- On the spec being played its bars stay anchored as they are.
+        local gid = ns.TBBLocalGidForGlobal(gkey)
+        local ai = gid and ns.TBBGroupAnchorIndex(gid)
+        if ai then HandLinkOver("TBBG_" .. gkey, "TBB_" .. ai) end
         local sp = ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
         if sp then
             local shown = sp[ns.GetActiveSpecKey()]
@@ -960,6 +978,7 @@ do
             for _, prof in pairs(specs) do
                 local b = prof.tbbUnlockLinks
                 if b then prune("TBBG_" .. gkey, b.anchors, b.wm, b.hm, b.wmx, b.hmx) end
+                if prof.tbbLinkEnds then prof.tbbLinkEnds["TBBG_" .. gkey] = nil end
             end
             return x, y, w, h
         end)
@@ -1072,7 +1091,7 @@ local TBB_STYLE_KEYS = {
     "showTimer", "timerPosition", "timerSize", "timerX", "timerY",
     "timerTextR", "timerTextG", "timerTextB", "timerTextA",
     "timerDecimals", "timerDecimalThreshold",
-    "showName", "namePosition", "nameSize", "nameX", "nameY",
+    "showName", "namePosition", "nameSize", "nameX", "nameY", "nameWrap",
     "nameTextR", "nameTextG", "nameTextB", "nameTextA",
     "showSpark",
     "iconDisplay", "showIconDivider", "iconSize", "iconX", "iconY", "iconBorderSize",
@@ -1169,6 +1188,8 @@ function ns.SaveTBBStylePreset(name, srcCfg)
     if not presets then return nil end
     local style = {}
     ns.CopyTBBStyle(srcCfg, style)
+    -- Off is written out: an older preset, which says nothing about wrapping, has none.
+    style.nameWrap = style.nameWrap or false
     local pr = ns.FindTBBStylePreset(name)
     if pr then
         pr.style = style
@@ -1182,7 +1203,9 @@ end
 
 function ns.ApplyTBBStylePresetToCfg(preset, cfg)
     if not preset or not preset.style or not cfg then return end
+    local wrap = cfg.nameWrap
     ns.CopyTBBStyle(preset.style, cfg)
+    if preset.style.nameWrap == nil then cfg.nameWrap = wrap end
     cfg.stylePresetName = preset.name
 end
 

@@ -364,7 +364,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         local function UseClass() return DBVal("targetArrowClassColor") == true end
         EllesmereUI.BuildInlineSwatches(targetGlowRow._rightRegion, {
             { tooltip = "Class Color",
-              getValue = function() local _, ct = UnitClass("player"); local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct); if cc then return cc.r, cc.g, cc.b end return 1, 1, 1 end,
+              getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
               setValue = function() end,
               onClick = function()
                   if arrowOff() then return end

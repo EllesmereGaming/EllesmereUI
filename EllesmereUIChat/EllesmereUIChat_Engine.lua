@@ -28,8 +28,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --      FontStringContainer): secure code manipulating an insecure-parented
 --      frame taints the rest of that secure pass -- the field-measured
 --      injector this module already fought. Suppression is ALPHA plus mouse
---      state only; the single sanctioned reparent is the scrollbar's stepper
---      arrows (proven by the previous skin).
+--      state, and the shown state of the FontStringContainer alone
+--      (SetLinkZones: no Blizzard code reads it); the single sanctioned
+--      reparent is the scrollbar's stepper arrows (proven by the previous
+--      skin).
 --    - NEVER write fields onto Blizzard frames -- not even function fields.
 --      A field-replaced AddMessage taints the secure MessageEventHandler
 --      that reads it, and the handler's whisper tail then dies on
@@ -113,16 +115,19 @@ end
 
 -- Blizzard's text costs draw time even at alpha 0, so a window's copy is shown
 -- only while the mouse is over it, or while the combat log is hosted.
+local ReapplyLinkZones
 local function SetLinkZones(win, on)
     if win.zones == on then return end
     win.zones = on
     local fsc = win.cf.FontStringContainer
     if not fsc then return end
-    -- Chat frames can be protected in combat while a whisper window is open.
-    if InCombatLockdown() then
-        pcall(fsc.SetShown, fsc, on)
-    else
+    -- Chat frames can be protected in combat while a whisper window is open: a
+    -- refused call (an error, or nothing done) is asked for once more when the
+    -- fight ends, never per tick.
+    if not InCombatLockdown() then
         fsc:SetShown(on)
+    elseif not (pcall(fsc.SetShown, fsc, on) and fsc:IsShown() == on) then
+        ns.CombatQueue.Defer("ChatLinkZones", ReapplyLinkZones)
     end
 end
 
@@ -130,7 +135,8 @@ local function UpdateLinkZones()
     for cf, win in pairs(WINS) do
         local on = ns._clHosted and IsCombatLog and IsCombatLog(cf)
         if not on and cf:IsVisible() then
-            on = cf:IsMouseOver()
+            -- A lead of 40 around the window: the links are there before the mouse is.
+            on = cf:IsMouseOver(40, -40, -40, 40)
             -- An unreadable rect keeps the links clickable.
             if issecretvalue and issecretvalue(on) then on = true end
         end
@@ -138,7 +144,16 @@ local function UpdateLinkZones()
     end
 end
 
--- The client has no hover event for a click-through frame, so this is one rect
+ReapplyLinkZones = function()
+    for _, win in pairs(WINS) do
+        win.zones = nil
+        if ns._chatPassthrough then SetLinkZones(win, false) end
+    end
+    if not ns._chatPassthrough then UpdateLinkZones() end
+end
+
+-- The client has no hover event for a click-through frame (and motion capture
+-- over the text would block turning the camera), so this is one rect
 -- test per open window, stopped while the chat is fully hidden.
 local LINK_ZONE_INTERVAL = 0.1
 local _linkZoneTicker
@@ -364,6 +379,7 @@ local function ApplyMaxLines(win)
     local keep = {}
     if held >= n then
         for i = held - n + 1, held do keep[#keep + 1] = { smf:GetMessageInfo(i) } end
+        if held > n then ECHAT.HistoryLinesShed() end
         smf:Clear()
     end
     smf:SetMaxLines(n)
@@ -663,32 +679,49 @@ local CHANNEL_ABBR_LOOKUP = {
     -- an unmatched keyword is a silent pass-through, never an error.
 }
 
--- World channels use hyperlink keyword "channel:<N>": 1=General, 2=Trade,
--- 22=LocalDefense, 23=WorldDefense, 26=LookingForGroup. By default they show
--- their channel number (what "/1" types); the Use Letters cog option paints
--- these letters instead. A number with no letter stays a number either way.
+-- World channels use hyperlink keyword "channel:<N>", N being the number the
+-- player has the channel on (what "/1" types). By default they show that
+-- number; the Use Letters cog option paints these letters instead, by the
+-- game's ID of the channel (zoneChannelID, 0 for a custom one): General, Trade,
+-- LocalDefense, WorldDefense, LookingForGroup. A channel with no letter stays
+-- a number either way.
 local WORLD_CHANNEL_LETTERS = {
-    ["1"]  = "Ge",
-    ["2"]  = "T",
-    ["22"] = "LD",
-    ["23"] = "WD",
-    ["26"] = "LFG",
+    [1]  = "Ge",
+    [2]  = "T",
+    [22] = "LD",
+    [23] = "WD",
+    [26] = "LFG",
 }
 local _abbrevLetters = false  -- Shortened Channel Names > Use Letters user setting
 
-local function ShortChannelReplacer(hyperlinkTarget)
+-- A chat line's event names its channel (zoneID). A remembered line comes with
+-- no event: it keeps the letter it was saved with (its number can be another
+-- channel's by now), and one saved with the number takes the letter of the
+-- channel that number leads to.
+local function ChannelLetter(channelNum, zoneID, label)
+    if not zoneID then
+        for _, letter in pairs(WORLD_CHANNEL_LETTERS) do
+            if letter == label then return letter end
+        end
+        local info = C_ChatInfo.GetChannelInfoFromIdentifier(channelNum)
+        zoneID = info and info.zoneChannelID
+    end
+    return zoneID and WORLD_CHANNEL_LETTERS[zoneID]
+end
+
+local function ShortChannelReplacer(hyperlinkTarget, zoneID, label)
     local abbr = CHANNEL_ABBR_LOOKUP[hyperlinkTarget:upper()]
     if not abbr then
         local channelNum = hyperlinkTarget:match("^channel:(%d+)$")
         if channelNum then
-            abbr = (_abbrevLetters and WORLD_CHANNEL_LETTERS[channelNum]) or channelNum
+            abbr = (_abbrevLetters and ChannelLetter(channelNum, zoneID, label)) or channelNum
         end
     end
     if not abbr then return nil end
     return "|Hchannel:" .. hyperlinkTarget .. "|h[" .. abbr .. "]|h"
 end
 
-local function AbbreviateChannelText(text)
+local function AbbreviateChannelText(text, zoneID)
     local HDR, HDR_LEN = "|Hchannel:", 10
     local pieces, pos, n = {}, 1, 0
     local searchPos = 1
@@ -705,7 +738,8 @@ local function AbbreviateChannelText(text)
             local closeBracket = text:find("]|h", bracketStart, true)
             if not closeBracket then break end
             local hyperlinkTarget = text:sub(keyStart, hEnd - 1)
-            local replacement = ShortChannelReplacer(hyperlinkTarget)
+            local replacement = ShortChannelReplacer(hyperlinkTarget, zoneID,
+                not zoneID and text:sub(bracketStart + 1, closeBracket - 1))
             local segmentEnd = closeBracket + 2
             n = n + 1
             pieces[n] = text:sub(pos, hStart - 1)
@@ -929,12 +963,12 @@ end
 -- untouched lines cost one plain find / one set lookup. Backfilled session
 -- history passes no event, so name coloring never runs there (stored lines
 -- were captured in display form already).
-local function DisplayText(msg, event)
+local function DisplayText(msg, event, eventArgs)
     if not _abbrevOn and not _ccnOn then return msg end
     if issecretvalue and issecretvalue(msg) then return msg end
     if type(msg) ~= "string" then return msg end
     if _abbrevOn and not _protActive and msg:find("|Hchannel:", 1, true) then
-        msg = AbbreviateChannelText(msg)
+        msg = AbbreviateChannelText(msg, type(eventArgs) == "table" and eventArgs[7] or nil)
     end
     if _ccnOn and event ~= nil
         and not (issecretvalue and issecretvalue(event))
@@ -1005,7 +1039,7 @@ local function EngineTail(cf, msg, r, g, b, chatTypeID, accessID, typeID, event,
     -- zone-in edge (dev mode toggles) before the next line renders.
     if EngineUpdateProtectedState then EngineUpdateProtectedState() end
     local win = WINS[cf]
-    local display = StampDisplay(DisplayText(msg, event))
+    local display = StampDisplay(DisplayText(msg, event, eventArgs))
     -- Zone-alignment write-back (doctrine block above the transform section).
     -- Secrecy gate FIRST: comparing two secret strings throws, so display~=msg
     -- may only run once msg is known plain. The e.message==msg identity check
@@ -1220,7 +1254,7 @@ local function RebuildWindowFromBuffer(cf, dropOlder)
     for i = 1, n do
         local msg, r, g, b, chatTypeID, accessID, typeID, event, eventArgs = cf:GetMessageInfo(i)
         if msg ~= nil then
-            local display = DisplayText(msg, event)
+            local display = DisplayText(msg, event, eventArgs)
             local entry = hb and hb:GetEntryAtIndex(hb:GetNumElements() - i + 1)
             if nowT then
                 local ts = entry and entry.timestamp

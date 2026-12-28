@@ -1422,7 +1422,6 @@ function ECL:OnInitialize()
 end
 
 function ECL:OnEnable()
-    if _G._EBS_TEMP_DISABLED and _G._EBS_TEMP_DISABLED.cursor then return end
     f = CreateFrame("Frame", "EllesmereUICursorFrame", UIParent)
     f:SetFrameStrata(CursorStrata())
     f:SetFrameLevel(9999)

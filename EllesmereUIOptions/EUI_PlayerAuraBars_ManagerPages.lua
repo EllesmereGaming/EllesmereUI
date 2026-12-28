@@ -368,7 +368,7 @@ end
 --     only Extra Spells and Show All Buffs off) -- the ASSIGNED count, not
 --     the resolved one, which expands curated spell families.
 local function TruncateFilterName(name)
-    return (name or ""):sub(1, 3) .. "..."
+    return EllesmereUI.Utf8Prefix(name or "", 3) .. "..."
 end
 
 -- Defined in EUI_PlayerAuraBars_Config.lua next to the cfg it
@@ -1628,6 +1628,8 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
     shapeRow, hh = W:DualRow(frame, sy,
         {
             type = "dropdown", text = "Icon Shape",
+            -- undoDeep: a masked shape also raises a thin border to Strong.
+            undoDeep = function() return cfg end, undoCogShallow = true, undoAfter = function() apply() end,
             values = SHAPE_VALUES, order = SHAPE_ORDER,
             itemDisabled = function(v)
                 return IsMaskShape(v) and (cfg.borderTexture or "solid") ~= "solid"

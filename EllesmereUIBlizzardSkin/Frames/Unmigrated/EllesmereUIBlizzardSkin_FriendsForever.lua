@@ -2,15 +2,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --------------------------------------------------------------------------------
 --  Friends list on WoW Forever
 --
---  The Friends module (the retail friends list) stays off the Forever client,
---  and the Social UI pack in EllesmereUIBlizzardSkin_WindowPacks.lua skins
---  only the Social UI window, so Blizzard's legacy friends window took no
---  treatment. This gives it the standard window treatment under the
---  SAME "Friends List" card and key the Social UI pack uses (winKey
---  "socialui", enable key reskinSocialUI, the per-window style dropdown), so
---  every standard option applies and no enable or style key is added (the
---  card's own settings, friendsListCard, joined the export allowlist and the
---  module's reset list):
+--  Retail's friends window skin (EUI_BlizzardSkin_FriendsFrame.lua) stays off
+--  the Forever client, and the Social UI pack (EUI_BlizzardSkin_SocialUI.lua)
+--  skins only the Social UI window, so this gives Blizzard's legacy friends
+--  window the standard window treatment under the SAME "Friends List" card and
+--  key the Social UI pack uses (winKey "socialui", enable key reskinSocialUI,
+--  the per-window style dropdown), so every standard option applies:
 --    - the shell, border, top bar and house close button through the engine;
 --      the corner portrait art, the nested inset box and the stock tab art
 --      gone; the title in the house font;
@@ -21,11 +18,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --      thin scrollbar under the window;
 --    - the pooled list rows keep Blizzard's own row coloring and icons and
 --      take the house font; the category headers lose their art.
---  The card also hosts what the Friends module gives retail's friends list,
---  from the shared friends kit (EllesmereUI_FriendsKit.lua), with its own
---  settings on the card (EllesmereUIDB.friendsListCard): the EllesmereUI
---  tiles on the Social UI window's friend cards while the card is skinned,
---  and auto-accepting group invites from friends whatever the card's skin.
+--  The card also hosts the shared friends kit (EllesmereUI_FriendsKit.lua) on
+--  the card's settings (EUI_BlizzardSkin_FriendsCard.lua): the EllesmereUI
+--  tiles on the Social UI window's friend cards while the card is skinned.
 --  The custom friends list, the parent's EllesmereUI_FriendsList.lua, starts
 --  here after the tiles: rows of our own over Blizzard's list, for the card's
 --  Tile Height and friend groups. Its switch, Custom Friends List Tiles,
@@ -35,8 +30,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  Cost: a one-time pass at login on frames that already exist, then one
 --  font pass per row initialisation (Blizzard's own, on rows it recycles),
---  and the kit's paint per card initialisation; auto-accept's invite event
---  only while it is on. Under Blizz Default with the custom list off,
+--  and the kit's paint per card initialisation. Under Blizz Default with the custom list off,
 --  nothing of the kit or the list starts. Nothing here runs on retail
 --  (IS_FOREVER is false).
 --------------------------------------------------------------------------------
@@ -44,7 +38,8 @@ local ADDON_NAME, ns = ...
 local EllesmereUI = _G.EllesmereUI
 if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 local WSkin = ns.WSkin
-if not (WSkin and WSkin.RegisterWindow and WSkin.Shell) then return end
+local Card = ns.FriendsCard
+if not (WSkin and WSkin.RegisterWindow and WSkin.Shell and Card) then return end
 
 local WIN = "socialui"
 
@@ -175,36 +170,18 @@ WSkin.RegisterWindow({
 })
 
 --------------------------------------------------------------------------------
---  The card's own settings: the friends kit reads them through a view that
---  looks like the Friends module's profile table (an unset key reads that
---  module's default); the options card writes through FriendsCardSet.
+--  This client's share of the card's settings (EUI_BlizzardSkin_FriendsCard.lua):
+--  the custom friends list's switch and tile height.
 --------------------------------------------------------------------------------
-local CARD_DEFAULTS = {
-    enabled = true, showClassIcons = true, iconStyle = "modern", classColorNames = true,
-    factionBanners = false, showRegionIcons = true,
-    autoAcceptFriendInvites = false, autoAcceptGuildInvites = false,
-    -- The custom friends list (EllesmereUI_FriendsList.lua): the tile height
-    -- starts at that list's own default
-    tileHeight = select(3, EllesmereUI.FriendsList.TileRange()),
-}
--- Custom Friends List Tiles (customTiles) unset: the card's look decides, on
--- while the card is skinned (EllesmereUI or Modern) and off under Blizz
--- Default. A pick is kept only where it differs from that (FriendsCardSet),
--- so a card that never deviated keeps following its look.
-local function CustomTilesDefault()
+-- The custom friends list (EllesmereUI_FriendsList.lua): the tile height starts
+-- at that list's own default
+Card.DEFAULTS.tileHeight = select(3, EllesmereUI.FriendsList.TileRange())
+-- Custom Friends List Tiles unset: the card's look decides, on while the card is
+-- skinned (EllesmereUI or Modern) and off under Blizz Default, so a card that
+-- never deviated keeps following its look.
+Card.DEFAULTS.customTiles = function()
     return EllesmereUI.GetBlizzWindowStyle(WIN) ~= "off"
 end
-
-local cardView = setmetatable({}, { __index = function(_, k)
-    local t = EllesmereUIDB and EllesmereUIDB.friendsListCard
-    local v = t and t[k]
-    if v == nil then
-        if k == "customTiles" then return CustomTilesDefault() end
-        v = CARD_DEFAULTS[k]
-    end
-    return v
-end })
-local function CardSettings() return cardView end
 
 -- The card's look as it stood at login: the tiles on Blizzard's cards follow
 -- it for the session (a change across Blizz Default reloads)
@@ -219,46 +196,24 @@ local loggedIn, skinnedAtLogin = false, false
 -- Blizz Default, a quarter of it under the card's own tiles.
 local function StartHost()
     if not loggedIn then return end
-    EllesmereUI.FriendsKit.StartTiles({ Settings = CardSettings, style = "eui", fontKey = "blizzardSkin",
+    EllesmereUI.FriendsKit.StartTiles({ Settings = Card.Settings, style = "eui", fontKey = "blizzardSkin",
         cards = skinnedAtLogin, onlineCards = skinnedAtLogin and 0.25 or 1 })
     EllesmereUI.FriendsList.Start()
 end
 
-function ns.FriendsCardGet(k)
-    return cardView[k]
-end
-
-function ns.FriendsCardSet(k, v)
-    if not EllesmereUIDB then EllesmereUIDB = {} end
-    local t = EllesmereUIDB.friendsListCard
-    if not t then t = {}; EllesmereUIDB.friendsListCard = t end
-    if k == "customTiles" and v == CustomTilesDefault() then v = nil end
-    t[k] = v
-    if k == "autoAcceptFriendInvites" or k == "autoAcceptGuildInvites" then
-        EllesmereUI.FriendsKit.SyncAutoAccept(CardSettings)
-    else
-        if k == "customTiles" and cardView.customTiles then StartHost() end
-        EllesmereUI.FriendsKit.RedecorateTiles()
-        EllesmereUI.FriendsList.Refresh()
-    end
-end
-
--- After a reset cleared the settings
-function ns.FriendsCardRefresh()
-    EllesmereUI.FriendsKit.SyncAutoAccept(CardSettings)
-    if cardView.customTiles then StartHost() end
+function Card.Apply(k)
+    if (k == nil or k == "customTiles") and Card.View.customTiles then StartHost() end
     EllesmereUI.FriendsKit.RedecorateTiles()
     EllesmereUI.FriendsList.Refresh()
 end
 
 -- At PLAYER_LOGIN, before any card exists: the kit's host while the card is
--- skinned or the custom list is on; auto-accept runs whatever the skin.
+-- skinned or the custom list is on.
 local boot = CreateFrame("Frame")
 boot:RegisterEvent("PLAYER_LOGIN")
 boot:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_LOGIN")
-    EllesmereUI.FriendsKit.SyncAutoAccept(CardSettings)
     loggedIn = true
     skinnedAtLogin = EllesmereUI.GetBlizzWindowStyle(WIN) ~= "off"
-    if skinnedAtLogin or cardView.customTiles then StartHost() end
+    if skinnedAtLogin or Card.View.customTiles then StartHost() end
 end)

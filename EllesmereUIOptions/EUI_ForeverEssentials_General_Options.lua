@@ -911,7 +911,8 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
               setValue = function(v) JunkSet("itemCount", v) end },
             { type = "dropdown", text = "Maximum Quality",
               values = qualityValues, order = qualityOrder,
-              tooltip = "Better items show only if marked as junk in Bags.",
+              -- Bags holds the junk marks; a standalone lists by quality alone.
+              tooltip = not EllesmereUI._IS_STANDALONE and "Better items show only if marked as junk in Bags." or nil,
               getValue = function() return tostring(JI.Get("maxQuality")) end,
               setValue = function(v) JunkSet("maxQuality", tonumber(v)) end }
         );  y = y - h

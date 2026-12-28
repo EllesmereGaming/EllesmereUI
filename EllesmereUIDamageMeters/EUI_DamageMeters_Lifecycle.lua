@@ -20,6 +20,7 @@ local REFRESH_RATE_FLOOR = I.REFRESH_RATE_FLOOR
 local REFRESH_RATE_HARD_FLOOR, TICK_COMBAT = I.REFRESH_RATE_HARD_FLOOR, I.TICK_COMBAT
 local _deathStamps, _feignDeathGUIDs = I._deathStamps, I._feignDeathGUIDs
 local _targetsCache, _windows, FreezeCombat = I._targetsCache, I._windows, I.FreezeCombat
+local CleanupFeignCache, GetCurrentViewDuration = I.CleanupFeignCache, I.GetCurrentViewDuration
 local IsGroupInCombat, _srcKeyGuid = I.IsGroupInCombat, I._srcKeyGuid
 local AppendDMSharedMedia, SnapshotSourceKeys = I.AppendDMSharedMedia, I.SnapshotSourceKeys
 local _hoverPollFrame, EnsureTooltipFrame = I._hoverPollFrame, I.EnsureTooltipFrame
@@ -230,8 +231,13 @@ combatFrame:SetScript("OnEvent", function(_, event, ...)
         if issecretvalue and issecretvalue(spellID) then return end
         if spellID == 5384 then -- Feign Death
             local guid = UnitGUID(unit)
-            if guid and not (issecretvalue and issecretvalue(guid)) then
-                _feignDeathGUIDs[guid] = true
+            -- In a fight only (combat can drop just before this event): the meter lists no other
+            -- feign, and the clock of a fight long over would point at a real death at its end.
+            if guid and not (issecretvalue and issecretvalue(guid))
+               and (_inCombat or _needsFinalRefresh or GetTime() - _combatEndTime < 1) then
+                local casts = _feignDeathGUIDs[guid]
+                if not casts then casts = {}; _feignDeathGUIDs[guid] = casts end
+                casts[#casts + 1] = GetCurrentViewDuration()
             end
         end
         -- Do not clear on non-FD casts: a live hunter can still have a feign entry with a valid
@@ -295,7 +301,7 @@ combatFrame:SetScript("OnEvent", function(_, event, ...)
         -- never fires: bump the segment token (pending deferred stops no-op), assert combat, reset
         -- the timer pin. No clock anchored here -- the timer derives from the live "Current" session so it self-resets on the roll; a synchronous read here would race it and show the stale pre-pull duration.
         _combatGen = _combatGen + 1
-        if next(_feignDeathGUIDs) then wipe(_feignDeathGUIDs) end -- new segment: stale feign tags would mis-filter real deaths
+        if next(_feignDeathGUIDs) then wipe(_feignDeathGUIDs) end -- new segment, new clock: the casts would point at real deaths
         if next(_deathStamps) then wipe(_deathStamps) end
         SetInCombat(true)
         SetCombatEndTime(0)
@@ -343,8 +349,9 @@ combatFrame:SetScript("OnEvent", function(_, event, ...)
         -- Ignore post-match cleanup combat after a PvP match ends
         if _G._EUIDM_PvpBlocked and _G._EUIDM_PvpBlocked() then return end
         _combatGen = _combatGen + 1
-        if next(_feignDeathGUIDs) then wipe(_feignDeathGUIDs) end -- new segment: stale feign tags would mis-filter real deaths
-        if next(_deathStamps) then wipe(_deathStamps) end
+        -- A new fight has a new clock: the casts of the last one would point at real deaths. A fight
+        -- still live here is the one you left by a feign or a death.
+        if not _inCombat and next(_feignDeathGUIDs) then wipe(_feignDeathGUIDs) end
         SetInCombat(true)
         SetCombatEndTime(0)
         SetCurViewFrozenDur(0)
@@ -355,11 +362,13 @@ combatFrame:SetScript("OnEvent", function(_, event, ...)
         ns.AutoCurrentOnCombat()
     else
         _regenTimestamp = GetTime()
-        -- Feign Death + group still fighting: keep timer running
-        if UnitIsFeignDeath and UnitIsFeignDeath("player") and IsGroupInCombat() then return end
+        -- Feign Death + group still fighting: the poll below keeps the timer running until the
+        -- group leaves combat, without the tick's 5s failsafe (a feign can outlast it)
+        if UnitIsFeignDeath and UnitIsFeignDeath("player") and IsGroupInCombat() then _regenTimestamp = 0 end
         if _targetsCache then wipe(_targetsCache) end
-        -- Check if group is still fighting (player died but boss alive)
-        if IsGroupInCombat() then
+        -- Check if group is still fighting (player died but boss alive). A fight frozen already (a
+        -- boss kill) is over: its poll would stop at the first tick and leave the fight live for good
+        if _combatEndTime == 0 and IsGroupInCombat() then
             SetNeedsFinalRefresh(true)  -- let tick poll until group leaves combat
             -- The poll needs its tick even when a fully hidden meter let the ticker lapse
             if not _sharedTicker then StartSharedTicker() end
@@ -375,6 +384,8 @@ combatFrame:SetScript("OnEvent", function(_, event, ...)
         end
         -- Delayed refresh after exiting combat: API needs a moment to declassify secret source GUIDs so breakdowns work post-combat
         C_Timer.After(0.5, function()
+            -- Marks the fight's feigns while Current still holds it, with no Deaths window up too.
+            CleanupFeignCache()
             for _, w in ipairs(_windows) do w.Refresh() end
             -- Declassified = the ideal moment to refresh the breakdown
             -- resolver's class:spec -> guid snapshot for the NEXT pull.

@@ -106,7 +106,11 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
     local hdr
     hdr, h = W:SectionHeader(parent, "CLASS RESOURCE BAR", y);  y = y - h
     -- Move in Unlock Mode on the title; handed back so the page's preview eye sits after it.
-    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_ClassResource", disabled = classOff, disabledTooltip = "Class Resource" })
+    -- A bar on the cursor has no mover.
+    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_ClassResource",
+        disabled = function() return classOff() or cfg().anchorTo == "mouse" end,
+        disabledTooltip = function() return classOff() and "Class Resource" or "Anchor to Cursor" end,
+        requireState = function() return classOff() and "enabled" or "disabled" end })
 
     local _advTop = y  -- content top; also used by the Simple override overlay
     -- Guardian Ironfur + Prot Ignore Pain special bars stay global at runtime (stored on
@@ -190,7 +194,9 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
             return sid == 71
         end
         if _IsArmsWarrior() then
-            local ssBarTip = "Unit Frames and the personal Nameplate show charges regardless."
+            -- The modules it names are not part of a standalone.
+            local ssBarTip = not EllesmereUI._IS_STANDALONE
+                and "Unit Frames and the personal Nameplate show charges regardless." or nil
             local ssRow
             ssRow, h = W:DualRow(parent, y,
                 { type = "toggle", text = "Arms Warrior Sweeping Strikes Bar",
@@ -1174,26 +1180,8 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
     -- Gradient (gradientEnabled / gradientDir / gradientColor, off by default) runs
     -- from the fill color across the pips, each pip flat, or along a bar-type
     -- resource's fill; threshold, band, buff and charged colors keep their own.
-    local function ClassRGB()
-        local _, classFile = UnitClass("player")
-        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-        if cc then return cc.r, cc.g, cc.b, 1 end
-        return 1, 0.82, 0, 1
-    end
-    local function ResourceRGB()
-        local gsr = _G._ERB_GetSecondaryResource
-        local rslv = _G._ERB_ResolveSecondaryResourceColor
-        if gsr and rslv then
-            local info = gsr()
-            if info and info.power ~= nil then
-                local rr, rg, rb = rslv(info.power)
-                if rr then return rr, rg, rb, 1 end
-            end
-        end
-        return ClassRGB()
-    end
-    -- The colors the bar draws, for the Class Colored swatch, the Gradient's Start and
-    -- its chips: Class Colored is the power color of a power-type resource and the class color
+    -- The colors the bar draws, for the two swatches, the Gradient's Start and its
+    -- chips: Class Colored is the power color of a power-type resource and the class color
     -- otherwise (the suite's colors, darken included); Class Resource Color falls
     -- back to that class color.
     local function DrawnClass()
@@ -1372,7 +1360,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                   return isClassMode and 1 or 0.3
               end },
             { tooltip = "Class Resource Color",
-              getValue = ResourceRGB,
+              getValue = DrawnResource,
               setValue = function() end,
               onClick = function()
                   local c = cfg(); if not c then return end

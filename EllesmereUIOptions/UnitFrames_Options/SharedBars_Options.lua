@@ -283,14 +283,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
               -- this flat choice.
               disabled = function() return SVal("healthColorMode", "none") ~= "none" end,
               disabledTooltip = "Dynamic Color is on -- the fill color comes from the unit's health", rawTooltip = true,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  if ct and RAID_CLASS_COLORS[ct] then
-                      local cc = RAID_CLASS_COLORS[ct]
-                      return cc.r, cc.g, cc.b
-                  end
-                  return 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB() end,
               setValue = function() end,
               onClick = function()
                   SSet("healthClassColored", true)
@@ -375,13 +368,6 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
             end,
         },
     }
-    -- The player's class color (the Class Colored Background swatch shows it; not editable).
-    local function BgClassRGB()
-        local _, ct = UnitClass("player")
-        local cc = ct and RAID_CLASS_COLORS[ct]
-        if cc then return cc.r, cc.g, cc.b end
-        return 1, 1, 1
-    end
     -- Gradient, Custom, Class; outside the prebuild guard (the search finds "Gradient" under the row).
     EllesmereUI.BuildInlineSwatches(sharedHealthColorRow._rightRegion, {
         healthBgGradient,
@@ -405,7 +391,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
           end,
           refreshAlpha = function() return SVal("bgClassColored", false) and 0.3 or 1 end },
         { tooltip = "Class Colored Background", hasAlpha = false,
-          getValue = BgClassRGB,
+          getValue = function() return EllesmereUI.PlayerClassRGB() end,
           setValue = function() end,
           onClick = function()
               SSet("bgClassColored", true)
@@ -789,6 +775,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                             d.leftTextX, d.leftTextY = src.leftTextX, src.leftTextY
                             d.leftTextWidthPct = src.leftTextWidthPct
                             if v == "custom" then d.leftTextCustomFormat = src.leftTextCustomFormat end
+                            ns.UFO_CopyTextRows(src, d, "leftText", v)
                         end
                     end
                     ReloadAndUpdate(); EllesmereUI:RefreshPage(true)
@@ -813,6 +800,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                             if (d.leftTextY or 0) ~= (src.leftTextY or 0) then return false end
                             if (d.leftTextWidthPct or 100) ~= (src.leftTextWidthPct or 100) then return false end
                             if v == "custom" and (d.leftTextCustomFormat or "") ~= (src.leftTextCustomFormat or "") then return false end
+                            if not ns.UFO_TextRowsMatch(src, d, "leftText", v) then return false end
                         end
                         return true
                     end,
@@ -937,6 +925,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                             d.rightTextX, d.rightTextY = src.rightTextX, src.rightTextY
                             d.rightTextWidthPct = src.rightTextWidthPct
                             if v == "custom" then d.rightTextCustomFormat = src.rightTextCustomFormat end
+                            ns.UFO_CopyTextRows(src, d, "rightText", v)
                         end
                     end
                     ReloadAndUpdate(); EllesmereUI:RefreshPage(true)
@@ -961,6 +950,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                             if (d.rightTextY or 0) ~= (src.rightTextY or 0) then return false end
                             if (d.rightTextWidthPct or 100) ~= (src.rightTextWidthPct or 100) then return false end
                             if v == "custom" and (d.rightTextCustomFormat or "") ~= (src.rightTextCustomFormat or "") then return false end
+                            if not ns.UFO_TextRowsMatch(src, d, "rightText", v) then return false end
                         end
                         return true
                     end,
@@ -1079,6 +1069,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                             d.centerTextX, d.centerTextY = src.centerTextX, src.centerTextY
                             d.centerTextWidthPct = src.centerTextWidthPct
                             if v == "custom" then d.centerTextCustomFormat = src.centerTextCustomFormat end
+                            ns.UFO_CopyTextRows(src, d, "centerText", v)
                         end
                     end
                     ReloadAndUpdate(); EllesmereUI:RefreshPage(true)
@@ -1103,6 +1094,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                             if (d.centerTextY or 0) ~= (src.centerTextY or 0) then return false end
                             if (d.centerTextWidthPct or 100) ~= (src.centerTextWidthPct or 100) then return false end
                             if v == "custom" and (d.centerTextCustomFormat or "") ~= (src.centerTextCustomFormat or "") then return false end
+                            if not ns.UFO_TextRowsMatch(src, d, "centerText", v) then return false end
                         end
                         return true
                     end,
@@ -1211,6 +1203,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                             d.extraTextAlign = src.extraTextAlign
                             d.extraTextWidthPct = src.extraTextWidthPct
                             if v == "custom" then d.extraTextCustomFormat = src.extraTextCustomFormat end
+                            ns.UFO_CopyTextRows(src, d, "extraText", v)
                         end
                     end
                     ReloadAndUpdate(); EllesmereUI:RefreshPage(true)
@@ -1236,6 +1229,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                             if (d.extraTextAlign or "left") ~= (src.extraTextAlign or "left") then return false end
                             if (d.extraTextWidthPct or 100) ~= (src.extraTextWidthPct or 100) then return false end
                             if v == "custom" and (d.extraTextCustomFormat or "") ~= (src.extraTextCustomFormat or "") then return false end
+                            if not ns.UFO_TextRowsMatch(src, d, "extraText", v) then return false end
                         end
                         return true
                     end,
@@ -1549,7 +1543,9 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
                 { frame = btn, deep = true, after = function() ReloadAndUpdate(); UpdatePreview() end })
         end)
     sharedPowerRow2, h = W:DualRow(parent, y,
+        -- undoDeep: the setter also writes Text Position.
         { type="dropdown", text="Power Text", values=ppTextFmtValues, order=ppTextFmtOrder,
+          undoDeep=SDB, undoCogShallow=true, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
           getValue=function() return EllesmereUI.PowerTextFormat(SVal("powerTextFormat", "perpp")) end,
           setValue=SetPowerTextFormat },
         { type="slider", text="Fill Opacity", min=0, max=100, step=1,
@@ -2912,15 +2908,8 @@ function ns.UFO_BuildClassResourceSection(parent, y, ctx)
               end },
             { tooltip = "Dynamic Colored",
               getValue = function()
-                  -- A picked Class Resource Color shows as the bar draws it.
-                  local r, g, b, picked = ns.UF_ClassResourceColor()
-                  if picked then return r, g, b, 1 end
-                  local _, ct = UnitClass("player")
-                  if ct and RAID_CLASS_COLORS[ct] then
-                      local cc = RAID_CLASS_COLORS[ct]
-                      return cc.r, cc.g, cc.b, 1
-                  end
-                  return 1, 0.82, 0, 1
+                  local r, g, b = ns.UF_ClassResourceColor()
+                  return r, g, b, 1
               end,
               setValue = function() end,
               onClick = function()

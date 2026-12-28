@@ -1218,12 +1218,15 @@ end
 function NameplateFrame:UNIT_NAME_UPDATE()
     self:UpdateName()
     -- A unit first seen this session reads "normal" until its data arrives, the
-    -- same moment its name resolves: re-read the elite/rare badge with the name.
+    -- same moment its name resolves: re-read the elite/rare badge and the bar's enemy
+    -- type color with the name.
     self:UpdateClassification()
+    self:UpdateHealthColor()
     if ns._typeScaleOn and self:UpdateTypeScale() then self:ApplyScale() end
 end
 function NameplateFrame:UNIT_CLASSIFICATION_CHANGED()
     self:UpdateClassification()
+    self:UpdateHealthColor()
     self:PaintCustomTexts("classification")
     if ns._typeScaleOn and self:UpdateTypeScale() then self:ApplyScale() end
     if self._aurasWait then self:CheckWaitingAuras() end
@@ -1237,11 +1240,18 @@ function NameplateFrame:UNIT_THREAT_LIST_UPDATE()
     -- Out of Combat Opacity: UNIT_FLAGS alone misses some pulls.
     if ns._oocAlpha < 1 then ns.NT_Apply(self) end
 end
--- Registered while Out of Combat Opacity is on (the only signal when an evading mob
--- drops combat after the player has) or while a minor enemy waits for its auras.
+-- The only signal when an evading mob drops combat after the player has: the bar's color
+-- is chosen again once its unit's combat state is no longer the one it was painted by. A
+-- death keeps the color the mob died in. Also Out of Combat Opacity, and a minor enemy
+-- waiting for its auras.
 function NameplateFrame:UNIT_FLAGS()
     if self._aurasWait then self:CheckWaitingAuras() end
     if ns._oocAlpha < 1 then ns.NT_Apply(self) end
+    local was = self._colorCombat
+    if issecretvalue(was) or was == nil then return end
+    local now = UnitAffectingCombat(self.unit)
+    if issecretvalue(now) or now == was or UnitIsDeadOrGhost(self.unit) then return end
+    self:UpdateHealthColor()
 end
 -- Faction badge: faction and PvP flag changes. The tap-state repaint rides the
 -- shared UNIT_FACTION handler (factionFrame), not this one.

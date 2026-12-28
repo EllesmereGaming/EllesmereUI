@@ -469,6 +469,16 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
         end
     end
 
+    -- Both links carry the color's Gradient with the color.
+    local function CopyBorderGradient(dst)
+        local src = SDB()
+        local r, g, b = ns.UF_BorderGradientRGB(src)
+        dst.borderGradientEnabled = src.borderGradientEnabled == true
+        dst.borderGradientDir = src.borderGradientDir or "HORIZONTAL"
+        dst.borderGradientColor = { r = r, g = g, b = b }
+        dst.borderGradientEndMode = src.borderGradientEndMode
+    end
+
     local function BorderColorModesMatch(dst, unit)
         if (dst.borderClassColored == true) ~= (SGet("borderClassColored") == true) then return false end
         -- Both links copy the custom color and its opacity.
@@ -513,6 +523,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                         UNIT_DB_MAP[key]().borderBehind = bh
                         if bc then UNIT_DB_MAP[key]().borderColor = { r=bc.r, g=bc.g, b=bc.b } end
                         CopyBorderColorModes(UNIT_DB_MAP[key](), key)
+                        CopyBorderGradient(UNIT_DB_MAP[key]())
                         UNIT_DB_MAP[key]().borderAlpha = ba
                         UNIT_DB_MAP[key]().borderPowerSeam = ps
                     end
@@ -530,6 +541,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                 for _, key in ipairs(GROUP_UNIT_ORDER) do
                     if (UNIT_DB_MAP[key]().borderTexture or "solid") ~= bt then return false end
                     if not BorderColorModesMatch(UNIT_DB_MAP[key](), key) then return false end
+                    if not EllesmereUI.SameGradientKeys(UNIT_DB_MAP[key](), SDB(), "border") then return false end
                     if UNIT_DB_MAP[key]().borderTextureOffset ~= ox then return false end
                     if UNIT_DB_MAP[key]().borderTextureOffsetY ~= oy then return false end
                     if UNIT_DB_MAP[key]().borderTextureShiftX ~= sx then return false end
@@ -563,6 +575,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                         UNIT_DB_MAP[key]().borderBehind = bh
                         if bc then UNIT_DB_MAP[key]().borderColor = { r=bc.r, g=bc.g, b=bc.b } end
                         CopyBorderColorModes(UNIT_DB_MAP[key](), key)
+                        CopyBorderGradient(UNIT_DB_MAP[key]())
                         UNIT_DB_MAP[key]().borderAlpha = ba
                         UNIT_DB_MAP[key]().borderPowerSeam = ps
                     end
@@ -574,14 +587,6 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
     -- Sync icon: Border (right region - border slider)
     if not EllesmereUI._prebuilding then
         local rgn = sharedScaleBorderRow._rightRegion
-        local function CopyBorderGradient(dst)
-            local src = SDB()
-            local r, g, b = ns.UF_BorderGradientRGB(src)
-            dst.borderGradientEnabled = src.borderGradientEnabled == true
-            dst.borderGradientDir = src.borderGradientDir or "HORIZONTAL"
-            dst.borderGradientColor = { r = r, g = g, b = b }
-            dst.borderGradientEndMode = src.borderGradientEndMode
-        end
         local function BorderGradientMatches(dst)
             local src = SDB()
             if (dst.borderGradientEnabled == true) ~= (src.borderGradientEnabled == true)
@@ -2062,14 +2067,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
               end },
             { tooltip = "Class Colored",
               hasAlpha = false,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  if ct and RAID_CLASS_COLORS[ct] then
-                      local cc = RAID_CLASS_COLORS[ct]
-                      return cc.r, cc.g, cc.b
-                  end
-                  return 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB() end,
               setValue = function() end,
               onClick = function()
                   SSet("detachedPortraitClassColor", true)

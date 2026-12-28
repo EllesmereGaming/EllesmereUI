@@ -313,13 +313,13 @@ local function ParseOne(part)
 end
 
 local slashName = "/euiway"  -- "/way" once registered under it
+local CLEAR = { clear = true, reset = true, remove = true }
 
 -- Several destinations in one line: separated by ";" or pasted back to back
 -- ("/way A /way B").
 local function HandleWay(msg)
     msg = strtrim(msg or "")
-    local word = msg:lower()
-    if word == "clear" or word == "reset" or word == "remove" then
+    if CLEAR[msg:lower()] then
         -- Stops waiting for the list; the pin itself stays the player's to remove.
         listed = nil
         SyncArrival()
@@ -327,16 +327,21 @@ local function HandleWay(msg)
         return
     end
     msg = msg:gsub("/[Ee][Uu][Ii][Ww][Aa][Yy]%f[%s%z]", ";"):gsub("/[Ww][Aa][Yy]%f[%s%z]", ";")
-    local specs = {}
+    local specs, unread = {}, {}
     for part in msg:gmatch("[^;]+") do
-        specs[#specs + 1] = ParseOne(part)
+        local spec = ParseOne(part)
+        if spec then
+            specs[#specs + 1] = spec
+        else
+            -- A clear among others needs no word: the new list replaces the old one anyway.
+            part = strtrim(part)
+            if part ~= "" and not CLEAR[part:lower()] then unread[#unread + 1] = part end
+        end
     end
-    -- The usage line only when nothing parsed: a destination that parsed and
-    -- then failed has printed its own reason.
-    if #specs == 0 then
-        Say(EllesmereUI.L("Usage:") .. " " .. slashName .. " [#mapID | zone] x y [description] [; ...]")
-        return
-    end
+    -- The usage line only for a destination that could not be read: one that
+    -- parsed and then failed has printed its own reason.
+    local usage = EllesmereUI.L("Usage:") .. " " .. slashName .. " [#mapID | zone] x y [description] [; ...]"
+    if #specs == 0 then Say(usage) return end
     local dests = {}
     for n, spec in ipairs(specs) do
         local ids = Candidates(spec)
@@ -354,6 +359,11 @@ local function HandleWay(msg)
         end
     end
     if #dests > 0 then ShowDestinations(dests) end
+    -- Left out of a list the others came from: named, so the player knows which.
+    if #unread > 0 then
+        EUI.PrintError(slashName .. " " .. table.concat(unread, " ; "))
+        Say(usage)
+    end
 end
 ns.WaypointHandle = HandleWay  -- the paste window hands it a whole list in one call
 
