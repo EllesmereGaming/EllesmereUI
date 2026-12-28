@@ -411,14 +411,16 @@ function EllesmereUI.CompareFilters(cfg, fields, bList, aList)
 end
 
 -- The spells B's filter adds (+) and drops (-) against A's, by name: the
--- tooltip of a "Filter 'X': spells" line.
-function EllesmereUI.CompareSpellDiff(a, b)
-    local function Names(from, minus)
+-- tooltip of a "Filter 'X': spells" line. ma, mb: the spells of each shown from
+-- your own casts only; one whose scope differs is in both lines.
+function EllesmereUI.CompareSpellDiff(a, b, ma, mb)
+    local function Names(from, minus, mine, other)
         local out = {}
         for id, on in pairs(from or {}) do
-            if on and not (minus and minus[id]) then
-                local nm = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
-                out[#out + 1] = nm or tostring(id)
+            local own = mine and mine[id]
+            if on and not (minus and minus[id] and own == (other and other[id])) then
+                local nm = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id) or tostring(id)
+                out[#out + 1] = own and nm .. " (" .. EllesmereUI.L("MINE") .. ")" or nm
             end
         end
         table.sort(out)
@@ -429,7 +431,7 @@ function EllesmereUI.CompareSpellDiff(a, b)
         end
         return out
     end
-    local add, drop = Names(b, a), Names(a, b)
+    local add, drop = Names(b, a, mb, ma), Names(a, b, ma, mb)
     local lines = {}
     if #add > 0 then lines[#lines + 1] = "|cff0cd29d+ " .. table.concat(add, ", ") .. "|r" end
     if #drop > 0 then lines[#lines + 1] = "|cffd97070- " .. table.concat(drop, ", ") .. "|r" end
@@ -479,6 +481,7 @@ S.login = {
     end,
     EllesmereUIUnitFrames = function(ns, p)
         if ns.UF_Blizz() then ns.UF_SeedStock(p, ns.UF_Style(), ns.UF_Forever()) end
+        if p.player then ns.UF_EnsurePlayerAuraLanes(p.player) end
         -- Player Aura Bars' first start (CreateBars): Blizzard's Edit Mode
         -- layout, the same for every profile, and the older module's look
         local s, I = p.playerAuraBars, rawget(ns, "_pabInternals")
@@ -734,6 +737,45 @@ local function DropDeadPartyKeys(folder, a, b, out)
     end
 end
 
+-- Marks a module leaves in a profile the first time it uses it, no difference.
+local START_KEYS = {
+    ["EllesmereUIUnitFrames"] = { "player.auraFilterLanesV1", "playerAuraBars.pabBarEnableV1", "playerAuraBars.pabDebuffFiltersV2",
+        "playerAuraBars.pabEnchantsAutoV1", "playerAuraBars.pabFilterLanesV1" },
+    ["EllesmereUIRaidFrames"] = { "dmDebuff.filtersV2", "dmDebuff.lanesV1" },
+}
+local function DropStartKeys(folder, a, b, out)
+    local top = folder .. FS
+    for _, k in ipairs(START_KEYS[folder] or {}) do out[top .. k:gsub("%.", PS)] = nil end
+    if folder == "EllesmereUICooldownManager" then
+        -- made by the first build: a spec's Bar Glows with none switched on, and
+        -- the hidden bar for removed spells
+        for _, t in ipairs({ a, b }) do
+            for id, e in pairs(t.spec or {}) do
+                local key, on = top .. "spec" .. PS .. tostring(id), false
+                for _, m in pairs(type(e) == "table" and e.mappings or {}) do on = on or m.enabled ~= false end
+                out[key .. PS .. "selectedMapping"] = nil
+                if not on then out[key] = nil end
+            end
+            for i, bd in ipairs(t.cdmBars and t.cdmBars.bars or {}) do
+                if bd.isGhostBar then out[top .. "cdmBars" .. PS .. "bars" .. PS .. i] = nil end
+            end
+        end
+    elseif folder == "EllesmereUIUnitFrames" then
+        -- Player Aura Bars' filters, as saved: one profile has none, the other
+        -- only the shipped presets (B's copy may have got them from a read)
+        local saved = S.bRoot and S.bRoot.addons and S.bRoot.addons[folder]
+        local fa, fb = a.playerAuraBars and a.playerAuraBars.pabFilters, saved and saved.playerAuraBars and saved.playerAuraBars.pabFilters
+        if fa and fb then return end
+        for _, f in ipairs((fa or fb or {}).list or {}) do
+            if not f.preset then return end
+        end
+        local key = top .. "playerAuraBars" .. PS .. "pabFilters"
+        for k in pairs(out) do
+            if k:sub(1, #key) == key then out[k] = nil end
+        end
+    end
+end
+
 -- Stored differences of one module: positions (POSITION_KEYS, in whole
 -- pixels) and every other key; bookkeeping and per-character keys are left
 -- out.
@@ -752,6 +794,7 @@ local function ComputeRaw(folder)
         end
         RawWalk(a2, b2, folder, nil, out, 0)
         DropDeadPartyKeys(folder, a2, b2, out)
+        DropStartKeys(folder, a2, b2, out)
         for k in pairs(pos or {}) do
             RawWalk(a[k], b[k], folder, tostring(k), out, 1, true)
         end
@@ -860,6 +903,75 @@ local function RawOf(folder)
         if folder == "_EUIGlobal" then ComputeRootRaw() else ComputeRaw(folder) end
     end
     return S.raw[folder]
+end
+
+-- Whether the Cooldown Manager's spells of any spec differ (its store lies outside
+-- the profile). Empty lists, the bar picked in a menu and Bar Glows as they start
+-- are no difference.
+local function SpellsDiffer()
+    local sa = EllesmereUIDB.spellAssignments
+    local bucket = type(sa) == "table" and type(sa.profiles) == "table" and sa.profiles[S.aName] or {}
+    local function Bare(t)
+        local o
+        for k, v in pairs(t) do
+            if type(v) == "table" then v = Bare(v) end
+            if v ~= nil and k ~= "selectedBar" and not (type(k) == "string" and k:sub(1, 1) == "_") then
+                o = o or {}
+                o[k] = v
+            end
+        end
+        return o
+    end
+    local function Specs(t)
+        local out = {}
+        for key, prof in pairs(t) do
+            local p = type(prof) == "table" and Bare(prof) or nil
+            local bg = p and p.barGlows
+            if bg and bg.enabled == true then
+                bg.enabled = nil
+                if not next(bg) then p.barGlows = nil end
+            end
+            out[key] = p and next(p) and p or nil
+        end
+        return out
+    end
+    local a, b = Specs(bucket.specProfiles or {}), Specs(S.spellB or {})
+    -- WoW Forever: each store has the class under a key of its own
+    if S.specA and S.specA ~= S.specB then b[S.specA], b[S.specB] = b[S.specB], nil end
+    return not SameDeep(a, b) or not SameDeep(Bare(bucket.tbbSmooth or {}), Bare(S.smoothB or {}))
+end
+
+-- Where saved values differ that no page counts, by name (nil: nowhere): asked
+-- once every row agrees, before the strip says "No differences found".
+function S.Unshown()
+    local a, b, names = S.aRoot, S.bRoot, {}
+    if not (a and b) then return nil end
+    local function Name(folder)
+        names[#names + 1] = L(EllesmereUI.GetModuleTitle and EllesmereUI:GetModuleTitle(folder) or folder)
+    end
+    local shared = EllesmereUI.ModuleAccountWide
+    for folder in pairs(S.copies) do
+        local differs = not (shared and shared(folder)) and (next(RawOf(folder)) ~= nil
+            or folder == "EllesmereUICooldownManager" and SpellsDiffer())
+        if differs then Name(folder) end
+    end
+    if (a.disableWindowSkins or false) ~= (b.disableWindowSkins or false) then names[#names + 1] = EllesmereUI.L("Window Skins") end
+    local r = S.root
+    if r and (r.fonts or r.nfDiff or r.colorDiff or not SameDeep(a.euiAccent, r.fields.euiAccent)
+        or not SameDeep(a.chatBubbles, r.fields.chatBubbles)) then Name("_EUIGlobal") end
+    if next(RawOf("_EUIGlobal")) then names[#names + 1] = EllesmereUI.L("Unlock Mode") end
+    -- overrides, also those of another spec. Of the layouts only what a group
+    -- stored: the baseline and the active mark follow the profile in use.
+    local out = {}
+    for _, k in ipairs({ "specOverrides", "specOverrideGroups", "condOverrides", "condOverrideGroups", "unlockOverrideAnchors" }) do
+        RawWalk(a[k] or {}, b[k] or {}, k, nil, out, 0)
+    end
+    for _, k in ipairs({ "specUnlockOverrides", "condUnlockOverrides", "specBmOverrides", "condBmOverrides", "specDmOverrides", "condDmOverrides" }) do
+        RawWalk(a[k] and a[k].layouts or {}, b[k] and b[k].layouts or {}, k, nil, out, 0)
+    end
+    if next(out) then names[#names + 1] = EllesmereUI.L("Overrides") end
+    table.sort(names)
+    return #names > 0 and names or nil
 end
 
 -- Style latches: each module reads its look from its profile once a session

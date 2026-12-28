@@ -252,6 +252,17 @@ local function Apply()
     TakeToast()
 end
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the box of the profile in use,
+-- read only. A profile without a spot is not seeded here.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.ShardTransfer = function()
+    local prof = EllesmereUI.CompareProfileRoot()
+    local pos = prof and prof.shardTransferPos
+    local placed = pos and pos.centerX and pos.centerY
+    return { { key = "EBS_ShardTransfer", label = "World Refresh Timer", own = true, w = BOX_W, h = BOX_H,
+        point = placed and "CENTER" or nil, x = placed and pos.centerX, y = placed and pos.centerY } }
+end
+
 local function RegisterUnlock()
     if not (EllesmereUI.RegisterUnlockElements and EllesmereUI.MakeUnlockElement) then return end
     local MK = EllesmereUI.MakeUnlockElement

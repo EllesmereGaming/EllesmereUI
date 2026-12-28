@@ -177,7 +177,7 @@ function Ghosts.Init()
     -- getSize reads the live frame: under B it still tells A's size.
     local LIVE_SIZE = { EMT_MythicTimer = true, EQT_Tracker = true, RF_HealerMana = true, RF_PlayerGroup = true,
         ECHAT_BNToast = true, ECHAT_MainChat = true, EDM_CombatTimer = true, classPower = true,
-        EUI_BattleRes = true, EUI_FPS = true, EUI_SecondaryStats = true }
+        EUI_BattleRes = true, EUI_FPS = true, EUI_SecondaryStats = true, EABR_RaidBuffOverview = true, EUI_ThreatMeter = true }
 
     local function Num(v)
         return not (issecretvalue and issecretvalue(v)) and type(v) == "number" and v == v
@@ -327,8 +327,33 @@ function Ghosts.Init()
         return not (t.elems[key] or t.listed[key] or key:find("^SCREEN_"))
     end
 
-    -- An element's rect in model t: { l, b, w, h, est }, UIParent units from
-    -- its bottom left. nil, why: "default" (no stored place), "unknown" (its
+    -- The Override Anchors that hold for the spec in profile root (ActiveGidFor,
+    -- EUI_UnlockMode_Positions.lua): the first group with the spec and one for the
+    -- element. None under a layout of the group's own. name: a stored key as the
+    -- profile's copies number it now.
+    local function OverAnchors(root, name)
+        local out, groups = {}, root and root.specOverrideGroups or {}
+        local id = EllesmereUI.SpecOverrides_CurrentSpecID and EllesmereUI.SpecOverrides_CurrentSpecID()
+        local function In(sid, list)
+            for _, g in ipairs(list) do
+                for _, s in ipairs(g.specs or {}) do if s == sid then return g end end
+            end
+        end
+        if EllesmereUI.IS_FOREVER then id = EllesmereUI.SpecFor(EllesmereUI._specID, In, groups) or id end
+        for key, byGroup in pairs(root and root.unlockOverrideAnchors or {}) do
+            local has = {}
+            for _, g in ipairs(groups) do if byGroup[g.id] then has[#has + 1] = g end end
+            local g = In(id, has)
+            local o = g and byGroup[g.id]
+            local target = type(o) == "table" and o.target and name(o.target)
+            if target then out[key] = { target = target, side = o.side, offsetX = o.offsetX, offsetY = o.offsetY } end
+        end
+        return out
+    end
+
+    -- An element's rect in model t: { l, b, w, h, est, over }, UIParent units from
+    -- its bottom left. over: an Override Anchor holds it or what it hangs on.
+    -- nil, why: "default" (no stored place), "unknown" (its
     -- link leads nowhere or round in a circle). The steps and their order are
     -- UM.ApplyAnchorPosition's (EUI_UnlockMode_Positions.lua), PA.Center's and
     -- _TryFallbackAnchor's: a change there belongs here too.
@@ -356,8 +381,11 @@ function Ghosts.Init()
         if not (w and h) then w, h, est = 100, 30, true end
         local il, ir, it, ib = unpack(t.ins[key] or none)
         w, h = w + il + ir, h + it + ib
+        local over = t.over[key]
+        if over and NoFrame(t, over.target) then over, t.over[key] = nil, nil end
+        local held = over ~= nil or nil
         local function Shown(l, b)
-            return Done({ l = l + il, b = b + ib, w = w - il - ir, h = h - it - ib, est = est })
+            return Done({ l = l + il, b = b + ib, w = w - il - ir, h = h - it - ib, est = est, over = held })
         end
         local link = not (elem and elem.ownsPosition) and t.anchors[key]
         -- The fallback link takes over from a target this spec does not have. With
@@ -367,6 +395,8 @@ function Ghosts.Init()
         fb = fb and fb.target and link.target and (NoFrame(t, link.target)
             or not t.shown[link.target] and not link.target:find("^TBB")) and EllesmereUI.EligibleFallbackTarget
             and EllesmereUI.EligibleFallbackTarget(link.target) and fb or nil
+        -- An Override Anchor takes the place of both, by the fallback's own rules.
+        if over then link, fb = over, over end
         if not (link and link.target) or NoFrame(t, (fb or link).target) then
             local p = t.free[key] or t.pos[key]
             if not p then return Done(nil, "default") end
@@ -380,11 +410,12 @@ function Ghosts.Init()
         busy[key] = nil
         -- Inside a circle: every member is told by its own walk.
         if not tr then return nil, "unknown" end
-        est = est or tr.est
+        est, held = est or tr.est, held or tr.over
         local ti = t.ins[target] or none
         local tL, tR, tT, tB = tr.l - ti[1], tr.l + tr.w + ti[2], tr.b + tr.h + ti[3], tr.b - ti[4]
         local tCX, tCY = (tL + tR) / 2, (tT + tB) / 2
-        if side == "LEFT" then tL = tr.l elseif side == "RIGHT" then tR = tr.l + tr.w
+        if over then -- flush with the target's frame
+        elseif side == "LEFT" then tL = tr.l elseif side == "RIGHT" then tR = tr.l + tr.w
         elseif side == "TOP" then tT = tr.b + tr.h elseif side == "BOTTOM" then tB = tr.b end
         local cx, cy = tCX + ox, tCY + oy
         if link.mode == "POINT" and not fb then
@@ -517,14 +548,14 @@ function Ghosts.Init()
         end
         for key in pairs(t.shown) do
             local rect, why = nil, "pinned"
-            if not t.pinned[key] then rect, why = Solve(t, key) end
+            if not t.pinned[key] then rect, why = Solve(t, key) else t.over[key] = nil end
             if not rect then t.rect[key], t.why[key] = false, why end
         end
     end
 
     local function NewModel(cdm, ab)
         return { cdm = cdm, ab = ab, elems = EllesmereUI._unlockRegisteredElements or {}, ratio = {}, real = {}, guess = {},
-            off = {}, away = {}, free = {}, scale = {}, ins = {}, extra = {}, size = {}, pos = {}, shown = {}, pinned = {}, listed = {}, label = {}, rect = {}, why = {} }
+            over = {}, off = {}, away = {}, free = {}, scale = {}, ins = {}, extra = {}, size = {}, pos = {}, shown = {}, pinned = {}, listed = {}, label = {}, rect = {}, why = {} }
     end
 
     local function ModelA()
@@ -532,6 +563,9 @@ function Ghosts.Init()
         local t = NewModel(LiveProfileOf("EllesmereUICooldownManager"), LiveProfileOf("EllesmereUIActionBars"))
         t.anchors, t.w, t.h = db.unlockAnchors or {}, db.unlockWidthMatch or {}, db.unlockHeightMatch or {}
         t.wx, t.hx = db.unlockWidthMatchExtra or {}, db.unlockHeightMatchExtra or {}
+        if not (EllesmereUI.SpecOverrides_UnlockActive and EllesmereUI.SpecOverrides_UnlockActive()) then
+            t.over = OverAnchors(EllesmereUI.CompareProfileRoot(), function(key) return key end)
+        end
         for key, elem in pairs(t.elems) do
             local hid = false
             if elem.isHidden then
@@ -555,6 +589,7 @@ function Ghosts.Init()
         t.w, t.h, t.wx, t.hx = a.w, a.h, a.wx, a.hx
         if match then t.w, t.h, t.wx, t.hx = match.w, match.h, match.wx, match.hx end
         if type(links) == "table" then TbbLinks(t, own) end
+        if not own then t.over = OverAnchors(S.bRoot, Renumbered) end
         return UnderB(Read, t, layer, base) and t or nil
     end
 
@@ -599,8 +634,10 @@ function Ghosts.Init()
             seen[key] = true
             local inA, inB = a.shown[key], b.shown[key]
             if not (inA or inB) or (a.pinned[key] and b.pinned[key]) then return end
-            local it = { key = key, label = Label(key), la = a.anchors[key], lb = b.anchors[key] }
+            local it = { key = key, label = Label(key), la = a.over[key] or a.anchors[key], lb = b.over[key] or b.anchors[key] }
             local ma, mb, real = a.rect[key] or nil, b.rect[key] or nil, a.real[key]
+            -- Unlock Mode takes an Override Anchor back while it is open: the model's place
+            if ma and ma.over then real = nil end
             it.est = mb and mb.est or nil
             it.ra = inA and (real or ma) or nil
             if ma and mb and real then

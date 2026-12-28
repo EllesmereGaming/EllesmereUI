@@ -1021,6 +1021,25 @@ local function BuildMainPage(pageName, parent, yOffset)
                 { type="label", text="" },
                 autoResizeSlot);  y = y - h
         end
+        -- Compare Profiles: the sizes only the other profile has. One this profile
+        -- has is compared by its own rows above.
+        if #availableTiers > 0 and EllesmereUI.CompareItems then
+            EllesmereUI.CompareItems(autoResizeRow._leftRegion, "Add Custom Raid Size", function()
+                local out = {}
+                for _, tier in ipairs(availableTiers) do
+                    local ov = ns._RFAddedSize(db.profile.raidSizeOverrides, tier)
+                    if ov then
+                        out[#out + 1] = { key = tier, text = TIER_LABELS[tier], value = true, copy = ov,
+                            chip = (ov.width or SVal("frameWidth", 72)) .. " x " .. (ov.height or SVal("frameHeight", 46)) }
+                    end
+                end
+                return out
+            end, function(tier, ov)
+                if ov then ns._EnsureRaidSizeOverrides()[tier] = ov
+                elseif db.profile.raidSizeOverrides then db.profile.raidSizeOverrides[tier] = nil end
+                ReloadAndUpdate()
+            end)
+        end
         -- Overlay the checkbox dropdown onto the right region, mirroring the "Hover Borders" conversion pattern.
         local arKeyMap = { indicators = "autoResizeIndicators", trackedBuffs = "autoResizeTrackedBuffs" }
         local arItems = {

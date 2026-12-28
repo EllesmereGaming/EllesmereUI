@@ -383,6 +383,18 @@ do
         PositionFromSaved()
     end
 
+    -- Compare Profiles (EUI_Profiles_Compare.lua): the box of the profile in
+    -- use, read only. A profile without a spot is not seeded here.
+    EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+    EllesmereUI._compareUnlockElements.TooltipAnchor = function()
+        if not WantFixed() then return { { key = "EUI_TooltipAnchor", off = true } } end
+        local prof = EllesmereUI.CompareProfileRoot()
+        local pos = prof and prof.tooltipFixedPos
+        local placed = pos and pos.centerX and pos.centerY
+        return { { key = "EUI_TooltipAnchor", label = "Tooltip", own = true, w = FIXED_W, h = FIXED_H,
+            point = placed and "CENTER" or nil, x = placed and pos.centerX, y = placed and pos.centerY } }
+    end
+
     -- Unlock Mode element: a real draggable mover for the tooltip position. Writes ONLY
     -- our per-profile key, never Blizzard's tooltip container. Hidden while Anchor to Cursor is on or the reskin master is off (both leave the fixed anchor inactive).
     local function RegisterUnlock()

@@ -222,6 +222,76 @@ do
         rawset(rgn, "_cmpItems", { text = label, fn = fn, put = put, ready = ready, menu = menu and true or nil, after = after })
         if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(rgn) end
     end
+
+    -- A spell list as an element (e: key, text, idle, put(copy)). The ticked
+    -- spells are compared; the import replaces the whole list, unticked ones
+    -- too. mine: the spells shown from your own casts only.
+    function EllesmereUI.CompareSpellList(e, list, mine)
+        local on, own, ids, all, n = {}, {}, {}, {}, 0
+        for id, v in pairs(list or {}) do
+            ids[id] = v == true
+            all[id] = mine and mine[id] or nil
+            if v == true then on[id], own[id], n = true, all[id], n + 1 end
+        end
+        e.value, e.copy = { ids = on, mine = own }, { ids = ids, mine = all }
+        e.chip = n == 0 and EllesmereUI.L("None") or n == 1 and EllesmereUI.L("1 spell") or EllesmereUI.Lf("%1$d spells", n)
+        e.diffTip = function(a, b)
+            return EllesmereUI.CompareSpellDiff(a and a.ids, b and b.ids, a and a.mine, b and b.mine)
+        end
+        return e
+    end
+
+    -- The lists of a Tracked Auras popup (EllesmereUI.ShowTrackedAurasPopup) on
+    -- the slot that opens it, one element per column. store(key): the table that
+    -- holds them in the profile read, or nil (key: the element an import writes).
+    -- k: its keys, inc, exc, one and mine (opt-in) or any (opt-out), and pre, what
+    -- the elements' own keys start with. changed: the popup's own reapply. buffs: the
+    -- column titles. more(out): elements beside them ({ put = } writes one).
+    function EllesmereUI.CompareAuraLists(rgn, label, store, k, changed, buffs, more)
+        local function Elements(key)
+            local s, out = store(key), {}
+            if not s then return out end
+            local pre = k.pre or ""
+            local inc, mine, some = s[k.inc] or {}, {}, false
+            for id, v in pairs(inc) do
+                if k.mine then mine[id] = s[k.mine] and s[k.mine][id] or nil
+                else mine[id] = not (s[k.any] and s[k.any][id]) or nil end
+                some = some or v == true
+            end
+            out[1] = EllesmereUI.CompareSpellList({ key = pre .. "inc",
+                text = buffs and EllesmereUI.L("Included Buffs") or EllesmereUI.L("Included Debuffs"),
+                put = function(t, c)
+                    t[k.inc] = next(c.ids) and c.ids or nil
+                    local flags = {}
+                    for id in pairs(c.ids) do
+                        if k.mine then flags[id] = c.mine[id] else flags[id] = not c.mine[id] or nil end
+                    end
+                    t[k.mine or k.any] = next(flags) and flags or nil
+                    -- a spell is in one list only
+                    for id in pairs(t[k.exc] and c.ids or {}) do t[k.exc][id] = nil end
+                end }, inc, mine)
+            out[2] = EllesmereUI.CompareSpellList({ key = pre .. "exc",
+                text = buffs and EllesmereUI.L("Excluded Buffs") or EllesmereUI.L("Excluded Debuffs"),
+                put = function(t, c)
+                    t[k.exc] = next(c.ids) and c.ids or nil
+                    for id in pairs(t[k.inc] and c.ids or {}) do t[k.inc][id] = nil end
+                end }, s[k.exc])
+            local one = s[k.one] ~= false
+            out[3] = { key = pre .. "one", text = EllesmereUI.L("One Icon per Spell"), value = one, copy = { on = one }, idle = not some,
+                chip = one and EllesmereUI.L("On") or EllesmereUI.L("Off"),
+                put = function(t, c) if c.on then t[k.one] = nil else t[k.one] = false end end }
+            if more then more(out, s) end
+            return out
+        end
+        EllesmereUI.CompareItems(rgn, label, function() return Elements() end, function(key, c)
+            local s = store(key)
+            if not (s and type(c) == "table") then return end
+            for _, e in ipairs(Elements(key)) do
+                if e.key == key then e.put(s, c); break end
+            end
+            changed()
+        end, nil, nil, changed)
+    end
 end
 
 -- Whether a frame belongs to the page: shown, or hidden by the page's search or
@@ -1842,6 +1912,7 @@ local function PushCounts(clear)
     for _, n in pairs(counts) do if n > 0 then S.same = false end end
     for _, d in pairs(details) do if d.entries or d.notes then S.same = false end end
     for _, pages in pairs(S.rows) do for _, r in pairs(pages) do if r.emptyA then S.same = false end end end
+    S.unshown = S.same and S.Unshown() or nil
     fn(counts, details)
     UpdateSelectorBadges()
 end

@@ -1562,7 +1562,7 @@ local function EnsureBanner()
     PP.Point(take, "LEFT", peek, "RIGHT", 8, 0)
     take:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then
-            local why = Take.Why and Take.Why() or Empty() and EllesmereUI.L("No differences on this page") or nil
+            local why = Take.Why and Take.Why() or Empty() and EllesmereUI.L("Nothing to import on this page") or nil
             EllesmereUI.ShowWidgetTooltip(self, why or EllesmereUI.Lf("Import values from '%1$s'...", S.bName or "?"),
                 { justify = "LEFT", footer = not why and Take.HasList and Take.HasList()
                     and EllesmereUI.L("Includes this bar's spells and their order") or nil })
@@ -1689,10 +1689,13 @@ local function UpdateBanner(excluded)
     elseif h then
         -- Beside a page that is not compared (the start is on one): what to do
         -- next. Two equal profiles say so on every page.
-        local text = S.passDone and S.same and EllesmereUI.L("No differences found")
+        local rest = S.passDone and S.same and S.unshown
+        local text = rest and EllesmereUI.L("No differences to show. Some saved values that are not compared differ.")
+            or S.passDone and S.same and EllesmereUI.L("No differences found")
             or excluded and (S.passDone and EllesmereUI.L("Open a module on the left: the numbers show where the profiles differ.")
                 or EllesmereUI.L("Counting differences...")) or nil
-        h._tip, h._tipFoot = EllesmereUI.L("Closing this window ends the comparison."), nil
+        h._tip, h._tipFoot = rest and EllesmereUI.Lf("They differ in: %1$s", table.concat(rest, ", "))
+            or EllesmereUI.L("Closing this window ends the comparison."), nil
         h._text:SetText(text or "")
         h._text:SetTextColor(S.passDone and CMP_R or 1, S.passDone and CMP_G or 1, S.passDone and CMP_B or 1, S.passDone and 1 or 0.55)
         r = text

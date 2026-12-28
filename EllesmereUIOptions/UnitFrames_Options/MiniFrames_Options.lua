@@ -2998,6 +2998,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                   { disabled=filterOff, disabledTooltip="Debuffs", requireState="displayed" }),
                 bossFilterRightSlot);  yy = yy - hh
             do
+                ns.UFOpt_CompareTracked(filterRow._leftRegion, "boss")
                 if not EllesmereUI._prebuilding then
                     AttachDebuffModeWarn(filterRow._leftRegion, BossS, filterOff)
                 end

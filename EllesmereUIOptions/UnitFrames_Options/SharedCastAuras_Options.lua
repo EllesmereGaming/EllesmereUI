@@ -1985,6 +1985,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
             if optState.selectedUnit ~= "player" and buffFilterItems then
                 EllesmereUI.CompareCheckItems(rgn, unitLabel .. " Buff Filter", buffFilterItems, BuffFilterGet)
             end
+            if buffTrackUnit then ns.UFOpt_CompareTracked(rgn, buffTrackUnit, true) end
             -- Player: the shared Player Aura Bars filters, which Compare Profiles
             -- pairs by name (ns.PABMP_CompareFilters); pps is the profile it reads.
             local pps, PlayerBuffGet, PlayerBuffSet
@@ -2055,7 +2056,9 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                 if ns.PABMP_CompareFilters then
                     ns.PABMP_CompareFilters(rgn, unitLabel .. " Buff Filter", {
                         { key = ALL_KEY, label = "All Buffs" }, { key = DUR_KEY, label = "Has Duration" },
-                    }, PlayerBuffGet, PlayerBuffSet)
+                    }, PlayerBuffGet, PlayerBuffSet, { key = "buffBlacklist", store = function() return pps end,
+                        idle = function() return pps.buffShowAll == false and pps.buffHasDuration ~= true end,
+                        changed = function() ReloadAndUpdate() end })
                 end
             end
             if not EllesmereUI._prebuilding then
@@ -2445,6 +2448,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         -- Target/focus: Only Tracked Auras with an empty list renders
         -- nothing, so the mode dropdown carries the standard empty warning.
         if optState.selectedUnit ~= "player" then
+            ns.UFOpt_CompareTracked(filterRow._rightRegion, optState.selectedUnit)
             if not EllesmereUI._prebuilding then
                 AttachDebuffModeWarn(filterRow._rightRegion, SDB, DebuffDisabled)
             end

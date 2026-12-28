@@ -363,7 +363,8 @@ end
 -- A filter only the other profile uses here is an element of its own; its
 -- import creates the filter in A, then sets its lane. A filter of A's names also
 -- compares its spells ("s:" key); that import replaces A's spells with B's.
-function ns.PABMP_CompareFilters(rgn, label, head, Get, Set)
+-- black: the list's Buff Blacklist: { store(), key, idle(), changed() }.
+function ns.PABMP_CompareFilters(rgn, label, head, Get, Set, black)
     local function FilterOf(name)
         local list = (ns.PAB_Filters and ns.PAB_Filters()) or {}
         for i = 1, #list do
@@ -437,8 +438,17 @@ function ns.PABMP_CompareFilters(rgn, label, head, Get, Set)
                     idle = Lane(f.id) == nil, pairOnly = true, diffTip = EllesmereUI.CompareSpellDiff }
             end
         end
+        if black then
+            out[#out + 1] = EllesmereUI.CompareSpellList({ key = "blacklist", text = EllesmereUI.L("Buff Blacklist"),
+                idle = black.idle() }, black.store()[black.key])
+        end
         return out
     end, function(key, data)
+        if key == "blacklist" and black and type(data) == "table" then
+            black.store()[black.key] = next(data.ids) and data.ids or nil
+            black.changed()
+            return
+        end
         local sname = SpellsOf(key)
         if sname then
             local f = FilterOf(sname)
@@ -827,7 +837,8 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
             EllesmereUI:RefreshPage()
         end
         -- Compare Profiles: the filters paired by name (ids are per profile)
-        ns.PABMP_CompareFilters(rgn, "Filters", FilterItems, FilterGet, FilterSet)
+        ns.PABMP_CompareFilters(rgn, "Filters", FilterItems, FilterGet, FilterSet, { key = "blacklist",
+            store = function() return cfg end, idle = function() return not BroadOn() end, changed = function() apply() end })
         local warnClosed
         local cbDD
         cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(

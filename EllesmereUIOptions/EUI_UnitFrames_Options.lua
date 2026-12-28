@@ -1122,6 +1122,18 @@ function ns.UFOpt_ShowBuffTrackedAuras(unitKey, ddBtn)
     })
 end
 
+-- Compare Profiles: both popups' lists as elements of the filter that opens
+-- them. Read as stored: TrackedList would add empty lists to the profile.
+function ns.UFOpt_CompareTracked(rgn, unitKey, buffs)
+    if not EllesmereUI.CompareAuraLists then return end
+    local side = buffs and "buff" or "debuff"
+    EllesmereUI.CompareAuraLists(rgn, "Tracked Auras", function()
+        return ns.db and ns.db.profile and ns.db.profile[unitKey]
+    end, { inc = side .. "Include", exc = side .. "Exclude", one = side .. "IncludeOneIcon",
+        mine = unitKey ~= "boss" and side .. "IncludeMine" or nil,
+        any = unitKey == "boss" and side .. "IncludeAnyCaster" or nil }, TrackedChanged, buffs)
+end
+
 -- Options preview: the first fake buff stands in for a purgeable one while
 -- Purgeable Buff Glow is set on target/focus and this character can purge or
 -- spellsteal (the live frame's own gate). The host is our own frame.

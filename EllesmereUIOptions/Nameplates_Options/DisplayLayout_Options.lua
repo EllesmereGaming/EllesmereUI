@@ -1992,6 +1992,38 @@ local function BuildDisplayLayout(parent, y, ctx)
         })
     end
 
+    -- Compare Profiles: the popup's lists as elements of the slot whose link
+    -- opens it in the active profile, wherever the other one has its debuffs.
+    local function CompareFilterLists(rgn, posKey)
+        if not (EllesmereUI.CompareAuraLists and ns.NPF_Root) then return end
+        local function Side()
+            local d = EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData()
+            local p = d and d.addons and d.addons.EllesmereUINameplates or {}
+            if (p.debuffSlot or ns.defaults.debuffSlot) == posKey then return "debuff" end
+            if (p.ccSlot or ns.defaults.ccSlot) == posKey then return "cc" end
+        end
+        local keys = {}
+        -- key: an element an import writes; the slot may have moved before it
+        local function Store(key)
+            local side = key and (key:find("^cc:") and "cc" or "debuff") or Side()
+            if not side then return nil end
+            local cc = side == "cc"
+            keys.pre = cc and "cc:" or "db:"
+            keys.inc, keys.exc = cc and "ccInclude" or "include", cc and "ccExclude" or "exclude"
+            keys.any, keys.one = cc and "ccIncludeAnyCaster" or "includeAnyCaster", ns.NPF_OneIconKey(side)
+            return ns.NPF_Root()
+        end
+        EllesmereUI.CompareAuraLists(rgn, "Tracked Auras", Store, keys, function()
+            if ns.NPC_ReloadAll then ns.NPC_ReloadAll() end
+        end, nil, function(out, root)
+            if keys.pre ~= "db:" then return end
+            local all = root.debuffs ~= nil and root.debuffs.all == true
+            out[#out + 1] = { key = "db:all", text = EllesmereUI.L("Show All Debuffs"), value = all, copy = { on = all },
+                idle = DBVal("debuffIncludeCC") == true, chip = all and EllesmereUI.L("On") or EllesmereUI.L("Off"),
+                put = function(t, c) t.debuffs = t.debuffs or {}; t.debuffs.all = c.on end }
+        end)
+    end
+
     -- The Core Positions cogs' shared tables: each aura row's own keys (by
     -- checkbox dropdown row), the corner slots' Grow lists, the faction badge's
     -- PvP Flag and Icon Style lists.
@@ -2312,6 +2344,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             sections = CoreCog.Sections(posKey),
             columnsFrom = 3,
         })
+        CompareFilterLists(rgn, posKey)
         if EllesmereUI._prebuilding then return end
         -- The core eyes anchor to THIS, not _lastInline: the tracked-auras
         -- link below becomes _lastInline but is HIDDEN for the raid marker,
