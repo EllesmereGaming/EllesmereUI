@@ -750,7 +750,9 @@ initFrame:SetScript("OnEvent", function(self)
         elseif key == "health" then
             if not p.health.enabled then return EllesmereUI.DisabledTooltip("Health Bar") end
         elseif key == "arcaneSoul" then
-            if not (p.arcaneSoul and p.arcaneSoul.enabled) then return EllesmereUI.DisabledTooltip("Arcane Soul Helper") end
+            if not (p.arcaneSoul and (p.arcaneSoul.enabled or p.arcaneSoul.fireEnabled)) then
+                return EllesmereUI.DisabledTooltip("Arcane Soul or Hyperthermia Helper")
+            end
         end
         return nil
     end
@@ -1664,12 +1666,15 @@ initFrame:SetScript("OnEvent", function(self)
             local asf = _previewFrames.arcaneSoul
             local styleAS = _G._ERB_StyleArcaneSoulSample
             local showAS = asf and styleAS and not pvHidden.arcaneSoul and not PreviewBar.Avail(p, "arcaneSoul")
+            local asTitle
             if showAS then
                 -- Sized from the static sample when its font changed (a font not
                 -- loaded yet measures 0: the text size stands in, and deferred
                 -- updates measure again, 0.2s doubling up to about 6s in all),
-                -- then straight back to the replay.
-                local size, changed = styleAS(asf._fs)
+                -- then straight back to the replay. The title names the variant
+                -- the sample replays (Arcane Soul or Hyperthermia).
+                local size, changed, title = styleAS(asf._fs)
+                asTitle = title
                 if changed then asf._asTries = 0 end
                 if changed or asf._asEstimated then
                     local w, h = asf._fs:GetStringWidth(), asf._fs:GetStringHeight()
@@ -1690,6 +1695,7 @@ initFrame:SetScript("OnEvent", function(self)
             if asf then asf:SetShown(showAS and true or false) end
 
             local labels = _previewFrames.labels or {}
+            if asTitle and labels.arcaneSoul then labels.arcaneSoul:SetText(asTitle) end
             local stack, stackLbl = {}, {}
             if pc and pc:IsShown() then stack[#stack + 1] = pc; stackLbl[#stack] = labels.classResource end
             if showPower then stack[#stack + 1] = pb; stackLbl[#stack] = labels.power end

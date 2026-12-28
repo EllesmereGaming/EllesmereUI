@@ -517,12 +517,15 @@ local DEFAULTS = {
             countdown = MirrorTimerDefaults(1, 0.8, 0.2),
             unlockPos = nil,
         },
-        -- Sunfury Arcane Mage Arcane Soul callout (EUI_ResourceBars_ArcaneSoul.lua).
+        -- Sunfury Mage window callouts (EUI_ResourceBars_ArcaneSoul.lua): Arcane
+        -- Soul for Arcane, Hyperthermia for Fire, one shared position and look.
         -- Flat color keys per module convention; OFF by default, and nothing at
-        -- all is built or registered until it is turned on.
+        -- all is built or registered until a helper is turned on.
         arcaneSoul = {
-            enabled     = false,
-            threshold   = 5,          -- seconds of Arcane Surge left before "Soul in" shows
+            enabled     = false,      -- Arcane: Arcane Surge -> Arcane Soul
+            fireEnabled = false,      -- Fire: Combustion -> Hyperthermia
+            fireCountdown = true,     -- Fire: count down the live Combustion buff too (off: window only)
+            threshold   = 5,          -- seconds of Arcane Surge / Combustion left before the countdown shows
             countMode   = "seconds",  -- "seconds" | "gcd" | "secondsGcd" (tenths pre-Soul, GCDs in Soul)
             font        = "__global",
             outlineMode = "__global", -- "__global","none","outline","thick"

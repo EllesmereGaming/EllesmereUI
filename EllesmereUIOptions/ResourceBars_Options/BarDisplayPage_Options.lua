@@ -1401,10 +1401,12 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
 
     _, h = W:Spacer(parent, y, 16);  y = y - h
 
-    -- ARCANE SOUL (SUNFURY)
+    -- ARCANE SOUL / HYPERTHERMIA (SUNFURY)
     -- Mage-only: the section is absent entirely for every other class rather
     -- than built and disabled, since nothing in it can ever apply to them.
-    -- Absent on WoW Forever too, which has no Arcane spec or Sunfury.
+    -- Absent on WoW Forever too, which has no Sunfury. One section for both
+    -- Sunfury specs: the Arcane and Fire helpers share position, format and
+    -- colors (the specs are exclusive, so only one ever shows).
     -- The spec/hero-tree gate itself lives in the module (it changes at
     -- runtime); this only decides whether the controls exist at all.
     local asSection, asEnableRow
@@ -1416,12 +1418,16 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
             if ns.AS_Apply then ns.AS_Apply() end
             env.UpdatePreviewHeader()
         end
-        local asOff = function() local p = DB(); return p and not p.arcaneSoul.enabled end
-        local AS_TIP = "Arcane Soul Helper"
+        -- The shared rows apply while either helper is on.
+        local asOff = function()
+            local p = DB()
+            return p and not (p.arcaneSoul.enabled or p.arcaneSoul.fireEnabled)
+        end
+        local AS_TIP = "Arcane Soul or Hyperthermia Helper"
 
-        asSection, h = W:SectionHeader(parent, "ARCANE SOUL (SUNFURY)", y);  y = y - h
+        asSection, h = W:SectionHeader(parent, "ARCANE SOUL / HYPERTHERMIA (SUNFURY)", y);  y = y - h
         local asJump = EllesmereUI.BuildSectionUnlockJump(asSection, { key = "EUI_ArcaneSoul", disabled = asOff, disabledTooltip = AS_TIP })
-        AddPreviewEye(asSection, "ARCANE SOUL (SUNFURY)", "arcaneSoul", asJump)
+        AddPreviewEye(asSection, "ARCANE SOUL / HYPERTHERMIA (SUNFURY)", "arcaneSoul", asJump)
 
         -- Row: Enable Arcane Soul Helper (+ position cog) | Show Threshold
         asEnableRow, h = W:DualRow(parent, y,
@@ -1433,7 +1439,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                   p.arcaneSoul.enabled = v; RefreshAS(); EllesmereUI:RefreshPage()
               end },
             { type = "slider", text = "Show Threshold", min = 1, max = 15, step = 1,
-              tooltip = "Always in seconds, even in GCD mode.",
+              tooltip = "Seconds left on Arcane Surge or Combustion before the countdown shows. Always in seconds, even in GCD mode.",
               disabled = asOff, disabledTooltip = AS_TIP,
               getValue = function() local p = DB(); return p and p.arcaneSoul.threshold or 5 end,
               setValue = function(v) local p = DB(); if not p then return end; p.arcaneSoul.threshold = v; RefreshAS() end }
@@ -1443,7 +1449,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
         do
             local rgn = asEnableRow._leftRegion
             EllesmereUI.BuildInlineCog(rgn, {
-                disabled = function() local p = DB(); return p and not p.arcaneSoul.enabled end,
+                disabled = asOff,
                 disabledTooltip = AS_TIP,
                 title = "Arcane Soul Position",
                 rows = {
@@ -1481,14 +1487,31 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
             })
         end
 
+        -- Row: Enable Hyperthermia Helper | Combustion Countdown
+        local asFireOff = function() local p = DB(); return p and not p.arcaneSoul.fireEnabled end
+        _, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Enable Hyperthermia Helper",
+              tooltip = "Countdown to the Hyperthermia window Memory of Al'ar grants when Combustion ends. Sunfury Fire Mages only. Shares the position, format and colors of the Arcane Soul helper.",
+              getValue = function() local p = DB(); return p and p.arcaneSoul.fireEnabled end,
+              setValue = function(v)
+                  local p = DB(); if not p then return end
+                  p.arcaneSoul.fireEnabled = v; RefreshAS(); EllesmereUI:RefreshPage()
+              end },
+            { type = "toggle", text = "Combustion Countdown",
+              tooltip = "Also count down the last seconds of Combustion itself. This reads the live buff, so Combustion extensions are honored. Off: only the Hyperthermia window shows.",
+              disabled = asFireOff, disabledTooltip = "Hyperthermia Helper",
+              getValue = function() local p = DB(); return p and p.arcaneSoul.fireCountdown ~= false end,
+              setValue = function(v) local p = DB(); if not p then return end; p.arcaneSoul.fireCountdown = v; RefreshAS() end }
+        );  y = y - h
+
         -- Row: Countdown Format | Text Size
         local asFormatValues = {
             ["seconds"]    = { text = "Seconds" },
             ["gcd"]        = { text = "GCD Count" },
-            ["secondsGcd"] = { text = "Seconds + GCD in Soul" },
+            ["secondsGcd"] = { text = "Seconds + GCD in Window" },
         }
         local asFormatOrder = { "seconds", "gcd", "secondsGcd" }
-        -- The LAST warning only exists where the Soul window counts Barrages.
+        -- The LAST warning only exists where the window counts casts.
         local function AsSoulCountsGcd()
             local p = DB()
             local m = p and p.arcaneSoul.countMode
@@ -1496,7 +1519,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
         end
         _, h = W:DualRow(parent, y,
             { type = "dropdown", text = "Countdown Format",
-              tooltip = "GCD Count shows how many Arcane Barrages still fit inside Arcane Soul.",
+              tooltip = "GCD Count shows how many Arcane Barrages (or Pyroblasts) still fit inside the window.",
               disabled = asOff, disabledTooltip = AS_TIP,
               values = asFormatValues, order = asFormatOrder,
               getValue = function() local p = DB(); return p and p.arcaneSoul.countMode or "seconds" end,
@@ -1537,12 +1560,12 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
             );  y = y - h
         end
 
-        -- Row: Colors (pre-Soul / in-Soul / final GCD)
+        -- Row: Colors (countdown / inside the window / final GCD)
         _, h = W:DualRow(parent, y,
             { type = "multiSwatch", text = "Colors",
               disabled = asOff, disabledTooltip = AS_TIP,
               swatches = {
-                { tooltip = "Countdown to Soul", hasAlpha = false,
+                { tooltip = "Countdown to Window", hasAlpha = false,
                   getValue = function()
                       local p = DB(); if not p then return 1, 1, 1 end
                       local a = p.arcaneSoul
@@ -1554,7 +1577,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                       a.preR, a.preG, a.preB = r, g, b
                       RefreshAS()
                   end },
-                { tooltip = "Inside Soul", hasAlpha = false,
+                { tooltip = "Inside Window", hasAlpha = false,
                   getValue = function()
                       local p = DB(); if not p then return 1, 1, 1 end
                       local a = p.arcaneSoul
@@ -1567,12 +1590,12 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                       RefreshAS()
                   end },
                 -- Only ever rendered in GCD Count mode (the LAST warning).
-                { tooltip = "Last Barrage", hasAlpha = false,
+                { tooltip = "Last Cast", hasAlpha = false,
                   disabled = function()
                       local p = DB()
-                      return not p or not p.arcaneSoul.enabled or not AsSoulCountsGcd()
+                      return not p or asOff() or not AsSoulCountsGcd()
                   end,
-                  disabledTooltip = "This option requires Countdown Format to count GCDs inside Arcane Soul",
+                  disabledTooltip = "This option requires Countdown Format to count GCDs inside the window",
                   getValue = function()
                       local p = DB(); if not p then return 1, 1, 1 end
                       local a = p.arcaneSoul
