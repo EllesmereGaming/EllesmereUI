@@ -13636,6 +13636,37 @@ L["This spec has no assigned profile. Go back to \"%1$s\", or stay on \"%2$s\"? 
 L["Your current spec has an assigned profile, so \"%1$s\" will be loaded after the reload. \"%2$s\" will be saved but not loaded. Switch specs or remove the spec assignment to use it."] = "현재 전문화에 지정된 프로필이 있어 UI를 다시 불러오면 \"%1$s\" 프로필이 로드됩니다. \"%2$s\" 프로필은 저장되지만 로드되지 않습니다. 사용하려면 전문화를 변경하거나 지정을 해제하세요."
 L["Your current spec has the profile %1$s assigned. Unassign it to switch to another."] = "현재 전문화에 %1$s 프로필이 지정되어 있습니다. 다른 프로필로 전환하려면 먼저 지정을 해제하세요."
 
+
+-- ============================================================================
+-- 2026-12-27 신규 UI 옵션 (가방 위치 잠금 / 낚시 장비 / 포에버 물약 / 파티 찾기)
+-- ============================================================================
+L["Lock Item Positions"] = "아이템 위치 잠금"
+L["Keeps chosen items in their bag slots when you sort: click them in its mode, or Shift + middle-click them."] = "정렬할 때 선택한 아이템을 현재 가방 칸에 고정합니다. 이 모드에서 클릭하거나 Shift+휠클릭으로 지정하세요."
+L["Keeps items in their bag slots when you sort: click items while this mode is on, or Shift + middle-click them."] = "정렬할 때 아이템을 현재 가방 칸에 고정합니다. 이 모드가 켜진 상태에서 클릭하거나 Shift+휠클릭으로 지정하세요."
+L["Click: lock it in this slot."] = "클릭: 이 칸에 위치 고정."
+L["Click: unlock its position."] = "클릭: 위치 고정 해제."
+L["Leave Lock Item Positions."] = "아이템 위치 잠금 모드 종료."
+L["Could not be put back on, still in your bags: %s"] = "다시 착용하지 못해 가방에 남아 있는 장비: %s"
+L["Spellblasting"] = "주문 작렬"
+L["Frenzy Potion"] = "광기의 물약"
+L["Mender's Potion"] = "치유사의 물약"
+L["Member Display"] = "파티원 표시"
+L["Member Style"] = "파티원 스타일"
+L["Names Below"] = "아래에 이름 표시"
+L["EllesmereUI Spec Icons"] = "엘스미어UI 전문화 아이콘"
+L["Names Below keeps the game's member lines with the names under them. The others put each name on its member's line, beside the class and spec as text, a spec icon or a class icon."] = "'아래에 이름 표시'는 게임 기본 파티원 줄 아래에 이름을 표시합니다. 다른 선택지는 직업 및 전문화 텍스트, 전문화 아이콘 또는 직업 아이콘 옆 같은 줄에 이름을 표시합니다."
+L["Applicant Icon Position"] = "신청자 아이콘 위치"
+L["Where the leaver icon and the friend, guild and recent ally icon sit."] = "탈주 아이콘 및 친구, 길드원, 최근 동료 아이콘이 표시될 위치입니다."
+L["Left of Name"] = "이름 왼쪽"
+L["Right of Name"] = "이름 오른쪽"
+L["Group Marker"] = "동반 신청 표시"
+L["How applicants who signed up together are marked."] = "함께 신청한 지원자들을 표시하는 방식입니다."
+L["Dot"] = "점"
+L["Branch"] = "가지선"
+L["Group Icon"] = "파티 아이콘"
+L["Shows a group icon and the group's size after the leader's name."] = "파티장 이름 뒤에 파티 아이콘과 인원 수를 표시합니다."
+L["Right-click to remove"] = "우클릭하여 제거"
+
 -- ============================================================================
 -- v10.0 패치 노트 (Patch Notes v10.0)
 -- ============================================================================
