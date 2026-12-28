@@ -1314,15 +1314,19 @@ local function SpecIcon(classFile, specName)
     if not specName then return nil end
     if not specIcon then
         specIcon, specIconAny = {}, {}
+        XF.specArt = {}
         for c = 1, (GetNumClasses and GetNumClasses() or 0) do
             local _, file, classID = GetClassInfo(c)
             if file and classID then
                 specIcon[file] = {}
+                XF.specArt[file] = {}
+                local art = EllesmereUI.SPEC_ICON_FILES[file]
                 for sx = 1, 5 do
                     local id, name, _, icon = GetSpecializationInfoForClassID(classID, sx)
                     if not id then break end
                     if name then
                         specIcon[file][name] = icon
+                        XF.specArt[file][name] = art and art[sx]
                         specIconAny[name] = specIconAny[name] or icon
                     end
                 end
@@ -1794,8 +1798,93 @@ local function AddClassesByRole(tooltip, resultID)
     XF.AddMembers(tooltip, players, DT and (ai.displayType == DT.RoleEnumerate or ai.displayType == DT.ClassEnumerate))
 end
 
+-- a member's spec or class icon as text; no spec known: the class icon
+function XF.MemberIcon(p, style)
+    local cls = p.classFilename
+    if style == "spec" or style == "specEUI" then
+        local spec = p.specName and not IsSecret(p.specName) and p.specName
+        local icon = SpecIcon(cls, spec)
+        local art = style == "specEUI" and spec and XF.specArt[cls] and XF.specArt[cls][spec]
+        if art then
+            local c = RAID_CLASS_COLORS[cls] or NORMAL_FONT_COLOR
+            return ("|TInterface\\AddOns\\EllesmereUIDataBars\\media\\spec\\%s.png:14:14:0:0:64:64:0:64:0:64:%d:%d:%d|t"):format(
+                art, c.r * 255, c.g * 255, c.b * 255)
+        end
+        if icon then return ("|T%s:14:14:0:0:64:64:5:59:5:59|t"):format(icon) end
+        style = "blizzard"
+    end
+    local c = style ~= "blizzard" and EllesmereUI.CLASS_ICON_SPRITE_COORDS[cls]
+    if c then
+        return ("|T%s:14:14:0:0:1024:1024:%d:%d:%d:%d|t"):format(EllesmereUI.FriendsKit.ClassIconSprite(style),
+            c[1] * 1024, c[2] * 1024, c[3] * 1024, c[4] * 1024)
+    end
+    return CreateAtlasMarkup("classicon-" .. cls:lower(), 14, 14)
+end
+
+-- a member's whole line: role, class and spec (text or icon), name, crown,
+-- leaver mark. No name: the class and spec stay text, so no icon stands alone
+function XF.MemberText(p, style)
+    local name = p.name and not IsSecret(p.name) and p.name
+    local what
+    if style == "text" or not name then
+        local className = (not IsSecret(p.className) and p.className)
+            or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[p.classFilename]) or p.classFilename
+        local spec = p.specName and not IsSecret(p.specName) and p.specName
+        what = spec and LFG_LIST_TOOLTIP_CLASS_ROLE:format(className, spec) or className
+        if name then what = what .. "  " .. name end
+    else
+        what = XF.MemberIcon(p, style) .. " " .. name
+    end
+    local crown = p.isLeader and (" " .. CreateAtlasMarkup("groupfinder-icon-leader", 14, 9)) or ""
+    local leaver = p.isLeaver and (" " .. CreateAtlasMarkup("groupfinder-icon-leaver", 12, 12)) or ""
+    return CreateAtlasMarkup(ROLE_ICON[p.assignedRole], 13, 13) .. " " .. what .. crown .. leaver
+end
+
+-- rewrites the text and color of blizzard's own member lines (under "Members:",
+-- in member order) to list tanks, healers, then dps. False with nothing touched
+-- when they are not the lines we expect
+function XF.RewriteMembers(tooltip, players, style)
+    local tn = tooltip:GetName()
+    if not (tn and MEMBERS_COLON) then return false end
+    local function Line(i)
+        local fs = _G[tn .. "TextLeft" .. i]
+        local text = fs and fs:GetText()
+        if text and not IsSecret(text) then return text, fs end
+    end
+    local head
+    for i = tooltip:NumLines() - #players, 1, -1 do
+        if Line(i) == MEMBERS_COLON then head = i; break end
+    end
+    if not head then return false end
+    for i, p in ipairs(players) do
+        local text = Line(head + i)
+        if not (text and p) or IsSecret(p.assignedRole) or IsSecret(p.classFilename) or IsSecret(p.className)
+            or not (ROLE_ICON[p.assignedRole or ""] and p.classFilename and p.className)
+            or not text:find(p.className, 1, true) then return false end
+    end
+    local at = head
+    for _, role in ipairs(XF.ROLE_ORDER) do
+        for _, p in ipairs(players) do
+            if p.assignedRole == role then
+                at = at + 1
+                local _, fs = Line(at)
+                local col = RAID_CLASS_COLORS[p.classFilename] or NORMAL_FONT_COLOR
+                fs:SetText(XF.MemberText(p, style))
+                fs:SetTextColor(col.r, col.g, col.b)
+            end
+        end
+    end
+    return true
+end
+
 -- the member lines from player info tables (the settings preview hands its own)
 function XF.AddMembers(tooltip, players, enumerate)
+    local style = Cfg().memberStyle
+    if style == "below" then style = nil end
+    if enumerate and style and XF.RewriteMembers(tooltip, players, style) then
+        tooltip:Show()
+        return
+    end
     local byRole = { TANK = {}, HEALER = {}, DAMAGER = {} }
     for _, p in ipairs(players) do
         local role, class = p and p.assignedRole, p and p.classFilename
@@ -1827,14 +1916,18 @@ function XF.AddMembers(tooltip, players, enumerate)
         for _, p in ipairs(byRole[role]) do
             if not added then tooltip:AddLine(" "); added = true end
             local col = RAID_CLASS_COLORS[p.classFilename] or NORMAL_FONT_COLOR
-            local className = (not IsSecret(p.className) and p.className)
-                or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[p.classFilename]) or p.classFilename
-            local spec = p.specName and not IsSecret(p.specName) and p.specName
-            local icon = CreateAtlasMarkup and CreateAtlasMarkup(ROLE_ICON[role], 12, 12) or ""
-            local crown = (p.isLeader and CreateAtlasMarkup) and (" " .. CreateAtlasMarkup("groupfinder-icon-leader", 12, 8)) or ""
-            local left = icon .. " " .. (spec and (spec .. " ") or "") .. className .. crown
-            local name = p.name and not IsSecret(p.name) and p.name or ""
-            tooltip:AddDoubleLine(left, name, col.r, col.g, col.b, col.r, col.g, col.b)
+            if style then
+                tooltip:AddLine(XF.MemberText(p, style), col.r, col.g, col.b)
+            else
+                local className = (not IsSecret(p.className) and p.className)
+                    or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[p.classFilename]) or p.classFilename
+                local spec = p.specName and not IsSecret(p.specName) and p.specName
+                local icon = CreateAtlasMarkup and CreateAtlasMarkup(ROLE_ICON[role], 12, 12) or ""
+                local crown = (p.isLeader and CreateAtlasMarkup) and (" " .. CreateAtlasMarkup("groupfinder-icon-leader", 12, 8)) or ""
+                local left = icon .. " " .. (spec and (spec .. " ") or "") .. className .. crown
+                local name = p.name and not IsSecret(p.name) and p.name or ""
+                tooltip:AddDoubleLine(left, name, col.r, col.g, col.b, col.r, col.g, col.b)
+            end
         end
     end
     if added then tooltip:Show() end
