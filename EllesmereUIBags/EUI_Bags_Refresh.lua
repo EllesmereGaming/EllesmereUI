@@ -638,6 +638,8 @@ end
 
 -- The normal window height; a content fit never goes under it, but for WoW Forever and the Compact display.
 local FIXED_H = 650
+-- The part of the category list that stays in view under Auto-Size's Fit Items Only
+local MIN_LIST_H = 170
 
 -- Sizes the window's height to a content height where it fits its content (Auto-Size, and WoW Forever with no
 -- grip-set height), on the running max while open. False where the window keeps its fixed or grip-set height:
@@ -652,14 +654,19 @@ local function FitWindowHeight(win, contentH, headerH, footerH, sidebarW)
     local maxH, userCap = win.AutoSizeMaxH(not autoSize)
     local fitH = contentH + headerH + footerH + 2
     local neededH
-    if EUI.IS_FOREVER or win.IsCompactMode() or (autoSize and win == EUI_Bags and BP().bagAutoSizeShrink == true) then
+    -- Auto-Size's Fit Items Only: the category list sets no floor, it scrolls
+    local itemsOnly = autoSize and win == EUI_Bags and BP().bagAutoSizeItemsOnly == true
+    if EUI.IS_FOREVER or win.IsCompactMode() or itemsOnly
+        or (autoSize and win == EUI_Bags and BP().bagAutoSizeShrink == true) then
         -- Fit the content instead of flooring at FIXED_H (WoW Forever bags hold far fewer slots, the Compact
         -- display packs them tight, and Auto-Size's Shrink follows the content down: a folded section),
         -- never shorter than the category list; on WoW Forever without Auto-Size the normal height stays the
         -- cap (taller content scrolls).
         if not autoSize then maxH = math.min(maxH, FIXED_H + footerH - FOOTER_H) end
         local sbHdr, sbChild = win._sidebarHdr, win._sidebarChild
-        local sbH = headerH + footerH + (sbHdr and sbHdr:GetHeight() or 0) + (sbChild and sbChild:GetHeight() or 0)
+        local listH = sbChild and sbChild:GetHeight() or 0
+        if itemsOnly then listH = math.min(listH, MIN_LIST_H) end
+        local sbH = headerH + footerH + (sbHdr and sbHdr:GetHeight() or 0) + listH
         -- A hidden sidebar (collapsed, no icon strip) sets no floor
         if sidebarW == 0 then sbH = 0 end
         neededH = math.min(math.max(fitH, sbH), maxH)
