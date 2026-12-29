@@ -87,6 +87,7 @@ do
         return #fks == 2 and (fks[2] == fks[1] .. "Px" or fks[2] == fks[1] .. "Room")
     end
     local function OvReason(d, module, region)
+        if d.bGone then return EllesmereUI.Lf("Only in '%1$s'", S.aName or "?") end
         -- a colour goes whole: every channel must be free
         if (d.col and not d.colOk) or (not d.col and #d.fks > 1 and not Ov.Pair(d.fks)) then
             return EllesmereUI.L("Cannot be imported: set it in the override group")

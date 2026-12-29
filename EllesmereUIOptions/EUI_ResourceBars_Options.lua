@@ -35,7 +35,8 @@ function ns.ERB_AddCustomFormatAccessor(rgn, label, cfg, apply)
     if HasFormatAccessor(rgn, label .. " Custom Format") then return end
     EllesmereUI.TextTags.AddFormatAccessor(rgn, label,
         function() local t = cfg(); return t and t.textCustomFormat end,
-        function(v) local t = cfg(); if t then t.textCustomFormat = v; apply() end end)
+        function(v) local t = cfg(); if t then t.textCustomFormat = v; apply() end end,
+        function() local t = cfg(); return t ~= nil and t.textFormat == "custom" end)
 end
 -- Health/Power Text values with a Custom entry: it opens the template popup (preview
 -- in color(c), help examples o.examples), then setValue("custom"). The save gives the

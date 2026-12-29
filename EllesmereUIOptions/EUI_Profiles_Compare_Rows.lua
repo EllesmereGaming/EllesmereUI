@@ -375,6 +375,13 @@ local function ReadCfgs(cfgs, folder, tr)
                 row.ov = row.ov or {}
                 row.ov[j] = Ov.Read(acc, folder, keys)
             end
+            -- a slot's content in B with B's overrides for this spec (RowDiffs' slotGone)
+            if ov and S.swapped and S.ovB and acc.cmpGone then
+                local all = {}
+                for fk in pairs(S.ovB) do if fk:find(folder .. FS, 1, true) == 1 then all[#all + 1] = fk end end
+                local function Shown() return (not acc.cmpShown or acc.cmpShown()) and acc.getValue() or nil end
+                row.spec = Ov.Read({ getValue = Shown }, folder, { all = all, cand = all }).p
+            end
         end
         if cfgs[i].cmpItems then
             local ok, list = pcall(cfgs[i].cmpItems)
@@ -451,7 +458,7 @@ local function RowDiffs(cfg, aRow, bRow)
     -- a row gated for both (cmpBoth): off in either profile, nothing to compare
     if cfg.cmpBoth and (aRow.off or bRow.off) then return nil end
     local accs = Accessors(cfg)
-    local diffs
+    local diffs, slotGone
     -- Same-named controls of one row (a style and its colour without names
     -- of their own): the first keeps the name, the others add their type.
     -- Controls from different sections of a cog (cmpSec) all add the section.
@@ -610,6 +617,13 @@ local function RowDiffs(cfg, aRow, bRow)
                 end
             end
         end
+        -- B has no content in this slot: its size, place and colors there
+        -- show nowhere, and an import would only change A's own text. Its
+        -- override lines too, unless B's overrides show content for this spec.
+        for _, d in ipairs(diffs) do slotGone = slotGone or (d.slotGone and d.accRef) end
+        for _, d in ipairs(slotGone and diffs or {}) do d.bGone = true end
+        local v = slotGone and bRow.spec and bRow.spec[1]
+        if v and not GoneIn(slotGone, v) then slotGone = nil end
     end
     -- A slot only B fills (cmpGone content unset in A, Hold to Peek's build
     -- shows it): one difference, its content (or its box list), as A's view
@@ -659,7 +673,7 @@ local function RowDiffs(cfg, aRow, bRow)
                 diffs = diffs or {}
                 diffs[#diffs + 1] = { part = EllesmereUI.Lf("%1$s (override '%2$s')", part, S.ovName or "?"),
                     cardPart = pre .. EllesmereUI.Lf("Override '%1$s'", S.ovName or "?"), baseOwn = own, base = base,
-                    basePart = part, ovr = true, rm = not xb.has or nil, aNone = not xa.has or nil, fks = Ov.WithRoom(cand), acc = j, accRef = acc,
+                    basePart = part, ovr = true, bGone = slotGone and true or nil, rm = not xb.has or nil, aNone = not xa.has or nil, fks = Ov.WithRoom(cand), acc = j, accRef = acc,
                     col = xa.keys.col, colOk = xa.keys.colOk,
                     a = ta or "?", aR = ar, aG = ag, aB = ab, b = tb or "?", bR = br, bG = bg, bB = bb }
             end

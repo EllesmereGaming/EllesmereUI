@@ -73,11 +73,12 @@ do
     end
 
     -- The popup writes the format directly, so Spec Overrides needs an accessor.
-    function CustomText.AddAccessor(rgn, label, key)
+    function CustomText.AddAccessor(rgn, t, shown)
         local env = ns._RFO_OptEnv
-        EllesmereUI.TextTags.AddFormatAccessor(rgn, label,
-            function() return env.SVal(key) end,
-            function(v) env.SSet(key, v) end)
+        EllesmereUI.TextTags.AddFormatAccessor(rgn, t.label,
+            function() return env.SVal(t.fmt) end,
+            function(v) env.SSet(t.fmt, v) end,
+            function() return shown(t) and true or false end)
     end
 end
 
@@ -457,7 +458,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         if EllesmereUI._prebuilding then
             -- a hidden build reads the text cog's rows and colors; the label menu makes frames
             Decorate(rgn, cell)
-            if t.kind == "custom" then CustomText.AddAccessor(rgn, t.label, t.fmt) end
+            if t.kind == "custom" then CustomText.AddAccessor(rgn, t, Shown) end
             return
         end
         EllesmereUI.BuildRowLabelMenu(rgn, { order = POSITIONS, values = POS,
@@ -466,7 +467,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
                 EllesmereUI._UndoDo(rgn, nil, nil, true, ReloadAndUpdate, function() Move(t, v) end)
             end })
         Decorate(rgn, cell)
-        if t.kind == "custom" then CustomText.AddAccessor(rgn, t.label, t.fmt) end
+        if t.kind == "custom" then CustomText.AddAccessor(rgn, t, Shown) end
         local pending = ns._rfTextNotify
         if pending and pending.page == opts.page and pending.key == t.id then
             ns._rfTextNotify = nil

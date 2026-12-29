@@ -149,10 +149,12 @@ end
 -- on a Custom slot, or one holding a format an override may switch back to.
 function ns.UFO_AddCustomFormatAccessor(rgn, label, prefix, content, getDB, apply)
     local fk = prefix .. "CustomFormat"
+    local ck = prefix == "powerText" and "powerTextFormat" or prefix .. "Content"
     if content ~= "custom" and type(getDB()[fk]) ~= "string" then return end
     EllesmereUI.TextTags.AddFormatAccessor(rgn, label,
         function() return getDB()[fk] end,
-        function(v) getDB()[fk] = v; apply() end)
+        function(v) getDB()[fk] = v; apply() end,
+        function() return getDB()[ck] == "custom" end)
 end
 
 -- Level settings are shared by the unit, and edited from its level-text cogs.

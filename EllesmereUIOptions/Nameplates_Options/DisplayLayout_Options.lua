@@ -2977,7 +2977,8 @@ local function BuildDisplayLayout(parent, y, ctx)
             if DBVal(c.key) == "custom" or type(DBVal(fk)) == "string" then
                 EllesmereUI.TextTags.AddFormatAccessor(rgn, c.label,
                     function() return DBVal(fk) end,
-                    function(v) DB()[fk] = v; ns.RefreshAllSettings(); UpdatePreview() end)
+                    function(v) DB()[fk] = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                    function() return DBVal(c.key) == "custom" end)
             end
         end
         if EllesmereUI._prebuilding then
