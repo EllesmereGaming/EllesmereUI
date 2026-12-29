@@ -1225,7 +1225,7 @@ do
         local buff, def = ns.IsBarBuffFamily(barKey) and true or false, barKey == "buffs"
         local holdA = Spells.Holders(ns, pa, false, barKey, buff, not def)
         local src, tips, reason, order, flag = {}, {}, nil, nil, nil
-        local moves = {}
+        local moves, givers = {}, {}   -- givers: A's bars a spell comes from, named before the import
         local heldA, heldB
         for _, id in ipairs(type(bb.assignedSpells) == "table" and bb.assignedSpells or {}) do
             if id ~= 0 then
@@ -1234,6 +1234,7 @@ do
                     local key = EntryKey(ns, id)
                     moves[#moves + 1] = EllesmereUI.Lf("'%1$s' moves from bar '%2$s'", type(key) == "string" and Spells.BuffName(key)
                         or SpellName(key), Spells.BarName(false, holdA[id]))
+                    givers[holdA[id]] = true
                 end
                 if not (def and holdA[id]) then src[#src + 1] = id end
             end
@@ -1365,7 +1366,10 @@ do
             -- runs only with B's list (undo's record and repaint pass other values)
             set = function(v) if v == sigB then Spells.WriteList(barKey, src, bb, pb, order, flag) end end,
             after = function() Spells.ListTouch(barKey) end,
-            settle = function() Spells.ListSettle(barKey) end }
+            settle = function()
+                Spells.ListSettle(barKey)
+                for key in pairs(givers) do Spells.ListSettle(key) end
+            end }
         return slot
     end
     function Spells.PageSlots()

@@ -555,6 +555,41 @@ do
         return root[1] and root or nil
     end
 
+    -- The marks of racials Blizzard placed (per character, outside every
+    -- profile): an import takes them off the spells it moves. close() notes
+    -- which, swap() puts them back on undo and off again on redo. Not in
+    -- ImportRoot: the module sets them by itself, and undo would then refuse
+    -- the step as changed elsewhere.
+    local function RacialMarks(module)
+        local function All(create)
+            return module == "EllesmereUICooldownManager" and EllesmereUI.CharData("cdmNativeRacials", create) or nil
+        end
+        local was, gone, undone = DeepCopy(All() or {}), {}, false
+        local marks = {}
+        function marks.close()
+            local all = All() or {}
+            for spec, ids in pairs(was) do
+                for id in pairs(type(ids) == "table" and ids or {}) do
+                    if not (type(all[spec]) == "table" and all[spec][id]) then gone[#gone + 1] = { spec, id } end
+                end
+            end
+        end
+        function marks.swap()
+            undone = not undone
+            local all = gone[1] and All(true)
+            for _, g in ipairs(all and gone or {}) do
+                local spec, id = g[1], g[2]
+                if undone then
+                    if type(all[spec]) ~= "table" then all[spec] = {} end
+                    all[spec][id] = true
+                elseif type(all[spec]) == "table" then
+                    all[spec][id] = nil
+                end
+            end
+        end
+        return marks
+    end
+
     -- What an import wrote though B leaves it unset (a setting that follows
     -- another one) goes again, key by key, as long as every imported value
     -- stands without it. Only in the module's own profile, against B's copy;
@@ -674,6 +709,7 @@ do
                 prof.specOverrides = prof.specOverrides or {}
                 root[#root + 1] = prof.specOverrides
             end
+            local marks = RacialMarks(module)
             local afters, seenAfter = {}, {}
             for _, it in ipairs(live) do
                 if type(it.after) == "function" and not seenAfter[it.after] then
@@ -685,6 +721,7 @@ do
             -- through each setter, run once with the value undo put back
             -- (not a row that asks for a reload).
             local function after()
+                marks.swap()   -- before the refresh, which places racials by them
                 if hold then hold(true) end
                 if not Refresh(module) then
                     for _, it in ipairs(live) do
@@ -792,6 +829,7 @@ do
                 local ok, err = pcall(fn, ordered)
                 if not ok then geterrorhandler()(err) end
             end
+            marks.close()
             if u then EllesmereUI._UndoEnd(u) end
             -- a page refresh only re-reads the rows: the preview shows the new list now
             for _, it in ipairs(live) do
