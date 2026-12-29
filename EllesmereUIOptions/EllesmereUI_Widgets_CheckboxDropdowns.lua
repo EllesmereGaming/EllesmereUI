@@ -187,6 +187,9 @@ end
 --  opts.undoWhole: { [key] = true }, the keys of that root whose table the
 --  setter replaces on every write (the step's wholeKeys).
 --  Action rows and top actions with item.undo are steps the same way.
+--  A top action with item.undo = false only opens a popup that leaves the
+--  barrier itself on an edit (its undoFrame, the button item.onClick is
+--  handed): the click is none.
 --  Without an option each click is an undo barrier.
 --  Returns: ddBtn, refreshFn. refreshFn(true) also reads a dynamic items list
 --  again while the menu is closed, for a change made outside the menu.
@@ -590,10 +593,10 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                             u = BeginListUndo()
                         end
                     end
-                    if item.onClick then item.onClick() end
+                    if item.onClick then item.onClick(ddBtn) end
                     -- Without item.undo the click is a barrier (the contract
                     -- above), so undo never reaches past what it wrote.
-                    EndUndo(u)
+                    if item.undo ~= false then EndUndo(u) end
                 end)
                 ay = ay - ITEM_H
             end

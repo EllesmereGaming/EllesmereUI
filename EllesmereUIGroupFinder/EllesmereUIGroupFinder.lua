@@ -132,7 +132,7 @@ for _, k in ipairs({ "regions", "partyFit", "notDeclined", "hasLust", "hasBrez",
     "extraBrezMissing", "extraExpr", "extraRolesAny", "roleCounts", "extraSortBy" }) do TAB_KEYS[k] = "raid_" .. k end
 local function RaidTab()
     local sp = LFGListFrame and LFGListFrame.SearchPanel
-    return sp and sp.categoryID == (GROUP_FINDER_CATEGORY_ID_RAIDS or 3) or false
+    return sp and sp.categoryID == 3 or false  -- raids
 end
 
 local charDB

@@ -606,14 +606,15 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
                 -- Blacklist editing only matters while broad content is on
                 -- (All Buffs / Has Duration); with neither, the bar shows
                 -- only explicit picks and unchecking covers the need.
-                { isTopAction = true, label = "Edit Blacklist",
+                { isTopAction = true, label = "Edit Blacklist", undo = false,
                   lockedFn = function()
                       return cfg.showAllBuffs == false and cfg.hasDuration ~= true
                   end,
                   lockedTooltip = function() return EllesmereUI.DisabledTooltip("All Buffs or Has Duration", "enabled") end,
-                  onClick = function()
+                  onClick = function(ddBtn)
                       EllesmereUI.ShowSpellBlacklistPopup({
                           title = "Buff Blacklist",
+                          undoFrame = ddBtn,
                           get = function() return cfg.blacklist end,
                           add = function(id)
                               cfg.blacklist = cfg.blacklist or {}

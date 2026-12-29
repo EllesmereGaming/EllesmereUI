@@ -1238,6 +1238,11 @@ local function ContentBottom(form, from, to, off)
     if form.reagentSlotPool and form.reagentSlotPool.EnumerateActive then
         for slot in form.reagentSlotPool:EnumerateActive() do Take(slot) end
     end
+    -- The enchant target and salvage slots stand outside that pool.
+    local extra = form.extraSlotFrames
+    if extra then
+        for i = 1, #extra do Take(extra[i]) end
+    end
     if form.Details then TakeInk(form.Details) end
     if form.AllocateBestQualityCheckbox then Take(form.AllocateBestQualityCheckbox) end
     Others(form)
@@ -1253,6 +1258,8 @@ end
 -- crafting details box, at that box's width. Failing all of that the strip,
 -- and nothing where there is no room for that either.
 local SIDE_GAP, SIDE_Y = 2, 4   -- the panel keeps twice the gap
+local LOW_GAP, LOW_Y = 4, 1    -- the low place: just over the Create button's row
+local LOW_MIN_W = 160
 local fitForm, fitWanted
 local drawYellow, drawGrey, drawSkill
 
@@ -1296,6 +1303,24 @@ local function Fit()
         Place(form, room < PANEL_H, PANEL_X, PANEL_Y, fw - PANEL_X * 2)
         return
     end
+    -- WoW Forever: under a long recipe, left of the Track Recipe checkbox.
+    if EllesmereUI.IS_FOREVER then
+        local l, track = form:GetLeft(), form.TrackRecipeCheckbox
+        local r = track and not track:IsForbidden() and Rect(track, form:GetEffectiveScale())
+        local w = l and r and (r - 8 - l - PANEL_X) or 0
+        if w >= LOW_MIN_W then
+            local lowU, edgeU = ContentBottom(form, l + PANEL_X, l + PANEL_X + w, LOW_Y)
+            local roomU = lowU and (lowU - LOW_GAP - edgeU) or COMPACT_H
+            if roomU >= COMPACT_H then
+                Place(form, true, PANEL_X, LOW_Y, w)
+                return
+            end
+            if room < STRIP_H and roomU >= STRIP_MIN then
+                PlaceStrip(form, PANEL_X, LOW_Y, w, min(STRIP_H, floor(roomU)))
+                return
+            end
+        end
+    end
     local d = form.Details
     if d and not d:IsForbidden() and d:IsVisible() then
         local l, r = Rect(d, form:GetEffectiveScale())
@@ -1319,21 +1344,22 @@ end
 local fitSoon = WSkin.Debounce(Fit)
 
 -- Blizzard runs the form's Init on every list update: the panel is redone
--- only for another recipe, or the same one at another skill.
-local shownInfo, shownRecipe, shownSkill, shownLearned, shownCan, shownWidth
+-- only for another recipe, or the same one at another skill or difficulty.
+local shownInfo, shownRecipe, shownSkill, shownLearned, shownCan, shownDiff, shownWidth
 local function ShowPanel(form, recipeInfo)
     local p, st = EnsurePanel(form), EnsureStrip(form)
     local id = recipeInfo and recipeInfo.recipeID
     local skill = CurrentSkill()
     local learned = recipeInfo and recipeInfo.learned
     local can = recipeInfo and recipeInfo.canSkillUp
+    local diff = recipeInfo and recipeInfo.relativeDifficulty
     local w = form:GetWidth()
     shownInfo = recipeInfo
     if form == fitForm and id == shownRecipe and skill == shownSkill and learned == shownLearned
-        and can == shownCan and w == shownWidth then
+        and can == shownCan and diff == shownDiff and w == shownWidth then
         return
     end
-    shownRecipe, shownSkill, shownLearned, shownCan, shownWidth = id, skill, learned, can, w
+    shownRecipe, shownSkill, shownLearned, shownCan, shownDiff, shownWidth = id, skill, learned, can, diff, w
     fitForm, fitWanted = form, false
     p:Hide()
     st:Hide()
@@ -2051,6 +2077,8 @@ local function Setup()
 
     local form = cp and cp.SchematicForm
     if form and form.Init then hooksecurefunc(form, "Init", ShowPanel) end
+    -- Late recipe data moves the slots after Init; Blizzard ends that with this call.
+    if form and form.UpdateOutputItem then hooksecurefunc(form, "UpdateOutputItem", fitSoon) end
 
     -- Kept profits go when the prices do, and an open Most profitable list
     -- takes the new prices.

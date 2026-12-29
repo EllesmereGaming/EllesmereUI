@@ -445,7 +445,6 @@ local function PreSkinCharacterSheet()
         CharacterFrameInsetRight:ClearAllPoints()
         CharacterFrameInsetRight:SetPoint("TOPLEFT", frame, "TOPLEFT", 10000, -10000)
     end
-    if CharacterFrameInsetBG then CharacterFrameInsetBG:Hide() end
     if CharacterFrameInset and CharacterFrameInset.NineSlice then
         for _, edge in ipairs({"TopEdge", "BottomEdge", "LeftEdge", "RightEdge", "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner"}) do
             if CharacterFrameInset.NineSlice[edge] then
@@ -658,9 +657,6 @@ local function PreSkinCharacterSheet()
         CharacterLevelText:SetJustifyH("CENTER")
     end
 
-    if CharacterModelFrameHelpText then CharacterModelFrameHelpText:Hide() end
-
-    if CharacterFrameInsetBG then CharacterFrameInsetBG:Hide() end
     if CharacterFrameInset and CharacterFrameInset.NineSlice then
         for _, edge in ipairs({"TopEdge", "BottomEdge", "LeftEdge", "RightEdge", "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner"}) do
             if CharacterFrameInset.NineSlice[edge] then
@@ -2709,15 +2705,14 @@ local function SkinCharacterSheet()
                         base = base - posBuff - negBuff
                         local statLabel = stat.name
 
-                        -- Map to Blizzard global names
                         if stat.name == "Strength" then
-                            statLabel = STAT_STRENGTH or L("Strength")
+                            statLabel = L("Strength")
                         elseif stat.name == "Agility" then
-                            statLabel = STAT_AGILITY or L("Agility")
+                            statLabel = L("Agility")
                         elseif stat.name == "Intellect" then
-                            statLabel = STAT_INTELLECT or L("Intellect")
+                            statLabel = L("Intellect")
                         elseif stat.name == "Stamina" then
-                            statLabel = STAT_STAMINA or L("Stamina")
+                            statLabel = L("Stamina")
                         end
 
                         local bonus = (posBuff or 0) + (negBuff or 0)

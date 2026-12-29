@@ -178,7 +178,7 @@ function EAB:FinishSetup()
             RestoreBarPositions()
         else
             -- Combat reload: non-protected setup only; secure handler does the rest.
-            -- Stock bar disposal (including ActionBarParent) already happened at
+            -- Stock bar disposal already happened at
             -- file load time. OverrideActionBar is fully Blizzard-owned.
             EllesmereUI.SetCVar("SHOW_MULTI_ACTIONBAR_1", "1", "EllesmereUIActionBars")
             EllesmereUI.SetCVar("SHOW_MULTI_ACTIONBAR_2", "1", "EllesmereUIActionBars")

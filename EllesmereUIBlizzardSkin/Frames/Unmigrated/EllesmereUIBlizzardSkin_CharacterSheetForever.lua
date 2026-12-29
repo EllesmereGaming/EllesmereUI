@@ -345,12 +345,7 @@ end
 
 local function ItemQualityColor(quality)
     if quality and not (issecretvalue and issecretvalue(quality)) then
-        local r, g, b
-        if C_Item and C_Item.GetItemQualityColor then
-            r, g, b = C_Item.GetItemQualityColor(quality)
-        elseif GetItemQualityColor then
-            r, g, b = GetItemQualityColor(quality)
-        end
+        local r, g, b = C_Item.GetItemQualityColor(quality)
         if r then return r, g, b end
     end
 end

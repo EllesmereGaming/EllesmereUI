@@ -42,9 +42,9 @@ do
         end
     end
 
-    -- Item level + quality + link for a flyout button. Handles all three flyout
-    -- shapes: modern buttons storing an ItemLocation object; retail packed location
-    -- via EquipmentManager_GetLocationData; older clients via EquipmentManager_UnpackLocation.
+    -- Item level + quality + link for a flyout button. Handles both flyout
+    -- shapes: buttons storing an ItemLocation object, and a packed location via
+    -- EquipmentManager_GetLocationData.
     local function ButtonItemInfo(button, useItemLocation)
         if useItemLocation and button.GetItemLocation then
             local ok, loc = pcall(button.GetItemLocation, button)
@@ -64,10 +64,6 @@ do
             local ld = EquipmentManager_GetLocationData(location)
             if not ld or ld.slot == nil then return end
             return LevelFromSlot(ld.isBags, ld.bag, ld.slot)
-        elseif EquipmentManager_UnpackLocation then
-            local _, _, bags, voidStorage, slot, bag = EquipmentManager_UnpackLocation(location)
-            if voidStorage then return end
-            return LevelFromSlot(bags, bag, slot)
         end
     end
 
