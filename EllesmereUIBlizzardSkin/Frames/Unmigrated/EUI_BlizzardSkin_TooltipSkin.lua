@@ -2084,10 +2084,9 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             return not EllesmereUIDB or EllesmereUIDB.reskinQueuePopup ~= false
         end
 
-        -- popup/dialog/closeBtn default to the LFG dungeon trio. The params
-        -- exist so a caller can pass a different popup/dialog pair; PvP support
-        -- was built on that and then SCRAPPED by maintainer call, so the LFG popup
-        -- is currently the only caller and the defaults are always used.
+        -- popup/dialog/closeBtn default to the LFG dungeon trio, the only caller.
+        -- The PvP queue popup has a pass of its own under the same toggle
+        -- (EUI_BlizzardSkin_Dialogs.lua) and shares SkinPopupButton and StyleTimer.
         local function SkinQueuePopup(popup, dialog, closeBtn)
             popup = popup or LFGDungeonReadyPopup
             if not popup then return end
@@ -2238,6 +2237,24 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 and true or false
         end
 
+        -- Bar height and text of a queue countdown, the PvP queue popup's too.
+        local function StyleTimer(bar, text)
+            local db = EllesmereUIDB or {}
+            local QT = EllesmereUI.QUEUE_TIMER
+            local c = db.queueTimerTextColor
+            local fontPath = (EllesmereUI.GetFontPath("extras"))
+                or "Fonts\\FRIZQT__.TTF"
+            EllesmereUI.PrimeFontShadow(text, true)
+            text:SetFont(fontPath, db.queueTimerTextSize or QT.TEXT_SIZE, "")
+            text:SetTextColor((c and c.r) or QT.TEXT_R, (c and c.g) or QT.TEXT_G,
+                (c and c.b) or QT.TEXT_B, 1)
+            text:ClearAllPoints()
+            text:SetPoint("CENTER", bar, "CENTER", 0,
+                db.queueTimerTextOffsetY or QT.TEXT_OFFSET_Y)
+            bar:SetHeight(db.queueTimerBarHeight or QT.BAR_HEIGHT)
+        end
+        ns.StyleQueueTimer = StyleTimer
+
         -- Applied after either style branch, so the look holds with the reskin on or off.
         local function ApplyTimerStyle()
             if not timerBar then return end
@@ -2249,21 +2266,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 timerBar:SetHeight(9)
                 return
             end
-            local db = EllesmereUIDB or {}
-            local QT = EllesmereUI.QUEUE_TIMER
-            local c = db.queueTimerTextColor
-            local fontPath = (EllesmereUI.GetFontPath("extras"))
-                or "Fonts\\FRIZQT__.TTF"
-            EllesmereUI.PrimeFontShadow(timerText, true)
-            timerText:SetFont(fontPath, db.queueTimerTextSize or QT.TEXT_SIZE, "")
-            timerText:SetTextColor((c and c.r) or QT.TEXT_R, (c and c.g) or QT.TEXT_G,
-                (c and c.b) or QT.TEXT_B, 1)
-            timerText:ClearAllPoints()
-            timerText:SetPoint("CENTER", timerBar, "CENTER", 0,
-                db.queueTimerTextOffsetY or QT.TEXT_OFFSET_Y)
-            timerBar:SetHeight(db.queueTimerBarHeight or QT.BAR_HEIGHT)
+            StyleTimer(timerBar, timerText)
         end
-        EllesmereUI.RefreshQueueTimerStyle = ApplyTimerStyle
+        EllesmereUI.RefreshQueueTimerStyle = function()
+            ApplyTimerStyle()
+            local pvp = ns.pvpQueueTimer
+            if pvp then StyleTimer(pvp, pvp.text) end
+        end
 
         local function ShowQueueTimer(useEuiStyle)
             local popup = LFGDungeonReadyPopup
@@ -2391,7 +2400,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
 
         -- Accept/Decline both inherit stock UIPanelButtonTemplate and were never
         -- touched, same treatment as SkinQueuePopup's enterButton/leaveButton.
-        local function SkinRoleCheckButton(btn)
+        -- The PvP queue popup's buttons take it too.
+        local function SkinPopupButton(btn)
             if not btn then return end
             local regions = { btn:GetRegions() }
             for j = 1, #regions do
@@ -2438,6 +2448,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             end
         end
 
+        ns.SkinPopupButton = SkinPopupButton
+
         -- The "Confirm your role" popup shown to the whole party when ANYONE queues
         -- (leader or otherwise) and roles aren't already locked in. LFG_PROPOSAL_SHOW
         -- only fires for the later group-found step, so this frame is hooked directly.
@@ -2467,8 +2479,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 end
             end
             EllesmereUI._paintPopupMenuBackground(GetFFD(popup).bg)
-            SkinRoleCheckButton(_G.LFDRoleCheckPopupAcceptButton)
-            SkinRoleCheckButton(_G.LFDRoleCheckPopupDeclineButton)
+            SkinPopupButton(_G.LFDRoleCheckPopupAcceptButton)
+            SkinPopupButton(_G.LFDRoleCheckPopupDeclineButton)
         end
 
         -- Not gated behind any LFG event: unlike the proposal/status popups above,

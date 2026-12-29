@@ -733,9 +733,9 @@ initFrame:SetScript("OnEvent", function(self)
              end},
             {type="colorpicker",text="Popup Background",hasAlpha=true,
              -- The queue popups take the color too, under their own toggle; WoW
-             -- Forever has none of them.
-             disabled=function() return popupOff() and (EllesmereUI.IS_FOREVER or EllesmereUIDB.reskinQueuePopup == false) end,
-             disabledTooltip=EllesmereUI.IS_FOREVER and "Reskin Popups and Menus" or "Reskin Popups and Menus or Reskin Queue Popup",
+             -- Forever has the PvP one alone.
+             disabled=function() return popupOff() and EllesmereUIDB.reskinQueuePopup == false end,
+             disabledTooltip="Reskin Popups and Menus or Reskin Queue Popup",
              tooltip=not EllesmereUI.IS_FOREVER and "Also colors the queue, role check and sign up popups." or nil,
              getValue=function()
                  local c, RS = EllesmereUIDB.popupMenuBackgroundColor, EllesmereUI.RESKIN
@@ -755,9 +755,9 @@ initFrame:SetScript("OnEvent", function(self)
         -- "Reskin Tooltip" (customTooltips) is the master for this section: its
         -- reskin-driven sub-settings gray out (and stop applying) when it is off.
         -- Per-line tooltip content settings (titles, item level, M+ score, detailed
-        -- tooltips) live in the Tooltip Extras checklist below it. Settings
-        -- independent of the skin (Detailed Tooltips, Show Health Strip, Spell ID
-        -- on Tooltip, Show Max Stack) stay editable with the reskin off.
+        -- tooltips) live in the Tooltip Extras checklist below it. Its entries
+        -- independent of the skin (Health Strip, Spell ID, Item Max Stacks, Item
+        -- Level for Items, Detailed Tooltips) stay editable with the reskin off.
         local function ttReskinOff()
             return EllesmereUIDB and EllesmereUIDB.customTooltips == false
         end
@@ -775,8 +775,8 @@ initFrame:SetScript("OnEvent", function(self)
                 return "This option does not apply while Anchor to Cursor is enabled"
             end })
 
-        -- Show Health Strip works without the reskin as well; its cog restyles
-        -- the reskinned bar, so the cog locks with the reskin off.
+        -- Health Strip works without the reskin as well; its settings restyle
+        -- the reskinned bar, so they lock with the reskin off.
         local function stripHidden()
             return not (EllesmereUIDB and EllesmereUIDB.tooltipHideHealthStrip == false)
         end
@@ -812,36 +812,6 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI:RefreshPage()  -- update the Use Modifier cog disabled state
               end }
         );  y = y - h
-
-        -- Corner Radius cog on Reskin Tooltip (left region): the game tooltip
-        -- with a solid border only; a textured style keeps its art, so the cog
-        -- locks with one. A view over tooltipRoundedCorners, which was an on /
-        -- off switch: unset reads as the default radius (rounded, as before),
-        -- false as 0 (square); the default radius is stored as unset, 0 as
-        -- false, any other radius as its number.
-        do
-            EllesmereUI.BuildInlineCog(ttShowRow._leftRegion, {
-                gap = 9,
-                disabled = function()
-                    return ttReskinOff() or (EllesmereUIDB.tooltipBorderTexture or "solid") ~= "solid"
-                end,
-                disabledTooltip = function()
-                    return ttReskinOff() and "Reskin Tooltip" or "This option only applies to the Solid border style"
-                end,
-                title = "Reskin Tooltip",
-                rows = {
-                    EllesmereUI.AuraRadiusRow(
-                        function()
-                            if EllesmereUI._tooltipCornerRadius then return EllesmereUI._tooltipCornerRadius() end
-                            return 0
-                        end,
-                        function(v)
-                            Look.TooltipRadius(v)
-                            TooltipPreviewRepaint()
-                        end),
-                },
-            })
-        end
 
         -- "Use Modifier" cog on Show Tooltips (right region): while the chosen
         -- modifier is held, suppression is lifted so a hidden tooltip can be
@@ -958,11 +928,60 @@ initFrame:SetScript("OnEvent", function(self)
             })
         end
 
-        -- Tooltip Extras | Spell ID on Tooltip
-        -- Tooltip Extras (left): the per-line tooltip content as one checklist,
-        -- each entry on the key it has always used. It stays active with the
-        -- reskin off because Detailed Tooltips (the UberTooltips CVar) works with
-        -- the default Blizzard tooltip too; the reskin-driven entries lock instead.
+        -- Tooltip Extras | Background
+        -- Tooltip Extras (left): what a tooltip shows as one checklist, each entry on
+        -- the key it has always used. The list stays active with the reskin off:
+        -- Health Strip, Spell ID, the item entries and Detailed Tooltips (the
+        -- UberTooltips CVar) work with the default Blizzard tooltip too; the
+        -- reskin-driven entries lock instead. An entry with settings of its own has
+        -- them in the row's one cog, a titled column each while it is ticked.
+        local function SetTT(key, v)
+            if not EllesmereUIDB then EllesmereUIDB = {} end
+            EllesmereUIDB[key] = v
+        end
+        -- The entries that are more than a flag of their key: get() and set(v).
+        local EXTRA_OWN = {
+            -- The UberTooltips CVar, only enforced on login after the user has toggled it once.
+            uber = {
+                get = function() return GetCVar("UberTooltips") == "1" end,
+                set = function(v)
+                    SetTT("uberTooltipsManual", true)
+                    SetTT("uberTooltips", v)
+                    EllesmereUI.SetCVar("UberTooltips", v and "1" or "0", "EllesmereUIBlizzardSkin")
+                end },
+            -- Stored inverted: tooltipHideHealthStrip.
+            healthStrip = {
+                get = function() return not stripHidden() end,
+                set = function(v)
+                    SetTT("tooltipHideHealthStrip", not v)
+                    if EllesmereUI._applyTooltipHealthStrip then EllesmereUI._applyTooltipHealthStrip() end
+                end },
+            tooltipShowBuffs = {
+                get = function() return EllesmereUIDB and EllesmereUIDB.tooltipShowBuffs or false end,
+                set = function(v)
+                    SetTT("tooltipShowBuffs", v)
+                    if EllesmereUI._applyTooltipBuffs then EllesmereUI._applyTooltipBuffs() end
+                end },
+            -- Also a toggle in Global Settings > Developer, on the same key (no separate backend).
+            showSpellID = {
+                get = function() return EllesmereUI.SpellIDOn() end,
+                set = function(v)
+                    SetTT("showSpellID", v)
+                    if EllesmereUI.SyncAuraSpellIDCVar then EllesmereUI.SyncAuraSpellIDCVar() end
+                end },
+            showItemMaxStacks = {
+                get = function() return EllesmereUIDB and EllesmereUIDB.showItemMaxStacks or false end,
+                set = function(v) SetTT("showItemMaxStacks", v) end },
+            -- WoW Forever only: its weapon and armor tooltips carry no item level line
+            -- (retail's do). The hook (EllesmereUI.lua, ItemLevelTooltipHook) is
+            -- registered on first enable.
+            tooltipItemLevelItems = {
+                get = function() return EllesmereUIDB and EllesmereUIDB.tooltipItemLevelItems or false end,
+                set = function(v)
+                    SetTT("tooltipItemLevelItems", v)
+                    if v and EllesmereUI.ActivateItemLevelTooltip then EllesmereUI.ActivateItemLevelTooltip() end
+                end },
+        }
         local lockTip = EllesmereUI.DisabledTooltip("Reskin Tooltip")
         local ttExtraItems = {
             { key="tooltipPlayerTitles", label="Player Titles", lockedFn=ttReskinOff, lockedTooltip=lockTip },
@@ -979,8 +998,16 @@ initFrame:SetScript("OnEvent", function(self)
             { key="tooltipCompactLevel", label="Compact Level Line", lockedFn=ttReskinOff, lockedTooltip=lockTip,
               tooltip="Shows just level and race, like \"90 Tauren\"." },
             { key="tooltipAFKTag", label="Away Tag", lockedFn=ttReskinOff, lockedTooltip=lockTip },
-            { key="uber", label="Detailed Tooltips" },
+            { key="tooltipShowBuffs", label="Player Buffs", lockedFn=ttReskinOff, lockedTooltip=lockTip },
+            { key="healthStrip", label="Health Strip" },
+            { key="showSpellID", label="Spell ID" },
+            { key="showItemMaxStacks", label="Item Max Stacks" },
         }
+        -- Not the "Item Level" above, a hovered player's average item level.
+        if EllesmereUI.IS_FOREVER then
+            ttExtraItems[#ttExtraItems + 1] = { key="tooltipItemLevelItems", label="Item Level for Items" }
+        end
+        ttExtraItems[#ttExtraItems + 1] = { key="uber", label="Detailed Tooltips" }
         -- Global search sees row labels and tooltips only, so this row's entry,
         -- registered before the row (the index keeps the first one), carries the
         -- checklist's names as search text; it is never shown.
@@ -998,23 +1025,27 @@ initFrame:SetScript("OnEvent", function(self)
                 table.concat(words, " "), EllesmereUI._buildingModule, EllesmereUI._buildingPage,
                 EllesmereUI._SearchSection(parent))
         end
+        -- Background, the unified tooltip background: controls BOTH the Blizzard
+        -- tooltip reskin and the EUI custom tooltips (read live via
+        -- EllesmereUI.GetTooltipBg). Defaults to the RESKIN palette (#111111 @ 92%);
+        -- the next tooltip shown picks up changes, so no reload is needed. One
+        -- setting, like the Dark Mode Background on Appearance > Bars: the opacity
+        -- slider with its color as an inline swatch.
         local ttExtrasRow
         ttExtrasRow, h = W:DualRow(parent, y,
             { type="dropdown", text="Tooltip Extras",
               values={ __placeholder = "..." }, order={ "__placeholder" },
               getValue=function() return "__placeholder" end, setValue=function() end },
-            -- Front-end duplicate of the toggle in Global Settings > Developer;
-            -- same EllesmereUIDB.showSpellID key read by the tooltip logic in
-            -- EllesmereUI.lua (no separate backend). Independent of the reskin.
-            { type="toggle", text="Spell ID on Tooltip",
+            { type="slider", text="Background", min=0, max=100, step=1,
+              tooltipOnControl="Background Opacity", trackWidth=120,
+              disabled=ttReskinOff, disabledTooltip="Reskin Tooltip",
               getValue=function()
-                  return EllesmereUI.SpellIDOn()
+                  local a = (EllesmereUIDB and EllesmereUIDB.tooltipBgOpacity) or EllesmereUI.RESKIN.TT_ALPHA
+                  return math.floor(a * 100 + 0.5)
               end,
               setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.showSpellID = v
-                  if EllesmereUI.SyncAuraSpellIDCVar then EllesmereUI.SyncAuraSpellIDCVar() end
-                  EllesmereUI:RefreshPage()  -- update the Use Modifier cog disabled state
+                  SetTT("tooltipBgOpacity", v / 100)
+                  if EllesmereUI.SyncAuraTooltipSkin then EllesmereUI.SyncAuraTooltipSkin() end
               end }
         );  y = y - h
 
@@ -1022,7 +1053,7 @@ initFrame:SetScript("OnEvent", function(self)
             local PP = EllesmereUI.PanelPP
             local lrgn = ttExtrasRow._leftRegion
             if lrgn._control then lrgn._control:Hide() end
-            -- Unset value of each reskin-driven key ("uber" is the CVar entry).
+            -- Unset value of each reskin-driven flag.
             local EXTRA_DEFAULTS = {
                 tooltipPlayerTitles = false, tooltipItemLevel = true, tooltipMythicScore = true,
                 tooltipShowMount = false, tooltipShowGuildRank = false, tooltipShowTarget = false,
@@ -1032,195 +1063,27 @@ initFrame:SetScript("OnEvent", function(self)
             local extrasDD, extrasRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 lrgn, 170, lrgn:GetFrameLevel() + 2, ttExtraItems,
                 function(k)
-                    if k == "uber" then return GetCVar("UberTooltips") == "1" end
+                    if EXTRA_OWN[k] then return EXTRA_OWN[k].get() and true or false end
                     local v = EllesmereUIDB and EllesmereUIDB[k]
                     if v == nil then return EXTRA_DEFAULTS[k] end
                     return v and true or false
                 end,
                 function(k, v)
-                    if not EllesmereUIDB then EllesmereUIDB = {} end
-                    if k == "uber" then
-                        -- Only enforced on login after the user has toggled it once.
-                        EllesmereUIDB.uberTooltipsManual = true
-                        EllesmereUIDB.uberTooltips = v
-                        EllesmereUI.SetCVar("UberTooltips", v and "1" or "0", "EllesmereUIBlizzardSkin")
-                    else
-                        EllesmereUIDB[k] = v
-                        TooltipPreviewRepaint()
-                    end
-                end, nil, nil, nil, nil, nil, { undo = true })
+                    if EXTRA_OWN[k] then EXTRA_OWN[k].set(v); return end
+                    SetTT(k, v)
+                    TooltipPreviewRepaint()
+                end,
+                function() EllesmereUI:RefreshPage() end,  -- the cog's disabled state
+                nil, nil, nil, nil, { undo = true })
             PP.Point(extrasDD, "RIGHT", lrgn, "RIGHT", -20, 0)
             lrgn._control = extrasDD
             lrgn._lastInline = nil
             EllesmereUI.RegisterWidgetRefresh(extrasRefresh)
         end
 
-        -- "Use Modifier" cog on Spell ID on Tooltip (right region): the spell/item
-        -- ID lines only show while the chosen modifier is held. Disabled (blocked +
-        -- dimmed) when Spell ID on Tooltip is off, mirroring the cursor-position cog.
+        -- The Tooltip Extras cog: one section per entry with settings of its own,
+        -- shown while the entry is ticked.
         do
-            local rightRgn = ttExtrasRow._rightRegion
-            local function sidOff()
-                return not EllesmereUI.SpellIDOn()
-            end
-            EllesmereUI.BuildInlineCog(rightRgn, {
-                gap = 9,
-                disabled = sidOff,
-                disabledTooltip = "Spell ID on Tooltip",
-                title = "Spell ID",
-                rows = {
-                    { type="dropdown", label="Use Modifier",
-                      values={ none="None", shift="Shift", control="Control", alt="Alt" },
-                      order={ "none", "shift", "control", "alt" },
-                      get=function() return (EllesmereUIDB and EllesmereUIDB.spellIDModifier) or "none" end,
-                      set=function(v)
-                          if not EllesmereUIDB then EllesmereUIDB = {} end
-                          EllesmereUIDB.spellIDModifier = v
-                          -- The engine's aura ID line follows the held key: re-sync the
-                          -- CVar and the key watcher.
-                          if EllesmereUI.SyncAuraSpellIDCVar then EllesmereUI.SyncAuraSpellIDCVar() end
-                      end },
-                    { type="toggle", label="Show Icon ID",
-                      get=function() return not EllesmereUIDB or EllesmereUIDB.showIconID ~= false end,
-                      set=function(v)
-                          if not EllesmereUIDB then EllesmereUIDB = {} end
-                          EllesmereUIDB.showIconID = v
-                      end },
-                    { type="toggle", label="Show Item ID",
-                      get=function() return not EllesmereUIDB or EllesmereUIDB.showItemID ~= false end,
-                      set=function(v)
-                          if not EllesmereUIDB then EllesmereUIDB = {} end
-                          EllesmereUIDB.showItemID = v
-                      end },
-                },
-            })
-        end
-
-        -- Show Max Stack for Items | Show Player Buffs
-        local ttStackRow
-        ttStackRow, h = W:DualRow(parent, y,
-            -- Independent of the reskin, so it is NOT gated by "Reskin
-            -- Tooltip" -- like Spell ID on Tooltip.
-            { type="toggle", text="Show Max Stack for Items",
-              getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.showItemMaxStacks or false
-              end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.showItemMaxStacks = v
-                  EllesmereUI:RefreshPage()  -- update the Use Modifier cog disabled state
-              end },
-            { type="toggle", text="Show Player Buffs",
-              disabled=ttReskinOff, disabledTooltip="Reskin Tooltip",
-              getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.tooltipShowBuffs or false
-              end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.tooltipShowBuffs = v
-                  if EllesmereUI._applyTooltipBuffs then EllesmereUI._applyTooltipBuffs() end
-                  EllesmereUI:RefreshPage()  -- update the position cog disabled state
-              end }
-        );  y = y - h
-
-        -- "Use Modifier" cog on Show Max Stack for Items (left region): the Max
-        -- Stack line only shows while the chosen modifier is held. Disabled
-        -- (blocked + dimmed) when the toggle is off, mirroring the Spell ID cog.
-        do
-            local leftRgn = ttStackRow._leftRegion
-            local function iStacksOff()
-                return not (EllesmereUIDB and EllesmereUIDB.showItemMaxStacks)
-            end
-            EllesmereUI.BuildInlineCog(leftRgn, {
-                gap = 9,
-                disabled = iStacksOff,
-                disabledTooltip = "Show Max Stack for Items",
-                title = "Item Stacks",
-                rows = {
-                    { type="dropdown", label="Use Modifier",
-                      values={ none="None", shift="Shift", control="Control", alt="Alt" },
-                      order={ "none", "shift", "control", "alt" },
-                      get=function() return (EllesmereUIDB and EllesmereUIDB.itemStackModifier) or "none" end,
-                      set=function(v)
-                          if not EllesmereUIDB then EllesmereUIDB = {} end
-                          EllesmereUIDB.itemStackModifier = v
-                      end },
-                },
-            })
-        end
-
-        -- Tooltip Buffs cog on Show Player Buffs (right region)
-        do
-            local function ttBuffsOff()
-                return ttReskinOff() or not (EllesmereUIDB and EllesmereUIDB.tooltipShowBuffs)
-            end
-            local function setBuffs(key, v)
-                if not EllesmereUIDB then EllesmereUIDB = {} end
-                EllesmereUIDB[key] = v
-                if EllesmereUI._applyTooltipBuffs then EllesmereUI._applyTooltipBuffs() end
-            end
-            EllesmereUI.BuildInlineCog(ttStackRow._rightRegion, {
-                gap = 9,
-                disabled = ttBuffsOff,
-                disabledTooltip = function()
-                    return ttReskinOff() and "Reskin Tooltip" or "Show Player Buffs"
-                end,
-                title = "Tooltip Buffs",
-                rows = {
-                    { type="dropdown", label="Position",
-                      values={ bottom="Bottom", top="Top", left="Left", right="Right" },
-                      order={ "bottom", "top", "left", "right" },
-                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipBuffPosition or "bottom" end,
-                      set=function(v) setBuffs("tooltipBuffPosition", v) end },
-                    { type="slider", label="Icon Size", min=12, max=40, step=1,
-                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipBuffSize or 20 end,
-                      set=function(v) setBuffs("tooltipBuffSize", v) end },
-                    { type="slider", label="Icons Per Row", min=1, max=16, step=1,
-                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipBuffsPerRow or 8 end,
-                      set=function(v) setBuffs("tooltipBuffsPerRow", v) end },
-                    { type="slider", label="Offset X", min=-100, max=100, step=1,
-                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipBuffOffsetX or 0 end,
-                      set=function(v) setBuffs("tooltipBuffOffsetX", v) end },
-                    { type="slider", label="Offset Y", min=-100, max=100, step=1,
-                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipBuffOffsetY or 0 end,
-                      set=function(v) setBuffs("tooltipBuffOffsetY", v) end },
-                },
-            })
-        end
-
-        -- Show Health Strip | Background
-        -- Background, the unified tooltip background: controls BOTH the Blizzard
-        -- tooltip reskin and the EUI custom tooltips (read live via
-        -- EllesmereUI.GetTooltipBg). Defaults to the RESKIN palette (#111111 @ 92%);
-        -- the next tooltip shown picks up changes, so no reload is needed. One
-        -- setting, like the Dark Mode Background on Appearance > Bars: the opacity
-        -- slider with its color as an inline swatch.
-        local ttStripRow
-        ttStripRow, h = W:DualRow(parent, y,
-            { type="toggle", text="Show Health Strip",
-              getValue=function() return not stripHidden() end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.tooltipHideHealthStrip = not v
-                  if EllesmereUI._applyTooltipHealthStrip then EllesmereUI._applyTooltipHealthStrip() end
-                  EllesmereUI:RefreshPage()  -- update the strip cog disabled state
-              end },
-            { type="slider", text="Background", min=0, max=100, step=1,
-              tooltipOnControl="Background Opacity", trackWidth=120,
-              disabled=ttReskinOff, disabledTooltip="Reskin Tooltip",
-              getValue=function()
-                  local a = (EllesmereUIDB and EllesmereUIDB.tooltipBgOpacity) or EllesmereUI.RESKIN.TT_ALPHA
-                  return math.floor(a * 100 + 0.5)
-              end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.tooltipBgOpacity = v / 100
-                  if EllesmereUI.SyncAuraTooltipSkin then EllesmereUI.SyncAuraTooltipSkin() end
-              end }
-        );  y = y - h
-
-        do
-            local leftRgn = ttStripRow._leftRegion
             -- Health strip texture dropdown: the shared bar catalogue behind a
             -- "Blizzard" entry (the unset default). The triple lives on ns so the
             -- SharedMedia appender, which registers by table identity, gets the same
@@ -1248,38 +1111,118 @@ initFrame:SetScript("OnEvent", function(self)
             local function applyStripStyle()
                 if EllesmereUI._applyTooltipHealthStripStyle then EllesmereUI._applyTooltipHealthStripStyle() end
             end
-            EllesmereUI.BuildInlineCog(leftRgn, {
-                gap = 9,
-                disabled = function() return ttReskinOff() or stripHidden() end,
-                disabledTooltip = function()
-                    return ttReskinOff() and "Reskin Tooltip" or "Show Health Strip"
-                end,
-                title = "Health Strip",
-                rows = {
-                    { type="dropdown", label="Texture",
+            local function setBuffs(key, v)
+                SetTT(key, v)
+                if EllesmereUI._applyTooltipBuffs then EllesmereUI._applyTooltipBuffs() end
+            end
+            -- "Use Modifier": the entry's lines only show while the chosen modifier is held.
+            local function ModifierRow(key, after)
+                return { type="dropdown", label="Use Modifier",
+                    values={ none="None", shift="Shift", control="Control", alt="Alt" },
+                    order={ "none", "shift", "control", "alt" },
+                    get=function() return (EllesmereUIDB and EllesmereUIDB[key]) or "none" end,
+                    set=function(v)
+                        SetTT(key, v)
+                        if after then after() end
+                    end }
+            end
+            -- A row the reskin draws greys out without it.
+            local function Reskin(row)
+                row.disabled, row.disabledTooltip = ttReskinOff, "Reskin Tooltip"
+                return row
+            end
+            local function Section(key, title, rows)
+                return { title = title, rows = rows, hidden = function() return not EXTRA_OWN[key].get() end }
+            end
+            local sections = {
+                Section("tooltipShowBuffs", "Player Buffs", {
+                    Reskin{ type="dropdown", label="Position",
+                      values={ bottom="Bottom", top="Top", left="Left", right="Right" },
+                      order={ "bottom", "top", "left", "right" },
+                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipBuffPosition or "bottom" end,
+                      set=function(v) setBuffs("tooltipBuffPosition", v) end },
+                    Reskin{ type="slider", label="Icon Size", min=12, max=40, step=1,
+                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipBuffSize or 20 end,
+                      set=function(v) setBuffs("tooltipBuffSize", v) end },
+                    Reskin{ type="slider", label="Icons Per Row", min=1, max=16, step=1,
+                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipBuffsPerRow or 8 end,
+                      set=function(v) setBuffs("tooltipBuffsPerRow", v) end },
+                    Reskin{ type="slider", label="Offset X", min=-100, max=100, step=1,
+                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipBuffOffsetX or 0 end,
+                      set=function(v) setBuffs("tooltipBuffOffsetX", v) end },
+                    Reskin{ type="slider", label="Offset Y", min=-100, max=100, step=1,
+                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipBuffOffsetY or 0 end,
+                      set=function(v) setBuffs("tooltipBuffOffsetY", v) end },
+                }),
+                Section("healthStrip", "Health Strip", {
+                    Reskin{ type="dropdown", label="Texture",
                       values=stripTexValues, order=stripTexOrder,
                       get=function()
                           return EllesmereUIDB and EllesmereUIDB.tooltipHealthStripTexture or "blizzard"
                       end,
                       set=function(v)
-                          if not EllesmereUIDB then EllesmereUIDB = {} end
-                          EllesmereUIDB.tooltipHealthStripTexture = (v ~= "blizzard") and v or nil
+                          SetTT("tooltipHealthStripTexture", (v ~= "blizzard") and v or nil)
                           applyStripStyle()
                       end },
-                    { type="slider", label="Height", min=1, max=8, step=1,
+                    Reskin{ type="slider", label="Height", min=1, max=8, step=1,
                       get=function()
                           return EllesmereUIDB and EllesmereUIDB.tooltipHealthStripHeight or 3
                       end,
                       set=function(v)
-                          if not EllesmereUIDB then EllesmereUIDB = {} end
-                          EllesmereUIDB.tooltipHealthStripHeight = (v ~= 3) and v or nil
+                          SetTT("tooltipHealthStripHeight", (v ~= 3) and v or nil)
                           applyStripStyle()
                       end },
-                },
+                }),
+                Section("showSpellID", "Spell ID", {
+                    -- The engine's aura ID line follows the held key: re-sync the CVar and
+                    -- the key watcher.
+                    ModifierRow("spellIDModifier", function()
+                        if EllesmereUI.SyncAuraSpellIDCVar then EllesmereUI.SyncAuraSpellIDCVar() end
+                    end),
+                    { type="toggle", label="Show Icon ID",
+                      get=function() return not EllesmereUIDB or EllesmereUIDB.showIconID ~= false end,
+                      set=function(v) SetTT("showIconID", v) end },
+                    { type="toggle", label="Show Item ID",
+                      get=function() return not EllesmereUIDB or EllesmereUIDB.showItemID ~= false end,
+                      set=function(v) SetTT("showItemID", v) end },
+                }),
+                Section("showItemMaxStacks", "Item Max Stacks", { ModifierRow("itemStackModifier") }),
+            }
+            if EllesmereUI.IS_FOREVER then
+                sections[#sections + 1] = Section("tooltipItemLevelItems", "Item Level for Items", {
+                    ModifierRow("tooltipItemLevelItemsModifier"),
+                    { type="dropdown", label="Position",
+                      values={ bottom="Bottom", name="Next to Name" },
+                      order={ "bottom", "name" },
+                      get=function() return (EllesmereUIDB and EllesmereUIDB.tooltipItemLevelItemsPosition) or "bottom" end,
+                      set=function(v) SetTT("tooltipItemLevelItemsPosition", v) end },
+                    { type="dropdown", label="Color",
+                      values={ gold="Gold", white="White", quality="Item Quality" },
+                      order={ "gold", "white", "quality" },
+                      get=function() return (EllesmereUIDB and EllesmereUIDB.tooltipItemLevelItemsColor) or "gold" end,
+                      set=function(v) SetTT("tooltipItemLevelItemsColor", v) end },
+                    { type="toggle", label="Compare with Equipped",
+                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipItemLevelItemsCompare or false end,
+                      set=function(v) SetTT("tooltipItemLevelItemsCompare", v) end },
+                    { type="toggle", label="Include Bags and Quivers",
+                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipItemLevelItemsBags or false end,
+                      set=function(v) SetTT("tooltipItemLevelItemsBags", v) end },
+                })
+            end
+            EllesmereUI.BuildInlineCog(ttExtrasRow._leftRegion, {
+                gap = 9,
+                title = "Tooltip Extras",
+                disabled = function()
+                    for i = 1, #sections do if not sections[i].hidden() then return false end end
+                    return true
+                end,
+                disabledTooltip = "This option requires a ticked entry with settings, such as Spell ID", rawTooltip = true,
+                sections = sections,
+                columnsFrom = 1,  -- one entry alone keeps its title too
             })
         end
         if not EllesmereUI._prebuilding then
-            EllesmereUI.BuildInlineSwatches(ttStripRow._rightRegion, {
+            EllesmereUI.BuildInlineSwatches(ttExtrasRow._rightRegion, {
                 { tooltip = "Background Color",
                   getValue = function()
                       local c = EllesmereUIDB and EllesmereUIDB.tooltipBgColor
@@ -1288,8 +1231,7 @@ initFrame:SetScript("OnEvent", function(self)
                       return R.BG_R, R.BG_G, R.BG_B, 1
                   end,
                   setValue = function(r, g, b)
-                      if not EllesmereUIDB then EllesmereUIDB = {} end
-                      EllesmereUIDB.tooltipBgColor = { r = r, g = g, b = b }
+                      SetTT("tooltipBgColor", { r = r, g = g, b = b })
                       if EllesmereUI.SyncAuraTooltipSkin then EllesmereUI.SyncAuraTooltipSkin() end
                   end },
             }, { disabled = ttReskinOff, disabledTooltip = "Reskin Tooltip" })
@@ -1307,6 +1249,33 @@ initFrame:SetScript("OnEvent", function(self)
             local function TooltipBorderApply()
                 if EllesmereUI.SyncAuraTooltipSkin then EllesmereUI.SyncAuraTooltipSkin() else TooltipPreviewRepaint() end
             end
+            -- Corner Radius: the cog beside Border Size, the color swatches left of
+            -- it. The game tooltip rounds with a solid border only; a textured
+            -- style keeps its art, so the cog locks with one. A view over
+            -- tooltipRoundedCorners, which was an on / off switch: unset reads as
+            -- the default radius (rounded, as before), false as 0 (square); the
+            -- default radius is stored as unset, 0 as false, any other radius as
+            -- its number.
+            EllesmereUI.BuildInlineCog(tooltipBorder._rightRegion, {
+                title = "Corner Radius", tip = "Corner Radius",
+                disabled = function()
+                    return ttReskinOff() or (EllesmereUIDB.tooltipBorderTexture or "solid") ~= "solid"
+                end,
+                disabledTooltip = function()
+                    return ttReskinOff() and "Reskin Tooltip" or "This option only applies to the Solid border style"
+                end,
+                rows = {
+                    EllesmereUI.AuraRadiusRow(
+                        function()
+                            if EllesmereUI._tooltipCornerRadius then return EllesmereUI._tooltipCornerRadius() end
+                            return 0
+                        end,
+                        function(v)
+                            Look.TooltipRadius(v)
+                            TooltipPreviewRepaint()
+                        end),
+                },
+            })
             AttachBorderControls(tooltipBorder,"tooltip",ttReskinOff,true,{ apply = TooltipBorderApply })
             BorderOffsetRow("tooltip",ttReskinOff,TooltipBorderApply)
         end
@@ -1328,66 +1297,7 @@ initFrame:SetScript("OnEvent", function(self)
                 TooltipPreviewRepaint()
             end }
 
-        -- Show Item Level for Items, WoW Forever only: its weapon and armor tooltips
-        -- carry no item level line (retail's do). Independent of the reskin, like
-        -- Show Max Stack for Items; the hook (EllesmereUI.lua, ItemLevelTooltipHook) is
-        -- registered on first enable. The section's last row, beside Text Size Scale.
-        -- Not the Tooltip Extras "Item Level", which is a hovered player's average
-        -- item level, drawn by the reskin.
-        if not EllesmereUI.IS_FOREVER then
-            _, h = W:DualRow(parent, y, ttTextScaleCfg, EllesmereUI.BlankRowCfg());  y = y - h
-        else
-            local ilvlRow
-            ilvlRow, h = W:DualRow(parent, y,
-                { type="toggle", text="Show Item Level for Items",
-                  getValue=function()
-                      return EllesmereUIDB and EllesmereUIDB.tooltipItemLevelItems or false
-                  end,
-                  setValue=function(v)
-                      if not EllesmereUIDB then EllesmereUIDB = {} end
-                      EllesmereUIDB.tooltipItemLevelItems = v
-                      if v and EllesmereUI.ActivateItemLevelTooltip then EllesmereUI.ActivateItemLevelTooltip() end
-                      EllesmereUI:RefreshPage()  -- update the cog disabled state
-                  end },
-                ttTextScaleCfg
-            );  y = y - h
-
-            -- Item Level cog: modifier, position, line color, difference with the equipped
-            -- item, and bags/quivers. Disabled while the toggle is off.
-            local function ilvlSet(key, v)
-                if not EllesmereUIDB then EllesmereUIDB = {} end
-                EllesmereUIDB[key] = v
-            end
-            EllesmereUI.BuildInlineCog(ilvlRow._leftRegion, {
-                gap = 9,
-                disabled = function() return not (EllesmereUIDB and EllesmereUIDB.tooltipItemLevelItems) end,
-                disabledTooltip = "Show Item Level for Items",
-                title = "Item Level",
-                rows = {
-                    { type="dropdown", label="Use Modifier",
-                      values={ none="None", shift="Shift", control="Control", alt="Alt" },
-                      order={ "none", "shift", "control", "alt" },
-                      get=function() return (EllesmereUIDB and EllesmereUIDB.tooltipItemLevelItemsModifier) or "none" end,
-                      set=function(v) ilvlSet("tooltipItemLevelItemsModifier", v) end },
-                    { type="dropdown", label="Position",
-                      values={ bottom="Bottom", name="Next to Name" },
-                      order={ "bottom", "name" },
-                      get=function() return (EllesmereUIDB and EllesmereUIDB.tooltipItemLevelItemsPosition) or "bottom" end,
-                      set=function(v) ilvlSet("tooltipItemLevelItemsPosition", v) end },
-                    { type="dropdown", label="Color",
-                      values={ gold="Gold", white="White", quality="Item Quality" },
-                      order={ "gold", "white", "quality" },
-                      get=function() return (EllesmereUIDB and EllesmereUIDB.tooltipItemLevelItemsColor) or "gold" end,
-                      set=function(v) ilvlSet("tooltipItemLevelItemsColor", v) end },
-                    { type="toggle", label="Compare with Equipped",
-                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipItemLevelItemsCompare or false end,
-                      set=function(v) ilvlSet("tooltipItemLevelItemsCompare", v) end },
-                    { type="toggle", label="Include Bags and Quivers",
-                      get=function() return EllesmereUIDB and EllesmereUIDB.tooltipItemLevelItemsBags or false end,
-                      set=function(v) ilvlSet("tooltipItemLevelItemsBags", v) end },
-                },
-            })
-        end
+        _, h = W:DualRow(parent, y, ttTextScaleCfg, EllesmereUI.BlankRowCfg());  y = y - h
 
         -----------------------------------------------------------------------
         --  Blizzard Bars, Popups & Buttons: on-screen elements that are not
@@ -1444,6 +1354,7 @@ initFrame:SetScript("OnEvent", function(self)
               end } or nil
         local queueCfg =
             { type="toggle", text="Reskin Queue Popup", undoReload=true,
+              tooltip=EllesmereUI.IS_FOREVER and "Covers battleground queues." or "Covers dungeon, battleground and arena queues.",
               getValue=function()
                   -- Independent, default on (not tied to any master reskin toggle).
                   return not EllesmereUIDB or EllesmereUIDB.reskinQueuePopup ~= false
@@ -1452,6 +1363,7 @@ initFrame:SetScript("OnEvent", function(self)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
                   EllesmereUIDB.reskinQueuePopup = v
                   EllesmereUI:RefreshPage()  -- Popup Background's disabled state
+                  if v and EllesmereUI._PVPQueuePopupInstall then EllesmereUI._PVPQueuePopupInstall() end
                   if not v and EllesmereUI.ShowConfirmPopup then
                       EllesmereUI:ShowConfirmPopup({
                           title       = "Reload Required",
@@ -1590,40 +1502,6 @@ initFrame:SetScript("OnEvent", function(self)
                       reload      = true,
                   })
               end }
-        local pvpPopupCfg =
-            { type="toggle", text="Reskin PvP Queue Popup", undoReload=true,
-              tooltip="The popup when a battleground or arena is ready. It uses the look of Blizzard Popups & Menus.",
-              getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.reskinPVPQueuePopup == true
-              end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.reskinPVPQueuePopup = v and true or false
-                  EllesmereUI:ShowConfirmPopup({
-                      title       = "Reload Required",
-                      message     = "PvP queue popup reskin requires a UI reload to apply.",
-                      confirmText = "Reload Now",
-                      cancelText  = "Later",
-                      reload      = true,
-                  })
-              end }
-        local pvpWindowCfg = not EllesmereUI.IS_FOREVER and
-            { type="toggle", text="Reskin PvP Window", undoReload=true,
-              tooltip="The queue lists on the PvP tab of the Group Finder. Needs the Group Finder window skin.",
-              getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.reskinPVPWindow == true
-              end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.reskinPVPWindow = v and true or false
-                  EllesmereUI:ShowConfirmPopup({
-                      title       = "Reload Required",
-                      message     = "PvP window reskin requires a UI reload to apply.",
-                      confirmText = "Reload Now",
-                      cancelText  = "Later",
-                      reload      = true,
-                  })
-              end }
         -- The regions the inline controls below sit on, whichever slot their
         -- toggle took.
         local hudRow, queueRow, lastRow, locRow, widgetRgn, queueRgn, timerRgn, queueButtonRgn, locRgn
@@ -1633,7 +1511,6 @@ initFrame:SetScript("OnEvent", function(self)
             _, h = W:DualRow(parent, y, timerBarsCfg, vehicleLeaveCfg);  y = y - h
             lastRow, h = W:DualRow(parent, y, queueButtonCfg, locCfg);  y = y - h
             _, h = W:DualRow(parent, y, ghostCfg, captureCfg);  y = y - h
-            _, h = W:DualRow(parent, y, pvpPopupCfg, pvpWindowCfg);  y = y - h
             queueButtonRgn = lastRow and lastRow._leftRegion
             locRgn = lastRow and lastRow._rightRegion
             widgetRgn = hudRow and hudRow._leftRegion
@@ -1645,7 +1522,7 @@ initFrame:SetScript("OnEvent", function(self)
             lastRow, h = W:DualRow(parent, y, vehicleLeaveCfg, queueButtonCfg);  y = y - h
             queueButtonRgn = lastRow and lastRow._rightRegion
             locRow, h = W:DualRow(parent, y, locCfg, ghostCfg);  y = y - h
-            _, h = W:DualRow(parent, y, captureCfg, pvpPopupCfg);  y = y - h
+            _, h = W:DualRow(parent, y, captureCfg, EllesmereUI.BlankRowCfg());  y = y - h
             locRgn = locRow and locRow._leftRegion
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = hudRow and hudRow._rightRegion
@@ -1664,10 +1541,10 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI.BuildInlineCog(lrgn, {
                 anchorTo = lrgn._control,
                 disabled = CogOff, disabledTooltip = "Reskin Widget Bars",
-                tip = "Smaller bars, such as on nameplates, are scaled up to this size.",
                 title = "Widget Bars",
                 rows  = {
                     { type="slider", label="Minimum", min=0, max=24, step=1,
+                      tooltip="Smaller bars, such as on nameplates, are scaled up to this size.",
                       get=function()
                           local v = EllesmereUIDB and EllesmereUIDB.widgetBarMinSize
                           if type(v) == "number" then return v end
@@ -1682,8 +1559,8 @@ initFrame:SetScript("OnEvent", function(self)
                               EllesmereUI._HUDWidgetSetMinSize()
                           end
                       end },
-                    { type="toggle", label="Round Corners",
-                      tooltip="Uses the Corner Radius from Window Skins.",
+                    { type="toggle", label="Rounded Corners",
+                      tooltip="Uses the Corner Radius from Window Skins. At 0, the bars stay square.",
                       get=function() return EllesmereUIDB and EllesmereUIDB.widgetBarRounded == true end,
                       set=function(v)
                           if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -6344,8 +6221,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.locTimerOnIcon = nil
                 EllesmereUIDB.reskinGhostFrame = nil
                 EllesmereUIDB.reskinCaptureBars = nil
-                EllesmereUIDB.reskinPVPQueuePopup = nil
-                EllesmereUIDB.reskinPVPWindow = nil
                 EllesmereUIDB.timerBarsTexture = nil
                 EllesmereUIDB.timerBarsFillMode = nil
                 EllesmereUIDB.timerBarsFillColor = nil

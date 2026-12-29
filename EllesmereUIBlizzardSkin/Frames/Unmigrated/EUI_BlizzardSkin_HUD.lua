@@ -296,7 +296,7 @@ local GetFFD = I.GetFFD
         -- Minimum on-screen height for plate-hosted covers, cached from the
         -- setting (0 = off). Seeded at login, re-read only when the cog writes it.
         minPx = 0,
-        -- Round Corners on the cog: the Window Skins radius, 0 = square.
+        -- Rounded Corners on the cog: the Window Skins radius, 0 = square.
         radius = 0,
     }
 
@@ -463,12 +463,16 @@ local GetFFD = I.GetFFD
         return db and db.widgetBarRounded == true and tonumber(db.blizzWinCornerRadius) or 0
     end
 
-    -- The 1px edge is for square bars.
+    -- Rounds a bar of ours; the 1px edge is for square bars.
+    local function RoundBar(bar, radius)
+        EllesmereUI.RoundCorners(bar, radius)
+        local edges = GetFFD(bar).thinEdges
+        for i = 1, #edges do edges[i]:SetShown(radius <= 0) end
+    end
+
     local function RoundCover(c)
         c.euiRadius = HUD.radius
-        EllesmereUI.RoundCorners(c, HUD.radius)
-        local edges = GetFFD(c).thinEdges
-        for i = 1, #edges do edges[i]:SetShown(HUD.radius <= 0) end
+        RoundBar(c, HUD.radius)
     end
 
     -- Scale factor that lifts a plate cover to the floor; 1 = leave it alone
@@ -606,18 +610,20 @@ local GetFFD = I.GetFFD
     -- not in scope for code written above it -- the reference would resolve to
     -- a nil global and the pcall around it would swallow the failure silently.
     local function BarKids(f) return { f:GetChildren() } end
+    -- Blizzard's own fill and background. A square cover hides them; past a
+    -- round corner they would show.
+    local function HideBarFill(bar)
+        local okF, fill = SafeRead(bar, "GetStatusBarTexture")
+        if okF and fill then pcall(fill.SetAlpha, fill, 0) end
+        local okB, back = pcall(HUDGet, bar, "BG")
+        if okB and back then pcall(back.SetAlpha, back, 0) end
+    end
     local function HideBarArt(bar)
         for i = 1, #ART do
             local okT, t = pcall(HUDGet, bar, ART[i])
             if okT and t then pcall(t.SetAlpha, t, 0) end
         end
-        -- A square cover hides their fill; past a round corner it would show.
-        if HUD.radius > 0 then
-            local okF, fill = SafeRead(bar, "GetStatusBarTexture")
-            if okF and fill then fill:SetAlpha(0) end
-            local okB, back = pcall(HUDGet, bar, "BG")
-            if okB and back then back:SetAlpha(0) end
-        end
+        if HUD.radius > 0 then HideBarFill(bar) end
         local okP, parent = SafeRead(bar, "GetParent")
         if okP and parent then
             for i = 1, #PARENT_ART do
@@ -684,7 +690,13 @@ local GetFFD = I.GetFFD
         -- when its widget updates -- which is exactly when a value or label
         -- moves -- so a change IS the re-texture signal. Adopt() also hides at
         -- creation, so a bar is never left showing its own art.
-        if changed then HideBarArt(bar) end
+        if changed then
+            HideBarArt(bar)
+        elseif HUD.radius > 0 then
+            -- Blizzard lights its fill again on every update (DisplayBarValue),
+            -- also one that moves nothing here: the other side of a score.
+            HideBarFill(bar)
+        end
 
         -- Follow the bar if it is re-parented (these frames are POOLED, so a
         -- reused bar can land under a different option).
@@ -1039,7 +1051,7 @@ local GetFFD = I.GetFFD
     --
     --  Driven by the template's own Setup, its one update. Battlegrounds only:
     --  there the sides are always Alliance left, Horde right. The game's
-    --  direction arrows stay, drawn over ours.
+    --  direction arrows stay.
     ---------------------------------------------------------------------------
     local CAPTURE_ART = { "LeftBar", "LeftBarShadow", "RightBar", "RightBarShadow", "Bar", "NeutralBar",
                           "BarBackground", "LeftLine", "RightLine", "Divider", "Spark", "SparkNeutral" }
@@ -1052,14 +1064,12 @@ local GetFFD = I.GetFFD
         end
     end
 
-    -- The Blizzard skin's Corner Radius; the 1px edge is for square bars.
+    -- The Blizzard skin's Corner Radius.
     local function RoundCaptureBar(c)
         local radius = EllesmereUIDB and tonumber(EllesmereUIDB.blizzWinCornerRadius) or 0
         if c.radius == radius then return end
         c.radius = radius
-        EllesmereUI.RoundCorners(c.bar, radius)
-        local edges = GetFFD(c.bar).thinEdges
-        for i = 1, #edges do edges[i]:SetShown(radius <= 0) end
+        RoundBar(c.bar, radius)
     end
 
     local function BuildCaptureCover(widget)
@@ -1089,17 +1099,15 @@ local GetFFD = I.GetFFD
         end
         c.left = Zone(widget.LeftBar, 0.12, 0.42, 0.82)
         c.right = Zone(widget.RightBar, 0.78, 0.16, 0.12)
-        local function Crest(atlas, point, relPoint, x)
+        local function Crest(faction, point, relPoint, x)
             local t = over:CreateTexture(nil, "ARTWORK")
-            t:SetAtlas(atlas)
-            local info = C_Texture.GetAtlasInfo(atlas)
-            local ratio = info and info.height > 0 and info.width / info.height or 1
-            t:SetSize(22 * ratio, 22)
+            EllesmereUI.FitFactionArt(t, 22)
+            EllesmereUI.SetFactionArt(t, "pvp", faction)
             t:SetPoint(point, c, relPoint, x, 0)
         end
         ThinBorder(bar)
-        Crest("UI-HUD-UnitFrame-Player-PVP-AllianceIcon", "RIGHT", "LEFT", -5)
-        Crest("UI-HUD-UnitFrame-Player-PVP-HordeIcon", "LEFT", "RIGHT", 5)
+        Crest("Alliance", "RIGHT", "LEFT", -5)
+        Crest("Horde", "LEFT", "RIGHT", 5)
         local edge = over:CreateTexture(nil, "ARTWORK", nil, 1)
         edge:SetColorTexture(0, 0, 0, 1)
         edge:SetSize(4, 20)
@@ -1125,9 +1133,10 @@ local GetFFD = I.GetFFD
         if not c then
             c = BuildCaptureCover(widget)
             captureCovers[widget] = c
+            HUD.owned[c] = true  -- the widget bar sweep never walks into it
         end
         RoundCaptureBar(c)
-        -- Not above the widget: its arrows draw over ours.
+        -- Not above the widget: its arrows draw over the bar.
         local level = widget:GetFrameLevel()
         c.bar:SetFrameLevel(math.max(0, level - 1))
         c.over:SetFrameLevel(level)
@@ -1164,10 +1173,23 @@ local GetFFD = I.GetFFD
     hudEv:RegisterEvent("PLAYER_LOGIN")
     hudEv:SetScript("OnEvent", function(self, event, unit)
         if event == "PLAYER_LOGIN" then
-            -- Before the first bar exists: a widget copies the template's
-            -- methods when it is made.
+            -- A widget copies the template's methods when it is made.
             if EllesmereUIDB and EllesmereUIDB.reskinCaptureBars == true then
                 hooksecurefunc(UIWidgetTemplateCaptureBarMixin, "Setup", OnCaptureBarSetup)
+                -- A bar already up as this UI loaded (a /reload at a base) copied the
+                -- plain method, and its frame goes back into Blizzard's pool.
+                for i = 1, #NAMED_CONTAINERS do
+                    local f = _G[NAMED_CONTAINERS[i]]
+                    local up = f and f.widgetFrames
+                    if up then
+                        for _, w in pairs(up) do
+                            if w.widgetType == Enum.UIWidgetVisualizationType.CaptureBar then
+                                hooksecurefunc(w, "Setup", OnCaptureBarSetup)
+                                OnCaptureBarSetup(w)
+                            end
+                        end
+                    end
+                end
             end
             if not CoverEnabled() then
                 -- Inert from here on: nothing left to fire, nothing to skip.

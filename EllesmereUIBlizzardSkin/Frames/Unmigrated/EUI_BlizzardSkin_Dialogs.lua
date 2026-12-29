@@ -2,8 +2,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_BlizzardSkin_Dialogs.lua
 --
---  Quick Keybind frame, premade group invite, LFG application dialog and
---  the game menu.
+--  Quick Keybind frame, premade group invite, LFG application dialog, the
+--  Return to Graveyard button and the PvP queue popup.
 --  Reads EUI_BlizzardSkin_Core.lua through ns._internals.
 -------------------------------------------------------------------------------
 local _, ns = ...
@@ -382,7 +382,7 @@ do
         _G.GhostFrameContentsFrameIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
         _G.GhostFrameContentsFrameText:SetTextColor(1, 1, 1)
         btn:HookScript("OnShow", DressGhostFrame)
-        DressGhostFrame()
+        if btn:IsShown() then DressGhostFrame() end
     end
     -- The options toggle turns the reskin on live; off needs a reload.
     EllesmereUI._GhostFrameInstall = InstallGhostFrame
@@ -398,19 +398,12 @@ end
 
 -------------------------------------------------------------------------------
 --  PvP queue popup (PVPReadyDialog, both clients): dressed like the dungeon queue
---  popup, from the settings of Blizzard Popups & Menus. Opt-in
---  (reskinPVPQueuePopup == true); off, one login frame that drops itself.
+--  popup, under the same toggle (reskinQueuePopup ~= false) and from the settings
+--  of Blizzard Popups & Menus. Off, one login frame that drops itself.
 --  Show Queue Timer and its style apply here too.
 -------------------------------------------------------------------------------
 do
-    local BUTTON_RADIUS = 4
-    local dialogTex, timer = {}, nil
-
-    local function FadeArt(frame)
-        for _, r in ipairs({ frame:GetRegions() }) do
-            if r:GetObjectType() == "Texture" then r:SetAlpha(0) end
-        end
-    end
+    local dialogTex, timer, dressedIndex = {}, nil, nil
 
     -- The engine runs the bar and the text; nothing here ticks.
     local function BuildTimer(dialog)
@@ -429,28 +422,24 @@ do
         local formatter = EllesmereUI.AuraKit.GetDurationFormatter(false, 360)
         if formatter then binding:SetFormatter(formatter) end
         timer.binding = binding
+        timer:SetScript("OnHide", function() binding:SetEnabled(false) end)
+        -- Rounded with the popup's background (its Corner Radius).
+        dialogTex[2], dialogTex[3] = timer:GetStatusBarTexture(), bg
+        ns.pvpQueueTimer = timer  -- RefreshQueueTimerStyle restyles it
     end
 
     local function DressTimer(dialog)
-        local db, QT = EllesmereUIDB, EllesmereUI.QUEUE_TIMER
-        local left = db.showQueueTimer ~= false and GetBattlefieldPortExpiration(dialog.activeIndex) or 0
+        -- GetBattlefieldPortExpiration is in no Blizzard documentation: without it, no bar.
+        local left = EllesmereUIDB.showQueueTimer ~= false and GetBattlefieldPortExpiration
+            and GetBattlefieldPortExpiration(dialog.activeIndex) or 0
         if left <= 0 then
-            if timer then
-                timer.binding:SetEnabled(false)
-                timer:Hide()
-            end
+            if timer then timer:Hide() end
             return
         end
         if not timer then BuildTimer(dialog) end
-        timer:SetHeight(db.queueTimerBarHeight or QT.BAR_HEIGHT)
+        ns.StyleQueueTimer(timer, timer.text)
         local r, g, b = EllesmereUI.GetAccentColor()
         timer:SetStatusBarColor(r, g, b, 0.75)
-        local c = db.queueTimerTextColor
-        EllesmereUI.PrimeFontShadow(timer.text, true)
-        timer.text:SetFont(EllesmereUI.GetFontPath("extras") or "Fonts\\FRIZQT__.TTF",
-            db.queueTimerTextSize or QT.TEXT_SIZE, "")
-        timer.text:SetTextColor(c and c.r or QT.TEXT_R, c and c.g or QT.TEXT_G, c and c.b or QT.TEXT_B, 1)
-        timer.text:SetPoint("CENTER", 0, db.queueTimerTextOffsetY or QT.TEXT_OFFSET_Y)
         timer.dur:SetTimeFromStart(GetTime(), left)
         timer:SetTimerDuration(timer.dur, Enum.StatusBarInterpolation.Immediate,
             Enum.StatusBarTimerDirection.RemainingTime)
@@ -458,38 +447,20 @@ do
         timer:Show()
     end
 
-    local function DressButton(btn)
-        local tex = GetFFD(btn).popupTex
-        local db = EllesmereUIDB
-        local c = db.popupMenuButtonBackgroundColor
-        if c then
-            tex[1]:SetColorTexture(c.r, c.g, c.b, c.a or 0.8)
-        else
-            tex[1]:SetColorTexture(0.1, 0.1, 0.1, 0.8)
-        end
-        EllesmereUI._applyBlizzardConfiguredBorder(btn, "popupMenuButton", 1)
-        EllesmereUI._roundBlizzardConfiguredBorder(btn, "popupMenuButton", tex,
-            db.roundedButtons == false and 0 or BUTTON_RADIUS, true)
-        local r, g, b = 1, 1, 1
-        if EllesmereUI._getPopupMenuElementMode() ~= "native" then
-            r, g, b = EllesmereUI._getPopupMenuButtonTextColor()
-        end
-        btn:GetFontString():SetTextColor(r, g, b, 1)
-    end
-
     -- Every show, as the other popups: the settings may have changed.
     local function DressDialog(dialog)
+        dressedIndex = dialog.activeIndex
         EllesmereUI._paintPopupMenuBackground(dialogTex[1])
         EllesmereUI._applyBlizzardConfiguredBorder(dialog, "popupMenu", 1)
-        EllesmereUI._roundBlizzardConfiguredBorder(dialog, "popupMenu", dialogTex)
-        DressButton(dialog.enterButton)
-        DressButton(dialog.leaveButton)
+        ns.SkinPopupButton(dialog.enterButton)
+        ns.SkinPopupButton(dialog.leaveButton)
         DressTimer(dialog)
+        EllesmereUI._roundBlizzardConfiguredBorder(dialog, "popupMenu", dialogTex)
     end
 
     local function Install()
         local dialog = _G.PVPReadyDialog
-        if not dialog then return end
+        if dialogTex[1] or not dialog then return end
         -- Blizzard swaps the files of this art per queue, never its alpha.
         dialog.background:SetAlpha(0)
         dialog.bottomArt:SetAlpha(0)
@@ -498,26 +469,23 @@ do
         local bg = dialog:CreateTexture(nil, "BACKGROUND", nil, -8)
         bg:SetAllPoints()
         dialogTex[1] = bg
-        for _, btn in ipairs({ dialog.enterButton, dialog.leaveButton }) do
-            FadeArt(btn)
-            local fill = btn:CreateTexture(nil, "BACKGROUND", nil, -6)
-            fill:SetAllPoints()
-            local hover = btn:CreateTexture(nil, "HIGHLIGHT")
-            hover:SetAllPoints()
-            hover:SetColorTexture(1, 1, 1, 0.05)
-            GetFFD(btn).popupTex = { fill, hover }
-        end
         ns.WSkin.CloseButton(dialog.closeButton)
         dialog:HookScript("OnShow", DressDialog)
+        -- A second queue that pops while the popup shows takes it over with no OnShow.
+        hooksecurefunc("PVPReadyDialog_Display", function(self, index)
+            if index ~= dressedIndex then DressDialog(self) end
+        end)
         if dialog:IsShown() then DressDialog(dialog) end
     end
+    -- The options toggle turns it on live; off needs a reload.
+    EllesmereUI._PVPQueuePopupInstall = Install
 
     local f = CreateFrame("Frame")
     f:RegisterEvent("PLAYER_LOGIN")
     f:SetScript("OnEvent", function(self)
         self:UnregisterAllEvents()
         self:SetScript("OnEvent", nil)
-        if EllesmereUIDB and EllesmereUIDB.reskinPVPQueuePopup == true then Install() end
+        if EllesmereUIDB and EllesmereUIDB.reskinQueuePopup ~= false then Install() end
     end)
 end
 

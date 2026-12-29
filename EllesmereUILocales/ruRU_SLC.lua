@@ -1233,6 +1233,11 @@ L["|cff478cebSimpleLootCouncil|r loaded.  |cff73716C/slc|r for options."] = "|cf
 -- == Autoroll and response-button notices, from the Simple Loot Council standalone translations ==
 L["A player who picks this response gets a roll on the council table automatically."] = "Игрок, выбравший этот ответ, автоматически получает бросок в таблице совета."
 L["Autoroll"] = "Автобросок"
+L["%s (note required)"] = "%s (нужна заметка)"
+L["'%s' needs a note. Whisper your answer again with a note after the keyword."] = "Для '%s' нужна заметка. Шепните ответ еще раз, добавив заметку после ключевого слова."
+L["A note is required for this response button"] = "Для этой кнопки ответа нужна заметка"
+L["A player cannot pick this response for an item until they have entered a note for it."] = "Игрок не может выбрать этот ответ для предмета, пока не введет к нему заметку."
+L["Require Note"] = "Нужна заметка"
 L["Response buttons locked while loot session is active"] = "Кнопки ответов заблокированы, пока идет раздача добычи"
 L["Your untouched response buttons now read in your language. Buttons you renamed, recoloured or added were kept."] = "Ваши неизмененные кнопки ответов теперь отображаются на вашем языке. Кнопки, которые вы переименовали, перекрасили или добавили, сохранены."
 

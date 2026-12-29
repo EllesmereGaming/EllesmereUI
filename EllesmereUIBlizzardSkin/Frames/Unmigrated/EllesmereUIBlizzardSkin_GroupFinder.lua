@@ -1153,13 +1153,14 @@ local function UpdatePVPCategorySelection()
     end
 end
 
--- The queue lists themselves, opt-in (reskinPVPWindow == true): flat buttons,
--- role checkboxes, the Conquest bar and the honor panel. Art is cleared, not
--- faded: Blizzard sets its alpha again on every update, but not its files.
+-- The queue lists themselves: flat buttons, role checkboxes, the Conquest bar
+-- and the honor panel. Art is cleared, not faded: Blizzard sets its alpha again
+-- on every update, but not its files.
 -- A Conquest bar keeps the game's fill, whose color says what it counts.
 local function ClearArt(t) if t then t:SetTexture(nil) end end
 
 local function SkinPVPQueueButton(btn)
+    if not btn then return end
     local d = GetFFD(btn)
     if d.bg then return end
     ClearArt(btn:GetNormalTexture())
@@ -1199,6 +1200,7 @@ local function SkinPVPListRow(row)
 end
 
 local function SkinPVPListRows(box)
+    if not box then return end
     local d = GetFFD(box)
     if d.rowsHooked then return end
     d.rowsHooked = true
@@ -1207,6 +1209,7 @@ local function SkinPVPListRows(box)
 end
 
 local function SkinPVPConquestBar(bar)
+    if not bar then return end
     local d = GetFFD(bar)
     if d.bg then return end
     ClearArt(bar.Border)
@@ -1214,31 +1217,46 @@ local function SkinPVPConquestBar(bar)
     local bg = SolidTex(bar, "BACKGROUND", 0.10, 0.10, 0.10, 0.9, -8)
     bg:SetAllPoints(bar)
     d.bg = bg
-    AddBorder(bar)
+    WSkin.AddBorder(bar)  -- under the reward ring and the lock, which cross its edge
+end
+
+local PVP_BUTTONS = {
+    bonus = { "RandomBGButton", "RandomEpicBGButton", "Arena1Button", "BrawlButton", "BrawlButton2" },
+    rated = { "RatedSoloShuffle", "RatedBGBlitz", "Arena2v2", "Arena3v3", "RatedBG" },
+}
+local function SkinPVPPanel(panel)
+    if not panel then return end
+    local icons = panel.RoleList and panel.RoleList.RoleIcons
+    for i = 1, icons and #icons or 0 do SkinCheckbox(icons[i].checkButton) end
+    SkinPVPConquestBar(panel.ConquestBar)
 end
 
 local function SkinPVPLists()
-    for _, panel in ipairs({ _G.HonorFrame, _G.ConquestFrame, _G.TrainingGroundsFrame }) do
-        for _, icon in ipairs(panel.RoleList.RoleIcons) do SkinCheckbox(icon.checkButton) end
-        SkinPVPConquestBar(panel.ConquestBar)
+    local honor, rated, training = _G.HonorFrame, _G.ConquestFrame, _G.TrainingGroundsFrame
+    SkinPVPPanel(honor)
+    SkinPVPPanel(rated)
+    SkinPVPPanel(training)
+    if honor then
+        local bonus = honor.BonusFrame
+        if bonus then
+            for _, key in ipairs(PVP_BUTTONS.bonus) do SkinPVPQueueButton(bonus[key]) end
+            if bonus.ShadowOverlay then bonus.ShadowOverlay:SetAlpha(0) end
+        end
+        SkinPVPListRows(honor.SpecificScrollBox)
     end
-    local bonus, rated = _G.HonorFrame.BonusFrame, _G.ConquestFrame
-    for _, key in ipairs({ "RandomBGButton", "RandomEpicBGButton", "Arena1Button", "BrawlButton", "BrawlButton2" }) do
-        SkinPVPQueueButton(bonus[key])
+    if rated then
+        for _, key in ipairs(PVP_BUTTONS.rated) do SkinPVPQueueButton(rated[key]) end
+        if rated.ShadowOverlay then rated.ShadowOverlay:SetAlpha(0) end
     end
-    for _, key in ipairs({ "RatedSoloShuffle", "RatedBGBlitz", "Arena2v2", "Arena3v3", "RatedBG" }) do
-        SkinPVPQueueButton(rated[key])
+    if training then
+        local list = training.BonusTrainingGroundList
+        local buttons = list and list.BonusTrainingGroundButtons
+        for i = 1, buttons and #buttons or 0 do SkinPVPQueueButton(buttons[i]) end
+        local specific = training.SpecificTrainingGroundList
+        SkinPVPListRows(specific and specific.ScrollBox)
     end
-    local training = _G.TrainingGroundsFrame.BonusTrainingGroundList
-    for _, btn in ipairs(training.BonusTrainingGroundButtons) do SkinPVPQueueButton(btn) end
-    SkinPVPListRows(_G.HonorFrame.SpecificScrollBox)
-    SkinPVPListRows(_G.TrainingGroundsFrame.SpecificTrainingGroundList.ScrollBox)
-    bonus.WorldBattlesTexture:SetAlpha(0)
-    bonus.ShadowOverlay:SetAlpha(0)
-    rated.ShadowOverlay:SetAlpha(0)
-    local honor = _G.PVPQueueFrame.HonorInset
-    FadeInset(honor)
-    honor.Background:SetAlpha(0)
+    local inset = _G.PVPQueueFrame and _G.PVPQueueFrame.HonorInset
+    if inset then FadeInset(inset) end
 end
 
 local function Skin_PVP()
@@ -1308,10 +1326,9 @@ local function Skin_PVP()
             -- Leftover scenic art the panel sweep does not reach by region.
             if bonus.ShadowOverlay and bonus.ShadowOverlay.SetAlpha then bonus.ShadowOverlay:SetAlpha(0) end
             if bonus.WorldBattlesTexture and bonus.WorldBattlesTexture.SetAlpha then bonus.WorldBattlesTexture:SetAlpha(0) end
-            if bonus.RandomTrainingGroundButton then SkinButton(bonus.RandomTrainingGroundButton) end
         end
     end
-    if EllesmereUIDB.reskinPVPWindow == true then SkinPVPLists() end
+    SkinPVPLists()
 end
 
 -- Selection/repaint hooks for the PvP tab; installable only once its addon
