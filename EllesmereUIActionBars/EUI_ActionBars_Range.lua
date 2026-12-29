@@ -82,7 +82,7 @@ local function ApplyRangeTint(btn, outOfRange, barSettings)
             btn:UpdateUsable()
         else
             -- A pet button has none: the shade its painter gives the slot.
-            local shade = GetPetActionSlotUsable(buttonToBar[btn].index) and 1 or 0.4
+            local shade = GetPetActionSlotUsable(btn:GetID()) and 1 or 0.4
             ico:SetVertexColor(shade, shade, shade)
         end
     end
