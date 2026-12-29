@@ -654,7 +654,7 @@ end
 -------------------------------------------------------------------------------
 -- Spell-ID blacklist editor: small standalone modal (dimmer, click-outside close) listing the current blacklist
 -- with per-row remove plus an Add box. Storage-agnostic -- callers pass get/add/remove accessors and an onChanged
--- applier. Reused by the player-frame, Player Aura Bars and Buff Manager buff filter dropdowns ("Edit Blacklist" pinned actions).
+-- applier. Used by the player frame and Player Aura Bars buff filter dropdowns ("Edit Blacklist" pinned actions).
 -- opts.undoFrame: the control on the page that opened the popup; each add or
 -- remove then leaves an undo barrier.
 -- Controller Escape/Back (RegisterEscapeClose): the registration outlives the

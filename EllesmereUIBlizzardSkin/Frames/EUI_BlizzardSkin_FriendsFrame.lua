@@ -799,7 +799,7 @@ local function PostUpdateFriendButton(button)
                 local cp = gi.clientProgram
                 if gi.isOnline and (cp == "App" or cp == "BSAp") then
                     local locale = GetLocale()
-                    infoFS:SetText((locale == "enUS" or locale == "enGB") and "In App" or "Battle.Net")
+                    infoFS:SetText((locale == "enUS" or locale == "enGB") and EllesmereUI.L("In App") or "Battle.Net")
                 end
             end
         end
@@ -1807,7 +1807,6 @@ local function SkinFriendsFrame()
         end
         return FRIENDS_LIST_ONLINE or "Online"
     end
-    GetFFD(frame).getPlayerStatus = GetPlayerStatusName
 
     -- Custom sub-tabs (Friends/Recent Allies/Recruit A Friend)
     local customSubTabs = {}
@@ -1999,8 +1998,7 @@ local function SkinFriendsFrame()
 
             local orbStatus
             local function ShowOrbTip()
-                EllesmereUI.ShowWidgetTooltip(orbBtn, EllesmereUI.L("Status: ") .. orbStatus
-                    .. EllesmereUI.L("\nClick to change"))
+                EllesmereUI.ShowWidgetTooltip(orbBtn, EllesmereUI.Lf("Status: %1$s\nClick to change", EllesmereUI.L(orbStatus)))
             end
             local function PaintOrb(status)
                 orbStatus = status

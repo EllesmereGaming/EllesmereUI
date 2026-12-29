@@ -544,7 +544,7 @@ local function BuildGeneralPage(pageName, parent, yOffset)
     if not EllesmereUI.IS_FOREVER then
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Execute Pulse Glow",
-              tooltip="Pulses a red glow while an enemy is low enough for your spec's execute ability.",
+              tooltip="Pulses a red glow at low health, if your spec has an execute.",
               getValue=function() return DBVal("lowHpGlow") == true end,
               setValue=function(v)
                 DB().lowHpGlow = v

@@ -636,7 +636,8 @@ do
     end
 end
 
--- The normal window height; a content fit never goes under it, but for WoW Forever and the Compact display.
+-- The normal window height; a content fit never goes under it, but for WoW Forever, the Compact display and
+-- Auto-Size's Shrink and Fit Items Only.
 local FIXED_H = 650
 -- The part of the category list that stays in view under Auto-Size's Fit Items Only
 local MIN_LIST_H = 170
@@ -715,7 +716,7 @@ local function FinishRefresh(win, curY, gridContentW, sidebarW, regularUsed, reg
     end
 
     -- 6. Size frame. Default: fixed height, dynamic width. Auto-size: height grows to fit content
-    -- (no vertical scroll), width follows column count; both track a running max while open (never shrink mid-session, unless Auto-Size's Shrink is on), floored at FIXED_H (unless Shrink fits the height) and capped at the screen (or Auto-Size's Max Height).
+    -- (no vertical scroll), width follows column count; both track a running max while open (never shrink mid-session, unless Auto-Size's Shrink is on), floored at FIXED_H (unless Shrink or Fit Items Only fits the height) and capped at the screen (or Auto-Size's Max Height).
     -- WoW Forever, and Auto-Size with the Compact display: height fits the content on that running max, with no FIXED_H floor (FitWindowHeight).
     -- Resize grip height: the whole window, footer inside it (so a footer
     -- re-wrap never moves the bottom edge)

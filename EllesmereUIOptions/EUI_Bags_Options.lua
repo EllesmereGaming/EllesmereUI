@@ -564,7 +564,7 @@ initFrame:SetScript("OnEvent", function(self)
                               ResetAndRefreshBagLayout()
                           end },
                         { type="toggle", label="Fit Items Only",
-                          tooltip="Fits the height to your items, also when the category list is longer. The list then scrolls.",
+                          tooltip="The category list scrolls instead of making the window taller.",
                           get=function() return db.profile.bagAutoSizeItemsOnly == true end,
                           set=function(v)
                               db.profile.bagAutoSizeItemsOnly = v and true or nil

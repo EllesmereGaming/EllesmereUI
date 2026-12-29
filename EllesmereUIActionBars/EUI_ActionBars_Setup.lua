@@ -568,23 +568,23 @@ function EAB:FinishSetup()
     -- Mode's Always Show Buttons bit, by InitShowGridMonitor above.
 
     -- Suppress action bar tooltips per-bar when the setting is enabled.
-    -- Hooks GameTooltip:SetAction/SetPetAction which Blizzard action
-    -- buttons call on hover. Zero per-frame cost.
+    -- Hooks the GameTooltip calls the action, pet and stance buttons make on
+    -- hover. Zero per-frame cost.
+    local HideDisabledTooltip
     if GameTooltip then
-        local function ShouldHideTooltip(tip)
+        HideDisabledTooltip = function(tip)
             local owner = tip:GetOwner()
-            if not owner then return false end
-            local info = buttonToBar[owner]
-            if not info then return false end
-            local s = EAB.db and EAB.db.profile.bars[info.barKey]
-            return s and s.disableTooltips
+            if not owner then return end
+            -- Blizzard's own pet and stance buttons are not in buttonToBar:
+            -- the bar the layout stamped on them.
+            local info = buttonToBar[owner] or ns._eabFD[owner]
+            local key = info and info.barKey
+            local s = key and EAB.db and EAB.db.profile.bars[key]
+            if s and s.disableTooltips then tip:Hide() end
         end
-        hooksecurefunc(GameTooltip, "SetAction", function(self)
-            if ShouldHideTooltip(self) then self:Hide() end
-        end)
-        hooksecurefunc(GameTooltip, "SetPetAction", function(self)
-            if ShouldHideTooltip(self) then self:Hide() end
-        end)
+        hooksecurefunc(GameTooltip, "SetAction", HideDisabledTooltip)
+        hooksecurefunc(GameTooltip, "SetPetAction", HideDisabledTooltip)
+        hooksecurefunc(GameTooltip, "SetShapeshift", HideDisabledTooltip)
     end
 
     -- Attach hover hooks for mouseover -- DEFERRED one tick: ~290 HookScript
@@ -595,6 +595,15 @@ function EAB:FinishSetup()
     C_Timer_After(0, function()
         for _, info in ipairs(BAR_CONFIG) do
             AttachHoverHooks(info.key)
+        end
+        -- With Detailed Tooltips off a pet button writes its ability's name as
+        -- plain text, through none of the calls above.
+        if HideDisabledTooltip then
+            local function PetEnter() HideDisabledTooltip(GameTooltip) end
+            for i = 1, NUM_PET_ACTION_SLOTS or 10 do
+                local btn = _G["PetActionButton" .. i]
+                if btn then btn:HookScript("OnEnter", PetEnter) end
+            end
         end
     end)
 

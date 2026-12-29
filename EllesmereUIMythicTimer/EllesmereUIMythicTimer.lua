@@ -2660,8 +2660,6 @@ local function RenderStandalone()
             enemyHost:ClearAllPoints()
             if objAlign == "RIGHT" then
                 enemyHost:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(PAD + TBAR_PAD), y)
-            elseif objAlign == "CENTER" then
-                enemyHost:SetPoint("TOP", f, "TOP", 0, y)
             else
                 enemyHost:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + TBAR_PAD, y)
             end
@@ -2812,8 +2810,8 @@ local function RenderStandalone()
 
         -- Optional "+key  |" prefix to the left of the timer clock. keyExtra is the
         -- horizontal room it needs on the left; the timer group is shifted right by
-        -- keyExtra (LEFT align) or keyExtra/2 (CENTER) so the whole "+21 | timer"
-        -- block stays aligned, and is left untouched (flush right, growing left) for
+        -- keyExtra under LEFT align so the whole "+21 | timer" block stays
+        -- aligned, and is left untouched (flush right, growing left) for
         -- RIGHT align. Single-anchored with no explicit width, so it never truncates.
         local keyExtra, keySpacing = 0, 0
         if keyLevelOnTimer then
@@ -2872,16 +2870,12 @@ local function RenderStandalone()
             end
 
             local gap = 4
-            local detailW = f._timerDetailFS:GetStringWidth() or 0
             if timerAlign == "RIGHT" then
                 -- Main timer flush right; detail sits to the LEFT of main.
                 f._timerFS:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(PAD + ALIGN_PAD), y)
                 f._timerDetailFS:SetPoint("BOTTOMRIGHT", f._timerFS, "BOTTOMLEFT", -gap, 4)
-            elseif timerAlign == "LEFT" then
-                f._timerFS:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + ALIGN_PAD + keyExtra, y)
-                f._timerDetailFS:SetPoint("BOTTOMLEFT", f._timerFS, "BOTTOMRIGHT", gap, 4)
             else
-                f._timerFS:SetPoint("TOP", f, "TOP", -(detailW + gap) / 2 + keyExtra / 2, y)
+                f._timerFS:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + ALIGN_PAD + keyExtra, y)
                 f._timerDetailFS:SetPoint("BOTTOMLEFT", f._timerFS, "BOTTOMRIGHT", gap, 4)
             end
             f._timerDetailFS:Show()
@@ -2898,10 +2892,8 @@ local function RenderStandalone()
         else
             if timerAlign == "RIGHT" then
                 f._timerFS:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(PAD + ALIGN_PAD), y)
-            elseif timerAlign == "LEFT" then
-                f._timerFS:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + ALIGN_PAD + keyExtra, y)
             else
-                f._timerFS:SetPoint("TOP", f, "TOP", keyExtra / 2, y)
+                f._timerFS:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + ALIGN_PAD + keyExtra, y)
             end
             f._timerDetailFS:Hide()
             -- Key prefix immediately left of the clock, separated by the spacing.
@@ -2958,10 +2950,8 @@ local function RenderStandalone()
     local _barAlign = _gAlign
     if _barAlign == "RIGHT" then
         barHost:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(PAD + TBAR_PAD), barHostY)
-    elseif _barAlign == "LEFT" then
-        barHost:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + TBAR_PAD, barHostY)
     else
-        barHost:SetPoint("TOP", f, "TOP", 0, barHostY)
+        barHost:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + TBAR_PAD, barHostY)
     end
     barHost:SetSize(barW, TBAR_H)
 
@@ -3273,10 +3263,6 @@ local function RenderStandalone()
                         if objAlign == "RIGHT" then
                             nameFS:SetPoint("TOPRIGHT", f, "TOPRIGHT", -oPad + objTextX, objY)
                             timeFS:SetPoint("TOPRIGHT", nameFS, "TOPLEFT", -splitGap, 0)
-                        elseif objAlign == "CENTER" then
-                            local groupW = timeW + splitGap + nameW
-                            timeFS:SetPoint("TOP", f, "TOP", objTextX - (groupW - timeW) / 2, objY)
-                            nameFS:SetPoint("TOPLEFT", timeFS, "TOPRIGHT", splitGap, 0)
                         else
                             timeFS:SetPoint("TOPLEFT", f, "TOPLEFT", oPad + objTextX, objY)
                             nameFS:SetPoint("TOPLEFT", timeFS, "TOPRIGHT", splitGap, 0)
@@ -3285,10 +3271,6 @@ local function RenderStandalone()
                         if objAlign == "RIGHT" then
                             timeFS:SetPoint("TOPRIGHT", f, "TOPRIGHT", -oPad + objTextX, objY)
                             nameFS:SetPoint("TOPRIGHT", timeFS, "TOPLEFT", -splitGap, 0)
-                        elseif objAlign == "CENTER" then
-                            local groupW = nameW + splitGap + timeW
-                            nameFS:SetPoint("TOP", f, "TOP", objTextX - (groupW - nameW) / 2, objY)
-                            timeFS:SetPoint("TOPLEFT", nameFS, "TOPRIGHT", splitGap, 0)
                         else
                             nameFS:SetPoint("TOPLEFT", f, "TOPLEFT", oPad + objTextX, objY)
                             timeFS:SetPoint("TOPLEFT", nameFS, "TOPRIGHT", splitGap, 0)
@@ -3299,8 +3281,6 @@ local function RenderStandalone()
                     timeFS:Hide()
                     if objAlign == "RIGHT" then
                         nameFS:SetPoint("TOPRIGHT", f, "TOPRIGHT", -oPad + objTextX, objY)
-                    elseif objAlign == "CENTER" then
-                        nameFS:SetPoint("TOP", f, "TOP", objTextX, objY)
                     else
                         nameFS:SetPoint("TOPLEFT", f, "TOPLEFT", oPad + objTextX, objY)
                     end

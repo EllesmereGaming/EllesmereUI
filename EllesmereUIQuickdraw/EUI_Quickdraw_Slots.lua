@@ -228,21 +228,22 @@ end
 
 -- Picker / unresolved-placeholder name for a dynamicprofession position (the
 -- ns.SpecPositionName counterpart): positions 1-2 by number, 3-5 by the
--- client's own skill name.
+-- client's own skill name in EllesmereUI's language. With EllesmereUI set to
+-- English the name is written here: a client in another language has only its own.
 ns.ProfessionPositionName = function(index, extra, specialization)
     index = tonumber(index)
     local base
-    if index == 3 then base = EllesmereUI.L(PROFESSIONS_COOKING)
-    elseif index == 4 then base = EllesmereUI.L(PROFESSIONS_FISHING)
+    if index == 3 then base = EllesmereUI.IS_ENGLISH and "Cooking" or EllesmereUI.L(PROFESSIONS_COOKING)
+    elseif index == 4 then base = EllesmereUI.IS_ENGLISH and "Fishing" or EllesmereUI.L(PROFESSIONS_FISHING)
     elseif index == 5 then
         -- WoW Forever's professions book reads GetProfessions as prof1, prof2,
         -- First Aid, fishing, cooking: there the position is First Aid, named
         -- by its skill line (129) as the client spells it.
         if EllesmereUI.IS_FOREVER then
-            base = EllesmereUI.L(C_TradeSkillUI.GetTradeSkillDisplayName(129))
+            base = EllesmereUI.IS_ENGLISH and "First Aid" or EllesmereUI.L(C_TradeSkillUI.GetTradeSkillDisplayName(129))
             if type(base) ~= "string" or base == "" then base = EllesmereUI.L("First Aid") end
         else
-            base = EllesmereUI.L(PROFESSIONS_ARCHAEOLOGY)
+            base = EllesmereUI.IS_ENGLISH and "Archaeology" or EllesmereUI.L(PROFESSIONS_ARCHAEOLOGY)
         end
     else base = EllesmereUI.Lf("Profession %1$d", index or 0)
     end

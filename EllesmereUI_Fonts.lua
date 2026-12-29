@@ -678,7 +678,8 @@ end
 -- A path that loads goes into the families that fell back, member by member, so
 -- their texts update in place. Nothing exists until a path fails; the timed
 -- retests run on a hidden frame shown only for that window. A file that never
--- loads costs those windows, then one test per loading screen.
+-- loads costs those windows, then one test per loading screen and, while texts
+-- ask for it, one a second at most (_FontRetestPending).
 EllesmereUI._fontPathPending = {}
 EllesmereUI._fontFamPending = {}
 EllesmereUI._FONT_RETRY_WINDOW = 30

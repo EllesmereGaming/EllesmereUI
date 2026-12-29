@@ -533,12 +533,13 @@ local function InteractOffText()
     return EllesmereUI.Lf("Sparkles requires %s to be on (Options > Controls).", ENABLE_INTERACT_TEXT)
 end
 
--- In chat at every login while the option is off, and when it goes off.
+-- In chat when the option goes off, never at login: off since an earlier session is
+-- the player's choice, and the options page still warns on it.
 local told
 local function TellInteractOff()
     if not InteractOff() then
         told = nil
-    elseif not told and not EllesmereUI._setupWizardDue then
+    elseif not told then
         if InCombatLockdown() then  -- Print drops lines in some fights
             EllesmereUI.CombatQueue.Defer("LootSparklesTell", TellInteractOff)
             return
@@ -772,6 +773,7 @@ end
 local function Apply()
     ApplyQuest()
     ApplySoft()
+    if not InteractOff() then told = nil end  -- held on again: the next switch-off is told
 end
 
 -- Uninstall EUI: the recorder puts the CVars back; the kept values go too.
@@ -826,5 +828,5 @@ EllesmereUI._LootSparkles = {
 F.Start(function()
     Migrate()
     Apply()
-    TellInteractOff()
+    told = InteractOff()
 end)
