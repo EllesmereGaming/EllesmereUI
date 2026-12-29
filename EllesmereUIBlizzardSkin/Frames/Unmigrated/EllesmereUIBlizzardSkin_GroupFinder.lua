@@ -1153,6 +1153,94 @@ local function UpdatePVPCategorySelection()
     end
 end
 
+-- The queue lists themselves, opt-in (reskinPVPWindow == true): flat buttons,
+-- role checkboxes, the Conquest bar and the honor panel. Art is cleared, not
+-- faded: Blizzard sets its alpha again on every update, but not its files.
+-- A Conquest bar keeps the game's fill, whose color says what it counts.
+local function ClearArt(t) if t then t:SetTexture(nil) end end
+
+local function SkinPVPQueueButton(btn)
+    local d = GetFFD(btn)
+    if d.bg then return end
+    ClearArt(btn:GetNormalTexture())
+    ClearArt(btn:GetPushedTexture())
+    ClearArt(btn:GetHighlightTexture())
+    btn.SelectedTexture:SetBlendMode("BLEND")
+    btn.SelectedTexture:SetColorTexture(1, 1, 1, 0.1)
+    local bg = SolidTex(btn, "BACKGROUND", Theme.bgR, Theme.bgG, Theme.bgB, Theme.bgA)
+    bg:SetAllPoints(btn)
+    d.bg = bg
+    AddBorder(btn)
+    local hover = SolidTex(btn, "HIGHLIGHT", 1, 1, 1, 0.06)
+    hover:SetAllPoints(btn)
+end
+
+-- A row of the "Specific" lists. The rows touch each other, so the look sits
+-- a little inside them.
+local function SkinPVPListRow(row)
+    local d = GetFFD(row)
+    if d.bg then return end
+    ClearArt(row.Bg)
+    ClearArt(row.Border)
+    ClearArt(row:GetHighlightTexture())
+    local body = CreateFrame("Frame", nil, row)
+    body:SetPoint("TOPLEFT", row, "TOPLEFT", 2, -1)
+    body:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -2, 1)
+    AddBorder(body)
+    local bg = SolidTex(row, "BACKGROUND", Theme.bgR, Theme.bgG, Theme.bgB, Theme.bgA)
+    bg:SetAllPoints(body)
+    d.bg = bg
+    row.SelectedTexture:SetBlendMode("BLEND")
+    row.SelectedTexture:SetColorTexture(1, 1, 1, 0.1)
+    row.SelectedTexture:SetAllPoints(body)
+    local hover = SolidTex(row, "HIGHLIGHT", 1, 1, 1, 0.06)
+    hover:SetAllPoints(body)
+    row.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+end
+
+local function SkinPVPListRows(box)
+    local d = GetFFD(box)
+    if d.rowsHooked then return end
+    d.rowsHooked = true
+    ScrollUtil.AddInitializedFrameCallback(box, function(_, row) SkinPVPListRow(row) end, nil, false)
+    box:ForEachFrame(SkinPVPListRow)
+end
+
+local function SkinPVPConquestBar(bar)
+    local d = GetFFD(bar)
+    if d.bg then return end
+    ClearArt(bar.Border)
+    ClearArt(bar.Background)
+    local bg = SolidTex(bar, "BACKGROUND", 0.10, 0.10, 0.10, 0.9, -8)
+    bg:SetAllPoints(bar)
+    d.bg = bg
+    AddBorder(bar)
+end
+
+local function SkinPVPLists()
+    for _, panel in ipairs({ _G.HonorFrame, _G.ConquestFrame, _G.TrainingGroundsFrame }) do
+        for _, icon in ipairs(panel.RoleList.RoleIcons) do SkinCheckbox(icon.checkButton) end
+        SkinPVPConquestBar(panel.ConquestBar)
+    end
+    local bonus, rated = _G.HonorFrame.BonusFrame, _G.ConquestFrame
+    for _, key in ipairs({ "RandomBGButton", "RandomEpicBGButton", "Arena1Button", "BrawlButton", "BrawlButton2" }) do
+        SkinPVPQueueButton(bonus[key])
+    end
+    for _, key in ipairs({ "RatedSoloShuffle", "RatedBGBlitz", "Arena2v2", "Arena3v3", "RatedBG" }) do
+        SkinPVPQueueButton(rated[key])
+    end
+    local training = _G.TrainingGroundsFrame.BonusTrainingGroundList
+    for _, btn in ipairs(training.BonusTrainingGroundButtons) do SkinPVPQueueButton(btn) end
+    SkinPVPListRows(_G.HonorFrame.SpecificScrollBox)
+    SkinPVPListRows(_G.TrainingGroundsFrame.SpecificTrainingGroundList.ScrollBox)
+    bonus.WorldBattlesTexture:SetAlpha(0)
+    bonus.ShadowOverlay:SetAlpha(0)
+    rated.ShadowOverlay:SetAlpha(0)
+    local honor = _G.PVPQueueFrame.HonorInset
+    FadeInset(honor)
+    honor.Background:SetAlpha(0)
+end
+
 local function Skin_PVP()
     local pvp = _G.PVPUIFrame
     if not pvp then return end
@@ -1223,6 +1311,7 @@ local function Skin_PVP()
             if bonus.RandomTrainingGroundButton then SkinButton(bonus.RandomTrainingGroundButton) end
         end
     end
+    if EllesmereUIDB.reskinPVPWindow == true then SkinPVPLists() end
 end
 
 -- Selection/repaint hooks for the PvP tab; installable only once its addon

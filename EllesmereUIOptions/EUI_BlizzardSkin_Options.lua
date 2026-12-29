@@ -1607,6 +1607,23 @@ initFrame:SetScript("OnEvent", function(self)
                       reload      = true,
                   })
               end }
+        local pvpWindowCfg = not EllesmereUI.IS_FOREVER and
+            { type="toggle", text="Reskin PvP Window", undoReload=true,
+              tooltip="The queue lists on the PvP tab of the Group Finder. Needs the Group Finder window skin.",
+              getValue=function()
+                  return EllesmereUIDB and EllesmereUIDB.reskinPVPWindow == true
+              end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.reskinPVPWindow = v and true or false
+                  EllesmereUI:ShowConfirmPopup({
+                      title       = "Reload Required",
+                      message     = "PvP window reskin requires a UI reload to apply.",
+                      confirmText = "Reload Now",
+                      cancelText  = "Later",
+                      reload      = true,
+                  })
+              end }
         -- The regions the inline controls below sit on, whichever slot their
         -- toggle took.
         local hudRow, queueRow, lastRow, locRow, widgetRgn, queueRgn, timerRgn, queueButtonRgn, locRgn
@@ -1616,7 +1633,7 @@ initFrame:SetScript("OnEvent", function(self)
             _, h = W:DualRow(parent, y, timerBarsCfg, vehicleLeaveCfg);  y = y - h
             lastRow, h = W:DualRow(parent, y, queueButtonCfg, locCfg);  y = y - h
             _, h = W:DualRow(parent, y, ghostCfg, captureCfg);  y = y - h
-            _, h = W:DualRow(parent, y, pvpPopupCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            _, h = W:DualRow(parent, y, pvpPopupCfg, pvpWindowCfg);  y = y - h
             queueButtonRgn = lastRow and lastRow._leftRegion
             locRgn = lastRow and lastRow._rightRegion
             widgetRgn = hudRow and hudRow._leftRegion
@@ -6328,6 +6345,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinGhostFrame = nil
                 EllesmereUIDB.reskinCaptureBars = nil
                 EllesmereUIDB.reskinPVPQueuePopup = nil
+                EllesmereUIDB.reskinPVPWindow = nil
                 EllesmereUIDB.timerBarsTexture = nil
                 EllesmereUIDB.timerBarsFillMode = nil
                 EllesmereUIDB.timerBarsFillColor = nil
