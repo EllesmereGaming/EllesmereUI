@@ -1553,6 +1553,26 @@ initFrame:SetScript("OnEvent", function(self)
                   SetQueueButton("reskinQueueButton", v and true or false)
                   EllesmereUI:RefreshPage()  -- its cog and swatches
               end }
+        local ghostCfg =
+            { type="toggle", text="Reskin Return to Graveyard", undoReload=true,
+              tooltip="The button shown while you are a ghost. It uses the border, corner radius and background of Blizzard Popups & Menus.",
+              getValue=function()
+                  return EllesmereUIDB and EllesmereUIDB.reskinGhostFrame == true
+              end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.reskinGhostFrame = v and true or false
+                  if v and EllesmereUI._GhostFrameInstall then EllesmereUI._GhostFrameInstall() end
+                  if not v then
+                      EllesmereUI:ShowConfirmPopup({
+                          title       = "Reload Required",
+                          message     = "Disabling the Return to Graveyard reskin requires a UI reload to restore Blizzard's default style.",
+                          confirmText = "Reload Now",
+                          cancelText  = "Later",
+                          reload      = true,
+                      })
+                  end
+              end }
         -- The regions the inline controls below sit on, whichever slot their
         -- toggle took.
         local hudRow, queueRow, lastRow, locRow, widgetRgn, queueRgn, timerRgn, queueButtonRgn, locRgn
@@ -1561,6 +1581,7 @@ initFrame:SetScript("OnEvent", function(self)
             queueRow, h = W:DualRow(parent, y, queueCfg, timerCfg);  y = y - h
             _, h = W:DualRow(parent, y, timerBarsCfg, vehicleLeaveCfg);  y = y - h
             lastRow, h = W:DualRow(parent, y, queueButtonCfg, locCfg);  y = y - h
+            _, h = W:DualRow(parent, y, ghostCfg, EllesmereUI.BlankRowCfg());  y = y - h
             queueButtonRgn = lastRow and lastRow._leftRegion
             locRgn = lastRow and lastRow._rightRegion
             widgetRgn = hudRow and hudRow._leftRegion
@@ -1571,7 +1592,7 @@ initFrame:SetScript("OnEvent", function(self)
             queueRow, h = W:DualRow(parent, y, timerCfg, timerBarsCfg);  y = y - h
             lastRow, h = W:DualRow(parent, y, vehicleLeaveCfg, queueButtonCfg);  y = y - h
             queueButtonRgn = lastRow and lastRow._rightRegion
-            locRow, h = W:DualRow(parent, y, locCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            locRow, h = W:DualRow(parent, y, locCfg, ghostCfg);  y = y - h
             locRgn = locRow and locRow._leftRegion
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = hudRow and hudRow._rightRegion
@@ -6259,6 +6280,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.locLayout = nil
                 EllesmereUIDB.locSpacing = nil
                 EllesmereUIDB.locTimerOnIcon = nil
+                EllesmereUIDB.reskinGhostFrame = nil
                 EllesmereUIDB.timerBarsTexture = nil
                 EllesmereUIDB.timerBarsFillMode = nil
                 EllesmereUIDB.timerBarsFillColor = nil
