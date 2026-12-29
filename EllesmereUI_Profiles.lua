@@ -2559,6 +2559,7 @@ do
         "tooltipGuildmateColor", "tooltipCompactLevel", "tooltipAFKTag",
         "uberTooltips", "uberTooltipsManual", "tooltipHideHealthStrip",
         "tooltipHealthStripTexture", "tooltipHealthStripHeight",
+        "tooltipHideDelayEnabled", "tooltipHideDelay",
         "tooltipAnchorCursor", "tooltipCursorPosition",
         "tooltipCursorOffsetX", "tooltipCursorOffsetY",
         "tooltipShowBuffs", "tooltipBuffPosition", "tooltipBuffSize",
