@@ -2034,6 +2034,7 @@ local function InstallHooks()
                 if force then
                     local picture = Take.Pv.picture
                     Take.PvDown()
+                    Take.pvEnd = GetTime()
                     S.peekBuild = nil
                     if picture then picture() end
                 elseif not S.swapped then
@@ -2208,12 +2209,16 @@ end
 End = function(keep)
     S.Unwind(0)   -- a peek the game cut off
     S.peekBuilding = nil
+    -- (a spec change may build the page anew first, which ends the preview)
+    local previewed = Take.Pv ~= nil or (Take.pvEnd or 0) >= (S.asked or math.huge)
+    Take.pvEnd, S.asked = nil, nil
     Take.EndPreview(true)
     local wasPeeking = S.peeking
     local peekBuilt = S.peekBuild
     Ov.PeekSwap(false)
     S.peeking, S.onlyInA, S.peekBuild, S.peekGone = false, false, nil, nil
-    Take.Close()
+    Take.Close(keep)
+    if keep and previewed then Take.Say(EllesmereUI.L("The preview was closed: your spec or overrides changed.")) end
     Spells.ClearMarks()
     if EllesmereUI.SetStrike then ClearStrikes() end
     S.active = false

@@ -2055,7 +2055,7 @@ end
 local restartQueued = false
 local function RequestRestart()
     if not S.active or restartQueued then return end
-    restartQueued = true
+    restartQueued, S.asked = true, GetTime()
     C_Timer.After(0, function()
         restartQueued = false
         if S.active and S.bName then Take.OrEnd(function() I.Start(S.bName, true) end) end

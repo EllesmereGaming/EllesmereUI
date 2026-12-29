@@ -812,7 +812,8 @@ do
     -- parent switch made takeable (before: takeable on the page before).
     -- added: the CDM bars this import brought ({ key, name, tip, never }), the
     -- first of them selected by now; withRows: settings came along.
-    local function Notice(taken, more, added, withRows, of)
+    -- say: this text instead (Take.Say).
+    local function Notice(taken, more, added, withRows, of, say)
         local banner = I.Strip()
         if not banner then return end
         local n = banner._takeNote
@@ -828,7 +829,7 @@ do
             n:HookScript("OnHide", function() n.Thanks(true) end)
         end
         -- a custom manager alone (Take.ManagerSlot)
-        local whole = taken > 0 and (of or 0) == 1 and not added and Take.mgrDone or nil
+        local whole = say or taken > 0 and (of or 0) == 1 and not added and Take.mgrDone or nil
         Take.mgrDone = nil
         local function Compose(name)
             local t
@@ -900,6 +901,14 @@ do
         C_Timer.After(8, function() if n._gen == gen then n:Hide() end end)
     end
 
+    function Take.Say(text) Notice(0, 0, nil, nil, 0, text) end
+    function Take.SayChanged() Take.Say(EllesmereUI.L("The values may have changed. Nothing was imported.")) end
+    -- Whether y, read again, is what x showed: an import writes only that.
+    function Take.AsShown(x, y)
+        return x and y and x.part == y.part and x.basePart == y.basePart and x.a == y.a and x.b == y.b
+            and x.baseA == y.baseA and (x.raw == nil) == (y.raw == nil) and SamePacked(x.val, y.val) or false
+    end
+
     -- quiet: the import only opened a row's own question (cmpAsks), whose
     -- answer writes later; no "nothing" note meanwhile.
     -- added: new CDM bars: the first is selected, its preview flashes once.
@@ -951,10 +960,16 @@ do
         end
         return items, slots[1]
     end
-    local function BadgeImport(region, title, pick)
+    -- shown: the items a question listed; nothing is written once one differs.
+    local function BadgeImport(region, title, pick, shown)
         local items, slot = BadgeItems(region, pick)
         -- the region is a pool frame: it must still show the clicked row
-        if not items or (title and slot.title ~= title) then return end
+        local ok = items ~= nil and (not title or slot.title == title) and (not shown or #shown == #items)
+        for i, it in ipairs(ok and shown or {}) do ok = ok and Take.AsShown(it, items[i]) end
+        if not ok then
+            if shown and S.active then Take.SayChanged() end
+            return
+        end
         local before = TakeableKeys(Take.PageSnap())
         local n, rebuild, wrote = Apply(items, region, EllesmereUI.Lf("Import from '%1$s'", ShortName(S.bName)))
         if wrote then After(before, n, items, rebuild, n == 0 and #items == 1 and items[1].asks) end
@@ -1033,12 +1048,17 @@ do
         end
         if noUndo then parts[#parts + 1] = "|cffe0a140" .. EllesmereUI.L("This cannot be undone.") .. "|r" end
         local msg = table.concat(parts, "\n\n")
-        EllesmereUI:ShowConfirmPopup({
+        -- a restart takes the question down (Take.Close)
+        Take.asked = EllesmereUI:ShowConfirmPopup({
             title = rmOnly and EllesmereUI.Lf("Remove from override '%1$s'", ShortName(G)) or EllesmereUI.Lf("Import from '%1$s'", ShortName(S.bName)),
             message = msg,
             confirmText = rmOnly and EllesmereUI.L("Remove") or EllesmereUI.L("Import"),
             cancelText = EllesmereUI.L("Cancel"),
-            onConfirm = function() BadgeImport(region, slot.title, pick) end,
+            onCancel = function() Take.asked = nil end,
+            onConfirm = function()
+                Take.asked = nil
+                BadgeImport(region, slot.title, pick, items)
+            end,
         })
     end
 
@@ -2535,9 +2555,13 @@ do
         -- alone: what a setting that only imports alone, or one undo never
         -- records, sends the way of its row's card, which asks first
         local alone, own = nil, {}
+        -- left: ticked lines not found again as the dialog shows them
+        local left = 0
+        for _, on in pairs(dlg._ticked) do if on then left = left + 1 end end
         for _, s in ipairs(slots) do
             for i, it in ipairs(s.items) do
                 local key = Key(s, it, seen)
+                if dlg._ticked[key] and Take.AsShown(dlg._items[key], it) then left = left - 1 end
                 if dlg._ticked[key] and (it.waits or (it.noUndo and not it.reason)) then
                     alone = alone or it.alone or s
                     if alone == (it.alone or s) then own.frame = s.frame; own[i] = true end
@@ -2547,6 +2571,7 @@ do
             end
         end
         dlg._close()
+        if left > 0 then return Take.SayChanged() end
         if alone and #items == 0 then
             return Take.Badge(own.frame, function(_, i) return own[i] end)
         end
@@ -2586,10 +2611,16 @@ do
         return false
     end
 
-    function Take.Close()
+    -- restart: B is read anew, so an open dialog or question showed old values.
+    -- A note just said stays: an import can cause the restart itself.
+    function Take.Close(restart)
+        local open = Take.asked or dlg and dlg._dimmer:IsShown()
         if dlg then dlg._close() end
+        EllesmereUI:CloseConfirmPopup(Take.asked)
+        Take.asked = nil
         local banner = I.Strip()
-        if banner and banner._takeNote then banner._takeNote:Hide() end
+        if not restart and banner and banner._takeNote then banner._takeNote:Hide() end
+        if restart and open then Take.SayChanged() end
     end
 end
 
