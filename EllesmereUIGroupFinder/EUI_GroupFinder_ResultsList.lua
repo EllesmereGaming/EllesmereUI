@@ -12,8 +12,7 @@ if EllesmereUI.IS_FOREVER then return end -- retail premade groups only, forever
 local GFNS = ns
 local EUI = EllesmereUI
 
-local DUNGEONS, RAIDS = 2, 3
-local DELVES = GROUP_FINDER_CATEGORY_ID_DELVES or 121
+local DUNGEONS, RAIDS, DELVES = 2, 3, 121
 local QUESTS, CUSTOM = 1, GROUP_FINDER_CUSTOM_CATEGORY or 6
 local X_TEX = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
 local CANCEL_H = 18  -- smallest cancel square

@@ -401,15 +401,6 @@ do
             end
         end
     end
-
-    -- Hide ActionBarParent (stock bars' container) -- cosmetic only, the
-    -- individual bars are already reparented; OverrideActionBar hangs off
-    -- UIParent so it's unaffected. Done at file load rather than via
-    -- RegisterAttributeDriver to avoid tainting protected frame state.
-    if ActionBarParent then
-        ActionBarParent:Hide()
-        ActionBarParent:SetParent(hiddenParent)
-    end
 end
 
 -- Entry points the files after this one re-import by name.

@@ -90,6 +90,7 @@ local function ResponsesPart()
             id = entry.id, t = entry.text,
             r = entry.r, g = entry.g, b = entry.b,
             a = entry.autoroll and true or nil,
+            n = entry.requireNote and true or nil,
         }
     end
     return out
@@ -189,6 +190,7 @@ local function ParseResponses(part)
             out[#out + 1] = {
                 id = Text(entry.id), text = text,
                 r = r, g = g, b = b, autoroll = entry.a == true or nil,
+                requireNote = entry.n == true or nil,
             }
         end
     end
@@ -315,7 +317,7 @@ local function ApplyResponses(list)
         out[index] = {
             id = entry.id or ("CUSTOM" .. index), text = entry.text,
             r = entry.r, g = entry.g, b = entry.b,
-            sort = index, autoroll = entry.autoroll,
+            sort = index, autoroll = entry.autoroll, requireNote = entry.requireNote,
         }
     end
     addon.db.responses = out

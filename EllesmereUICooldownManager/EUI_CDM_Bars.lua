@@ -1645,8 +1645,12 @@ function ns.SetCdStateShiftHidden(fc, shiftHidden)
     if (fc._cdStateShiftHidden or false) == shiftHidden then return end
     fc._cdStateShiftHidden = shiftHidden
     -- Overflow-diverted frames render on the target bar, so the gap-close relayout must hit the
-    -- bar the frame is actually laid out on. Normally unreachable for diverted frames (Phase 3b's no-op rule), but a one-reanchor window exists after a shift effect is first configured.
+    -- bar the frame is actually laid out on.
     ns.QueueShiftLayout(fc._overflowLayoutBar or fc.barKey)
+    -- Max Icons counts the icons in the layout alone, so one joining or leaving moves the
+    -- cut: a bar whose overflow is running is divided again (Phase 3b of the reanchor).
+    local running = ns._cdmOverflowBars
+    if running and running[fc.barKey] then ns.QueueReanchor() end
 end
 
 -- The relayout a layout-dropped icon needs when it joins or leaves its bar's

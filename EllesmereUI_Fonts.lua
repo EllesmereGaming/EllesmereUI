@@ -678,7 +678,8 @@ end
 -- A path that loads goes into the families that fell back, member by member, so
 -- their texts update in place. Nothing exists until a path fails; the timed
 -- retests run on a hidden frame shown only for that window. A file that never
--- loads costs those windows, then one test per loading screen.
+-- loads costs those windows, then one test per loading screen and, while texts
+-- ask for it, one a second at most (_FontRetestPending).
 EllesmereUI._fontPathPending = {}
 EllesmereUI._fontFamPending = {}
 EllesmereUI._FONT_RETRY_WINDOW = 30
@@ -746,6 +747,17 @@ function EllesmereUI._FontRetryArm(path)
         if now >= self._retryUntil then self:Hide() end
     end)
     if new and IsLoggedIn() then EllesmereUI._FontRetryWindow(f) end
+end
+
+-- A path still pending once its window is over (the client can take longer to read
+-- the file) is tested again when a text of its family is next set or shown, at most
+-- once a second, so a missing file stays cheap.
+EllesmereUI._fontRetestAt = {}
+function EllesmereUI._FontRetestPending(path)
+    local now, at = GetTime(), EllesmereUI._fontRetestAt
+    if now < (at[path] or 0) then return end
+    at[path] = now + 1
+    EllesmereUI._FontPathLoads(path)
 end
 
 -- The families built while `path` failed get it now, on the members that take it,
@@ -848,7 +860,10 @@ function EllesmereUI.GetFontFamily(path, size, flags, shadow)
     t = t and t[size]
     t = t and t[flags]
     local fam = t and t[shadow]
-    if fam then return fam end
+    if fam then
+        if EllesmereUI._fontPathPending[path] then EllesmereUI._FontRetestPending(path) end
+        return fam
+    end
     if fam == false then return nil end
     return EllesmereUI._BuildFontFamily(path, size, flags, shadow)
 end

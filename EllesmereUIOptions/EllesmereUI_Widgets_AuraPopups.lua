@@ -29,8 +29,7 @@ local POPUPS = {}
 --                                   "EXCLUDED DEBUFFS")
 --     onChanged          (engine reapply, called after every edit)
 --     undoFrame          (optional: the control on the page that opened the popup; an edit
---                         that changed something then leaves an undo barrier. An opener
---                         whose click is a barrier already passes none)
+--                         that changed something then leaves an undo barrier)
 --     onAdd(id)          (optional; called on every Add Spell ID, before onChanged)
 --     showAll = { label, get, set }        (optional header toggle)
 --     copyFrom = { label, choices = { {key=,label=}, ... }, apply(key) }
@@ -655,7 +654,9 @@ end
 -------------------------------------------------------------------------------
 -- Spell-ID blacklist editor: small standalone modal (dimmer, click-outside close) listing the current blacklist
 -- with per-row remove plus an Add box. Storage-agnostic -- callers pass get/add/remove accessors and an onChanged
--- applier. Reused by the player-frame, Player Aura Bars and Buff Manager buff filter dropdowns ("Edit Blacklist" pinned actions).
+-- applier. Used by the player frame and Player Aura Bars buff filter dropdowns ("Edit Blacklist" pinned actions).
+-- opts.undoFrame: the control on the page that opened the popup; each add or
+-- remove then leaves an undo barrier.
 -- Controller Escape/Back (RegisterEscapeClose): the registration outlives the
 -- open that made it, so the close reads the frame it is handed.
 local function EscapeBlacklist(f)
@@ -798,6 +799,13 @@ function EllesmereUI.ShowSpellBlacklistPopup(opts)
     emptyLbl:SetTextColor(1, 1, 1, 0.35)
     emptyLbl:SetText(EllesmereUI.L("No blacklisted spells."))
 
+    -- Called after each write. The barrier comes before onChanged, which may
+    -- rebuild the page undoFrame sits on.
+    local function Edited()
+        if opts.undoFrame then EllesmereUI._UndoBarrier(opts.undoFrame) end
+        if opts.onChanged then opts.onChanged() end
+    end
+
     local rows = {}
     local RebuildList
     RebuildList = function()
@@ -850,7 +858,7 @@ function EllesmereUI.ShowSpellBlacklistPopup(opts)
             row.idText:SetText(tostring(id))
             row.rm:SetScript("OnClick", function()
                 if opts.remove then opts.remove(id) end
-                if opts.onChanged then opts.onChanged() end
+                Edited()
                 RebuildList()
             end)
             row:Show()
@@ -868,7 +876,7 @@ function EllesmereUI.ShowSpellBlacklistPopup(opts)
         local map = opts.get and opts.get()
         if map and map[id] then return end
         if opts.add then opts.add(id) end
-        if opts.onChanged then opts.onChanged() end
+        Edited()
         RebuildList()
     end
     addBtn:SetScript("OnClick", AddFromBox)

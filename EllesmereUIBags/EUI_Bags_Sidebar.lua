@@ -788,6 +788,11 @@ local function CreateSidebar(win)
         local newVal = math.max(0, math.min(maxScroll, cur - delta * SIDEBAR_SCROLL_STEP))
         self:SetVerticalScroll(newVal)
     end)
+    -- A list that now fits (Auto-Size, a taller window, fewer categories) goes back up:
+    -- the wheel does nothing then, so the rows above the view could not be reached.
+    sidebarSF:SetScript("OnScrollRangeChanged", function(self, _, range)
+        if self:GetVerticalScroll() > range then self:SetVerticalScroll(range) end
+    end)
 
     win._sidebar = sidebar
     win._sidebarHdr = sidebarHdr

@@ -55,6 +55,18 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     local _roundConfiguredBorder = EllesmereUI._roundBlizzardConfiguredBorder
     local _resolveConfiguredBorder = ns.ResolveConfiguredBorder
 
+    -- Popup Background (popupMenuBackgroundColor, unset = the fixed dark one):
+    -- the fill of the popups, set on every show.
+    EllesmereUI._paintPopupMenuBackground = function(bg)
+        local RS = EllesmereUI.RESKIN
+        local c = EllesmereUIDB and EllesmereUIDB.popupMenuBackgroundColor
+        if c then
+            bg:SetColorTexture(c.r, c.g, c.b, c.a)
+        else
+            bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
+        end
+    end
+
     -- Element & Text Color mode. "native" = surfaces keep original coloring. UNSET resolves to native unless the user had the legacy Accent Colored Elements toggle on, so old choices carry forward with no migration write and a fresh install sees no change.
     local function _elementColorMode()
         local db = EllesmereUIDB or {}
@@ -1472,13 +1484,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             local RS = EllesmereUI.RESKIN
             GetFFD(popup).bg = popup:CreateTexture(nil, "BACKGROUND", nil, -8)
             GetFFD(popup).bg:SetAllPoints()
-            GetFFD(popup).bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
             GetFFD(GetFFD(popup).bg).owned = true
             if not _PP then _PP = EllesmereUI and EllesmereUI.PP end
             if _PP and _PP.CreateBorder then
                 _PP.CreateBorder(popup, 1, 1, 1, RS.BRD_ALPHA, 1, "OVERLAY", 7)
             end
         end
+        EllesmereUI._paintPopupMenuBackground(GetFFD(popup).bg)
         GetFFD(popup).bg:Show()
         _applyConfiguredBorder(popup, "popupMenu", 1)
         -- Corner Radius (popupMenuBorderCornerRadius): our background and the
@@ -1588,7 +1600,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
 
     local function _popupInit()
-        for i = 1, STATICPOPUP_NUMDIALOGS or 4 do
+        for i = 1, 4 do
             local popup = _G["StaticPopup" .. i]
             if popup then
                 popup:HookScript("OnShow", function(self) _popupSkin(self) end)
@@ -1682,7 +1694,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
 
     local function _resGlowRefreshAll()
-        for i = 1, STATICPOPUP_NUMDIALOGS or 4 do
+        for i = 1, 4 do
             local popup = _G["StaticPopup" .. i]
             if popup and not popup:IsForbidden() then _resGlowRefresh(popup) end
         end
@@ -1692,7 +1704,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     local function _resGlowInit()
         if _resGlowHooked then return end
         _resGlowHooked = true
-        for i = 1, STATICPOPUP_NUMDIALOGS or 4 do
+        for i = 1, 4 do
             local popup = _G["StaticPopup" .. i]
             if popup then
                 popup:HookScript("OnShow", function(self)
@@ -2072,10 +2084,9 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             return not EllesmereUIDB or EllesmereUIDB.reskinQueuePopup ~= false
         end
 
-        -- popup/dialog/closeBtn default to the LFG dungeon trio. The params
-        -- exist so a caller can pass a different popup/dialog pair; PvP support
-        -- was built on that and then SCRAPPED by maintainer call, so the LFG popup
-        -- is currently the only caller and the defaults are always used.
+        -- popup/dialog/closeBtn default to the LFG dungeon trio, the only caller.
+        -- The PvP queue popup has a pass of its own under the same toggle
+        -- (EUI_BlizzardSkin_Dialogs.lua) and shares SkinPopupButton and StyleTimer.
         local function SkinQueuePopup(popup, dialog, closeBtn)
             popup = popup or LFGDungeonReadyPopup
             if not popup then return end
@@ -2127,7 +2138,6 @@ local FFD, GetFFD = I.FFD, I.GetFFD
 
             -- Our dark background + border (create once), anchored to the dialog (not the popup wrapper) so the skin follows if a mover addon drags LFGDungeonReadyDialog independently.
             if not GetFFD(popup).bg then
-                local RS = EllesmereUI.RESKIN
                 if not _PP then _PP = EllesmereUI and EllesmereUI.PP end
                 local anchor = dialog or popup
                 -- SIBLING, not a child. A child frame draws ABOVE its parent's
@@ -2147,9 +2157,9 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 GetFFD(popup).bgFrame = bgFrame
                 GetFFD(popup).bg = bgFrame:CreateTexture(nil, "ARTWORK")
                 GetFFD(popup).bg:SetAllPoints()
-                GetFFD(popup).bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
                 GetFFD(GetFFD(popup).bg).owned = true
             end
+            EllesmereUI._paintPopupMenuBackground(GetFFD(popup).bg)
             _applyConfiguredBorder(GetFFD(popup).bgFrame, "popupMenu", 1)
 
             -- Enter Dungeon / Leave Queue. Textures are re-stripped every show (Blizzard re-applies art per popup); bg/border created once.
@@ -2227,6 +2237,24 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 and true or false
         end
 
+        -- Bar height and text of a queue countdown, the PvP queue popup's too.
+        local function StyleTimer(bar, text)
+            local db = EllesmereUIDB or {}
+            local QT = EllesmereUI.QUEUE_TIMER
+            local c = db.queueTimerTextColor
+            local fontPath = (EllesmereUI.GetFontPath("extras"))
+                or "Fonts\\FRIZQT__.TTF"
+            EllesmereUI.PrimeFontShadow(text, true)
+            text:SetFont(fontPath, db.queueTimerTextSize or QT.TEXT_SIZE, "")
+            text:SetTextColor((c and c.r) or QT.TEXT_R, (c and c.g) or QT.TEXT_G,
+                (c and c.b) or QT.TEXT_B, 1)
+            text:ClearAllPoints()
+            text:SetPoint("CENTER", bar, "CENTER", 0,
+                db.queueTimerTextOffsetY or QT.TEXT_OFFSET_Y)
+            bar:SetHeight(db.queueTimerBarHeight or QT.BAR_HEIGHT)
+        end
+        ns.StyleQueueTimer = StyleTimer
+
         -- Applied after either style branch, so the look holds with the reskin on or off.
         local function ApplyTimerStyle()
             if not timerBar then return end
@@ -2238,21 +2266,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 timerBar:SetHeight(9)
                 return
             end
-            local db = EllesmereUIDB or {}
-            local QT = EllesmereUI.QUEUE_TIMER
-            local c = db.queueTimerTextColor
-            local fontPath = (EllesmereUI.GetFontPath("extras"))
-                or "Fonts\\FRIZQT__.TTF"
-            EllesmereUI.PrimeFontShadow(timerText, true)
-            timerText:SetFont(fontPath, db.queueTimerTextSize or QT.TEXT_SIZE, "")
-            timerText:SetTextColor((c and c.r) or QT.TEXT_R, (c and c.g) or QT.TEXT_G,
-                (c and c.b) or QT.TEXT_B, 1)
-            timerText:ClearAllPoints()
-            timerText:SetPoint("CENTER", timerBar, "CENTER", 0,
-                db.queueTimerTextOffsetY or QT.TEXT_OFFSET_Y)
-            timerBar:SetHeight(db.queueTimerBarHeight or QT.BAR_HEIGHT)
+            StyleTimer(timerBar, timerText)
         end
-        EllesmereUI.RefreshQueueTimerStyle = ApplyTimerStyle
+        EllesmereUI.RefreshQueueTimerStyle = function()
+            ApplyTimerStyle()
+            local pvp = ns.pvpQueueTimer
+            if pvp then StyleTimer(pvp, pvp.text) end
+        end
 
         local function ShowQueueTimer(useEuiStyle)
             local popup = LFGDungeonReadyPopup
@@ -2359,13 +2379,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 local RS = EllesmereUI.RESKIN
                 GetFFD(status).bg = status:CreateTexture(nil, "BACKGROUND", nil, -8)
                 GetFFD(status).bg:SetAllPoints()
-                GetFFD(status).bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
                 GetFFD(GetFFD(status).bg).owned = true
                 if not _PP then _PP = EllesmereUI and EllesmereUI.PP end
                 if _PP and _PP.CreateBorder then
                     _PP.CreateBorder(status, 1, 1, 1, RS.BRD_ALPHA, 1, "OVERLAY", 7)
                 end
             end
+            EllesmereUI._paintPopupMenuBackground(GetFFD(status).bg)
         end
 
         -- Hook OnShow so the skin applies the moment the acceptance panel appears, before any specific event fires.
@@ -2380,7 +2400,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
 
         -- Accept/Decline both inherit stock UIPanelButtonTemplate and were never
         -- touched, same treatment as SkinQueuePopup's enterButton/leaveButton.
-        local function SkinRoleCheckButton(btn)
+        -- The PvP queue popup's buttons take it too.
+        local function SkinPopupButton(btn)
             if not btn then return end
             local regions = { btn:GetRegions() }
             for j = 1, #regions do
@@ -2427,6 +2448,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             end
         end
 
+        ns.SkinPopupButton = SkinPopupButton
+
         -- The "Confirm your role" popup shown to the whole party when ANYONE queues
         -- (leader or otherwise) and roles aren't already locked in. LFG_PROPOSAL_SHOW
         -- only fires for the later group-found step, so this frame is hooked directly.
@@ -2449,15 +2472,15 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 local RS = EllesmereUI.RESKIN
                 GetFFD(popup).bg = popup:CreateTexture(nil, "BACKGROUND", nil, -8)
                 GetFFD(popup).bg:SetAllPoints()
-                GetFFD(popup).bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
                 GetFFD(GetFFD(popup).bg).owned = true
                 if not _PP then _PP = EllesmereUI and EllesmereUI.PP end
                 if _PP and _PP.CreateBorder then
                     _PP.CreateBorder(popup, 1, 1, 1, RS.BRD_ALPHA, 1, "OVERLAY", 7)
                 end
             end
-            SkinRoleCheckButton(_G.LFDRoleCheckPopupAcceptButton)
-            SkinRoleCheckButton(_G.LFDRoleCheckPopupDeclineButton)
+            EllesmereUI._paintPopupMenuBackground(GetFFD(popup).bg)
+            SkinPopupButton(_G.LFDRoleCheckPopupAcceptButton)
+            SkinPopupButton(_G.LFDRoleCheckPopupDeclineButton)
         end
 
         -- Not gated behind any LFG event: unlike the proposal/status popups above,

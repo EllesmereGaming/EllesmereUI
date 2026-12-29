@@ -299,12 +299,7 @@ local function ResolveItemBorderColor(itemLink)
     end
 
     if quality then
-        local r, g, b
-        if C_Item and C_Item.GetItemQualityColor then
-            r, g, b = C_Item.GetItemQualityColor(quality)
-        elseif GetItemQualityColor then
-            r, g, b = GetItemQualityColor(quality)
-        end
+        local r, g, b = C_Item.GetItemQualityColor(quality)
         if r and g and b then
             return { r = r, g = g, b = b, a = 1 }
         end

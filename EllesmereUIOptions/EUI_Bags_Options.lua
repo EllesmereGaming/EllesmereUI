@@ -545,7 +545,8 @@ initFrame:SetScript("OnEvent", function(self)
             end
 
             -- Inline cog on Auto-Size to Fit: Shrink (follow the active tab down
-            -- while open) and Max Height, the height cap as a share of the screen.
+            -- while open), Fit Items Only (the category list sets no height) and
+            -- Max Height, the height cap as a share of the screen.
             -- Unset keeps the built-in 95% (and, outside WoW Forever and the
             -- Compact display, the normal-size floor); a set value wins over both.
             local autoSizeRgn = slotRgn["Auto-Size to Fit"]
@@ -560,6 +561,13 @@ initFrame:SetScript("OnEvent", function(self)
                           get=function() return db.profile.bagAutoSizeShrink == true end,
                           set=function(v)
                               db.profile.bagAutoSizeShrink = v and true or nil
+                              ResetAndRefreshBagLayout()
+                          end },
+                        { type="toggle", label="Fit Items Only",
+                          tooltip="The category list scrolls instead of making the window taller.",
+                          get=function() return db.profile.bagAutoSizeItemsOnly == true end,
+                          set=function(v)
+                              db.profile.bagAutoSizeItemsOnly = v and true or nil
                               ResetAndRefreshBagLayout()
                           end },
                         { type="slider", label="Max Height (% of Screen)", min=30, max=95, step=5,

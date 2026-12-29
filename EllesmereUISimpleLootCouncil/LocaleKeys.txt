@@ -119,6 +119,7 @@
 %s %d
 %s %s  %s-%s
 %s (%s)
+%s (note required)
 %s *
 %s - %s
 %s - developer commands
@@ -213,6 +214,7 @@
 %sNot in force|r - another player is Loot Master.
 %s\n\n%s
 '%s' could be any of: %s
+'%s' needs a note. Whisper your answer again with a note after the keyword.
 (%s stored)
 (Awarded to you)
 (Owed to %s)
@@ -232,6 +234,8 @@
 A boss kill now starts a loot session automatically when you are the Loot Master. You can switch \"Automatically start session on boss kill\" off in Settings.
 A character name, for Player. Council and Raid need no name.
 A character name, then Enter.
+A note is required for this response button
+A player cannot pick this response for an item until they have entered a note for it.
 A player who picks this response gets a roll on the council table automatically.
 AGAINST EQUIPPED
 ANSWERED
@@ -664,6 +668,7 @@ Removes %s for everyone.
 Removes %s from %s.
 Request session start
 Request start
+Require Note
 Requires a player name in the box above.
 Requires a player other than you.
 Requires a week or a player to be chosen. Clear all empties everything.

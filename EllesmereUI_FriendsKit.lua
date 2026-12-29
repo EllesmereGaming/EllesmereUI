@@ -470,7 +470,6 @@ REALMS_EU = {
 ["Mandokir"] = "europe",
 ["Minahonda"] = "europe",
 ["Sanguino"] = "europe",
-["Shen'dralar"] = "europe",
 ["Tyrande"] = "europe",
 ["Uldum"] = "europe",
 ["Zul'jin"] = "europe",
@@ -550,7 +549,6 @@ REALMS_EU = {
 ["BurningLegion"] = "europe",
 ["BurningSteppes"] = "europe",
 ["ChamberofAspects"] = "europe",
-["Chromaggus"] = "europe",
 ["Crushridge"] = "europe",
 ["Daggerspine"] = "europe",
 ["DarkmoonFaire"] = "europe",
@@ -574,7 +572,6 @@ REALMS_EU = {
 ["Frostwhisper"] = "europe",
 ["Genjuros"] = "europe",
 ["Ghostlands"] = "europe",
-["GrimBatol"] = "europe",
 ["Hakkar"] = "europe",
 ["Haomarush"] = "europe",
 ["Hellfire"] = "europe",
@@ -1262,7 +1259,7 @@ local function BuildInfo(accountInfo)
         local cp = gi and gi.clientProgram
         if gi and gi.isOnline and (cp == "App" or cp == "BSAp") then
             local loc = GetLocale()
-            text = (loc == "enUS" or loc == "enGB") and "In App" or "Battle.Net"
+            text = (loc == "enUS" or loc == "enGB") and EllesmereUI.L("In App") or "Battle.Net"
         end
     end
     -- Legacy ||EUI:Group|| tags are stripped from any note we display.

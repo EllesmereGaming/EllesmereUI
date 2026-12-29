@@ -3702,7 +3702,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "10.2.6"
+EllesmereUI.VERSION = "10.2.8"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end
@@ -5082,8 +5082,7 @@ initFrame:SetScript("OnEvent", function(self, event)
                 tooltip:AddDoubleLine("ItemID", tostring(data.id), 1, 1, 1, 1, 1, 1)
             end
             if showIcon then
-                local iconID = C_Item.GetItemIconByID and C_Item.GetItemIconByID(data.id)
-                    or (GetItemIcon and GetItemIcon(data.id))
+                local iconID = C_Item.GetItemIconByID(data.id)
                 if iconID then
                     tooltip:AddDoubleLine("IconID", tostring(iconID), 1, 1, 1, 1, 1, 1)
                 end

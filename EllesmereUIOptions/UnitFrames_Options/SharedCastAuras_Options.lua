@@ -1893,9 +1893,9 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                 and optState.selectedUnit or nil
             buffFilterItems = {}
             if buffTrackUnit then
-                buffFilterItems[#buffFilterItems + 1] = { isTopAction = true, label = "Edit Tracked Auras",
-                    onClick = function()
-                        if ns.UFOpt_ShowBuffTrackedAuras then ns.UFOpt_ShowBuffTrackedAuras(buffTrackUnit) end
+                buffFilterItems[#buffFilterItems + 1] = { isTopAction = true, label = "Edit Tracked Auras", undo = false,
+                    onClick = function(ddBtn)
+                        if ns.UFOpt_ShowBuffTrackedAuras then ns.UFOpt_ShowBuffTrackedAuras(buffTrackUnit, ddBtn) end
                     end }
             end
             -- AND-modifier (engine: ChainFor), not a class: never locks a lane.
@@ -2007,14 +2007,15 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                             end },
                             -- Blacklist editing only matters while broad
                             -- content is on (All Buffs / Has Duration).
-                            { isTopAction = true, label = "Edit Blacklist",
+                            { isTopAction = true, label = "Edit Blacklist", undo = false,
                               lockedFn = function()
                                   return ps.buffShowAll == false and ps.buffHasDuration ~= true
                               end,
                               lockedTooltip = function() return EllesmereUI.DisabledTooltip("All Buffs or Has Duration", "enabled") end,
-                              onClick = function()
+                              onClick = function(ddBtn)
                                   EllesmereUI.ShowSpellBlacklistPopup({
                                       title = "Buff Blacklist",
+                                      undoFrame = ddBtn,
                                       get = function() return ps.buffBlacklist end,
                                       add = function(id)
                                           ps.buffBlacklist = ps.buffBlacklist or {}

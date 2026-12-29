@@ -26,9 +26,8 @@ local IsSurfacedToPlace = I.IsSurfacedToPlace
 
 -------------------------------------------------------------------------------
 --  Vehicle Exit Button: reparent to UIParent so it stays visible when
---  ActionBarParent is hidden. Position and visibility are fully
---  Blizzard-owned (no unlock mode, no SetPoint hook). ActionBarController is
---  disabled above, so Blizzard's transition system won't reposition it.
+--  the stock bars are hidden. Position and visibility are fully
+--  Blizzard-owned (no unlock mode, no SetPoint hook).
 -------------------------------------------------------------------------------
 do
     local btn = MainMenuBarVehicleLeaveButton
