@@ -4394,6 +4394,16 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinFlagCarriers = v
             end,
         },
+        {
+            key   = "pvpscoreboard",
+            title = "PvP Scoreboard",
+            desc  = "The in-match and end-of-match battleground and arena scoreboards: frame, tabs, scrollbar, and buttons.",
+            reloadMsg = "Changing the PvP Scoreboard reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
+            setEnabled = function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.reskinPVPScoreboard = v
+            end,
+        },
     }
 
     -- WoW Forever drops the cards for windows it does not skin or has no use
@@ -6364,6 +6374,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinPlayerChoice = nil
                 EllesmereUIDB.reskinTrade = nil
                 EllesmereUIDB.reskinFlagCarriers = nil
+                EllesmereUIDB.reskinPVPScoreboard = nil
                 EllesmereUIDB.reskinVehicleLeaveButton = nil
                 EllesmereUIDB.reskinQueueButton = nil
                 EllesmereUIDB.queueButtonSize = nil

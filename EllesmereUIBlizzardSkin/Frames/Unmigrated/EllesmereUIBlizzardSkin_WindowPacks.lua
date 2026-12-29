@@ -19360,3 +19360,58 @@ WSkin.RegisterWindow({
     apply = FC.Apply,
 })
 end
+
+-------------------------------------------------------------------------------
+--  PvP Scoreboard (PVPMatchScoreboard & PVPMatchResults, Blizzard_PVPMatch)
+-------------------------------------------------------------------------------
+do
+-- Both clients' frames: WoW Forever's have a NineSlice, no overlay and no
+-- requeue button. The results frame spells its keys in lower case.
+local function SkinMatch(frame, content, categories, tabContainer, tabGroup)
+    WSkin.Shell("pvpscoreboard", frame)
+    WSkin.CommonChrome(frame)
+    if frame.NineSlice then WSkin.FadeNineSlice(frame.NineSlice) end
+    for _, part in ipairs({ content, categories, tabContainer }) do
+        WSkin.FadeRegions(part)
+        WSkin.Register(part, true)
+    end
+    local tabs = { tabGroup:GetChildren() }
+    for i = 1, #tabs do WSkin.Tab(tabs[i]) end
+    WSkin.NormalizeTabRow(tabs)
+end
+
+local function Install(frame, ...)
+    local parts = { ... }
+    SkinMatch(frame, unpack(parts))
+    WSkin.HookShow(frame, WSkin.Debounce(function()
+        if not frame:IsVisible() then return end
+        SkinMatch(frame, unpack(parts))
+        WSkin.Restrip("pvpscoreboard")
+        WSkin.UpdateAllTabs()
+    end))
+end
+
+local function Skin_PVPScoreboard()
+    local sb, res = _G.PVPMatchScoreboard, _G.PVPMatchResults
+    local c = sb.Content
+    Install(sb, c, c.ScrollCategories, c.TabContainer, c.TabContainer.TabGroup)
+    c = res.content
+    Install(res, c, c.scrollCategories, c.tabContainer, c.tabContainer.tabGroup)
+    if res.overlay then res.overlay:SetAlpha(0) end
+    for _, key in ipairs({ "leaveButton", "requeueButton" }) do
+        local btn = res.buttonContainer[key]
+        if btn then
+            WSkin.Button(btn)
+            WSkin.WhiteButtonLabel(btn)
+        end
+    end
+end
+
+Skin_PVPScoreboard = WSkin.WindowCallback("pvpscoreboard", Skin_PVPScoreboard)
+
+WSkin.RegisterWindow({
+    key = "pvpscoreboard",
+    addons = { Blizzard_PVPMatch = true },
+    apply = Skin_PVPScoreboard,
+})
+end
