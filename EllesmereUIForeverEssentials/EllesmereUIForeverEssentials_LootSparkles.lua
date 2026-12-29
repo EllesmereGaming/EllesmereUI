@@ -520,6 +520,34 @@ local function Yield(name)
     off[name] = true
 end
 
+-- True while the game's Interact key option, switched off under Sparkles, keeps the
+-- soft kinds from showing (the options page warns on it).
+local INTERACT = SOFT_CVARS[1][1]
+local function InteractOff()
+    local off = EllesmereUIDB and EllesmereUIDB.lootSparklesSoftOff
+    return (off and off[INTERACT] and SoftOn()
+        and (tonumber(C_CVar.GetCVar(INTERACT)) or 3) < 2) == true  -- 2, 3: on for mouse and keyboard
+end
+
+local function InteractOffText()
+    return EllesmereUI.Lf("Sparkles requires %s to be on (Options > Controls).", ENABLE_INTERACT_TEXT)
+end
+
+-- In chat at every login while the option is off, and when it goes off.
+local told
+local function TellInteractOff()
+    if not InteractOff() then
+        told = nil
+    elseif not told and not EllesmereUI._setupWizardDue then
+        if InCombatLockdown() then  -- Print drops lines in some fights
+            EllesmereUI.CombatQueue.Defer("LootSparklesTell", TellInteractOff)
+            return
+        end
+        told = true
+        EllesmereUI.PrintError(InteractOffText())
+    end
+end
+
 -- One frame after the change: the Gamepad interface style reads right only
 -- then, and its own writes (Blizzard_Gamepad's temporary values) are not the
 -- player's. A held CVar still at the value held was not changed.
@@ -532,6 +560,10 @@ local function Verdict()
         if held == nil or C_CVar.GetCVar(name) ~= held then Yield(name) end
     end
     HoldSoft()
+    if names[INTERACT] then
+        TellInteractOff()
+        EllesmereUI:RefreshPage()  -- the options page's warning
+    end
 end
 
 -- Holds the soft interact CVars wanted now, and puts back the others it
@@ -787,9 +819,12 @@ EllesmereUI._LootSparkles = {
     KindColor = KindColor,
     Recolor = Recolor,
     QuestHeld = QuestHeld,
+    InteractOff = InteractOff,
+    InteractOffText = InteractOffText,
 }
 
 F.Start(function()
     Migrate()
     Apply()
+    TellInteractOff()
 end)
