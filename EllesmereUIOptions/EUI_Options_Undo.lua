@@ -1870,6 +1870,60 @@ local function OpenStep(e, rec)
     return true, not rec or ShowView(rec)
 end
 
+-- The way back to the page a click started on, and to the selection it showed
+-- there (a manager page). Navigates first: entering a page may reset its view
+-- (WoW Forever's Buff Manager lands on All Specs), then selects what it showed.
+local function WayBack()
+    local startMod, startPage = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
+    local startView = views[ViewKey(startMod, startPage)]
+    return function()
+        if startMod and (startMod ~= EllesmereUI:GetActiveModule() or startPage ~= EllesmereUI:GetActivePage()) then
+            -- (a page built a frame later has not said yet what it shows)
+            if startView then views[ViewKey(startMod, startPage)] = nil end
+            ForcePage(startMod, startPage)
+        end
+        if startView and EllesmereUI:GetActiveModule() == startMod and EllesmereUI:GetActivePage() == startPage then
+            ShowView(startView)
+        end
+    end
+end
+
+-- Compare Profiles imports into the base Buff / Debuff Manager. Once it is
+-- closed a custom one is live in the same tables: the base one takes its place
+-- while fn undoes or redoes such a step, then the custom one again, on the page
+-- the click started on (back): the step's own page shows the custom one and
+-- opens its editing session, which holds redo back.
+local baseHeld = false
+local function NeedsBase(e)
+    return e.import and not baseHeld and e.mgr == nil and LiveManager(e.page) ~= nil
+end
+-- An error in a repaint cut the switch off: the values are swapped, the pointer
+-- to the manager they belong to is not. The switch banked both sides before, so
+-- the custom one is painted from its store; banking now would mix them up.
+local function OwnedAgain()
+    EllesmereUI._soBaseManagers = nil
+    local bm = pcall(EllesmereUI.SpecOverrides_ApplyBm, nil, true)
+    local dm = pcall(EllesmereUI.SpecOverrides_ApplyDm, nil, true)
+    EllesmereUI._soBaseManagers = true
+    return bm and dm
+end
+local function WithBase(back, fn, e)
+    local Base = EllesmereUI.SpecOverrides_BaseManagers
+    baseHeld = true
+    local ok, err = pcall(Base, true)
+    if ok then ok, err = pcall(fn, e)
+    elseif EllesmereUI._soBaseManagers then OwnedAgain() end
+    local okB, errB = pcall(Base, false)
+    if not okB then
+        if OwnedAgain() then pcall(Base, false) else EllesmereUI._soBaseManagers = nil end
+    end
+    baseHeld = false
+    back()
+    UpdateButton()
+    if not ok then geterrorhandler()(err) end
+    if not okB then geterrorhandler()(errB) end
+end
+
 -- side: "old" (undo) or "new" (redo). A deep step first writes the diff's
 -- values of that side, so the setter rebuilds from the whole state it had;
 -- then everything the setter changed beyond that is put back to the target
@@ -2004,7 +2058,7 @@ local function Apply(e, side)
         local nh = EllesmereUI._navHighlights
         if not nh then nh = {}; EllesmereUI._navHighlights = nh end
         nh[#nh + 1] = hl
-    elseif e.section then
+    elseif e.section and not baseHeld then   -- (held: its page is left again)
         navJump = true
         -- _undoJump: a page's own nav pre-hook can tell this jump from a
         -- search or deep link: true, or the step's card (Window Skins opens
@@ -2024,6 +2078,7 @@ Redo = function(e)
     -- read another element now.
     if e.gen ~= gen then return end
     if e.profile ~= EllesmereUI.GetActiveProfileName() then return end
+    if NeedsBase(e) then return WithBase(WayBack(), Redo, e) end
     local onPage, viewOk = OpenStep(e, e.view and e.view.old)
     if not onPage then return end
     -- Building its page cleared the history (see UndoLast).
@@ -2054,19 +2109,7 @@ function EllesmereUI.UndoLast()
     pendingCancel = nil
     -- The page the click started on: a click that undid nothing after
     -- skipping stale steps (each opened on its own page first) goes back there.
-    local startMod, startPage = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
-    -- and the selection it showed there (a manager page).
-    local startView = views[ViewKey(startMod, startPage)]
-    -- Navigates first: entering a page may reset its view (WoW Forever's
-    -- Buff Manager lands on All Specs), then selects what it showed.
-    local function BackToStart()
-        if startMod and (startMod ~= EllesmereUI:GetActiveModule() or startPage ~= EllesmereUI:GetActivePage()) then
-            ForcePage(startMod, startPage)
-        end
-        if startView and EllesmereUI:GetActiveModule() == startMod and EllesmereUI:GetActivePage() == startPage then
-            ShowView(startView)
-        end
-    end
+    local BackToStart = WayBack()
     -- The first step dropped because its value was changed elsewhere: the
     -- tooltip named it, so the card says why nothing was undone.
     local stale
@@ -2085,6 +2128,10 @@ function EllesmereUI.UndoLast()
             BackToStart()
             Notice(EllesmereUI.L("Undo history cleared."), false)
             return
+        end
+        if NeedsBase(e) then
+            list[#list + 1] = e
+            return WithBase(BackToStart, EllesmereUI.UndoLast)
         end
         -- A step whose page did not open, or whose value something outside the
         -- widgets changed since (Unlock Mode, presets, import, Apply to All), is
