@@ -748,6 +748,17 @@ function EllesmereUI._FontRetryArm(path)
     if new and IsLoggedIn() then EllesmereUI._FontRetryWindow(f) end
 end
 
+-- A path still pending once its window is over (the client can take longer to read
+-- the file) is tested again when a text of its family is next set or shown, at most
+-- once a second, so a missing file stays cheap.
+EllesmereUI._fontRetestAt = {}
+function EllesmereUI._FontRetestPending(path)
+    local now, at = GetTime(), EllesmereUI._fontRetestAt
+    if now < (at[path] or 0) then return end
+    at[path] = now + 1
+    EllesmereUI._FontPathLoads(path)
+end
+
 -- The families built while `path` failed get it now, on the members that take it,
 -- and as their own font (a family built with the path has its roman member's).
 function EllesmereUI._FontFamiliesTakePath(path)
@@ -848,7 +859,10 @@ function EllesmereUI.GetFontFamily(path, size, flags, shadow)
     t = t and t[size]
     t = t and t[flags]
     local fam = t and t[shadow]
-    if fam then return fam end
+    if fam then
+        if EllesmereUI._fontPathPending[path] then EllesmereUI._FontRetestPending(path) end
+        return fam
+    end
     if fam == false then return nil end
     return EllesmereUI._BuildFontFamily(path, size, flags, shadow)
 end
