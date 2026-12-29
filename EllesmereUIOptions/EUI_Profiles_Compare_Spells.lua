@@ -87,6 +87,7 @@ do
         cdReadySoundKey = "Audio Effect on CD Ready", buffActiveSoundKey = "Audio on Buff Gain",
         buffLostSoundKey = "Audio on Buff Loss", talentConditions = "Talent Conditions",
         customIcon = "Custom Icon", showSpecGroup = "Talent Spec",
+        replaceBuffID = "Replace with Buff", replaceBuffCdID = "Replace with Buff",
     }
     -- translated; a key without a name: "someNewKey" -> "Some New Key"
     local function Human(k)
@@ -343,6 +344,9 @@ do
             la = h == "lowerAlphaOnCD" and (t.cdStateLowerAlpha or 0.5) or nil }
     end
     local function Text(k, v)
+        if k == "replaceBuffID" or k == "replaceBuffCdID" then
+            return not v and EllesmereUI.L("None") or k == "replaceBuffID" and Spells.Name(v, true) or Spells.BuffName("c" .. tostring(v), true)
+        end
         if v == nil then return k == "showSpecGroup" and EllesmereUI.L("Both") or EllesmereUI.L("Default") end
         local e = ENUMS[k]
         if e and e[v] then return L(e[v]) end
@@ -419,6 +423,8 @@ do
                             bR = b[stem .. "R"], bG = b[stem .. "G"], bB = b[stem .. "B"] }
                     end
                 end
+            elseif k == "replaceBuffCdID" and a.replaceBuffID ~= b.replaceBuffID then
+                -- the buff's own line brings its slot along
             elseif not SameDeep(Eff(a, baseA, k), Eff(b, baseB, k)) then
                 out[#out + 1] = { part = Human(k), a = Text(k, a[k]), b = Text(k, b[k]), k = k }
             end
