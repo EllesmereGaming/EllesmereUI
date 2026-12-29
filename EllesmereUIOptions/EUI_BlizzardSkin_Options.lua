@@ -799,7 +799,20 @@ initFrame:SetScript("OnEvent", function(self)
                  if EllesmereUI._RefreshButtonRounding then EllesmereUI._RefreshButtonRounding() end
                  PopupPreviewRepaint()
              end},
-            EllesmereUI.BlankRowCfg()); y=y-h
+            {type="colorpicker",text="Popup Background",hasAlpha=true,
+             -- The queue popups take the color too, under their own toggle.
+             disabled=function() return popupOff() and EllesmereUIDB.reskinQueuePopup == false end,
+             disabledTooltip="Reskin Popups and Menus or Reskin Queue Popup",
+             tooltip="Covers Blizzard's popups, the queue and role check popups and the group finder's sign up dialog.",
+             getValue=function()
+                 local c, RS = EllesmereUIDB.popupMenuBackgroundColor, EllesmereUI.RESKIN
+                 if c then return c.r, c.g, c.b, c.a end
+                 return RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA
+             end,
+             setValue=function(r,g,b,a)
+                 EllesmereUIDB.popupMenuBackgroundColor = { r=r, g=g, b=b, a=a or 1 }
+                 PopupPreviewRepaint()
+             end}); y=y-h
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -6282,6 +6295,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- just went nil = off; hooks stay installed but inert).
                 if EllesmereUI._EnsureResurrectGlow then EllesmereUI._EnsureResurrectGlow() end
                 EllesmereUIDB.reskinGameMenu = nil
+                EllesmereUIDB.popupMenuBackgroundColor=nil
                 EllesmereUIDB.popupMenuButtonBackgroundColor=nil
                 EllesmereUIDB.popupMenuButtonTextColorMode=nil
                 EllesmereUIDB.popupMenuButtonTextColor=nil

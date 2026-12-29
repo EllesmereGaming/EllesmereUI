@@ -2593,7 +2593,7 @@ do
         "timerBarsTextSize", "timerBarsTextColor", "timerBarsTextX",
         "timerBarsTextY", "timerBarsWidth", "timerBarsHeight",
         "timerBarsCornerRadius", "timerBarsCornerMask",
-        "popupMenuButtonBackgroundColor", "popupMenuButtonTextColorMode",
+        "popupMenuBackgroundColor", "popupMenuButtonBackgroundColor", "popupMenuButtonTextColorMode",
         "popupMenuButtonTextColor",
         -- Rounded Buttons (unset = on): the window skins' and Blizzard popups' buttons
         "roundedButtons",

@@ -55,6 +55,18 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     local _roundConfiguredBorder = EllesmereUI._roundBlizzardConfiguredBorder
     local _resolveConfiguredBorder = ns.ResolveConfiguredBorder
 
+    -- Popup Background (popupMenuBackgroundColor, unset = the fixed dark one):
+    -- the fill of the popups, set on every show.
+    EllesmereUI._paintPopupMenuBackground = function(bg)
+        local RS = EllesmereUI.RESKIN
+        local c = EllesmereUIDB and EllesmereUIDB.popupMenuBackgroundColor
+        if c then
+            bg:SetColorTexture(c.r, c.g, c.b, c.a)
+        else
+            bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
+        end
+    end
+
     -- Element & Text Color mode. "native" = surfaces keep original coloring. UNSET resolves to native unless the user had the legacy Accent Colored Elements toggle on, so old choices carry forward with no migration write and a fresh install sees no change.
     local function _elementColorMode()
         local db = EllesmereUIDB or {}
@@ -1472,13 +1484,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             local RS = EllesmereUI.RESKIN
             GetFFD(popup).bg = popup:CreateTexture(nil, "BACKGROUND", nil, -8)
             GetFFD(popup).bg:SetAllPoints()
-            GetFFD(popup).bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
             GetFFD(GetFFD(popup).bg).owned = true
             if not _PP then _PP = EllesmereUI and EllesmereUI.PP end
             if _PP and _PP.CreateBorder then
                 _PP.CreateBorder(popup, 1, 1, 1, RS.BRD_ALPHA, 1, "OVERLAY", 7)
             end
         end
+        EllesmereUI._paintPopupMenuBackground(GetFFD(popup).bg)
         GetFFD(popup).bg:Show()
         _applyConfiguredBorder(popup, "popupMenu", 1)
         -- Corner Radius (popupMenuBorderCornerRadius): our background and the
@@ -2127,7 +2139,6 @@ local FFD, GetFFD = I.FFD, I.GetFFD
 
             -- Our dark background + border (create once), anchored to the dialog (not the popup wrapper) so the skin follows if a mover addon drags LFGDungeonReadyDialog independently.
             if not GetFFD(popup).bg then
-                local RS = EllesmereUI.RESKIN
                 if not _PP then _PP = EllesmereUI and EllesmereUI.PP end
                 local anchor = dialog or popup
                 -- SIBLING, not a child. A child frame draws ABOVE its parent's
@@ -2147,9 +2158,9 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 GetFFD(popup).bgFrame = bgFrame
                 GetFFD(popup).bg = bgFrame:CreateTexture(nil, "ARTWORK")
                 GetFFD(popup).bg:SetAllPoints()
-                GetFFD(popup).bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
                 GetFFD(GetFFD(popup).bg).owned = true
             end
+            EllesmereUI._paintPopupMenuBackground(GetFFD(popup).bg)
             _applyConfiguredBorder(GetFFD(popup).bgFrame, "popupMenu", 1)
 
             -- Enter Dungeon / Leave Queue. Textures are re-stripped every show (Blizzard re-applies art per popup); bg/border created once.
@@ -2359,13 +2370,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 local RS = EllesmereUI.RESKIN
                 GetFFD(status).bg = status:CreateTexture(nil, "BACKGROUND", nil, -8)
                 GetFFD(status).bg:SetAllPoints()
-                GetFFD(status).bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
                 GetFFD(GetFFD(status).bg).owned = true
                 if not _PP then _PP = EllesmereUI and EllesmereUI.PP end
                 if _PP and _PP.CreateBorder then
                     _PP.CreateBorder(status, 1, 1, 1, RS.BRD_ALPHA, 1, "OVERLAY", 7)
                 end
             end
+            EllesmereUI._paintPopupMenuBackground(GetFFD(status).bg)
         end
 
         -- Hook OnShow so the skin applies the moment the acceptance panel appears, before any specific event fires.
@@ -2449,13 +2460,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 local RS = EllesmereUI.RESKIN
                 GetFFD(popup).bg = popup:CreateTexture(nil, "BACKGROUND", nil, -8)
                 GetFFD(popup).bg:SetAllPoints()
-                GetFFD(popup).bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
                 GetFFD(GetFFD(popup).bg).owned = true
                 if not _PP then _PP = EllesmereUI and EllesmereUI.PP end
                 if _PP and _PP.CreateBorder then
                     _PP.CreateBorder(popup, 1, 1, 1, RS.BRD_ALPHA, 1, "OVERLAY", 7)
                 end
             end
+            EllesmereUI._paintPopupMenuBackground(GetFFD(popup).bg)
             SkinRoleCheckButton(_G.LFDRoleCheckPopupAcceptButton)
             SkinRoleCheckButton(_G.LFDRoleCheckPopupDeclineButton)
         end
