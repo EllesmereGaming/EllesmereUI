@@ -2501,7 +2501,11 @@ do
         if EllesmereUI:GetActivePage() == "Dragon Riding" then module = "EllesmereUIDragonRiding" end
         local synced = EllesmereUI.IsProfileSynced
         if module and synced and synced(module, S.aName) then
-            dlg._note:SetText(EllesmereUI.Lf("'%1$s' is synced for this module: the synced profiles get these values at the next logout or profile switch.", S.aName))
+            local t = EllesmereUI.Lf("'%1$s' is synced for this module: the synced profiles get these values at the next logout or profile switch.", S.aName)
+            -- (Nameplates sync everything)
+            local ex = EllesmereUI._syncExclusions
+            if ex and ex[module] then t = t .. " " .. EllesmereUI.L("Some position and size settings are not synced and keep each profile's own values.") end
+            dlg._note:SetText(t)
         else
             dlg._note:SetText("")
         end
