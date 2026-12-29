@@ -2054,6 +2054,8 @@ end
 
 local restartQueued = false
 local function RequestRestart()
+    -- while B is still built: once more when it is done (Start)
+    if S.building then S.again = true end
     if not S.active or restartQueued then return end
     restartQueued, S.asked = true, GetTime()
     C_Timer.After(0, function()

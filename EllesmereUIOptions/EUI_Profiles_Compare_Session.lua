@@ -2086,7 +2086,7 @@ local function InstallHooks()
     end
     if EllesmereUI.SpecOverrides_CondTransition then
         hooksecurefunc(EllesmereUI, "SpecOverrides_CondTransition", function()
-            S.condMoved = S.active
+            S.condMoved = S.active or S.building ~= nil
             RequestRestart()
         end)
     end
@@ -2095,7 +2095,7 @@ local function InstallHooks()
     -- recheck. In combat the recheck defers and its regen drain lands here.
     if EllesmereUI.Conditions_Recheck then
         hooksecurefunc(EllesmereUI, "Conditions_Recheck", function()
-            if S.active and not InCombatLockdown() and ResolveBGid() ~= S.bGid then
+            if (S.active or S.building == 2) and not InCombatLockdown() and ResolveBGid() ~= S.bGid then
                 RequestRestart()
             end
         end)
@@ -2221,7 +2221,7 @@ End = function(keep)
     if keep and previewed then Take.Say(EllesmereUI.L("The preview was closed: your spec or overrides changed.")) end
     Spells.ClearMarks()
     if EllesmereUI.SetStrike then ClearStrikes() end
-    S.active = false
+    S.active, S.building, S.again = false, nil, nil
     if EllesmereUI._specOvBtnPageState then EllesmereUI._specOvBtnPageState() end
     if not keep and EllesmereUI.SpecOverrides_BaseManagers then EllesmereUI.SpecOverrides_BaseManagers(false) end
     if not keep and EllesmereUI._SO_QueueManagerSession then EllesmereUI._SO_QueueManagerSession() end
@@ -2324,8 +2324,12 @@ Start = function(bName, keep)
     local function Step(fn)
         return function() if token == S.token then Take.OrEnd(fn) end end
     end
+    -- A spec or condition that moves from here on is asked for once more at the
+    -- end (RequestRestart): 1 while the copies are built, 2 once B's condition is read.
+    S.building, S.again = 1, nil
     EllesmereUI.RunBudgeted(build, 8, Step(function()
         S.bGid = ResolveBGid()
+        S.building = 2
         S.view = EllesmereUI.SpecOverrides_ViewActive
             and EllesmereUI.SpecOverrides_ViewActive() or false
         S.ovOn = Ov.OnNow()
@@ -2336,7 +2340,8 @@ Start = function(bName, keep)
         EllesmereUI.RunBudgeted(finish, 8, Step(function()
             if not StillValid() then End(); return end
             Ov.Refresh()
-            S.active = true
+            local again = S.again
+            S.active, S.building, S.again = true, nil, nil
             -- Unlock Mode opened and closed while this was building
             if EllesmereUI.SpecOverrides_BaseManagers and not Ghosts.UnlockOpen() then EllesmereUI.SpecOverrides_BaseManagers(true) end
             if EllesmereUI.RefreshCompareLocks then EllesmereUI.RefreshCompareLocks() end
@@ -2353,6 +2358,7 @@ Start = function(bName, keep)
             UpdateBanner(IsExcludedPage())
             RequestWalk()
             Ghosts.Refresh()
+            if again then RequestRestart() end
         end))
     end))
 end
