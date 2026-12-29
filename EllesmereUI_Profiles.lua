@@ -2580,6 +2580,7 @@ do
         "reskinLossOfControl", "locHideBg", "locHideGlow", "locHideSeconds",
         "locCroppedIcon", "locLayout", "locSpacing", "locTimerOnIcon",
         "reskinGhostFrame", "reskinCaptureBars", "reskinPVPQueuePopup",
+        "reskinPVPWindow",
         "reskinWidgetBars", "widgetBarMinSize", "widgetBarRounded",
         "reskinExtraActionButton",
         "reskinTimerBars", "timerBarsTexture", "timerBarsFillMode",
