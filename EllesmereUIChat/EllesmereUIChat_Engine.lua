@@ -417,6 +417,9 @@ local function CreateWindowSMF(cf)
     -- offset into this view.
     smf:EnableMouse(false)
     smf:EnableMouseWheel(false)
+    -- The container clips flush with the last line and cuts its letter tails
+    -- (g, j, p, y): 9 fits them and the shadow at the largest size (27).
+    smf.FontStringContainer:SetPoint("BOTTOMRIGHT", smf, "BOTTOMRIGHT", 0, -9)
 
     local win = { cf = cf, smf = smf }
 
