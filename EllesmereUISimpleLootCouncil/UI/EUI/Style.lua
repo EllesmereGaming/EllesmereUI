@@ -1790,8 +1790,13 @@ local function ShowNoteTip(anchor, text, leftOf)
     tip:ClearAllPoints()
     tip:SetClampedToScreen(true)
     if leftOf then
-        local inset = S.TextInset(leftOf) * leftOf:GetEffectiveScale() / tip:GetEffectiveScale()
-        tip:SetPoint("RIGHT", leftOf, "LEFT", inset - 2 * P.Hairline(tip), 0)
+
+        local scale, tipScale = leftOf:GetEffectiveScale(), tip:GetEffectiveScale()
+        local inset = S.TextInset(leftOf) * scale / tipScale
+        local _, rowY = anchor:GetCenter()
+        local _, textY = leftOf:GetCenter()
+        local dy = rowY and textY and (rowY * anchor:GetEffectiveScale() - textY * scale) / tipScale or 0
+        tip:SetPoint("RIGHT", leftOf, "LEFT", inset - 2 * P.Hairline(tip), dy)
     else
         tip:SetPoint("TOPLEFT", anchor, "BOTTOMRIGHT", 2 * P.Hairline(tip), -2 * P.Hairline(tip))
     end

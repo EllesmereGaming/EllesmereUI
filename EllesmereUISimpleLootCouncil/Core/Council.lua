@@ -518,6 +518,7 @@ local function BuildSharedConfig()
             r = response.r, g = response.g, b = response.b,
             s = response.sort,
             a = response.autoroll and true or nil,
+            n = response.requireNote and true or nil,
         }
     end
     local vote = addon.Config:Vote()
@@ -603,10 +604,10 @@ local function Digest(payload, config, ranks, rankPayload, rankOf)
 
     for _, response in ipairs(type(config.responses) == "table" and config.responses or {}) do
         if type(response) == "table" then
-            parts[#parts + 1] = ("%s~%s~%s~%s~%s~%s~%s"):format(
+            parts[#parts + 1] = ("%s~%s~%s~%s~%s~%s~%s~%s"):format(
                 tostring(response.t), tostring(response.r), tostring(response.g),
                 tostring(response.b), tostring(response.s), tostring(response.w),
-                tostring(response.a))
+                tostring(response.a), tostring(response.n))
         end
     end
 
