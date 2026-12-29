@@ -1395,7 +1395,7 @@ do
         if r.unlist then r.unlist:SetShown(on) end
         if not on then return 0 end
         if not r.unlist then
-            r.unlist = Square(r, "groupfinder-icon-redx", LFG_LIST_UNLIST or "Unlist", function()
+            r.unlist = Square(r, "groupfinder-icon-redx", LFG_LIST_UNLIST or EUI.L("Unlist"), function()
                 PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
                 C_LFGList.RemoveListing()
             end)

@@ -29,7 +29,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    segmented control                          cfg.undo = true
 --    checkbox dropdown                          opts.undo = true (one key per row) or "list",
 --                                               opts.undoDeep + undoAfter, item.undo (action
---                                               rows), opts.undo = false (a draft list)
+--                                               rows; false: its popup leaves the barrier),
+--                                               opts.undo = false (a draft list)
 --    hand-built color swatches                  BuildInlineSwatches, or
 --                                               _UndoSwatchClick(frame, swatches, i, run)
 --    hand-built edit box commit                 _UndoInputBegin / _UndoInputEnd
