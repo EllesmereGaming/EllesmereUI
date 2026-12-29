@@ -1678,10 +1678,12 @@ function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
                 end
                 onPage(folder, page, key, cfgs)
             end,
-            -- The cached page's live frames show the current selection only.
+            -- The cached page's live frames show the current selection only;
+            -- a page left while filtered still has the filter's rows hidden.
             onCached = function(wrapper)
                 local v = PageVariants(config, page)
-                onPage(folder, page, v and v.currentKey, nil, wrapper)
+                local entry = ns.pageCache[folder .. "::" .. page]
+                onPage(folder, page, v and v.currentKey, nil, wrapper, entry and entry._searchFiltered)
             end,
         }
     end

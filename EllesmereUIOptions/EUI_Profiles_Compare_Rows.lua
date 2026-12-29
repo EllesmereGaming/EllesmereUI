@@ -299,10 +299,11 @@ end
 -- Only differences, which keep the anchor of every row they lay out (_origAnchor,
 -- ApplyInlineSearch). The counts are those of the whole page. With neither on, a
 -- hidden row was hidden by the page itself (it keeps an anchor from before).
-local function OnPage(kid)
+-- filtered: a cached page still holds the rows one of them hid when it was left.
+local function OnPage(kid, filtered)
     if kid:IsShown() then return true end
     local box = EllesmereUI._tabBar and EllesmereUI._tabBar._searchBox
-    if not (S.onlyDiff or box and box:GetText() ~= "") then return false end
+    if not (filtered or S.onlyDiff or box and box:GetText() ~= "") then return false end
     if not kid._origAnchor or kid._searchIgnore then return false end
     local Pool = EllesmereUI._Pool
     return not (Pool and Pool.IsIdle and Pool.IsIdle(kid))
@@ -780,12 +781,12 @@ local function CountRows(cfgs, folder, page, key)
     return n, labels, nil, shared
 end
 
-local function CollectCfgs(frame, out)
+local function CollectCfgs(frame, out, filtered)
     local cfg = EllesmereUI.CompareSlotCfg(frame)
     if cfg then out[#out + 1] = cfg end
     local kids = { frame:GetChildren() }
     for i = 1, #kids do
-        if OnPage(kids[i]) then CollectCfgs(kids[i], out) end
+        if OnPage(kids[i], filtered) then CollectCfgs(kids[i], out, filtered) end
     end
 end
 
@@ -1787,7 +1788,7 @@ local CDM_FOLDER, CDM_PAGE = "EllesmereUICooldownManager", "CDM Bars"
 local Spells = {}   -- filled in EUI_Profiles_Compare_Spells.lua
 local RequestWalk   -- forward
 
-local function OnPassPage(token, folder, page, key, cfgs, wrapper)
+local function OnPassPage(token, folder, page, key, cfgs, wrapper, filtered)
     if token ~= S.token then return end
     local ex = Excluded(folder)
     if ex == true or (type(ex) == "table" and ex[page]) then return end
@@ -1795,7 +1796,7 @@ local function OnPassPage(token, folder, page, key, cfgs, wrapper)
     if folder == CDM_FOLDER and key == "__ghost_cd" then return end
     if wrapper then
         cfgs = {}
-        CollectCfgs(wrapper, cfgs)
+        CollectCfgs(wrapper, cfgs, filtered)
     end
     cfgs = cfgs or {}
     local n, labels, onlyA, shared = CountRows(cfgs, folder, page, key)
@@ -1985,13 +1986,13 @@ function EllesmereUI.CompareUnread(report)
         end
         return rows
     end
-    local function Page(folder, page, _, cfgs, wrapper)
+    local function Page(folder, page, _, cfgs, wrapper, filtered)
         local own = left[folder]
         local ex = Excluded(folder)
         if not own or ex == true or (type(ex) == "table" and ex[page]) then return end
         if wrapper then
             cfgs = {}
-            CollectCfgs(wrapper, cfgs)
+            CollectCfgs(wrapper, cfgs, filtered)
         end
         local live = LiveProfileOf(folder)
         UnderBKey(folder, page, function()
@@ -2072,6 +2073,7 @@ local function Walk()
     if EllesmereUI._sliderDragging or EllesmereUI._colorDragging then return end
     if not StillValid() or SessionActive() then I.End(); return end
     if Take.Pv then return end   -- a standing preview shows B: no marks, no counts
+    if EllesmereUI._panelCollapsed then return end   -- no row is shown: walked when it unfolds
 
     local recount = next(S.dirty) ~= nil and not S.peeking
     if recount then

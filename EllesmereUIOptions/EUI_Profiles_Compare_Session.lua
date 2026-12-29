@@ -2166,6 +2166,8 @@ local function InstallHooks()
         local root = _G.EllesmereUIFrame
         if (S.active or S.building) and root and root:IsShown() and not Ghosts.UnlockOpen() then Ghosts.BaseBack() end
     end)
+    -- Folded to the mini window no walk runs (Walk): one when it unfolds.
+    EllesmereUI:RegisterOnCollapse(function(on) if not on then RequestWalk() end end)
     if EllesmereUI.RegisterUnlockModeListener then
         EllesmereUI:RegisterUnlockModeListener("EUI_ProfileCompare", Ghosts.OnUnlock, Ghosts.OnPause)
     end
