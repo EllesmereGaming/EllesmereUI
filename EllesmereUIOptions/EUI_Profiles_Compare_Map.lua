@@ -2434,6 +2434,7 @@ function Ghosts.Init()
         end
         if Map.goal then Map.goal:Hide(); if Map.goal._name then Map.goal._name:Hide() end end
         if Map.now then Map.now:Hide() end
+        for _, r in pairs(Map.rings) do r:Hide() end
         Map.mover, Map.tip = nil, nil
         if _G.EllesmereUnlockMode then Map.Movers(_G.EllesmereUnlockMode, false) end
         Map.HideTopBar(false)

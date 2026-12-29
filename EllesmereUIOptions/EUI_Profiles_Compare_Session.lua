@@ -2267,11 +2267,15 @@ End = function(keep)
     -- A peek showing B's build, or tiles only in B: the page is built again.
     if Take.FlushTiles(keep) or peekBuilt then EllesmereUI:RefreshPage(true)
     elseif wasPeeking and CanFastRefresh() then EllesmereUI:RefreshPage() end
-    -- Bar Glows gives up the row of the glows on no bar
-    if (Spells.glowRowN or 0) > 0 and not peekBuilt and EllesmereUI:GetActiveModule() == CDM_FOLDER
-        and EllesmereUI:GetActivePage() == Spells.GLOW_PAGE then
-        local ns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[CDM_FOLDER]
-        if ns and ns.BarGlowHeaderRedraw then pcall(ns.BarGlowHeaderRedraw) end
+    -- Bar Glows gives up the row of the glows on no bar: at once while it is the
+    -- open page, else it is built again on its next visit
+    if (Spells.glowRowN or 0) > 0 then
+        if EllesmereUI:GetActiveModule() ~= CDM_FOLDER or EllesmereUI:GetActivePage() ~= Spells.GLOW_PAGE then
+            EllesmereUI:InvalidateModulePageCache(CDM_FOLDER)
+        elseif not peekBuilt then
+            local ns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[CDM_FOLDER]
+            if ns and ns.BarGlowHeaderRedraw then pcall(ns.BarGlowHeaderRedraw) end
+        end
     end
     Spells.glowRowN = 0
     if wasPeeking then PeekKeep.GoldBack() end

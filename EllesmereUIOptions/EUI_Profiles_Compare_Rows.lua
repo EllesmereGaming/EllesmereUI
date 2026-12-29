@@ -2203,6 +2203,9 @@ local function Walk()
         S.filterPending, Take.keepH = false, nil
         if EllesmereUI.SetInlineRowFilter then
             EllesmereUI.SetInlineRowFilter(S.onlyDiff and RowShowsDiff or nil)
+            -- the page's own covers (party sections synced with raid) keep their place
+            -- while the rows move up: hidden as in a typed search
+            if S.onlyDiff and EllesmereUI._onInlineSearch then EllesmereUI._onInlineSearch(" ") end
         end
         Take.FilterNote(S.onlyDiff and not differs, spellN > 0 and (not glows or Spells.glowShown))
     elseif differs then
