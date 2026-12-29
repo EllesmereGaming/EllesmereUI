@@ -1336,9 +1336,38 @@ initFrame:SetScript("OnEvent", function(self)
         local custom = {}
 
 
+        local RESPONSE_CHECKS = {
+            { mark = "slcRequireNote", field = "requireNote", set = "setRequireNote",
+              text = "requireNoteText", help = "requireNoteHelp" },
+            { mark = "slcAutoroll", field = "autoroll", set = "setAutoroll",
+              text = "autorollText", help = "autorollHelp" },
+        }
+        local RESPONSE_HEAD_H = 24
+
+
 
         function custom.responses(spec)
             local refused = sectionLock
+
+            local heads, widths = {}, {}
+            local sides = math.min(#spec.list(), 2)
+            if sides > 0 and prebuild then
+                y = y - RESPONSE_HEAD_H
+            elseif sides > 0 then
+                local header = Row(RESPONSE_HEAD_H)
+                for side = 1, sides do
+                    heads[side] = {}
+                    for i, column in ipairs(RESPONSE_CHECKS) do
+                        local label = EllesmereUI.MakeFont(header, 12, nil, 1, 1, 1)
+                        label:SetAlpha(0.6)
+                        label:SetText(spec[column.text])
+                        local w = label:GetStringWidth()
+                        if type(w) ~= "number" or (issecretvalue and issecretvalue(w)) then w = 50 end
+                        widths[i] = math.max(18, math.ceil(w))
+                        heads[side][i] = label
+                    end
+                end
+            end
             for index, built in ipairs(spec.list()) do
 
 
@@ -1378,43 +1407,45 @@ initFrame:SetScript("OnEvent", function(self)
                         local swatch = region._lastInline
 
 
-                        local auto
+                        local checks = {}
                         if box and swatch and swatch ~= box then
-                            auto = CreateFrame("Button", nil, region)
-                            auto.slcAutoroll = true
-                            local check, _, _, apply = EllesmereUI.BuildCheckboxControl(auto, region:GetFrameLevel() + 2)
-                            PP.Point(check, "RIGHT", auto, "RIGHT", 0, 0)
-                            local label = EllesmereUI.MakeFont(auto, 12, nil, 1, 1, 1)
-                            label:SetAlpha(0.6)
-                            label:SetPoint("RIGHT", check, "LEFT", -6, 0)
-                            label:SetText(spec.autorollText)
-                            local labelW = label:GetStringWidth()
-                            if type(labelW) ~= "number" or (issecretvalue and issecretvalue(labelW)) then labelW = 50 end
-                            PP.Size(auto, math.ceil(labelW) + 6 + 18, 24)
-                            local hovering = false
-                            local function Paint() apply(entry.autoroll == true, hovering) end
-                            auto:SetScript("OnEnter", function(b)
-                                hovering = true
+                            local last = box
+                            for i, column in ipairs(RESPONSE_CHECKS) do
+                                local button = CreateFrame("Button", nil, region)
+                                button[column.mark] = true
+                                local check, _, _, apply = EllesmereUI.BuildCheckboxControl(button,
+                                    region:GetFrameLevel() + 2)
+                                PP.Point(check, "CENTER", button, "CENTER", 0, 0)
+                                PP.Size(button, widths[i], 24)
+                                local hovering = false
+                                local function Paint() apply(entry[column.field] == true, hovering) end
+                                button:SetScript("OnEnter", function(b)
+                                    hovering = true
+                                    Paint()
+                                    EllesmereUI.ShowWidgetTooltip(b, spec[column.help])
+                                end)
+                                button:SetScript("OnLeave", function()
+                                    hovering = false
+                                    Paint()
+                                    EllesmereUI.HideWidgetTooltip()
+                                end)
+                                button:SetScript("OnClick", function()
+                                    if refused() then return end
+                                    spec[column.set](entry, not (entry[column.field] == true))
+                                    Paint()
+                                    Invalidate()
+                                end)
+                                OnRefresh(Paint)
                                 Paint()
-                                EllesmereUI.ShowWidgetTooltip(b, spec.autorollHelp)
-                            end)
-                            auto:SetScript("OnLeave", function()
-                                hovering = false
-                                Paint()
-                                EllesmereUI.HideWidgetTooltip()
-                            end)
-                            auto:SetScript("OnClick", function()
-                                if refused() then return end
-                                spec.setAutoroll(entry, not (entry.autoroll == true))
-                                Paint()
-                                Invalidate()
-                            end)
-                            OnRefresh(Paint)
-                            Paint()
-                            auto:ClearAllPoints()
-                            PP.Point(auto, "LEFT", box, "RIGHT", 8, 0)
+                                button:ClearAllPoints()
+                                PP.Point(button, "LEFT", last, "RIGHT", 8, 0)
+
+                                local head = heads[index] and heads[index][i]
+                                if head then PP.Point(head, "BOTTOM", button, "TOP", 0, 15) end
+                                checks[i], last = button, button
+                            end
                             swatch:ClearAllPoints()
-                            PP.Point(swatch, "LEFT", auto, "RIGHT", 8, 0)
+                            PP.Point(swatch, "LEFT", last, "RIGHT", 8, 0)
                         end
                         local requirement = spec.deleteRequirement
                         local delete = EllesmereUI.BuildInlineButton(region, spec.confirmDelete().accept, function()
@@ -1435,8 +1466,8 @@ initFrame:SetScript("OnEvent", function(self)
 
 
                         if box and swatch and delete and swatch ~= box then
-                            local total = box:GetWidth() + 8 + (auto and (auto:GetWidth() + 8) or 0)
-                                + swatch:GetWidth() + 8 + delete:GetWidth()
+                            local total = box:GetWidth() + 8 + swatch:GetWidth() + 8 + delete:GetWidth()
+                            for _, button in ipairs(checks) do total = total + button:GetWidth() + 8 end
                             local room = region:GetWidth()
                             if type(total) == "number" and type(room) == "number" and room > total then
                                 box:ClearAllPoints()
