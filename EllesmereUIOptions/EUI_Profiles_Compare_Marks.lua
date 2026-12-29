@@ -370,8 +370,9 @@ local function ShowMark(region, title, diffs, own)
     Take.SeatOvBadge(region, true)
     m._shade(false)
     m._hovHost:Show()
-    -- a slot marked again under the cursor (a refresh) gets no new enter (not one the search hides)
-    if m._hit:IsVisible() and m._hit:IsMouseOver() then m._openCard(true) end
+    -- a slot marked again under the cursor (a refresh) gets no new enter (not one
+    -- the search hides, nor one a popup lies over)
+    if m._hit:IsVisible() and m._hit:IsMouseMotionFocus() then m._openCard(true) end
     marked[region] = true
     local gone, slotGone = #diffs > 0, false
     for i = 1, #diffs do
@@ -1516,7 +1517,11 @@ local function EnsureBanner()
         PeekGlow(peek, true)
         I.StartPeek()
     end)
-    peek:SetScript("OnMouseUp", function() PeekGlow(peek, false); I.StopPeek() end)
+    peek:SetScript("OnMouseUp", function(_, button)
+        if button ~= "LeftButton" then return end   -- another one, clicked while this is held
+        PeekGlow(peek, false)
+        I.StopPeek()
+    end)
     peek:SetScript("OnHide", function() PeekGlow(peek, false); I.StopPeek() end)
     peek:HookScript("OnEnter", function(self)
         if EllesmereUI.ShowWidgetTooltip then

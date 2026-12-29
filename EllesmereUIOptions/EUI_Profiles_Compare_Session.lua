@@ -654,7 +654,9 @@ function Take.PreviewGuard()
     g:SetScript("OnUpdate", function()
         local pv = Take.Pv
         -- a selector that stays in use: its own hover
-        local sel = g:IsMouseOver() and not g._bar:IsMouseOver() and Take.UsableSelector()
+        -- (not under the bar, an open menu, a popup)
+        local over = g:IsMouseMotionFocus()
+        local sel = over and Take.UsableSelector()
         sel = sel and sel:IsMouseOver() and sel or nil
         if sel ~= g._sel then
             local old = g._sel
@@ -664,8 +666,6 @@ function Take.PreviewGuard()
         end
         if not (pv and (pv.tiles or pv.mgr)) then return end
         local tile, key, ghost
-        -- (an open menu, Editing Spec's, lies over the page)
-        local over = g:IsMouseOver() and not Take.OpenList()
         if over then tile, key, ghost = Take.TileUnder() end
         if (ghost or pv.mgr) and key == pv.key then tile = nil end
         -- a marked row of a custom manager: its card, the cover takes the mouse
