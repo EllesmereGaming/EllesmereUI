@@ -2579,7 +2579,7 @@ do
         "queueButtonBgColor", "queueButtonBorderColor",
         "reskinLossOfControl", "locHideBg", "locHideGlow", "locHideSeconds",
         "locCroppedIcon", "locLayout", "locSpacing", "locTimerOnIcon",
-        "reskinGhostFrame",
+        "reskinGhostFrame", "reskinCaptureBars",
         "reskinWidgetBars", "widgetBarMinSize", "reskinExtraActionButton",
         "reskinTimerBars", "timerBarsTexture", "timerBarsFillMode",
         "timerBarsFillColor", "timerBarsFillOpacity", "timerBarsBgColor",
