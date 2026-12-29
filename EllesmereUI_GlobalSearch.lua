@@ -58,6 +58,7 @@ local function PickValue(p, now)
 end
 local function PickKey(e)
     if e.kind == "page" then return "\2" .. e.module .. "\1" .. e.page end
+    if e.key then return e.key end
     local key = e.module .. "\1" .. e.page .. "\1" .. e.label
     if e.host or e.cogTitle then key = key .. "\1" .. (e.host or "") .. "\1" .. (e.cogTitle or "") end
     if e.cogSection then key = key .. "\1" .. e.cogSection end
@@ -118,6 +119,26 @@ local function ContextText(folder, page, card, section, host, cogTitle, cogSecti
     return _ctxText
 end
 
+-- The selector (_buildingSelector, a new table per build) of each page's last
+-- live build, and on each entry that build registered, so a jump can tell
+-- whether the page shows the row under the selection it is on (JumpToResult).
+-- An entry handed in for another selection than the one building always opens
+-- its own; one in another section than the entry names is not that row.
+local _liveSelector, _lastLiveSel = {}, nil
+local function NoteLiveRow(entry, selectorKey, sectionName)
+    local sel = EllesmereUI._buildingSelector
+    if not sel or not selectorKey or EllesmereUI._prebuilding then return end
+    if sel ~= _lastLiveSel then
+        _lastLiveSel = sel
+        _liveSelector[entry.module .. "::" .. entry.page] = sel
+    end
+    if selectorKey ~= sel.key then
+        entry.ownSelection = true
+    elseif sectionName == entry.section then
+        entry.liveSel = sel
+    end
+end
+
 -- host / cogTitle: set for a row inside an inline cog popup (_RegisterCogSearch);
 -- cogSection: that row's section title in a sections cog. Returns the entry,
 -- the one already registered under the same key included.
@@ -131,11 +152,30 @@ function EllesmereUI._RegisterSearchEntry(label, labelLoc, tooltip, moduleFolder
     -- emptiness check so those don't register as inert, unmatchable junk entries.
     if label then label = label:match("^%s*(.-)%s*$") end
     if not label or label == "" or not moduleFolder or not page then return end
+    -- A Window Skins card starts with no section: the page's still names the last
+    -- one of the card above, until the card makes one of its own.
+    if isSection then
+        EllesmereUI._searchNotSection = nil
+    elseif sectionName == EllesmereUI._searchNotSection then
+        sectionName = nil
+    end
     -- Cog rows repeat their labels ("Size") across a page: keyed by host and popup too.
     local key = moduleFolder .. "\1" .. page .. "\1" .. label
     if host or cogTitle then key = key .. "\1" .. (host or "") .. "\1" .. (cogTitle or "") end
     if cogSection then key = key .. "\1" .. cogSection end
-    if _seenKeys[key] then return _seenKeys[key] end
+    local seen = _seenKeys[key]
+    -- A row of the same name in another section of the page (the target's and the
+    -- focus cast bar's Width) is a setting of its own: its key takes the section,
+    -- the first one's stays plain.
+    local first
+    if seen and sectionName and not isSection and seen.section and seen.section ~= sectionName then
+        first, key = seen, key .. "\3" .. sectionName
+        seen = _seenKeys[key]
+    end
+    if seen then
+        NoteLiveRow(seen, selectorKey, sectionName)
+        return seen
+    end
     if (host or cogTitle) and _prebuildComplete and not EllesmereUI._prebuilding and EllesmereUI.IsDevModeActive() then
         print("|cffff6060EUI GlobalSearch:|r cog row \"" .. label .. "\" (" .. moduleFolder .. "::" .. page
             .. ") was not indexed by the pass -- its cog call is not reached while prebuilding, or it depends on state set after the pass.")
@@ -174,8 +214,16 @@ function EllesmereUI._RegisterSearchEntry(label, labelLoc, tooltip, moduleFolder
     if card then entry.card = card end
     if host or cogTitle then entry.host, entry.cogTitle = host, cogTitle end
     if cogSection then entry.cogSection = cogSection end
+    -- same: how many sections hold the name; nth: which of them this row is in.
+    if first then
+        first.same = (first.same or 1) + 1
+        entry.key, entry.nth = key, first.same
+    end
+    -- The "Show Less Common" section the row sits in, expanded by a jump to it.
+    if EllesmereUI._searchLessCommon then entry.lessCommon = EllesmereUI._searchLessCommon end
     _searchIndex[#_searchIndex + 1] = entry
     _seenKeys[key] = entry
+    NoteLiveRow(entry, selectorKey, sectionName)
     return entry
 end
 
@@ -336,7 +384,8 @@ local function SortResults(a, b)
     end
     if ea.order and eb.order and ea.order ~= eb.order then return ea.order < eb.order end
     if ea.page ~= eb.page then return ea.page < eb.page end
-    return ea.label < eb.label
+    if ea.label ~= eb.label then return ea.label < eb.label end
+    return (ea.nth or 1) < (eb.nth or 1)
 end
 
 -------------------------------------------------------------------------------
@@ -929,13 +978,13 @@ local AbsorberW = {}
 function EllesmereUI._SearchSection(parent)
     if EllesmereUI.Widgets == AbsorberW then return _absSection end
     local sec = type(parent) == "table" and parent._currentSection
-    local name = sec and sec._sectionName
+    local name = sec and (sec._searchSection or sec._sectionName)
     if type(name) == "string" then return name end
     return nil
 end
 
-function AbsorberW:SectionHeader(parent, text, yOffset)
-    _absSection = text
+function AbsorberW:SectionHeader(parent, text, yOffset, tooltip, searchAs)
+    _absSection = searchAs or text
     AbsorberRegister(text, nil, true)
     return NewAbsorber(), 40
 end
@@ -1088,7 +1137,7 @@ function EllesmereUI._RegisterCogSearch(rgn, opts)
         if row and rawget(row, "_searchIgnore") then return end
         local sec = rawget(rgn, "_sectionHeader") or (row and rawget(row, "_sectionHeader"))
         if not sec and row and row.GetParent then sec = rawget(row:GetParent() or {}, "_currentSection") end
-        section = sec and rawget(sec, "_sectionName")
+        section = sec and (rawget(sec, "_searchSection") or rawget(sec, "_sectionName"))
     end
     local cfg = rawget(rgn, "_widgetCfg") or rawget(rgn, "_cfg")
     local host = cfg and cfg.text
@@ -1218,6 +1267,7 @@ local function PrebuildOnce(config, folder, page, selectorSetter, selectorKey)
     end
     if refreshSnap then EllesmereUI._RestoreWidgetRefreshList(refreshSnap) end
     EllesmereUI._searchContext = nil
+    EllesmereUI._searchLessCommon = nil
 
     -- Some buildPage implementations register cleanup (event listeners, etc.) via
     -- parent:HookScript("OnHide", ...), expecting it to fire once the user navigates
@@ -1235,6 +1285,13 @@ local function PrebuildOnce(config, folder, page, selectorSetter, selectorKey)
     EllesmereUI._prebuilding = nil
 end
 
+-- A cached live page has indexed its own rows, except those of a "Show Less
+-- Common" section it was built with collapsed (BuildLessCommonExpander).
+local function IndexedLive(cacheKey)
+    local cached = ns.pageCache and ns.pageCache[cacheKey]
+    return cached and not cached.stale and not cached.wrapper._lessCommonUnbuilt
+end
+
 -- One job = ONE hidden page build. Selector variants are expanded into
 -- separate jobs at list-build time (not looped synchronously inside a single
 -- job) because the variant pages are the suite's heaviest; the per-frame
@@ -1249,7 +1306,7 @@ local function PrebuildJob(job)
     -- restore still runs: the live visit happened at whatever selection the player made
     -- themselves, but an EARLIER variant job may have left the module's selector moved.
     local cacheKey = job.folder .. "::" .. job.page
-    if not (ns.pageCache and ns.pageCache[cacheKey] and not ns.pageCache[cacheKey].stale) then
+    if not IndexedLive(cacheKey) then
         local savedMethods = {}
         for _, name in ipairs(_CONTENT_HEADER_METHODS) do
             savedMethods[name] = EllesmereUI[name]
@@ -1293,7 +1350,7 @@ local function RunPrebuildPass(onComplete)
                 -- cache-restore could pick up instead of the live ones.
                 local cacheKey = folder .. "::" .. page
                 -- A link tab (config.pageLinks) has no page of its own to build.
-                if not (ns.pageCache and ns.pageCache[cacheKey] and not ns.pageCache[cacheKey].stale)
+                if not IndexedLive(cacheKey)
                    and not (config.pageLinks and config.pageLinks[page]) then
                     -- Selector-driven pages (CDM bar / unit dropdowns) expand to one
                     -- job PER variant so each tick stays one build; the last variant
@@ -1435,11 +1492,17 @@ end
 local function TitleCaseSection(s)
     -- Only ALL-CAPS names need the conversion. Already mixed-case section
     -- labels (window-skin card titles like "LFG Menu") pass through
-    -- untouched -- lowering them first would mangle acronyms ("Lfg Menu").
-    if s ~= s:upper() then return s end
+    -- untouched -- lowering them first would mangle acronyms ("Lfg Menu"). So
+    -- does a name with accented letters: only its plain ones would change.
+    if s:find("[\128-\255]") or s ~= s:upper() then return s end
     return (s:lower():gsub("(%a)([%w']*)", function(first, rest)
         return first:upper() .. rest
     end))
+end
+
+-- A section named beside a result, in the client's language.
+local function SectionText(section)
+    return section and TitleCaseSection(EllesmereUI.L(section))
 end
 
 local function JumpToResult(entry, sidebarSearchBox)
@@ -1456,9 +1519,10 @@ local function JumpToResult(entry, sidebarSearchBox)
     -- never hides anything, so a row it can't currently find (same bar-type case)
     -- just means no scroll/glow happens -- the page is left exactly as the player
     -- already had it, not blanked out.
-    if entry.kind == "page" or not entry.section then
+    if entry.kind == "page" then
         EllesmereUI:SelectModule(entry.module)
-        EllesmereUI:SelectPage(entry.page)
+        -- A locked module (override editing session) does not open: the page stays.
+        if EllesmereUI:GetActiveModule() == entry.module then EllesmereUI:SelectPage(entry.page) end
     else
         -- Some pages (CDM Bars, Action Bars Display, Unit Frames) show
         -- entirely different content depending on an internal selector --
@@ -1466,15 +1530,29 @@ local function JumpToResult(entry, sidebarSearchBox)
         -- matched row may not exist under whatever selection happens to be
         -- active right now. If this entry was registered under a specific
         -- selection, restore that exact selection first (NavigateToElement-
-        -- Settings' preSelectFn) so the row is actually there to find.
+        -- Settings' preSelectFn) so the row is actually there to find. It runs
+        -- once the page is open: a page whose build under the current selection
+        -- has the row keeps that selection. Not for a page the index pass may
+        -- still build: the selection is the pass's own until it ends.
         local preSelectFn
         if entry.selectorSetter and entry.selectorKey then
-            preSelectFn = function() entry.selectorSetter(entry.selectorKey) end
+            local pageKey = entry.module .. "::" .. entry.page
+            local settled = _prebuildComplete or IndexedLive(pageKey)
+            preSelectFn = function()
+                if settled and entry.liveSel and not entry.ownSelection
+                    and entry.liveSel == _liveSelector[pageKey] then
+                    -- Set again: the pass's end can have put an older one back.
+                    entry.selectorSetter(entry.liveSel.key)
+                    return
+                end
+                entry.selectorSetter(entry.selectorKey)
+            end
         end
         -- A cog row is not on the page: glow the row whose cog holds it.
         -- An empty host would match the section's first row: glow nothing then.
         local glow = entry.label
         if entry.host or entry.cogTitle then glow = entry.host ~= "" and entry.host or nil end
+        if entry.lessCommon then EllesmereUI.ExpandLessCommonSection(entry.lessCommon) end
         EllesmereUI:NavigateToElementSettings(entry.module, entry.page, entry.section, preSelectFn, glow)
     end
     -- Mark the cog that holds the row once the jump's row glow has run
@@ -1609,8 +1687,9 @@ local function EnsureSearchUI()
         local cogHost = entry.host ~= "" and entry.host or entry.cogTitle
         return entry.labelLoc and (entry.label .. "  (" .. entry.labelLoc .. ")") or entry.label,
             JoinBreadcrumb(GetModuleDisplayName(entry.module), PageLabel(entry.module, entry.page),
-                entry.card and EllesmereUI.L(entry.card), cogHost and EllesmereUI.L(cogHost),
-                entry.cogSection and EllesmereUI.L(entry.cogSection))
+                entry.card and EllesmereUI.L(entry.card),
+                (entry.same or entry.nth) and SectionText(entry.section),
+                cogHost and EllesmereUI.L(cogHost), entry.cogSection and EllesmereUI.L(entry.cogSection))
     end
 
     -- A merged row's sub-line names what tells its members apart: the first
@@ -1624,7 +1703,7 @@ local function EnsureSearchUI()
             return h and EllesmereUI.L(h)
         end,
         function(e) return e.cogSection and EllesmereUI.L(e.cogSection) end,
-        function(e) return e.section and TitleCaseSection(e.section) end,
+        function(e) return SectionText(e.section) end,
     }
     local function GroupPlaces(g)
         local names

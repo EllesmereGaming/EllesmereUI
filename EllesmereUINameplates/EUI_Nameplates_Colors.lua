@@ -44,6 +44,34 @@ local _isTankRole      = false
 -- rebuild lazily off ns._otherTanksDirty (set by RefreshThreatCache's existing
 -- roster/role/zone events -- zero new registrations; own-group role reads are
 -- plain). On ns (file is at the 200-local cap).
+--
+-- 12.2 UNTAGGED [UnitDetailedThreatSituation isTanking]: a secret isTanking that
+-- no fold takes is answered by the call's scaled percent, which a color curve
+-- takes: the tank holding the mob is at 100. One curve per color pair: the base
+-- color with alpha 0 below 100, the off-tank color with alpha 1 at it. A curve
+-- point cannot be secret, so the first other tank alone counts there.
+local OffTankCurve
+if EllesmereUI.IS_122 == true then
+    local curves, n = {}, 0
+    local function Pack(r, g, b)
+        return floor(r * 255 + 0.5) * 65536 + floor(g * 255 + 0.5) * 256 + floor(b * 255 + 0.5)
+    end
+    OffTankCurve = function(br, bg, bb, otr, otg, otb)
+        local base, ot = Pack(br, bg, bb), Pack(otr, otg, otb)
+        local row = curves[base]
+        local c = row and row[ot]
+        if c then return c end
+        -- A dragged color picker makes a pair per step: start over then.
+        if n >= 32 then wipe(curves); n = 0; row = nil end
+        if not row then row = {}; curves[base] = row end
+        c = C_CurveUtil.CreateColorCurve()
+        c:SetType(Enum.LuaCurveType.Step)
+        c:AddPoint(0, CreateColor(br, bg, bb, 0))
+        c:AddPoint(100, CreateColor(otr, otg, otb, 1))
+        row[ot], n = c, n + 1
+        return c
+    end
+end
 function ns.ComputeOffTankFold(unit, br, bg, bb, otr, otg, otb)
     local eval = C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
     if not eval then return false end
@@ -73,7 +101,12 @@ function ns.ComputeOffTankFold(unit, br, bg, bb, otr, otg, otb)
     local r, g, b, a = br, bg, bb, 0
     if not (r and otr) then return false end
     for i = 1, #toks do
-        local isTanking = UnitDetailedThreatSituation(toks[i], unit)
+        local isTanking, _, pct = UnitDetailedThreatSituation(toks[i], unit)
+        -- 12.2 UNTAGGED [UnitDetailedThreatSituation isTanking]
+        if EllesmereUI.IS_122 == true and not EllesmereUI.SecretTakes("isTanking", "Toggle", isTanking) then
+            local c = OffTankCurve(br, bg, bb, otr, otg, otb):Evaluate(pct)
+            return true, c.r, c.g, c.b, c.a
+        end
         -- type() is legal on secrets and reports the underlying type, so one
         -- check admits both plain and secret booleans; a refused call (nil)
         -- skips and the accumulator keeps the safe tankNoAggro color.
@@ -295,6 +328,20 @@ local function FvTankSync(on)
     end
 end
 
+-- Pure PvP: arenas, and battlegrounds whose NPCs keep no threat (every one but
+-- AV 30, IoC 628 and Ashran 1191), where nameplate threat colors and Threat %
+-- stay off. Read with the zone (RefreshThreatCache hands over its own
+-- GetInstanceInfo read), so the flag refreshers ask a cached answer.
+do
+    local PVP_THREAT_BGS = { [30] = true, [628] = true, [1191] = true }
+    local purePvP = false
+    function ns.NP_NotePvPZone(instanceType, instanceID)
+        purePvP = instanceType == "arena"
+            or (instanceType == "pvp" and not PVP_THREAT_BGS[tonumber(instanceID) or 0]) or false
+    end
+    function ns.NP_InPurePvP() return purePvP end
+end
+
 -- Show Threat Colors (threatColorMode): "always" (Group or Pet) colors every plate that
 -- has threat data, "alwaysSolo" (Always) too and drops the group-or-pet rule for damage
 -- dealers and healers (ThreatShared), "instances" colors only inside threat content (the
@@ -304,18 +351,7 @@ end
 -- one field read; re-derived by RefreshThreatCache (zone, role, spec), RefreshAllSettings
 -- (profile and override swaps), OnEnable and the options setter. An unknown saved value
 -- reads as the default. Arms the Forever tank watcher with it, and the pet listener while
--- a pet can still change the answer.
--- Arenas, and battlegrounds without PvE boss/guard objectives (AV 30, IoC 628,
--- Ashran 1191 keep threat displays for their NPCs).
-do
-    local PVP_THREAT_BGS = { [30] = true, [628] = true, [1191] = true }
-    function ns.NP_InPurePvP()
-        local _, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
-        if instanceType == "arena" then return true end
-        return instanceType == "pvp" and not PVP_THREAT_BGS[tonumber(instanceID) or 0]
-    end
-end
-
+-- a pet can still change the answer. Off in pure PvP (ns.NP_InPurePvP).
 ns._npThreatColorsOn = false
 function ns.NP_RefreshThreatColorFlag()
     local purePvP = ns.NP_InPurePvP()
@@ -333,8 +369,9 @@ end
 local function RefreshThreatCache()
     ns._otherTanksDirty = true
     -- Zone: party/raid instances and delves (difficultyID 204) are threat-relevant
-    local _, instanceType, difficultyID = GetInstanceInfo()
+    local _, instanceType, difficultyID, _, _, _, _, instanceID = GetInstanceInfo()
     difficultyID = tonumber(difficultyID) or 0
+    ns.NP_NotePvPZone(instanceType, instanceID)
     -- Dungeon-only flag for the "Mini Enemies" trash color (instanceType "party"; excludes
     -- raids/delves/open world). Cached so the per-plate color path costs one field read.
     ns._inDungeon = (instanceType == "party")
@@ -369,7 +406,8 @@ end
 
 -------------------------------------------------------------------------------
 --  Quest Mob Detection: C_TooltipInfo scans unit tooltips for quest objective lines. Cached
---  per unit; invalidated on QUEST_LOG_UPDATE and NAME_PLATE_UNIT_REMOVED.
+--  per unit (cleared on NAME_PLATE_UNIT_REMOVED) and per mob GUID (kept across plate
+--  re-adds); both invalidated on QUEST_LOG_UPDATE, settings changes and zone changes.
 -------------------------------------------------------------------------------
 local questMobCache = {}
 local questObjectiveTypeCache = {}
@@ -434,6 +472,18 @@ do
     -- The settings both caches were built under (ScanState); a call under other settings
     -- wipes them first, so a cache never answers for settings it was not built with.
     local built, builtType
+    -- The same mob back in view (a camera turn re-adds its plate) takes its saved answer
+    -- instead of a new tooltip scan: kept by GUID while the GUID reads plain, wiped with the
+    -- unit cache (settings, quest log, zone change) and once GUID_MAX mobs are saved.
+    local guidQuest, guidText, guidType, guidN = {}, {}, {}, 0
+    local GUID_MAX = 512
+    local function WipeGuids()
+        wipe(guidQuest)
+        wipe(guidText)
+        wipe(guidType)
+        guidN = 0
+    end
+    ns.NP_WipeQuestGuids = WipeGuids
     -- 1 while the Quest Objective Text element is on (the scan reads the objective text).
     -- In instanced content, plus 2 while a consumer may show the result there (the Quest
     -- Indicator, the quest mob health color or the Quest Objective Text, each with its Show
@@ -455,6 +505,7 @@ do
         if st ~= built or typeOn ~= builtType then
             wipe(questMobCache)
             wipe(ns._questObjText)
+            WipeGuids()
             if typeOn then
                 wipe(questObjectiveTypeCache)
                 wipe(ns._questObjType)
@@ -471,6 +522,20 @@ do
             return false
         end
 
+        local wantText = (st % 2) == 1
+        local wantType = wantText and typeOn
+        local guid = UnitGUID(unit)
+        if issecretvalue and issecretvalue(guid) then guid = nil end -- tested before any compare
+        if guid then
+            local q = guidQuest[guid]
+            if q ~= nil then
+                questMobCache[unit] = q
+                if wantText then ns._questObjText[unit] = guidText[guid] end
+                if wantType then ns._questObjType[unit] = guidType[guid] end
+                return q
+            end
+        end
+
         local info = C_TooltipInfo.GetUnit(unit)
         if not (info and info.lines) then
             questMobCache[unit] = false
@@ -479,8 +544,6 @@ do
 
         local LT = Enum.TooltipDataLineType
         local onQuest = C_QuestLog and C_QuestLog.IsOnQuest
-        local wantText = (st % 2) == 1
-        local wantType = wantText and typeOn
         if wantType then ns._questObjType[unit] = nil end
         local questID  -- id carried by the most recent QuestTitle line
         local isQuest, objText = false, nil
@@ -536,6 +599,13 @@ do
         if wantText then
             ns._questObjText[unit] = isQuest and objText or nil
         end
+        if guid then
+            if guidN >= GUID_MAX then WipeGuids() end
+            guidQuest[guid] = isQuest
+            guidN = guidN + 1
+            if wantText then guidText[guid] = ns._questObjText[unit] end
+            if wantType then guidType[guid] = ns._questObjType[unit] end
+        end
         return isQuest
     end
 end
@@ -561,6 +631,7 @@ end
 function ns.RefreshQuestObjective()
     wipe(questMobCache)
     wipe(ns._questObjText)
+    ns.NP_WipeQuestGuids()
     ns._questObjectiveTypeEnabled = p and p.showQuestObjectiveTypeIcon == true or false
     ns.InvalidateQuestObjectiveTypeCache()
     for _, plate in pairs(ns.plates) do
@@ -570,26 +641,46 @@ function ns.RefreshQuestObjective()
     end
 end
 
--- Invalidate quest cache on quest log changes (throttled to avoid
--- recoloring all plates on every QUEST_LOG_UPDATE burst).
-local questCacheWatcher = CreateFrame("Frame")
-questCacheWatcher:RegisterEvent("QUEST_LOG_UPDATE")
-ns._questDirty = false
-questCacheWatcher:SetScript("OnEvent", function()
-    wipe(questMobCache)
-    wipe(ns._questObjText)
-    ns.InvalidateQuestObjectiveTypeCache()
-    if not ns._questDirty then
-        ns._questDirty = true
-        C_Timer.After(0.5, function()
-            ns._questDirty = false
-            for _, plate in pairs(ns.plates) do
+-- Invalidate quest caches on quest log changes. A burst collapses into one refresh half a
+-- second later, spread over frames (REFRESH_PER_FRAME plates each): every plate rescans its
+-- tooltip after a quest update, and a room full of plates must not do that in one frame.
+do
+    local REFRESH_PER_FRAME = 4
+    local queue = {}
+    local runner = CreateFrame("Frame")
+    runner:Hide()
+    runner:SetScript("OnUpdate", function(self)
+        for _ = 1, REFRESH_PER_FRAME do
+            local plate = table.remove(queue)
+            if not plate then break end
+            -- Released since it was queued: nothing to repaint.
+            if plate.unit then
                 plate:UpdateHealthColor()
                 plate:UpdateClassification()
             end
-        end)
+        end
+        if #queue == 0 then self:Hide() end
+    end)
+    local function QueueRefresh()
+        ns._questDirty = false
+        wipe(queue)
+        for _, plate in pairs(ns.plates) do queue[#queue + 1] = plate end
+        runner:Show()
     end
-end)
+    local questCacheWatcher = CreateFrame("Frame")
+    questCacheWatcher:RegisterEvent("QUEST_LOG_UPDATE")
+    ns._questDirty = false
+    questCacheWatcher:SetScript("OnEvent", function()
+        wipe(questMobCache)
+        wipe(ns._questObjText)
+        ns.NP_WipeQuestGuids()
+        ns.InvalidateQuestObjectiveTypeCache()
+        if not ns._questDirty then
+            ns._questDirty = true
+            C_Timer.After(0.5, QueueRefresh)
+        end
+    end)
+end
 
 local function _C(key)
     return (p and p[key]) or defaults[key]
@@ -599,7 +690,9 @@ end
 -- Enemies), else the neutral color. Shared by every precedence step resolving to "neutral"
 -- (step 5, neutral+mini carve-out 7b, dungeon 10d).
 local function ResolveNeutralColor(unit)
-    if UnitAffectingCombat(unit) then
+    local inCombat = UnitAffectingCombat(unit)
+    ns._reactionCombat = inCombat
+    if inCombat then
         local key = "enemyInCombat"
         if not ns._inDungeon then
             local simple = p and p.owBasicColoring
@@ -999,6 +1092,9 @@ local function GetReactionColor(unit, castSeen)
     -- Same idiom: the mob-type tier Color Casting Enemies may tint, nil when it may not.
     -- ns._reactionCastLit (plainly in combat, for Modify Out of Combat) is set with it.
     ns._reactionCastTier = nil
+    -- Same idiom: the unit's combat state this color was chosen by, nil when it has no
+    -- part in it (the plate's UNIT_FLAGS repaints once it no longer holds).
+    ns._reactionCombat = nil
     local db = p or defaults
     -- 1. Tapped always highest
     if UnitIsTapDenied(unit) then
@@ -1022,9 +1118,11 @@ local function GetReactionColor(unit, castSeen)
     -- Players and player-controlled pets/vehicles never take PvE threat colors
     -- (UnitThreatSituation returns 0 on engaged enemy players, which otherwise
     -- hits tankNoAggro before step 6's class colors whenever _isTankRole is true).
+    local isPlayer  -- UnitIsPlayer, read once: here or at step 6
     if ns._npThreatColorsOn then
+        isPlayer = UnitIsPlayer(unit)
         local status
-        if not UnitIsPlayer(unit) and not UnitPlayerControlled(unit) then
+        if not isPlayer and not UnitPlayerControlled(unit) then
             status = UnitThreatSituation("player", unit)
         end
         ns._reactionThreatStatus = status or false
@@ -1156,14 +1254,16 @@ local function GetReactionColor(unit, castSeen)
         return ResolveNeutralColor(unit)
     end
     -- 6. Enemy player class colors
-    if UnitIsPlayer(unit) and UnitCanAttack("player", unit) then
+    if isPlayer == nil then isPlayer = UnitIsPlayer(unit) end
+    if isPlayer and UnitCanAttack("player", unit) then
         -- Enemy Players Use Enemy Color (opt-in): the step 11 fallback color, skipping the
         -- mob-type steps so a mana user is not painted Spell Casters.
         if db.enemyPlayerEnemyColor then
             local simple = db.owBasicColoring
             if simple == nil then simple = defaults.owBasicColoring end
             local c = _C((simple and not ns._inDungeon) and "owBasicColor" or "enemyInCombat")
-            return MaybeDarken(c.r, c.g, c.b, UnitAffectingCombat(unit))
+            ns._reactionCombat = UnitAffectingCombat(unit)
+            return MaybeDarken(c.r, c.g, c.b, ns._reactionCombat)
         end
         local _, class = UnitClass(unit)
         -- A secret class token (identity-restricted, i.e. instanced PvP) cannot key a
@@ -1185,6 +1285,7 @@ local function GetReactionColor(unit, castSeen)
     -- boss vs mini-boss vs caster independently. Booleans only: mob-type colors still return at
     -- their own priority steps (7, 8, 10b).
     local inCombat = UnitAffectingCombat(unit)
+    ns._reactionCombat = inCombat
     local classification = UnitClassification(unit)
     -- Simple Coloring When Not In M+ (inline cog on Enemy Types): outside 5-man dungeons, collapse the
     -- mob-type colors (Mini Enemies, Spell Casters, Mini-Bosses, Bosses) into flat owBasicColor
@@ -1239,12 +1340,23 @@ local function GetReactionColor(unit, castSeen)
     -- Spell Caster color instead of Bosses. Mirrors the mutual exclusivity boss/mini-boss
     -- already have with each other.
     local _isCaster = not owBasic and not _isBossUnit and UnitHasPowerType(unit, Enum.PowerType.Mana)
+    -- Step 7b paints this mob Mini Enemies ahead of Spell Casters: normal, minus and trivial
+    -- mobs in the color's scope, but for a tank with the Tank Has Aggro color.
+    local miniClass = miniColorScope
+        and (classification == "normal" or classification == "minus" or classification == "trivial")
+    local miniFirst = miniClass
+    if miniClass and _isTankRole then
+        local thae = defaults.tankHasAggroEnabled
+        if db.tankHasAggroEnabled ~= nil then thae = db.tankHasAggroEnabled end
+        miniFirst = not thae
+    end
     -- Color Casting Enemies (opt-in): a mob that has cast gets its tier here, where the
     -- mob-type steps start, so its tints cover what Spell Casters would; the threat
     -- overrides and neutral returns below clear it again. Mobs painted Spell Casters keep
-    -- it (a mini-boss with mana is painted Mini-Boss, step 7, so it can be tinted).
+    -- it (a mini-boss with mana is painted Mini-Boss, step 7, and ordinary trash with mana
+    -- Mini Enemies, step 7b, so both can be tinted).
     -- castSeen is never set for players (ns.NP_NoteCastKind).
-    if castSeen and db.castingEnemyColors and not owBasic and (_isMiniBoss or not _isCaster) then
+    if castSeen and db.castingEnemyColors and not owBasic and (_isMiniBoss or miniFirst or not _isCaster) then
         if _isBossUnit then ns._reactionCastTier = "Boss"
         elseif _isMiniBoss then ns._reactionCastTier = "MiniBoss"
         elseif classification == "elite" or classification == "rareelite"
@@ -1298,10 +1410,7 @@ local function GetReactionColor(unit, castSeen)
     -- use the special Tank Has Aggro color. Tanks WITH that option enabled skip this and keep
     -- Mini Enemies at its original low priority (step 10c), so has-aggro/caster/mob-type colors
     -- still win on trash.
-    if miniColorScope
-       and (classification == "normal" or classification == "minus" or classification == "trivial") then
-        local thae = defaults.tankHasAggroEnabled
-        if db.tankHasAggroEnabled ~= nil then thae = db.tankHasAggroEnabled end
+    if miniClass then
         -- Neutral + mini-enemy: neutral coloring wins over the trash color while the unit
         -- carries no health-bar threat data (out of combat, or threat colors off). In combat
         -- with them on it falls through like a hostile unit, so the threat and Mini Enemies
@@ -1310,7 +1419,7 @@ local function GetReactionColor(unit, castSeen)
             ns._reactionCastTier = nil
             return ResolveNeutralColor(unit)
         end
-        if not (_isTankRole and thae) then
+        if miniFirst then
             -- DPS "No Aggro" still wins over the promoted Mini Enemies color, so a DPS/healer
             -- without aggro sees the warning on trash. Scoped to this trash branch so Caster
             -- still outranks DPS No Aggro on non-trash casters (step 10, same condition).
@@ -1389,8 +1498,7 @@ local function GetReactionColor(unit, castSeen)
     -- elites still use the enemy color. Below the threat colors, so aggro still wins.
     -- DPS/healers and non-special-aggro tanks already returned at 7b; this path only serves
     -- tanks with "Has Aggro" on.
-    if miniColorScope
-       and (classification == "normal" or classification == "minus" or classification == "trivial") then
+    if miniClass then
         -- Views "Enemies" (enemyInCombat) until the user sets a Mini Enemies color explicitly.
         local c = (p and p.miniEnemy) or _C("enemyInCombat")
         return MaybeDarken(c.r, c.g, c.b, inCombat)

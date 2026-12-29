@@ -147,6 +147,7 @@ end
 local function MakeLocationBlock(blockCfg, slot, content, barCtx, opts)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = opts.events
 
     local function BC() return barCtx.cfg end
@@ -400,9 +401,10 @@ local function MakeLocationBlock(blockCfg, slot, content, barCtx, opts)
 end
 
 ns.BlockFactories.location = function(blockCfg, slot, content, barCtx)
-    local function D() return blockCfg.settings or {} end
+    local inst
+    local function D() return inst.cfg.settings or {} end
 
-    return MakeLocationBlock(blockCfg, slot, content, barCtx, {
+    inst = MakeLocationBlock(blockCfg, slot, content, barCtx, {
         -- PLAYER_REGEN_ENABLED: Refresh can only re-anchor/resize out of combat, so a mid-fight zone change leaves stale geometry until then.
         events = { "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA",
                    "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED" },
@@ -415,17 +417,19 @@ ns.BlockFactories.location = function(blockCfg, slot, content, barCtx)
             return d.maxWidth or LOC_MAX_WIDTH_DEFAULT
         end,
     })
+    return inst
 end
 
 ns.BlockFactories.coords = function(blockCfg, slot, content, barCtx)
-    local function D() return blockCfg.settings or {} end
+    local inst
+    local function D() return inst.cfg.settings or {} end
     local function Precision()
         local p = D().precision
         if p == nil then p = 0 end
         return p
     end
 
-    return MakeLocationBlock(blockCfg, slot, content, barCtx, {
+    inst = MakeLocationBlock(blockCfg, slot, content, barCtx, {
         -- PLAYER_REGEN_ENABLED: geometry, the collapse flip and the secure click button all wait for regen, so the block needs a pass there.
         events = { "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD",
                    "PLAYER_REGEN_ENABLED" },
@@ -441,4 +445,5 @@ ns.BlockFactories.coords = function(blockCfg, slot, content, barCtx)
             return pvpType ~= "sanctuary"
         end,
     })
+    return inst
 end

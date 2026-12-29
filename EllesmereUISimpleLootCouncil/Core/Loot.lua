@@ -55,39 +55,161 @@ local MIN_QUALITY = Enum.ItemQuality.Rare
 
 
 
-local TIER_TOKENS = {
-
-
-    [249347] = true, [249348] = true, [249349] = true, [249350] = true,
-
-    [249351] = true, [249352] = true, [249353] = true, [249354] = true,
-
-    [249355] = true, [249356] = true, [249357] = true, [249358] = true,
-
-    [249359] = true, [249360] = true, [249361] = true, [249362] = true,
-
-    [249363] = true, [249364] = true, [249365] = true, [249366] = true,
-
-
-
-
-    [270910] = true, [270911] = true, [270912] = true, [270913] = true,
-
-    [270914] = true, [270915] = true, [270916] = true, [270917] = true,
-
-    [270918] = true, [270919] = true, [270920] = true, [270921] = true,
-
-    [270922] = true, [270923] = true, [270924] = true, [270925] = true,
-
-    [270926] = true, [270927] = true, [270928] = true, [270929] = true,
+local RETAIL_KIND = { slots = { "HEAD", "SHOULDER", "CHEST", "HAND", "LEGS" }, bonuses = { 2, 4 } }
+local VANILLA_ARMOUR = { "HEAD", "SHOULDER", "CHEST", "WRIST", "WAIST", "HAND", "LEGS", "FEET" }
+local FOREVER_KINDS = {
+    T1 = { slots = VANILLA_ARMOUR, bonuses = { 3, 5, 8 } },
+    T2 = { slots = VANILLA_ARMOUR, bonuses = { 3, 5, 8 } },
+    T25 = { slots = { "HEAD", "SHOULDER", "CHEST", "LEGS", "FEET" }, bonuses = { 3, 5 } },
+    T3 = { slots = { "HEAD", "SHOULDER", "CHEST", "WRIST", "WAIST", "HAND", "LEGS", "FEET",
+        "FINGER" }, bonuses = { 2, 4, 6, 8 }, full = 8 },
 }
 
 
 
-function Loot:IsTierToken(itemID)
-    return TIER_TOKENS[itemID] == true
+
+
+local TIER_TOKENS = {}
+
+local ARMOUR_GROUPS = {
+    { MAGE = true, PRIEST = true, WARLOCK = true },
+    { DEMONHUNTER = true, DRUID = true, MONK = true, ROGUE = true },
+    { EVOKER = true, HUNTER = true, SHAMAN = true },
+    { DEATHKNIGHT = true, PALADIN = true, WARRIOR = true },
+}
+
+local function TokenGroup(season, slot, ...)
+    for i = 1, select("#", ...) do
+        TIER_TOKENS[(select(i, ...))] = { season = season, slot = slot, classes = ARMOUR_GROUPS[i] }
+    end
 end
 
+
+TokenGroup(1, "CHEST",    249347, 249348, 249349, 249350)
+TokenGroup(1, "HAND",     249351, 249352, 249353, 249354)
+TokenGroup(1, "HEAD",     249355, 249356, 249357, 249358)
+TokenGroup(1, "LEGS",     249359, 249360, 249361, 249362)
+TokenGroup(1, "SHOULDER", 249363, 249364, 249365, 249366)
+
+
+TokenGroup(2, "HAND",     270910, 270911, 270912, 270913)
+TokenGroup(2, "HEAD",     270914, 270915, 270916, 270917)
+TokenGroup(2, "LEGS",     270918, 270919, 270920, 270921)
+TokenGroup(2, "SHOULDER", 270922, 270923, 270924, 270925)
+TokenGroup(2, "CHEST",    270926, 270927, 270928, 270929)
+
+
+local TIER_CURIOS = { [249367] = 1, [270909] = 2 }
+
+
+
+local TIER_SETS = {
+    [1] = { DEATHKNIGHT = 1978, DEMONHUNTER = 1979, DRUID = 1980, EVOKER = 1981,
+        HUNTER = 1982, MAGE = 1983, MONK = 1984, PALADIN = 1985, PRIEST = 1986,
+        ROGUE = 1987, SHAMAN = 1988, WARLOCK = 1989, WARRIOR = 1990 },
+    [2] = { DEATHKNIGHT = 2055, DEMONHUNTER = 2056, DRUID = 2057, EVOKER = 2058,
+        HUNTER = 2059, MAGE = 2060, MONK = 2061, PALADIN = 2062, PRIEST = 2063,
+        ROGUE = 2064, SHAMAN = 2065, WARLOCK = 2066, WARRIOR = 2067 },
+}
+
+
+
+local FOREVER_SETS = {
+    T1 = { MAGE = 201, PRIEST = 202, WARLOCK = 203, ROGUE = 204, DRUID = 205,
+        HUNTER = 206, SHAMAN = 207, PALADIN = 208, WARRIOR = 209 },
+    T2 = { MAGE = 210, PRIEST = 211, WARLOCK = 212, ROGUE = 213, DRUID = 214,
+        HUNTER = 215, SHAMAN = 216, PALADIN = 217, WARRIOR = 218 },
+    T25 = { DRUID = 493, WARRIOR = 496, ROGUE = 497, WARLOCK = 499, SHAMAN = 501,
+        MAGE = 503, PALADIN = 505, PRIEST = 507, HUNTER = 509 },
+    T3 = { DRUID = 521, WARRIOR = 523, ROGUE = 524, PRIEST = 525, MAGE = 526,
+        SHAMAN = 527, PALADIN = 528, WARLOCK = 529, HUNTER = 530 },
+}
+
+
+
+local FOREVER_TOKENS = {}
+local function ForeverToken(tier, classes, slots, ...)
+    local set = {}
+    for class in classes:gmatch("%S+") do set[class] = true end
+    for i = 1, select("#", ...) do
+        FOREVER_TOKENS[(select(i, ...))] = { tier = tier, classes = set, slots = slots }
+    end
+end
+ForeverToken("T25", "WARRIOR HUNTER ROGUE PRIEST", { "SHOULDER", "FEET" }, 20928)
+ForeverToken("T25", "PALADIN SHAMAN MAGE WARLOCK DRUID", { "SHOULDER", "FEET" }, 20932)
+ForeverToken("T25", "WARRIOR PRIEST MAGE WARLOCK", { "HEAD" }, 20926)
+ForeverToken("T25", "PALADIN HUNTER ROGUE SHAMAN DRUID", { "HEAD" }, 20930)
+ForeverToken("T25", "WARRIOR ROGUE PRIEST MAGE", { "LEGS" }, 20927)
+ForeverToken("T25", "PALADIN HUNTER SHAMAN WARLOCK DRUID", { "LEGS" }, 20931)
+ForeverToken("T25", "WARRIOR PALADIN HUNTER ROGUE SHAMAN", { "CHEST" }, 20929)
+ForeverToken("T25", "PRIEST MAGE WARLOCK DRUID", { "CHEST" }, 20933)
+
+local DESECRATED_GROUPS = { "WARRIOR ROGUE", "PALADIN HUNTER SHAMAN DRUID", "PRIEST MAGE WARLOCK" }
+local DESECRATED_SLOTS = { "LEGS", "HEAD", "SHOULDER", "WRIST", "WAIST", "HAND", "FEET" }
+for g, base in ipairs({ 22351, 22358, 22365 }) do
+    ForeverToken("T3", DESECRATED_GROUPS[g], { "CHEST" }, 22348 + g)
+    for i, slot in ipairs(DESECRATED_SLOTS) do
+        ForeverToken("T3", DESECRATED_GROUPS[g], { slot }, base + i)
+    end
+end
+
+
+local function SetIndex(forever)
+    local index = {}
+    if forever then
+        for tier, sets in pairs(FOREVER_SETS) do
+            for class, setID in pairs(sets) do index[setID] = { kind = FOREVER_KINDS[tier], class = class } end
+        end
+    else
+        for _, sets in pairs(TIER_SETS) do
+            for class, setID in pairs(sets) do index[setID] = { kind = RETAIL_KIND, class = class } end
+        end
+    end
+    return index
+end
+local SET_INDEX = { [false] = SetIndex(false), [true] = SetIndex(true) }
+
+local TIER_EQUIP_SLOTS = { INVTYPE_HEAD = "HEAD", INVTYPE_SHOULDER = "SHOULDER",
+    INVTYPE_CHEST = "CHEST", INVTYPE_ROBE = "CHEST", INVTYPE_HAND = "HAND", INVTYPE_LEGS = "LEGS",
+    INVTYPE_WRIST = "WRIST", INVTYPE_WAIST = "WAIST", INVTYPE_FEET = "FEET", INVTYPE_FINGER = "FINGER" }
+Loot.TIER_EQUIP_SLOTS = TIER_EQUIP_SLOTS
+
+
+
+function Loot:IsTierToken(itemID)
+    return TIER_TOKENS[itemID] ~= nil
+end
+
+
+
+
+function Loot.TierFor(itemID, classFile, setID, equipLoc, forever)
+    if not itemID or not classFile then return nil end
+    forever = forever and true or false
+    if forever then
+        local token = FOREVER_TOKENS[itemID]
+        if token then
+            if not token.classes[classFile] then return nil end
+            return { setID = FOREVER_SETS[token.tier][classFile], slots = token.slots,
+                kind = FOREVER_KINDS[token.tier] }
+        end
+    else
+        local token = TIER_TOKENS[itemID]
+        if token then
+            if not token.classes[classFile] then return nil end
+            return { setID = TIER_SETS[token.season][classFile], slots = { token.slot },
+                kind = RETAIL_KIND }
+        end
+        local season = TIER_CURIOS[itemID]
+        if season then return { setID = TIER_SETS[season][classFile], kind = RETAIL_KIND } end
+    end
+    local slot = equipLoc and TIER_EQUIP_SLOTS[equipLoc]
+    local set = slot and setID and SET_INDEX[forever][setID]
+    if set and set.class == classFile then
+        return { setID = setID, slots = { slot }, kind = set.kind }
+    end
+    return nil
+end
 
 
 local FOREVER_ITEMS = {}

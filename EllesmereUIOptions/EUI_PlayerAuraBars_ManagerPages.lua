@@ -203,28 +203,25 @@ function ns.PAB_PickBorderColor(cfg, v)
     cfg.borderR, cfg.borderG, cfg.borderB, cfg.borderA = v.r, v.g, v.b, v.a or 1
 end
 
--- Every PAB bar (default Buffs/Debuffs plus any custom ones), for the sync-icon
--- "Apply to: All | Multiple" rows. entry.cfg is the live table, not a copy.
+-- Every PAB bar (default Buffs/Debuffs plus any custom ones) the sync-icon "Apply to: All |
+-- Multiple" rows reach: the custom bars are those of All Specs and of the role or spec being
+-- edited, never another view's. entry.cfg is the live table, not a copy.
 local function PabAllBarEntries()
     local s = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
     if not s then return {} end
     local list = {}
     list[#list + 1] = { key = "buffs", label = "Buffs", isBuff = true, cfg = ns.PAB_DefaultBuffsCfg(s) }
     list[#list + 1] = { key = "debuffs", label = "Debuffs", isBuff = false, cfg = ns.PAB_DefaultDebuffsCfg(s) }
-    local buffBars = ns.PAB_CustomBuffBars and ns.PAB_CustomBuffBars()
-    if buffBars then
-        for i = 1, #buffBars do
-            local bar = buffBars[i]
+    local function AddCustom(bucketKey)
+        for _, bar in ipairs(ns.PAB_BucketBars(true, bucketKey) or {}) do
             list[#list + 1] = { key = "custombuff_" .. bar.id, label = bar.name or "Buff Bar", isBuff = true, cfg = bar }
         end
-    end
-    local debuffBars = ns.PAB_CustomDebuffBars and ns.PAB_CustomDebuffBars()
-    if debuffBars then
-        for i = 1, #debuffBars do
-            local bar = debuffBars[i]
+        for _, bar in ipairs(ns.PAB_BucketBars(false, bucketKey) or {}) do
             list[#list + 1] = { key = "customdebuff_" .. bar.id, label = bar.name or "Debuff Bar", isBuff = false, cfg = bar }
         end
     end
+    AddCustom("allspecs")
+    if pabSpecSel ~= "allspecs" then AddCustom(pabSpecSel) end
     return list
 end
 
@@ -371,7 +368,7 @@ end
 --     only Extra Spells and Show All Buffs off) -- the ASSIGNED count, not
 --     the resolved one, which expands curated spell families.
 local function TruncateFilterName(name)
-    return (name or ""):sub(1, 3) .. "..."
+    return EllesmereUI.Utf8Prefix(name or "", 3) .. "..."
 end
 
 -- Defined in EUI_PlayerAuraBars_Config.lua next to the cfg it
@@ -609,14 +606,15 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
                 -- Blacklist editing only matters while broad content is on
                 -- (All Buffs / Has Duration); with neither, the bar shows
                 -- only explicit picks and unchecking covers the need.
-                { isTopAction = true, label = "Edit Blacklist",
+                { isTopAction = true, label = "Edit Blacklist", undo = false,
                   lockedFn = function()
                       return cfg.showAllBuffs == false and cfg.hasDuration ~= true
                   end,
                   lockedTooltip = function() return EllesmereUI.DisabledTooltip("All Buffs or Has Duration", "enabled") end,
-                  onClick = function()
+                  onClick = function(ddBtn)
                       EllesmereUI.ShowSpellBlacklistPopup({
                           title = "Buff Blacklist",
+                          undoFrame = ddBtn,
                           get = function() return cfg.blacklist end,
                           add = function(id)
                               cfg.blacklist = cfg.blacklist or {}
@@ -1271,6 +1269,7 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
     styleRow, hh = W:DualRow(frame, sy,
         EllesmereUI.BlizzStyle.Gate("playerauras", {
             type = "dropdown", text = "Border Style",
+            undoDeep = function() return cfg end, undoAfter = function() apply() end,
             disabled = function()
                 return IsMaskShape(cfg.iconShape)
             end,
@@ -1360,10 +1359,11 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
             end
             target.borderR, target.borderG, target.borderB, target.borderA =
                 cfg.borderR, cfg.borderG, cfg.borderB, cfg.borderA
+            EllesmereUI.CopyGradientKeys(cfg, target, "border")
             -- Border textures and custom shape masks are mutually exclusive in
             -- the editor. A bulk style sync follows the same "last choice wins"
             -- rule as a direct selection so it cannot create a locked combination.
-            if (cfg.borderTexture or "solid") ~= "solid" then
+            if (cfg.borderTexture or "solid") ~= "solid" and IsMaskShape(target.iconShape) then
                 target.iconShape = "none"
             end
             PabApplyBarEntry(entry)
@@ -1542,6 +1542,7 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
             end
             entry.cfg.borderR, entry.cfg.borderG, entry.cfg.borderB, entry.cfg.borderA =
                 cfg.borderR, cfg.borderG, cfg.borderB, cfg.borderA
+            EllesmereUI.CopyGradientKeys(cfg, entry.cfg, "border")
             PabApplyBarEntry(entry)
         end
         EllesmereUI.BuildSyncIcon({
@@ -1561,7 +1562,8 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
                     if (c.borderSize or 1) ~= size or (c.borderR or 0) ~= r or (c.borderG or 0) ~= g
                         or (c.borderB or 0) ~= b or (c.borderA or 1) ~= a
                         or (c.borderCornerRadius or 0) ~= (cfg.borderCornerRadius or 0)
-                        or (c.borderSizePx or false) ~= (cfg.borderSizePx or false) then
+                        or (c.borderSizePx or false) ~= (cfg.borderSizePx or false)
+                        or not EllesmereUI.SameGradientKeys(cfg, c, "border") then
                         return false
                     end
                 end
@@ -1611,9 +1613,11 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
             title = "Icons Per Row",
             rows = {
                 { type = "slider", label = "Max Rows", min = 1, max = 10, step = 1,
+                  tooltip = not isBuff and "With several Show filters checked, each one can fill this many rows." or nil,
                   get = function() return cfg.maxRows or (isBuff and 3 or 2) end,
                   set = function(v) cfg.maxRows = v; apply() end },
                 { type = "slider", label = "Max Total", min = 1, max = 40, step = 1,
+                  tooltip = not isBuff and "With several Show filters checked, each one can show this many." or nil,
                   get = function() return cfg.maxTotal or (isBuff and 32 or 16) end,
                   set = function(v) cfg.maxTotal = v; apply() end },
             },
@@ -1625,6 +1629,8 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
     shapeRow, hh = W:DualRow(frame, sy,
         {
             type = "dropdown", text = "Icon Shape",
+            -- undoDeep: a masked shape also raises a thin border to Strong.
+            undoDeep = function() return cfg end, undoCogShallow = true, undoAfter = function() apply() end,
             values = SHAPE_VALUES, order = SHAPE_ORDER,
             itemDisabled = function(v)
                 return IsMaskShape(v) and (cfg.borderTexture or "solid") ~= "solid"
@@ -2375,7 +2381,11 @@ end
 -- opener's onClose(ids), handed the ones that still exist when the editor is
 -- closed (X, Escape, a click outside). Rebuilds keep it; a new open replaces it.
 local pabEditorSession
+-- Set by a filter edit in the open editor until its close reloads the player
+-- unit frame for it.
+local pabFiltersChanged
 local BuildFilterEditor
+local CloseFilterEditor -- the shown editor's CloseEditor
 
 -- onClose: optional; the Filters dropdowns pass one that applies the new
 -- filters to their bar.
@@ -2385,6 +2395,9 @@ function ns.PABMP_ShowFilterEditor(onClose)
 end
 
 BuildFilterEditor = function()
+    -- A name or confirm popup of the editor outlives the options window; its
+    -- answer still applies, but never brings the editor back without it.
+    if not EllesmereUI:IsShown() then return end
     -- A shown editor is not hidden here: PoolKept below dresses the same
     -- window again, and its reset hides it first (its OnHide hooks run with
     -- the old scripts) and notes the control under a still cursor for the
@@ -2411,6 +2424,12 @@ BuildFilterEditor = function()
         ns._pabFilterEditor = nil
         local s = pabEditorSession
         pabEditorSession = nil
+        -- The player frame's Buff Filter reads the same filters through the
+        -- Unit Frames reload: one pass per close, not one per click.
+        if pabFiltersChanged then
+            pabFiltersChanged = nil
+            if _G._EUF_ReloadFrames then _G._EUF_ReloadFrames() end
+        end
         if not (s and s.onClose) then return end
         -- Called on every close, with no ids too: a delete or a rename also
         -- changes the opener's list.
@@ -2421,6 +2440,7 @@ BuildFilterEditor = function()
         end
         s.onClose(ids)
     end
+    CloseFilterEditor = CloseEditor
     dimmer:SetFrameStrata("FULLSCREEN_DIALOG")
     dimmer:SetAllPoints(UIParent)
     dimmer:EnableMouse(true)
@@ -2429,6 +2449,7 @@ BuildFilterEditor = function()
     dimmer:SetScript("OnMouseDown", CloseEditor)
     local dimTex = EllesmereUI.SolidTex(dimmer, "BACKGROUND", 0, 0, 0, 0.25); dimTex:SetAllPoints()
     ns._pabFilterEditor = dimmer
+    EllesmereUI._ModalPopup(dimmer)
 
     local popup = CreateFrame("Frame", nil, dimmer)
     popup:SetSize(POPUP_W, POPUP_H)
@@ -2488,6 +2509,13 @@ BuildFilterEditor = function()
 
     local function Rebuild() BuildFilterEditor() end
     local function ApplyAll()
+        -- A popup of the editor may answer after the close: no close follows
+        -- that one, so it reloads the player unit frame itself.
+        if ns._pabFilterEditor then
+            pabFiltersChanged = true
+        elseif _G._EUF_ReloadFrames then
+            _G._EUF_ReloadFrames()
+        end
         if ns.PAB_ApplyLiveConfig then ns.PAB_ApplyLiveConfig(true) end
         -- Every custom bar, editing-spec buckets included: a filter edit
         -- changes any bar assigned to it, whichever bucket owns the bar.
@@ -2577,7 +2605,8 @@ BuildFilterEditor = function()
                         ApplyAll()
                         Rebuild()
                         -- Writes into every bar, outside any step: undo stops here.
-                        if ns._pabRoot then EllesmereUI._UndoBarrier(ns._pabRoot) end
+                        -- The page's root is parked once the window closed under the popup.
+                        EllesmereUI._UndoBarrier(ns._pabRoot or _G.EllesmereUIFrame)
                     end,
                 })
             end)
@@ -3032,6 +3061,13 @@ local function ShowAddBarPopup(anchorBtn, kind, fontPath)
     popup:SetPoint("TOP", anchorBtn, "BOTTOM", 0, -12)
     popup:Show()
     popup._nameBox:SetFocus()
+end
+
+-- Both popups hang on UIParent, so the options window's close closes them here.
+-- Never from ParkRoot: that also runs inside a render, which keeps the editor.
+function ns.PABMP_ClosePopups()
+    if pabAddPopup then pabAddPopup:Hide() end
+    if ns._pabFilterEditor then CloseFilterEditor() end
 end
 
 -------------------------------------------------------------------------------

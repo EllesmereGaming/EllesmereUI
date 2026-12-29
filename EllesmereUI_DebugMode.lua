@@ -25,6 +25,30 @@ function EllesmereUI.DebugModeActive()
     return MyList() ~= nil
 end
 
+-- Suppress Lua Errors is on unless turned off, in the suite and in Quality of
+-- Life's own standalone build, which has the option on its page. In every other
+-- standalone an unset option leaves the game's setting to the player.
+local ERRORS_DEFAULT = type(ADDON_NAME) ~= "string" or not ADDON_NAME:find("Standalone")
+    or ADDON_NAME == "EllesmereUIQoL"
+EllesmereUI._ERRORS_DEFAULT = ERRORS_DEFAULT
+
+--- True while EllesmereUI is to keep Lua errors hidden.
+function EllesmereUI.SuppressErrorsOn()
+    local v = EllesmereUIDB and EllesmereUIDB.suppressErrors
+    if v == nil then return ERRORS_DEFAULT end
+    return v ~= false
+end
+
+--- Suppress Lua Errors (suppressErrors) may have changed without its toggle: a full
+--- account restore or import, Reset ALL. The game's setting follows it while it still
+--- holds the value EllesmereUI last set; one the player set stays. Debug Mode keeps the
+--- error window on until it ends.
+function EllesmereUI.SyncScriptErrors()
+    if MyList() or EllesmereUI.CVarLastSet("scriptErrors") ~= GetCVar("scriptErrors") then return end
+    if EllesmereUI._ERRORS_DEFAULT == false and EllesmereUIDB.suppressErrors == nil then return end
+    EllesmereUI.SetCVar("scriptErrors", EllesmereUIDB.suppressErrors == false and "1" or "0")
+end
+
 -- EllesmereUI's own addons, by exact folder name (never by the name's start:
 -- another addon may begin its name the same way): this addon (a standalone's
 -- own folder), the options and locales addons, every module of the roster and
@@ -74,6 +98,7 @@ function EllesmereUI.ExitDebugMode()
     local t = EllesmereUIDB.debugAddOns
     t[key] = nil
     if next(t) == nil then EllesmereUIDB.debugAddOns = nil end
+    EllesmereUI.SyncScriptErrors()
     C_AddOns.SaveAddOns()
 end
 

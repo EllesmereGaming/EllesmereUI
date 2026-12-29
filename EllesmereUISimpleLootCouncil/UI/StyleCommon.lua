@@ -373,7 +373,7 @@ end
 
 
 
-function S.SideTooltip(owner, edge, bottom)
+function S.SideTooltip(owner, edge, topAlign)
     edge = edge or S.WindowOf(owner)
     local tip = GameTooltip
     local ownerRight, edgeRight = owner:GetRight(), edge:GetRight()
@@ -386,7 +386,7 @@ function S.SideTooltip(owner, edge, bottom)
 
     local dx = (edgeRight * edge:GetEffectiveScale() - ownerRight * owner:GetEffectiveScale())
         / tip:GetEffectiveScale()
-    tip:SetPoint("BOTTOMLEFT", owner, bottom and "BOTTOMRIGHT" or "TOPRIGHT",
+    tip:SetPoint(topAlign and "TOPLEFT" or "BOTTOMLEFT", owner, "TOPRIGHT",
         dx + 2 * addon.Pixel.Hairline(tip), 0)
 end
 
@@ -875,6 +875,33 @@ function S.InstallWindowGeometry(f, key, header, close)
         x = math.max(w / 2, math.min(UIParent:GetWidth() * ratio - w / 2, x))
         y = math.max(h / 2, math.min(UIParent:GetHeight() * ratio - h / 2, y))
         f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+        P.AlignFrame(f)
+    end
+
+
+
+    function f:PlaceBelow(button, gap)
+        local scale = S.ScaleNow(f)
+        local bes, ues = EffectiveScale(button), EffectiveScale(UIParent)
+        local ok, left, bottom = pcall(function() return button:GetLeft(), button:GetBottom() end)
+        if not ok or not bes or not ues or Secret(left) or Secret(bottom)
+            or type(left) ~= "number" or type(bottom) ~= "number" then
+            f:PlaceCentred()
+            return
+        end
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left * bes / ues / scale,
+            (bottom * bes / ues - gap) / scale)
+        P.AlignFrame(f)
+        S.ReanchorToThirds(f)
+    end
+
+
+
+    function f:PlaceCentred()
+        S.ScaleNow(f)
+        f:ClearAllPoints()
+        f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         P.AlignFrame(f)
     end
 

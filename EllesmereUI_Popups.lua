@@ -1,8 +1,9 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EllesmereUI_Popups.lua
---  Popup scale helper, announcement shell and buttons, reload helpers, and
---  the confirm / info / input popups. Loads right after EllesmereUI.lua.
+--  Popup scale helper, announcement shell and buttons, reload helpers, the
+--  confirm / info / input popups, and the link to copy. Loads right after
+--  EllesmereUI.lua.
 -------------------------------------------------------------------------------
 local EllesmereUI = _G.EllesmereUI
 -- Private namespace shared with the other parent files: Relaxed Animations' M
@@ -95,6 +96,39 @@ function EllesmereUI.PopupShowing()
         if list[i]:IsShown() then return true end
     end
     return false
+end
+
+-- For a popup that opens by itself: true while one of our popups shows, and fn
+-- runs a frame after that one closes (fn asks again: the close may have opened
+-- another). False when none shows; fn is not kept then. Second return: true when
+-- one showing only offers a reload (reload = true and no work of its own).
+do
+    local waiting, hooked = {}, {}
+    local function RunWaiting()
+        local fns = waiting
+        waiting = {}
+        for fn in pairs(fns) do fn() end
+    end
+    local function DimmerHidden()
+        if next(waiting) then C_Timer.After(0, RunWaiting) end
+    end
+    function EllesmereUI.WaitForPopups(fn)
+        local list = EUI_NS.popupDimmers
+        local shown, offersReload = false, false
+        for i = 1, #list do
+            local dimmer = list[i]
+            if dimmer:IsShown() then
+                shown = true
+                offersReload = offersReload or dimmer._asksReload == true
+                if not hooked[dimmer] then
+                    hooked[dimmer] = true
+                    dimmer:HookScript("OnHide", DimmerHidden)
+                end
+            end
+        end
+        if shown then waiting[fn] = true end
+        return shown, offersReload
+    end
 end
 
 -- The height of the top bar a window-look shell draws (BuildPopupShell's windowLook),
@@ -316,6 +350,8 @@ EllesmereUI._onScaleChanged[#EllesmereUI._onScaleChanged + 1] = RefreshPopupScal
 --  Custom Confirmation Popup  (matches EllesmereUI aesthetic)
 --  Usage:  EllesmereUI:ShowConfirmPopup({ title, message, confirmText, cancelText, onConfirm, onCancel })
 --          confirmClick = a Blizzard button the confirm clicks securely; confirmGate() false skips it.
+--          profileBound = true: a question about the current profile's settings asked outside the settings window
+--          outsidePanel = true: any other question asked outside it (by the game, an event or a window of its own)
 -------------------------------------------------------------------------------
 local confirmPopup
 
@@ -336,6 +372,18 @@ local confirmPopup
 -- in (true for a host the pool does not manage).
 local keysFrame = setmetatable({}, { __mode = "k" })
 local keysHooked = setmetatable({}, { __mode = "k" })
+-- The hand-built popups the settings window's shortcuts stand down for: every
+-- host given to PopupTakeKeys, and the dimmer of a modal popup that takes no
+-- keyboard through it (_ModalPopup).
+local modalHosts = setmetatable({}, { __mode = "k" })
+function EllesmereUI._ModalPopup(host) modalHosts[host] = true end
+-- True while one of them is on screen (except: a host left out of the answer).
+function EllesmereUI._ModalPopupShowing(except)
+    for host in pairs(modalHosts) do
+        if host ~= except and host:IsVisible() then return true end
+    end
+    return false
+end
 local function TakeKeys(frame)
     if not frame or InCombatLockdown() then return end
     frame:EnableKeyboard(true)
@@ -357,6 +405,7 @@ end
 function EllesmereUI.PopupTakeKeys(frame, host)
     if host then
         keysFrame[host] = frame
+        modalHosts[host] = true
         if not KeysHooked(host) then
             host:HookScript("OnShow", KeysHostShown)
             host:HookScript("OnHide", KeysHostHidden)
@@ -467,6 +516,67 @@ local function ShowPopupCheckbox(popup, label, y)
     popup._cbRow:ClearAllPoints()
     popup._cbRow:SetPoint("BOTTOM", popup, "BOTTOM", 0, y)
     popup._cbRow:Show()
+end
+
+-- Choice row of the input popup (opts.choices { { value, label } }, opts.choice
+-- the one picked first): a button per choice, the picked one (popup._choice)
+-- in the accent. Made on first use, centered y under the input.
+local function ShowPopupChoices(popup, choices, choice, y)
+    local row = popup._choiceRow
+    if not row then
+        row = CreateFrame("Frame", nil, popup)
+        row:SetHeight(22)
+        row:SetFrameLevel(popup:GetFrameLevel() + 2)
+        row._btns = {}
+        row._paint = function()
+            local acc = ELLESMERE_GREEN
+            for _, b in ipairs(row._btns) do
+                if b._value ~= nil and b._value == popup._choice then
+                    b._bg:SetColorTexture(acc.r, acc.g, acc.b, 0.35)
+                    b._label:SetTextColor(1, 1, 1, 1)
+                else
+                    b._bg:SetColorTexture(0, 0, 0, 0.35)
+                    b._label:SetTextColor(TEXT_DIM.r, TEXT_DIM.g, TEXT_DIM.b, TEXT_DIM.a)
+                end
+            end
+        end
+        popup._choiceRow = row
+    end
+    popup._choice = choice
+    local x = 0
+    for i, c in ipairs(choices) do
+        local b = row._btns[i]
+        if not b then
+            b = CreateFrame("Button", nil, row)
+            b:SetHeight(22)
+            b._bg = SolidTex(b, "BACKGROUND", 0, 0, 0, 0.35)
+            b._bg:SetAllPoints()
+            b._label = MakeFont(b, 11, nil, 1, 1, 1, 1)
+            b._label:SetPoint("CENTER")
+            b:SetScript("OnClick", function(self)
+                popup._choice = self._value
+                row._paint()
+            end)
+            row._btns[i] = b
+        end
+        b._value = c.value
+        b._label:SetText(c.label)
+        local w = math.ceil(b._label:GetStringWidth()) + 16
+        b:SetWidth(w)
+        b:ClearAllPoints()
+        b:SetPoint("LEFT", row, "LEFT", x, 0)
+        b:Show()
+        x = x + w + 4
+    end
+    for i = #choices + 1, #row._btns do
+        row._btns[i]:Hide()
+        row._btns[i]._value = nil
+    end
+    row:SetWidth(math.max(1, x - 4))
+    row:ClearAllPoints()
+    row:SetPoint("TOP", popup._inputFrame, "BOTTOM", 0, y)
+    row:Show()
+    row._paint()
 end
 
 local function CreateConfirmPopup()
@@ -628,10 +738,65 @@ function EllesmereUI.RequestReload(title, message, work)
     if work then work() end
 end
 
+-- Asked from the settings window: it shows, and the caller is not one that asks
+-- outside it (outsidePanel), which may do so while the window is open beside it.
+local function IsPanelPrompt(opts)
+    local mf = EllesmereUI._mainFrame
+    return not (opts and opts.outsidePanel) and mf ~= nil and mf:IsShown()
+end
+
+-- A confirm or input popup writes into the profile that is live at its answer.
+-- One asked from the settings window, or marked by its caller (profileBound),
+-- is taken down unanswered when another profile comes in (SwitchProfile). One
+-- that only informs (hideCancel) or has to be answered (modal) stays. The spec
+-- picker (ShowSpecAssignPopup) also asks about account-wide things, so it goes
+-- only where its caller marked it.
+local function IsProfileBound(opts)
+    if opts.hideCancel or opts.modal then return false end
+    return opts.profileBound or IsPanelPrompt(opts)
+end
+
+-- As CloseConfirmPopup: none of a question's callbacks run.
+function EllesmereUI._DropProfileQuestions()
+    local confirm, input = confirmPopup, EllesmereUI._inputPopup
+    local specs = _G.EUISpecAssignPopup
+    if confirm and confirm._profileBound then confirm._dimmer:Hide() end
+    if input and input._profileBound then input._dimmer:Hide() end
+    if specs and specs._profileBound then specs._dimmer:Hide() end
+    -- The Settings Overrides cards are the outgoing profile's groups: a click on one
+    -- would edit it with the incoming profile's settings.
+    local cards = EllesmereUI._specOvCardsPopup
+    if cards then cards:Hide() end
+end
+
+-- A prompt with a text box asked from the settings window goes when combat
+-- closes that window (the main file's combat handler), as if cancelled: the box
+-- would keep the keys in the fight. A hand-built window with a text box joins by
+-- marking its frame on every show (opts.outsidePanel as above); it is only hidden.
+local panelWindows = {}
+function EllesmereUI._MarkPanelPrompt(frame, opts)
+    panelWindows[frame] = IsPanelPrompt(opts) or nil
+end
+
+function EllesmereUI._CancelPanelPrompts()
+    local function Cancel(popup)
+        if not (popup and popup._panelPrompt and popup._dimmer:IsShown()) then return end
+        popup._dimmer:Hide()
+        if popup._onCancel then popup._onCancel() end
+    end
+    Cancel(confirmPopup)
+    Cancel(EllesmereUI._inputPopup)
+    for frame in pairs(panelWindows) do
+        panelWindows[frame] = nil
+        frame:Hide()
+    end
+end
+
 function EllesmereUI:ShowConfirmPopup(opts)
     -- reload = true: confirming reloads the UI from the click (RequestReload),
     -- the caller's own onConfirm, if it has one, running after the reload is
     -- asked for as its pre-reload work. The caller's table is left as is.
+    local asksReload = opts.reload and not opts.onConfirm or false
     if opts.reload then
         local o = {}
         for k, v in pairs(opts) do o[k] = v end
@@ -645,6 +810,8 @@ function EllesmereUI:ShowConfirmPopup(opts)
     -- Force-close any widget tooltip so it doesn't linger behind the popup
     if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
     local popup = CreateConfirmPopup()
+    popup._dimmer._asksReload = asksReload
+    popup._profileBound = not asksReload and IsProfileBound(opts)
     popup._dimmer:SetFrameLevel(opts.frameLevel or 100)
 
     -- Background style: flat (default) or modern Blizzard stone
@@ -779,6 +946,7 @@ function EllesmereUI:ShowConfirmPopup(opts)
     elseif popup._padGateLbl then
         popup._padGateLbl:Hide()
     end
+    popup._panelPrompt = popup._typeGateOn and not padGate and IsPanelPrompt(opts)
 
     popup:SetHeight((popup._baseH or 176) + overflowH + scaleWarnH + cbH + typeH)
     -- A popup shown again keeps its layer seat: refit for the new height.
@@ -1041,13 +1209,19 @@ end
 --          the input and keeps the popup open. checkbox (a label) adds a box above the
 --          buttons, unchecked on each show; onConfirm then receives its state second.
 --          money swaps the text box for gold/silver/copper boxes, onConfirm
---          then gets the total in copper.
+--          then gets the total in copper. choices { { value, label } } adds a row
+--          of buttons under the input, one picked (choice first); onConfirm then
+--          receives the picked value third. outsidePanel = true: the caller is not
+--          part of the settings window, so the popup stays when combat closes it
+--          and when the profile changes (profileBound = true: that takes it down).
 -------------------------------------------------------------------------------
 local MONEY_ICONS = {
     "Interface\\MoneyFrame\\UI-GoldIcon",
     "Interface\\MoneyFrame\\UI-SilverIcon",
     "Interface\\MoneyFrame\\UI-CopperIcon",
 }
+-- Shown in place of the icons in Colorblind Mode
+local MONEY_LETTERS = { GOLD_AMOUNT_SYMBOL, SILVER_AMOUNT_SYMBOL, COPPER_AMOUNT_SYMBOL }
 
 -- opts.money: three number boxes with coin icons in the input frame (built on
 -- first use). tab / shift-tab jumps between them.
@@ -1087,6 +1261,12 @@ local function BuildMoneyRow(popup)
         coin:SetSize(13, 13)
         coin:SetPoint("LEFT", eb, "RIGHT", 4, 0)
         coin:SetTexture(MONEY_ICONS[i])
+        local letter = row:CreateFontString(nil, "ARTWORK")
+        letter:SetFont(EllesmereUI.EXPRESSWAY, 11, "")
+        letter:SetTextColor(1, 1, 1, 0.9)
+        letter:SetPoint("LEFT", eb, "RIGHT", 4, 0)
+        letter:SetText(MONEY_LETTERS[i])
+        eb._coin, eb._letter = coin, letter
         boxes[i] = eb
         x = x + widths[i] + 4 + 13 + 14
     end
@@ -1384,7 +1564,14 @@ function EllesmereUI:ShowInputPopup(opts)
             if popup._closePicker then popup._closePicker() end
             local shown, cb = popup._handle, popup._onConfirmCb
             if cb then
-                if popup._cbRow:IsShown() then cb(txt, popup._cbChecked) else cb(txt) end
+                local choice = popup._choiceRow and popup._choiceRow:IsShown() and popup._choice
+                if choice ~= nil and choice ~= false then
+                    cb(txt, popup._cbRow:IsShown() and popup._cbChecked or nil, choice)
+                elseif popup._cbRow:IsShown() then
+                    cb(txt, popup._cbChecked)
+                else
+                    cb(txt)
+                end
             end
             if popup._handle == shown then dimmer:Hide() end
         end
@@ -1502,13 +1689,20 @@ function EllesmereUI:ShowInputPopup(opts)
     popup._onConfirmCb = opts.onConfirm or nil
     -- This show's request: a confirm closes the popup only while it still shows it.
     popup._handle = {}
+    popup._profileBound = IsProfileBound(opts)
+    popup._panelPrompt = IsPanelPrompt(opts)
     popup._allowEmpty = opts.allowEmpty == true
     popup._multiline = opts.multiline == true
     popup._validate = opts.validate
     popup._money = opts.money == true
     if popup._money then
         BuildMoneyRow(popup)
-        for _, eb in ipairs(popup._moneyBoxes) do eb:SetText("") end
+        local blind = C_CVar.GetCVarBool("colorblindMode")
+        for _, eb in ipairs(popup._moneyBoxes) do
+            eb:SetText("")
+            eb._coin:SetShown(not blind)
+            eb._letter:SetShown(blind)
+        end
     end
     if popup._moneyRow then popup._moneyRow:SetShown(popup._money) end
     popup._editBox:SetShown(not popup._money)
@@ -1757,6 +1951,17 @@ function EllesmereUI:ShowInputPopup(opts)
     popup._cancelBtn._resetAnim()
     popup._confirmBtn._resetAnim()
 
+    -- Optional choice row under the input (and a preview block). It takes the
+    -- space the popup leaves under the input, so the popup grows by less.
+    local choiceH = 0
+    if opts.choices then
+        ShowPopupChoices(popup, opts.choices, opts.choice, -8 - belowH)
+        belowH = belowH + 30
+        choiceH = -30
+    elseif popup._choiceRow then
+        popup._choiceRow:Hide()
+    end
+
     -- The validate status line sits under the input (and a preview block); the
     -- blocks below it move down by its height.
     local statusH = opts.validate and 16 or 0
@@ -1822,7 +2027,7 @@ function EllesmereUI:ShowInputPopup(opts)
         popup._scaleWarnLabel:Hide()
     end
 
-    popup:SetHeight(194 + math.max(0, (opts.inputHeight or 28) - 28) + extraH + warnH + scaleWarnH + belowH + cbH)
+    popup:SetHeight(194 + math.max(0, (opts.inputHeight or 28) - 28) + extraH + warnH + scaleWarnH + belowH + cbH + choiceH)
     popup._brd:Fit()
 
     popup._cancelBtn:SetScript("OnClick", function()
@@ -2049,4 +2254,113 @@ function EllesmereUI.Ask3DPortraits(onConfirm, undo)
         onCancel    = function() EllesmereUI:RefreshPage() end,
     })
     return true
+end
+
+-------------------------------------------------------------------------------
+--  EllesmereUI.BuildCopyLink(parent, opts): a link to copy, the way the 12.1
+--  launch video showed one. A dark well holds a read-only box with the URL in
+--  link blue: a click selects all of it, and typing, pasting or cutting puts
+--  it back. A hint under the well turns into a copied note in the accent on
+--  Ctrl+C. opts.badge adds a play badge left of the well. opts: width (the
+--  well's, 400), font, create (the CreateFrame to use: an options page passes
+--  its pool's), gen (a pooled box's generation reader, so a select deferred a
+--  frame skips a box dressed again since), onEscape (Escape in the box; else
+--  it only lets go of the keyboard). Returns { well, hint, badge, SetURL(url),
+--  height } (height: the well, the gap and the hint). Built once per caller
+--  build; SetURL fills it and resets the hint.
+-------------------------------------------------------------------------------
+function EllesmereUI.BuildCopyLink(parent, opts)
+    opts = opts or {}
+    local Make = opts.create or CreateFrame
+    local FONT = opts.font or EllesmereUI._font or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
+    local EG = EllesmereUI.ELLESMERE_GREEN
+    local link = { height = 34 + 8 + 12 }
+
+    local well = Make("Frame", nil, parent)
+    well:SetFrameLevel(parent:GetFrameLevel() + 2)
+    PanelPP.Size(well, opts.width or 400, 34)
+    local wbg = well:CreateTexture(nil, "BACKGROUND")
+    wbg:SetAllPoints()
+    wbg:SetColorTexture(0.045, 0.035, 0.027, 1)
+    -- Neutral border: the link-blue text carries the "this is the link" read.
+    EllesmereUI.MakeRoundedBorder(well, 1, 1, 1, 0.22, wbg)
+    link.well = well
+
+    local hint = parent:CreateFontString(nil, "OVERLAY")
+    hint:SetFont(FONT, 11, "")
+    hint:SetJustifyH("CENTER")
+    PanelPP.Point(hint, "TOP", well, "BOTTOM", 0, -8)
+    link.hint = hint
+    local function Hint()
+        hint:SetText(EllesmereUI.L("Click the link, then Ctrl+C to copy it"))
+        hint:SetTextColor(1, 1, 1, 0.45)
+    end
+
+    if opts.badge then
+        local badge = Make("Frame", nil, parent)
+        badge:SetFrameLevel(parent:GetFrameLevel() + 3)
+        PanelPP.Size(badge, 44, 44)
+        PanelPP.Point(badge, "RIGHT", well, "LEFT", -16, 0)
+        local chip = badge:CreateTexture(nil, "BACKGROUND")
+        chip:SetAllPoints()
+        chip:SetColorTexture(0.062, 0.050, 0.039, 0.95)
+        local badgeBrd = MakeBorder(badge, EG.r, EG.g, EG.b, 0.85, PanelPP)
+        EllesmereUI.RegAccent({ type = "callback", obj = badge,
+            fn = function(r, g, b) badgeBrd:SetColor(r, g, b, 0.85) end })
+        -- A right-pointing play triangle: the right edge of a color texture
+        -- pulled to its vertical middle.
+        local tri = badge:CreateTexture(nil, "ARTWORK")
+        tri:SetColorTexture(1, 1, 1, 0.95)
+        PanelPP.Size(tri, 16, 18)
+        tri:SetVertexOffset(3, 0, -9)
+        tri:SetVertexOffset(4, 0, 9)
+        PanelPP.Point(tri, "CENTER", badge, "CENTER", 2, 0)
+        link.badge = badge
+    end
+
+    local eb = Make("EditBox", nil, well)
+    eb:SetAllPoints(well)
+    eb:SetMultiLine(false)
+    eb:SetAutoFocus(false)
+    eb:SetFont(FONT, 13, "")
+    eb:SetJustifyH("CENTER")
+    eb:SetTextInsets(12, 12, 0, 0)
+    eb:SetTextColor(0.55, 0.75, 1.0, 1)   -- link blue
+    local gen = opts.gen
+    eb:SetScript("OnMouseUp", function(self)
+        -- Next frame, unless the box was dressed again or put away by then: a
+        -- hidden box must not take the keyboard.
+        local g = gen and gen(self)
+        C_Timer.After(0, function()
+            if (gen and gen(self) ~= g) or not self:IsVisible() then return end
+            self:SetFocus(); self:HighlightText()
+        end)
+    end)
+    eb:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    eb:SetScript("OnChar", function(self)
+        self:SetText(self._readOnly or ""); self:HighlightText()
+    end)
+    eb:SetScript("OnTextChanged", function(self, userInput)
+        if userInput then self:SetText(self._readOnly or ""); self:HighlightText() end
+    end)
+    eb:SetScript("OnEscapePressed", function(self)
+        self:ClearFocus()
+        if opts.onEscape then opts.onEscape() end
+    end)
+    eb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    eb:SetScript("OnKeyDown", function(self, key)
+        if key == "C" and IsControlKeyDown() then
+            hint:SetText(EllesmereUI.L("Link copied - paste it into your browser"))
+            hint:SetTextColor(EG.r, EG.g, EG.b, 0.9)
+        end
+    end)
+
+    function link.SetURL(url)
+        eb._readOnly = url or ""
+        eb:SetText(eb._readOnly)
+        eb:SetCursorPosition(0)
+        Hint()
+    end
+    link.SetURL("")
+    return link
 end

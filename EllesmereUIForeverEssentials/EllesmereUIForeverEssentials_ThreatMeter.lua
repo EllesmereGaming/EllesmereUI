@@ -1177,8 +1177,7 @@ local function Update()
     if previewUntil and GetTime() >= previewUntil then previewUntil = nil end
     -- Preview rows while previewing or while unlock mode is open. Combat lifts
     -- unlock mode and real rows show there; it comes back a moment after
-    -- combat with no edge of its own, so the open session out of combat is the
-    -- test (the combat-end pass already sees it).
+    -- combat, and the listener's samples call runs this again then.
     if previewUntil or (EUI:IsUnlockModeActive() and not InCombatLockdown()) then
         mobUnit = nil
         SetThreatEvents(false)
@@ -1568,6 +1567,11 @@ local function RegisterUnlock()
             getMatchPad = WindowBorderPad,
             setWidth = function(_, w) SetUnlockSize("width", w, MIN_W) end,
             setHeight = function(_, h) SetUnlockSize("height", h, MIN_H) end,
+            sizeStore = function()
+                return Cfg(), { "width", "height" }, function(w, h)
+                    if frame then frame:SetSize(w, h) end
+                end
+            end,
             savePos = function(_, point, relPoint, x, y)
                 if not point then return end
                 Cfg().position = { point = point, relPoint = relPoint or point, x = x, y = y }
@@ -1624,7 +1628,7 @@ boot:SetScript("OnEvent", function(self)
     EnsureLook()
     ns.Apply()
     RegisterUnlock()
-    EUI:RegisterUnlockModeListener(UNLOCK_KEY, OnUnlockModeChanged)
+    EUI:RegisterUnlockModeListener(UNLOCK_KEY, OnUnlockModeChanged, OnUnlockModeChanged)
 end)
 
 -------------------------------------------------------------------------------

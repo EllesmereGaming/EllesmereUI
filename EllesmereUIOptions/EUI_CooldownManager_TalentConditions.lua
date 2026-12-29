@@ -47,22 +47,38 @@ end
 
 -- For a CD/utility bar's assigned ids: id -> "on" when its conditions hold now,
 -- "off" when they do not. Includes Empty Slot markers; nil when none have conditions.
-function ns.TalentCondPreviewSet(barKey, tracked)
+-- set: ns.DualSpecPreviewSet's answer for the same bar, added to ("off" wins).
+function ns.TalentCondPreviewSet(barKey, tracked, set)
     local store = ns.GetSpellSettingsStore(barKey)
-    if not store or type(tracked) ~= "table" then return nil end
-    local set
+    if not store or type(tracked) ~= "table" then return set end
     for _, id in ipairs(tracked) do
         local entry = type(id) == "number" and (id > 0 or ns.IsEmptySlotMarker(id)) and store[id]
         local conds = type(entry) == "table" and rawget(entry, "talentConditions")
         if type(conds) == "table" and #conds > 0 then
             set = set or {}
-            set[id] = ns.TalentConditionsHold(conds) and "on" or "off"
+            if set[id] ~= "off" then set[id] = ns.TalentConditionsHold(conds) and "on" or "off" end
         end
     end
     return set
 end
 
--- Small corner mark on a preview slot whose spell carries conditions: accent while
+-- Dual Spec, on every bar that takes it: id -> "on" when the spell shows in the
+-- active spec group, "off" when it belongs to the other one; nil when none choose.
+function ns.DualSpecPreviewSet(barKey, tracked)
+    if type(tracked) ~= "table" then return nil end
+    local sd = ns.GetBarSpellData(barKey)
+    local set
+    for _, id in ipairs(tracked) do
+        local ss = type(id) == "number" and id > 0 and ns.ResolveSpellSettings(nil, id, sd, barKey)
+        if type(ss) == "table" and rawget(ss, "showSpecGroup") then
+            set = set or {}
+            set[id] = ns.SpecShowHidden(ss) and "off" or "on"
+        end
+    end
+    return set
+end
+
+-- Small corner mark on a preview slot whose spell carries conditions (or a Dual Spec choice): accent while
 -- they hold, red while they do not. state nil hides it. Built on first use. Kept under
 -- the slot's text overlay (its border strips sit one level above the fill), so keybind
 -- and stack text stay readable in every icon style (the overlay's level differs per style).

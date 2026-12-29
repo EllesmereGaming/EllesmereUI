@@ -1219,14 +1219,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         end
         EllesmereUI.BuildInlineSwatches(tnbRow3._leftRegion, {
             { tooltip = "Class Color", hasAlpha = false,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  if ct and RAID_CLASS_COLORS[ct] then
-                      local cc = RAID_CLASS_COLORS[ct]
-                      return cc.r, cc.g, cc.b, 1
-                  end
-                  return 1, 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB() end,
               setValue = function() end,
               onClick = function()
                   if SVal("topNameBarTextColorMode", "class") ~= "class" then
@@ -2101,6 +2094,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 eyeTex:SetTexture(ns._hmPreview and EYE_INVISIBLE or EYE_VISIBLE)
             end
             EYE.refreshHMEye = RefreshHMEye
+            EllesmereUI.RegisterWidgetRefresh(RefreshHMEye)
             eyeBtn:SetScript("OnClick", function()
                 if ns.HM_SetPreview then ns.HM_SetPreview(not ns._hmPreview) end
                 RefreshHMEye()
@@ -2150,6 +2144,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                       return c.r, c.g, c.b, c.a or 1
                   end,
                   setValue = function(r, g, b, a)
+                      EllesmereUI._PickerKeys(PGS(), nil, colorKey)
                       PGS()[colorKey] = { r = r, g = g, b = b, a = a }
                       PGRefresh()
                   end,
@@ -2271,6 +2266,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                       return c.r, c.g, c.b, c.a or 1
                   end,
                   setValue = function(r, g, b, a)
+                      EllesmereUI._PickerKeys(PGS(), nil, "bgColor")
                       PGS().bgColor = { r = r, g = g, b = b, a = a }
                       PGRefresh()
                   end },
@@ -2437,6 +2433,35 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
 
     if onSection then onSection("rangeTooltip", _secY, y) end
     return y
+end
+
+-- The settings of the raid tab's less common indicator rows: they are not on
+-- the page while collapsed. A row added there lists its labels here.
+local LESS_COMMON_LABELS = {
+    ["Status Icon"] = true, ["Icon Size"] = true,
+    ["Status Text"] = true, ["Text Size"] = true,
+    ["Leader Icon"] = true, ["Leader Icon Size"] = true,
+    ["Combat Icon"] = true, ["Combat Icon Size"] = true,
+    ["Show Group Numbers"] = true, ["Number Size"] = true,
+    ["Ping Marker"] = true, ["Ping Marker Size"] = true,
+}
+
+-- Deep-link pre-hook (Click to Edit, the undo jump): a jump to one of those
+-- rows expands them first, so it lands on the row. No preSelectFn for it: one
+-- clears the undo history.
+do
+    local origNav = EllesmereUI.NavigateToElementSettings
+    function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
+        -- The original refuses in combat: no page state changes then.
+        -- No expander yet on the session's first open: the original loads it and
+        -- runs the link again a frame later, through here.
+        if not InCombatLockdown() and moduleName == "EllesmereUIRaidFrames" and pageName == "Frames"
+           and sectionName == "INDICATORS" and LESS_COMMON_LABELS[highlightText]
+           and EllesmereUI.ExpandLessCommonSection then
+            EllesmereUI.ExpandLessCommonSection("rfIndicators")
+        end
+        return origNav(self, moduleName, pageName, sectionName, preSelectFn, highlightText)
+    end
 end
 
 -- Used by EUI_RaidFrames_Options.lua

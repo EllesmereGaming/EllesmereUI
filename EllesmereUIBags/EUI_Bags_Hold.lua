@@ -29,7 +29,7 @@ local EMPTY = Key("", "\30empty")
 local states  -- win -> state, made on the first pass with the hold on
 -- A site that sets a flag refreshes at once (BeginPass consumes it; Release leaves it alone)
 local events = { bags = false, bank = false }   -- win -> the next pass comes from an item event (ns.Hold.events)
-local active = { bags = false }  -- this bags pass records or holds (ns.Hold.active; the bank reads BankHold.on)
+local active = { bags = false, bank = false }  -- win -> this pass records or holds (ns.Hold.active)
 -- The List display never holds; it is latched until a reload
 local function On(win)
     local key = OPTION_KEY[win]
@@ -73,7 +73,7 @@ local function BeginPass(win, totals)
     local event = events[win]
     events[win] = false
     local s = states and states[win]
-    if win == "bags" then active.bags = totals ~= nil end  -- the bank reads BankHold.on
+    active[win] = totals ~= nil
     if totals == nil then
         if s and s.started then Reset(s) end
         return false

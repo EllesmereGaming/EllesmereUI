@@ -22,6 +22,7 @@ local SetECME, SetRebuildPending = I.SetECME, I.SetRebuildPending
 local SetReflowDirty, SetTickFrame = I.SetReflowDirty, I.SetTickFrame
 local SetAnyPandemic, SetAnyThreshold = I.SetAnyPandemic, I.SetAnyThreshold
 local SetAnyStacks, SetAnyVisCond = I.SetAnyStacks, I.SetAnyVisCond
+local ClearPandemic = I.ClearPandemic
 
 -- Shared state: one copy per file. A write goes through the Set<Name>
 -- function of ns._buffBarInternals, which hands the value to every copy.
@@ -67,6 +68,10 @@ function ns.BuildTrackedBuffBars()
         _tbbWake._enabled = false
         _tbbWake:UnregisterAllEvents()
         if tbbTickFrame then tbbTickFrame:Hide() end
+        -- Lust and Time Spiral icons on custom aura and Buffs bars run off the same listeners.
+        ns.UpdateLustListener()
+        -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: no bar of ours reads the totem slots.
+        if EllesmereUI.IS_122 == true then ns.TotemSlotsWatch(false) end
         return
     end
 
@@ -235,6 +240,12 @@ function ns.BuildTrackedBuffBars()
             bar._tbbReady    = true
             bar._isPassive   = nil
             bar._stackCount  = 0
+            -- A self-timed preset draws no count and no pandemic glow, and its tick
+            -- never clears them: drop what the frame's last bar left there.
+            if cfg.popularKey then
+                if bar._stacksText then bar._stacksText:Hide() end
+                if bar._pandemicGlowActive then ClearPandemic(bar) end
+            end
             bar._isLifebloom = nil  -- re-resolve Lifebloom identity after rebuild
             bar:Hide()  -- tick shows it when active
         end

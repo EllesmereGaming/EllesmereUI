@@ -326,9 +326,9 @@ local function CurrentSpecKey()
         local spec = SPEC_BY_ID[sid]
         return spec and spec.key or nil
     end
-    local specIdx = GetSpecialization and GetSpecialization()
+    local specIdx = C_SpecializationInfo.GetSpecialization()
     if not specIdx then return nil end
-    local specID = GetSpecializationInfo and GetSpecializationInfo(specIdx)
+    local specID = C_SpecializationInfo.GetSpecializationInfo(specIdx)
     if not specID then return nil end
     -- Borrow specs resolve to the spec they reuse, so options + lookup tables operate on that shared configuration.
     local borrow = BORROW_SPECS[specID]
@@ -375,6 +375,8 @@ end
 -- 212641 is Guardian of Ancient Kings with Glyph of the Queen applied; Blizzard's
 -- client reports it under the same name as the base buff (86659).
 STORED_NAME_BY_ID[212641] = "Guardian of Ancient Kings (Glyph of the Queen)"
+-- WoW Forever names this buff "Flask of Natural Accuracy", the same as 1293740.
+STORED_NAME_BY_ID[1293743] = "Flask of Natural Swiftness"
 -- Display-name lookup. Curated names win: they distinguish variants the client
 -- API cannot ("Echo Reversion" vs "Reversion") and localize via L(); the client
 -- name is the uncurated fallback. No cache -- L() must stay live for locale swaps.
@@ -700,8 +702,8 @@ local BAR_POOL_SIZE  = 4
 -- preview so they stay 1:1. Full Width/Height off = slider size at the anchor;
 -- on = edge-pinned to the health bar (pixel-for-pixel), anchor still drives the free axis.
 local function BM_PlaceBar(bar, health, ind, iscale)
-    local w = ind.barWidth or 30
-    local h = ind.barHeight or 4
+    local w = (ind.barWidth or 30) * iscale
+    local h = (ind.barHeight or 4) * iscale
     local isVert = (ind.orientation or "HORIZONTAL") == "VERTICAL"
     bar:SetOrientation(isVert and "VERTICAL" or "HORIZONTAL")
     bar:ClearAllPoints()
@@ -1054,8 +1056,9 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
     if not iconPool then return end
     -- A manager page replica built in party style keeps reading the party view.
     s = f._bmPvS or s
-    -- Party preview passes the party proxy as `s`; use the party scale.
-    local iscale = ((s == ns._scaledPartyProxy) and ns._partyBmScale or ns._bmScale) or 1
+    -- Party preview passes the party proxy as `s`; use the party scale. The raid
+    -- replica has the base frame size, so the live raid size's scale does not apply.
+    local iscale = (s == ns._scaledPartyProxy) and ns._partyBmScale or 1
     -- The frames this preview stands for, which each indicator's Show In is
     -- tested against as the live frames test it (ns.BM2_SpecIndicators).
     local pvKind = (f._bmPvS or (s ~= nil and s == ns._scaledPartyProxy)) and "party" or "raid"
@@ -1141,9 +1144,10 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                 or (showIn == "party" and pvKind ~= "party") then
                 return
             end
-            local resolved
-            if ns.BM2_ResolveSpells then
-                resolved = ns.BM2_ResolveSpells(ind)
+            local resolved, exact, rankIncludes
+            if ns.BM2_ResolveSpellsOwn then
+                local _
+                resolved, _, exact, rankIncludes = ns.BM2_ResolveSpellsOwn(ind)
             end
             if not (resolved and #resolved > 0) then return end
             -- Own-only is per-indicator: preview only spells the edited class could have cast.
@@ -1185,6 +1189,8 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                 end
             end
             v.spells = kept
+            v.exactSpells = #kept == #resolved and exact or nil
+            v.rankIncludes = #kept == #resolved and rankIncludes or nil
             if idOffset then
                 if type(v.id) == "number" then v.id = v.id + idOffset end
                 if type(v.anchorTo) == "number" then v.anchorTo = v.anchorTo + idOffset end
@@ -1221,10 +1227,11 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
             out = ns.RF_KitBmView(out, true)
         end
         -- Anchor To: stamp members with their terminal root and order them right after it, so the preview renders each set as one run.
+        -- A switched-off target breaks the link, as on the live frames.
         do
             local byId, isMember = {}, {}
             for i = 1, #out do
-                if out[i].id ~= nil then byId[out[i].id] = out[i] end
+                if out[i].id ~= nil and out[i].enabled then byId[out[i].id] = out[i] end
             end
             for i = 1, #out do
                 local v = out[i]
@@ -1285,7 +1292,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                                 f._bmBGOverlay:SetColorTexture(c.r, c.g, c.b, (ind.opacity or 100) / 100)
                                 f._bmBGOverlay:Show()
                             elseif indType == "border" and f._bmEffectBorder and PP then
-                                local c = ind.color or { r=0, g=1, b=0 }
+                                local c = ind.color or { r=0.05, g=0.82, b=0.62 }
                                 ApplyEffectBorder(f._bmEffectBorder, ind, c.r, c.g, c.b, (ind.borderOpacity or 100) / 100)
                                 f._bmEffectBorder:Show()
                             elseif indType == "framealpha" then
@@ -1301,7 +1308,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                             if bar then
                                 BM_ApplyBarLevel(bar, ind, pvBaseLvl)
                                 bar:SetReverseFill(ind.reverseFill or false)
-                                local c = ind.color or { r=0, g=1, b=0 }
+                                local c = ind.color or { r=0x0C/255, g=0xD2/255, b=0x9D/255 }
                                 bar:SetStatusBarColor(c.r, c.g, c.b, (ind.barColorOpacity or 100) / 100)
                                 if bar._bg then
                                     local bgc = ind.barBgColor or { r=0, g=0, b=0 }
@@ -1324,7 +1331,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                             local growDir = ind.growDirection or "RIGHT"
                             local sz = (ind.size or 12) * iscale
                             local snap = ns.PixelSnap or function(v) return v end
-                            local gap = snap((ind.spacing or 1) * iscale)
+                            local gap = snap((ind.spacing or 0) * iscale)
                             -- Anchor To: members continue the root's run with its growth/anchor/cursor (member wrap previews linear; live wraps properly).
                             local anchorPos = ind.position or "TOPLEFT"
                             local anchorOX = (ind.offsetX or 0) * iscale
@@ -1452,24 +1459,38 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                                     else
                                         -- Per-ability color (preview): this spell's color, then legacy ind.color, then default.
                                         local c = (ind.spellColors and ind.spellColors[sid])
-                                            or ind.color or { r=0, g=1, b=0 }
+                                            or ind.color or { r=0x0C/255, g=0xD2/255, b=0x9D/255 }
                                         -- Reset vertex first (as live): a reused icon frame can carry a faded tint that blanks it.
                                         fr._tex:SetVertexColor(1, 1, 1, 1)
                                         fr._tex:SetColorTexture(c.r, c.g, c.b, 1)
                                         fr._tex:SetTexCoord(0, 1, 0, 1)
+                                    end
+                                    local rank = indType == "icon" and not pvHideIcon and ind.showRank == true
+                                        and ns.BM2_IndicatorRank and ns.BM2_IndicatorRank(ind)
+                                    if rank then
+                                        if not fr._rank then
+                                            fr._rank = fr._textCarrier:CreateFontString(nil, "OVERLAY")
+                                            fr._rank:SetPoint("TOPLEFT", fr, "TOPLEFT", 1, -1)
+                                        end
+                                        local fp = EllesmereUI.GetFontPath("raidFrames") or "Fonts\\FRIZQT__.TTF"
+                                        EllesmereUI.ApplyIconTextFont(fr._rank, fp, (ind.stacksTextSize or 8) * iscale, "raidFrames")
+                                        fr._rank:SetText(rank)
+                                        fr._rank:Show()
+                                    elseif fr._rank then
+                                        fr._rank:Hide()
                                     end
                                     -- Fixed preview stacks: Blistering Scales 8, Lifebloom 2
                                     local previewStacks = (sid == 360827 and "8") or (sid == 33763 and "2")
                                     if ind.showStacks and previewStacks then
                                         local sSz = (ind.stacksTextSize or 8) * iscale
                                         local sc = ind.stacksTextColor or { r=1, g=1, b=1 }
-                                        local sOX = (ind.stacksOffsetX or 0) * iscale
-                                        local sOY = (ind.stacksOffsetY or 0) * iscale
+                                        local sOX = (ind.stacksOffsetX or -1) * iscale
+                                        local sOY = (ind.stacksOffsetY or 2) * iscale
                                         local fp = (EllesmereUI.GetFontPath("raidFrames")) or "Fonts\\FRIZQT__.TTF"
                                         EllesmereUI.ApplyIconTextFont(fr._count, fp, sSz, "raidFrames")
                                         fr._count:SetTextColor(sc.r, sc.g, sc.b)
                                         fr._count:ClearAllPoints()
-                                        fr._count:SetPoint("BOTTOMRIGHT", fr, "BOTTOMRIGHT", 1 + sOX, -1 + sOY)
+                                        fr._count:SetPoint("BOTTOMRIGHT", fr, "BOTTOMRIGHT", sOX, sOY)
                                         fr._count:SetText(previewStacks)
                                     else
                                         fr._count:SetText("")
@@ -1557,6 +1578,7 @@ local selectedSpecKey = nil
 
 -- WoW Forever: the page opens on All Specs each time it is entered (a tab
 -- switch, or the panel opening on it); rebuilds while on it keep the pick.
+-- True when that moved the pick: a page already drawn shows the old one.
 function ns.BM_EnterAllSpecs()
     if not EllesmereUI.IS_FOREVER then return end
     ns._bm2SpecInited = true
@@ -1564,6 +1586,7 @@ function ns.BM_EnterAllSpecs()
     selectedSpecKey = "allspecs"
     selectedIndicator = nil
     ns._bm2InhSel = nil
+    return true
 end
 
 -- Class token of the EDITED bucket (dropdown selection): healer keys map
@@ -1794,14 +1817,12 @@ function ns.BM_BuildSimplePreview(parent, s, fontPath, PP, centerX, topY, opts)
         local r = pct < 0.5 and 1 or (1 - (pct - 0.5) * 2)
         local g = pct > 0.5 and 1 or (pct * 2)
         health:SetStatusBarColor(r, g, 0, (s.healthBarOpacity or 100) / 100)
-        if fillTex then fillTex:SetAlpha(1) end
         bg:SetAllPoints()
         bg:SetColorTexture(bgc.r, bgc.g, bgc.b, (s.bgDarkness or 50) / 100)
     elseif mode == "custom" then
         local cfc = s.customFillColor or { r = 37/255, g = 193/255, b = 29/255 }
         ns.RF_PaintHealthFill(health, s, mode, cfc.r, cfc.g, cfc.b, (s.healthBarOpacity or 100) / 100,
             nil, nil, previewClass or false)
-        if fillTex then fillTex:SetAlpha(1) end
         bg:SetAllPoints()
         bg:SetColorTexture(bgc.r, bgc.g, bgc.b, (s.bgDarkness or 50) / 100)
     else
@@ -1809,7 +1830,6 @@ function ns.BM_BuildSimplePreview(parent, s, fontPath, PP, centerX, topY, opts)
             ns.RF_PaintHealthFill(health, s, mode, cc.r, cc.g, cc.b, (s.healthBarOpacity or 100) / 100,
                 nil, nil, previewClass or false)
         end
-        if fillTex then fillTex:SetAlpha(1) end
         bg:SetAllPoints()
         bg:SetColorTexture(bgc.r, bgc.g, bgc.b, (s.bgDarkness or 50) / 100)
     end
@@ -1846,13 +1866,8 @@ function ns.BM_BuildSimplePreview(parent, s, fontPath, PP, centerX, topY, opts)
                 PP.CreateBorder(pwBdr, 0, 0, 0, 1, 1)
                 if not (matchPowerBorder and ns.RF_ApplyPowerBorderArt(pwBdr, s, true, true)) then
                     local pBc = s.powerBorderColor or { r=0, g=0, b=0 }
-                    PP.UpdateBorder(pwBdr, pbSize, pBc.r, pBc.g, pBc.b, s.powerBorderAlpha or 1)
-                    local ppC = PP.GetBorders(pwBdr)
-                    if ppC and s.powerBorderStyle == "divider" then
-                        if ppC._bottom then ppC._bottom:SetAlpha(0) end
-                        if ppC._left then ppC._left:SetAlpha(0) end
-                        if ppC._right then ppC._right:SetAlpha(0) end
-                    end
+                    ns.RF_PaintPowerBorder(pwBdr, s.powerBorderStyle == "divider", pbSize,
+                        pBc.r, pBc.g, pBc.b, s.powerBorderAlpha or 1)
                 end
             end
         end
@@ -2273,8 +2288,8 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         -- player sees everything their spec actually renders. The shared
         -- bucket stays one dropdown pick away.
         if landKey == "nonhealer" then
-            local specIdx = GetSpecialization and GetSpecialization()
-            local sid = specIdx and GetSpecializationInfo and GetSpecializationInfo(specIdx)
+            local specIdx = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
+            local sid = specIdx and C_SpecializationInfo.GetSpecializationInfo(specIdx)
             if sid then landKey = "spec" .. sid end
         end
         selectedSpecKey = landKey
@@ -2325,8 +2340,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         end
         if selectedIndicator then
             local found = false
+            -- Rebind by id: a layer swap replaces the tables but keeps the ids.
             for _, ind in ipairs(specIndicators) do
-                if ind.id == selectedIndicator.id then found = true; break end
+                if ind.id == selectedIndicator.id then selectedIndicator = ind; found = true; break end
             end
             if not found then selectedIndicator = specIndicators[1] or nil end
         end
@@ -2631,13 +2647,19 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     -- spell > class-tagged > all-class). Returns face, subtitle.
     local function TileFaceSub(ind)
         local tileSpells = ind.spells
-        if ns.BM2_ResolveSpells then tileSpells = ns.BM2_ResolveSpells(ind) end
+        local exact, rankIncludes
+        if ns.BM2_ResolveSpellsOwn then
+            local _
+            tileSpells, _, exact, rankIncludes = ns.BM2_ResolveSpellsOwn(ind)
+        end
         if not (tileSpells and #tileSpells > 0) then return 136243, EllesmereUI.L("(no spells)") end
         local names = {}
         for _, sid in ipairs(tileSpells) do
-            names[#names + 1] = SPELL_NAME_BY_ID[sid]
+            local name = SPELL_NAME_BY_ID[sid]
                 or (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(sid))
                 or tostring(sid)
+            if exact and exact[sid] then name = ns.BM2_RankLabel(sid, name, rankIncludes and rankIncludes[sid]) end
+            names[#names + 1] = name
         end
         return GetSpellIcon((ns.BM2_PreferredSpell
             and ns.BM2_PreferredSpell(ind, SelectedBucketClass())) or tileSpells[1]),
@@ -2711,6 +2733,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         local list = GetSpecIndicators(db, selectedSpecKey)
                         for i = #list, 1, -1 do
                             if list[i].id == ind.id then tremove(list, i); break end
+                        end
+                        for i = 1, #list do
+                            if list[i].anchorTo == ind.id then list[i].anchorTo = nil end
                         end
                         if selectedIndicator and selectedIndicator.id == ind.id then
                             selectedIndicator = nil
@@ -2892,7 +2917,8 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 popup._v2Filters = {}
                 popup._v2NegFilters = {}
                 popup._v2Extras = {}
-                -- Extras typed through Custom Spell ID: tracked as that aura alone.
+                -- Extras typed through Custom Spell ID: tracked as that aura alone
+                -- (BM2_SetSpellExact writes no mark on WoW Forever).
                 popup._v2Exact = {}
 
                 local indLbl2 = popup:CreateFontString(nil, "OVERLAY")
@@ -2977,13 +3003,14 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     fltDD:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, fltDDY)
                     popup._fltDD, popup._fltRefresh = fltDD, fltRefresh
 
-                    local function SpellEntry(id)
+                    local function SpellEntry(id, exact)
                         -- Curated name first (distinguishes variants the client
                         -- API can't, e.g. two spell IDs both named "Sense Power"
                         -- by Blizzard); SPELL_NAME_BY_ID already falls back to
                         -- the live API internally when no curated name exists.
                         local name = SPELL_NAME_BY_ID[id]
                         local label = name or ("Spell " .. tostring(id))
+                        if exact and ns.BM2_RankLabel then label = ns.BM2_RankLabel(id, label) end
                         -- Truncated rows still need to be told apart on hover.
                         return { key = id, label = label, tooltip = label,
                             icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id) }
@@ -3024,7 +3051,11 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         for id in pairs(popup._v2Extras) do
                             seen[id] = true
                             if ap and ap[id] then seen[ap[id]] = true end
-                            selList[#selList + 1] = SpellEntry(id)
+                            local key = ns.BM2_ForeverPrimary(id)
+                            if not seen["selected:" .. key] then
+                                seen["selected:" .. key] = true
+                                selList[#selList + 1] = SpellEntry(key, not EllesmereUI.IS_FOREVER and popup._v2Exact[id])
+                            end
                         end
                         for i = 1, #universe do
                             local id = universe[i]
@@ -3044,10 +3075,23 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     local exDD, exRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         popup, ddW, popup:GetFrameLevel() + 2,
                         EItems,
-                        function(k) return popup._v2Extras[k] and true or false end,
+                        function(k)
+                            for id in pairs(popup._v2Extras) do
+                                if ns.BM2_ForeverPrimary(id) == k then return true end
+                            end
+                            return false
+                        end,
                         function(k, v)
-                            popup._v2Extras[k] = v and true or nil
-                            if not v then popup._v2Exact[k] = nil end
+                            if v then
+                                popup._v2Extras[k] = true
+                            else
+                                for id in pairs(popup._v2Extras) do
+                                    if ns.BM2_ForeverPrimary(id) == k then
+                                        popup._v2Extras[id] = nil
+                                        popup._v2Exact[id] = nil
+                                    end
+                                end
+                            end
                         end,
                         nil, 10, true, nil, nil, { undo = false })
                     exDD:SetSize(ddW, ROW_H)
@@ -3220,7 +3264,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         end
 
         -- Label + dropdown vertically centered: 14 + 7 gap + 30 = 51 tall.
-        local groupH = 14 + 7 + 30
+        local groupH = 14 + 7 + 30 + (EllesmereUI.IS_FOREVER and 30 or 0)
         local groupTopY = ly - (sectionH - groupH) / 2
 
         local specLabel = leftFixed:CreateFontString(nil, "OVERLAY")
@@ -3261,6 +3305,31 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         -- Switches the view only: no undo step (a step keeps its own view).
         specDD._undoView = true
         specDD:SetPoint("TOP", specLabel, "BOTTOM", 0, -7)
+
+        if EllesmereUI.IS_FOREVER then
+            local rankRow = CreateFrame("Frame", nil, leftFixed)
+            rankRow:SetSize(specDDW, 22)
+            rankRow:SetPoint("TOP", specDD, "BOTTOM", 0, -8)
+            rankRow._undoSlot = { text = "Choose Spell Ranks" }
+            local rankLabel = rankRow:CreateFontString(nil, "OVERLAY")
+            rankLabel:SetFont(fontPath, 11, "")
+            rankLabel:SetPoint("LEFT", rankRow, "LEFT")
+            rankLabel:SetPoint("RIGHT", rankRow, "RIGHT", -44, 0)
+            rankLabel:SetJustifyH("LEFT")
+            rankLabel:SetWordWrap(false)
+            rankLabel:SetText(EllesmereUI.L("Choose Spell Ranks"))
+            rankLabel:SetTextColor(1, 1, 1, 0.75)
+            local rankToggle = EllesmereUI.BuildToggleControl(rankRow, rankRow:GetFrameLevel() + 2,
+                ns.BM2_RanksEnabled, function(v)
+                    ns.BM2_SetRanksEnabled(v)
+                    ReloadAndRebuild()
+                end)
+            rankToggle:SetPoint("RIGHT", rankRow, "RIGHT")
+            rankToggle:HookScript("OnEnter", function(self)
+                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Choose which ranks of a spell each buff indicator and custom filter tracks, and show the rank on icons. While this is off, every rank of a spell counts as that spell."))
+            end)
+            rankToggle:HookScript("OnLeave", EllesmereUI.HideWidgetTooltip)
+        end
 
         -- Buff manager indicators on the preview
         if ns.BM_CreatePreviewIndicators then
@@ -3323,7 +3392,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             hintFS:SetJustifyH("CENTER")
             hintFS:SetWordWrap(false)
             hintFS:SetTextColor(0.75, 0.75, 0.75, 0.65)
-            hintFS:SetText(EllesmereUI.L("For Icons: Left click to edit group, Right click to custom size individual"))
+            hintFS:SetText(EllesmereUI.L("For Icons: Left click to edit group"))
             hintBtn:SetSize(hintFS:GetStringWidth() + 8, 14)
             hintBtn:SetScript("OnEnter", function() hintFS:SetTextColor(1, 1, 1, 0.85) end)
             hintBtn:SetScript("OnLeave", function() hintFS:SetTextColor(0.75, 0.75, 0.75, 0.65) end)
@@ -3487,15 +3556,20 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
         if ind.name then
             spellsTitle:SetText("(" .. EllesmereUI.L(ind.name) .. ")")
         else
-            local spellNames = {}
-            if ind.spells then
-                for _, sid in ipairs(ind.spells) do
-                    spellNames[#spellNames + 1] = SPELL_NAME_BY_ID[sid]
-                        or (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(sid))
-                        or tostring(sid)
+            local function UpdateSpellNames()
+                local spellNames = {}
+                if ind.spells then
+                    for _, sid in ipairs(ind.spells) do
+                        spellNames[#spellNames + 1] = SPELL_NAME_BY_ID[sid]
+                            or (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(sid))
+                            or tostring(sid)
+                    end
                 end
+                spellsTitle:SetText(#spellNames > 0 and ("(" .. table.concat(spellNames, ", ") .. ")") or EllesmereUI.L("(no spells)"))
             end
-            spellsTitle:SetText(#spellNames > 0 and ("(" .. table.concat(spellNames, ", ") .. ")") or EllesmereUI.L("(no spells)"))
+            UpdateSpellNames()
+            -- Extra Spells picks only refresh the widgets (their menu stays open).
+            EllesmereUI.RegisterWidgetRefresh(UpdateSpellNames)
         end
 
         -- Helper: build a DualRow inside leftFrame
@@ -3506,14 +3580,27 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             return row
         end
 
-        -- Own Only is per-INDICATOR (no per-source dropdown).
+        -- Cast By is per-INDICATOR, a view over ownOnly + othersOnly (Me =
+        -- ownOnly, Others = othersOnly, Anyone = neither); the containers read
+        -- it through BmCaster.
+        local function CastByCfg()
+            return { type="dropdown", text="Cast By",
+                values={ any = "Anyone", me = "Me", others = "Others" },
+                order={ "any", "me", "others" },
+                tooltip="Whose buffs this indicator shows. Others shows every caster's buffs except yours.",
+                getValue=function()
+                    if ind.ownOnly == true then return "me" end
+                    if ind.othersOnly == true then return "others" end
+                    return "any"
+                end,
+                setValue=function(v)
+                    ind.ownOnly = (v == "me")
+                    ind.othersOnly = (v == "others") or nil
+                    ReloadAndUpdate()
+                end }
+        end
         local function BuildOwnOnlyRow()
-            SettingsRow(
-                { type="toggle", text="Own Only",
-                  tooltip="Only show buffs cast by you.",
-                  getValue=function() return ind.ownOnly == true end,
-                  setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end },
-                { type="label", text="" })
+            SettingsRow(CastByCfg(), { type="label", text="" })
         end
 
         -- Auto-default growth direction based on position
@@ -3587,13 +3674,8 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             _, h = W:SectionHeader(leftFrame, "CORE", sy); sy = sy - h
 
             -- Assignment lives in ASSIGNED BUFFS: rows are Position | Growth
-            -- Direction, then Own Only.
-            -- Own Only is per-INDICATOR (no per-source dropdown).
-            local ownCfg =
-                { type="toggle", text="Own Only",
-                  tooltip="Only show buffs cast by you.",
-                  getValue=function() return ind.ownOnly == true end,
-                  setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end }
+            -- Direction, then Cast By.
+            local ownCfg = CastByCfg()
             -- Position gains an "Anchor To" subnav (v2): picking another indicator
             -- of the SAME type continues its run; anchored position/growth/wrap come from the target.
             local posValues, posOrder = {}, {}
@@ -3660,9 +3742,18 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 } }
                 tinsert(posOrder, 1, "__anchor")
             end
-            local Anchored = function() return ind.anchorTo ~= nil end
+            -- The indicator whose run this one continues (the terminal Anchor To
+            -- target). nil while it stands alone (no link, or a broken one),
+            -- which the frames draw from the indicator's own settings.
+            local function AnchorRoot()
+                local _, root = ns.BM2_EffectiveShowIn(ind, list)
+                return root
+            end
+            local Anchored = function() return AnchorRoot() ~= nil end
             local posCfg =
                 { type="dropdown", text="Position", values=posValues, order=posOrder,
+                  -- undoDeep: the setter also writes the growth (and the Anchor To link).
+                  undoDeep=function() return ind end, undoAfter=ReloadAndUpdate, undoCogShallow=true,
                   getValue=function()
                       local ak = ind.anchorTo and ("@" .. ind.anchorTo)
                       if ak and anchorVals[ak] then return ak end
@@ -3723,19 +3814,9 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 -- has no engine expression in a shared flow); Frame Level is inert
                 -- on continuation groups. Run axis comes from the anchor target's growth (terminal root).
                 local function AnchorRunVertical()
-                    if not ind.anchorTo then return nil end
-                    local list = GetSpecIndicators(db, selectedSpecKey) or {}
-                    local byId2 = {}
-                    for i = 1, #list do
-                        if list[i].id ~= nil then byId2[list[i].id] = list[i] end
-                    end
-                    local seen, cur = {}, byId2[ind.anchorTo]
-                    while cur and cur.anchorTo and not seen[cur] do
-                        seen[cur] = true
-                        cur = byId2[cur.anchorTo]
-                    end
-                    if not cur then return nil end
-                    local g = cur.growDirection or "RIGHT"
+                    local root = AnchorRoot()
+                    if not root then return nil end
+                    local g = root.growDirection or "RIGHT"
                     return g == "UP" or g == "DOWN"
                 end
                 EllesmereUI.BuildInlineCog(rgn, {
@@ -3752,7 +3833,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                           get=function() return ind.offsetY or 0 end,
                           set=function(v) ind.offsetY = v; ReloadAndUpdate() end },
                         { type="dropdown", label="Frame Level", values=FRAMELVL_VALUES, order=FRAMELVL_ORDER,
-                          disabled=function() return ind.anchorTo ~= nil end,
+                          disabled=Anchored,
                           disabledTooltip="An Unanchored Position",
                           get=function() return ind.frameLevel or "medium" end,
                           set=function(v) ind.frameLevel = v; ReloadAndUpdate() end },
@@ -3766,12 +3847,14 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             _, h = W:SectionHeader(leftFrame, "DISPLAY", sy); sy = sy - h
 
             local IconHidden = function() return indType == "icon" and ind.hideIcon == true end
+            -- A new indicator stores no Spacing and no Stacks Text offsets: the unset
+            -- values here are the ones the frames draw (EUI_RaidFrames_AuraContainers.lua).
             local sizeRow = SettingsRow(
                 { type="slider", text="Size", min=4, max=80, step=1,
                   getValue=function() return ind.size or 12 end,
                   setValue=function(v) ind.size = v; ReloadAndUpdate() end },
                 { type="slider", pixel=true, text="Spacing", min=-1, max=10, step=1,
-                  getValue=function() return ind.spacing or 1 end,
+                  getValue=function() return ind.spacing or 0 end,
                   setValue=function(v) ind.spacing = v; ReloadAndUpdate() end })
 
             -- Icon Zoom cog (icon type only): one profile-wide value shared by all icon indicators,
@@ -3859,10 +3942,10 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                           get=function() return ind.stacksTextSize or 8 end,
                           set=function(v) ind.stacksTextSize = v; ReloadAndUpdate() end },
                         { type="slider", label="Offset X", min=-20, max=20, step=1,
-                          get=function() return ind.stacksOffsetX or 0 end,
+                          get=function() return ind.stacksOffsetX or -1 end,
                           set=function(v) ind.stacksOffsetX = v; ReloadAndUpdate() end },
                         { type="slider", label="Offset Y", min=-20, max=20, step=1,
-                          get=function() return ind.stacksOffsetY or 0 end,
+                          get=function() return ind.stacksOffsetY or 2 end,
                           set=function(v) ind.stacksOffsetY = v; ReloadAndUpdate() end },
                     },
                 })
@@ -3908,7 +3991,19 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                      setValue=function(v) ind.hideIcon = v; ReloadAndUpdate(); EllesmereUI:RefreshPage() end }
             local extraRow
             if indType ~= "icon" or EllesmereUI.IS_FOREVER then
-                extraRow = SettingsRow(extraCfg, EllesmereUI.BlankRowCfg())
+                local rankCfg = EllesmereUI.BlankRowCfg()
+                if indType == "icon" and ns.BM2_RanksEnabled() and not ns.BM2_HasDefaultFilter(ind) then
+                    rankCfg = { type="toggle", text="Show Spell Rank",
+                        tooltip="Show the rank number when all tracked spells use the same specific rank.",
+                        disabled=IconHidden, disabledTooltip="Hide Icons", requireState="disabled",
+                        getValue=function() return ind.showRank == true end,
+                        setValue=function(v)
+                            ind.showRank = v and true or false
+                            ReloadAndUpdate()
+                            if ns._pvBuffTicker then ns.StopPvBuffTicker(); ns.StartPvBuffTicker() end
+                        end }
+                end
+                extraRow = SettingsRow(extraCfg, rankCfg)
             end
 
             -- Per-ability color swatches (square only), right-to-left like every inline
@@ -3928,6 +4023,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         end,
                         function(r, g, b)
                             if not ind.spellColors then ind.spellColors = {} end
+                            EllesmereUI._PickerKeys(ind.spellColors, ReloadAndUpdate, mySid)
                             ind.spellColors[mySid] = { r=r, g=g, b=b }
                             ReloadAndUpdate()
                         end, false, EllesmereUI.INLINE_SWATCH_SIZE)
@@ -3966,6 +4062,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                             end,
                             function(r, g, b)
                                 if not ind.filterColors then ind.filterColors = {} end
+                                EllesmereUI._PickerKeys(ind.filterColors, ReloadAndUpdate, myFid)
                                 ind.filterColors[myFid] = { r=r, g=g, b=b }
                                 ReloadAndUpdate()
                             end, false, EllesmereUI.INLINE_SWATCH_SIZE)
@@ -4050,10 +4147,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                       -- RefreshPage(true) = full rebuild so the Width/Height + Full
                       -- Width/Height labels re-evaluate isVert and flip live (fast path only re-reads values, not static labels).
                       setValue=function(v) ind.orientation = v; ReloadAndUpdate(); EllesmereUI:RefreshPage(true) end },
-                    { type="toggle", text="Own Only",
-                      tooltip="Only show buffs cast by you.",
-                      getValue=function() return ind.ownOnly == true end,
-                      setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end })
+                    CastByCfg())
 
                 local posRow = SettingsRow(
                     { type="dropdown", text="Position", values=POSITION_VALUES, order=POSITION_ORDER,
@@ -4201,10 +4295,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                       tooltip=SHOW_WHEN_EFFECT_TIP,
                       getValue=function() return "present" end,
                       setValue=function(v) ind.showWhen = "present"; ReloadAndUpdate() end },
-                    { type="toggle", text="Own Only",
-                      tooltip="Only show buffs cast by you.",
-                      getValue=function() return ind.ownOnly == true end,
-                      setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end })
+                    CastByCfg())
 
                 -----------------------------------------------------------
                 --  FRAME BORDER: DISPLAY
@@ -4312,10 +4403,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                       tooltip=SHOW_WHEN_EFFECT_TIP,
                       getValue=function() return "present" end,
                       setValue=function(v) ind.showWhen = "present"; ReloadAndUpdate() end },
-                    { type="toggle", text="Own Only",
-                      tooltip="Only show buffs cast by you.",
-                      getValue=function() return ind.ownOnly == true end,
-                      setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end })
+                    CastByCfg())
 
                 -----------------------------------------------------------
                 --  HEALTH BAR COLOR: DISPLAY
@@ -4325,7 +4413,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 SettingsRow(
                     { type="colorpicker", text="Color", hasAlpha=false,
                       getValue=function()
-                          local c = ind.color or { r=0x0C/255, g=0xD2/255, b=0x9D/255 }
+                          local c = ind.color or { r=0, g=1, b=0 }
                           return c.r, c.g, c.b
                       end,
                       setValue=function(r, g, b)
@@ -4347,10 +4435,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     { type="dropdown", text="Show When", values=SHOW_WHEN_VALUES, order=SHOW_WHEN_ORDER,
                       getValue=function() return ind.showWhen or "present" end,
                       setValue=function(v) ind.showWhen = v; ReloadAndUpdate() end },
-                    { type="toggle", text="Own Only",
-                      tooltip="Only show buffs cast by you.",
-                      getValue=function() return ind.ownOnly == true end,
-                      setValue=function(v) ind.ownOnly = v and true or false; ReloadAndUpdate() end })
+                    CastByCfg())
 
                 -----------------------------------------------------------
                 --  FRAME ALPHA: DISPLAY

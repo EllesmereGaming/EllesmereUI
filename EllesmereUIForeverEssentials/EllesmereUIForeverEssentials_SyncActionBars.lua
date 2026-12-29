@@ -31,6 +31,7 @@ local started       -- the first check since login ran
 local declined      -- the baseline prompt was dismissed this session
 local asking
 local fullScan = false
+local macroScan = false -- the full read follows a macro change: a kept macro reads differently, it was not placed
 local dirty = {}
 local slotBar       -- slot -> bar key, built on first enable
 
@@ -64,12 +65,67 @@ local function ForEachSlot(fn, state)
     end
 end
 
+-- Macros are stored by name (indexes shift). Where the macros of one name differ, what follows the first line
+-- says which it is: the list that holds it ("a" the account's, "c" the character's), then its text.
+local MAX_ACCOUNT = Constants.MacroConsts.MAX_ACCOUNT_MACROS
+local macros        -- name -> the indexes that have it; built on first use, dropped on UPDATE_MACROS
+
+local function MacroList(index) return index > MAX_ACCOUNT and "c" or "a" end
+
+-- The index of a stored macro: nil when it is gone, false when several fit and their texts differ. One whose
+-- text was edited since is still the only one of its name in its list.
+local function StoredMacro(id)
+    if not macros then
+        macros = {}
+        local account, character = GetNumMacros()
+        for i = 1, MAX_ACCOUNT + character do
+            local name = (i <= account or i > MAX_ACCOUNT) and GetMacroInfo(i)
+            if name then
+                macros[name] = macros[name] or {}
+                table.insert(macros[name], i)
+            end
+        end
+    end
+    local name, list, text = id:match("^([^\n]+)\n(.)(.*)$")
+    local all = macros[name or id] or {}
+    if not text and #all < 2 then return all[1] end
+    local found, several
+    for _, i in ipairs(all) do
+        if not list or MacroList(i) == list then
+            local body = select(3, GetMacroInfo(i))
+            if body == text then return i end
+            several = several or (found and body ~= select(3, GetMacroInfo(found)))
+            found = found or i
+        end
+    end
+    if several then return false end
+    return found
+end
+
+-- The list and text of the macro in a slot whose name several have: told by the slot's icon, then by what its
+-- action names (an index, or the spell the macro casts). nil: can't be told.
+local function WhichInSlot(slot, name, id, sub)
+    local icon = C_ActionBar.GetActionTexture(slot)
+    local best, which = 0, nil
+    for _, i in ipairs(macros[name]) do
+        local _, macroIcon, text = GetMacroInfo(i)
+        local named = sub == "spell" and GetMacroSpell(i) == id or sub ~= "spell" and sub ~= "item" and i == id
+        local fit = (macroIcon == icon and 2 or 0) + (named and 1 or 0)
+        if fit > best then
+            best, which = fit, MacroList(i) .. text
+        elseif fit == best and which ~= MacroList(i) .. text then
+            which = nil
+        end
+    end
+    return which
+end
+
 local PICKUP = {
     spell = function(id) C_Spell.PickupSpell(tonumber(id)) end,
     item = function(id) C_Item.PickupItem(tonumber(id)) end,
-    macro = function(name)
-        local index = GetMacroIndexByName(name)
-        if index and index > 0 then PickupMacro(index) end
+    macro = function(id)
+        local index = StoredMacro(id)
+        if index then PickupMacro(index) end
     end,
     summonmount = function(id)
         local n = tonumber(id)
@@ -87,16 +143,18 @@ local PICKUP = {
     end,
 }
 
--- "kind:id" (macros by name: indexes shift); nil when empty, false when unreadable or not placeable.
+-- "kind:id"; nil when empty, false when unreadable or not placeable.
 local function ReadSlot(slot)
-    local kind, id = GetActionInfo(slot)
+    local kind, id, sub = GetActionInfo(slot)
     if kind == nil then return nil end
     kind = Plain(kind, "string")
     id = Plain(id) or Plain(id, "string")
     if not (kind and PICKUP[kind]) or id == nil then return false end
     if kind == "macro" then
-        id = Plain(GetActionText(slot), "string")
-        if not id or id == "" then return false end
+        local name = Plain(C_ActionBar.GetActionText(slot), "string")
+        if not name or name == "" then return false end
+        local which = StoredMacro(name) == false and WhichInSlot(slot, name, id, sub)
+        id = which and name .. "\n" .. which or name
     end
     return kind .. ":" .. id
 end
@@ -111,6 +169,7 @@ local function Pickup(entry)
 end
 
 -- missing[slot]: this group cannot hold the stored action (an unknown spell); the slot stays empty here.
+-- For a macro that can't be told from another of its name the slot keeps what it had: missing names that.
 local function PutSlot(slot, state)
     local want, have = state.slots[slot], ReadSlot(slot)
     if have == false then return end
@@ -119,8 +178,9 @@ local function PutSlot(slot, state)
     if want ~= nil and Pickup(want) then
         PlaceAction(slot)
     else
-        if have ~= nil then PickupAction(slot) end
-        if want ~= nil then state.missing[slot] = true end
+        local kept = want and want:find("^macro:") and StoredMacro(want:sub(7)) == false and have
+        if have ~= nil and not kept then PickupAction(slot) end
+        if want ~= nil then state.missing[slot] = kept or true end
     end
     ClearCursor()
 end
@@ -128,7 +188,12 @@ end
 local function ScanSlot(slot, state)
     local live = ReadSlot(slot)
     if live == false then return end
-    if live == nil and state.missing[slot] then return end
+    local missing = state.missing[slot]
+    if missing and (live == nil or live == missing) then return end
+    if macroScan and live and live:find("^macro:") and type(missing) == "string" and missing:find("^macro:") then
+        state.missing[slot] = live
+        return
+    end
     state.missing[slot] = nil
     state.slots[slot] = live
 end
@@ -157,7 +222,8 @@ local function SetBaseline(which)
     Queue()
 end
 
-local function Ask(onPick, onDismiss)
+-- outsidePanel: the prompt that comes up by itself, not from the options page.
+local function Ask(onPick, onDismiss, outsidePanel)
     EllesmereUI:ShowConfirmPopup({
         title       = "Sync Action Bars",
         message     = "Both talent sets will share one set of action bars. Keep the bars you see now, or your other talent set's?",
@@ -165,6 +231,7 @@ local function Ask(onPick, onDismiss)
         confirmText = "Current",
         cancelText  = "Other",
         undoOwnStep = true,
+        outsidePanel = outsidePanel,
         onConfirm   = function() onPick("current") end,
         onCancel    = function() onPick("other") end,
         onDismiss   = onDismiss or function() end,
@@ -180,7 +247,7 @@ local function AskBaseline()
     end, function()
         asking = false
         declined = true
-    end)
+    end, true)
 end
 
 local function Check()
@@ -220,7 +287,7 @@ local function Check()
             return
         end
         ForEachSlot(PutSlot, state)
-        state.group = group
+        state.group, macroScan = group, false
         return
     end
 
@@ -231,7 +298,7 @@ local function Check()
             if SyncedSlot(slot) then ScanSlot(slot, state) end
         end
     end
-    fullScan = false
+    fullScan, macroScan = false, false
     wipe(dirty)
 end
 
@@ -249,6 +316,9 @@ local function OnEvent(_, event, slot)
     if event == "ACTIONBAR_SLOT_CHANGED" then
         slot = Plain(slot)
         if slot then dirty[slot] = true end
+    elseif event == "UPDATE_MACROS" then
+        -- A new macro can share a name already stored: the slots are read again.
+        macros, fullScan, macroScan = nil, true, true
     elseif event == "PLAYER_ENTERING_WORLD" then
         entered = true
         events:UnregisterEvent("PLAYER_ENTERING_WORLD")
@@ -262,6 +332,7 @@ local function Apply()
     local login = not booted
     booted = true
     wipe(dirty)
+    macros = nil
     asking = false
     if not F.Enabled() then
         if running then
@@ -286,6 +357,7 @@ local function Apply()
     end
     events:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
     events:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
+    events:RegisterEvent("UPDATE_MACROS")
     if login then
         events:RegisterEvent("PLAYER_ENTERING_WORLD")
     else

@@ -96,7 +96,7 @@ function ns.NT_ApplyAll()
 end
 
 -- Re-derives the cached opacity from the profile and reapplies every plate (un-fades at
--- slider=100). Called from the options slider, OnInitialize, and RefreshAllSettings.
+-- slider=100). Called from the options slider, OnInitialize, OnEnable and RefreshAllSettings.
 function ns.NT_RefreshSetting()
     local v = tonumber(p and p.nonTargetAlpha) or 100
     if v < 0 then v = 0 elseif v > 100 then v = 100 end
@@ -104,20 +104,9 @@ function ns.NT_RefreshSetting()
     ns._ntKeepFocus = not (p and p.nonTargetKeepFocus == false)
     ns._ntCastFull = (p and p.nonTargetCastFull) == true
     ns._ntCastImportantOnly = (p and p.nonTargetCastImportantOnly) == true
-    local wasOn = ns._oocAlpha < 1
     v = tonumber(p and p.outOfCombatAlpha) or 100
     if v < 0 then v = 0 elseif v > 100 then v = 100 end
     ns._oocAlpha = v / 100
-    local on = ns._oocAlpha < 1
-    if on ~= wasOn then
-        for _, plate in pairs(ns.plates) do
-            if not on then
-                plate:UnregisterEvent("UNIT_FLAGS")
-            elseif plate.unit then
-                plate:RegisterUnitEvent("UNIT_FLAGS", plate.unit)
-            end
-        end
-    end
     ns.NT_ApplyAll()
 end
 
@@ -417,8 +406,11 @@ local function SetupAuraCVars()
             if EllesmereUIDB and not EllesmereUIDB.friendlyPlateVisSeeded then
                 EllesmereUIDB.friendlyPlateVisSeeded = true
                 -- Fresh install only: an existing install is stamped WITHOUT forcing, so a
-                -- user who already hid friendly plates keeps that.
-                if EllesmereUI._firstInstallPending and ns.ForceFriendlyPlayerCVarsOn then
+                -- user who already hid friendly plates keeps that. A standalone has no
+                -- setup wizard: there it is a new account's first session.
+                if (EllesmereUI._firstInstallPending
+                        or (EllesmereUI._IS_STANDALONE and EllesmereUI.IsFreshStandalone()))
+                    and ns.ForceFriendlyPlayerCVarsOn then
                     ns.ForceFriendlyPlayerCVarsOn()
                 end
             end

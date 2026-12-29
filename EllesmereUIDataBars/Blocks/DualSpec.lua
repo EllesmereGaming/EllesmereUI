@@ -14,7 +14,7 @@ local max, min, floor = math.max, math.min, math.floor
 
 -- The suite's spec art by talent tree position, for the nine classes WoW
 -- Forever has. Rogue's Combat tree uses the outlaw art.
-local SPEC_MEDIA = ns.MEDIA .. "spec\\"
+local SPEC_MEDIA = "Interface\\AddOns\\EllesmereUI\\media\\icons\\spec\\"
 local TREE_ICONS = {
     WARRIOR = { "warrior-arms", "warrior-fury", "warrior-prot" },
     PALADIN = { "paladin-holy", "paladin-prot", "paladin-ret" },
@@ -72,6 +72,7 @@ end
 ns.BlockFactories.dualspec = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = K.InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     -- Talent edits land as trait updates, a group switch as a talent update.
     -- K.RegisterInstEvents skips an event the client does not know.
     inst.events = { "PLAYER_ENTERING_WORLD", "ACTIVE_TALENT_GROUP_CHANGED",
@@ -156,7 +157,7 @@ ns.BlockFactories.dualspec = function(blockCfg, slot, content, barCtx)
             or blockCfg.useIconDefaultColor or blockCfg.iconColor then
             return K.IconColorOf(blockCfg)
         end
-        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+        local cc = classFile and EllesmereUI.GetOwnClassColor(classFile)
         if cc then return cc.r, cc.g, cc.b end
         return 1, 1, 1
     end

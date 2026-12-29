@@ -46,15 +46,27 @@ function ns.SkinForeverBagWindow(owner, bg, overlay, hasTitle, hasPortrait)
         border.layoutType = "HeldBagLayout"
         nineSlice.ApplyLayout(border, layout)
         -- Let the straight rail cover the notch at the portrait corner's far end.
+        -- Below the rail the corner's title bar runs on to its full width: its
+        -- leather fades out toward the portrait, and a cut there is a hard edge.
         local piece = border.TopLeftCorner
         local file = cornerInfo.file or cornerInfo.filename
-        local width = 64
+        local width, rail = 64, 18
         if piece and file and cornerInfo.width > width then
-            local left, right = cornerInfo.leftTexCoord, cornerInfo.rightTexCoord
+            local left, top = cornerInfo.leftTexCoord, cornerInfo.topTexCoord
+            local right, bottom = cornerInfo.rightTexCoord, cornerInfo.bottomTexCoord
+            local cut = left + (right - left) * width / cornerInfo.width
             piece:SetTexture(file)
-            piece:SetTexCoord(left, left + (right - left) * width / cornerInfo.width,
-                cornerInfo.topTexCoord, cornerInfo.bottomTexCoord)
+            piece:SetTexCoord(left, cut, top, bottom)
             piece:SetSize(width, cornerInfo.height)
+            local fade = border:CreateTexture(nil, "OVERLAY", nil, 1)
+            fade:SetTexture(file)
+            fade:SetTexCoord(cut, right, top + (bottom - top) * rail / cornerInfo.height, bottom)
+            fade:SetSize(cornerInfo.width - width, cornerInfo.height - rail)
+            fade:SetPoint("TOPLEFT", piece, "TOPRIGHT", 0, -rail)
+            -- Unsharpened, as Blizzard draws this layout's pieces.
+            fade:SetTexelSnappingBias(0)
+            fade:SetSnapToPixelGrid(false)
+            border.TitleFade = fade
         end
         if nineSlice.UpdateCornerCropping then
             local panel = { NineSlice = border }
@@ -94,6 +106,8 @@ function ns.LayoutForeverBagHeader(header, height)
     header._foreverTitleY = 1 - 14 * scale
     header._foreverControlsY = 1 - 15 * scale
     header._foreverToolsY = -39 + trim
+    -- The search box starts after the customization brush at the row's left end.
+    header._foreverBrushX, header._foreverSearchX = 52, 74
     header:SetHeight((height or 54) - trim)
 end
 
@@ -113,6 +127,20 @@ function ns.SkinForeverBagTitle(title, count)
     count:SetJustifyH("RIGHT")
     count:SetWordWrap(false)
     count:SetTextColor(0.87, 0.77, 0.59)
+end
+
+-- The customization panel's top: its title centered in the bronze bar and the
+-- search box alone on the tools row.
+function ns.LayoutForeverBagPanel(header, title, search, hint)
+    ns.LayoutForeverBagHeader(header)
+    ns.SkinForeverBagTitle(title)
+    title:SetPoint("LEFT", header, "TOPLEFT", 10, header._foreverTitleY)
+    title:SetPoint("RIGHT", header, "TOPRIGHT", -10, header._foreverTitleY)
+    ns.SkinForeverBagSearch(search, search.bg, hint)
+    -- the box's art starts 5 left of the box
+    search:ClearAllPoints()
+    search:SetPoint("LEFT", header, "TOPLEFT", 16, header._foreverToolsY)
+    search:SetPoint("RIGHT", header, "TOPRIGHT", -11, header._foreverToolsY)
 end
 
 function ns.ForeverBagSidebarInset(owner)
@@ -187,6 +215,7 @@ function ns.PositionForeverBagClose(close)
     end
 end
 
+-- clear: the box's clear button (nil: a box without one)
 function ns.SkinForeverBagSearch(search, bg, placeholder, clear)
     local getAtlas = C_Texture.GetAtlasInfo
     search:SetHeight(20)
@@ -226,7 +255,7 @@ function ns.SkinForeverBagSearch(search, bg, placeholder, clear)
     placeholder:SetTextColor(0.35, 0.35, 0.35)
     if SEARCH then placeholder:SetText(SEARCH) end
 
-    if getAtlas("common-search-clearbutton") then
+    if clear and getAtlas("common-search-clearbutton") then
         clear.tex:Hide()
         local glyph = clear:CreateTexture(nil, "ARTWORK")
         glyph:SetAtlas("common-search-clearbutton")

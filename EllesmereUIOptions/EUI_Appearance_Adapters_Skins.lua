@@ -323,7 +323,7 @@ do
     Looks.Register({
         tab = "icons", id = "battleres", order = 70, folder = QOL,
         label = EllesmereUI.L("Battle Res & Bloodlust"),
-        open = { QOL, "Raid Tools", "BATTLE RES" },
+        open = { QOL, "QoL", "BATTLE RES" },
         available = function() return B() ~= nil and not EllesmereUI.IS_FOREVER and Profile() ~= nil end,
         profile = Profile,
         instances = function(out)
@@ -889,8 +889,8 @@ do
     })
 end
 
--- Bars: the Skyriding HUD's speed bar and pips (one border and radius for
--- all; the HUD's own style key, so a stock look keeps its frame art).
+-- Bars: the Skyriding HUD's speed bar, pips and Whirling Surge icon (one border
+-- and radius for all; the HUD's own style key, so a stock look keeps its frame art).
 do
     local function Profile() local ns = MNS(BSK); return ns and ns.edrDB and ns.edrDB.profile end
     Looks.Register({
@@ -1032,6 +1032,18 @@ do
     local function DB() local p = Profile(); return p and p.questTracker end
     local function Custom_() local ns = MNS(QT); return ns and ns.UseCustomTracker and ns.UseCustomTracker() or false end
     local function BorderOff(inst) if not Look().BorderOn(inst.tbl) then return "optin" end end
+    -- A profile the setup wizard made starts with a border (cleanBorderSize): its
+    -- Clean look is the module's defaults with that border. nil: the defaults alone.
+    local clean
+    local function CleanDefaults(t)
+        local size = t.cleanBorderSize
+        if not size then return nil end
+        if not clean or clean.bgBorderSize ~= size then
+            clean = EllesmereUI.Lite.DeepCopy(MNS(QT).QT_DEFAULTS.profile.questTracker)
+            clean.bgBorderSize = size
+        end
+        return clean
+    end
     Looks.Register({
         tab = "windows", id = "questtracker", order = 50, folder = QT,
         label = EllesmereUI.L("Quest Tracker"),
@@ -1042,7 +1054,10 @@ do
         profile = Profile,
         instances = function(out)
             local t = DB()
-            if t then out[1] = { tbl = t, style = (not Custom_()) and "questtracker" or nil, bankPath = { "questTracker" } } end
+            if t then
+                out[1] = { tbl = t, style = (not Custom_()) and "questtracker" or nil, bankPath = { "questTracker" },
+                    defaults = CleanDefaults(t) }
+            end
         end,
         refresh = function()
             local ns = MNS(QT)

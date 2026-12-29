@@ -313,14 +313,26 @@ local function NewCoins(parent)
     return c
 end
 
+-- What follows each number: nothing beside an icon, its letter in Colorblind Mode.
+local NO_LETTERS = { "", "", "" }
+local COIN_LETTERS = { GOLD_AMOUNT_SYMBOL, SILVER_AMOUNT_SYMBOL, COPPER_AMOUNT_SYMBOL }
+
 -- Font and coin size; a number column fits the widest pair of digits.
 local function StyleCoins(c, size)
     local cell = 0
+    local blind = C_CVar.GetCVarBool("colorblindMode")
+    local mark = blind and COIN_LETTERS or NO_LETTERS
+    c.blind, c.mark = blind, mark
+    -- Letters leave no room for the hidden icons (a zero width would unset it).
+    c.iconW = blind and 0.01 or size
     for i = 1, 3 do
         StyleFont(c.num[i], size)
-        c.icon[i]:SetSize(size, size)
+        c.icon[i]:SetSize(c.iconW, size)
     end
-    for d = 0, 9 do cell = math.max(cell, c.num[3]:GetUnboundedStringWidthForText(d .. d)) end
+    for d = 0, 9 do
+        cell = math.max(cell, c.num[3]:GetUnboundedStringWidthForText(d .. d .. mark[3]))
+        if blind then cell = math.max(cell, c.num[3]:GetUnboundedStringWidthForText(d .. d .. mark[2])) end
+    end
     c.size, c.cell = size, math.ceil(cell)
     c.num[2]:SetWidth(c.cell)
     c.num[3]:SetWidth(c.cell)
@@ -329,24 +341,25 @@ end
 -- Shows copper, keeping room for the columns from reserve (a Lead) on.
 -- Returns the width its gold number needs (0 without gold).
 local function SetCoins(c, copper, reserve)
+    -- Colorblind Mode switched since the last styling
+    if c.blind ~= C_CVar.GetCVarBool("colorblindMode") then StyleCoins(c, c.size) end
     copper = math.floor(copper)
-    local lead = Lead(copper)
+    local lead, mark = Lead(copper), c.mark
     local gold = math.floor(copper / 10000)
     c.reserve = math.min(reserve or 3, lead)
-    c.num[1]:SetText(lead == 1 and BreakUpLargeNumbers(gold) or "")
-    c.num[2]:SetText(lead <= 2 and math.floor(copper / 100) % 100 or "")
-    c.num[3]:SetText(copper % 100)
-    c.icon[1]:SetShown(lead == 1)
-    c.icon[2]:SetShown(lead <= 2)
+    c.num[1]:SetText(lead == 1 and BreakUpLargeNumbers(gold) .. mark[1] or "")
+    c.num[2]:SetText(lead <= 2 and math.floor(copper / 100) % 100 .. mark[2] or "")
+    c.num[3]:SetText(copper % 100 .. mark[3])
+    for i = 1, 3 do c.icon[i]:SetShown(i >= lead and not c.blind) end
     return lead == 1 and math.ceil(c.num[1]:GetUnboundedStringWidth()) or 0
 end
 
 -- Sizes the set coins with a gold column goldW wide (0: none).
 local function FitCoins(c, goldW)
-    local part = c.cell + 1 + c.size
+    local part = c.cell + 1 + c.iconW
     local w = part
     if c.reserve <= 2 then w = w + COIN_GAP + part end
-    if goldW > 0 then w = w + COIN_GAP + goldW + 1 + c.size end
+    if goldW > 0 then w = w + COIN_GAP + goldW + 1 + c.iconW end
     c.num[1]:SetWidth(math.max(goldW, 1))
     c:SetSize(w, c.size)
 end
@@ -869,7 +882,7 @@ end
 --  Sources
 -------------------------------------------------------------------------------
 local function Money(copper)
-    return C_CurrencyInfo.GetCoinTextureString(copper, Get("textSize"))
+    return EllesmereUI.CoinString(copper, Get("textSize"))
 end
 
 -- The largest coin only, for an Icon Tray badge.
@@ -883,10 +896,12 @@ end
 --  rewards print one "Received" line) plus the value of looted items, since
 --  the first gain of the session (a reload starts a new one). One pinned row
 --  shows the hourly rate, the total and the session's length; Ctrl + Click on
---  its Reset Session button clears it.
+--  its reset icon clears it.
 -------------------------------------------------------------------------------
 local session = { coin = 0, items = 0 } -- copper; start: GetTime() of the first loot
 local summary, clock
+local SAMPLE_TOTAL, SAMPLE_TIME = 61400, 1200 -- the sample tracker row: copper, seconds
+local sampleTimer -- Show Samples: the tracker shows the sample until it ends
 module.LF_Parts = function() return feed, summary end -- read only: Click to Edit Anything's row elements
 
 -- 23m, 1h 5m: started minutes, so a session that has begun never reads 0m
@@ -935,12 +950,31 @@ local function PaintSummary(r, total, elapsed)
     FitCoins(c2, goldW)
     local x = 6 + math.ceil(math.max(r.pre[1]:GetUnboundedStringWidthForText(pre1),
         r.pre[2]:GetUnboundedStringWidthForText(pre2)))
+    local _, _, _, iconX = r.icon:GetPoint()
+    -- A session length that would be cut off before the reset icon is left out.
+    local room = Get("width") - iconX - r.icon:GetWidth() - x - c2:GetWidth() - r.reset:GetWidth() - 15
+    if r.sub:GetUnboundedStringWidthForText(post2) > room then post2 = "" end
     PlaceLine(r, 1, pre1, post1, x, 1)
     PlaceLine(r, 2, pre2, post2, x, -1)
 end
 
 local function FillSummary()
+    if sampleTimer then return PaintSummary(summary, SAMPLE_TOTAL, SAMPLE_TIME) end
     PaintSummary(summary, session.coin + session.items, session.start and GetTime() - session.start or 0)
+end
+
+local function EndSample()
+    sampleTimer:Cancel()
+    sampleTimer = nil
+    FillSummary()
+end
+
+-- The tracker's part of Show Samples, for as long as a sample row stays.
+local function SampleSummary()
+    if not (summary and summary:IsShown()) then return end
+    if sampleTimer then sampleTimer:Cancel() end
+    sampleTimer = C_Timer.NewTimer(FADE_IN + Get("duration") + FADE_OUT, EndSample)
+    FillSummary()
 end
 
 -- The rate falls while nothing is looted, so the row is repainted once a
@@ -995,7 +1029,7 @@ local function ResetArm(b)
     b.armed = on
     local c = on and 1 or RESET_DIM
     b:SetMouseClickEnabled(on)
-    b.text:SetTextColor(c, c, c)
+    b.icon:SetVertexColor(c, c, c)
 end
 
 -- The button shows and hides with the row: Ctrl is watched, and the minute
@@ -1015,22 +1049,25 @@ end
 
 local function ResetClick()
     if not IsControlKeyDown() then return end
+    if sampleTimer then return EndSample() end -- the real session is not on screen
     session.coin, session.items, session.start = 0, 0, nil
     FillSummary()
     SyncClock()
 end
 
--- The Reset Session button ends the second line. The row takes no mouse. With
--- a parent it is the options preview's sample, whose button never does either.
+-- The reset icon ends the second line. The row takes no mouse. With a parent it
+-- is the options preview's sample, whose icon never does either.
 local function NewSummary(parent)
     local r = NewRow(parent)
     r.pinned = true
     r.data = { icon = MONEY_ICON }
     local reset = CreateFrame("Button", nil, r)
     reset:SetPoint("TOPRIGHT", r, "RIGHT", -6, -1)
-    reset.text = Text(reset)
-    reset.text:SetPoint("RIGHT")
-    reset.text:SetTextColor(RESET_DIM, RESET_DIM, RESET_DIM)
+    reset:SetHitRectInsets(-4, -4, -4, -4) -- easier to hit than the bare icon
+    reset.icon = reset:CreateTexture(nil, "OVERLAY")
+    reset.icon:SetPoint("CENTER")
+    reset.icon:SetTexture(EllesmereUI.UNDO_ICON)
+    reset.icon:SetVertexColor(RESET_DIM, RESET_DIM, RESET_DIM)
     r:SetScript("OnEnter", nil)
     r:SetScript("OnLeave", nil)
     r:EnableMouse(false)
@@ -1066,9 +1103,8 @@ local function PlaceSummary(r)
     end
     r.pre[2]:SetTextColor(RESET_DIM, RESET_DIM, RESET_DIM)
     TintCoins(r.coins2[2], RESET_DIM)
-    StyleFont(reset.text, size)
-    reset.text:SetText(EllesmereUI.L("Reset Session"))
-    reset:SetSize(reset.text:GetStringWidth(), reset.text:GetStringHeight())
+    reset:SetSize(size, size)
+    reset.icon:SetSize(size + 2, size + 2)
     r:ClearAllPoints()
     r:SetPoint(Get("grow") == "UP" and "BOTTOMLEFT" or "TOPLEFT")
     r:Show()
@@ -1465,6 +1501,7 @@ local function Preview()
     end
     if Get("rolls") then PreviewRoll() end
     sampling = nil
+    SampleSummary()
 end
 
 -------------------------------------------------------------------------------
@@ -1473,8 +1510,6 @@ end
 --  opens; it never fades and listens to no events.
 -------------------------------------------------------------------------------
 local preview -- row set plus its view and every row frame made so far
-
-local SAMPLE_TOTAL, SAMPLE_TIME = 61400, 1200 -- the sample tracker row: copper, seconds
 
 local requested = {} -- preview items asked of the client, once each
 

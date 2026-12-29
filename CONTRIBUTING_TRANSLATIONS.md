@@ -25,6 +25,8 @@ without breaking anything.
    `deDE` German, `frFR` French, `esES` Spanish (EU), `esMX` Spanish (LatAm),
    `itIT` Italian, `ptBR` Portuguese (Brazil), `ruRU` Russian, `koKR` Korean,
    `zhCN` Chinese (Simplified), `zhTW` Chinese (Traditional).
+   `ukUA` Ukrainian is not a game client language, so its TOC lines are tagged
+   `enUS` alone: only English clients can pick it in EUI Options Language.
 
 2. **Create `EllesmereUILocales/<code>.lua`** (copy `EllesmereUILocales/deDE.lua`
    as a starting point), beginning with:

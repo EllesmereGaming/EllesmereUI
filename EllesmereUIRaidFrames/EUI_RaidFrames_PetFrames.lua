@@ -126,7 +126,7 @@ PF.PaintCurve = function(health, u, mode, raw, a)
     else
         curve = ns.RF_StopsCurve(PF.stops, raw.dynamicColor0, raw.dynamicColor50, raw.dynamicColor100)
     end
-    local c = UnitHealthPercent(u, true, curve)
+    local c = ns.RF_HealthCurveColor(u, curve)
     if c and c.GetRGB then
         local r, g, bl = c:GetRGB()
         health:SetStatusBarColor(r, g, bl, a)
@@ -914,12 +914,14 @@ end
 --  every pass, the same token included: tokens are positional, so a member
 --  leaving hands a frame's token to the next member, and the pet's unit hook
 --  then re-checks the occupant. Your own pet has a button of its own on the
---  party container: beside the self button, or with Hide Self in your frame's
---  empty slot after the last party frame.
---  The same snippet carries the party target frames' Include Own Target gate:
---  with it off (pt-noself), the frame holding you drops its target frame's
---  unit (the restricted environment has no UnitIsUnit, so your raid token is
---  compared as pt-me). The pet part runs only while the pets are up (pf-on).
+--  party hider (ns._partyHider): beside the self button, or with Hide Self in
+--  your frame's empty slot after the last party frame. The Show Self in Raid
+--  button carries no pet.
+--  The same snippet writes the party target frames' units ("party1target"),
+--  and carries their Include Own Target gate: with it off (pt-noself), the
+--  frame holding you drops its target frame's unit (the restricted
+--  environment has no UnitIsUnit, so your raid token is compared as pt-me).
+--  The pet part runs only while the pets are up (pf-on).
 --  Limitation: pt-me is written out of combat. A raid index shift in combat
 --  (arena, Small Raid: a lower-index member leaves) leaves it stale until the
 --  combat-end reseed (ns._ptSelfDirty -> ns._PT_SyncSelf): your own target
@@ -945,8 +947,11 @@ PF.OWNER_SNIPPET = [[
     end
     local pt = self:GetFrameRef("ptframe")
     if pt then
-        local show = not (pt:GetAttribute("pt-noself") and u and (u == "player" or u == pt:GetAttribute("pt-me")))
-        if pt:GetAttribute("useparent-unit") ~= show then pt:SetAttribute("useparent-unit", show) end
+        local tu
+        if u and not (pt:GetAttribute("pt-noself") and (u == "player" or u == pt:GetAttribute("pt-me"))) then
+            tu = u .. "target"
+        end
+        if pt:GetAttribute("unit") ~= tu then pt:SetAttribute("unit", tu) end
     end
 ]]
 
@@ -954,16 +959,18 @@ PF.OWNER_SNIPPET = [[
 PF.EnsureOwnerBuilt = function()
     if PF.ownerBuilt then return end
     PF.ownerBuilt = true
-    -- Your pet hangs off the container, not the self button, so it can outlive Hide Self.
-    local sp = CreateFrame("Button", nil, ns._partyContainerFrame, "SecureUnitButtonTemplate")
+    -- Your pet hangs off the party hider, not the self button, so it can outlive Hide Self.
+    local sp = CreateFrame("Button", nil, ns._partyHider, "SecureUnitButtonTemplate")
     sp:SetAttribute("unit", "pet")
     sp:Hide()
     PF.StyleButton(sp, nil, true)
     FB.src[sp] = PF.PartySource
     PF.selfPet = sp
     PF.ownerButtons[1] = sp
+    -- Neither self button carries a pet: yours is PF.selfPet.
+    local raidSelf = ns._partyRaidSelfButton
     for _, owner in ipairs(ns._partyAllButtons) do
-        if owner ~= ns._partySelfButton then
+        if owner ~= ns._partySelfButton and owner ~= raidSelf then
             local b = CreateFrame("Button", nil, owner, "SecureUnitButtonTemplate")
             b:Hide()
             b:SetIgnoreParentAlpha(true)
@@ -979,13 +986,14 @@ PF.EnsureOwnerBuilt = function()
 end
 
 -- The party frames' one unit snippet, installed while the Beside Owner pets or the party target
--- frames' Include Own Target gate (ns._ptNoSelf) need it, with the pet part switched by pf-on.
+-- frames (ns._ptEnabled) need it, with the pet part switched by pf-on.
 -- Only changed attributes are written. OOC only.
 PF.SyncUnitSnippet = function()
     local pets = PF.ownerActive and true or nil
-    local code = (pets or ns._ptNoSelf) and PF.OWNER_SNIPPET or nil
+    local code = (pets or ns._ptEnabled) and PF.OWNER_SNIPPET or nil
+    local raidSelf = ns._partyRaidSelfButton
     for _, o in ipairs(ns._partyAllButtons) do
-        if o ~= ns._partySelfButton then
+        if o ~= ns._partySelfButton and o ~= raidSelf then
             if o:GetAttribute("pf-on") ~= pets then o:SetAttribute("pf-on", pets) end
             if o:GetAttribute("refreshUnitChange") ~= code then o:SetAttribute("refreshUnitChange", code) end
         end
@@ -1038,7 +1046,7 @@ PF.PartySize = function(s)
 end
 
 -- A tab's pet size (its frames' size plus that tab's Extra Width/Height), spacing and growth: the
--- party frames' size and stacking on the Party tab, the raid frame size and growth on the Raid tab.
+-- party frames' size and stacking on the Party tab, the active raid size's on the Raid tab.
 -- Free Move takes the tab's Growth Direction when one is set, its columns turned across it.
 PF.Geometry = function(ctx)
     local s = ns._scaledProfile or db.profile
@@ -1049,7 +1057,7 @@ PF.Geometry = function(ctx)
         groupGrowth = (unitGrowth == "RIGHT" or unitGrowth == "LEFT") and "DOWN" or "RIGHT"
     else
         w, h, sp = s.frameWidth or 125, s.frameHeight or 60, s.cellSpacing or -1
-        unitGrowth, groupGrowth = ns._RFEffectiveGrowth(s.unitGrowth or "DOWN", s.groupGrowth or "RIGHT", true)
+        unitGrowth, groupGrowth = ns._RFSizeGrowth(ns._activeTierOverride, s, true)
     end
     if ns.RF_CompactOn(ctx == "party" and ns._partyProxy or s, ctx == "party") then
         sp = ns.RF_OnePixel(ctx == "party")
@@ -1624,8 +1632,9 @@ end
 -- box it attaches to (the party frames, or the first or last preview group), by the FB.Anchor rules.
 -- Beside Owner (Party tab) returns its own spec instead (spec.owner, see PF.OwnerPreviewSpec).
 -- w, h, sp: the preview's frame size and spacing; ptSpec: the preview's party target frames
--- (ns.PT_PreviewSpec), whose room the pets clear as the real ones do.
-function ns.PF_PreviewSpec(party, s, w, h, sp, boxW, boxH, ptSpec)
+-- (ns.PT_PreviewSpec), whose room the pets clear as the real ones do; ov: the raid preview's
+-- size override (nil = the base size).
+function ns.PF_PreviewSpec(party, s, w, h, sp, boxW, boxH, ptSpec, ov)
     local raw = PF.Raw()
     if not raw or raw[party and "party" or "raid"] ~= true then return end
     local set = PF.View(party and "party" or "raid")
@@ -1655,8 +1664,7 @@ function ns.PF_PreviewSpec(party, s, w, h, sp, boxW, boxH, ptSpec)
         else side = before and "LEFT" or "RIGHT" end
     else
         gap = ns.RF_GroupSpacing(s)
-        grow = s.unitGrowth or "DOWN"
-        side = s.groupGrowth or "RIGHT"
+        grow, side = ns._RFSizeGrowth(ov, s, s.mergeGroups)
         -- The grid flows attach like a plain RIGHT run: the pets hang off the
         -- right of the last group (with Right and then Down and a short last
         -- row, that is inside the grid's empty cells) -- FB.Anchor agrees. Read raw,

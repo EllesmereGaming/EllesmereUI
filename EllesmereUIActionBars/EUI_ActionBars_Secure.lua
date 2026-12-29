@@ -260,20 +260,18 @@ local function HideBlizzardBars()
         end
     end
     -- ActionBarController retains all events so Blizzard's vehicle/override
-    -- transition (ValidateActionBarTransition) works. MainMenuBarPageNumber is
-    -- a legacy global absent on current clients; the live pager is
+    -- transition (ValidateActionBarTransition) works. The pager is
     -- MainActionBar's ActionBarPageNumber child, neutralised by KillPagerMouse.
-    if MainMenuBarPageNumber then MainMenuBarPageNumber:Hide() end
 
     -- Replace ActionBar_PageUp/Down with versions that compute the target page
-    -- and pass it to ChangeActionBarPage explicitly: stock versions derive it
+    -- and pass it to SetActionBarPage explicitly: stock versions derive it
     -- via GetActionBarPage(), and with MainMenuBar disabled the stock pipeline
     -- resets page to 1 after each change.
     --
     -- state-page is the RESOLVED page (7-14 in a form, vehicle, override or
     -- skyriding state), not the manual page, so cycling off it can walk out
     -- of the 1-6 range. Ask Blizzard for the page the cycle actually moves,
-    -- which is what ChangeActionBarPage writes.
+    -- which is what SetActionBarPage writes.
     local function CurrentManualPage()
         local maxPages = NUM_ACTIONBAR_PAGES or 6
         local curPage = EAB_VTABLE.GetActionBarPage() or 1
@@ -286,7 +284,7 @@ local function HideBlizzardBars()
         local curPage, maxPages = CurrentManualPage()
         local bars = EAB.db and EAB.db.profile and EAB.db.profile.bars
         if not (bars and bars.MainBar and bars.MainBar.skipVisiblePagingBars) then
-            ChangeActionBarPage((curPage - 1 + delta + maxPages) % maxPages + 1)
+            C_ActionBar.SetActionBarPage((curPage - 1 + delta + maxPages) % maxPages + 1)
             return
         end
         local skip = ns.GetPagingSkipMask()
@@ -294,7 +292,7 @@ local function HideBlizzardBars()
         for _ = 1, maxPages do
             newPage = (newPage - 1 + delta + maxPages) % maxPages + 1
             if not skip[newPage] then
-                ChangeActionBarPage(newPage)
+                C_ActionBar.SetActionBarPage(newPage)
                 return
             end
         end
@@ -318,7 +316,7 @@ local function HideBlizzardBars()
             ns._eabBlizzDataBarsDropped = true
         end
     end
-    -- ActionBarParent is hidden at file load; OverrideActionBar visibility is fully
+    -- OverrideActionBar visibility is fully
     -- owned by Blizzard's ValidateActionBarTransition(). No RegisterAttributeDriver on
     -- Blizzard-owned frames -- risks tainting protected state OverrideActionBar buttons
     -- inherit. Force all Blizzard action bars "enabled" via CVars so buttons work.
@@ -492,19 +490,20 @@ local function DropFromShownLists(btn)
     if list and list[btn] then list[btn] = nil end
 end
 
--- 12.2 ACCESS [ActionButtonSpellAlertTemplate]:
--- Blizzard's proc alert on our button refuses our calls while auras are
--- secret, so an alert the mixin's Update requested then was never hidden again:
--- nothing of ours can hide it, and the proc-end event that clears the request
--- reaches no button of ours (the broadcasters are quiet). Our own proc glow
--- (EUI_ActionBars_Glows.lua) covers every action this request covers, spells
--- and macros, and we keep Blizzard's alert hidden on our buttons on live too,
--- so on 12.2 the request stays off. Installed only on 12.2 (GetOrCreateButton).
+-- 12.2 CHANGE [RefreshSpellAlert]:
+-- once a button's spellAlertRequested is set, Blizzard's RefreshSpellAlert tests
+-- `not cooldownDuration:IsActive()`, a secret while cooldowns are restricted. It
+-- runs as our code on our buttons (the template's OnLoad inside our CreateFrame
+-- hands it to the cooldown's OnCooldownDone, and SPELL_UPDATE_CHARGES reaches it
+-- too), so that test would raise. Our own proc glow (EUI_ActionBars_Glows.lua)
+-- covers every action this request covers, spells and macros, and we keep
+-- Blizzard's alert hidden on our buttons on live too, so on 12.2 the request
+-- stays off. Installed only on 12.2 (GetOrCreateButton).
 local function NoSpellAlertRequest(btn)
     btn.spellAlertRequested = false
 end
 
--- 12.2 ACCESS [ActionButtonSpellAlertTemplate]:
+-- 12.2 CHANGE [RefreshSpellAlert]:
 -- Blizzard's UpdateAction runs Update, which calls the UpdateSpellAlert we
 -- replace above, so the rest of that call runs as our code and its write of
 -- the ping attribute (the mixin's UpdatePingAttributes) is refused in combat:
@@ -575,7 +574,7 @@ local function GetOrCreateButton(slot, parent, info, index, skipProtected)
             -- atlases on every call, causing mass GPU redraws across 96
             -- buttons. We handle art ourselves (MakeButtonSquare/ApplyPushedTextures).
             btn.UpdateButtonArt = function() end
-            -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]: no Blizzard proc
+            -- 12.2 CHANGE [RefreshSpellAlert]: no Blizzard proc
             -- alert on our buttons (NoSpellAlertRequest), and the ping
             -- attribute written by us (OwnPingAttributes).
             -- Set before the action attribute, whose change runs Update.
@@ -653,7 +652,7 @@ local function GetOrCreateButton(slot, parent, info, index, skipProtected)
                 -- lapses; nil-check cost for every non-charge button.
                 if b and b.chargeCooldown and ns.UpdateChargeNumbersVisibility then
                     local action = b.GetAttribute and b:GetAttribute("action")
-                    if action and HasAction(action) then
+                    if action and C_ActionBar.HasAction(action) then
                         ns.UpdateChargeNumbersVisibility(b, b.chargeCooldown,
                             C_ActionBar.GetActionCooldown(action),
                             C_ActionBar.GetActionCharges(action))
@@ -783,17 +782,16 @@ local NUM_AB_PAGES = NUM_ACTIONBAR_PAGES or 6
 -- SetOverrideBindingClick. pressAndHoldAction/typerelease stay maintained on
 -- the buttons for MOUSE clicks on empowered slots.
 
--- Safe API wrappers (these globals may move to C_ActionBar); stored on
--- EAB_VTABLE, not in file locals.
+-- Page API shorthands; stored on EAB_VTABLE, not in file locals.
 do
     local V = EAB_VTABLE
-    V.GetOverrideBarIndex = GetOverrideBarIndex or (C_ActionBar and C_ActionBar.GetOverrideBarIndex) or function() return 14 end
-    V.GetVehicleBarIndex = GetVehicleBarIndex or (C_ActionBar and C_ActionBar.GetVehicleBarIndex) or function() return 12 end
-    V.GetTempShapeshiftBarIndex = GetTempShapeshiftBarIndex or (C_ActionBar and C_ActionBar.GetTempShapeshiftBarIndex) or function() return 13 end
-    V.GetActionBarPage = GetActionBarPage or (C_ActionBar and C_ActionBar.GetActionBarPage) or function() return 1 end
-    V.HasVehicleActionBar = HasVehicleActionBar or (C_ActionBar and C_ActionBar.HasVehicleActionBar) or function() return false end
-    V.HasOverrideActionBar = HasOverrideActionBar or (C_ActionBar and C_ActionBar.HasOverrideActionBar) or function() return false end
-    V.HasTempShapeshiftActionBar = HasTempShapeshiftActionBar or (C_ActionBar and C_ActionBar.HasTempShapeshiftActionBar) or function() return false end
+    V.GetOverrideBarIndex = C_ActionBar.GetOverrideBarIndex
+    V.GetVehicleBarIndex = C_ActionBar.GetVehicleBarIndex
+    V.GetTempShapeshiftBarIndex = C_ActionBar.GetTempShapeshiftBarIndex
+    V.GetActionBarPage = C_ActionBar.GetActionBarPage
+    V.HasVehicleActionBar = C_ActionBar.HasVehicleActionBar
+    V.HasOverrideActionBar = C_ActionBar.HasOverrideActionBar
+    V.HasTempShapeshiftActionBar = C_ActionBar.HasTempShapeshiftActionBar
 end
 
 -- Entry points the files after this one re-import by name.

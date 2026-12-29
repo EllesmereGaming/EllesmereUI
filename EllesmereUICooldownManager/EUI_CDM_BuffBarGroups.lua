@@ -591,6 +591,17 @@ do
         end,
     })
 
+    -- What the group is anchored to on screen hangs on the key that holds its place: its first
+    -- bar's (TBB_<i>), or its own (TBBG_<gkey>) while it is global. The link, or that there is
+    -- none, goes to the key that takes over, so the group stays where it is and keeps following.
+    local function HandLinkOver(fromKey, toKey)
+        local anchors = EllesmereUIDB.unlockAnchors
+        if not anchors then return end
+        local link = anchors[fromKey]
+        anchors[toKey] = link and EllesmereUI.Lite.DeepCopy(link) or nil
+        EllesmereUI._anchorLinksStamp = (EllesmereUI._anchorLinksStamp or 0) + 1
+    end
+
     -- Opt in: seed the registry from the group's current per-spec settings and anchor
     -- position. Detach: materialize shared values back into the per-spec store so nothing
     -- moves; the registry entry persists for other specs (full removal is TBBDeleteGlobalGroup).
@@ -617,6 +628,7 @@ do
             end
             reg[gkey] = entry
             g.globalKey = gkey
+            if ai then HandLinkOver("TBB_" .. ai, "TBBG_" .. gkey) end
         else
             local gkey = g.globalKey
             g.globalKey = nil
@@ -638,6 +650,8 @@ do
                         end
                     end
                 end
+                local ai = ns.TBBGroupAnchorIndex(gid)
+                if ai then HandLinkOver("TBBG_" .. gkey, "TBB_" .. ai) end
             end
         end
     end
@@ -752,40 +766,183 @@ do
         end
     end
 
-    -- Remove a global group everywhere: every spec's linked group detaches with the shared
-    -- values materialized locally (bars keep their positions), then the registry entry is deleted.
-    function ns.TBBDeleteGlobalGroup(gkey)
-        local reg = TBBGlobalDB(false)
-        local entry = reg and reg[gkey]
-        if not entry then return end
-        local sp = ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
-        if sp then
-            for _, prof in pairs(sp) do
-                local tbb = prof.trackedBuffBars
-                if tbb and tbb.groups then
-                    for k, g in pairs(tbb.groups) do
-                        if g.globalKey == gkey then
-                            g.globalKey = nil
-                            g.name = entry.name
-                            g.grow = entry.grow
-                            g.spacing = entry.spacing
-                            if k == "1" then
-                                tbb.groupGrowDirection = entry.grow
-                                tbb.groupSpacing = entry.spacing
-                            end
-                            SetReflowDirty(true)
-                            if entry.pos then
-                                if not prof.tbbPositions then prof.tbbPositions = {} end
-                                local kn = tonumber(k)
-                                for j, c in ipairs(tbb.bars or {}) do
-                                    if ns.TBBBarGroupID(c) == kn then
-                                        prof.tbbPositions[tostring(j)] = { point = entry.pos.point, relPoint = entry.pos.relPoint, x = entry.pos.x, y = entry.pos.y }
-                                    end
-                                end
+    -- The group's frame on a spec from saved data, as BuildTrackedBuffBars places it: the center
+    -- and size of its first enabled bar. Nil on a spec without one: what the stand-in of
+    -- Shift Elements If No Bars holds there goes to its saved place. A group that is linked itself
+    -- is not at entry.pos: the callers leave it out.
+    local function StoredGroupRect(prof, gkey, entry)
+        local tbb, pos = prof.trackedBuffBars, entry.pos
+        if not (tbb and tbb.groups) or (pos and pos.point ~= "CENTER") then return end
+        for i, c in ipairs(tbb.bars or {}) do
+            local g = tbb.groups[tostring(ns.TBBBarGroupID(c))]
+            if c.enabled ~= false and g and g.globalKey == gkey then
+                local h, sn = c.height or 24, EllesmereUI.PP.Snap
+                return pos and pos.x or 0, pos and pos.y or 200 - (i - 1) * (h + 4), sn(c.width or 270), sn(h)
+            end
+        end
+    end
+
+    local function InAGroup(id, groups)
+        for _, g in ipairs(groups or {}) do
+            for _, held in ipairs(g.specs or {}) do
+                if held == id then return true end
+            end
+        end
+    end
+    -- Whether the group itself is linked on a spec of a profile, in the Unlock Mode layout the
+    -- spec uses: its first override group with a layout of its own decides alone, as it does when
+    -- layouts apply. Any other spec uses the shared one (anchors, or the stored one while they
+    -- hold an override's) or a condition's, which can apply on every such spec. No spec:
+    -- the shared one is asked about.
+    local function GroupLinked(p, anchors, gkey, spec)
+        local key, s, own = "TBBG_" .. gkey, p.specUnlockOverrides or {}, tonumber(spec)
+        -- WoW Forever: a class acts as its first spec that is in any override group.
+        if EllesmereUI.IS_FOREVER then
+            own = EllesmereUI.ForeverClassSpec(EllesmereUI.SpecClassOf(own) or "", InAGroup, p.specOverrideGroups, true) or own
+        end
+        for _, g in ipairs(p.specOverrideGroups or {}) do
+            local layer = s.layouts and s.layouts[g.id]
+            for _, id in ipairs(layer and g.specs or {}) do
+                if id == own then return layer.anchors ~= nil and layer.anchors[key] ~= nil end
+            end
+        end
+        local shared = s.active and s.baselineLayout and s.baselineLayout.anchors or anchors
+        if shared and shared[key] then return true end
+        for _, layer in pairs(p.condUnlockOverrides and p.condUnlockOverrides.layouts or {}) do
+            if layer.anchors and layer.anchors[key] then return true end
+        end
+        return false
+    end
+
+    -- On a spec that is not on screen, an independent bar or a local group's first bar anchored to
+    -- the group takes the place its link gives it there as its saved one, in every member's slot
+    -- (savePos does the same).
+    local function KeepStoredPlaces(prof, gkey, entry)
+        local links, tbb = prof.tbbUnlockLinks, prof.trackedBuffBars
+        local x, y, w, h = StoredGroupRect(prof, gkey, entry)
+        if not (links and x) then return end
+        for slot, info in pairs(links.anchors) do
+            local i = tonumber(slot)
+            local c = info.target == "TBBG_" .. gkey and tbb.bars[i]
+            local gid = ns.TBBBarGroupID(c)
+            local g = tbb.groups[tostring(gid)]
+            if c and (gid == 0 or (i == ns.TBBGroupAnchorIndex(gid, tbb) and not (g and g.globalKey))) then
+                local sn = EllesmereUI.PP.Snap
+                local cx, cy = EllesmereUI.StoredAnchorCenter(info, sn(c.width or 270), sn(c.height or 24), x, y, w, h)
+                if cx then
+                    prof.tbbPositions = prof.tbbPositions or {}
+                    for j, m in ipairs(tbb.bars) do
+                        if j == i or (gid ~= 0 and ns.TBBBarGroupID(m) == gid) then
+                            prof.tbbPositions[tostring(j)] = { point = "CENTER", relPoint = "CENTER", x = cx, y = cy }
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- A spec's group that shares gkey gets the shared values and the place of its own.
+    local function DetachGlobalGroup(prof, gkey, entry)
+        local tbb = prof.trackedBuffBars
+        if tbb and tbb.groups then
+            for k, g in pairs(tbb.groups) do
+                if g.globalKey == gkey then
+                    g.globalKey = nil
+                    g.name = entry.name
+                    g.grow = entry.grow
+                    g.spacing = entry.spacing
+                    if k == "1" then
+                        tbb.groupGrowDirection = entry.grow
+                        tbb.groupSpacing = entry.spacing
+                    end
+                    SetReflowDirty(true)
+                    if entry.pos then
+                        if not prof.tbbPositions then prof.tbbPositions = {} end
+                        local kn = tonumber(k)
+                        for j, c in ipairs(tbb.bars or {}) do
+                            if ns.TBBBarGroupID(c) == kn then
+                                prof.tbbPositions[tostring(j)] = { point = entry.pos.point, relPoint = entry.pos.relPoint, x = entry.pos.x, y = entry.pos.y }
                             end
                         end
                     end
                 end
+            end
+        end
+    end
+
+    -- Where else something is anchored to the group, for the question before the delete: the
+    -- other specs (spec IDs) of this profile and the profiles this module syncs with (names).
+    function ns.TBBGroupAnchoredElsewhere(gkey)
+        local key, active = "TBBG_" .. gkey, EllesmereUIDB.activeProfile or "Default"
+        local function Holds(anchors)
+            for _, info in pairs(anchors or {}) do
+                if info.target == key then return true end
+            end
+            return false
+        end
+        -- The Unlock Mode layout a spec uses (as in GroupLinked), nil while it is the one on screen.
+        local function StoredLinks(p, id)
+            local s = p.specUnlockOverrides or {}
+            for _, g in ipairs(p.specOverrideGroups or {}) do
+                local layer = s.layouts and s.layouts[g.id]
+                if layer and InAGroup(id, { g }) then return s.active ~= g.id and layer.anchors or nil end
+            end
+            return s.active and s.baselineLayout and s.baselineLayout.anchors
+        end
+        -- An Override Anchor to the group, for the specs of its override group.
+        local function OverrideHolds(p, id)
+            for _, ent in pairs(p.unlockOverrideAnchors or {}) do
+                for _, g in ipairs(p.specOverrideGroups or {}) do
+                    local ov = ent[g.id]
+                    if type(ov) == "table" and ov.target == key and InAGroup(id, { g }) then return true end
+                end
+            end
+            return false
+        end
+        local specs, profiles = {}, {}
+        for name, p in pairs(EllesmereUIDB.profiles) do
+            local synced = EllesmereUIDB.syncedModules and EllesmereUIDB.syncedModules.EllesmereUICooldownManager
+            local here = name == active
+            if here or (type(synced) == "table" and synced[active] and synced[name]) then
+                local stored = EllesmereUIDB.spellAssignments.profiles[name]
+                local held = not here and p.unlockLayout and Holds(p.unlockLayout.anchors)
+                for spec, prof in pairs(stored and stored.specProfiles or {}) do
+                    local id = tonumber(spec)
+                    if (not here or spec ~= ns.GetActiveSpecKey())
+                        and (Holds(prof.tbbUnlockLinks and prof.tbbUnlockLinks.anchors) or Holds(StoredLinks(p, id))
+                            or OverrideHolds(p, id)) then
+                        held = true
+                        if here then specs[#specs + 1] = id end
+                    end
+                end
+                if held and not here then profiles[#profiles + 1] = name end
+            end
+        end
+        table.sort(specs)
+        table.sort(profiles)
+        return specs, profiles
+    end
+
+    -- Remove a global group everywhere: every spec's linked group detaches with the shared
+    -- values materialized locally (bars keep their positions), then the registry entry is deleted
+    -- and whatever was anchored to the group is released where it stands.
+    function ns.TBBDeleteGlobalGroup(gkey)
+        local reg = TBBGlobalDB(false)
+        local entry = reg and reg[gkey]
+        if not entry then return end
+        -- On the spec being played its bars stay anchored as they are.
+        local gid = ns.TBBLocalGidForGlobal(gkey)
+        local ai = gid and ns.TBBGroupAnchorIndex(gid)
+        if ai then HandLinkOver("TBBG_" .. gkey, "TBB_" .. ai) end
+        local sp = ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
+        if sp then
+            local shown = sp[ns.GetActiveSpecKey()]
+            local p = EllesmereUIDB.profiles[EllesmereUIDB.activeProfile or "Default"] or {}
+            for spec, prof in pairs(sp) do
+                if prof ~= shown and not GroupLinked(p, EllesmereUIDB.unlockAnchors, gkey, spec) then
+                    KeepStoredPlaces(prof, gkey, entry)
+                end
+                DetachGlobalGroup(prof, gkey, entry)
             end
         end
         reg[gkey] = nil
@@ -797,6 +954,34 @@ do
             sf:Hide()
             tbbStandins[gkey] = nil
         end
+        -- Tracking bars of other specs keep their own links in their spec's bucket.
+        if not EllesmereUI.RetireUnlockKey then return end
+        EllesmereUI.RetireUnlockKey("TBBG_" .. gkey, "EllesmereUICooldownManager", function(name, prune)
+            local stored = EllesmereUIDB.spellAssignments.profiles[name]
+            local specs = stored and stored.specProfiles or {}
+            -- A synced profile has the group in a place of its own: it is deleted there the same way.
+            local cdm = EllesmereUIDB.profiles[name].addons and EllesmereUIDB.profiles[name].addons.EllesmereUICooldownManager
+            local groups = cdm and cdm.tbbGlobalGroups
+            local there = groups and groups[gkey]
+            local x, y, w, h
+            if there then
+                local p, layout = EllesmereUIDB.profiles[name], EllesmereUIDB.profiles[name].unlockLayout
+                -- For what hung on it in that profile's shared layout.
+                local now = not GroupLinked(p, layout and layout.anchors, gkey) and specs[ns.GetActiveSpecKey()]
+                if now then x, y, w, h = StoredGroupRect(now, gkey, there) end
+                for spec, prof in pairs(specs) do
+                    if not GroupLinked(p, layout and layout.anchors, gkey, spec) then KeepStoredPlaces(prof, gkey, there) end
+                    DetachGlobalGroup(prof, gkey, there)
+                end
+                groups[gkey] = nil
+            end
+            for _, prof in pairs(specs) do
+                local b = prof.tbbUnlockLinks
+                if b then prune("TBBG_" .. gkey, b.anchors, b.wm, b.hm, b.wmx, b.hmx) end
+                if prof.tbbLinkEnds then prof.tbbLinkEnds["TBBG_" .. gkey] = nil end
+            end
+            return x, y, w, h
+        end)
     end
 end
 
@@ -836,9 +1021,10 @@ function ns.TBBAutoAddGroupID()
 end
 
 -- Index of a group's anchor = its first enabled member (or nil if none). gid nil = group 1 (legacy callers).
-function ns.TBBGroupAnchorIndex(gid)
+-- t: the Tracking Bars of a spec that is not the active one.
+function ns.TBBGroupAnchorIndex(gid, t)
     gid = gid or 1
-    local t = ns.GetTrackedBuffBars()
+    t = t or ns.GetTrackedBuffBars()
     for i, c in ipairs(t.bars or {}) do
         if c.enabled ~= false and ns.TBBBarGroupID(c) == gid then return i end
     end
@@ -905,7 +1091,7 @@ local TBB_STYLE_KEYS = {
     "showTimer", "timerPosition", "timerSize", "timerX", "timerY",
     "timerTextR", "timerTextG", "timerTextB", "timerTextA",
     "timerDecimals", "timerDecimalThreshold",
-    "showName", "namePosition", "nameSize", "nameX", "nameY",
+    "showName", "namePosition", "nameSize", "nameX", "nameY", "nameWrap",
     "nameTextR", "nameTextG", "nameTextB", "nameTextA",
     "showSpark",
     "iconDisplay", "showIconDivider", "iconSize", "iconX", "iconY", "iconBorderSize",
@@ -968,7 +1154,7 @@ function ns.GetTBBStylePresets()
     local p = ECME and ECME.db and ECME.db.profile
     if not p then return nil end
     if not p.tbbStylePresets then p.tbbStylePresets = {} end
-    -- Same icon-footprint fold as GetTrackedBuffBars: legacy presets stored the FILL size rather than the icon-inclusive total.
+    -- Same icon-footprint fold as ConvertTrackedBuffBars: legacy presets stored the FILL size rather than the icon-inclusive total.
     if not p._tbbPresetIconTotal then
         for _, pr in ipairs(p.tbbStylePresets) do
             local s = pr.style
@@ -1002,6 +1188,8 @@ function ns.SaveTBBStylePreset(name, srcCfg)
     if not presets then return nil end
     local style = {}
     ns.CopyTBBStyle(srcCfg, style)
+    -- Off is written out: an older preset, which says nothing about wrapping, has none.
+    style.nameWrap = style.nameWrap or false
     local pr = ns.FindTBBStylePreset(name)
     if pr then
         pr.style = style
@@ -1015,7 +1203,9 @@ end
 
 function ns.ApplyTBBStylePresetToCfg(preset, cfg)
     if not preset or not preset.style or not cfg then return end
+    local wrap = cfg.nameWrap
     ns.CopyTBBStyle(preset.style, cfg)
+    if preset.style.nameWrap == nil then cfg.nameWrap = wrap end
     cfg.stylePresetName = preset.name
 end
 
@@ -1231,7 +1421,7 @@ function ns.PropagateTBBGroupSize(srcIdx, dim, value)
             local f = tbbFrames[i]
             if f then
                 -- width/height are the total footprint (icon included), so the frame takes the value directly.
-                if dim == "width" then f:SetWidth(value) else f:SetHeight(value) end
+                ns.ResizeTBBBar(f, c, dim, value)
             end
         end
     end

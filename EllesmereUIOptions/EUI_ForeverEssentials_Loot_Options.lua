@@ -183,7 +183,12 @@ _G._EUI_BuildLootFeedPage = function(pageName, parent, yOffset)
             { type = "slider", label = "Rows to Keep", min = 50, max = 500, step = 50,
               tooltip = "Lowering it removes the oldest rows.",
               get = function() return LF.Get("historyMax") end,
-              set = function(v) LF.Cfg().historyMax = v; Reapply() end },
+              set = function(v)
+                  -- Rows past the value are gone for good, so only the one the drag ends on counts.
+                  if EllesmereUI._sliderDragging then return end
+                  LF.Cfg().historyMax = v
+                  Reapply()
+              end },
         },
     })
 
@@ -288,6 +293,7 @@ _G._EUI_BuildLootFeedPage = function(pageName, parent, yOffset)
     local borderRow
     borderRow, h = W:DualRow(parent, y,
         Bind({ type = "dropdown", text = "Border Style", values = borderValues, order = borderOrder,
+               undoDeep = LF.Cfg, undoAfter = LF.ApplyStyle,
                tooltip = "In Accent Bar style, the border goes around the icon.",
                getValue = function() return LF.Get("borderTexture") or "solid" end,
                setValue = function(v)

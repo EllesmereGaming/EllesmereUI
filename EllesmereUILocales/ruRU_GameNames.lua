@@ -26,3 +26,15 @@ G["Ooze Covered Thorium Vein"] = "Покрытая слизью ториевая
 G["Rich Thorium Vein"] = "Богатая ториевая жила"
 G["Ooze Covered Rich Thorium Vein"] = "Покрытая слизью богатая ториевая жила"
 G["Hakkari Thorium Vein"] = "Ториевая жила Хаккари"
+
+-- Biome wording in item effects (Biome Gear Button): lowercase pieces found inside the game's
+-- effect lines, not names; "|" separates. A leading space keeps a piece to a word's start.
+G["BiomeText:Forest"] = "леса|полях|луг"
+G["BiomeText:Marsh"] = "болот|топ"
+G["BiomeText:Wasteland"] = "пустош"
+G["BiomeText:Desert"] = "пустын"
+G["BiomeText:Snowy"] = "заснеж|снежн"
+G["BiomeText:Mountain"] = "горн"
+G["BiomeText:Haunted"] = "прокляты|проклято|проклята|проклятой|проклятую"
+G["BiomeText:Cavern"] = "пещер|подзем"
+G["BiomeText:City"] = "крепост"

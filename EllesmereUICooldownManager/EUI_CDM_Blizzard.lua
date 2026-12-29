@@ -76,8 +76,7 @@ CaptureCDMPositions = function()
             local children = { frame:GetChildren() }
             for ci = 1, #children do
                 local child = children[ci]
-                -- 12.2 ACCESS [CooldownViewer items]: a refusing item is not measured.
-                if child and child.Icon and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(child)) then
+                if child and child.Icon then
                     local cw = child:GetWidth()
                     local cs = child:GetScale()
                     if cw and cw > 1 and not data.iconSize then
@@ -193,6 +192,7 @@ local function ShowManualEditModeFixPopup()
             confirmText = "Disable CDM & Reload",
             cancelText = "Not Now",
             reload = true,
+            outsidePanel = true,
             onConfirm = function()
                 C_AddOns.DisableAddOn("EllesmereUICooldownManager")
             end,

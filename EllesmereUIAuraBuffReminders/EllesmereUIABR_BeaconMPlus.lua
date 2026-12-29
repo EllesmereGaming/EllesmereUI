@@ -198,7 +198,7 @@ local function Sync()
         ev:RegisterEvent("PLAYER_ENTERING_WORLD")
         WatchRoster(C_ChallengeMode.IsChallengeModeActive())
         RefreshTank()
-        if IsEncounterInProgress() then Arm() else Prebuild() end
+        if C_InstanceEncounter.IsEncounterInProgress() then Arm() else Prebuild() end
     end
 end
 
@@ -228,7 +228,7 @@ ev:SetScript("OnEvent", function(_, event)
         Disarm()
         WatchRoster(C_ChallengeMode.IsChallengeModeActive())
         RefreshTank()
-        if IsEncounterInProgress() then Arm() else Prebuild() end
+        if C_InstanceEncounter.IsEncounterInProgress() then Arm() else Prebuild() end
     else -- PLAYER_SPECIALIZATION_CHANGED
         Sync()
     end

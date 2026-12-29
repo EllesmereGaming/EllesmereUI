@@ -31,6 +31,7 @@
   Just now
   Nothing in that slot
   Pieces equipped
+  Pieces in their bags
   Spent %d coin at %s (not this item)
   Spent %d coins at %s (not this item)
   after a link, only 'from <boss>' is understood - got: %s
@@ -55,6 +56,7 @@
 %d entries hidden
 %d entries recorded, %d imported
 %d imported
+%d in bags
 %d item
 %d item is owed to %s - adding it to the trade. Press Trade to send it.
 %d item on this corpse was left in the loot window - the game does not offer it to you.
@@ -103,7 +105,6 @@
 %d tradeable items, newest first:
 %d unreadable
 %d.
-%d/4 set
 %d: %s
 %d: %s (awarded)
 %d: %s (removed)
@@ -111,6 +112,7 @@
 %dh%02dm
 %dm
 %dm left
+%dpc
 %s  %s  %s
 %s  no such rank
 %s  |cffffd100x%d|r
@@ -221,13 +223,13 @@
 (difficulty %d, %s track)
 (difficulty unknown)
 (not in a guild)
-+%dset
 ... and %d more (hold Shift)
 ...and %d more.
 /slc activetest needs a party or no group: a raid is already active.
 /slc bags add <n>  or  /slc bags add all
 /slc csv for the full log
 0 of 0
+A boss kill now starts a loot session automatically when you are the Loot Master. You can switch \"Automatically start session on boss kill\" off in Settings.
 A character name, for Player. Council and Raid need no name.
 A character name, then Enter.
 A player who picks this response gets a roll on the council table automatically.
@@ -246,6 +248,7 @@ Add alts
 Add loot response frame as a tab in Loot Council frame?
 Add response
 Addon
+Adds a piece, but no new bonus
 All
 All %d unawarded items
 All Groups
@@ -336,6 +339,7 @@ Columns
 Comma (,)
 Comms and logs
 Compact
+Completes their %d-piece bonus
 Config received
 Confirm
 Confirmed
@@ -414,6 +418,7 @@ Fills the council's Wishlist and Sim columns from the addon chosen below.
 Forget the remembered Loot Master promotion
 Format: <item number or link> <keyword> <optional note> <optional equipped item links>
 Gay %s
+Gay Loot Council
 Generate roll for this player
 Generate rolls
 Generate rolls for this item
@@ -493,6 +498,7 @@ Live
 Loading item...
 Log to chat
 Loot Awarded
+Loot History
 Loot Master
 Loot Master promotion cleared.
 Loot Master reset to the group leader: %s
@@ -572,6 +578,7 @@ Not detected
 Not looted yet
 Note
 Note: %s
+Nothing in this session is waiting for your answer.
 Nothing in your bags is inside its trade window.
 Nothing owed
 Nothing queued.\n\n|cff73716CShift-click items into /slc additem, or click something in the bags panel|r
@@ -592,6 +599,8 @@ Only the Loot Master can change the active state of SLC
 Only the Loot Master can queue
 Only the Loot Master queues items and starts sessions.
 Open Loot
+Open Loot Council
+Open Loot Response
 Open settings
 Open the council window.
 Outdated
@@ -791,6 +800,7 @@ The group-loot funnel now runs whenever Simple Loot Council is active, so its sw
 The guild filter does not apply here: the rows it hides are exported too.
 The loot funnel now runs in guild groups only by default: you are asked before your loot is passed outside your guild. Set \"Loot funnel in which groups?\" to All Groups in Settings if you would rather not be asked.
 The loot response tab in the Loot Council window is now off by default, so your response window opens on its own again. You can switch it back on in Settings.
+Their SLC is older: which slots they fill is unknown
 Their equipped item and upgrade will appear here.
 Their guild ranks are left out: they belong to another guild.
 Themselves
@@ -799,6 +809,8 @@ There are %d of those up - whisper the number instead. 'help' lists them.
 There is no item %d in this session - there are %d.
 There is no item %d in this session - there is %d.
 There is nothing up for loot right now.
+They already have the full set, worn or in their bags
+They already have this slot, worn or in their bags
 They sent no guild ranks: Accept also clears the guild ranks on your loot council.
 This Item Has Gone To
 This deletes %d award record.\n\n
@@ -811,6 +823,7 @@ This player
 This season
 This session
 Tick the guild ranks whose members are on your raid team. The choice is remembered per guild.
+Tier
 Tier Set
 Tiny
 Tools

@@ -89,10 +89,18 @@ end
 function EllesmereUI.MaxDurationDropdown(get, set, apply)
     local L = EllesmereUI.L
     local cur = get()
+    local cleared   -- the seconds an Unlimited pick cleared, for its undo
     local values = {
         unlimited = L("Unlimited"),
         custom = cur and (L("Custom") .. " (" .. tostring(cur) .. "s)") or (L("Custom") .. "..."),
     }
+    -- The prompt's undo step: picking Custom writes nothing, its confirm does.
+    local function StepGet() return get() or "unlimited" end
+    local function StepSet(v)
+        set(v ~= "unlimited" and v or nil)
+        if apply then apply() end
+        EllesmereUI:RefreshPage(true)
+    end
     return {
         type = "dropdown", text = "Max Duration",
         tooltip = "Hides debuffs whose full duration is longer.",
@@ -101,9 +109,17 @@ function EllesmereUI.MaxDurationDropdown(get, set, apply)
         setValue = function(v)
             if v == "unlimited" then
                 if get() ~= nil then
+                    cleared = get()
                     set(nil)
                     if apply then apply() end
                 end
+                EllesmereUI:RefreshPage(true)
+                return
+            end
+            -- Undo replays "custom": the seconds come back, no prompt.
+            if cleared and EllesmereUI._UndoReplaying() then
+                set(cleared)
+                if apply then apply() end
                 EllesmereUI:RefreshPage(true)
                 return
             end
@@ -119,8 +135,14 @@ function EllesmereUI.MaxDurationDropdown(get, set, apply)
                     if n and n > 0 then
                         n = math.floor(n)
                         if n ~= get() then
+                            local mf = _G.EllesmereUIFrame
+                            local u = EllesmereUI._UndoInputBegin(nil, mf, StepGet, StepSet, "dropdown", values)
+                            if u then u.label = "Max Duration" end
                             set(n)
                             if apply then apply() end
+                            -- The panel may have been closed under the prompt: nothing
+                            -- is recorded while it is closed, so the history goes instead.
+                            if mf:IsShown() then EllesmereUI._UndoInputEnd(u) else EllesmereUI._UndoWipe() end
                         end
                     end
                     EllesmereUI:RefreshPage(true)
@@ -533,6 +555,21 @@ function EllesmereUI.BuildActionCardRow(parent, y, cards, opts)
         end
         card:SetCardContent(spec.icon, spec.title, spec.desc)
 
+        -- spec.disabled (a function, as the widget rows take it) dims the card to
+        -- 0.3 and drops its click while it answers true; spec.disabledTooltip
+        -- (with rawTooltip / requireState) shows on hover through
+        -- ResolveDisabledTip. Re-read on every page refresh, and by
+        -- card:RefreshDisabled() for a page that refreshes on events of its own.
+        local off = false
+        function card:RefreshDisabled()
+            off = spec.disabled ~= nil and spec.disabled() and true or false
+            card:SetAlpha(off and 0.3 or 1)
+        end
+        if spec.disabled then
+            card:RefreshDisabled()
+            EllesmereUI.RegisterWidgetRefresh(function() card:RefreshDisabled() end)
+        end
+
         -- The pulse outline is built with the card whenever it is asked for,
         -- so a kept page hands it back in order; it stays hidden until
         -- SetPulse turns it on, and its fade plays only while it shows.
@@ -565,18 +602,29 @@ function EllesmereUI.BuildActionCardRow(parent, y, cards, opts)
 
         -- The title's resting alpha is its text color's (as BuildInlineRow's).
         card:SetScript("OnEnter", function()
+            if off then
+                local tip = EllesmereUI.ResolveDisabledTip(spec)
+                if tip then EllesmereUI.ShowWidgetTooltip(card, tip) end
+                return
+            end
             bg:SetColorTexture(0.119, 0.111, 0.104, 0.50)
             brd:SetColor(1, 1, 1, BRD_A + 0.10)
             titleFs:SetTextColor(1, 1, 1, 1)
             icon:SetAlpha(ICON_A + 0.25)
         end)
         card:SetScript("OnLeave", function()
+            if spec.disabled then EllesmereUI.HideWidgetTooltip() end
             bg:SetColorTexture(0.077, 0.068, 0.058, 0.50)
             brd:SetColor(1, 1, 1, BRD_A)
             titleFs:SetTextColor(1, 1, 1, TITLE_A)
             icon:SetAlpha(ICON_A)
         end)
-        if spec.onClick then card:SetScript("OnClick", spec.onClick) end
+        if spec.onClick then
+            local onClick = spec.onClick
+            card:SetScript("OnClick", spec.disabled and function(...)
+                if not off then onClick(...) end
+            end or onClick)
+        end
         built[i] = card
     end
     return y - CARD_H, built

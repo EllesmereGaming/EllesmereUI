@@ -718,17 +718,26 @@ local function StopCountdown(timerType)
     ApplyBlizzard()
 end
 
--- The timers already running when a bar comes up (a /reload under water).
+-- The timers already running, for the bars that show none yet (one turned on
+-- under water). A bar that shows its timer is left alone.
+local function TakeUpRunning()
+    for i = 1, 3 do
+        local timer, _, maxValue, scale, paused, label = GetMirrorTimerInfo(i)
+        if timer and not IsSecret(timer) and timer ~= "UNKNOWN" then
+            local K = KIND_OF[timer]
+            if K and not K.active then
+                StartTimer(timer, GetMirrorTimerProgress(timer), maxValue, scale, paused, label)
+            end
+        end
+    end
+end
+
+-- Every bar set anew to the timers running now (a /reload under water).
 local function Resync()
     for _, K in ipairs(KINDS) do
         if not K.keepOnWorld and K.active then Clear(K) end
     end
-    for i = 1, 3 do
-        local timer, _, maxValue, scale, paused, label = GetMirrorTimerInfo(i)
-        if timer and not IsSecret(timer) and timer ~= "UNKNOWN" then
-            StartTimer(timer, GetMirrorTimerProgress(timer), maxValue, scale, paused, label)
-        end
-    end
+    TakeUpRunning()
     for _, K in ipairs(KINDS) do UpdateVisibility(K) end
 end
 
@@ -789,9 +798,12 @@ end
 function ns.MT_Apply()
     local view = View()
     if not view then return end
-    local any = false
+    local any, fresh = false, false
     for _, K in ipairs(KINDS) do
-        if ApplyKind(K, view) then any = true end
+        local on = ApplyKind(K, view)
+        if on then any = true end
+        if on and not K.on then fresh = true end
+        K.on = on
     end
     if any then
         PlaceStack()
@@ -815,6 +827,8 @@ function ns.MT_Apply()
     elseif not any and S.events then
         S.events = nil
         eventFrame:UnregisterAllEvents()
+    elseif fresh then
+        TakeUpRunning()   -- a bar turned on beside one that was on already
     end
     ApplyBlizzard()
 end
@@ -833,6 +847,14 @@ function ns.MT_MakeUnlockElements(MK)
             -- drag out of the water; MT_Apply restores the real state on exit.
             for _, K in ipairs(KINDS) do K.sample = active and true or nil end
             ns.MT_Apply()
+        end, function(on)
+            for _, K in ipairs(KINDS) do
+                K.sample = on or nil
+                if K.built then
+                    Show(K)
+                    UpdateVisibility(K)
+                end
+            end
         end)
     end
 

@@ -57,7 +57,8 @@ EllesmereUI.VIS_ORDER_CDM = { "never", "always", "in_combat", "out_of_combat", "
 -- states and the CDM's Stance Bar hide. A form pages only where the client
 -- gives it a bonus bar: on WoW Forever Berserker Stance has one (3) and
 -- Moonkin Form none, on retail the other way round. Tree of Life has none on
--- either client, so it is not listed.
+-- either client, so it is not listed. A state may have no macro (Moonkin Form
+-- on WoW Forever): it has no condition of its own, so a reader tests for one.
 EllesmereUI.CLASS_PAGING_STATES = {
     DRUID = {
         { id = "prowl",   macro = "[bonusbar:1,stealth]", label = "Prowl" },
@@ -79,8 +80,9 @@ EllesmereUI.CLASS_PAGING_STATES = {
 if EllesmereUI.IS_FOREVER == true then
     local states = EllesmereUI.CLASS_PAGING_STATES
     table.insert(states.WARRIOR, { id = "berserker", macro = "[bonusbar:3]", label = "Berserker Stance" })
-    for i = #states.DRUID, 1, -1 do
-        if states.DRUID[i].id == "moonkin" then table.remove(states.DRUID, i) end
+    -- No bonus bar here: paged by its stance bar slot (ForeverFormClauses), picked page only.
+    for _, st in ipairs(states.DRUID) do
+        if st.id == "moonkin" then st.macro = nil end
     end
     -- Shadowform has no bonus bar here, so it is matched by form (its only stance
     -- bar slot) and pages only on a picked page: no default page is added.
@@ -118,6 +120,7 @@ EllesmereUI.VIS_OPT_ITEMS = {
 EllesmereUI.VIS_OPT_KEYS = {
     "visOnlyInstances", "visHideInstances",
     "visOnlyDungeons", "visHideDungeons",
+    "visOnlyMythicPlus", "visHideMythicPlus",
     "visHideHousing", "visOnlyHousing",
     "visHideMounted", "visOnlyMounted",
     "visHideDragonriding", "visOnlySkyriding",
@@ -160,6 +163,26 @@ function EllesmereUI.IsInDungeon()
     local _, iType = GetInstanceInfo()
     if iType ~= "party" then return false end
     return not (C_Garrison and C_Garrison.IsOnGarrisonMap and C_Garrison.IsOnGarrisonMap())
+end
+
+-- Mythic+ axis probe: from the start of a key until the player leaves the dungeon.
+-- Runs only for a set lane, so the first call is what registers the key events.
+do
+    local keyEvents
+    function EllesmereUI.IsInMythicPlus()
+        if EllesmereUI.IS_FOREVER then return false end
+        if not keyEvents then
+            keyEvents = CreateFrame("Frame")
+            keyEvents:SetScript("OnEvent", function() EllesmereUI.FireVisEdge() end)
+            keyEvents:RegisterEvent("CHALLENGE_MODE_START")
+            keyEvents:RegisterEvent("CHALLENGE_MODE_RESET")
+            keyEvents:RegisterEvent("PLAYER_DIFFICULTY_CHANGED")
+        end
+        if C_ChallengeMode.IsChallengeModeActive() then return true end
+        -- A finished key is no longer active, but keeps the keystone difficulty (8).
+        local _, iType, difficultyID = GetInstanceInfo()
+        return iType == "party" and difficultyID == 8
+    end
 end
 
 -- Delve probe for the Hide in Delves rules: a delve in progress that is not a Lair.
@@ -232,7 +255,7 @@ function EllesmereUI.CheckVisibilityOptionsNonMacro(opts, skipMountAxis)
     -- Any match: only the SHOW lanes are disjuncts, owned by EvalVisibilityExtended (or
     -- the secure driver build path). The HIDE lanes stay vetoes in every match mode, so
     -- they run here too -- see EllesmereUI.VisOptionHideVeto.
-    -- No live caller: every Action Bars site gates on visibilityMatch ~= "any", and
+    -- No live caller: the Action Bars driver writer gates on visibilityMatch ~= "any", and
     -- CheckVisibilityOptions settles Any before calling in. Kept anyway, because removing
     -- it would drop an Any store into the All veto chain, where SHOW lanes read as vetoes.
     -- Divergence on purpose: the All chain flags only the skyriding lanes "mountaxis",
@@ -257,6 +280,13 @@ function EllesmereUI.CheckVisibilityOptionsNonMacro(opts, skipMountAxis)
         local inDungeon = EllesmereUI.IsInDungeon()
         if opts.visOnlyDungeons and not inDungeon then return true end
         if opts.visHideDungeons and inDungeon then return true end
+    end
+
+    -- Mythic+ axis: Only Show in Mythic+ / Hide in Mythic+ share one probe.
+    if opts.visOnlyMythicPlus or opts.visHideMythicPlus then
+        local inKey = EllesmereUI.IsInMythicPlus()
+        if opts.visOnlyMythicPlus and not inKey then return true end
+        if opts.visHideMythicPlus and inKey then return true end
     end
 
     -- Hide in Housing
@@ -287,20 +317,6 @@ function EllesmereUI.CheckVisibilityOptionsNonMacro(opts, skipMountAxis)
         end
     end
 
-    -- Skyriding-mount axis (glide capability, ground included -- NOT the airborne
-    -- show_dragonriding / show_not_dragonriding mode pair, which additionally
-    -- requires IsFlying; see EllesmereUI.IsAirborneSkyriding). No secure macro token
-    -- expresses "ground included", so this stays Lua-only for every caller; it returns
-    -- the truthy marker "mountaxis" so a secure-driver caller can bake a combat escape
-    -- hatch into what it writes (a bare "hide" cannot re-evaluate once combat starts).
-    if opts.visHideDragonriding then
-        if EllesmereUI.IsPlayerSkyriding() then return "mountaxis" end
-    end
-
-    if opts.visOnlySkyriding then
-        if not (EllesmereUI.IsPlayerSkyriding()) then return "mountaxis" end
-    end
-
     -- Resting axis: Only Show while Resting / Hide while Resting share one probe.
     if opts.visOnlyResting or opts.visHideResting then
         local resting = IsResting() and true or false
@@ -326,6 +342,21 @@ function EllesmereUI.CheckVisibilityOptionsNonMacro(opts, skipMountAxis)
         local party = EllesmereUI.IsPartyModeActive()
         if opts.visOnlyPartyMode and not party then return true end
         if opts.visHidePartyMode and party then return true end
+    end
+
+    -- Skyriding-mount axis (glide capability, ground included -- NOT the airborne
+    -- show_dragonriding / show_not_dragonriding mode pair, which additionally
+    -- requires IsFlying; see EllesmereUI.IsAirborneSkyriding). No secure macro token
+    -- expresses "ground included", so this stays Lua-only for every caller; it returns
+    -- the truthy marker "mountaxis" so a secure-driver caller can bake a combat escape
+    -- hatch into what it writes (a bare "hide" cannot re-evaluate once combat starts).
+    -- Last, so that a plain true above wins over the marker.
+    if opts.visHideDragonriding then
+        if EllesmereUI.IsPlayerSkyriding() then return "mountaxis" end
+    end
+
+    if opts.visOnlySkyriding then
+        if not (EllesmereUI.IsPlayerSkyriding()) then return "mountaxis" end
     end
 
     return false
@@ -382,6 +413,8 @@ do
     local pending = false
     function EllesmereUI.RegisterVisEdge(fn)
         if type(fn) == "function" then callbacks[#callbacks + 1] = fn end
+        -- Standalone builds: the dispatcher's events wait for a user.
+        if EllesmereUI._ArmVisEvents then EllesmereUI._ArmVisEvents() end
     end
     local function Run()
         pending = false
@@ -410,6 +443,8 @@ EllesmereUI.VIS_OPT_AXES = {
       probe = function() return EllesmereUI.IsInInstancedContent() end },
     { show = "visOnlyDungeons", hide = "visHideDungeons", luaOnly = true,
       probe = function() return EllesmereUI.IsInDungeon() end },
+    { show = "visOnlyMythicPlus", hide = "visHideMythicPlus", luaOnly = true,
+      probe = function() return EllesmereUI.IsInMythicPlus() end },
     { show = "visOnlyHousing", hide = "visHideHousing", luaOnly = true,
       probe = function()
           return (C_Housing and C_Housing.IsInsideHouseOrPlot

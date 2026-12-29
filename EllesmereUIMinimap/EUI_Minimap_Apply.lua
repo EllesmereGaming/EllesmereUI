@@ -122,10 +122,142 @@ I.locationFrameSetters[#I.locationFrameSetters + 1] = function(v) locationFrame 
 local locationBg
 I.locationBgSetters[#I.locationBgSetters + 1] = function(v) locationBg = v end
 
+-- The shown border and the clock and zone Edge Boxes in the border color given
+-- (an accent or class color change): colors alone, any time.
+function EBS._RecolorBorder(p, r, g, b, a)
+    if EBS._fvSquare then return end
+    local fd = GetFFD(Minimap)
+    local host, disc, ring = fd.borderHost, fd.circBorder, fd.texCircBorder
+    if host and host:IsShown() then EBS._PaintSquareBorder(host, p, r, g, b, a, true) end
+    if disc and disc:IsShown() then EBS._PaintCircleBorder(disc._tex, p, r, g, b) end
+    if ring and ring:IsShown() then
+        -- The color write sets the alpha too: keep the ring's own (0 under an open Farming HUD).
+        local alpha = ring:GetAlpha()
+        ring:SetVertexColor(r, g, b, 1)
+        ring:SetAlpha(alpha)
+    end
+    -- A box without a fill (Inside, or its text on a bar) has a clear backdrop.
+    for _, box in pairs({ clockBg, locationBg }) do
+        if (select(4, box:GetBackdropColor()) or 0) > 0 then box:SetBackdropColor(r, g, b, 1) end
+    end
+end
+EllesmereUI.OnClassColorChanged(function()
+    local p = EBS.db and EBS.db.profile.minimap
+    if p and (p.borderUseClassColor or (p.borderGradientEnabled and p.borderGradientEndMode == "class")) then
+        EBS._RecolorBorder(p, GetBorderStyleColor(p))
+    end
+end)
+
 local clockTicker
 local fpsBg
 local diffTextFrame
-local addonButtonPoll = nil
+
+-- The group toggle shows while a grouped addon button exists, unless it is
+-- hidden in Show Extra Buttons. Run by the apply and the late-button pass. A
+-- field, not a local: ApplyMinimap is near the upvalue cap.
+function EBS._SyncGroupToggle()
+    if not flyoutToggle then return end
+    local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
+    local hide = mp and mp.hideExtraBtns and mp.hideExtraBtns.groupButton
+    if #CollectFlyoutButtons() > 0 and not hide then
+        flyoutToggle:Show()
+    else
+        flyoutToggle:Hide()
+    end
+end
+
+-- Addon buttons that turn up after the apply: another addon loading, a
+-- LibDBIcon button made late, a loading screen. The scan runs again, and only
+-- when the collected set or the solo button moved are the group toggle, the
+-- button row and an open flyout laid out again (the full apply never runs
+-- for it). In combat it waits for the fight to end.
+local cachedAddonButtons = I.cachedAddonButtons
+local lateSeen = {}  -- the collected set before the scan, reused
+local lateForce = false  -- lay the row out even with the same set (_EBS_RelayoutAddonButtons)
+local LateButtonPass
+LateButtonPass = function()
+    if TEMP_DISABLED.minimap then return end
+    local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
+    if not (mp and mp.enabled) then return end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("LateButtons", LateButtonPass)
+        return
+    end
+    wipe(lateSeen)
+    local before, solo = #cachedAddonButtons, EBS._soloAddonButton
+    for i = 1, before do lateSeen[cachedAddonButtons[i]] = true end
+    HideAllMinimapButtons()
+    local moved = lateForce or #cachedAddonButtons ~= before or EBS._soloAddonButton ~= solo
+    lateForce = false
+    if not moved then
+        for i = 1, #cachedAddonButtons do
+            if not lateSeen[cachedAddonButtons[i]] then moved = true; break end
+        end
+    end
+    wipe(lateSeen)
+    if not moved then return end
+    InvalidateFlyout()
+    EBS._SyncGroupToggle()
+    local s = EBS._MapShape(mp)
+    LayoutIndicatorFrames(Minimap, mp, s == "circle" or s == "textured_circle")
+    if flyoutPanel and flyoutPanel:IsShown() then BuildFlyoutContents() end
+end
+
+-- One pass for a burst of requests (an addon can make its button a moment
+-- after it loads).
+local latePending = false
+local function RunLateButtonPass()
+    latePending = false
+    LateButtonPass()
+end
+local function RequestLateButtonPass()
+    if latePending then return end
+    latePending = true
+    C_Timer.After(0.1, RunLateButtonPass)
+end
+
+-- LibDBIcon tells when it makes a button (its LibDBIcon_IconCreated callback),
+-- so a button made after the apply is collected at once. The library can
+-- arrive with a load-on-demand addon: every addon load looks again until it
+-- is found.
+local ldbiOwner, ldbiHooked = {}, false
+local function HookLibDBIcon()
+    if ldbiHooked then return end
+    local lib = LibStub and LibStub("LibDBIcon-1.0", true)
+    if not (lib and lib.RegisterCallback) then return end
+    ldbiHooked = true
+    lib.RegisterCallback(ldbiOwner, "LibDBIcon_IconCreated", RequestLateButtonPass)
+end
+
+local lateButtonWatch
+function EBS._WatchLateButtons()
+    HookLibDBIcon()
+    if lateButtonWatch then return end
+    lateButtonWatch = CreateFrame("Frame")
+    lateButtonWatch:RegisterEvent("ADDON_LOADED")
+    lateButtonWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
+    lateButtonWatch:SetScript("OnEvent", function(_, event)
+        if event == "ADDON_LOADED" then HookLibDBIcon() end
+        RequestLateButtonPass()
+    end)
+end
+
+-- The late pass, laying the row out even with the same set (nothing before the
+-- first apply, which collects every button anyway): run when an addon shows a
+-- button it had hidden, and by another suite module after it shows or hides its
+-- minimap button (Forever Essentials' Biome Gear Button). The same pass follows an
+-- addon button moved off the map or back onto it (EUI_Minimap_Buttons.lua). The second function
+-- tells that module whether this one places the button now (it then leaves it alone).
+_G._EBS_RelayoutAddonButtons = function()
+    if not lateButtonWatch then return end
+    lateForce = true
+    RequestLateButtonPass()
+end
+_G._EBS_ManagesAddonButton = function(btn)
+    if TEMP_DISABLED.minimap or not lateButtonWatch then return false end
+    local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
+    return (mp and mp.enabled and _G._EBS_AddonVisible[btn] ~= nil) and true or false
+end
 
 -- Set while Blizzard's Toggle Minimap key has hidden the map (the hook, in EUI_Minimap_Lifecycle.lua, sits below
 -- UpdateMinimapVisibility); every visibility pass then keeps the map hidden.
@@ -307,7 +439,9 @@ local function ApplyMinimap()
     -- way, with the crop mask cut for its size (EBS._MapCrop).
     minimap:SetSize(mapSize, mapSize)
     local crop, cropMask = EBS._MapCrop(p, mapSize)
-    local maskID = isCircle and 186178 or cropMask or 130937
+    -- Corner Radius swaps in a mask with the picked corners cut (EBS._MapRound).
+    local roundMask, roundRadius = EBS._MapRound(p, mapSize)
+    local maskID = roundMask or (isCircle and 186178) or cropMask or 130937
     minimap:SetMaskTexture(maskID)
     -- Minimap button libraries and map pins read this global to place their
     -- buttons and pins on the map's edge; the 4:3 crop keeps square corners.
@@ -346,6 +480,9 @@ local function ApplyMinimap()
         end
     end
 
+    -- An open Farming HUD keeps the EUI borders hidden; its show and hide edges
+    -- (EUI_Minimap_Lifecycle.lua) follow IsVisible, so this agrees with the last edge.
+    local borderAlpha = (FarmHud and FarmHud:IsVisible()) and 0 or 1
     if blizz then
         -- Stock styles: the stock chrome (compass ring + top bar, or the vanilla
         -- ring + banner) instead of any EUI border.
@@ -361,6 +498,10 @@ local function ApplyMinimap()
                 if ab then ab.AB_ForeverEyeRelayout() end
             end
         end
+        -- Zone Text Style None: no empty top bar. Alpha, not Hide: the bar's
+        -- buttons and the map's hover test still use the frame.
+        local _, zoneMode = GetElementModes(p)
+        GetFFD(minimap).blizzHeader:SetAlpha(zoneMode == "none" and 0 or 1)
         if GetFFD(minimap).borderHost then GetFFD(minimap).borderHost:Hide() end
         if GetFFD(minimap).circBorder then GetFFD(minimap).circBorder:Hide() end
         if GetFFD(minimap).texCircBorder then GetFFD(minimap).texCircBorder:Hide() end
@@ -394,7 +535,7 @@ local function ApplyMinimap()
         host:SetAllPoints(GetFFD(minimap).layoutFrame or minimap)
         -- Same level as the minimap keeps the border under all child buttons; Show Behind drops it under the map surface for the Shadow style.
         host:SetFrameLevel(p.borderBehind and math.max(0, minimap:GetFrameLevel() - 1) or minimap:GetFrameLevel())
-        host:SetAlpha(1)
+        host:SetAlpha(borderAlpha)
         -- Exact size beside the legacy step (nil = the legacy path unchanged).
         local px = EllesmereUI.BorderPx(p.borderSizePx, bs, p.borderTexture or "solid")
         -- The Gradient, when on, stays through the restyle and is painted over it.
@@ -404,6 +545,15 @@ local function ApplyMinimap()
             p.borderTextureShiftX, p.borderTextureShiftY,
             "minimap", bs, nil, px, EBS._BorderGradientPainter(p) and true or nil)
         EBS._PaintSquareBorder(host, p, r, g, b, borderA)
+        -- At the map mask's own radius; no body to mask (roots empty), the
+        -- terrain is cut by the canvas mask.
+        EllesmereUI.RoundCorners(host, roundRadius, roundMask and {
+            style = p.borderTexture or "solid",
+            border = host,
+            rect = host,
+            corners = p.borderCornerSides,
+            roots = {},
+        })
         if GetFFD(minimap).circBorder then GetFFD(minimap).circBorder:Hide() end
         if GetFFD(minimap).texCircBorder then GetFFD(minimap).texCircBorder:Hide() end
     elseif p.shape == "circle" then
@@ -416,6 +566,7 @@ local function ApplyMinimap()
             tex:SetAllPoints(disc)
             tex:SetTexture("Interface\\Common\\CommonMaskCircle")
             disc._tex = tex
+            disc:SetAlpha(borderAlpha)
             GetFFD(minimap).circBorder = disc
         end
         local bs = p.borderSize or 1
@@ -441,6 +592,7 @@ local function ApplyMinimap()
         texCircBorder:SetPoint("TOPLEFT", minimap, "TOPLEFT", -inset, inset)
         texCircBorder:SetPoint("BOTTOMRIGHT", minimap, "BOTTOMRIGHT", inset, -inset)
         texCircBorder:SetVertexColor(r, g, b, 1)
+        texCircBorder:SetAlpha(borderAlpha) -- after the color write, which sets the texture's alpha too
         texCircBorder:Show()
     end
 
@@ -457,18 +609,7 @@ local function ApplyMinimap()
                 local accentStart = mp.useClassColor and not mp.borderUseClassColor
                 local sr, sg, sb, sa = ar, ag, ab, mp.borderA or 1
                 if not accentStart then sr, sg, sb, sa = GetBorderStyleColor(mp) end
-                local host = GetFFD(minimap).borderHost
-                if host and host:IsShown() then
-                    EBS._PaintSquareBorder(host, mp, sr, sg, sb, sa, true)
-                end
-                local cb = GetFFD(minimap).circBorder
-                if cb and cb:IsShown() then
-                    EBS._PaintCircleBorder(cb._tex, mp, sr, sg, sb)
-                end
-                local tcb = GetFFD(minimap).texCircBorder
-                if accentStart and tcb and tcb:IsShown() then
-                    tcb:SetVertexColor(ar, ag, ab, 1)
-                end
+                EBS._RecolorBorder(mp, sr, sg, sb, sa)
             end
         end
         EllesmereUI.RegAccent({ type = "callback", fn = GetFFD(minimap).accentBorderCB })
@@ -477,33 +618,7 @@ local function ApplyMinimap()
     -- Custom housing overlay: our own texture behind the minimap showing the housing indoor map when Blizzard hides the real content. No Blizzard frame manipulation.
     if not GetFFD(minimap).housingTex then
         local frame = CreateFrame("Frame", nil, minimap)
-        frame:SetAllPoints(GetFFD(minimap).layoutFrame or minimap)
-        frame:SetFrameLevel(minimap:GetFrameLevel() + 1)
         local tex = frame:CreateTexture(nil, "ARTWORK")
-        if isCircle then
-            local inset = -mapSize * 0.10
-            tex:SetPoint("TOPLEFT", frame, "TOPLEFT", inset, -inset)
-            tex:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -inset, inset)
-        elseif crop > 0 then
-            tex:SetSize(mapSize, mapSize)
-            tex:SetPoint("CENTER", frame, "CENTER")
-        else
-            tex:SetAllPoints(frame)
-        end
-        if isCircle or crop > 0 then
-            local mask = frame:CreateMaskTexture()
-            mask:SetAllPoints(frame)
-            -- The housing frame already has the visible size, so it takes a
-            -- whole-frame mask: Rectangular's full rectangular one, a square
-            -- frame's crop the plain square (the canvas takes the crop masks).
-            mask:SetTexture(isRectangular
-                and "Interface\\AddOns\\EllesmereUIMinimap\\Media\\minimap_rectangular-mask.blp"
-                or (isCircle and maskID) or 130937)
-            tex:AddMaskTexture(mask)
-            frame._mask = mask
-            frame._maskAttached = true
-        end
-        frame._isCircle = isCircle
         frame._tex = tex
         frame:Hide()
         GetFFD(minimap).housingFrame = frame
@@ -548,8 +663,9 @@ local function ApplyMinimap()
                 end)
             end
         end
-    else
-        -- Update existing housing frame on reapply (shape/mask can change live).
+    end
+    do
+        -- Laid out on every pass: shape, size and mask can change live.
         local frame = GetFFD(minimap).housingFrame
         if frame then
             frame:ClearAllPoints()
@@ -569,18 +685,20 @@ local function ApplyMinimap()
                     frame._tex:SetAllPoints(frame)
                 end
             end
-            if isCircle or crop > 0 then
-                if not frame._mask then
-                    local mask = frame:CreateMaskTexture()
-                    mask:SetAllPoints(frame)
-                    frame._mask = mask
-                end
+            if isCircle or crop > 0 or roundMask then
+                if not frame._mask then frame._mask = frame:CreateMaskTexture() end
                 if frame._tex and not frame._maskAttached then
                     frame._tex:AddMaskTexture(frame._mask)
                     frame._maskAttached = true
                 end
-                frame._mask:SetTexture(isRectangular
-                    and "Interface\\AddOns\\EllesmereUIMinimap\\Media\\minimap_rectangular-mask.blp"
+                -- The housing frame already has the visible size, so it takes a
+                -- whole-frame mask: Rectangular's full rectangular one, a square
+                -- frame's crop the plain square (the canvas takes the crop masks).
+                -- A Corner Radius mask is cut for the whole canvas and lies on it.
+                frame._mask:ClearAllPoints()
+                frame._mask:SetAllPoints(roundMask and minimap or frame)
+                frame._mask:SetTexture(roundMask or (isRectangular
+                    and "Interface\\AddOns\\EllesmereUIMinimap\\Media\\minimap_rectangular-mask.blp")
                     or (isCircle and maskID) or 130937)
                 frame._mask:Show()
             elseif frame._mask then
@@ -695,36 +813,10 @@ local function ApplyMinimap()
     HideAllMinimapButtons()
 
     -- Show/hide flyout toggle based on whether any grouped buttons exist
-    local groupedButtons = CollectFlyoutButtons()
-    local mp2 = EBS.db and EBS.db.profile and EBS.db.profile.minimap
-    local hideGroupBtn = mp2 and mp2.hideExtraBtns and mp2.hideExtraBtns.groupButton
-    if #groupedButtons > 0 and not hideGroupBtn then
-        flyoutToggle:Show()
-    else
-        flyoutToggle:Hide()
-    end
+    EBS._SyncGroupToggle()
 
-    -- Poll for late-loading addons that attach buttons after ADDON_LOADED
-    if not addonButtonPoll then
-        addonButtonPoll = CreateFrame("Frame")
-        addonButtonPoll:RegisterEvent("ADDON_LOADED")
-        local pollPending = false
-        addonButtonPoll:SetScript("OnEvent", function()
-            if pollPending then return end
-            pollPending = true
-            C_Timer.After(0.1, function()
-                pollPending = false
-                HideAllMinimapButtons()
-                -- New buttons may have appeared: rebuild the grid on next open.
-                InvalidateFlyout()
-                -- If already open, rebuild now so they appear without a reopen.
-                if flyoutPanel and flyoutPanel:IsShown() then
-                    BuildFlyoutContents()
-                end
-            end)
-        end)
-    end
-    addonButtonPoll:Show()
+    -- Buttons that turn up later are collected as they come.
+    EBS._WatchLateButtons()
 
     -- Rebuild on next open so button-list changes (ungroup, new addon, profile swap) are picked up and buttons HideAllMinimapButtons just hid are re-shown.
     InvalidateFlyout()
@@ -980,17 +1072,21 @@ local function ApplyMinimap()
     coordFrame:SetScale(p and p.coordsScale or 1.0)
     _G._EBS_CoordFrame = coordFrame
     if not coordTicker then
-        I.SetCoordTicker(CreateFrame("Frame"))  -- kept for Show/Hide API
-        coordTicker._ticker = nil
-        coordTicker.Show = function(self)
-            if self._ticker then return end
-            self._ticker = C_Timer.NewTicker(0.5, function()
-                UpdateCoords()
-            end)
-        end
-        coordTicker.Hide = function(self)
+        -- A child of the map, so a hidden map also stops the ticker, and the map's
+        -- return repaints the text at once.
+        I.SetCoordTicker(CreateFrame("Frame", nil, minimap))
+        coordTicker:Hide()
+        coordTicker:SetScript("OnShow", function(self)
+            if not self._ticker then
+                self._ticker = C_Timer.NewTicker(0.5, function()
+                    UpdateCoords()
+                end)
+            end
+            UpdateCoords()
+        end)
+        coordTicker:SetScript("OnHide", function(self)
             if self._ticker then self._ticker:Cancel(); self._ticker = nil end
-        end
+        end)
     end
     if coordsMode == "always" then
         coordFrame:Show()
@@ -1162,6 +1258,7 @@ local function ApplyMinimap()
                 [14] = "N", [15] = "H", [16] = "M", [233] = "M",          -- raids
                 [3] = "N", [4] = "N", [5] = "H", [6] = "H",               -- legacy raids
                 [9] = "N", [148] = "N", [173] = "N", [174] = "H",
+                [242] = "N", [243] = "N",                                 -- 20 and 10 player classic raids
                 [7] = "LFR", [17] = "LFR", [205] = "F",
             }
             local FLEX = { [14] = true, [15] = true, [233] = true }       -- size = current group
@@ -1185,7 +1282,7 @@ local function ApplyMinimap()
                 local out = self._text
                 local mp2 = EBS.db and EBS.db.profile.minimap
                 if not (mp2 and mp2.diffTextEnabled) then out:SetText("") return end
-                local _, instanceType, diffID, _, maxPlayers, _, _, instanceID, groupSize = GetInstanceInfo()
+                local _, instanceType, diffID, diffName, maxPlayers, _, _, instanceID, groupSize = GetInstanceInfo()
                 if not diffID or diffID == 0 or instanceType == "none" or GARRISON[instanceID] then
                     out:SetText("")
                     return
@@ -1214,6 +1311,13 @@ local function ApplyMinimap()
                         tier = tostring(info.tierText):match("%d+")
                     end
                     out:SetFormattedText("|cff%sT|r%s", hex, tier or "")
+                    return
+                end
+                if diffID == 220 then
+                    -- Story raid: the game's own word while it is short enough for the readout, no count
+                    if reactive then hex = "9d9d9d" end
+                    local word = diffName ~= "" and strlenutf8(diffName) <= 8 and diffName or "Story"
+                    out:SetFormattedText("|cff%s%s|r", hex, word)
                     return
                 end
                 local letter
@@ -1314,11 +1418,19 @@ end
 -- left of and 0.5 above the map centre at the stock 198px map, scaled with
 -- the map); the other looks the map's top-left corner at the folio's scale.
 -- Above the ping blocker so it takes the mouse. Method calls on Blizzard's
--- plain button only, every apply pass (Blizzard anchors it once, at load).
+-- plain button only, every apply pass; newer clients anchor it again when the
+-- map's scale changes, and each of those is followed by ours.
+local eventButtonHooked = false
 function EBS._ApplyExternalEventButton()
     local backdrop = _G.MinimapBackdrop
     local btn = backdrop and backdrop.ExternalEventURLButton
     if not (btn and Minimap) then return end
+    if not eventButtonHooked and btn.UpdateTransform then
+        eventButtonHooked = true
+        hooksecurefunc(MinimapCluster, "ApplyExternalEventURLButtonAnchor", function()
+            if GetFFD(Minimap).active then EBS._ApplyExternalEventButton() end
+        end)
+    end
     btn:ClearAllPoints()
     if EBS._MinimapBlizz() and not EBS._MinimapClassic() then
         btn:SetScale(1)

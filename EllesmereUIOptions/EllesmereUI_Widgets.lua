@@ -386,7 +386,8 @@ local ShowWidgetTooltip, HideWidgetTooltip = EllesmereUI.ShowWidgetTooltip, Elle
 local function IndexSlotForSearch(parent, labelText, tooltipText)
     if not EllesmereUI._RegisterSearchEntry then return end
     if not labelText or labelText == "" then return end
-    local sectionName = parent._currentSection and parent._currentSection._sectionName
+    local sec = parent._currentSection
+    local sectionName = sec and (sec._searchSection or sec._sectionName)
     local loc = EllesmereUI.L(labelText)
     -- Some pages show different content per internal selector (CDM bar / action bar / unit); see _buildingSelector.
     local sel = EllesmereUI._buildingSelector
@@ -500,11 +501,22 @@ end
 -- Build a dropdown popup menu + item buttons; returns { menu, menuItems, refresh }. ddBtn = button the menu hangs off; menuW = menu pixel width; order = key array; values = { key = displayName } (displayName: string or { text=..., note=... }); ddLbl = label FontString updated on selection; style = "wide"/"regular" (WD_ vs RD_ colors).
 local DD_MAX_HEIGHT = 200
 
+-- Undo and redo of a submenu pick: the module repaints from the values put back (its page is the open one).
+local function RefreshOpenModule()
+    EllesmereUI.RunModuleRefresh(EllesmereUI:GetActiveModule())
+end
+
 local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue, ddLbl, style, disabledValuesFn)
+    local childSubs   -- submenu entry key -> its submenu; nil for a list without submenus
     do
         local _r = setValue
+        -- Undo's setter for a list with submenus: setValue may not know a submenu's entries.
+        local function Replay(v)
+            local sn = childSubs[v]
+            if sn and sn.onSelect then sn.onSelect(v) else _r(v) end
+        end
         setValue = function(...)
-            local u = EllesmereUI._UndoBegin(ddBtn, getValue, _r, "dropdown", values)
+            local u = EllesmereUI._UndoBegin(ddBtn, getValue, childSubs and Replay or _r, "dropdown", values)
             -- Spec Overrides auto-capture (see BuildToggleControl): dropdown button sits inside the host slot's region.
             local snap = EllesmereUI._SOAttribution(ddBtn)
             -- The slot's Apply to link stays a few seconds after the pick (read before
@@ -651,7 +663,8 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
                 item._highlight = iHl
                 item._isSubnavParent = true
                 item._subnavChildKeys = {}
-                if sn.order then for _, ck in ipairs(sn.order) do item._subnavChildKeys[ck] = true end end
+                childSubs = childSubs or {}
+                if sn.order then for _, ck in ipairs(sn.order) do item._subnavChildKeys[ck] = true; childSubs[ck] = sn end end
                 menuItems[#menuItems + 1] = item
 
                 -- Owned by the menu (screen-level, not its child): handed out again by order at each populate.
@@ -748,7 +761,13 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
                             -- The label write stands down when onSelect rebuilt the page and the
                             -- label was dressed again for another use; the list always closes.
                             local g = PoolGen(ddLbl)
+                            -- Its own undo step: a diff of the module profile, since onSelect may write
+                            -- several keys. A pick that writes nothing there (a draft) leaves no step.
+                            local u = EllesmereUI._UndoInputBegin(nil, ddBtn, nil, RefreshOpenModule, "diff",
+                                function() return DDResolveLabel(values, order, getValue()) end, true)
+                            if u then u.quiet = true end
                             if sn.onSelect then sn.onSelect(childKey) end
+                            EllesmereUI._UndoInputEnd(u)
                             if PoolGen(ddLbl) == g then ddLbl:SetText(TR(parentText) .. ': ' .. TR(childText)) end
                             flyout:Hide()
                             menu:Hide()
@@ -2083,11 +2102,17 @@ local function BuildSliderCore(parent, trackW, trackH, thumbSz, inputW, inputH, 
 
     -- Re-entrancy guard: ClearFocus() below fires OnEditFocusLost, which re-enters CommitInput and would double the refresh sweep.
     local committingInput = false
+    -- Typed into since it took focus. A box left untouched (clicked into, then
+    -- Escape or a click elsewhere) and a box cancelled with Escape write
+    -- nothing: a setter that writes several targets (the Appearance page's
+    -- set-alls) would otherwise apply the shown value to all of them.
+    local boxEdited = false
 
     local function CommitInput()
         if committingInput then return end
         committingInput = true
-        local raw = tonumber(valBox:GetText())
+        local raw = boxEdited and tonumber(valBox:GetText())
+        boxEdited = false
         local changed = false
         if raw then
             raw = math.max(minVal, math.min(maxVal, raw))
@@ -2113,9 +2138,10 @@ local function BuildSliderCore(parent, trackW, trackH, thumbSz, inputW, inputH, 
     end
 
     valBox:SetScript("OnEnterPressed", function() CommitInput() end)
-    valBox:SetScript("OnEscapePressed", function() valBox:SetText(FormatVal(currentVal)); valBox:ClearFocus() end)
+    valBox:SetScript("OnEscapePressed", function() boxEdited = false; valBox:SetText(FormatVal(currentVal)); valBox:ClearFocus() end)
     valBox:SetScript("OnEditFocusLost", function() CommitInput(); valBox:SetTextColor(TEXT_DIM_R, TEXT_DIM_G, TEXT_DIM_B, TEXT_DIM_A) end)
-    valBox:SetScript("OnEditFocusGained", function() valBox:SetTextColor(1, 1, 1, 1); valBox:HighlightText() end)
+    valBox:SetScript("OnEditFocusGained", function() boxEdited = false; valBox:SetTextColor(1, 1, 1, 1); valBox:HighlightText() end)
+    valBox:SetScript("OnTextChanged", function(_, userInput) if userInput then boxEdited = true end end)
     -- EditBox can fail to render SetText text right after becoming visible; nudging cursor position forces a re-render.
     valBox:SetScript("OnShow", function()
         if not valBox:HasFocus() then
@@ -2393,7 +2419,7 @@ EllesmereUI.DD_STYLE = {
 
 -- Section header  (e.g. "APPEARANCE", "KEY BINDING TEXT"). tooltip (optional):
 -- shown while the title is hovered.
-function WidgetFactory:SectionHeader(parent, text, yOffset, tooltip)
+function WidgetFactory:SectionHeader(parent, text, yOffset, tooltip, searchAs)
     local splitParent = parent._splitParent
     local fullW = (splitParent or parent):GetWidth() - CONTENT_PAD * 2
     local frame = CreateFrame("Frame", nil, parent)
@@ -2436,6 +2462,7 @@ function WidgetFactory:SectionHeader(parent, text, yOffset, tooltip)
     -- Search metadata: mark as section header and track it on the parent
     frame._isSectionHeader = true
     frame._sectionName = text
+    frame._searchSection = searchAs
     -- Bilingual search: localized name, set only when it differs (nil on enUS).
     local _snLoc = EllesmereUI.L(text)
     if _snLoc ~= text then frame._sectionNameLoc = _snLoc end
@@ -3132,6 +3159,8 @@ function EllesmereUI.ShowPickMenu(anchor, opts)
     if not menu then
         menu = CreateFrame("Frame", nil, EllesmereUI.OverlayParent())
         EllesmereUI._pickMenu = menu
+        -- Hidden until the Show below: only a real show runs OnShow (the catcher).
+        menu:Hide()
         menu:SetFrameStrata("FULLSCREEN_DIALOG")
         menu:SetFrameLevel(220)
         menu:EnableMouse(true)
@@ -3159,11 +3188,11 @@ function EllesmereUI.ShowPickMenu(anchor, opts)
             end
         end)
         menu:SetScript("OnShow", function(self) self._catcher:Show() end)
-        -- Controller cursor: on its overlay layer the menu is created hidden, so the
-        -- layer shows only with it; the menu and its catcher block what they cover
-        -- without being stops, and Cancel clicks the catcher (closing the menu).
+        EllesmereUI:RegisterOnHide(function() menu:Hide() end)
+        -- Controller cursor: the overlay layer shows only with the (still hidden)
+        -- menu; the menu and its catcher block what they cover without being
+        -- stops, and Cancel clicks the catcher (closing the menu).
         if EllesmereUI.PadCP() then
-            menu:Hide()
             EllesmereUI.PadHint(menu, "nodepass")
             EllesmereUI.PadHint(catcher, "nodepass")
             menu.CloseButton = catcher

@@ -465,7 +465,7 @@ end
 
 
 local OWNED = { "note", "gear1", "gear2", "diff", "ilvl", "setCount", "setID",
-    "sockets1", "sockets2", "setReplaces" }
+    "sockets1", "sockets2", "setReplaces", "tierWorn", "tierBags" }
 local OWNED_SET = {}
 for _, key in ipairs(OWNED) do OWNED_SET[key] = true end
 local ANSWERS = { RESPONDED = true, PASS = true }

@@ -136,14 +136,13 @@ local function StampItem(d)
         if C_Item.IsBoundToAccountUntilEquip(_bindLoc) then bindType = IB.ToBnetAccountUntilEquipped end
     end
     if info.isBound and BIND_SOULBOUND[bindType] then
-        d._lvBind = L("SB")
+        d._lvBind = EllesmereUI.L("SB")
     else
         d._lvBind = bindType and BIND_ABBR[bindType] and L(BIND_ABBR[bindType]) or ""
     end
     local key = classID and SPLIT_KEY[classID]
     d._lvSub = (key and BP()[key] and subType) or ""
 end
-ns.StampListItem = StampItem
 
 -- Static comparator (no per-refresh closures); _sk/_sa set before each sort.
 local _sk, _sa = "_lvQuality", false
@@ -182,6 +181,11 @@ end
 -------------------------------------------------------------------------------
 local _rows, _sections, _hdrBars = {}, {}, {}
 local _rowsUsed, _sectionsUsed = 0, 0
+-- each window keeps its own rows and sections (both can be open at once);
+-- these are the bags'. LW: the window of the pass (ns.RenderListView sets it,
+-- and _rows / _sections to its pools)
+EUI_Bags._listRows, EUI_Bags._listSections = _rows, _sections
+local LW = EUI_Bags
 
 local function SkinRow(btn)
     -- Methods only on template sub-objects (property writes taint)
@@ -242,29 +246,29 @@ end
 -- and PLAYER_REGEN_ENABLED replays it, which fills the gap.
 local function GetOrCreateRow(idx)
     if _rows[idx] then return _rows[idx] end
-    if InCombatLockdown() then EUI_Bags._poolShort = true; return nil end
-    local btn = ns.CreateListRow(EUI_Bags)
-    btn:HookScript("OnMouseUp", ns.SlotMiddleClick)
-    btn:HookScript("PreClick", ns.BankRoutePreClick)
-    btn:HookScript("OnClick", ns.BankRouteOnClick)
-    btn:HookScript("PostClick", function(self)
-        EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
-    end)
+    if InCombatLockdown() then LW._poolShort = true; return nil end
+    if not ns.MayBuild(LW) then return nil end
+    local t0 = debugprofilestop()
+    local btn = ns.CreateListRow(LW)
+    LW.HookSlot(btn)  -- the window's own clicks (the bags': EUI_Bags.HookSlot)
     _rows[idx] = btn
+    ns.Built(LW, t0)
     return btn
 end
 
 -- Pre-build rows out of combat so a first open mid-fight has them.
 -- Returns false when combat stopped it (GetOrCreateRow flags _poolShort) or
 -- the optional time budget (msBudget ms from t0) ran out.
-function ns.WarmListRows(total, t0, msBudget)
+function ns.WarmListRows(win, total, t0, msBudget)
+    -- the window's rows (the next pass points the pools at its own window again)
+    LW, _rows, _sections = win, win._listRows, win._listSections
     for i = 1, total do
         if not _rows[i] then
             local b = GetOrCreateRow(i)
             if not b then return false end
             b:GetParent():Hide()
             if t0 and debugprofilestop() - t0 > msBudget then
-                EUI_Bags._poolShort = true
+                win._poolShort = true
                 return false
             end
         end
@@ -305,35 +309,53 @@ local function SetRoundIcon(btn, round)
 end
 
 -- Collapsed sections, keyed by category _defaultName, "junk", or
--- "<section key>/<subtype>" for sub-sections. Saved in the profile.
+-- "<section key>/<subtype>" for sub-sections. Saved in the profile: the bags'
+-- own List display in bagListCollapsed; the Grid and Compact displays, the bank
+-- and an alt's saved items share bagSectionsFolded (a group's key:
+-- "group:<name>"), so a section folded in the bags' List shows open in them.
 -- Shift-click on a top-level section collapses or expands all of them.
 -- A virtual category's ("Virtual:...") state lasts the session: nothing of it is saved.
-local _virtualCollapsed = {}
-local function IsCollapsed(key)
-    return _virtualCollapsed[key] or (BP().bagListCollapsed or _emptyP)[key] == true
+local _virtualCollapsed, _virtualFolded = {}, {}
+local function IsCollapsed(win, key)
+    if win == EUI_Bags then
+        return _virtualCollapsed[key] or (BP().bagListCollapsed or _emptyP)[key] == true
+    end
+    return _virtualFolded[key] or (BP().bagSectionsFolded or _emptyP)[key] == true
 end
-local function SetCollapsed(set, key, v)
-    if key:find("^Virtual:") then _virtualCollapsed[key] = v else set[key] = v end
+local function SetCollapsed(win, key, v)
+    local own = win == EUI_Bags
+    if key:find("^Virtual:") then
+        local session = own and _virtualCollapsed or _virtualFolded
+        session[key] = v
+        return
+    end
+    local p, field = BP(), own and "bagListCollapsed" or "bagSectionsFolded"
+    local set = p[field]
+    if not set then set = {}; p[field] = set end
+    set[key] = v
 end
+-- The Grid and Compact displays' state, in every window
+function ns.SectionCollapsed(key) return IsCollapsed(nil, key) end
+function ns.SetSectionCollapsed(key, v) SetCollapsed(nil, key, v or nil) end
 local function ToggleCollapsed(self)
-    local p = BP()
-    local set = p.bagListCollapsed
-    if not set then set = {}; p.bagListCollapsed = set end
+    -- this section's window: its sections from its last pass
+    local win = self._win
+    local collapse = not IsCollapsed(win, self._key) or nil
     if IsShiftKeyDown() and not self._sub then
-        local collapse = not IsCollapsed(self._key) or nil
-        for i = 1, _sectionsUsed do
-            local s = _sections[i]
-            if not s._sub then SetCollapsed(set, s._key, collapse) end
+        for i = 1, win._listSectionsUsed or 0 do
+            local s = win._listSections[i]
+            if not s._sub then SetCollapsed(win, s._key, collapse) end
         end
     else
-        SetCollapsed(set, self._key, not IsCollapsed(self._key) or nil)
+        SetCollapsed(win, self._key, collapse)
     end
     Refresh()
 end
 
 local function GetOrCreateSection(idx)
     if _sections[idx] then return _sections[idx] end
-    local f = CreateFrame("Button", nil, EUI_Bags)
+    local f = CreateFrame("Button", nil, LW)
+    f._win = LW
     f._arrow = f:CreateTexture(nil, "OVERLAY")
     f._arrow:SetSize(8, 8)
     f._arrow:SetTexture(ARROW_TEX)
@@ -391,7 +413,6 @@ local function LayoutColumns(rowW)
     end
     return cols
 end
-ns.ListLayoutColumns = LayoutColumns
 
 -------------------------------------------------------------------------------
 --  Column header bar: click sorts, drag reorders, right-click edits columns
@@ -437,7 +458,7 @@ end
 
 local function ShowColumnMenu(owner, id)
     MenuUtil.CreateContextMenu(owner, function(_, root)
-        root:CreateTitle(L("Columns"))
+        root:CreateTitle(EllesmereUI.L("Columns"))
         for _, cid in ipairs(COLUMN_ORDER) do
             -- WoW Forever has no upgrade tracks: Track is offered there only
             -- to switch off a column an imported profile brought in
@@ -451,15 +472,15 @@ local function ShowColumnMenu(owner, id)
         root:CreateDivider()
         local at = IndexOf(GetColumns(), id)
         if at and at > 1 then
-            root:CreateButton(L("Move Left"), function() MoveColumn(id, at - 1) end)
+            root:CreateButton(EllesmereUI.L("Move Left"), function() MoveColumn(id, at - 1) end)
         end
         if at and at < #GetColumns() then
-            root:CreateButton(L("Move Right"), function() MoveColumn(id, at + 1) end)
+            root:CreateButton(EllesmereUI.L("Move Right"), function() MoveColumn(id, at + 1) end)
         end
-        root:CreateCheckbox(L("Round Icons"),
+        root:CreateCheckbox(EllesmereUI.L("Round Icons"),
             function() return BP().bagListRoundIcons == true end,
             function() BP().bagListRoundIcons = not BP().bagListRoundIcons; Refresh() end)
-        root:CreateButton(L("Reset Columns"), function()
+        root:CreateButton(EllesmereUI.L("Reset Columns"), function()
             BP().bagListColumns = nil
             BP().bagListSortKey = nil
             BP().bagListColWidths = nil
@@ -625,8 +646,8 @@ local function GetOrCreateHeaderBtn(bar, id)
         self._label:SetTextColor(1, 1, 1)
         if self._glyph then self._glyph:SetVertexColor(1, 1, 1) end
         EUI.ShowWidgetTooltip(self, COLUMNS[self._colId].field
-            and L("Click to sort. Drag to reorder. Right-click to add or remove columns.")
-            or L("Drag to reorder. Right-click to add or remove columns."))
+            and EllesmereUI.L("Click to sort. Drag to reorder. Right-click to add or remove columns.")
+            or EllesmereUI.L("Drag to reorder. Right-click to add or remove columns."))
     end)
     b:SetScript("OnLeave", function(self)
         self._label:SetTextColor(0.6, 0.6, 0.6)
@@ -761,10 +782,10 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
             icon:SetTexCoord(z, 1 - z, z, 1 - z)
             -- Junk Item Visuals' Desaturate greys grey items and Junk Marker junk
             icon:SetDesaturated(info.isLocked or (BP().bagDesaturateJunkItems == true
-                and (q == 0 or EUI_CategoryManager:IsJunk(info.itemID, q))) or false)
+                and (q == 0 or data._junk)) or false)
             -- Mark mode shows the Junk Marker's coin on the row's icon
             if EUI_Bags._junkMode or btn._junkCoin then
-                ns.PaintJunkCoin(btn, EUI_Bags._junkMode and EUI_CategoryManager:IsJunk(info.itemID, q) or false)
+                ns.PaintJunkCoin(btn, EUI_Bags._junkMode and data._junk or false)
             end
             if EUI._BagsItemUnusable(data.bag, data.slot, data.itemLink, info.itemID) then
                 icon:SetVertexColor(1, 0.1, 0.1)
@@ -821,7 +842,7 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
                         text = data._lvCount > 1 and data._lvCount or ""
                     end
                 elseif id == "sell" then
-                    text = data._lvSell > 0 and C_CurrencyInfo.GetCoinTextureString(data._lvSell) or ""
+                    text = data._lvSell > 0 and EllesmereUI.CoinString(data._lvSell) or ""
                 end
             end
             fs:SetText(text)
@@ -848,10 +869,11 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
     -- Tooltip requery after the slot re-assignment (see RenderButton)
     if GameTooltip:IsOwned(btn) and btn.UpdateTooltip then btn:UpdateTooltip() end
 end
-ns.RenderListRow = RenderRow
 
 -- Mark mode: the row pool it hit-tests
 ns.ListRows = _rows
+-- Click to Edit Anything: the section headers it finds the titles in
+ns.ListSections = _sections
 
 -- Re-pins each host's rows (the bags and the bank) after its level moved (ns.PinItemPool)
 function ns.ResyncListRowLevels()
@@ -884,20 +906,20 @@ local function RenderEmptyRow(btn, cols, d, rowW, x, y, stripe)
     fs:SetPoint("LEFT", btn, "LEFT", hasName and _colX.name or COL_GAP, 0)
     fs:SetWidth(hasName and _colW.name or (rowW - COL_GAP * 2))
     fs:SetTextColor(0.4, 0.4, 0.4)
-    fs:SetText(L("Empty"))
+    fs:SetText(EllesmereUI.L("Empty"))
     fs:Show()
     -- No item: painters clear what they drew on this reused row
     btn._textOverlay:Hide()
     EUI_Bags.RunItemOverlays(btn, d)
     if GameTooltip:IsOwned(btn) and btn.UpdateTooltip then btn:UpdateTooltip() end
 end
-ns.ListRowH = RowH
+ns.LIST_HEADER_H = COLHDR_H
 
 -- Returns the header height and whether the section is collapsed.
 local function PlaceSection(key, label, count, x, y, w, sub)
     _sectionsUsed = _sectionsUsed + 1
     local s = GetOrCreateSection(_sectionsUsed)
-    s:SetParent(EUI_Bags._scrollChild)
+    s:SetParent(LW._scrollChild)
     s:ClearAllPoints()
     s:SetPoint("TOPLEFT", x + (sub and 12 or 0), y)
     s:SetSize(w - (sub and 12 or 0), sub and SUBSECTION_H or SECTION_H)
@@ -910,7 +932,7 @@ local function PlaceSection(key, label, count, x, y, w, sub)
     s._label:SetText(label)
     s._count:SetText(count)
     s._key, s._sub = key, sub
-    local collapsed = IsCollapsed(key) and true or false
+    local collapsed = IsCollapsed(LW, key) and true or false
     -- Arrow points right when collapsed, down when open
     s._arrow:SetRotation(collapsed and math.pi or math.pi / 2)
     if s._clearBtn then
@@ -929,24 +951,29 @@ end
 -- recent (non-nil: a Recent section, EUI_Bags.IsRecentEntry), recentOnly (the
 -- Recent Items tab: every item in that one section, newest first), reagentView
 -- (the Reagent Bag tab's category index for categorized reagents), emptySlots
--- (slot views: empty slots as rows; nil while searching).
-function ns.RenderListView(items, opts)
-    local child = EUI_Bags._scrollChild
+-- (the bags' slot views: empty slots as rows; nil while searching).
+-- The bank's slot views list their items alone, in the column sort's order.
+function ns.RenderListView(win, items, opts)
+    LW, _rows, _sections = win, win._listRows, win._listSections
+    ns.UseSlotTables(win)
+    local child = win._scrollChild
     local cats = EUI_CategoryManager:GetCategories()
     local hidden = opts.allItems and BP().bagHiddenInAllItems or _emptyP
+    local hiddenGroups = opts.allItems and EUI_CategoryManager:HiddenGroups() or _emptyP
     local rowW = opts.rowW
     reagentBadgeOn = ns.ReadReagentBadge()
 
     -- Bucket: section key (category index, "pinned" or "junk") -> sub label -> items.
     -- Slot views key sections by bag ID (0-5), or "main" for OneBag's bags 0-4.
     local slotView = opts.slotView
+    local inOrder = slotView ~= nil and win == EUI_Bags
     -- A virtual view (EUI_CategoryManager:RegisterVirtualView): sections by its
     -- groups. Its collapse flags last the session ("Virtual:" keys).
     local view = opts.view
     -- One Junk section: the Junk category (under its own name) while the Junk
     -- Marker is on, else every grey item
     local junkOn = EUI_CategoryManager:IsJunkMarkerEnabled()
-    local junkLabel = L("Junk")
+    local junkLabel = EllesmereUI.L("Junk")
     if junkOn then
         for _, c in ipairs(cats) do
             if c.isJunk then junkLabel = c.name; break end
@@ -975,13 +1002,9 @@ function ns.RenderListView(items, opts)
         b.n = b.n + 1
         b.sell = b.sell + d._lvSell
     end
-    -- OneBag: a WoW Forever special bag (ns.SpecialBags) keeps a section of
-    -- its own, as the reagent bag does, after Main Bags.
-    local special = slotView == "one" and ns.SpecialBags() or nil
-    local function BagKey(bag)
-        if slotView == "one" and bag ~= 5 and not (special and special[bag]) then return "main" end
-        return bag
-    end
+    -- Slot views: the window's sections (win.SlotSection), by container
+    local _, sectionOf
+    if slotView then _, sectionOf = ns.SlotSectionKeys(win, slotView == "multi") end
     local pinnedSet, recentOn = opts.pinned, opts.recent ~= nil
     -- The Recent section is built apart, from the unmerged items, when only some
     -- copies of an item list (New Items Only, Show Picked-Up Amount) or picked-up
@@ -994,7 +1017,7 @@ function ns.RenderListView(items, opts)
         recentItems = {}
         for _, d in ipairs(items) do
             if d.info and d.itemLink and (opts.recentOnly or not d._pinnedOnly
-                and (view and d._vgRec or not view and EUI_Bags.IsRecentEntry(d))) then
+                and (view and d._vgRec or not view and win.IsRecentEntry(d))) then
                 recentItems[#recentItems + 1] = d
             end
         end
@@ -1005,9 +1028,15 @@ function ns.RenderListView(items, opts)
     -- nothing there (no Pinned or Recent sections on that tab)
     local mainLoop = not (opts.recentOnly and recentItems and not pinnedSet)
     if mainLoop and not slotView then items = ns.MergeDuplicates(items) end
-    -- Group Gear by Slot: the gear categories' sub-sections are equip slots,
+    -- Group by Gear Slot: a category's sub-sections are equip slots,
     -- in place of Split by Type
-    local gearSlots = not slotView and ns.ArmorySlotGroupingEnabled()
+    local bySlot = {}  -- [category index] = whether it is on
+    local function BySlot(ci, cat)
+        if slotView then return false end
+        local v = bySlot[ci]
+        if v == nil then v = ns.GroupByGearSlot(cat, cat.groupName); bySlot[ci] = v end
+        return v
+    end
     for _, d in ipairs(mainLoop and items or _emptyP) do
         local ci = d.categoryIndex
         local cat = ci and cats[ci]
@@ -1019,7 +1048,7 @@ function ns.RenderListView(items, opts)
                 Add("pinned", "", d)
             end
             if recentOn and not recentItems and (not view or d._vgRec) and not d._pinnedOnly
-                and EUI_Bags.IsRecentEntry(d) then
+                and win.IsRecentEntry(d) then
                 Add("recent", "", d)
             end
             if opts.recentOnly then
@@ -1033,7 +1062,9 @@ function ns.RenderListView(items, opts)
                     Add(opts.reagentView, d._lvSub, d)
                 end
             elseif slotView then
-                Add(BagKey(d.bag), "", d)
+                -- a container in no section (the keyring) lists nowhere
+                local key = sectionOf[d.bag]
+                if key ~= nil then Add(key, "", d) end
             elseif view then
                 -- a virtual view: the group's position, "Other" (0) after the groups, and
                 -- our own Junk section for what the provider is never offered. As in All
@@ -1048,11 +1079,11 @@ function ns.RenderListView(items, opts)
                     end
                 end
             elseif cat and not (opts.allItems and d._pinnedOnly)
-                and not hidden[cat._defaultName] and not (cat.groupName and hidden[cat.groupName]) then
+                and not hidden[cat._defaultName] and not (cat.groupName and hiddenGroups[cat.groupName]) then
                 local key = (junkOn and cat.isJunk or (not junkOn and d._lvQuality == 0)) and "junk" or ci
                 if key == "junk" then
                     Add(key, "", d)
-                elseif gearSlots and ns.IsArmoryGearCategory(cat) then
+                elseif BySlot(ci, cat) then
                     local sk, label = ns.GetArmorySlotBucket(d)
                     Add(key, label, d, sk)
                 else
@@ -1070,14 +1101,17 @@ function ns.RenderListView(items, opts)
     end
     if slotView and opts.emptySlots then
         for _, d in ipairs(opts.emptySlots) do
-            local b = GetBucket(BagKey(d.bag))
-            local sl = b.subs[""]
-            if not sl then
-                sl = { label = "" }
-                b.subs[""] = sl
-                b.subList[1] = sl
+            local key = sectionOf[d.bag]
+            if key ~= nil then
+                local b = GetBucket(key)
+                local sl = b.subs[""]
+                if not sl then
+                    sl = { label = "" }
+                    b.subs[""] = sl
+                    b.subList[1] = sl
+                end
+                sl[#sl + 1] = d
             end
-            sl[#sl + 1] = d
         end
     end
     -- Pinned first, category (or bag) order, Junk after the last saved category
@@ -1088,7 +1122,7 @@ function ns.RenderListView(items, opts)
     table.sort(order, function(a, b)
         return (RANK[a.key] or a.key) < (RANK[b.key] or b.key)
     end)
-    local pinnedLabel, recentLabel = L("Pinned Items"), L("Recent Items")
+    local pinnedLabel, recentLabel = EllesmereUI.L("Pinned Items"), EllesmereUI.L("Recent Items")
     for _, c in ipairs(cats) do
         if c.isPinned then pinnedLabel = c.name end
         if c.isRecent then recentLabel = c.name end
@@ -1096,9 +1130,9 @@ function ns.RenderListView(items, opts)
 
 
     ns.ListSortSetup()
-    local rowCompare = slotView and SlotCompare or ListCompare
+    local rowCompare = inOrder and SlotCompare or ListCompare
     local cols = LayoutColumns(rowW)
-    ns.UpdateListHeaderBar(EUI_Bags, cols, opts.leftX, opts.topY, opts.startX, slotView ~= nil)
+    ns.UpdateListHeaderBar(win, cols, opts.leftX, opts.topY, opts.startX, inOrder)
 
     for _, s in ipairs(_sections) do s:Hide() end
     _sectionsUsed, _rowsUsed = 0, 0
@@ -1115,19 +1149,18 @@ function ns.RenderListView(items, opts)
             -- a group's section, or "Other" (the position after the last group)
             local g = view.groups[b.key]
             label, secKey = g and g.name or view.otherName, g and g.key or view.otherKey
-        elseif b.key == "main" then
-            local total = 0
-            for bag = 0, 4 do
-                if not (special and special[bag]) then total = total + C_Container.GetContainerNumSlots(bag) end
-            end
-            label, secKey = L("Main Bags"), "bagmain"
-            count = "(" .. b.n .. " / " .. total .. ")"
         elseif slotView then
-            label, secKey = ns.BagDisplayName(b.key), "bag" .. b.key
-            count = "(" .. b.n .. " / " .. C_Container.GetContainerNumSlots(b.key) .. ")"
+            -- a section of the window's containers: its slots are theirs
+            local total = 0
+            for bag, key in pairs(sectionOf) do
+                if key == b.key then total = total + C_Container.GetContainerNumSlots(bag) end
+            end
+            -- another window's slot sections fold apart from the bags' (its "main" is not Main Bags)
+            label, secKey = win.SlotSectionName(b.key), (win == EUI_Bags and "bag" or win.key .. ":bag") .. b.key
+            count = "(" .. b.n .. " / " .. total .. ")"
         else label, secKey = ns.TintText(cats[b.key].name, cats[b.key]._defaultName), cats[b.key]._defaultName end
         count = count or ("(" .. b.n .. ")")
-        if showValue and b.sell > 0 then count = count .. "  " .. C_CurrencyInfo.GetCoinTextureString(b.sell) end
+        if showValue and b.sell > 0 then count = count .. "  " .. EllesmereUI.CoinString(b.sell) end
         local h, collapsed = PlaceSection(secKey, label, count, x, y, rowW, false)
         if secKey == "recent" and BP().bagShowRecentClear == true then
             local s = _sections[_sectionsUsed]
@@ -1161,11 +1194,14 @@ function ns.RenderListView(items, opts)
                         RenderEmptyRow(btn, cols, d, rowW, x, y, i % 2 == 0)
                     end
                     y = y - rowH
+                elseif LW._buildMs then
+                    y = y - rowH  -- its room, while the window's rows still build
                 end
             end
         end
         y = y - 6
     end
     for i = _rowsUsed + 1, #_rows do _rows[i]:GetParent():Hide() end
-    return math.abs(y) + 10, COLHDR_H
+    win._listSectionsUsed = _sectionsUsed  -- for a shift-click on one of them
+    return math.abs(y) + 10
 end

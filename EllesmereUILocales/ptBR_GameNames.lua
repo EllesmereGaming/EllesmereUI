@@ -30,3 +30,15 @@ G["Hakkari Thorium Vein"] = "Veio de Tório Hakkari"
 -- Herb nodes named unlike their herb (WoW Forever gathering skill tooltips)
 G["Grave Moss"] = "Musgo-de-tumba"
 G["Khadgar's Whisker"] = "Bigode-de-hadgar"
+
+-- Biome wording in item effects (Biome Gear Button): lowercase pieces found inside the game's
+-- effect lines, not names; "|" separates. A leading space keeps a piece to a word's start.
+G["BiomeText:Forest"] = "floresta|campina"
+G["BiomeText:Marsh"] = "brejo|pântano"
+G["BiomeText:Wasteland"] = " erma| ermo"
+G["BiomeText:Desert"] = "deserto|desértic"
+G["BiomeText:Snowy"] = "nevad"
+G["BiomeText:Mountain"] = "montanhos"
+G["BiomeText:Haunted"] = "assombrad"
+G["BiomeText:Cavern"] = "cavernos|subterr"
+G["BiomeText:City"] = "baluarte|fortaleza"

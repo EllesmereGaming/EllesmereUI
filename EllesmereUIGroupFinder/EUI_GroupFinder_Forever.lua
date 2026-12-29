@@ -48,7 +48,12 @@ function ns.OwnListGet(k)
     if v == nil then return LOOKS[k] end
     return v
 end
-function ns.SetOwnListValue(k, v) DB()[k] = v; Restyled() end
+function ns.SetOwnListValue(k, v)
+    -- A color tried in the picker and cancelled leaves an unset one unset.
+    if EUI._PickerKeys then EUI._PickerKeys(DB(), nil, k) end
+    DB()[k] = v
+    Restyled()
+end
 -- the user's border colour, else the style's, else the skin's grey (the Custom
 -- mode; the mode itself is resolved by ns.OwnListBorderColor, the main file)
 function ns.OwnListBorderCustomColor()
@@ -208,11 +213,12 @@ end
 -------------------------------------------------------------------------------
 local function Menu(anchor, id)
     local info = Info(id)
-    if not info then return end
+    -- none on your own listing, as in blizzard's list
+    if not info or info.hasSelf then return end
     local leader = info.leaderName
     EUI.ShowContextMenu(anchor, {
         { text = SEND_MESSAGE or "Send Message", noLoc = true,
-          isDisabled = function() return not leader or info.hasSelf end,
+          isDisabled = function() return not leader end,
           onClick = function() Whisper(id) end },
         { text = GROUP_INVITE or "Group Invite", noLoc = true,
           isDisabled = function() return not CanInvite(id) end,
@@ -222,7 +228,7 @@ local function Menu(anchor, id)
           onClick = function() LFGBrowseUtil_ReportListing(id, leader) end },
         { text = REPORT_GROUP_FINDER_ADVERTISEMENT or "Report Advertisement", noLoc = true,
           onClick = function() LFGBrowseUtil_ReportAdvertisement(id, leader) end },
-    })
+    }, { closeWith = frame })
 end
 
 local ROLE_TEXT = { TANK = TANK, HEALER = HEALER, DAMAGER = DAMAGER }
@@ -405,16 +411,20 @@ local function TextSize(fs, size)
     if path then fs:SetFont(path, size, flags or "") end
 end
 
--- a row's look: only again for a new height or a display change
+-- a row's look: only again for a new height, a display change or another
+-- profile's settings table
 local function Layout(r, h)
-    if r.layH == h and r.layGen == styleGen then return end
-    r.layH, r.layGen = h, styleGen
+    local s = DB()
+    if r.layH == h and r.layGen == styleGen and r.layDB == s then return end
+    r.layH, r.layGen, r.layDB = h, styleGen, s
     NameFont(r.name, ns.OwnListSize("titleSize"))
     TextSize(r.level, ns.OwnListSize("lineSize"))
     TextSize(r.zone, ns.OwnListSize("lineSize"))
     TextSize(r.act, ns.OwnListSize("nameSize"))
     local isz = IconSize(h)
     r.isz = isz
+    local lead = PAD + (r.lead or 0)
+    r.class:SetPoint("LEFT", r, "LEFT", lead, 0)
     local ours = ns.OwnListGet("roleIcons") == "ellesmere"
     local round = not ours or ns.OwnListGet("iconShape") ~= "square"
     local px = ours and round and (tonumber(ns.OwnListGet("borderSize")) or 0) or 0
@@ -434,7 +444,7 @@ local function Layout(r, h)
     end
     -- the text stops where the widest circle row (five members or raid counts) starts
     local edge = -(PAD + 5 * (isz + ICON_GAP) + 14)
-    local x = PAD + isz + 6
+    local x = lead + isz + 6
     r.textW = LIST_W - x + edge
     -- name always fits, then the dungeon, then the zone, centred as a block
     local tS, nS, lS = ns.OwnListSize("titleSize"), ns.OwnListSize("nameSize"), ns.OwnListSize("lineSize")
@@ -675,6 +685,13 @@ local function Fill(r, id)
     r.resultID = id
     local info = Info(id)
     if not info then r:Hide() return end
+    -- your own row's unlist button, on its left: the rest of the row moves over for it
+    r.own = info.hasSelf
+    local lead = ns.ForeverUnlist(r, info)
+    if lead ~= (r.lead or 0) then
+        r.lead, r.layH = lead, nil
+        Layout(r, ns.OwnListRowHeight())
+    end
     local leader = Leader(id)
     local off = info.isDelisted
     r.name:SetText(info.leaderName or "")
@@ -706,6 +723,8 @@ local function Fill(r, id)
         r.sel:Hide()
     end
     r:Show()
+    -- a row refilled under a still cursor gets no new OnEnter
+    if GameTooltip:IsOwned(r) then ShowTip(r) end
 end
 
 -------------------------------------------------------------------------------
@@ -777,7 +796,10 @@ local function Collect()
     wipe(shown)
     -- no category yet: a hint to pick one instead of everything
     local none = Category() == 0
-    if hint then hint:SetShown(none) end
+    if hint then
+        hint:SetText(EUI.L("Select a category"))
+        hint:SetShown(none)
+    end
     if BF.NoResultsFound then BF.NoResultsFound:SetAlpha(none and 0 or 1) end
     if none then return end
     local res = BF.results
@@ -788,6 +810,11 @@ local function Collect()
         if not want or Passes(id, want) then shown[#shown + 1] = id end
     end
     if selected and not tContains(shown, selected) then selected = nil end
+    -- your picks leave none of them: blizzard's own line is for a search that found nothing or failed
+    if hint and #res > 0 and #shown == 0 and not BF.searchFailed then
+        hint:SetText(EUI.Lf("%1$d groups found, none match your filters", #res))
+        hint:Show()
+    end
 end
 
 function Paint()
@@ -1320,11 +1347,11 @@ do
             { text = INVITE or "Invite", noLoc = true,
               isDisabled = function() return not CanAsk(name) end,
               onClick = function() WhoInvite(name) end },
-        })
+        }, { closeWith = wf })
     end
 
-    -- the row's invite: a skinned square, blizzard's invite glyph in white
-    local function InviteButton(r)
+    -- a row's button: a skinned square with a glyph
+    local function Square(r, atlas, tip, onClick)
         local b = CreateFrame("Button", nil, r)
         b:SetText(" ")
         local S = WSkin()
@@ -1344,13 +1371,37 @@ do
         top:SetAllPoints()
         top:SetFrameLevel(b:GetFrameLevel() + 2)
         b.glyph = top:CreateTexture(nil, "OVERLAY")
-        b.glyph:SetAtlas("friends-icon-friendsInGroup")
-        b.glyph:SetDesaturated(true)
+        b.glyph:SetAtlas(atlas)
         b.glyph:SetPoint("CENTER")
-        b:SetScript("OnClick", function(self) WhoInvite(self:GetParent().who) end)
-        b:SetScript("OnEnter", function(self) Tip(self, INVITE or "Invite") end)
+        b:SetScript("OnClick", onClick)
+        b:SetScript("OnEnter", function(self) Tip(self, tip) end)
         b:SetScript("OnLeave", Untip)
         return b
+    end
+    local function SizeSquare(b, h)
+        local bs = math.max(12, math.min(ROW1_H, h - 8))
+        b:SetSize(bs, bs)
+        local g = math.floor(bs * 0.66 + 0.5)
+        b.glyph:SetSize(g, g)
+        return bs
+    end
+
+    -- the red x on your own browser row, for the one blizzard's covered row has, shown to whoever may
+    -- take the listing down. it makes the game's own call and no more: blizzard's click also searches
+    -- again and turns to the listing tab, which run from ours would taint both. returns the room it takes
+    function ns.ForeverUnlist(r, info)
+        local on = info.hasSelf and not info.isDelisted and ns.ForeverMyEntry() ~= nil
+            and (not IsInGroup() or UnitIsGroupLeader("player")) or false
+        if r.unlist then r.unlist:SetShown(on) end
+        if not on then return 0 end
+        if not r.unlist then
+            r.unlist = Square(r, "groupfinder-icon-redx", LFG_LIST_UNLIST or "Unlist", function()
+                PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+                C_LFGList.RemoveListing()
+            end)
+            r.unlist:SetPoint("LEFT", r, "LEFT", PAD, 0)
+        end
+        return SizeSquare(r.unlist, ns.OwnListRowHeight()) + 6
     end
 
     local function WhoRow(i)
@@ -1375,7 +1426,9 @@ do
         r.zone = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         r.zone:SetJustifyH("LEFT")
         r.zone:SetWordWrap(false)
-        r.invite = InviteButton(r)
+        r.invite = Square(r, "friends-icon-friendsInGroup", INVITE or "Invite",
+            function(self) WhoInvite(self:GetParent().who) end)
+        r.invite.glyph:SetDesaturated(true)
         r:SetScript("OnClick", function(self) if self.who then WhoMenu(self, self.who) end end)
         r:SetScript("OnEnter", WhoTip)
         r:SetScript("OnLeave", GameTooltip_Hide)
@@ -1385,8 +1438,9 @@ do
 
     -- the browser row's layout: name and level, race and class, zone; invite on the right
     local function WhoLayout(r, h)
-        if r.layH == h and r.layGen == styleGen then return end
-        r.layH, r.layGen = h, styleGen
+        local s = DB()
+        if r.layH == h and r.layGen == styleGen and r.layDB == s then return end
+        r.layH, r.layGen, r.layDB = h, styleGen, s
         local tS, nS, lS = ns.OwnListSize("titleSize"), ns.OwnListSize("nameSize"), ns.OwnListSize("lineSize")
         NameFont(r.name, tS)
         TextSize(r.level, lS)
@@ -1394,12 +1448,9 @@ do
         TextSize(r.act, nS)
         local isz = IconSize(h)
         r.class:SetSize(isz, isz)
-        local bs = math.max(12, math.min(ROW1_H, h - 8))
-        r.invite:SetSize(bs, bs)
+        local bs = SizeSquare(r.invite, h)
         r.invite:ClearAllPoints()
         r.invite:SetPoint("RIGHT", r, "RIGHT", -PAD, 0)
-        local g = math.floor(bs * 0.66 + 0.5)
-        r.invite.glyph:SetSize(g, g)
         local edge = -(PAD + bs + 8)
         local x = PAD + isz + 6
         r.textW = LIST_W - x + edge
@@ -1444,6 +1495,7 @@ do
         r.invite:SetEnabled(can)
         r.invite.glyph:SetAlpha(can and 0.9 or 0.3)
         r:Show()
+        if GameTooltip:IsOwned(r) then WhoTip(r) end
     end
 
     local function WhoPaint()
@@ -1876,16 +1928,27 @@ local function SquareEnter(self)
         lv = (LEVEL or "Level") .. " " .. d.lo
         if d.hi > d.lo then lv = lv .. "-" .. d.hi end
     end
-    Tip(self, d.name, lv, d.ok and EUI.L("Click to toggle") or nil)
+    Tip(self, d.name, lv, d.ok and EUI.L("Click to toggle") or nil,
+        d.ok and EUI.L("Right-click to remove") or nil)
 end
 
-local function Toggle(self)
+-- right-click drops one dungeon and keeps the rest; dropping the last goes back to all
+local function Toggle(self, button)
     local d = self.dungeon
     if not (d and d.ok) then return end
     local c = ns.Cfg()
     if type(c.foreverDungeons) ~= "table" then c.foreverDungeons = {} end
     local p = c.foreverDungeons
-    p[d.id] = (not p[d.id]) or nil
+    if button == "RightButton" then
+        local want = LivePicks()
+        if want and not want[d.id] then return end  -- out already: the list stays where it is
+        if not want then
+            for _, id in ipairs(Available()) do p[id] = true end
+        end
+        p[d.id] = nil
+    else
+        p[d.id] = (not p[d.id]) or nil
+    end
     -- all picked is the same as none
     local all = true
     for _, id in ipairs(Available()) do
@@ -1914,6 +1977,7 @@ local function MakeSquare()
     b.label:SetWordWrap(false)
     b:SetScript("OnEnter", SquareEnter)
     b:SetScript("OnLeave", Untip)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:SetScript("OnClick", Toggle)
     return b
 end
@@ -3430,7 +3494,6 @@ local function Build()
     hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     hint:SetPoint("TOP", body, "TOP", 0, -40)
     hint:SetWidth(LIST_W - 40)
-    hint:SetText(EUI.L("Select a category"))
     hint:Hide()
     thumb = frame:CreateTexture(nil, "OVERLAY")
     thumb:SetWidth(3)
@@ -3468,6 +3531,13 @@ local function Build()
             end
         else
             SyncButtons()
+            -- your listing or the group's leader changed: your own row's unlist button with them
+            for i = 1, #rows do
+                if rows[i].own and rows[i].resultID then
+                    dirty[rows[i].resultID] = true
+                    flusher:Show()
+                end
+            end
         end
     end)
 end
@@ -3495,6 +3565,7 @@ function ns.ForeverRefresh()
         if active then
             frame:RegisterEvent("LFG_LIST_SEARCH_RESULT_UPDATED")
             frame:RegisterEvent("GROUP_ROSTER_UPDATE")
+            frame:RegisterEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE")
             frame:RegisterEvent("CVAR_UPDATE")
         else
             frame:UnregisterAllEvents()

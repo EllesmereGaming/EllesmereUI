@@ -59,6 +59,7 @@ end
 ns.BlockFactories.ilvl = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     -- PLAYER_REGEN_ENABLED: geometry and the secure click overlay both wait for regen, so the block needs a pass there.
     inst.events = { "PLAYER_AVG_ITEM_LEVEL_UPDATE", "PLAYER_EQUIPMENT_CHANGED",
                     "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED" }
@@ -117,8 +118,9 @@ ns.BlockFactories.ilvl = function(blockCfg, slot, content, barCtx)
         -- Published for the "Band" text swatch (and its options preview).
         K.lastAvgIlvl = equipped or total
 
-        local p = s.precision
-        if p == nil then p = 0 end
+        -- Clamp to 0/1/2: a stored -0 builds "%.-0f", which format() rejects.
+        local p = tonumber(s.precision) or 0
+        p = (p >= 2 and 2) or (p >= 1 and 1) or 0
         local mode = s.value or "equipped"
         local body
         if mode == "total" then

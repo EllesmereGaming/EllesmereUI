@@ -32,7 +32,7 @@ end
 
 -- Opt-in chat line; EllesmereUI.Print stays quiet where chat output could taint.
 local function Announce(text) EUI.Print(EUI.COLOR_CODES.BRAND .. "EllesmereUI:|r " .. text) end
-local function Coins(copper) return C_CurrencyInfo.GetCoinTextureString(copper) end
+local Coins = EUI.CoinString
 
 local function Balance()
     local target = AutoGold.Target()

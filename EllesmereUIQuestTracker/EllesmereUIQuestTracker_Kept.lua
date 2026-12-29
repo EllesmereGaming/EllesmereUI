@@ -2,25 +2,28 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 -- EllesmereUIQuestTracker_Kept.lua
 --
--- Retail's share of our own quest tracker's mute. Blizzard's scenario block,
--- its zone widgets and its auto quest pop-ups stay Blizzard's own and stay
--- visible over the muted tracker (EQT.SetKept in the skin file); this file
--- decides when, keeps the scenario block readable (the muted tracker's line
--- font is 1 px only outside a scenario), makes them one panel with our list
--- as they are one tracker under the skin (the headers' look, the list under
--- them, one background, Blizzard's tracker docked on the list), switches the
--- mouse of Blizzard's bonus objective and world quest blocks off again after
--- each of their layout passes, hides our list where Blizzard's own tracker
--- is hidden by rules our frame cannot join, and holds the test of a header
--- our secure overlay may click.
+-- Retail's share of our own quest tracker's mute. Blizzard's scenario block
+-- and its zone widgets stay Blizzard's own and stay visible over the muted
+-- tracker (EQT.SetKept in the skin file); this file decides when, keeps the
+-- scenario block readable (the muted tracker's line font is 1 px only outside
+-- a scenario), makes them one panel with our list as they are one tracker
+-- under the skin (the headers' look, the list under them, one background,
+-- Blizzard's tracker docked on the list), switches the mouse of Blizzard's
+-- bonus objective and world quest blocks off again after each of their layout
+-- passes, places Blizzard's invisible auto quest pop-up blocks over our list's
+-- rows for them, hides our list where Blizzard's own tracker is hidden by
+-- rules our frame cannot join, and holds the test of a header our secure
+-- overlay may click.
 --
 -- Nothing here calls Blizzard's tracker code, writes a field on one of its
 -- tables or sets a script on one of its frames: it reads rects and shown
--- states and anchors frames of ours to Blizzard's modules to hear their size
--- change. What it asks of Blizzard's frames goes through the files that do
--- the same for the skinned tracker: native alpha and mouse calls and the
--- header look through the skin file, the tracker's spot through the position
--- file. Nothing runs until EQT.InitCustom has built our tracker
+-- states, anchors frames of ours to Blizzard's modules to hear their size
+-- change and post-hooks the kept modules' EndLayout and the two calls that
+-- change the tracker's roleset filter; the pop-up blocks alone are moved and
+-- sized (native calls). What it asks of Blizzard's frames goes through the
+-- files that do the same for the skinned tracker: native alpha and mouse
+-- calls and the header look through the skin file, the tracker's spot through
+-- the position file. Nothing runs until EQT.InitCustom has built our tracker
 -- (EQT.InitRetail).
 -------------------------------------------------------------------------------
 local _, ns = ...
@@ -133,15 +136,17 @@ end
 
 -------------------------------------------------------------------------------
 -- Where Blizzard's own tracker is hidden by the engine and ours is not: a pet
--- battle, and the game rule that turns the objective tracker off.
+-- battle, the game rule that turns the objective tracker off, and its rolesets.
 -------------------------------------------------------------------------------
 local petBattle = false
 -- 12.2 CHANGE [training room]: Blizzard's tracker hides itself inside a
 -- training room, and ours follows (the gates are below, at the events).
 local trainingRoom = false
+-- Blizzard's tracker is hidden while one of its rolesets is filtered; ours follows.
+local rolesetHidden = false
 
 function EQT.RetailBlocked()
-    if petBattle or trainingRoom then return true end
+    if petBattle or trainingRoom or rolesetHidden then return true end
     local rule = Enum.GameRule and Enum.GameRule.ObjectiveTrackerDisabled
     return rule ~= nil and C_GameRules.IsGameRuleActive(rule) == true
 end
@@ -212,21 +217,62 @@ local function Join(f)
     end
 end
 
-local function JoinPopups(module)
-    local used = module and module.usedBlocks
-    local blocks = type(used) == "table" and used[POPUP_TEMPLATE]
-    if type(blocks) ~= "table" then return end
-    for _, block in pairs(blocks) do
-        if type(block) == "table" then Join(block) end
-    end
-end
-
 local function Measure()
     uL = nil
     Join(_G.ScenarioObjectiveTracker)
     Join(_G.UIWidgetObjectiveTracker)
-    JoinPopups(_G.CampaignQuestObjectiveTracker)
-    JoinPopups(_G.QuestObjectiveTracker)
+end
+
+-- Blizzard's invisible pop-up blocks over our rows for them, mouse on, so a click
+-- runs Blizzard's code; mouse off while the row is hidden, scrolled out or gone.
+-- Whether the block already stands where it goes (Blizzard re-anchors it at
+-- each of its layouts, so its own anchor and size are read, never a memo).
+local function PlacedAt(block, row, x, w, h)
+    if block:GetNumPoints() ~= 1 then return false end
+    local p, rel, rp, px, py = block:GetPoint(1)
+    local bw, bh = block:GetSize()
+    if IsSecret(px) or IsSecret(py) or IsSecret(bw) or IsSecret(bh) then return false end
+    return p == "TOPLEFT" and rel == row and rp == "TOPLEFT" and math.abs(px - x) < 0.01 and py == 0
+        and math.abs(bw - w) < 0.01 and math.abs(bh - h) < 0.01
+end
+
+local function PlacePopups(module, shown)
+    local used = module and module.usedBlocks
+    local blocks = type(used) == "table" and used[POPUP_TEMPLATE]
+    if type(blocks) ~= "table" then return end
+    for _, block in pairs(blocks) do
+        if type(block) == "table" and block.SetPoint and block:IsProtected() then
+            -- A protected block is never moved from addon code: it keeps
+            -- Blizzard's spot with its mouse off (that only out of combat).
+            if InCombatLockdown() then
+                ns.CombatQueue.Defer("EQT_KeptPopups", MarkDirty)
+            else
+                EQT.KeptMouse(block, false)
+            end
+        elseif type(block) == "table" and block.SetPoint then
+            local row = shown and block.questID and EQT.PopupRow(block.questID)
+            if row and EQT.CustomRows.InView(row) then
+                local s = row:GetEffectiveScale() / block:GetEffectiveScale()
+                local x, w, h = -(row.popX or 0) * s, (row.spanW + (row.popX or 0)) * s, row.spanH * s
+                if not PlacedAt(block, row, x, w, h) then
+                    block:ClearAllPoints()
+                    block:SetPoint("TOPLEFT", row, "TOPLEFT", x, 0)
+                    block:SetSize(w, h)
+                end
+                EQT.KeptMouse(block, true)
+            else
+                EQT.KeptMouse(block, false)
+            end
+        end
+    end
+end
+
+local function PlaceAllPopups()
+    local frame = _G.EUI_CustomQuestTracker
+    if not frame then return end
+    local shown = keptShown and frame:IsVisible()
+    PlacePopups(_G.QuestObjectiveTracker, shown)
+    PlacePopups(_G.CampaignQuestObjectiveTracker, shown)
 end
 
 -- Where the list's area starts: its left edge, and the top edge of the box it
@@ -481,7 +527,8 @@ local function Panels(frame)
         if fl and fr then
             local s = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
             local inset = oL - fl * s
-            if inset > -1.5 and inset < 24 then
+            -- Blizzard's tracker starts anywhere inside the list: one background (a wider list too).
+            if inset > -1.5 and inset < (fr - fl) * s then
                 merged = true
                 Extend(frame, frame.keptPush, math.max(0, math.floor(oR + PAD_R - fr * s + 0.5)))
             end
@@ -492,8 +539,7 @@ local function Panels(frame)
     -- the list's background only while the list is hovered.
     if kept and not merged and not EQT.Cfg("customBgHover") then
         -- From where Blizzard's first module starts, as the skin's does; kept
-        -- frames that start lower (a pop-up among muted quests, no scenario)
-        -- are covered from just above their own top.
+        -- frames that start lower (zone widgets, no scenario) are covered from just above their own top.
         ShowPanel(oL - PAD_L, oR + PAD_R, math.min(first, uT + 4), uB - PAD_B)
     elseif panel then
         panel:Hide()
@@ -507,7 +553,6 @@ function EQT.KeptLook()
     MarkDirty()
 end
 
-local popupEvents = false
 local sweep = {}        -- modules that placed a block since the last flush (EQT.KeptSweep)
 local evt = CreateFrame("Frame")
 local flush = CreateFrame("Frame")
@@ -547,7 +592,8 @@ local function Flush()
     -- A list an Unlock Mode link places moves down through its link (the
     -- extra offset InitRetail registers), never off it.
     local push = keptShown and Push(frame) or 0
-    if math.abs(push - frame.keptPush) >= 1 then
+    -- The list's width too: capped to Blizzard's spot (EQT.ListWidth), unreadable before login.
+    if math.abs(push - frame.keptPush) >= 1 or math.abs(EQT.ListWidth() - frame:GetWidth()) >= 1 then
         -- The list's quest item buttons are secure and cannot follow it in a
         -- fight: with one up, the move waits for combat to end.
         local _, items = EQT.CustomRows.Mark()
@@ -564,32 +610,31 @@ local function Flush()
         end
     end
     Panels(frame)
-    -- A pop-up leaves with its quest: those events only while one is up.
-    local popups = GetNumAutoQuestPopUps() > 0
-    if popups ~= popupEvents then
-        popupEvents = popups
-        if popups then
-            evt:RegisterEvent("QUEST_REMOVED")
-            evt:RegisterEvent("QUEST_TURNED_IN")
-            evt:RegisterEvent("QUEST_ACCEPTED")
-        else
-            evt:UnregisterEvent("QUEST_REMOVED")
-            evt:UnregisterEvent("QUEST_TURNED_IN")
-            evt:UnregisterEvent("QUEST_ACCEPTED")
-        end
-    end
+    PlaceAllPopups()
 end
 
--- One flush on the next frame, after Blizzard's own layout of that frame.
+-- One flush on the next frame, after Blizzard's own layout of that frame; a
+-- frame that only asked for the pop-up blocks (a scroll) runs only that part.
+local full = false
 flush:SetScript("OnUpdate", function(self)
     self:Hide()
-    Flush()
+    if full then
+        full = false
+        Flush()
+    else
+        PlaceAllPopups()
+    end
 end)
 
 function MarkDirty()
+    full = true
     flush:Show()
 end
 EQT.KeptDirty = MarkDirty
+
+function EQT.KeptPopupsDirty()
+    flush:Show()
+end
 
 -- A muted module placed a block (the skin's AddBlock hook): it is muted once
 -- more a frame later, after Blizzard has finished that block.
@@ -599,13 +644,22 @@ function EQT.KeptSweep(module)
 end
 
 -- A frame of ours stretched over one of Blizzard's modules: its size change
--- is that module's, heard without a hook or a script on Blizzard's frame.
-local function Watch(module)
+-- is that module's, heard without a script on Blizzard's frame; a kept module's
+-- show or hide through a post-hook on its EndLayout.
+local function Watch(module, kept)
     if not module then return end
     local s = CreateFrame("Frame", nil, UIParent)
     s:SetPoint("TOPLEFT", module, "TOPLEFT")
     s:SetPoint("BOTTOMRIGHT", module, "BOTTOMRIGHT")
     s:SetScript("OnSizeChanged", MarkDirty)
+    -- A kept module shown or hidden at the same size (a delve's end) changes no size.
+    if kept and module.EndLayout then
+        local was = module:IsShown()
+        hooksecurefunc(module, "EndLayout", function(m)
+            local now = m:IsShown()
+            if now ~= was then was = now; MarkDirty() end
+        end)
+    end
 end
 
 -- The list's saved spot and box, as one comparable value (session edges only).
@@ -652,6 +706,21 @@ function EQT.InitRetail()
         "SCENARIO_COMPLETED", "EDIT_MODE_LAYOUTS_UPDATED", "UI_SCALE_CHANGED", "CHALLENGE_MODE_START" }) do
         evt:RegisterEvent(e)
     end
+    -- Read again as either side of the filter changes: the tracker's own
+    -- rolesets, and the filters Blizzard's UI modes (a pet battle) set and lift.
+    local bt = _G.ObjectiveTrackerFrame
+    if bt then
+        rolesetHidden = bt:IsRolesetFiltered()
+        local function Reread()
+            local now = bt:IsRolesetFiltered()
+            if now ~= rolesetHidden then
+                rolesetHidden = now
+                EQT.UpdateVisibility()
+            end
+        end
+        hooksecurefunc(bt, "SetRolesets", Reread)
+        hooksecurefunc(C_Roleset, "ApplyRolesetFilters", Reread)
+    end
     -- Blizzard's tracker laid out again: a list following it moves along, and
     -- Edit Mode's close (which applies the layout) settles a layout read owed.
     EQT.WatchBlizzardTracker(function()
@@ -678,8 +747,8 @@ function EQT.InitRetail()
     layer:SetFrameLevel((otf and otf:GetFrameLevel() or 1) + 1)
     layer:Hide()
     EQT.dividerHost = layer
-    Watch(_G.ScenarioObjectiveTracker)
-    Watch(_G.UIWidgetObjectiveTracker)
+    Watch(_G.ScenarioObjectiveTracker, true)
+    Watch(_G.UIWidgetObjectiveTracker, true)
     Watch(_G.BonusObjectiveTracker)
     Watch(_G.WorldQuestObjectiveTracker)
     -- A list linked to another element in Unlock Mode: the link owns its spot,
@@ -706,7 +775,11 @@ function EQT.InitRetail()
         elseif closeAction == "save" and spotAtOpen and SpotKey() ~= spotAtOpen then
             -- The player placed the list: from now on Blizzard's tracker
             -- follows it (saved with the profile).
-            if EQT.Cfg("customDock") ~= true then EQT.Set("customDock", true) end
+            if EQT.Cfg("customDock") ~= true then
+                EQT.Set("customDock", true)
+                -- Placed now: the full width, no longer capped to Blizzard's spot (EQT.ListWidth).
+                EQT.SyncPosition()
+            end
             userMove = true
         end
         MarkDirty()

@@ -108,7 +108,7 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
         else
             ns.HideCustomBorder(plate)
             if IsBorderEnabled() then
-                PP.SetBorderSize(plate.health, ns.NP_BorderSize())
+                ns.NP_BasicBorderSize(plate, ns.NP_BorderSize())
                 PP.ShowBorder(plate.health)
             else
                 PP.HideBorder(plate.health)
@@ -380,7 +380,7 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
                     PP.SetBorderColor(region, r, g, b, a)
                 end
                 PP.ShowBorder(region)
-                PP.SetBorderSize(plate.health, sz)
+                ns.NP_BasicBorderSize(plate, sz)
                 -- The re-snap just re-applied _bdColor to the health strips.
                 if thr then
                     ns.NP_BasicBorderColor(plate, plate._threatBdR, plate._threatBdG, plate._threatBdB, 1)
@@ -416,7 +416,7 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
                     local tbsz = ns.GetTargetBorderSizeValue()
                     if tbsz then sz = tbsz end
                 end
-                PP.SetBorderSize(plate.health, sz)
+                ns.NP_BasicBorderSize(plate, sz)
                 -- The re-snap re-applied the last clean color: put a threat tint back.
                 if plate._hbThreatTint and plate._threatBdOn then
                     ns.NP_BasicBorderColor(plate, plate._threatBdR, plate._threatBdG, plate._threatBdB, 1)
@@ -1027,6 +1027,9 @@ function ns.RefreshAllSettings()
             if fx or fp._targetBorderSized or fp._fxBorderTinted then fp:ApplyTarget() end
         end
     end
+    -- Friendly Name Size of the live full plates (names already at that size are left
+    -- alone), before their colors are painted.
+    if ns.RefreshFriendlyNameTextSize then ns.RefreshFriendlyNameTextSize() end
     -- Friendly bar and name colors: a profile or override flip of the class color
     -- toggles reaches the live full plates.
     if ns.RefreshFriendlyColors then ns.RefreshFriendlyColors() end
@@ -1035,6 +1038,10 @@ function ns.RefreshAllSettings()
     -- mode or its guild brackets reaches the live friendly names (one compare
     -- while they are unchanged).
     if ns.NP_SyncFriendlyNameFormat then ns.NP_SyncFriendlyNameFormat() end
+    -- The Friendly NPC Name Format reaches the name-only NPC and pet names.
+    ns.NP_SyncNPCNameFormat()
+    -- The sizes and colors of those names and of the line under them.
+    ns.RefreshNPCOverlayStyle()
     -- The away/busy tag and the target/hover events follow the profile's own
     -- switches (a no-op while they are unchanged).
     if ns.RefreshFriendlyTagWatch then ns.RefreshFriendlyTagWatch() end

@@ -382,8 +382,9 @@ CustomPart("eqt.customScrollbar", "Scrollbar", CustomTrack, CNAV.scroll)
 
 -- A quest's title in any state and its every line open their text sizes; so
 -- do the titles of retail's other tracked kinds (an achievement, a world
--- quest and the rest), which draw at the title size.
-local TITLE_KINDS = { quest = true, collect = true, ach = true, activity = true, endeavor = true, bonus = true, wq = true }
+-- quest, a retail quest pop-up and the rest), which draw at the title size.
+local TITLE_KINDS = { quest = true, collect = true, ach = true, activity = true, endeavor = true, bonus = true, wq = true,
+    popup = true }
 -- kind (or kinds), label, row, then the part's id word where the kind is a table
 local LINE_PARTS = {
     { "zone",      "Group Quests by Zone",  CNAV.zone },

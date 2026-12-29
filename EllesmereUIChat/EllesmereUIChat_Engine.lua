@@ -28,8 +28,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --      FontStringContainer): secure code manipulating an insecure-parented
 --      frame taints the rest of that secure pass -- the field-measured
 --      injector this module already fought. Suppression is ALPHA plus mouse
---      state only; the single sanctioned reparent is the scrollbar's stepper
---      arrows (proven by the previous skin).
+--      state, and the shown state of the FontStringContainer alone
+--      (SetLinkZones: no Blizzard code reads it); the single sanctioned
+--      reparent is the scrollbar's stepper arrows (proven by the previous
+--      skin).
 --    - NEVER write fields onto Blizzard frames -- not even function fields.
 --      A field-replaced AddMessage taints the secure MessageEventHandler
 --      that reads it, and the handler's whisper tail then dies on
@@ -79,7 +81,8 @@ ns._chatWins = WINS
 --      fade writes the BAR's alpha; the track's own alpha stays ours), plus
 --      arrows into the container and both mouse channels off so the dead bar
 --      never intercepts input meant for our thin bar in the same gutter
---  Their FontStringContainer keeps its hyperlink hit-zones ARMED on purpose:
+--  Their FontStringContainer keeps its hyperlink hit-zones ARMED on purpose
+--  while the mouse is over the window (SetLinkZones; hidden otherwise):
 --  invisible under our identical, lockstep-scrolled text they serve link
 --  clicks from Blizzard's own secure scripts (the buffer write-back keeps
 --  their layout identical to ours even for width-transformed lines).
@@ -107,6 +110,59 @@ local function SuppressChatFrameVisuals(cf)
         if bar.Forward and bar.Forward:GetParent() ~= void then bar.Forward:SetParent(void) end
         if bar.Track then bar.Track:SetAlpha(0) end
         SetBarMouse(bar, false)
+    end
+end
+
+-- Blizzard's text costs draw time even at alpha 0, so a window's copy is shown
+-- only while the mouse is over it, or while the combat log is hosted.
+local ReapplyLinkZones
+local function SetLinkZones(win, on)
+    if win.zones == on then return end
+    win.zones = on
+    local fsc = win.cf.FontStringContainer
+    if not fsc then return end
+    -- Chat frames can be protected in combat while a whisper window is open: a
+    -- refused call (an error, or nothing done) is asked for once more when the
+    -- fight ends, never per tick.
+    if not InCombatLockdown() then
+        fsc:SetShown(on)
+    elseif not (pcall(fsc.SetShown, fsc, on) and fsc:IsShown() == on) then
+        ns.CombatQueue.Defer("ChatLinkZones", ReapplyLinkZones)
+    end
+end
+
+local function UpdateLinkZones()
+    for cf, win in pairs(WINS) do
+        local on = ns._clHosted and IsCombatLog and IsCombatLog(cf)
+        if not on and cf:IsVisible() then
+            -- A lead of 40 around the window: the links are there before the mouse is.
+            on = cf:IsMouseOver(40, -40, -40, 40)
+            -- An unreadable rect keeps the links clickable.
+            if issecretvalue and issecretvalue(on) then on = true end
+        end
+        SetLinkZones(win, on and true or false)
+    end
+end
+
+ReapplyLinkZones = function()
+    for _, win in pairs(WINS) do
+        win.zones = nil
+        if ns._chatPassthrough then SetLinkZones(win, false) end
+    end
+    if not ns._chatPassthrough then UpdateLinkZones() end
+end
+
+-- The client has no hover event for a click-through frame (and motion capture
+-- over the text would block turning the camera), so this is one rect
+-- test per open window, stopped while the chat is fully hidden.
+local LINK_ZONE_INTERVAL = 0.1
+local _linkZoneTicker
+local function SetLinkZoneWatch(on)
+    if on and not _linkZoneTicker then
+        _linkZoneTicker = C_Timer.NewTicker(LINK_ZONE_INTERVAL, UpdateLinkZones)
+    elseif not on and _linkZoneTicker then
+        _linkZoneTicker:Cancel()
+        _linkZoneTicker = nil
     end
 end
 
@@ -302,11 +358,49 @@ local _stampAllOn = false   -- Timestamp All Messages user setting (resolved)
 local _stampFmt = nil       -- its resolved format string
 local _protActive = false   -- protected content / dev mode: transforms dormant
 
+-- Max Lines to Keep above the lines Blizzard's frame holds: our view takes that
+-- many, so it can hold older lines than Blizzard's buffer, which stays as it
+-- is. win.deep marks such a window; no other one does more than read it.
+-- win.mirrored: how many of its lines, from the newest up, stand for lines of
+-- Blizzard's buffer; the ones above are the older ones. win.theirs: how many
+-- lines that buffer held then. Fewer = lines left it and a rebuild is due.
+local BUFFER_LINES = 128
+local function ApplyMaxLines(win)
+    local n = ECHAT.HistoryWindowLines and ECHAT.HistoryWindowLines(win.cf) or BUFFER_LINES
+    local smf = win.smf
+    if n > BUFFER_LINES and not win.deep then
+        win.mirrored, win.theirs = smf:GetNumMessages(), win.cf:GetNumMessages()
+    end
+    win.deep = n > BUFFER_LINES
+    if smf:GetMaxLines() == n then return end
+    local at, held = smf:GetScrollOffset(), smf:GetNumMessages()
+    -- Blizzard's buffer loses the next line when a lower limit leaves it exactly
+    -- full: the lines that stay go into an empty one.
+    local keep = {}
+    if held >= n then
+        for i = held - n + 1, held do keep[#keep + 1] = { smf:GetMessageInfo(i) } end
+        if held > n then ECHAT.HistoryLinesShed() end
+        smf:Clear()
+    end
+    smf:SetMaxLines(n)
+    for i = 1, #keep do smf:AddMessage(unpack(keep[i], 1, 7)) end
+    smf:SetScrollOffset(at) -- fewer lines, a shorter range
+end
+function ECHAT.EngineApplyMaxLines()
+    for _, win in pairs(WINS) do ApplyMaxLines(win) end
+end
+
+-- Whether our view holds lines that Blizzard's buffer has dropped. An empty
+-- buffer was cleared, and its older lines are to go too.
+local function HoldsOlder(win)
+    return win.deep and win.smf:GetNumMessages() > win.mirrored and win.cf:GetNumMessages() > 0
+end
+
 local function CreateWindowSMF(cf)
     local d = CFD(cf)
     if not d.bg then return nil end
     local smf = CreateFrame("ScrollingMessageFrame", nil, d.bg)
-    smf:SetMaxLines(128)
+    smf:SetMaxLines(BUFFER_LINES)
     smf:SetFading(false)
     smf:SetIndentedWordWrap(true)
     smf:SetJustifyH("LEFT")
@@ -332,6 +426,7 @@ local function CreateWindowSMF(cf)
     smf:SetFrameLevel(d.bg:GetFrameLevel() + 4)
 
     WINS[cf] = win
+    ApplyMaxLines(win)
     BuildScrollbar(win)
     smf:SetOnScrollChangedCallback(function() UpdateScrollbar(win) end)
     smf:AddOnDisplayRefreshedCallback(function() UpdateScrollbar(win) end)
@@ -584,32 +679,49 @@ local CHANNEL_ABBR_LOOKUP = {
     -- an unmatched keyword is a silent pass-through, never an error.
 }
 
--- World channels use hyperlink keyword "channel:<N>": 1=General, 2=Trade,
--- 22=LocalDefense, 23=WorldDefense, 26=LookingForGroup. By default they show
--- their channel number (what "/1" types); the Use Letters cog option paints
--- these letters instead. A number with no letter stays a number either way.
+-- World channels use hyperlink keyword "channel:<N>", N being the number the
+-- player has the channel on (what "/1" types). By default they show that
+-- number; the Use Letters cog option paints these letters instead, by the
+-- game's ID of the channel (zoneChannelID, 0 for a custom one): General, Trade,
+-- LocalDefense, WorldDefense, LookingForGroup. A channel with no letter stays
+-- a number either way.
 local WORLD_CHANNEL_LETTERS = {
-    ["1"]  = "Ge",
-    ["2"]  = "T",
-    ["22"] = "LD",
-    ["23"] = "WD",
-    ["26"] = "LFG",
+    [1]  = "Ge",
+    [2]  = "T",
+    [22] = "LD",
+    [23] = "WD",
+    [26] = "LFG",
 }
 local _abbrevLetters = false  -- Shortened Channel Names > Use Letters user setting
 
-local function ShortChannelReplacer(hyperlinkTarget)
+-- A chat line's event names its channel (zoneID). A remembered line comes with
+-- no event: it keeps the letter it was saved with (its number can be another
+-- channel's by now), and one saved with the number takes the letter of the
+-- channel that number leads to.
+local function ChannelLetter(channelNum, zoneID, label)
+    if not zoneID then
+        for _, letter in pairs(WORLD_CHANNEL_LETTERS) do
+            if letter == label then return letter end
+        end
+        local info = C_ChatInfo.GetChannelInfoFromIdentifier(channelNum)
+        zoneID = info and info.zoneChannelID
+    end
+    return zoneID and WORLD_CHANNEL_LETTERS[zoneID]
+end
+
+local function ShortChannelReplacer(hyperlinkTarget, zoneID, label)
     local abbr = CHANNEL_ABBR_LOOKUP[hyperlinkTarget:upper()]
     if not abbr then
         local channelNum = hyperlinkTarget:match("^channel:(%d+)$")
         if channelNum then
-            abbr = (_abbrevLetters and WORLD_CHANNEL_LETTERS[channelNum]) or channelNum
+            abbr = (_abbrevLetters and ChannelLetter(channelNum, zoneID, label)) or channelNum
         end
     end
     if not abbr then return nil end
     return "|Hchannel:" .. hyperlinkTarget .. "|h[" .. abbr .. "]|h"
 end
 
-local function AbbreviateChannelText(text)
+local function AbbreviateChannelText(text, zoneID)
     local HDR, HDR_LEN = "|Hchannel:", 10
     local pieces, pos, n = {}, 1, 0
     local searchPos = 1
@@ -626,7 +738,8 @@ local function AbbreviateChannelText(text)
             local closeBracket = text:find("]|h", bracketStart, true)
             if not closeBracket then break end
             local hyperlinkTarget = text:sub(keyStart, hEnd - 1)
-            local replacement = ShortChannelReplacer(hyperlinkTarget)
+            local replacement = ShortChannelReplacer(hyperlinkTarget, zoneID,
+                not zoneID and text:sub(bracketStart + 1, closeBracket - 1))
             local segmentEnd = closeBracket + 2
             n = n + 1
             pieces[n] = text:sub(pos, hStart - 1)
@@ -641,11 +754,16 @@ local function AbbreviateChannelText(text)
     return table.concat(pieces)
 end
 
+-- Both return whether the switch changed.
 function ECHAT.EngineSetChannelAbbrev(on)
+    local was = _abbrevOn
     _abbrevOn = on == true
+    return _abbrevOn ~= was
 end
 function ECHAT.EngineSetChannelAbbrevLetters(on)
+    local was = _abbrevLetters
     _abbrevLetters = on == true
+    return _abbrevLetters ~= was
 end
 
 -------------------------------------------------------------------------------
@@ -845,12 +963,12 @@ end
 -- untouched lines cost one plain find / one set lookup. Backfilled session
 -- history passes no event, so name coloring never runs there (stored lines
 -- were captured in display form already).
-local function DisplayText(msg, event)
+local function DisplayText(msg, event, eventArgs)
     if not _abbrevOn and not _ccnOn then return msg end
     if issecretvalue and issecretvalue(msg) then return msg end
     if type(msg) ~= "string" then return msg end
     if _abbrevOn and not _protActive and msg:find("|Hchannel:", 1, true) then
-        msg = AbbreviateChannelText(msg)
+        msg = AbbreviateChannelText(msg, type(eventArgs) == "table" and eventArgs[7] or nil)
     end
     if _ccnOn and event ~= nil
         and not (issecretvalue and issecretvalue(event))
@@ -921,7 +1039,7 @@ local function EngineTail(cf, msg, r, g, b, chatTypeID, accessID, typeID, event,
     -- zone-in edge (dev mode toggles) before the next line renders.
     if EngineUpdateProtectedState then EngineUpdateProtectedState() end
     local win = WINS[cf]
-    local display = StampDisplay(DisplayText(msg, event))
+    local display = StampDisplay(DisplayText(msg, event, eventArgs))
     -- Zone-alignment write-back (doctrine block above the transform section).
     -- Secrecy gate FIRST: comparing two secret strings throws, so display~=msg
     -- may only run once msg is known plain. The e.message==msg identity check
@@ -939,6 +1057,17 @@ local function EngineTail(cf, msg, r, g, b, chatTypeID, accessID, typeID, event,
         end
     end
     if win then
+        -- A view with older lines keeps its own place: Blizzard's, which the
+        -- mirror moved with it for this line, stops at the end of its range.
+        -- At its own end the mirror could not move it either: this line is
+        -- the step it lacks.
+        local theirs, at = cf:GetNumMessages(), nil
+        -- Blizzard's buffer was full: it dropped its oldest line for this one.
+        local dropped = win.deep and win.theirs >= cf:GetMaxLines() and theirs >= win.theirs
+        if dropped or HoldsOlder(win) then
+            at = win.smf:GetScrollOffset()
+            if win.capped and at > 0 and at >= win.smf:GetMaxScrollRange() then at = at + 1 end
+        end
         win.smf:AddMessage(display, r, g, b, chatTypeID, ExtractLineID(eventArgs), event)
         -- Scrolled-view DOUBLE-PIN fix (field report 2026-08-16: "chat moves
         -- one line on a new message while scrolled, every zone off by one
@@ -951,19 +1080,27 @@ local function EngineTail(cf, msg, r, g, b, chatTypeID, accessID, typeID, event,
         -- cf's offset is the scroll authority at every add: re-copy it after
         -- our add. No-op at bottom (0 == 0) and SetScrollOffset early-outs
         -- when equal, so the settled path stays zero-write.
-        win.smf:SetScrollOffset(cf:GetScrollOffset())
+        win.smf:SetScrollOffset(at or cf:GetScrollOffset())
         -- Divergence check: if Blizzard's buffer was cleared behind our back
         -- (window reset, a third-party Clear call, temp-window pool reuse),
         -- its count falls below ours the moment the next line lands. Both
         -- counts are cheap reads; the rebuild is deferred + coalesced.
-        if cf:GetNumMessages() < win.smf:GetNumMessages() then
+        local mirrored = win.smf:GetNumMessages()
+        if win.deep then
+            -- This line alone in the buffer: a cleared one. Otherwise only some
+            -- lines left it (a conversation moved to its own window), and the
+            -- older ones of our view stay.
+            if theirs > 1 then mirrored = min(mirrored, win.mirrored + (dropped and 0 or 1)) end
+            win.mirrored, win.theirs = mirrored, theirs
+        end
+        if theirs < mirrored then
             if QueueDivergedRebuild then QueueDivergedRebuild(cf) end
         end
     end
     if EngineTailObserver then
         -- Session history captures the display form (what the user saw), so
         -- replayed lines match the surrounding scrollback.
-        EngineTailObserver(cf, display, r, g, b, chatTypeID, event)
+        EngineTailObserver(cf, display, r, g, b, chatTypeID, event, eventArgs)
     end
     if EngineTabObserver then
         EngineTabObserver(cf, event)
@@ -995,10 +1132,23 @@ local SCROLL_METHODS = {
     "ScrollUp", "ScrollDown", "PageUp", "PageDown", "ScrollToTop", "ScrollToBottom",
 }
 
-local function MirrorScroll(cf)
-    local win = WINS[cf]
-    if win then
-        win.smf:SetScrollOffset(cf:GetScrollOffset())
+-- A view with older lines makes the move itself, and Blizzard's follows as
+-- far as its range goes (the older lines carry no link zones).
+local SCROLL_MIRRORS = {}
+for _, name in ipairs(SCROLL_METHODS) do
+    local up = name == "ScrollUp"
+    SCROLL_MIRRORS[name] = function(cf)
+        local win = WINS[cf]
+        if not win then return end
+        local was = up and win.deep and win.smf:GetScrollOffset()
+        if HoldsOlder(win) then
+            win.smf[name](win.smf)
+            SyncBlizzardScroll(win)
+        else
+            win.smf:SetScrollOffset(cf:GetScrollOffset())
+        end
+        -- A step up that the end of our range refused (see EngineTail).
+        if was then win.capped = win.smf:GetScrollOffset() == was end
     end
 end
 
@@ -1008,14 +1158,12 @@ end
 -- frame gets OUR self-sufficient handler. SetScript replaces nothing
 -- secure (nil slot), is immune to install-time state (dispatch reads the
 -- current script at wheel time), and the body calls only the frame's own
--- elevated scroll methods -- which the MirrorScroll hooks above carry into
+-- elevated scroll methods -- which the SCROLL_MIRRORS hooks above carry into
 -- our view. Semantics: plain = 3 lines, Shift = top/bottom, Ctrl = page.
 local function ChatFrameWheel(cf, delta)
     local up = delta > 0
     -- Blizzard's scroll methods are the single wheel authority: lockstep
-    -- with its view IS the zone alignment. Replayed session-history rows sit
-    -- above its range, so the wheel stops at its clamp -- the thin scrollbar
-    -- (which drives our view directly) is the lane that reaches them.
+    -- with its view IS the zone alignment.
     if IsShiftKeyDown() then
         if up then cf:ScrollToTop() else cf:ScrollToBottom() end
     elseif IsControlKeyDown() and cf.PageUp then
@@ -1054,7 +1202,7 @@ local function InstallBridge(cf)
         -- Existence-guarded: a missing method would throw and kill the rest
         -- of this install.
         if type(cf[name]) == "function" then
-            hooksecurefunc(cf, name, MirrorScroll)
+            hooksecurefunc(cf, name, SCROLL_MIRRORS[name])
         end
     end
     cf:SetScript("OnMouseWheel", ChatFrameWheel)
@@ -1069,13 +1217,25 @@ end
 --  where Blizzard rewrites its stored lines and a rebuild reproduces the
 --  result exactly. GetMessageInfo(1) is the oldest line. Reads are plain
 --  table reads; returned strings may be secret and are passed through whole.
+--  Older lines that only our view holds stay above, unless dropOlder.
 -------------------------------------------------------------------------------
-local function RebuildWindowFromBuffer(cf)
+local function RebuildWindowFromBuffer(cf, dropOlder)
     local win = WINS[cf]
     if not win then return end
     local smf = win.smf
-    smf:Clear()
     local n = cf:GetNumMessages()
+    local older
+    if not dropOlder and HoldsOlder(win) then
+        older = {}
+        for i = 1, smf:GetNumMessages() - win.mirrored do older[i] = { smf:GetMessageInfo(i) } end
+    end
+    smf:Clear()
+    if older then
+        for i = 1, #older do
+            local line = older[i]
+            smf:AddMessage(DisplayText(line[1], line[7]), unpack(line, 2, 7))
+        end
+    end
     -- Stamp-all rebuilds stamp with each line's true arrival time: the SMF
     -- entry timestamp is GetTime()-domain (PackageEntry), converted here to
     -- server time; missing internals just skip the stamp for that line. The
@@ -1094,7 +1254,7 @@ local function RebuildWindowFromBuffer(cf)
     for i = 1, n do
         local msg, r, g, b, chatTypeID, accessID, typeID, event, eventArgs = cf:GetMessageInfo(i)
         if msg ~= nil then
-            local display = DisplayText(msg, event)
+            local display = DisplayText(msg, event, eventArgs)
             local entry = hb and hb:GetEntryAtIndex(hb:GetNumElements() - i + 1)
             if nowT then
                 local ts = entry and entry.timestamp
@@ -1112,6 +1272,7 @@ local function RebuildWindowFromBuffer(cf)
             smf:AddMessage(display, r, g, b, chatTypeID, ExtractLineID(eventArgs), event)
         end
     end
+    if win.deep then win.mirrored, win.theirs = min(n, smf:GetNumMessages()), n end
     smf:ScrollToBottom()
     SyncBlizzardScroll(win)
 end
@@ -1146,8 +1307,7 @@ local function IntegrateChatFrame(cf)
         RebuildWindowFromBuffer(cf)
         return
     end
-    local theirs = cf:GetNumMessages()
-    if theirs < win.smf:GetNumMessages() then
+    if cf:GetNumMessages() < (win.deep and win.mirrored or win.smf:GetNumMessages()) then
         RebuildWindowFromBuffer(cf)
     end
 end
@@ -1166,6 +1326,7 @@ function ECHAT.EngineIntegrateAll()
         end
     end
     ECHAT.EngineUpdateCombatLogHost()
+    SetLinkZoneWatch(not ns._chatPassthrough)
 end
 
 -------------------------------------------------------------------------------
@@ -1196,6 +1357,7 @@ function ECHAT.EngineUpdateCombatLogHost()
             SetBarMouse(bar, true)
         end
         if win then
+            SetLinkZones(win, true)
             win.smf:Hide()
         end
     else
@@ -1228,14 +1390,17 @@ mirrorFrame:RegisterEvent("PLAYER_REPORT_SUBMITTED")
 mirrorFrame:RegisterEvent("CAUTIONARY_CHAT_MESSAGE")
 
 local _rebuildQueued = false
-local function QueueRebuildAll()
+local _rebuildDropsOlder = false
+local function QueueRebuildAll(dropOlder)
+    if dropOlder then _rebuildDropsOlder = true end
     if _rebuildQueued then return end
     _rebuildQueued = true
     C_Timer.After(0, function()
-        _rebuildQueued = false
+        local drop = _rebuildDropsOlder
+        _rebuildQueued, _rebuildDropsOlder = false, false
         for cf in pairs(WINS) do
             if not (ns._clHosted and IsCombatLog and IsCombatLog(cf)) then
-                RebuildWindowFromBuffer(cf)
+                RebuildWindowFromBuffer(cf, drop)
             end
         end
     end)
@@ -1302,7 +1467,9 @@ mirrorFrame:SetScript("OnEvent", function(_, event, ...)
         -- (never a per-loading-screen pass).
         EngineUpdateProtectedState()
     else
-        QueueRebuildAll()
+        -- Our older lines do not know their sender: a reported player's must
+        -- go with the ones Blizzard removes.
+        QueueRebuildAll(event == "PLAYER_REPORT_SUBMITTED")
     end
 end)
 
@@ -1362,8 +1529,19 @@ function ECHAT.EngineBackfillLine(cf, text, r, g, b, id)
     -- were captured already shortened. The SAME string lands on both
     -- surfaces, which is what keeps the zones under the rendered glyphs.
     local display = StripBNetLinks(DisplayText(text))
+    -- Above lines that only our view holds, the line is one more of them.
+    if HoldsOlder(win) then
+        win.smf:BackFillMessage(display, r, g, b, id)
+        return true
+    end
     cf:BackFillMessage(display, r, g, b, id)
     win.smf:BackFillMessage(display, r, g, b, id)
+    if win.deep then
+        -- A full buffer refused the line: it is ours alone.
+        local theirs = cf:GetNumMessages()
+        if theirs > win.theirs then win.mirrored = win.mirrored + 1 end
+        win.theirs = theirs
+    end
     return true
 end
 
@@ -1385,5 +1563,8 @@ function ECHAT.EngineSetPassthrough(on)
             end
             UpdateScrollbar(win)
         end
+        if on then SetLinkZones(win, false) end
     end
+    SetLinkZoneWatch(not on)
+    if not on then UpdateLinkZones() end
 end

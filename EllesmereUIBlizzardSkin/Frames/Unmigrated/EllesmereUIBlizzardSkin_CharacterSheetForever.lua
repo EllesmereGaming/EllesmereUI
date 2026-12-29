@@ -345,12 +345,7 @@ end
 
 local function ItemQualityColor(quality)
     if quality and not (issecretvalue and issecretvalue(quality)) then
-        local r, g, b
-        if C_Item and C_Item.GetItemQualityColor then
-            r, g, b = C_Item.GetItemQualityColor(quality)
-        elseif GetItemQualityColor then
-            r, g, b = GetItemQualityColor(quality)
-        end
+        local r, g, b = C_Item.GetItemQualityColor(quality)
         if r then return r, g, b end
     end
 end
@@ -1017,7 +1012,7 @@ local function SuppressSlotChrome(slot)
     VisitSlotChrome(slot, HideSlotTexture)
 end
 
-local ACTION_BAR_MEDIA = "Interface\\AddOns\\EllesmereUIActionBars\\Media\\"
+local ACTION_BAR_MEDIA = "Interface\\AddOns\\EllesmereUIBlizzardSkin\\Media\\"  -- our own copies of the action bars' slot art
 local GLOW_GOLD = { r = 1, g = 0.75, b = 0.24 }
 local function BuildSlotHover(slot, bounds)
     local glow = slot:CreateTexture(nil, "HIGHLIGHT")
@@ -1232,6 +1227,9 @@ function ns.ForeverHideSceneArt(scene)
         local art = scene[SCENE_ART[i]]
         if art then art:Hide() end
     end
+    -- The pet page's own backdrop (WoW Forever 1.60.2), which Blizzard shows
+    -- and hides with the page: only see-through.
+    if scene.PetOverlay then scene.PetOverlay:SetAlpha(0) end
 end
 
 local function CreateSideArrow(button)
@@ -2303,8 +2301,8 @@ local SHEET_BAR_STEADY_IDLE, SHEET_BAR_STEADY_HOVER = 0.25, 0.5
 -- (the quest window's lists; owner 2026-11-30: "should match the alpha of the
 -- character sheet stat sidebar scrollbar for not hovered and hovered"): a
 -- quarter strength, half while the list or the bar is under the pointer, the
--- thumb never brightened. Blizzard shows the bar only while the list scrolls
--- (SetHideIfUnscrollable), so only its strength is ours. ... : frames whose
+-- thumb never brightened. A list that cannot scroll keeps its bar faded out
+-- (ns.UnscrollableBars, set by the quest skin). ... : frames whose
 -- enter means the pointer may have moved on or off the list (its panel, the
 -- window: a row inside the list takes the window's leave).
 --
@@ -2315,12 +2313,14 @@ local SHEET_BAR_STEADY_IDLE, SHEET_BAR_STEADY_HOVER = 0.25, 0.5
 -- no quest could be picked from an NPC offering several. A hooked frame's
 -- click state is put back as it was read.
 function ns.ForeverSteadyBar(bar, area, ...)
-    if not (bar and area) or GetFFD(bar).steadyBar then return end
-    GetFFD(bar).steadyBar = true
+    if not bar then return end
+    local made = GetFFD(bar).steadyBar
+    if made or not area then return made end
     local track = bar.Track
     local thumb = track and track.Thumb
     local function Update()
         local alpha = (area:IsMouseOver() or bar:IsMouseOver()) and SHEET_BAR_STEADY_HOVER or SHEET_BAR_STEADY_IDLE
+        if ns.UnscrollableBars and ns.UnscrollableBars[bar] then alpha = 0 end
         if bar:GetAlpha() ~= alpha then bar:SetAlpha(alpha) end
     end
     for _, region in pairs({ area, bar, track, thumb, ... }) do
@@ -2331,7 +2331,9 @@ function ns.ForeverSteadyBar(bar, area, ...)
             if region:IsMouseClickEnabled() ~= clicks then region:SetMouseClickEnabled(clicks) end
         end
     end
+    GetFFD(bar).steadyBar = Update
     Update()
+    return Update
 end
 
 local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent, hoverArea, steady, barTop)

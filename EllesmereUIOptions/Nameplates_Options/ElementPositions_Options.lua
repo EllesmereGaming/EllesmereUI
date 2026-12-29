@@ -117,6 +117,27 @@ do
 
     local previewOrder, previewMap, previewParents, previewRootParents, PREVIEW_ROWS
 
+    -- An aura row's anchor point is a point of its live container. The slot picks the corner of
+    -- the container the icons start at, the growth only their direction, so a row can run out of
+    -- it (Positions.Buildanchor). Returns the first sample icon's offset from the container at
+    -- that point, then the row's growth, icon size and gap.
+    function A.PreviewRowLayout(db, kind, icons, point)
+        local first = icons[1]
+        local fallbackSz = E.IndependentElementSize(kind == "cc" and "ccs" or kind, db)
+        local w = (first.GetWidth and SafeNumber(first:GetWidth())) or fallbackSz
+        local h = (first.GetHeight and SafeNumber(first:GetHeight())) or fallbackSz
+        local gapKey = kind == "cc" and "ccSpacing" or (kind == "buffs" and "buffSpacing" or "debuffSpacing")
+        local gap = Value(db, gapKey, 4)
+        local growth, slot = E.ElementGrowth(db, kind), E.ActiveCoreSlot(db, kind)
+        local extra, x, y = #icons - 1, 0, 0
+        if growth == "up" then
+            y = ((slot == "bottom" and 0.5 or -0.5) - POINT_V[point]) * extra * (h + gap)
+        else
+            x = (((slot == "left" or slot == "topright") and 0.5 or -0.5) - POINT_U[point]) * extra * (w + gap)
+        end
+        return x, y, growth, w, h, gap
+    end
+
     function A.ApplyForPreview(pv, db)
         if not (pv and db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return end
         if type(db.elementAnchors) ~= "table" then return end
@@ -140,14 +161,9 @@ do
                     local icons = pv[PREVIEW_ROWS[childKind]]
                     if anchorFrame and type(icons) == "table" and icons[1] and icons[1]:IsShown() then
                         local first = icons[1]
-                        local fallbackSz = E.IndependentElementSize(childKind == "cc" and "ccs" or childKind, db)
-                        local w = (first.GetWidth and SafeNumber(first:GetWidth())) or fallbackSz
-                        local h = (first.GetHeight and SafeNumber(first:GetHeight())) or fallbackSz
-                        local gapKey = childKind == "cc" and "ccSpacing" or (childKind == "buffs" and "buffSpacing" or "debuffSpacing")
-                        local gap = Value(db, gapKey, 4)
-                        local growth = E.ElementGrowth(db, childKind)
+                        local rowX, rowY, growth, w, h, gap = A.PreviewRowLayout(db, childKind, icons, entry.point)
                         first:ClearAllPoints()
-                        first:SetPoint(entry.point, anchorFrame, anchorRelPt, ex + entry.x, ey + entry.y)
+                        first:SetPoint(entry.point, anchorFrame, anchorRelPt, ex + entry.x + rowX, ey + entry.y + rowY)
                         for idx = 2, #icons do
                             local ic = icons[idx]
                             if ic and ic:IsShown() then
@@ -834,6 +850,22 @@ function E.SnapshotTextSlot(db, slotKey)
     }
 end
 
+-- Same text type: one plate font string (the names; Health % and every combined
+-- health text). Custom has one per position, so it never matches; Health # beside
+-- a combined health text draws on two and stays allowed.
+local function SameTextType(a, b)
+    local fa = ns.NP_ElementFSKey(a)
+    return fa ~= nil and fa == ns.NP_ElementFSKey(b)
+end
+-- The other text position showing element's text type (nil when none).
+function E.TextSlotTakenBy(db, slotKey, element)
+    if not ns.NP_ElementFSKey(element) then return nil end
+    for _, key in ipairs(ns.textSlotKeys) do
+        if key ~= slotKey and SameTextType(element, Value(db, key, "none")) then return key end
+    end
+end
+E.SameTextType = SameTextType
+
 function E.PlanTextSlot(db, slotKey, element)
     if not (db and slotLabels[slotKey] and ENUMS.textElements[element]) then return nil, "invalid" end
     if element ~= "none" and element ~= "custom" then
@@ -850,14 +882,8 @@ function E.PlanTextSlot(db, slotKey, element)
                 end
             end
         end
-        for _, key in ipairs(ns.textSlotKeys) do
-            if key ~= slotKey then
-                local cur = Value(db, key, "none")
-                if cur == element or (IsNameElement(element) and IsNameElement(cur)) then
-                    return nil, "conflict", slotLabels[key] or key
-                end
-            end
-        end
+        local owner = E.TextSlotTakenBy(db, slotKey, element)
+        if owner then return nil, "conflict", slotLabels[owner] or owner end
     end
     local snap = E.SnapshotTextSlot(db, slotKey)
     local prevEl = Value(db, slotKey, "none")

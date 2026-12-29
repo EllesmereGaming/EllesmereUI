@@ -58,6 +58,7 @@ local _isEvokerOwnOnRaid = false
 local _groupAuraBroadActive = false
 local _groupAuraDirty = false
 local pendingOOCRefresh = false
+local pendingStrata = false
 
 -------------------------------------------------------------------------------
 --  MAIN EVENT FRAME (forward-declared so OnEnable can reference it)
@@ -175,6 +176,7 @@ function EABR:OnEnable()
     -- Talent reminder migration handled by EllesmereUIABR_TalentReminders.lua
 
     _G._EABR_RequestRefresh = RequestRefresh
+    _G._EABR_OnTaxi = I.OnTaxi
     _G._EABR_ApplyIconBorder = EABR.ApplyIconBorder
     _G._EABR_ApplyAllIconBorders = EABR.ApplyAllIconBorders
     _G._EABR_HideAllIcons = HideAllIcons
@@ -263,15 +265,19 @@ function EABR:OnEnable()
 
     -- Talent reminder anchor created by EllesmereUIABR_TalentReminders.lua (independent of iconAnchor so parent alpha doesn't hide it).
 
+    -- The row anchor is protected through the secure icons it holds, so it waits for the end of combat with them.
     local function ApplyStrata()
         local strata = GetStrata()
-        iconAnchor:SetFrameStrata(strata)
         combatAnchor:SetFrameStrata(strata)
-        for _, btn in pairs(iconPool) do btn:SetFrameStrata(strata) end
         for _, f in pairs(combatIconPool) do f:SetFrameStrata(strata) end
         for _, f in pairs(receiverIconPool) do f:SetFrameStrata(strata) end
-        if EABR._providerCastBtn and not InCombatLockdown() then
-            EABR._providerCastBtn:SetFrameStrata(strata)
+        if InCombatLockdown() then
+            pendingStrata = true
+        else
+            pendingStrata = false
+            iconAnchor:SetFrameStrata(strata)
+            for _, btn in pairs(iconPool) do btn:SetFrameStrata(strata) end
+            if EABR._providerCastBtn then EABR._providerCastBtn:SetFrameStrata(strata) end
         end
         EABR.ApplyAllIconBorders()
     end
@@ -280,7 +286,7 @@ function EABR:OnEnable()
     -- Hook EUI panel show/hide
     if EllesmereUI then
         EllesmereUI:RegisterOnShow(function()
-            SetPanelOpen(true); HideAllIcons(); BeaconRefresh()
+            SetPanelOpen(true); HideAllIcons(); HideCursorIcons(); BeaconRefresh()
         end)
         EllesmereUI:RegisterOnHide(function()
             SetPanelOpen(false); RequestRefresh(); BeaconRefresh()
@@ -315,6 +321,8 @@ function EABR:OnEnable()
     C_Timer.After(0.5, RegisterUnlockElements)
 
     -- Registers broad UNIT_AURA only when the class needs group aura tracking AND only OOC: it fires 100+/sec in a raid, but in-combat CollectRaidBuffs only checks the player's own auras (PlayerHasAuraByID), so group events are pure waste. Evoker keeps broad in combat for ownOnRaid cache updates but skips RequestRefresh on group events (handler below).
+    -- With Enable AuraBuff Reminders off nothing here listens to the group; the settings setters, profile and override applies re-run it.
+    local _setRangeTracking
     local function UpdateGroupAuraRegistration()
         -- WoW Forever keeps the player-only UNIT_AURA from file scope,
         -- whichever caller (loading screen, profile, spec override, options)
@@ -322,9 +330,11 @@ function EABR:OnEnable()
         -- synced by every refresh (EABR.FvSyncGroupWatch).
         if EABR.FOREVER then return end
         local playerClass = GetPlayerClass()
+        local remindersOn = db.profile.display.remindersEnabled ~= false
+        EABR._remindersOff = not remindersOn
         local moonkinOn = playerClass == "DRUID"
             and db.profile.auras.enabled.moonkin_form == true
-            and db.profile.display.remindersEnabled ~= false
+            and remindersOn
             and GetSpecID() == 102 and Known(24858)
         if moonkinOn then
             mainFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
@@ -346,11 +356,11 @@ function EABR:OnEnable()
         EABR._trackOwnOtherAuraID = nil
         local co = db.profile.consumables
         local au = db.profile.auras
-        if playerClass == "SHAMAN" and Known(383010)
+        if remindersOn and playerClass == "SHAMAN" and Known(383010)
            and co and co.enabled and co.enabled.es_ally == true
            and (IsInGroup() or IsInRaid()) then
             EABR._trackOwnOtherAuraID = 974
-        elseif playerClass == "EVOKER" and Known(369459)
+        elseif remindersOn and playerClass == "EVOKER" and Known(369459)
            and au and au.enabled and au.enabled.som ~= false
            and InRealInstancedContent() and (IsInGroup() or IsInRaid()) then
             EABR._trackOwnOtherAuraID = 369459
@@ -371,7 +381,7 @@ function EABR:OnEnable()
             EABR._rosterRefresh = true
         end
         for _, buff in ipairs(RAID_BUFFS) do
-            if buff.class == playerClass then
+            if remindersOn and buff.class == playerClass then
                 _needGroupAura = true
                 EABR._needsProviderCoverage = true
                 EABR._needsGroupAuraRefresh = true
@@ -382,9 +392,13 @@ function EABR:OnEnable()
             if aura.class == playerClass and aura.key ~= "som"
                 and (aura.check == "ownOnRaid" or aura.check == "ownGroupOrSelf")
                 and db.profile.auras.enabled[aura.key] ~= false then
-                _needGroupAura = true
-                EABR._rosterRefresh = true
-                EABR._needsGroupAuraRefresh = true
+                if remindersOn then
+                    _needGroupAura = true
+                    EABR._rosterRefresh = true
+                    EABR._needsGroupAuraRefresh = true
+                end
+                -- Set with the reminders off too: our own casts and pulls keep
+                -- the own-cast cache right, which a key gives no way to re-read.
                 if playerClass == "EVOKER" and aura.check == "ownOnRaid" and aura.key ~= "som" then
                     _isEvokerOwnOnRaid = true
                 end
@@ -409,11 +423,9 @@ function EABR:OnEnable()
         -- Tracking just turned on: seed the cache (the scan is OOC-only;
         -- combat end rescans otherwise).
         if trackID and trackID ~= prevTrackID then EABR.RescanOwnOtherAuras() end
+        _setRangeTracking(remindersOn)
     end
     _G._EABR_UpdateGroupAuraRegistration = UpdateGroupAuraRegistration
-    -- Also seeds the targeted-aura cache when tracking turns on. A no-op on
-    -- WoW Forever, which keeps the player-only UNIT_AURA from file scope.
-    UpdateGroupAuraRegistration()
 
     -- Register spellcast tracking for Hunters (combat reminder for Hunter's Mark)
     if not EABR.FOREVER and (GetPlayerClass() == "HUNTER" or GetPlayerClass() == "EVOKER") then
@@ -503,9 +515,6 @@ function EABR:OnEnable()
         if _checkAllRangeUnits() then RequestRefresh() end
     end
 
-    rangeFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-    rangeFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
-    rangeFrame:RegisterEvent("UNIT_PHASE")
     rangeFrame:SetScript("OnEvent", function(_, event)
         if event == "UNIT_PHASE" then
             _onRangeEvent(nil, event)
@@ -513,7 +522,24 @@ function EABR:OnEnable()
             _rebuildRangeTracking()
         end
     end)
-    _rebuildRangeTracking()
+
+    local _rangeTracking = false
+    _setRangeTracking = function(on)
+        if on == _rangeTracking then return end
+        _rangeTracking = on
+        if on then
+            rangeFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+            rangeFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
+            rangeFrame:RegisterEvent("UNIT_PHASE")
+            _rebuildRangeTracking()
+        else
+            rangeFrame:UnregisterAllEvents()
+            _clearRangeTrackers()
+        end
+    end
+
+    -- Also seeds the targeted-aura cache when tracking turns on.
+    UpdateGroupAuraRegistration()
 end
 
 -- Combat start with the buffs on the cursor (Only on Cursor in Combat turns
@@ -539,6 +565,39 @@ function EABR.StartSleepProgress(instanceID)
     EABR._fvSleepStartedAt = GetTime()
     EABR._fvSleepProgressEnd, EABR._fvSleepStacks = nil, nil
     mainFrame:RegisterEvent("PLAYER_LOGOUT")
+end
+
+-- Taxi flights hide reminders (Refresh). UnitOnTaxi is still false at takeoff's
+-- PLAYER_CONTROL_LOST, so a flight-map click under 5 s old marks the flight.
+local _taxiClicked
+hooksecurefunc("TakeTaxiNode", function() _taxiClicked = GetTime() end)
+mainFrame:RegisterEvent("PLAYER_CONTROL_LOST")
+mainFrame:RegisterEvent("PLAYER_CONTROL_GAINED")
+
+-- EABR._onTaxi is "takeoff" until UnitOnTaxi reads true, then "air". The
+-- player's UNIT_FLAGS, watched only while it is set, sees the taxi flag clear.
+local taxiWatch
+local function TaxiEnded(loading)
+    EABR._onTaxi = nil
+    if taxiWatch then taxiWatch:UnregisterEvent("UNIT_FLAGS") end
+    -- A loading screen's own refresh follows once the new zone reads right.
+    if not loading then RequestRefresh() end
+    BeaconRefresh()
+    if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
+end
+function EABR.TaxiMark(state)
+    EABR._onTaxi = state
+    if not taxiWatch then
+        taxiWatch = CreateFrame("Frame")
+        taxiWatch:SetScript("OnEvent", function()
+            if UnitOnTaxi("player") then
+                EABR._onTaxi = "air"
+            elseif EABR._onTaxi == "air" then
+                TaxiEnded()
+            end
+        end)
+    end
+    taxiWatch:RegisterUnitEvent("UNIT_FLAGS", "player")
 end
 
 local consumableItemLevels, consumableItemPending, consumableItemFailed
@@ -657,6 +716,8 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
         HideCursorIcons()
         BeaconCombatEdge()
         pendingOOCRefresh = false
+        if pendingStrata then _G._EABR_ApplyStrata() end
+        if EABR._unlockPosPending then ApplyUnlockPos() end
         EABR.RescanOwnOtherAuras()
         RequestRefresh()
         return
@@ -680,6 +741,25 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
         return
     end
 
+    if e == "PLAYER_CONTROL_LOST" then
+        local clicked = _taxiClicked
+        _taxiClicked = nil
+        if not clicked or GetTime() - clicked >= 5 then return end
+        EABR.TaxiMark("takeoff")
+        RequestRefresh(); BeaconRefresh()
+        if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
+        return
+    end
+    if e == "PLAYER_CONTROL_GAINED" then
+        if not EABR._onTaxi then return end
+        -- UnitOnTaxi can still read true here; the taxi watch ends the flight then.
+        if UnitOnTaxi("player") then
+            EABR._onTaxi = "air"; return
+        end
+        TaxiEnded()
+        return
+    end
+
     if e == "PLAYER_DEAD" then
         -- Inky Blackness (and other buffs) drop on death; refresh so aura-based reminders re-evaluate and reappear once lost.
         RequestRefresh()
@@ -687,6 +767,8 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
     end
 
     if e == "PLAYER_ENTERING_WORLD" then
+        -- A flight ended by a loading screen may never send PLAYER_CONTROL_GAINED.
+        if EABR._onTaxi and not UnitOnTaxi("player") then TaxiEnded(true) end
         wipe(_dismissedUntilLoad)
         if EABR.FOREVER then EABR.FvInvalidateCampStats() end
         -- Preserve the last known targeted-aura state across loading screens;
@@ -804,9 +886,11 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
             end
             return
         end
+        -- Also reads the enable switch afresh (_remindersOff, _rosterRefresh).
         EABR.ReevaluateOwnOtherAuraTracking()
         local rbSW = db and db.profile.raidBuffs and db.profile.raidBuffs.showWhen
-        if EABR._rosterRefresh or (rbSW and rbSW.iAmMissing == true) then RequestRefresh() end
+        if EABR._rosterRefresh
+            or (not EABR._remindersOff and rbSW and rbSW.iAmMissing == true) then RequestRefresh() end
         return
     end
 

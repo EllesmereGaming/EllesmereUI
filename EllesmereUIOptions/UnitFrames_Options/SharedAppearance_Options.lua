@@ -48,14 +48,17 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
             d.portraitMode = "class"
             d.classThemeStyle = styleKey
             d.showPortrait = true
-            -- The Art Style's leave-3D resets: Shape None and the Inside
-            -- positions are 3D-only.
+            -- The Art Style's leave-3D resets: Health Bar Overlay, Shape None and
+            -- the Inside positions are 3D-only.
+            local leftBarOverlay = d.portraitStyle == "barOverlay"
+            if leftBarOverlay then d.portraitStyle = "attached" end
             if d.detachedPortraitShape == "none" then d.detachedPortraitShape = "portrait" end
             local side = d.portraitSide
             if side == "insideleft" or side == "insideright" or side == "insidecenter" then
                 d.portraitSide = "left"
             end
             ReloadAndUpdate(); UpdatePreview()
+            if leftBarOverlay then EllesmereUI:RefreshPage(true); return end
             C_Timer.After(0, function() local rl = EllesmereUI._widgetRefreshList; if rl then for ri = 1, #rl do rl[ri]() end end end)
         end
         sn.icon = function(styleKey)
@@ -306,7 +309,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
               end });  y = y - h
     -- This toggle IS the Dark Mode condition's input: lock it while a Dark Mode
     -- conditional is edited, or the override could capture a value flipping its own condition.
-    if EllesmereUI.SpecOverrides_AttachEditLock and not EllesmereUI._prebuilding then
+    if not EllesmereUI._prebuilding then
         EllesmereUI.SpecOverrides_AttachEditLock(barTexRow._rightRegion,
             "Dark Mode drives a Dark Mode override condition and can't be changed while editing an override",
             EllesmereUI.SpecOverrides_DarkCondEditActive)
@@ -466,8 +469,21 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
         end
     end
 
+    -- Both links carry the color's Gradient with the color.
+    local function CopyBorderGradient(dst)
+        local src = SDB()
+        local r, g, b = ns.UF_BorderGradientRGB(src)
+        dst.borderGradientEnabled = src.borderGradientEnabled == true
+        dst.borderGradientDir = src.borderGradientDir or "HORIZONTAL"
+        dst.borderGradientColor = { r = r, g = g, b = b }
+        dst.borderGradientEndMode = src.borderGradientEndMode
+    end
+
     local function BorderColorModesMatch(dst, unit)
         if (dst.borderClassColored == true) ~= (SGet("borderClassColored") == true) then return false end
+        -- Both links copy the custom color and its opacity.
+        if not ns.UF_SameColor(dst.borderColor, SGet("borderColor"), 0)
+            or (dst.borderAlpha or 1) ~= SVal("borderAlpha", 1) then return false end
         if unit == "player" or optState.selectedUnit == "player" then return true end
         local src = SDB()
         if (dst.borderRareColored == true) ~= (src.borderRareColored == true)
@@ -507,6 +523,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                         UNIT_DB_MAP[key]().borderBehind = bh
                         if bc then UNIT_DB_MAP[key]().borderColor = { r=bc.r, g=bc.g, b=bc.b } end
                         CopyBorderColorModes(UNIT_DB_MAP[key](), key)
+                        CopyBorderGradient(UNIT_DB_MAP[key]())
                         UNIT_DB_MAP[key]().borderAlpha = ba
                         UNIT_DB_MAP[key]().borderPowerSeam = ps
                     end
@@ -524,6 +541,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                 for _, key in ipairs(GROUP_UNIT_ORDER) do
                     if (UNIT_DB_MAP[key]().borderTexture or "solid") ~= bt then return false end
                     if not BorderColorModesMatch(UNIT_DB_MAP[key](), key) then return false end
+                    if not EllesmereUI.SameGradientKeys(UNIT_DB_MAP[key](), SDB(), "border") then return false end
                     if UNIT_DB_MAP[key]().borderTextureOffset ~= ox then return false end
                     if UNIT_DB_MAP[key]().borderTextureOffsetY ~= oy then return false end
                     if UNIT_DB_MAP[key]().borderTextureShiftX ~= sx then return false end
@@ -557,6 +575,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                         UNIT_DB_MAP[key]().borderBehind = bh
                         if bc then UNIT_DB_MAP[key]().borderColor = { r=bc.r, g=bc.g, b=bc.b } end
                         CopyBorderColorModes(UNIT_DB_MAP[key](), key)
+                        CopyBorderGradient(UNIT_DB_MAP[key]())
                         UNIT_DB_MAP[key]().borderAlpha = ba
                         UNIT_DB_MAP[key]().borderPowerSeam = ps
                     end
@@ -568,14 +587,6 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
     -- Sync icon: Border (right region - border slider)
     if not EllesmereUI._prebuilding then
         local rgn = sharedScaleBorderRow._rightRegion
-        local function CopyBorderGradient(dst)
-            local src = SDB()
-            local r, g, b = ns.UF_BorderGradientRGB(src)
-            dst.borderGradientEnabled = src.borderGradientEnabled == true
-            dst.borderGradientDir = src.borderGradientDir or "HORIZONTAL"
-            dst.borderGradientColor = { r = r, g = g, b = b }
-            dst.borderGradientEndMode = src.borderGradientEndMode
-        end
         local function BorderGradientMatches(dst)
             local src = SDB()
             if (dst.borderGradientEnabled == true) ~= (src.borderGradientEnabled == true)
@@ -592,7 +603,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                 local bs = SVal("borderSize", 1)
                 local bpx = SGet("borderSizePx")
                 local bc = SGet("borderColor")
-                local ba = SGet("borderAlpha")
+                local ba = SVal("borderAlpha", 1)
                 local bt = SGet("borderTexture") or "solid"
                 local hc = SGet("highlightColor")
                 local ha = SGet("highlightAlpha")
@@ -626,7 +637,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                         if bc then UNIT_DB_MAP[key]().borderColor = { r=bc.r, g=bc.g, b=bc.b } end
                         CopyBorderColorModes(UNIT_DB_MAP[key](), key)
                         CopyBorderGradient(UNIT_DB_MAP[key]())
-                        if ba then UNIT_DB_MAP[key]().borderAlpha = ba end
+                        UNIT_DB_MAP[key]().borderAlpha = ba
                         UNIT_DB_MAP[key]().borderTexture = bt
                         UNIT_DB_MAP[key]().borderTextureOffset = ox
                         UNIT_DB_MAP[key]().borderTextureOffsetY = oy
@@ -665,7 +676,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                     local bs = SVal("borderSize", 1)
                     local bpx = SGet("borderSizePx")
                     local bc = SGet("borderColor")
-                    local ba = SGet("borderAlpha")
+                    local ba = SVal("borderAlpha", 1)
                     local bt = SGet("borderTexture") or "solid"
                     local hc = SGet("highlightColor")
                     local ha = SGet("highlightAlpha")
@@ -697,7 +708,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                         if bc then UNIT_DB_MAP[key]().borderColor = { r=bc.r, g=bc.g, b=bc.b } end
                         CopyBorderColorModes(UNIT_DB_MAP[key](), key)
                         CopyBorderGradient(UNIT_DB_MAP[key]())
-                        if ba then UNIT_DB_MAP[key]().borderAlpha = ba end
+                        UNIT_DB_MAP[key]().borderAlpha = ba
                         UNIT_DB_MAP[key]().borderTexture = bt
                         UNIT_DB_MAP[key]().borderTextureOffset = ox
                         UNIT_DB_MAP[key]().borderTextureOffsetY = oy
@@ -1219,7 +1230,18 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                     d.highlightAlpha = a
                 end
                 ReloadAndUpdate()
-            end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+            end, true, EllesmereUI.INLINE_SWATCH_SIZE,
+            -- Cancel gives each frame its own color back (a profile can hold three).
+            function()
+                local restores = {}
+                for i, key in ipairs(GROUP_UNIT_ORDER) do
+                    restores[i] = EllesmereUI.KeySnapshot(UNIT_DB_MAP[key](), nil, "highlightColor", "highlightAlpha")
+                end
+                return nil, function()
+                    for i = 1, #restores do restores[i]() end
+                    ReloadAndUpdate()
+                end
+            end)
         hlSwatch:SetPoint("RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
         rightRgn._lastInline = hlSwatch
         hlSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(hlSwatch, "Highlight") end)
@@ -1382,6 +1404,17 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
     local sharedDetShapeRow
     local sharedDetSizeRow
 
+    -- Size and the Top / Inside positions belong to Detached: a unit in any
+    -- other mode goes back to Size 0 and its own Left / Right side.
+    local function ResetDetachedOnly(unitKey)
+        local d = UNIT_DB_MAP[unitKey]()
+        d.portraitSize = 0
+        local side = d.portraitSide
+        if side == "top" or side == "insideleft" or side == "insideright" or side == "insidecenter" then
+            d.portraitSide = (unitKey == "player") and "left" or "right"
+        end
+    end
+
     -- Row 1: Portrait Mode + Art Style
     local sharedPortraitModeRow
     sharedPortraitModeRow, h = W:DualRow(parent, y,
@@ -1407,13 +1440,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                       d.detachedPortraitShape = "none"
                   end
                   -- Reset detached-only settings when leaving detached mode
-                  if v ~= "detached" then
-                      d.portraitSize = 0
-                      local side = d.portraitSide
-                      if side == "top" or side == "insideleft" or side == "insideright" or side == "insidecenter" then
-                          d.portraitSide = (optState.selectedUnit == "player") and "left" or "right"
-                      end
-                  end
+                  if v ~= "detached" then ResetDetachedOnly(optState.selectedUnit) end
                   d.showPortrait = (v ~= "none")
                   ReloadAndUpdate(); UpdatePreview()
                   if v ~= prevStyle then
@@ -1499,6 +1526,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                         UNIT_DB_MAP[key]().portraitStyle = v
                         UNIT_DB_MAP[key]().showPortrait = (v ~= "none")
                         if v == "barOverlay" then UNIT_DB_MAP[key]().portraitMode = "3d" end
+                        if v ~= "detached" then ResetDetachedOnly(key) end
                     end
                 end
                 ReloadAndUpdate(); EllesmereUI:RefreshPage()
@@ -1521,6 +1549,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                         UNIT_DB_MAP[key]().portraitStyle = v
                         UNIT_DB_MAP[key]().showPortrait = (v ~= "none")
                         if v == "barOverlay" then UNIT_DB_MAP[key]().portraitMode = "3d" end
+                        if v ~= "detached" then ResetDetachedOnly(key) end
                     end
                     ReloadAndUpdate(); EllesmereUI:RefreshPage()
                 end,
@@ -1600,20 +1629,39 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
     -- Sync icon: Portrait Mode (Art Style)
     if not EllesmereUI._prebuilding then
         local rgn = sharedPortraitModeRow._rightRegion
+        -- Class art is one choice saved in two keys: the mode and its theme.
+        local function ApplyArtStyle(keys)
+            local src = SDB()
+            local v, theme = src.portraitMode, src.classThemeStyle
+            for _, key in ipairs(keys) do
+                local d = UNIT_DB_MAP[key]()
+                d.portraitMode = v
+                if v == "class" then d.classThemeStyle = theme end
+                -- The Art Style's leave-3D resets: Health Bar Overlay, Shape None and
+                -- the Inside positions are 3D-only.
+                if v ~= "3d" and key ~= optState.selectedUnit then
+                    if d.portraitStyle == "barOverlay" then d.portraitStyle = "attached" end
+                    if d.detachedPortraitShape == "none" then d.detachedPortraitShape = "portrait" end
+                    local side = d.portraitSide
+                    if side == "insideleft" or side == "insideright" or side == "insidecenter" then
+                        d.portraitSide = "left"
+                    end
+                end
+            end
+            ReloadAndUpdate(); EllesmereUI:RefreshPage()
+        end
         EllesmereUI.BuildSyncIcon({
             region  = rgn,
             tooltip = "Apply Art Style to all Frames",
-            onClick = function()
-                local v = UNIT_DB_MAP[optState.selectedUnit]().portraitMode
-                for _, key in ipairs(GROUP_UNIT_ORDER) do
-                    if key ~= optState.selectedUnit then UNIT_DB_MAP[key]().portraitMode = v end
-                end
-                ReloadAndUpdate(); EllesmereUI:RefreshPage()
-            end,
+            onClick = function() ApplyArtStyle(GROUP_UNIT_ORDER) end,
             isSynced = function()
-                local v = UNIT_DB_MAP[optState.selectedUnit]().portraitMode or "none"
+                local v, theme = SVal("portraitMode", "none"), SVal("classThemeStyle", "modern")
                 for _, key in ipairs(GROUP_UNIT_ORDER) do
-                    if (UNIT_DB_MAP[key]().portraitMode or "none") ~= v then return false end
+                    local d = UNIT_DB_MAP[key]()
+                    if (d.portraitMode or "none") ~= v
+                        or (v == "class" and (d.classThemeStyle or "modern") ~= theme) then
+                        return false
+                    end
                 end
                 return true
             end,
@@ -1622,11 +1670,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                 elementKeys   = GROUP_UNIT_ORDER,
                 elementLabels = SHORT_LABELS,
                 getCurrentKey = function() return optState.selectedUnit end,
-                onApply       = function(checkedKeys)
-                    local v = UNIT_DB_MAP[optState.selectedUnit]().portraitMode
-                    for _, key in ipairs(checkedKeys) do UNIT_DB_MAP[key]().portraitMode = v end
-                    ReloadAndUpdate(); EllesmereUI:RefreshPage()
-                end,
+                onApply       = ApplyArtStyle,
             },
         })
     end
@@ -1725,6 +1769,16 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
         ["insideleft"] = "Inside Left", ["insideright"] = "Inside Right", ["insidecenter"] = "Inside Center",
     }
     local portraitLocationOrder = { "left", "right", "top", "insideleft", "insideright", "insidecenter" }
+    -- Whether a unit's Portrait Mode and Art Style can take this side: the
+    -- dropdown's rule, which the sync link keeps for every frame it writes.
+    local function SideAllowed(d, side)
+        local pStyle = d.portraitStyle or "attached"
+        if side == "top" then return pStyle ~= "attached" end
+        if side == "insideleft" or side == "insideright" or side == "insidecenter" then
+            return pStyle == "detached" and d.portraitMode == "3d"
+        end
+        return true
+    end
     local sharedSizePosRow
     sharedSizePosRow, h = W:DualRow(parent, y,
         { type="slider", text="Size", min=-50, max=100, step=1,
@@ -1738,15 +1792,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
           getValue=function() return SVal("portraitSize", 0) end,
           setValue=function(v) SSet("portraitSize", v); UpdatePreview() end },
         { type="dropdown", text="Position", values=portraitLocationValues, order=portraitLocationOrder,
-          itemDisabled=function(v)
-              local pStyle = SVal("portraitStyle", "attached")
-              if v == "top" and pStyle == "attached" then return true end
-              if v == "insideleft" or v == "insideright" or v == "insidecenter" then
-                  if SVal("portraitMode", "2d") ~= "3d" then return true end
-                  if pStyle ~= "detached" then return true end
-              end
-              return false
-          end,
+          itemDisabled=function(v) return not SideAllowed(SDB(), v) end,
           itemDisabledTooltip=function(v)
               if v == "top" then return "Top position is only available in Detached mode" end
               if v == "insideleft" or v == "insideright" or v == "insidecenter" then
@@ -1760,20 +1806,26 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
     do
         local rgn = sharedSizePosRow._leftRegion
         if not EllesmereUI._prebuilding then
+            -- What the link gives a unit: only a Detached portrait takes a Size.
+            local function LinkSize(d, v)
+                return (d.portraitStyle or "attached") == "detached" and v or 0
+            end
             EllesmereUI.BuildSyncIcon({
                 region  = rgn,
                 tooltip = "Apply Portrait Size to all Frames",
                 onClick = function()
                     local v = UNIT_DB_MAP[optState.selectedUnit]().portraitSize or 0
                     for _, key in ipairs(GROUP_UNIT_ORDER) do
-                        if key ~= optState.selectedUnit then UNIT_DB_MAP[key]().portraitSize = v end
+                        local d = UNIT_DB_MAP[key]()
+                        if key ~= optState.selectedUnit then d.portraitSize = LinkSize(d, v) end
                     end
                     ReloadAndUpdate(); EllesmereUI:RefreshPage()
                 end,
                 isSynced = function()
                     local v = UNIT_DB_MAP[optState.selectedUnit]().portraitSize or 0
                     for _, key in ipairs(GROUP_UNIT_ORDER) do
-                        if (UNIT_DB_MAP[key]().portraitSize or 0) ~= v then return false end
+                        local d = UNIT_DB_MAP[key]()
+                        if key ~= optState.selectedUnit and (d.portraitSize or 0) ~= LinkSize(d, v) then return false end
                     end
                     return true
                 end,
@@ -1784,7 +1836,10 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                     getCurrentKey = function() return optState.selectedUnit end,
                     onApply       = function(checkedKeys)
                         local v = UNIT_DB_MAP[optState.selectedUnit]().portraitSize or 0
-                        for _, key in ipairs(checkedKeys) do UNIT_DB_MAP[key]().portraitSize = v end
+                        for _, key in ipairs(checkedKeys) do
+                            local d = UNIT_DB_MAP[key]()
+                            d.portraitSize = LinkSize(d, v)
+                        end
                         ReloadAndUpdate(); EllesmereUI:RefreshPage()
                     end,
                 },
@@ -1855,14 +1910,16 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
             onClick = function()
                 local v = UNIT_DB_MAP[optState.selectedUnit]().portraitSide or "left"
                 for _, key in ipairs(GROUP_UNIT_ORDER) do
-                    if key ~= optState.selectedUnit then UNIT_DB_MAP[key]().portraitSide = v end
+                    local d = UNIT_DB_MAP[key]()
+                    if key ~= optState.selectedUnit and SideAllowed(d, v) then d.portraitSide = v end
                 end
                 ReloadAndUpdate(); EllesmereUI:RefreshPage()
             end,
             isSynced = function()
                 local v = UNIT_DB_MAP[optState.selectedUnit]().portraitSide or "left"
                 for _, key in ipairs(GROUP_UNIT_ORDER) do
-                    if (UNIT_DB_MAP[key]().portraitSide or "left") ~= v then return false end
+                    local d = UNIT_DB_MAP[key]()
+                    if (d.portraitSide or "left") ~= v and SideAllowed(d, v) then return false end
                 end
                 return true
             end,
@@ -1873,7 +1930,10 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                 getCurrentKey = function() return optState.selectedUnit end,
                 onApply       = function(checkedKeys)
                     local v = UNIT_DB_MAP[optState.selectedUnit]().portraitSide or "left"
-                    for _, key in ipairs(checkedKeys) do UNIT_DB_MAP[key]().portraitSide = v end
+                    for _, key in ipairs(checkedKeys) do
+                        local d = UNIT_DB_MAP[key]()
+                        if SideAllowed(d, v) then d.portraitSide = v end
+                    end
                     ReloadAndUpdate(); EllesmereUI:RefreshPage()
                 end,
             },
@@ -2007,14 +2067,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
               end },
             { tooltip = "Class Colored",
               hasAlpha = false,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  if ct and RAID_CLASS_COLORS[ct] then
-                      local cc = RAID_CLASS_COLORS[ct]
-                      return cc.r, cc.g, cc.b
-                  end
-                  return 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB() end,
               setValue = function() end,
               onClick = function()
                   SSet("detachedPortraitClassColor", true)
@@ -2186,6 +2239,8 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                     if dcc == nil then dcc = true end
                     if dcc ~= cc then return false end
                     if (d.detachedPortraitBorderSize or 7) ~= bs then return false end
+                    if not ns.UF_SameColor(d.detachedPortraitBorderColor, src.detachedPortraitBorderColor, 0) then return false end
+                    if (d.detachedPortraitBorderOpacity or 100) ~= (src.detachedPortraitBorderOpacity or 100) then return false end
                     for k, def in pairs(SB_EXTRAS) do
                         local sv, dv = src[k], d[k]
                         if sv == nil then sv = def end
@@ -3129,6 +3184,8 @@ function ns.UFO_BuildExtrasSection(parent, y, ctx)
             end,
             setValue = function(r, g, b)
                 db.profile.enemyColors = db.profile.enemyColors or {}
+                -- Hostile unset is two of Blizzard's colors, its swatch shows one.
+                EllesmereUI._PickerKeys(db.profile.enemyColors, ns.ApplyEnemyColors, key)
                 db.profile.enemyColors[key] = { r = r, g = g, b = b }
                 if ns.ApplyEnemyColors then ns.ApplyEnemyColors() end
             end,

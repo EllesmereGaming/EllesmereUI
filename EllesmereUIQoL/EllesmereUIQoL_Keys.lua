@@ -191,6 +191,11 @@ local MAX_CONTENT_H = 300
 local popup, rowFrames
 local ShowKeystonePopup  -- forward declaration
 
+-- The pass for data that arrives late: a popup closed by then stays closed.
+local function RepaintIfOpen()
+    if popup and popup:IsShown() then ShowKeystonePopup() end
+end
+
 local function ResolveFont()
     return (EUI.GetFontPath("extras")) or "Fonts\\FRIZQT__.TTF"
 end
@@ -289,7 +294,7 @@ local function BuildPopup()
         RecordOwnKey()
         if IsInGroup() then QueryPartyKeys() end
         ShowKeystonePopup()
-        if IsInGroup() then C_Timer.After(1.0, ShowKeystonePopup) end
+        if IsInGroup() then C_Timer.After(1.0, RepaintIfOpen) end
         C_Timer.After(2, function()
             refLocked = false
             refBtn:EnableMouse(true)
@@ -358,11 +363,12 @@ local function AcquireRow(i)
     tpBtn:SetScript("OnEnter", function()
         local sid = tpBtn._spellID
         if not sid then return end
-        local known = IsPlayerSpell(sid)
+        local known = C_SpellBook.IsSpellKnown(sid)
         if known then
             if EG then r._dungeonFS:SetTextColor(EG.r, EG.g, EG.b, 1) end
+            -- isActive is readable where the cooldown's numbers are hidden (a running key).
             local cdInfo = C_Spell.GetSpellCooldown(sid)
-            if cdInfo and cdInfo.duration and cdInfo.duration > 0 then
+            if cdInfo and cdInfo.isActive then
                 EllesmereUI.ShowWidgetTooltip(tpBtn, "Portal on Cooldown")
             end
         end
@@ -615,7 +621,7 @@ local function RefreshPopupIfOpen()
     refreshQueued = true
     C_Timer.After(0.2, function()
         refreshQueued = false
-        if popup and popup:IsShown() then ShowKeystonePopup() end
+        RepaintIfOpen()
     end)
 end
 _G._EUI_RefreshKeystonePopup = RefreshPopupIfOpen
@@ -660,6 +666,6 @@ do
         RecordOwnKey()
         QueryPartyKeys()
         ShowKeystonePopup()
-        C_Timer.After(1.0, ShowKeystonePopup)
+        C_Timer.After(1.0, RepaintIfOpen)
     end
 end

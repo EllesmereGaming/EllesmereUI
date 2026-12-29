@@ -213,7 +213,8 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
 
     -- Row 5: Show Calc Button on Character Sheet | Open with Crest Upgrader.
     -- The button is a tab on the EllesmereUI character sheet: gated while the
-    -- sheet's Blizz Default (Window Skins card) keeps Blizzard's tab row.
+    -- sheet's Blizz Default (Window Skins card) keeps Blizzard's tab row; a
+    -- standalone has no such sheet and no slot for it.
     local calcBtnCfg = { type = "toggle", text = "Show Calc Button on Character Sheet",
           getValue = function() return GetAddonDB().showCalcButton or false end,
           setValue = function(v)
@@ -228,12 +229,15 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
         calcBtnCfg.disabledTooltip = "Character Sheet: Blizz Default"
         calcBtnCfg.requireState    = "disabled"
     end
-    _, h = W:DualRow(parent, y,
-        calcBtnCfg,
-        { type = "toggle", text = "Open with Crest Upgrader",
+    local upgraderCfg = { type = "toggle", text = "Open with Crest Upgrader",
           getValue = function() return GetAddonDB().openWithUpgrader or false end,
           setValue = function(v) GetAddonDB().openWithUpgrader = v end }
-    ); y = y - h
+    if EllesmereUI._IS_STANDALONE then
+        _, h = W:DualRow(parent, y, upgraderCfg, EllesmereUI.BlankRowCfg())
+    else
+        _, h = W:DualRow(parent, y, calcBtnCfg, upgraderCfg)
+    end
+    y = y - h
 
     _, h = W:SectionHeader(parent, "TOOLTIPS", y); y = y - h
     _, h = W:DualRow(parent, y,

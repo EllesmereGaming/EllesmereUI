@@ -164,12 +164,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end },
                 { tooltip = "Class Colored",
                   hasAlpha = false,
-                  getValue = function()
-                      local _, classFile = UnitClass("player")
-                      local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-                      if cc then return cc.r, cc.g, cc.b end
-                      return 12/255, 210/255, 157/255
-                  end,
+                  getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetRawClassColor) end,
                   setValue = function() end,
                   onClick = function()
                       local p = DB(); if not p then return end
@@ -407,12 +402,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end },
                 { tooltip = "Class Colored",
                   hasAlpha = false,
-                  getValue = function()
-                      local _, classFile = UnitClass("player")
-                      local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-                      if cc then return cc.r, cc.g, cc.b end
-                      return 12/255, 210/255, 157/255
-                  end,
+                  getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetRawClassColor) end,
                   setValue = function() end,
                   onClick = function()
                       local g = GCD_DB()
@@ -563,12 +553,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end },
                 { tooltip = "Class Colored",
                   hasAlpha = false,
-                  getValue = function()
-                      local _, classFile = UnitClass("player")
-                      local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-                      if cc then return cc.r, cc.g, cc.b end
-                      return 12/255, 210/255, 157/255
-                  end,
+                  getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetRawClassColor) end,
                   setValue = function() end,
                   onClick = function()
                       local c = Cast_DB()

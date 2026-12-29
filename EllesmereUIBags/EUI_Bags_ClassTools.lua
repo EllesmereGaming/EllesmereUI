@@ -3,11 +3,13 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EUI_Bags_ClassTools.lua
 --  WoW Forever, off by default, only your class's act: Pet Food and Lockbox marks,
 --  and Old Conjured Items (marks, plus a header icon that deletes one stack a click).
---  Also lists the panel's Class Tools rows, with the shards' (EUI_Bags_Shards.lua).
+--  Also what the options page's Class Tools rows read and write.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
 local EUI = EllesmereUI
+-- tooltip and menu greys and the warning red (the standard escapes; the soft grey made once)
+local SOFT, DIM, BAD = EUI.HexColor(0.7, 0.7, 0.7), EUI.COLOR_CODES.DIM, EUI.COLOR_CODES.BAD
 if not EUI.IS_FOREVER then return end
 
 local _emptyP = {}
@@ -17,9 +19,9 @@ local FEED_PET, PICK_LOCK = 6991, 1804
 local IC_CONSUMABLE, SC_FOOD, IC_MISC = 0, 5, 15
 
 local TOOLS = {
-    { key = "pet", class = "HUNTER", field = "bagPetFoodMarks", spell = FEED_PET },
-    { key = "lock", class = "ROGUE", field = "bagLockboxMarks", spell = PICK_LOCK },
-    { key = "conj", class = "MAGE", field = "bagConjuredCleanup", spell = 587 },
+    { key = "pet", class = "HUNTER", field = "bagPetFoodMarks" },
+    { key = "lock", class = "ROGUE", field = "bagLockboxMarks" },
+    { key = "conj", class = "MAGE", field = "bagConjuredCleanup" },
 }
 local function Setting(t) return BP()[t.field] == true end
 local function Active(key)
@@ -55,7 +57,7 @@ local function PetEats(id)
 end
 
 -------------------------------------------------------------------------------
---  lockboxes: "Locked" and "Requires Lockpicking (n)" on the tooltip
+--  lockboxes: "Locked" and "Requires Pick Lock (n)" on the tooltip
 -------------------------------------------------------------------------------
 -- ITEM_MIN_SKILL ("Requires %s (%d)", some locales "%1$s" / "%2$d") as a pattern
 local REQ
@@ -67,15 +69,12 @@ do
     REQ = "^" .. f .. "$"
 end
 
--- your rank in a skill by name; not in the skill list: level x 5, as lockpicking grows
-local function SkillRank(name)
-    if C_SkillInfo and C_SkillInfo.GetNumSkillLines then
-        for i = 1, C_SkillInfo.GetNumSkillLines() do
-            local info = C_SkillInfo.GetSkillLineInfo(i)
-            if info and info.name == name and info.rank then return info.rank end
-        end
-    end
-    return UnitLevel("player") * 5
+-- your lockpicking rank, by ID: the tooltip names the lock type ("Pick Lock"), not the
+-- skill ("Lockpicking"). not in the skill list: level x 5, as lockpicking grows
+local LOCKPICKING = 633
+local function LockpickingRank()
+    local info = C_SkillInfo.GetSkillLineInfoByID(LOCKPICKING)
+    return info and info.rank or UnitLevel("player") * 5
 end
 
 -- nil: not a locked box; true / false: your skill opens it. a box's need is
@@ -85,17 +84,18 @@ local function LockState(id, bag, slot)
     if boxNeed[id] == false then return nil end
     local lines = Lines(bag, slot)
     if not lines then return nil end
-    local locked, need, skill
+    local locked, need
     for _, line in ipairs(lines) do
         local text = line.leftText
         if text == LOCKED then locked = true end
-        local s, n = text and text:match(REQ)
-        if s then skill, need = s, tonumber(n) end
+        local s, n
+        if text then s, n = text:match(REQ) end
+        if s then need = tonumber(n) end
     end
-    if boxNeed[id] == nil then boxNeed[id] = (locked or need) and { need = need, skill = skill } or false end
+    if boxNeed[id] == nil then boxNeed[id] = (locked or need) and { need = need } or false end
     if not locked then return nil end
     if not need then return true end
-    return SkillRank(skill) >= need
+    return LockpickingRank() >= need
 end
 
 -------------------------------------------------------------------------------
@@ -125,24 +125,31 @@ end
 
 local old = {}  -- itemID -> true for the current scan
 local stacks = {}
+local best, pool = {}, {}  -- pool: the scan's entries, reused every scan
 local scanAt
 local function ScanConjured()
     scanAt = GetTime()
     wipe(old)
     wipe(stacks)
-    local best, found = {}, {}
+    wipe(best)
+    local n = 0
     for bag = 0, 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local c = info and Conjured(info.itemID, bag, slot)
             if c then
                 if not best[c.kind] or c.level > best[c.kind] then best[c.kind] = c.level end
-                found[#found + 1] = { bag = bag, slot = slot, id = info.itemID, c = c }
+                n = n + 1
+                local f = pool[n]
+                if not f then f = {}; pool[n] = f end
+                f.bag, f.slot, f.id, f.c = bag, slot, info.itemID, c
             end
         end
     end
-    for _, f in ipairs(found) do
-        if f.c.level < best[f.c.kind] then
+    -- a protected stack (Protected Items) is never old: never offered for deletion
+    for i = 1, n do
+        local f = pool[i]
+        if f.c.level < best[f.c.kind] and not ns.IsItemProtected(f.id) then
             old[f.id] = true
             stacks[#stacks + 1] = f
         end
@@ -157,7 +164,7 @@ end
 
 -- one stack per click: the game blocks a second DeleteCursorItem in one press
 local function DeleteOne()
-    if not Active("conj") or InCombatLockdown() or GetCursorInfo() then return end
+    if not Active("conj") or InCombatLockdown() or GetCursorInfo() or SpellIsTargeting() then return end
     ScanConjured()
     local s = stacks[1]
     if not s then return end
@@ -225,12 +232,12 @@ end
 
 local function Tip(self)
     local n = ConjuredCount()
-    local text = EllesmereUI.L("Old Conjured Items") .. "|cffb3b3b3"
+    local text = EllesmereUI.L("Old Conjured Items") .. SOFT
     if n > 0 then
         for _, s in ipairs(stacks) do
             text = text .. "\n" .. (C_Item.GetItemNameByID(s.id) or ("item:" .. s.id))
         end
-        text = text .. "|r\n|cffff4040" .. EllesmereUI.L("Click to delete one stack.") .. "|r"
+        text = text .. "|r\n" .. BAD .. EllesmereUI.L("Click to delete one stack.") .. "|r"
     else
         text = text .. "\n" .. EllesmereUI.L("None carried.") .. "|r"
     end
@@ -290,8 +297,8 @@ events:SetScript("OnEvent", function(_, event, unit)
         if unit ~= "player" then return end
         wipe(eats)
         Refresh()
-    elseif event == "SKILL_LINES_CHANGED" then
-        Refresh()
+        -- the bank's debounced repaint: it keeps the bank's held layout (EUI_Bags_Hold.lua)
+        EUI_BankFrame.ScheduleRefresh()
     elseif event == "BAG_UPDATE_DELAYED" then
         ScanConjured()
         PaintIcon()
@@ -300,29 +307,40 @@ events:SetScript("OnEvent", function(_, event, unit)
 end)
 
 local function Listen(open)
-    local pet, lock, conj = open and Active("pet"), open and Active("lock"), open and Active("conj")
+    -- lockbox marks need no event of their own: the bags' own SKILL_LINES_CHANGED
+    -- repaint (combat-deferred, EUI_Bags_Start.lua) runs the painter again
+    local pet, conj = open and Active("pet"), open and Active("conj")
     -- a closed bag's pet changes go unheard
     if not open then wipe(eats) end
     listening = open
     if pet then events:RegisterEvent("UNIT_PET") else events:UnregisterEvent("UNIT_PET") end
-    if lock then events:RegisterEvent("SKILL_LINES_CHANGED") else events:UnregisterEvent("SKILL_LINES_CHANGED") end
     if conj then events:RegisterEvent("BAG_UPDATE_DELAYED") else events:UnregisterEvent("BAG_UPDATE_DELAYED") end
     if conj then ConjuredCount() end
 end
 
 local hooked
 local function Sync()
+    local turnedOn
     if Active("pet") or Active("lock") or Active("conj") then
         if not hooked then
             hooked = true
             EUI_Bags:HookScript("OnShow", function() Listen(true) end)
             EUI_Bags:HookScript("OnHide", function() Listen(false) end)
         end
+        turnedOn = not EUI_Bags.itemOverlayIcons.EUI_ClassTools
         EUI_Bags.RegisterItemOverlayIcon("EUI_ClassTools", Paint)
     else
         EUI_Bags.UnregisterItemOverlayIcon("EUI_ClassTools")
+        -- only the painter hides a mark, and it no longer runs
+        for _, m in pairs(marks) do m:Hide() end
     end
     Listen(EUI_Bags:IsVisible())
+    -- the callers repaint the bag window: an open detached reagent bag and an open
+    -- bank get their marks here (both calls return while closed)
+    if turnedOn then
+        if EUI_BagsReagent then EUI_BagsReagent:RefreshInventory() end
+        ns.RefreshOpenBank()
+    end
 end
 
 -- the header's icon, left of prev (SyncHeaderIcons); nil while off
@@ -339,45 +357,23 @@ function ns.SyncConjuredIcon(prev)
 end
 
 -------------------------------------------------------------------------------
---  the panel's Class Tools rows (EllesmereUIBags_Visibility.lua)
+--  the options page's rows (EUI_Bags_Options.lua, CLASS TOOLS): "pet", "lock",
+--  "conj". Settable on any class (a profile can be shared); each acts on its own
 -------------------------------------------------------------------------------
 local ClassTools = {}
 ns.ClassTools = ClassTools
 
-function ClassTools.Rows()
-    local LABELS = {
-        pet = { EllesmereUI.L("Pet Food"), EllesmereUI.L("Hunters: marks the food your current pet will eat.") },
-        lock = { EllesmereUI.L("Lockboxes"),
-            EllesmereUI.L("Rogues: marks locked boxes, green when your lockpicking can open them, red when it can't yet.") },
-        conj = { EllesmereUI.L("Old Conjured Items"),
-            EllesmereUI.L("Mages: marks conjured food and water below the best rank you carry. A header icon deletes one stack per click.") },
-    }
-    local rows = {}
+function ClassTools.On(key)
     for _, t in ipairs(TOOLS) do
-        local l = LABELS[t.key]
-        rows[#rows + 1] = { label = l[1], icon = SpellIcon(t.spell) or 134400, on = Setting(t),
-            dim = t.class ~= MY_CLASS, tip = l[2],
-            toggle = function()
-                local p = BP()
-                p[t.field] = not p[t.field] or nil
-                if EUI_Bags.SyncHeaderIcons then EUI_Bags:SyncHeaderIcons() else Sync() end
-                Refresh()
-            end }
+        if t.key == key then return Setting(t) end
     end
-    local S = ns.Shards
-    if S then
-        rows[#rows + 1] = { label = EllesmereUI.L("Delete Extra Shards"), icon = C_Item.GetItemIconByID(6265) or 134075, on = S.On(),
-            key = "shards", dim = not S.Usable, toggle = S.Toggle,
-            tip = EllesmereUI.L("Warlocks: a header icon deletes soul shards over the amount you keep, one per click.") }
-    end
-    return rows
+    return false
 end
 
--- the section's Reset to Default
-function ClassTools.Reset()
-    local p = BP()
-    for _, t in ipairs(TOOLS) do p[t.field] = nil end
-    p.bagShardTrim, p.bagShardKeep, p.bagShardOnOpen = nil, nil, nil
+function ClassTools.Set(key, on)
+    for _, t in ipairs(TOOLS) do
+        if t.key == key then BP()[t.field] = on and true or nil end
+    end
     if EUI_Bags.SyncHeaderIcons then EUI_Bags:SyncHeaderIcons() else Sync() end
     Refresh()
 end

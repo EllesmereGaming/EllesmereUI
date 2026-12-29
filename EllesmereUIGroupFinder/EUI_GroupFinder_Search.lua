@@ -10,8 +10,8 @@ local FOLDER = ADDON_NAME
 local CM = EllesmereUI
 
 local DUNGEONS = GROUP_FINDER_CATEGORY_ID_DUNGEONS or 2
-local DELVES   = GROUP_FINDER_CATEGORY_ID_DELVES or 121
-local RAIDS    = GROUP_FINDER_CATEGORY_ID_RAIDS or 3
+local DELVES   = 121
+local RAIDS    = 3
 local GOLD_R, GOLD_G, GOLD_B = 1, 0.82, 0
 local MEDIA    = "Interface\\AddOns\\EllesmereUI\\media\\icons\\"
 local COG_TEX  = EllesmereUI.COGS_ICON  -- the inline cogs' icon
@@ -252,7 +252,23 @@ local function AllDungeonGroups()
     local all = {}
     for _, g in ipairs(GroupsFor(SeasonFilter())) do all[#all + 1] = g end
     for _, g in ipairs(GroupsFor(bit.bor(F.CurrentExpansion, F.NotCurrentSeason, F.PvE))) do all[#all + 1] = g end
+    if PlayerIsTimerunning() then
+        for _, g in ipairs(GroupsFor(bit.bor(F.Timerunning, F.PvE))) do all[#all + 1] = g end
+    end
     return all
+end
+
+-- every dungeon group, nil while the game has no season dungeons to give
+function XF.Pool()
+    return #GroupsFor(SeasonFilter()) > 0 and AllDungeonGroups() or nil
+end
+
+-- a list of group ids as text, whatever its order
+function XF.GroupKey(list)
+    local ids = {}
+    for i, g in ipairs(list or XF.EMPTY) do ids[i] = g end
+    table.sort(ids)
+    return table.concat(ids, ",")
 end
 
 local function BuildDungeons()
@@ -318,10 +334,49 @@ local PICK_KEYS = { "activities", "minimumRating", "hasTank", "hasHealer", "need
 
 local function DimOn() return ns.OwnListGet and ns.OwnListGet("visibility") == "dimmed" end
 
-local function Picks(f)
+-- what a dungeon list was picked from: "all" = every dungeon, else the pool's
+-- key; nil while the pool can't be read
+function XF.PoolMark(acts)
+    if #(acts or XF.EMPTY) == 0 then return "all" end
+    local pool = XF.Pool()
+    if not pool then return nil end
+    for _, g in ipairs(pool) do
+        if not Contains(acts, g) then return XF.GroupKey(pool) end
+    end
+    return "all"
+end
+
+-- prev: the picks these replace; an unchanged dungeon list keeps its mark
+local function Picks(f, prev)
     local p = {}
     for _, k in ipairs(PICK_KEYS) do p[k] = f[k] end
+    if type(prev) == "table" and prev.pool and XF.GroupKey(prev.activities) == XF.GroupKey(p.activities) then
+        p.pool = prev.pool
+    else
+        p.pool = XF.PoolMark(p.activities)
+    end
     return p
+end
+
+-- saved picks meet today's dungeons: "all" takes every one of them, a list from
+-- another pool is dropped (no mark: one with a dungeon today's pool lacks). A
+-- kept list with no mark gets one here: dimmed picks aren't saved again on restore
+function XF.FitPool(p)
+    if type(p) ~= "table" then return end
+    local pool = XF.Pool()
+    local all = p.pool == "all"
+    if not all and pool then
+        if p.pool then
+            all = p.pool ~= XF.GroupKey(pool)
+        else
+            for _, g in ipairs(p.activities or XF.EMPTY) do
+                if not Contains(pool, g) then all = true break end
+            end
+        end
+    end
+    -- none picked is every dungeon to blizzard too
+    if all then p.activities, p.pool = pool or {}, "all" end
+    if not p.pool then p.pool = XF.PoolMark(p.activities) end
 end
 
 local function Widen(f)
@@ -334,8 +389,8 @@ local function Widen(f)
 end
 
 -- keep this character's picks so another character's don't carry over
-function XF.Remember(f)
-    if f then ns.SetCharBlizzFilter(Picks(f)) end
+function XF.Remember(f, prev)
+    if f then ns.SetCharBlizzFilter(Picks(f, prev or ns.CharBlizzFilter())) end
 end
 
 function XF.GetFilter()
@@ -350,7 +405,7 @@ end
 -- filter changes only save, the search waits for search again
 local function Apply(f)
     if DimOn() then
-        Cfg().dimPicks = Picks(f)
+        Cfg().dimPicks = Picks(f, Cfg().dimPicks)
         Widen(f)
     end
     C_LFGList.SaveAdvancedFilter(f)
@@ -369,19 +424,44 @@ function XF.RestoreCharFilter()
     local f = C_LFGList.GetAdvancedFilter()
     if not f then return end
     local saved = ns.CharBlizzFilter()
+    local c = Cfg()
+    local dim = c.dimPicks
+    XF.FitPool(saved)
+    XF.FitPool(dim)
+    XF.poolFit = XF.Pool() ~= nil
     if type(saved) == "table" then
         for _, k in ipairs(PICK_KEYS) do f[k] = saved[k] end
     end
     XF.filterRestored = true
     -- dimmed keeps the picks with us and blizzard's search wide
-    local c = Cfg()
     if DimOn() then
-        if type(c.dimPicks) ~= "table" then c.dimPicks = Picks(f) end
+        if type(dim) ~= "table" then c.dimPicks = Picks(f, saved) end
         Widen(f)
-    elseif type(c.dimPicks) == "table" then
-        for _, k in ipairs(PICK_KEYS) do f[k] = c.dimPicks[k] end
+    elseif type(dim) == "table" then
+        for _, k in ipairs(PICK_KEYS) do f[k] = dim[k] end
         c.dimPicks = nil
+        saved = dim
     end
+    C_LFGList.SaveAdvancedFilter(f)
+    XF.Remember(f, saved)
+end
+
+-- the dungeon list can come in after the picks were put back: fit them to it then
+function XF.PoolArrived(ev)
+    if XF.filterRestored and not XF.poolFit and XF.Pool() then
+        XF.filterRestored = nil
+        XF.RestoreCharFilter()
+        if SP:IsVisible() then Paint() end
+    end
+    if XF.poolFit then ev:UnregisterEvent("LFG_LIST_AVAILABILITY_UPDATE") end
+end
+
+-- the module reset: blizzard's own filter holds the picks too, so it goes back
+-- to no restriction as well
+function ns.ResetBlizzFilter()
+    local f = C_LFGList.GetAdvancedFilter()
+    if not f then return end
+    Widen(f)
     C_LFGList.SaveAdvancedFilter(f)
     XF.Remember(f)
 end
@@ -391,11 +471,25 @@ local function ToggleDungeon(gid)
     if DungeonsDefault(f) then
         f.activities = { gid }
     else
-        local acts = f.activities
+        local acts = { unpack(f.activities) }  -- dimmed, the list is the saved picks' own
+        f.activities = acts
         local at = Contains(acts, gid)
         if at then table.remove(acts, at) else acts[#acts + 1] = gid end
         if #acts == 0 or DungeonsDefault(f) then f.activities = AllDungeonGroups() end
     end
+    Apply(f)
+end
+
+-- drop one dungeon and keep the rest; dropping the last goes back to all
+function XF.RemoveDungeon(gid)
+    local f = XF.GetFilter()
+    local def, acts = DungeonsDefault(f), {}
+    if not def and not Contains(f.activities, gid) then return end
+    for _, d in ipairs(dungeons or XF.EMPTY) do
+        local id = d.groupID
+        if id ~= gid and (def or Contains(f.activities, id)) then acts[#acts + 1] = id end
+    end
+    f.activities = #acts > 0 and acts or AllDungeonGroups()
     Apply(f)
 end
 
@@ -423,8 +517,10 @@ local function ChosenRegions()
     return type(c.regions) == "table" and c.regions or nil
 end
 
+-- only on the tabs whose filter menu shows the regions
 local function RegionFilterActive()
-    local r = RegionsAvailable() and ChosenRegions()
+    local cat = SP and SP.categoryID
+    local r = (cat == DUNGEONS or cat == RAIDS) and RegionsAvailable() and ChosenRegions()
     if not r then return false end
     local n = 0
     for _, d in ipairs(Regions()) do if r[d.key] then n = n + 1 end end
@@ -761,9 +857,15 @@ function XF.AnyRaidHidden()
     return false
 end
 
+-- the boss picks, nil unless one has a square: a pick from a raid that isn't
+-- listed or shown stays saved but doesn't filter
 local function ChosenBosses()
-    local c = Cfg()
-    return type(c.bosses) == "table" and next(c.bosses) and c.bosses or nil
+    local picks = Cfg().bosses
+    if type(picks) ~= "table" or not next(picks) then return nil end
+    for _, b in ipairs(bosses or XF.EMPTY) do
+        if picks[b.key] and RaidShown(b.raid) then return picks end
+    end
+    return nil
 end
 
 local function BossFilterActive()
@@ -785,9 +887,9 @@ local function BossKeep(resultID, info)
         dead[name] = true
     end
     -- c.bosses[key]: true = must be alive, "dead" = must be dead
-    local chosen, wanted = ChosenBosses(), false
+    local picks, wanted = Cfg().bosses, false
     for _, b in ipairs(bosses or {}) do
-        local pick = b.raid == raid and chosen[b.key]
+        local pick = b.raid == raid and RaidShown(raid) and picks[b.key]
         if pick then
             if (pick == "dead") ~= (dead[b.name] == true) then return false end
             wanted = true
@@ -966,6 +1068,15 @@ function XF.IsDeclinedResult(id, info)
     return (declines and guid and not IsSecret(guid) and declines[guid]) and true or false
 end
 
+-- blizzard remembers a party that declined you by its GUID: a listing of it you have no application to
+-- (a new search, a relist) is still declined. one that only delisted counts as fresh when it relists
+function ns.GFPartyDecline(info)
+    local declines = LFGListFrame and LFGListFrame.declines
+    local guid = declines and info and info.partyGUID
+    local was = guid and not IsSecret(guid) and declines[guid]
+    return was ~= "declined_delisted" and was or nil
+end
+
 -- your party's roles, nil while one reads secret
 function XF.PartyNeeds(need)
     need.TANK, need.HEALER, need.DAMAGER = 0, 0, 0
@@ -1058,23 +1169,38 @@ function XF.Pass()
     P.raidOn = RaidListFilterActive()
     P.extraOn = XF.ExtraFilterActive()
     P.dimOn = XF.DimActive()
+    P.picks = nil  -- worked out by XF.PicksOf when a caller needs them
     P.any = P.regions or P.delveOn or P.bossOn or P.raidOn or P.extraOn or P.dimOn
     P.need = (P.extraOn and Cfg().partyFit) and XF.PartyNeeds(P.needT) or nil
     return P
 end
 function XF.NewPass() XF.pass.at = nil end
+ns.NewFilterPass = XF.NewPass
 
--- any picks waiting on our side?
-function XF.DimActive()
-    local p = SP and SP.categoryID == DUNGEONS and DimOn() and Cfg().dimPicks
-    if type(p) ~= "table" then return false end
+-- do these dungeon picks leave any group out?
+function XF.PicksRestrict(p)
     return (not DungeonsDefault(p) or not DiffAllOrNone(p) or DungeonPlaystyles(p) or DungeonRolesSet(p)
         or (tonumber(p.minimumRating) or 0) > 0) and true or false
 end
 
--- blizzard's search would have done this if it wasn't wide
-function XF.DimKeep(id, info)
-    local p = Cfg().dimPicks
+-- any picks waiting on our side?
+function XF.DimActive()
+    local p = SP and SP.categoryID == DUNGEONS and DimOn() and Cfg().dimPicks
+    return type(p) == "table" and XF.PicksRestrict(p)
+end
+
+-- the ticked dungeon picks wherever they are kept (hidden: in blizzard's filter),
+-- false when they leave nothing out. Read once per pass
+function XF.PicksOf(P)
+    if P.picks == nil then
+        local p = SP.categoryID == DUNGEONS and XF.GetFilter()
+        P.picks = p and XF.PicksRestrict(p) and p or false
+    end
+    return P.picks
+end
+
+-- a group against the dungeon picks p, as blizzard's search does it
+function XF.DimKeep(id, info, p)
     if not info then return true end
     local acts = info.activityIDs
     local act = type(acts) == "table" and not IsSecret(acts) and acts[1]
@@ -1125,18 +1251,19 @@ function ns.DimFiltersChanged()
     local f = C_LFGList.GetAdvancedFilter()
     if not f then return end
     local c = Cfg()
+    local p
     if DimOn() then
-        c.dimPicks = Picks(f)
+        c.dimPicks = Picks(f, ns.CharBlizzFilter())
         Widen(f)
     else
-        local p = c.dimPicks
+        p = c.dimPicks
         if type(p) == "table" then
             for _, k in ipairs(PICK_KEYS) do f[k] = p[k] end
         end
         c.dimPicks = nil
     end
     C_LFGList.SaveAdvancedFilter(f)
-    XF.Remember(f)
+    XF.Remember(f, p)
     pending = true
     Paint()
     PaintRefresh()
@@ -1144,11 +1271,15 @@ end
 
 -- does a group pass the client-side filters? info: readable info, false if none,
 -- nil to fetch it
--- asIfNew: judge an application as a group you haven't applied to (no longer matches)
+-- asIfNew: judge an application as a group you haven't applied to (no longer matches),
+-- also by the dungeon picks blizzard's search applies for us (hidden)
 function XF.PassesFilters(id, info, asIfNew)
     local P = XF.Pass()
-    if not SP or P.secret or not P.any then return true end
+    if not SP or P.secret then return true end
     local c = Cfg()
+    local picks
+    if asIfNew then picks = XF.PicksOf(P) elseif P.dimOn then picks = c.dimPicks end
+    if not P.any and not picks then return true end
     local _, appStatus = C_LFGList.GetApplicationInfo(id)
     if IsSecret(appStatus) then return true end
     if info == nil then info = ResultInfo(id) or false end
@@ -1156,7 +1287,7 @@ function XF.PassesFilters(id, info, asIfNew)
         -- applied groups stay lit, unless declined with not declined on.
         return not (P.extraOn and c.notDeclined and XF.IsDeclinedResult(id, info))
     end
-    if P.dimOn and not XF.DimKeep(id, info) then return false end
+    if picks and not XF.DimKeep(id, info, picks) then return false end
     if P.regions then
         local region = LeaderRegion(info)
         if region ~= nil and not ChosenRegions()[region] then return false end
@@ -1197,7 +1328,8 @@ local function Opt(key)
     return v and true or false
 end
 
-local seenResults, prevResults = {}, nil  -- latest / previous search's result IDs
+-- the result IDs this search brought (nil until it is answered) and the ones it is compared with
+local seenResults, prevResults
 local prevCategory
 
 -- spec icons by class + spec name (the search API only gives names).
@@ -1206,15 +1338,19 @@ local function SpecIcon(classFile, specName)
     if not specName then return nil end
     if not specIcon then
         specIcon, specIconAny = {}, {}
+        XF.specArt = {}
         for c = 1, (GetNumClasses and GetNumClasses() or 0) do
             local _, file, classID = GetClassInfo(c)
             if file and classID then
                 specIcon[file] = {}
+                XF.specArt[file] = {}
+                local art = EllesmereUI.SPEC_ICON_FILES[file]
                 for sx = 1, 5 do
                     local id, name, _, icon = GetSpecializationInfoForClassID(classID, sx)
                     if not id then break end
                     if name then
                         specIcon[file][name] = icon
+                        XF.specArt[file][name] = art and art[sx]
                         specIconAny[name] = specIconAny[name] or icon
                     end
                 end
@@ -1527,7 +1663,7 @@ function XF.ShouldCancelOldest(resultID)
     local _, status, pendingStatus = C_LFGList.GetApplicationInfo(resultID)
     if status ~= "none" or pendingStatus then return false end
     local info = ResultInfo(resultID)
-    return info ~= nil and not IsSecret(info.isDelisted) and not info.isDelisted
+    return info ~= nil and not IsSecret(info.isDelisted) and not info.isDelisted and not ns.GFPartyDecline(info)
 end
 
 -- same for our rows
@@ -1578,10 +1714,12 @@ local function DecorateEntry(entry)
     if IsSecret(delisted) or IsSecret(censored) then XF.ClearIcons(entry) return end
     if Cfg().nameColors == true and entry.Name and not delisted and not censored then
         local _, appStatus = C_LFGList.GetApplicationInfo(resultID)
+        local noApp = appStatus == "none" or appStatus == nil
         local declined = appStatus == "declined" or appStatus == "declined_full" or appStatus == "declined_delisted"
+            or noApp and ns.GFPartyDecline(info)
         if declined or LockedOut(ai, resultID) then
             entry.Name:SetTextColor(1, 0.25, 0.25)
-        elseif prevResults and not prevResults[resultID] and (appStatus == "none" or appStatus == nil) then
+        elseif prevResults and not prevResults[resultID] and noApp then
             entry.Name:SetTextColor(0.3, 1, 0.3)
         end
     end
@@ -1635,9 +1773,11 @@ function ns.GFNameColor(resultID, info, ai)
     if IsSecret(delisted) or IsSecret(censored) or delisted or censored then return nil end
     local _, appStatus = C_LFGList.GetApplicationInfo(resultID)
     if IsSecret(appStatus) then return nil end
+    local noApp = appStatus == "none" or appStatus == nil
     local declined = appStatus == "declined" or appStatus == "declined_full" or appStatus == "declined_delisted"
+        or noApp and ns.GFPartyDecline(info)
     if declined or LockedOut(ai, resultID) then return 1, 0.25, 0.25 end
-    if prevResults and not prevResults[resultID] and (appStatus == "none" or appStatus == nil) then return 0.3, 1, 0.3 end
+    if prevResults and not prevResults[resultID] and noApp then return 0.3, 1, 0.3 end
     return nil
 end
 
@@ -1686,8 +1826,93 @@ local function AddClassesByRole(tooltip, resultID)
     XF.AddMembers(tooltip, players, DT and (ai.displayType == DT.RoleEnumerate or ai.displayType == DT.ClassEnumerate))
 end
 
+-- a member's spec or class icon as text; no spec known: the class icon
+function XF.MemberIcon(p, style)
+    local cls = p.classFilename
+    if style == "spec" or style == "specEUI" then
+        local spec = p.specName and not IsSecret(p.specName) and p.specName
+        local icon = SpecIcon(cls, spec)
+        local art = style == "specEUI" and spec and XF.specArt[cls] and XF.specArt[cls][spec]
+        if art then
+            local c = RAID_CLASS_COLORS[cls] or NORMAL_FONT_COLOR
+            return ("|TInterface\\AddOns\\EllesmereUI\\media\\icons\\spec\\%s.png:14:14:0:0:64:64:0:64:0:64:%d:%d:%d|t"):format(
+                art, c.r * 255, c.g * 255, c.b * 255)
+        end
+        if icon then return ("|T%s:14:14:0:0:64:64:5:59:5:59|t"):format(icon) end
+        style = "blizzard"
+    end
+    local c = style ~= "blizzard" and EllesmereUI.CLASS_ICON_SPRITE_COORDS[cls]
+    if c then
+        return ("|T%s:14:14:0:0:1024:1024:%d:%d:%d:%d|t"):format(EllesmereUI.FriendsKit.ClassIconSprite(style),
+            c[1] * 1024, c[2] * 1024, c[3] * 1024, c[4] * 1024)
+    end
+    return CreateAtlasMarkup("classicon-" .. cls:lower(), 14, 14)
+end
+
+-- a member's whole line: role, class and spec (text or icon), name, crown,
+-- leaver mark. No name: the class and spec stay text, so no icon stands alone
+function XF.MemberText(p, style)
+    local name = p.name and not IsSecret(p.name) and p.name
+    local what
+    if style == "text" or not name then
+        local className = (not IsSecret(p.className) and p.className)
+            or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[p.classFilename]) or p.classFilename
+        local spec = p.specName and not IsSecret(p.specName) and p.specName
+        what = spec and LFG_LIST_TOOLTIP_CLASS_ROLE:format(className, spec) or className
+        if name then what = what .. "  " .. name end
+    else
+        what = XF.MemberIcon(p, style) .. " " .. name
+    end
+    local crown = p.isLeader and (" " .. CreateAtlasMarkup("groupfinder-icon-leader", 14, 9)) or ""
+    local leaver = p.isLeaver and (" " .. CreateAtlasMarkup("groupfinder-icon-leaver", 12, 12)) or ""
+    return CreateAtlasMarkup(ROLE_ICON[p.assignedRole], 13, 13) .. " " .. what .. crown .. leaver
+end
+
+-- rewrites the text and color of blizzard's own member lines (under "Members:",
+-- in member order) to list tanks, healers, then dps. False with nothing touched
+-- when they are not the lines we expect
+function XF.RewriteMembers(tooltip, players, style)
+    local tn = tooltip:GetName()
+    if not (tn and MEMBERS_COLON) then return false end
+    local function Line(i)
+        local fs = _G[tn .. "TextLeft" .. i]
+        local text = fs and fs:GetText()
+        if text and not IsSecret(text) then return text, fs end
+    end
+    local head
+    for i = tooltip:NumLines() - #players, 1, -1 do
+        if Line(i) == MEMBERS_COLON then head = i; break end
+    end
+    if not head then return false end
+    for i, p in ipairs(players) do
+        local text = Line(head + i)
+        if not (text and p) or IsSecret(p.assignedRole) or IsSecret(p.classFilename) or IsSecret(p.className)
+            or not (ROLE_ICON[p.assignedRole or ""] and p.classFilename and p.className)
+            or not text:find(p.className, 1, true) then return false end
+    end
+    local at = head
+    for _, role in ipairs(XF.ROLE_ORDER) do
+        for _, p in ipairs(players) do
+            if p.assignedRole == role then
+                at = at + 1
+                local _, fs = Line(at)
+                local col = RAID_CLASS_COLORS[p.classFilename] or NORMAL_FONT_COLOR
+                fs:SetText(XF.MemberText(p, style))
+                fs:SetTextColor(col.r, col.g, col.b)
+            end
+        end
+    end
+    return true
+end
+
 -- the member lines from player info tables (the settings preview hands its own)
 function XF.AddMembers(tooltip, players, enumerate)
+    local style = Cfg().memberStyle
+    if style == "below" then style = nil end
+    if enumerate and style and XF.RewriteMembers(tooltip, players, style) then
+        tooltip:Show()
+        return
+    end
     local byRole = { TANK = {}, HEALER = {}, DAMAGER = {} }
     for _, p in ipairs(players) do
         local role, class = p and p.assignedRole, p and p.classFilename
@@ -1719,14 +1944,18 @@ function XF.AddMembers(tooltip, players, enumerate)
         for _, p in ipairs(byRole[role]) do
             if not added then tooltip:AddLine(" "); added = true end
             local col = RAID_CLASS_COLORS[p.classFilename] or NORMAL_FONT_COLOR
-            local className = (not IsSecret(p.className) and p.className)
-                or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[p.classFilename]) or p.classFilename
-            local spec = p.specName and not IsSecret(p.specName) and p.specName
-            local icon = CreateAtlasMarkup and CreateAtlasMarkup(ROLE_ICON[role], 12, 12) or ""
-            local crown = (p.isLeader and CreateAtlasMarkup) and (" " .. CreateAtlasMarkup("groupfinder-icon-leader", 12, 8)) or ""
-            local left = icon .. " " .. (spec and (spec .. " ") or "") .. className .. crown
-            local name = p.name and not IsSecret(p.name) and p.name or ""
-            tooltip:AddDoubleLine(left, name, col.r, col.g, col.b, col.r, col.g, col.b)
+            if style then
+                tooltip:AddLine(XF.MemberText(p, style), col.r, col.g, col.b)
+            else
+                local className = (not IsSecret(p.className) and p.className)
+                    or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[p.classFilename]) or p.classFilename
+                local spec = p.specName and not IsSecret(p.specName) and p.specName
+                local icon = CreateAtlasMarkup and CreateAtlasMarkup(ROLE_ICON[role], 12, 12) or ""
+                local crown = (p.isLeader and CreateAtlasMarkup) and (" " .. CreateAtlasMarkup("groupfinder-icon-leader", 12, 8)) or ""
+                local left = icon .. " " .. (spec and (spec .. " ") or "") .. className .. crown
+                local name = p.name and not IsSecret(p.name) and p.name or ""
+                tooltip:AddDoubleLine(left, name, col.r, col.g, col.b, col.r, col.g, col.b)
+            end
         end
     end
     if added then tooltip:Show() end
@@ -2564,7 +2793,7 @@ ns.Redecorate = XF.Redecorate  -- for the settings page
 local function SquareEnter(self)
     local d = self.dungeon
     if not d then return end
-    XF.Tip(self, d.name or "?", EllesmereUI.L("Click to toggle"))
+    XF.Tip(self, d.name or "?", EllesmereUI.L("Click to toggle"), EllesmereUI.L("Right-click to remove"))
 end
 
 -- dungeon square: a skinned button with the icon inset 1px.
@@ -2589,8 +2818,12 @@ local function MakeSquare(parent)
     b.icon = b.Icon
     b:SetScript("OnEnter", SquareEnter)
     b:SetScript("OnLeave", XF.Untip)
-    b:SetScript("OnClick", function(self)
-        if self.dungeon then ToggleDungeon(self.dungeon.groupID) end
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:SetScript("OnClick", function(self, button)
+        local d = self.dungeon
+        if d then
+            if button == "RightButton" then XF.RemoveDungeon(d.groupID) else ToggleDungeon(d.groupID) end
+        end
         if XF.tipOwner == self then SquareEnter(self) end
     end)
     return b
@@ -2789,6 +3022,7 @@ end
 local function MakeBossSquare(parent)
     local b = MakeSquare(parent)
     b.icon:SetTexCoord(0.25, 0.75, 0, 1)
+    b:RegisterForClicks("LeftButtonUp")
     b:SetScript("OnEnter", BossEnter)
     b:SetScript("OnClick", function(self)
         if self.boss then OpenBossPick(self) end
@@ -3222,33 +3456,39 @@ local function CogFilterButton(btn)
     end)
     d.catcher = catcher
 
-    -- reset uses blizzard's own defaults.
+    -- reset clears the tab in view: its own picks, and of the filters both
+    -- tabs have the copy the settings proxy reads there. The dungeon picks go
+    -- back to blizzard's own defaults.
     resetBtn = GlyphButton(row, BTN, X_TEX)
     resetBtn.Glyph:SetVertexColor(XF.GLYPH, XF.GLYPH, XF.GLYPH)
     resetBtn:SetScript("OnClick", function()
-        local f = XF.GetFilter()
-        f.needsTank, f.needsHealer, f.needsDamage, f.needsMyClass = false, false, false, false
-        f.hasTank, f.hasHealer = false, false
-        f.minimumRating = 0
-        Cfg().ratingOn = nil
-        for i = 1, 4 do f["generalPlaystyle" .. i] = true end
-        for _, d in ipairs(DIFFS) do f[d.key] = true end
-        f.activities = AllDungeonGroups()
-        local c = Cfg()
-        if type(c.regions) == "table" then wipe(c.regions) end
-        if type(c.delves) == "table" then wipe(c.delves) end
-        if type(c.delveTiers) == "table" then wipe(c.delveTiers) end
-        if type(c.bosses) == "table" then wipe(c.bosses) end
-        if type(c.raidDiffs) == "table" then wipe(c.raidDiffs) end
-        if type(c.raidPlaystyles) == "table" then wipe(c.raidPlaystyles) end
-        if type(c.raidRoles) == "table" then wipe(c.raidRoles) end
-        c.partyFit, c.notDeclined, c.hasLust, c.hasBrez = nil, nil, nil, nil
-        c.extraMyClass, c.raidMyClass = nil, nil
-        if ns.ExtraExprReset then ns.ExtraExprReset() end
-        if type(c.roleCounts) == "table" then wipe(c.roleCounts) end
+        local c, cat = Cfg(), SP.categoryID
+        local function Clear(...)
+            for i = 1, select("#", ...) do
+                local t = c[(select(i, ...))]
+                if type(t) == "table" then wipe(t) end
+            end
+        end
         PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-        Apply(f)
+        if cat == DUNGEONS or cat == RAIDS then
+            Clear("regions")
+            c.partyFit, c.notDeclined, c.hasLust, c.hasBrez = nil, nil, nil, nil
+            if ns.ExtraExprReset then ns.ExtraExprReset() end
+            Clear("roleCounts")
+        end
+        if cat == DUNGEONS then
+            c.ratingOn, c.extraMyClass = nil, nil
+            local f = XF.GetFilter()
+            Widen(f)
+            Apply(f)
+        elseif cat == RAIDS then
+            Clear("bosses", "raidDiffs", "raidPlaystyles", "raidRoles")
+            c.raidMyClass = nil
+        elseif cat == DELVES then
+            Clear("delves", "delveTiers")
+        end
         Refilter()
+        Paint()
     end)
     resetBtn:SetScript("OnEnter", function(self)
         self.Glyph:SetAlpha(1)
@@ -3896,6 +4136,9 @@ local function PaintSwitch(cb)
     local r, g, b = Accent()
     sw.trackOn:SetColorTexture(r, g, b, 0.75)
     if IsSecret(raw) then
+        -- 12.2 UNTAGGED [CheckButton:GetChecked]: a state no setter takes leaves
+        -- the switch's last look. Once tagged, drop this line.
+        if EllesmereUI.IS_122 == true and not EllesmereUI.SecretTakes("GetChecked", "Toggle", raw) then return end
         -- secret: draw both looks and let the value pick one.
         sw.trackOn:SetAlphaFromBoolean(raw, 1, 0)
         sw.knobOn:SetAlphaFromBoolean(raw, 1, 0)
@@ -4167,6 +4410,9 @@ local function Init()
     hooksecurefunc("LFGListSearchPanel_UpdateResultList", function()
         local res = SP.results
         if SP.searching or type(res) ~= "table" or not SP:IsVisible() then return end
+        -- a refused search with nothing to show is no answer to compare the next one with
+        if SP.searchFailed and #res == 0 then return end
+        seenResults = seenResults or {}
         for i = 1, #res do
             local id = res[i]
             if not IsSecret(id) then seenResults[id] = true end
@@ -4179,10 +4425,11 @@ local function Init()
     if LFGListSearchEntry_Update then hooksecurefunc("LFGListSearchEntry_Update", DecorateEntry) end
     -- every search clears the changed hint and starts the sweep
     hooksecurefunc("LFGListSearchPanel_DoSearch", function()
-        -- previous search, same category only.
-        prevResults = (prevCategory == SP.categoryID) and seenResults or nil
+        -- the last results shown, same category only: a search that brought none keeps them
+        if prevCategory ~= SP.categoryID then prevResults = nil
+        elseif seenResults then prevResults = seenResults end
         prevCategory = SP.categoryID
-        seenResults = {}
+        seenResults = nil
         if XF.filterRestored then XF.Remember(C_LFGList.GetAdvancedFilter()) end
         pending = false
         StartCooldown(CD_SEARCH)
@@ -4191,12 +4438,16 @@ local function Init()
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("CHALLENGE_MODE_MAPS_UPDATE")
     ev:RegisterEvent("LFG_LIST_SEARCH_FAILED")
+    ev:RegisterEvent("LFG_LIST_AVAILABILITY_UPDATE")
     XF.AdoptRating()
     ev:SetScript("OnEvent", function(_, event)
         if event == "LFG_LIST_SEARCH_FAILED" then
             -- server refused a search: wait longer.
             pending = true
             StartCooldown(CD_FAILED)
+            return
+        elseif event == "LFG_LIST_AVAILABILITY_UPDATE" then
+            XF.PoolArrived(ev)
             return
         end
         -- new m+ maps: squares rebuild on the next layout

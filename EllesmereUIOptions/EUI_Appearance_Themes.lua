@@ -16,7 +16,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  it. Going back writes the bank raw (unset stays unset), so no switch loses a
 --  value. Themes.Adopt makes the theme in use My Custom Setup, writing no
 --  setting. Nothing is saved until a card is clicked, and nothing here runs
---  while the panel is closed.
+--  while the panel is closed (but for the one note a record from before the
+--  notes takes: Themes.TakeNotes).
 -------------------------------------------------------------------------------
 
 local Looks = EllesmereUI._Looks
@@ -66,6 +67,8 @@ local THEMES = {
     clean = { clean = true, dark = false },
     -- Shadow and Pixels are textured styles: their own pick sets each
     -- module's size and color for them (a pixel size would differ per screen).
+    -- What a click left there is noted in the record (NoteOf), so a change
+    -- since is the player's own.
     soft = { dark = false,
         icons   = { radius = 8, crop = 10, borderStyle = "shadow", shape = "none" },
         bars    = { radius = 8, borderStyle = "shadow", texture = "glass" },
@@ -678,6 +681,176 @@ local function Write(e, val)
 end
 
 -------------------------------------------------------------------------------
+--  The note of a look that names a Border Style but no Border Size or Color:
+--  what those entries of a home hold as the look has just been put on it,
+--  whether its style reached the border or not. What differs later is the
+--  player's own change. It sits in the home's record, for its active look:
+--    ids[instance] = "z1b2": per control its code and the number of its state
+--    was[n]        = { shown, v = raw values by key (unset left out), x = the
+--                    keys an override held }, one per different state, so an
+--                    instance costs one short text
+--  A border on another style notes its Border Style's entries as well, so a
+--  Reset takes a changed one back whole. An instance made since is not in it.
+--  A theme's bank keeps the states its changes were made from (KeepState).
+-------------------------------------------------------------------------------
+-- The style a look names for the pair's tab beside no size or color.
+local function StyleAlone(look, p)
+    local tv = THEMES[look] and THEMES[look][p.tab]
+    if tv and tv.borderStyle and tv.borderSize == nil and tv.borderColor == nil then return tv.borderStyle end
+    return nil
+end
+local function Noted(look)
+    for _, tab in ipairs(TAB_ORDER) do
+        if StyleAlone(look, { tab = tab }) then return true end
+    end
+    return false
+end
+-- The pair is a size or color the look leaves to the note.
+local function LeftOut(look, p)
+    return (p.ctl == "borderSize" or p.ctl == "borderColor") and StyleAlone(look, p) ~= nil
+end
+-- A Border Style pair that draws another style than the look's.
+local function OffStyle(op, look, p)
+    local cur = Cur(op, p)
+    return cur ~= nil and VK(p.ctl, cur) ~= VK(p.ctl, StyleAlone(look, p))
+end
+-- The Border Style pair of the pair's own border, if it has one.
+local function StyleOf(H, p)
+    local by = H.styles
+    if not by then
+        by = {}
+        H.styles = by
+        for _, s in ipairs(H.pairs) do
+            if s.ctl == "borderStyle" then
+                by[s.def] = by[s.def] or {}
+                by[s.def][s.id] = s
+            end
+        end
+    end
+    return by[p.def] and by[p.def][p.id]
+end
+-- An override holds the instance itself (a Buff or Debuff Manager layer).
+local function LayerHeld(op, p)
+    local v = Cur(op, p)
+    if v == nil then v = Looks.DefaultValue(p.ctl) end
+    return p.c.skip ~= nil and Call(p.c.skip, p.inst, v) == "override"
+end
+
+local function NoteIn(r)
+    local n = r and r.note
+    if type(n) == "table" and type(n.ids) == "table" and type(n.was) == "table" then return n end
+    return nil
+end
+-- The pair's noted state (nil: not in the note).
+local function StateIn(note, p)
+    local codes = note.ids[p.id]
+    local n = type(codes) == "string" and codes:match(p.code .. "(%d+)")
+    return n and note.was[tonumber(n)] or nil
+end
+local function SetState(note, p, s)
+    local n = 1
+    while note.was[n] and not Same(note.was[n], s) do n = n + 1 end
+    note.was[n] = note.was[n] or s
+    note.ids[p.id] = (note.ids[p.id] or ""):gsub(p.code .. "%d+", "") .. p.code .. n
+end
+-- An entry's key without its instance, so equal instances share a state.
+local function StateKey(p, e)
+    if e.k:sub(1, #p.id) == p.id then return e.k:sub(#p.id + 1) end
+    return e.k
+end
+
+local function NoteOf(op, H, look)
+    local note = { ids = {}, was = {} }
+    for _, p in ipairs(H.pairs) do
+        local take = LeftOut(look, p)
+        if p.ctl == "borderStyle" and StyleAlone(look, p) then take = OffStyle(op, look, p) end
+        if take and not Broken(op, p) and not LayerHeld(op, p) then
+            local s = { shown = VK(p.ctl, Cur(op, p)), v = {} }
+            for _, e in ipairs(Entries(op, p)) do
+                local raw = rawget(e.tbl, e.key)
+                if e.held then
+                    s.x = s.x or {}
+                    s.x[StateKey(p, e)] = true
+                elseif not IsUnset(e, raw) then
+                    s.v[StateKey(p, e)] = DeepCopy(raw)
+                end
+            end
+            SetState(note, p, s)
+        end
+    end
+    if next(note.ids) == nil then return nil end
+    return note
+end
+
+-- The pair is as the note has it: every entry, or what it shows (a value set
+-- back by hand can be stored another way). So is one the note does not cover
+-- and one an override holds.
+local function AsNoted(op, p, note)
+    local s = StateIn(note, p)
+    if not s or not Counted(p) or Broken(op, p) then return true end
+    local same = true
+    for _, e in ipairs(Entries(op, p)) do
+        if e.held then return true end
+        local k = StateKey(p, e)
+        if same and not (s.x and s.x[k]) then
+            local raw = rawget(e.tbl, e.key)
+            if s.v[k] == nil then same = IsUnset(e, raw) else same = Same(raw, s.v[k]) end
+        end
+    end
+    local cur = Cur(op, p)
+    if same or (cur ~= nil and VK(p.ctl, cur) == s.shown) then return true end
+    return LayerHeld(op, p)
+end
+
+-- The noted values back, raw. onStyle: only of the borders that were on the
+-- look's style (or have none).
+local function BackToNote(op, H, note, onStyle)
+    for _, p in ipairs(H.pairs) do
+        local s = StateIn(note, p)
+        if s and onStyle then
+            local style = StyleOf(H, p)
+            if style and StateIn(note, style) then s = nil end
+        end
+        if s and Counted(p) and not Broken(op, p) and not LayerHeld(op, p) then
+            for _, e in ipairs(Entries(op, p)) do
+                local k = StateKey(p, e)
+                if not e.held and not (s.x and s.x[k]) then
+                    local val = s.v[k]
+                    if val == nil then val = UNSET end
+                    if Write(e, val) then op.written[p.def] = true end
+                end
+            end
+        end
+    end
+end
+
+-- The states of a changed size or color and of its border's style, from one
+-- note into another.
+local function KeepState(H, p, from, to)
+    local style = StyleOf(H, p)
+    if StateIn(from, p) then SetState(to, p, StateIn(from, p)) end
+    if style and StateIn(from, style) then SetState(to, style, StateIn(from, style)) end
+end
+
+-- A home's own changes are on top of the look again. One the look before left
+-- as it was (or gave by chance) was noted as it is now: it is a change all the
+-- same, from what it was made from.
+local function NoteChanges(op, H, look, note, from)
+    op.cur = {}   -- the changes were laid on top since
+    for _, p in ipairs(H.pairs) do
+        if LeftOut(look, p) and StateIn(from, p) and StateIn(note, p) and AsNoted(op, p, note) then
+            KeepState(H, p, from, note)
+        end
+    end
+end
+
+-- OnLook for a home's record: what the look leaves out is as its note says.
+local function OnTheme(op, look, p, note)
+    if note and LeftOut(look, p) then return AsNoted(op, p, note) end
+    return OnLook(op, look, p)
+end
+
+-------------------------------------------------------------------------------
 --  Banks (STAGE3_CONTRACT.md 6)
 -------------------------------------------------------------------------------
 local function NoneIn(t) return type(t) ~= "table" or next(t) == nil end
@@ -750,11 +923,12 @@ local function FullSnapshot(op, H, own, listed)
 end
 
 -- A theme: the entries of every pair the player changed from its built-in
--- value (and the theme could write there), and its Dark Mode keys when they
--- differ. A live texture's value is kept under its slot's name too, so the
--- edit crosses a Style switch made before the theme is back.
-local function TweakBank(op, H, look)
+-- value (and the theme could write there) or from its note, and its Dark Mode
+-- keys when they differ. A live texture's value is kept under its slot's name
+-- too, so the edit crosses a Style switch made before the theme is back.
+local function TweakBank(op, H, look, note)
     local v, u = {}, {}
+    local states = { ids = {}, was = {} }
     local any = false
     local function Keep(e)
         if e.held then return end
@@ -772,8 +946,18 @@ local function TweakBank(op, H, look)
     end
     for _, p in ipairs(H.pairs) do
         local list = Entries(op, p)
-        if not p.broken and not OnLook(op, look, p) then
+        if not p.broken and not OnTheme(op, look, p, note) then
             for _, e in ipairs(list) do Keep(e) end
+            -- A changed size or color comes back with the rest of its border:
+            -- on a style the look's cannot replace, or one the look before
+            -- turned off, it would be half the change.
+            if LeftOut(look, p) then
+                local s = StyleOf(H, p)
+                if s and not Broken(op, s) then
+                    for _, e in ipairs(Entries(op, s)) do Keep(e) end
+                end
+                KeepState(H, p, note, states)
+            end
         end
     end
     local want = THEMES[look].dark
@@ -783,6 +967,7 @@ local function TweakBank(op, H, look)
     if not any then return nil end
     local b = { v = v }
     if next(u) then b.u = u end
+    if next(states.ids) then b.note = states end
     return b
 end
 
@@ -838,8 +1023,8 @@ end
 -- need none: the home derives them from its live values, as a fresh install.
 -- pin: My Custom Setup keeps an empty record anyway, because its values are
 -- a theme's (Themes.Adopt): derived, it would read as that theme and its card
--- would go.
-local function Commit(home, active, banks, pin)
+-- would go. note: the look's (NoteOf).
+local function Commit(home, active, banks, pin, note)
     local keep
     for k, b in pairs(banks or {}) do
         if not EmptyBank(b) then
@@ -851,7 +1036,7 @@ local function Commit(home, active, banks, pin)
         rawset(home, RECORD, (pin and active == nil) and {} or nil)
         return
     end
-    rawset(home, RECORD, { active = active, banks = keep })
+    rawset(home, RECORD, { active = active, banks = keep, note = note })
 end
 
 -- A home with no record beside homes whose records all name Clean is on
@@ -1210,11 +1395,11 @@ end
 -------------------------------------------------------------------------------
 --  Derived state (STAGE3_CONTRACT.md 8)
 -------------------------------------------------------------------------------
-local function Matches(op, H, look)
+local function Matches(op, H, look, note)
     local t = THEMES[look]
     if not t then return false end
     for _, p in ipairs(H.pairs) do
-        if not OnLook(op, look, p) then return false end
+        if not OnTheme(op, look, p, note) then return false end
     end
     if H.dark and t.dark ~= nil and not DarkHeld(op, H) and DarkOn(H) ~= t.dark then return false end
     return true
@@ -1283,7 +1468,7 @@ function Themes.State()
                     end
                 end
             end
-            if act ~= CUSTOM and not Matches(op, H, act) then
+            if act ~= CUSTOM and not Matches(op, H, act, NoteIn(r)) then
                 edited[act] = true
                 homeEdited = true
             end
@@ -1360,7 +1545,7 @@ local function Report(op)
     end
     local unowned = {}
     for i = 1, #op.unowned do unowned[i] = op.unowned[i] end
-    return { skipped = skipped, written = n, unowned = unowned }
+    return { skipped = skipped, written = n, unowned = unowned, changed = op.changed == true }
 end
 
 -- One refresh per written module, Dark Mode's repaint and recheck when a
@@ -1397,12 +1582,16 @@ function Themes.Switch(id)
         local from = r and ActiveOf(r) or (floor and "clean") or nil
         local rest = r and type(r.banks) == "table" and r.banks[CUSTOM]
         if not (type(rest) == "table" and rest.rest) then rest = nil end
+        -- A home that looks like it already: nothing to write, but it takes its
+        -- record too, so a later change is the look's (Clean needs none:
+        -- CleanFloor).
+        local same = not from and id ~= CUSTOM and Matches(op, H, id)
+        if same then NameStock(op, H, id) end
         local skip
         -- My Custom Setup again with a leftover: what it could not put back
         -- is tried again.
         if from then skip = (from == id) and not (id == CUSTOM and rest)
-        else skip = (id == CUSTOM) or Matches(op, H, id) end
-        if skip and not from and id ~= CUSTOM then NameStock(op, H, id) end
+        else skip = (id == CUSTOM) or (same and id == "clean") end
         if not skip then
             local banks = {}
             if r and type(r.banks) == "table" then
@@ -1415,7 +1604,7 @@ function Themes.Switch(id)
                     banks[CUSTOM] = MergeRest(FullSnapshot(op, H, not Matches(op, H, "clean"), listed), rest, listed)
                 end
             elseif THEMES[leaving] then
-                banks[leaving] = TweakBank(op, H, leaving)
+                banks[leaving] = TweakBank(op, H, leaving, NoteIn(r))
                 -- Clean left exactly as it is, with no setup of the player's
                 -- banked (or only a leftover): its raw state is kept the same
                 -- way, so the next Clean puts unset keys back unset again.
@@ -1431,7 +1620,7 @@ function Themes.Switch(id)
             end
             local inbank = banks[id]
             banks[id] = nil
-            jobs[#jobs + 1] = { H = H, from = from, banks = banks, inbank = inbank, back = Backup(op, H) }
+            jobs[#jobs + 1] = { H = H, from = from, same = same, banks = banks, inbank = inbank, back = Backup(op, H) }
         end
     end
     -- WRITE pass, one home at a time; an error puts that home back. What a
@@ -1456,7 +1645,7 @@ function Themes.Switch(id)
                 -- not cover (an instance made since).
                 j.banks[CUSTOM] = RestoreFull(op, j.H, j.banks[CUSTOM])
                 LoadLook(op, j.H, "clean")
-            else
+            elseif not j.same then
                 LoadLook(op, j.H, id)
             end
         end)
@@ -1466,17 +1655,23 @@ function Themes.Switch(id)
             geterrorhandler()(err)
         end
     end
-    -- A theme's own edits on top: a fresh view (a pick may have made a table).
+    -- A theme's note, then its own edits on top: a fresh view (a pick may have
+    -- made a table).
+    local noted = Noted(id)
     local later
     for _, j in ipairs(jobs) do
-        if id ~= CUSTOM and j.inbank and not j.failed then later = true; break end
+        if id ~= CUSTOM and (j.inbank or noted) and not j.failed then later = true; break end
     end
     if later then
         local op2 = Collect(NewOp())
         for _, j in ipairs(jobs) do
             local H2 = op2.homes[j.H.home]
-            if id ~= CUSTOM and j.inbank and not j.failed and H2 then
-                local okw, err = pcall(Overlay, op2, H2, j.inbank)
+            if id ~= CUSTOM and (j.inbank or noted) and not j.failed and H2 then
+                local okw, err = pcall(function()
+                    if noted then j.note = NoteOf(op2, H2, id) end
+                    if j.inbank then Overlay(op2, H2, j.inbank) end
+                    if j.note and NoteIn(j.inbank) then NoteChanges(op2, H2, id, j.note, NoteIn(j.inbank)) end
+                end)
                 if not okw then
                     Rollback(j.back)
                     j.failed = true
@@ -1488,7 +1683,10 @@ function Themes.Switch(id)
         if op2.darkChanged then op.darkChanged = true end
     end
     for _, j in ipairs(jobs) do
-        if not j.failed then Commit(j.H.home, (id ~= CUSTOM) and id or nil, j.banks) end
+        if not j.failed then
+            Commit(j.H.home, (id ~= CUSTOM) and id or nil, j.banks, nil, j.note)
+            if not j.same then op.changed = true end
+        end
     end
     -- My Custom Setup back from an own setup (not a Clean look) that now reads
     -- as a theme as a whole (an adopted theme, Themes.Adopt): the homes it
@@ -1573,7 +1771,7 @@ function Themes.Reset(id)
     end
     Looks.Drop()
     local op = Collect(NewOp())
-    local any = false
+    local any, done = false, {}
     local floor = CleanFloor(op)
     for _, H in ipairs(op.list) do
         local r = Record(H.home) or (floor and CLEAN_RECORD) or nil
@@ -1581,8 +1779,19 @@ function Themes.Reset(id)
             local act = ActiveOf(r)
             if act == id then
                 local back = Backup(op, H)
-                local okw, err = pcall(LoadLook, op, H, id)
-                if not okw then
+                -- What the look leaves out goes back to the note. A style picked
+                -- again sets the size and color once more: a border that was on it
+                -- has the noted ones, one it reaches only now has the style's.
+                local note = NoteIn(r)
+                local okw, err = pcall(function()
+                    if note then BackToNote(op, H, note) end
+                    LoadLook(op, H, id)
+                    if note then BackToNote(op, H, note, true) end
+                end)
+                if okw then
+                    done[H.home] = r
+                    op.changed = true
+                else
                     Rollback(back)
                     geterrorhandler()(err)
                 end
@@ -1592,11 +1801,51 @@ function Themes.Reset(id)
                 for k, b in pairs(r.banks) do
                     if k ~= id then banks[k] = b end
                 end
-                Commit(H.home, (act ~= CUSTOM) and act or nil, banks)
+                Commit(H.home, (act ~= CUSTOM) and act or nil, banks, nil, NoteIn(r))
+                op.changed = true
                 any = true
             end
         end
     end
+    -- As it stands now is the look's again.
+    if Noted(id) and next(done) then
+        local op2 = Collect(NewOp())
+        for _, H in ipairs(op2.list) do
+            if done[H.home] then done[H.home].note = NoteOf(op2, H, id) end
+        end
+    end
     Finish(op)
     return any, Report(op)
+end
+
+-- The note of a record that has none (made before there were notes, or by
+-- another build): taken once, from what stands, so the next change counts.
+-- Nothing is done for a profile no such look is in use in.
+function Themes.TakeNotes()
+    local due = false
+    for _, db in ipairs(Registry()) do
+        local r = type(db) == "table" and type(db.profile) == "table" and Record(db.profile)
+        if r and Noted(ActiveOf(r)) then due = true; break end
+    end
+    if not due then return end
+    local op = Collect(NewOp())
+    for _, H in ipairs(op.list) do
+        local r = Record(H.home)
+        if r and Noted(ActiveOf(r)) and not NoteIn(r) then r.note = NoteOf(op, H, ActiveOf(r)) end
+    end
+end
+
+-- When the options have loaded, and once the modules have taken a profile that
+-- was switched to or imported since (RefreshAllAddons' tail drops the pages).
+EllesmereUI._deferredInits[#EllesmereUI._deferredInits + 1] = function()
+    Themes.TakeNotes()
+    local due = false
+    local function Due() due = true end
+    hooksecurefunc(EllesmereUI, "SwitchProfile", Due)
+    hooksecurefunc(EllesmereUI, "ApplyProfileData", Due)
+    hooksecurefunc(EllesmereUI, "InvalidatePageCache", function()
+        if not due then return end
+        due = false
+        Themes.TakeNotes()
+    end)
 end

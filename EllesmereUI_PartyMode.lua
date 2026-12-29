@@ -536,15 +536,8 @@ pmInit:SetScript("OnEvent", function(self, event, ...)
     elseif event == "CHALLENGE_MODE_COMPLETED" then
         if not EllesmereUIDB or not EllesmereUIDB.partyModeTriggerKeystone then return end
         -- Only trigger for timed keystones
-        local onTime = false
-        if C_ChallengeMode.GetChallengeCompletionInfo then
-            local info = C_ChallengeMode.GetChallengeCompletionInfo()
-            onTime = info and info.onTime
-        elseif C_ChallengeMode.GetCompletionInfo then
-            local _, _, _, ot = C_ChallengeMode.GetCompletionInfo()
-            onTime = ot
-        end
-        if not onTime then return end
+        local info = C_ChallengeMode.GetChallengeCompletionInfo()
+        if not (info and info.onTime) then return end
         Celebrate(EllesmereUIDB.partyModeMPlusDuration or 30)
 
     elseif event == "ENCOUNTER_END" then

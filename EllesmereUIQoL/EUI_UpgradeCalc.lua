@@ -159,22 +159,20 @@ for _, b in ipairs(Data.craftedBands) do Data.craftedBandByName[b.name] = b end
 --  CORE
 -------------------------------------------------------------------------------
 
--- Pointer to the active EllesmereUIDB profile slice for this module.
--- Set on PLAYER_LOGIN once the profile system initialises.
--- All persistent reads/writes go through DB() and Opts() which use this.
-local _euicProfileRef = nil
--- Cached direct references to the sub-tables, set once in PLAYER_LOGIN so that
--- every subsequent DB()/Opts() call is a simple local read with no table traversal.
-local _dbCache   = nil
-local _optsCache = nil
+-- The module's profile db, set on PLAYER_LOGIN once the profile system initialises.
+-- Opts() reads its .profile on every call: a profile switch replaces that table.
+local _euicDB = nil
+-- Cached direct reference to the per-character table (no profile data), set once
+-- in PLAYER_LOGIN so that every subsequent DB() call is a simple local read.
+local _dbCache = nil
 -- (Character key used only locally in PLAYER_LOGIN to index per-character storage;
 --  not retained as a module variable since _dbCache is set directly.)
 
 local function DB()
     if _dbCache then return _dbCache end
     local store
-    if _euicProfileRef then
-        store = _euicProfileRef
+    if _euicDB then
+        store = _euicDB.profile
     else
         EllesmereUIQoLDB = EllesmereUIQoLDB or {}
         store            = EllesmereUIQoLDB
@@ -189,10 +187,9 @@ local function DB()
 end
 
 local function Opts()
-    if _optsCache then return _optsCache end
     local store
-    if _euicProfileRef then
-        store = _euicProfileRef
+    if _euicDB then
+        store = _euicDB.profile
     else
         EllesmereUIQoLDB     = EllesmereUIQoLDB or {}
         store                = EllesmereUIQoLDB
@@ -1078,13 +1075,23 @@ local function SaveCrestManualAdds()
     for k, v in pairs(crestManualAdds) do db.crestManualAdds[k] = v end
 end
 
+-- The queued items the list shows: those of a hidden slot group stay queued, unlisted.
+local function ListedQueue()
+    local listed = {}
+    for _, it in ipairs(queueItems) do
+        if not it.hidden then listed[#listed + 1] = it end
+    end
+    return listed
+end
+
 local function UpdateQueueDisplay()
-    local n = #queueItems
+    local listed = ListedQueue()
+    local n = #listed
     qEmptyLbl:SetText(n == 0 and EUI.L("No items queued, click tiles to add an item to queue.") or "")
     if n > 0 then qSortBtn:Show() else qSortBtn:Hide() end
 
     local totalCrests = {}
-    for i, entry in ipairs(queueItems) do
+    for i, entry in ipairs(listed) do
         local qe = queueEntries[i]
         qe:Show()
         local parts = {}
@@ -1304,6 +1311,7 @@ PopulateGear = function()
     local owned = Calc:GetPlayerCrests()
     local totalMissing, crestNeeds = 0, {}
     local tileEntries = {}
+    local hiddenEntries = {}  -- slotID -> stand-in for an item whose slot group is hidden
 
     -- Pre-pass: compute the theoretical max ilvl across ALL equipped slots,
     -- deliberately ignoring slotFilter and hideCrafted so the timeline bar and
@@ -1312,11 +1320,11 @@ PopulateGear = function()
     -- extra tooltip scanning cost.
     local maxTotal = 0
     for _, item in ipairs(gear) do
-        local pOk, _, _, _, _, maxIlvl = pcall(Calc.GetItemUpgradeCost, Calc, item)
-        if pOk and type(maxIlvl) == "number" then
-            maxTotal = maxTotal + maxIlvl
-        elseif Calc:IsVoidforged(item.link) then
+        local pOk, _, _, _, maxIlvl = pcall(Calc.GetItemUpgradeCost, Calc, item)
+        if Calc:IsVoidforged(item.link) then
             maxTotal = maxTotal + item.ilvl
+        elseif pOk and type(maxIlvl) == "number" then
+            maxTotal = maxTotal + maxIlvl
         elseif item.ilvl >= 200 then
             local _, maxI = CraftedBandFromIlvl(item.ilvl)
             maxTotal = maxTotal + maxI
@@ -1329,12 +1337,14 @@ PopulateGear = function()
     -- Done once here from a single DB snapshot so every item in the loop
     -- sees a consistent view of the cache with no per-item DB reads.
     -- Link validation: skip any slot whose cached link doesn't match current gear.
-    local slotCrestMap = {}
+    local slotCrestMap, scannedSlots = {}, {}
+    local hasEstimate = false
     local dbSnap = DB()
     if dbSnap.calibrated then
         for slotID, sc in pairs(dbSnap.cache.slots or {}) do
             local currentLink = GetInventoryItemLink("player", slotID)
             if sc and sc.crestAmounts and sc.link == currentLink then
+                scannedSlots[slotID] = true
                 local byName = {}
                 for cid, amt in pairs(sc.crestAmounts) do
                     local cn = _currIDToCrestName[cid]
@@ -1356,11 +1366,15 @@ PopulateGear = function()
     -- Build per-slot data
     for _, item in ipairs(gear) do
         local grp = Data.slotToGroup[item.slot]
-        if not (slotFilter and grp and slotFilter[grp] == false) then
-            local sn = Data.slotNames[item.slot] or ("Slot " .. item.slot)
-            local pOk, pa, pb, pc, pd, pe, pf = pcall(Calc.GetItemUpgradeCost, Calc, item)
-            local track, rank, crestCost, maxIlvl, craftLabel
-            if pOk then track, rank, crestCost, maxIlvl, craftLabel = pa, pb, pc, pd, pe end
+        local sn = Data.slotNames[item.slot] or ("Slot " .. item.slot)
+        local pOk, pa, pb, pc, pd, pe, pf = pcall(Calc.GetItemUpgradeCost, Calc, item)
+        local track, rank, crestCost, maxIlvl, craftLabel
+        if pOk then track, rank, crestCost, maxIlvl, craftLabel = pa, pb, pc, pd, pe end
+        if slotFilter and grp and slotFilter[grp] == false then
+            -- Its crest is what Sort places a hidden item by.
+            hiddenEntries[item.slot] = { slotName = sn, slotID = item.slot, hidden = true,
+                trackKey = track, crestCost = crestCost }
+        else
             local dt, dm, du = "-", "-", "-"
             local isAtMax, shouldAdd = false, true
 
@@ -1384,6 +1398,7 @@ PopulateGear = function()
                     end
                 elseif td and (crestCost or 0) > 0 then
                     crestNeeds[td.crestName] = (crestNeeds[td.crestName] or 0) + crestCost
+                    if not scannedSlots[item.slot] then hasEstimate = true end
                 end
                 dt = track; dm = maxIlvl or item.ilvl
                 du = rank and (rank .. "/" .. maxRank) or "-"
@@ -1440,7 +1455,7 @@ PopulateGear = function()
             for _, e in ipairs(tileEntries) do slotToEntry[e.slotID] = e end
             queueItems = {}; queueSlotSet = {}
             for _, slotID in ipairs(savedSlots) do
-                local e = slotToEntry[slotID]
+                local e = slotToEntry[slotID] or hiddenEntries[slotID]
                 if e and not queueSlotSet[e.slotName] then
                     queueItems[#queueItems + 1] = e
                     queueSlotSet[e.slotName] = #queueItems
@@ -1452,14 +1467,15 @@ PopulateGear = function()
     -- On every refresh, sync queue item references to the current tileEntries so
     -- UpdateQueueDisplay shows live costs rather than costs snapshotted at session open.
     -- Also prunes entries whose slot is now at max rank (tile hidden, can't be clicked
-    -- to dequeue — e.g. equipped a fully-upgraded item in that slot).
+    -- to dequeue, e.g. equipped a fully-upgraded item in that slot). An item whose
+    -- slot group is hidden keeps its place, for when the group shows again.
     -- Safe to run on the first PopulateGear call too (entries are already fresh then).
     if #queueItems > 0 then
         local slotToEntry = {}
         for _, e in ipairs(tileEntries) do slotToEntry[e.slotID] = e end
         local newQueue, newSet = {}, {}
         for _, old in ipairs(queueItems) do
-            local fresh = slotToEntry[old.slotID]
+            local fresh = slotToEntry[old.slotID] or hiddenEntries[old.slotID]
             if fresh and not fresh.isAtMax then
                 newQueue[#newQueue + 1] = fresh
                 newSet[fresh.slotName] = #newQueue
@@ -1618,7 +1634,7 @@ PopulateGear = function()
     end
     local crestStr = #crestParts > 0 and table.concat(crestParts, ", ") or "None"
     local db = DB()
-    local accuracyTag = db.calibrated
+    local accuracyTag = (db.calibrated and not hasEstimate)
         and (" |cff20ff20" .. EUI.L("(exact)") .. "|r")
         or (" |cff888888" .. EUI.L("(est)") .. "|r")
     crestsLbl:SetText(EUI.L("Total Crests Needed") .. accuracyTag .. ": " .. EUI.L(crestStr))
@@ -1686,7 +1702,8 @@ PopulateGear = function()
     local crestTblH     = visRowCount > 0 and (CROW_H + visRowCount * CROW_STEP + 8) or 0
     local crestSectionH = 14 + 14 + 10 + 22 + 10 + crestTblH  -- two text lines + gap + buttons + padding + table
     local contentH = math.abs(crestY) + crestSectionH
-    local queueH = 22 + #queueItems * Q_ROW_STEP + (#queueItems > 0 and 50 or 0)
+    local listed = #ListedQueue()
+    local queueH = 22 + listed * Q_ROW_STEP + (listed > 0 and 50 or 0)
     local newFrameH = math.max(contentH, queueH) + CC_TOP + 10
     PP.Size(f, FRAME_W, newFrameH)
     PP.Size(queuePane, QUEUE_W, newFrameH - CC_TOP - 10)
@@ -1849,12 +1866,11 @@ _firstRunEvt:SetScript("OnEvent", function(self)
     -- Register with the profile system; this MUST happen before Opts()/DB() are
     -- called so data is read from / written to the correct persistent location.
     if EllesmereUI and EllesmereUI.Lite and EllesmereUI.Lite.NewDB then
-        local profileDB = EllesmereUI.Lite.NewDB("EllesmereUIQoLDB", {
+        _euicDB = EllesmereUI.Lite.NewDB("EllesmereUIQoLDB", {
             profile = {
                 upgradeCalcOpts = {},
             },
         })
-        _euicProfileRef = profileDB.profile
         -- Per-character queue, scan cache and crest offsets are ACCOUNT data
         -- in the character roster: profiles get shared, so holding this in the
         -- profile put the player's character names and realms into every
@@ -1862,8 +1878,7 @@ _firstRunEvt:SetScript("OnEvent", function(self)
         -- per-character state moves to the roster. The old profile copy is dropped
         -- rather than migrated -- on anyone who imported a profile it holds the
         -- exporter's characters, and this state rebuilds from the next scan.
-        local store = _euicProfileRef
-        store.chars = nil
+        _euicDB.profile.chars = nil
         -- Throwaway fallback while the DB or GUID is absent: the session
         -- still works and nothing persists.
         local db = EllesmereUI.CharData("upgradeCalc", true) or {}
@@ -1871,9 +1886,7 @@ _firstRunEvt:SetScript("OnEvent", function(self)
         db.calibrated           = db.calibrated         or false
         db.queue                = db.queue              or {}
         db.crestManualAdds      = db.crestManualAdds    or {}
-        store.upgradeCalcOpts   = store.upgradeCalcOpts or {}
-        _dbCache   = db
-        _optsCache = store.upgradeCalcOpts
+        _dbCache = db
     end
     local opts = Opts()
     if opts.firstRunV2 then return end
@@ -1900,12 +1913,13 @@ _firstRunEvt:SetScript("OnEvent", function(self)
                 end
             end
         end
-        -- Only apply a filter if at least one track can be hidden.
+        -- Only apply a filter if at least one track can be hidden and at least one
+        -- is needed: with none needed, every row would be hidden.
         local anyHidden = false
         for _, tn in ipairs(Data.trackOrder) do
             if not tracksNeeded[tn] then anyHidden = true; break end
         end
-        if anyHidden then
+        if anyHidden and next(tracksNeeded) then
             opts.crestFilter = opts.crestFilter or {}
             for _, tn in ipairs(Data.trackOrder) do
                 if not tracksNeeded[tn] then

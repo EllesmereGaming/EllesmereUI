@@ -335,6 +335,8 @@ local function WinShown(f)
     for _, event in ipairs(EVENTS) do f:RegisterEvent(event) end
     PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN)
     Refresh()
+    -- Quality of Life's Unspent Talents Alert counts as seen (nil while that module is off).
+    if EllesmereUI._talentsOpened then EllesmereUI._talentsOpened() end
 end
 
 local function WinHidden(f)

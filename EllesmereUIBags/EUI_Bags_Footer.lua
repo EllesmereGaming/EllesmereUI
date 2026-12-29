@@ -13,6 +13,8 @@ if not I or I.broken then return end
 I.broken = true
 
 local EUI = EllesmereUI
+-- the free slots tooltip's soft grey, made once
+local SOFT_GREY = EUI.HexColor(0.7, 0.7, 0.7)
 
 local BP, CurrencyOrder, SetBagFont, FOOTER_H = I.BP, I.CurrencyOrder, I.SetBagFont, I.FOOTER_H
 
@@ -50,9 +52,14 @@ I.FOOTER_MID = ROW_MID
 -- widest text the count shows, its leading digits still), and the write of
 -- goldTo ends the hold: the count's last write and every plain paint.
 local goldShown, goldTo, goldEra
+-- Colorblind Mode: the money frame has no coin icons, so the text keeps its letter
+local function GoldText(v)
+    local text = FormatNumberWithCommas(v)
+    return EUI_Bags.Money.colorblind and text .. GOLD_AMOUNT_SYMBOL or text
+end
 local function WriteGold(txt, v)
     goldShown = v
-    EUI.WriteCountText(txt, FormatNumberWithCommas(v))
+    EUI.WriteCountText(txt, GoldText(v))
     if v == goldTo then EUI.ReleaseCountText(txt) end
 end
 local function PaintGold(M, txt, gold, live)
@@ -65,7 +72,7 @@ local function PaintGold(M, txt, gold, live)
     if live and goldEra == era and goldShown ~= nil then
         local start = goldShown
         if M.Count(txt, goldShown, gold, WriteGold) then
-            EUI.HoldCountText(txt, FormatNumberWithCommas(gold), FormatNumberWithCommas(start))
+            EUI.HoldCountText(txt, GoldText(gold), GoldText(start))
             goldTo = gold
             WriteGold(txt, start)
             return
@@ -78,6 +85,14 @@ local function PaintGold(M, txt, gold, live)
     WriteGold(txt, gold)
 end
 
+-- MoneyFrame_SetType turns the coin buttons' mouse on: the hitbox over them
+-- takes it (CreateFooter), so each type change turns it off again
+local function QuietCoins(money)
+    for _, child in pairs({ money:GetChildren() }) do
+        child:EnableMouse(false)
+    end
+end
+
 -- event: the ledger's event when a money change repaints (nil for a refresh)
 local function UpdateBagMoneyDisplay(event)
     local money = EUI_Bags.Money
@@ -87,10 +102,10 @@ local function UpdateBagMoneyDisplay(event)
     if ns.OfflineAltFooter then altQty, altGold = ns.OfflineAltFooter() end
     local alt = altQty ~= nil
     if alt then
-        if not money._static then money._static = true; MoneyFrame_SetType(money, "STATIC") end
+        if not money._static then money._static = true; MoneyFrame_SetType(money, "STATIC"); QuietCoins(money) end
         MoneyFrame_Update(money, altGold or 0)
     else
-        if money._static then money._static = nil; MoneyFrame_SetType(money, "PLAYER") end
+        if money._static then money._static = nil; MoneyFrame_SetType(money, "PLAYER"); QuietCoins(money) end
         MoneyFrame_UpdateMoney(money)
     end
     local goldBtn = _G["EUI_BagMoneyFrameGoldButton"]
@@ -103,7 +118,12 @@ local function UpdateBagMoneyDisplay(event)
             if M and not alt then
                 PaintGold(M, txt, math.floor(amount / 10000), event == "PLAYER_MONEY")
             else
-                txt:SetText(amount and FormatNumberWithCommas(math.floor(amount / 10000)) or "?")
+                -- an alt's gold: a count of this character's still running ends
+                -- first, and its hold with it; the next paint of our own lands plain
+                if M and M.Counting(txt) then M.Settle(txt) end
+                EUI.ReleaseCountText(txt)
+                goldShown = nil
+                EUI.WriteCountText(txt, amount and GoldText(math.floor(amount / 10000)) or "?")
             end
         end
     end
@@ -141,6 +161,8 @@ local COIN_ICON = {
     "|TInterface\\MoneyFrame\\UI-SilverIcon:14|t",
     "|TInterface\\MoneyFrame\\UI-CopperIcon:14|t",
 }
+-- Shown in place of the icons in Colorblind Mode
+local COIN_LETTER = { GOLD_AMOUNT_SYMBOL, SILVER_AMOUNT_SYMBOL, COPPER_AMOUNT_SYMBOL }
 -- The widest text of each coin column of the summary being laid out
 local _coinW = { 0, 0, 0 }
 
@@ -210,6 +232,7 @@ local function FillGoldRow(row, name, money, cols, r, g, b)
     local nameFS = row[0]
     nameFS:SetText(name)
     nameFS:Show()
+    local marks = C_CVar.GetCVarBool("colorblindMode") and COIN_LETTER or COIN_ICON
     for col = 1, cols do
         local fs = row[col]
         local amount
@@ -220,7 +243,7 @@ local function FillGoldRow(row, name, money, cols, r, g, b)
         else
             amount = math.floor(money % 100)
         end
-        fs:SetText(amount .. COIN_ICON[col])
+        fs:SetText(amount .. marks[col])
         fs:SetTextColor(r, g, b, 1)
         fs:Show()
         local w = fs:GetStringWidth() or 0
@@ -340,6 +363,11 @@ end
 
 function EUI_Bags:SetItemCount(text)
     local header, footer = self.Header, self.Footer
+    if BP().bagHideSlotCount == true then
+        if footer.itemCount then footer.itemCount:Hide() end
+        header.itemCount:SetText("")
+        return
+    end
     if BP().bagSlotCountInFooter == true then
         if not footer.itemCount then
             local count = footer:CreateFontString(nil, "OVERLAY")
@@ -385,9 +413,7 @@ local function CreateFooter()
     end
 
     -- Disable mouse on all SmallMoneyFrameTemplate children so our hitbox catches events
-    for _, child in pairs({ money:GetChildren() }) do
-        child:EnableMouse(false)
-    end
+    QuietCoins(money)
     local moneyHitbox = CreateFrame("Frame", nil, footer)
     moneyHitbox:SetPoint("BOTTOMRIGHT", money, "BOTTOMRIGHT", 5, -5)
     moneyHitbox:SetPoint("TOPLEFT", money, "TOPLEFT", -5, 5)
@@ -559,7 +585,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     local leftOffset = coinBox and 5 or 10
     if ns.SyncVisibilityButton then ns.SyncVisibilityButton() end
     local rightMargin = 180
-    footerWidth = footerWidth or footer:GetWidth() or EUI_Bags:GetWidth() or 0
+    footerWidth = footerWidth or EUI_Bags._baseW or footer:GetWidth() or EUI_Bags:GetWidth() or 0
     if footerWidth <= 0 then footerWidth = EUI_Bags:GetWidth() or 400 end
     local availableWidth = math.max(40, footerWidth - leftOffset - rightMargin)
     local count = footer.itemCount
@@ -603,7 +629,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
                     hb:EnableMouse(true)
                     hb:SetAllPoints(d)
                     hb:SetScript("OnEnter", function(self)
-                        EUI.ShowWidgetTooltip(self, self._label .. "\n|cffb3b3b3"
+                        EUI.ShowWidgetTooltip(self, self._label .. "\n" .. SOFT_GREY
                             .. EllesmereUI.Lf("%1$d of %2$d slots free", self._free, self._total) .. "|r")
                     end)
                     hb:SetScript("OnLeave", function() EUI.HideWidgetTooltip() end)
@@ -713,12 +739,12 @@ local function SyncBagFrameToFooter(live)
         if userCap then newH = math.min(newH, capH) end
         EUI_Bags._asMaxH = newH
         EUI_Bags:SetHeight(newH)
-    elseif BP().bagHeight then
-        -- Grip-set height is the whole window; the content area absorbs it
-        return
-    else
+    elseif not BP().bagHeight then
         EUI_Bags:SetHeight(EUI_Bags:GetHeight() + delta)
     end
+    -- A grip-set or capped height: the content area absorbed it, so the
+    -- scrollbar may have come or gone
+    ns.FitWindowWidth(EUI_Bags)
 end
 
 -------------------------------------------------------------------------------

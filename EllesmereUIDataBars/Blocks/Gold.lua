@@ -100,7 +100,24 @@ local function GoldOnMoney(_, money)
     end
 end
 
-local function GoldOnEvent(_, event)
+-- General-purpose bags only (family 0), like the Bags block: a quiver, soul
+-- bag or profession bag cannot take ordinary loot.
+local function GetFreeBagSlots()
+    local free = 0
+    for i = 0, 4 do
+        local n, family = C_Container.GetContainerNumFreeSlots(i)
+        if n and (not family or family == 0) then free = free + n end
+    end
+    return free
+end
+
+local function GoldOnEvent(_, event, cvar)
+    if event == "CVAR_UPDATE" then
+        if cvar == "colorblindMode" then
+            for gi in pairs(goldInstances) do gi:QueueRefresh() end
+        end
+        return
+    end
     if event == "TOKEN_MARKET_PRICE_UPDATED" then
         if C_WowTokenPublic and C_WowTokenPublic.GetCurrentMarketPrice then
             local price = C_WowTokenPublic.GetCurrentMarketPrice()
@@ -109,8 +126,15 @@ local function GoldOnEvent(_, event)
         end
         return
     end
+    -- BAG_UPDATE_DELAYED: the bags matter only to a block that shows the free
+    -- slot count, and only when it differs from the painted one.
+    local free
     for gi in pairs(goldInstances) do
-        gi:QueueRefresh()
+        local s = gi.cfg.settings
+        if s and s.showBagSpace == true then
+            free = free or GetFreeBagSlots()
+            if free ~= gi.paintedFree then gi:QueueRefresh() end
+        end
     end
 end
 
@@ -120,8 +144,9 @@ local function UpdateGoldEvents()
             goldEventFrame = CreateFrame("Frame")
             goldEventFrame:SetScript("OnEvent", GoldOnEvent)
         end
-        goldEventFrame:RegisterEvent("BAG_UPDATE")
+        goldEventFrame:RegisterEvent("BAG_UPDATE_DELAYED")
         goldEventFrame:RegisterEvent("TOKEN_MARKET_PRICE_UPDATED")
+        goldEventFrame:RegisterEvent("CVAR_UPDATE")
         GL.Register("databars-gold", GoldOnMoney)
     else
         if goldEventFrame then goldEventFrame:UnregisterAllEvents() end
@@ -149,17 +174,6 @@ local function GoldCount(inst, fs, money, side, col, sm, ci, ab, fe)
     K.CountPaint(r, "gold", GoldText(money, side, col, sm, ci, ab, fe), GoldCountText)
 end
 
--- General-purpose bags only (family 0), like the Bags block: a quiver, soul
--- bag or profession bag cannot take ordinary loot.
-local function GetFreeBagSlots()
-    local free = 0
-    for i = 0, 4 do
-        local n, family = C_Container.GetContainerNumFreeSlots(i)
-        if n and (not family or family == 0) then free = free + n end
-    end
-    return free
-end
-
 ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
@@ -170,12 +184,19 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
     -- Coin Colored is the gold block's default text mode (white numbers,
     -- coin-tinted g/s/c letters), FORCED once onto existing blocks whatever
     -- mode they were on; the marker makes every later swatch choice stick.
-    -- In the factory so every profile/import converges when its block builds.
-    if not blockCfg.coinForced then
+    -- Here and in Rebind, so every profile/import converges when a block takes it.
+    local function ForceCoinOnce()
+        if blockCfg.coinForced then return end
         blockCfg.coinForced = true
         blockCfg.useCoinColor = true
         blockCfg.useClassColor = nil
         blockCfg.useAccentColor = nil
+    end
+    ForceCoinOnce()
+
+    function inst:Rebind(b)
+        blockCfg, self.cfg = b, b
+        ForceCoinOnce()
     end
 
     local function D() return blockCfg.settings or {} end
@@ -241,8 +262,10 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
         end
 
         if dg.showBagSpace == true then
-            bagText:SetText("(" .. GetFreeBagSlots() .. ")"); bagText:Show()
+            self.paintedFree = GetFreeBagSlots()
+            bagText:SetText("(" .. self.paintedFree .. ")"); bagText:Show()
         else
+            self.paintedFree = nil
             bagText:Hide()
         end
 
@@ -496,6 +519,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
                 message = "Clear the gold of every character and the warbank? This character and the warbank are recorded again at once, the others when they next log in.",
                 confirmText = "Reset",
                 cancelText = "Cancel",
+                outsidePanel = true,
                 onConfirm = GoldResetAll,
             })
         elseif IsControlKeyDown() and button == "RightButton" then

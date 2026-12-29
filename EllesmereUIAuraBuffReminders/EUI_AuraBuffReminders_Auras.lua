@@ -100,7 +100,11 @@ function _AC.ensureNames()
     if EllesmereUI.AuraKit and EllesmereUI.AuraKit.AurasRestricted() then return end
     for i = 1, AURA_SCAN_LIMIT do
         local aura = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
-        if not aura then break end
+        if not aura then
+            -- An empty list hides nothing: its icons count as read.
+            if i == 1 then _AC.sawIcon = true end
+            break
+        end
         local aName = aura.name
         if aName and not isSecret(aName) then
             _AC.byName[aName] = true
@@ -127,7 +131,8 @@ local function PlayerHasAuraByID(spellIDs, sectionKey)
             local ok, result = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
             if ok then
                 if result ~= nil then
-                    if sectionKey and IsUnderDuration(result.duration, result.expirationTime, sectionKey) then
+                    if sectionKey and not isSecret(result.duration) and not isSecret(result.expirationTime)
+                        and IsUnderDuration(result.duration, result.expirationTime, sectionKey) then
                         return false
                     end
                     return true
@@ -189,6 +194,7 @@ end
 local function _unitOk(u) return UnitExists(u) and UnitIsConnected(u) and not UnitIsDeadOrGhost(u) end
 local function _unitHasBuff(u, spellIDs)
     local inCombat = InCombat()
+    local needScan = false
     -- Fast path for player: use GetPlayerAuraBySpellID for whitelisted IDs
     if UnitIsUnit(u, "player") then
         for j = 1, #spellIDs do
@@ -212,11 +218,13 @@ local function _unitHasBuff(u, spellIDs)
                 if ok and result ~= nil and not isSecret(result) then
                     return true
                 end
+            else
+                needScan = true
             end
         end
     end
-    -- Iterate auras for non-whitelisted IDs: OOC and outside restricted content only (scan errors under restriction). Skipped for player (covered above).
-    if not inCombat and not UnitIsUnit(u, "player")
+    -- Iterate auras only when a non-whitelisted ID was asked: OOC and outside restricted content only (scan errors under restriction). Skipped for player (covered above).
+    if needScan and not inCombat
         and not (EllesmereUI.AuraKit and EllesmereUI.AuraKit.AurasRestricted()) then
         for i = 1, AURA_SCAN_LIMIT do
             local aura = C_UnitAuras.GetAuraDataByIndex(u, i, "HELPFUL")

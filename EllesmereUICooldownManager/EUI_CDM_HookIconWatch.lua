@@ -19,11 +19,6 @@ local GetTime = GetTime
 local _isDruid, GetViewerFrame, hookFrameData = I._isDruid, I.GetViewerFrame, I.hookFrameData
 local IsCDMSettingsOpen, ResolveFrameSpellID = I.IsCDMSettingsOpen, I.ResolveFrameSpellID
 local ResolveSpellSettings, CdmChargeInfoFor = I.ResolveSpellSettings, I.CdmChargeInfoFor
--- 12.2 ACCESS [CooldownViewer items]: every watcher and hook below that writes
--- to a Blizzard item, its Cooldown, its charge text or its icon texture leaves
--- an item that refuses our calls as Blizzard draws it (ns.CdmSkip, which owes
--- the lift's refresh). The watch sets keep the item for after the lift.
-local IS_122 = EllesmereUI.IS_122 == true
 
 -------------------------------------------------------------------------------
 --  Audio Effect on CD Ready -- per-spell (CD/utility bars only)
@@ -149,25 +144,29 @@ local function PlayCdReadySound(fd, key, liveSid, sid, bk, src)
 end
 
 -- Expiry edge of our own: Blizzard runs TriggerAvailableAlert only for items with a
--- Blizzard alert set. A Cooldown widget of ours at alpha 0 (shown, so it ticks), set
--- while armed; its done re-evaluates. Charge spells keep the SPELL_UPDATE_CHARGES edge.
+-- Blizzard alert set. A Cooldown widget of ours at alpha 0 (shown, so it ticks), built
+-- once per icon by each user: the ready sound (below) and Hide Active State's grey
+-- (ArmHideActiveExpiry in HookDecorate). Charge spells keep the SPELL_UPDATE_CHARGES edge.
+local function NewCdExpiryWidget(onDone)
+    local w = CreateFrame("Cooldown", nil, UIParent)
+    w:SetSize(1, 1)
+    w:SetPoint("TOPLEFT")
+    w:SetAlpha(0)
+    w:EnableMouse(false)
+    w:SetDrawSwipe(false)
+    w:SetDrawEdge(false)
+    w:SetDrawBling(false)
+    w:SetHideCountdownNumbers(true)
+    w:SetScript("OnCooldownDone", onDone)
+    return w
+end
+
 local EvalCdReadySound
 local function PushCdReadyExpiry(frame, fd, liveSid, isCharge)
     if not C_Spell.GetSpellCooldownDuration or isCharge then return end
     local w = fd._cdReadyExpiry
     if not w then
-        w = CreateFrame("Cooldown", nil, UIParent)
-        w:SetSize(1, 1)
-        w:SetPoint("TOPLEFT")
-        w:SetAlpha(0)
-        w:EnableMouse(false)
-        w:SetDrawSwipe(false)
-        w:SetDrawEdge(false)
-        w:SetDrawBling(false)
-        w:SetHideCountdownNumbers(true)
-        w:SetScript("OnCooldownDone", function()
-            EvalCdReadySound(frame, fd)
-        end)
+        w = NewCdExpiryWidget(function() EvalCdReadySound(frame, fd) end)
         fd._cdReadyExpiry = w
     end
     -- The spell's own cooldown, GCD left out: a widget fed the GCD could end at a GCD's
@@ -432,8 +431,6 @@ ns._chargeCdTextWatch = ns._chargeCdTextWatch or setmetatable({}, { __mode = "k"
 -- current charge state. Self-unwatches when the setting is off or the frame lost
 -- its spell, so the set drains itself (mirrors EvalMaxStacksFrame).
 local function EvalChargeCdTextFrame(frame, fd)
-    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-    if IS_122 and ns.CdmSkip(frame) then return end
     local fcw = _ecmeFC[frame]
     local sidw = fcw and fcw.spellID
     local bkw = fcw and fcw.barKey
@@ -550,8 +547,6 @@ local function ReagentCountHidden(sid, bd)
 end
 
 local function EvalZeroChargeTextFrame(frame, fd)
-    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-    if IS_122 and ns.CdmSkip(frame) then return end
     local fs = frame.ChargeCount and frame.ChargeCount.Current
     local fcz = _ecmeFC[frame]
     local sidz = fcz and fcz.spellID
@@ -603,7 +598,13 @@ local function EvalZeroChargeTextFrame(frame, fd)
     -- event handler, so every other watched icon stops updating with it.
     if issecretvalue and issecretvalue(cc) then
         fd._zctAlpha = nil
-        fs:SetAlpha(cc)
+        -- 12.2 CHANGE [SetAlpha asks for the Color capability]: the count itself
+        -- is refused there.
+        if EllesmereUI.IS_122 == true then
+            fs:SetAlpha(EllesmereUI.CountAlpha(cc))
+        else
+            fs:SetAlpha(cc)
+        end
     elseif type(cc) ~= "number" then
         ZctSetAlpha(fd, fs, 1)
     else
@@ -613,8 +614,6 @@ end
 
 function ns.WatchZeroChargeTextIfEnabled(frame)
     if not frame then return end
-    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-    if IS_122 and ns.CdmSkip(frame) then return end
     local fd = hookFrameData[frame]
     if not fd then return end
     local fcz = _ecmeFC[frame]
@@ -696,8 +695,6 @@ do
     local wrote = setmetatable({}, { __mode = "k" })
 
     local function WriteChargeCount(frame)
-        -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-        if IS_122 and ns.CdmSkip(frame) then return end
         local cc = frame.ChargeCount
         local fs = cc and cc.Current
         if not fs then return end
@@ -1055,6 +1052,9 @@ do
     function ns.CdmCurrentFormID()
         local form = GetShapeshiftFormID()
         if issecretvalue(form) then return nil end
+        -- Empty: the shared read finds a WoW Forever druid's Cat Form (never
+        -- handed a secret ID, which it could not test).
+        if form == nil then form = EllesmereUI.ShapeshiftFormID() end
         if form == nil then return 0 end
         if type(form) == "number" then return form end
     end
@@ -1269,8 +1269,6 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
         fd._cdStatePending = pending
         pending:SetScript("OnUpdate", function(self)
             self:Hide()
-            -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-            if IS_122 and ns.CdmSkip(frame) then return end
             local fc3 = _ecmeFC[frame]
             local sid3 = fc3 and fc3.spellID
             local bk3 = fc3 and fc3.barKey
@@ -1380,7 +1378,7 @@ local function EvalCdStateChargeFrame(frame, fd)
         return
     end
     ArmCdStateEval(frame, fd, "hiddenReady", csew == "hiddenReadyShift",
-        nil, ssw.chargeHideUntilSpent)
+        nil, ssw.chargeHideUntilSpent, nil, nil, ns.CdmStanceBarOf(ssw, frame))
 end
 
 -- Register an icon whose resolved effect is Hidden (CD Ready) (callers check)
@@ -1440,7 +1438,7 @@ end
 do
     local watch = setmetatable({}, { __mode = "k" })  -- icon frame -> the spell ID it was watched with
     local eventFrame, flushFrame
-    local usableOn, formOn, auraOn, stanceOn, unitAuraOn = false, false, false, false, false
+    local usableOn, formOn, auraOn, stanceOn, unitAuraOn, shapeshiftOn = false, false, false, false, false, false
     -- Hidden Until Castable: icon frame -> its last "cannot cast" answer, and
     -- the icons whose answer flipped since the last pass.
     local powerWatch = setmetatable({}, { __mode = "k" })
@@ -1512,12 +1510,18 @@ do
             -- page; the form's own aura returning still fires UNIT_AURA. In an
             -- unchanged form only an exception aura counts, while auraOn.
             if form then
-                eventFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
                 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
             else
-                eventFrame:UnregisterEvent("UPDATE_SHAPESHIFT_FORM")
                 eventFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")
             end
+        end
+        -- A form change: Hidden Outside Form/Stance, and the stance bar (a
+        -- druid's Humanoid Form, and forms with no page, turn no page).
+        local shapeshift = form or stanceOn
+        if shapeshift ~= shapeshiftOn then
+            shapeshiftOn = shapeshift
+            if shapeshift then eventFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+            else eventFrame:UnregisterEvent("UPDATE_SHAPESHIFT_FORM") end
         end
         -- The stance bar too, for a WoW Forever druid (ns.CdmStanceBarFormAura).
         local unitAura = form or (stanceOn and ns.CdmStanceBarFormAura == true)
@@ -1664,8 +1668,10 @@ do
 
     -- A usability edge the game sends no event for (WoW Forever's Fire Nova as
     -- its Fire totem comes or goes, EUI_CDM_ForeverFireNova.lua): one full
-    -- pass, as SPELL_UPDATE_USABLE queues, while an icon runs a usable mode.
+    -- pass, as SPELL_UPDATE_USABLE queues, while an icon runs a usable mode,
+    -- and one pass of the watched Resource Aware ready glows.
     function ns.CdmUsableEdge()
+        if ns.QueueCDGlowResourceCheck then ns.QueueCDGlowResourceCheck() end
         if not (flushFrame and usableOn) then return end
         flushFrame.full = true
         flushFrame:Show()
@@ -1679,33 +1685,40 @@ end
 --  Retried on EVERY DecorateFrame call: spell-ID resolution can miss on a
 --  frame's first pass (cooldownID not yet assigned) and a decorated-flag early
 --  return would make that permanent. Free: non-Druids skip on the cached class
---  check, hooked frames on one flag read.
+--  check, a frame still on its Swiftmend cooldown on one compare.
+--  Pooled items move to other spells and the hook stays, so fd._smCdID keeps the
+--  cooldownID that was Swiftmend and every write compares it with the frame's own:
+--  a plain field, readable while the spell is not. It is kept when the frame moves
+--  on: Blizzard can hand the cooldown back without a DecorateFrame pass.
 -------------------------------------------------------------------------------
 local SWIFTMEND_SID = 18562
-local _smHookedIcons = {}
+local _smHookedFrames = {}
 local function SwiftmendEnabled()
     return not EllesmereUIDB or EllesmereUIDB.brightenSwiftmend ~= false
 end
 local function TryHookSwiftmend(frame, fd)
-    if not _isDruid or fd._smVCHooked then return end
+    if not _isDruid then return end
+    local cdID = frame.cooldownID
+    if not cdID or fd._smCdID == cdID then return end
     local iconWidget = fd.tex
     if not iconWidget then return end
     local dispSID, baseSID = ResolveFrameSpellID(frame)
     if dispSID and issecretvalue(dispSID) then dispSID = nil end
     if baseSID and issecretvalue(baseSID) then baseSID = nil end
     if baseSID ~= SWIFTMEND_SID and dispSID ~= SWIFTMEND_SID then return end
-    fd._smVCHooked = true
-    _smHookedIcons[#_smHookedIcons + 1] = iconWidget
-    local smGuard = false
-    hooksecurefunc(iconWidget, "SetVertexColor", function()
-        if smGuard then return end
-        if not SwiftmendEnabled() then return end
-        -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-        if IS_122 and ns.CdmSkip(frame) then return end
-        smGuard = true
-        iconWidget:SetVertexColor(1, 1, 1)
-        smGuard = false
-    end)
+    fd._smCdID = cdID
+    if not fd._smVCHooked then
+        fd._smVCHooked = true
+        _smHookedFrames[#_smHookedFrames + 1] = frame
+        local smGuard = false
+        hooksecurefunc(iconWidget, "SetVertexColor", function()
+            if smGuard or frame.cooldownID ~= fd._smCdID then return end
+            if not SwiftmendEnabled() then return end
+            smGuard = true
+            iconWidget:SetVertexColor(1, 1, 1)
+            smGuard = false
+        end)
+    end
     if SwiftmendEnabled() then iconWidget:SetVertexColor(1, 1, 1) end
 end
 
@@ -1753,8 +1766,6 @@ end
 
 local function ApplyResourceTint(frame, fd, fromBlizzard)
     if not ns._cdmAnyNoResourceTint then return end
-    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local tex = fd and fd.tex
     if not tex or fd._isBuffViewerFrame then return end
@@ -1882,8 +1893,6 @@ end
 -------------------------------------------------------------------------------
 local function ApplyCustomIcon(frame, fd)
     if not ns._cdmAnyCustomIcon then return end
-    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local tex = fd and fd.tex
     if not tex then return end
@@ -1944,8 +1953,6 @@ ns.ApplyCustomIcon = ApplyCustomIcon
 -------------------------------------------------------------------------------
 local function ApplyOnlyNumbers(frame, fd, barData)
     if not barData then return end
-    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local osn = barData.onlyShowNumbers
     if osn or barData.chargesOnly then
@@ -2008,7 +2015,7 @@ local function ApplyOnlyNumbers(frame, fd, barData)
             if cd.SetDrawSwipe then cd:SetDrawSwipe(true) end
             if cd.SetHideCountdownNumbers then
                 cd:SetHideCountdownNumbers(
-                    ns.CdmDurationHideFor(frame, barData.key, not ns.CdmDurationTextOn(barData)))
+                    ns.CdmDurationHideFor(frame, ns.CdmSettingsBar(frame, barData.key), not ns.CdmDurationTextOn(barData)))
             end
         end
         -- Square border / shape ring re-apply on the next style pass
@@ -2017,8 +2024,8 @@ local function ApplyOnlyNumbers(frame, fd, barData)
 end
 ns.ApplyOnlyNumbers = ApplyOnlyNumbers
 
-I._smHookedIcons, I.ApplyCustomIcon = _smHookedIcons, ApplyCustomIcon
+I._smHookedFrames, I.ApplyCustomIcon = _smHookedFrames, ApplyCustomIcon
 I.ApplyOnlyNumbers, I.ArmCdStateEval = ApplyOnlyNumbers, ArmCdStateEval
 I.SwiftmendEnabled, I.TryHookSwiftmend = SwiftmendEnabled, TryHookSwiftmend
-I.ApplyResourceTint = ApplyResourceTint
+I.ApplyResourceTint, I.NewCdExpiryWidget = ApplyResourceTint, NewCdExpiryWidget
 I.broken = false

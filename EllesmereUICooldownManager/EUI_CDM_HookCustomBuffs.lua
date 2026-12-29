@@ -53,6 +53,7 @@ local function PlayPresetBuffGainSound(sd, barKey, sid, now)
     if ns._cdmSoundSuppressed and ns._cdmSoundSuppressed() then return end
     -- Family store direct hit + bar-tier fallback (no frame: id from assignedSpells).
     local ss = ResolveSpellSettings(nil, sid, sd, barKey)
+    if ns._cdmAnyShowSpec and ns.SpecShowHidden(ss) then return end
     local key = ss and ss.buffActiveSoundKey
     if not key or key == "none" then return end
     local last = _presetGainSoundAt[sid]
@@ -69,6 +70,7 @@ local function PlayPresetBuffLossSound(sd, barKey, sid, now)
     if not ns._cdmAnyBuffSound then return end
     if ns._cdmSoundSuppressed and ns._cdmSoundSuppressed() then return end
     local ss = ResolveSpellSettings(nil, sid, sd, barKey)
+    if ns._cdmAnyShowSpec and ns.SpecShowHidden(ss) then return end
     local key = ss and ss.buffLostSoundKey
     if not key or key == "none" then return end
     local last = _presetLossSoundAt[sid]
@@ -103,7 +105,7 @@ function _AC.BarSwipe(bd)
     local mode = tier and tier.cdSwipeColor
     if mode == "none" then return true, 0, 0, 0 end
     if mode == "class" then
-        local cc = _playerClass and RAID_CLASS_COLORS[_playerClass]
+        local cc = _playerClass and EllesmereUI.GetOwnClassColor(_playerClass)
         if cc then return false, cc.r, cc.g, cc.b end
     elseif mode == "custom" then
         return false, tier.cdSwipeColorR or 1, tier.cdSwipeColorG or 0.776, tier.cdSwipeColorB or 0.376
@@ -116,6 +118,11 @@ end
 function _AC.StyleSig(bd)
     if not bd then return "" end
     local swipeOff, swipeR, swipeG, swipeB = _AC.BarSwipe(bd)
+    -- The colors a Class Colored border and a Gradient's End mode draw now.
+    local cc = bd.borderClassColor and _playerClass and EllesmereUI.GetOwnClassColor(_playerClass)
+    local endMode = bd.borderGradientEnabled and bd.borderGradientEndMode
+    local endR, endG, endB
+    if endMode then endR, endG, endB = EllesmereUI.GradientEndColor(endMode) end
     return table.concat({
         swipeOff and 1 or 0, swipeR, swipeG, swipeB,
         bd.iconShape or "none", bd.iconZoom or 0.08,
@@ -128,6 +135,7 @@ function _AC.StyleSig(bd)
         bd.borderGradientEnabled and 1 or 0, bd.borderGradientDir or "HORIZONTAL",
         bd.borderGradientColor and bd.borderGradientColor.r or "", bd.borderGradientColor and bd.borderGradientColor.g or "",
         bd.borderGradientColor and bd.borderGradientColor.b or "", bd.borderGradientEndMode or "",
+        cc and cc.r or "", cc and cc.g or "", cc and cc.b or "", endR or "", endG or "", endB or "",
         bd.bgR or 0.08, bd.bgG or 0.08, bd.bgB or 0.08, bd.bgA or 0.6,
         bd.swipeAlpha or 0.7, bd.onlyShowNumbers and 1 or 0,
         ns.CdmDurationTextOn(bd) and 1 or 0, bd.cooldownFontSize or 12,
@@ -208,7 +216,7 @@ function _AC.BuildStyle(bd, fixedIcon)
     local brdSize = (bd and bd.borderSize) or 1
     local brdR, brdG, brdB = (bd and bd.borderR) or 0, (bd and bd.borderG) or 0, (bd and bd.borderB) or 0
     if bd and bd.borderClassColor then
-        local cc = _playerClass and RAID_CLASS_COLORS[_playerClass]
+        local cc = _playerClass and EllesmereUI.GetOwnClassColor(_playerClass)
         if cc then brdR, brdG, brdB = cc.r, cc.g, cc.b end
     end
     local brdA = (bd and bd.borderA) or 1
@@ -336,10 +344,11 @@ function _AC.InitExtra(button, d)
     -- the engine re-stamps the aura's art onto its registered icon on every update,
     -- so ApplyExtra hides d.icon and this takes its place. Anchored to d.icon so it
     -- follows every shape/zoom re-point without anchoring anything under secrecy.
-    -- Creation time is enough: whether a spell has a Custom Icon is part of the
-    -- structural signature, so a group's style never gains or loses fixedIcon
-    -- without a rebuild. Only its value changes in place, and ApplyExtra re-reads it.
-    if style and style.cdm and style.cdm.fixedIcon and d.icon then
+    -- In the strip whether a spell has a Custom Icon is part of the structural
+    -- signature, so a group's style never gains or loses fixedIcon without a
+    -- rebuild. A kept slot (d.cdmIconSwaps, EUI_CDM_AuraIcons.lua) is not rebuilt
+    -- for one, so it always gets the texture, and ApplyExtra shows or hides it.
+    if d.icon and (d.cdmIconSwaps or (style and style.cdm and style.cdm.fixedIcon)) then
         d.cdmFixedIcon = button:CreateTexture(nil, "ARTWORK", nil, 1)
         d.cdmFixedIcon:SetAllPoints(d.icon)
     end
@@ -425,6 +434,8 @@ function _AC.ApplyExtra(button, d, style)
         end
         fixed:SetAlpha(artOn and 1 or 0)
         fixed:SetShown(artOn)
+    elseif d.cdmFixedIcon then
+        d.cdmFixedIcon:Hide()
     end
     if d.cdmBg then
         -- Blizzard Style has no EUI background (hidden once below, never
@@ -586,16 +597,23 @@ function _AC.ApplyExtra(button, d, style)
     end
 end
 
+-- The spell's current override and its base spell (either may be the ID itself
+-- or nil).
+function _AC.SpellSwaps(sid)
+    local ovr = C_SpellBook and C_SpellBook.FindSpellOverrideByID
+        and C_SpellBook.FindSpellOverrideByID(sid)
+    local base = C_Spell and C_Spell.GetBaseSpell and C_Spell.GetBaseSpell(sid)
+    return ovr, base
+end
+
 -- Add every id form the live aura can carry (typed + override + base) to map.
 -- WoW Forever: and every other rank of the spell the session can name
 -- (ns.CDMRankFamily, nil on every other client), so an aura of another rank
 -- shows too.
 function _AC.AddSpellForms(map, sid)
     map[sid] = true
-    local ovr = C_SpellBook and C_SpellBook.FindSpellOverrideByID
-        and C_SpellBook.FindSpellOverrideByID(sid)
+    local ovr, base = _AC.SpellSwaps(sid)
     if ovr and ovr > 0 then map[ovr] = true end
-    local base = C_Spell and C_Spell.GetBaseSpell and C_Spell.GetBaseSpell(sid)
     if base and base > 0 then map[base] = true end
     local fam = ns.CDMRankFamily and ns.CDMRankFamily(sid)
     if fam then
@@ -988,7 +1006,8 @@ function ns.UpdateCustomBuffAuraTracking()
                     local sids
                     for _, sid in ipairs(list) do
                         if type(sid) == "number" and sid > 0 and tags[sid]
-                           and (not durs or (durs[sid] or 0) <= 0) then
+                           and (not durs or (durs[sid] or 0) <= 0)
+                           and not ns.SpecShowHiddenID(sid, sd, bd.key) then
                             sids = sids or {}
                             sids[#sids + 1] = sid
                         end
@@ -1011,6 +1030,17 @@ function ns.UpdateCustomBuffAuraTracking()
                                     cis[sid] = ci
                                     ciSig = (ciSig or "|ci") .. ":" .. sid
                                 end
+                            end
+                        end
+                        -- So are the override and base IDs in the include sets,
+                        -- which move with talents. A spell without either keeps
+                        -- its plain signature.
+                        local swapSig
+                        for i = 1, #sids do
+                            local sid = sids[i]
+                            local ovr, base = _AC.SpellSwaps(sid)
+                            if (ovr or sid) ~= sid or (base or sid) ~= sid then
+                                swapSig = (swapSig or "|sw") .. ":" .. sid .. ">" .. (ovr or sid) .. "<" .. (base or sid)
                             end
                         end
                         -- WoW Forever: the other ranks each spell's include set
@@ -1038,6 +1068,7 @@ function ns.UpdateCustomBuffAuraTracking()
                             -- its exact signature.
                             .. ((bd.iconShape == "cropped") and ("|crop" .. ns.CdmCropPercent(bd)) or "")
                             .. (ciSig or "")
+                            .. (swapSig or "")
                             .. (rankSig or "")
                         local rec = _AC.bars[bd.key]
                         if not rec then rec = {}; _AC.bars[bd.key] = rec end

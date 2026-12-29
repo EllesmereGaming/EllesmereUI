@@ -48,7 +48,7 @@ initFrame:SetScript("OnEvent", function(self)
         title       = "Forever Essentials",
         description = "Essential tools for WoW Forever.",
         pages       = { PAGE_GENERAL, PAGE_TRAVEL, PAGE_THREAT, PAGE_LOOT, PAGE_MACROS },
-        searchTerms = { "flight timer", "flight path", "threat", "threat meter", "aggro", "loot", "loot feed", "reputation", "currency", "uprank", "spell rank", "junk", "junk items", "restock", "reagents", "water", "ammo", "vendor", "macro", "macros", "macro manager", "simplified stats", "item stats", "stat colors", "tooltip stats", "world map", "map", "sidebar", "map background", "click through", "reveal", "unexplored", "fog of war", "fishing skill", "quest reward", "quest rewards", "sell value", "boat", "zeppelin", "zone exit", "dungeon entrance", "instance" },
+        searchTerms = { "flight timer", "flight path", "threat", "threat meter", "aggro", "loot", "loot feed", "reputation", "currency", "uprank", "spell rank", "junk", "junk items", "restock", "reagents", "water", "ammo", "vendor", "macro", "macros", "macro manager", "simplified stats", "item stats", "stat colors", "tooltip stats", "world map", "map", "sidebar", "map background", "click through", "reveal", "unexplored", "fog of war", "fishing skill", "quest reward", "quest rewards", "quest item sparkles", "sell value", "boat", "zeppelin", "biome", "biomes", "zone exit", "dungeon entrance", "instance" },
         buildPage   = function(pageName, parent, yOffset)
             if pageName == PAGE_GENERAL and _G._EUI_BuildForeverGeneralPage then
                 return _G._EUI_BuildForeverGeneralPage(pageName, parent, yOffset)
@@ -77,7 +77,9 @@ initFrame:SetScript("OnEvent", function(self)
         resetScope = "account",
         onReset = function()
             if EllesmereUIDB then
-                EllesmereUIDB.flightTimer = nil
+                -- learned flight times and speed are not settings: they stay
+                local ft = EllesmereUIDB.flightTimer
+                EllesmereUIDB.flightTimer = ft and (ft.times or ft.speed) and { times = ft.times, speed = ft.speed } or nil
                 EllesmereUIDB.threatMeter = nil
                 EllesmereUIDB.lootFeed = nil
                 EllesmereUI.ClearCharField("lootFeedHistory")
@@ -88,6 +90,8 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.lfgLanguages = nil
                 EllesmereUIDB.lfgZones = nil
                 EllesmereUIDB.lootSparkles = nil
+                EllesmereUIDB.biomeLine = nil
+                EllesmereUIDB.biomeButton = nil
                 EllesmereUIDB.junkList = nil
                 EllesmereUIDB.junkListExcluded = nil
                 EllesmereUIDB.restock = nil
@@ -105,6 +109,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local fi = EllesmereUIDB.fishing
                 EllesmereUIDB.fishing = fi and fi.held and { held = fi.held } or nil
                 EllesmereUIDB.mapTravel = nil
+                EllesmereUIDB.worldMapReveal = nil
                 -- The game's mapFade from before stays, so Apply can give it back.
                 local mf = EllesmereUIDB.worldMapFade
                 EllesmereUIDB.worldMapFade = mf and mf.mapFadeWas ~= nil and { mapFadeWas = mf.mapFadeWas } or nil
@@ -149,8 +154,11 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._PetSummon then EllesmereUI._PetSummon.Apply() end
             if EllesmereUI._Fishing then EllesmereUI._Fishing.Apply() end
             if EllesmereUI._MapTravel then EllesmereUI._MapTravel.Apply() end
+            if EllesmereUI._MapReveal then EllesmereUI._MapReveal.Apply() end
             if EllesmereUI._MapFade then EllesmereUI._MapFade.Apply() end
             if EllesmereUI._InGameNavigation then EllesmereUI._InGameNavigation.Apply() end
+            if EllesmereUI._Biome then EllesmereUI._Biome.Apply() end
+            if EllesmereUI._BiomeGear then EllesmereUI._BiomeGear.Apply() end
             if EllesmereUI._GatherSkill then EllesmereUI._GatherSkill.Apply() end
             EllesmereUI:InvalidatePageCache()
         end,

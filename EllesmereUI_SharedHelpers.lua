@@ -628,8 +628,13 @@ end
 -- leaves every earlier silence unattributed. File scope runs during the ADDON_LOADED sequence,
 -- before any addon's PLAYER_LOGIN handler, so this closes the window to everything except
 -- file-scope silences in addons that load before EUI. Guarded on BOTH frames: the list is cached on first build, so building it while either frame is missing would drop that bar for the whole session.
+-- A standalone build hooks them only where its module draws a cast bar of its own.
 if PlayerCastingBarFrame and PetCastingBarFrame then
-    EllesmereUI._BlizzCastBars()
+    local host = ...
+    if type(host) ~= "string" or not host:find("Standalone")
+       or host == "EllesmereUIUnitFrames" or host == "EllesmereUIResourceBars" then
+        EllesmereUI._BlizzCastBars()
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -1509,10 +1514,12 @@ do
             else
                 btn:SetAttribute("unit", owner:GetAttribute("unit"))
             end
-            EllesmereUI.SetLeftClickTarget(btn)
+            -- Only the unit and raid frames modules come here; a standalone build of
+            -- another module leaves EllesmereUI_Kick.lua, which defines these two, out.
+            if EllesmereUI.SetLeftClickTarget then EllesmereUI.SetLeftClickTarget(btn) end
             btn:SetAttribute("toggleForVehicle", true)
             btn:RegisterForClicks("AnyUp")
-            EllesmereUI.AttachSecureUnitMenu(btn)
+            if EllesmereUI.AttachSecureUnitMenu then EllesmereUI.AttachSecureUnitMenu(btn) end
             btn._euiPtCfg = cfg
             btn:HookScript("OnEnter", OverlayEnter)
             btn:HookScript("OnLeave", OverlayLeave)

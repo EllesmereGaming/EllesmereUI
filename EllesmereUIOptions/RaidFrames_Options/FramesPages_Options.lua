@@ -22,6 +22,7 @@ local PoolKept = EllesmereUI._Pool.Kept
 --      opts.writeMode(v)  -- persist sort mode + trigger reload/preview
 --      opts.readRoles()   -> { role, role, role }  (read-only)
 --      opts.writeRoles(t) -- persist role order + trigger reload/preview
+--      opts.reload()      -- the writes' reload/preview alone (after undo / redo)
 ---------------------------------------------------------------------------
 local function BuildSortByControl(rgn, opts)
     local env = ns._RFO_OptEnv
@@ -56,6 +57,12 @@ local function BuildSortByControl(rgn, opts)
         end
     end
     UpdateSortLabel()
+
+    -- One undo step per write that changes something (undo rebuilds the page, so the
+    -- button and the menu read the restored values).
+    local function Write(fn, v)
+        EllesmereUI._UndoDo(rgn, nil, nil, true, opts.reload, function() fn(v) end)
+    end
 
     sortBtn:SetScript("OnEnter", function()
         sBg:SetColorTexture(EllesmereUI.DD_BG_R, EllesmereUI.DD_BG_G, EllesmereUI.DD_BG_B, EllesmereUI.DD_BG_HA)
@@ -146,7 +153,7 @@ local function BuildSortByControl(rgn, opts)
         rr:SetScript("OnEnter", function() rHL:SetAlpha(HL_A) end)
         rr:SetScript("OnLeave", function() UpdateRadio() end)
         rr:SetScript("OnClick", function()
-            opts.writeMode(ri.key)
+            Write(opts.writeMode, ri.key)
             UpdateSortLabel()
             for _, r2 in ipairs(radioRows) do r2._updateRadio() end
             menuFrame:Hide()
@@ -278,6 +285,20 @@ local function BuildSortByControl(rgn, opts)
             self:SetPoint("TOPRIGHT", menuFrame, "TOPRIGHT", -1, cY - mT)
         end)
 
+        -- A row hidden while held gets no OnMouseUp: cancel its press or drag,
+        -- so the next open starts with the row in its place.
+        row:SetScript("OnHide", function(self)
+            if dragRow ~= self then return end
+            dsY, dragRow = nil, nil
+            if not isDragging then return end
+            isDragging = false; insLine:Hide()
+            rl:SetTextColor(0.75, 0.75, 0.75, 1); rHL:SetColorTexture(1, 1, 1, 0)
+            self:SetFrameLevel(menuFrame:GetFrameLevel() + 2); self:SetAlpha(1)
+            self:ClearAllPoints()
+            self:SetPoint("TOPLEFT", menuFrame, "TOPLEFT", 1, self._baseY)
+            self:SetPoint("TOPRIGHT", menuFrame, "TOPRIGHT", -1, self._baseY)
+        end)
+
         row:SetScript("OnMouseUp", function(self, b)
             if b ~= "LeftButton" then return end
             if dragRow ~= self then return end
@@ -311,7 +332,7 @@ local function BuildSortByControl(rgn, opts)
                 table.insert(roleItems, to, mvItem)
                 local ro = {}
                 for _, it in ipairs(roleItems) do ro[#ro + 1] = it.key end
-                opts.writeRoles(ro)
+                Write(opts.writeRoles, ro)
             end
 
             for ri = 1, #rowFrames do
@@ -336,6 +357,8 @@ local function BuildSortByControl(rgn, opts)
     sortBtn:SetScript("OnClick", function()
         if menuFrame:IsShown() then menuFrame:Hide() else menuFrame:Show() end
     end)
+    -- The menu is a child of UIParent: it closes with its button (the window, a page switch).
+    sortBtn:SetScript("OnHide", function() menuFrame:Hide() end)
 
     rgn._control = sortBtn
     rgn._lastInline = nil
@@ -648,14 +671,14 @@ local function BuildMainPage(pageName, parent, yOffset)
         local CLOSE_ICON    = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
         -- The raid preview redraws while it draws this size (Preview Size).
         local function RedrawTierPreview(tier)
-            local ovs = db.profile.raidSizeOverrides
-            if ovs and ns._pvTierOv and ns._pvTierOv == ovs[tier] and ns.previewActive() then
+            if ns._pvTierKey == tier and ns.previewActive() then
                 ns.ShowPreview()
+                if ns._pvBuffTicker then ns.StopPvBuffTicker(); ns.StartPvBuffTicker() end
             end
         end
 
         for _, tier in ipairs(CUSTOM_TIERS) do
-            if overrides and overrides[tier] then
+            if ns._RFAddedSize(overrides, tier) then
                 local tierLabel = TIER_LABELS[tier]
                 local sizeRow
                 sizeRow, h = W:DualRow(parent, y,
@@ -729,6 +752,7 @@ local function BuildMainPage(pageName, parent, yOffset)
                         EllesmereUI.HideWidgetTooltip()
                     end)
                     closeBtn:SetScript("OnClick", function()
+                        local u = EllesmereUI._UndoDoBegin(sizeRow._leftRegion, nil, nil, true, ReloadAndUpdate)
                         local ovs = db.profile.raidSizeOverrides
                         if ovs then
                             ovs[tier] = nil
@@ -741,6 +765,7 @@ local function BuildMainPage(pageName, parent, yOffset)
                                 db.profile.raidSizeOverrides = nil
                             end
                         end
+                        if u then EllesmereUI._UndoEnd(u) end
                         ReloadAndUpdate()
                         EllesmereUI:RefreshPage(true)
                     end)
@@ -782,6 +807,10 @@ local function BuildMainPage(pageName, parent, yOffset)
                                  tip = "Group size where this replaces the layouts of smaller raid sizes." },
                     }
                     local tb = TIER_BOUNDS[tier]
+                    local function TierCustomScaleOff()
+                        local ov = db.profile.raidSizeOverrides
+                        return not (ov and ov[tier] and ov[tier].customIconScale)
+                    end
                     EllesmereUI.BuildInlineCog(rgn, {
                         title = EllesmereUI.Lf("%1$s Options", EllesmereUI.L(tierLabel)),
                         rows = {
@@ -884,6 +913,45 @@ local function BuildMainPage(pageName, parent, yOffset)
                                   if ns._ApplyTierOffset then ns._ApplyTierOffset() end
                                   RedrawTierPreview(tier)
                               end },
+                            { type="toggle", label="Custom Icon Scale",
+                              tooltip="Override Auto Resize Icons with fixed scale percentages for this raid size.",
+                              get=function()
+                                  local ov = db.profile.raidSizeOverrides
+                                  return ov and ov[tier] and ov[tier].customIconScale == true or false
+                              end,
+                              set=function(v)
+                                  EnsureTierOv().customIconScale = v and true or nil
+                                  RedrawTierPreview(tier)
+                                  ReloadAndUpdate()
+                              end },
+                            { type="slider", label="Tracked Buffs Scale", min=40, max=200, step=5,
+                              tooltip="Scale percentage for Buff Manager indicators at this raid size.",
+                              disabled=TierCustomScaleOff, disabledTooltip="Custom Icon Scale",
+                              get=function()
+                                  local ov = db.profile.raidSizeOverrides
+                                  return ov and ov[tier] and ov[tier].bmScale or 100
+                              end,
+                              set=function(v)
+                                  EnsureTierOv().bmScale = v
+                                  RedrawTierPreview(tier)
+                                  if not EllesmereUI._sliderDragging then
+                                      ReloadAndUpdate()
+                                  end
+                              end },
+                            { type="slider", label="Indicators & Auras Scale", min=40, max=200, step=5,
+                              tooltip="Scale percentage for debuffs, icons, and text at this raid size.",
+                              disabled=TierCustomScaleOff, disabledTooltip="Custom Icon Scale",
+                              get=function()
+                                  local ov = db.profile.raidSizeOverrides
+                                  return ov and ov[tier] and ov[tier].indicatorScale or 100
+                              end,
+                              set=function(v)
+                                  EnsureTierOv().indicatorScale = v
+                                  RedrawTierPreview(tier)
+                                  if not EllesmereUI._sliderDragging then
+                                      ReloadAndUpdate()
+                                  end
+                              end },
                         },
                     })
                 end
@@ -895,7 +963,7 @@ local function BuildMainPage(pageName, parent, yOffset)
         local availableValues = { _select = "Select Raid Size" }
         local availableOrder = { "_select" }
         for _, tier in ipairs(CUSTOM_TIERS) do
-            if not overrides or not overrides[tier] then
+            if not ns._RFAddedSize(overrides, tier) then
                 availableTiers[#availableTiers + 1] = tier
                 availableValues[tostring(tier)] = TIER_LABELS[tier]
                 availableOrder[#availableOrder + 1] = tostring(tier)
@@ -917,12 +985,15 @@ local function BuildMainPage(pageName, parent, yOffset)
                   setValue=function(v)
                       local tier = tonumber(v)
                       if not tier then return end
+                      -- Its own undo step: the getter always reads _select, so the dropdown's step sees no change.
+                      local u = EllesmereUI._UndoDoBegin(autoResizeRow._leftRegion, nil, nil, true, ReloadAndUpdate)
                       local ovs = ns._EnsureRaidSizeOverrides()
                       -- Seed from the current 20 man size.
                       ovs[tier] = {
                           width = db.profile.frameWidth or 125,
                           height = db.profile.frameHeight or 60,
                       }
+                      if u then EllesmereUI._UndoEnd(u) end
                       ReloadAndUpdate()
                       EllesmereUI:RefreshPage(true)
                   end },
@@ -1013,8 +1084,9 @@ local function BuildMainPage(pageName, parent, yOffset)
             if IsEffectiveGrid(p.groupGrowth) then return false end
             local tiers = p.raidSizeOverrides
             if tiers then
-                for _, ov in pairs(tiers) do
-                    if type(ov) == "table" and IsEffectiveGrid(ov.groupGrowth) then return false end
+                for tier in pairs(tiers) do
+                    local ov = ns._RFAddedSize(tiers, tier)
+                    if ov and IsEffectiveGrid(ov.groupGrowth) then return false end
                 end
             end
             return true
@@ -1410,6 +1482,7 @@ local function BuildMainPage(pageName, parent, yOffset)
             writeMode  = function(v) SSet("sortMode", v) end,
             readRoles  = function() return SVal("roleOrder", { "TANK", "HEALER", "DAMAGER" }) end,
             writeRoles = function(ro) db.profile.roleOrder = ro; ReloadAndUpdate() end,
+            reload     = ReloadAndUpdate,
         })
         end
 
@@ -1603,10 +1676,27 @@ local function PartyReloadAndUpdate()
     end
 end
 
+-- The settings that together put the party buffs above a frame at a custom scale, each with
+-- its half of the pair. Turned on here, a half is marked "<key>Room": the room above each
+-- frame then follows the custom scale (KitAboveScale in EUI_RaidFrames_Stock.lua). Turned
+-- off, its mark goes. The rows that write them take undoDeep, for the mark.
+local function KitBuffsAbove(p) return ns.RF_KitBuffMode(p) == "ABOVE" end
+local KIT_ROOM_HALF = {
+    partyCustomIconScale = function(p) return p.partyCustomIconScale == true end,
+    partyKitBuffAnchor = KitBuffsAbove,
+    partyHorizontal = KitBuffsAbove,
+}
+
 local function PSSet(key, val)
     local env = ns._RFO_OptEnv
     local db = env.db
+    local half = KIT_ROOM_HALF[key]
+    local was = half and half(db.profile)
     db.profile[key] = val
+    if half then
+        local on = half(db.profile)
+        if on ~= was then db.profile[key .. "Room"] = on and "scaled" or nil end
+    end
     -- Set showSolo directly: _UpdatePartyVisibility bails while preview is up.
     if key == "partyShowWhenSolo" and ns._partyHeader and not InCombatLockdown() then
         ns._partyHeader:SetAttribute("showSolo", val or false)
@@ -1696,6 +1786,12 @@ local function BuildPartyPage(pageName, parent, yOffset)
               end,
               setValue=function(v) PSSet("partyKitScale", (v ~= scaleDef) and (v / 100) or nil) end }
             or { type="label", text="" });  y = y - h
+        -- Frame Style is latched at load and never held by an override: lock it in any editing session.
+        if not EllesmereUI._prebuilding then
+            EllesmereUI.SpecOverrides_AttachEditLock(styleRow._leftRegion,
+                "Frame Style is shared by every spec and can't be changed while editing an override",
+                EllesmereUI.SpecOverrides_EditSessionActive)
+        end
         if kitOn then
             -- Frame Scale cog: the gap between the party frames.
             EllesmereUI.BuildInlineCog(styleRow._rightRegion, { title = "Frame Scale", rows = {
@@ -1711,6 +1807,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
                   getValue=function() return db.profile.partyKitDebuffSize or 15 end,
                   setValue=function(v) PSSet("partyKitDebuffSize", v) end },
                 { type="slider", text="Buff Size", min=8, max=40, step=1,
+                  undoDeep=true, undoCogShallow=true,
                   getValue=function() return db.profile.partyKitBuffSize or 15 end,
                   setValue=function(v) PSSet("partyKitBuffSize", v) end });  y = y - h
             EllesmereUI.BuildInlineCog(kitAuraRow._leftRegion, { title = "Debuff Position", rows = {
@@ -1791,17 +1888,28 @@ local function BuildPartyPage(pageName, parent, yOffset)
     do
         local rgn = syncRow._rightRegion
         EllesmereUI.BuildInlineCog(rgn, {
-            -- Off while only the Raid toggle is on: party never shows solo then (both on = party does show).
-            disabled = function() return db.profile.showWhenSolo and not db.profile.partyShowWhenSolo end,
-            disabledTooltip = "Raid Frames Show When Solo", requireState = "disabled",
             title = "Show When Solo",
             rows = {
                 { type = "toggle", label = "Center When Solo",
                   tooltip = "Centers your frame when solo instead of anchoring it at the top.",
+                  -- Off while only the Raid toggle is on: party never shows solo then (both on =
+                  -- party does show). Show Self in Raid stands your frame at this spot in a raid.
+                  disabled = function()
+                      local p = db.profile
+                      return p.showWhenSolo and not p.partyShowWhenSolo and not p.partyShowSelfInRaid
+                  end,
+                  disabledTooltip = "Raid Frames Show When Solo", requireState = "disabled",
                   get = function() return db.profile.partyCenterWhenSolo or false end,
                   set = function(v)
                       db.profile.partyCenterWhenSolo = v
                       if ns._LayoutPartyFrames then ns._LayoutPartyFrames() end
+                  end },
+                { type = "toggle", label = "Show Self in Raid",
+                  tooltip = "Keeps your own party frame on screen while you are in a raid.",
+                  get = function() return SVal("partyShowSelfInRaid", false) end,
+                  set = function(v)
+                      PSSet("partyShowSelfInRaid", v)
+                      if ns._UpdatePartyVisibility then ns._UpdatePartyVisibility() end
                   end },
             },
         })
@@ -1828,7 +1936,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
                         db.profile.partySyncSections = {}
                     end
                     db.profile.partySyncSections[k] = v and true or false
-                    if ns._RefreshProxyModes then ns._RefreshProxyModes() end
+                    if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
                     -- Toggle the overlay directly; no page rebuild needed.
                     local ov = ns._syncOverlays and ns._syncOverlays[k]
                     if ov then
@@ -1865,7 +1973,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
                             undoOwnStep = true,
                             onConfirm = function()
                                 local u = syncDD and EllesmereUI._UndoInputBegin(nil, syncDD, nil, function()
-                                    if ns._RefreshProxyModes then ns._RefreshProxyModes() end
+                                    if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
                                     if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
                                     if ns._syncDDRefresh then ns._syncDDRefresh() end
                                 end, "diff", nil, true)
@@ -1910,7 +2018,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
     -- RefreshPage re-reads the Buff Anchor that follows it.)
     local pSortRow
     pSortRow, h = W:DualRow(parent, y,
-        { type="toggle", text="Horizontal Frames",
+        { type="toggle", text="Horizontal Frames", undoDeep=true,
           disabled=function()
               local p = db.profile
               return p.partyCompactMode and p.partyShowTargets
@@ -1921,7 +2029,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
           setValue=function(v)
               local p = db.profile
               if p.partyCompactMode and p.partyShowTargets and ns.PT_PositionAlongStack(p.partyTargetPosition, v) then return end
-              p.partyHorizontal = v; PartyReloadAndUpdate(); EllesmereUI:RefreshPage()
+              PSSet("partyHorizontal", v); EllesmereUI:RefreshPage()
           end },
         { type="dropdown", text="Sort By",
           values={ __placeholder = "Group" }, order={ "__placeholder" },
@@ -1934,6 +2042,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
         writeMode  = function(v) PSSet("partySortMode", v) end,
         readRoles  = function() return db.profile.partyRoleOrder or db.profile.roleOrder or { "TANK", "HEALER", "DAMAGER" } end,
         writeRoles = function(ro) db.profile.partyRoleOrder = ro; PartyReloadAndUpdate() end,
+        reload     = PartyReloadAndUpdate,
     })
     end
 
@@ -2015,7 +2124,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
     -- Auto Resize Icons | Frame Spacing. The checkbox dropdown is a pure VIEW (no migration) over partyAutoResizeIndicators ("Indicators & Auras") and partyAutoResizeTrackedBuffs ("Tracked Buffs", defaults on).
     local partyAutoResizeRow
     partyAutoResizeRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Auto Resize Icons",
+        { type="dropdown", text="Auto Resize Icons", undoDeep=true, undoCogShallow=true,
           values={ __placeholder = "All" }, order={ "__placeholder" },
           getValue=function() return "__placeholder" end,
           setValue=function() end },
@@ -2067,10 +2176,38 @@ local function BuildPartyPage(pageName, parent, yOffset)
                     if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
                     return SVal(arKeyMap[k], false)
                 end,
-                function(k, v) PSSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil, { undo = true })
+                function(k, v) PSSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil,
+                -- Custom Icon Scale replaces both checkboxes on the party frames.
+                { undo = true, disabled = function() return db.profile.partyCustomIconScale == true end,
+                  disabledTooltip = "Custom Icon Scale", requireState = "disabled" })
             PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
             leftRgn._control = cbDD
         end
+        local function PartyCustomScaleOff()
+            return db.profile.partyCustomIconScale ~= true
+        end
+        EllesmereUI.BuildInlineCog(partyAutoResizeRow._leftRegion, {
+            title = "Auto Resize Icons",
+            rows = {
+                { type="toggle", label="Custom Icon Scale",
+                  tooltip="Override Auto Resize Icons with fixed scale percentages for party frames.",
+                  get=function() return db.profile.partyCustomIconScale == true end,
+                  set=function(v)
+                      PSSet("partyCustomIconScale", v and true or nil)
+                      EllesmereUI:RefreshPage()   -- greys the Auto Resize Icons dropdown
+                  end },
+                { type="slider", label="Tracked Buffs Scale", min=40, max=200, step=5,
+                  tooltip="Scale percentage for Buff Manager indicators on party frames.",
+                  disabled=PartyCustomScaleOff, disabledTooltip="Custom Icon Scale",
+                  get=function() return db.profile.partyBmScale or 100 end,
+                  set=function(v) PSSet("partyBmScale", v) end },
+                { type="slider", label="Indicators & Auras Scale", min=40, max=200, step=5,
+                  tooltip="Scale percentage for debuffs, icons, and text on party frames.",
+                  disabled=PartyCustomScaleOff, disabledTooltip="Custom Icon Scale",
+                  get=function() return db.profile.partyIndicatorScale or 100 end,
+                  set=function(v) PSSet("partyIndicatorScale", v) end },
+            },
+        })
     end
 
     -- Frame Growth is a VIEW over the tri-state partyFlipGrowth key (false=Default, true=Reversed, "centered"=Centered), the same key the Flip Frame Growth toggle wrote, so profiles, exports and spec-override entries carry over with no migration.
@@ -2152,9 +2289,16 @@ local function BuildPartyPage(pageName, parent, yOffset)
         -- Click unsyncs the section (custom party settings), mirroring an uncheck in the "Use Raid Settings For" dropdown.
         ov:SetScript("OnMouseUp", function(self, button)
             if button ~= "LeftButton" then return end
+            -- One undo step, named after the dropdown's row and this section.
+            local u = EllesmereUI._UndoDoBegin(syncRow._leftRegion, nil,
+                EllesmereUI.L(SECTION_LABELS[sectionKey] or sectionKey), true, function()
+                    if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
+                    PartyReloadAndUpdate()
+                end)
             if not db.profile.partySyncSections then db.profile.partySyncSections = {} end
             db.profile.partySyncSections[sectionKey] = false
-            if ns._RefreshProxyModes then ns._RefreshProxyModes() end
+            if u then EllesmereUI._UndoEnd(u) end
+            if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
             self:Hide()
             if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
             if ns.partyPvActive and ns.partyPvActive() and ns.ShowPartyPreview then

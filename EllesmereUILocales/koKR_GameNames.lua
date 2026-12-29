@@ -30,3 +30,15 @@ G["Hakkari Thorium Vein"] = "학카리 토륨 광맥"
 -- Herb nodes named unlike their herb (WoW Forever gathering skill tooltips)
 G["Silverleaf"] = "은엽수 덤불"
 G["Mageroyal"] = "마법초"
+
+-- Biome wording in item effects (Biome Gear Button): lowercase pieces found inside the game's
+-- effect lines, not names; "|" separates. A leading space keeps a piece to a word's start.
+G["BiomeText:Forest"] = "숲|초원"
+G["BiomeText:Marsh"] = "습지|늪"
+G["BiomeText:Wasteland"] = "황무지"
+G["BiomeText:Desert"] = "사막"
+G["BiomeText:Snowy"] = "설원"
+G["BiomeText:Mountain"] = "산악"
+G["BiomeText:Haunted"] = "원혼"
+G["BiomeText:Cavern"] = "동굴|지하"
+G["BiomeText:City"] = "요새"

@@ -86,7 +86,7 @@ local function UpdateKeybinds()
     -- Empower detection for one action slot, shared by the current-page
     -- and base-slot checks in pass 1.
     local function SlotIsPH(slot)
-        if not (slot and HasAction(slot)) then return false end
+        if not (slot and C_ActionBar.HasAction(slot)) then return false end
         local actionType, id, subType = GetActionInfo(slot)
         if actionType == "flyout" then return true end
         if C_Spell and C_Spell.IsPressHoldReleaseSpell then
@@ -111,7 +111,7 @@ local function UpdateKeybinds()
     -- was received. Empowers have no popup to anchor, so they're unaffected
     -- and must stay on the native command (see routing comment below).
     local function SlotIsFlyout(slot)
-        if not (slot and HasAction(slot)) then return false end
+        if not (slot and C_ActionBar.HasAction(slot)) then return false end
         return GetActionInfo(slot) == "flyout"
     end
     -- Pass 1: compute per-button routing signature (k1, k2, useClick, isPH)
@@ -386,6 +386,23 @@ end
 --  (nothing they brought is missed), and the font pass, which redraws every
 --  button's texts, runs only when a key that a button shows has changed.
 -------------------------------------------------------------------------------
+-- The key text of a Blizzard button we keep in use (the extra action button,
+-- the vehicle / override bar): Blizzard's UPDATE_BINDINGS no longer reaches it
+-- (ns.QuietBroadcasters). had: the key it showed before. Without a key the text
+-- goes, as Blizzard's UpdateHotkeys does, only when there was one: as a button
+-- shows up the client can answer nil for a moment.
+function ns.PaintBlizzKeyText(btn, key, had)
+    local hk = btn and btn.HotKey
+    if not hk then return end
+    if key then
+        hk:SetText(I.FormatHotkeyText(key))
+        hk:Show()
+    elseif had then
+        hk:SetText(RANGE_INDICATOR)
+        hk:Hide()
+    end
+end
+
 -- [binding command] = the key its button shows (false: none), as last seen.
 local _hotkeyOf = {}
 local function HotkeysMoved()
@@ -398,6 +415,10 @@ local function HotkeysMoved()
                 local cmd = prefix .. i
                 local key = GetBindingKey(cmd) or false
                 if _hotkeyOf[cmd] ~= key then
+                    -- The vehicle / override bar shows Action Bar 1's first keys.
+                    if info.key == "MainBar" then
+                        ns.PaintBlizzKeyText(_G["OverrideActionBarButton" .. i], key, _hotkeyOf[cmd])
+                    end
                     _hotkeyOf[cmd] = key
                     moved = true
                 end
@@ -414,6 +435,12 @@ local function BindingsPass()
         UpdateKeybinds()
     end
     if HotkeysMoved() then EAB:ApplyFonts() end
+    local key = GetBindingKey("EXTRAACTIONBUTTON1") or false
+    local had = _hotkeyOf.EXTRAACTIONBUTTON1
+    if had ~= key then
+        _hotkeyOf.EXTRAACTIONBUTTON1 = key
+        ns.PaintBlizzKeyText(ExtraActionButton1, key, had)
+    end
 end
 
 local _bindSeenAt, _bindLate = -1, false

@@ -184,15 +184,7 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
                     p.castBar[key] = v; RefreshCast()
                 end }
         end
-        EllesmereUI.BuildInlineCog(rgn, {
-            disabled = function()
-                local p = DB(); return p and (not p.castBar.enabled or p.castBar.showIcon == false)
-            end,
-            disabledTooltip = function()
-                local p = DB(); return (p and not p.castBar.enabled) and "Player Cast Bar" or "Show Spell Icon"
-            end,
-            title = "Spell Icon Settings",
-            rows = {
+        local iconRows = {
                 { type = "toggle", label = "Embed in Player Portrait",
                   disabled = PlayerPortraitOff,
                   disabledTooltip = function()
@@ -258,7 +250,19 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
                     "0 matches the bar height. Any other size or offset detaches the icon."),
                 IconSlider("iconOffsetX", "Offset X", -100, 100),
                 IconSlider("iconOffsetY", "Offset Y", -100, 100),
-            },
+        }
+        -- A standalone has no Unit Frames portrait to take the icon: it offers
+        -- no Embed row (a saved pick stays and draws nothing).
+        if EllesmereUI._IS_STANDALONE then table.remove(iconRows, 1) end
+        EllesmereUI.BuildInlineCog(rgn, {
+            disabled = function()
+                local p = DB(); return p and (not p.castBar.enabled or p.castBar.showIcon == false)
+            end,
+            disabledTooltip = function()
+                local p = DB(); return (p and not p.castBar.enabled) and "Player Cast Bar" or "Show Spell Icon"
+            end,
+            title = "Spell Icon Settings",
+            rows = iconRows,
         })
     end
 
@@ -391,8 +395,7 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
                           local p = DB(); if not p then return 0 end
                           local v = p.castBar.borderTextureShiftX
                           if v then return v end
-                          local _, _, dsx = EllesmereUI.GetBorderDefaults("resourcebars", p.castBar.borderTexture or "solid", p.castBar.borderSize or 0)
-                          return dsx
+                          return ns.ERB_BorderShiftDefault(p.castBar, 3)
                       end,
                       set = function(v)
                           local p = DB(); if not p then return end
@@ -403,8 +406,7 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
                           local p = DB(); if not p then return 0 end
                           local v = p.castBar.borderTextureShiftY
                           if v then return v end
-                          local _, _, _, dsy = EllesmereUI.GetBorderDefaults("resourcebars", p.castBar.borderTexture or "solid", p.castBar.borderSize or 0)
-                          return dsy
+                          return ns.ERB_BorderShiftDefault(p.castBar, 4)
                       end,
                       set = function(v)
                           local p = DB(); if not p then return end
@@ -571,15 +573,9 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
     -- keeps the stock fill art, so the color swatches are inert there; the
     -- Classic WoW UI fill is the user's, so they stay live under it.
     local function CastCfg() local p = DB(); return p and p.castBar end
-    local function CastClassRGB()
-        local _, classFile = UnitClass("player")
-        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-        if cc then return cc.r, cc.g, cc.b, 1 end
-        return 1, 0.70, 0, 1
-    end
     -- The class color the bar draws (the suite's class colors, Class Color Darken
-    -- included), for the Gradient's Start and its Class chip.
-    local function CastDrawnClassRGB()
+    -- included), for the Class Colored swatch, the Gradient's Start and its Class chip.
+    local function CastClassRGB()
         local _, classFile = UnitClass("player")
         local cc = EllesmereUI.GetClassColor(classFile)
         return cc.r, cc.g, cc.b, 1
@@ -601,7 +597,7 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
                     start = function()
                         local c = CastCfg()
                         if c and not c.classColored then return c.fillR, c.fillG, c.fillB, 1 end
-                        return CastDrawnClassRGB()
+                        return CastClassRGB()
                     end,
                     setStart = function(r, g, b)
                         local c = CastCfg(); if not c then return end
@@ -618,7 +614,7 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
                     -- Start's chip: Class Colored, selected as its swatch does (the
                     -- picker reports the write and refreshes the page).
                     startModes = {
-                        { id = "class", label = "Class", follows = "Follows your class color", color = CastDrawnClassRGB,
+                        { id = "class", label = "Class", follows = "Follows your class color", color = CastClassRGB,
                           on = function() local c = CastCfg(); return (c and c.classColored) and true or false end,
                           set = function()
                               local c = CastCfg(); if not c then return end

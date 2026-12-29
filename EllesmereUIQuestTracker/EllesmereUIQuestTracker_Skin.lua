@@ -573,6 +573,22 @@ local QUEST_ICON_SIZE_OVERRIDE = {
 }
 local QUEST_ICON_SIZE = 16
 
+-- A quest's own map pin (UIMapPinInfo, e.g. a prey hunt's crystal), which
+-- Blizzard draws over its type's while in progress; nil for none.
+do
+    local pins = {}  -- questID -> pin, false for none; fixed per quest
+    function EQT.QuestPin(questID)
+        local pin = pins[questID]
+        if pin == nil and HaveQuestData(questID) then
+            local theme = C_QuestLog.GetQuestDetailsTheme(questID)
+            pin = theme and theme.mapPinInfo or false
+            pins[questID] = pin
+        end
+        return pin or nil
+    end
+end
+local PIN_ICON_SIZE = 32  -- pin art fills about half its square: 32 draws it 16 tall
+
 -- Cache of questID -> { key = "...", done = bool }. Computed ONCE per quest
 -- the first time we see it, then refreshed only when the quest log itself
 -- signals change (via QUEST_LOG_UPDATE / QUEST_REMOVED handled below).
@@ -606,7 +622,7 @@ local function _computeClassification(questID)
         elseif freq == 2 then key = "weekly"
         end
     end
-    return { key = key, done = done }
+    return { key = key, done = done, pin = not done and EQT.QuestPin(questID) or nil }
 end
 
 local function ClassifyQuest(questID)
@@ -614,6 +630,7 @@ local function ClassifyQuest(questID)
     local entry = _classifyCache[questID]
     if not entry then return nil, false end
     local key = entry.key
+    if entry.pin then return entry.pin.button.icon, "pin" end
     if entry.done and QUEST_TURNIN_ATLAS[key] then
         return QUEST_TURNIN_ATLAS[key], key
     end
@@ -648,8 +665,9 @@ do
     f:RegisterEvent("PLAYER_ENTERING_WORLD")
     local _pending = false
     -- The cache only feeds our custom icons. The stock styles never draw them
-    -- (latched for the session): InitSkin unregisters this frame and blanks
-    -- its registration so ResumeQTEvents never brings it back. The Show Quest
+    -- (latched for the session), nor does a tracker muted under our own:
+    -- InitSkin and MuteBlizzardTracker unregister this frame and blank its
+    -- registration so ResumeQTEvents never brings it back. The Show Quest
     -- Icons toggle can flip mid-session (its reload prompt can be declined),
     -- so the cache stays warm on the EllesmereUI look either way.
     f:SetScript("OnEvent", function()
@@ -720,13 +738,17 @@ local function ApplyQuestTypeIcon(block)
     local ico = _blockIcons[block]
     if not ico then
         ico = block:CreateTexture(nil, "OVERLAY")
-        ico:SetPoint("TOPRIGHT", block, "TOPRIGHT", -2, 3)
         _blockIcons[block] = ico
     end
     -- Skip redundant SetAtlas/SetSize when the icon already matches.
     if ico._lastAtlas ~= atlas then
         ico._lastAtlas = atlas
-        local size = QUEST_ICON_SIZE_OVERRIDE[key] or QUEST_ICON_SIZE
+        local pin = key == "pin"
+        local size = pin and PIN_ICON_SIZE or QUEST_ICON_SIZE_OVERRIDE[key] or QUEST_ICON_SIZE
+        -- Pin art is centred where a 16 px icon's centre is.
+        local inset = pin and (PIN_ICON_SIZE - QUEST_ICON_SIZE) / 2 or 0
+        ico:ClearAllPoints()
+        ico:SetPoint("TOPRIGHT", block, "TOPRIGHT", -2 + inset, 3 + inset)
         ico:SetSize(size, size)
         ico:SetAtlas(atlas)
     end
@@ -1136,30 +1158,22 @@ local function MouseBack(f)
     end
 end
 
--- Kept frames of a muted tracker (EQT.SetKept): while on, an auto quest
--- pop-up block stays Blizzard's own, visible and clickable.
+-- Kept frames of a muted tracker (EQT.SetKept). Pop-up blocks stay muted here;
+-- _Kept.lua places them over their rows with the mouse back (EQT.KeptMouse).
 local _kept = false
-local _keptPopups = setmetatable({}, { __mode = "k" })
 local POPUP_TEMPLATE = "AutoQuestPopUpBlockTemplate"
+
+function EQT.KeptMouse(block, on)
+    if on then MouseBack(block) else MouseOff(block) end
+end
 
 -- One block's click sinks: the block frame itself (bonus blocks), the header
 -- button (the quest log click), the item, group-finder and POI buttons, the
 -- objective lines (hyperlinks) and every right-edge region with its bar.
 local function ApplyBlockMouse(block)
-    if _kept and block.template == POPUP_TEMPLATE then
-        -- At every sighting: Blizzard pools these blocks, so one an earlier
-        -- mute switched off comes back in use, and each new pop-up moves our
-        -- list (EQT.KeptDirty).
-        if MouseBack(block) then
-            ns.CombatQueue.Defer("EQT_Kept", function() EQT.SetKept(_kept, true) end)
-        end
-        if not _keptPopups[block] then
-            _keptPopups[block] = true
-            block:SetIgnoreParentAlpha(true)
-        end
-        EQT.KeptDirty()
-        return
-    end
+    -- A pop-up at every sighting (Blizzard pools and moves these blocks):
+    -- placed over its row again after this layout pass (EQT.KeptDirty).
+    if _kept and block.template == POPUP_TEMPLATE then EQT.KeptDirty() end
     MouseOff(block)
     MouseOff(block.HeaderButton)
     MouseOff(block.ItemButton)
@@ -1681,6 +1695,11 @@ end
 -- from our execution. Blocks are laid out before AddBlock, so the hook catches
 -- their lines and right-edge buttons too.
 function EQT.MuteBlizzardTracker()
+    -- The classify cache has no reader here. The super-track frame stays: it
+    -- turns the mouse off on the POI button a focus change brings.
+    local ci = EQT._classifyFrameIdx
+    local cf = ci and EQT._eventFrames[ci]
+    if cf then cf:UnregisterAllEvents(); EQT._eventRegistrations[ci] = {} end
     local otf = _G.ObjectiveTrackerFrame
     if not otf then return end
     otf:SetAlpha(0)
@@ -1763,28 +1782,18 @@ function EQT.SetKept(on, again)
             end
         end
     end
-    if on then
-        -- Pop-up blocks already up (later ones ride the AddBlock hook).
-        for i = 1, 2 do
-            local quests
-            if i == 1 then quests = _G.QuestObjectiveTracker else quests = _G.CampaignQuestObjectiveTracker end
-            local used = quests and quests.usedBlocks
-            local blocks = type(used) == "table" and used[POPUP_TEMPLATE]
-            if type(blocks) == "table" then
-                for _, block in pairs(blocks) do
-                    if type(block) == "table" and block.SetIgnoreParentAlpha then
-                        MouseBack(block)
-                        ApplyBlockMouse(block)
-                    end
-                end
+    if not on and EQT._trackerMouseOff then ApplyScenarioMouse(_G.ScenarioObjectiveTracker) end
+    -- Pop-up blocks already up (later ones ride the AddBlock hook): muted, then
+    -- placed over their rows again while on.
+    for i = 1, EQT._trackerMouseOff and 2 or 0 do
+        local quests
+        if i == 1 then quests = _G.QuestObjectiveTracker else quests = _G.CampaignQuestObjectiveTracker end
+        local used = quests and quests.usedBlocks
+        local blocks = type(used) == "table" and used[POPUP_TEMPLATE]
+        if type(blocks) == "table" then
+            for _, block in pairs(blocks) do
+                if type(block) == "table" and block.EnableMouse then ApplyBlockMouse(block) end
             end
-        end
-    else
-        if EQT._trackerMouseOff then ApplyScenarioMouse(_G.ScenarioObjectiveTracker) end
-        for block in pairs(_keptPopups) do
-            _keptPopups[block] = nil
-            block:SetIgnoreParentAlpha(false)
-            if EQT._trackerMouseOff then ApplyBlockMouse(block) end
         end
     end
     -- A protected frame kept its mouse state through combat: once more after it.

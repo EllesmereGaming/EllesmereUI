@@ -27,8 +27,6 @@ local GetTime = GetTime
 -- 12.2 UNTAGGED [AuraData.applications]: a bar takes a secret only when it is a
 -- tagged quantity (unit health and power), and an aura's applications are not.
 -- Its site (StackGlow_Feed) is tagged the same.
--- 12.2 ACCESS [CooldownViewer items]: the item OnHide hooks and the Show When
--- Missing deadline leave an item that refuses our calls alone (ns.CdmSkip).
 local IS_122 = EllesmereUI.IS_122 == true
 local _, _playerClass = UnitClass("player")
 local _isDruid = (_playerClass == "DRUID")
@@ -38,6 +36,8 @@ ns._spellOrderDirty = true  -- start dirty so first reanchor builds caches
 -- Per-frame decoration state (weak-keyed; FD(frame) makes a frame's record)
 local hookFrameData, FD = EllesmereUI.NewFrameData()
 ns._hookFrameData = hookFrameData
+
+local FreshAura  -- below (Also Show Below): a read past what was stored in combat
 
 -- Glow at Stacks (per-spell): REPLACES the Buff Glow for icons with a stack
 -- comparison, using the spell's effective Buff Glow style (resolved in
@@ -98,6 +98,9 @@ do
     -- so the cached -- possibly secret -- applications value stays the
     -- gate's source there. Secret probes come FIRST everywhere: even a
     -- boolean or `~= nil` test on a secret is a hard error.
+    -- What was stored in combat stays secret after it, until that aura
+    -- changes: once auras can be read again, a fresh read answers for the
+    -- player's own (FreshAura).
     -- Returns a plain number, a SECRET number, or nil (unknown). With nil, the
     -- second return says why: true while the game hides the aura's data (a
     -- secret instance id, unit or cached table), false when there is none.
@@ -121,10 +124,17 @@ do
         local ad = frame.auraDataCached
         -- The whole cached aura can be a secret table (restricted unit
         -- auras): indexing it is a hard error, so it reads as unknown.
-        if issecretvalue and issecretvalue(ad) then return nil, true end
+        if issecretvalue and issecretvalue(ad) then hidden, ad = true, nil end
         local apps = ad and ad.applications
         if (issecretvalue and issecretvalue(apps)) or apps ~= nil then
             return apps
+        end
+        if hidden then
+            local unit = frame.auraDataUnit
+            if (issecretvalue and issecretvalue(unit)) or unit ~= "target" then
+                local fresh = FreshAura(frame)
+                if fresh then return fresh.applications, true end
+            end
         end
         return nil, hidden
     end
@@ -160,9 +170,6 @@ do
     end
 
     local function StackGlowOnHide(icon)
-        -- 12.2 ACCESS [CooldownViewer items]: the glow and gates hang on the item
-        -- and refuse with it; the lift's refresh restyles them (ns.CdmSkip).
-        if IS_122 and ns.CdmSkip(icon) then return end
         local fd = hookFrameData[icon]
         local st = fd and fd.stackGlow
         if st then StopStackGlow(st) end
@@ -178,6 +185,22 @@ do
         targetStackIcons[icon] = want
         ns._sgWantTargetAuras = next(targetStackIcons) ~= nil
         if ns.SetBarGlowTargetAuras then ns.SetBarGlowTargetAuras(ns._bgWantTargetAuras) end
+    end
+
+    -- The end of the game's restriction makes a count readable again and is no
+    -- aura event: one more pass of the buff ticker then, while a glow counts
+    -- stacks (an icon's here, or a Bar Glow's: SetupOverlays asks too).
+    local gated = {}
+    local liftHooked = false
+    function ns.StackCountLift()
+        if liftHooked then return end
+        liftHooked = true
+        EllesmereUI.AuraKit.OnRestrictionLift(function()
+            if not (next(gated) or ns._barGlowStackSids) then return end
+            ns._acGen = (ns._acGen or 0) + 1
+            ns._btDirty = true
+            if ns.ArmBuffTicker then ns.ArmBuffTicker() end
+        end)
     end
 
     -- (Re)configure or retire an icon's threshold controller. Called from
@@ -196,6 +219,7 @@ do
             if ns.StackGlowTwin_Configure then ns.StackGlowTwin_Configure(icon, nil) end
             if st and st.threshold then
                 st.threshold = nil
+                gated[icon] = nil
                 StopStackGlow(st)
                 SetTargetStackIcon(icon, false)
                 ns._btDirty = true
@@ -245,6 +269,8 @@ do
             or st.background ~= background or st.bgR ~= bgR
             or st.bgG ~= bgG or st.bgB ~= bgB
         st.threshold, st.operator, st.style = threshold, operator, style
+        gated[icon] = true
+        ns.StackCountLift()
         st.r, st.g, st.b = r, g, b
         st.lines, st.thickness, st.speed = lines, thickness, speed
         st.background, st.bgR, st.bgG, st.bgB = background, bgR, bgG, bgB
@@ -350,20 +376,60 @@ do
     end
 end
 
--- Force active buff glows to re-apply on the next buff tick (<=0.1s): the tick
--- only (re)starts a glow when fd.buffGlowActive is false, so live option edits
--- (color, pixel Lines/Thickness/Speed) never reach an already-glowing icon.
--- Used by the custom aura preview while CDM Bars options are open.
+-- Force active buff glows to re-apply on the next buff tick (<=0.1s), whatever
+-- they look like. fd.buffGlowActive "stale": drawn, and to be drawn again (or
+-- stopped) by the tick, which only starts a glow while the flag is not true.
 function ns.RefreshBuffGlows()
     for _, icons in pairs(cdmBarIcons) do
         for fi = 1, #icons do
             local frame = icons[fi]
             local fd = frame and hookFrameData[frame]
             if fd and fd.buffGlowActive then
-                fd.buffGlowActive = false
+                fd.buffGlowActive = "stale"
+                ns._btDirty = true
             end
         end
     end
+    if ns._btDirty and ns.ArmBuffTicker then ns.ArmBuffTicker() end
+end
+
+-- What a bar's settings give its Buff Glows, as one string: the buff tick notes
+-- it on each glow it draws (fd.buffGlowLook). A per-icon override is compared by
+-- RefreshCDMIconAppearance.
+function ns.BuffGlowLook(bd)
+    local cc = EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+    return strjoin("|", tostringall(bd.buffGlowType, bd.buffGlowMode,
+        bd.buffGlowR, bd.buffGlowG, bd.buffGlowB,
+        bd.buffGlowLines, bd.buffGlowThickness, bd.buffGlowSpeed, bd.buffGlowBackground,
+        bd.buffGlowBackgroundR, bd.buffGlowBackgroundG, bd.buffGlowBackgroundB,
+        cc.r, cc.g, cc.b))
+end
+
+-- A bar rebuild (an option, a profile, an override): every Buff Glow drawn in
+-- another look than its bar has now goes stale. The tick never visits a hidden
+-- icon (its buff is down), so that one's glow comes down here, or it would come
+-- back with the icon.
+function ns.RestyleBuffGlows(bars)
+    local looks
+    for frame, fd in pairs(hookFrameData) do
+        if fd.buffGlowActive then
+            if not looks then
+                looks = {}
+                for _, bd in ipairs(bars) do looks[bd.key] = ns.BuffGlowLook(bd) end
+            end
+            local fc = ns._ecmeFC[frame]
+            if fd.buffGlowLook ~= looks[fc and fc.barKey] then
+                if frame:IsShown() then
+                    fd.buffGlowActive = "stale"
+                else
+                    ns.StopNativeGlow(fd.buffGlowOverlay)
+                    fd.buffGlowActive = false
+                end
+                ns._btDirty = true
+            end
+        end
+    end
+    if looks and ns._btDirty and ns.ArmBuffTicker then ns.ArmBuffTicker() end
 end
 
 -- Take a pandemic glow down when its icon hides. The buff tick only visits SHOWN
@@ -394,9 +460,6 @@ end
 -- leaves it set -- so a visibility toggle mid-pandemic keeps its glow. The bias is
 -- deliberate: a suppressed glow costs a tick, a wrong one is what was reported.
 function ns._PandemicIconHide(self)
-    -- 12.2 ACCESS [CooldownViewer items]: the overlay hangs on the item and
-    -- refuses with it; the lift's refresh runs the buff ticker (ns.CdmSkip).
-    if IS_122 and ns.CdmSkip(self) then return end
     local fd = hookFrameData[self]
     if fd then
         if fd.pandemicGlowActive then
@@ -442,7 +505,7 @@ do
     -- else the spell's aura, only one the player or their pet cast (the
     -- viewer caches the player's own auras, and a by-spell read can answer
     -- with another caster's copy).
-    local function FreshAura(frame)
+    FreshAura = function(frame)
         if InCombatLockdown() then return nil end
         local restricted = C_Secrets.ShouldAurasBeSecret()
         if issecretvalue(restricted) or restricted ~= false then return nil end
@@ -567,9 +630,7 @@ do
     -- A deadline: the same aura on a shown, routed frame flips in place; any
     -- other change goes back to the full reanchor pass.
     Deadline = function(frame, fc, exp)
-        -- 12.2 ACCESS [CooldownViewer items]: a refusing item takes the reanchor
-        -- path, which waits for the lift (ns.CdmSkip).
-        if fc._missingN and fc.barKey and (not IS_122 or not ns.CdmSkip(frame))
+        if fc._missingN and fc.barKey
            and frame:IsShown() and ReadExpiration(frame) == exp then
             Recheck(frame, fc)
         else

@@ -162,7 +162,7 @@ local function BorderSpec()
         -- border frame (MakeBorderInit places that frame's level).
         local behind = Value("customBorderBehind") == true
         if not tex or tex == "" or tex == "solid" then
-            s = { kind = "strips", px = (px or size) + ExtraBorderPx(), strata = "MEDIUM",
+            s = { kind = "strips", size = size, px = px, extra = ExtraBorderPx(), strata = "MEDIUM",
                 behind = behind, up = 2 }
         else
             local path = EllesmereUI.ResolveBorderTexture(tex)
@@ -175,7 +175,7 @@ local function BorderSpec()
     elseif ns.IsBorderEnabled() then
         -- Basic: the bar's own strips sit one level above the bar; the color
         -- goes above them (up = levels above the bar).
-        s = { kind = "strips", px = ns.NP_BorderSize() + ExtraBorderPx(), up = 2 }
+        s = { kind = "strips", size = ns.NP_BorderSize(), extra = ExtraBorderPx(), up = 2 }
     else
         return nil
     end
@@ -183,7 +183,7 @@ local function BorderSpec()
     -- (PP.perfect), slices in UI units of the exact border size (PP.mult).
     local PP = EllesmereUI.PP
     s.key = table.concat({ s.kind, tostring(s.px), tostring(s.path), tostring(s.tex), tostring(s.size),
-        tostring(s.offX), tostring(s.offY), tostring(s.shX), tostring(s.shY),
+        tostring(s.extra), tostring(s.offX), tostring(s.offY), tostring(s.shX), tostring(s.shY),
         tostring(s.strata), tostring(s.behind), s.up, s.kind == "strips" and PP.perfect or PP.mult }, ",")
     return s
 end
@@ -605,32 +605,66 @@ local function LayStrip(tx, f, p1, y1, p2, y2, width, height)
     if width then tx:SetWidth(width) else tx:SetHeight(height) end
 end
 
--- Colors a copy and lays it over owner (the bar's rect), on OVERLAY sublevel.
-local function DressBorderCopy(f, pieces, spec, owner, color, sublevel)
-    f:ClearAllPoints()
-    f:SetAllPoints(owner)
-    for _, tx in pairs(pieces) do
-        tx:SetDrawLayer("OVERLAY", sublevel)
-        tx:ClearAllPoints()
+-- A plate's layout for its copies: a blank copy on frames of ours, whose pieces
+-- the pieces of every copy cover. A target or hover border size is laid on it
+-- alone and so reaches the copies in combat too, which are not touched. Built
+-- once per plate and kind.
+local function CopyLayout(plate, spec)
+    local all = plate._dcLayouts or {}
+    plate._dcLayouts = all
+    if not all[spec.kind] then
+        local f, pieces = NewBorderCopy(plate.health, spec)
+        f:SetAllPoints(plate.health)
+        all[spec.kind] = { frame = f, pieces = pieces }
     end
+    return all[spec.kind]
+end
+
+-- Lays it on the border as that is drawn now: its size (a target or hover size
+-- included) as ns.NP_BasicBorderSize and ns.ApplyCustomBorderStyle left it.
+local function SizeCopies(plate)
+    local b = bundles[plate]
+    local spec = b and b.config.border
+    if not spec then return end
+    local lay, bf, size, px = b.layout, plate._customBorder, plate._basicBorderSz, nil
+    if spec.strata then size, px = bf and bf._cbSz, bf and bf._cbPx end
+    if not size then size, px = spec.size, spec.px end
+    if lay.spec == spec and lay.size == size and lay.px == px then return end
+    lay.spec, lay.size, lay.px = spec, size, px
+    local f, pieces = lay.frame, lay.pieces
+    for _, tx in pairs(pieces) do tx:ClearAllPoints() end
     if spec.kind == "strips" then
         local ok, es = pcall(f.GetEffectiveScale, f)
         if not (ok and es and es > 0) then es = 1 end
         local one = EllesmereUI.PP.perfect / es
-        local t = math.max(one, math.floor(spec.px + 0.5) * one)
-        for _, tx in ipairs(pieces) do tx:SetColorTexture(color.r, color.g, color.b, 1) end
+        local t = math.max(one, math.floor((px or size) + spec.extra + 0.5) * one)
         LayStrip(pieces[1], f, "TOPLEFT", 0, "TOPRIGHT", 0, nil, t)
         LayStrip(pieces[2], f, "BOTTOMLEFT", 0, "BOTTOMRIGHT", 0, nil, t)
         LayStrip(pieces[3], f, "TOPLEFT", -t, "BOTTOMLEFT", t, t)
         LayStrip(pieces[4], f, "TOPRIGHT", -t, "BOTTOMRIGHT", t, t)
     else
-        for _, tx in pairs(pieces) do
+        local edge, aL, aT, aR, aB = EllesmereUI.SecretBorderGeometry(f, size, spec.tex,
+            spec.offX, spec.offY, spec.shX, spec.shY, "nameplates", size, nil, px)
+        EllesmereUI.LayoutSecretBorderEdges(pieces, f, edge, aL, aT, aR, aB)
+    end
+end
+
+-- Colors a copy and lays it over owner (the bar's rect), on OVERLAY sublevel,
+-- its pieces on the plate's layout.
+local function DressBorderCopy(b, f, pieces, owner, color, sublevel)
+    local spec = b.config.border
+    f:ClearAllPoints()
+    f:SetAllPoints(owner)
+    for key, tx in pairs(pieces) do
+        tx:SetDrawLayer("OVERLAY", sublevel)
+        tx:ClearAllPoints()
+        tx:SetAllPoints(b.layout.pieces[key])
+        if spec.kind == "strips" then
+            tx:SetColorTexture(color.r, color.g, color.b, 1)
+        else
             tx:SetTexture(spec.path, true, true)
             tx:SetVertexColor(color.r, color.g, color.b, 1)
         end
-        local edge, aL, aT, aR, aB = EllesmereUI.SecretBorderGeometry(f, spec.size, spec.tex,
-            spec.offX, spec.offY, spec.shX, spec.shY, "nameplates", spec.size, nil, spec.px)
-        EllesmereUI.LayoutSecretBorderEdges(pieces, f, edge, aL, aT, aR, aB)
     end
 end
 
@@ -650,7 +684,7 @@ local function MakeBorderInit(b, color, sublevel)
         local spec = b.config.border
         local f, pieces = NewBorderCopy(button, spec)
         f:SetFrameLevel(CopyLevel(b, spec, rank))
-        DressBorderCopy(f, pieces, spec, b.holder, color, sublevel)
+        DressBorderCopy(b, f, pieces, b.holder, color, sublevel)
     end
 end
 
@@ -697,7 +731,7 @@ local function DressLook(b, sensor, color, sublevel)
         look.copies[style] = copy
     end
     copy.frame:SetFrameLevel(CopyLevel(b, spec, rank) + n)
-    DressBorderCopy(copy.frame, copy.pieces, spec, kit.host, color, sublevel)
+    DressBorderCopy(b, copy.frame, copy.pieces, kit.host, color, sublevel)
     copy.frame:Show()
 end
 
@@ -855,7 +889,10 @@ end
 
 -- The copies follow the name: its host (and so its strata), its shown state,
 -- font, shadow, justification, wrapping and text. The text may be secret: it
--- only passes from one font string to the others. shownOnly: just the shown
+-- only passes from one font string to the others. A custom name color beside a
+-- level is an escape inside the text, which would win over the copy's color:
+-- the copies take that text's bare format (ns.SetNameElementText) with the same
+-- arguments. shownOnly: just the shown
 -- state (the name hides while casting, a hot path). The name is a font family
 -- (the module's SetFSFont), so each copy takes that same family object, never a
 -- plain SetFont (it would pin the copy's face), and a Cyrillic, Korean or
@@ -885,7 +922,8 @@ local function MirrorName(plate, shownOnly)
     local sx, sy = name:GetShadowOffset()
     local jh, jv = name:GetJustifyH(), name:GetJustifyV()
     local wrap, nsWrap, lines = name:CanWordWrap(), name:CanNonSpaceWrap(), name:GetMaxLines()
-    local text = name:GetText()
+    local bare = name._npBare
+    local text = not bare and name:GetText()
     for i = 1, nk.used do
         local fs = nk.chains[i].copy
         if fam then
@@ -900,7 +938,11 @@ local function MirrorName(plate, shownOnly)
         fs:SetWordWrap(wrap)
         fs:SetNonSpaceWrap(nsWrap)
         fs:SetMaxLines(lines)
-        fs:SetText(text)
+        if bare then
+            fs:SetFormattedText(bare, name._npBare1, name._npBare2)
+        else
+            fs:SetText(text)
+        end
     end
 end
 
@@ -969,6 +1011,7 @@ local function CreateBundle(plate)
         fill = plate.health:GetStatusBarTexture(), mask = plate._absorbMask,
         level = plate.health:GetFrameLevel(), containers = {},
         kit = config.anyMissing and Kit(plate) or nil,
+        layout = config.border and CopyLayout(plate, config.border) or nil,
     }
     -- Tint shares the fill's frame level; EUI's text, target/focus patterns,
     -- border and absorb effects keep their own higher layers.
@@ -998,6 +1041,7 @@ local function CreateBundle(plate)
         AddComboRun(b, root, "EUI_DEBUFF_COMBO_" .. i, run)
     end
     bundles[plate] = b
+    SizeCopies(plate)
     return b
 end
 
@@ -1125,14 +1169,18 @@ function ns.DebuffColors_Refresh()
         ns.DebuffColors_Attach, ns.DebuffColors_Detach = Attach, Detach
         ns.DebuffColors_Threat = Threat
         ns.DebuffColors_NameChanged = config.name and MirrorName or nil
-        for unit, plate in pairs(ns.plates) do Attach(plate, unit) end
+        ns.DebuffColors_BorderSized = config.border and SizeCopies or nil
+        -- A minor enemy waiting for its auras binds with them (NameplateFrame:CheckWaitingAuras).
+        for unit, plate in pairs(ns.plates) do
+            if not plate._aurasWait then Attach(plate, unit) end
+        end
         -- Every plate's threat state, read again now that the bundles take it.
         for _, plate in pairs(ns.plates) do plate:UpdateHealthColor() end
     else
         -- Nothing to color: no plate hooks. An enabled config stays as the
         -- applied state the next refresh compares against.
         ns.DebuffColors_Attach, ns.DebuffColors_Detach = nil, nil
-        ns.DebuffColors_Threat, ns.DebuffColors_NameChanged = nil, nil
+        ns.DebuffColors_Threat, ns.DebuffColors_NameChanged, ns.DebuffColors_BorderSized = nil, nil, nil
         if not config.enabled then config = nil end
         if worker then
             worker:UnregisterEvent("PLAYER_REGEN_ENABLED")

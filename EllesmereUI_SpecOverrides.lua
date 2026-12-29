@@ -32,12 +32,14 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    profile.specOverrides       = { { label, slotLabel, crumb, module, page,
 --                                      element, section, group = groupId,
 --                                      values = { default = { [fkey]=v },
---                                                 [specID] = { [fkey]=v } } } }
+--                                                 [specID] = { [fkey]=v } },
+--                                      tables = { [fkey] = true } } }
 --    profile.specOverrideGroups  = { { id, name, icon = {kind, key}, specs } }
 --    profile.specOverrideNextId  = counter
 --  fkey = folder .. FS .. path; path segments joined with PS (control chars,
 --  so keys containing "." can never corrupt a path). NIL_SENT marks "key not
---  present" (a setter that removes its key at the default value).
+--  present" (a setter that removes its key at the default value). tables names
+--  the fkeys recorded as whole tables (see TableKey).
 -------------------------------------------------------------------------------
 
 -- Editing-spec GROUP buckets of the Buff Manager, Debuff Manager and Player
@@ -96,8 +98,7 @@ function EllesmereUI.BuildSpecBucketRoster(lead, foreverKeyFor)
     local skip = lead and lead(values, order, icons) or {}
     for classID = 1, (GetNumClasses and GetNumClasses() or 0) do
         local className, classFile = GetClassInfo(classID)
-        local numSpecs = GetNumSpecializationsForClassID
-            and GetNumSpecializationsForClassID(classID) or 0
+        local numSpecs = C_SpecializationInfo.GetNumSpecializationsForClassID(classID) or 0
         for si = 1, numSpecs do
             local specID, specName, _, sIcon = GetSpecializationInfoForClassID(classID, si)
             if specID and not skip[specID] then
@@ -154,6 +155,10 @@ local PxCo = {
         hoverBorderSize = true, targetBorderSize = true, borderWidth = true,
         party_borderSize = true, party_hoverBorderSize = true,
         party_targetBorderSize = true, castBorderSize = true,
+        debuffIconBorderSize = true, buffIconBorderSize = true, ccIconBorderSize = true,
+        -- No sizes: the mark these carry once turned on ("<key>Room", the Party page). A
+        -- spec or condition holding one without its mark never takes the baseline's.
+        partyCustomIconScale = "Room", partyKitBuffAnchor = "Room", partyHorizontal = "Room",
     },
     memo = {},
 }
@@ -162,7 +167,8 @@ function PxCo.Partner(fkey)
     local p = PxCo.memo[fkey]
     if p == nil then
         local leaf = fkey:match("([^\30\31]+)$")
-        p = (leaf and PxCo.keys[leaf]) and (fkey .. "Px") or false
+        local suffix = leaf and PxCo.keys[leaf]
+        p = suffix and (fkey .. (suffix == true and "Px" or suffix)) or false
         PxCo.memo[fkey] = p
     end
     return p or nil
@@ -195,7 +201,7 @@ local FOLDER_BLACKLIST = {
     EllesmereUIDamageMeters      = true,
     EllesmereUIMythicTimer       = true,
     EllesmereUIQuestTracker      = true,
-    EllesmereUIFriends           = true,
+    EllesmereUIFriends           = true,  -- a card of Blizzard Skins+ now; older strings still name it
     EllesmereUIBags              = true,
     EllesmereUIQoL               = true,
     EllesmereUIAuraBuffReminders = true,
@@ -226,7 +232,6 @@ local REFRESH_FNS = {
     EllesmereUINameplates        = { "_ENP_RefreshAllSettings" },
     EllesmereUIQuestTracker      = { "_EQT_RefreshAll" },
     EllesmereUIChat              = { "_ECHAT_RefreshAll" },
-    EllesmereUIFriends           = { "_EFR_ApplyFriends", "_EFR_ProcessFriendButtons", "_EFR_RedecorateTiles" },
     EllesmereUIMythicTimer       = { "_EMT_Apply" },
     EllesmereUIDamageMeters      = { "_EDM_Apply" },
     EllesmereUIDataBars          = { "_EDB_Apply" },
@@ -545,6 +550,7 @@ local SETTING_BLACKLIST = {
         bmIconZoom    = true,   -- buff-manager layer territory
         bm2           = true,   -- buff-manager v2 layer territory
         dmDebuff      = true,   -- debuff-manager layer territory
+        _topLeftAnchored = true, _cornerAnchored = true, -- raidSizeOverrides' own conversion markers
         partyFrameStyle = true, -- reload-gated Party page Frame Style (latched at load, like the Style flags)
     },
     EllesmereUINameplates = {
@@ -709,8 +715,10 @@ end
 -- every capture in the subtree (re-capture beats stomping one bar's override onto another).
 local CDM_BARS_PREFIX = "EllesmereUICooldownManager\31cdmBars\30bars\30"
 local RAID_SIZE_OV_PREFIX = "EllesmereUIRaidFrames\31raidSizeOverrides\30"
-local function NumAllowedFKey(fkey)
-    return fkey:sub(1, #CDM_BARS_PREFIX) == CDM_BARS_PREFIX
+-- whole: the change makes or removes a table; a CDM bar itself is no setting.
+local function NumAllowedFKey(fkey, whole)
+    return (fkey:sub(1, #CDM_BARS_PREFIX) == CDM_BARS_PREFIX
+            and not (whole and fkey:find("\30%d+$")))
         or fkey:sub(1, #RAID_SIZE_OV_PREFIX) == RAID_SIZE_OV_PREFIX
 end
 
@@ -774,28 +782,30 @@ end
 --- NIL_SENT resource-bar text size nilled the live key post-merge and crashed
 --- SetFont). Apply sites skip those writes; the next harvest banks live over the
 --- marker, so poisoned stores self-heal.
-local function HasRegisteredDefault(fkey)
+local function RegisteredDefault(fkey)
     local folder, path = SplitFKey(fkey)
-    if not folder or not path then return false end
+    if not folder or not path then return nil end
     local reg = EllesmereUI.Lite and EllesmereUI.Lite._dbRegistry
-    if not reg then return false end
+    if not reg then return nil end
     local t
     for _, db in ipairs(reg) do
         if db.folder == folder then t = db._profileDefaults; break end
     end
-    if type(t) ~= "table" then return false end
+    if type(t) ~= "table" then return nil end
     local segs = { strsplit(PS, path) }
     for i = 1, #segs - 1 do
         t = t[SegKey(t, segs[i])]
-        if type(t) ~= "table" then return false end
+        if type(t) ~= "table" then return nil end
     end
-    return t[SegKey(t, segs[#segs])] ~= nil
+    return t[SegKey(t, segs[#segs])]
 end
+local function HasRegisteredDefault(fkey) return RegisteredDefault(fkey) ~= nil end
 
-local function WriteLive(fkey, v)
-    local folder, path = SplitFKey(fkey)
-    local t = folder and DBFor(folder)
+-- Writes fkey's value into its module's settings table t: the live one (WriteLive)
+-- or a stored profile's.
+local function WriteInto(t, fkey, v)
     if type(t) ~= "table" then return false end
+    local _, path = SplitFKey(fkey)
     -- Raid-size tier overrides are the ONE allowlisted subtree whose numeric
     -- segments are DICTIONARY keys (tier 10/15/25/30), not array indices: absent
     -- means "not customized yet", and RF's options UI fabricates sub-tables on
@@ -836,6 +846,53 @@ local function WriteLive(fkey, v)
         if type(k) == "string" and n ~= nil then k = n end
     end
     t[k] = v
+    return true
+end
+
+-- The captured settings' live values as the login left them, kept only while its own apply
+-- has to wait (KeepLoginValues, Harvest.lua). What the overrides themselves write in that
+-- time goes in here too, a color as a copy: it is no change of the player's.
+local loginLive = {}
+
+local function WriteLive(fkey, v)
+    local folder = SplitFKey(fkey)
+    if not WriteInto(folder and DBFor(folder), fkey, v) then return false end
+    if loginLive[fkey] ~= nil then loginLive[fkey] = v == nil and NIL_SENT or DeepCopy(v) end
+    return true
+end
+
+-- A color without a registered default (one nobody has picked yet) comes into being and
+-- goes as one key: its entry records it whole. entry.tables marks the fkey, and its maps
+-- hold copies of the color, or NIL_SENT where it is not set. A table under an fkey
+-- without the mark is never banked, written or compared.
+local function TableKey(entry, fkey)
+    return entry.tables ~= nil and entry.tables[fkey] == true
+end
+
+local function SameValue(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, v in pairs(a) do
+        if not SameValue(v, b[k]) then return false end
+    end
+    for k in pairs(b) do
+        if a[k] == nil then return false end
+    end
+    return true
+end
+
+-- Puts a stored value (nil = not set) live where live holds another; true when it did.
+-- A table without a registered default goes with the last setting in it: an emptied
+-- color is no color, and its readers take only a missing one for "not set".
+local function ApplyLive(entry, fkey, v)
+    local cur = ReadLive(fkey)
+    if (type(v) == "table" or type(cur) == "table") and not TableKey(entry, fkey) then
+        return false
+    end
+    if SameValue(cur, v) or not WriteLive(fkey, DeepCopy(v)) then return false end
+    local above = v == nil and fkey:match("^(.*)\30[^\30]+$")
+    if above and next(ReadLive(above)) == nil and not HasRegisteredDefault(above) then
+        WriteLive(above, nil)
+    end
     return true
 end
 
@@ -891,7 +948,7 @@ end
 local _, EUI_NS = ...
 EUI_NS = EUI_NS.__euiCoreNS or EUI_NS  -- standalone builds: the core's own table (EllesmereUI.lua)
 EUI_NS.NewInternals(EUI_NS, "_soInternals", {
-    ACCENT_B = ACCENT_B, ACCENT_G = ACCENT_G, ACCENT_R = ACCENT_R,
+    ACCENT_B = ACCENT_B, ACCENT_G = ACCENT_G, ACCENT_R = ACCENT_R, ApplyLive = ApplyLive,
     BlacklistedFKey = BlacklistedFKey, CLASS_COORDS = CLASS_COORDS, CLASS_ORDER = CLASS_ORDER,
     ConflictSpec = ConflictSpec, CurrentSpecID = CurrentSpecID, DBFor = DBFor,
     DeepCopy = DeepCopy, EDIT_B = EDIT_B, EDIT_G = EDIT_G, EDIT_R = EDIT_R,
@@ -901,12 +958,13 @@ EUI_NS.NewInternals(EUI_NS, "_soInternals", {
     GOLD_B = GOLD_B, GOLD_G = GOLD_G, GOLD_R = GOLD_R, GroupById = GroupById,
     HasRegisteredDefault = HasRegisteredDefault, L = L, LayerOwnedFKey = LayerOwnedFKey,
     LIST_PAGE = LIST_PAGE, MatchOwnedFKey = MatchOwnedFKey, MODERN_SPRITE = MODERN_SPRITE,
-    MULTISPEC_ICON = MULTISPEC_ICON, NextGroupId = NextGroupId, NIL_SENT = NIL_SENT,
+    loginLive = loginLive, MULTISPEC_ICON = MULTISPEC_ICON, NextGroupId = NextGroupId, NIL_SENT = NIL_SENT,
     NumAllowedFKey = NumAllowedFKey, PROFILES_MODULE = PROFILES_MODULE, PS = PS, PxCo = PxCo,
-    ReadLive = ReadLive, RebuildFKeyIndex = RebuildFKeyIndex, ROLE_ICONS = ROLE_ICONS,
-    ROLE_ORDER = ROLE_ORDER, RunRefreshers = RunRefreshers, SegKey = SegKey,
+    ReadLive = ReadLive, RebuildFKeyIndex = RebuildFKeyIndex, RegisteredDefault = RegisteredDefault, ROLE_ICONS = ROLE_ICONS,
+    ROLE_ORDER = ROLE_ORDER, RunRefreshers = RunRefreshers, SameValue = SameValue, SegKey = SegKey,
     SnapValue = SnapValue, SpecHolds = SpecHolds, SpecInAnyGroup = SpecInAnyGroup, SpecName = SpecName,
-    SpecStrandedOnEntry = SpecStrandedOnEntry, SplitFKey = SplitFKey, WriteLive = WriteLive,
+    SpecStrandedOnEntry = SpecStrandedOnEntry, SplitFKey = SplitFKey, TableKey = TableKey, WriteInto = WriteInto,
+    WriteLive = WriteLive,
     editGroupSetters = { function(v) _editGroup = v end },
     combatFoldersSetters = { function(v) _combatFolders = v end },
     goldWalkSetters = { function(v) RequestGoldWalk = v end },

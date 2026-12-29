@@ -51,6 +51,12 @@ end
 
 EllesmereUI._applyHideBlizzardPartyFrame = ApplyHideBlizzardPartyFrame
 
+-- A standalone build watches only where its module has the option.
+do
+    local host = ...
+    if type(host) == "string" and host:find("Standalone")
+       and host ~= "EllesmereUIRaidFrames" and host ~= "EllesmereUIQoL" then return end
+end
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 initFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
