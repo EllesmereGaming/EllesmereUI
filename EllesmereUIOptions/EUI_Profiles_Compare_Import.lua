@@ -1079,6 +1079,7 @@ do
         local function Moved()
             local res = spell ~= nil and Spells.Bar(region._cmpSpellBar)
             local r = res and res[spell]
+            if r and r.away then return { r.away, GREY_RGB[1], GREY_RGB[2], GREY_RGB[3] } end
             local ls = r and (r.moved or r.onlyA or r.onlyB) and Spells.ListSlot(region._cmpSpellBar)
             if not ls then return nil end
             -- the default buff bar's list leaves a buff in place: no promise

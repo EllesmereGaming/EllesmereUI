@@ -546,9 +546,9 @@ do
                 n = n + 1
             end
         end
+        if barKey == "buffs" then Spells.BuffPlaces(ns, Spec(spA), Spec(S.spellB), A, res) end
         -- a spell that changed place (ListDiff, as the list row): a Position
-        -- line, never counted (the list row is). Not on the default buff bar,
-        -- whose preview follows its display order.
+        -- line, never counted (the list row is).
         if barKey ~= "buffs" and barKey ~= (ns.GHOST_CD_BAR_KEY or "__ghost_cd") then
             local function Tok(side)
                 local t = {}
@@ -844,6 +844,97 @@ do
         local j = 0
         for i, k in ipairs(out) do if rank[k] then j = j + 1; out[i] = pres[j] end end
         return out
+    end
+    -- Of a default bar's order, what its preview draws (list: ViewerBuffs).
+    function Spells.Drawn(order, list)
+        local has, out = {}, {}
+        for _, e in ipairs(list) do has[e.key] = true end
+        for _, k in ipairs(order) do if has[k] then out[#out + 1] = k end end
+        return out
+    end
+    -- Those of list (ViewerBuffs) the profile in use has elsewhere, by the
+    -- module's own look-up: { [key] = the card's line on where }. isB: in UnderB.
+    function Spells.Away(ns, prof, isB, list)
+        local out, name, held = {}, ShortName(isB and S.bName or S.aName), Spells.HeldBy(ns, prof, isB)
+        local ok, look = pcall(ns.DefaultBuffBlockerLookup)
+        for _, e in ipairs(ok and look and list or {}) do
+            local okL, bd, by, other = pcall(look, e.sid, e.cdID)
+            if okL and bd and by then
+                out[e.key] = EllesmereUI.Lf("In '%1$s' it replaces '%2$s' on bar '%3$s'", name, SpellName(by), bd.name or bd.key)
+            elseif okL and (bd or other) then
+                local at = bd and bd.key or held(e.key)
+                out[e.key] = at and EllesmereUI.Lf("In '%1$s' it is on bar '%2$s'", name, Spells.BarName(isB, at))
+                    or EllesmereUI.Lf("In '%1$s' it is on another bar", name)
+            end
+        end
+        return out
+    end
+    -- The default buff bar's icons only one profile shows there, and those in
+    -- another place: their lines, never counted (the order's row and the other
+    -- bar's are). The place is the one in each profile's own preview.
+    function Spells.BuffPlaces(ns, pa, pb, A, res)
+        local ba = pa and type(pa.barSpells) == "table" and pa.barSpells.buffs
+        local bb = pb and type(pb.barSpells) == "table" and pb.barSpells.buffs
+        if S.peeking or type(ba) ~= "table" then return end
+        local list = Spells.ViewerBuffs(ns)
+        local heldA, keyOf = Spells.HeldBy(ns, pa, false), {}
+        local raw = Spells.BuffOrder(ns, ba, heldA)
+        local order = type(bb) == "table" and Spells.BuffOrder(ns, bb, Spells.HeldBy(ns, pb, true), raw, heldA)
+        local away, listB, drawnB = {}, {}, {}
+        I.UnderB(function()
+            local was = ns._cdmAnyBuffReplace   -- what it stands for is A's
+            ns._cdmAnyBuffReplace = true
+            pcall(function()
+                away, listB = Spells.Away(ns, pb, true, list), Spells.ViewerBuffs(ns)
+                drawnB = order and Spells.Drawn(Spells.ViewerBuffs(ns, order), listB) or drawnB
+            end)
+            ns._cdmAnyBuffReplace = was
+        end)
+        for i, k in ipairs(A.order) do
+            local e = A.eff[k]
+            local ok = e.cd and "c" .. e.cd or type(e.id) == "number" and e.id > 0 and "s" .. e.id
+            if ok then keyOf[ok] = { k = k, e = e, ord = i } end
+        end
+        local function Line(at, d, line)
+            local x = at and keyOf[at]
+            if not x then return end
+            d.pos = true
+            local r = res[x.k]
+            if r and r.onlyA then return end
+            if not r then
+                r = { name = SpellName(x.k, nil, x.e.cd), diffs = {}, ord = x.ord, movedOnly = true }
+                res[x.k] = r
+            end
+            r.diffs[#r.diffs + 1], r.away = d, line
+            if not line then r.moved = true end
+        end
+        for _, e in ipairs(list) do
+            if away[e.key] then
+                Line(e.key, { part = EllesmereUI.L("Spell"), cardPart = SpellName(e.sid, nil, e.cdID), a = EllesmereUI.L("Tracked"), b = EllesmereUI.L("None"),
+                    bGone = true, only = "a", onlyText = EllesmereUI.Lf("Only in '%1$s'", ShortName(S.aName)) }, away[e.key])
+            end
+        end
+        -- only B shows it there: a pale icon after the last one (Spells.MarkGhosts)
+        local awayA = Spells.Away(ns, pa, false, listB)
+        for i, e in ipairs(listB) do
+            local k = e.key
+            if awayA[k] and e.cdID and not keyOf[k] and res[k] == nil then
+                res[k] = { name = SpellName(e.sid, nil, e.cdID), onlyB = true, movedOnly = true, ord = #A.order + i,
+                    eb = { id = e.sid, cd = e.cdID }, away = awayA[k] }
+            end
+        end
+        if not order then return end
+        local oA, oB = Spells.Drawn(Spells.ViewerBuffs(ns, raw), list), Spells.Drawn(Spells.ViewerBuffs(ns, order), list)
+        for _, mv in ipairs(Spells.ListDiff(oA, oB).moved) do
+            local k, at, both = oB[mv.b], nil, 0
+            for i, x in ipairs(drawnB) do
+                if keyOf[x] and not at then both = both + 1 end
+                if x == k then at = i; break end
+            end
+            -- the same number, as B has icons of its own before it: counted without them
+            if at == mv.a then at = both end
+            if at and not away[k] then Line(k, { part = EllesmereUI.L("Position"), a = tostring(mv.a), b = tostring(at) }) end
+        end
     end
     -- barKey (a cooldown bar on WoW Forever): a rank reads as its slot's own
     -- spell, so a list the menu moved to the own spell matches B's rank.
@@ -1221,6 +1312,10 @@ do
         Absorb(diff, tA, tB, function(i) return Name(idA[i]) end,
             function(j, any) return (any or not holdA[idB[j]]) and Name(idB[j]) or nil end, idA)
         if def then
+            -- told by the icons the preview draws, unless only gaps differ
+            local list = Spells.ViewerBuffs(ns)
+            local dA, dB = Spells.Drawn(oA, list), Spells.Drawn(oB, list)
+            if table.concat(dA, ",") ~= table.concat(dB, ",") then oA, oB, nA, nB = dA, dB, #dA, #dB end
             Absorb(Spells.ListDiff(oA, oB), oA, oB, function(i) return Spells.BuffName(oA[i]) end,
                 function(j) return Spells.BuffName(oB[j]) end)
         end
@@ -2216,7 +2311,7 @@ do
             if not glow and not (acts and (acts.all or (acts.take and next(acts.take) ~= nil))) and not Take.Why() then
                 local res = Spells.Bar(m._cmpSpellBar)
                 local r = res and res[m._cmpSpellKey]
-                if r and (r.movedOnly or r.onlyA or r.onlyB) and Spells.ListSlot(m._cmpSpellBar) then
+                if r and not r.away and (r.movedOnly or r.onlyA or r.onlyB) and Spells.ListSlot(m._cmpSpellBar) then
                     acts = { dock = m, hit = hit, allText = EllesmereUI.L("Open Import"),
                         all = function() HideCard(); Take.OpenDialog({ list = true }) end }
                 end
@@ -2415,7 +2510,7 @@ do
                 if key ~= nil and not res[key] and slot._previewCdID then key = "c" .. slot._previewCdID end
                 local e = key ~= nil and res[key]
                 if e and e.diffs then
-                    Spells.Dress(slot, barKey, key, e.name, e.diffs, e.movedOnly or nil, vert)
+                    Spells.Dress(slot, barKey, key, e.name, e.diffs, e.movedOnly and not e.away or nil, vert)
                 end
             end
         end
