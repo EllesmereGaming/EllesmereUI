@@ -1000,6 +1000,123 @@ local GetFFD = I.GetFFD
         Refresh()
     end
 
+    ---------------------------------------------------------------------------
+    --  Battleground capture bars. Opt-in (reskinCaptureBars == true),
+    --  independent of Reskin Widget Bars; off, nothing is hooked.
+    --
+    --  Not StatusBars: the game lays out plain textures (each side's zone, the
+    --  neutral zone, a spark at the current value). Ours are anchored to those,
+    --  so they follow without any value being read. On theirs only alpha is
+    --  written, and the three glows are hidden: their pulse drives alpha. Which
+    --  glow the game showed says whose zone the spark is in.
+    --
+    --  Driven by the template's own Setup, its one update. Battlegrounds only:
+    --  there the sides are always Alliance left, Horde right. The game's
+    --  direction arrows stay, drawn over ours.
+    ---------------------------------------------------------------------------
+    local CAPTURE_ART = { "LeftBar", "LeftBarShadow", "RightBar", "RightBarShadow", "Bar", "NeutralBar",
+                          "BarBackground", "LeftLine", "RightLine", "Divider", "Spark", "SparkNeutral" }
+    local captureCovers = setmetatable({}, { __mode = "k" })
+
+    local function CaptureArtAlpha(widget, alpha)
+        for i = 1, #CAPTURE_ART do
+            local t = widget[CAPTURE_ART[i]]
+            if t then t:SetAlpha(alpha) end
+        end
+    end
+
+    -- The Blizzard skin's Corner Radius; the 1px edge is for square bars.
+    local function RoundCaptureBar(c)
+        local radius = EllesmereUIDB and tonumber(EllesmereUIDB.blizzWinCornerRadius) or 0
+        if c.radius == radius then return end
+        c.radius = radius
+        EllesmereUI.RoundCorners(c.bar, radius)
+        local edges = GetFFD(c.bar).thinEdges
+        for i = 1, #edges do edges[i]:SetShown(radius <= 0) end
+    end
+
+    local function BuildCaptureCover(widget)
+        local c = CreateFrame("Frame", nil, widget)
+        c:SetSize(124, 14)
+        c:SetPoint("CENTER", widget, "CENTER", 0, 0)
+        c:EnableMouse(false)
+        local bar = CreateFrame("Frame", nil, c)
+        bar:SetAllPoints(c)
+        bar:EnableMouse(false)
+        c.bar = bar
+        -- The crests and the marker, outside the part that is rounded.
+        local over = CreateFrame("Frame", nil, c)
+        over:SetAllPoints(c)
+        over:EnableMouse(false)
+        c.over = over
+        local trough = bar:CreateTexture(nil, "BACKGROUND", nil, -1)
+        trough:SetColorTexture(0.10, 0.10, 0.10, 1)
+        trough:SetAllPoints(bar)
+        local function Zone(theirs, r, g, b)
+            local t = bar:CreateTexture(nil, "ARTWORK")
+            t:SetColorTexture(r, g, b, 1)
+            t:SetPoint("LEFT", theirs, "LEFT", 0, 0)
+            t:SetPoint("RIGHT", theirs, "RIGHT", 0, 0)
+            t:SetHeight(14)
+            return t
+        end
+        c.left = Zone(widget.LeftBar, 0.12, 0.42, 0.82)
+        c.right = Zone(widget.RightBar, 0.78, 0.16, 0.12)
+        local function Crest(atlas, point, relPoint, x)
+            local t = over:CreateTexture(nil, "ARTWORK")
+            t:SetAtlas(atlas)
+            local info = C_Texture.GetAtlasInfo(atlas)
+            local ratio = info and info.height > 0 and info.width / info.height or 1
+            t:SetSize(22 * ratio, 22)
+            t:SetPoint(point, c, relPoint, x, 0)
+        end
+        ThinBorder(bar)
+        Crest("UI-HUD-UnitFrame-Player-PVP-AllianceIcon", "RIGHT", "LEFT", -5)
+        Crest("UI-HUD-UnitFrame-Player-PVP-HordeIcon", "LEFT", "RIGHT", 5)
+        local edge = over:CreateTexture(nil, "ARTWORK", nil, 1)
+        edge:SetColorTexture(0, 0, 0, 1)
+        edge:SetSize(4, 20)
+        edge:SetPoint("CENTER", widget.Spark, "CENTER", 0, 0)
+        local mark = over:CreateTexture(nil, "ARTWORK", nil, 2)
+        mark:SetColorTexture(1, 1, 1, 1)
+        mark:SetSize(2, 18)
+        mark:SetPoint("CENTER", edge, "CENTER", 0, 0)
+        return c
+    end
+
+    local function OnCaptureBarSetup(widget)
+        local c = captureCovers[widget]
+        local _, zone = IsInInstance()
+        if zone ~= "pvp" or widget:IsForbidden() then
+            -- A pooled bar that comes back elsewhere gets its own art back.
+            if c and c:IsShown() then
+                c:Hide()
+                CaptureArtAlpha(widget, 1)
+            end
+            return
+        end
+        if not c then
+            c = BuildCaptureCover(widget)
+            captureCovers[widget] = c
+        end
+        RoundCaptureBar(c)
+        -- Not above the widget: its arrows draw over ours.
+        local level = widget:GetFrameLevel()
+        c.bar:SetFrameLevel(math.max(0, level - 1))
+        c.over:SetFrameLevel(level)
+        CaptureArtAlpha(widget, 0)
+        local okL, inLeft = SafeRead(widget.Glow1, "IsShown")
+        local okR, inRight = SafeRead(widget.Glow2, "IsShown")
+        -- The side the spark is on is bright; unread, both are.
+        local known = okL and okR
+        c.left:SetAlpha((not known or inLeft) and 1 or 0.55)
+        c.right:SetAlpha((not known or inRight) and 1 or 0.55)
+        widget.Glow1:Hide()
+        widget.Glow2:Hide()
+        widget.Glow3:Hide()
+        c:Show()
+    end
+
     -- ONE frame, and at load it listens for PLAYER_LOGIN and nothing else.
     --
     -- The setting is not safe to read while this file is executing.
@@ -1020,6 +1137,11 @@ local GetFFD = I.GetFFD
     hudEv:RegisterEvent("PLAYER_LOGIN")
     hudEv:SetScript("OnEvent", function(self, event, unit)
         if event == "PLAYER_LOGIN" then
+            -- Before the first bar exists: a widget copies the template's
+            -- methods when it is made.
+            if EllesmereUIDB and EllesmereUIDB.reskinCaptureBars == true then
+                hooksecurefunc(UIWidgetTemplateCaptureBarMixin, "Setup", OnCaptureBarSetup)
+            end
             if not CoverEnabled() then
                 -- Inert from here on: nothing left to fire, nothing to skip.
                 self:UnregisterAllEvents()
