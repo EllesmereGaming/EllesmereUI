@@ -1630,7 +1630,7 @@ initFrame:SetScript("OnEvent", function(self)
                 anchorTo = lrgn._control,
                 disabled = CogOff, disabledTooltip = "Reskin Widget Bars",
                 tip = "Smaller bars, such as on nameplates, are scaled up to this size.",
-                title = "Widget Bar Size",
+                title = "Widget Bars",
                 rows  = {
                     { type="slider", label="Minimum", min=0, max=24, step=1,
                       get=function()
@@ -1646,6 +1646,14 @@ initFrame:SetScript("OnEvent", function(self)
                           if EllesmereUI._HUDWidgetSetMinSize then
                               EllesmereUI._HUDWidgetSetMinSize()
                           end
+                      end },
+                    { type="toggle", label="Round Corners",
+                      tooltip="Uses the Corner Radius from Window Skins.",
+                      get=function() return EllesmereUIDB and EllesmereUIDB.widgetBarRounded == true end,
+                      set=function(v)
+                          if not EllesmereUIDB then EllesmereUIDB = {} end
+                          EllesmereUIDB.widgetBarRounded = v and true or false
+                          if EllesmereUI._HUDWidgetRoundChanged then EllesmereUI._HUDWidgetRoundChanged() end
                       end },
                 },
             })
@@ -6288,6 +6296,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.windowSkinStyleSlots = nil
                 EllesmereUIDB.reskinWidgetBars = nil
                 EllesmereUIDB.widgetBarMinSize = nil
+                EllesmereUIDB.widgetBarRounded = nil
                 EllesmereUIDB.reskinExtraActionButton = nil
                 EllesmereUIDB.reskinTimerBars = nil
                 EllesmereUIDB.reskinLossOfControl = nil

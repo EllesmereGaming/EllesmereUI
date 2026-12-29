@@ -296,6 +296,8 @@ local GetFFD = I.GetFFD
         -- Minimum on-screen height for plate-hosted covers, cached from the
         -- setting (0 = off). Seeded at login, re-read only when the cog writes it.
         minPx = 0,
+        -- Round Corners on the cog: the Window Skins radius, 0 = square.
+        radius = 0,
     }
 
     local NAMED_CONTAINERS = {
@@ -456,6 +458,19 @@ local GetFFD = I.GetFFD
         return v
     end
 
+    local function ReadRadius()
+        local db = EllesmereUIDB
+        return db and db.widgetBarRounded == true and tonumber(db.blizzWinCornerRadius) or 0
+    end
+
+    -- The 1px edge is for square bars.
+    local function RoundCover(c)
+        c.euiRadius = HUD.radius
+        EllesmereUI.RoundCorners(c, HUD.radius)
+        local edges = GetFFD(c).thinEdges
+        for i = 1, #edges do edges[i]:SetShown(HUD.radius <= 0) end
+    end
+
     -- Scale factor that lifts a plate cover to the floor; 1 = leave it alone
     -- (floor off, panel bar, or plate at readable scale).
     local function CoverScale(bar, c)
@@ -555,6 +570,7 @@ local GetFFD = I.GetFFD
         -- call was about the THEMED accent border, which is heavy on a 15px
         -- bar; a 1px black edge is what actually defines it.
         ThinBorder(c)
+        if HUD.radius > 0 then RoundCover(c) end
 
         return c
     end
@@ -594,6 +610,13 @@ local GetFFD = I.GetFFD
         for i = 1, #ART do
             local okT, t = pcall(HUDGet, bar, ART[i])
             if okT and t then pcall(t.SetAlpha, t, 0) end
+        end
+        -- A square cover hides their fill; past a round corner it would show.
+        if HUD.radius > 0 then
+            local okF, fill = SafeRead(bar, "GetStatusBarTexture")
+            if okF and fill then fill:SetAlpha(0) end
+            local okB, back = pcall(HUDGet, bar, "BG")
+            if okB and back then back:SetAlpha(0) end
         end
         local okP, parent = SafeRead(bar, "GetParent")
         if okP and parent then
@@ -708,6 +731,10 @@ local GetFFD = I.GetFFD
             c.euiPad = pad
             c.euiES = es
             AnchorCover(c, bar, pad)
+        end
+        if (c.euiRadius or 0) ~= HUD.radius then
+            RoundCover(c)
+            HideBarArt(bar)
         end
 
         if not c:IsShown() then c:Show() end
@@ -1170,6 +1197,15 @@ local GetFFD = I.GetFFD
                 HUD.minPx = ReadMinPx()
                 Refresh()
             end
+            HUD.radius = ReadRadius()
+            local function OnRadiusChanged()
+                local radius = ReadRadius()
+                if radius == HUD.radius then return end
+                HUD.radius = radius
+                Refresh()
+            end
+            EllesmereUI._HUDWidgetRoundChanged = OnRadiusChanged
+            WS().OnStylesChanged(OnRadiusChanged)
             -- Looks redundant next to PLAYER_ENTERING_WORLD, which follows
             -- login and does the same two calls. Kept because it makes the
             -- install complete on its own: if the event order ever surprises
