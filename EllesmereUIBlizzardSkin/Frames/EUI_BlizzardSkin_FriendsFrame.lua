@@ -1799,11 +1799,11 @@ local function SkinFriendsFrame()
     local function GetPlayerStatusName()
         local dnd = UnitIsDND("player")
         if not issecretvalue or not issecretvalue(dnd) then
-            if dnd then return BUSY or "Busy" end
+            if dnd then return FRIENDS_LIST_BUSY or "Busy" end
         end
         local afk = UnitIsAFK("player")
         if not issecretvalue or not issecretvalue(afk) then
-            if afk then return AWAY or "Away" end
+            if afk then return FRIENDS_LIST_AWAY or "Away" end
         end
         return FRIENDS_LIST_ONLINE or "Online"
     end
@@ -1997,38 +1997,43 @@ local function SkinFriendsFrame()
                 orbTex:SetTexCoord(aL, aL + aW/6, aT, aT + aH/2)
             end
 
-            local function UpdatePlayerOrb()
-                local status = GetPlayerStatusName()
-                if status == (BUSY or "Busy") then
+            local orbStatus
+            local function ShowOrbTip()
+                EllesmereUI.ShowWidgetTooltip(orbBtn, EllesmereUI.L("Status: ") .. orbStatus
+                    .. EllesmereUI.L("\nClick to change"))
+            end
+            local function PaintOrb(status)
+                orbStatus = status
+                if status == (FRIENDS_LIST_BUSY or "Busy") then
                     orbTex:SetVertexColor(1, 0.2, 0.2, 1)
-                elseif status == (AWAY or "Away") then
+                elseif status == (FRIENDS_LIST_AWAY or "Away") then
                     orbTex:SetVertexColor(1, 0.8, 0, 1)
                 else
                     orbTex:SetVertexColor(0.2, 1, 0.2, 1)
                 end
+                if orbBtn:IsMouseMotionFocus() then ShowOrbTip() end
             end
+            local function UpdatePlayerOrb() PaintOrb(GetPlayerStatusName()) end
             UpdatePlayerOrb()
 
+            -- A press paints the new status at once; the server's answer
+            -- (PLAYER_FLAGS_CHANGED) then repaints the real one.
             orbBtn:SetScript("OnClick", function()
                 if InCombatLockdown() then return end
-                local status = GetPlayerStatusName()
+                local status = orbStatus
                 if status == (FRIENDS_LIST_ONLINE or "Online") then
                     C_ChatInfo.SendChatMessage("", "AFK")
-                    if BNSetAFK then BNSetAFK(true) end
-                elseif status == (AWAY or "Away") then
+                    PaintOrb(FRIENDS_LIST_AWAY or "Away")
+                elseif status == (FRIENDS_LIST_AWAY or "Away") then
                     C_ChatInfo.SendChatMessage("", "AFK")
                     C_ChatInfo.SendChatMessage("", "DND")
-                    if BNSetAFK then BNSetAFK(false) end
-                    if BNSetDND then BNSetDND(true) end
+                    PaintOrb(FRIENDS_LIST_BUSY or "Busy")
                 else
                     C_ChatInfo.SendChatMessage("", "DND")
-                    if BNSetDND then BNSetDND(false) end
-                    if BNSetAFK then BNSetAFK(false) end
+                    PaintOrb(FRIENDS_LIST_ONLINE or "Online")
                 end
             end)
-            orbBtn:SetScript("OnEnter", function(self)
-                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.Lf("Status: %1$s\nClick to change", GetPlayerStatusName()))
-            end)
+            orbBtn:SetScript("OnEnter", ShowOrbTip)
             orbBtn:SetScript("OnLeave", function()
                 EllesmereUI.HideWidgetTooltip()
             end)
@@ -2037,7 +2042,7 @@ local function SkinFriendsFrame()
             local statusEvt = CreateFrame("Frame")
             statusEvt:SetScript("OnEvent", function() UpdatePlayerOrb() end)
             if frame:IsShown() then
-                statusEvt:RegisterEvent("PLAYER_FLAGS_CHANGED")
+                statusEvt:RegisterUnitEvent("PLAYER_FLAGS_CHANGED", "player")
             end
             GetFFD(frame).statusEvt = statusEvt
             GetFFD(frame).updatePlayerOrb = UpdatePlayerOrb
@@ -2488,7 +2493,7 @@ local function SkinFriendsFrame()
         MarkSkinDirty(true)
         local fd = GetFFD(frame)
         if fd.statusEvt then
-            fd.statusEvt:RegisterEvent("PLAYER_FLAGS_CHANGED")
+            fd.statusEvt:RegisterUnitEvent("PLAYER_FLAGS_CHANGED", "player")
             if fd.updatePlayerOrb then fd.updatePlayerOrb() end
         end
     end)
