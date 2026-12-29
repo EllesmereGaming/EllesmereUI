@@ -1590,6 +1590,23 @@ initFrame:SetScript("OnEvent", function(self)
                       reload      = true,
                   })
               end }
+        local pvpPopupCfg =
+            { type="toggle", text="Reskin PvP Queue Popup", undoReload=true,
+              tooltip="The popup when a battleground or arena is ready. It uses the look of Blizzard Popups & Menus.",
+              getValue=function()
+                  return EllesmereUIDB and EllesmereUIDB.reskinPVPQueuePopup == true
+              end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.reskinPVPQueuePopup = v and true or false
+                  EllesmereUI:ShowConfirmPopup({
+                      title       = "Reload Required",
+                      message     = "PvP queue popup reskin requires a UI reload to apply.",
+                      confirmText = "Reload Now",
+                      cancelText  = "Later",
+                      reload      = true,
+                  })
+              end }
         -- The regions the inline controls below sit on, whichever slot their
         -- toggle took.
         local hudRow, queueRow, lastRow, locRow, widgetRgn, queueRgn, timerRgn, queueButtonRgn, locRgn
@@ -1599,6 +1616,7 @@ initFrame:SetScript("OnEvent", function(self)
             _, h = W:DualRow(parent, y, timerBarsCfg, vehicleLeaveCfg);  y = y - h
             lastRow, h = W:DualRow(parent, y, queueButtonCfg, locCfg);  y = y - h
             _, h = W:DualRow(parent, y, ghostCfg, captureCfg);  y = y - h
+            _, h = W:DualRow(parent, y, pvpPopupCfg, EllesmereUI.BlankRowCfg());  y = y - h
             queueButtonRgn = lastRow and lastRow._leftRegion
             locRgn = lastRow and lastRow._rightRegion
             widgetRgn = hudRow and hudRow._leftRegion
@@ -1610,7 +1628,7 @@ initFrame:SetScript("OnEvent", function(self)
             lastRow, h = W:DualRow(parent, y, vehicleLeaveCfg, queueButtonCfg);  y = y - h
             queueButtonRgn = lastRow and lastRow._rightRegion
             locRow, h = W:DualRow(parent, y, locCfg, ghostCfg);  y = y - h
-            _, h = W:DualRow(parent, y, captureCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            _, h = W:DualRow(parent, y, captureCfg, pvpPopupCfg);  y = y - h
             locRgn = locRow and locRow._leftRegion
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = hudRow and hudRow._rightRegion
@@ -6309,6 +6327,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.locTimerOnIcon = nil
                 EllesmereUIDB.reskinGhostFrame = nil
                 EllesmereUIDB.reskinCaptureBars = nil
+                EllesmereUIDB.reskinPVPQueuePopup = nil
                 EllesmereUIDB.timerBarsTexture = nil
                 EllesmereUIDB.timerBarsFillMode = nil
                 EllesmereUIDB.timerBarsFillColor = nil
