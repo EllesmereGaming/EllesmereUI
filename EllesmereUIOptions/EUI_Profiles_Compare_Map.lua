@@ -2403,9 +2403,17 @@ function Ghosts.Init()
     function Ghosts.UnlockOpen()
         return EllesmereUI.IsUnlockModeActive and EllesmereUI:IsUnlockModeActive() and true or false
     end
+    -- The same, also while a fight hides the session (nothing of it is drawn then).
+    function Ghosts.UnlockSession()
+        return Ghosts.UnlockOpen() or EllesmereUI._unlockModeSessionActive == true
+    end
+    -- The session came back from a fight: B, built again meanwhile, is read now.
+    function Ghosts.OnPause(on)
+        if on and Ghosts.late then Ghosts.Refresh() end
+    end
 
     function Ghosts.Hide()
-        bT, Ghosts.countB, Ghosts.countSig, Ghosts.last = nil, nil, nil, nil
+        bT, Ghosts.countB, Ghosts.countSig, Ghosts.last, Ghosts.late = nil, nil, nil, nil, nil
         view.mode, view.open, view.sel, view.edit, view.picked, view.words = "both", nil, nil, false, nil, nil
         view.only, view.size, view.fold = false, nil, false
         if bar then bar:Hide() end
@@ -2436,6 +2444,7 @@ function Ghosts.Init()
     -- appear during the open animation and late CDM bars up to ten seconds
     -- later (the unlock retry ticker): a short ticker of our own waits.
     function Ghosts.Refresh()
+        Ghosts.late = S.active and not Ghosts.UnlockOpen() and Ghosts.UnlockSession() or nil
         if not (S.active and Ghosts.UnlockOpen()) then return end
         Build(bT and bT.live and bT or Ghosts.last)
         if bT then bT.live = true end
@@ -2483,20 +2492,26 @@ function Ghosts.Init()
     -- and links count again, and compare ends if the panel did not return.
     -- The custom Buff and Debuff Manager, live since the panel hid (OnHide in
     -- EUI_Profiles_Compare_Session.lua), give way to the base ones again.
-    function Ghosts.OnUnlock(active)
+    function Ghosts.BaseBack()
         local Base = EllesmereUI.SpecOverrides_BaseManagers
-        if active then Ghosts.Refresh(); return end
-        Ghosts.Hide()
-        if not S.active then return end
         if Base then
             Base(true)
-            I.RunPass("EllesmereUIRaidFrames")   -- one that ran meanwhile read the custom ones
+            if S.active then I.RunPass("EllesmereUIRaidFrames") end   -- one that ran meanwhile read the custom ones
         end
-        for folder in pairs(S.copies) do S.dirty[folder] = true end
-        S.dirty["_EUIGlobal"] = true
+    end
+    function Ghosts.OnUnlock(active)
+        if active then Ghosts.Refresh(); return end
+        Ghosts.Hide()
+        -- (B still being built, S.building: Start does the rest itself)
+        if not (S.active or S.building) then return end
+        if S.active then
+            Ghosts.BaseBack()
+            for folder in pairs(S.copies) do S.dirty[folder] = true end
+            S.dirty["_EUIGlobal"] = true
+        end
         C_Timer.After(0, function()
             local root = _G.EllesmereUIFrame
-            if S.active and not (root and root:IsShown()) then I.End() end
+            if (S.active or S.building) and not (root and root:IsShown()) then I.End() end
         end)
     end
 end

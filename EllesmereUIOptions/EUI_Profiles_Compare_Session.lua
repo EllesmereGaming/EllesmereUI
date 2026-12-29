@@ -2153,14 +2153,21 @@ local function InstallHooks()
         -- a fade-out stands still in a hidden window: the card goes at once
         HideCard()
         Take.HideDock(true)
-        if not Ghosts.UnlockOpen() then End(); return end
+        if not Ghosts.UnlockSession() then End(); return end
         -- The custom Buff and Debuff Manager are live meanwhile: a pull suspends
         -- Unlock Mode without telling, the frames would fight with the base ones.
         -- Only now: the page still on screen would open their editing session.
         if EllesmereUI.SpecOverrides_BaseManagers then EllesmereUI.SpecOverrides_BaseManagers(false) end
     end)
+    -- Opened while a fight holds Unlock Mode back (until half a second after it):
+    -- the page shows and writes the base managers again. (Unlock Mode itself
+    -- hides a window opened over it.)
+    EllesmereUI:RegisterOnShow(function()
+        local root = _G.EllesmereUIFrame
+        if (S.active or S.building) and root and root:IsShown() and not Ghosts.UnlockOpen() then Ghosts.BaseBack() end
+    end)
     if EllesmereUI.RegisterUnlockModeListener then
-        EllesmereUI:RegisterUnlockModeListener("EUI_ProfileCompare", Ghosts.OnUnlock)
+        EllesmereUI:RegisterUnlockModeListener("EUI_ProfileCompare", Ghosts.OnUnlock, Ghosts.OnPause)
     end
     -- A bar created in Unlock Mode registers its element late: B is read again.
     if EllesmereUI.RegisterUnlockElements then
@@ -2280,7 +2287,7 @@ Start = function(bName, keep)
     if SessionActive() then return end
     if S.active then End(keep) end
     -- (not while Unlock Mode is open: OnHide in InstallHooks)
-    if EllesmereUI.SpecOverrides_BaseManagers and not Ghosts.UnlockOpen() then EllesmereUI.SpecOverrides_BaseManagers(true) end
+    if EllesmereUI.SpecOverrides_BaseManagers and not Ghosts.UnlockSession() then EllesmereUI.SpecOverrides_BaseManagers(true) end
     -- A condition brought or took a custom Buff Manager: the raid frames follow
     if S.condMoved and EllesmereUI._SO_BaseFollow then EllesmereUI._SO_BaseFollow() end
     S.condMoved = nil
@@ -2343,7 +2350,7 @@ Start = function(bName, keep)
             local again = S.again
             S.active, S.building, S.again = true, nil, nil
             -- Unlock Mode opened and closed while this was building
-            if EllesmereUI.SpecOverrides_BaseManagers and not Ghosts.UnlockOpen() then EllesmereUI.SpecOverrides_BaseManagers(true) end
+            if EllesmereUI.SpecOverrides_BaseManagers and not Ghosts.UnlockSession() then EllesmereUI.SpecOverrides_BaseManagers(true) end
             if EllesmereUI.RefreshCompareLocks then EllesmereUI.RefreshCompareLocks() end
             -- the Settings Overrides button is locked while this runs
             if EllesmereUI._specOvBtnPageState then EllesmereUI._specOvBtnPageState() end
