@@ -114,11 +114,13 @@ for folder, keys in pairs(EllesmereUI._PrivateAddonKeys or {}) do
 end
 
 -- Bookkeeping no row shows: an id counter, the bar picked in the menu, the
--- spec whose bar glows the page edits. Bags: keys nothing reads any more.
+-- spec whose bar glows the page edits. Bags, Mythic+ Timer: keys nothing reads
+-- any more.
 local INTERNAL_KEYS = {
     ["EllesmereUIBags"]            = { bankHideEmptyWhenNested = true, bankSubGroupBy = true },
     ["EllesmereUIDataBars"]        = { nextBarId = true, selectedBarId = true },
     ["EllesmereUICooldownManager"] = { activeSpecKey = true },
+    ["EllesmereUIMythicTimer"]     = { titleAlign = true, timerAlign = true, deathAlign = true, objectiveAlign = true },
 }
 
 -- Position subtrees: no row shows them, so the sidebar tooltip counts the

@@ -284,14 +284,27 @@ do
     -- profiles) with their settings, keyed as the icon menu does
     -- (ResolveBuffSettingsKey, SpellPicker_Options.lua). viewer: which of them a
     -- profile shows is the order's matter (Spells.ListSlot), not a spell's.
-    function Spells.ViewerSide(ns, prof, bs, bd, out, isB)
+    -- With the buffs not learned yet, as the preview adds them (30: its MAX_PREVIEW_ICONS).
+    -- order (optional): a stored order; a copy with their keys in place comes back.
+    function Spells.ViewerBuffs(ns, order)
         local ok, list = pcall(ns.CollectDefaultBuffTrackEntries or function() end)
+        list = ok and type(list) == "table" and list or {}
+        local keys, byKey = {}, {}
+        for i, e in ipairs(list) do keys[i], byKey[e.key] = e.key, e end
+        if order then keys = { unpack(order) } end
+        if ns.CDMO_AddUnlearnedBuffs then pcall(ns.CDMO_AddUnlearnedBuffs, keys, byKey, list, 30 - #list) end
+        if order then return keys end
+        local out = {}
+        for i, k in ipairs(keys) do out[i] = byKey[k] end
+        return out
+    end
+    function Spells.ViewerSide(ns, prof, bs, bd, out, isB)
         local okA, spA = pcall(ns.GetActiveSpecProfiles)
         local pa = okA and Spec(spA) or {}
         local storeA = type(pa.spellSettingsBuff) == "table" and pa.spellSettingsBuff or {}
         local store = type(prof.spellSettingsBuff) == "table" and prof.spellSettingsBuff or {}
         local held = isB and Spells.HeldBy(ns, prof, true)
-        for i, v in ipairs(ok and type(list) == "table" and list or {}) do
+        for i, v in ipairs(Spells.ViewerBuffs(ns)) do
             local ck = v.cdID and ("c" .. v.cdID)
             if ck and v.sid and not (held and held(ck)) then
                 local twin = ns.IsCollidedBuffSid and ns.IsCollidedBuffSid(v.sid)
@@ -930,7 +943,7 @@ do
         for _, fn in ipairs({ "RebuildSpellRouteMap", "UpdateCustomBuffAuraTracking", "QueueReanchor" }) do
             if ns[fn] then pcall(ns[fn]) end
         end
-        if barKey == ns.FOCUSKICK_BAR_KEY and ns.RefreshFocusKickProxies then pcall(ns.RefreshFocusKickProxies, "spell-added") end
+        if barKey == ns.FOCUSKICK_BAR_KEY and ns.RefreshFocusKickProxies then pcall(ns.RefreshFocusKickProxies) end
         if ns.RefreshCDMIconSettings then pcall(ns.RefreshCDMIconSettings, barKey) end
         -- placed now, as the picker's add does: the preview's redraw lists the
         -- live icons, and the queued pass would leave it the old ones
@@ -1137,20 +1150,23 @@ do
             local bl = pl and type(pl.barSpells) == "table" and pl.barSpells[barKey]
             if type(bl) ~= "table" then return nil end
             local s, n, t, ids = Spells.ListSig(ns, bl.assignedSpells, barKey, ref)
-            local o
+            local o, raw
             if def then
-                o = Spells.BuffOrder(ns, bl, Spells.HeldBy(ns, pl, false))
+                raw = Spells.BuffOrder(ns, bl, Spells.HeldBy(ns, pl, false))
+                o = Spells.ViewerBuffs(ns, raw)
                 s, n = s .. "|" .. table.concat(o, ",") .. "|" .. (bl._buffDisplayOrderUserModified and "1" or "0"), #o
             end
-            return s, n, t, ids, o, bl._buffDisplayOrderUserModified and true or nil
+            return s, n, t, ids, o, bl._buffDisplayOrderUserModified and true or nil, raw
         end
-        local sigA, tA, idA, oA, fA
-        sigA, nA, tA, idA, oA, fA = SigA()
+        local sigA, tA, idA, oA, fA, rawA, oB
+        sigA, nA, tA, idA, oA, fA, rawA = SigA()
         if def then
             heldA, heldB = Spells.HeldBy(ns, pa, false), Spells.HeldBy(ns, pb, true)
-            order = Spells.BuffOrder(ns, bb, heldB, oA, heldA)
+            -- compared with the buffs not learned yet in both; order is what an import writes
+            order = Spells.BuffOrder(ns, bb, heldB, rawA, heldA)
+            oB = Spells.ViewerBuffs(ns, order)
             flag = bb._buffDisplayOrderUserModified and true or nil
-            sigB, nB = sigB .. "|" .. table.concat(order, ",") .. "|" .. (flag and "1" or "0"), #order
+            sigB, nB = sigB .. "|" .. table.concat(oB, ",") .. "|" .. (flag and "1" or "0"), #oB
             for _, k in ipairs(order) do
                 local on = heldA(k)
                 if on then
@@ -1199,8 +1215,8 @@ do
         Absorb(diff, tA, tB, function(i) return Name(idA[i]) end,
             function(j, any) return (any or not holdA[idB[j]]) and Name(idB[j]) or nil end, idA)
         if def then
-            Absorb(Spells.ListDiff(oA, order), oA, order, function(i) return Spells.BuffName(oA[i]) end,
-                function(j) return Spells.BuffName(order[j]) end)
+            Absorb(Spells.ListDiff(oA, oB), oA, oB, function(i) return Spells.BuffName(oA[i]) end,
+                function(j) return Spells.BuffName(oB[j]) end)
         end
         local content = plus + minus > 0
         local title, aText, bText = EllesmereUI.L("Spells"), EllesmereUI.Lf("%1$d spells", nA or 0), nil
