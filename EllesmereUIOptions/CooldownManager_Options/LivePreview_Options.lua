@@ -1080,18 +1080,10 @@ local function BuildCDMLivePreview(parent, yOff)
                 end
 
                 -- Default buffs bar reorders a dedicated display-order array (canon ids)
-                -- instead of assignedSpells, which it shares with routing/custom injection. Seed it from the rendered order on the first drag so index-based moves line up with the preview.
+                -- instead of assignedSpells, which it shares with routing/custom injection. The rendered order goes in first where a slot is missing from it, so the moves line up with the preview.
                 local isDefBuffs = (bd.key == "buffs")
                 if isDefBuffs then
-                    local sdBuf = ns.GetBarSpellData("buffs")
-                    if sdBuf and not (sdBuf.buffDisplayOrder and #sdBuf.buffDisplayOrder > 0) then
-                        local snap = pf._buffTrackedOrder
-                        if snap and #snap > 0 then
-                            local copy = {}
-                            for i = 1, #snap do copy[i] = snap[i] end
-                            sdBuf.buffDisplayOrder = copy
-                        end
-                    end
+                    ns.CDMO_KeepShownBuffOrder(ns.GetBarSpellData("buffs"), pf._buffTrackedOrder, pf._buffSlotKeys)
                 end
                 -- Resolved index refuses the commit when out of range (drag snaps back, no
                 -- write). Cd-claimed collided-buff slots carry a real assignedSpells index (a cd-claim marker, see ns.CdClaimMarker) same as any other entry, so no special-casing needed here.
@@ -1550,13 +1542,14 @@ local function BuildCDMLivePreview(parent, yOff)
         local isFocusKick = (bd.key == "focuskick")
 
         -- All bars read from assignedSpells (user intent). The DEFAULT buff bar enumerates
-        -- the viewer pool directly so the preview shows every tracked buff regardless of active state, minus spells diverted to other buff-family bars.
+        -- the viewer pool directly so the preview shows every tracked buff regardless of active state, minus spells diverted to other buff-family bars, and adds the ones not learned yet (dimmed).
         local tracked
         -- Parallel to `tracked` for the default buffs bar: the stable viewer cooldownID for
         -- each Blizzard-tracked buff (nil for custom/injected entries). Per-icon buff settings MUST key off the cooldownID-derived stable spellID, never the live aura GetSpellID (secret/variant-drift).
         local trackedCd
         pf._buffDispGroups = nil
         pf._buffSlotKeys = nil
+        pf._buffUnlearned = nil
         if bd.key == "buffs" then
             if ns.ReconcileBuffDisplayOrder then ns.ReconcileBuffDisplayOrder() end
             local entries = ns.CollectDefaultBuffTrackEntries
@@ -1573,6 +1566,7 @@ local function BuildCDMLivePreview(parent, yOff)
             else
                 for _, e in ipairs(entries) do finalKeys[#finalKeys + 1] = e.key end
             end
+            pf._buffUnlearned = ns.CDMO_AddUnlearnedBuffs(finalKeys, byKey, entries, MAX_PREVIEW_ICONS - #entries)
             -- Rendered slot i <-> stable key map for the drag/reorder code: absent
             -- (talent-gapped) keys stay in buffDisplayOrder but render no slot, so slot indices cannot address the array directly.
             local slotKeys = {}
@@ -1635,10 +1629,10 @@ local function BuildCDMLivePreview(parent, yOff)
         end
         -- Tracked-but-unlearned spells (assigned or materialized) render
         -- desaturated so it's obvious they aren't currently talented.
-        -- CD/utility bars only: buff-family lists come from live pools
-        -- (always learned), and custom-buff / focuskick ids are arbitrary
+        -- The default Buffs bar brings its own set (above); the test below is
+        -- for CD/utility bars only: custom-buff / focuskick ids are arbitrary
         -- spell ids IsSpellKnown can't vouch for.
-        local unlearnedSet
+        local unlearnedSet = pf._buffUnlearned
         -- Talent Conditions (same CD/utility gate): assigned id -> "on" (conditions
         -- hold) / "off" (not met: renders dimmed like an unlearned spell, so it can
         -- still be right-clicked). nil for non-users. A Dual Spec choice (WoW Forever)

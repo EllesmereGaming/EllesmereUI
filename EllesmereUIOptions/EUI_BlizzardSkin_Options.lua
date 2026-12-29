@@ -613,74 +613,6 @@ initFrame:SetScript("OnEvent", function(self)
         if EllesmereUI._repaintPopupPreview then EllesmereUI._repaintPopupPreview() end
     end
 
-    -- The Loss of Control preview: a frame of our own with the art and the keys
-    -- of Blizzard's (LossOfControlFrame.xml), so one function dresses both.
-    local LOC_PREVIEW_H = 136
-    local function BuildLossOfControlPreview(parent, y)
-        local host = CreateFrame("Frame", nil, parent)
-        host:SetSize(parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2, LOC_PREVIEW_H - 12)
-        host:SetPoint("TOPLEFT", parent, "TOPLEFT", EllesmereUI.CONTENT_PAD, y)
-        local bg = host:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(1, 1, 1, 0.03)
-
-        local f = CreateFrame("Frame", nil, host)
-        f:SetSize(256, 58)
-        f:SetPoint("CENTER")
-        f.blackBg = f:CreateTexture(nil, "BACKGROUND")
-        f.blackBg:SetTexture("Interface\\Cooldown\\LoC-ShadowBG")
-        f.blackBg:SetVertexColor(1, 1, 1, 0.6)
-        f.blackBg:SetAllPoints()
-        f.RedLineTop = f:CreateTexture(nil, "BACKGROUND")
-        f.RedLineTop:SetTexture("Interface\\Cooldown\\Loc-RedLine")
-        f.RedLineTop:SetSize(236, 27)
-        f.RedLineTop:SetPoint("BOTTOM", f, "TOP")
-        f.RedLineBottom = f:CreateTexture(nil, "BACKGROUND")
-        f.RedLineBottom:SetTexture("Interface\\Cooldown\\Loc-RedLine")
-        f.RedLineBottom:SetTexCoord(0, 1, 1, 0)
-        f.RedLineBottom:SetSize(236, 27)
-        f.RedLineBottom:SetPoint("TOP", f, "BOTTOM")
-        f.Icon = f:CreateTexture(nil, "ARTWORK")
-        f.Icon:SetTexture(132298)  -- Kidney Shot
-        f.AbilityName = f:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
-        f.AbilityName:SetText(LOSS_OF_CONTROL_DISPLAY_STUN)
-        f.Cooldown = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
-        f.Cooldown:SetAllPoints(f.Icon)
-        f.Cooldown:SetHideCountdownNumbers(true)
-        f.Cooldown:SetDrawBling(false)
-        f.Cooldown:SetSwipeColor(0.17, 0, 0, 0.64)
-        f.TimeLeft = CreateFrame("Frame", nil, f)
-        f.TimeLeft:SetSize(200, 20)
-        local number = f.TimeLeft:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
-        number:SetText("6.0")
-        f.TimeLeft.NumberText = number
-        f.TimeLeft.SecondsText = f.TimeLeft:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
-        f.TimeLeft.SecondsText:SetText(LOSS_OF_CONTROL_SECONDS)
-
-        -- A 6 second stun on repeat, only while the preview is on screen.
-        local ticker, left
-        local function Tick()
-            left = left - 0.1
-            if left < 0.05 then
-                left = 6
-                f.Cooldown:SetCooldown(GetTime(), 6)
-            end
-            number:SetFormattedText("%.1f", left)
-        end
-        local function Start()
-            if ticker then return end
-            left = 0
-            Tick()
-            ticker = C_Timer.NewTicker(0.1, Tick)
-        end
-        host:SetScript("OnShow", Start)
-        host:SetScript("OnHide", function()
-            if ticker then ticker:Cancel(); ticker = nil end
-        end)
-        if host:IsVisible() then Start() end
-        return f
-    end
-
     local function BuildTooltipsPage(pageName, parent, yOffset)
         if not EllesmereUIDB then EllesmereUIDB = {} end
         local W = EllesmereUI.Widgets
@@ -800,10 +732,11 @@ initFrame:SetScript("OnEvent", function(self)
                  PopupPreviewRepaint()
              end},
             {type="colorpicker",text="Popup Background",hasAlpha=true,
-             -- The queue popups take the color too, under their own toggle.
-             disabled=function() return popupOff() and EllesmereUIDB.reskinQueuePopup == false end,
-             disabledTooltip="Reskin Popups and Menus or Reskin Queue Popup",
-             tooltip="Covers Blizzard's popups, the queue and role check popups and the group finder's sign up dialog.",
+             -- The queue popups take the color too, under their own toggle; WoW
+             -- Forever has none of them.
+             disabled=function() return popupOff() and (EllesmereUI.IS_FOREVER or EllesmereUIDB.reskinQueuePopup == false) end,
+             disabledTooltip=EllesmereUI.IS_FOREVER and "Reskin Popups and Menus" or "Reskin Popups and Menus or Reskin Queue Popup",
+             tooltip=not EllesmereUI.IS_FOREVER and "Also colors the queue, role check and sign up popups." or nil,
              getValue=function()
                  local c, RS = EllesmereUIDB.popupMenuBackgroundColor, EllesmereUI.RESKIN
                  if c then return c.r, c.g, c.b, c.a end
@@ -1518,6 +1451,7 @@ initFrame:SetScript("OnEvent", function(self)
               setValue=function(v)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
                   EllesmereUIDB.reskinQueuePopup = v
+                  EllesmereUI:RefreshPage()  -- Popup Background's disabled state
                   if not v and EllesmereUI.ShowConfirmPopup then
                       EllesmereUI:ShowConfirmPopup({
                           title       = "Reload Required",
@@ -1571,9 +1505,8 @@ initFrame:SetScript("OnEvent", function(self)
               setValue=function(v)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
                   EllesmereUIDB.reskinLossOfControl = v and true or false
-                  if v and EllesmereUI._LossOfControlInstall then EllesmereUI._LossOfControlInstall() end
-                  -- Shows or hides the LOSS OF CONTROL section below.
-                  EllesmereUI:RefreshPage(true)
+                  ns.ApplyLossOfControl()
+                  EllesmereUI:RefreshPage()  -- its cog
                   if not v then
                       EllesmereUI:ShowConfirmPopup({
                           title       = "Reload Required",
@@ -1622,13 +1555,14 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         -- The regions the inline controls below sit on, whichever slot their
         -- toggle took.
-        local hudRow, queueRow, lastRow, widgetRgn, queueRgn, timerRgn, queueButtonRgn
+        local hudRow, queueRow, lastRow, locRow, widgetRgn, queueRgn, timerRgn, queueButtonRgn, locRgn
         if extraCfg then
             hudRow, h = W:DualRow(parent, y, widgetCfg, extraCfg);  y = y - h
             queueRow, h = W:DualRow(parent, y, queueCfg, timerCfg);  y = y - h
             _, h = W:DualRow(parent, y, timerBarsCfg, vehicleLeaveCfg);  y = y - h
             lastRow, h = W:DualRow(parent, y, queueButtonCfg, locCfg);  y = y - h
             queueButtonRgn = lastRow and lastRow._leftRegion
+            locRgn = lastRow and lastRow._rightRegion
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = queueRow and queueRow._leftRegion
             timerRgn = queueRow and queueRow._rightRegion
@@ -1637,7 +1571,8 @@ initFrame:SetScript("OnEvent", function(self)
             queueRow, h = W:DualRow(parent, y, timerCfg, timerBarsCfg);  y = y - h
             lastRow, h = W:DualRow(parent, y, vehicleLeaveCfg, queueButtonCfg);  y = y - h
             queueButtonRgn = lastRow and lastRow._rightRegion
-            _, h = W:DualRow(parent, y, locCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            locRow, h = W:DualRow(parent, y, locCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            locRgn = locRow and locRow._leftRegion
             widgetRgn = hudRow and hudRow._leftRegion
             queueRgn = hudRow and hudRow._rightRegion
             timerRgn = queueRow and queueRow._leftRegion
@@ -1793,6 +1728,53 @@ initFrame:SetScript("OnEvent", function(self)
                 LookSwatch("Border Color", "BorderColor"),
                 LookSwatch("Background Color", "BgColor"),
             }, { disabled = QueueButtonOff, disabledTooltip = "Reskin Queue Status Button" })
+        end
+
+        -- The Loss of Control cog. The look's unset values live with the runtime.
+        if locRgn then
+            local LocLook = ns.LossOfControlLook
+            local function LocOff()
+                return not (EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true)
+            end
+            local function SetLoc(key, v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB[key] = v
+                ns.ApplyLossOfControl()
+            end
+            EllesmereUI.BuildInlineCog(locRgn, {
+                disabled = LocOff, disabledTooltip = "Reskin Loss of Control",
+                title = "Loss of Control",
+                rows = {
+                    { type="checkdropdown", label="Hide Elements", ddWidth=170, undo=true,
+                      items={
+                          { key = "locHideBg",      label = "Background" },
+                          { key = "locHideGlow",    label = "Red Glow" },
+                          { key = "locHideSeconds", label = "\"Seconds\" Text" },
+                      },
+                      get=function(key) return LocLook(key) end,
+                      set=function(key, v) SetLoc(key, v and true or false) end },
+                    { type="toggle", label="Cropped Icon",
+                      get=function() return LocLook("locCroppedIcon") end,
+                      set=function(v) SetLoc("locCroppedIcon", v and true or false) end },
+                    { type="dropdown", label="Layout", ddWidth=170,
+                      values={
+                          LEFT   = "Icon Left, Text Right",
+                          RIGHT  = "Icon Right, Text Left",
+                          TOP    = "Icon Top, Text Bottom",
+                          BOTTOM = "Icon Bottom, Text Top",
+                      },
+                      order={ "LEFT", "RIGHT", "TOP", "BOTTOM" },
+                      get=function() return LocLook("locLayout") end,
+                      set=function(v) SetLoc("locLayout", v) end },
+                    { type="slider", label="Spacing", min=0, max=40, step=1,
+                      get=function() return LocLook("locSpacing") end,
+                      set=function(v) SetLoc("locSpacing", v) end },
+                    { type="toggle", label="Timer on Icon",
+                      tooltip="Shows the countdown on the icon, without the word \"seconds\".",
+                      get=function() return LocLook("locTimerOnIcon") end,
+                      set=function(v) SetLoc("locTimerOnIcon", v and true or false) end },
+                },
+            })
         end
 
         -----------------------------------------------------------------------
@@ -2006,141 +1988,6 @@ initFrame:SetScript("OnEvent", function(self)
                 }, { disabled = textOff, disabledTooltip = "Show Name" })
             end
         end
-        -----------------------------------------------------------------------
-        --  Loss of Control: Blizzard's alert (EUI_BlizzardSkin_HUD.lua). Shown
-        --  only while "Reskin Loss of Control" (above) is on. Every setting
-        --  applies live through EllesmereUI._LossOfControlRefresh.
-        -----------------------------------------------------------------------
-        if EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true then
-            local preview
-            local function apply()
-                if EllesmereUI._LossOfControlRefresh then EllesmereUI._LossOfControlRefresh() end
-                if preview then EllesmereUI._LossOfControlDress(preview, true) end
-            end
-            local function Get(key, default)
-                local v = EllesmereUIDB[key]
-                if v == nil then return default end
-                return v
-            end
-            local function Set(key, v) EllesmereUIDB[key] = v; apply() end
-            local function Swatch(key, tooltip, def)
-                return { tooltip = tooltip,
-                  getValue = function()
-                      local c = EllesmereUIDB[key]
-                      if c then return c.r, c.g, c.b, 1 end
-                      return def, def, def, 1
-                  end,
-                  setValue = function(r, g, b) Set(key, { r = r, g = g, b = b }) end }
-            end
-            local function Toggle(key, default, text, tooltip)
-                return { type="toggle", text=text, tooltip=tooltip,
-                  getValue=function() return Get(key, default) end,
-                  setValue=function(v) Set(key, v and true or false); EllesmereUI:RefreshPage() end }
-            end
-            local function CogToggle(key, default, label)
-                return { type="toggle", label=label,
-                  get=function() return Get(key, default) end,
-                  set=function(v) Set(key, v and true or false); EllesmereUI:RefreshPage() end }
-            end
-            local function Slider(key, default, label, min, max)
-                return { type="slider", label=label, min=min, max=max, step=1,
-                  get=function() return Get(key, default) end,
-                  set=function(v) Set(key, v) end }
-            end
-            local function Dropdown(key, default, label, values, order)
-                return { type="dropdown", label=label, values=values, order=order,
-                  get=function() return Get(key, default) end,
-                  set=function(v) Set(key, v) end }
-            end
-            local anchorValues = { CENTER = "Center", TOP = "Top", BOTTOM = "Bottom", LEFT = "Left", RIGHT = "Right" }
-            local anchorOrder  = { "CENTER", "TOP", "BOTTOM", "LEFT", "RIGHT" }
-            local outlineValues = { none = "Drop Shadow", outline = "Outline", thick = "Thick Outline" }
-            local outlineOrder  = { "none", "outline", "thick" }
-            local function iconOff() return not Get("locCleanIcon", true) end
-            local function layoutOff() return not Get("locCustomLayout", false) end
-
-            _, h = W:SectionHeader(parent, "LOSS OF CONTROL", y);  y = y - h
-
-            -- Live preview, dressed by the same code as Blizzard's frame.
-            if not EllesmereUI._prebuilding then
-                preview = BuildLossOfControlPreview(parent, y)
-                EllesmereUI._LossOfControlDress(preview, true)
-            end
-            y = y - LOC_PREVIEW_H
-
-            _, h = W:DualRow(parent, y,
-                Toggle("locHideBg", true, "Hide Background"),
-                Toggle("locHideGlow", true, "Hide Red Glow"));  y = y - h
-
-            -- Icon Style (cog + border color) | Compact Icon Layout (cog)
-            local iconRow
-            iconRow, h = W:DualRow(parent, y,
-                Toggle("locCleanIcon", true, "Icon Style"),
-                Toggle("locCustomLayout", false, "Compact Icon Layout",
-                    "Puts the timer and the ability name around the icon instead of beside it."));  y = y - h
-            local radius = Slider("locIconCornerRadius", 0, "Corner Radius", 0, EllesmereUI.ROUNDED_MAX_RADIUS)
-            radius.disabled = function() return Get("locIconBorderSize", 1) == 0 end
-            radius.disabledTooltip = "Border Size"
-            EllesmereUI.BuildInlineCog(iconRow._leftRegion, {
-                title = "Icon Style",
-                disabled = iconOff, disabledTooltip = "Icon Style",
-                rows = {
-                    Slider("locIconBorderSize", 1, "Border Size", 0, 6),
-                    radius,
-                    CogToggle("locCroppedIcon", false, "Cropped Icon"),
-                    EllesmereUI.CropRow(function() return EllesmereUIDB.locCropAmount end,
-                        function(v) Set("locCropAmount", v) end,
-                        function() return not Get("locCroppedIcon", false) end, "Cropped Icon"),
-                    CogToggle("locHideSwipe", false, "Hide Cooldown Swipe"),
-                },
-            })
-            EllesmereUI.BuildInlineCog(iconRow._rightRegion, {
-                title = "Compact Icon Layout",
-                disabled = layoutOff, disabledTooltip = "Compact Icon Layout",
-                rows = {
-                    Dropdown("locTimerAnchor", "CENTER", "Timer Anchor", anchorValues, anchorOrder),
-                    Slider("locTimerX", 0, "Timer Offset X", -80, 80),
-                    Slider("locTimerY", 0, "Timer Offset Y", -80, 80),
-                    Dropdown("locTextAnchor", "BOTTOM", "Ability Anchor", anchorValues, anchorOrder),
-                    Slider("locTextX", 0, "Ability Offset X", -80, 80),
-                    Slider("locTextY", 0, "Ability Offset Y", -80, 80),
-                },
-            })
-
-            -- Timer Text (cog + color) | Ability Text (cog + color)
-            local textRow
-            textRow, h = W:DualRow(parent, y,
-                Toggle("locShowTimer", true, "Timer Text"),
-                Toggle("locShowText", true, "Ability Text"));  y = y - h
-            EllesmereUI.BuildInlineCog(textRow._leftRegion, {
-                title = "Timer Text",
-                disabled = function() return not Get("locShowTimer", true) end, disabledTooltip = "Timer Text",
-                rows = {
-                    Slider("locTimerSize", 20, "Size", 8, 40),
-                    Dropdown("locTimerOutline", "none", "Outline", outlineValues, outlineOrder),
-                    CogToggle("locHideSeconds", true, "Hide \"seconds\" Text"),
-                },
-            })
-            EllesmereUI.BuildInlineCog(textRow._rightRegion, {
-                title = "Ability Text",
-                disabled = function() return not Get("locShowText", true) end, disabledTooltip = "Ability Text",
-                rows = {
-                    Slider("locTextSize", 16, "Size", 8, 40),
-                    Dropdown("locTextOutline", "none", "Outline", outlineValues, outlineOrder),
-                },
-            })
-
-            if not EllesmereUI._prebuilding then
-                EllesmereUI.BuildInlineSwatches(iconRow._leftRegion,
-                    { Swatch("locIconBorderColor", "Icon Border Color", 0) },
-                    { disabled = iconOff, disabledTooltip = "Icon Style" })
-                EllesmereUI.BuildInlineSwatches(textRow._leftRegion,
-                    { Swatch("locTimerColor", "Timer Text Color", 1) })
-                EllesmereUI.BuildInlineSwatches(textRow._rightRegion,
-                    { Swatch("locTextColor", "Ability Text Color", 1) })
-            end
-        end
-
         return math.abs(y)
     end
 
@@ -6407,29 +6254,11 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinLossOfControl = nil
                 EllesmereUIDB.locHideBg = nil
                 EllesmereUIDB.locHideGlow = nil
-                EllesmereUIDB.locCleanIcon = nil
-                EllesmereUIDB.locHideSwipe = nil
                 EllesmereUIDB.locHideSeconds = nil
-                EllesmereUIDB.locTextSize = nil
-                EllesmereUIDB.locTextColor = nil
-                EllesmereUIDB.locTimerSize = nil
-                EllesmereUIDB.locTimerColor = nil
-                EllesmereUIDB.locShowTimer = nil
-                EllesmereUIDB.locCustomLayout = nil
-                EllesmereUIDB.locShowText = nil
                 EllesmereUIDB.locCroppedIcon = nil
-                EllesmereUIDB.locCropAmount = nil
-                EllesmereUIDB.locIconBorderSize = nil
-                EllesmereUIDB.locIconBorderColor = nil
-                EllesmereUIDB.locIconCornerRadius = nil
-                EllesmereUIDB.locTimerAnchor = nil
-                EllesmereUIDB.locTimerX = nil
-                EllesmereUIDB.locTimerY = nil
-                EllesmereUIDB.locTextAnchor = nil
-                EllesmereUIDB.locTextX = nil
-                EllesmereUIDB.locTextY = nil
-                EllesmereUIDB.locTimerOutline = nil
-                EllesmereUIDB.locTextOutline = nil
+                EllesmereUIDB.locLayout = nil
+                EllesmereUIDB.locSpacing = nil
+                EllesmereUIDB.locTimerOnIcon = nil
                 EllesmereUIDB.timerBarsTexture = nil
                 EllesmereUIDB.timerBarsFillMode = nil
                 EllesmereUIDB.timerBarsFillColor = nil

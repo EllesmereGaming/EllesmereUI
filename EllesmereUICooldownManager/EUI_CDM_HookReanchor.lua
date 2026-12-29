@@ -2000,7 +2000,9 @@ local function CollectAndReanchor()
     --  this pass. Identity (fc.barKey) stays on the source bar, so per-spell
     --  settings, menus and assignedSpells are untouched. Plan-then-apply from
     --  a pre-move snapshot: diverted frames never re-divert and a bar's cap
-    --  counts only its native frames, independent of bar order.
+    --  counts only its native frames, independent of bar order. An icon a
+    --  Stance Bar hide has taken out of the layout is not counted and stays on
+    --  its own bar.
     ---------------------------------------------------------------------------
     do
         local tagged = ns._cdmOverflowTagged
@@ -2011,6 +2013,9 @@ local function CollectAndReanchor()
                 tagged[f] = nil
             end
         end
+        -- Bars whose overflow is running: an icon of theirs joining or leaving
+        -- the layout queues another pass (ns.SetCdStateShiftHidden).
+        if ns._cdmOverflowBars then wipe(ns._cdmOverflowBars) end
         if ns._cdmAnyOverflowCfg then
             local moves  -- flat pairs: frame, targetKey, frame, targetKey, ...
             for _, bd in ipairs(p.cdmBars.bars) do
@@ -2033,7 +2038,9 @@ local function CollectAndReanchor()
                         -- No-op rule: never divert while any member of this bar has a
                         -- Shift Icons cooldown-state effect (the shift filter changes
                         -- the effective count on a faster, independent cadence than
-                        -- this pass). Two stages: the frame-less assignedSpells scan,
+                        -- this pass). A Stance Bar hide with Shift Icons turns only
+                        -- with the form or stance, so it does not count here. Two
+                        -- stages: the frame-less assignedSpells scan,
                         -- then a frame-scoped walk of the live list -- spillover frames
                         -- (not in assignedSpells) and alias-keyed settings are only
                         -- visible to the same resolution the live shift driver uses, so
@@ -2044,21 +2051,34 @@ local function CollectAndReanchor()
                             for i = 1, #srcList do
                                 local fcS = _ecmeFC[srcList[i]]
                                 if fcS then
-                                    if fcS._cdStateShiftHidden then blocked = true; break end
                                     local ssS = ResolveSpellSettings(srcList[i], fcS.spellID, sdS, bd.key)
-                                    if ns.CdStateShifts(ns.CdStateHideOf(ssS, srcList[i])) then
+                                    if ns.CdStateShifts(ns.CdStateHideOf(ssS, srcList[i]))
+                                       or (ns.PresetHasCdState(srcList[i]) and ns.CdStateShifts(
+                                           ns.CdStateHideOf(ns.GetEffectiveCustomActiveState(fcS.spellID)))) then
                                         blocked = true; break
                                     end
                                 end
                             end
                         end
                         if tOK and not blocked then
-                            if not moves then moves = {} end
-                            for i = cap + 1, #srcList do
-                                moves[#moves + 1] = srcList[i]
-                                moves[#moves + 1] = tKey
+                            if not ns._cdmOverflowBars then ns._cdmOverflowBars = {} end
+                            ns._cdmOverflowBars[bd.key] = true
+                            local shown, kept, total = 0, 0, #srcList
+                            for i = 1, total do
+                                local fS = srcList[i]
+                                local fcS = _ecmeFC[fS]
+                                local out = fcS and fcS._cdStateShiftHidden
+                                if not out then shown = shown + 1 end
+                                if out or shown <= cap then
+                                    kept = kept + 1
+                                    srcList[kept] = fS
+                                else
+                                    if not moves then moves = {} end
+                                    moves[#moves + 1] = fS
+                                    moves[#moves + 1] = tKey
+                                end
                             end
-                            for i = #srcList, cap + 1, -1 do srcList[i] = nil end
+                            for i = total, kept + 1, -1 do srcList[i] = nil end
                         end
                     end
                 end
