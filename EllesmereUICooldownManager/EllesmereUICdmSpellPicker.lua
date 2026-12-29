@@ -775,7 +775,7 @@ function ns.AddSpellToBar(barKey, spellID)
     -- FocusKick arms its proxies on bar CONTENT; nothing else re-runs that when
     -- content changes here, so an add must explicitly re-evaluate.
     if barKey == ns.FOCUSKICK_BAR_KEY and ns.RefreshFocusKickProxies then
-        ns.RefreshFocusKickProxies("spell-added")
+        ns.RefreshFocusKickProxies()
     end
     return true
 end
@@ -836,7 +836,7 @@ function ns.RemoveSpellFromBar(barKey, spellID)
     -- Same as AddSpellToBar: emptying the kick bar must re-evaluate proxies
     -- (cast sound survives an empty bar if an explicit interrupt is set).
     if barKey == ns.FOCUSKICK_BAR_KEY and ns.RefreshFocusKickProxies then
-        ns.RefreshFocusKickProxies("spell-removed")
+        ns.RefreshFocusKickProxies()
     end
     -- Aura-tracked customs: re-sync the bar's engine strip so a removed
     -- custom stops rendering immediately (the strip's include filter is

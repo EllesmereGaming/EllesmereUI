@@ -834,10 +834,10 @@ local function ValidateStoredLinks()
                 -- an element linked to it. Dropped on every spec.
                 anchors[childKey] = nil
             elseif LinkGone(childKey, info and info.target)
-               and not OverrideProtected(childKey) then
+               and not OverrideProtected() then
                 anchors[childKey] = nil
             elseif info and info.edge and info.edge.key and LinkGone(childKey, info.edge.key)
-                   and not OverrideProtected(childKey) then
+                   and not OverrideProtected() then
                 -- Unknown cross-axis edge (a string from a build without this
                 -- feature): drop the extra, keep the link itself.
                 info.edge = nil
@@ -861,7 +861,7 @@ local function ValidateStoredLinks()
     if wm then
         for childKey, targetKey in pairs(wm) do
             if LinkGone(childKey, targetKey)
-               and not OverrideProtected(childKey) then
+               and not OverrideProtected() then
                 wm[childKey] = nil
             elseif MatchUnusable(childKey, targetKey) then
                 wm[childKey] = nil
@@ -873,7 +873,7 @@ local function ValidateStoredLinks()
     if hm then
         for childKey, targetKey in pairs(hm) do
             if LinkGone(childKey, targetKey)
-               and not OverrideProtected(childKey) then
+               and not OverrideProtected() then
                 hm[childKey] = nil
             elseif MatchUnusable(childKey, targetKey) then
                 hm[childKey] = nil

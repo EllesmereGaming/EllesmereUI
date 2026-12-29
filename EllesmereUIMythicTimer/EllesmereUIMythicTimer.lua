@@ -2196,10 +2196,9 @@ local function RenderStandalone()
     end
 
     local _gAlign = (p.alignAllText == "LEFT") and "LEFT" or "RIGHT"
-    local function _ra() return _gAlign end
 
     local function RenderTitleAffixes()
-        local titleAlign = _ra(p.titleAlign or "CENTER")
+        local titleAlign = _gAlign
         local tR, tG, tB
         if p.titleUseAccent ~= false then
             tR, tG, tB = aR, aG, aB
@@ -2282,7 +2281,7 @@ local function RenderStandalone()
 
     -- Deaths (toggle removed; always on when there are deaths)
     if run.deaths > 0 and not p.deathsInTitle then
-        local deathAlign = _ra(p.deathAlign or "LEFT")
+        local deathAlign = _gAlign
         local dPad = ContentPad(deathAlign)
         SetFS(f._deathFS, 12)
         ApplyShadow(f._deathFS)
@@ -2617,7 +2616,7 @@ local function RenderStandalone()
             return
         end
 
-        local objAlign = _ra(p.objectiveAlign or "LEFT")
+        local objAlign = _gAlign
         local ePad = ContentPad(objAlign)
         local pctRaw = min(100, max(0, enemyObj.quantity))
         local pctPos = p.enemyForcesPctPos or "LABEL"
@@ -2760,7 +2759,7 @@ local function RenderStandalone()
 
     -- Timer text (with optional inline detail rendered as one combined block)
     if not timerInBar then
-        local timerAlign = _ra(p.timerAlign or "CENTER")
+        local timerAlign = _gAlign
         SetTimerFS(f._timerFS, p.timerTextSize or 20)
         ApplyShadow(f._timerFS)
         f._timerFS:SetTextColor(tR, tG, tB)
@@ -2956,7 +2955,7 @@ local function RenderStandalone()
         barHostY = y + TBAR_H + 2
     end
     barHost:ClearAllPoints()
-    local _barAlign = _ra(p.timerAlign or "CENTER")
+    local _barAlign = _gAlign
     if _barAlign == "RIGHT" then
         barHost:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(PAD + TBAR_PAD), barHostY)
     elseif _barAlign == "LEFT" then
@@ -3190,7 +3189,7 @@ local function RenderStandalone()
     -- Objectives
     local objIdx = 0
     if p.showObjectives then
-        local objAlign = _ra(p.objectiveAlign or "LEFT")
+        local objAlign = _gAlign
         local oPad = ContentPad(objAlign)
         for i, obj in ipairs(run.objectives) do
             if not obj.isWeighted then
