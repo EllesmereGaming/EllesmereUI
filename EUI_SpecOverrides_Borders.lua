@@ -367,7 +367,9 @@ local function EndTrace()
         db.profile = real
     end
     _traceReal = nil
+    return true
 end
+EllesmereUI.SpecOverrides_EndTrace = EndTrace   -- Compare Profiles: true when a trace the game cut off was still on
 
 -- Runs a slot's getters under the read proxies; returns the set of fkeys read.
 local function TraceSlot(cfg)
@@ -887,7 +889,8 @@ EllesmereUI.SpecOverrides_RequestGoldWalk = RequestGoldWalk   -- Compare Profile
 --- outside sessions), so a click by hand is blocked there.
 function EllesmereUI.SpecOverrides_AccessorHeldTip(acc)
     if type(acc) ~= "table" or not acc.getValue then return nil end
-    local sink = SlotReads(acc)
+    -- with the page builders' kept tables on the trace, or their keys are missed
+    local sink = EllesmereUI.SpecOverrides_AccessorReads({ acc }, EllesmereUI.RunCompareRebinds)[acc] or {}
     local gid = not _editGroup and not Cond._edit and EllesmereUI.Conditions_AppliedGid
         and EllesmereUI.Conditions_AppliedGid() or nil
     local tip, condHeld
@@ -915,14 +918,19 @@ function EllesmereUI.SpecOverrides_AccessorReads(accs, rebind)
         local ok, r = pcall(rebind)
         held = ok and r or nil
     end
-    for _, acc in ipairs(accs) do
-        local ok, sink = pcall(TraceSlot, { accessors = { acc } })
-        _traceSink = nil
-        out[acc] = ok and sink or {}
-    end
+    -- (as the gold walk: nothing may leave before EndTrace)
+    local okAll, err = pcall(function()
+        for _, acc in ipairs(accs) do
+            local ok, sink = pcall(TraceSlot, { accessors = { acc } })
+            _traceSink = nil
+            out[acc] = ok and sink or {}
+        end
+    end)
+    _traceSink = nil
     EndTrace()
     if rebind then rebind() end
     held = nil
+    if not okAll then geterrorhandler()(err) end
     -- only now: nothing but the getters runs while the proxies stand in
     for _, sink in pairs(out) do
         for fkey in pairs(sink) do

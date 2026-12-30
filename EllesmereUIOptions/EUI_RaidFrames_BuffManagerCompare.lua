@@ -158,24 +158,24 @@ do
     end
     local function Prepare(copy, live, root)
         if ns.db then
-            local keep = ns.db.profile
-            ns.db.profile = copy
-            pcall(ns.BM2_GetFilter, 0)
-            -- and the spells the addon added to its own filters since B was loaded
-            -- (WoW Forever: this places its starters too, for a saved profile
-            -- only, and writes its override layers: a throwaway one of copies)
             local profs, tmp = EllesmereUI.IS_FOREVER and EllesmereUIDB and EllesmereUIDB.profiles, "\31compare"
-            if profs then
-                profs[tmp] = { addons = { EllesmereUIRaidFrames = copy } }
-                for _, k in ipairs({ "specBmOverrides", "condBmOverrides" }) do
-                    local st = root and root[k]
-                    if type(st) == "table" then profs[tmp][k] = EllesmereUI.Lite.DeepCopy(st) end
+            EllesmereUI.CompareOnProfile(ns.db, copy, function()
+                pcall(ns.BM2_GetFilter, 0)
+                -- and the spells the addon added to its own filters since B was loaded
+                -- (WoW Forever: this places its starters too, for a saved profile
+                -- only, and writes its override layers: a throwaway one of copies)
+                if profs then
+                    profs[tmp] = { addons = { EllesmereUIRaidFrames = copy } }
+                    for _, k in ipairs({ "specBmOverrides", "condBmOverrides" }) do
+                        local st = root and root[k]
+                        if type(st) == "table" then profs[tmp][k] = EllesmereUI.Lite.DeepCopy(st) end
+                    end
                 end
-            end
-            if ns.BM2_Filters then pcall(ns.BM2_Filters) end
-            if profs then profs[tmp] = nil end
-            ns.db.profile = keep
-            ns.BM2_Invalidate()
+                if ns.BM2_Filters then pcall(ns.BM2_Filters) end
+            end, function()
+                if profs then profs[tmp] = nil end
+                ns.BM2_Invalidate()
+            end)
         end
         local done = layered[copy] or {}
         layered[copy] = done
@@ -192,13 +192,11 @@ do
             copy.dmDebuff = EllesmereUI.Lite.DeepCopy(layer.dm)
         end
         if ns.db then
-            local keep = ns.db.profile
-            ns.db.profile = copy
-            -- the Debuff Manager's one-time conversions, on the painted layer too
-            if ns.DM_Active then pcall(ns.DM_Active) end
-            local ok, err = pcall(Starters, copy, live)
-            ns.db.profile = keep
-            ns.BM2_Invalidate()
+            local ok, err = EllesmereUI.CompareOnProfile(ns.db, copy, function()
+                -- the Debuff Manager's one-time conversions, on the painted layer too
+                if ns.DM_Active then pcall(ns.DM_Active) end
+                Starters(copy, live)
+            end, ns.BM2_Invalidate)
             if not ok then geterrorhandler()(err) end
         end
     end
@@ -287,11 +285,9 @@ do
         out.bm2.specs, out.bm2.seeded = l.bm2.specs or {}, l.bm2.seeded or {}
         out.bmDisplayMode, out.bmIconZoom = l.displayMode or "custom", l.iconZoom or 0.08
         if buckets then
-            local keep = ns.db.profile
-            ns.db.profile = out
-            local ok, err = pcall(function() for bk in pairs(buckets) do ns.BM2_SpecInds(bk) end end)
-            ns.db.profile = keep
-            ns.BM2_Invalidate()
+            local ok, err = EllesmereUI.CompareOnProfile(ns.db, out, function()
+                for bk in pairs(buckets) do ns.BM2_SpecInds(bk) end
+            end, ns.BM2_Invalidate)
             if not ok then geterrorhandler()(err) end
         end
         return out, l

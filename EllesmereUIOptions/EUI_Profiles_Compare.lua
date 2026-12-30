@@ -1065,6 +1065,20 @@ do
     if EllesmereUI.Lite and EllesmereUI.Lite.RegisterPreLogout then
         EllesmereUI.Lite.RegisterPreLogout(function() S.Unwind(0) end)
     end
+    -- For a module's _compareAlign and manager checks: fn runs with db.profile
+    -- pointing at copy; after (optional) runs once the profile is back.
+    -- Returns pcall's results.
+    function EllesmereUI.CompareOnProfile(db, copy, fn, after)
+        local keep = db.profile
+        local depth = S.PushBack(function()
+            db.profile = keep
+            if after then after() end
+        end)
+        db.profile = copy
+        local ok, err = pcall(fn)
+        S.Unwind(depth)
+        return ok, err
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -1512,6 +1526,19 @@ do
         return col, ok
     end
 
+    -- fn traces getters (SpecOverrides_Accessor...): a trace the game cuts off
+    -- ends on the way back, before a swap around it does. Returns fn's results
+    -- as Pack does, nil when it failed.
+    function Ov.Traced(fn, ...)
+        local depth = S.PushBack(function()
+            local Stop, rebind = EllesmereUI.SpecOverrides_EndTrace, EllesmereUI.RunCompareRebinds
+            if Stop and Stop() and rebind then rebind() end
+        end)
+        local r = Pack(pcall(fn, ...))
+        S.Unwind(depth)
+        return r
+    end
+
     -- The stored keys the accessors of a page's rows read, traced together into
     -- tr.reads: a builder's kept tables (EllesmereUI.CompareRebind) follow the
     -- trace once for all of them, the list of those grows with every page built.
@@ -1524,8 +1551,8 @@ do
                 if acc.getValue then list[#list + 1] = acc end
             end
         end
-        local ok, reads = pcall(Reads, list, EllesmereUI.RunCompareRebinds)
-        tr.reads = ok and reads or {}
+        local r = Ov.Traced(Reads, list, EllesmereUI.RunCompareRebinds)
+        tr.reads = r and r[1] or {}
     end
 
     -- The keys behind one accessor that matter here, traced once per read of

@@ -3414,10 +3414,7 @@ do
         -- spells the addon added to its own filters since B was last loaded:
         -- a switch to B would add them, so they are no difference
         if ns.db and ns.PAB_ImportBM2Filters then
-            local keep = ns.db.profile
-            ns.db.profile = copy
-            pcall(ns.PAB_ImportBM2Filters)
-            ns.db.profile = keep
+            EllesmereUI.CompareOnProfile(ns.db, copy, ns.PAB_ImportBM2Filters)
         end
         local function Same(x, y) return x.name == y.name end
         local groups, dead, order, buckets = {}, {}, {}, { allspecs = true }

@@ -185,6 +185,26 @@ do
         local ok, st = pcall(RS.Open, barKey, bs, store, id, i, isB and prof or nil)
         return ok and st and { key = st.own, read = st.readKey, listed = id, slot = i } or nil
     end
+    -- A buff tracked since B was last used goes into B's stored order, where the
+    -- module puts it on the next login; without an order: Spells.BuffOrder.
+    -- Only that: the rest stays as stored (as in an order of the player's own),
+    -- Spells.BuffOrder sorts both profiles alike.
+    local function SettleOrder(ns, kb)
+        local pb = S.spellB[kb]
+        local bs = type(pb) == "table" and type(pb.barSpells) == "table" and pb.barSpells.buffs
+        local order = type(bs) == "table" and bs.buffDisplayOrder
+        if type(order) ~= "table" or type(order[1]) ~= "string" or not ns.ReconcileBuffDisplayOrder then return end
+        local any, dirty = ns._cdmAnyBuffReplace, ns._spellOrderDirty
+        local own = bs._buffDisplayOrderUserModified
+        local depth = S.PushBack(function()
+            ns._cdmAnyBuffReplace, ns._spellOrderDirty = any, dirty
+            bs._buffDisplayOrderUserModified = own
+        end)
+        ns._cdmAnyBuffReplace = true   -- what it stands for is A's
+        bs._buffDisplayOrderUserModified = true
+        I.UnderB(ns.ReconcileBuffDisplayOrder)
+        S.Unwind(depth)
+    end
     -- Spells Blizzard tracks that no bar of B lists show on their default bar;
     -- the game writes them down only while a profile is in use
     -- (ns.ReseedAssignedSpellsFromLiveIcons). B's copy gets those A has written
@@ -193,6 +213,12 @@ do
     function Spells.FillDefaults()
         local ns = CDM()
         if not (ns and S.spellB and ns.GetActiveSpecProfiles and ns.EnumerateCDMViewerSpells and ns.FindVariantIndexInList) then return end
+        -- B never used on this spec: the entry the game would start it with
+        local kb = I.SpecKeyB(ns)
+        if kb and kb ~= "0" and type(S.spellB[kb]) ~= "table" then
+            S.spellB[kb] = EllesmereUI.StampSpecProfile({ barSpells = { buffs = {} }, _barFilterModelV6 = true })
+        end
+        if kb then SettleOrder(ns, kb) end
         local okA, spA = pcall(ns.GetActiveSpecProfiles)
         local pa, pb = okA and Spec(spA), Spec(S.spellB)
         local all = type(pb) == "table" and pb.barSpells
@@ -202,6 +228,10 @@ do
             return type(bs) == "table" and type(bs.assignedSpells) == "table" and bs.assignedSpells or {}
         end
         if not pb._barFilterModelV6 and (#List(pb, "cooldowns") > 0 or #List(pb, "utility") > 0) then return end
+        -- (one only Bar Glows or Tracking Bars were set up on has no lists yet)
+        for _, k in ipairs({ "cooldowns", "utility" }) do
+            if type(all[k]) ~= "table" then all[k] = {} end
+        end
         local Find = ns.FindVariantIndexInList
         local RankName = EllesmereUI.IS_FOREVER and ns.CDMRankName
         local CV = _G.C_CooldownViewer
@@ -222,7 +252,7 @@ do
             -- a slot can show another spell than its own: listed by either
             local okI, info = pcall(CV and CV.GetCooldownViewerCooldownInfo, e.cdID)
             local own = okI and type(info) == "table" and info.spellID or e.sid
-            if type(all[key]) == "table" and (Has(pa, e.sid) or Has(pa, own)) and not (Has(pb, e.sid) or Has(pb, own)) then
+            if (Has(pa, e.sid) or Has(pa, own)) and not (Has(pb, e.sid) or Has(pb, own)) then
                 local la, lb = List(pa, key), List(pb, key)
                 all[key].assignedSpells = lb
                 local at, ia = #lb + 1, Find(la, e.sid) or Find(la, own)

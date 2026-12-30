@@ -2306,10 +2306,8 @@ do
     -- A custom Debuff Manager (Take.Manager), brought to today's filters as its
     -- first use does.
     local function AsProfile(layer)
-        local p, keep = { dmDebuff = CopyTable(layer.dm or {}) }, ns.db.profile
-        ns.db.profile = p
-        local ok, err = pcall(ns.DM_Active)
-        ns.db.profile = keep
+        local p = { dmDebuff = CopyTable(layer.dm or {}) }
+        local ok, err = EllesmereUI.CompareOnProfile(ns.db, p, ns.DM_Active)
         if not ok then geterrorhandler()(err) end
         return p
     end

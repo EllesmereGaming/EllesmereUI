@@ -51,13 +51,13 @@ do
         -- stay blocked, as for the hand
         if S.view then
             if not (per and acc) then return nil end
-            local ok, _, cond = pcall(per, acc)
-            return (ok and cond) and EllesmereUI.L("Conditional: set it in the group") or nil
+            local r = Ov.Traced(per, acc)
+            return (r and r[2]) and EllesmereUI.L("Conditional: set it in the group") or nil
         end
         if per then
             if not acc then return nil end
-            local ok, tip = pcall(per, acc)
-            return ok and FirstLine(tip) or nil
+            local r = Ov.Traced(per, acc)
+            return r and FirstLine(r[1]) or nil
         end
         local tip = FirstLine(region._specOvTip)
         if tip then return tip end
@@ -594,7 +594,8 @@ do
     -- another one) goes again, key by key, as long as every imported value
     -- stands without it. Only in the module's own profile, against B's copy;
     -- lists are paired by id or key, an entry of A alone is left as it is.
-    -- was: a copy of the profile before the import. Returns whether a key went.
+    -- was: a copy of the profile before the import. Returns the keys that went,
+    -- { table, key, value }, or false.
     local function ClearFollowers(module, was, items)
         local live, copy = LiveProfileOf(module), S.copies[module]
         if not (was and live and copy) then return false end
@@ -636,10 +637,25 @@ do
                 for _, it in ipairs(hold) do
                     if not Holds(it) then ok = false; break end
                 end
-                if ok then table.remove(keys, i); gone, again = true, true else t[k] = v end
+                if ok then
+                    table.remove(keys, i)
+                    gone, again = gone or {}, true
+                    gone[#gone + 1] = { t, k, DeepCopy(v) }
+                else
+                    t[k] = v
+                end
             end
         end
         return gone
+    end
+    -- The undo of a later change by hand writes such a value back through its
+    -- setter: the step takes it for its own then (SideHolds, x.newToo).
+    local function AlsoNew(u, gone)
+        for _, g in ipairs(gone or {}) do
+            for _, x in ipairs(u.diff or {}) do
+                if x.tbl == g[1] and x.key == g[2] then x.newToo = g[3] end
+            end
+        end
     end
 
     -- Writes items whose value in A still differs from B's. One plain
@@ -697,7 +713,10 @@ do
             if hold then Take.Try(hold, false, done) end
             Notify(it.frame)
             EllesmereUI._UndoInputEnd(u)
-            if u and u.import then u.t = nil end   -- no slider drag merges into it
+            if u and u.import then
+                u.t = nil   -- no slider drag merges into it
+                AlsoNew(u, ok and gone)
+            end
         else
             local root = ImportRoot(live, module)
             -- the override store joins the step (made first, so undo finds it)
@@ -830,7 +849,10 @@ do
                 if not ok then geterrorhandler()(err) end
             end
             marks.close()
-            if u then EllesmereUI._UndoEnd(u) end
+            if u then
+                EllesmereUI._UndoEnd(u)
+                AlsoNew(u, gone)
+            end
             -- a page refresh only re-reads the rows: the preview shows the new list now
             for _, it in ipairs(live) do
                 local repaint = (it.list or it.settle) and PreviewRepaint(module)

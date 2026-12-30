@@ -390,6 +390,9 @@ end
 -- by hand, or an older step would take an entry out from under it.
 local function SideHolds(x, side, strict, at)
     local v = rawget(at or x.tbl, x.key)
+    -- a value an import took out again, written back by the undo of a later
+    -- change by hand (newToo: Compare Profiles)
+    if side == "new" and v ~= nil and x.newToo ~= nil and Eq(v, x.newToo) then return true end
     if not x.ident then return Eq(v, x[side]) end
     if at then
         if v ~= nil and v == x[side] and x[side == "old" and "new" or "old"] == nil
