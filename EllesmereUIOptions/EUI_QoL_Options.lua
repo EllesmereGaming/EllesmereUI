@@ -2057,8 +2057,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         -- Release Spirit Key (EllesmereUIQoL_ReleaseKey.lua): a row of its own,
-        -- after Auto-Accept Resurrection on WoW Forever. Its cog stays open without
-        -- a key: Auto Release in Battlegrounds works on its own.
+        -- after Auto-Accept Resurrection on WoW Forever.
         do
             local function ApplyReleaseKey()
                 if EllesmereUI._applyReleaseKey then EllesmereUI._applyReleaseKey() end
@@ -2082,7 +2081,6 @@ initFrame:SetScript("OnEvent", function(self)
             local function releaseOff() return not (EllesmereUIDB and EllesmereUIDB.releaseKey) end
             local function Where(label, key, default, tooltip)
                 return { type="toggle", label=label, tooltip=tooltip,
-                    disabled=releaseOff, disabledTooltip="Release Spirit Key",
                     get=function()
                         local v = EllesmereUIDB and EllesmereUIDB[key]
                         if v == nil then return default end
@@ -2101,16 +2099,10 @@ initFrame:SetScript("OnEvent", function(self)
                     Where("In Raids", "releaseKeyRaid", true),
                     Where("In Dungeons", "releaseKeyDungeon", true),
                     Where("Everywhere Else", "releaseKeyElsewhere", false, "Never in arenas and battlegrounds."),
-                    { type="toggle", label="Auto Release in Battlegrounds",
-                      tooltip="Not while you can resurrect yourself, such as with a Soulstone.",
-                      get=function() return EllesmereUIDB and EllesmereUIDB.autoReleaseBG or false end,
-                      set=function(v)
-                          if not EllesmereUIDB then EllesmereUIDB = {} end
-                          EllesmereUIDB.autoReleaseBG = v
-                          if EllesmereUI._applyAutoRelease then EllesmereUI._applyAutoRelease() end
-                      end },
                 },
                 gap = 9,
+                disabled = releaseOff,
+                disabledTooltip = "Release Spirit Key",
             })
             EllesmereUI.BuildInlineSwatches(releaseRgn, { {
                 tooltip = "Button Color",
@@ -2990,7 +2982,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.releaseKeyDungeon = nil
                 EllesmereUIDB.releaseKeyElsewhere = nil
                 EllesmereUIDB.releaseKeyColor = nil
-                EllesmereUIDB.autoReleaseBG = nil
                 EllesmereUIDB.skipCinematics = false
                 EllesmereUIDB.skipCinematicsAuto = false
                 EllesmereUIDB.autoFillDelete = false
@@ -3208,7 +3199,6 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._applyAutoGossip then EllesmereUI._applyAutoGossip() end
             if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
             if EllesmereUI._applyReleaseKey then EllesmereUI._applyReleaseKey() end
-            if EllesmereUI._applyAutoRelease then EllesmereUI._applyAutoRelease() end
             if EllesmereUI._applyInstanceResetAnnounce then EllesmereUI._applyInstanceResetAnnounce() end
             if EllesmereUI._applyKeystoneGroupButtons then EllesmereUI._applyKeystoneGroupButtons() end
             if EllesmereUI._applyAutoOpenContainers then EllesmereUI._applyAutoOpenContainers() end

@@ -247,7 +247,6 @@ local function HasUsableSelfRes()
     end
     return false
 end
-ns.HasUsableSelfRes = HasUsableSelfRes  -- EllesmereUIQoL_ReleaseKey.lua
 
 local function PopupButton(d)
     if not d then return nil end
