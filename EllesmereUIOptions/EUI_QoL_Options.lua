@@ -2064,7 +2064,7 @@ initFrame:SetScript("OnEvent", function(self)
                 if EllesmereUI._applyReleaseKey then EllesmereUI._applyReleaseKey() end
             end
             local releaseCfg = { type="dropdown", text="Release Spirit Key",
-                tooltip="Release Spirit can only be clicked while you hold this key.",
+                tooltip="Release Spirit can only be clicked while you hold this key. Battle resurrections, Soulstones and Reincarnation work as usual.",
                 values={ NONE = "None", SHIFT = "Shift", CTRL = "Ctrl", ALT = "Alt" },
                 order={ "NONE", "SHIFT", "CTRL", "ALT" },
                 getValue=function() return EllesmereUIDB and EllesmereUIDB.releaseKey or "NONE" end,
