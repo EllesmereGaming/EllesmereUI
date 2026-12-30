@@ -1541,11 +1541,15 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         })
     end
     -- Inline "Show Cooldown Text" toggle on Buff Duration Size (always enabled)
+    local function buffDurTextGet() return SValSupported("buffShowCooldownText", false) end
+    local function buffDurTextSet(v) SSetSupported("buffShowCooldownText", v) end
+    EllesmereUI.AddCaptureAccessor(sharedBuffRow2._leftRegion, { type = "toggle", text = "Show Cooldown Text",
+        getValue = buffDurTextGet, setValue = buffDurTextSet })
     if not EllesmereUI._prebuilding then
     EllesmereUI.BuildInlineToggle({
         region   = sharedBuffRow2._leftRegion,
-        getValue = function() return SValSupported("buffShowCooldownText", false) end,
-        setValue = function(v) SSetSupported("buffShowCooldownText", v) end,
+        getValue = buffDurTextGet,
+        setValue = buffDurTextSet,
         onToggle = function() EllesmereUI:RefreshPage() end,
     })
     end
@@ -1739,11 +1743,15 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         })
     end
     -- Inline "Show Cooldown Text" toggle on Debuff Duration Size (always enabled)
+    local function debuffDurTextGet() return SValSupported("debuffShowCooldownText", false) end
+    local function debuffDurTextSet(v) SSetSupported("debuffShowCooldownText", v) end
+    EllesmereUI.AddCaptureAccessor(sharedDebuffRow2._leftRegion, { type = "toggle", text = "Show Cooldown Text",
+        getValue = debuffDurTextGet, setValue = debuffDurTextSet })
     if not EllesmereUI._prebuilding then
     EllesmereUI.BuildInlineToggle({
         region   = sharedDebuffRow2._leftRegion,
-        getValue = function() return SValSupported("debuffShowCooldownText", false) end,
-        setValue = function(v) SSetSupported("debuffShowCooldownText", v) end,
+        getValue = debuffDurTextGet,
+        setValue = debuffDurTextSet,
         onToggle = function() EllesmereUI:RefreshPage() end,
     })
     end

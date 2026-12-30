@@ -570,12 +570,18 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
             end,
             tooltip=SINGLE_TIP }
     end
+    local function StateGet(cell) return function() return MissingOf(cell) and "missing" or "applied" end end
+    local function StateSet(cell) return function(v) SetMissing(cell, v == "missing") end end
+    -- The state joins its row's settings (Compare Profiles, Spec Overrides).
+    local function CaptureState(rgn, cell)
+        EllesmereUI.AddCaptureAccessor(rgn, { type = "dropdown", text = "State", values = STATE_VALUES,
+            order = STATE_ORDER, getValue = StateGet(cell), setValue = StateSet(cell) })
+    end
     -- Applied / Missing, beside the spell menu; a state a same-spell row holds is
     -- greyed, and Missing once MAX_MISSING rows use it.
     local function StateDropdown(rgn, cell)
         local dd = EllesmereUI.BuildDropdownControl(rgn, 90, rgn:GetFrameLevel() + 3, STATE_VALUES, STATE_ORDER,
-            function() return MissingOf(cell) and "missing" or "applied" end,
-            function(v) SetMissing(cell, v == "missing") end,
+            StateGet(cell), StateSet(cell),
             function(key)
                 local singles, missing = Read(cell.class), key == "missing"
                 local e = singles[cell.n]
@@ -588,18 +594,8 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         rgn._lastInline = dd
         EllesmereUI.RegisterWidgetRefresh(dd._refreshLabel)
     end
-    local function SingleChrome(rgn, cell)
-        ReorderArrows(rgn, cell)
-        -- The menu rebuilds only when its custom spells change.
-        local function Sync()
-            local ctrl = rgn._control
-            if cell.syncCustoms() and ctrl._invalidateMenu then ctrl._invalidateMenu() end
-            if ctrl._refreshLabel then ctrl._refreshLabel() end
-        end
-        Sync()
-        EllesmereUI.RegisterWidgetRefresh(Sync)
-        StateDropdown(rgn, cell)
-        EllesmereUI.BuildInlineSwatches(rgn, { {
+    local function SingleSwatch(cell)
+        return { {
             tooltip = "Debuff Color",
             getValue = function()
                 local e = Read(cell.class)[cell.n]
@@ -615,7 +611,21 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
             end,
             disabled = function() return SpellOf(cell) == 0 end,
             disabledTooltip = "This option requires a debuff to be selected",
-        } })
+        } }
+    end
+    local function SingleChrome(rgn, cell)
+        ReorderArrows(rgn, cell)
+        -- The menu rebuilds only when its custom spells change.
+        local function Sync()
+            local ctrl = rgn._control
+            if cell.syncCustoms() and ctrl._invalidateMenu then ctrl._invalidateMenu() end
+            if ctrl._refreshLabel then ctrl._refreshLabel() end
+        end
+        Sync()
+        EllesmereUI.RegisterWidgetRefresh(Sync)
+        StateDropdown(rgn, cell)
+        CaptureState(rgn, cell)
+        EllesmereUI.BuildInlineSwatches(rgn, SingleSwatch(cell))
     end
 
     -- A combo: a checkbox list of its class's debuffs (two to four checked),
@@ -646,6 +656,24 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
                 SetComboSpells(cell, spells)
             end,
             tooltip=COMBO_TIP }
+    end
+    local function ComboSwatch(cell)
+        return { {
+            tooltip = "Combo Color",
+            getValue = function()
+                local _, combos = Read(cell.class)
+                local k = combos[cell.n]
+                local c = k and k.color or DC.COMBO_COLOR
+                return c.r, c.g, c.b
+            end,
+            setValue = function(r, g, b)
+                local singles, combos = Read(cell.class)
+                local k = combos[cell.n]
+                if not k then return end
+                k.color = { r = r, g = g, b = b }
+                Write(cell.class, singles, combos)
+            end,
+        } }
     end
     local function ComboChrome(rgn, cell)
         ReorderArrows(rgn, cell)
@@ -709,22 +737,7 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         rgn._lastInline = nil
         EllesmereUI.RegisterWidgetRefresh(cbRefresh)
         pulse = EllesmereUI.AttachEmptyFilterWarn(rgn, cbDD, EllesmereUI.L("Pick at least two debuffs"), Valid)
-        EllesmereUI.BuildInlineSwatches(rgn, { {
-            tooltip = "Combo Color",
-            getValue = function()
-                local _, combos = Read(cell.class)
-                local k = combos[cell.n]
-                local c = k and k.color or DC.COMBO_COLOR
-                return c.r, c.g, c.b
-            end,
-            setValue = function(r, g, b)
-                local singles, combos = Read(cell.class)
-                local k = combos[cell.n]
-                if not k then return end
-                k.color = { r = r, g = g, b = b }
-                Write(cell.class, singles, combos)
-            end,
-        } })
+        EllesmereUI.BuildInlineSwatches(rgn, ComboSwatch(cell))
     end
 
     -- Add Class opens the classes that have no card yet (the standard
@@ -779,14 +792,21 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         return c.kind == "combo" and ComboCfg(c) or SingleCfg(c)
     end
     local function CellChrome(rgn, c)
-        if EllesmereUI._prebuilding or c == nil then return end
+        local pre = EllesmereUI._prebuilding
+        if c == nil or (pre and not EllesmereUI._comparePrebuild) then return end
         if c.type then
             if c.type == "button" then c.rgn = rgn end
             return
         end
         c.rgn = rgn
-        if rgn._captureCfg then
-            rgn._captureCfg = setmetatable({ text = FullLabel(c) }, { __index = rgn._captureCfg })
+        local cap = rawget(rgn, "_captureCfg")
+        if cap then
+            rawset(rgn, "_captureCfg", setmetatable({ text = FullLabel(c) }, { __index = cap }))
+        end
+        if pre then   -- Compare Profiles' row pass: the settings the chrome adds
+            if c.kind ~= "combo" then CaptureState(rgn, c) end
+            EllesmereUI.BuildInlineSwatches(rgn, c.kind == "combo" and ComboSwatch(c) or SingleSwatch(c))
+            return
         end
         if c.kind == "combo" then ComboChrome(rgn, c) else SingleChrome(rgn, c) end
         -- The entry Add just made: its own row takes the write (its slot read now,
@@ -870,11 +890,28 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
     end
 
     -- Compare Profiles: the cards' entries read the profile being read, so an
-    -- entry only A has reads as unset there. A class without a card here, or
-    -- an entry past a card's rows, counts on the Mode row as an element.
+    -- entry only A has reads as unset there. A class without a card here, an
+    -- entry of a closed card or one past an open card's rows counts on the Mode
+    -- row as an element (its saved text); one A has a place for can be imported.
+    if debuffColorOpen[playerClass] == nil then debuffColorOpen[playerClass] = true end
     if EllesmereUI.CompareItems and modeRow then
         local built = {}
-        for _, e in ipairs(listed) do built[e.class] = { #e.singles, #e.combos } end
+        for _, e in ipairs(listed) do
+            local open = debuffColorOpen[e.class]
+            built[e.class] = { open and #e.singles or 0, open and #e.combos or 0 }
+        end
+        local function Chip(color, spells, missing)
+            local names = {}
+            for i, id in ipairs(spells) do names[i] = SpellName(id > 0 and id, id > 0 and "Spell " .. id or EllesmereUI.L("None")) end
+            return ("#%02x%02x%02x "):format(color.r * 255 + 0.5, color.g * 255 + 0.5, color.b * 255 + 0.5)
+                .. table.concat(names, " + ") .. (missing and " (" .. EllesmereUI.L("Missing") .. ")" or "")
+        end
+        local function Place(key)
+            local class, kind, n = key:match("^(%w+)|([sc])(%d+)$")
+            if not class then return end
+            local singles, combos = Read(class)
+            return tonumber(n), kind == "c" and combos or singles, singles, combos, class
+        end
         EllesmereUI.CompareItems(modeRow._leftRegion, "Debuff Coloring", function()
             local out = {}
             for _, class in ipairs(ORDER) do
@@ -887,22 +924,34 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
                     end
                 else
                     for n = b[1] + 1, #singles do
-                        out[#out + 1] = { key = class .. "|s" .. n, value = true,
+                        local e = singles[n]
+                        out[#out + 1] = { key = class .. "|s" .. n, value = DC.Encode({ e }, {}),
+                            chip = Chip(e.color, { e.spell }, e.missing),
                             text = NAME[class] .. ": " .. EllesmereUI.L(DEBUFFS) .. " " .. n }
                     end
                     for n = b[2] + 1, #combos do
-                        out[#out + 1] = { key = class .. "|c" .. n, value = true,
+                        local k = combos[n]
+                        out[#out + 1] = { key = class .. "|c" .. n, value = DC.Encode({}, { k }),
+                            chip = Chip(k.color, k.spells),
                             text = NAME[class] .. ": " .. EllesmereUI.L(COMBOS) .. " " .. n }
                     end
                 end
             end
             return out
+        end, function(key, text)
+            local n, list, singles, combos, class = Place(key)
+            local s, c = DC.Parse(text)
+            if not (list and list[n]) then return end
+            list[n] = s[1] or c[1]
+            Write(class, singles, combos)
+        end, function(key)
+            local n, list = Place(key)
+            if not (list and list[n]) then return "This list cannot be imported yet" end
         end)
     end
 
     -- The cards (the house module card, as on Global Settings > Fonts), the
     -- first right under the settings above.
-    if debuffColorOpen[playerClass] == nil then debuffColorOpen[playerClass] = true end
     for _, entry in ipairs(listed) do
         local class, singles, combos = entry.class, entry.singles, entry.combos
         local tile = { key = class, display = NAME[class],

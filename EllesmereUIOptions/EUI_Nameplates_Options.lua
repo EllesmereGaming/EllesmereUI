@@ -1280,11 +1280,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Stacking Speed and Top Screen Inset, with the values EUI keeps for them
             if EllesmereUIDB then EllesmereUIDB.nameplateKeptCVars = nil end
             for _, cvar in ipairs(ns._keptCVarNames) do EllesmereUI.ResetCVar(cvar, "EllesmereUINameplates") end
-            -- Show Friendly Pet Nameplates: only its click writes these, never a login
-            for _, cvar in ipairs({ "nameplateShowFriendlyPlayerMinions", "nameplateShowFriendlyMinions",
-                                    "nameplateShowFriendlyPets", "UnitNameFriendlyMinionName" }) do
-                EllesmereUI.PutBackCVar(cvar, "EllesmereUINameplates")
-            end
+            ns.NPO_PutBackPetCVars()
         end,
         onReset     = function()
             -- Invalidate page cache so pages are rebuilt with fresh defaults

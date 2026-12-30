@@ -23,6 +23,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    region._cmpCfg      a cfg (or a function making it) in the place of the
 --                        slot's _captureCfg, which stays Spec Overrides'
 --    cfg.cmpCfg          the same for one setting inside a cfg
+--    AddCaptureAccessor  a control built by hand inside a row (BuildInlineToggle)
 --
 --  Fields of a setting's cfg (the first three run under each profile):
 --    cmpShown()    false: not on screen there, reads as unset

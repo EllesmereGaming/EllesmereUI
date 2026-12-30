@@ -30,6 +30,19 @@ local function Val(key) return ns._NPO_OptEnv.DBVal(key) end
 local function NameOnlyOff()
     return Val("showFriendlyPlayers") == false or Val("friendlyNameOnly") == false
 end
+-- Show Friendly Pet Nameplates' CVars: only its click writes them, never a login.
+local PET_CVARS = { "nameplateShowFriendlyPlayerMinions", "nameplateShowFriendlyMinions",
+    "nameplateShowFriendlyPets", "UnitNameFriendlyMinionName" }
+-- was (optional): their values from before the toggle was first set.
+function ns.NPO_PutBackPetCVars(was)
+    for _, cvar in ipairs(PET_CVARS) do
+        EllesmereUI.PutBackCVar(cvar, "EllesmereUINameplates")
+        local v = was and was[cvar]
+        if v ~= nil and GetCVar(cvar) ~= v then EllesmereUI.SetCVar(cvar, v, "EllesmereUINameplates") end
+    end
+end
+local petCVarsWas   -- those values
+
 -- Whether the pet nameplates this palette paints are off. Every pet row
 -- colors a plate EllesmereUI names itself, and those are friendly plates:
 -- Show Friendly Pet Nameplates is what brings them up. An attackable pet's
@@ -215,8 +228,12 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
         StylePlates(v, was)
     end
     -- The undo and redo of an import write the keys only: the CVars follow, from
-    -- the style they were last set for.
+    -- the style they were last set for (the size of the row's cog too).
     local function StyleUndone()
+        local size = DBVal("nameplateSize") or defaults.nameplateSize
+        if tonumber(GetCVar("nameplateSize")) ~= size then
+            pcall(EllesmereUI.SetCVar, "nameplateSize", size, "EllesmereUINameplates")
+        end
         local v, was = StyleOf(), ns._friendlyCVarStyle
         if was == nil or v == was then return end
         StyleCVars(v, was)
@@ -899,7 +916,18 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           tooltip="In Name Only style it shows just the name.",
           disabled=friendlyPlayersOff, disabledTooltip=STYLE_REQ, rawTooltip=true,
           getValue=function() return DBVal("showFriendlyPets") == true end,
+          -- An import's undo writes the key only; back to unset hands the CVars back.
+          undoAfter=function()
+            if DB().showFriendlyPets == nil then ns.NPO_PutBackPetCVars(petCVarsWas)
+            elseif ns.ApplyPetCVars then ns.ApplyPetCVars("friendly") end
+            if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
+          end,
           setValue=function(v)
+            -- (an undo runs this with the key back at unset)
+            if DB().showFriendlyPets == nil and not EllesmereUI._UndoReplaying() then
+                petCVarsWas = {}
+                for _, cvar in ipairs(PET_CVARS) do petCVarsWas[cvar] = GetCVar(cvar) end
+            end
             DB().showFriendlyPets = v
             if ns.ApplyPetCVars then ns.ApplyPetCVars("friendly") end
             if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end

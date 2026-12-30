@@ -1058,6 +1058,14 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
             c.gapR, c.gapG, c.gapB, c.gapA = r, g, b, a
             SmoothRefresh(); EllesmereUI:RefreshPage()
         end
+        local function gapOnGet() local c = cfg(); return c and c.gapColorEnabled or false end
+        local function gapOnSet(v)
+            local c = cfg(); if not c then return end
+            c.gapColorEnabled = v and true or nil
+            SmoothRefresh(); EllesmereUI:RefreshPage()
+        end
+        EllesmereUI.AddCaptureAccessor(classGapRow._leftRegion, { type = "toggle", text = "Custom Gap Color",
+            getValue = gapOnGet, setValue = gapOnSet })
         EllesmereUI.PrebuildSwatchCapture(classGapRow._leftRegion, gapColorGet, gapColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = classGapRow._leftRegion
@@ -1090,12 +1098,8 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
             UpdateGapSwatchState()
             EllesmereUI.BuildInlineToggle({
                 region = rgn,
-                getValue = function() local c = cfg(); return c and c.gapColorEnabled end,
-                setValue = function(v)
-                    local c = cfg(); if not c then return end
-                    c.gapColorEnabled = v and true or nil
-                    SmoothRefresh(); EllesmereUI:RefreshPage()
-                end,
+                getValue = gapOnGet,
+                setValue = gapOnSet,
             })
         end
         -- Empty Bar Overlay inline color swatch (RGB only)
