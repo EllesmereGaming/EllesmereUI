@@ -3385,6 +3385,7 @@ function EQT.KeptVisible() end                -- (shown): the kept frames follow
 function EQT.KeptDirty() end                  -- the kept frames or the list's area changed: measured again
 function EQT.KeptPopupsDirty() end            -- only Blizzard's pop-up blocks over their rows (a scroll)
 function EQT.KeptSweep() end                  -- (module): a muted module of Blizzard's placed a block
+function EQT.KeptModule() end                 -- (module): a module of Blizzard's was muted (once each)
 function EQT.KeptLook() end                   -- the header look or the background's paint changed
 function EQT.InitRetail() end                 -- the end of InitCustom
 function EQT.QuestGroup() end                 -- (questID): a group of its own under Group Quests by Zone
