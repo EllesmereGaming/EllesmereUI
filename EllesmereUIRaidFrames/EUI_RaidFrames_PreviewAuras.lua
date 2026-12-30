@@ -104,23 +104,9 @@ do
         return seg
     end
 
-    function ns._RebuildPvOverlay()
-        local active = (db.profile.previewMode == "real")
-            and EllesmereUI.SpecOverrides_ViewActive()
-            and EllesmereUI.SpecOverrides_PeekEffectiveValues
-        local flat, specSrc, condSrc
-        if active then
-            flat, specSrc, condSrc =
-                EllesmereUI.SpecOverrides_PeekEffectiveValues("EllesmereUIRaidFrames")
-        end
-        if not flat then
-            ns._pvOverlay = nil
-            ns._pvOverlayProxy = nil
-            if ns._RefreshProxyModes then ns._RefreshProxyModes() end
-            ns._pvOverlaySrc = nil
-            if ns._UpdatePvModeChrome then ns._UpdatePvModeChrome() end
-            return
-        end
+    -- Effective values by full key (SpecOverrides_PeekEffectiveValues) as a table shaped
+    -- like the profile: a nested value sits in a copy of its live parent tables.
+    function ns.RF_OverlayTable(flat)
         local NIL_SENT = EllesmereUI.SPECOV_NIL
         local overlay = {}
         for fkey, v in pairs(flat) do
@@ -163,7 +149,27 @@ do
                 end
             end
         end
-        ns._pvOverlay = overlay
+        return overlay
+    end
+
+    function ns._RebuildPvOverlay()
+        local active = (db.profile.previewMode == "real")
+            and EllesmereUI.SpecOverrides_ViewActive()
+            and EllesmereUI.SpecOverrides_PeekEffectiveValues
+        local flat, specSrc, condSrc
+        if active then
+            flat, specSrc, condSrc =
+                EllesmereUI.SpecOverrides_PeekEffectiveValues("EllesmereUIRaidFrames")
+        end
+        if not flat then
+            ns._pvOverlay = nil
+            ns._pvOverlayProxy = nil
+            if ns._RefreshProxyModes then ns._RefreshProxyModes() end
+            ns._pvOverlaySrc = nil
+            if ns._UpdatePvModeChrome then ns._UpdatePvModeChrome() end
+            return
+        end
+        ns._pvOverlay = ns.RF_OverlayTable(flat)
         if not proxy then proxy = setmetatable({}, proxyMT) end
         ns._pvOverlayProxy = proxy
         if ns._RefreshProxyModes then ns._RefreshProxyModes() end

@@ -1751,8 +1751,9 @@ end
 --- Compare Profiles: on, the base Buff and Debuff Manager are live whatever
 --- the spec or condition owns, as Default Editing Mode shows the base values;
 --- off, the owned ones again. Runtime only. Live is banked under its own
---- pointer first, each way. The raid frames stay on an owned Buff Manager
---- meanwhile (_ERF_BMHold): a pull ends the comparison too late to rebuild them.
+--- pointer first, each way. The raid frames stay on the owned ones meanwhile
+--- (_ERF_BMHold, _ERF_DMTipHold): a pull ends the comparison too late to rebuild
+--- the buffs or to resize the debuffs.
 function EllesmereUI.SpecOverrides_BaseManagers(on)
     on = on and true or nil
     if EllesmereUI._soBaseManagers == on then return end
@@ -1764,17 +1765,23 @@ function EllesmereUI.SpecOverrides_BaseManagers(on)
     EllesmereUI._soBmHeld = on and s and s.active or nil
     EllesmereUI._soBmHeldSpec = on and (_activeSpec or CurrentSpecID()) or nil
     if Hold and (held or EllesmereUI._soBmHeld) then Hold(EllesmereUI._soBmHeld) end
-    EllesmereUI.SpecOverrides_ApplyBm()
-    -- The frames follow again, also where the apply had nothing to paint (the
-    -- owned manager is gone, the profile changed meanwhile).
-    if held and _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
-    -- The Debuff Manager's displays switch in combat too, only the areas of its
-    -- tooltip key do not: those stay the owned one's (DM_TipModEnsure).
+    -- An error in these repaints waits until the Debuff Manager is switched too:
+    -- left held, its frames would follow no edit any more.
+    local ok, err = pcall(function()
+        EllesmereUI.SpecOverrides_ApplyBm()
+        -- The frames follow again, also where the apply had nothing to paint (the
+        -- owned manager is gone, the profile changed meanwhile).
+        if held and _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+    end)
+    -- The values are swapped then, the pointer is not: painted from the store again,
+    -- or the next harvest banks them into the other manager.
+    if not ok then pcall(EllesmereUI.SpecOverrides_ApplyBm, nil, true) end
     local ds, dmHeld = GetDmStore(), EllesmereUI._soDmHeld
     EllesmereUI._soDmHeld = on and ds and ds.active or nil
     if _G._ERF_DMTipHold then _G._ERF_DMTipHold(nil) end
     EllesmereUI.SpecOverrides_ApplyDm()
     if dmHeld and _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+    if not ok then error(err, 0) end
 end
 
 --- The spec changed while the base ones are shown: the raid frames move on to the
@@ -1804,7 +1811,7 @@ function EllesmereUI._SO_BaseMoved(want, layer, specID)
 end
 
 --- The same for the Debuff Manager, for a spec, a condition or an import: nothing
---- is painted, only the areas of its tooltip key are made for the new owner.
+--- is painted here, the raid frames move on to a copy of the new owner's.
 function EllesmereUI._SO_DmBaseMoved(want, layer, specID)
     if want == EllesmereUI._soDmHeld or not _G._ERF_DMTipHold then return end
     if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(true, want, specID) end

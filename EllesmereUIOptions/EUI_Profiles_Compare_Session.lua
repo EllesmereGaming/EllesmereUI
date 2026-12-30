@@ -1751,6 +1751,13 @@ function Take.ManagerSlot(e, t)
         local now = Take.Manager(e.folder, e.page)
         return not now or now.same or false
     end
+    -- The raid frames stay on the spec's own Debuff Manager while comparing: they take
+    -- the changed one now, a pull could not resize their icons (_ERF_DMTipHold).
+    local function Follow()
+        if not (m.dm and EllesmereUI._soBaseManagers) then return end
+        EllesmereUI._soDmHeld = false   -- neither a group nor none: read anew
+        EllesmereUI.SpecOverrides_ApplyDm()
+    end
     slot.items[1] = { part = part, a = e.a and EllesmereUI.L("Custom") or EllesmereUI.L("None"), b = EllesmereUI.L("Custom"),
         tbbKey = e.key, reason = e.why, item = true, spell = true, frame = slot.frame, kind = "toggle", val = { n = 1, true },
         -- one that replaces A's or reaches other specs is never ticked for the user
@@ -1764,6 +1771,7 @@ function Take.ManagerSlot(e, t)
         last = function()
             Take.ManagerReset()
             if gid then EllesmereUI.SpecOverrides_ManagerChanged(m.dm, gid) end
+            Follow()
         end,
         -- runs only with true (undo's record passes false)
         set = function(v)
@@ -1779,7 +1787,7 @@ function Take.ManagerSlot(e, t)
             if not (gid and Has()) then return end
             local to = EllesmereUI.SpecOverrides_GroupById(gid)
             Take.mgrDone = EllesmereUI.Lf("Imported the %1$s for '%2$s'", e.name, tostring(to and to.name or "?"))
-            C_Timer.After(0, function() Take.ScrollToTile(e.key) end)
+            C_Timer.After(0, function() Follow(); Take.ScrollToTile(e.key) end)
         end }
     return slot
 end

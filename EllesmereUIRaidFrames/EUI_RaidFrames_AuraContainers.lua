@@ -104,9 +104,7 @@ local registry = {} -- array of buttons with containers (iterate for reload)
 ns._rfcRegistry = registry -- DEBUG: /euidm dump reads this; remove with the slash
 
 local function ProxyFor(d)
-    if d._isParty then return ns._scaledPartyProxy end
-    if d._isExtra then return ns._scaledExtraProxy end
-    return ns._scaledProfile
+    return ns.RF_DebuffSettings(d)
 end
 
 local function StyleKeyFor(d)
@@ -3768,6 +3766,7 @@ function ns.RFC_ReloadAll()
     AK = AK or EllesmereUI.AuraKit
     if not AK then return end
     ns.RFC_ResetSnap()
+    ns.RF_HeldSync()
     -- The Extra Frames scale this pass covers (ns.XF_Apply compares).
     ns._rfcXfRatio, ns._rfcXfBmScale = ns._xfExtraRatio, ns._xfBmScale
 
