@@ -840,8 +840,27 @@ function ns.NP_ClickableCastBar(db)
     return (db or p or defaults).clickableCastBar == true
 end
 
--- The frame's height: clicks are clamped to the frame and it grows from its centre, so it is
--- twice the farther edge. The click bounds below trim it to the edges.
+-- The friendly health bar's click box: its edges around the frame's centre, and its width.
+-- It follows the bar's own size and offset; the Hitbox Size sliders scale it as they do an enemy's.
+function ns.NP_FriendlyHitBox(db)
+    local half = ns.GetFriendlyHealthBarHeight() * ((db.hitboxScaleY or 100) / 100) / 2
+    if ns.NP_Blizz() then half = half + 3 end
+    local y, edge = ns.NP_FriendlyBarY(), ns.NP_HitboxHeight(db) / 2
+    local top, bottom = y + half, y - half
+    -- Clicks end at the frame's bottom edge, which is fixed: the box of a bar set lower
+    -- reaches up to the plain frame's top instead, or only a strip of it would click.
+    if bottom < -edge then top = math.max(top, edge) end
+    return top, bottom, ns.GetFriendlyHealthBarWidth() * ((db.hitboxScaleX or 100) / 100)
+end
+
+-- Whether each nameplate carries its own click bounds: Clickable Cast Bar, or friendly bars
+-- (ns._npFriendlyBoxes, as last applied by ns.RefreshHitboxSize).
+function ns.NP_OwnHitBounds(db)
+    return ns._npFriendlyBoxes == true or ns.NP_ClickableCastBar(db)
+end
+
+-- The frame's height: clicks are clamped to the frame and the bar hangs from its centre, so it
+-- is twice the farther edge. The click bounds below trim it to the edges.
 function ns.NP_HitboxHeight(db)
     local top, bottom = ns.NP_HitboxEdges(db, ns.NP_ClickableCastBar(db))
     return 2 * math.max(top, -bottom)
@@ -849,29 +868,94 @@ end
 
 -- Click bounds frame per Blizzard nameplate (our table, weak on the frame), kept on its own
 -- nameplate like the stacking bounds. The nameplate's hit test fills it: an enemy's reaches
--- down to its cast bar, a friendly's is the centred box. The client takes new hit-test points
--- out of combat or on the tick a unit is assigned (OnNamePlateAdded, SetUnit). With Clickable
--- Cast Bar off this does nothing.
+-- down to its cast bar with Clickable Cast Bar on, a friendly health bar's covers that bar,
+-- any other is the centred box. The client takes new hit-test points out of combat or on the
+-- tick a unit is assigned (OnNamePlateAdded, SetUnit).
 ns._npHitBounds = setmetatable({}, { __mode = "k" })
-function ns.NP_ApplyHitBounds(np, enemy)
-    if not ns.NP_ClickableCastBar() then return end
+
+-- Blizzard sets its own hit-test points again when some nameplate CVars change: ours go back
+-- on in the same tick. Hooked once per pooled UnitFrame, the first time it needs our bounds.
+local hitAreaHooked = setmetatable({}, { __mode = "k" })
+local function KeepHitBounds(uf)
+    local np = uf:GetNamePlateFrame()
+    local hb = np and ns._npHitBounds[np]
+    if hb and hb._on and np:CanChangeHitTestPoints() then np:SetAllHitTestPoints(hb) end
+end
+
+function ns.NP_ApplyHitBounds(np, enemy, unit)
+    if not ns.NP_OwnHitBounds() then return end
     if not (np and np.SetAllHitTestPoints) then return end
-    if np.CanChangeHitTestPoints and not np:CanChangeHitTestPoints() then return end
+    if np.CanChangeHitTestPoints and not np:CanChangeHitTestPoints() then
+        -- A unit that changes sides mid-combat gets its click box as combat ends.
+        ns.CombatQueue.Defer("NPHitboxSize", ns.RefreshHitboxSize)
+        return
+    end
+    local bar = not enemy and ns._npFriendlyBoxes and unit and ns.friendlyPlates[unit]
     local hb = ns._npHitBounds[np]
     if not hb then
         hb = CreateFrame("Frame", nil, np)
         ns._npHitBounds[np] = hb
     end
     local db = p or defaults
-    local top, bottom = ns.NP_HitboxEdges(db, enemy)
+    local top, bottom, width
+    if bar then
+        top, bottom, width = ns.NP_FriendlyHitBox(db)
+    else
+        top, bottom = ns.NP_HitboxEdges(db, enemy and ns.NP_ClickableCastBar(db))
+        width = GetHealthBarWidth() * ((db.hitboxScaleX or 100) / 100)
+    end
     hb:ClearAllPoints()
-    hb:SetPoint("TOP", np, "CENTER", 0, top)
-    hb:SetSize(GetHealthBarWidth() * ((db.hitboxScaleX or 100) / 100), top - bottom)
+    hb:SetPoint("TOP", np, "CENTER", 0, top + GetHitboxYShift())
+    hb:SetSize(width, top - bottom)
     np:SetAllHitTestPoints(hb)
     hb._on = true
+    local uf = np.UnitFrame
+    if uf and uf.UpdateHitTestArea and not hitAreaHooked[uf] then
+        hitAreaHooked[uf] = true
+        hooksecurefunc(uf, "UpdateHitTestArea", KeepHitBounds)
+    end
 end
 
--- Clickable Cast Bar switched off: give each nameplate we set back Blizzard's own hit-test
+-- Blizzard's UnitFrame keeps its own size at the bottom of a frame that grew for friendly
+-- health bars, so what Blizzard draws stays in place. yOff: the name-only lift.
+local blizzSeats = setmetatable({}, { __mode = "k" })
+function ns.NP_SeatBlizzardFrame(np, yOff)
+    local uf = np.UnitFrame
+    if not uf then return end
+    local to, y = np, yOff
+    if ns._npFrameShift then
+        -- A plain-size frame on the nameplate: a parked UnitFrame has another scale, so its
+        -- own offsets would land elsewhere.
+        to, y = blizzSeats[np], 0
+        if not to then
+            to = CreateFrame("Frame", nil, np)
+            blizzSeats[np] = to
+        end
+        to:SetPoint("BOTTOM", np, "BOTTOM", 0, yOff)
+        to:SetSize(ns._npPlainW, ns._npPlainH)
+    end
+    uf:SetPoint("TOPLEFT", to, "TOPLEFT", 0, y)
+    uf:SetPoint("BOTTOMRIGHT", to, "BOTTOMRIGHT", 0, y)
+end
+
+-- The live nameplates after the frame grew or shrank: Blizzard's UnitFrames, then ours.
+-- C_NamePlate.GetNamePlates leaves out friendly players, which ns.pendingUnits holds.
+local function NP_ReseatPlates()
+    for _, np in ipairs(C_NamePlate.GetNamePlates()) do ns.NP_SeatBlizzardFrame(np, 0) end
+    for _, np in pairs(ns.pendingUnits) do ns.NP_SeatBlizzardFrame(np, 0) end
+    ns.RefreshFriendlyNameOnlyOffset()
+    local yShift = GetHitboxYShift()
+    for _, plate in pairs(ns.plates) do
+        plate:ClearAllPoints()
+        plate:SetPoint("CENTER", plate.nameplate, "CENTER", 0, yShift)
+        if plate._stackBounds then
+            plate._stackBounds:SetPoint("CENTER", plate.nameplate, "CENTER", 0, ns.GetNameplateYOffset() + yShift)
+        end
+    end
+    ns.NP_PlaceFriendlyPlates()
+end
+
+-- Own click bounds no longer needed: give each nameplate we set back Blizzard's own hit-test
 -- points, which it would otherwise get again only when its unit changes.
 local function NP_ReleaseHitBounds()
     for np, hb in pairs(ns._npHitBounds) do
@@ -890,46 +974,54 @@ function ns.RefreshHitboxSize()
     if InCombatLockdown() then ns.CombatQueue.Defer("NPHitboxSize", ns.RefreshHitboxSize); return end
     if not C_NamePlate or not C_NamePlate.SetNamePlateSize then return end
     local db = p or defaults
-    local sx = (db.hitboxScaleX or 100) / 100
-    C_NamePlate.SetNamePlateSize(GetHealthBarWidth() * sx, ns.NP_HitboxHeight(db))
-    local cast = ns.NP_ClickableCastBar(db)
-    -- Insets apply to the hit-test points. With Clickable Cast Bar on, 0 leaves our click
-    -- bounds as they are. Off, the frame grows from its CENTER, so a taller size enlarges the
-    -- hitbox evenly above and below the unit, and -10000 insets let the hit rect fill the
-    -- full (centered) frame: an inset is applied to the hit rect Blizzard's own unit frame
+    local w = GetHealthBarWidth() * ((db.hitboxScaleX or 100) / 100)
+    local h = ns.NP_HitboxHeight(db)
+    -- Friendly health bars sit above the frame's centre and have their own size: the frame
+    -- grows to hold their click box too. It keeps its bottom edge, so it grows upwards.
+    local growW, growH = 0, 0
+    ns._npFriendlyBoxes = ns.NP_FriendlyBarsShown()
+    if ns._npFriendlyBoxes then
+        local top, _, fw = ns.NP_FriendlyHitBox(db)
+        growW, growH = math.max(0, fw - w), math.max(0, top - h / 2)
+    end
+    C_NamePlate.SetNamePlateSize(w + growW, h + growH)
+    -- nil while the frame has its plain size, so a nameplate added then is left alone.
+    local shift = (growW > 0 or growH > 0) and -growH / 2 or nil
+    local moved = shift ~= ns._npFrameShift or (shift and (w ~= ns._npPlainW or h ~= ns._npPlainH))
+    ns._npFrameShift, ns._npPlainW, ns._npPlainH = shift, w, h
+    local own = ns.NP_OwnHitBounds(db)
+    -- Insets apply to the hit-test points. With our own click bounds, 0 leaves them as
+    -- they are. Without, -10000 insets let the hit rect fill the
+    -- full frame: an inset is applied to the hit rect Blizzard's own unit frame
     -- sets inside the frame, which moves with Blizzard's nameplate size and style, so only an
     -- inset that reaches the frame's edges gives a click area of a known size.
     if C_NamePlateManager and C_NamePlateManager.SetNamePlateHitTestInsets
        and Enum and Enum.NamePlateType then
-        local inset = cast and 0 or -10000
+        local inset = own and 0 or -10000
         C_NamePlateManager.SetNamePlateHitTestInsets(Enum.NamePlateType.Enemy, inset, inset, inset, inset)
         C_NamePlateManager.SetNamePlateHitTestInsets(Enum.NamePlateType.Friendly, inset, inset, inset, inset)
         -- Friendly Click Through owns the friendly insets while it is on.
         if ns.UpdateFriendlyClickThrough then ns.UpdateFriendlyClickThrough() end
     end
-    if cast then
+    if own then
         for _, np in ipairs(C_NamePlate.GetNamePlates()) do
-            local u = np.namePlateUnitToken
-            ns.NP_ApplyHitBounds(np, u and UnitCanAttack("player", u))
+            local u = np.unitToken
+            ns.NP_ApplyHitBounds(np, u and UnitCanAttack("player", u), u)
+        end
+        for u, np in pairs(ns.pendingUnits) do
+            ns.NP_ApplyHitBounds(np, UnitCanAttack("player", u), u)
         end
     else
         NP_ReleaseHitBounds()
     end
-    -- Content hangs from the frame's centre (GetHitboxYShift is 0): the frame grows centred,
-    -- so the bar stays put. A plate takes the shift as it is spawned, so the live ones are
-    -- re-anchored only when the shift changed.
-    local yShift = GetHitboxYShift()
-    if yShift ~= ns._hitboxYShift then
-        ns._hitboxYShift = yShift
-        for _, plate in pairs(ns.plates) do
-            plate:ClearAllPoints()
-            plate:SetPoint("CENTER", plate.nameplate, "CENTER", 0, yShift)
-        end
-    end
+    -- An open hitbox overlay follows the new click area.
+    if ns._hitboxOverlayShown then ns.SetHitboxOverlayShown(true) end
+    -- A nameplate takes its place as it is added; the live ones only when the frame changed.
+    if moved then NP_ReseatPlates() end
 end
 
 -- Hitbox visualizer: translucent overlay matching each enemy nameplate's clickable bounds (its
--- click bounds frame with Clickable Cast Bar on, else the frame), so the Hitbox Size sliders
+-- own click bounds frame if it has one, else the frame), so the Hitbox Size sliders
 -- can be dialled in visually.
 -- Runtime-only (resets on reload), created lazily so it costs nothing when off. On ns (cap).
 function ns._ApplyHitboxOverlay(plate)
