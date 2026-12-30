@@ -533,7 +533,9 @@ local function SetActive(on)
         ev:RegisterEvent("PLAYER_REGEN_ENABLED")
         ev:RegisterEvent("READY_CHECK")
         ev:RegisterEvent("CHALLENGE_MODE_START")
-        combat = InCombatLockdown()
+        -- The first world entry starts this: a fight a /reload landed in may not
+        -- have its lockdown back yet.
+        combat = (InCombatLockdown() or UnitAffectingCombat("player")) and true or false
         Watch(not combat)
         frozen = true
         rosterDirty = true

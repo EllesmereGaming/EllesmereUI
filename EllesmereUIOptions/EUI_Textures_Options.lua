@@ -144,8 +144,12 @@ local function TileActionBars(parent, y, W, tile)
             if not key or key == "---" or key == "none" then return nil end
             return EllesmereUI.ResolveTexturePath(lookup, key, nil)
         end)
+    -- Blizzard's own data bars take no texture: greyed as on the module's page.
+    local function blizzBars() return EAB.db.profile.useBlizzardDataBars end
     local function barTexCfg(label, barKey)
         return { type = "dropdown", text = label, values = values, order = order,
+            disabled = blizzBars, rawTooltip = true,
+            disabledTooltip = "This option does not work with Blizzard Bars. Please use Blizzard Edit Mode.",
             getValue = function()
                 local bars = EAB and EAB.db and EAB.db.profile and EAB.db.profile.bars
                 local s = bars and bars[barKey]
@@ -295,10 +299,14 @@ local function TileNameplates(parent, y, W, tile)
             end }
     end
 
+    -- Blizzard Style draws its stock cast bar art, so the cast row is gated
+    -- there; Classic WoW UI keeps the user's texture, so it stays live.
+    local castTexCfg = texCfg("Cast Bar Texture", "castBarTexture")
+    if EllesmereUI.BlizzStyle.Active("nameplates") == "blizzard" then EllesmereUI.BlizzStyle.Gate("nameplates", castTexCfg) end
     local _, texRow, h
     texRow, h = W:DualRow(parent, y,
         texCfg("Bar Texture", "healthBarTexture"),
-        texCfg("Cast Bar Texture", "castBarTexture"));  y = y - h
+        castTexCfg);  y = y - h
     -- Textured Background cogs.
     local function Row(kind)
         return function()
@@ -310,6 +318,7 @@ local function TileNameplates(parent, y, W, tile)
     TexBgCog(texRow._rightRegion, Row("cast"), "nameplates")
     _, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Absorb Style", values = absorbStyleValues, order = absorbStyleOrder,
+          undoDeep = db, undoAfter = ns.ApplyAbsorbStyleAll,
           getValue = function()
               local p = db()
               return (p and p.absorbStyle) or "blizzard"
@@ -375,7 +384,7 @@ local function TileUnitFrames(parent, y, W, tile)
     end
     local function absorbCfg(u)
         return { type = "dropdown", text = UNIT_LABEL[u] .. " Absorb Style",
-            values = absorbStyleValues, order = absorbStyleOrder,
+            values = absorbStyleValues, order = absorbStyleOrder, undoDeep = db,
             getValue = function()
                 local ut = unitTable(u)
                 return (ut and ut.showPlayerAbsorb) or "none"
@@ -389,7 +398,7 @@ local function TileUnitFrames(parent, y, W, tile)
     end
     local function healAbsorbCfg(u)
         return { type = "dropdown", text = UNIT_LABEL[u] .. " Heal Absorb Style",
-            values = absorbStyleValues, order = healAbsorbStyleOrder,
+            values = absorbStyleValues, order = healAbsorbStyleOrder, undoDeep = db,
             getValue = function()
                 local ut = unitTable(u)
                 return (ut and ut.healAbsorbStyle) or "clean"
@@ -454,6 +463,12 @@ local function TileRaidFrames(parent, y, W, tile)
         if ns.ReloadFrames then ns.ReloadFrames() end
         if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
     end
+    -- An undone absorb pick paints twice in one frame: the bump keeps the second
+    -- pass from skipping the buttons the replayed setter just painted.
+    local function AbsorbUndoAfter()
+        ns._BumpAbsorbGen()
+        RFReload()
+    end
 
     local absorbStyleValues = {
         ["none"]            = "None",
@@ -507,6 +522,7 @@ local function TileRaidFrames(parent, y, W, tile)
               RFReload()
           end },
         { type = "dropdown", text = "Absorb Style", values = absorbStyleValues, order = absorbStyleOrder,
+          undoDeep = db, undoAfter = AbsorbUndoAfter,
           getValue = function()
               local p = db()
               return (p and p.absorbStyle) or "none"
@@ -546,6 +562,7 @@ local function TileRaidFrames(parent, y, W, tile)
     end)
     _, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Heal Absorb Style", values = absorbStyleValues, order = healAbsorbStyleOrder,
+          undoDeep = db, undoAfter = AbsorbUndoAfter,
           getValue = function()
               local p = db()
               return (p and p.healAbsorbStyle) or "clean"
@@ -601,6 +618,21 @@ local function TileResourceBars(parent, y, W, tile)
     -- page's cached build when that starts or ends, so reading the flag at build time holds.
     local p0 = db()
     local split = p0 and p0.splitTex == true
+    -- The player cast bar has a style of its own ("castbar"): Blizzard Style
+    -- draws its stock fill art there, so the row is gated; Classic WoW UI
+    -- keeps the user's texture, so it stays live.
+    local castTexCfg = { type = "dropdown", text = "Cast Bar Texture", values = castValues, order = castOrder,
+        getValue = function()
+            local p = db()
+            return (p and p.castBar and p.castBar.texture) or "none"
+        end,
+        setValue = function(v)
+            local p = db(); if not (p and p.castBar) then return end
+            p.castBar.texture = v
+            RBApply()
+            if EllesmereUI.NotifyElementResized then EllesmereUI.NotifyElementResized("ERB_CastBar") end
+        end }
+    if EllesmereUI.BlizzStyle.Active("castbar") == "blizzard" then EllesmereUI.BlizzStyle.Gate("castbar", castTexCfg) end
     local barTexRow, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Bar Texture",
           values = barValues, order = barOrder,
@@ -615,17 +647,7 @@ local function TileResourceBars(parent, y, W, tile)
               p.general.barTexture = v
               RBApply()
           end },
-        { type = "dropdown", text = "Cast Bar Texture", values = castValues, order = castOrder,
-          getValue = function()
-              local p = db()
-              return (p and p.castBar and p.castBar.texture) or "none"
-          end,
-          setValue = function(v)
-              local p = db(); if not (p and p.castBar) then return end
-              p.castBar.texture = v
-              RBApply()
-              if EllesmereUI.NotifyElementResized then EllesmereUI.NotifyElementResized("ERB_CastBar") end
-          end });  y = y - h
+        castTexCfg);  y = y - h
     -- Textured Background cogs.
     local env = ns._ERB_OptEnv
     local function Row(kind) return function() return env and env.TexBgRowCfg(kind, RBApply) end end
@@ -965,12 +987,14 @@ local TILE_BUILDERS = {
     EllesmereUIDataBars        = { TileDataBars,        "Per-bar background textures" },
 }
 
--- filter (optional): a set of module folders, the cards to list.
+-- filter (optional): a set of module folders, the cards to list. A standalone
+-- build lists its own module's card alone.
 local function BuildTileList(filter)
     local tiles = {}
     local roster = EllesmereUI.ADDON_ROSTER or {}
     for _, entry in ipairs(roster) do
         local def = not entry.comingSoon and TILE_BUILDERS[entry.folder]
+        if EllesmereUI._IS_STANDALONE and not NS(entry.folder) then def = nil end
         if def and (not filter or filter[entry.folder]) then
             tiles[#tiles + 1] = {
                 key = entry.folder, folder = entry.folder, display = entry.display,

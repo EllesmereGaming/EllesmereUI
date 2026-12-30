@@ -1070,6 +1070,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
                 return c.r, c.g, c.b
               end,
               setValue = function(r, g, b)
+                EllesmereUI._PickerKeys(DB(), nil, "miniEnemy")
                 DB().miniEnemy = { r = r, g = g, b = b }
                 RefreshAllPlates()
               end },

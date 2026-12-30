@@ -18,7 +18,7 @@ local GetBindingKey = GetBindingKey
 local EAB, EAB_VTABLE, EXTRA_BARS = ns.EAB, ns.EAB_VTABLE, ns.EXTRA_BARS
 local ForceCooldownPaint = ns.ForceCooldownPaint
 local I = ns._internals
-local BLIZZ_MOVABLE_OVERLAY, FormatHotkeyText, SafeEnableMouse = I.BLIZZ_MOVABLE_OVERLAY, I.FormatHotkeyText, I.SafeEnableMouse
+local BLIZZ_MOVABLE_OVERLAY, SafeEnableMouse = I.BLIZZ_MOVABLE_OVERLAY, I.SafeEnableMouse
 local SetupDataBars, _quickKeybindState = I.SetupDataBars, I._quickKeybindState
 local blizzMovableHolders, extraBarHolders, hoverStates = I.blizzMovableHolders, I.extraBarHolders, I.hoverStates
 local AttachExtraBarHoverHooks -- assigned below, published as ns.AttachExtraBarHoverHooks
@@ -160,21 +160,13 @@ local function SetupBlizzardMovableFrame(barKey)
         -- updates from reaching this button, so we drive both here. UpdateAction runs
         -- first; the keybind is set after so Blizzard's own UpdateHotkeys (which hides
         -- the key when GetBindingKey is momentarily nil) can't clobber our text.
-        -- Unlike the cooldown -- which recovers via the ACTIONBAR_UPDATE_COOLDOWN
-        -- dispatcher -- the keybind has no such fallback, so every path that can
-        -- reveal the button refreshes it.
+        -- A key changed while the button is up comes from ns._eabOnBindings; every
+        -- path that can reveal the button refreshes it here too.
         local function RefreshExtraActionButton()
             local eab1 = ExtraActionButton1
             if not eab1 then return end
             -- Cooldown-only refresh below; avoids passing secret cooldown values through a tainted call.
-            local hk = eab1.HotKey
-            if hk then
-                local key1 = GetBindingKey("EXTRAACTIONBUTTON1")
-                if key1 then
-                    hk:SetText(FormatHotkeyText(key1))
-                    hk:Show()
-                end
-            end
+            ns.PaintBlizzKeyText(eab1, GetBindingKey("EXTRAACTIONBUTTON1"))
             ForceCooldownPaint(eab1)
             -- Re-evaluate the broadcaster need now: this container Show/AddFrame
             -- refresh is a reliable delve-entry signal (the button's own OnShow
@@ -242,7 +234,7 @@ local function SetupBlizzardMovableFrame(barKey)
         -- Show/AddFrame fired before this deferred setup registered the
         -- hooks above, so we missed them. Refresh now so the keybind isn't
         -- left blank until the next show -- the cooldown recovers on its own
-        -- via the dispatcher, the keybind has no such fallback.
+        -- via the dispatcher, the keybind only with the next bindings change.
         if ExtraActionButton1 and ExtraActionButton1:IsShown() then
             RefreshExtraActionButton()
         end

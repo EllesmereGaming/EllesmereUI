@@ -34,6 +34,7 @@ I.flyoutToggleSetters[#I.flyoutToggleSetters + 1] = function(v) flyoutToggle = v
 I.flyoutPanelSetters[#I.flyoutPanelSetters + 1] = function(v) flyoutPanel = v end
 local flyoutSavedParents = {}  -- original parent/point data for restore
 local flyoutSavedRegions = {}  -- original region states for restore
+local gridButtons = {}         -- [btn] = true: the buttons of the last grid layout
 
 local FLYOUT_BTN_SIZE = 24
 local FLYOUT_PADDING  = 4
@@ -67,6 +68,19 @@ local function IsJunkTexture(region)
     return false
 end
 
+-- The button's icon: its own field, else its first shown texture that is no
+-- decoration. The snapshot must save the same texture the layouts inset and crop.
+local function FindButtonIcon(btn)
+    local icon = btn.icon or btn.Icon
+    if icon then return icon end
+    for _, region in ipairs({ btn:GetRegions() }) do
+        if region:GetObjectType() == "Texture" and region:IsShown()
+           and region:GetAlpha() > 0 and not IsJunkTexture(region) then
+            return region
+        end
+    end
+end
+
 local function StripButtonDecorations(btn)
     if not flyoutSavedRegions[btn] then
         local saved = { junk = {} }
@@ -80,7 +94,7 @@ local function StripButtonDecorations(btn)
             saved.junk[#saved.junk + 1] = { region = hl, alpha = hl:GetAlpha(), shown = hl:IsShown() }
         end
         -- Snapshot icon anchors/texcoord/size for RestoreButtonDecorations.
-        local icon = btn.icon or btn.Icon
+        local icon = FindButtonIcon(btn)
         if icon then
             local nPts = icon:GetNumPoints()
             local pts = {}
@@ -155,11 +169,15 @@ local function GetMinimapButtonLabel(btn)
     local name = btn:GetName() or ""
     local suite = SUITE_UNGROUPED[name]
     if suite then return EllesmereUI.L(suite) end
+    -- A standalone build's own button: its frame name keeps the internal form (saved
+    -- entries are keyed by it), the list reads the addon's name.
+    if EllesmereUI._IS_STANDALONE and name == "EllesmereUIMinimapButton" then return "EllesmereUI" end
     return name:gsub("^LibDBIcon10_", ""):gsub("^Lib_GPI_Minimap_", ""):gsub("_MinimapButton$", ""):gsub("MinimapButton$", "")
 end
 ns.MinimapButtonLabel = GetMinimapButtonLabel
 
 local function CollectFlyoutButtons()
+    EBS._DropTakenButtons()
     local collected = {}
     for _, btn in ipairs(cachedAddonButtons) do
         if _addonVisible[btn] ~= false and not IsUngrouped(btn) then
@@ -280,6 +298,13 @@ function EBS._AnyDropdownOpen()
     return false
 end
 
+-- A button with a cell in the grid while the grid is open. A child of the panel alone is
+-- no test: a button its addon hid later stays parented there without a cell. One hidden
+-- through SetShown while the grid is open does not count until its addon shows it again.
+local function InOpenGrid(btn)
+    return gridButtons[btn] and _addonVisible[btn] ~= false and flyoutPanel:IsShown()
+end
+
 local function LayoutFlyoutButtons()
     if not flyoutPanel then return end
     local buttons = CollectFlyoutButtons()
@@ -304,6 +329,9 @@ local function LayoutFlyoutButtons()
         end
         for i = #buttons, kept + 1, -1 do buttons[i] = nil end
     end
+    -- The buttons this pass gives a cell (InOpenGrid)
+    gridButtons = {}
+    for _, btn in ipairs(buttons) do gridButtons[btn] = true end
     local count = #buttons
     if count == 0 then
         flyoutPanel:SetSize(1, 1)
@@ -358,7 +386,6 @@ local function LayoutFlyoutButtons()
         if btn.SetFixedFrameStrata then btn:SetFixedFrameStrata(true) end
         btn:ClearAllPoints()
         btn:SetPoint("TOPLEFT", flyoutPanel, "TOPLEFT", xOff, yOff)
-        btn:SetSize(btnSize, btnSize)
         -- A grouped button stays in its cell: no drag (the row does the same) and
         -- re-pinned after its own OnShow.
         local d = GetFFD(btn)
@@ -374,7 +401,9 @@ local function LayoutFlyoutButtons()
         EBS._suppressVisTrack = false
         btn:SetFrameLevel(flyoutPanel:GetFrameLevel() + 5)
         if btn.SetFixedFrameLevel then btn:SetFixedFrameLevel(true) end
+        -- Strip BEFORE resize so the snapshot captures the real native size.
         StripButtonDecorations(btn)
+        btn:SetSize(btnSize, btnSize)
         if names then
             btn:SetHitRectInsets(0, -(FLYOUT_NAME_GAP + nameW), 0, 0)
         else
@@ -393,16 +422,7 @@ local function LayoutFlyoutButtons()
             GetFFD(btn).lateChildHook = true
             if btn:HasScript("OnClick") then btn:HookScript("OnClick", EBS._RaiseLateFlyoutChildren) end
         end
-        local icon = btn.icon or btn.Icon
-        if not icon then
-            for _, region in ipairs({ btn:GetRegions() }) do
-                if region:GetObjectType() == "Texture" and region:IsShown()
-                   and region:GetAlpha() > 0 and not IsJunkTexture(region) then
-                    icon = region
-                    break
-                end
-            end
-        end
+        local icon = FindButtonIcon(btn)
         if icon then
             -- Same inset as the row: 3px inside the box, 2px inside the ring
             local inset = boxes and 3 or 2
@@ -536,9 +556,11 @@ _G._EMIN_RefreshFlyout = function()
     if flyoutPanel and flyoutPanel:IsShown() then
         BuildFlyoutContents()
     end
-    -- Re-assert alpha (profile swap re-hides via HideMinimapChild during re-init)
+    -- Re-assert alpha (profile swap re-hides via HideMinimapChild during re-init).
+    -- A button its addon hid stays hidden: the Show hook would record it as wanted.
+    -- One its addon showed again while the grid was open is shown and does get recorded.
     for _, btn in ipairs(cachedAddonButtons) do
-        if btn:GetParent() == flyoutPanel then
+        if btn:GetParent() == flyoutPanel and (_addonVisible[btn] ~= false or btn:IsShown()) then
             btn:SetAlpha(1)
             btn:Show()
         end
@@ -720,11 +742,11 @@ end
 I.BuildFlyoutContents, I.CollectFlyoutButtons = BuildFlyoutContents, CollectFlyoutButtons
 I.ClearFlyoutName = ClearFlyoutName
 I.CreateFlyoutToggle, I.flyoutSavedParents = CreateFlyoutToggle, flyoutSavedParents
-I.flyoutSavedRegions, I.GetBtnRowMode = flyoutSavedRegions, GetBtnRowMode
+I.GetBtnRowMode = GetBtnRowMode
 I.GetCustomTooltipScale, I.GetElementRowMode = GetCustomTooltipScale, GetElementRowMode
 I.GetInteractableBtnSize, I.GetRowBase = GetInteractableBtnSize, GetRowBase
 I.HideFlyoutPanel, I.InvalidateFlyout = HideFlyoutPanel, InvalidateFlyout
-I.IsJunkTexture, I.IsUngrouped = IsJunkTexture, IsUngrouped
+I.InOpenGrid, I.IsJunkTexture, I.IsUngrouped = InOpenGrid, IsJunkTexture, IsUngrouped
 I.RestoreButtonDecorations = RestoreButtonDecorations
 I.StripButtonDecorations = StripButtonDecorations
 I.broken = false

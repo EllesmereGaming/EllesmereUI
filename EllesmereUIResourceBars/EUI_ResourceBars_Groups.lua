@@ -109,7 +109,8 @@ function ns.ERB_GroupCheck(p)
             l = (hp and hp.width) or 214
         elseif i == 2 then
             inBar = pp and pp.enabled ~= false and GetPrimaryPowerType() ~= nil
-                and not (sp and sp.hidePowerIfResource and sp.enabled ~= false and hasRes)
+                and not (sp and sp.hidePowerIfResource and sp.enabled ~= false
+                    and not _G._ERB_BarHiddenByForm(sp) and hasRes)
                 and not (primaryBar and primaryBar._erbMouseTrack
                     or (not primaryBar and NormalizeAnchorKey(pp.anchorTo) == "mouse"))
                 and pp.visibility ~= "never" and ShouldShowBar(pp) ~= "mouseover"

@@ -52,9 +52,14 @@ I.FOOTER_MID = ROW_MID
 -- widest text the count shows, its leading digits still), and the write of
 -- goldTo ends the hold: the count's last write and every plain paint.
 local goldShown, goldTo, goldEra
+-- Colorblind Mode: the money frame has no coin icons, so the text keeps its letter
+local function GoldText(v)
+    local text = FormatNumberWithCommas(v)
+    return EUI_Bags.Money.colorblind and text .. GOLD_AMOUNT_SYMBOL or text
+end
 local function WriteGold(txt, v)
     goldShown = v
-    EUI.WriteCountText(txt, FormatNumberWithCommas(v))
+    EUI.WriteCountText(txt, GoldText(v))
     if v == goldTo then EUI.ReleaseCountText(txt) end
 end
 local function PaintGold(M, txt, gold, live)
@@ -67,7 +72,7 @@ local function PaintGold(M, txt, gold, live)
     if live and goldEra == era and goldShown ~= nil then
         local start = goldShown
         if M.Count(txt, goldShown, gold, WriteGold) then
-            EUI.HoldCountText(txt, FormatNumberWithCommas(gold), FormatNumberWithCommas(start))
+            EUI.HoldCountText(txt, GoldText(gold), GoldText(start))
             goldTo = gold
             WriteGold(txt, start)
             return
@@ -118,7 +123,7 @@ local function UpdateBagMoneyDisplay(event)
                 if M and M.Counting(txt) then M.Settle(txt) end
                 EUI.ReleaseCountText(txt)
                 goldShown = nil
-                EUI.WriteCountText(txt, amount and FormatNumberWithCommas(math.floor(amount / 10000)) or "?")
+                EUI.WriteCountText(txt, amount and GoldText(math.floor(amount / 10000)) or "?")
             end
         end
     end
@@ -156,6 +161,8 @@ local COIN_ICON = {
     "|TInterface\\MoneyFrame\\UI-SilverIcon:14|t",
     "|TInterface\\MoneyFrame\\UI-CopperIcon:14|t",
 }
+-- Shown in place of the icons in Colorblind Mode
+local COIN_LETTER = { GOLD_AMOUNT_SYMBOL, SILVER_AMOUNT_SYMBOL, COPPER_AMOUNT_SYMBOL }
 -- The widest text of each coin column of the summary being laid out
 local _coinW = { 0, 0, 0 }
 
@@ -225,6 +232,7 @@ local function FillGoldRow(row, name, money, cols, r, g, b)
     local nameFS = row[0]
     nameFS:SetText(name)
     nameFS:Show()
+    local marks = C_CVar.GetCVarBool("colorblindMode") and COIN_LETTER or COIN_ICON
     for col = 1, cols do
         local fs = row[col]
         local amount
@@ -235,7 +243,7 @@ local function FillGoldRow(row, name, money, cols, r, g, b)
         else
             amount = math.floor(money % 100)
         end
-        fs:SetText(amount .. COIN_ICON[col])
+        fs:SetText(amount .. marks[col])
         fs:SetTextColor(r, g, b, 1)
         fs:Show()
         local w = fs:GetStringWidth() or 0
@@ -577,7 +585,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     local leftOffset = coinBox and 5 or 10
     if ns.SyncVisibilityButton then ns.SyncVisibilityButton() end
     local rightMargin = 180
-    footerWidth = footerWidth or footer:GetWidth() or EUI_Bags:GetWidth() or 0
+    footerWidth = footerWidth or EUI_Bags._baseW or footer:GetWidth() or EUI_Bags:GetWidth() or 0
     if footerWidth <= 0 then footerWidth = EUI_Bags:GetWidth() or 400 end
     local availableWidth = math.max(40, footerWidth - leftOffset - rightMargin)
     local count = footer.itemCount
@@ -731,12 +739,12 @@ local function SyncBagFrameToFooter(live)
         if userCap then newH = math.min(newH, capH) end
         EUI_Bags._asMaxH = newH
         EUI_Bags:SetHeight(newH)
-    elseif BP().bagHeight then
-        -- Grip-set height is the whole window; the content area absorbs it
-        return
-    else
+    elseif not BP().bagHeight then
         EUI_Bags:SetHeight(EUI_Bags:GetHeight() + delta)
     end
+    -- A grip-set or capped height: the content area absorbed it, so the
+    -- scrollbar may have come or gone
+    ns.FitWindowWidth(EUI_Bags)
 end
 
 -------------------------------------------------------------------------------

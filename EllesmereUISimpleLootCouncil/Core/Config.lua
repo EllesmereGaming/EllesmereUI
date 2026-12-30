@@ -99,10 +99,23 @@ local function SharedResponses(list)
         responses[index] = {
             id = "SHARED" .. index, text = text, r = r, g = g, b = b, sort = sort,
             autoroll = entry.a == true or nil,
+            requireNote = entry.n == true or nil,
         }
     end
 
     return #responses > 0 and responses or nil
+end
+
+
+function Config.IsBlankNote(note)
+    if type(note) ~= "string" then return true end
+    return not note:gsub("\194\160", ""):gsub("\227\128\128", ""):find("%S")
+end
+
+
+function Config:NoteMissing(index, note)
+    local response = index and Config:Responses()[index]
+    return response ~= nil and response.requireNote == true and Config.IsBlankNote(note)
 end
 
 

@@ -438,8 +438,12 @@ function Whisper:HelpLines(raid)
             if keys[alias] == index then mine[#mine + 1] = alias end
         end
         if #mine > 0 then
-            labels[#labels + 1] = addon.Locale.Format(T["%s = %s"], response.text,
+            local label = addon.Locale.Format(T["%s = %s"], response.text,
                 table.concat(mine, T[" or "]))
+            if response.requireNote then
+                label = addon.Locale.Format(T["%s (note required)"], label)
+            end
+            labels[#labels + 1] = label
         end
     end
     labels[#labels + 1] = T["or pass"]
@@ -727,6 +731,15 @@ local function Handle(text, sender)
     local note = parsed.note
     note = addon.Locale.Truncate(note, addon.Config:NoteMax())
 
+
+    if addon.Config:NoteMissing(parsed.response, note) then
+        if CanReply(who) then
+            Say(who, addon.Locale.Format(T["'%s' needs a note. Whisper your answer again with a note after the keyword."],
+                ResponseLabel(parsed)))
+        end
+        return
+    end
+
     local gear = GearFromLinks(item and item.link, parsed.gear)
 
     addon.Log:I("Whisper", "answer from", who, "session", session,
@@ -799,6 +812,12 @@ function Whisper:Describe(text)
     local session, refusal = ResolveSession(parsed, addon.Session:GetItems())
     if not session then
         return { addon.Locale.Format(T["would refuse: %s"], tostring(refusal)) }
+    end
+
+    if addon.Config:NoteMissing(parsed.response, parsed.note) then
+        return { addon.Locale.Format(T["would refuse: %s"], addon.Locale.Format(
+            T["'%s' needs a note. Whisper your answer again with a note after the keyword."],
+            ResponseLabel(parsed))) }
     end
 
     local item = addon.Session:GetItem(session)

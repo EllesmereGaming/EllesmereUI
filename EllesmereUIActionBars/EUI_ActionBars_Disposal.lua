@@ -16,7 +16,6 @@ local GetBindingKey = GetBindingKey
 
 local ForceCooldownPaint = ns.ForceCooldownPaint
 local I = ns._internals
-local FormatHotkeyText = I.FormatHotkeyText
 
 -------------------------------------------------------------------------------
 --  Hidden Dump Frame -- reparenting stock frames here is safer than :Hide(),
@@ -281,14 +280,7 @@ do
                     if btn then
                         -- Cooldown-only refresh; avoids passing secret cooldown values through a tainted call.
                         ForceCooldownPaint(btn)
-                        local hk = btn.HotKey
-                        if hk then
-                            local key1 = GetBindingKey("ACTIONBUTTON" .. i)
-                            if key1 then
-                                hk:SetText(FormatHotkeyText(key1))
-                                hk:Show()
-                            end
-                        end
+                        ns.PaintBlizzKeyText(btn, GetBindingKey("ACTIONBUTTON" .. i))
                     end
                 end
             end)
@@ -408,15 +400,6 @@ do
                 end
             end
         end
-    end
-
-    -- Hide ActionBarParent (stock bars' container) -- cosmetic only, the
-    -- individual bars are already reparented; OverrideActionBar hangs off
-    -- UIParent so it's unaffected. Done at file load rather than via
-    -- RegisterAttributeDriver to avoid tainting protected frame state.
-    if ActionBarParent then
-        ActionBarParent:Hide()
-        ActionBarParent:SetParent(hiddenParent)
     end
 end
 

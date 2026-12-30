@@ -23,6 +23,14 @@ local function SameGradientKeys(a, b, prefix) return EllesmereUI.SameGradientKey
 -- The data bar pages' sync links read the same two (at click time).
 ns.ABO_CopyGradientKeys, ns.ABO_SameGradientKeys = CopyGradientKeys, SameGradientKeys
 
+-- The Border Size step bar t takes from a source at step th: a custom shape's
+-- ring is on/off, so any border there is Strong; other shapes take th itself.
+local function BorderStepFor(t, th)
+    local shape = t.buttonShape or "none"
+    if th ~= "none" and shape ~= "none" and shape ~= "cropped" then return ns.BORDER_THICKNESS_DEFAULT_SHAPE end
+    return th
+end
+
 -------------------------------------------------------------------------------
 --  The button look picks: one function per Bar Display setting, called by
 --  that setting's row below and by the Appearance look controls
@@ -505,6 +513,7 @@ local function BuildBarAppearance(parent, y, ctx)
                     EAB.db.profile.bars[key].borderAboveEffects = ba
                     if bc then EAB.db.profile.bars[key].borderColor = { r=bc.r, g=bc.g, b=bc.b, a=bc.a } end
                     EAB.db.profile.bars[key].borderClassColor = bcc
+                    CopyGradientKeys(SB(), EAB.db.profile.bars[key], "border")
                     EAB:ApplyBordersForBar(key)
                 end
                 EllesmereUI:RefreshPage()
@@ -553,6 +562,7 @@ local function BuildBarAppearance(parent, y, ctx)
                         EAB.db.profile.bars[key].borderAboveEffects = ba
                         if bc then EAB.db.profile.bars[key].borderColor = { r=bc.r, g=bc.g, b=bc.b, a=bc.a } end
                         EAB.db.profile.bars[key].borderClassColor = bcc
+                        CopyGradientKeys(SB(), EAB.db.profile.bars[key], "border")
                         EAB:ApplyBordersForBar(key)
                     end
                     EllesmereUI:RefreshPage()
@@ -644,11 +654,7 @@ local function BuildBarAppearance(parent, y, ctx)
                     SUpdatePreview()
                 end, {
                 start = function()
-                    if SGet("borderClassColor") then
-                        local _, ct = UnitClass("player")
-                        local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-                        if cc then return cc.r, cc.g, cc.b, 1 end
-                    end
+                    if SGet("borderClassColor") then return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end
                     local c = SGet("borderColor")
                     if c then return c.r or 0, c.g or 0, c.b or 0, 1 end
                     return 0, 0, 0, 1
@@ -676,12 +682,7 @@ local function BuildBarAppearance(parent, y, ctx)
                           SB().borderClassColor = true
                           BorderRestyle()
                       end,
-                      color = function()
-                          local _, ct = UnitClass("player")
-                          local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-                          if cc then return cc.r, cc.g, cc.b end
-                          return 1, 1, 1
-                      end,
+                      color = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
                       follows = "Follows your class color" },
                 },
                 startCustom = function()
@@ -715,6 +716,10 @@ local function BuildBarAppearance(parent, y, ctx)
                   PickColor({ mode = "custom", r = r, g = g, b = b })
                   SUpdatePreview()
               end,
+              -- Cancel puts both back: a Border Style writes the square one alone, so they can differ.
+              bindPicker = function()
+                  return nil, EllesmereUI.KeySnapshot(SB(), BorderRestyle, "borderColor", "shapeBorderColor")
+              end,
               -- Click the dimmed custom swatch to switch back from class color (no block overlay)
               onClick = function(self)
                   if SGet("borderClassColor") then
@@ -730,12 +735,7 @@ local function BuildBarAppearance(parent, y, ctx)
               end,
               refreshAlpha = function() return (SGet("borderClassColor") or BorderNone()) and 0.3 or 1 end },
             { tooltip = "Class Colored", hasAlpha = false,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-                  if cc then return cc.r, cc.g, cc.b end
-                  return 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
               setValue = function() end,
               onClick = function()
                   PickColor({ mode = "class" })
@@ -752,11 +752,12 @@ local function BuildBarAppearance(parent, y, ctx)
             region  = rgn,
             tooltip = "Apply Border Size and Color to all Bars",
             onClick = function()
-                local th = SB().borderThickness
+                local srcTh = SB().borderThickness
                 local thPx = SB().borderThicknessPx   -- copied as is (string, false or nil)
                 local c = SB().borderColor
                 local cc = SB().borderClassColor
                 for _, key in ipairs(GROUP_BAR_ORDER) do
+                    local th = BorderStepFor(EAB.db.profile.bars[key], srcTh)
                     EAB.db.profile.bars[key].borderThickness = th
                     do
                         local t = EAB.db.profile.bars[key]
@@ -794,7 +795,7 @@ local function BuildBarAppearance(parent, y, ctx)
                 local c = SB().borderColor
                 local cr, cg, cb, ca = c and c.r or 0, c and c.g or 0, c and c.b or 0, c and c.a or 1
                 for _, key in ipairs(GROUP_BAR_ORDER) do
-                    if (EAB.db.profile.bars[key].borderThickness or "thin") ~= th then return false end
+                    if (EAB.db.profile.bars[key].borderThickness or "thin") ~= BorderStepFor(EAB.db.profile.bars[key], th) then return false end
                     if (EAB.db.profile.bars[key].borderThicknessPx or false) ~= thPx then return false end
                     if (EAB.db.profile.bars[key].borderClassColor or false) ~= cc then return false end
                     if not SameGradientKeys(SB(), EAB.db.profile.bars[key], "border") then return false end
@@ -810,11 +811,12 @@ local function BuildBarAppearance(parent, y, ctx)
                 elementLabels = SHORT_LABELS,
                 getCurrentKey = function() return SelectedKey() end,
                 onApply       = function(checkedKeys)
-                    local th = SB().borderThickness
+                    local srcTh = SB().borderThickness
                     local thPx = SB().borderThicknessPx   -- copied as is (string, false or nil)
                     local c = SB().borderColor
                     local cc = SB().borderClassColor
                     for _, key in ipairs(checkedKeys) do
+                        local th = BorderStepFor(EAB.db.profile.bars[key], srcTh)
                         EAB.db.profile.bars[key].borderThickness = th
                         do
                         local t = EAB.db.profile.bars[key]
@@ -849,6 +851,7 @@ local function BuildBarAppearance(parent, y, ctx)
         })
     end
 
+    -- undoDeep on the shape: the pick also writes the zoom, the border and the text sizes and offsets.
     local classColorBorderRow
     classColorBorderRow, h = W:DualRow(parent, y,
         EllesmereUI.BlizzStyle.Gate("actionbars", { type="dropdown", text="Custom Button Shape",
@@ -866,6 +869,17 @@ local function BuildBarAppearance(parent, y, ctx)
           getValue=function()
               local v = SGet("buttonShape")
               return v or "none"
+          end,
+          undoDeep=SB, undoCogShallow=true,
+          undoAfter=function()
+              local k = SelectedKey()
+              EAB:ApplyShapesForBar(k)
+              EAB:ApplyPaddingForBar(k)
+              EAB:ApplyBordersForBar(k)
+              EAB:ApplyFontsForBar(k)
+              EAB:ApplyIconBackgroundForBar(k)
+              EAB:RefreshProcGlows()
+              SUpdatePreview()
           end,
           setValue=function(v)
               -- The shape, its icon zoom, border thickness and text sizes and
@@ -934,7 +948,8 @@ local function BuildBarAppearance(parent, y, ctx)
                 local crop = SGet("iconCropPercent")
                 for _, key in ipairs(GROUP_BAR_ORDER) do
                     local bs = EAB.db.profile.bars[key]
-                    ns.ABO_PickButtonShape(bs, v)
+                    -- A pick resets zoom, border and text: only for a bar that changes shape
+                    if (bs.buttonShape or "none") ~= v then ns.ABO_PickButtonShape(bs, v) end
                     bs.iconCropPercent = crop
                     EAB:ApplyShapesForBar(key)
                     EAB:ApplyPaddingForBar(key)
@@ -964,7 +979,7 @@ local function BuildBarAppearance(parent, y, ctx)
                     local crop = SGet("iconCropPercent")
                     for _, key in ipairs(checkedKeys) do
                         local bs = EAB.db.profile.bars[key]
-                        ns.ABO_PickButtonShape(bs, v)
+                        if (bs.buttonShape or "none") ~= v then ns.ABO_PickButtonShape(bs, v) end
                         bs.iconCropPercent = crop
                         EAB:ApplyShapesForBar(key)
                         EAB:ApplyPaddingForBar(key)
@@ -1036,7 +1051,7 @@ local function BuildBarAppearance(parent, y, ctx)
           getValue=function() return EAB.db.profile.showBlizzIconBg or false end,
           setValue=function(v)
               EAB.db.profile.showBlizzIconBg = v
-              for _, info in ipairs(ns.BAR_CONFIG or {}) do
+              for _, info in ipairs(ns._internals.BAR_CONFIG) do
                   EAB:ApplyIconBackgroundForBar(info.key)
               end
               EllesmereUI:RefreshPage()
@@ -1053,7 +1068,7 @@ local function BuildBarAppearance(parent, y, ctx)
                   get=function() return math.floor((EAB.db.profile.blizzIconBgAlpha or 1) * 100 + 0.5) end,
                   set=function(v)
                       EAB.db.profile.blizzIconBgAlpha = v / 100
-                      for _, info in ipairs(ns.BAR_CONFIG or {}) do
+                      for _, info in ipairs(ns._internals.BAR_CONFIG) do
                           EAB:ApplyIconBackgroundForBar(info.key)
                       end
                   end },
@@ -1808,9 +1823,13 @@ local function BuildBarAppearance(parent, y, ctx)
 
     -- Out of Range Coloring | Cooldown Swipe Opacity
     RowSearch("Cooldown Swipe Opacity", { "CD Swipe Opacity" })
+    -- Stances have no range: off limits on their bar.
+    local function RangeStance() return SelectedKey() == "StanceBar" end
+    local STANCE_TIP = "Stances have no range."
     local rangeSwipeRow
     rangeSwipeRow, h = W:DualRow(parent, y,
         { type="toggle", text="Out of Range Coloring",
+          disabled=RangeStance, disabledTooltip=STANCE_TIP, rawTooltip=true,
           getValue=function()
               return SGet("outOfRangeColoring") or false
           end,
@@ -1839,6 +1858,7 @@ local function BuildBarAppearance(parent, y, ctx)
                 EAB:ApplyRangeColoring(); EllesmereUI:RefreshPage()
             end,
             isSynced = function()
+                if RangeStance() then return true end  -- nothing to pass on from there
                 local v = SB().outOfRangeColoring or false
                 for _, key in ipairs(GROUP_BAR_ORDER) do
                     if (EAB.db.profile.bars[key].outOfRangeColoring or false) ~= v then return false end
@@ -1877,7 +1897,7 @@ local function BuildBarAppearance(parent, y, ctx)
         leftRgn._lastInline = rangeSwatch
 
         local function RangeDisabled()
-            return not SGet("outOfRangeColoring")
+            return RangeStance() or not SGet("outOfRangeColoring")
         end
 
         EllesmereUI.RegisterWidgetRefresh(function()
@@ -1892,7 +1912,8 @@ local function BuildBarAppearance(parent, y, ctx)
         rangeBlock:SetFrameLevel(rangeSwatch:GetFrameLevel() + 10)
         rangeBlock:EnableMouse(true)
         rangeBlock:SetScript("OnEnter", function()
-            EllesmereUI.ShowWidgetTooltip(rangeSwatch, EllesmereUI.DisabledTooltip("Out of Range Coloring"))
+            EllesmereUI.ShowWidgetTooltip(rangeSwatch, RangeStance() and EllesmereUI.L(STANCE_TIP)
+                or EllesmereUI.DisabledTooltip("Out of Range Coloring"))
         end)
         rangeBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         EllesmereUI.RegisterWidgetRefresh(function()
@@ -2054,7 +2075,8 @@ local function BuildBarAppearance(parent, y, ctx)
         if showPaging then
             _, h = W:SectionHeader(parent, "BEHAVIOR & PAGING", y);  y = y - h
         else
-            _, h = W:SectionHeader(parent, "BEHAVIOR", y);  y = y - h
+            -- The search knows both titles as one section.
+            _, h = W:SectionHeader(parent, "BEHAVIOR", y, nil, "BEHAVIOR & PAGING");  y = y - h
         end
 
         -- Click Through | Disable Tooltips

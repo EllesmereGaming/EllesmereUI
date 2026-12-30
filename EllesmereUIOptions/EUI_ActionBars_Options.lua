@@ -282,8 +282,9 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
 
-    -- Full refresh also recalculates content header height (for bar scale changes)
-    local function UpdatePreviewAndResize()
+    -- Full refresh also recalculates content header height (for bar scale changes).
+    -- keepScroll: the page keeps its scroll offset instead of following the header.
+    local function UpdatePreviewAndResize(keepScroll)
         if not optState.activePreview and EllesmereUI._abHeaderPreview then
             optState.activePreview = EllesmereUI._abHeaderPreview
         end
@@ -292,13 +293,26 @@ initFrame:SetScript("OnEvent", function(self)
             if headerFixedH > 0 then
                 local hintH = (not IsPreviewHintDismissed()) and 29 or 0
                 local wrapH = optState.activePreview._wrapper and optState.activePreview._wrapper:GetHeight() or (optState.activePreview:GetHeight() * optState.activePreview:GetScale())
-                local newTotal = headerFixedH + wrapH + hintH
-                EllesmereUI:UpdateContentHeaderHeight(newTotal)
+                barsHeaderBaseH = headerFixedH + wrapH
+                if keepScroll then
+                    EllesmereUI:SetContentHeaderHeightSilent(barsHeaderBaseH + hintH)
+                else
+                    EllesmereUI:UpdateContentHeaderHeight(barsHeaderBaseH + hintH)
+                end
             end
         end
     end
 
-    EllesmereUI:RegisterOnShow(UpdatePreview)
+    -- The preview's height can change while the panel is closed (the Stance Bar
+    -- shows the spec's forms). The other tabs' headers keep their own height.
+    EllesmereUI:RegisterOnShow(function()
+        if EllesmereUI:GetActiveModule() == "EllesmereUIActionBars"
+           and EllesmereUI:GetActivePage() == PAGE_DISPLAY then
+            UpdatePreviewAndResize(true)
+        else
+            UpdatePreview()
+        end
+    end)
 
     -- Action Bar Spells (ActionBars_Options\BarSpells_Options.lua): the section
     -- is built only while the profile has bar spells for this character, and a
@@ -316,17 +330,17 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
 
-    -- Rebuild the preview on spec change (new talent group).
+    -- Re-read the preview on spec change (new talent group), in place: its click
+    -- overlays belong to the page build. The other tabs keep their own header;
+    -- Bar Display reads the preview again when it shows (onPageCacheRestore).
     do
         local specChangeFrame = CreateFrame("Frame")
         specChangeFrame:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
         specChangeFrame:SetScript("OnEvent", function(self, event)
-            if event == "ACTIVE_TALENT_GROUP_CHANGED" and _barsHeaderBuilder then
-                optState.activePreview = nil
-                if EllesmereUI:IsShown() and EllesmereUI:GetActiveModule() == "EllesmereUIActionBars" then
-                    EllesmereUI:SetContentHeader(_barsHeaderBuilder)
-                    UpdatePreviewAndResize()
-                end
+            if event == "ACTIVE_TALENT_GROUP_CHANGED" and EllesmereUI:IsShown()
+               and EllesmereUI:GetActiveModule() == "EllesmereUIActionBars"
+               and EllesmereUI:GetActivePage() == PAGE_DISPLAY then
+                UpdatePreviewAndResize()
             end
             -- Action Bar Spells: a frame later, when the new spec reads settled.
             if ns.ABO_BarSpellsSpecSensitive and ns.ABO_BarSpellsSpecSensitive() then
@@ -973,7 +987,7 @@ initFrame:SetScript("OnEvent", function(self)
                 if ns.ABO_BarSpellsStale and ns.ABO_BarSpellsStale() then
                     C_Timer.After(0, BarSpellsRecheck)
                 end
-                UpdatePreview()
+                UpdatePreviewAndResize()
                 ShowEditOverlay(SelectedKey())
                 local dismissed = IsPreviewHintDismissed()
                 if _abPreviewHintFS then
@@ -984,9 +998,8 @@ initFrame:SetScript("OnEvent", function(self)
                         _abPreviewHintFS:Show()
                         local host = _abPreviewHintFS:GetParent()
                         if host then
-                            -- The spec change handler built a bars header for
-                            -- another page and took the host along (page reuse
-                            -- gives each page its own header): back into this one.
+                            -- A host last moved into another header (page reuse
+                            -- gives each page its own) goes back into this one.
                             if _abDisplayHdr and _abHintHdr ~= _abDisplayHdr then
                                 _abHintHdr = _abDisplayHdr
                                 host:SetParent(_abDisplayHdr)
@@ -1007,6 +1020,8 @@ initFrame:SetScript("OnEvent", function(self)
                 if pageName == PAGE_MENUBAGSREP then ns.ABO_MBRPreviewRefresh() end
             end
         end,
+        -- Cooldown Numbers
+        resetGame   = function() EllesmereUI.ResetCVar("countdownForCooldowns", "EllesmereUIActionBars") end,
         onReset     = function()
             EAB.db:ResetProfile()
             -- Clear the per-install capture flag: the snapshot re-runs post-reload and re-reads Blizzard's bar layout.

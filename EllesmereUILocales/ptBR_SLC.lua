@@ -224,7 +224,6 @@ L["%d of %d detected  ||  Your version: v%s"] = "%d de %d detectados  ||  Sua ve
 L["%d older than %d days"] = "com mais de %2$d dias: %1$d"
 L["%d result(s), none for item %d (search size %d)"] = "%d resultado(s), nenhum para o item %d (tamanho da busca %d)"
 L["%d unreadable"] = "ilegíveis: %d"
-L["%d/4 set"] = "%d/4 do conjunto"
 L["%d: %s (awarded)"] = "%d: %s (atribuído)"
 L["%d: %s (removed)"] = "%d: %s (removido)"
 L["%dd ago"] = "há %dd"
@@ -1240,6 +1239,11 @@ L["your view of the run (alt. sess)"] = "sua visão da rodada (alt. sess)"
 -- == Autoroll and response-button notices, from the Simple Loot Council standalone translations ==
 L["A player who picks this response gets a roll on the council table automatically."] = "Um jogador que escolhe esta resposta recebe automaticamente uma rolagem na tabela do conselho."
 L["Autoroll"] = "Rolagem automática"
+L["%s (note required)"] = "%s (nota obrigatória)"
+L["'%s' needs a note. Whisper your answer again with a note after the keyword."] = "'%s' precisa de uma nota. Sussurre sua resposta novamente com uma nota depois da palavra-chave."
+L["A note is required for this response button"] = "É necessária uma nota para este botão de resposta"
+L["A player cannot pick this response for an item until they have entered a note for it."] = "Um jogador não pode escolher esta resposta para um item até inserir uma nota para ele."
+L["Require Note"] = "Exigir nota"
 L["Response buttons locked while loot session is active"] = "Botões de resposta bloqueados enquanto uma sessão de saque estiver ativa"
 L["Your untouched response buttons now read in your language. Buttons you renamed, recoloured or added were kept."] = "Seus botões de resposta não alterados agora aparecem no seu idioma. Os botões que você renomeou, recolorou ou adicionou foram mantidos."
 -- == Simple Loot Council: response guide, options page, commands ==============
@@ -1365,3 +1369,13 @@ L["no attendance to export"] = "nenhuma presença para exportar"
 
 -- == Simple Loot Council: boss kill auto-start notice ==
 L["A boss kill now starts a loot session automatically when you are the Loot Master. You can switch \"Automatically start session on boss kill\" off in Settings."] = "Agora, derrotar um chefe inicia automaticamente uma sessão de saque quando você é o Líder do saque. Você pode desativar \"Iniciar a sessão automaticamente ao derrotar um chefe\" nas Configurações."
+
+-- == Simple Loot Council: tier set column and tooltip ==
+L["  Pieces in their bags"] = "  Peças nas bolsas"
+L["%d in bags"] = "%d nas bolsas"
+L["%dpc"] = "%dpç"
+L["Adds a piece, but no new bonus"] = "Adiciona uma peça, mas nenhum bônus novo"
+L["Completes their %d-piece bonus"] = "Completa o bônus de %d peças"
+L["Their SLC is older: which slots they fill is unknown"] = "O SLC dessa pessoa é mais antigo: não se sabe quais slots ela preenche"
+L["They already have the full set, worn or in their bags"] = "Já possui o conjunto completo, equipado ou nas bolsas"
+L["They already have this slot, worn or in their bags"] = "Já possui este slot, equipado ou nas bolsas"

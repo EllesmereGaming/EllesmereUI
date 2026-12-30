@@ -106,7 +106,11 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
     local hdr
     hdr, h = W:SectionHeader(parent, "CLASS RESOURCE BAR", y);  y = y - h
     -- Move in Unlock Mode on the title; handed back so the page's preview eye sits after it.
-    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_ClassResource", disabled = classOff, disabledTooltip = "Class Resource" })
+    -- A bar on the cursor has no mover.
+    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_ClassResource",
+        disabled = function() return classOff() or cfg().anchorTo == "mouse" end,
+        disabledTooltip = function() return classOff() and "Class Resource" or "Anchor to Cursor" end,
+        requireState = function() return classOff() and "enabled" or "disabled" end })
 
     local _advTop = y  -- content top; also used by the Simple override overlay
     -- Guardian Ironfur + Prot Ignore Pain special bars stay global at runtime (stored on
@@ -190,7 +194,9 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
             return sid == 71
         end
         if _IsArmsWarrior() then
-            local ssBarTip = "Unit Frames and the personal Nameplate show charges regardless."
+            -- The modules it names are not part of a standalone.
+            local ssBarTip = not EllesmereUI._IS_STANDALONE
+                and "Unit Frames and the personal Nameplate show charges regardless." or nil
             local ssRow
             ssRow, h = W:DualRow(parent, y,
                 { type = "toggle", text = "Arms Warrior Sweeping Strikes Bar",
@@ -346,6 +352,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                         local p = DB(); if not p then return end
                         local t = p.secondary.brewExtendedStaggerColors
                         if not t then t = {}; p.secondary.brewExtendedStaggerColors = t end
+                        EllesmereUI._PickerKeys(t, nil, step)
                         t[step] = { r = r, g = g, b = b }
                         RefreshClass()
                     end,
@@ -781,8 +788,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                           local c = cfg(); if not c then return 0 end
                           local v = c.borderTextureShiftX
                           if v then return v end
-                          local _, _, dsx = EllesmereUI.GetBorderDefaults("resourcebars", c.borderTexture or "solid", c.borderSize or 1)
-                          return dsx
+                          return ns.ERB_BorderShiftDefault(c, 3)
                       end,
                       set = function(v)
                           local c = cfg(); if not c then return end
@@ -793,8 +799,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                           local c = cfg(); if not c then return 0 end
                           local v = c.borderTextureShiftY
                           if v then return v end
-                          local _, _, _, dsy = EllesmereUI.GetBorderDefaults("resourcebars", c.borderTexture or "solid", c.borderSize or 1)
-                          return dsy
+                          return ns.ERB_BorderShiftDefault(c, 4)
                       end,
                       set = function(v)
                           local c = cfg(); if not c then return end
@@ -925,6 +930,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                     local bh = p.secondary.borderBehind or false
                     return (p.primary.borderTexture or "solid") == bt and (p.health.borderTexture or "solid") == bt
                         and (p.primary.borderBehind or false) == bh and (p.health.borderBehind or false) == bh
+                        and ns.ERB_SameBorderOffsets(p.secondary, p.primary) and ns.ERB_SameBorderOffsets(p.secondary, p.health)
                 end,
                 flashTargets = function() return { classBsRow._leftRegion } end,
             })
@@ -942,10 +948,12 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                     p.primary.borderR, p.primary.borderG, p.primary.borderB, p.primary.borderA = r, g, b, a
                     p.primary.borderSize = sz; p.primary.borderTexture = bt; p.primary.cornerRadius = cr; p.primary.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.primary, p.secondary)
+                    ns.ERB_CopyBorderPlacement(p.primary, p.secondary)
                     ns.ERB_CopyBorderColor(p.primary, p.secondary)
                     p.health.borderR, p.health.borderG, p.health.borderB, p.health.borderA = r, g, b, a
                     p.health.borderSize = sz; p.health.borderTexture = bt; p.health.cornerRadius = cr; p.health.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.health, p.secondary)
+                    ns.ERB_CopyBorderPlacement(p.health, p.secondary)
                     ns.ERB_CopyBorderColor(p.health, p.secondary)
                     SmoothRefresh(); EllesmereUI:RefreshPage(ns.ERB_TexturedBars(p) ~= was)
                 end,
@@ -1172,26 +1180,8 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
     -- Gradient (gradientEnabled / gradientDir / gradientColor, off by default) runs
     -- from the fill color across the pips, each pip flat, or along a bar-type
     -- resource's fill; threshold, band, buff and charged colors keep their own.
-    local function ClassRGB()
-        local _, classFile = UnitClass("player")
-        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-        if cc then return cc.r, cc.g, cc.b, 1 end
-        return 1, 0.82, 0, 1
-    end
-    local function ResourceRGB()
-        local gsr = _G._ERB_GetSecondaryResource
-        local rslv = _G._ERB_ResolveSecondaryResourceColor
-        if gsr and rslv then
-            local info = gsr()
-            if info and info.power ~= nil then
-                local rr, rg, rb = rslv(info.power)
-                if rr then return rr, rg, rb, 1 end
-            end
-        end
-        return ClassRGB()
-    end
-    -- The colors the bar draws, for the Gradient's Start and its chips: Class
-    -- Colored is the power color of a power-type resource and the class color
+    -- The colors the bar draws, for the two swatches, the Gradient's Start and its
+    -- chips: Class Colored is the power color of a power-type resource and the class color
     -- otherwise (the suite's colors, darken included); Class Resource Color falls
     -- back to that class color.
     local function DrawnClass()
@@ -1356,7 +1346,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                   return inCustom and 1 or 0.3
               end },
             { tooltip = "Class Colored",
-              getValue = ClassRGB,
+              getValue = DrawnClassMode,
               setValue = function() end,
               onClick = function()
                   local c = cfg(); if not c then return end
@@ -1370,7 +1360,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                   return isClassMode and 1 or 0.3
               end },
             { tooltip = "Class Resource Color",
-              getValue = ResourceRGB,
+              getValue = DrawnResource,
               setValue = function() end,
               onClick = function()
                   local c = cfg(); if not c then return end

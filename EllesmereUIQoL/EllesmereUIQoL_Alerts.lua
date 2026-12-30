@@ -143,10 +143,13 @@ local function NewLine(def)
     local s1 = stay:CreateAnimation("Alpha")
     s1:SetFromAlpha(0); s1:SetToAlpha(1); s1:SetDuration(0.15); s1:SetOrder(1)
 
+    local isShort = false   -- the line's latest showing is a short one
     f:SetScript("OnShow", Layout)
     f:SetScript("OnHide", function()
         short:Stop(); stay:Stop()
-        line.persistentShown = false
+        -- Also runs when the whole UI is hidden: a stopped short alert must not
+        -- come back with it.
+        if isShort then f:Hide() end
         Layout()
     end)
 
@@ -161,6 +164,7 @@ local function NewLine(def)
         fs:SetTextColor(r or 1, g or 1, b or 1)
         if real and line.persistentShown then return end   -- already up: only the text changed
         short:Stop(); stay:Stop()
+        isShort = not real
         f:SetAlpha(1)
         f:Show()
         if real then
@@ -171,10 +175,15 @@ local function NewLine(def)
         end
     end
 
-    function line.Hide() f:Hide() end
+    -- persistentShown ends here and not in OnHide: a persistent line hidden with the
+    -- whole UI comes back with it, and one hidden here meanwhile gets no OnHide.
+    function line.Hide()
+        line.persistentShown = false
+        f:Hide()
+    end
 
     function line.Dismiss()
-        f:Hide()
+        line.Hide()
         if line.onDismiss then line.onDismiss() end
     end
 
@@ -267,6 +276,8 @@ end)
 --  Potion Ready
 --  The potion you drank is found from its on-use spell (UNIT_SPELLCAST_SUCCEEDED),
 --  its cooldown is read once from the item API, and one timer fires at the end.
+--  Each potion drunk is tracked by itself: combat and healing potions have
+--  cooldowns of their own, which can run side by side.
 --  The item cooldown API is not secret-restricted, so it is readable in combat.
 --  BAG_UPDATE_COOLDOWN is only listened to while a potion is waiting to start or
 --  finish, so presses of other abilities cost nothing in between.
@@ -280,9 +291,11 @@ do
 
     local watcher
     local installed = false
-    local spellToItem = {}  -- on-use spellID -> itemID, for potions seen in bags
+    -- on-use spellID -> the potions seen in bags that cast it: ranks and Fleeting versions share one
+    local spellItems = {}
     local seen = {}         -- itemID -> true (mapped potion) / false (not a potion)
-    local timer, pendingItem, usedItem
+    local timers = {}       -- on-use spellID -> the timer to the end of its cooldown
+    local used = {}         -- on-use spellID -> true while its cooldown has not started yet
 
     local function ShowAlert(preview)
         local D = Alerts.DEFAULTS.potionAlert
@@ -290,67 +303,68 @@ do
         Alerts.Line("potion").Show(DB("potionAlertText") or D.text, r, g, b, preview)
     end
 
-    -- start, duration; nil if the item has no cooldown data.
-    local function ReadCD(itemID)
-        local start, dur = C_Container.GetItemCooldown(itemID)
+    -- The first of a spell's potions still in the bags, nil once all are gone.
+    local function Carried(spellID)
+        for _, id in ipairs(spellItems[spellID]) do
+            if (C_Item.GetItemCount(id) or 0) > 0 then return id end
+        end
+    end
+
+    -- start, duration; nil if the potion has no cooldown data.
+    local function ReadCD(spellID)
+        local items = spellItems[spellID]
+        local start, dur = C_Container.GetItemCooldown(items[2] and Carried(spellID) or items[1])
         if not start or issecretvalue(start) or issecretvalue(dur) then return nil end
         return start, dur
     end
 
     local function UpdateCooldownEvent()
         if not watcher then return end
-        if installed and (pendingItem or usedItem) then
+        if installed and (next(timers) or next(used)) then
             watcher:RegisterEvent("BAG_UPDATE_COOLDOWN")
         else
             watcher:UnregisterEvent("BAG_UPDATE_COOLDOWN")
         end
     end
 
-    local function CancelTimer()
-        if timer then timer:Cancel(); timer = nil end
-        pendingItem = nil
+    local function CancelTimer(spellID)
+        if timers[spellID] then timers[spellID]:Cancel(); timers[spellID] = nil end
     end
 
     local ArmTimer
 
-    local function OnReady()
-        timer = nil
-        local itemID = pendingItem
-        pendingItem = nil
-        if not itemID then UpdateCooldownEvent(); return end
+    local function OnReady(spellID)
+        timers[spellID] = nil
         -- Last one used up: nothing to be ready for.
-        if (C_Item.GetItemCount(itemID) or 0) <= 0 then UpdateCooldownEvent(); return end
+        if not Carried(spellID) then UpdateCooldownEvent(); return end
         -- A cooldown extended since we armed is re-read here, so the alert is
         -- only for a potion that is really ready.
-        local start, dur = ReadCD(itemID)
+        local start, dur = ReadCD(spellID)
         if start and dur and dur > MIN_CD then
             local left = start + dur - GetTime()
-            if left > 0.5 then ArmTimer(itemID, left); return end
+            if left > 0.5 then ArmTimer(spellID, left); return end
         end
         UpdateCooldownEvent()
         ShowAlert()
     end
 
-    ArmTimer = function(itemID, delay)
-        CancelTimer()
-        pendingItem = itemID
-        timer = C_Timer.NewTimer(math.max(delay, 0), OnReady)
+    ArmTimer = function(spellID, delay)
+        CancelTimer(spellID)
+        timers[spellID] = C_Timer.NewTimer(math.max(delay, 0), function() OnReady(spellID) end)
         UpdateCooldownEvent()
     end
 
-    -- Try to start tracking the potion just used. Returns true once armed or given up.
-    local function TrackUsed()
-        local itemID = usedItem
-        if not itemID then return true end
-        local start, dur = ReadCD(itemID)
+    -- Try to start tracking a potion just used. Returns true once armed or given up.
+    local function TrackUsed(spellID)
+        local start, dur = ReadCD(spellID)
         if not start then
-            usedItem = nil
+            used[spellID] = nil
             UpdateCooldownEvent()
             return true
         end
         if dur > MIN_CD then
-            usedItem = nil
-            ArmTimer(itemID, start + dur - GetTime())
+            used[spellID] = nil
+            ArmTimer(spellID, start + dur - GetTime())
             return true
         end
         return false   -- cooldown not started yet; wait for BAG_UPDATE_COOLDOWN
@@ -364,7 +378,12 @@ do
                 local _, _, _, _, _, classID, subID = GetInstant(id)
                 if classID == POTION_CLASS and subID == POTION_SUBCLASS then
                     local _, spellID = GetUseSpell(id)
-                    if spellID then spellToItem[spellID] = id; seen[id] = true end
+                    if spellID then
+                        local items = spellItems[spellID]
+                        if not items then items = {}; spellItems[spellID] = items end
+                        items[#items + 1] = id
+                        seen[id] = true
+                    end
                 else
                     seen[id] = false
                 end
@@ -388,24 +407,23 @@ do
         if event == "UNIT_SPELLCAST_SUCCEEDED" then
             local _, _, spellID = ...
             if issecretvalue(spellID) then return end
-            local itemID = spellToItem[spellID]
-            if not itemID then return end
-            usedItem = itemID
-            if not TrackUsed() then
+            if not spellItems[spellID] then return end
+            used[spellID] = true
+            if not TrackUsed(spellID) then
                 UpdateCooldownEvent()
                 -- No cooldown ever appeared (nothing to wait for): stop listening.
                 C_Timer.After(2, function()
-                    if usedItem == itemID then usedItem = nil; UpdateCooldownEvent() end
+                    if used[spellID] then used[spellID] = nil; UpdateCooldownEvent() end
                 end)
             end
         elseif event == "BAG_UPDATE_COOLDOWN" then
-            if usedItem and TrackUsed() then return end
-            if pendingItem then
+            for spellID in pairs(used) do TrackUsed(spellID) end
+            for spellID in pairs(timers) do
                 -- A reset (encounter end, death) makes the potion ready early.
-                local start, dur = ReadCD(pendingItem)
+                local start, dur = ReadCD(spellID)
                 if start and dur and dur <= MIN_CD then
-                    if timer then timer:Cancel(); timer = nil end
-                    OnReady()
+                    CancelTimer(spellID)
+                    OnReady(spellID)
                 end
             end
         elseif event == "BAG_UPDATE" then
@@ -427,8 +445,8 @@ do
         elseif not on and installed then
             watcher:UnregisterAllEvents()
             installed = false
-            CancelTimer()
-            usedItem = nil
+            for spellID in pairs(timers) do CancelTimer(spellID) end
+            wipe(used)
             Alerts.Hide("potion")
         end
         if installed then UpdateCooldownEvent() end
@@ -455,10 +473,10 @@ end
 --  Same check and trigger events as Blizzard's own talent micro button alert
 --  (C_ClassTalents.HasUnspent*), evaluated once after a burst of events.
 --  The line stays up while points are unspent, until the talent window opens
---  (Blizzard's PlayerSpellsFrame.TalentTab.Show, an EventRegistry callback); it
---  comes back when new points appear (a level-up), and waits for combat to end
---  before showing. One that came due while Unlock Mode was open shows once it
---  closes.
+--  (Blizzard's PlayerSpellsFrame.TalentTab.Show, an EventRegistry callback, or
+--  Classic Talents' EllesmereUI._talentsOpened); it comes back when new points
+--  appear (a level-up), and waits for combat to end before showing. One that
+--  came due while Unlock Mode was open shows once it closes.
 -------------------------------------------------------------------------------
 do
     -- Blizzard's own trigger events for its talent alert.
@@ -508,6 +526,12 @@ do
         C_Timer.After(0, Evaluate)   -- next frame: one pass per burst of events
     end
 
+    -- Opening the talents counts as seeing the alert.
+    local function Opened()
+        if installed then Line().Dismiss() end
+    end
+    EUI._talentsOpened = Opened
+
     local listening = false
     local function Apply()
         local on = DB("talentAlertEnabled")
@@ -520,10 +544,7 @@ do
                 EUI:RegisterUnlockModeListener("EUI_TalentAlert", function(active)
                     if not active and installed then MarkDirty() end
                 end)
-                -- Opening the talents counts as seeing the alert.
-                EventRegistry:RegisterCallback("PlayerSpellsFrame.TalentTab.Show", function()
-                    if installed then Line().Dismiss() end
-                end, "EUI_TalentAlert")
+                EventRegistry:RegisterCallback("PlayerSpellsFrame.TalentTab.Show", Opened, "EUI_TalentAlert")
             end
             MarkDirty()
         elseif not on and installed then
@@ -580,7 +601,14 @@ if EUI.IS_FOREVER then
     -- Points available to spend, or 0 while the system is locked or unread.
     local function Available()
         local LC = Constants.LegacyConsts
-        if C_MajorFactions.GetCurrentRenownLevel(LC.LEGACY_REWARD_TRACK_FACTION_ID) <= 0 then return 0 end
+        -- WoW Forever 1.60.2 counts Legacy points itself; before it, the track's renown.
+        local earned
+        if C_LegacySystem then
+            earned = C_LegacySystem.GetCurrentLegacyPoints()
+        else
+            earned = C_MajorFactions.GetCurrentRenownLevel(LC.LEGACY_REWARD_TRACK_FACTION_ID)
+        end
+        if earned <= 0 then return 0 end
         local treeID = LC.LEGACY_TREE_PROFESSIONS_ID
         local configID = C_Traits.GetConfigIDByTreeID(treeID)
         if not configID then return 0 end

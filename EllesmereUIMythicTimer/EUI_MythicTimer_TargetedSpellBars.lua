@@ -559,10 +559,7 @@ local function ApplyRaidMarker(e, cfg)
         end
         return
     end
-    -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
-    if EllesmereUI.IS_122 == true then
-        EllesmereUI.SetRaidMarkerTexture(holder.marker, idx)
-    elseif issecretvalue and issecretvalue(idx) then
+    if issecretvalue and issecretvalue(idx) then
         if holder.marker.SetSpriteSheetCell then
             pcall(holder.marker.SetSpriteSheetCell, holder.marker, idx, 4, 4, 64, 64)
         end
@@ -849,7 +846,11 @@ local function StartCast(unit)
             e.bar.icon:SetTexture(texture)
         elseif type(castSpellID) ~= "nil" then
             local okInfo, info = pcall(C_Spell.GetSpellInfo, castSpellID)
-            if okInfo and type(info) == "table" then
+            -- 12.2 CHANGE [SetTexture asks for the Asset capability]: the spell's
+            -- texture carries it, the info table's icon does not.
+            if EllesmereUI.IS_122 == true then
+                e.bar.icon:SetTexture((C_Spell.GetSpellTexture(castSpellID)))
+            elseif okInfo and type(info) == "table" then
                 e.bar.icon:SetTexture(info.iconID)
             else
                 e.bar.icon:SetTexture(nil)
@@ -878,20 +879,24 @@ end
 -- Fill freed slots from plates that were casting while the group was full.
 -- O4: only scans plateUnits when a cast was actually dropped at the cap --
 -- with nothing ever dropped, every release is a free no-op instead of a full
--- plate walk.
-PromoteWaiting = function()
+-- plate walk. `ended` is the unit whose cast a release event just ended: its
+-- cast-info reads can still look active (see RELEASE_EVENTS), so it is skipped.
+PromoteWaiting = function(ended)
     if not anyCastDropped then return end
     local cfg = Cfg()
     if not cfg then return end
     if #shown >= (cfg.maxBars or 5) then return end
     anyCastDropped = false
     for unit in pairs(plateUnits) do
-        if not unitEntry[unit] then
+        if unit ~= ended and not unitEntry[unit] then
             local nm = UnitCastingInfo(unit)
             if type(nm) == "nil" then nm = UnitChannelInfo(unit) end
             if type(nm) ~= "nil" then
                 StartCast(unit)
-                if #shown >= (cfg.maxBars or 5) then return end
+                if #shown >= (cfg.maxBars or 5) then
+                    anyCastDropped = true -- plates not reached yet may still be waiting
+                    return
+                end
             end
         end
     end
@@ -1000,7 +1005,7 @@ evt:SetScript("OnEvent", function(_, event, unit)
         if unitEntry[unit] then StartCast(unit) end
     elseif RELEASE_EVENTS[event] then
         Release(unit)
-        PromoteWaiting()
+        PromoteWaiting(unit)
     elseif event == "UNIT_SPELLCAST_INTERRUPTIBLE" or event == "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" then
         RefreshKickProtection(unit)
     end
@@ -1287,6 +1292,7 @@ function ns.TSB_Refresh()
         holder._tsbInUse = nil
         holder:Hide()
         shown[i] = nil
+        anyCastDropped = true -- still running: takes the next free slot
     end
     for i = 1, #shown do
         local e = shown[i]
@@ -1299,6 +1305,9 @@ function ns.TSB_Refresh()
             ApplyRangeAlpha(e, cfg)
         end
     end
+    -- Max Bars may have grown. Only while live: the roster also lists plates
+    -- while the Where to Show gate keeps the group off.
+    if active then PromoteWaiting() end
     ArmTimerTicker()
 end
 
@@ -1342,6 +1351,7 @@ local function RegisterUnlock()
                 cfg.height = math.floor(h + 0.5)
                 ns.TSB_Refresh()
             end,
+            sizeStore = function() return Cfg(), { "width", "height" }, ns.TSB_Refresh end,
             savePos = function(_, _, _, x, y)
                 -- Unlock mode hands over CENTER/CENTER coords; on Cancel the frame
                 -- still sits at the dragged spot, so never read the live position.
@@ -1375,6 +1385,9 @@ local function RegisterUnlock()
             local anchored = EllesmereUI.IsUnlockAnchored
                 and EllesmereUI.IsUnlockAnchored("EMT_TargetedSpellBars")
             if not anchored then ApplyContainerPosition() end
+        end, function(on)
+            local cfg = Cfg()
+            if cfg and cfg.enabled == true then ns.TSB_SetPreview(on) end
         end)
     end
 end

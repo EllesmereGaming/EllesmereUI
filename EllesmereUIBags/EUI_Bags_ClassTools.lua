@@ -57,7 +57,7 @@ local function PetEats(id)
 end
 
 -------------------------------------------------------------------------------
---  lockboxes: "Locked" and "Requires Lockpicking (n)" on the tooltip
+--  lockboxes: "Locked" and "Requires Pick Lock (n)" on the tooltip
 -------------------------------------------------------------------------------
 -- ITEM_MIN_SKILL ("Requires %s (%d)", some locales "%1$s" / "%2$d") as a pattern
 local REQ
@@ -69,15 +69,12 @@ do
     REQ = "^" .. f .. "$"
 end
 
--- your rank in a skill by name; not in the skill list: level x 5, as lockpicking grows
-local function SkillRank(name)
-    if C_SkillInfo and C_SkillInfo.GetNumSkillLines then
-        for i = 1, C_SkillInfo.GetNumSkillLines() do
-            local info = C_SkillInfo.GetSkillLineInfo(i)
-            if info and info.name == name and info.rank then return info.rank end
-        end
-    end
-    return UnitLevel("player") * 5
+-- your lockpicking rank, by ID: the tooltip names the lock type ("Pick Lock"), not the
+-- skill ("Lockpicking"). not in the skill list: level x 5, as lockpicking grows
+local LOCKPICKING = 633
+local function LockpickingRank()
+    local info = C_SkillInfo.GetSkillLineInfoByID(LOCKPICKING)
+    return info and info.rank or UnitLevel("player") * 5
 end
 
 -- nil: not a locked box; true / false: your skill opens it. a box's need is
@@ -87,17 +84,18 @@ local function LockState(id, bag, slot)
     if boxNeed[id] == false then return nil end
     local lines = Lines(bag, slot)
     if not lines then return nil end
-    local locked, need, skill
+    local locked, need
     for _, line in ipairs(lines) do
         local text = line.leftText
         if text == LOCKED then locked = true end
-        local s, n = text and text:match(REQ)
-        if s then skill, need = s, tonumber(n) end
+        local s, n
+        if text then s, n = text:match(REQ) end
+        if s then need = tonumber(n) end
     end
-    if boxNeed[id] == nil then boxNeed[id] = (locked or need) and { need = need, skill = skill } or false end
+    if boxNeed[id] == nil then boxNeed[id] = (locked or need) and { need = need } or false end
     if not locked then return nil end
     if not need then return true end
-    return SkillRank(skill) >= need
+    return LockpickingRank() >= need
 end
 
 -------------------------------------------------------------------------------
@@ -299,6 +297,8 @@ events:SetScript("OnEvent", function(_, event, unit)
         if unit ~= "player" then return end
         wipe(eats)
         Refresh()
+        -- the bank's debounced repaint: it keeps the bank's held layout (EUI_Bags_Hold.lua)
+        EUI_BankFrame.ScheduleRefresh()
     elseif event == "BAG_UPDATE_DELAYED" then
         ScanConjured()
         PaintIcon()
@@ -320,17 +320,27 @@ end
 
 local hooked
 local function Sync()
+    local turnedOn
     if Active("pet") or Active("lock") or Active("conj") then
         if not hooked then
             hooked = true
             EUI_Bags:HookScript("OnShow", function() Listen(true) end)
             EUI_Bags:HookScript("OnHide", function() Listen(false) end)
         end
+        turnedOn = not EUI_Bags.itemOverlayIcons.EUI_ClassTools
         EUI_Bags.RegisterItemOverlayIcon("EUI_ClassTools", Paint)
     else
         EUI_Bags.UnregisterItemOverlayIcon("EUI_ClassTools")
+        -- only the painter hides a mark, and it no longer runs
+        for _, m in pairs(marks) do m:Hide() end
     end
     Listen(EUI_Bags:IsVisible())
+    -- the callers repaint the bag window: an open detached reagent bag and an open
+    -- bank get their marks here (both calls return while closed)
+    if turnedOn then
+        if EUI_BagsReagent then EUI_BagsReagent:RefreshInventory() end
+        ns.RefreshOpenBank()
+    end
 end
 
 -- the header's icon, left of prev (SyncHeaderIcons); nil while off

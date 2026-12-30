@@ -335,7 +335,7 @@ end
 -- lazily on first read after invalidation, reads are one lookup with zero allocation.
 -- Invalidation inputs: ApplyColorsToOUF (the universal "colors changed" chokepoint -- swatch
 -- edits, resets, mode toggles, profile switches) and RefreshDarkMode. READ-ONLY derived cache: worst failure is a stale color.
-EllesmereUI._colorCache = { class = {}, classRaw = {}, power = {}, classResource = {}, resource = {}, classCustomized = {} }
+EllesmereUI._colorCache = { class = {}, classRaw = {}, power = {}, classResource = {}, resource = {}, classCustomized = {}, classOwn = {} }
 EllesmereUI._colorCacheDirty = true
 EllesmereUI._COLOR_WHITE = { r = 1, g = 1, b = 1 }
 EllesmereUI._powerBgDarkenFactor = 1
@@ -379,13 +379,19 @@ function EllesmereUI._RebuildColorCache()
     -- Classes whose effective color no longer matches Blizzard's default (a swatch edit, or any
     -- nonzero class darken). Only these need the restricted-unit recovery below; an untouched
     -- palette leaves the table empty, so that path costs one next() and stops.
-    local customized = cache.classCustomized
+    -- classOwn: the same for the colors before the darken, the player's own picks alone.
+    local customized, own = cache.classCustomized, cache.classOwn
     wipe(customized)
+    wipe(own)
     for token, def in pairs(EllesmereUI.CLASS_COLOR_MAP) do
-        local col = cache.class[token]
+        local col, raw = cache.class[token], cache.classRaw[token]
         if col and (math.abs(col.r - def.r) > 0.004 or math.abs(col.g - def.g) > 0.004
                 or math.abs(col.b - def.b) > 0.004) then
             customized[token] = col
+        end
+        if raw and (math.abs(raw.r - def.r) > 0.004 or math.abs(raw.g - def.g) > 0.004
+                or math.abs(raw.b - def.b) > 0.004) then
+            own[token] = raw
         end
     end
     EllesmereUI._restrictedCandidatesDirty = true
@@ -460,6 +466,46 @@ function EllesmereUI.GetRawClassColor(classToken)
     if EllesmereUI._colorCacheDirty then EllesmereUI._RebuildColorCache() end
     return EllesmereUI._colorCache.classRaw[classToken]
 end
+
+-- Class color of the Class Colored options that draw the game's own color (action button
+-- and cooldown icon borders, Data Bars text, ...): the color picked for the class on the
+-- Colors page, no Class Color Darken, or the game's own entry while none is picked, so an
+-- unedited palette draws exactly the game's color. Unknown -> nil.
+function EllesmereUI.GetOwnClassColor(classToken)
+    if EllesmereUI._colorCacheDirty then EllesmereUI._RebuildColorCache() end
+    return EllesmereUI._colorCache.classOwn[classToken] or RAID_CLASS_COLORS[classToken]
+end
+
+-- The player's class color as r, g, b, read through the getter an element draws with
+-- (EllesmereUI.GetClassColor unless given): what its Class Colored swatch shows.
+function EllesmereUI.PlayerClassRGB(getter)
+    local c = (getter or EllesmereUI.GetClassColor)(EllesmereUI._playerClass)
+    if c then return c.r, c.g, c.b end
+    return 1, 1, 1
+end
+
+-- Repaints for Class Colored elements that are painted once: fn() runs when the player's
+-- class color moved (a pick, its reset, Class Color Darken, another palette source) and
+-- returns at once while its option is off. ApplyColorsToOUF shows the hidden frame and the
+-- next frame compares and repaints: a profile switch calls it more than once, halfway
+-- through its own work. The first frame of a session only notes the color the modules
+-- have painted.
+EllesmereUI._classColorFns = {}
+function EllesmereUI.OnClassColorChanged(fn)
+    EllesmereUI._classColorFns[#EllesmereUI._classColorFns + 1] = fn
+end
+EllesmereUI._classColorFlush = CreateFrame("Frame")
+EllesmereUI._classColorFlush:SetScript("OnUpdate", function(self)
+    self:Hide()
+    local own = EllesmereUI.GetOwnClassColor(EllesmereUI._playerClass)
+    local bar = EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+    local d = self.drawn
+    if not own or (d and d[1] == own.r and d[2] == own.g and d[3] == own.b
+        and d[4] == bar.r and d[5] == bar.g and d[6] == bar.b) then return end
+    self.drawn = { own.r, own.g, own.b, bar.r, bar.g, bar.b }
+    if not d then return end
+    for _, fn in ipairs(EllesmereUI._classColorFns) do xpcall(fn, geterrorhandler()) end
+end)
 
 -- Class token from a localized class name (friend list entries carry only that).
 -- Male and female forms both map; built once on first use. Unknown or secret -> nil.
@@ -558,6 +604,11 @@ function EllesmereUI.GetClassColorForRestrictedUnit(unit, secretClassToken)
         -- CanCompareUnitTokens false means UnitIsUnit answers nothing, not that it goes secret.
         if (not canCompare) or canCompare(unit, u) then
             local isSameUnit = UnitIsUnit(unit, u)
+            -- 12.2 UNTAGGED [UnitIsUnit]: the fold below takes a secret answer
+            -- only with the Toggle capability; without it the caller takes
+            -- Blizzard's shade. Once it is granted, drop this line.
+            if EllesmereUI.IS_122 == true
+               and not EllesmereUI.SecretTakes("UnitIsUnit", "Toggle", isSameUnit) then return false end
             -- Belt and braces: the predicate above should have caught a refusal, and a nil
             -- reaching pick() would throw. type() reports a secret's underlying type, so a
             -- secret boolean -- the whole point of this fold -- passes here.
@@ -707,6 +758,10 @@ function EllesmereUI.ApplyColorsToOUF()
                 if plate.UpdateHealthColor then plate:UpdateHealthColor() end
             end
         end
+        -- The target plate's class power pips otherwise repaint only on a power event.
+        if ns_NP.NP_UpdateClassPowerOnPlate then
+            ns_NP.NP_UpdateClassPowerOnPlate(ns_NP._cachedTargetPlate)
+        end
         -- Friendly full plates repaint through the module, which respects Class
         -- Colored Health Bar being off and repaints class-colored names and
         -- guild lines too.
@@ -717,7 +772,7 @@ function EllesmereUI.ApplyColorsToOUF()
     if ERF and ERF.UpdateAllFrames then
         ERF:UpdateAllFrames()
     end
-    -- 5. Refresh action bar borders (class-colored borders read RAID_CLASS_COLORS)
+    -- 5. Refresh action bar borders (class-colored borders)
     local ok, EAB = pcall(function()
         return EllesmereUI.Lite and EllesmereUI.Lite.GetAddon("EllesmereUIActionBars", true)
     end)
@@ -740,6 +795,8 @@ function EllesmereUI.ApplyColorsToOUF()
     if _G._ECL_ApplyTrail then _G._ECL_ApplyTrail() end
     if _G._ECL_ApplyGCDCircle then _G._ECL_ApplyGCDCircle() end
     if _G._ECL_ApplyCastCircle then _G._ECL_ApplyCastCircle() end
+    -- 8. The registered Class Colored repaints (EllesmereUI.OnClassColorChanged).
+    EllesmereUI._classColorFlush:Show()
 end
 
 -------------------------------------------------------------------------------

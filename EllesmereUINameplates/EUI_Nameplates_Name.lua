@@ -99,6 +99,7 @@ function NameplateFrame:UpdateName()
     end
     -- Custom texts: name, level and target follow the unit.
     self:PaintCustomTexts()
+    self:SyncClassPowerPush()
 end
 -- Name | Level: the text again for a new name box (UpdateNameWidth), with its name cut
 -- to fit; the debuff color copy follows it.
@@ -703,12 +704,7 @@ function NameplateFrame:RefreshNamePosition(localOnly)
             self._nameRaidMarkerShown = nil
             self.nameRaidFrame:Hide()
         else
-            -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
-            if EllesmereUI.IS_122 == true then
-                EllesmereUI.SetRaidMarkerTexture(self.nameRaid, idx, nameMarkerSize)
-            else
-                SetRaidTargetIconTexture(self.nameRaid, idx)
-            end
+            SetRaidTargetIconTexture(self.nameRaid, idx)
             PP.Size(self.nameRaidFrame, nameMarkerSize, nameMarkerSize)
             self._nameRaidMarkerShown = true
             self.nameRaidFrame:Show()
@@ -796,8 +792,21 @@ function NameplateFrame:RefreshNamePosition(localOnly)
     -- push with it (a target change runs this on the target's plate).
     if ns._npTopCornerUsed then self:AnchorTopCornerTexts() end
     if localOnly then return end
+    -- The class power push this plate's elements are placed with (SyncClassPowerPush).
+    local cpPush = GetClassPowerTopPush(self)
+    if cpPush ~= (self._cpTopPush or 0) then
+        self._cpTopPush = cpPush
+        self:AnchorTopText(cpPush)
+        self:UpdateRaidIcon()
+    end
     self:UpdateClassification()
     if not (p and p.classificationIncludeFaction) then self:UpdateFaction() end
+end
+-- Class power on top: only the target's elements above the bar are raised over the pips, so
+-- a plate placed with another push (a target gained or lost, a recycled plate) places them
+-- again. Run on a target change and by UpdateName, which every new unit passes through.
+function NameplateFrame:SyncClassPowerPush()
+    if GetClassPowerTopPush(self) ~= (self._cpTopPush or 0) then self:RefreshNamePosition() end
 end
 function NameplateFrame:UpdateRaidIcon()
     if not self.unit then return end
@@ -816,12 +825,7 @@ function NameplateFrame:UpdateRaidIcon()
         if ns.NP_CoreChain then ns.NP_CoreChain(self, pos) end
         return
     end
-    -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
-    if EllesmereUI.IS_122 == true then
-        EllesmereUI.SetRaidMarkerTexture(self.raid, idx, GetRaidMarkerSize())
-    else
-        SetRaidTargetIconTexture(self.raid, idx)
-    end
+    SetRaidTargetIconTexture(self.raid, idx)
     local sz = GetRaidMarkerSize()
     self.raidFrame._npSz = sz
     PP.Size(self.raidFrame, sz, sz)
@@ -886,7 +890,7 @@ function NameplateFrame:ApplyTarget()
         if ns.IsCustomBorderEnabled() then
             ns.ApplyCustomBorderStyle(self, tbsz)
         elseif PP and IsBorderEnabled() then
-            PP.SetBorderSize(self.health, tbsz)
+            ns.NP_BasicBorderSize(self, tbsz)
         end
         self._targetBorderSized = true
     elseif self._targetBorderSized then
@@ -1017,7 +1021,7 @@ function ns.ApplyHoverExtras(plate)
             if ns.IsCustomBorderEnabled() then
                 ns.ApplyCustomBorderStyle(plate, hbsz)
             elseif PP and IsBorderEnabled() then
-                PP.SetBorderSize(plate.health, hbsz)
+                ns.NP_BasicBorderSize(plate, hbsz)
             end
             -- The resize drew the base color (custom rebuild) or the last clean one
             -- (re-snap) over a Threat Colors tint: put it back unless a hover or target

@@ -117,6 +117,17 @@ local ICON_ROWS_TIP = "This option requires Display Style to be set to Icon"
 local TEXT_ROWS_TIP = "This option requires Display Style to be set to Text"
 local GRADIENT_STYLES_TIP = EllesmereUI.BORDER_GRADIENT_STYLES_TIP
 
+-- What the icon (its Unlock Mode key) is size-matched to, nil = nothing. The
+-- icons are square, so a match on either axis sets Icon Size.
+local function SizeMatchTarget(key)
+    return EllesmereUI.GetWidthMatchTarget(key) or EllesmereUI.GetHeightMatchTarget(key)
+end
+
+local function SizeMatchTip(key)
+    local name = EllesmereUI.GetBarLabel(SizeMatchTarget(key))
+    return EllesmereUI.Lf("Size matched to %1$s. Unmatch in Unlock Mode to edit.", EllesmereUI.L(name))
+end
+
 -- A custom (masked) Icon Shape: its outline is the border, always solid.
 local function IsCustomShape(get)
     local s = get("shape") or "none"
@@ -143,12 +154,7 @@ local function PickEndMode(set, proxied, id)
     elseif proxied then set(END_MODE_KEY, false)
     else set(END_MODE_KEY, nil) end
 end
-local function PlayerClassRGB()
-    local _, ct = UnitClass("player")
-    local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-    if cc then return cc.r, cc.g, cc.b, 1 end
-    return 1, 1, 1, 1
-end
+local function PlayerClassRGB() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end
 local function BorderGradientSwatch(get, set, refresh, slice, proxied)
     local view = setmetatable({}, { __index = function(_, k) return get(k) end })
     local endModes = EllesmereUI.GradientEndModes(function() return slice() and view end, END_MODE_KEY, refresh,
@@ -254,12 +260,7 @@ local function MakeBorderColorSwatches()
           end },
         { tooltip = "Class Colored",
           hasAlpha = false,
-          getValue = function()
-              local _, ct = UnitClass("player")
-              local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-              if cc then return cc.r, cc.g, cc.b end
-              return 1, 1, 1
-          end,
+          getValue = PlayerClassRGB,
           setValue = function() end,
           onClick = function()
               PickUseClass(Set, true)
@@ -284,7 +285,7 @@ end
 -- accessors; offFn / offTip: the section's own lock (nil = none), shown first.
 local function BorderStyleCfg(get, set, refresh, offFn, offTip)
     local values, order = EllesmereUI.GetBorderTextureDropdown()
-    return { type="dropdown", text="Border Style", values=values, order=order,
+    return { type="dropdown", text="Border Style", values=values, order=order, undoAfter=refresh,
       disabled=function() return (offFn and offFn()) or IsCustomShape(get) end,
       disabledTooltip=function()
           if offFn and offFn() then return offTip end
@@ -537,11 +538,15 @@ _G._EUI_BuildBattleResSection = function(parent, yOffset, W, PP)
               function() return Cfg("visibility") ~= "NEVER" end,
               function(v) Set("visibility", v); Refresh(); EllesmereUI:RefreshPage() end) },
         { type="slider", text="Icon Size",
-          disabled=function() return Cfg("visibility") == "NEVER" or TextModeOn() end,
-          disabledTooltip=function()
-              if Cfg("visibility") == "NEVER" then return "BattleRes Icon" end
-              return ICON_ROWS_TIP
+          disabled=function()
+              return Cfg("visibility") == "NEVER" or TextModeOn() or SizeMatchTarget("EUI_BattleRes") ~= nil
           end,
+          disabledTooltip=function()
+              if Cfg("visibility") == "NEVER" then return EllesmereUI.DisabledTooltip("BattleRes Icon") end
+              if TextModeOn() then return ICON_ROWS_TIP end
+              return SizeMatchTip("EUI_BattleRes")
+          end,
+          rawTooltip=true,
           min=16, max=120, step=1, isPercent=false,
           getValue=function() return Cfg("iconSize") or 40 end,
           setValue=function(v) Set("iconSize", v); Refresh() end })
@@ -769,7 +774,10 @@ end
 
 local function BL_Set(key, v)
     local bl = BL_P()
-    if bl then bl[key] = v end
+    if bl then
+        EllesmereUI._PickerKeys(bl, nil, key)
+        bl[key] = v
+    end
 end
 
 local function BL_Refresh()
@@ -804,12 +812,7 @@ local function MakeBloodlustBorderColorSwatches()
           end },
         { tooltip = "Class Colored",
           hasAlpha = false,
-          getValue = function()
-              local _, ct = UnitClass("player")
-              local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-              if cc then return cc.r, cc.g, cc.b end
-              return 1, 1, 1
-          end,
+          getValue = PlayerClassRGB,
           setValue = function() end,
           onClick = function()
               PickUseClass(BL_Set, true)
@@ -874,8 +877,14 @@ _G._EUI_BuildBloodlustSection = function(parent, yOffset, W, PP)
                   BL_Refresh(); EllesmereUI:RefreshPage()
               end) },
         { type="slider", text="Icon Size",
-          disabled=function() return BL_Cfg("visibility") == "NEVER" end,
-          disabledTooltip="Bloodlust Icon",
+          disabled=function()
+              return BL_Cfg("visibility") == "NEVER" or SizeMatchTarget("EUI_Bloodlust") ~= nil
+          end,
+          disabledTooltip=function()
+              if BL_Cfg("visibility") == "NEVER" then return EllesmereUI.DisabledTooltip("Bloodlust Icon") end
+              return SizeMatchTip("EUI_Bloodlust")
+          end,
+          rawTooltip=true,
           min=16, max=120, step=1, isPercent=false,
           getValue=function() return BL_Cfg("iconSize") or 40 end,
           setValue=function(v) BL_Set("iconSize", v); BL_Refresh() end })

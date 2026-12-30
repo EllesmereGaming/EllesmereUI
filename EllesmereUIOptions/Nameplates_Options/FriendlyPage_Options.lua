@@ -227,6 +227,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           setValue = function(r, g, b)
               local db = DB()
               local wasClass = NameClass()
+              EllesmereUI._PickerKeys(db, ApplyNameColor, "friendlyNameColor", "friendlyNameColorMode")
               db.friendlyNameColor = { r = r, g = g, b = b }
               -- A color picked while no pick is saved is a pick of Custom (the page
               -- refreshes where that changes which swatch is lit).
@@ -246,12 +247,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
               return NameClass() and 0.3 or 1
           end },
         { tooltip = "Class Color", hasAlpha = false,
-          getValue = function()
-              local _, ct = UnitClass("player")
-              local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct)
-              if cc then return cc.r, cc.g, cc.b end
-              return 1, 1, 1
-          end,
+          getValue = function() return EllesmereUI.PlayerClassRGB() end,
           setValue = function() end,
           onClick = function()
               DB().friendlyNameColorMode = "class"
@@ -430,6 +426,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                 return c.r, c.g, c.b
             end,
             setColor = function(r, g, b)
+                EllesmereUI._PickerKeys(DB(), nil, item.col)
                 DB()[item.col] = { r = r, g = g, b = b }
                 RepaintAlliedColors()
             end,
@@ -544,12 +541,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
               return BarClass() and 0.3 or 1
           end },
         { tooltip = "Class Color", hasAlpha = false,
-          getValue = function()
-              local _, ct = UnitClass("player")
-              local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct)
-              if cc then return cc.r, cc.g, cc.b end
-              return 1, 1, 1
-          end,
+          getValue = function() return EllesmereUI.PlayerClassRGB() end,
           setValue = function() end,
           onClick = function()
               DB().classColorFriendly = true
@@ -723,12 +715,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                   return (DBVal("friendlyBelowNameClassColor") == true) and 0.3 or 1
               end },
             { tooltip = "Class Guild Color", hasAlpha = false,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct)
-                  if cc then return cc.r, cc.g, cc.b end
-                  return 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB() end,
               setValue = function() end,
               onClick = function()
                   DB().friendlyBelowNameClassColor = true

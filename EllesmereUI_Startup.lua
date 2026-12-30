@@ -464,9 +464,10 @@ end
 --  Auto-disable EllesmereUIBags when a dedicated bag addon is present.
 --  Once the user manually toggles the Bags module (sidebar power button or
 --  first-install popup), we set EllesmereUIDB.bagsUserChosen and never
---  override their preference again.
+--  override their preference again. Not in a standalone build, where the
+--  module is the addon itself: installing it is the player's choice.
 -------------------------------------------------------------------------------
-do
+if type(ADDON_NAME) ~= "string" or not ADDON_NAME:find("Standalone") then
     local BAG_ADDONS = {
         "AdiBags", "ArkInventory", "Baganator", "Bagnon", "BetterBags", "Sorted",
     }

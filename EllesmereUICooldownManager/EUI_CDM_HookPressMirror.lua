@@ -66,7 +66,7 @@ do
             local cr, cg, cb = c.r, c.g, c.b
             if p.pushedUseClassColor then
                 local _, ct = UnitClass("player")
-                if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
+                if ct then local cc = EllesmereUI.GetOwnClassColor(ct); if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
             end
             tex:SetTexCoord(0, 1, 0, 1)
             if p.useClassicStyle then
@@ -95,7 +95,7 @@ do
             if pType <= 3 then
                 tex:SetAtlas(nil); tex:SetTexture(AB_HIGHLIGHT[pType] or AB_HIGHLIGHT[2]); tex:SetVertexColor(cr, cg, cb, 1)
             elseif pType == 4 then
-                tex:SetColorTexture(cr, cg, cb, 0.35)
+                tex:SetVertexColor(1, 1, 1, 1); tex:SetColorTexture(cr, cg, cb, 0.35)
             end
             return true
         end
@@ -274,7 +274,8 @@ do
     ---------------------------------------------------------------------------
     local GetOverrideSpell      = C_Spell and C_Spell.GetOverrideSpell
     local GetBaseSpell          = C_Spell and C_Spell.GetBaseSpell
-    local FindSpellOverrideByID = C_SpellBook and C_SpellBook.FindSpellOverrideByID
+    local FindSpellOverrideByID = C_SpellBook.FindSpellOverrideByID
+    local FindBaseSpellByID     = C_SpellBook.FindBaseSpellByID
 
     local function safeNum(fn, arg)
         if type(fn) ~= "function" then return nil end
@@ -334,20 +335,9 @@ do
     --  Press / hold / release. Release is driven by polling IsKeyDown on the
     --  button's binding keys, floored by MIN_VISIBLE and capped by MAX_HOLD.
     ---------------------------------------------------------------------------
-    -- 12.2 ACCESS [CooldownViewer items]: a press overlay hangs on its item and
-    -- refuses our calls with it while cooldowns are secret (ns.CdmSkip). No icon
-    -- that refuses takes a press; every held press goes as a restriction
-    -- activates (ns.CdmOnLockStart), and an overlay whose hide was refused
-    -- anyway is kept here and hidden at the lift (ns.CdmOnLift). nil off 12.2.
-    local _pendHide = EllesmereUI.IS_122 == true and setmetatable({}, { __mode = "k" }) or nil
-    local function HideOverlay(ov)
-        if _pendHide and ns.CdmSkip(ov) then _pendHide[ov] = true; return end
-        ov:Hide()
-    end
-
     local function ReleaseEntry(btn, entry)
         local ovs = entry.overlays
-        for i = 1, #ovs do HideOverlay(ovs[i]) end
+        for i = 1, #ovs do ovs[i]:Hide() end
         _held[btn] = nil
         _heldN = _heldN - 1
         if _heldN <= 0 then _heldN = 0; _poll:Hide() end
@@ -394,7 +384,7 @@ do
 
     local function SlotSpellID(slot)
         if not slot then return nil end
-        if HasAction and not HasAction(slot) then return nil end
+        if not C_ActionBar.HasAction(slot) then return nil end
         -- NOTE (Midnight): GetActionInfo is documented as usable only in the
         -- secure restricted environment. This runs from an insecure post-hook,
         -- so a future build could hand back nil/secret here and silently no-op
@@ -416,7 +406,7 @@ do
             elseif subType == "item" then
                 return nil
             end
-            local macroName = GetActionText(slot)
+            local macroName = C_ActionBar.GetActionText(slot)
             -- Same-named macros told apart by the slot's icon (EUI_CDM_Rebuild.lua,
             -- loaded before this file; it falls back to GetMacroIndexByName).
             local macroIndex = macroName and ns.ResolveMacroIndexForSlot(slot, macroName)
@@ -469,8 +459,7 @@ do
                 if bd and bd.pressMirror and not ns.IsBarBuffFamily(bd) then
                     for i = 1, #list do
                         local icon = list[i]
-                        -- 12.2 ACCESS [CooldownViewer items]: see _pendHide.
-                        if icon and (not _pendHide or not ns.CdmSkip(icon)) and icon:IsShown() then
+                        if icon and icon:IsShown() then
                             local isid = IconSpellID(icon)
                             if isid and IconMatches(pressedSet, isid) then
                                 local ov = ShowPush(icon)
@@ -502,25 +491,10 @@ do
     function ns.ClearCdmPressPush()
         for _, entry in pairs(_held) do
             local ovs = entry.overlays
-            for i = 1, #ovs do HideOverlay(ovs[i]) end
+            for i = 1, #ovs do ovs[i]:Hide() end
         end
         wipe(_held); _heldN = 0; _poll:Hide()
         RefreshCdmPressMirrorFlag()
-    end
-
-    -- 12.2 ACCESS [CooldownViewer items]: see _pendHide.
-    if _pendHide then
-        ns.CdmOnLockStart[#ns.CdmOnLockStart + 1] = function()
-            for btn, entry in pairs(_held) do ReleaseEntry(btn, entry) end
-        end
-        ns.CdmOnLift[#ns.CdmOnLift + 1] = function()
-            for ov in pairs(_pendHide) do
-                if not ns.CdmSkip(ov) then
-                    _pendHide[ov] = nil
-                    ov:Hide()
-                end
-            end
-        end
     end
 
     -- Click-routed keybinds (Bars 9/10, empower spells, custom paging) go

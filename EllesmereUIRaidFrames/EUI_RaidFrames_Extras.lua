@@ -48,6 +48,7 @@ I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
 do
     local container
     local rows = {}   -- i -> { nameFS, valFS, unit }
+    local rowGuid = {} -- unit -> its row's GUID at the last rebuild
 
     local function HMSet()
         local prof = db.profile
@@ -151,7 +152,7 @@ do
         local map = {}
         local count, widest = 0, 40
 
-        local function addRow(unit, fakeName, fakeClass, fakeVal)
+        local function addRow(unit, fakeName, fakeClass, fakeVal, kept)
             count = count + 1
             local r = rows[count]
             if not r then
@@ -164,6 +165,11 @@ do
             -- (in a raid your own row is a raid token); unreadable = unknown.
             local guid, me = unit and UnitGUID(unit), unit == "player"
             if issecretvalue and issecretvalue(guid) then guid = nil end
+            -- A kept row whose GUID is secret too stays with the held mana it had.
+            if unit then
+                if kept and not guid then guid = rowGuid[unit] end
+                rowGuid[unit] = guid
+            end
             if unit and not me then
                 local same = UnitIsUnit(unit, "player")
                 me = not (issecretvalue and issecretvalue(same)) and same == true
@@ -270,20 +276,22 @@ do
         else
             -- Ordered walk, roster order; the role read is the same cached
             -- resolver the power-bar registration uses.
+            local function tryRow(unit)
+                local role, roleSecret = ns._ResolvePowerRole(unit)
+                -- A secret role keeps the row the unit has, and adds none.
+                local kept = roleSecret and ns._hmUnitRows and ns._hmUnitRows[unit]
+                if kept or role == "HEALER" then addRow(unit, nil, nil, nil, kept) end
+            end
             if inRaid then
                 for i = 1, 40 do
                     local unit = "raid" .. i
-                    if UnitExists(unit) and ns._ResolvePowerRole(unit) == "HEALER" then
-                        addRow(unit)
-                    end
+                    if UnitExists(unit) then tryRow(unit) end
                 end
             else
-                if ns._ResolvePowerRole("player") == "HEALER" then addRow("player") end
+                tryRow("player")
                 for i = 1, 4 do
                     local unit = "party" .. i
-                    if UnitExists(unit) and ns._ResolvePowerRole(unit) == "HEALER" then
-                        addRow(unit)
-                    end
+                    if UnitExists(unit) then tryRow(unit) end
                 end
             end
         end

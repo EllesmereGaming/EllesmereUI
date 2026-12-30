@@ -23,6 +23,24 @@ local function StandIn(parent)
     return EllesmereUI._widgetInternals.PrebuildStandIn(parent)
 end
 
+-- Opens the list of a checkbox dropdown (BuildVisOptsCBDropdown) from outside,
+-- a list still open closing first, and pulses the row of that key.
+local ROW_PULSE = 2         -- seconds the row pulses before its glow fades
+local rowGlow
+function EllesmereUI._OpenDropdownOnRow(ddBtn, key)
+    local open = EllesmereUI._openDropdownMenu
+    if open then open:Hide() end
+    ddBtn:Click()
+    for _, r in ipairs(ddBtn._ddMenu._rows) do
+        if r.key == key then
+            rowGlow = rowGlow or EllesmereUI.MakeSettingGlow({ color = EllesmereUI.ELLESMERE_GREEN })
+            local stop = GetTime() + ROW_PULSE
+            rowGlow(r.frame, function() return GetTime() < stop end)
+            return
+        end
+    end
+end
+
 -- Empty-selection warning for a filter dropdown whose selection is allowed
 -- to reach "shows nothing" (PAB buff/debuff Filters, RF Debuff Manager base
 -- Filters): while hasContentFn() is false, the dropdown carries a red border
@@ -168,10 +186,16 @@ end
 --  opts.undoDeep (true or fn -> root table) + opts.undoAfter (fn): each click
 --  is an undo step over every key of that root it changed; undo writes them
 --  back, then calls undoAfter. For setters that write several keys.
+--  opts.undoWhole: { [key] = true }, the keys of that root whose table the
+--  setter replaces on every write (the step's wholeKeys).
 --  Action rows and top actions with item.undo are steps the same way.
+--  A top action with item.undo = false only opens a popup that leaves the
+--  barrier itself on an edit (its undoFrame, the button item.onClick is
+--  handed): the click is none.
 --  Without an option each click is an undo barrier.
 --  Returns: ddBtn, refreshFn. refreshFn(true) also reads a dynamic items list
 --  again while the menu is closed, for a change made outside the menu.
+--  A link opens the list on one of its rows: EllesmereUI._OpenDropdownOnRow.
 -------------------------------------------------------------------------------
 function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, getFn, setFn, onChanged, maxVisibleItems, searchable, closeButton, onMenuClosed, opts)
     -- Search prebuild on an absorber row: the dropdown indexes nothing, so none is built.
@@ -207,7 +231,9 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
     local function BeginListUndo()
         local UB = EllesmereUI._UndoBegin
         if opts.undoDeep then
-            return UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+            local u = UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+            if u then u.wholeKeys = opts.undoWhole end
+            return u
         end
         if not opts.undo then return nil end
         local list = items
@@ -594,10 +620,10 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                             u = BeginListUndo()
                         end
                     end
-                    if item.onClick then item.onClick() end
+                    if item.onClick then item.onClick(ddBtn) end
                     -- Without item.undo the click is a barrier (the contract
                     -- above), so undo never reaches past what it wrote.
-                    EndUndo(u)
+                    if item.undo ~= false then EndUndo(u) end
                 end)
                 ay = ay - ITEM_H
             end
@@ -1177,7 +1203,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             end
             -- Marks the contiguous run the override overlay below seals off.
             row._ovBlock = item.ovLockedFn and true or nil
-            _allRows[#_allRows + 1] = { frame = row, isHeader = false, label = item.label, height = ITEM_H }
+            _allRows[#_allRows + 1] = { frame = row, isHeader = false, label = item.label, height = ITEM_H, key = item.key }
             yOff = yOff - ITEM_H
 
             end -- isHeader else
@@ -1895,7 +1921,12 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
     local function BeginUndo(item, order)
         local UB = EllesmereUI._UndoBegin
         if opts.undoDeep then
-            return UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+            -- Many setters store a new order table per write: this step's undo
+            -- puts the replaced table itself back, as the steps before hold it.
+            local u = EllesmereUI._UndoDoBegin(ddBtn, nil, nil, opts.undoDeep, opts.undoAfter)
+            -- The card names the summary; a write outside the root stays a barrier.
+            if u then u.fmt, u.oldText, u.quiet = SummaryLabel, SummaryLabel(), nil end
+            return u
         end
         if not (item and opts.undo) then return nil end
         local k = item.key

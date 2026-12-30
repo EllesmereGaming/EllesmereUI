@@ -13,7 +13,7 @@ local I = ns._pabInternals
 if not I or I.broken then return end
 I.broken = true
 
-local ExpandFamily, PAB, BuffBarHasContent = I.ExpandFamily, I.PAB, I.BuffBarHasContent
+local ExpandFamily, PAB = I.ExpandFamily, I.PAB
 
 local ReloadAllCustomBars
 I.reloadAllSetters[#I.reloadAllSetters + 1] = function(v) ReloadAllCustomBars = v end
@@ -179,6 +179,7 @@ end
 -- it: default Buffs bar + every custom buff bar (both lanes), plus the player UNIT
 -- FRAME's buff filter lanes -- it shares this registry through its own keys
 -- (buffFilters/buffNegFilters, see PlayerBuffChain in EUI_UnitFrames_AuraContainers.lua).
+-- Nothing else changes: a bar left with no content source stays empty.
 function ns.PAB_DeleteFilter(id)
     local s = PAB()
     if not (s and s.pabFilters) then return end
@@ -186,22 +187,15 @@ function ns.PAB_DeleteFilter(id)
     for i = #list, 1, -1 do
         if list[i].id == id then table.remove(list, i) end
     end
-    local function Strip(bar, isDefault)
+    local function Strip(bar)
         if bar.filters then bar.filters[id] = nil end
         if bar.negFilters then bar.negFilters[id] = nil end
-        -- No-empty rule: deleting an ENABLED bar's last content source falls
-        -- back to All Buffs, same as unchecking it in the Filters dropdown
-        -- would. Disabled bars keep their stored state untouched (the
-        -- EnsureBarEnable invariant).
-        if bar.enabled ~= false and not BuffBarHasContent(bar, isDefault) then
-            bar.showAllBuffs = nil
-        end
     end
-    if s.defaultBuffs then Strip(s.defaultBuffs, true) end
+    if s.defaultBuffs then Strip(s.defaultBuffs) end
     local customBuffBars = s.customBuffBars
     if customBuffBars then
         for i = 1, #customBuffBars do
-            Strip(customBuffBars[i], false)
+            Strip(customBuffBars[i])
         end
     end
     -- Editing-spec bucket bars share the same filter registry.
@@ -209,7 +203,7 @@ function ns.PAB_DeleteFilter(id)
         for _, b in pairs(s.pabSpecBars) do
             local bl = b.buffBars
             if bl then
-                for i = 1, #bl do Strip(bl[i], false) end
+                for i = 1, #bl do Strip(bl[i]) end
             end
         end
     end
@@ -217,12 +211,6 @@ function ns.PAB_DeleteFilter(id)
     if ps then
         if ps.buffFilters then ps.buffFilters[id] = nil end
         if ps.buffNegFilters then ps.buffNegFilters[id] = nil end
-        -- Same fallback for the player frame's buff filter (shared registry).
-        if ps.buffShowAll == false and ps.buffHasDuration ~= true
-            and not (ps.buffFilters and next(ps.buffFilters))
-            and not (ps.buffSpells and #ps.buffSpells > 0) then
-            ps.buffShowAll = nil
-        end
         -- The player FRAME's buff container resolves this registry through the
         -- UF reload pass, not through the PAB apply the caller runs.
         if _G._EUF_ReloadFrames then _G._EUF_ReloadFrames() end
@@ -230,7 +218,8 @@ function ns.PAB_DeleteFilter(id)
 end
 
 -- Checkbox state for one spell within one filter. state=nil removes the spell
--- entirely: every PAB filter spell is "custom", no curated/preset spell to fall back to.
+-- entirely; an id the filter's preset curates goes unchecked instead (false, not nil:
+-- ns.PAB_ImportBM2Filters seeds a missing curated id again with its default state).
 -- The write applies to the whole SAME-NAME FAMILY within the filter: PAB flattens
 -- curated alternates into their own keys, and the Filter Editor shows one row per
 -- NAME (lowest id), so a click on the visible row must carry the hidden alternates
@@ -243,8 +232,10 @@ end
 function ns.PAB_SetSpellState(filterId, spellID, state)
     local f = ns.PAB_GetFilter(filterId)
     if not f then return end
+    local key = f.preset and ns.PAB_PRESET_KEY[f.name]
+    local curated = key and EllesmereUI.BUFF_PRESET_IDS[key]
     local function Write(id)
-        if state == nil then
+        if state == nil and not (curated and curated[id]) then
             f.spells[id] = nil
         else
             f.spells[id] = state and true or false
@@ -878,8 +869,8 @@ ns.PAB_RoleBucketForSpecID = RoleBucketForSpecID
 local function CurrentSpecID()
     -- WoW Forever: the retail spec the player's class acts as.
     if EllesmereUI.IS_FOREVER then return ns.PAB_ForeverSpecID() end
-    local idx = GetSpecialization and GetSpecialization()
-    return idx and GetSpecializationInfo and GetSpecializationInfo(idx) or nil
+    local idx = C_SpecializationInfo.GetSpecialization()
+    return idx and C_SpecializationInfo.GetSpecializationInfo(idx) or nil
 end
 
 -- Group buckets a concrete "spec<ID>" view inherits from, in display order.

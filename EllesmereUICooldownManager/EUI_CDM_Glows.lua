@@ -260,7 +260,7 @@ end
 
 -- Show Glows Only in Combat (global). Bar Glows and the Tracking Bars gate
 -- their own "Only In Combat" toggles at the decision site, which works because
--- a ticker re-evaluates them. This one gates the renderer: the proc glow and
+-- their combat edges re-evaluate them. This one gates the renderer: the proc glow and
 -- the CD ready flush are pure edges with no re-assert, so a suppressed request
 -- can only come back by being replayed from here.
 -- overlay -> its last StartNativeGlow request, for live overlays only:
@@ -268,25 +268,6 @@ end
 -- record lives as long as its overlay, which its owner's frame data holds.
 -- The rec.active filter keeps the sweep below short.
 ns._cdmGlowRec = setmetatable({}, { __mode = "k" })
-
--- 12.2 ACCESS [CooldownViewer items]: a glow overlay we hang on a Blizzard item
--- refuses our calls with the item. A start or stop asked for meanwhile is kept
--- here (overlay -> its last start, or false for a stop) and replayed once the
--- items answer again (ns.CdmOnLift, run by the lift in the main file).
--- nil off 12.2.
-local glowLockPend = EllesmereUI.IS_122 == true and setmetatable({}, { __mode = "k" }) or nil
-if glowLockPend then
-    ns.CdmOnLift[#ns.CdmOnLift + 1] = function()
-        for overlay, req in pairs(glowLockPend) do
-            glowLockPend[overlay] = nil
-            if req then
-                StartNativeGlow(overlay, req[1], req[2], req[3], req[4], req[5])
-            else
-                StopNativeGlow(overlay)
-            end
-        end
-    end
-end
 
 -- Cached toggle: StartNativeGlow tests it on every glow start, so it must not
 -- walk the DB there. Re-read on apply/profile change, at world entry, and from
@@ -307,18 +288,10 @@ local function StyleEntry(style)
 end
 
 -- Returns true once drawn with every gate mask bound, false when one could not
--- be bound (DrawNativeGlow), nil when nothing was drawn (a refusing item, a glow
--- held back out of combat).
+-- be bound (DrawNativeGlow), nil when nothing was drawn (a glow held back out of
+-- combat).
 StartNativeGlow = function(overlay, style, cr, cg, cb, opts)
     if not overlay then return end
-    -- 12.2 ACCESS [CooldownViewer items]: a refusing overlay keeps the request
-    -- for the lift (glowLockPend above); _glowActive answers as if lit, as the
-    -- Show Glows Only in Combat suppression below does, so no owner retries.
-    if glowLockPend and ns.CdmSkip(overlay) then
-        glowLockPend[overlay] = { style, cr, cg, cb, opts }
-        overlay._glowActive = true
-        return
-    end
     local styleIdx, entry = StyleEntry(style)
 
     _G_Glows.StopAllGlows(overlay)
@@ -380,6 +353,8 @@ end
 DrawNativeGlow = function(overlay, entry, parent, cr, cg, cb, opts)
     local pW = (opts and opts.width) or parent:GetWidth()
     local pH = (opts and opts.height) or parent:GetHeight()
+    -- The size drawn for (Bar Glows draw again once their button's differs).
+    overlay._glowW, overlay._glowH = pW, pH
     if pW < 5 then pW = 36 end
     if pH < 5 then pH = 36 end
     local noColor = (cr == nil)
@@ -523,8 +498,7 @@ end
 -- to bind (the game's At Stacks gate while auras are restricted): the textures
 -- carry it before they are needed. Returns as StartNativeGlow.
 function ns.ArmNativeGlow(overlay, style, cr, cg, cb, opts)
-    -- 12.2 ACCESS [CooldownViewer items]: see glowLockPend above.
-    if not overlay or (glowLockPend and ns.CdmSkip(overlay)) then return nil end
+    if not overlay then return nil end
     local parent = (opts and opts.owner) or overlay:GetParent()
     if not parent then return nil end
     local _, entry = StyleEntry(style)
@@ -535,12 +509,6 @@ end
 
 StopNativeGlow = function(overlay)
     if not overlay then return end
-    -- 12.2 ACCESS [CooldownViewer items]: see glowLockPend above.
-    if glowLockPend and ns.CdmSkip(overlay) then
-        glowLockPend[overlay] = false
-        overlay._glowActive = false
-        return
-    end
     _G_Glows.StopAllGlows(overlay)
     overlay._glowActive = false
     overlay:SetAlpha(0)
@@ -575,9 +543,7 @@ function ns.StartCdGlow(fd, style, cr, cg, cb, alpha)
         -- icons never use one), on the icon the shared overlay sits on;
         -- DecorateFrame keeps its level through re-layouts.
         local bo = fd.blackoutOverlay
-        -- 12.2 ACCESS [CooldownViewer items]: no Blackout frame is made on an
-        -- item refusing our calls; the glow's next edge after the lift makes it.
-        if not bo and fd.glowOverlay and not (glowLockPend and ns.CdmSkip(fd.glowOverlay)) then
+        if not bo and fd.glowOverlay then
             local icon = fd.glowOverlay:GetParent()
             bo = CreateFrame("Frame", nil, icon)
             bo:SetAllPoints(icon)
@@ -633,9 +599,7 @@ function ns.CDMGlowCombatSync()
     for overlay, rec in pairs(ns._cdmGlowRec) do
         if rec.active and not overlay._euiGlowPreview then
             if not show then
-                -- 12.2 ACCESS [CooldownViewer items]: a refusing overlay keeps its
-                -- glow until the lift (ns.CdmSkip owes the refresh).
-                if not rec.suppressed and (not glowLockPend or not ns.CdmSkip(overlay)) then
+                if not rec.suppressed then
                     _G_Glows.StopAllGlows(overlay)
                     overlay:SetAlpha(0)
                     rec.suppressed = true
@@ -724,13 +688,6 @@ local _blizzViewerToBarKey = {
     BuffIconCooldownViewer  = "buffs",
 }
 
--- 12.2 ACCESS [CooldownViewer items, ActionButtonSpellAlertTemplate]: Blizzard's
--- CDM items and the spell alerts on them refuse every call of ours while the
--- cooldowns or auras they show are secret. The two sites below are tagged the
--- same (the glow overlays on the items: glowLockPend, above StartNativeGlow).
-local IS_122 = EllesmereUI.IS_122 == true
-local CanAccessObject = EllesmereUI.CanAccessObject
-
 -- Walk up from a frame to find which Blizzard CDM viewer it belongs to; also handles reparented frames (hook system) via the _barKey field.
 local function GetBarKeyForBlizzChild(frame)
     -- Fast path: barKey set by the hook system (external cache) or CDM frame
@@ -738,9 +695,6 @@ local function GetBarKeyForBlizzChild(frame)
     if (fc and fc.barKey) or frame._barKey then return (fc and fc.barKey) or frame._barKey, frame end
     local current = frame
     while current do
-        -- 12.2 ACCESS [CooldownViewer items]: an item that refuses our calls
-        -- gets the fast path only.
-        if IS_122 and not CanAccessObject(current) then return nil end
         local parent = current:GetParent()
         if not parent then return nil end
         -- Parent one of our CDM bar containers? (external cache or direct)
@@ -843,7 +797,7 @@ local function ResolveGlowColor(ss)
     if ss.glowColor == "class" then
         local _, ct = UnitClass("player")
         if ct then
-            local cc = RAID_CLASS_COLORS[ct]
+            local cc = EllesmereUI.GetOwnClassColor(ct)
             if cc then return cc.r, cc.g, cc.b end
         end
     elseif ss.glowColor == "custom" and ss.glowColorR ~= nil then
@@ -904,7 +858,7 @@ local function ShowProcGlow(icon, cr, cg, cb)
             elseif ss.procGlowClassColor then
                 local _, ct = UnitClass("player")
                 if ct then
-                    local cc = RAID_CLASS_COLORS[ct]
+                    local cc = EllesmereUI.GetOwnClassColor(ct)
                     if cc then cr, cg, cb = cc.r, cc.g, cc.b end
                 end
             elseif ss.procGlowR ~= nil then
@@ -967,11 +921,7 @@ local function InstallProcGlowHooks()
         if not barKey or not cdmChild then return end
 
         -- Hide Blizzard's built-in SpellActivationAlert on the CDM child.
-        -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]:
-        -- not while the alert refuses our calls; the alpha 0 from an earlier
-        -- proc stays (Blizzard shows the alert but never sets its alpha).
-        if cdmChild.SpellActivationAlert
-           and (not IS_122 or CanAccessObject(cdmChild.SpellActivationAlert)) then
+        if cdmChild.SpellActivationAlert then
             cdmChild.SpellActivationAlert:SetAlpha(0)
             cdmChild.SpellActivationAlert:Hide()
         end
@@ -988,14 +938,10 @@ local function InstallProcGlowHooks()
         if not frame then return end
         -- The alerted frame's own glow first: a cooldown set aside by Replace with Buff
         -- is not found below, and would come back still glowing.
-        local own = frame
-        -- 12.2 ACCESS [CooldownViewer items]: with own-drawn icons the glow
-        -- is on the item's twin, never on the item.
-        if IS_122 then own = ns.OdTwinOf(frame) or frame end
-        local afd = _getFD(own)
+        local afd = _getFD(frame)
         if afd and afd.procGlowActive then
-            StopProcGlow(own)
-            FC(own).lastTex = nil
+            StopProcGlow(frame)
+            FC(frame).lastTex = nil
         end
         local barKey, cdmChild = GetBarKeyForBlizzChild(frame)
         if not barKey or not cdmChild then return end

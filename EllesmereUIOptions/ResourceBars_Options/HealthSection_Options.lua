@@ -11,6 +11,51 @@ if not ns then return end  -- module disabled: no options page
 -- elsewhere this is CreateFrame.
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
+-- Whether two bars of one Border Style agree on its offsets and shifts. A value
+-- saved at the default its slider shows counts as unset, and Solid draws none.
+local BORDER_OFFSET_KEYS = { "borderTextureOffset", "borderTextureOffsetY", "borderTextureShiftX", "borderTextureShiftY" }
+local function Unset() end
+-- The shift drawn while none is saved, as its slider shows it (whole units):
+-- the style's default (i: 3 = X, 4 = Y), scaled to an exact Border Size as
+-- ApplyBorderStyle scales it. Every bar's Border Options cog reads it.
+function ns.ERB_BorderShiftDefault(c, i)
+    local tex, size = c.borderTexture or "solid", c.borderSize or 1
+    local def = select(i, EllesmereUI.GetBorderDefaults("resourcebars", tex, size))
+    local px = EllesmereUI.BorderPx(c.borderSizePx, size, tex)
+    if not px then return def end
+    local PP, EM = EllesmereUI.PP, EllesmereUI.BORDER_EDGE_MAP
+    return math.floor(PP.Snap(def * (px * PP.mult) / (EM[size] or EM[1])) + 0.5)
+end
+local function OwnBorderOffset(c, i)
+    local v = c[BORDER_OFFSET_KEYS[i]]
+    if not v then return nil end
+    local tex, size = c.borderTexture or "solid", c.borderSize or 1
+    local def
+    if i > 2 then
+        def = ns.ERB_BorderShiftDefault(c, i)
+    else
+        local function step() return size end
+        def = select(i, EllesmereUI.BorderOffsetRowCfgs({
+            addonKey = "resourcebars",
+            getTex = function() return tex end,
+            getStep = step, getSizeKey = step,
+            getPx = function() return c.borderSizePx end,
+            getX = Unset, getY = Unset,
+        })).getValue()
+    end
+    if v == def then return nil end
+    return v
+end
+function ns.ERB_SameBorderOffsets(a, b)
+    local tex = a.borderTexture or "solid"
+    if tex == "solid" or tex == "" then return true end
+    for i = 1, #BORDER_OFFSET_KEYS do
+        local k = BORDER_OFFSET_KEYS[i]
+        if a[k] ~= b[k] and OwnBorderOffset(a, i) ~= OwnBorderOffset(b, i) then return false end
+    end
+    return true
+end
+
 -- Shared, context-aware HEALTH section builder. ctx.cfg() -> health config table
 -- (DB().health). Returns the y after the rendered rows. ctx.advanced is always
 -- false: the Advanced per-spec page was retired.
@@ -27,7 +72,11 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
     local hdr
     hdr, h = W:SectionHeader(parent, "HEALTH BAR", y);  y = y - h
     -- Move in Unlock Mode on the title; handed back so the page's preview eye sits after it.
-    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_Health", disabled = healthOff, disabledTooltip = "Health Bar" })
+    -- A bar on the cursor has no mover.
+    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_Health",
+        disabled = function() return healthOff() or cfg().anchorTo == "mouse" end,
+        disabledTooltip = function() return healthOff() and "Health Bar" or "Anchor to Cursor" end,
+        requireState = function() return healthOff() and "enabled" or "disabled" end })
     local _hdrBotY = y  -- the header's bottom; the style note can sit between it and the content
     y = EllesmereUI.BlizzStyle.Note(parent, y, "resourcebars")
 
@@ -126,6 +175,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                   end,
                   set = function(r, g, b, a)
                       local c = cfg(); if not c then return end
+                      EllesmereUI._PickerKeys(c, nil, k.color)
                       c[k.color] = { r = r, g = g, b = b, a = a }; RefreshHealth()
                   end },
             },
@@ -267,6 +317,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                 end,
                 function(r, g, b)
                     local c = cfg(); if not c then return end
+                    EllesmereUI._PickerKeys(c, nil, k.color)
                     c[k.color] = { r = r, g = g, b = b }; RefreshHealth()
                 end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
@@ -464,8 +515,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                           local c = cfg(); if not c then return 0 end
                           local v = c.borderTextureShiftX
                           if v then return v end
-                          local _, _, dsx = EllesmereUI.GetBorderDefaults("resourcebars", c.borderTexture or "solid", c.borderSize or 1)
-                          return dsx
+                          return ns.ERB_BorderShiftDefault(c, 3)
                       end,
                       set = function(v)
                           local c = cfg(); if not c then return end
@@ -476,8 +526,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                           local c = cfg(); if not c then return 0 end
                           local v = c.borderTextureShiftY
                           if v then return v end
-                          local _, _, _, dsy = EllesmereUI.GetBorderDefaults("resourcebars", c.borderTexture or "solid", c.borderSize or 1)
-                          return dsy
+                          return ns.ERB_BorderShiftDefault(c, 4)
                       end,
                       set = function(v)
                           local c = cfg(); if not c then return end
@@ -534,6 +583,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                     local bh = p.health.borderBehind or false
                     return (p.secondary.borderTexture or "solid") == bt and (p.primary.borderTexture or "solid") == bt
                         and (p.secondary.borderBehind or false) == bh and (p.primary.borderBehind or false) == bh
+                        and ns.ERB_SameBorderOffsets(p.health, p.secondary) and ns.ERB_SameBorderOffsets(p.health, p.primary)
                 end,
                 flashTargets = function() return { hpBsRow._leftRegion } end,
             })
@@ -550,10 +600,12 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                     p.secondary.borderR, p.secondary.borderG, p.secondary.borderB, p.secondary.borderA = r, g, b, a
                     p.secondary.borderSize = sz; p.secondary.borderTexture = bt; p.secondary.cornerRadius = cr; p.secondary.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.secondary, p.health)
+                    ns.ERB_CopyBorderPlacement(p.secondary, p.health)
                     ns.ERB_CopyBorderColor(p.secondary, p.health)
                     p.primary.borderR, p.primary.borderG, p.primary.borderB, p.primary.borderA = r, g, b, a
                     p.primary.borderSize = sz; p.primary.borderTexture = bt; p.primary.cornerRadius = cr; p.primary.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.primary, p.health)
+                    ns.ERB_CopyBorderPlacement(p.primary, p.health)
                     ns.ERB_CopyBorderColor(p.primary, p.health)
                     SmoothRefresh(); EllesmereUI:RefreshPage(ns.ERB_TexturedBars(p) ~= was)
                 end,
@@ -594,15 +646,9 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
     );  y = y - h
     -- Fill Color inline swatches: gradient / custom / class. The call sits outside
     -- the search pre-build guard: the gradient swatch is indexed there.
-    local function ClassRGB()
-        local _, classFile = UnitClass("player")
-        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-        if cc then return cc.r, cc.g, cc.b, 1 end
-        return 37/255, 193/255, 29/255, 1
-    end
     -- The class color the bar draws (the suite's class colors, Class Color Darken
-    -- included), for the Gradient's Start and its Class chip.
-    local function DrawnClassRGB()
+    -- included), for the Class Colored swatch, the Gradient's Start and its Class chip.
+    local function ClassRGB()
         local _, classFile = UnitClass("player")
         local cc = EllesmereUI.GetClassColor(classFile)
         return cc.r, cc.g, cc.b, 1
@@ -635,12 +681,12 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                   start = function()
                       local c = cfg()
                       if c and c.customColored then return c.fillR, c.fillG, c.fillB, 1 end
-                      return DrawnClassRGB()
+                      return ClassRGB()
                   end,
                   -- Start's chip: Class Colored, selected as its swatch does (the
                   -- picker reports the write and refreshes the page).
                   startModes = {
-                      { id = "class", label = "Class", follows = "Follows your class color", color = DrawnClassRGB,
+                      { id = "class", label = "Class", follows = "Follows your class color", color = ClassRGB,
                         on = function() local c = cfg(); return c ~= nil and not c.customColored end,
                         set = function()
                             local c = cfg(); if not c then return end
@@ -836,12 +882,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                   return isClassColored and 0.3 or 1
               end },
             { tooltip = "Class Colored",
-              getValue = function()
-                  local _, classFile = UnitClass("player")
-                  local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-                  if cc then return cc.r, cc.g, cc.b, 1 end
-                  return 1, 1, 1, 1
-              end,
+              getValue = ClassRGB,
               setValue = function() end,
               onClick = function()
                   local c = cfg(); if not c then return end
@@ -931,7 +972,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
         popupTitle = EllesmereUI.L("Health Bar Hash Lines"),
     })
     -- Thresholds have their own per-spec system, so lock the slot during a Spec Overrides editing session.
-    if EllesmereUI.SpecOverrides_AttachEditLock and not EllesmereUI._prebuilding then
+    if not EllesmereUI._prebuilding then
         EllesmereUI.SpecOverrides_AttachEditLock(healthColorRow._rightRegion,
             "Thresholds have their own per-spec system and can't be edited while editing a spec group")
     end

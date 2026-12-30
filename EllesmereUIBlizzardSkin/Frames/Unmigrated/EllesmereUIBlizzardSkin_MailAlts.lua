@@ -259,7 +259,7 @@ local function RowClick(self, button)
         local menu = MenuFor(self)
         if menu then
             menuGuid = self._guid
-            EUI.ShowContextMenu(self, menu)
+            EUI.ShowContextMenu(self, menu, { closeWith = panel })
         end
         return
     end
@@ -507,7 +507,7 @@ local function Build()
             { text = "Minimum Level", isInput = true, min = 1,
               getValue = function() return NumberSetting("mailAltListMinLevel", DEFAULT_MIN_LEVEL) end,
               setValue = function(v) Set("mailAltListMinLevel", Clamp(v, 1, GetMaxLevelForLatestExpansion())) end },
-        })
+        }, { closeWith = panel })
     end)
     cog:SetScript("OnEnter", function(self)
         EUI.ShowWidgetTooltip(self, EllesmereUI.L("Alts") .. "\n" .. EUI.COLOR_CODES.DIM
@@ -696,6 +696,7 @@ MENU = {
               message     = EllesmereUI.Lf("Remove %s from the Alt List? It comes back when you next log into it.", e.name),
               confirmText = "Remove",
               cancelText  = "Cancel",
+              outsidePanel = true,
               onConfirm   = function()
                   if MC.RemoveChar(guid) then Changed() end
               end,

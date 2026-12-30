@@ -147,8 +147,11 @@ function EAB_VTABLE.Hover.RefreshCustomFadeBar(barKey, animate, force)
 
     -- Visibility comes first. While it gates the bar on Mouseover, the hidden
     -- side is the mouseover gate's (alpha 0, timed by Fade Out Time below): the
-    -- layer only moves the alpha of a bar the hover has revealed.
+    -- layer only moves the alpha of a bar the hover has revealed. RestingAlpha
+    -- adds the Match All bar whose conditions fail: it must already be at 0
+    -- when the driver shows it.
     local visibilityWantsHover = EllesmereUI.VisWantsMouseover(s, "barVisibility", nil, EllesmereUI.VIS_CAPS_DEFAULT)
+        or select(2, EAB_VTABLE.Hover.RestingAlpha(barKey, s))
     local hoverHidden = false
     if visibilityWantsHover then
         local over = EAB_VTABLE.Hover.AdvancedFadeHovered(state)
@@ -299,6 +302,8 @@ end
 -- cannot land on a different verdict than the visibility refresh would. mouseoverEnabled
 -- is STATIC (true whenever mouseover is selected at all, any Match Mode), so it can only
 -- answer "is the hover mechanism wired"; VisWantsMouseover answers "is it gating now".
+-- Under Match All a mouseover bar rests at 0 also while its conditions fail: the driver
+-- hides it then, and shows it in combat with no alpha pass of ours before it is on screen.
 -- _savedBarAlpha is load-bearing: ApplyMode parks mouseoverAlpha at 0 and stashes the real
 -- value there while a mouseover selection is stored, so the shown branch would paint 0.
 -- On the vtable, not a chunk local.
@@ -308,6 +313,8 @@ function EAB_VTABLE.Hover.RestingAlpha(barKey, s)
     local wantsHover
     if s.mouseoverEnabled and EllesmereUI.VisWantsMouseover then
         wantsHover = EllesmereUI.VisWantsMouseover(s, "barVisibility", nil, EllesmereUI.VIS_CAPS_DEFAULT)
+            or (s.visibilityMatch ~= "any" and s.barVisibility == "mouseover"
+                and not EllesmereUI.VisOverrideValue(s))
     else
         wantsHover = s.mouseoverEnabled
     end

@@ -706,7 +706,8 @@ end
 --  Permission gating
 -------------------------------------------------------------------------------
 
--- Ready check, role check, countdown and markers all require lead or assist.
+-- Ready check, role check and countdown require lead or assist, markers only in
+-- a raid: in a party everybody may set them.
 --
 -- Solo counts as permitted. You are the only member, so nothing is being taken from
 -- anyone, and the game already no-ops whatever does not apply outside a group -- gating
@@ -812,16 +813,17 @@ local function RefreshPermissions(force)
 
     for _, b in ipairs(groupButtons) do
         local allowed
-        if b.ungated then allowed = true
+        -- The compact ready check button also opens Buff Check, which needs no lead.
+        if b.ungated or (b == compactReadyButton and BuffCheckShown()) then allowed = true
         elseif b.needsLeader then allowed = leader else allowed = assist end
         SetButtonEnabled(b, allowed)
     end
 
     -- Secure buttons: cosmetic only, never Enable/Disable (see header).
     -- 0.8 is the grid's resting opacity (hover lifts to 1); 0.4 is the
-    -- no-assist dim, which also suppresses the hover lift.
+    -- no-assist dim of a raid, which also suppresses the hover lift.
     for _, b in ipairs(markerButtons) do
-        b._baseAlpha = assist and 0.8 or 0.4
+        b._baseAlpha = (assist or not raid) and 0.8 or 0.4
         b.icon:SetAlpha(b._baseAlpha)
     end
 
@@ -902,6 +904,7 @@ local function ConfirmDisband()
         message     = "Disband the group?",
         confirmText = "Disband",
         cancelText  = "Cancel",
+        outsidePanel = true,
         onConfirm   = DisbandGroup,
     })
 end
@@ -1349,6 +1352,7 @@ end
 -- host's SetAlphaFromBoolean, both of which take a secret from our code, and
 -- the client resolves it; a plain answer takes the same calls. Nothing is
 -- kept, so the next RAID_TARGET_UPDATE repaints from scratch.
+local IS_122 = EllesmereUI.IS_122 == true
 local function RefreshCompactMarkerState()
     -- Hidden buttons are left alone: switching back to the band runs
     -- ApplyLayout, which ends by calling this.
@@ -1358,7 +1362,16 @@ local function RefreshCompactMarkerState()
         local id = b._worldID
         if id and IsRaidMarkerActive then
             local active = IsRaidMarkerActive(id)
-            b.icon:SetDesaturation(C_CurveUtil.EvaluateColorValueFromBoolean(active, 1, 0))
+            -- 12.2 UNTAGGED [IsRaidMarkerActive]: while the answer is a secret no
+            -- setter takes, every marker reads as not placed.
+            if IS_122 and not EllesmereUI.SecretTakes("IsRaidMarkerActive", "Toggle", active) then active = false end
+            -- 12.2 CHANGE [SetDesaturation asks for the Scalar capability]: it takes
+            -- a plain answer alone there, never the fold's color value.
+            if IS_122 then
+                b.icon:SetDesaturation((not issecretvalue(active) and active) and 1 or 0)
+            else
+                b.icon:SetDesaturation(C_CurveUtil.EvaluateColorValueFromBoolean(active, 1, 0))
+            end
             b._activeHost:SetAlphaFromBoolean(active, 1, 0)
         end
     end
@@ -1381,9 +1394,12 @@ local function BuildCompactContent()
     compactReadyButton = MakeCompactActionButton(compactHolder,
         "RC",
         function()
-            local actions = { { "Left Click", "Ready Check" } }
-            if ButtonShown("showRoleCheck") then
-                actions[#actions + 1] = { "Right Click", "Role Check" }
+            local actions = {}
+            if HasAssist() then
+                actions[1] = { "Left Click", "Ready Check" }
+                if ButtonShown("showRoleCheck") then
+                    actions[2] = { "Right Click", "Role Check" }
+                end
             end
             if BuffCheckShown() then
                 actions[#actions + 1] = { "Shift + Left Click", "Buff Check" }
@@ -1392,10 +1408,10 @@ local function BuildCompactContent()
         end,
         function(_, button)
             if button == "RightButton" then
-                if ButtonShown("showRoleCheck") then InitiateRolePoll() end
+                if ButtonShown("showRoleCheck") and HasAssist() then InitiateRolePoll() end
             elseif IsShiftKeyDown() and BuffCheckShown() then
                 ToggleBuffCheck()
-            else
+            elseif HasAssist() then
                 C_PartyInfo.DoReadyCheck()
             end
         end)
@@ -1677,19 +1693,18 @@ local function ApplySectionPosition(key, unlockKey, posKey)
     local p = P()
     unlockKey = unlockKey or (UNLOCK_KEY .. key)
     posKey = posKey or key
+    -- An anchor link owns the window while it places it.
+    if EllesmereUI.UnlockAnchorPlaces(unlockKey, f) then return end
     local pos = ((p and p.pos) or {})[posKey] or DefaultPos(key)
     if EllesmereUI.ApplyCenterPosition
        and pos.point == "CENTER" and pos.relPoint == "CENTER" then
-        -- Skips anchor-linked elements itself, and defers its own combat case for
-        -- protected frames. FALSE means it could not resolve a live frame for this key
-        -- -- fall through to the plain path, exactly as unlock mode's own caller does.
+        -- Defers its own combat case for protected frames. FALSE means it could not
+        -- resolve a live frame for this key -- fall through to the plain path, exactly
+        -- as unlock mode's own caller does.
         if EllesmereUI.ApplyCenterPosition(unlockKey, pos) then return end
     end
 
     -- Anything not in that convention is a default or a pre-conversion value.
-    if EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(unlockKey) then
-        return
-    end
     f:ClearAllPoints()
     f:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
 end
@@ -2202,6 +2217,7 @@ local function RegisterUnlock()
             if f then return f:GetWidth(), f:GetHeight() end
             return CompactWidth(), CompactHeight()
         end,
+        getSettingSize = function() return CompactWidth(), CompactHeight() end,
         setWidth = function(_, newW)
             local p = P()
             if not (p and newW) then return end
@@ -2222,6 +2238,13 @@ local function RegisterUnlock()
             p.compactHeight = math.max(COMPACT_MIN_H,
                 PP and PP.Snap(newH) or math.floor(newH + 0.5))
             if sections.Group then
+                if InCombatLockdown() then applyPending = true; EnsureEvents()
+                else ApplyLayout() end
+            end
+        end,
+        sizeStore = function()
+            return P(), { "compactWidth", "compactHeight" }, function()
+                if not sections.Group then return end
                 if InCombatLockdown() then applyPending = true; EnsureEvents()
                 else ApplyLayout() end
             end
@@ -2264,7 +2287,9 @@ function Apply()
     -- Raid Buff Check registers plain events only, so it follows the settings
     -- even in combat and with the panels on Never.
     if ns.BuffCheckSync then ns.BuffCheckSync() end
-    if InCombatLockdown() then
+    local off = Mode() == "never" and not previewOn
+    -- Off with nothing built has no protected work to wait for.
+    if InCombatLockdown() and (sections.Group or not off) then
         applyPending = true
         EnsureEvents()
         return
@@ -2274,7 +2299,7 @@ function Apply()
     -- The settings preview builds and shows even on Never: the page being in
     -- front means the user is configuring the thing, and an invisible subject
     -- makes every control feel dead. Preview off restores the true teardown.
-    if Mode() == "never" and not previewOn then
+    if off then
         if sections.Group then
             for _, key in ipairs(SECTION_KEYS) do
                 local f = sections[key]
@@ -2314,6 +2339,14 @@ function Apply()
     RefreshPermissions(true)
 end
 _G._EUI_RaidTools_Apply = Apply
+
+-- QoL Reset: the Raid Tools settings back to their defaults.
+function _G._EUI_RaidTools_Reset()
+    local prof = db.profile
+    prof.raidTools = {}
+    EllesmereUI.Lite.DeepMergeDefaults(prof, DB_DEFAULTS.profile)
+    Apply()
+end
 
 -- Settings-page preview switch (see ApplyVisibility). A global rather than an
 -- ns export on purpose: the QoL page dispatcher in EUI_QoL_Options.lua has no

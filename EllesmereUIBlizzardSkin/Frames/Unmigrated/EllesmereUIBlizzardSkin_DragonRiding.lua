@@ -250,8 +250,9 @@ end
 -------------------------------------------------------------------------------
 --  Visibility
 -------------------------------------------------------------------------------
+-- canGlide alone, with no mounted test before it: flight forms that are no
+-- mounts (Soar) can glide too, and off a mount or form it is false.
 local function IsOnSkyridingMount()
-    if not EllesmereUI.IsPlayerMountedLike() then return false end
     local _, canGlide = C_PlayerInfo.GetGlidingInfo()
     return canGlide == true
 end
@@ -1707,16 +1708,26 @@ function ApplyPos()
     rootFrame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x, pos.y)
 end
 
--- Profile-swap refresh: re-read DB and rebuild the HUD.
+-- Profile-swap refresh: re-read DB and rebuild the HUD, or build it the first
+-- time a profile has it on.
 _G._EDR_Rebuild = function()
-    if not rootFrame then return end
+    if not rootFrame then
+        if db and db.profile.enabled then ns.edrRebuild() end
+        return
+    end
     Rebuild()
     ApplyPos()
+    -- No position in this profile: back to the spot Build gives it.
+    if not db.profile.unlockPos and not EllesmereUI.IsUnlockAnchored("EDR_Cluster") then
+        rootFrame:ClearAllPoints()
+        rootFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
 end
 
 function RegisterUnlockElements()
     if not EllesmereUI or not EllesmereUI.RegisterUnlockElements then return end
     local MK = EllesmereUI.MakeUnlockElement
+    local SIZE_FIELDS = { "width", "iconSize", "classicScale", "speedHeight", "skyridingHeight", "secondWindHeight" }
     EllesmereUI:RegisterUnlockElements({
         MK({
             key   = "EDR_Cluster",
@@ -1728,6 +1739,9 @@ function RegisterUnlockElements()
                 local L = ComputeLayout(db.profile)
                 return L.totalW, L.totalH
             end,
+            -- The cluster's size is built from all of these.
+            sizeFromStore = true,
+            sizeStore = function() return db.profile, SIZE_FIELDS, Rebuild end,
             setWidth = function(_, w)
                 local p = db.profile
                 local L = ComputeLayout(p)

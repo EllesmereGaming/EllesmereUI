@@ -23,6 +23,7 @@ if not LM then return end  -- module disabled: no tab
 local PAGE_NAME = "Loadout Manager"
 local FOREVER = EllesmereUI.IS_FOREVER == true
 local PP = EllesmereUI.PanelPP
+local CreateFrame = EllesmereUI._Pool.CreateFrame
 
 -- The add row's picks and the open cards (WoW Forever), kept for the
 -- session.
@@ -514,7 +515,7 @@ local function BuildActivityChecklist(parent, w, level, spec)
         spec.maxVisible or 14, false, false, nil,
         { emptyLabel = spec.emptyLabel or "Select Activities", noAllLabel = true, dimLocked = true,
           summaryFn = Summary, openSections = openSections,
-          undo = (spec.undo == false) and false or "list",
+          undo = spec.undo ~= false and "list",
           undoDeep = spec.undoDeep, undoAfter = spec.undoAfter })
 end
 ns.BuildActivityChecklist = BuildActivityChecklist
@@ -1331,6 +1332,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
         PP.Size(gearDD, DD_W, DD_H)
         PP.Point(gearDD, "TOPLEFT", addRow, "TOPLEFT", startX + DD_W + DD_GAP, 0)
         gearDD._ttText = "The Equipment Manager set this loadout equips."
+        gearDD._undoView = true -- a draft pick is no undo step
         gearAttach(gearDD)
 
         local talentDD = EllesmereUI.BuildDropdownControl(addRow, DD_W, level, talentValues, talentOrder,
@@ -1339,6 +1341,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
         PP.Size(talentDD, DD_W, DD_H)
         PP.Point(talentDD, "TOPLEFT", addRow, "TOPLEFT", startX + (DD_W + DD_GAP) * 2, 0)
         talentDD._ttText = "The spec (Primary or Secondary) this loadout switches to."
+        talentDD._undoView = true
         talentAttach(talentDD)
         -- The lists refill before this runs, so a pick that is gone
         -- reads as none.
@@ -1354,13 +1357,16 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
         PP.Size(addFrame, parent:GetWidth() or 400, 38)
         PP.Point(addFrame, "TOPLEFT", parent, "TOPLEFT", 0, y)
         local eg = EllesmereUI.ELLESMERE_GREEN
-        local addBtn = EllesmereUI.MakeActionButton(addFrame, EllesmereUI.EXPRESSWAY, EllesmereUI.L("Add Loadout"),
-            eg.r, eg.g, eg.b, { w = 160 })
+        -- MakeActionButton's look on a pooled button.
+        local addBtn = CreateFrame("Button", nil, addFrame)
+        addBtn:SetFrameLevel(addFrame:GetFrameLevel() + 2)
+        PP.Size(addBtn, 160, 38)
         PP.Point(addBtn, "CENTER", addFrame, "CENTER", 0, 0)
-        local onEnter, onLeave = addBtn:GetScript("OnEnter"), addBtn:GetScript("OnLeave")
-        addBtn:SetScript("OnLeave", function(self) onLeave(self) EllesmereUI.HideWidgetTooltip() end)
-        addBtn:SetScript("OnEnter", onEnter)
-        addBtn:SetScript("OnClick", function(self)
+        EllesmereUI.MakeStyledButton(addBtn, EllesmereUI.L("Add Loadout"), 15, {
+            0.077, 0.068, 0.058, 0.92,  0.077, 0.068, 0.058, 0.92,
+            eg.r, eg.g, eg.b, 0.9,  eg.r, eg.g, eg.b, 1,
+            eg.r, eg.g, eg.b, 0.9,  eg.r, eg.g, eg.b, 1,
+        }, function()
             local talent
             local key = TalentPickKey()
             if key then
@@ -1382,7 +1388,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
                     CardPulse(talentDD)
                 else
                     if why == "ridinggear" then CardPulse(gearDD) end
-                    EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L(REFUSALS[why] or "Could not add the loadout."))
+                    EllesmereUI.ShowWidgetTooltip(addBtn, EllesmereUI.L(REFUSALS[why] or "Could not add the loadout."))
                 end
                 return
             end
@@ -1391,6 +1397,8 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
             if bucket ~= nil then cardOpen[bucket] = true end
             Refresh(true)
         end)
+        local onLeave = addBtn:GetScript("OnLeave")
+        addBtn:SetScript("OnLeave", function(self) onLeave(self) EllesmereUI.HideWidgetTooltip() end)
         y = y - 38
 
         ---------------------------------------------------------------------------

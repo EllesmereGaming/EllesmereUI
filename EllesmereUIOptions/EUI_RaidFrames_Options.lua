@@ -265,6 +265,7 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
                   return 0.1, 0.1, 0.1, 1
               end,
               set=function(r, g, b, a)
+                  EllesmereUI._PickerKeys(db.profile, nil, "partyPortraitBgColor")
                   PtSet("partyPortraitBgColor", { r = r, g = g, b = b, a = a or 1 })
               end },
         },
@@ -395,12 +396,7 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
               end },
             { tooltip = "Class Colored",
               hasAlpha = false,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  local c = ct and RAID_CLASS_COLORS[ct]
-                  if c then return c.r, c.g, c.b end
-                  return 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB() end,
               setValue = function() end,
               onClick = function()
                   PtSet("partyPortraitBorderClassColor", true)
@@ -700,6 +696,7 @@ initFrame:SetScript("OnEvent", function(self)
     end
     local function SSet(key, val)
         if optState._partyCtx and PARTY_KEY_SECTION[key] and IsPartySectionCustom(PARTY_KEY_SECTION[key]) then
+            EllesmereUI._PickerKeys(db.profile, nil, "party_" .. key)
             db.profile["party_" .. key] = val
         else
             db.profile[key] = val
@@ -726,11 +723,9 @@ initFrame:SetScript("OnEvent", function(self)
     end
     -- Context-aware direct write, for color swatches that bypass SSet.
     local function SWrite(key, val)
-        if optState._partyCtx and PARTY_KEY_SECTION[key] and IsPartySectionCustom(PARTY_KEY_SECTION[key]) then
-            db.profile["party_" .. key] = val
-        else
-            db.profile[key] = val
-        end
+        local k = SKey(key)
+        EllesmereUI._PickerKeys(db.profile, nil, k)
+        db.profile[k] = val
         if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
     end
     -- A border's exact-size companion (<sib>Px) is ONE setting with its legacy
@@ -792,7 +787,10 @@ initFrame:SetScript("OnEvent", function(self)
                     if v == nil then return default end
                     return v
                 end,
-                function(key, v) db.profile[key] = v end) })
+                function(key, v)
+                    EllesmereUI._PickerKeys(db.profile, nil, key)
+                    db.profile[key] = v
+                end) })
     end
 
     ---------------------------------------------------------------------------
@@ -1039,6 +1037,9 @@ initFrame:SetScript("OnEvent", function(self)
                         if ns.HidePartyPreview then ns.HidePartyPreview() end
                     else
                         if ns.HidePreview then ns.HidePreview() end
+                        -- ShowPartyPreview only refreshes a preview that is up, so the
+                        -- real frames take the new mode's alpha and mouse block here.
+                        if ns._partyPvActive then ns._SetRealFramesPreviewHidden(true) end
                         if ns.ShowPartyPreview then ns.ShowPartyPreview() end
                     end
                 else
@@ -1170,11 +1171,19 @@ initFrame:SetScript("OnEvent", function(self)
         if ns._overlayContainer then ns._overlayContainer:Hide() end
         if ns.HidePreview then ns.HidePreview() end
         local activePage = EllesmereUI:GetActivePage()
-        if activePage == PAGE_MAIN then
+        if activePage == PAGE_MAIN and EllesmereUI._mainFrame:IsVisible() then
             local mode = db.profile.previewMode or "overlay"
             if mode ~= "none" and ns.ShowPreview then
-                C_Timer.After(0, function() if ns.ShowPreview then ns.ShowPreview() end end)
+                -- An Edit button opens its page right after this close: the preview
+                -- returns only if the Raid tab is still the page shown.
+                C_Timer.After(0, function()
+                    if EllesmereUI:GetActivePage() == PAGE_MAIN then ns.ShowPreview() end
+                end)
             end
+        elseif activePage == PAGE_PARTY and EllesmereUI._mainFrame:IsVisible() then
+            C_Timer.After(0, function()
+                if EllesmereUI:GetActivePage() == PAGE_PARTY then ns.ShowPartyPreview() end
+            end)
         end
     end
 
@@ -1339,7 +1348,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Test mode toggle state persists across open/close within a session.
         if not ns._testState then
-            local specIdx = GetSpecialization and GetSpecialization()
+            local specIdx = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
             local specRole = specIdx and GetSpecializationRole and GetSpecializationRole(specIdx)
             ns._testState = {
                 animateBars = false,
@@ -1563,6 +1572,12 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Force the preview up; ns._testMode forces overlay mode.
         if ns.HidePreview then ns.HidePreview() end
+        -- The shared aura and animation tickers follow the party preview while it is
+        -- active, and a running health animation keeps the frames it started with.
+        if ns._partyPvActive then
+            if ns._healthAnimActive then ns._stopHealthAnim() end
+            ns.HidePartyPreview()
+        end
         C_Timer.After(0, function()
             if ns.ShowPreview and ns._testMode then
                 ns.ShowPreview()
@@ -1745,6 +1760,26 @@ initFrame:SetScript("OnEvent", function(self)
             and EllesmereUI:GetActivePage() == page
     end
 
+    -- The Raid or Party tab's preview, a frame after the tab opens. A tab already
+    -- left again (or a swap to No Preview since) shows none, and the real frames its
+    -- skip-restore kept hidden come back. Under Full Preview it is always the raid preview.
+    -- A profile swap can change Preview Mode under a preview that is up, which the
+    -- Show functions only refresh: the real frames take the new mode's state here.
+    local function ShowPagePreview(page)
+        C_Timer.After(0, function()
+            if ns._testMode then
+                ns.ShowPreview()
+            elseif not RFPageShown(page) or IsPreviewOff() then
+                ns.EnsureRealFramesRestored()
+            elseif page == PAGE_PARTY then
+                if ns._partyPvActive then ns._SetRealFramesPreviewHidden(true) end
+                ns.ShowPartyPreview()
+            else
+                ns.ApplyPreviewMode()
+            end
+        end)
+    end
+
     local function WithStack(err) return tostring(err) .. "\n" .. debugstack(2) end
     local function RestorePartyCtx(saved, ok, ...)
         optState._partyCtx = saved
@@ -1778,12 +1813,16 @@ initFrame:SetScript("OnEvent", function(self)
             end
             -- Drop the BM / DM / CC roots when switching away.
             DropManagerRoots(pageName)
-            if pageName == PAGE_MAIN then
+            if ns._testMode then
+                -- A rebuild under Full Preview (a profile swap): its raid preview stays
+                -- up on any page and Preview Mode, drawn again from the new settings.
+                C_Timer.After(0, function() if ns._testMode then ns.ShowPreview() end end)
+            elseif pageName == PAGE_MAIN then
                 local mode = db.profile.previewMode or "overlay"
                 -- Skip-restore keeps real party frames hidden under the preview so they don't flash on return to the party tab; restore only for "none", where real frames are meant to be visible.
                 if ns.HidePartyPreview then ns.HidePartyPreview(mode ~= "none") end
                 if mode ~= "none" and ns.ShowPreview then
-                    C_Timer.After(0, function() if ns.ShowPreview then ns.ShowPreview() end end)
+                    ShowPagePreview(PAGE_MAIN)
                 elseif mode == "none" and ns.HidePreview then
                     ns.HidePreview()
                 end
@@ -1792,7 +1831,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Skip-restore avoids a one-frame flash of the real frames before the deferred ShowPartyPreview.
                 if ns.HidePreview then ns.HidePreview(mode ~= "none") end
                 if mode ~= "none" and ns.ShowPartyPreview then
-                    C_Timer.After(0, function() if ns.ShowPartyPreview then ns.ShowPartyPreview() end end)
+                    ShowPagePreview(PAGE_PARTY)
                 elseif mode == "none" and ns.HidePartyPreview then
                     ns.HidePartyPreview()
                 end
@@ -1839,7 +1878,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Skip-restore; see buildPage.
                 if ns.HidePartyPreview then ns.HidePartyPreview(mode ~= "none") end
                 if mode ~= "none" and ns.ShowPreview then
-                    C_Timer.After(0, function() if ns.ShowPreview then ns.ShowPreview() end end)
+                    ShowPagePreview(PAGE_MAIN)
                 elseif mode == "none" and ns.HidePreview then
                     ns.HidePreview()
                 end
@@ -1848,7 +1887,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Skip-restore avoids a one-frame flash of the real frames before the deferred ShowPartyPreview.
                 if ns.HidePreview then ns.HidePreview(mode ~= "none") end
                 if mode ~= "none" and ns.ShowPartyPreview then
-                    C_Timer.After(0, function() if ns.ShowPartyPreview then ns.ShowPartyPreview() end end)
+                    ShowPagePreview(PAGE_PARTY)
                 elseif mode == "none" and ns.HidePartyPreview then
                     ns.HidePartyPreview()
                 end
@@ -1874,6 +1913,7 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             elseif pageName == PAGE_CLICKCAST then
                 if ns.HidePreview then ns.HidePreview() end
+                if ns.HidePartyPreview then ns.HidePartyPreview() end
                 if not ns._ccRoot then
                     C_Timer.After(0, function()
                         if RFPageShown(PAGE_CLICKCAST) and ns.CC_BuildPage then
@@ -1889,14 +1929,15 @@ initFrame:SetScript("OnEvent", function(self)
             db:ResetProfile()
             -- No reload here: the Reset Settings tab reloads after this returns.
         end,
-        -- Tears down all 5 Raid Frames preview mechanisms on cross-module
-        -- switch (Real/Party/HealthAnim/PowerAnim/HM previews).
+        -- Tears down all 6 Raid Frames preview mechanisms on cross-module
+        -- switch (Real/Party/HealthAnim/PowerAnim/HM/PG previews).
         onModuleLeave = function()
             if ns.HidePreview then ns.HidePreview() end
             if ns.HidePartyPreview then ns.HidePartyPreview() end
             if ns._healthAnimActive and ns.StopHealthAnim then ns.StopHealthAnim() end
             if ns._powerAnimActive and ns.StopPowerAnim then ns.StopPowerAnim() end
             if ns._hmPreview and ns.HM_SetPreview then ns.HM_SetPreview(false) end
+            if ns._pgPreview and ns.PG_SetPreview then ns.PG_SetPreview(false) end
         end,
     })
 
@@ -1912,8 +1953,10 @@ initFrame:SetScript("OnEvent", function(self)
                 if mode ~= "none" and ns.ShowPartyPreview then ns.ShowPartyPreview() end
             elseif page == PAGE_BUFFS then
                 -- Panel opening on Buffs counts as entering it (WoW Forever: All Specs).
-                ns.BM_EnterAllSpecs()
-                if not ns._bmRoot then
+                -- A rebuild that waited for the show has drawn the page before this
+                -- callback, still on the old pick: it is drawn again then.
+                local moved = ns.BM_EnterAllSpecs()
+                if moved or not ns._bmRoot then
                     C_Timer.After(0, function()
                         if RFPageShown(PAGE_BUFFS) then
                             BuildBuffManagerPage(PAGE_BUFFS, nil, -6)
@@ -1943,6 +1986,12 @@ initFrame:SetScript("OnEvent", function(self)
     if EllesmereUI.RegisterOnHide then
         EllesmereUI:RegisterOnHide(function()
             if ns._rfEyeHintTip then ns._rfEyeHintTip:Hide() end
+            -- Full Preview hangs off UIParent, so it closes here. No fade: the dimmer takes every click until it is hidden.
+            if ns._testMode then
+                CloseTestMode()
+                testModeFrame._fadeOut:Stop()
+                testModeFrame:Hide()
+            end
             -- HARD INVARIANT against "frames vanish after closing options": both real containers get reparented to UIParent and their visibility recomputed even if a skip-restore tab swap or a post-close deferred ShowPreview orphaned one under the hidden preview parent.
             -- Self-defers to PLAYER_REGEN_ENABLED in combat.
             if ns.EnsureRealFramesRestored then ns.EnsureRealFramesRestored() end
@@ -2062,7 +2111,7 @@ initFrame:SetScript("OnEvent", function(self)
             if pageName == PAGE_MAIN then
                 local mode = db.profile.previewMode or "overlay"
                 if mode ~= "none" and ns.ShowPreview then
-                    C_Timer.After(0, function() if ns.ShowPreview then ns.ShowPreview() end end)
+                    ShowPagePreview(PAGE_MAIN)
                 end
             end
             -- Drop the BM / DM / CC roots when switching away.
@@ -2083,8 +2132,7 @@ initFrame:SetScript("OnEvent", function(self)
         if msg == "reset" then
             -- The reload first (RequestReload); the reset lands before it.
             EllesmereUI.RequestReload()
-            EllesmereUI.ProfileBackup_Take("reset", "EllesmereUIRaidFrames", "profile")
-            db:ResetProfile()
+            EllesmereUI._RunModuleReset("EllesmereUIRaidFrames")
             return
         end
         EllesmereUI:ShowModule("EllesmereUIRaidFrames")

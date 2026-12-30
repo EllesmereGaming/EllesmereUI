@@ -24,6 +24,19 @@ local function PositionHeld(key)
     return elem and elem.isPositionHeld and elem.isPositionHeld(key) or false
 end
 
+-- A held element nothing can be linked to (the combat timer on the topmost
+-- meter window) follows other elements: placed again once links or an unlock
+-- session have moved them.
+local function PlaceHeldFollowers()
+    RebuildRegisteredOrder()
+    for _, key in ipairs(registeredOrder) do
+        local elem = registeredElements[key]
+        if elem and elem.noAnchorTarget and elem.applyPosition and PositionHeld(key) then
+            pcall(elem.applyPosition, key)
+        end
+    end
+end
+
 -------------------------------------------------------------------------------
 --  Ghost overlay set (unlock mode only), shared by fallback and override  -- eui-style: allow comment-budget
 --  anchors: draggable 1:1 mover-overlay copies at 75% opacity sitting where
@@ -258,6 +271,13 @@ local function MakeGhostSet(opts)
         for _, g in pairs(ghosts) do HideGhost(g) end
     end
 
+    -- Let a held ghost go where it stands, storing its offsets as a release does.
+    function set.Drop()
+        for _, g in pairs(ghosts) do
+            if g._dragging then g:GetScript("OnMouseUp")(g, "LeftButton") end
+        end
+    end
+
     -- Fade support for the unlock open animation: scales the resting ghost
     -- alpha by 0..1 so ghosts ride the same fade-in curve as the movers.
     function set.SetAlpha(mult)
@@ -323,14 +343,13 @@ do
             if EllesmereUI.GetAccentColor then ar, ag, ab = EllesmereUI.GetAccentColor() end
             return ar + (1 - ar) * 0.10, ag + (1 - ag) * 0.10, ab + (1 - ab) * 0.10, 1, 1, 1
         end,
-        label = function(g, fs)
-            fs:SetText(EllesmereUI.L("Fallback") .. ": " .. (UM.GetBarLabel(g._childKey) or g._childKey))
-        end,
+        label = function(g, fs) g._lblFS = fs end,
         deselectOther = "_DeselectOverrideGhosts",
     })
     local ghosts = set.ghosts
 
     EllesmereUI._HideFallbackGhosts = set.HideAll
+    EllesmereUI._DropFallbackGhosts = set.Drop
     EllesmereUI._SetFallbackGhostsAlpha = set.SetAlpha
     EllesmereUI._DeselectFallbackGhosts = set.Deselect
     EllesmereUI._ClearFallbackGhostTempHides = set.ClearTempHides
@@ -355,6 +374,8 @@ do
                     g = set.Create(childKey)
                     ghosts[childKey] = g
                 end
+                -- Written on every refresh: a kept ghost's element may have a new name.
+                g._lblFS:SetText(EllesmereUI.L("Fallback") .. ": " .. (UM.GetBarLabel(childKey) or childKey))
                 set.Sync(g)
             end
         end
@@ -480,7 +501,7 @@ do
     -- of its target through the exact fallback pipeline -- absolute UIParent-
     -- space side-snap math, growth-edge pin, child-local conversion, dim-aware
     -- pixel snap, idempotent guard and child cascade.
-    function EllesmereUI._TryOverrideAnchor(childKey, childBar)
+    function EllesmereUI._TryOverrideAnchor(childKey, childBar, fresh)
         if UM.isUnlocked then return false end
         local gid = ActiveGidFor(childKey)
         if not gid then
@@ -501,10 +522,16 @@ do
             return true
         end
         local tgt = UM.GetAnchorTargetFrame(ov.target)
-        if not tgt or not tgt:GetLeft() then
-            -- Target unavailable (absent frame / no bounds yet): hold position.
+        local tL0 = tgt and tgt:GetLeft()
+        -- Target edges secret (tested first: a secret takes no boolean test
+        -- either): hold position and park until regen.
+        if issecretvalue and issecretvalue(tL0) then
+            EllesmereUI._AnchorPark.Park(childKey)
             return true
         end
+        if fresh then pcall(EllesmereUI.ClearFramePoints, childBar) end
+        -- Target unavailable (absent frame / no bounds yet): hold position.
+        if not tL0 then return true end
         local side = ov.side
         local uiS = UIParent:GetEffectiveScale()
         local tS = tgt:GetEffectiveScale()
@@ -751,6 +778,7 @@ do
     local ghosts = set.ghosts
 
     EllesmereUI._HideOverrideGhosts = set.HideAll
+    EllesmereUI._DropOverrideGhosts = set.Drop
     EllesmereUI._SetOverrideGhostsAlpha = set.SetAlpha
     EllesmereUI._DeselectOverrideGhosts = set.Deselect
     EllesmereUI._ClearOverrideGhostTempHides = set.ClearTempHides
@@ -933,6 +961,17 @@ EllesmereUI._CaptureAnchorOffsets = function(childKey, targetKey, side)
     local tT, tB = tgt:GetTop() * tS, tgt:GetBottom() * tS
     local cCX, cCY = (cL + cR) / 2, (cT + cB) / 2
     local tCX, tCY = (tL + tR) / 2, (tT + tB) / 2
+    -- Growth-edge extent: the same edge the apply measures from.
+    if EllesmereUI._GetAnchorTargetExtent then
+        local ext = EllesmereUI._GetAnchorTargetExtent(targetKey, side)
+        if ext then
+            if side == "TOP" then tT = ext
+            elseif side == "BOTTOM" then tB = ext
+            elseif side == "LEFT" then tL = ext
+            elseif side == "RIGHT" then tR = ext
+            end
+        end
+    end
     if side == "LEFT" then return cR - tL, cCY - tCY end
     if side == "RIGHT" then return cL - tR, cCY - tCY end
     if side == "TOP" then return cCX - tCX, cB - tT end
@@ -1059,7 +1098,12 @@ function EllesmereUI.RunAnchorShiftEnters()
     end
 end
 
-UM.ApplyAnchorPosition = function(childKey, targetKey, side, noMark, noMove, fromCascade)
+-- noPend: a pass that re-places every link stores nothing in pendingPositions,
+-- which holds the open session's own unsaved moves.
+-- fresh: drop the child's points once its target proves readable, so no
+-- idempotent guard can match them. Never earlier: an apply that stops at a secret
+-- target would leave the child without a place until combat ends.
+UM.ApplyAnchorPosition = function(childKey, targetKey, side, noMark, noMove, fromCascade, noPend, fresh)
     -- A screen edge is a fixed target, never a child: a stray link from bad data
     -- would re-point its strip and skew every screen-edge link.
     if EllesmereUI.IsScreenEdgeKey(childKey) then return end
@@ -1082,13 +1126,13 @@ UM.ApplyAnchorPosition = function(childKey, targetKey, side, noMark, noMove, fro
     -- stored position is engaged it owns this element outright -- it wins over
     -- the anchor link exactly like it wins over the saved position.
     if EllesmereUI._TryOverrideAnchor
-       and EllesmereUI._TryOverrideAnchor(childKey, childBar) then
+       and EllesmereUI._TryOverrideAnchor(childKey, childBar, fresh) then
         return
     end
     -- Fallback anchor (opt-in): a target configured away on this spec (no frame) or
     -- a pet frame with no pet positions the child at its stored fallback instead of leaving it wherever the default build put it.
     if EllesmereUI._TryFallbackAnchor
-       and EllesmereUI._TryFallbackAnchor(childKey, targetKey, childBar, targetBar) then
+       and EllesmereUI._TryFallbackAnchor(childKey, targetKey, childBar, targetBar, fresh) then
         return
     end
     if not targetBar then return end
@@ -1111,6 +1155,7 @@ UM.ApplyAnchorPosition = function(childKey, targetKey, side, noMark, noMove, fro
         EllesmereUI._AnchorPark.Park(childKey)
         return
     end
+    if fresh then pcall(EllesmereUI.ClearFramePoints, childBar) end
     if not tL0 then return end
     if noMove then
         -- A child on a follow anchor reports a secret rect: it cannot "stay
@@ -1855,7 +1900,7 @@ UM.ApplyAnchorPosition = function(childKey, targetKey, side, noMark, noMove, fro
 
     -- Store in pending positions only during unlock mode, so anchor-computed
     -- positions don't pollute saved positions at login.
-    if not noMove and EllesmereUI._unlockActive then
+    if not noMove and not noPend and EllesmereUI._unlockActive then
         -- CDM/AB growth bars store edge-format positions, so writing CENTER coords
         -- here would overwrite the correct edge data on Save & Exit. Mark them
         -- anchored so CommitPositions uses snapshot/loadPos (edge format).
@@ -2062,17 +2107,15 @@ EllesmereUI.ReapplyAllUnlockAnchors = function()
         if info and info.target
            and UM.GetBarFrame(childKey)
            and (UM.GetBarFrame(info.target) or info.fallback ~= nil) then
-            UM.ApplyAnchorPosition(childKey, info.target, info.side, true)
+            -- No position persistence here: only Save & Exit (CommitPositions) writes,
+            -- and no session mark: placing elements from their saved links edits nothing.
+            UM.ApplyAnchorPosition(childKey, info.target, info.side, true, nil, nil, true)
         end
     end
-
-    -- No position persistence here: only Save & Exit (CommitPositions) writes,
-    -- and no session mark: placing elements from their saved links edits nothing.
-    wipe(pendingPositions)
 end
 
--- Forced version of ReapplyAllUnlockAnchors: clears each child's points before  -- eui-style: allow comment-budget
--- re-applying so ApplyAnchorPosition's idempotent guard can't perma-skip a stale
+-- Forced version of ReapplyAllUnlockAnchors: clears each child's points while  -- eui-style: allow comment-budget
+-- re-applying (`fresh`) so ApplyAnchorPosition's idempotent guard can't perma-skip a stale
 -- cached answer. An anchored child (e.g. a CDM bar anchored to Class Resource) can
 -- settle 1px off when an upstream emission read transient bounds; once the cascade
 -- converges the guard sees "current matches stored" and never corrects. Manual
@@ -2111,14 +2154,14 @@ EllesmereUI.ReapplyAllUnlockAnchorsForced = function()
         local info = adb[childKey]
         if info and info.target then
             local childBar = UM.GetBarFrame(childKey)
-            local targetBar = UM.GetBarFrame(info.target)
             local rcElem = registeredElements[childKey]
             local standIn = rcElem and rcElem.anchorStandIn and rcElem.anchorStandIn()
             if standIn then childBar = standIn end
             if childBar and inCombat and childBar:IsProtected() then
                 EllesmereUI._AnchorPark.Park(childKey)
             end
-            if childBar and (targetBar or info.fallback ~= nil)
+            local places = childBar and EllesmereUI.UnlockAnchorPlaces(childKey, childBar)
+            if places
                and not (inCombat and childBar:IsProtected())
                and (standIn or not (rcElem and rcElem.isAnchored and rcElem.isAnchored(childKey)))
                and not (rcElem and rcElem.ownsPosition)
@@ -2132,15 +2175,18 @@ EllesmereUI.ReapplyAllUnlockAnchorsForced = function()
                     isABGrow = gd and gd ~= "CENTER"
                 end
                 if not isABGrow then
-                    pcall(EllesmereUI.ClearFramePoints, childBar)
-                    UM.ApplyAnchorPosition(childKey, info.target, info.side, true)
+                    -- No position persistence here: only Save & Exit (CommitPositions) writes.
+                    UM.ApplyAnchorPosition(childKey, info.target, info.side, true, nil, nil, true, true)
                 end
+            elseif childBar and not places and rcElem and rcElem.applyPosition
+               and childBar:GetNumPoints() == 0 and not (inCombat and childBar:IsProtected()) then
+                -- Nothing to hang on (a Cooldown Manager bar on the cursor) and not
+                -- placed yet, so it would not draw: its saved spot.
+                pcall(rcElem.applyPosition, childKey)
             end
         end
     end
-
-    -- No position persistence here: only Save & Exit (CommitPositions) writes.
-    wipe(pendingPositions)
+    PlaceHeldFollowers()
 end
 
 -- UIParent-space center (x, y) of childKey's anchor target, computed identically to
@@ -2192,13 +2238,12 @@ EllesmereUI.ResyncAnchorOffsets = function()
             -- Only resync offsets if they're missing (legacy data or first setup).
             -- Existing offsets from unlock mode are authoritative.
             if info.offsetX == nil or info.offsetY == nil then
-                UM.ApplyAnchorPosition(childKey, info.target, info.side, true, true)
+                UM.ApplyAnchorPosition(childKey, info.target, info.side, true, true, nil, true)
             end
         end
     end
     -- Offset drift needs no override mirror: the layer harvest banks the live
     -- stores wholesale at every spec/profile transition.
-    wipe(pendingPositions)
 end
 
 -------------------------------------------------------------------------------
@@ -2290,8 +2335,7 @@ local function ConvertToCenterPos(barKey, point, relPoint, x, y)
 end
 
 -- Apply a CENTER/CENTER position, choosing the SetPoint anchor from the element's
--- unlock-mode anchor relationship: unanchored uses CENTER (grows centered on
--- resize), anchored uses the edge opposite its anchor side (grows away from it).
+-- grow direction: the edge that stays put when it is resized, or CENTER.
 UM.ApplyCenterPosition = function(barKey, pos)
     if not pos or pos.point ~= "CENTER" or pos.relPoint ~= "CENTER" then return false end
     -- Grouped bars and other addon-owned elements keep their relative anchors.
@@ -2301,11 +2345,16 @@ UM.ApplyCenterPosition = function(barKey, pos)
     if not frame then return false end
     if PositionHeld(barKey) then return true end
 
-    -- Skip elements anchored via the unlock anchor system -- their position
-    -- is owned by ApplyAnchorPosition, not by the grow-direction logic here.
-    local anchorDB = GetAnchorDB()
-    local anchorInfo = anchorDB and anchorDB[barKey]
-    if anchorInfo and anchorInfo.target then return true end
+    -- Skip elements their unlock anchor places -- their position is owned by
+    -- ApplyAnchorPosition, not by the grow-direction logic here.
+    if EllesmereUI.UnlockAnchorPlaces(barKey, frame) then return true end
+
+    -- An engaged override anchor wins over the saved position here too: size
+    -- matches and resizes re-apply that position without a rebuild.
+    if EllesmereUI._TryOverrideAnchor
+       and EllesmereUI._TryOverrideAnchor(barKey, frame) then
+        return true
+    end
 
     local cx, cy = pos.x or 0, pos.y or 0
 
@@ -2319,32 +2368,11 @@ UM.ApplyCenterPosition = function(barKey, pos)
     local fS  = frame:GetEffectiveScale() or uiS
     local fRatio = (uiS and uiS > 0 and fS and fS > 0) and (fS / uiS) or 1
 
-    -- Determine grow anchor from unlock-mode anchor relationship
-    local anchorInfo = anchorDB and anchorDB[barKey]
     local anchor = "CENTER"
     local adjX, adjY = cx, cy
 
-    if anchorInfo and anchorInfo.target and anchorInfo.side then
-        local side = anchorInfo.side
-        local fw = (frame:GetWidth() or 0) * fRatio
-        local fh = (frame:GetHeight() or 0) * fRatio
-        -- Raw half-dimensions (fw/2, fh/2), never floor(): for odd-pixel-height
-        -- frames the center cy is integer+0.5, so cy +/- raw fh/2 lands back on integer pixels; floor(fh/2) would compute a half-pixel-off edge.
-        if side == "LEFT" then
-            anchor = "RIGHT"
-            adjX = cx + fw / 2
-        elseif side == "RIGHT" then
-            anchor = "LEFT"
-            adjX = cx - fw / 2
-        elseif side == "TOP" then
-            anchor = "BOTTOM"
-            adjY = cy + fh / 2
-        elseif side == "BOTTOM" then
-            anchor = "TOP"
-            adjY = cy - fh / 2
-        end
-    else
-        -- No anchor relationship: pick the fixed edge from the grow direction.
+    do
+        -- Pick the fixed edge from the grow direction.
         -- Prefer growEdge (width-independent absolute edge offset); fall back to CENTER +/- width/2 (width-dependent) only for positions without one.
         local ge = pos.growEdge
         if ge and ge.anchor and ge.x and ge.y then
@@ -2677,45 +2705,51 @@ local function ApplySavedPositions()
         for _, entry in ipairs(sorted) do
             local childKey, info = entry.key, entry.info
             local childFrame = UM.GetBarFrame(childKey)
-            local targetFrame = UM.GetBarFrame(info.target)
             -- Apply now if both frames exist and the target has bounds; else queue for
             -- retry. A missing child or target frame must never silently drop the
             -- anchor -- that left bars at their fallback CENTER/CENTER when an addon's
             -- element registration raced this apply. A stored fallback with a
             -- DEFINITIVELY absent target (nil frame, e.g. an empty global tracking bar
             -- group on this spec) applies immediately; a present-but-unlaid-out target still retries, so transient load states never trip the fallback.
-            if childFrame and ((targetFrame and targetFrame:GetLeft())
-                or (not targetFrame and info.fallback ~= nil)) then
+            if childFrame and EllesmereUI.UnlockAnchorPlaces(childKey) then
                 UM.ApplyAnchorPosition(childKey, info.target, info.side, true)
             else
                 unresolved[childKey] = info
             end
         end
+        PlaceHeldFollowers()
         if next(unresolved) then
             local retries = 0
             local function RetryAnchors()
                 retries = retries + 1
                 local still = {}
+                local placed = false
                 for childKey, info in pairs(unresolved) do
-                    local childFrame = UM.GetBarFrame(childKey)
-                    local target = UM.GetBarFrame(info.target)
-                    if childFrame and ((target and target:GetLeft())
-                        or (not target and info.fallback ~= nil)) then
+                    if UM.GetBarFrame(childKey) and EllesmereUI.UnlockAnchorPlaces(childKey) then
                         UM.ApplyAnchorPosition(childKey, info.target, info.side, true)
+                        placed = true
                     else
                         still[childKey] = info
                     end
                 end
+                if placed then PlaceHeldFollowers() end
                 unresolved = still
                 if next(unresolved) and retries < 20 then
                     C_Timer.After(0.1, RetryAnchors)
-                elseif next(unresolved) and InCombatLockdown() then
+                else
                     -- Combat reload: module builds are deferred to regen, so frames
                     -- may not resolve within the retry window. Park the keys for a
                     -- reapply when combat drops instead of dropping them.
+                    local inFight, unplaced = InCombatLockdown(), false
                     for childKey in pairs(unresolved) do
-                        EllesmereUI._AnchorPark.Park(childKey)
+                        if inFight then EllesmereUI._AnchorPark.Park(childKey) end
+                        local childFrame = UM.GetBarFrame(childKey)
+                        if childFrame and childFrame:GetNumPoints() == 0 then unplaced = true end
                     end
+                    -- A target that has not come by now is away. The settle pass gives a
+                    -- child that has no place yet its own spot; with no resize in the
+                    -- session nothing else asks for that pass.
+                    if unplaced then EllesmereUI.ScheduleSettleReapply() end
                 end
             end
             C_Timer.After(0, RetryAnchors)
@@ -2883,5 +2917,5 @@ if not EAB then
 end
 
 UM.ReapplyAllAnchors, UM.ConvertToCenterPos, UM.LoadBarPosition, UM.ClearBarPosition = ReapplyAllAnchors, ConvertToCenterPos, LoadBarPosition, ClearBarPosition
-UM.InstallAnchorGuard = InstallAnchorGuard
+UM.InstallAnchorGuard, UM.PlaceHeldFollowers = InstallAnchorGuard, PlaceHeldFollowers
 end

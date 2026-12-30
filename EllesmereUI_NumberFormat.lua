@@ -412,10 +412,13 @@ end
 --   forceWestern: K/M/B whatever the Unit Style (Damage Meters' Force English
 --   Units); with Precision "standard" that is the old fixed English table.
 function EllesmereUI.AbbreviateNumber(n, forceWestern)
+    -- A secret amount goes on as it is: a converted copy may lose what lets the
+    -- formatter take it.
+    if not issecretvalue(n) then n = tonumber(n) or 0 end
     if forceWestern then
-        return AbbreviateNumbers(tonumber(n) or 0, meterOptsW or NumberFormatOptions("meter", true))
+        return AbbreviateNumbers(n, meterOptsW or NumberFormatOptions("meter", true))
     end
-    return AbbreviateNumbers(tonumber(n) or 0, meterOpts or NumberFormatOptions("meter"))
+    return AbbreviateNumbers(n, meterOpts or NumberFormatOptions("meter"))
 end
 
 -- EllesmereUI.AbbreviateValue(v, valueType) -> string
@@ -501,6 +504,14 @@ end
 --   uses K/M/B, else the client's own units.
 function EllesmereUI.AbbreviateNumberFixed(n, forceEnglish)
     return AbbreviateNumbers(tonumber(n) or 0, BuildConfig(forceEnglish))
+end
+
+-- Money with coin icons (height: their size, the client's own without one), or
+-- with letters in Colorblind Mode, which the client's own coin string ignores.
+function EllesmereUI.CoinString(copper, height)
+    if C_CVar.GetCVarBool("colorblindMode") then return GetMoneyString(copper, true) end
+    if not height then return C_CurrencyInfo.GetCoinTextureString(copper) end
+    return C_CurrencyInfo.GetCoinTextureString(copper, height)
 end
 
 --------------------------------------------------------------------------------

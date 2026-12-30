@@ -456,7 +456,9 @@ initFrame:SetScript("OnEvent", function(self)
                 local d = DB()
                 if f == "style" then
                     if a == 0 then d.dispelGlow = false else d.dispelGlow = true; d.dispelGlowPick = a end
-                elseif f == "mode" then d.dispelGlowColorMode = a
+                elseif f == "mode" then
+                    EllesmereUI._PickerKeys(d, nil, "dispelGlowColorMode")
+                    d.dispelGlowColorMode = a
                 else EllesmereUI.GlowOptions.FlatSet(d, "dispelGlow", f, a, b2, c2)
                 end
             end,
@@ -500,7 +502,9 @@ initFrame:SetScript("OnEvent", function(self)
                     if f == "style" then
                         if a == 0 then d[prefix] = false
                         else d[prefix] = true; d[k.style] = a end
-                    elseif f == "mode" then d[k.mode] = a
+                    elseif f == "mode" then
+                        EllesmereUI._PickerKeys(d, nil, k.mode)
+                        d[k.mode] = a
                     else GO.FlatSet(d, prefix, f, a, b2, c2)
                     end
                 end,
@@ -533,7 +537,9 @@ initFrame:SetScript("OnEvent", function(self)
                 local d = DB()
                 if f == "style" then
                     if a == 0 then d.pandemicGlow = false else d.pandemicGlow = true; d.pandemicGlowPick = a end
-                elseif f == "mode" then d.pandemicGlowMode = a
+                elseif f == "mode" then
+                    EllesmereUI._PickerKeys(d, nil, "pandemicGlowMode")
+                    d.pandemicGlowMode = a
                 else EllesmereUI.GlowOptions.FlatSet(d, "pandemicGlow", f, a, b2, c2)
                 end
             end,
@@ -1262,13 +1268,21 @@ initFrame:SetScript("OnEvent", function(self)
                 Nav.HintRestore(PAGE_FRIENDLY)
             end
         end,
+        resetGame   = function()
+            EllesmereUI.ResetCVar("nameplateOccludedAlphaMult", "EllesmereUINameplates")   -- Line of Sight Opacity
+            -- Stacking Speed and Top Screen Inset, with the values EUI keeps for them
+            if EllesmereUIDB then EllesmereUIDB.nameplateKeptCVars = nil end
+            for _, cvar in ipairs(ns._keptCVarNames) do EllesmereUI.ResetCVar(cvar, "EllesmereUINameplates") end
+            -- Show Friendly Pet Nameplates: only its click writes these, never a login
+            for _, cvar in ipairs({ "nameplateShowFriendlyPlayerMinions", "nameplateShowFriendlyMinions",
+                                    "nameplateShowFriendlyPets", "UnitNameFriendlyMinionName" }) do
+                EllesmereUI.PutBackCVar(cvar, "EllesmereUINameplates")
+            end
+        end,
         onReset     = function()
             -- Invalidate page cache so pages are rebuilt with fresh defaults
             EllesmereUI:InvalidatePageCache()
-            local old = DB()
-            if old then
-                for k in pairs(old) do old[k] = nil end
-            end
+            ns.db:ResetProfile()
         end,
     })
 
@@ -1285,11 +1299,7 @@ initFrame:SetScript("OnEvent", function(self)
         if msg == "reset" then
             -- The reload first (RequestReload); the reset below lands before it.
             EllesmereUI.RequestReload()
-            EllesmereUI.ProfileBackup_Take("reset", "EllesmereUINameplates", "profile")
-            local _db = DB()
-            if _db then
-                for k in pairs(_db) do _db[k] = nil end
-            end
+            EllesmereUI._RunModuleReset("EllesmereUINameplates")
             return
         end
 

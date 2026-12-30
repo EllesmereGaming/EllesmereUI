@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --------------------------------------------------------------------------------
 --  EllesmereUI_TextTags.lua
 --  Custom text templates ("[hp:abr] | [hp:pct]%"): shared tag schema, parser,
---  preview and help text. Pure string logic (no frames, events or units), plus
+--  preview and help text. String logic and shared classification readers, plus
 --  the options glue a Custom text field shares (PopupOpts and below it).
 --  A module binds the schema keys it draws to its own pieces (Bind) and paints
 --  the parse through its own path: fmt has one %s per tag, keys names each one.
@@ -17,6 +17,27 @@ local tconcat, unpack = table.concat, unpack
 
 local TextTags = {}
 EllesmereUI.TextTags = TextTags
+
+-- Shared NPC tags. Unit frames can supply their cached classification.
+do
+    -- A world boss reads as an elite, as the Border Color overrides and the game's
+    -- own nameplate classification show it.
+    local CLASSIFICATION_SUFFIX = { elite = "+", worldboss = "+", rare = "R", rareelite = "R+" }
+    local CLASSIFICATION_LABEL = { elite = "Elite", worldboss = "Elite", rare = "Rare", rareelite = "Rare Elite" }
+    local function ReadClassification(unit)
+        local classification = UnitClassification(unit)
+        if issecretvalue(classification) then return "" end
+        return classification or ""
+    end
+    TextTags.Classification = function(unit, classification)
+        local label = CLASSIFICATION_LABEL[classification or ReadClassification(unit)]
+        return label and EllesmereUI.L(label) or ""
+    end
+    TextTags.ClassificationAbbr = function(unit, classification)
+        return CLASSIFICATION_SUFFIX[classification or ReadClassification(unit)] or ""
+    end
+    TextTags.ReadClassification = ReadClassification
+end
 
 -------------------------------------------------------------------------------
 --  Unit schema

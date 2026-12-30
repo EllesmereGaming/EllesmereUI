@@ -115,6 +115,14 @@ local function StyleKeyFor(d)
     return "rf:debuff:raid"
 end
 
+-- The Buff Manager's class. Party Frames kit buttons (d.kit) show the kit's view of
+-- the indicators (RF_KitBmView: its own icon size and placement), so they share no
+-- style or class pass with the party class's pet frames, which carry no kit.
+local function BmClassKeyFor(d)
+    if d.kit then return "rf:debuff:partykit" end
+    return StyleKeyFor(d)
+end
+
 -- Debuff text: duration centered, stack bottom-right, via the shared icon-text font
 -- pipeline. DM EFFECTS (style.fxList, per-filter blocks): category comes from d.dmCat
 -- (stamped at group declare) or the cc style's ccGroup marker for cc-group buttons;
@@ -686,7 +694,7 @@ local GRADIENT_SHARP_TEXTURE = "Interface\\AddOns\\EllesmereUI\\media\\textures\
 -- Poison for a shaman whose poison removal is Poison Cleansing Totem (a talent).
 -- That slot keeps the plain filter in only-dispellable mode; its include-Poison
 -- candidate already narrows it to poison debuffs.
--- The capability is CACHED: IsPlayerSpell can lag both addon load and the trait
+-- The capability is CACHED: IsSpellKnown can lag both addon load and the trait
 -- event that announces a change, so the shaman watcher on bmRegen (below)
 -- re-checks on trait and spellbook events and forces a reload on a flip.
 -- rfcTotemGen lets a button whose shells baked filters under the old value
@@ -694,7 +702,7 @@ local GRADIENT_SHARP_TEXTURE = "Interface\\AddOns\\EllesmereUI\\media\\textures\
 local POISON_CLEANSING_TOTEM = 383013
 local _, rfcPlayerClass = UnitClass("player")
 local rfcTotemKnown = rfcPlayerClass == "SHAMAN"
-    and IsPlayerSpell(POISON_CLEANSING_TOTEM) or false
+    and C_SpellBook.IsSpellKnown(POISON_CLEANSING_TOTEM) or false
 local rfcTotemGen = 0
 
 local function TokenBlindDispel(token)
@@ -1869,6 +1877,12 @@ local function BmApplySquare(button, dd, style)
     BmRoundSquare(button, dd, style)
     if dd.stackCarrier then dd.stackCarrier:SetFrameLevel(base + BM_FRAMELVL_TEXT) end
     BmRebindDurationCurve(button, dd, style)
+    -- Change-guarded like the level. Last: a write refused while auras are
+    -- restricted ends the pass, and the border has to be drawn by then.
+    if dd.bmAlpha ~= style.alpha then
+        button:SetAlpha(style.alpha)
+        dd.bmAlpha = style.alpha
+    end
 end
 
 local function BmApplyBar(button, dd, style)
@@ -1945,7 +1959,10 @@ local function BmApplyEffect(button, dd, style)
             local r, g, b = BmColor(ind.color, 0.05, 0.82, 0.62)
             local host = dd.bmFxHost
             local w, h
-            if host then w, h = host:GetWidth(), host:GetHeight() end
+            if host then
+                w, h = host:GetWidth(), host:GetHeight()
+                dd.bmFxSize = FP(w, h)  -- see ns.RFC_BmSyncDashSize
+            end
             ns.BM_ApplyEffectBorder(dd.borderHost, ind, r, g, b,
                 (ind.borderOpacity or 100) / 100, w, h)
             dd.borderHost:Show()
@@ -2098,6 +2115,7 @@ local function BuildBmStyleFor(kind, ind, iscale, size, spellID)
             ind = ind,
             bmBorder = ns.RFC_AuraBorder(ind, "indBorder"),
             sqColor = BmSquareColor(ind, spellID),
+            alpha = (ind.iconOpacity or 100) / 100,
             noDefaultFonts = true,
             bmGlowInd = ind,
             hideSwipe = (ind.showDuration == false),
@@ -2273,7 +2291,17 @@ local function BuildBmSlots(inds, d, health, iscale, styleBase)
                     candidateFilters = BuildBmCand(ind, spells),
                     style = styleKey,
                     extraInit = function(btn, dd, st)
+                        mm.fx = dd
                         BmEffectInit(btn, dd, st, ind, health)
+                        -- A dashed Border is drawn at the frame's size in numbers, so a
+                        -- resize re-checks it (one hook per frame: scripts stack).
+                        local host = dd.bmFxHost
+                        if host and d.rfcBmSizeHost ~= host then
+                            d.rfcBmSizeHost = host
+                            host:HookScript("OnSizeChanged", function()
+                                if d.rfcBmMeta then ns.RFC_BmSyncDashSize(d.rfcBmMeta) end
+                            end)
+                        end
                         -- Self-park in the creation window (see icon branch).
                         local h = ns.RF_AnchorHost and ns.RF_AnchorHost(health, ProxyFor(d)) or health
                         BmAnchorOneSlot(btn, mm, h, h and (h._euiHealth or h), iscale)
@@ -2515,7 +2543,8 @@ local function BmVisualKey(kind, ind, size, font, spellID)
             ns.RF_GlowClassFP(ind.displayGlowColorMode, ind.displayGlowClassColor))
     end
     if kind == "square" then
-        return FP(font, size, CK(BmSquareColor(ind, spellID)), ind.showDuration, ind.indBorderSize,
+        return FP(font, size, CK(BmSquareColor(ind, spellID)), ind.iconOpacity,
+            ind.showDuration, ind.indBorderSize,
             ns.RFC_AuraBorderFP(ind, "indBorder"),
             CK(ind.indBorderColor), ind.frameLevel, ind.showDurationText, ind.durationTextSize,
             CK(ind.durationTextColor), ind.durationTextOffsetX, ind.durationTextOffsetY,
@@ -2665,7 +2694,7 @@ local function BmAcquireChain(button, d, health, ch, iscale, counters)
     local n = (counters[ck] or 0) + 1
     counters[ck] = n
     local poolKey = ck .. n
-    local styleBase = StyleKeyFor(d):gsub("debuff", "bmpool") .. ":" .. poolKey
+    local styleBase = BmClassKeyFor(d):gsub("debuff", "bmpool") .. ":" .. poolKey
 
     -- Per-member styles (each group carries its own size/text styling).
     local font = (EllesmereUI.GetFontPath("raidFrames")) or ""
@@ -2849,7 +2878,7 @@ local function CreateBmContainer(button, health, d, unit)
     end
 
     local iscale = BmScaleFor(d)
-    local styleBase = StyleKeyFor(d):gsub("debuff", "bm")
+    local styleBase = BmClassKeyFor(d):gsub("debuff", "bm")
     local slots, meta, chains = BuildBmSlots(inds, d, health, iscale, styleBase)
 
     if #slots > 0 then
@@ -2935,7 +2964,7 @@ local function CreateBmContainer(button, health, d, unit)
             end
         end
     end
-    bmOwnFP[StyleKeyFor(d)] = BmOwnKey(meta)
+    bmOwnFP[BmClassKeyFor(d)] = BmOwnKey(meta)
 end
 
 -- Chains-only rebind for pool shells that finished building after the
@@ -2955,7 +2984,7 @@ local function BmRebindPendingChains(button, d, cls)
     -- Chain collection + Anchor To composition are BuildBmSlots' job;
     -- re-running it here only re-derives spec tables (slot/style writes
     -- are idempotent -- no containers are touched by the call itself).
-    local styleBase = StyleKeyFor(d):gsub("debuff", "bm")
+    local styleBase = BmClassKeyFor(d):gsub("debuff", "bm")
     local _, _, chains = BuildBmSlots(cls.inds, d, health, iscale, styleBase)
     local chainContainers = nil
     local pending = false
@@ -3024,7 +3053,7 @@ local function BmClassPass(d)
     if d.kit and cls.inds and ns.RF_KitBmView then cls.inds = ns.RF_KitBmView(cls.inds) end
     cls.sig = BmSignature(cls.inds, cls.specKey, cls.mode)
     cls.iscale = BmScaleFor(d)
-    cls.styleKey = StyleKeyFor(d)
+    cls.styleKey = BmClassKeyFor(d)
     cls.s = ProxyFor(d)
     return cls
 end
@@ -3055,6 +3084,20 @@ local function BmCheckStyles(cls, meta)
     if bmOwnFP[cls.styleKey] ~= ownKey then
         bmOwnFP[cls.styleKey] = ownKey
         cls.ownDirty = true
+    end
+end
+
+-- A dashed Border effect is drawn at its frame's size in numbers (the other styles
+-- follow the frame by anchor), so it is redrawn once the frame has another size.
+-- Checked per button: boss and pet frames share the raid class at their own sizes.
+function ns.RFC_BmSyncDashSize(meta)
+    for i = 1, #meta do
+        local m = meta[i]
+        local host = m.kind == "border" and m.ind.borderStyle == "dashed"
+            and m.fx and m.fx.bmFxHost
+        if host and m.fx.bmFxSize ~= FP(host:GetWidth(), host:GetHeight()) then
+            AK.RestyleSoon(m.styleKey)
+        end
     end
 end
 
@@ -3103,6 +3146,7 @@ local function ReloadBm(button, d, s, cls)
             BmCheckStyles(cls, d.rfcBmMeta)
             cls.geo = BmGeoFP(d.rfcBmMeta, cls.iscale, ProxyFor(d))
         end
+        ns.RFC_BmSyncDashSize(d.rfcBmMeta)
         if d.rfcBmGeo ~= cls.geo then
             BmRefreshSizes(d.rfcBmMeta, cls.iscale)
             local skippedSlots = AnchorBmSlots(d, d.rfcHealth, cls.iscale)
@@ -3688,6 +3732,8 @@ function ns.RFC_ReloadAll()
     AK = AK or EllesmereUI.AuraKit
     if not AK then return end
     ns.RFC_ResetSnap()
+    -- The Extra Frames scale this pass covers (ns.XF_Apply compares).
+    ns._rfcXfRatio, ns._rfcXfBmScale = ns._xfExtraRatio, ns._xfBmScale
 
     local dirty, clsCache = {}, {}
 
@@ -3753,10 +3799,11 @@ function ns.RFC_ReloadAll()
                             flags.dispelFilter[j])
                     end
                 end
-                local cls = clsCache[styleKey]
+                local bmKey = BmClassKeyFor(d)
+                local cls = clsCache[bmKey]
                 if not cls then
                     cls = BmClassPass(d)
-                    clsCache[styleKey] = cls
+                    clsCache[bmKey] = cls
                 end
                 ReloadBm(button, d, s, cls)
             end
@@ -3820,13 +3867,13 @@ function ns.RFC_PixelGridChanged()
 end
 _G._ERF_PixelGridChanged = ns.RFC_PixelGridChanged
 -- The poison dispel-slot filter depends on Poison Cleansing Totem being talented
--- (see DispelSlotFilter). Talent edits fire no spec event, and IsPlayerSpell can
+-- (see DispelSlotFilter). Talent edits fire no spec event, and IsSpellKnown can
 -- lag the trait event itself (the spellbook grant lands with SPELLS_CHANGED), so
 -- shamans re-check on both; the reload runs only on an actual flip, and a flip
 -- seen in combat latches for the regen branch below.
 local function RecheckTotem()
     local known = rfcPlayerClass == "SHAMAN"
-        and IsPlayerSpell(POISON_CLEANSING_TOTEM) or false
+        and C_SpellBook.IsSpellKnown(POISON_CLEANSING_TOTEM) or false
     if known == rfcTotemKnown then ns._rfcTotemDirty = nil; return end
     if InCombatLockdown() then ns._rfcTotemDirty = true; return end
     ns._rfcTotemDirty = nil

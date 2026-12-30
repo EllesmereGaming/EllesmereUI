@@ -22,6 +22,7 @@ local extraBarHolders, SecureSetupHandler_PrepareRefs = I.extraBarHolders, I.Sec
 local LayoutBar = I.LayoutBar
 local SetSecureRefsReady = I.SetSecureRefsReady
 local AttachHoverHooks, _quickKeybindState = I.AttachHoverHooks, I._quickKeybindState
+local _gridState = I._gridState
 -- Written by ApplyAll (EUI_ActionBars_ApplyAll.lua);
 -- SetIsApplyingAll hands the value to this copy.
 local _isApplyingAll = false
@@ -54,6 +55,17 @@ end
 -- + the 0.1s poll) rebuilds the driver when they drift. EAB field, not a local.
 EAB.VIS_EDGES = { softTarget = true }
 
+-- Whether a bar's "always" override comes from a surfacing that is there to place
+-- spells: the open spellbook or macro panel, a drag onto a Never bar, or the Choose
+-- Bars view. It shows the bar past the visibility options too; the toggle keybind's
+-- "always" keeps the ones the driver can evaluate.
+local function IsSurfacedToPlace(key)
+    local g = _gridState
+    return (g._sbNeverForced and g._sbNeverForced[key])
+        or (g._dragNeverForced and g._dragNeverForced[key])
+        or (g._popForced and g._popForced[key])
+end
+
 local function BuildVisibilityString(info, s, visOverride)
     -- Hide Bar When Using Gamepad compiles to the constant a Never bar gets, so
     -- every writer that builds a bar's driver here agrees (combat-gated sites,
@@ -76,7 +88,8 @@ local function BuildVisibilityString(info, s, visOverride)
     -- Any tail below compiles both halves itself: Show lanes as disjuncts, Hide lanes as
     -- its own leading gates, so this block would only duplicate them.
     local visOptHide = ""
-    if s.visibilityMatch ~= "any" and not visOv then
+    if s.visibilityMatch ~= "any" and not visOv
+       and not (visOverride and IsSurfacedToPlace(key)) then
         if s.visHideMounted then visOptHide = visOptHide .. "[mounted] hide; " end
         -- Inverse of the above. [nomounted] cannot see druid travel/flight forms
         -- (they are shapeshifts), so a druid in a mount-like form reads unmounted
@@ -142,9 +155,9 @@ local function BuildVisibilityString(info, s, visOverride)
                 conj = "advflyable,flying,"
             elseif vis == "show_not_dragonriding" then
                 negGate = "[advflyable,flying] hide; "
-            elseif s.combatShowEnabled then
+            elseif s.combatShowEnabled and not visOverride then
                 conj = "combat,"
-            elseif s.combatHideEnabled then
+            elseif s.combatHideEnabled and not visOverride then
                 negGate = "[combat] hide; "
             end
         end
@@ -203,6 +216,61 @@ local function BuildVisibilityString(info, s, visOverride)
         return hidePrefix .. "[advflyable,flying] hide; show"
     end
     return hidePrefix .. "show"
+end
+
+-- Whether an option the driver string cannot follow by itself hides the bar now.
+-- true: a plain "hide", held until the next driver write. "combathide": what hides the
+-- bar can end inside combat, where no driver can be rewritten, so the bar hides out of
+-- combat only and the real string decides in combat. A plain hide is asked for first:
+-- in combat the real string knows nothing of those options.
+local function LuaOptionHide(s)
+    -- An applied Visibility override replaces the whole setting, and under Any the
+    -- string carries both halves (Show lanes as disjuncts, Hide lanes as leading gates,
+    -- the Lua-only ones resolved at build time with their own combat escape hatch).
+    if s.visibilityMatch == "any" or EllesmereUI.VisOverrideValue(s) then return false end
+    -- skipMountAxis: the driver's own [mounted] / [nomounted] clauses update in combat.
+    local hide = EllesmereUI.CheckVisibilityOptionsNonMacro(s, true)
+    if hide then return hide == "mountaxis" and "combathide" or true end
+    -- Druid travel and flight forms are the mounts [mounted] cannot see.
+    if s.visHideMounted and not IsMounted() and EllesmereUI.IsPlayerMountedLike() then
+        return "combathide"
+    end
+    -- [noexists] counts a soft target as a target, UnitExists("target") does not. In
+    -- combat the clause decides, so the bar still follows a target taken in the fight.
+    if s.visHideNoTarget and not UnitExists("target")
+       and (UnitExists("softinteract") or UnitExists("softenemy") or UnitExists("softfriend")) then
+        return "combathide"
+    end
+    return false
+end
+
+-- Registers a secure bar's visibility driver from its settings. Every pass that derives
+-- it goes through here, so none can replace a string that updates itself in combat with
+-- a constant. The runtime override (toggle keybind, drag, spellbook, Choose Bars) wins over the saved
+-- setting. Unchanged strings are not registered again (re-evaluation blinks) unless
+-- `force` is set. Out of combat only.
+local function ApplyBarDriver(frame, info, s, force)
+    local override = EAB._visOverride and EAB._visOverride[info.key]
+    local str
+    if override == "never" then
+        str = "hide"
+    elseif override then
+        str = BuildVisibilityString(info, s, override)
+    elseif EAB.VisibilityCompat.IsNever(s) then
+        str = "hide"
+    else
+        local hide = LuaOptionHide(s)
+        if hide == true then
+            str = "hide"
+        else
+            str = BuildVisibilityString(info, s)
+            if hide then str = "[nocombat] hide; " .. str end
+        end
+    end
+    if force or frame._eabLastVisStr ~= str then
+        frame._eabLastVisStr = str
+        RegisterAttributeDriver(frame, "state-visibility", str)
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -273,29 +341,7 @@ function EAB:ApplyCombatVisibility()
         local s = self.db.profile.bars[key]
         if s then
             local frame = barFrames[key] or (info.isDataBar and dataBarFrames[key]) or (info.isBlizzardMovable and blizzMovableHolders[key]) or (extraBarHolders[key]) or (info.visibilityOnly and _G[info.frameName])
-            if frame and not info.visibilityOnly then
-                local newStr
-                if EAB.VisibilityCompat.IsNever(s) then
-                    newStr = "hide"
-                -- Under Any the compiled driver already carries both halves (Show lanes as
-                -- disjuncts, Hide lanes as leading gates, the Lua-only ones resolved at
-                -- build time with their own combat escape hatch), so a literal "hide" here
-                -- would replace a self-updating string with a dead constant. Same guard
-                -- ShouldHideNonMacro carries; with all of them skipping it, the "any"
-                -- branch inside CheckVisibilityOptionsNonMacro has no live caller left and
-                -- is kept only so the helper stays correct for a future non-driver one.
-                elseif s.visibilityMatch ~= "any" and EllesmereUI.CheckVisibilityOptionsNonMacro(s) then
-                    newStr = "hide"
-                else
-                    newStr = BuildVisibilityString(info, s)
-                end
-                -- Skip re-registration if driver string is unchanged (avoids blink from re-evaluation)
-                if frame._eabLastVisStr ~= newStr then
-
-                    frame._eabLastVisStr = newStr
-                    RegisterAttributeDriver(frame, "state-visibility", newStr)
-                end
-            end
+            if frame and not info.visibilityOnly then ApplyBarDriver(frame, info, s) end
         end
     end
     -- Pet battle / vehicle hiding for extra bars (MicroBar, BagBar, data bars)
@@ -454,4 +500,5 @@ ns._ixBarSync = function(barKey, eligOnly)
 end
 
 -- Entry points the files after this one re-import by name.
-I.BuildVisibilityString = BuildVisibilityString
+I.ApplyBarDriver = ApplyBarDriver
+I.IsSurfacedToPlace = IsSurfacedToPlace

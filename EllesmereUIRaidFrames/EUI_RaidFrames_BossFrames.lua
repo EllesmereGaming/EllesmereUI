@@ -97,16 +97,9 @@ FB.RANGE_HEAL = {
 FB.ForeverKnownHeal = function(pClass)
     local list = EllesmereUI.FOREVER_HEAL_SPELLS[pClass]
     if not list then return nil end
-    local bank = C_SpellBook and C_SpellBook.IsSpellInSpellBook and Enum.SpellBookSpellBank
     for i = 1, #list do
         local id = list[i]
-        local known
-        if bank then
-            known = C_SpellBook.IsSpellInSpellBook(id, bank.Player, true)
-        else
-            known = IsSpellKnown and IsSpellKnown(id)
-        end
-        if known then return id end
+        if C_SpellBook.IsSpellInSpellBook(id, Enum.SpellBookSpellBank.Player, true) then return id end
     end
     return nil
 end
@@ -165,7 +158,7 @@ FB.ShouldBeActive = function()
             local _, pClass = UnitClass("player")
             return EllesmereUI.FOREVER_HEAL_SPELLS[pClass] ~= nil
         end
-        local spec = GetSpecialization and GetSpecialization()
+        local spec = C_SpecializationInfo.GetSpecialization()
         local role = spec and GetSpecializationRole and GetSpecializationRole(spec)
         return role == "HEALER"
     end
@@ -605,18 +598,34 @@ FB.EnsureBuilt = function()
     FB.controller = controller
 end
 
+-- True where FB.Anchor slots the group in beside the party frames, not the raid groups:
+-- outside a raid, with Show in Dungeons on.
+local function BesideParty(fbset)
+    return (not IsInRaid() or ns._PartyInRaid()) and fbset.showInDungeons == true
+end
+
 -- The pitch between the group's buttons. Attached beside Compact frames it takes their one
--- pixel, so its rows stay level with theirs: the party frames' where FB.Anchor slots it in
--- beside them (outside a raid, with Show in Dungeons on), else the raid groups'.
+-- pixel, so its rows stay level with theirs (the party frames' or the raid groups').
 FB.Pitch = function(fbset, s)
     if fbset and fbset.position ~= "free" then
-        local party = (not IsInRaid() or ns._PartyInRaid()) and fbset.showInDungeons == true
+        local party = BesideParty(fbset)
         if ns.RF_CompactOn(db.profile, party) then return ns.RF_OnePixel(party) end
     end
     -- Same grid as FB.FreePin: the boss container's own scale.
     local c = FB.container
     return EllesmereUI.PP.SnapForES(s.cellSpacing or -1,
         (c or UIParent):GetEffectiveScale())
+end
+
+-- The direction the group's buttons stack in. Free Move ignores the raid growth settings:
+-- vertical by default, horizontal via the Horizontal Frames cog. Attached it stacks like a real
+-- group: the active raid size's unit growth, beside the party frames the Raid tab's.
+FB.Grow = function(fbset, s)
+    if fbset and fbset.position == "free" then
+        return fbset.freeHorizontal and "RIGHT" or "DOWN"
+    end
+    local ov = not (fbset and BesideParty(fbset)) and ns._activeTierOverride or nil
+    return (ns._RFSizeGrowth(ov, s, s.mergeGroups))
 end
 
 -- Re-apply all setting-derived properties (size, slots, texture, fonts, text anchors). OOC only;
@@ -632,14 +641,8 @@ FB.ApplyStyle = function(owner)
     local h = PixelSnap(math.max(10, (s.frameHeight or 60) + ((fbset and fbset.extraHeight) or 0)))
     local sp = FB.Pitch(fbset, s)
     owner.pitch = sp
-    -- Free Move ignores the raid growth settings: vertical stack by default, horizontal via the
-    -- Horizontal Frames cog. Attached modes keep stacking like a real group (unitGrowth).
-    local grow
-    if fbset and fbset.position == "free" then
-        grow = fbset.freeHorizontal and "RIGHT" or "DOWN"
-    else
-        grow = s.unitGrowth or "DOWN"
-    end
+    local grow = FB.Grow(fbset, s)
+    owner.grow = grow
     local texPath = ResolveHealthTexture()
     local bgc = s.customBgColor or { r = 17/255, g = 17/255, b = 17/255 }
     local dark = owner.Dark(s)
@@ -764,8 +767,10 @@ FB.Anchor = function(owner)
     local fb = owner.Settings()
     local c = owner.container
     -- A group's pitch follows the frames it sits beside (owner.Pitch: the boss group, the
-    -- Extra Frames): re-lay it once that moved.
-    if owner.Pitch and owner.pitch ~= owner.Pitch(fb, ns._scaledProfile or s) then
+    -- Extra Frames), as the boss group's direction does: re-lay it once that moved.
+    local ss = ns._scaledProfile or s
+    if owner.Pitch and (owner.pitch ~= owner.Pitch(fb, ss)
+        or (owner == FB and FB.grow ~= FB.Grow(fb, ss))) then
         if owner.Layout then owner.Layout() else FB.ApplyStyle(owner) end
     end
 
@@ -901,7 +906,7 @@ FB.Anchor = function(owner)
         if anchorHdr then
             -- Slot in along the group growth axis exactly like a real group.
             local gap = s.groupSpacing or -1
-            local grow = s.groupGrowth or "RIGHT"
+            local _, grow = ns._RFSizeGrowth(ns._activeTierOverride, s, s.mergeGroups)
             local before = (fb.position == "left")
             if grow == "RIGHT" or ns._RFIsGridFlow(grow) then
                 -- Both grid flows advance right like a plain RIGHT run, so the
@@ -996,7 +1001,7 @@ function ns.FB_Apply()
     end
 
     -- Range dimming: healer specs only (regardless of display mode).
-    local spec = GetSpecialization and GetSpecialization()
+    local spec = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
     local role = spec and GetSpecializationRole and GetSpecializationRole(spec)
     local _, pClass = UnitClass("player")
     FB.rangeSpell = (role == "HEALER") and FB.RANGE_HEAL[pClass] or nil
@@ -1182,14 +1187,9 @@ do
                 if b:IsVisible() and FB.ReadTarget(b, FB.UnitOf(b)) then FB.ApplyBorderColor(b) end
             end
         elseif event == "GROUP_ROSTER_UPDATE" then
-            -- First/last visible group (and the size tier) can shift with
-            -- the roster; restyle + re-anchor, deferred through combat.
-            if InCombatLockdown() then
-                FB.applyDirty = true
-            else
-                FB.ApplyStyle()
-                FB.Anchor()
-            end
+            -- First/last visible group can shift with the roster: re-anchor (deferred through
+            -- combat, re-laid on a moved pitch). A new size tier restyles through ReloadFrames.
+            FB.Anchor()
         end
     end)
     FB.eventFrame = ev

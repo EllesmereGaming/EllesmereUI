@@ -302,6 +302,44 @@ local function SetFrameClickThrough(frame, clickThrough)
     end
 end
 
+-- Take down a bar the active profile does not have: nothing shows, the cursor
+-- subscriptions end and its icon list lets go of icons now on other bars. The
+-- container stays registered, so BuildCDMBar picks it up again if the bar returns.
+-- The stashed cursor-anchor position belongs to the bar's own profile: dropped,
+-- never written into the active one.
+function ns.ParkCDMBar(key)
+    local frame = cdmBarFrames[key]
+    if frame._mouseTrack then
+        EllesmereUI.Mouse.UnsubscribeFrame("cdmCursor:" .. key)
+        EllesmereUI.Mouse.UnsubscribeTick("cdmCursor:" .. key .. ":watch")
+        frame._mouseResume = nil
+        frame._mouseTrack = nil
+        frame._preMousePos = nil
+        SetFrameClickThrough(frame, false)
+        if frame.EnableMouseMotion then frame:EnableMouseMotion(false) end
+    end
+    frame._builtFor, frame._builtAnchor = nil, nil
+    EllesmereUI.SetElementVisibility(frame, false)
+    wipe(cdmBarIcons[key])
+end
+
+-- Whether a bar anchored to this has no place of its own: it rides the cursor, or
+-- hangs on a party frame or the player frame.
+function ns.CDMBarAway(anchorTo)
+    return anchorTo == "mouse" or anchorTo == "partyframe" or anchorTo == "playerframe"
+end
+
+-- Such a bar got its own place back: once it is laid out, what is matched to it takes
+-- its size and what is linked to it its place (nothing tells them where the bar comes
+-- back at the size it went with).
+local barsBack
+local function FlushBarsBack()
+    local list = barsBack
+    barsBack = nil
+    if not EllesmereUI.UnlockElementBack then return end
+    for key in pairs(list) do EllesmereUI.UnlockElementBack("CDM_" .. key) end
+end
+
 -------------------------------------------------------------------------------
 --  Build a single CDM bar frame
 -------------------------------------------------------------------------------
@@ -329,6 +367,20 @@ BuildCDMBar = function(barIndex)
         frame._barIndex = barIndex
         cdmBarFrames[key] = frame
         cdmBarIcons[key] = {}
+    end
+
+    -- The settings this build takes and what it hangs the bar from, for Unlock Mode
+    -- (RegisterCDMUnlockElements): the setting can be ahead of the bar.
+    frame._builtFor, frame._builtAnchor = barData, barData.enabled and barData.anchorTo or nil
+    if ns.CDMBarAway(frame._builtAnchor) then
+        frame._wasAway = true
+    elseif frame._wasAway and barData.enabled then
+        frame._wasAway = nil
+        if not barsBack then
+            barsBack = {}
+            C_Timer.After(0, FlushBarsBack)
+        end
+        barsBack[key] = true
     end
 
     if not barData.enabled then
@@ -475,10 +527,7 @@ BuildCDMBar = function(barIndex)
                 local icons = cdmBarIcons[key]
                 if icons then
                     for ii = 1, #icons do
-                        -- 12.2 ACCESS [CooldownViewer items]: a refusing item is
-                        -- left for the lift's refresh (ns.CdmSkip).
-                        if icons[ii] and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(icons[ii]))
-                           and icons[ii]:GetFrameStrata() == "TOOLTIP" then
+                        if icons[ii] and icons[ii]:GetFrameStrata() == "TOOLTIP" then
                             icons[ii]:SetFrameStrata(barData.barStrata or "MEDIUM")
                             icons[ii]:SetFrameLevel(5 + ii)
                         end
@@ -491,8 +540,7 @@ BuildCDMBar = function(barIndex)
                 local icons = cdmBarIcons[key]
                 if icons then
                     for ii = 1, #icons do
-                        -- 12.2 ACCESS [CooldownViewer items] (ns.CdmSkip)
-                        if icons[ii] and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(icons[ii])) then
+                        if icons[ii] then
                             icons[ii]:SetFrameStrata("TOOLTIP")
                             icons[ii]:SetFrameLevel(9980 + ii)
                         end
@@ -526,8 +574,7 @@ BuildCDMBar = function(barIndex)
             if icons then
                 for ii = 1, #icons do
                     local ic = icons[ii]
-                    -- 12.2 ACCESS [CooldownViewer items] (ns.CdmSkip)
-                    if ic and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(ic)) then
+                    if ic then
                         if ic:IsMouseEnabled() then ic:EnableMouse(false) end
                         if ic.IsMouseMotionEnabled and ic:IsMouseMotionEnabled() then
                             ic:EnableMouseMotion(false)
@@ -921,17 +968,6 @@ LayoutCDMBar = function(barKey)
         return
     end
 
-    -- 12.2 ACCESS [CooldownViewer items]: a bar holding an item that refuses our
-    -- calls keeps its layout as it stands (laying out the rest would slide our
-    -- own frames into the locked items' slots); ns.CdmSkip owes the lift's
-    -- refresh, which lays every bar out again.
-    if EllesmereUI.IS_122 == true then
-        for i = 1, #icons do
-            local ic = icons[i]
-            if ic and ns.CdmSkip(ic) then return end
-        end
-    end
-
     -- Shift-Icons cd-state modes: shift-hidden icons are dropped from the layout entirely, so
     -- later icons close the gap and the bar resizes as if the icon were removed. Everything
     -- below (sizing, match math, slot positions) derives from this one array, so the filter IS
@@ -947,6 +983,8 @@ LayoutCDMBar = function(barKey)
                     filtered = {}
                     for j = 1, i - 1 do filtered[j] = icons[j] end
                 end
+                -- Alpha 0 fires no OnLeave: a tooltip open on the icon goes with it.
+                if barData.showTooltip and GameTooltip:IsOwned(icons[i]) then GameTooltip:Hide() end
             elseif filtered then
                 filtered[#filtered + 1] = icons[i]
             end
@@ -1607,8 +1645,12 @@ function ns.SetCdStateShiftHidden(fc, shiftHidden)
     if (fc._cdStateShiftHidden or false) == shiftHidden then return end
     fc._cdStateShiftHidden = shiftHidden
     -- Overflow-diverted frames render on the target bar, so the gap-close relayout must hit the
-    -- bar the frame is actually laid out on. Normally unreachable for diverted frames (Phase 3b's no-op rule), but a one-reanchor window exists after a shift effect is first configured.
+    -- bar the frame is actually laid out on.
     ns.QueueShiftLayout(fc._overflowLayoutBar or fc.barKey)
+    -- Max Icons counts the icons in the layout alone, so one joining or leaving moves the
+    -- cut: a bar whose overflow is running is divided again (Phase 3b of the reanchor).
+    local running = ns._cdmOverflowBars
+    if running and running[fc.barKey] then ns.QueueReanchor() end
 end
 
 -- The relayout a layout-dropped icon needs when it joins or leaves its bar's
@@ -1734,10 +1776,7 @@ local function ApplyCDMTooltipState(barKey)
         if icons then
             for i = 1, #icons do
                 local ic = icons[i]
-                -- 12.2 ACCESS [CooldownViewer items]: a refusing item keeps its
-                -- mouse state until the lift's refresh (ns.CdmSkip).
-                if ic and ic.EnableMouseMotion
-                   and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(ic)) then
+                if ic and ic.EnableMouseMotion then
                     -- Invisible placeholders, Empty Slots and Show When Missing
                     -- icons hidden while active are excluded even with tooltips
                     -- on: a slot with no art has nothing to hover, so capturing

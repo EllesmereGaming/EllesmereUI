@@ -175,14 +175,23 @@ initFrame:SetScript("OnEvent", function(self)
                 fosBtn:SetSize(fosFS:GetStringWidth() + 12, 18)
             end
             UpdateForceOnScreenLabel()
+            EllesmereUI.RegisterWidgetRefresh(UpdateForceOnScreenLabel)
+            local function ForcedOnScreen() return Cfg("forceOnScreen") == true end
+            -- What a click writes, and its undo or redo (which open no Edit Mode).
+            local function SetForceOnScreen(v)
+                Set("forceOnScreen", v)
+                if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
+                UpdateForceOnScreenLabel()
+            end
             fosBtn:SetPoint("TOP", infoLabel, "BOTTOM", 0, -10)
             fosBtn:SetScript("OnEnter", function() fosFS:SetTextColor(EG.r, EG.g, EG.b, 1) end)
             fosBtn:SetScript("OnLeave", function() fosFS:SetTextColor(EG.r, EG.g, EG.b, 0.75) end)
             fosBtn:SetScript("OnClick", function()
                 if InCombatLockdown() then return end
-                Set("forceOnScreen", not (Cfg("forceOnScreen") == true))
-                if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
-                UpdateForceOnScreenLabel()
+                local u = EllesmereUI._UndoBegin(fosBtn, ForcedOnScreen, SetForceOnScreen, "toggle")
+                if u then u.label = "Force Quest Tracker on Screen" end
+                SetForceOnScreen(not ForcedOnScreen())
+                if u then EllesmereUI._UndoEnd(u) end
                 if EditModeManagerFrame and not CUSTOM then ShowUIPanel(EditModeManagerFrame) end
             end)
             y = y - 68
@@ -209,6 +218,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local function ColorSetter(keys)
             return function(cr, cg, cb)
+                EllesmereUI._PickerKeys(DB(), nil, keys.r, keys.g, keys.b)
                 Set(keys.r, cr); Set(keys.g, cg); Set(keys.b, cb)
                 RefreshAll()
             end
@@ -249,6 +259,7 @@ initFrame:SetScript("OnEvent", function(self)
                     return (Cfg(rKey) or customDefault[1]), (Cfg(gKey) or customDefault[2]), (Cfg(bKey) or customDefault[3])
                 end,
                 setValue = function(r, g, b)
+                    EllesmereUI._PickerKeys(DB(), nil, rKey, gKey, bKey, classKey, accentKey)
                     Set(rKey, r); Set(gKey, g); Set(bKey, b)
                     Set(classKey, false); Set(accentKey, false)
                     RefreshAll(); EllesmereUI:RefreshPage()
@@ -718,7 +729,10 @@ initFrame:SetScript("OnEvent", function(self)
                         disabled=ProgressOff,
                         disabledTooltip="Requires Color Objectives by Progress.", rawTooltip=true,
                         get=function() return Cfg(kr) or d[1], Cfg(kg) or d[2], Cfg(kb) or d[3] end,
-                        set=function(cr, cg, cb) Set(kr, cr); Set(kg, cg); Set(kb, cb); RefreshAll() end }
+                        set=function(cr, cg, cb)
+                            EllesmereUI._PickerKeys(DB(), nil, kr, kg, kb)
+                            Set(kr, cr); Set(kg, cg); Set(kb, cb); RefreshAll()
+                        end }
                 end
                 EllesmereUI.BuildInlineCog(r._leftRegion, {
                     disabled = EUI_ONLY, disabledTooltip = OFF_TIP,
@@ -886,6 +900,7 @@ initFrame:SetScript("OnEvent", function(self)
                           return Cfg("customZoneR") or 1, Cfg("customZoneG") or 1, Cfg("customZoneB") or 1
                       end,
                       setValue = function(r, g, b)
+                          EllesmereUI._PickerKeys(EQT.DB(), EQT.RefreshCustom, "customZoneR", "customZoneG", "customZoneB", "customZoneUseAccent")
                           Set("customZoneR", r); Set("customZoneG", g); Set("customZoneB", b)
                           PickZone(false)
                       end,
@@ -1166,14 +1181,15 @@ initFrame:SetScript("OnEvent", function(self)
         local function BuildExtras()
             _, h = W:SectionHeader(parent, "EXTRAS", y); y = y - h
 
+            -- undoDeep: the cogs' two Hold Shift toggles switch each other off.
             row, h = W:DualRow(parent, y,
-                { type="toggle", text="Auto Accept Quests",
+                { type="toggle", text="Auto Accept Quests", undoDeep=true,
                   getValue=function() return Cfg("autoAccept") or false end,
                   setValue=function(v)
                       Set("autoAccept", v)
                       if EQT.SyncAutoQuests then EQT.SyncAutoQuests() end
                   end },
-                { type="toggle", text="Auto Turn In Quests",
+                { type="toggle", text="Auto Turn In Quests", undoDeep=true,
                   getValue=function() return Cfg("autoTurnIn") or false end,
                   setValue=function(v)
                       Set("autoTurnIn", v)
@@ -1314,6 +1330,8 @@ initFrame:SetScript("OnEvent", function(self)
         -- Setting, on the EUI page that holds its row (EUI_NS.EntryPage).
         movedSections = { [PAGE_BLIZZ] = { ["CUSTOM TRACKER"] = PAGE_EUI } },
         buildPage   = function(pageName, p, yOffset) return BuildPage(pageName, p, yOffset) end,
+        -- Title Difficulty Colors
+        resetGame = function() EllesmereUI.ResetCVar("showQuestDifficultyColor", "EllesmereUIQuestTracker") end,
         onReset = function()
             local d = _G._EQT_DB
             if d and d.ResetProfile then d:ResetProfile() end

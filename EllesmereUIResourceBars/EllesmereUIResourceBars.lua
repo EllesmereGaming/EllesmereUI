@@ -36,9 +36,10 @@ end
 local UnitHealthMax = UnitHealthMax
 local UnitPowerMax = UnitPowerMax
 local UnitClass = UnitClass
--- Vanilla-based clients (WoW Forever) have no specialization API: every
--- reader then sees "no spec", the state a fresh character is in anyway.
-local GetSpecialization = GetSpecialization or function() return nil end
+-- WoW Forever has no specs: every reader there sees "no spec", the state a
+-- fresh character is in anyway.
+local GetSpecialization = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization
+    or function() return nil end
 local GetShapeshiftFormID = GetShapeshiftFormID
 
 -------------------------------------------------------------------------------
@@ -315,10 +316,12 @@ local POWER_COLORS = setmetatable({}, { __index = function(t, powerKey)
 end })
 -- ApplyColorsToOUF is the parent's universal "colors changed" entry point (swatch
 -- edits, resets, global-mode toggle, Pull Colors From, profile switches), so wiping
--- the memo there covers every palette edge; bars simply recolor next tick.
+-- the memo there covers every palette edge; the paint stamps name the config
+-- generation, so it moves too (EUI_ResourceBars_Update.lua's hook repaints).
 if EllesmereUI and hooksecurefunc then
     hooksecurefunc(EllesmereUI, "ApplyColorsToOUF", function()
         table.wipe(POWER_COLORS)
+        ns.CfgGen = (ns.CfgGen or 0) + 1
     end)
 end
 

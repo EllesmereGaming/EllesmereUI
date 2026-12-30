@@ -36,6 +36,104 @@ local modules             = EUI_NS.modules
 local _widgetRefreshList  = EllesmereUI._widgetRefreshList
 local IsAddonLoaded       = C_AddOns.IsAddOnLoaded
 
+-------------------------------------------------------------------------------
+--  What the shared pages offer in a standalone build (one module): one row per
+--  module, the ONE place that says it. EllesmereUI._Offers(what) asks for the
+--  build's own module, EllesmereUI._Offers(what, item) for one word of a list.
+--  In the suite everything is offered. A module with no row here is offered
+--  everything too.
+--    style, theme, glows       those Appearance tabs
+--    icons, bars, windows      the look tabs: the controls the module's look
+--                              adapter has (EUI_Appearance_Adapters_*.lua)
+--    cards                     the look tabs that hold a texture card of it
+--    samples                   the look tabs whose preview draws it
+--    numbers, fullNumbers      Text: the value types it writes; the full-number tags
+--    iconText                  Text: its entry of Outline Icon Text
+--    power, resource           Colors: those palettes (every module has class colors)
+--    darken                    Colors: the darkening it reads, where it has no Dark Mode
+--    dark                      Bars: Dark Mode ("opacity": its two opacities too)
+--    movers                    Unlock Mode; points, overlap: its two General rows
+--    edit                      Click to Edit Anything
+--    overrides, glyph          the Overrides tab; the tab bar's override button
+--    gamepad                   Global Settings > Gamepad, its section
+--    timers, swiftmend         those two General rows
+--    spin                      Party Mode's Spinning targets
+--    export                    Export Profile (else Full Export alone)
+-------------------------------------------------------------------------------
+do
+    local own
+    if IS_STANDALONE then
+        local FV = EllesmereUI.IS_FOREVER == true
+        local ICONS, ALL_ICONS = "radius borderColor borderStyle borderSize crop", "radius borderColor borderStyle borderSize shape crop"
+        local BARS, ROUND_BARS = "radius borderStyle borderSize borderColor texture", "radius borderStyle borderSize borderColor texture corners"
+        local WINDOW = "radius borderStyle borderSize borderColor"
+        own = ({
+            EllesmereUIActionBars = { style = true, theme = true, glows = true, icons = ALL_ICONS, bars = BARS,
+                cards = "bars", samples = "icons", iconText = "actionBars", darken = "class", movers = true, points = true,
+                overlap = true, edit = true, overrides = true, glyph = true, gamepad = "actionBars", swiftmend = true, spin = "actionBars",
+                export = true },
+            EllesmereUIUnitFrames = { style = true, theme = true, glows = true, icons = ALL_ICONS, bars = ROUND_BARS,
+                cards = "bars", samples = "icons bars", numbers = "health power maxHealth absorb bossHealth", fullNumbers = true,
+                iconText = "unitFrames", power = true, resource = true, dark = "opacity", movers = true, points = true,
+                overlap = true, edit = true, overrides = true, glyph = true, gamepad = "unitFrames", timers = true,
+                spin = "unitFrames", export = true },
+            EllesmereUIRaidFrames = { style = true, theme = true, glows = true, icons = ICONS, bars = ROUND_BARS,
+                cards = "bars", samples = "icons bars", numbers = "health power maxHealth absorb", fullNumbers = true,
+                iconText = "raidFrames", power = true, dark = "opacity", movers = true, points = true, overlap = true,
+                edit = true, overrides = true, glyph = true, timers = true, spin = "partyFrames raidFrames", export = true },
+            EllesmereUINameplates = { style = true, theme = true, glows = true, icons = ICONS, bars = ROUND_BARS,
+                cards = "bars", samples = "icons bars", numbers = "health maxHealth absorb", fullNumbers = true, power = true,
+                darken = "class resource power", overrides = true, glyph = true, timers = true, export = true },
+            EllesmereUICooldownManager = { style = true, theme = true, glows = true, icons = ALL_ICONS, bars = BARS,
+                cards = "bars", samples = "icons", iconText = "cdm", darken = "class", movers = true, points = true,
+                overlap = true, edit = true, overrides = true, glyph = true, timers = true, swiftmend = true, export = true },
+            EllesmereUIResourceBars = { style = true, theme = true, icons = WINDOW, bars = ROUND_BARS, cards = "bars",
+                samples = "bars", numbers = "health power maxHealth", fullNumbers = true, power = true, resource = true,
+                dark = "plain", movers = true, points = true, overlap = true, edit = true, overrides = true, glyph = true,
+                gamepad = "resourceBars", timers = true, spin = "resource power", export = true },
+            EllesmereUIAuraBuffReminders = { theme = true, glows = true, icons = ALL_ICONS, samples = "icons", power = true,
+                darken = "class power", movers = true, points = not FV, overlap = not FV, edit = true, overrides = true,
+                timers = true, export = true },
+            EllesmereUIBags = { style = FV, iconText = "bags", darken = "class", edit = true, export = true },
+            EllesmereUIBlizzardSkin = EllesmereUI._FRIENDS_ONLY and { export = true } or { style = true, theme = true, bars = ROUND_BARS, windows = WINDOW,
+                cards = not FV and "bars", samples = "windows", power = true, darken = "class power", movers = true,
+                points = not FV, overlap = true, edit = true, overrides = true, export = true },
+            EllesmereUIChat = { style = true, theme = true, windows = WINDOW, cards = "windows", samples = "windows",
+                darken = "class", movers = true, overlap = true, edit = true, overrides = true, glyph = true, export = true },
+            EllesmereUIDamageMeters = { style = true, theme = true, bars = BARS, windows = WINDOW, cards = "bars",
+                samples = "bars", numbers = "meter", darken = "class", movers = true, points = true, overlap = true,
+                edit = true, overrides = true, export = true },
+            EllesmereUIDataBars = { theme = true, bars = BARS, cards = "bars", darken = "class", movers = true,
+                points = true, overlap = true, edit = true, overrides = true, glyph = true, spin = "dataBars", export = true },
+            EllesmereUIForeverEssentials = { style = true, bars = "borderStyle borderSize borderColor texture",
+                windows = "borderStyle borderSize borderColor", numbers = "meter", darken = "class", movers = true,
+                points = true, overlap = true, edit = true, overrides = true },
+            EllesmereUIGroupFinder = { theme = true, windows = "borderColor", darken = "class", export = true },
+            EllesmereUIMinimap = { style = true, darken = "class", movers = true, edit = true, overrides = true, glyph = true,
+                export = true },
+            EllesmereUIMythicTimer = { theme = true, glows = true, bars = BARS, cards = "bars", numbers = "meter",
+                darken = "class", movers = true, points = true, overlap = true, edit = true, overrides = true, timers = true,
+                export = true },
+            EllesmereUIQoL = { theme = true, icons = not FV and ALL_ICONS, bars = BARS, cards = "bars",
+                samples = not FV and "icons", darken = "class", movers = true, points = true, overlap = true, edit = true,
+                overrides = true, spin = "waypointArrow", export = true },
+            EllesmereUIQuestTracker = { style = true, theme = true, windows = WINDOW, samples = "windows", darken = "class",
+                movers = true, edit = true, export = true },
+            EllesmereUIQuickdraw = { export = true },
+        })[(...)]
+    end
+    function EllesmereUI._Offers(what, item)
+        if not own then return true end
+        local v = own[what]
+        if not item then return v and true or false end
+        return type(v) == "string" and (" " .. v .. " "):find(" " .. item .. " ", 1, true) ~= nil
+    end
+    -- Nothing to move: /unlock (EllesmereUI.lua) stays free for other addons.
+    if own and not own.movers then
+        SLASH_EUIUNLOCK1, SlashCmdList.EUIUNLOCK = nil, nil
+    end
+end
+
 -- The sidebar power button's confirm: switch a module on or off, reloading from
 -- the click. Also a What's New card that offers to switch on a module that is
 -- off (entry.enable, EUI_WhatsNew_Options.lua).
@@ -223,6 +321,15 @@ function EllesmereUI:RegisterOnHide(fn)
     _onHideCallbacks[#_onHideCallbacks + 1] = fn
 end
 
+-- Ends an open color picker as its Cancel does. The picker writes into the
+-- settings that are live, so whatever puts other values there (a profile
+-- switch, an override session or layer) ends it first: its Cancel then still
+-- reaches the settings it was opened on.
+function EllesmereUI._EndColorPicker()
+    local picker = EllesmereUI._colorPickerPopup
+    if picker and picker:IsShown() then picker:Hide() end
+end
+
 -------------------------------------------------------------------------------
 --  Tab helpers  (forward-declared, defined before CreateMainFrame uses them)
 -------------------------------------------------------------------------------
@@ -268,6 +375,9 @@ local function BuildFrame()
         if EllesmereUI.PadNative() then EllesmereUI.RaiseGamePadCursor() end
     end)
     mainFrame:SetScript("OnHide", function()
+        -- Before anything else on a close: an override session that a later
+        -- OnHide hook ends still holds its own values here.
+        EllesmereUI._EndColorPicker()
         -- Relaxed Animations: a page fold still gliding lands.
         if M then PageFoldLand() end
         -- Every close path (Escape, combat, the mini window's X) unfolds a collapsed
@@ -1011,8 +1121,12 @@ local function BuildSidebar()
     local NAV_LEFT    = 20    -- left padding for icon
     local NAV_TXT_GAP = 10    -- gap between icon and label
     -- The fixed rows above the addon list: Unlock Mode, Click to Edit Anything,
-    -- Global Settings, Appearance, Patch Notes, Profiles & Presets.
+    -- Global Settings, Appearance, Patch Notes, Profiles & Presets. A standalone
+    -- build leaves out the first two where its module has nothing for them, and
+    -- has a row to the full suite in the place of Patch Notes. navRows: the rows
+    -- built so far (a row's slot is the count before it).
     local FIXED_NAV_ROWS = 6
+    local navRows = 0
 
     -- Helper: create a 1px horizontal glow line on a sidebar button (TOP or BOTTOM edge)
     local function MakeNavEdgeLine(btn, edge)
@@ -1066,7 +1180,8 @@ local function BuildSidebar()
     -------------------------------------------------------------------
     --  Unlock Mode button  (always top, not a module -- just triggers unlock)
     -------------------------------------------------------------------
-    do
+    if EllesmereUI._Offers("movers") then
+        navRows = navRows + 1
         local btn = CreateFrame("Button", nil, sidebar)
         btn:SetSize(SIDEBAR_W, NAV_ROW_H)
         btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 0, NAV_TOP)
@@ -1146,10 +1261,11 @@ local function BuildSidebar()
     --  mode on or off through EllesmereUI._ClickToEditFromSidebar; the panel
     --  stays open, and the row wears the selected look while the mode is on)
     -------------------------------------------------------------------
-    do
+    if EllesmereUI._Offers("edit") then
         local btn = CreateFrame("Button", nil, sidebar)
         btn:SetSize(SIDEBAR_W, NAV_ROW_H)
-        btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 0, NAV_TOP - NAV_ROW_H)
+        btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 0, NAV_TOP - NAV_ROW_H * navRows)
+        navRows = navRows + 1
         btn:SetFrameLevel(sidebar:GetFrameLevel() + 1)
 
         DecorateSidebarButton(btn)
@@ -1230,14 +1346,15 @@ local function BuildSidebar()
 
     -------------------------------------------------------------------
     --  Fixed module rows (Global Settings, Appearance, Patch Notes, Profiles &
-    --  Presets): each opens one page set of ours. slot = rows below the top
-    --  one (Unlock Mode); onClick runs before the module is selected.
+    --  Presets): each opens one page set of ours, below the rows built before
+    --  it; onClick runs before the module is selected.
     -------------------------------------------------------------------
     local function SidebarIcon(file) return ICONS_PATH .. "sidebar\\" .. file end
-    local function MakeFixedModuleRow(slot, folder, labelText, iconOn, iconOff, onClick)
+    local function MakeFixedModuleRow(folder, labelText, iconOn, iconOff, onClick)
         local btn = CreateFrame("Button", nil, sidebar)
         btn:SetSize(SIDEBAR_W, NAV_ROW_H)
-        btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 0, NAV_TOP - NAV_ROW_H * slot)
+        btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 0, NAV_TOP - NAV_ROW_H * navRows)
+        navRows = navRows + 1
         btn:SetFrameLevel(sidebar:GetFrameLevel() + 1)
 
         DecorateSidebarButton(btn)
@@ -1314,7 +1431,7 @@ local function BuildSidebar()
         return btn
     end
 
-    MakeFixedModuleRow(2, "_EUIGlobal", EllesmereUI.L("Global Settings"),
+    MakeFixedModuleRow("_EUIGlobal", EllesmereUI.L("Global Settings"),
         SidebarIcon("settings-ig-on-2.png"), SidebarIcon("settings-ig-2.png"))
 
     -------------------------------------------------------------------
@@ -1323,7 +1440,7 @@ local function BuildSidebar()
     --  /euiresethint shows it again). Built only while it shows.
     -------------------------------------------------------------------
     do
-        local btn = MakeFixedModuleRow(3, EllesmereUI.APPEARANCE_KEY, EllesmereUI.L("Appearance"),
+        local btn = MakeFixedModuleRow(EllesmereUI.APPEARANCE_KEY, EllesmereUI.L("Appearance"),
             SidebarIcon("appearance-on.png"), SidebarIcon("appearance-off.png"))
         local badge
         EllesmereUI._UpdateAppearanceNew = function()
@@ -1350,10 +1467,19 @@ local function BuildSidebar()
 
     -------------------------------------------------------------------
     --  Patch Notes (selects the _EUIPatchNotes module; its click consumes
-    --  the new-patch reminder dot, which re-arms on the next version increase)
+    --  the new-patch reminder dot, which re-arms on the next version increase).
+    --  A standalone build has no such module: a row there names the full suite
+    --  and shows its address to copy.
     -------------------------------------------------------------------
-    do
-        local btn = MakeFixedModuleRow(4, "_EUIPatchNotes", EllesmereUI.L("Patch Notes"),
+    if IS_STANDALONE then
+        MakeFixedModuleRow("_EUISuite", EllesmereUI.L("Full EUI Suite"),
+            SidebarIcon("eui-legends-on.png"), SidebarIcon("eui-legends-off.png"), function()
+                EllesmereUI:ShowCopyPopup(EllesmereUI.L("Full EUI Suite"),
+                    EllesmereUI.L("This is one module of EllesmereUI: press Ctrl+C to copy the link to the full suite."),
+                    "https://ellesmereui.com", { keep = "suiteLink" })
+            end)
+    else
+        local btn = MakeFixedModuleRow("_EUIPatchNotes", EllesmereUI.L("Patch Notes"),
             SidebarIcon("notes-on.png"), SidebarIcon("notes-off.png"), function()
                 if EllesmereUIDB and EllesmereUIDB.patchDotPending then
                     EllesmereUIDB.patchDotPending = nil
@@ -1401,13 +1527,15 @@ local function BuildSidebar()
         EllesmereUI._patchNotesSidebarBtn = btn
     end
 
-    EllesmereUI._profilesSidebarBtn = MakeFixedModuleRow(5, "_EUIProfiles", EllesmereUI.L("Profiles & Presets"),
+    -- A standalone build has no presets (EUI__General_Options.lua).
+    EllesmereUI._profilesSidebarBtn = MakeFixedModuleRow("_EUIProfiles",
+        IS_STANDALONE and EllesmereUI.L("Profiles") or EllesmereUI.L("Profiles & Presets"),
         SidebarIcon("profiles-on.png"), SidebarIcon("profiles-off.png"))
 
     -- First addon starts below the fixed rows (Unlock, Click to Edit Anything,
     -- Global, Appearance, Patch Notes, Profiles & Presets; EUI Legends is a Global
     -- Settings tab)
-    local ORIG_ADDON_NAV_TOP = NAV_TOP - NAV_ROW_H * FIXED_NAV_ROWS
+    local ORIG_ADDON_NAV_TOP = NAV_TOP - NAV_ROW_H * navRows
 
     -----------------------------------------------------------------------
     --  Sidebar search bar (filters addon list by display name or page name)
@@ -1486,10 +1614,12 @@ local function BuildSidebar()
 
     -----------------------------------------------------------------------
     --  Scrollable addon nav container
-    --  The roster exceeds the space between ADDON_NAV_TOP and the class art, so addon
+    --  The roster exceeds the space below ADDON_NAV_TOP, so addon
     --  buttons live in a ScrollFrame with smooth wheel scrolling and a thin right thumb.
     -----------------------------------------------------------------------
-    local ADDON_VISIBLE_ROWS    = 10   -- 40px rows; one less per fixed row added (the fifth and sixth), so the viewport still ends at the same spot
+    -- 40px rows; one less per fixed row added (the fifth and sixth), one more per
+    -- fixed row left out, so the viewport still ends at the same spot
+    local ADDON_VISIBLE_ROWS    = 10 + FIXED_NAV_ROWS - navRows
     -- +30 = 20px viewport bonus plus 10px offsetting the SB_TOP_PAD bump, so growing the
     -- search-bar padding cannot shrink the viewport. ARROW_RESERVE = strip for the arrow.
     local ADDON_ARROW_RESERVE   = 24
@@ -2115,9 +2245,10 @@ local function BuildSidebar()
     do
         local artFile = CLASS_ART_MAP[playerClass] or "warrior.png"
         local classArt = sidebar:CreateTexture(nil, "BACKGROUND", nil, -1)
-        classArt:SetTexture(ICONS_PATH .. "sidebar\\class-accent\\" .. artFile)
+        classArt:SetTexture(ICONS_PATH .. "class-accent\\" .. artFile)
         classArt:SetSize(156, 145)
-        classArt:SetPoint("BOTTOM", sidebar, "BOTTOM", 10, 200)
+        -- In the middle of the addon list's viewport, behind its rows.
+        classArt:SetPoint("CENTER", addonScrollFrame, "CENTER", 10, 0)
         classArt:SetAlpha(1)
     end
 
@@ -3160,6 +3291,8 @@ local function BuildFooter(rightW, rightX)
             linkPopup._eb:SetText(url)
             linkPopup:ClearAllPoints()
             linkPopup:SetPoint("BOTTOM", anchorBtn, "TOP", 0, 8)
+            EllesmereUI._MarkPanelPrompt(linkBackdrop)
+            EllesmereUI._MarkPanelPrompt(linkPopup)
             linkBackdrop:SetAlpha(0); linkBackdrop:Show(); linkBackdrop._fadeIn:Play()
             linkPopup:SetAlpha(0); linkPopup:Show(); linkPopup._fadeIn:Play()
             linkPopup._eb:SetFocus(); linkPopup._eb:HighlightText()
@@ -3767,6 +3900,11 @@ function EllesmereUI._NavTarget(pageKey, text, frame)
 end
 
 function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
+    -- Set right before the call by a link that also opens the setting's checkbox
+    -- list: the key of the row to flash in it. Taken here, so it never outlives
+    -- its own link.
+    local openRow = EUI_NS.navOpenRow
+    EUI_NS.navOpenRow = nil
     moduleName, pageName = EllesmereUI._ResolveMovedPage(moduleName, pageName, sectionName)
     -- A page showing one section at a time opens on the one named.
     if not preSelectFn and type(sectionName) == "string" then
@@ -3810,6 +3948,27 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
         end
         return nil
     end
+    -- The row a text names, from lists of rows, and what of it to highlight: the first
+    -- row whose label or slot equals the text, so a later exact match wins over an
+    -- earlier row that only contains it; failing that, the first row containing it.
+    -- A split row's label joins its halves' ("Top" and "Right"): it counts as equal
+    -- only where the left half's own name does. exact: no row that only contains it.
+    local function FindRow(lists, text, exact)
+        for pass = 1, exact and 1 or 2 do
+            for _, rows in ipairs(lists) do
+                for _, m in ipairs(rows) do
+                    if (m._labelText and m._labelText:find(text, 1, true))
+                       or (m._labelTextLoc and m._labelTextLoc:find(text, 1, true)) then
+                        local slot = ResolveHighlightSlot(m, text, pass == 1)
+                        if pass == 2 or slot or (m._labelText == text or m._labelTextLoc == text)
+                           and (not m._leftRegion or m._leftRegion._slotLabel == text) then
+                            return m, slot or ResolveHighlightSlot(m, text) or m
+                        end
+                    end
+                end
+            end
+        end
+    end
 
     -- Refused in combat like Show (see there), before the page selection below
     -- runs, which has no combat check of its own.
@@ -3822,6 +3981,7 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
     -- building the panel on the session's first open, so run the whole deep
     -- link next frame rather than navigating a panel that does not exist yet.
     if self:_SplitFirstOpen(function()
+        EUI_NS.navOpenRow = openRow
         EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
     end) then return end
 
@@ -3850,8 +4010,13 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
         end
     end
 
-    self:Show()
+    self:Show(preSelectFn ~= nil or moduleName ~= activeModule or pageName ~= activePage)
     self:SelectModule(moduleName)
+    -- The module did not open (locked during an override editing session): its
+    -- page name and pre-select mean nothing to the module that stays open.
+    if modules[moduleName] and activeModule ~= moduleName then return end
+    -- A module this standalone build does not have: its page name means nothing here.
+    if IS_STANDALONE and not modules[moduleName] then return end
     self:SelectPage(pageName)
 
     -- Switch dropdown AFTER the page is loaded, then force a full rebuild.
@@ -3877,81 +4042,123 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
         self:RefreshPage(true)
     end
 
-    C_Timer.After(0.05, function()
+    local function Land()
         if EUI_NS.navSerial ~= serial then return end
         local cacheKey = moduleName .. "::" .. pageName
         local cached = _pageCache[cacheKey]
         if not cached or not cached.wrapper then return end
 
-        local sections = CollectAllChildren(cached.wrapper)
+        local sections, orphans = CollectAllChildren(cached.wrapper)
+        -- Two cards of one page can each hold a section of that name (Window
+        -- Skins' QUALITY OF LIFE): the row is looked for in all of them.
+        local target, hlTarget, lists = nil, nil, {}
         for _, sec in ipairs(sections) do
-            if sec.header._sectionName == sectionName then
-                -- Find the row to scroll to; narrow the highlight to the matching
-                -- slot (DualRow half) when possible, otherwise pulse the whole row.
-                local target = sec.header
-                local hlTarget = sec.header
-                if highlightText then
-                    -- The first row whose label or slot equals the text, so a later exact
-                    -- match wins over an earlier row that only contains it; failing that,
-                    -- the first row containing it.
-                    for pass = 1, 2 do
-                        for _, m in ipairs(sec.members) do
-                            if (m._labelText and m._labelText:find(highlightText, 1, true))
-                               or (m._labelTextLoc and m._labelTextLoc:find(highlightText, 1, true)) then
-                                local slot = ResolveHighlightSlot(m, highlightText, pass == 1)
-                                if pass == 2 or slot or m._labelText == highlightText
-                                   or m._labelTextLoc == highlightText then
-                                    target = m
-                                    hlTarget = slot or ResolveHighlightSlot(m, highlightText) or m
-                                    break
-                                end
-                            end
-                        end
-                        if target ~= sec.header then break end
-                    end
-                end
-
-                local a = target._origAnchor
-                if a then
-                    local scrollPos = math.abs(a[5]) - 40
-                    EllesmereUI.SmoothScrollTo(scrollPos)
-                    -- A page-pool rebuild in between dresses the row again (for
-                    -- another slot, maybe): no pulse then.
-                    local Gen = EUI_NS.PoolGen
-                    local hlGen = Gen and Gen(hlTarget)
-                    C_Timer.After(0.15, function()
-                        if EUI_NS.navSerial ~= serial then return end
-                        if Gen and Gen(hlTarget) ~= hlGen then return end
-                        local hl = GetSearchHighlight()
-                        PlaySearchHighlight(hl, hlTarget)
-                        EUI_NS.navHl, EUI_NS.navHlRow = hl, hlTarget
-                        -- Undo hides the jump highlights since the last page pass with its result card.
-                        local nh = EllesmereUI._navHighlights
-                        if not nh then nh = {}; EllesmereUI._navHighlights = nh end
-                        nh[#nh + 1] = hl
-                        hl._undoRow = hlTarget
-                    end)
-                end
-                return
+            if sec.header._sectionName == sectionName or sectionName and sec.header._searchSection == sectionName then
+                target = target or sec.header
+                lists[#lists + 1] = sec.members
             end
         end
-        -- No section by that name: a row the page named for deep links
-        -- (EllesmereUI._NavTarget), if it shows.
+        -- A row the page named for deep links (EllesmereUI._NavTarget), if it shows.
         local byPage = highlightText and EllesmereUI._navTargets and EllesmereUI._navTargets[cacheKey]
-        local row = byPage and byPage[highlightText]
-        if row and row:IsVisible() then
+        local named = byPage and byPage[highlightText]
+        if named and not named:IsVisible() then named = nil end
+        if target then
+            -- Find the row to scroll to; narrow the highlight to the matching
+            -- slot (DualRow half) when possible, otherwise pulse the whole row.
+            hlTarget = target
+            if highlightText then
+                local row, slot = FindRow(lists, highlightText)
+                if not row then
+                    -- A module card below that section (Appearance) counts as a section
+                    -- of its own here: its rows know the section they were built under.
+                    lists = { {} }
+                    for _, sec in ipairs(sections) do
+                        for _, m in ipairs(sec.members) do
+                            local h = m._sectionHeader
+                            if h and (h._sectionName == sectionName or h._searchSection == sectionName) then
+                                lists[1][#lists[1] + 1] = m
+                            end
+                        end
+                    end
+                    row, slot = FindRow(lists, highlightText)
+                end
+                if row then target, hlTarget = row, slot end
+            end
+        elseif highlightText and not sectionName and not named then
+            -- A row built under no section: above the page's first header (a button
+            -- among them by a part of its row's label), or in a card without one.
+            lists[1] = orphans
+            for _, sec in ipairs(sections) do lists[#lists + 1] = sec.members end
+            target, hlTarget = FindRow(lists, highlightText, true)
+            if not target then target, hlTarget = FindRow({ orphans }, highlightText) end
+        end
+        if target then
+            local filtered = cached._searchFiltered
+            -- The page's own search hides the row: its text goes, and the link looks
+            -- again on the whole page. A row the search shows keeps the text.
+            if filtered and not target:IsShown() and activeModule == moduleName and activePage == pageName then
+                if tabBar and tabBar._searchBox then tabBar._searchBox:SetText("") end
+                if cached._searchFiltered then EllesmereUI:ApplyInlineSearch("") end
+                C_Timer.After(0.05, Land)
+                return
+            end
+            local a = target._origAnchor
+            if a then
+                -- A filtered page holds its rows closer together than it was built.
+                local y = filtered and select(5, target:GetPoint(1)) or a[5]
+                local scrollPos = math.abs(y) - 40
+                -- A link that opens a list stays at the page's top while its row
+                -- shows there.
+                if openRow and math.abs(y) + target:GetHeight() <= scrollFrame:GetHeight() then scrollPos = 0 end
+                EllesmereUI.SmoothScrollTo(scrollPos)
+                -- A page-pool rebuild in between dresses the row again (for
+                -- another slot, maybe): no pulse then.
+                local Gen = EUI_NS.PoolGen
+                local hlGen = Gen and Gen(hlTarget)
+                C_Timer.After(0.15, function()
+                    if EUI_NS.navSerial ~= serial then return end
+                    if Gen and Gen(hlTarget) ~= hlGen then return end
+                    local hl = GetSearchHighlight()
+                    PlaySearchHighlight(hl, hlTarget)
+                    EUI_NS.navHl, EUI_NS.navHlRow = hl, hlTarget
+                    -- Undo hides the jump highlights since the last page pass with its result card.
+                    local nh = EllesmereUI._navHighlights
+                    if not nh then nh = {}; EllesmereUI._navHighlights = nh end
+                    nh[#nh + 1] = hl
+                    hl._undoRow = hlTarget
+                    if not (openRow and hlTarget._control) then return end
+                    -- The list closes by itself while its button is out of view: it
+                    -- opens once the page has come to rest.
+                    local function OpenList()
+                        if EUI_NS.navSerial ~= serial or not hlTarget:IsVisible() then return end
+                        if Gen and Gen(hlTarget) ~= hlGen then return end
+                        local at = tonumber(scrollFrame:GetVerticalScroll()) or 0
+                        if math.abs(EllesmereUI.GetContentScroll() - at) > 1 then
+                            C_Timer.After(0.05, OpenList)
+                            return
+                        end
+                        EllesmereUI._OpenDropdownOnRow(hlTarget._control, openRow)
+                    end
+                    OpenList()
+                end)
+            end
+            return
+        end
+        -- No section by that name: the named row.
+        if named then
             C_Timer.After(0.15, function()
-                if EUI_NS.navSerial ~= serial or not row:IsVisible() then return end
+                if EUI_NS.navSerial ~= serial or not named:IsVisible() then return end
                 local hl = GetSearchHighlight()
-                PlaySearchHighlight(hl, row)
-                EUI_NS.navHl, EUI_NS.navHlRow = hl, row
+                PlaySearchHighlight(hl, named)
+                EUI_NS.navHl, EUI_NS.navHlRow = hl, named
                 local nh = EllesmereUI._navHighlights
                 if not nh then nh = {}; EllesmereUI._navHighlights = nh end
                 nh[#nh + 1] = hl
-                hl._undoRow = row
+                hl._undoRow = named
             end)
         end
-    end)
+    end
+    C_Timer.After(0.05, Land)
 end
 
 -- Searchable label for any child frame. On translated clients the localized variant is
@@ -4563,7 +4770,6 @@ do
         EllesmereUIBlizzardSkin = true,
         EllesmereUIQuestTracker = true,
         EllesmereUIMinimap = true,
-        EllesmereUIFriends = true,
         EllesmereUIChat = true,
         EllesmereUIDamageMeters = true,
         EllesmereUIBags = true,
@@ -4842,8 +5048,9 @@ local function PagePassBody(cacheKey, pageName, config, refresh)
     local ok, totalH = true, 0
     if config.buildPage then
         EllesmereUI._passReadSearchFlag = nil
-        -- A card context left set by a build that errored.
-        EllesmereUI._searchContext = nil
+        -- A card or less-common section context left set by a build that errored.
+        EllesmereUI._searchContext, EllesmereUI._searchNotSection = nil, nil
+        EllesmereUI._searchLessCommon = nil
         EllesmereUI._buildingModule = activeModule
         EllesmereUI._buildingPage = pageName
         local h
@@ -5272,7 +5479,21 @@ function EllesmereUI:SelectPage(pageName)
         return
     end
     if not activeModule or not modules[activeModule] then return end
-    if pageName == activePage then return end
+    -- A standalone build lists only the shared pages that apply to its module:
+    -- a link to another one stays on the page SelectModule opened.
+    if IS_STANDALONE and modules[activeModule]._ownPages then
+        local listed = false
+        for _, p in ipairs(modules[activeModule].pages) do
+            if p == pageName then listed = true; break end
+        end
+        if not listed then return end
+    end
+    -- Already open, but picked: from now on it is the module's page, also where an
+    -- override session opened it in place of a locked one.
+    if pageName == activePage then
+        _lastPagePerModule[activeModule] = pageName
+        return
+    end
 
     -- A link tab (config.pageLinks[pageName] = { module =, page = }) opens another
     -- module's page instead of one of its own. Nothing here changes, so coming
@@ -5283,9 +5504,16 @@ function EllesmereUI:SelectPage(pageName)
         if modules[link.module] then
             -- SelectModule opens a module on its last page: make that the target,
             -- so the module's previous page is never built on the way.
+            -- SelectModule refuses a module locked by an override editing session:
+            -- the click then does nothing, and that module keeps its last page.
+            local lastPage = _lastPagePerModule[link.module]
             _lastPagePerModule[link.module] = link.page
             self:SelectModule(link.module)
-            if activePage ~= link.page then self:SelectPage(link.page) end
+            if activeModule ~= link.module then
+                _lastPagePerModule[link.module] = lastPage
+            elseif activePage ~= link.page then
+                self:SelectPage(link.page)
+            end
         end
         return
     end
@@ -5571,13 +5799,38 @@ end
 --  character's own; default: the current profile), resetDisclaimer (its own
 --  scope line, for a module whose settings mix those) and resetMessage (a
 --  string, or a function returning one, in place of the standard question).
+--  resetGame puts the settings of the game its pages show back to the game's
+--  defaults: a reset runs it first (Reset ALL too) and the confirm says so.
+--  While profile sync carries the reset into other profiles, the confirm names them.
 --  The reset runs as RequestReload's pre-reload work, as Reset ALL's wipe does.
 -------------------------------------------------------------------------------
 local RESET_SCOPE_TEXT = {
     profile   = "Only your current profile is reset; your other profiles keep their settings.",
     account   = "These settings are shared by every profile, so all of them are reset.",
     character = "Only this character's settings are reset.",
+    synced    = "%1$s settings are synced, so they are also reset in: %2$s.",
+    game      = "Settings of the game shown on its pages are reset too.",
 }
+
+--- What a module reset does, as RequestReload's pre-reload work: the Reset Settings
+--- tab's and a module's own reset command.
+function EllesmereUI._RunModuleReset(key)
+    local c = modules[key]
+    if not (c and c.onReset) then return end
+    -- Automatic backup of what the reset clears (Profiles page).
+    EllesmereUI.ProfileBackup_Take("reset", key, c.resetScope == "account" and "account" or "profile")
+    if c.resetGame then c.resetGame() end
+    -- The shared values only: every spec's and condition's own overrides stay.
+    EllesmereUI.SpecOverrides_ResetShared(key, c.onReset)
+end
+
+--- Reset ALL: the settings of the game on every loaded module's pages.
+function EllesmereUI._ResetGameSettings()
+    EllesmereUI.ReleaseModuleHolds()
+    for key, c in pairs(modules) do
+        if c.resetGame and EUI_NS.IsSuiteKey(key) then c.resetGame() end
+    end
+end
 
 local function ConfirmModuleReset(key, name)
     local config = modules[key]
@@ -5585,21 +5838,29 @@ local function ConfirmModuleReset(key, name)
     local title = EllesmereUI.Lf("Reset %1$s", name)
     local msg = config.resetMessage
     if type(msg) == "function" then msg = msg() end
+    local scopeText = config.resetDisclaimer or RESET_SCOPE_TEXT[config.resetScope] or RESET_SCOPE_TEXT.profile
+    local disclaimer = EllesmereUI.L(scopeText)
+    local nav = EUI_NS.navInfo[key]
+    local synced = EUI_NS.SyncPushTargets(nav and nav.syncFolder or key)
+    if #synced > 0 then
+        local names = table.concat(synced, ", ", 1, #synced > 4 and 3 or #synced)
+        if #synced > 4 then names = EllesmereUI.Lf("%1$s and %2$d more", names, #synced - 3) end
+        local what = nav and nav.syncDisplay and EllesmereUI.L(nav.syncDisplay) or name
+        local line = EllesmereUI.Lf(RESET_SCOPE_TEXT.synced, what, names)
+        -- The profile line says no other profile is reset: this one takes its place.
+        disclaimer = scopeText == RESET_SCOPE_TEXT.profile and line or disclaimer .. "\n\n" .. line
+    end
+    if config.resetGame then disclaimer = disclaimer .. "\n\n" .. EllesmereUI.L(RESET_SCOPE_TEXT.game) end
     EllesmereUI:ShowConfirmPopup({
         title         = title,
         message       = msg or EllesmereUI.Lf("Are you sure you want to reset all %1$s settings to their defaults? This will reload your UI.", name),
-        disclaimer    = EllesmereUI.L(config.resetDisclaimer or RESET_SCOPE_TEXT[config.resetScope] or RESET_SCOPE_TEXT.profile),
+        disclaimer    = disclaimer,
         typeToConfirm = "Confirm",
         confirmText   = "Reset & Reload",
         cancelText    = "Cancel",
         onConfirm     = function()
             EllesmereUI.RequestReload(title, EllesmereUI.L("Reload to finish the reset."), function()
-                local c = modules[key]
-                if c and c.onReset then
-                    -- Automatic backup of what the reset clears (Profiles page).
-                    EllesmereUI.ProfileBackup_Take("reset", key, c.resetScope == "account" and "account" or "profile")
-                    c.onReset()
-                end
+                EllesmereUI._RunModuleReset(key)
             end)
         end,
     })
@@ -5611,7 +5872,8 @@ end
 -- other addons' pages keep the footer Reset instead. Each group: label (the
 -- group's English label) and entries { key, name (translated), scope
 -- ("profile", "account" or "character"), mixed (the module has its own scope
--- line: settings of more than one kind) }. A new list per call.
+-- line: settings of more than one kind; false under the "account" scope, whose
+-- card keeps saying that every profile is touched) }. A new list per call.
 function EllesmereUI._ModuleResetGroups()
     local out = {}
     local function Group(label, keys)
@@ -5624,7 +5886,7 @@ function EllesmereUI._ModuleResetGroups()
                     key   = key,
                     name  = EllesmereUI.L((nav and nav.display) or config.title or key),
                     scope = config.resetScope or "profile",
-                    mixed = config.resetDisclaimer ~= nil,
+                    mixed = config.resetDisclaimer ~= nil and config.resetScope ~= "account",
                 }
             end
         end
@@ -5642,6 +5904,7 @@ EllesmereUI._ConfirmModuleReset = ConfirmModuleReset
 -- tab (a link, a return target or another addon's call naming the old key).
 local MOVED_MODULES = {
     _EUILegends = { EllesmereUI.GLOBAL_KEY, "EUI Legends" },
+    EllesmereUIFriends = { "EllesmereUIBlizzardSkin", "Blizzard Window Skins" },
 }
 
 -- Global Settings page names that links and other addons' deep links still
@@ -5774,7 +6037,7 @@ function EllesmereUI:SelectModule(folderName)
                 or folderName == EllesmereUI.APPEARANCE_KEY)
         end
         if tabBar._specOvBtn then
-            tabBar._specOvBtn:SetShown(core)
+            tabBar._specOvBtn:SetShown(core and EllesmereUI._Offers("glyph"))
         end
     end
     local savedPage = _lastPagePerModule[folderName]
@@ -5786,11 +6049,26 @@ function EllesmereUI:SelectModule(folderName)
         end
     end
     local targetPage = validPage or (config.pages and config.pages[1])
+    -- SelectPage refuses a page locked for an override editing session, which would
+    -- leave the previous module's page showing: open the first page that is not locked.
+    -- It only stands in for the session: the module keeps its own last page.
+    local standIn = false
+    if targetPage and EllesmereUI.SpecOverrides_EditSessionActive
+       and EllesmereUI.SpecOverrides_EditSessionActive()
+       and EllesmereUI.SpecOverrides_PageExcluded
+       and EllesmereUI.SpecOverrides_PageExcluded(folderName, targetPage) then
+        targetPage = nil
+        standIn = true
+        for _, p in ipairs(config.pages) do
+            if not EllesmereUI.SpecOverrides_PageExcluded(folderName, p) then targetPage = p; break end
+        end
+    end
     -- Clear activePage so SelectPage doesn't bail when the target page
     -- has the same name as the previous module's page (e.g. both have "General").
     activePage = nil
     if targetPage then
         self:SelectPage(targetPage)
+        if standIn then _lastPagePerModule[folderName] = savedPage end
     else
         activePage = nil
         ClearContent()
@@ -5966,7 +6244,7 @@ local function ShowSidebarUnlockTip()
 
     if not _sidebarUnlockTip then
         local tip = EllesmereUI.BuildTipCallout(EllesmereUI._panelBody, {
-            width = 320, height = 100,
+            width = 320,
             text = EllesmereUI.L("Unlock Mode is where you can adjust\npositioning for all the elements of EllesmereUI"),
             onOkay = function()
                 if EllesmereUIDB then EllesmereUIDB.sidebarUnlockTipSeen = true end
@@ -6015,16 +6293,24 @@ end
 -- first-open split and the Settings button run it a frame later, and a deep
 -- link (NavigateToElementSettings) can come from a click on a game frame.
 -- Pages built then would call widget methods that are blocked in combat.
-function EllesmereUI:Show()
+function EllesmereUI:Show(noReread)
     if self._openPending then return end
     if InCombatLockdown() then
         EllesmereUI.PrintError("Cannot open options during combat.")
         return
     end
     if self:_SplitFirstOpen(function() EllesmereUI:Show() end) then return end
+    -- Reopened on a kept page: its settings may have changed while the panel was
+    -- closed (Unlock Mode), so it re-reads them, after the on-show callbacks (a
+    -- module may set there what its page opens on). A forced rebuild already
+    -- waiting for the show covers it. noReread: the caller replaces or rebuilds
+    -- that page itself right after.
+    local reread = not noReread and mainFrame and not mainFrame:IsShown()
+        and not self._pendingForceRefresh
     CreateMainFrame()
     RefreshSidebarStates()
     mainFrame:Show()
+    if reread then self:RefreshPage() end
     -- An open request while folded to the mini window unfolds it.
     if self._panelCollapsed then self._SetPanelCollapsed(false) end
     ShowSidebarUnlockTip()
@@ -6090,13 +6376,6 @@ function EllesmereUI._ClickToEditFromSidebar()
     EllesmereUI.ToggleClickToEdit()
 end
 
---- Apply a user-defined panel scale on top of the pixel-perfect base scale.
---- @param userScale number  multiplier (1.0 = default, PANEL_SCALE_MIN-MAX)
---- @param pin table|string|nil  what stays put on screen while the panel glides to
----   the new scale: a region of the panel (the header's Window Scale slider passes
----   its track, so it never slides out from under the cursor), "cursor" (Shift +
----   mouse wheel zooms about the point under the mouse), or nil for the panel's
----   own centre.
 do
     local scaleAnimFrame = CreateFrame("Frame")
     local scaleFrom, scaleTo, scaleElapsed
@@ -6175,6 +6454,13 @@ do
         end
     end
 
+    --- Apply a user-defined panel scale on top of the pixel-perfect base scale.
+    --- @param userScale number  multiplier (1.0 = default, PANEL_SCALE_MIN-MAX)
+    --- @param pin table|string|nil  what stays put on screen while the panel glides to
+    ---   the new scale: a region of the panel (the header's Window Scale slider passes
+    ---   its track, so it never slides out from under the cursor), "cursor" (Shift +
+    ---   mouse wheel zooms about the point under the mouse), or nil for the panel's
+    ---   own centre.
     function EllesmereUI:SetPanelScale(userScale, pin)
         if not mainFrame then return end
         local physW = (GetPhysicalScreenSize())
@@ -6252,9 +6538,14 @@ function EllesmereUI:ShowModule(folderName)
     -- First-open split (see _SplitFirstOpen): the combat check above stays in
     -- the click execution; the deferred re-invoke re-checks it harmlessly.
     if self:_SplitFirstOpen(function() EllesmereUI:ShowModule(folderName) end) then return end
+    -- The kept page re-reads its values as in Show, unless another module's page
+    -- replaces it (SelectModule builds or re-reads that one).
+    local reread = mainFrame and not mainFrame:IsShown() and not self._pendingForceRefresh
+        and (folderName == activeModule or not modules[folderName])
     CreateMainFrame()
     RefreshSidebarStates()
     mainFrame:Show()
+    if reread then self:RefreshPage() end
     if self._panelCollapsed then self._SetPanelCollapsed(false) end
     ShowSidebarUnlockTip()
     if modules[folderName] or MOVED_MODULES[folderName] then
@@ -6581,6 +6872,21 @@ do
     local owner, placed, sections, offenders = {}, {}, {}, {}
     local suiteGroup = {}
     for _, g in ipairs(EUI_NS.coreGroups) do suiteGroup[g.key] = true end
+    -- A standalone build's sidebar: its module's section, then Extras with the
+    -- pages that are no module (Party Mode, Wisp & Ruin). An outside addon's stay.
+    if IS_STANDALONE then
+        local groups, extras = EUI_NS.coreGroups, {}
+        for i = #groups, 2, -1 do
+            for _, key in ipairs(groups[i].members) do
+                if EUI_NS.navInfo[key] and EUI_NS.navInfo[key].alwaysLoaded then
+                    extras[#extras + 1] = key
+                end
+            end
+            groups[i] = nil
+        end
+        groups[2] = { key = "extras", label = "Extras", members = extras }
+        EUI_NS.RebuildNavGroups()
+    end
 
     -- An addon whose change to a suite page was ignored (named in the notice).
     local function Offend(folder) offenders[folder] = true end

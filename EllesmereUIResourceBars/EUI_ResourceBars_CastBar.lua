@@ -15,7 +15,7 @@ I.broken = true
 local PP = EllesmereUI.PP
 local floor, min, max = math.floor, math.min, math.max
 local format = string.format
-local IsPlayerSpell, GetInventoryItemID = IsPlayerSpell, GetInventoryItemID
+local SpellKnown, GetInventoryItemID = C_SpellBook.IsSpellKnown, GetInventoryItemID
 
 local CHANNEL_TICK_DATA, CLASS_COLORS, ERB = I.CHANNEL_TICK_DATA, I.CLASS_COLORS, I.ERB
 local GetRBFont, SetRBFont, SnapXY = I.GetRBFont, I.SetRBFont, I.SnapXY
@@ -536,6 +536,8 @@ end
                     lo:SetTexture(texPath)
                     lo:SetVertexColor(lR, lG, lB, lA)
                 else
+                    -- SetColorTexture keeps the tint a texture left behind.
+                    lo:SetVertexColor(1, 1, 1, 1)
                     lo:SetColorTexture(lR, lG, lB, lA)
                 end
             end
@@ -688,7 +690,7 @@ function ns.ERB_RefreshCastPortrait()
     EllesmereUI.NotifyElementResized("ERB_CastBar")
 end
 
--- Some set bonuses never register via IsPlayerSpell or a player aura.
+-- Some set bonuses never register via IsSpellKnown or a player aura.
 -- Count equipped items whose set-bonus data lists this spellID; two or
 -- more equipped means the 2pc bonus is up.
 local function IsSetBonusSpellActive(spellID)
@@ -784,7 +786,7 @@ ShowChannelTicks = function(spellID)
             local dur = castBarFrame._endTime - castBarFrame._startTime
             if dur > 0 then
                 local N = tickData.intervalCount
-                if tickData.modSpell and IsPlayerSpell(tickData.modSpell) then
+                if tickData.modSpell and SpellKnown(tickData.modSpell) then
                     N = tickData.modIntervalCount or N
                 end
                 local startT = castBarFrame._startTime
@@ -836,7 +838,7 @@ ShowChannelTicks = function(spellID)
             if tickData.addMissiles then
                 for id, extra in pairs(tickData.addMissiles) do
                     -- Talent, player aura, or item set bonus -- any counts.
-                    if IsPlayerSpell(id)
+                    if SpellKnown(id)
                         or (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
                             and C_UnitAuras.GetPlayerAuraBySpellID(id))
                         or IsSetBonusSpellActive(id) then
@@ -924,7 +926,7 @@ ShowChannelTicks = function(spellID)
                 end
             else
                 numTicks = tickData.ticks
-                if tickData.modSpell and IsPlayerSpell(tickData.modSpell) then
+                if tickData.modSpell and SpellKnown(tickData.modSpell) then
                     numTicks = tickData.modTicks
                 end
             end
@@ -1630,7 +1632,11 @@ OnChannelStart = function()
             castBarFrame._channelRetry = true
             C_Timer.After(0, function()
                 castBarFrame._channelRetry = nil
-                OnChannelStart()
+                local retryName, _, _, _, _, _, _, _, empowering = UnitChannelInfo("player")
+                if not retryName then return end
+                if empowering then OnEmpowerStart() else OnChannelStart() end
+                -- Runs outside the event handler that arms the tick after a start.
+                ns.StartCastTick()
             end)
         end
         return
@@ -2008,8 +2014,18 @@ function ns.RB_ApplyGamepadCastbar(padOn)
         OnCastStop()
         return
     end
-    -- Back on, mid-cast included: re-derive the live cast (the starts refuse
-    -- a disabled bar), else settle into the idle state.
+    -- Back on, mid-cast included: re-derive the live cast, else settle into
+    -- the idle state.
+    if not ns.RB_ShowRunningCast() then ns.ShowIdleCastBar() end
+end
+
+-- Shows the cast, channel or empower already running while the bar shows none:
+-- its start event came while the bar stood down, or before a /reload (the
+-- starts refuse a disabled bar). True while the bar shows one. On ns.
+function ns.RB_ShowRunningCast()
+    local f = castBarFrame
+    if not f then return end
+    if f._casting or f._channeling or f._empowering then return true end
     if UnitCastingInfo("player") then
         OnCastStart()
     else
@@ -2018,10 +2034,9 @@ function ns.RB_ApplyGamepadCastbar(padOn)
             if empowering then OnEmpowerStart() else OnChannelStart() end
         end
     end
-    if castBarFrame._casting or castBarFrame._channeling or castBarFrame._empowering then
+    if f._casting or f._channeling or f._empowering then
         ns.StartCastTick()
-    else
-        ns.ShowIdleCastBar()
+        return true
     end
 end
 

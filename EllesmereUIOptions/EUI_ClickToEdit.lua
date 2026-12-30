@@ -568,6 +568,13 @@ local function Collect(now)
                         ctx.unlockKey, ctx.prefix, ctx.sub = key, pre, sub
                         S.recs[key] = rec
                     end
+                    -- An element registered again may have a new name: the hovered
+                    -- one is named again too.
+                    local label = elem.label or key
+                    if rec.label ~= label then
+                        rec.label, rec.ctx.label = label, label
+                        S.hlItem = nil
+                    end
                     rec.elem = elem
                     rec.ctx.elem = elem
                     SetFrame(rec, f)

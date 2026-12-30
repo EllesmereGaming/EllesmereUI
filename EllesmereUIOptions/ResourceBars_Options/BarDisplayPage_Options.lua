@@ -269,7 +269,9 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
               -- Full rebuild so the Background label re-renders
               EllesmereUI:RefreshPage(true)
           end },
+        -- undoDeep: the row, its color and its cog write several bars, each with its own background.
         { type = "slider", text = bgLabel, min = 0, max = 100, step = 1, trackWidth = 120,
+          undoDeep = true, undoAfter = SmoothRefresh,
           getValue = function()
               local p = DB(); if not p then return 75 end
               if p.splitBg == true then
@@ -298,7 +300,21 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
     -- end at the Background opacity), pre "bg" on Health and Power, "barBg" on the
     -- class resource (its full-bar backdrop); off by default, painted by
     -- ns.ERB_PaintBarBg. targets() lists { table, pre } pairs, the first the one
-    -- read; Start is that bar's Background color.
+    -- read; Start is that bar's Background color. BgSnapshot(targets) is a picker's
+    -- Cancel over them: each bar's own background color and Gradient again.
+    local function BgSnapshot(targets)
+        local list = targets(); if not list then return nil end
+        local restores = {}
+        for i = 1, #list do
+            local t, pre = list[i][1], list[i][2]
+            restores[i] = EllesmereUI.KeySnapshot(t, nil, pre .. "GradientEnabled", pre .. "GradientDir",
+                pre .. "GradientColor", pre .. "R", pre .. "G", pre .. "B")
+        end
+        return function()
+            for i = 1, #restores do restores[i]() end
+            SmoothRefresh()
+        end
+    end
     local function BgGradientSwatch(targets, o)
         local function First()
             local list = targets()
@@ -348,19 +364,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                     Each(function(t, pre) t[pre .. "R"], t[pre .. "G"], t[pre .. "B"] = r, g, b end)
                     SmoothRefresh()
                 end,
-                snapshot = function()
-                    local list = targets(); if not list then return nil end
-                    local restores = {}
-                    for i = 1, #list do
-                        local t, pre = list[i][1], list[i][2]
-                        restores[i] = EllesmereUI.KeySnapshot(t, nil, pre .. "GradientEnabled", pre .. "GradientDir",
-                            pre .. "GradientColor", pre .. "R", pre .. "G", pre .. "B")
-                    end
-                    return function()
-                        for i = 1, #restores do restores[i]() end
-                        SmoothRefresh()
-                    end
-                end,
+                snapshot = function() return BgSnapshot(targets) end,
             } }
     end
 
@@ -429,12 +433,13 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
         })
 
         local function Split() local p = DB(); return p and p.splitBg == true end
+        local function Targets()
+            local p = DB(); if not p then return nil end
+            if p.splitBg == true then return { { p.secondary, "barBg" } } end
+            return { { p.health, "bg" }, { p.primary, "bg" }, { p.secondary, "barBg" } }
+        end
         EllesmereUI.BuildInlineSwatches(rgn, {
-            BgGradientSwatch(function()
-                local p = DB(); if not p then return nil end
-                if p.splitBg == true then return { { p.secondary, "barBg" } } end
-                return { { p.health, "bg" }, { p.primary, "bg" }, { p.secondary, "barBg" } }
-            end, {
+            BgGradientSwatch(Targets, {
                 -- Split, this row is the class resource's alone, whose backdrop Dark Mode keeps flat.
                 disabled = function()
                     local p = DB()
@@ -463,6 +468,11 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                   end
                   SmoothRefresh()
                   EllesmereUI:RefreshPage()
+              end,
+              -- The swatch shows Health's color; Power and the class resource can have others.
+              bindPicker = function()
+                  local restore = BgSnapshot(Targets)
+                  return nil, restore and function() restore(); EllesmereUI:RefreshPage() end
               end },
         })
     end
@@ -1025,7 +1035,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
         local classAlts = SPEC_POWER_ALTS[playerClass]
         -- Retail only: WoW Forever has no specs (see the druid row below).
         if classAlts and not EllesmereUI.IS_FOREVER then
-            local spec = GetSpecialization and GetSpecialization()
+            local spec = C_SpecializationInfo.GetSpecialization()
             local data = spec and classAlts[spec]
             if data then
                 local ptValues = { ["default"] = data[1], ["alt"] = data[2], ["always"] = data[3] }
@@ -1041,7 +1051,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                       -- Augmentation, which want three different power types).
                       -- classAlts stays index-keyed, it is already per class.
                       getValue = function()
-                          local s = GetSpecialization and GetSpecialization()
+                          local s = C_SpecializationInfo.GetSpecialization()
                           if not s or not classAlts[s] then return "default" end
                           local sid = C_SpecializationInfo
                               and C_SpecializationInfo.GetSpecializationInfo(s)
@@ -1053,7 +1063,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                           return "default"
                       end,
                       setValue = function(v)
-                          local s = GetSpecialization and GetSpecialization()
+                          local s = C_SpecializationInfo.GetSpecialization()
                           if not s then return end
                           local sid = C_SpecializationInfo
                               and C_SpecializationInfo.GetSpecializationInfo(s)
@@ -1073,7 +1083,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                     { type="label", text="" }); y = y - h
 
                 local function UpdatePowerTypeRow()
-                    local s = GetSpecialization and GetSpecialization()
+                    local s = C_SpecializationInfo.GetSpecialization()
                     if s and classAlts[s] then
                         powerTypeRow:Show()
                     else
@@ -1131,6 +1141,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                       end,
                       setValue = function(r, g, b)
                           local p = DB(); if not p then return end
+                          EllesmereUI._PickerKeys(p.primary, nil, "powerCostColor")
                           p.primary.powerCostColor = { r = r, g = g, b = b }
                       end },
                 }, { disabled = function()

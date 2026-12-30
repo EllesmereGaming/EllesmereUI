@@ -119,10 +119,12 @@ local function Responses()
 
         nameLabel = T["Button %d"], addText = T["Add response"],
         autorollText = T["Autoroll"],
+        requireNoteText = T["Require Note"],
 
         sessionLocked = function() return addon.Session:IsRunning() end,
         sessionLockedText = T["Response buttons locked while loot session is active"],
         autorollHelp = T["A player who picks this response gets a roll on the council table automatically."],
+        requireNoteHelp = T["A player cannot pick this response for an item until they have entered a note for it."],
         list = function() return addon.db.responses end,
         entry = function(index) return addon.db.responses[index] end,
 
@@ -180,6 +182,12 @@ local function Responses()
         setAutoroll = function(entry, on)
             if addon.Session:IsRunning() then return false end
             entry.autoroll = on and true or nil
+            addon.Council:RequestBroadcast()
+        end,
+
+        setRequireNote = function(entry, on)
+            if addon.Session:IsRunning() then return false end
+            entry.requireNote = on and true or nil
             addon.Council:RequestBroadcast()
         end,
 

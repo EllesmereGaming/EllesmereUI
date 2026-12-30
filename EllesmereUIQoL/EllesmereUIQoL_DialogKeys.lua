@@ -612,7 +612,7 @@ local popupsHooked = false
 local function InstallPopupHooks()
     if popupsHooked then return end
     popupsHooked = true
-    for i = 1, STATICPOPUP_NUMDIALOGS or 4 do
+    for i = 1, 4 do
         local d = _G["StaticPopup" .. i]
         if d then
             popups[#popups + 1] = d

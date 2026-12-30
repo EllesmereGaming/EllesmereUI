@@ -22,14 +22,25 @@ local CLASS_COLORS, EBON_MIGHT_DURATION = I.CLASS_COLORS, I.EBON_MIGHT_DURATION
 local EBON_MIGHT_SPELL_ID, ERB, FRENZIED_REGEN = I.EBON_MIGHT_SPELL_ID, I.ERB, I.FRENZIED_REGEN
 local GetIcicleCount, GetPrimaryPowerType = I.GetIcicleCount, I.GetPrimaryPowerType
 local FIRE_BLAST_SPELL_ID = I.FIRE_BLAST_SPELL_ID
--- 12.2 UNTAGGED [SpellChargeInfo.currentCharges, C_Spell.GetSpellCastCount] and
--- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]: a bar takes a secret
--- only when it is a tagged quantity (unit health and power): a spell's charge
--- count and cast count are not, nor the Ignore Pain count read off Blizzard's
--- buff viewer, whose items refuse our calls while auras are secret. Sites, each
--- tagged the same: the Ignore Pain capture (IPShown122, EnsureViewer, Active,
--- UpdateText, the IGNOREPAIN_BAR fill), the FIRE_BLAST count and the Vengeance
--- pip feed in UpdateSecondaryResource.
+-- 12.2 CHANGE [UnitHealthPercent / UnitPowerPercent grant no Color]: a threshold
+-- color curve is read with the plain percent there, the same input the calls give
+-- it on live. Answers the color, or nil.
+local function HealthCurveColor(curve)
+    if EllesmereUI.IS_122 == true then return curve:Evaluate(UnitHealthPercent("player", true)) end
+    local ok, c = pcall(UnitHealthPercent, "player", true, curve)
+    return ok and c or nil
+end
+local function PowerCurveColor(pt, curve)
+    -- 12.2 CHANGE [UnitHealthPercent / UnitPowerPercent grant no Color]
+    if EllesmereUI.IS_122 == true then return curve:Evaluate(UnitPowerPercent("player", pt, false)) end
+    local ok, c = pcall(UnitPowerPercent, "player", pt, false, curve)
+    return ok and c or nil
+end
+-- 12.2 UNTAGGED [C_Spell.GetSpellCastCount, AuraData.applications]: a bar takes
+-- a secret only when it carries the Scalar capability (unit health and power, a
+-- spell's charge count): a spell's cast count does not, nor the Ignore Pain count
+-- read off Blizzard's buff viewer. Sites, tagged the same: the IGNOREPAIN_BAR fill
+-- and the Soul Fragments row (Vengeance) in UpdateSecondaryResource.
 local IS_122 = EllesmereUI.IS_122 == true
 local GetSpecialization, GUARDIAN_OF_ELUNE, IP = I.GetSpecialization, I.GUARDIAN_OF_ELUNE, I.IP
 local IRONFUR_GOE_BONUS, IRONFUR_GOE_WINDOW = I.IRONFUR_GOE_BONUS, I.IRONFUR_GOE_WINDOW
@@ -126,6 +137,8 @@ EllesmereUI.RegisterNumberFormatCallback(function()
 end)
 local function UpdateHealthBar()
     if not healthBar or not healthBar:IsShown() then return end
+    -- Turned off: an unseen anchor target only (SetTurnedOff).
+    if healthBar._turnedOff then return end
     local hp = _G._ERB_ResolveHealthCfg()
 
     local cur = UnitHealth("player")
@@ -181,11 +194,11 @@ local function UpdateHealthBar()
                 local tR = _hpTsEntry.thresholdR or hp.thresholdR or 1
                 local tG = _hpTsEntry.thresholdG or hp.thresholdG or 0.2
                 local tB = _hpTsEntry.thresholdB or hp.thresholdB or 0.2
-                curve = GetBarThresholdCurve(tbR, tbG, tbB, tR, tG, tB, _hpTsEntry.thresholdPct or hp.thresholdPct or 30)
+                curve = GetBarThresholdCurve("health", tbR, tbG, tbB, tR, tG, tB, _hpTsEntry.thresholdPct or hp.thresholdPct or 30)
             end
             if curve and healthBar._text then
-                local ok, colorResult = pcall(UnitHealthPercent, "player", true, curve)
-                if ok and colorResult and colorResult.GetRGBA then
+                local colorResult = HealthCurveColor(curve)
+                if colorResult and colorResult.GetRGBA then
                     healthBar._text:SetTextColor(colorResult:GetRGBA())
                 end
             end
@@ -207,12 +220,14 @@ local function UpdateHealthBar()
                 local tR = _hpTsEntry.thresholdR or hp.thresholdR or 1
                 local tG = _hpTsEntry.thresholdG or hp.thresholdG or 0.2
                 local tB = _hpTsEntry.thresholdB or hp.thresholdB or 0.2
-                curve = GetBarThresholdCurve(baseR, baseG, baseB, tR, tG, tB, _hpTsEntry.thresholdPct or hp.thresholdPct or 30)
+                curve = GetBarThresholdCurve("health", baseR, baseG, baseB, tR, tG, tB, _hpTsEntry.thresholdPct or hp.thresholdPct or 30)
             end
             if curve then
-                local ok, colorResult = pcall(UnitHealthPercent, "player", true, curve)
-                if ok and colorResult and colorResult.GetRGBA then
+                local colorResult = HealthCurveColor(curve)
+                if colorResult and colorResult.GetRGBA then
                     ft:SetVertexColor(colorResult:GetRGBA())
+                    -- Written past the painter: its memo no longer names this color.
+                    EllesmereUI.Gradient.Forget(ft)
                 end
             end
         end
@@ -300,6 +315,7 @@ local function UpdatePrimaryBar()
     if not cachedPrimary then return end
     -- Park the engine-slot overlay when the primary is no longer Ebon Might.
     if ns.EMB121_Gate then ns.EMB121_Gate(cachedPrimary == "EBON_MIGHT") end
+    if primaryBar._turnedOff then return end
 
     -- Ebon Might: aura-based countdown, not a standard power type. The OnUpdate
     -- ticker does the smooth frame-by-frame updates; this path runs on UNIT_AURA
@@ -469,25 +485,30 @@ local function UpdatePrimaryBar()
             local _ppPartial = _ppTsEntry.thresholdPartialOnly
             if _ppPartial == nil then _ppPartial = pp.thresholdPartialOnly end
             if _ppPartial then
-                curve = GetBarThresholdCurve(rvR, rvG, rvB, tR, tG, tB, tPct)
+                curve = GetBarThresholdCurve("primary", rvR, rvG, rvB, tR, tG, tB, tPct)
             else
-                curve = GetBarThresholdCurve(tR, tG, tB, rvR, rvG, rvB, tPct)
+                curve = GetBarThresholdCurve("primary", tR, tG, tB, rvR, rvG, rvB, tPct)
             end
         end
         -- The curve object is the settings identity (rebuilt on any input change),
-        -- so (value, max, curve, target) names every input of this color.
+        -- so (value, max, curve, target) names every input of this color. A rebuild
+        -- paints the base color over it, so the config generation is stamped too.
         if curve and not (vmClean and primaryBar._colCur == cur and primaryBar._colMx == mx
-                          and primaryBar._colCurve == curve and primaryBar._colTI == _ppTextInstead) then
+                          and primaryBar._colCurve == curve and primaryBar._colTI == _ppTextInstead
+                          and primaryBar._colCurveGen == ns.CfgGen) then
             if vmClean then
                 primaryBar._colCur, primaryBar._colMx = cur, mx
+                primaryBar._colCurveGen = ns.CfgGen
                 primaryBar._colCurve, primaryBar._colTI = curve, _ppTextInstead
             end
-            local ok, colorResult = pcall(UnitPowerPercent, "player", cachedPrimary, false, curve)
-            if ok and colorResult and colorResult.GetRGBA then
+            local colorResult = PowerCurveColor(cachedPrimary, curve)
+            if colorResult and colorResult.GetRGBA then
                 if _ppTextInstead then
                     if primaryBar._text then primaryBar._text:SetTextColor(colorResult:GetRGBA()) end
                 else
                     ft:SetVertexColor(colorResult:GetRGBA())
+                    -- As on the health bar.
+                    EllesmereUI.Gradient.Forget(ft)
                 end
             end
         end
@@ -614,6 +635,13 @@ function ns.EssenceTickDuration()
     end
     return regen > 0 and (1 / regen) or 5
 end
+-- How much of the recharging pip the game has filled (0 to 1); 0 while it reads
+-- secret.
+function ns.EssencePartial()
+    local part = UnitPartialPower("player", PT.ESSENCE)
+    if not part or (issecretvalue and issecretvalue(part)) then return 0 end
+    return min(1, part / 1000)
+end
 
 -- Cast handler for the Prot Ignore Pain bar's moving hash line: each cast
 -- refreshes the buff, so the line resets to the right edge and slides left.
@@ -651,6 +679,13 @@ local function HandleIronfurCast(spellID)
         local hasGoE = ironfurGoEUntil > 0 and now < ironfurGoEUntil
             and C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(GUARDIAN_OF_ELUNE)
         local dur = ironfurBaseDur + (hasGoE and IRONFUR_GOE_BONUS or 0)
+        -- The paint drops expired casts too, but does not run while the Class
+        -- Resource is off.
+        for i = #ironfurTicks, 1, -1 do
+            if ironfurTicks[i].endTime <= now then
+                table.remove(ironfurTicks, i)
+            end
+        end
         ironfurTicks[#ironfurTicks + 1] = { endTime = now + dur, duration = dur }
         if hasGoE then ironfurGoEUntil = 0 end
     elseif spellID == MANGLE_SPELL then
@@ -711,37 +746,10 @@ function BVI.Items(vi)
             if not seen[frame] then
                 seen[frame] = true
                 list[#list + 1] = frame
-                -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
-                if IS_122 then BVI.Track(frame) end
             end
         end
     end
     return list
-end
--- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]: an item refuses
--- every call of ours while auras are secret, IsShown included (a hard error
--- that ended the class resource update before its paint). Its shown state is
--- then the one Blizzard last gave it: the item's SetShown is handed a plain
--- true / false (ShouldBeShown returns literals), and a hook installs on an item
--- that already refuses. One set of hooks per item, made the first time the
--- scan meets it. If the restriction lifts, drop BVI.Track / BVI.IsShown, the
--- shown map and their callers' IS_122 halves.
-if IS_122 then
-    local shown = setmetatable({}, { __mode = "k" })
-    function BVI.Track(frame)
-        hooksecurefunc(frame, "SetShown", function(_, on)
-            if not issecretvalue(on) then shown[frame] = on and true or false end
-        end)
-        hooksecurefunc(frame, "Show", function() shown[frame] = true end)
-        hooksecurefunc(frame, "Hide", function() shown[frame] = false end)
-        -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]: seed while it answers.
-        if EllesmereUI.CanAccessObject(frame) then shown[frame] = frame:IsShown() and true or false end
-    end
-    function BVI.IsShown(frame)
-        -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
-        if EllesmereUI.CanAccessObject(frame) then return frame:IsShown() end
-        return shown[frame] == true
-    end
 end
 -- True when any ID the viewer scan compares is secret: Blizzard writes secret
 -- values into an item's live cooldownInfo mid-fight (raid encounters), and
@@ -766,10 +774,7 @@ local function BuffActiveViaCooldownViewer(spellID, wantName)
             for li = 1, #list do
                 local frame = list[li]
                 -- shown = the buff is currently up
-                -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
-                local up
-                if IS_122 then up = BVI.IsShown(frame) else up = frame:IsShown() end
-                if up then
+                if frame:IsShown() then
                     -- The item's own cooldownInfo is the data provider's live
                     -- table (Blizzard updates its override and linked IDs in
                     -- place), so reading it allocates nothing; a
@@ -1082,7 +1087,7 @@ local function UpdateIronfurBar()
     for i = shown + 1, #ironfurTickTex do ironfurTickTex[i]:Hide() end
 
     -- Fill color: class/custom/dark base, swapped to the per-spec threshold
-    -- color while the active Ironfur stack count is at or above the threshold.
+    -- color while the active Ironfur stack count is on the threshold's side.
     local r, g, b, a
     if sp.darkTheme then
         local _dfr, _dfg, _dfb = EllesmereUI.GetDarkModeFill()
@@ -1126,7 +1131,9 @@ local function UpdateIronfurBar()
         end
     elseif tsEntry and tsEntry.thresholdEnabled ~= false then
         local threshCount = tsEntry.thresholdCount or sp.thresholdCount or 3
-        if count >= threshCount then
+        -- Direction: "From" (>=, default) or "Up to" (<=, thresholdReverse).
+        local reverse = tsEntry.thresholdReverse
+        if (reverse and count <= threshCount) or (not reverse and count >= threshCount) then
             arR = tsEntry.thresholdR or sp.thresholdR or r
             arG = tsEntry.thresholdG or sp.thresholdG or g
             arB = tsEntry.thresholdB or sp.thresholdB or b
@@ -1167,6 +1174,15 @@ local function UpdateIronfurBar()
         if _buffActive and _spTextInstead then _tbR, _tbG, _tbB = _bfr, _bfg, _bfb end
         colorText(_spTextInstead, triggered, arR, arG, arB, _tbR, _tbG, _tbB)
     end
+    ns._ifEmptyGen = count == 0 and ns.CfgGen or nil
+end
+
+-- True while the resource is the Ironfur bar, no Ironfur runs and the bar already
+-- shows that: painted empty since the last stack and the last rebuild. A wipe of
+-- the list (death, a form or spec change) still owes one empty paint, so it reads
+-- false until that lands.
+function ns.IronfurIdle(pwr)
+    return pwr == "IRONFUR_BAR" and #ironfurTicks == 0 and ns._ifEmptyGen == ns.CfgGen
 end
 
 -- Single moving hash line for the Prot Ignore Pain bar (Ironfur-style): resets to the
@@ -1317,29 +1333,8 @@ end
 -- frame -- otherwise text stays blank until the orphan happens to be reused. Driven
 -- from MotionTick, not from UpdateText: the fill gate below reads the capture too,
 -- so it has to stay current with the count text switched off.
--- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]: the viewer's items
--- refuse every call of ours while auras are secret. The capture then counts as
--- shown while the cast-driven window runs. Its four callers below are tagged
--- the same; if the restriction lifts, drop this and their IS_122 halves.
-local IPShown122
-if IS_122 then
-    IPShown122 = function()
-        local fs = IP.viewerFS
-        if not fs then return false end
-        if EllesmereUI.CanAccessObject(fs) then return fs:IsVisible() end
-        return IP.hashEndTime > GetTime()
-    end
-end
-
 IP.EnsureViewer = function()
-    local staleFS
-    -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
-    if IS_122 then
-        -- An unreadable capture is kept, never rescanned.
-        staleFS = IP.viewerFS and EllesmereUI.CanAccessObject(IP.viewerFS) and not IP.viewerFS:IsVisible()
-    else
-        staleFS = IP.viewerFS and not IP.viewerFS:IsVisible()
-    end
+    local staleFS = IP.viewerFS and not IP.viewerFS:IsVisible()
     if (not IP.viewerFrame or staleFS) and GetTime() >= IP.nextScan then
         IP.nextScan = GetTime() + 2
         IP.ScanViewer(staleFS)
@@ -1351,10 +1346,7 @@ end
 -- missed -- but it only exists while the user tracks IP in the CDM, so the
 -- cast-driven window backs it up.
 IP.Active = function()
-    -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
-    if IS_122 then
-        if IPShown122() then return true end
-    elseif IP.viewerFS and IP.viewerFS:IsVisible() then return true end
+    if IP.viewerFS and IP.viewerFS:IsVisible() then return true end
     return IP.hashEndTime > GetTime()
 end
 
@@ -1377,8 +1369,7 @@ IP.UpdateText = function()
     -- numbers natively -- exactly what Blizzard's own icon does with this value --
     -- so pass it UNTOUCHED: no clamp, no change-detection, no tostring.
     if issecretvalue and issecretvalue(IP.value) then
-        -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
-        if (IS_122 and IPShown122()) or (not IS_122 and IP.viewerFS and IP.viewerFS:IsVisible()) then
+        if IP.viewerFS and IP.viewerFS:IsVisible() then
             secondaryFrame._countText:SetText(IP.value)
             IP.lastTextStacks = nil  -- secrets cannot be change-detected
         elseif IP.lastTextStacks ~= 0 then
@@ -1388,8 +1379,7 @@ IP.UpdateText = function()
         return
     end
     local stacks = 0
-    -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
-    if IP.value and ((IS_122 and IPShown122()) or (not IS_122 and IP.viewerFS and IP.viewerFS:IsVisible())) then
+    if IP.value and IP.viewerFS and IP.viewerFS:IsVisible() then
         stacks = IP.value
         if stacks > 100 then stacks = 100 end
         if stacks < 0 then stacks = 0 end
@@ -1445,6 +1435,90 @@ do
         return c[1], c[2], c[3]
     end
 
+    -- The stagger bar's color at a percent of max health: whether a threshold, band
+    -- or step applies, then its color (else r, g, b). scale: Extended Stagger's
+    -- steps, or nil; bands, or nil; threshVal: the single threshold, or nil;
+    -- none of them: green, yellow from 30%, red from 60%.
+    function ns.StaggerTint(pct, r, g, b, sp, scale, bands, bandReverse, threshVal, reverse, tr, tg, tb)
+        if scale then
+            -- The steps are the color bands: threshold/band coloring does not apply.
+            return true, ns.ExtStaggerColor(sp, pct, scale)
+        elseif bands then
+            local band = FindCountBand(bands, pct, bandReverse)
+            if band then return true, band.r or r, band.g or g, band.b or b end
+        elseif threshVal then
+            local over
+            if reverse then over = pct <= threshVal else over = pct >= threshVal end
+            if over then return true, tr or r, tg or g, tb or b end
+        elseif pct >= 60 then return true, 1.0, 0.2, 0.2
+        elseif pct >= 30 then return true, 1.0, 0.85, 0.2
+        else return true, 0.2, 0.8, 0.2 end
+        return false, r, g, b
+    end
+
+    -- 12.2 CHANGE [ColorCurve:Evaluate takes a Scalar secret]: StaggerTint for a
+    -- stagger the game keeps secret. Its answer is sampled at every percent where
+    -- it can change into a step curve over the stagger itself (max health is
+    -- plain), and the game reads the curve. The samples are compared with the ones
+    -- the curve was built from, so any setting or a new max health builds it again.
+    if IS_122 then
+        local xs, n = {}, 0                       -- this pass
+        local kx, kr, kg, kb, kn = {}, {}, {}, {}, 0  -- the curve's own points
+        local curve, pctCurve, pctMax
+        local function Break(pct, maxC)
+            local x = pct / 100 * maxC
+            xs[n + 1], xs[n + 2] = ceil(x), floor(x) + 1
+            n = n + 2
+        end
+        -- Answers the color: r, g, b where nothing applies.
+        function ns.StaggerSecretTint(cur, maxC, r, g, b, sp, scale, bands, bandReverse, threshVal, ...)
+            wipe(xs)
+            n = 0
+            Break(0, maxC)
+            if scale then
+                for i = 1, scale - 1 do Break(i * 100, maxC) end
+            elseif bands then
+                for i = 1, #bands do Break(bands[i].to or 0, maxC) end
+            elseif threshVal then
+                Break(threshVal, maxC)
+            else
+                Break(30, maxC)
+                Break(60, maxC)
+            end
+            table.sort(xs)
+            local same = curve ~= nil and kn == n
+            for i = 1, n do
+                local _, cr, cg, cb = ns.StaggerTint(xs[i] / maxC * 100, r, g, b, sp, scale, bands, bandReverse, threshVal, ...)
+                if kx[i] ~= xs[i] or kr[i] ~= cr or kg[i] ~= cg or kb[i] ~= cb then
+                    kx[i], kr[i], kg[i], kb[i] = xs[i], cr, cg, cb
+                    same = false
+                end
+            end
+            if not same then
+                kn = n
+                curve = C_CurveUtil.CreateColorCurve()
+                curve:SetType(Enum.LuaCurveType.Step)
+                for i = 1, n do
+                    if i == n or kx[i + 1] ~= kx[i] then
+                        curve:AddPoint(kx[i], CreateColor(kr[i], kg[i], kb[i], 1))
+                    end
+                end
+            end
+            return curve:Evaluate(cur)
+        end
+        -- And its percent of max health.
+        function ns.StaggerSecretPct(cur, maxC)
+            if pctMax ~= maxC then
+                pctMax = maxC
+                pctCurve = C_CurveUtil.CreateCurve()
+                pctCurve:SetType(Enum.LuaCurveType.Linear)
+                pctCurve:AddPoint(0, 0)
+                pctCurve:AddPoint(maxC * 20, 2000)
+            end
+            return pctCurve:Evaluate(cur)
+        end
+    end
+
     -- Divider positions as percent of the bar, cached per scale (the string is
     -- also ApplyResourceBarTicks' memo key, so it must be stable).
     local dividerTicks, dividerStr = {}, {}
@@ -1498,6 +1572,7 @@ local function UpdateSecondaryResource()
     -- Blizzard Class Resource Art stands in: the pips are unseen, paint nothing.
     if ns._erbArtOn then return end
     if not secondaryFrame or not secondaryFrame:IsShown() then return end
+    if secondaryFrame._turnedOff then return end
     if not cachedSecondary then return end
 
     local powerType = cachedSecondary.power
@@ -1703,9 +1778,14 @@ local function UpdateSecondaryResource()
                 cdN = cdN + 1
             end
         end
+        -- A recharging rune moves with no event: every paint that finds one starts
+        -- the poll, which runs until a paint finds none.
+        ns._runesCooling = cdN > 0
+        if cdN > 0 then ns.PollTick.Start() end
 
-        -- Threshold: color ready runes differently when enough are available
-        local runeUseThresh = _tsEntry and readyN >= _tsThreshCount
+        -- Direction: "From" (>=, default) or "Up to" (<=, thresholdReverse).
+        local runeUseThresh = _tsEntry and ((_tsReverse and readyN <= _tsThreshCount)
+            or ((not _tsReverse) and readyN >= _tsThreshCount))
         local tr, tg, tb = _tsR, _tsG, _tsB
         -- Multi-band threshold
         if _tsBandOn then
@@ -1989,26 +2069,28 @@ local function UpdateSecondaryResource()
                         secondaryBar._lastStaggerR, secondaryBar._lastStaggerG, secondaryBar._lastStaggerB = r, g, b
                         _sft:SetVertexColor(r, g, b, a)
                     end
-                elseif not sp.darkTheme and staggerPct then
-                    local trig, tcr, tcg, tcb = false, r, g, b
-                    if _esActive then
-                        -- The steps are the color bands: threshold/band coloring does not apply.
-                        trig = true
-                        tcr, tcg, tcb = ns.ExtStaggerColor(sp, staggerPct, _esScale)
-                    elseif _tsBandOn then
-                        local band = FindCountBand(_tsBands, staggerPct, _tsBandReverse)
-                        if band then trig, tcr, tcg, tcb = true, band.r or r, band.g or g, band.b or b end
-                    elseif _tsEntry then
-                        local threshVal = _tsThreshCount or 30
-                        local over
-                        if _tsReverse then over = staggerPct <= threshVal else over = staggerPct >= threshVal end
-                        if over then trig, tcr, tcg, tcb = true, _tsR or r, _tsG or g, _tsB or b end
-                    else
-                        trig = true
-                        if staggerPct >= 60 then tcr, tcg, tcb = 1.0, 0.2, 0.2
-                        elseif staggerPct >= 30 then tcr, tcg, tcb = 1.0, 0.85, 0.2
-                        else tcr, tcg, tcb = 0.2, 0.8, 0.2 end
+                -- 12.2 CHANGE [ColorCurve:Evaluate takes a Scalar secret]: a secret
+                -- stagger keeps its own color (live: the last readable one, below).
+                elseif IS_122 and not sp.darkTheme and curTainted and not maxTainted and maxC > 0 then
+                    local br, bg, bb = r, g, b
+                    if _spTextInstead then br, bg, bb = _spTextBaseR, _spTextBaseG, _spTextBaseB end
+                    local c = ns.StaggerSecretTint(cur, maxC, br, bg, bb, sp, _esActive and _esScale or nil,
+                        _tsBandOn and _tsBands or nil, _tsBandReverse, _tsEntry and (_tsThreshCount or 30) or nil,
+                        _tsReverse, _tsR, _tsG, _tsB)
+                    if _spTextInstead then
+                        colorText(true, true, c.r, c.g, c.b)
+                        c = nil
                     end
+                    if not secondaryBar._atlasFill then
+                        -- The readable path paints again after this one.
+                        secondaryBar._lastStaggerR = nil
+                        local tex = secondaryBar:GetStatusBarTexture()
+                        if c then tex:SetVertexColor(c.r, c.g, c.b, 1) else tex:SetVertexColor(r, g, b, a) end
+                    end
+                elseif not sp.darkTheme and staggerPct then
+                    local trig, tcr, tcg, tcb = ns.StaggerTint(staggerPct, r, g, b, sp, _esActive and _esScale or nil,
+                        _tsBandOn and _tsBands or nil, _tsBandReverse, _tsEntry and (_tsThreshCount or 30) or nil,
+                        _tsReverse, _tsR, _tsG, _tsB)
                     if _spTextInstead then
                         local lastR, lastG, lastB = secondaryBar._lastStaggerR, secondaryBar._lastStaggerG, secondaryBar._lastStaggerB
                         if not secondaryBar._atlasFill and (lastR ~= r or lastG ~= g or lastB ~= b) then
@@ -2044,11 +2126,10 @@ local function UpdateSecondaryResource()
                 else
                     maxC = maxC * IP.CAP
                 end
-                -- 12.2 UNTAGGED [AuraData.applications] + ACCESS [CooldownViewer
-                -- Buff Icon / Buff Bar items]: a secret count reaches no bar, so
-                -- the tagged absorb total below fills it instead.
-                if IP.value and ((IS_122 and not issecretvalue(IP.value) and IPShown122())
-                   or (not IS_122 and IP.viewerFS and IP.viewerFS:IsVisible())) then
+                -- 12.2 UNTAGGED [AuraData.applications]: a secret count reaches no
+                -- bar, so the absorb total below, which carries Scalar, fills it.
+                if IP.value and IP.viewerFS and IP.viewerFS:IsVisible()
+                   and not (IS_122 and not EllesmereUI.SecretTakes("AuraData.applications", "Scalar", IP.value)) then
                     -- Kept for the value-mode threshold rescale below.
                     IP.stackAxis = maxC
                     cur, maxC = IP.value, 100
@@ -2128,12 +2209,12 @@ local function UpdateSecondaryResource()
                         if _bandOn then
                             curve = GetBarBandCurve("secondary", _bands, _bandMode, maxC, rvR, rvG, rvB, _bandRev)
                         elseif _tsReverse then
-                            curve = GetBarThresholdCurve(
+                            curve = GetBarThresholdCurve("secondary",
                                 rvR, rvG, rvB,                          -- fill/text color (above)
                                 _tsR or 1, _tsG or 0.2, _tsB or 0.2,   -- threshold color (below)
                                 _tsThreshPct)
                         else
-                            curve = GetBarThresholdCurve(
+                            curve = GetBarThresholdCurve("secondary",
                                 _tsR or 1, _tsG or 0.2, _tsB or 0.2,   -- threshold color (above)
                                 rvR, rvG, rvB,                          -- fill/text color (below)
                                 _tsThreshPct)
@@ -2143,15 +2224,15 @@ local function UpdateSecondaryResource()
                             -- color (already threshold-above / text-base-below).
                             ft:SetVertexColor(r, g, b, a)
                             if curve then
-                                local ok, colorResult = pcall(UnitPowerPercent, "player", pType, false, curve)
-                                if ok and colorResult and colorResult.GetRGBA then
+                                local colorResult = PowerCurveColor(pType, curve)
+                                if colorResult and colorResult.GetRGBA then
                                     local cr, cg, cb = colorResult:GetRGBA()
                                     colorText(true, true, cr, cg, cb)
                                 end
                             end
                         elseif curve then
-                            local ok, colorResult = pcall(UnitPowerPercent, "player", pType, false, curve)
-                            if ok and colorResult and colorResult.GetRGBA then
+                            local colorResult = PowerCurveColor(pType, curve)
+                            if colorResult and colorResult.GetRGBA then
                                 ft:SetVertexColor(colorResult:GetRGBA())
                             else
                                 ft:SetVertexColor(r, g, b, a)
@@ -2164,11 +2245,14 @@ local function UpdateSecondaryResource()
                         if _tsEntry.thresholdMode ~= "value" and maxC and maxC > 0 then
                             threshVal = maxC * threshVal / 100
                         end
+                        -- Direction: "From" (>=, default) or "Up to" (<=, thresholdReverse).
+                        local trig
+                        if _tsReverse then trig = cur <= threshVal else trig = cur >= threshVal end
                         if _spTextInstead then
-                            -- Fill at base; tint the count text when at/over the threshold.
+                            -- Fill at base; tint the count text on the threshold's side.
                             ft:SetVertexColor(r, g, b, a)
-                            colorText(true, cur >= threshVal, _tsR or 1, _tsG or 0.2, _tsB or 0.2, _spTextBaseR, _spTextBaseG, _spTextBaseB)
-                        elseif cur >= threshVal then
+                            colorText(true, trig, _tsR or 1, _tsG or 0.2, _tsB or 0.2, _spTextBaseR, _spTextBaseG, _spTextBaseB)
+                        elseif trig then
                             ft:SetVertexColor(_tsR or 1, _tsG or 0.2, _tsB or 0.2, _tsA or 1)
                         else
                             ft:SetVertexColor(r, g, b, a)
@@ -2303,6 +2387,9 @@ local function UpdateSecondaryResource()
                     if not tainted then
                         local pct = maxC > 0 and (cur / maxC * 100) or 0
                         ct:SetText(format("%d", pct) .. percentSuffix)
+                    -- 12.2 CHANGE [Curve:Evaluate takes a Scalar secret]
+                    elseif IS_122 and maxC > 0 then
+                        ct:SetFormattedText(percentSuffix == "" and "%d" or "%d%%", ns.StaggerSecretPct(cur, maxC))
                     else
                         local cp = secondaryBar._staggerPctCache
                         if cp then ct:SetText(format("%d", cp) .. percentSuffix) else ct:SetText("") end
@@ -2335,7 +2422,9 @@ local function UpdateSecondaryResource()
             cur = _ptsCur
             maxC = maxPts
             isSecret = true
-        elseif powerType == "SOUL_FRAGMENTS_VENGEANCE" then
+        -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: there the game fills the row
+        -- (the engine-slot branch below).
+        elseif powerType == "SOUL_FRAGMENTS_VENGEANCE" and not IS_122 then
             -- Vengeance DH: GetSpellCastCount returns a SECRET value, uncomparable
             -- in Lua. Pass the raw value to StatusBar widgets embedded in each pip
             -- (SetMinMaxValues(i-1, i) + SetValue(secret)) which fill C-side.
@@ -2353,7 +2442,7 @@ local function UpdateSecondaryResource()
         elseif powerType == "TIP_OF_THE_SPEAR" and EllesmereUI and EllesmereUI.GetTipOfTheSpear then
             cur, maxC = EllesmereUI.GetTipOfTheSpear()
         elseif powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES"
-               or powerType == "BUFF_STACKS" then
+               or powerType == "BUFF_STACKS" or powerType == "SOUL_FRAGMENTS_VENGEANCE" then
             -- Engine slot owns the display (EllesmereUI_WarriorCharges): the
             -- true count fills the overlay bar C-side. Fall through the shared
             -- color chain below so the fill inherits the exact resolved color;
@@ -2370,12 +2459,9 @@ local function UpdateSecondaryResource()
             if gf and gf[1] and gf[1]:IsShown() then
                 for gi = 1, #gf do gf[gi]:Hide() end
             end
-            if ns.WC_EngineOn and ns.WC_EngineOn(powerType) then
-                _wcEngine = true
-            else
-                for i = 1, #pips do if pips[i] then pips[i]:Hide() end end
-                return
-            end
+            -- Also before the engine bar exists: the pass hands its color over
+            -- for the build below and leaves the row empty.
+            _wcEngine = true
         elseif powerType == "ICICLES" then
             cur = GetIcicleCount()
             maxC = 5
@@ -2384,19 +2470,6 @@ local function UpdateSecondaryResource()
             local info = C_Spell.GetSpellCharges(FIRE_BLAST_SPELL_ID)
             if info then cur = info.currentCharges end
             isSecret = issecretvalue(cur)
-            -- 12.2 UNTAGGED [SpellChargeInfo.currentCharges]: once tagged, drop this branch.
-            if IS_122 and isSecret then
-                -- 12.2: the count from the plain flags: full while no recharge
-                -- runs, none while the spell itself is on cooldown past the GCD,
-                -- else at least one (exact at two charges).
-                if not info.isActive then
-                    cur = info.maxCharges
-                else
-                    local cd = C_Spell.GetSpellCooldown(FIRE_BLAST_SPELL_ID)
-                    cur = (cd and cd.isActive and not cd.isOnGCD) and 0 or 1
-                end
-                isSecret = false
-            end
         end
         -- For pips using class/resource color, prefer the per-spec resource color.
         -- skip only when the buff colors the fill
@@ -2423,9 +2496,14 @@ local function UpdateSecondaryResource()
         -- subtree. Engine-owned passes then park the legacy pips and legacy
         -- count text (the engine slot carries its own) and stop before any
         -- value read.
+        -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: Soul Fragments too.
         if ns.WC_Recolor and (powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES"
-                              or powerType == "BUFF_STACKS") then
-            ns.WC_Recolor(powerType, r, g, b, a)
+                              or powerType == "BUFF_STACKS"
+                              or (IS_122 and powerType == "SOUL_FRAGMENTS_VENGEANCE")) then
+            -- The fill Gradient rides along (nil = flat).
+            local gc = _pg ~= true and _pg or nil
+            ns.WC_Recolor(powerType, r, g, b, a, _pg and (sp.gradientDir or "HORIZONTAL") or nil,
+                gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80)
             -- Threshold/band settings ride along raw (already resolved above
             -- at this pass's existing cost); the engine module change-gates
             -- and renders them as fill-masked range strips -- no Lua count
@@ -2440,6 +2518,15 @@ local function UpdateSecondaryResource()
         end
         if _wcEngine then
             for i = 1, #pips do if pips[i] then pips[i]:Hide() end end
+            -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: a text takes the hidden
+            -- count (with Hide at Zero the row's own text shows, ns.WC_Sync).
+            if IS_122 and powerType == "SOUL_FRAGMENTS_VENGEANCE" and secondaryFrame._countText
+               and not sp.hideTextAtZero then
+                secondaryFrame._countText:SetText(C_Spell.GetSpellCastCount(228477))
+                -- Buff + recolor text instead, as at the end of this function.
+                colorText(_spTextInstead, _buffActive, _bfr, _bfg, _bfb, _spTextBaseR, _spTextBaseG, _spTextBaseB)
+                return
+            end
             if secondaryFrame._countText then secondaryFrame._countText:SetText("") end
             return
         end
@@ -2448,12 +2535,16 @@ local function UpdateSecondaryResource()
             -- accepts the secret number natively -- a value inside [i-1, i] fills
             -- proportionally, giving a binary active/inactive look for integer
             -- counts. Threshold coloring adds a second overlay per pip.
-            -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: the overlays take a power
-            -- count (tagged) but not the soul fragment cast count: its pips stay
-            -- empty and the text carries it. Once tagged, drop the IS_122 line.
-            local feed = cur
-            if IS_122 and powerType == "SOUL_FRAGMENTS_VENGEANCE" then feed = 0 end
             local _useThresh = _tsEntry and _tsThreshCount and _tsThreshCount > 0
+            -- "Up to" one count is drawn as one "Up to" band: its color as far as
+            -- the count, the base fill above it.
+            if _useThresh and _tsReverse and not _tsBandOn then
+                local one = ns._upToBand
+                if not one then one = { {} }; ns._upToBand = one end
+                one[1].to = _tsThreshCount
+                one[1].r, one[1].g, one[1].b = _tsR or 1, _tsG or 0.2, _tsB or 0.2
+                _tsBandOn, _tsBands, _tsBandReverse = true, one, false
+            end
             -- Multi-band: precompute each band's start count. A band overlay fills
             -- pip i when cur >= max(i, start_k); higher bands sit on higher frame
             -- levels so the topmost filled band wins.
@@ -2499,7 +2590,7 @@ local function UpdateSecondaryResource()
                         if pip._blizzMask then ns.ERB_MaskPip(pip, pip._blizzMask) end
                     end
                     pip._secretBar:SetMinMaxValues(i - 1, i)
-                    pip._secretBar:SetValue(feed)
+                    pip._secretBar:SetValue(cur)
                     ns.ERB_PaintPipBar(pip._secretBar, pR, pG, pB, pA, _pgSbDir, _pgER, _pgEG, _pgEB)
                     pip._secretBar:Show()
 
@@ -2527,7 +2618,7 @@ local function UpdateSecondaryResource()
                             end
                             local lo = (i > _bandStarts[k]) and i or _bandStarts[k]
                             bb:SetMinMaxValues(lo - 1, lo)
-                            bb:SetValue(feed)
+                            bb:SetValue(cur)
                             local band = _tsBands[k]
                             bb:SetStatusBarColor(band.r or 1, band.g or 1, band.b or 1, a)
                             bb:Show()
@@ -2550,7 +2641,7 @@ local function UpdateSecondaryResource()
                             pip._bandResetBar:SetFrameLevel(pip:GetFrameLevel() + #_tsBands + 1)
                             local _rlo = (i > (_topTo + 1)) and i or (_topTo + 1)
                             pip._bandResetBar:SetMinMaxValues(_rlo - 1, _rlo)
-                            pip._bandResetBar:SetValue(feed)
+                            pip._bandResetBar:SetValue(cur)
                             ns.ERB_PaintPipBar(pip._bandResetBar, pR, pG, pB, pA, _pgSbDir, _pgER, _pgEG, _pgEB)
                             pip._bandResetBar:Show()
                         elseif pip._bandResetBar then
@@ -2585,7 +2676,7 @@ local function UpdateSecondaryResource()
                             -- active AND the threshold has been reached.
                             local tlo = (i > _tsThreshCount) and i or _tsThreshCount
                             pip._secretThreshBar:SetMinMaxValues(tlo - 1, tlo)
-                            pip._secretThreshBar:SetValue(feed)
+                            pip._secretThreshBar:SetValue(cur)
                             pip._secretThreshBar:SetStatusBarColor(_tsR or 1, _tsG or 0.2, _tsB or 0.2, a)
                             pip._secretThreshBar:Show()
                         elseif pip._secretThreshBar then
@@ -2659,6 +2750,8 @@ local function UpdateSecondaryResource()
                     end
                 end
                 secondaryFrame._countText:SetText(shown)
+                -- Recolor text instead: the base color, which an active buff overrides below.
+                colorText(_spTextInstead, false, nil, nil, nil, _spTextBaseR, _spTextBaseG, _spTextBaseB)
             end
         else
             -- Clean-value path: normal boolean comparisons
@@ -2688,7 +2781,7 @@ local function UpdateSecondaryResource()
             if _enhOverflow then cur = 5 end  -- all 5 pips active when overflowing
 
             -- Direction: "From" (>=, default) or "Up to" (<=, thresholdReverse).
-            local useThresh = _tsEntry and ((_tsReverse and cur <= _tsThreshCount)
+            local useThresh = _tsEntry and ((_tsReverse and _enhRealCur <= _tsThreshCount)
                 or ((not _tsReverse) and (cur >= _tsThreshCount or _enhRealCur >= _tsThreshCount)))
             local tr, tg, tb = _tsR, _tsG, _tsB
             -- Multi-band: whole bar takes the color of the band containing `cur`.
@@ -2799,22 +2892,25 @@ local function UpdateSecondaryResource()
             local maxE = UnitPowerMax("player", PT.ESSENCE) or maxPts
             if issecretvalue and issecretvalue(maxE) then maxE = maxPts end
 
-            -- Detect pip gain/loss and reset the timer
-            if _essenceLastCount == nil then _essenceLastCount = cur end
+            -- A gained or spent pip drops the timer: the one started below takes the
+            -- game's progress, which a spend leaves running
+            local gained = _essenceLastCount and cur > _essenceLastCount
             if cur ~= _essenceLastCount then
-                if cur < maxE then
-                    _essenceTickDur = ns.EssenceTickDuration()
-                    _essenceNextTick = now + _essenceTickDur
-                else
-                    _essenceNextTick = nil
-                end
+                _essenceNextTick = nil
                 _essenceLastCount = cur
             end
 
-            -- If below max and no timer running, start one
+            -- If below max and no timer running (a changed count, a login, the bar back
+            -- on), start one from the game's progress, and its poll: ApplyAll arms the
+            -- tickers before this pass
             if cur < maxE and not _essenceNextTick then
                 _essenceTickDur = ns.EssenceTickDuration()
-                _essenceNextTick = now + _essenceTickDur
+                local part = ns.EssencePartial()
+                -- Nearly full right after a gain is the pip just filled: the next one
+                -- starts empty
+                if gained and part > 0.9 then part = 0 end
+                _essenceNextTick = now + _essenceTickDur * (1 - part)
+                ns.PollTick.Start()
             end
 
             -- At max: clear timer
@@ -3005,11 +3101,12 @@ ns.ShouldShowBar = ShouldShowBar
 -- combat takes the same wrapper: its curve rests at the faded opacity over the
 -- normal one (ns.ERB_MissingLiftFloor), lifting the fade below full. Either way a
 -- revealed bar shows at its normal opacity (ns.ERB_MissingBarAlpha), the wrapper
--- hiding or fading it at full. A secret wrapper alpha makes the bar's own
--- GetAlpha read secret too: never compare the Health or Power bar's alpha
--- without issecretvalue (EllesmereUI.SetElementVisibility checks it). Built on
--- first use. Only resources that rest at full count; rage and the like rest at
--- empty.
+-- hiding or fading it at full. A Mouseover bar counts as rule-hidden, and the
+-- cursor on it opens the wrapper too (ns.ERB_MissingHover). A secret wrapper
+-- alpha makes the bar's own GetAlpha read secret too: never compare the Health or
+-- Power bar's alpha without issecretvalue (EllesmereUI.SetElementVisibility checks
+-- it). Built on first use. Only resources that rest at full count; rage and the
+-- like rest at empty.
 local MISSING_POWERS = { [PT.MANA] = true, [PT.ENERGY] = true, [PT.FOCUS] = true }
 
 function ns.ERB_MissingWanted(cfg, powerType)
@@ -3027,29 +3124,36 @@ end
 -- Step curves: 1 below full, then the bar's rest value at full. A rule-hidden
 -- reveal rests at 0 on one shared curve; a fade lift rests at its floor on a
 -- curve of the bar's own, re-pointed only when that floor changes.
+-- 12.2 CHANGE [SetAlpha asks for the Color capability]: a color curve there, read
+-- with the plain percent, its alpha the answer (ns.ERB_MissingPaint).
 local missingHideCurve
+local function MissingPoint(a) return EllesmereUI.IS_122 == true and CreateColor(1, 1, 1, a) or a end
+local function NewMissingCurve()
+    if EllesmereUI.IS_122 == true then return C_CurveUtil.CreateColorCurve() end
+    return C_CurveUtil.CreateCurve()
+end
 local function MissingCurve(bar)
     local floor = bar._missFloor
     if not floor then
         if not missingHideCurve then
-            missingHideCurve = C_CurveUtil.CreateCurve()
+            missingHideCurve = NewMissingCurve()
             missingHideCurve:SetType(Enum.LuaCurveType.Step)
-            missingHideCurve:AddPoint(0, 1)
-            missingHideCurve:AddPoint(1, 0)
+            missingHideCurve:AddPoint(0, MissingPoint(1))
+            missingHideCurve:AddPoint(1, MissingPoint(0))
         end
         return missingHideCurve
     end
     local c = bar._missLiftCurve
     if not c then
-        c = C_CurveUtil.CreateCurve()
+        c = NewMissingCurve()
         c:SetType(Enum.LuaCurveType.Step)
         bar._missLiftCurve = c
     end
     if bar._missLiftAt ~= floor then
         bar._missLiftAt = floor
         c:ClearPoints()
-        c:AddPoint(0, 1)
-        c:AddPoint(1, floor)
+        c:AddPoint(0, MissingPoint(1))
+        c:AddPoint(1, MissingPoint(floor))
     end
     return c
 end
@@ -3072,16 +3176,36 @@ function ns.ERB_MissingBarAlpha(bar, cfg)
     return ns.ResolveBarAlpha(cfg)
 end
 
+-- The druid strip opens on a hover of the Power Bar, its _missHome.
 function ns.ERB_MissingPaint(bar)
-    local curve = MissingCurve(bar)
     local pt = bar._missPower
     local a
-    if pt then
-        a = UnitPowerPercent("player", pt, false, curve)
+    if (bar._missHome or bar)._missHover then
+        a = 1
+    elseif bar._missParked then
+        a = 0
+    -- 12.2 CHANGE [SetAlpha asks for the Color capability]
+    elseif EllesmereUI.IS_122 == true then
+        local pct
+        if pt then pct = UnitPowerPercent("player", pt, false) else pct = UnitHealthPercent("player", false) end
+        a = MissingCurve(bar):Evaluate(pct).a
+    elseif pt then
+        a = UnitPowerPercent("player", pt, false, MissingCurve(bar))
     else
-        a = UnitHealthPercent("player", false, curve)
+        a = UnitHealthPercent("player", false, MissingCurve(bar))
     end
     bar._missWrap:SetAlpha(a)
+end
+
+-- The shared hover scan's edge on a Mouseover bar. True when the bar is in its
+-- reveal wrapper: the wrapper then shows or hides it, not the bar's own alpha.
+function ns.ERB_MissingHover(bar, over)
+    bar._missHover = over
+    local h = bar._missHost
+    if h and (h._missLive or h._missParked) then ns.ERB_MissingPaint(h) end
+    if not bar._missLive then return false end
+    ns.ERB_MissingPaint(bar)
+    return true
 end
 
 -- SetParent resets the frame level; the strata follows the new parent (the
@@ -3117,7 +3241,7 @@ function ns.ERB_MissingApply(bar, live, powerType, home, park, floor)
     end
     if park then
         bar._missLive, bar._missParked = nil, true
-        w:SetAlpha(0)
+        ns.ERB_MissingPaint(bar)
         return
     end
     bar._missParked = nil
@@ -3131,9 +3255,10 @@ end
 -- Missing curve. mode "mana": while the visibility rules hide the Power Bar, or,
 -- with a lift floor, while a Power Bar shown outright is faded out of combat;
 -- "park": held out of sight while an energy reveal shows the Power Bar (its
--- anchor edge handed back); nil: back under the Power Bar. Out of its wrapper it
--- no longer inherits the Power Bar's alpha, so its own is applied directly.
-function ns.ERB_MissingHost(pb, pp, mode, floor)
+-- anchor edge handed back, except on a Mouseover Power Bar, where a hover brings
+-- the strip back); nil: back under the Power Bar. Out of its wrapper it no longer
+-- inherits the Power Bar's alpha, so its own is applied directly.
+function ns.ERB_MissingHost(pb, pp, mode, floor, mouseover)
     local h = mode and ns.FDM_Host() or pb._missHost
     if not h then return end
     pb._missHost = h
@@ -3142,11 +3267,12 @@ function ns.ERB_MissingHost(pb, pp, mode, floor)
         h:SetAlpha(ns.ERB_MissingBarAlpha(h, pp))
     elseif mode == "park" then
         ns.ERB_MissingApply(h, false, nil, pb, true)
+        h:SetAlpha(ns.ERB_MissingBarAlpha(pb, pp))
     elseif h._missLive or h._missParked then
         ns.ERB_MissingApply(h, false)
         h:SetAlpha(1)
     end
-    ns.FDM_Parked(mode == "park")
+    ns.FDM_Parked(mode == "park" and not mouseover)
 end
 
 -- WoW Forever Spell Cost Prediction host (EllesmereUI_SpellCostPrediction.lua,
@@ -3177,6 +3303,33 @@ local function ShowFrame(f)
     if not (InCombatLockdown() and f:IsProtected()) then f:Show() end
 end
 
+-- A bar whose own switch is off (not one a rule hides) takes no updates from the
+-- visibility pass that puts it away on. The switch can be written with no
+-- ApplyAll behind it (an override in combat), so the first pass that finds it on
+-- again paints it before showing it or making it hoverable: at once, no easing
+-- or pip flash from the old value. bar: the status bar that eases, if any.
+local function SetTurnedOff(frame, bar, off, update)
+    if off then
+        frame._turnedOff = true
+    elseif frame._turnedOff then
+        frame._turnedOff = nil
+        if ns._motion then ns._motion.Quiet() end
+        local ease = bar and bar._smoothing
+        -- The color memo too: a rebuild may have repainted the base fill.
+        if bar then bar._smoothing, bar._colCur = nil, nil end
+        update()
+        if bar then bar._smoothing = ease end
+    end
+end
+
+-- Hides a bar this pass does not show outright. Under the cursor a Mouseover bar
+-- keeps its state: the hover scan writes only on a change of its own, so a
+-- revealed bar hidden here would stay hidden.
+local function HideBar(bar, mouseover)
+    if mouseover and bar:IsMouseOver() then return end
+    EllesmereUI.SetElementVisibility(bar, false)
+end
+
 local function UpdateVisibility()
     -- Swing timer (Forever only) rides every visibility edge this module sees;
     -- a no-op until the feature is on.
@@ -3204,13 +3357,16 @@ local function UpdateVisibility()
     -- Health bar visibility
     if healthBar then
         local hp = _G._ERB_ResolveHealthCfg()
+        SetTurnedOff(healthBar, healthBar, not (hp and hp.enabled), UpdateHealthBar)
         local avail = hp and hp.enabled and not IsSpecDisabled(hp) and not _G._ERB_BarHiddenByForm(hp) and not inVehicle
         local vis = avail and ShouldShowBar(hp)
         ERB._moEligible.health = (vis == "mouseover")
-        -- Show When Health Missing: reveals a rule-hidden bar below full, and
-        -- lifts the out-of-combat fade of one shown outright (rest at the fade).
+        if vis ~= "mouseover" then healthBar._missHover = nil end
+        -- Show When Health Missing: reveals a rule-hidden or Mouseover bar below
+        -- full, and lifts the out-of-combat fade of one shown outright (rest at
+        -- the fade).
         local wanted = avail and hp.showWhenMissing and ns.ERB_MissingWanted(hp)
-        local missing = wanted and vis == false
+        local missing = wanted and (vis == false or vis == "mouseover")
         local lift = wanted and vis == true and ns.ERB_MissingLiftFloor(hp) or nil
         -- A lifted bar's opacity follows its health: no shared-opacity group member.
         if grp then ns._erbGrpH = (vis == true) and not healthBar._erbMouseTrack and not lift end
@@ -3223,27 +3379,31 @@ local function UpdateVisibility()
             EllesmereUI.SetElementVisibility(healthBar, true)
             healthBar:SetAlpha(ns.ERB_MissingBarAlpha(healthBar, hp))
         else
-            EllesmereUI.SetElementVisibility(healthBar, false)
+            HideBar(healthBar, vis == "mouseover")
         end
     end
 
     -- Power bar visibility
     if primaryBar then
         local pp = _G._ERB_ResolvePowerCfg()
+        SetTurnedOff(primaryBar, primaryBar, not pp or pp.enabled == false, UpdatePrimaryBar)
         local sp = ERB.db.profile.secondary
         -- cachedPrimary is also checked: specs with no primary power (BM/MM Hunter)
         -- hide the power bar even when it is enabled in settings. "Hide Power Bar if
-        -- Resource" applies only while the Class Resource is on: its toggle is greyed
-        -- out otherwise, and a WoW Forever druid has combo points in Cat Form alone.
-        local hidePower = sp and sp.hidePowerIfResource and sp.enabled ~= false and cachedSecondary
+        -- Resource" applies only while the Class Resource is on, for a druid in the
+        -- current form too: its toggle is greyed out otherwise, and a WoW Forever
+        -- druid has combo points in Cat Form alone.
+        local hidePower = sp and sp.hidePowerIfResource and sp.enabled ~= false and not _G._ERB_BarHiddenByForm(sp) and cachedSecondary
         local avail = not hidePower and pp and pp.enabled ~= false and not IsSpecDisabled(pp) and not _G._ERB_BarHiddenByForm(pp) and cachedPrimary and not inVehicle
         local vis = avail and ShouldShowBar(pp)
-        ERB._moEligible.primary = (vis == "mouseover")
+        local mouseover = (vis == "mouseover")
+        ERB._moEligible.primary = mouseover
+        if not mouseover then primaryBar._missHover = nil end
         local pt = avail and cachedPrimary
-        local ruleHidden = avail and vis == false
+        local ruleHidden = avail and (vis == false or mouseover)
         -- One toggle per resource the bar can show; Mana also covers the druid
-        -- strip below. Each reveals a rule-hidden bar below full, and lifts the
-        -- out-of-combat fade of one shown outright, as on the Health bar.
+        -- strip below. Each reveals a rule-hidden or Mouseover bar below full, and
+        -- lifts the out-of-combat fade of one shown outright, as on the Health bar.
         local barFlag
         if pt == PT.MANA then barFlag = pp.showManaWhenMissing else barFlag = pp and pp.showWhenMissing end
         local wanted = avail and barFlag and type(pt) == "number" and ns.ERB_MissingWanted(pp, pt)
@@ -3267,13 +3427,13 @@ local function UpdateVisibility()
             hostLift = ns.ERB_MissingLiftFloor(pp)
             if hostLift then hostMode = "mana" end
         end
-        if hostMode or primaryBar._missHost then ns.ERB_MissingHost(primaryBar, pp, hostMode, hostLift) end
+        if hostMode or primaryBar._missHost then ns.ERB_MissingHost(primaryBar, pp, hostMode, hostLift, mouseover) end
         if vis == true then
             ShowFrame(primaryBar)
             EllesmereUI.SetElementVisibility(primaryBar, true)
             primaryBar:SetAlpha(ns.ERB_MissingBarAlpha(primaryBar, pp))
         else
-            EllesmereUI.SetElementVisibility(primaryBar, false)
+            HideBar(primaryBar, vis == "mouseover")
         end
         -- WoW Forever mana regen spark (EllesmereUI_ManaRegenSpark.lua): attached
         -- while this bar can show, mouseover included so a hover reveal finds it
@@ -3301,7 +3461,7 @@ local function UpdateVisibility()
         -- WoW Forever druid mana bar: its mana events follow this verdict.
         if ns.FDM_Visibility then
             local fdmVis = vis
-            if hostMode == "mana" then fdmVis = true elseif hostMode == "park" then fdmVis = false end
+            if hostMode == "mana" then fdmVis = true elseif hostMode == "park" then fdmVis = mouseover end
             ns.FDM_Visibility(fdmVis)
         end
     end
@@ -3309,6 +3469,21 @@ local function UpdateVisibility()
     -- Secondary resource visibility + ooc alpha
     if secondaryFrame then
         local sp = _G._ERB_ResolveSecondaryCfg()
+        local off = not sp or sp.enabled == false
+        -- Coming back on: ns.SecTracks may still hold the off state's answers, and
+        -- no event need follow this pass to arm the tickers.
+        local back = secondaryFrame._turnedOff and not off
+        if back then ns.STK.gen = nil end
+        SetTurnedOff(secondaryFrame, secondaryBar, off, UpdateSecondaryResource)
+        if back then ns.ArmTick() end
+        -- No update moves the Essence recharge timer on while off, or while Blizzard's
+        -- art stands in: without it its poll stops, and the first paint once on again
+        -- (the value memo dropped, so it runs in full) starts it anew, from the game's
+        -- progress.
+        if secondaryFrame._turnedOff or ns._erbArtOn then
+            _essenceNextTick, _essenceLastCount = nil, nil
+            if ns.SecSt then ns.SecSt.gen = nil end
+        end
         local vis = sp and sp.enabled ~= false and not IsSpecDisabled(sp) and not _G._ERB_BarHiddenByForm(sp) and cachedSecondary and not inVehicle and ShouldShowSecondary()
         ERB._moEligible.secondary = (vis == "mouseover")
         -- Blizzard Class Resource Art: the host holding Blizzard's frame takes
@@ -3321,7 +3496,7 @@ local function UpdateVisibility()
                 EllesmereUI.SetElementVisibility(artHost, true)
                 artHost:SetAlpha(ns.ResolveBarAlpha(sp))
             else
-                EllesmereUI.SetElementVisibility(artHost, false)
+                HideBar(artHost, artOn and vis == "mouseover")
             end
         end
         if vis == true and not artOn then
@@ -3329,7 +3504,7 @@ local function UpdateVisibility()
             EllesmereUI.SetElementVisibility(secondaryFrame, true)
             secondaryFrame:SetAlpha(ns.ResolveBarAlpha(sp))
         else
-            EllesmereUI.SetElementVisibility(secondaryFrame, false)
+            HideBar(secondaryFrame, vis == "mouseover" and not artOn)
         end
     end
 
@@ -3379,10 +3554,10 @@ end, 0.05)
 -- moving visuals outside the cast bar. 30 Hz keeps it fluid at a seventh of
 -- frame-rate cost; both update paths are change-gated internally.
 ns.MotionTick = EllesmereUI.Tick.NewAnimTicker(CreateFrame("Frame"), function()    local cs = cachedSecondary
-    if not (cs and secondaryBar and secondaryBar:IsShown() and secondaryBar:GetAlpha() > 0) then return end
+    if not (cs and not secondaryFrame._turnedOff and secondaryBar and secondaryBar:IsShown() and secondaryBar:GetAlpha() > 0) then return end
     if cs.power == "IRONFUR_BAR" then
         UpdateIronfurBar()
-        return true
+        return not ns.IronfurIdle(cs.power)
     elseif cs.power == "IGNOREPAIN_BAR" then
         IP.EnsureViewer()
         IP.UpdateHash()
@@ -3391,13 +3566,13 @@ ns.MotionTick = EllesmereUI.Tick.NewAnimTicker(CreateFrame("Frame"), function() 
     end
 end, 1 / 30)
 
--- Secondary-resource poll: DK rune fills and the custom/bar/buff safety poll at
+-- Secondary-resource poll: DK recharging runes and the custom/bar/buff safety poll at
 -- 10Hz, Evoker Essence recharge at 20Hz. ONE ticker at a 20Hz base; 10Hz jobs
 -- skip every other fire. All paths funnel into UpdateSecondaryResource, whose
 -- value early-out makes an unchanged poll nearly free.
 ns.PollTick = EllesmereUI.Tick.NewAnimTicker(CreateFrame("Frame"), function()    local cs = cachedSecondary
-    -- Blizzard Class Resource Art stands in: nothing to poll (the ticker stops).
-    if not cs or ns._erbArtOn then return end
+    -- Off, or Blizzard Class Resource Art stands in: nothing to poll (the ticker stops).
+    if not cs or secondaryFrame._turnedOff or ns._erbArtOn then return end
     local pwr, typ = cs.power, cs.type
     if _essenceNextTick and pwr == PT.ESSENCE then
         UpdateSecondaryResource()
@@ -3405,7 +3580,12 @@ ns.PollTick = EllesmereUI.Tick.NewAnimTicker(CreateFrame("Frame"), function()   
     end
     ns._pollFlip = not ns._pollFlip
     if ns._pollFlip then return true end
-    if typ == "runes" or typ == "custom" or typ == "bar" or cs.frac then
+    if typ == "runes" then
+        -- With every rune ready, RUNE_POWER_UPDATE paints the next change.
+        UpdateSecondaryResource()
+        return ns._runesCooling or ns.SecTracks()
+    end
+    if typ == "custom" or (typ == "bar" and not ns.IronfurIdle(pwr)) or cs.frac then
         -- cs.frac (Destruction shard fragments): sub-unit movement, including
         -- out-of-combat decay, has no reliable event. The fragment-aware value
         -- guard costs one UnitPower per fire when nothing moved.
@@ -3418,6 +3598,28 @@ ns.PollTick = EllesmereUI.Tick.NewAnimTicker(CreateFrame("Frame"), function()   
         return true
     end
 end, 0.05)
+
+-- Ready runes and point resources are not polled, so a palette change repaints
+-- them. The palette is not in the points early-out's key: the memo is dropped
+-- first. This hook runs after the one that wipes POWER_COLORS
+-- (EllesmereUIResourceBars.lua). A bar that is off is painted when it is turned on.
+-- The health and power bars repaint here too; a text of theirs in the class or
+-- power color is painted by the build alone, so it is painted first (a text a
+-- threshold colors takes that color back in the update).
+if hooksecurefunc then
+    hooksecurefunc(EllesmereUI, "ApplyColorsToOUF", function()
+        local tc = healthBar and _G._ERB_ResolveHealthCfg().textCustomColored == false and CLASS_COLORS[cachedClass]
+        if tc then healthBar._text:SetTextColor(tc[1], tc[2], tc[3], 1) end
+        tc = primaryBar and _G._ERB_ResolvePowerCfg().textCustomColored == false and POWER_COLORS[cachedPrimary]
+        if tc then primaryBar._text:SetTextColor(tc[1], tc[2], tc[3], 1) end
+        UpdateHealthBar()
+        UpdatePrimaryBar()
+        local typ = cachedSecondary and cachedSecondary.type
+        if typ ~= "runes" and typ ~= "points" then return end
+        if ns.SecSt then ns.SecSt.gen = nil end
+        if _G._ERB_ResolveSecondaryCfg().enabled ~= false then UpdateSecondaryResource() end
+    end)
+end
 
 -- Spender pass (Class Resource Bar and Power Bar spender coloring). SPELL_UPDATE_USABLE,
 -- SPELL_UPDATE_COOLDOWN, SPELL_UPDATE_ICON and each tracked spell's cooldown-end
@@ -3575,13 +3777,16 @@ end
 function ns.ArmTick()
     local cs = cachedSecondary
     local tracksBuff, tracksSpender = ns.SecTracks()
-    -- Blizzard Class Resource Art stands in for the pips: arm nothing for them.
-    if cs and not ns._erbArtOn then
+    -- Class Resource off, or Blizzard Class Resource Art stands in for the pips:
+    -- arm nothing for them.
+    if cs and not secondaryFrame._turnedOff and not ns._erbArtOn then
         local pwr, typ = cs.power, cs.type
-        if pwr == "IRONFUR_BAR" or pwr == "IGNOREPAIN_BAR" then
+        local idle = ns.IronfurIdle(pwr)
+        if not idle and (pwr == "IRONFUR_BAR" or pwr == "IGNOREPAIN_BAR") then
             ns.MotionTick.Start()
         end
-        if typ == "runes" or typ == "custom" or typ == "bar" or cs.frac
+        -- Recharging runes start the poll from their paint, not here.
+        if typ == "custom" or (typ == "bar" and not idle) or cs.frac
            or (_essenceNextTick and pwr == PT.ESSENCE) or tracksBuff then
             ns.PollTick.Start()
         end
@@ -3695,6 +3900,29 @@ ns.GCDTick = EllesmereUI.Tick.NewAnimTicker(CreateFrame("Frame"), function()
     UpdateGCDBar()
     return gcdBarFrame and gcdBarFrame._gcdStart ~= nil
 end, 0.05)
+
+-- Power Text's Smart Text: whether this character's bar reads as a percent.
+-- Unit Frames publishes the rule in the suite (EUI_IsSmartPowerPercent in
+-- EUI_UnitFrames_Text.lua); a standalone has no Unit Frames, so it takes this
+-- copy. CO-MAINTAIN: the two answer alike. WoW Forever lists no Smart Text.
+if EllesmereUI._IS_STANDALONE and not EllesmereUI.IS_FOREVER then
+    -- true = every spec, a table = these spec indexes: Holy and Protection,
+    -- Arcane, Preservation.
+    local PERCENT_SPECS = {
+        PRIEST = true, SHAMAN = true,
+        PALADIN = { true, true }, MAGE = { true }, EVOKER = { [2] = true },
+    }
+    function EllesmereUI.IsSmartPowerPercent(displayedPowerType)
+        local _, cls = UnitClass("player")
+        -- Their form or spec changes the power shown: a percent for mana only.
+        if cls == "DRUID" or cls == "MONK" then
+            return (displayedPowerType or UnitPowerType("player")) == Enum.PowerType.Mana
+        end
+        local rule = PERCENT_SPECS[cls]
+        if type(rule) == "table" then return rule[GetSpecialization() or 0] == true end
+        return rule == true
+    end
+end
 
 I.HandleIronfurCast, I.ShouldShowBar = HandleIronfurCast, ShouldShowBar
 I.ShouldShowSecondary, I.UpdateHealthBar = ShouldShowSecondary, UpdateHealthBar

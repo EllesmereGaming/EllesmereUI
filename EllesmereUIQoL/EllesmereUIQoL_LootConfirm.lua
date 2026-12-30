@@ -35,6 +35,7 @@ frame:SetScript("OnEvent", function(_, event, rollID, rollType)
         message     = LOOT_NO_DROP:format(GetLootRollItemLink(rollID) or ""),
         confirmText = OKAY,
         cancelText  = CANCEL,
+        outsidePanel = true,
         onConfirm   = function()
             if asked == handle then Forget() end
             ConfirmLootRoll(rollID, rollType)

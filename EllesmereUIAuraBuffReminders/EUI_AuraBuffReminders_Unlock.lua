@@ -35,6 +35,9 @@ end
 
 local function ApplyUnlockPos()
     if not iconAnchor or not db then return end
+    -- The row anchor is protected through the secure icons it holds: in combat the move waits for the end of combat.
+    EABR._unlockPosPending = InCombatLockdown() and iconAnchor:IsProtected()
+    if EABR._unlockPosPending then return end
     -- Skip for unlock-anchored elements (anchor system is authority)
     local anchored = EllesmereUI and EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored("EABR_Reminders")
     if anchored and iconAnchor:GetLeft() then return end
@@ -113,7 +116,8 @@ function EllesmereUI.SetAuraBuffGrowDir(v)
     if not db or not db.profile or not db.profile.display then return end
     db.profile.display.growDirection = v
     EABR.UpdateUnlockPosForGrowDir(v)
-    ApplyUnlockPos()
+    -- The row holds secure buttons: a discard in combat places it afterwards.
+    if not InCombatLockdown() then ApplyUnlockPos() end
     LayoutIcons()
 end
 
@@ -175,7 +179,7 @@ local function RegisterUnlockElements()
             loadPos = function()
                 local pos = db.profile.unlockPos
                 -- A stored grow edge (LEFT/RIGHT of UIParent's CENTER) reports the row's CENTER, the form unlock mode works in.
-                -- That CENTER follows the live width, so a Discard after the icon count changed moves the edge by half the change.
+                -- That CENTER follows the live width, so a Discard puts the stored table back instead (loadRawPos / saveRawPos).
                 if not pos or (pos.point ~= "LEFT" and pos.point ~= "RIGHT") or pos.relPoint ~= "CENTER" then
                     return pos
                 end

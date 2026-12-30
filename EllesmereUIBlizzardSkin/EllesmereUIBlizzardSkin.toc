@@ -4,13 +4,14 @@
 ## Group: EllesmereUI
 ## Notes: Clean and beautiful visual refreshes for Blizzard UI elements.
 ## Author: Ellesmere
-## Version: 10.2.3
+## Version: 10.2.8
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIBlizzardSkinDB, EllesmereUIDragonRidingDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
 
 # Main Luas
 Core\EUI_BlizzardSkin_Core.lua
+Core\EUI_BlizzardSkin_Borders.lua
 Frames\Unmigrated\EUI_BlizzardSkin_TooltipSkin.lua
 Frames\Unmigrated\EUI_BlizzardSkin_Dialogs.lua
 Frames\Unmigrated\EUI_BlizzardSkin_TooltipAnchor.lua
@@ -35,7 +36,10 @@ Frames\Unmigrated\EllesmereUIBlizzardSkin_MerchantBulkBuy.lua
 Frames\Unmigrated\EllesmereUIBlizzardSkin_MailAlts.lua
 # WoW Forever only: plain window treatment + stats sidebar for the character sheet
 Frames\Unmigrated\EllesmereUIBlizzardSkin_CharacterSheetForever.lua
-# WoW Forever only: the stock friends list under the standard window treatment
+# Friends List: the Social window, the card's settings, then each client's own friends window
+Frames\EUI_BlizzardSkin_SocialUI.lua
+Frames\EUI_BlizzardSkin_FriendsCard.lua
+Frames\EUI_BlizzardSkin_FriendsFrame.lua [AllowLoadGameType standard]
 Frames\Unmigrated\EllesmereUIBlizzardSkin_FriendsForever.lua
 # WoW Forever only: the vanilla Looking For Group window (LFGParentFrame)
 Frames\Unmigrated\EllesmereUIBlizzardSkin_GroupFinderForever.lua

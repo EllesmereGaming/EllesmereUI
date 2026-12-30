@@ -77,6 +77,44 @@ function ns.UFO_RefreshMenus(...)
     end)
 end
 
+-- "Apply to: All" of a text slot (prefix, showing content on every frame): the
+-- cog rows only some contents read -- Name Format, the Name > Target separator,
+-- the Target prefix and their Indicator Color. A row the content does not read
+-- stays each frame's own, like the format of a slot that is not Custom.
+local function ReadRows(src, prefix, content)
+    local sep, pre = content == "nametotarget", content == "targetname"
+    return ns.UF_ContentShowsName(content, src[prefix .. "CustomFormat"]), sep, pre, sep or pre
+end
+function ns.UFO_CopyTextRows(src, dst, prefix, content)
+    local name, sep, pre, color = ReadRows(src, prefix, content)
+    if name then dst[prefix .. "NameFormat"] = src[prefix .. "NameFormat"] end
+    if sep then dst[prefix .. "TargetSep"] = src[prefix .. "TargetSep"] end
+    if pre then dst[prefix .. "TargetPrefix"] = src[prefix .. "TargetPrefix"] end
+    if color then
+        local c = src[prefix .. "TargetSepColor"]
+        dst[prefix .. "TargetSepColor"] = c and CopyTable(c)
+        dst[prefix .. "TargetSepClassColor"] = src[prefix .. "TargetSepClassColor"]
+    end
+end
+function ns.UFO_TextRowsMatch(src, dst, prefix, content)
+    local name, sep, pre, color = ReadRows(src, prefix, content)
+    local function Same(suffix, default)
+        return (dst[prefix .. suffix] or default) == (src[prefix .. suffix] or default)
+    end
+    if name and not Same("NameFormat", "full") then return false end
+    if sep and not Same("TargetSep", ">") then return false end
+    if pre and not Same("TargetPrefix", "T:") then return false end
+    if color then
+        if not Same("TargetSepClassColor", false) then return false end
+        local a, b = src[prefix .. "TargetSepColor"] or {}, dst[prefix .. "TargetSepColor"] or {}
+        if not src[prefix .. "TargetSepClassColor"]
+            and ((a.r or 1) ~= (b.r or 1) or (a.g or 1) ~= (b.g or 1) or (a.b or 1) ~= (b.b or 1)) then
+            return false
+        end
+    end
+    return true
+end
+
 -- The power text cog (Main and Boss): Show % for the preset formats in pctOff's
 -- complement; Custom writes its own %, so it keeps only the Name Format, and
 -- only while the format shows a name.

@@ -109,14 +109,6 @@ local autoCheckSerial = 0
 -- The place (an instance on a difficulty, or the open world) and the spec
 -- automation last saw: a new place is an entry, a new spec a spec change.
 local lastPlaceKey, lastSpecID
--- Gear Follows Talents remembers each spec's last active talent loadout and
--- the spec it last saw. playerPickedPlace is where the player last chose a
--- loadout themselves, and a place check there asks before undoing it.
-local lastActiveBySpec, settleSpecID, playerPickedPlace = {}, nil, nil
--- The talent load this module started last. It outlives its request, so a
--- load that lands late still reads as ours.
-local managerLoad
-local OnLoadoutActive, NoteActiveLoadout, QueueLoadoutSettle
 -- raidPick is the loadout a raid stands for after a choice in the picker,
 -- and raidDismissed is Not now. Both hold until the next kill, a new place,
 -- a spec change or an edit.
@@ -130,6 +122,13 @@ local function CloseSwapPrompt()
     swapPrompt = nil
     ns.LoadoutPrompt.Close(handle)
 end
+-- WoW Forever's Riding set (see RidingSetNow): on since you mounted, and the
+-- set worn before it. A swap back that waits carries them (request.fromRiding).
+local ridingOn, ridingReturn
+-- The Riding set's ID, how it stands (RidingStillOn), and the ID of the last set
+-- put on during the ride, by us or by hand. ridingBase: how many of its pieces were on
+-- already at the mount, where those were all you carry of it (RidingWhole).
+local ridingID, ridingWorn, lastSetID, ridingBase
 -- True while the tab is on screen (API.SetPageShown).
 local pageShown = false
 
@@ -244,6 +243,12 @@ local ownSwitch = nil
 -- talent loadout. It ends when a spec lands, its cast fails, the place
 -- changes, or combat starts before the cast does.
 local Switch = { pending = nil }
+-- Gear Follows Talents remembers each spec's last active talent loadout and
+-- the spec it last saw (settleSpecID). playerPickedPlace is where the player
+-- last chose a loadout themselves, and a place check there asks before
+-- undoing it. managerLoad is the talent load this module started last. It
+-- outlives its request, so a load that lands late still reads as ours.
+Switch.lastActiveBySpec = {}
 -- /elm trace prints each step of a Switch. /elm trace copy opens the last of
 -- them, with the game events heard in between.
 Switch.tracing = false
@@ -549,6 +554,38 @@ local function SetExists(setName)
     return GetEquipmentSetIDByName(setName) ~= nil
 end
 
+-- All of the Riding set that you carry is on, and something of it went on since the
+-- mount: everyday pieces that were on all along are no Riding set.
+local function RidingWhole()
+    local name, _, _, _, numItems, numEquipped, _, numLost = C_EquipmentSet.GetEquipmentSetInfo(ridingID)
+    return name ~= nil and numEquipped > (ridingBase or 0) and numEquipped + numLost >= numItems
+end
+
+-- Whether the Riding set is still what you wear. ridingWorn: true = it went on as a
+-- set: one short of a piece still counts, as does one deleted while riding, not one
+-- with nothing left on. false = another set was put on since, complete or not: your
+-- own choice stays. nil = not on at the mount: put on piece by piece it counts once
+-- all of it you carry is on. "beside" = a set that leaves some of its slots alone
+-- (weapons) was put on since: the way back would replace that one too, so only a
+-- question may offer it.
+local function RidingStillOn()
+    if ridingWorn == false or not ridingID then return false end
+    local name, _, _, isEquipped, _, numEquipped = C_EquipmentSet.GetEquipmentSetInfo(ridingID)
+    if ridingWorn == true then return not name or isEquipped or numEquipped > 0 end
+    return RidingWhole() and (ridingWorn == nil or Gen("askBeforeSwap") == true)
+end
+
+-- Whether a set fills every slot the Riding set fills. Going back to one that
+-- ignores some of them (weapons alone) would leave Riding pieces on.
+local function TakesRidingOff(setID)
+    local ridingIgnores = ridingID and C_EquipmentSet.GetIgnoredSlots(ridingID)
+    if not ridingIgnores then return true end -- no such set (any more)
+    for slot, ignored in pairs(C_EquipmentSet.GetIgnoredSlots(setID) or NO_ENTRIES) do
+        if ignored and not ridingIgnores[slot] then return false end
+    end
+    return true
+end
+
 local function RestrictionActive(kind)
     local restriction = Enum.AddOnRestrictionType[kind]
     return restriction ~= nil and C_RestrictedActions.IsAddOnRestrictionActive(restriction)
@@ -601,6 +638,15 @@ local function TalentLoadBlocker()
     if not ok or canEdit == false then return "edit" end
 end
 
+-- Ends a request new intent replaces. A swap back out of the Riding set that
+-- has not started is still owed: the next check or mount event takes it up.
+local function DropRequest(request)
+    if request.fromRiding and not request.verifying and RidingStillOn() then
+        ridingOn, ridingReturn = true, request.fromRiding
+    end
+    FinishRequest(request, true)
+end
+
 -- Request lifecycle shared by gear and talents: a request is tied to its
 -- context and to its Auto-Swap channel staying on.
 RequestIsCurrent = function(request)
@@ -616,7 +662,7 @@ RequestIsCurrent = function(request)
     end
     if request.contextKey ~= BuildAutoInstanceKey(GetCurrentInstanceContext()) then
         Switch.Trace(request, "ended: place or spec changed since the request began")
-        FinishRequest(request, true)
+        DropRequest(request)
         return false
     end
     return true
@@ -643,7 +689,7 @@ CancelRequests = function()
     ns.LoadoutPrompt.Close()
     for _, kind in ipairs(REQUEST_KINDS) do
         local request = requests[kind]
-        if request then FinishRequest(request, true) end
+        if request then DropRequest(request) end
     end
 end
 
@@ -826,6 +872,8 @@ TryEquipSet = function(request)
         DeferRequest(request, EllesmereUI.Lf("Could not equip gear set %s.", Bad(name)), false, nil, true)
         return
     end
+    ridingWorn, lastSetID = setID == ridingID, setID
+    if ridingWorn then ridingBase = nil end
     if request.reason then
         Announce(EllesmereUI.Lf("Equipping gear set %1$s (%2$s).", Hi(name), request.reason))
     else
@@ -1254,8 +1302,8 @@ local function CompleteTalentRequest(request)
     -- The loadout's linked gear follows when the place named none. The
     -- gear channel is free again by now.
     if not IS_FOREVER and request.specID and request.configID then
-        OnLoadoutActive("manager", request.specID, request.configID, not gear and request.placeGear or nil, request.placeRunes)
-        managerLoad = nil
+        Switch.OnLoadoutActive("manager", request.specID, request.configID, not gear and request.placeGear or nil, request.placeRunes)
+        Switch.managerLoad = nil
     end
     -- Runes are talents too, so they go out before any item moves.
     Switch.EquipHeld(gear)
@@ -1700,7 +1748,7 @@ TryLoadTalentLoadout = function(request)
             -- load comes, so its gear follows from here.
             if request.manual then
                 Switch.Trace(true, ("%s already in place: its gear follows"):format(tostring(loadout.name)))
-                OnLoadoutActive("manager", loadout.specID, loadout.configID, not gear and request.placeGear or nil, request.placeRunes)
+                Switch.OnLoadoutActive("manager", loadout.specID, loadout.configID, not gear and request.placeGear or nil, request.placeRunes)
             elseif request.placeRunes then
                 -- The place's talents are already on, so its
                 -- runes go on now.
@@ -1726,7 +1774,7 @@ TryLoadTalentLoadout = function(request)
     request.commitSignal, request.commitCastGUID, request.commitFailed = nil, nil, nil
     request.commitCastSucceeded, request.updatedAfterCast, request.casting = nil, nil, nil
     UpdateRequestEvents()
-    managerLoad = { specID = loadout.specID, configID = loadout.configID, placeGear = request.placeGear,
+    Switch.managerLoad = { specID = loadout.specID, configID = loadout.configID, placeGear = request.placeGear,
         placeRunes = request.placeRunes }
     local outcome = Switch.SendLoad(request)
     if not RequestIsCurrent(request) then return end
@@ -1838,6 +1886,7 @@ end
 -- A preview swaps nothing and isn't asked again after combat. Its tag goes
 -- after the title, and done gets "pick" or how the window closed. again is
 -- for a swap that was cut off, and asks after combat in the place's stead.
+local OnMountChanged
 local function ShowSwapPrompt(where, setName, talentStored, onYes, toSpec, runes, lo, preview)
     CloseSwapPrompt()
     local facts = {}
@@ -1885,7 +1934,19 @@ local function ShowSwapPrompt(where, setName, talentStored, onYes, toSpec, runes
                 return
             end
             if why == "combat" then return AfterCombat() end
+            -- No also answers the swap back out of the Riding set, where gear was asked.
+            if ridingOn and setName and not IsMounted() then
+                ridingOn, ridingReturn = nil, nil
+                UpdateRequestEvents()
+            end
             Announce(EllesmereUI.Lf("Swap skipped for %s.", where))
+            -- No to talents alone: the swap out of the Riding set is asked next, a frame
+            -- later: opened in here, its popup would pass this one's Escape on to the game.
+            if ridingOn then
+                C_Timer.After(0, function()
+                    if ridingOn and not IsMounted() then OnMountChanged() end
+                end)
+            end
         end,
     })
     if not handle then return AfterCombat() end
@@ -1969,8 +2030,8 @@ end
 --
 -- A loadout the player picked marks the place, so a check there asks before
 -- undoing it.
-OnLoadoutActive = function(by, specID, configID, placeGear, placeRunes)
-    if specID and configID then lastActiveBySpec[specID] = configID end
+function Switch.OnLoadoutActive(by, specID, configID, placeGear, placeRunes)
+    if specID and configID then Switch.lastActiveBySpec[specID] = configID end
     -- The spec change landed on another loadout on its way to the pick.
     -- The pick's runes and gear follow later.
     if not Rules.SpecLandFollows({ by = by, switching = Switch.landing ~= nil }) then
@@ -1982,7 +2043,7 @@ OnLoadoutActive = function(by, specID, configID, placeGear, placeRunes)
     if by ~= "manager" then Runes.loadedID = nil end
     -- The settle watch also runs for runes alone, and that must not
     -- change how places swap.
-    if by ~= "manager" and GearFollowLive() then playerPickedPlace = BuildPlaceKey(GetCurrentInstanceContext()) end
+    if by ~= "manager" and GearFollowLive() then Switch.playerPickedPlace = BuildPlaceKey(GetCurrentInstanceContext()) end
     if by == "manager" then
         if placeRunes then Runes.ApplyPlace(placeRunes, specID) end
         -- With Auto-Swap leaving gear alone, Gear Follows Talents
@@ -2018,20 +2079,19 @@ OnLoadoutActive = function(by, specID, configID, placeGear, placeRunes)
 end
 
 -- Records the active loadout so it doesn't count as a change.
-NoteActiveLoadout = function()
+function Switch.NoteActiveLoadout()
     if IS_FOREVER then return end
     local spec = GetCurrentSpecID()
     if not spec then return end
     local ok, configID = pcall(C_ClassTalents.GetLastSelectedSavedConfigID, spec)
-    if ok and configID then lastActiveBySpec[spec] = configID end
-    settleSpecID = spec
+    if ok and configID then Switch.lastActiveBySpec[spec] = configID end
+    Switch.settleSpecID = spec
 end
 
 -- Looks for a newly active loadout once talents have settled. Opening the
 -- talent panel re-selects the same one, which is no change.
-local settleQueued = false
-local function SettleLoadout()
-    settleQueued = false
+function Switch.SettleLoadout()
+    Switch.settleQueued = false
     if not Runes.FollowLive() then return end
     local spec = GetCurrentSpecID()
     if not spec then return end
@@ -2040,10 +2100,10 @@ local function SettleLoadout()
     if HasStagedTalentChanges(C_ClassTalents.GetActiveConfigID()) == true then return end
     local okSel, configID = pcall(C_ClassTalents.GetLastSelectedSavedConfigID, spec)
     if not okSel or not configID then return end
-    local specChanged = settleSpecID ~= nil and settleSpecID ~= spec
-    if not specChanged and not Rules.IsRealChange(lastActiveBySpec, spec, configID) then
-        lastActiveBySpec[spec] = configID
-        settleSpecID = spec
+    local specChanged = Switch.settleSpecID ~= nil and Switch.settleSpecID ~= spec
+    if not specChanged and not Rules.IsRealChange(Switch.lastActiveBySpec, spec, configID) then
+        Switch.lastActiveBySpec[spec] = configID
+        Switch.settleSpecID = spec
         return
     end
     -- The selection moves before the commit lands and stays moved when
@@ -2051,27 +2111,27 @@ local function SettleLoadout()
     -- talent event looks again.
     local landed = Rules.LoadoutLanded(GetTalentSelection(configID), GetTalentSelection(C_ClassTalents.GetActiveConfigID()))
     if landed ~= true then return end
-    local own = managerLoad and managerLoad.specID == spec and managerLoad or nil
+    local own = Switch.managerLoad and Switch.managerLoad.specID == spec and Switch.managerLoad or nil
     local by = Rules.ChangeSource({ specChanged = specChanged, configID = configID,
         managerConfigID = own and own.configID or nil })
-    lastActiveBySpec[spec] = configID
-    settleSpecID = spec
-    if by == "manager" then managerLoad = nil end
-    OnLoadoutActive(by, spec, configID, by == "manager" and own.placeGear or nil, by == "manager" and own.placeRunes or nil)
+    Switch.lastActiveBySpec[spec] = configID
+    Switch.settleSpecID = spec
+    if by == "manager" then Switch.managerLoad = nil end
+    Switch.OnLoadoutActive(by, spec, configID, by == "manager" and own.placeGear or nil, by == "manager" and own.placeRunes or nil)
 end
-QueueLoadoutSettle = function()
-    if settleQueued or not Runes.FollowLive() then return end
-    settleQueued = true
+function Switch.QueueLoadoutSettle()
+    if Switch.settleQueued or not Runes.FollowLive() then return end
+    Switch.settleQueued = true
     -- One change fires several events in a frame. We look once, after
     -- the last of them.
-    C_Timer.After(0, SettleLoadout)
+    C_Timer.After(0, Switch.SettleLoadout)
 end
 
 -- Riding (WoW Forever only): a gear set worn while mounted in the open world
 -- (riding trinkets and the like). It outranks the Open World default for as long as you are
--- mounted; on dismount that default comes back, or with none assigned the set
--- that was worn when the Riding set went on.
-local ridingOn, ridingReturn
+-- mounted; on dismount, wherever that is, the place's own gear comes on, or
+-- with none assigned the set that was worn when the Riding set went on, unless
+-- you have put another one on since (RidingStillOn).
 
 -- The gear set of the loadout that holds Riding (gear only).
 local function RidingSet()
@@ -2096,50 +2156,84 @@ local function RidingSetNow(ctx)
     if not IS_FOREVER or ctx.inInstance or not IsMounted() then return nil end
     local riding = RidingSet()
     if not riding then return nil end
-    if not ridingOn and GearNeedsSwap(riding) then
+    local wanted = strtrim(tostring(riding)):lower()
+    ridingID = GetEquipmentSetIDByName(wanted) or ridingID
+    if ridingOn then return riding end
+    ridingWorn, lastSetID, ridingBase = not GearNeedsSwap(riding) or nil, nil, nil
+    if not ridingWorn then
         ridingReturn = nil
-        local wanted = strtrim(tostring(riding)):lower()
+        if ridingID and RidingWhole() then
+            ridingBase = select(6, C_EquipmentSet.GetEquipmentSetInfo(ridingID))
+        end
         for _, setID in ipairs(GetEquipmentSetIDs() or NO_ENTRIES) do
             local name, _, _, isEquipped = C_EquipmentSet.GetEquipmentSetInfo(setID)
-            if name and isEquipped and name:lower() ~= wanted then ridingReturn = name break end
+            if name and isEquipped and name:lower() ~= wanted then
+                if TakesRidingOff(setID) then ridingReturn = name break end
+                -- One that takes only part of it off, where no better one is worn.
+                ridingReturn = ridingReturn or name
+            end
         end
     end
     ridingOn = true
+    UpdateRequestEvents() -- a set put on by hand is heard while riding
     return riding
+end
+
+-- What to wear once dismounted: the place's gear, else the set worn before the
+-- ride, while the Riding set is still on. The fourth value marks the request
+-- (request.fromRiding): the set to go back to should the place change before the
+-- swap starts.
+local function DismountSet(ctx)
+    local setName, source, key = GetAssignedSetForContext(ctx)
+    local back = RidingStillOn() and ridingReturn or nil
+    if setName then return setName, source, key, back or setName end
+    return back, "dismount", nil, back
+end
+
+-- Ask Before Swap: a dismount in combat asks once the fight is over, unless
+-- you are mounted again by then.
+local function DismountAskWaits()
+    if not (Gen("askBeforeSwap") and InCombatLockdown()) then return false end
+    CombatQueue.Defer("riding", function()
+        if not IsMounted() then OnMountChanged() end
+    end)
+    return true
 end
 
 -- Mounting and dismounting move the gear channel only: a talent request in
 -- flight is left alone.
-local function OnMountChanged()
+OnMountChanged = function()
     if not (Gen("enabled") and Gen("gearEnabled")) or KeystoneRunning() then return end
     local ctx = GetCurrentInstanceContext()
-    if ctx.inInstance then
-        ridingOn, ridingReturn = nil, nil
-        return
+    local setName, source, key, fromRiding = RidingSetNow(ctx), "activity", "riding", nil
+    local dismounted = not setName
+    if dismounted then
+        if not ridingOn or IsMounted() or DismountAskWaits() then return end
+        -- An instance's own open question goes first: until it is answered, the swap
+        -- back stays owed.
+        if swapPrompt and ctx.inInstance then return end
+        setName, source, key, fromRiding = DismountSet(ctx)
     end
-    local setName, source, key = RidingSetNow(ctx), "activity", "riding"
-    if not setName then
-        if not ridingOn or IsMounted() then return end
-        setName, source, key = GetAssignedSetForContext(ctx)
-        if not setName then setName, source, key = ridingReturn, "dismount", nil end
+    local swap = setName and GearNeedsSwap(setName)
+    if dismounted and not (swap and Gen("askBeforeSwap")) then
         ridingOn, ridingReturn = nil, nil
         -- A Riding set cleared while riding: nothing left to hear.
         UpdateRequestEvents()
     end
-    if setName and GearNeedsSwap(setName) then
-        local fromRiding = not ridingOn
+    if swap then
         local function Equip()
+            if dismounted then ridingOn, ridingReturn = nil, nil end
             local request = BeginRequest("gear", setName, SourceLabel(ctx, source, key))
-            request.fromRiding = fromRiding
+            request.fromRiding, request.swapBack = fromRiding, source == "dismount"
             TryEquipSet(request)
         end
         if not Gen("askBeforeSwap") then return Equip() end
         -- Ask Before Swap: Yes counts only while you are still mounted (or
-        -- still not), outside an instance and no key has started.
-        local mounted = IsMounted() and true or false
-        ShowSwapPrompt(ActivityLabel(mounted and "riding" or "world"), setName, nil, function()
-            if (IsMounted() and true or false) ~= mounted or KeystoneRunning() then return end
-            if GetCurrentInstanceContext().inInstance then return end
+        -- still not), in the same place and no key has started.
+        local place = BuildPlaceKey(ctx)
+        ShowSwapPrompt(ctx.inInstance and ctx.name or ActivityLabel(dismounted and "world" or "riding"), setName, nil, function()
+            if (IsMounted() and true or false) == dismounted or KeystoneRunning() then return end
+            if BuildPlaceKey(GetCurrentInstanceContext()) ~= place then return end
             Equip()
         end)
     end
@@ -2152,7 +2246,7 @@ end
 local CheckAndSwap
 
 -- The picks of every spec count.
-local function HasBossLoadouts(instanceID)
+function Switch.HasBossLoadouts(instanceID)
     local prefix = "rb:" .. instanceID .. ":"
     for act in pairs(EllesmereUI.CharData("places", false) or NO_ENTRIES) do
         if type(act) == "string" and act:sub(1, #prefix) == prefix and API.Saved.Place(act) then return true end
@@ -2190,7 +2284,7 @@ local function RaidBossCheck(ctx)
     local instanceID = ctx.instanceID
     if IS_FOREVER or not ctx.inInstance or ActivityFor(ctx) ~= "raid" or not RB.IsSeasonRaid(instanceID) then return false end
     if raidPick and raidPick.instanceID == instanceID then return false end
-    if not HasBossLoadouts(instanceID) then return false end
+    if not Switch.HasBossLoadouts(instanceID) then return false end
     local killed, inRun = RB.Killed(instanceID, ctx.difficultyID)
     local choices = Switch.BossChoices(instanceID, Rules.AliveBosses(RB.Bosses(instanceID), killed, inRun))
     local path = Rules.BossPath(choices)
@@ -2339,7 +2433,7 @@ CheckAndSwap = function(gearOnly, confirmed)
     local ctx = GetCurrentInstanceContext()
     -- After the player's own pick here we ask before undoing it. The
     -- gear that pick started keeps going until they answer.
-    local pickedHere = not confirmed and playerPickedPlace ~= nil and playerPickedPlace == BuildPlaceKey(ctx)
+    local pickedHere = not confirmed and Switch.playerPickedPlace ~= nil and Switch.playerPickedPlace == BuildPlaceKey(ctx)
     -- This check expresses new intent, including the absence of an assignment.
     -- Cancel an older request before resolving the new context.
     if pickedHere then CloseSwapPrompt() else CancelRequests() end
@@ -2366,9 +2460,23 @@ CheckAndSwap = function(gearOnly, confirmed)
         gearAfterSwitch = target ~= nil and target ~= ActiveSpecGroup()
     end
     -- Mounted in the open world, the Riding set stands in for the place's gear.
+    -- Dismounted with it still on (the entrance took the mount, or the swap back
+    -- was waiting), it comes off here.
+    local fromRiding
     if Gen("gearEnabled") and not gearAfterSwitch then
         local riding = RidingSetNow(ctx)
-        if riding then setName, gearSource, gearKey = riding, "activity", "riding" end
+        if riding then
+            setName, gearSource, gearKey = riding, "activity", "riding"
+        elseif ridingOn and not IsMounted() and (confirmed or not DismountAskWaits()) then
+            local back = RidingStillOn() and ridingReturn or nil
+            fromRiding = back or setName
+            if not fromRiding then
+                ridingOn, ridingReturn = nil, nil -- no set to go back to
+                UpdateRequestEvents()
+            elseif not setName then
+                setName, gearSource = back, "dismount"
+            end
+        end
     end
     if Switch.tracing then
         local act = ActivityFor(ctx)
@@ -2416,7 +2524,10 @@ CheckAndSwap = function(gearOnly, confirmed)
     local talentsFirst = not IS_FOREVER and TalentNeedsSwap(talentStored)
     if not talentsFirst then Runes.ApplyPlace(placeRunes, GetCurrentSpecID()) end
     if setName and not gearAfterSwitch and not talentsFirst then
-        TryEquipSet(BeginRequest("gear", setName, SourceLabel(ctx, gearSource, gearKey)))
+        if fromRiding then ridingOn, ridingReturn = nil, nil end
+        local request = BeginRequest("gear", setName, SourceLabel(ctx, gearSource, gearKey))
+        request.fromRiding, request.swapBack = fromRiding, gearSource == "dismount"
+        TryEquipSet(request)
     end
     if placeLo then Runes.loadedID = placeLo.id end
     if talentStored then
@@ -2432,6 +2543,8 @@ CheckAndSwap = function(gearOnly, confirmed)
             if setName then Switch.HoldGear(request, setName, SourceLabel(ctx, gearSource, gearKey)) end
         end
         TryLoadTalentLoadout(request)
+        -- Refused at once (a match under way): no check follows to take the Riding set off.
+        if not requests.talent and ridingOn and not IsMounted() then OnMountChanged() end
     end
 end
 
@@ -2450,7 +2563,9 @@ local function RunAutoCheck()
         Switch.CheckEntry()
         return
     end
-    CheckAndSwap(opts.gearOnly, opts.confirmed)
+    -- The Yes to the talents (confirmed) named no gear: weapons put on beside the
+    -- Riding set, while that is on, are only replaced after one that does.
+    CheckAndSwap(opts.gearOnly, opts.confirmed and not (ridingOn and ridingWorn == "beside" and RidingWhole()))
 end
 
 QueueAutoCheck = function(opts)
@@ -2478,8 +2593,8 @@ function Switch.CheckEntry()
     -- counts as picked and always asks. We go by its ID because its
     -- difficulty can arrive later and make it a new place.
     if not ctx.inInstance or ctx.instanceID ~= Switch.reloadedIn then Switch.reloadedIn = nil end
-    playerPickedPlace = Switch.reloadedIn and place or nil
-    managerLoad = nil
+    Switch.playerPickedPlace = Switch.reloadedIn and place or nil
+    Switch.managerLoad = nil
     Switch.Drop("the place changed")
     Switch.missingWarned = nil -- a new visit warns again
     lastSpecID = GetCurrentSpecID()
@@ -2628,6 +2743,17 @@ EVENT_HANDLERS.PLAYER_ENTERING_WORLD = function(_, initialLogin, reloading)
         -- We only note where you are.
         CancelRequests()
         NoteCurrentPlace()
+        -- A ride goes on over a reload (PLAYER_LOGOUT below), not over a login. One saved
+        -- longer ago is from before the addon was off, and nobody watched the gear since.
+        local ride = IS_FOREVER and EllesmereUI.CharData("loadoutRide")
+        if ride then
+            EllesmereUI.ForgetCharField(EllesmereUI.CharGUID(), "loadoutRide")
+            if reloading and time() - ride.at < 300 then
+                ridingOn, ridingReturn = true, ride.back
+                ridingID, ridingWorn, ridingBase = ride.id, ride.worn, ride.base
+                UpdateRequestEvents()
+            end
+        end
         -- A reload inside an instance checks it like walking in, but always
         -- asks. The place was just noted, so we forget it or the check sees
         -- no change.
@@ -2636,6 +2762,9 @@ EVENT_HANDLERS.PLAYER_ENTERING_WORLD = function(_, initialLogin, reloading)
             Switch.reloadedIn = ctx.instanceID
             lastPlaceKey = nil
             Switch.CheckEntry()
+        elseif ridingOn and not IsMounted() then
+            -- The swap back was waiting, or the mount went in the meantime.
+            OnMountChanged()
         end
     else
         Switch.CheckEntry()
@@ -2729,7 +2858,7 @@ function Switch.Interrupted(request, combat)
         gear = held and held.name or (GearFollowLive() and request.placeGear) or nil,
         runes = request.placeRunes, loadedID = Runes.loadedID, combat = combat or InCombatLockdown() }
     FinishRequest(request, true)
-    managerLoad = nil
+    Switch.managerLoad = nil
     -- The cut-off load leaves its own talents behind as unsaved changes.
     local activeID = not IS_FOREVER and C_ClassTalents.GetActiveConfigID()
     if activeID and HasStagedTalentChanges(activeID) == true then pcall(C_Traits.RollbackConfig, activeID) end
@@ -2764,7 +2893,7 @@ function Switch.PlaceGear(placeGear, placeRunes)
         gearRequest.manual = true
         TryEquipSet(gearRequest)
     end
-    playerPickedPlace = BuildPlaceKey(GetCurrentInstanceContext())
+    Switch.playerPickedPlace = BuildPlaceKey(GetCurrentInstanceContext())
 end
 -- The spec landed on the pick itself, so no load comes and only its gear and
 -- runes go on.
@@ -2773,15 +2902,15 @@ function Switch.Applied(picked)
     HideSpecChangeWarning()
     Switch.PlaceGear(picked.placeGear, picked.placeRunes)
     Switch.Trace(true, ("spec landed on %s: no talent load, its gear follows"):format(tostring(ConfigName(picked.configID))))
-    OnLoadoutActive("manager", picked.specID, picked.configID)
+    Switch.OnLoadoutActive("manager", picked.specID, picked.configID)
     -- Without this the settle watch would take the loadout for a new one
     -- and send a second equip over this one.
-    settleSpecID = picked.specID
+    Switch.settleSpecID = picked.specID
 end
 function Switch.Load(specID, configID, placeGear, placeRunes, afterSpec)
     Switch.landing = nil
     Switch.ReplaceGear(placeGear)
-    playerPickedPlace = BuildPlaceKey(GetCurrentInstanceContext())
+    Switch.playerPickedPlace = BuildPlaceKey(GetCurrentInstanceContext())
     local stored = StoreTalentLoadout({ configID = configID, name = ConfigName(configID), specID = specID })
     local request = BeginRequest("talent", stored, EllesmereUI.L("your pick"))
     request.manual = true
@@ -2842,10 +2971,10 @@ local function OnSpecChanged()
     -- Queued first so it lands before the re-swap's check. We mark the
     -- place now, so that check asks before undoing the player's spec
     -- change even while the new loadout settles.
-    if GearFollowLive() and settleSpecID and GetCurrentSpecID() ~= settleSpecID then
-        playerPickedPlace = BuildPlaceKey(GetCurrentInstanceContext())
+    if GearFollowLive() and Switch.settleSpecID and GetCurrentSpecID() ~= Switch.settleSpecID then
+        Switch.playerPickedPlace = BuildPlaceKey(GetCurrentInstanceContext())
     end
-    QueueLoadoutSettle()
+    Switch.QueueLoadoutSettle()
     Switch.WakeLanding()
     local specID = GetCurrentSpecID()
     -- Switch changed spec to reach a loadout. We load that now and skip
@@ -2906,6 +3035,9 @@ local function OnSpecChanged()
         -- back, and a loadout's gear follows only while it is that group's.
         lastPlaceKey = BuildPlaceKey(ctx)
         QueueAutoCheck(IS_FOREVER and { gearOnly = true } or nil)
+    elseif ridingOn and not IsMounted() then
+        -- The swap back out of the Riding set was waiting: it goes on.
+        OnMountChanged()
     end
     RequestRefresh()
 end
@@ -2931,6 +3063,16 @@ EVENT_HANDLERS.PLAYER_REGEN_DISABLED = function()
 end
 
 EVENT_HANDLERS.PLAYER_MOUNT_DISPLAY_CHANGED = OnMountChanged
+
+-- Registered only while the Riding set still has to come off: what the ride knows,
+-- for the session after a reload, in the character roster's "loadoutRide" field.
+EVENT_HANDLERS.PLAYER_LOGOUT = function()
+    if requests.gear then DropRequest(requests.gear) end -- a swap back that waits is owed again
+    local ride = ridingOn and EllesmereUI.CharData("loadoutRide", true)
+    if not ride then return end
+    ride.at, ride.back = time(), ridingReturn
+    ride.id, ride.worn, ride.base = ridingID, ridingWorn, ridingBase
+end
 
 EVENT_HANDLERS.PLAYER_STOPPED_MOVING = function()
     ResumeRequests("availability")
@@ -3029,18 +3171,46 @@ local function OnCastEvent(event, unit, castGUID, spellID)
         -- be active now.
         if not issecretvalue(spellID)
             and spellID == Constants.TraitConsts.COMMIT_COMBAT_TRAIT_CONFIG_CHANGES_SPELL_ID then
-            QueueLoadoutSettle()
+            Switch.QueueLoadoutSettle()
         end
     end
 end
 for i = 1, #TALENT_CAST_EVENTS do EVENT_HANDLERS[TALENT_CAST_EVENTS[i]] = OnCastEvent end
 
-EVENT_HANDLERS.EQUIPMENT_SWAP_FINISHED = function(_, result, setID)
+EVENT_HANDLERS.EQUIPMENT_SWAP_FINISHED = function(_, completed, setID)
+    if issecretvalue(setID) or issecretvalue(completed) then return end
     local request = requests.gear
-    if not (request and request.verifying) or issecretvalue(setID) or issecretvalue(result) then return end
+    if setID and setID == ridingID then
+        ridingWorn, lastSetID, ridingBase = true, setID, nil
+    elseif setID and setID ~= lastSetID and not (request and request.setID == setID) then
+        -- Not a swap of ours: you put it on. The Riding set still has to come off,
+        -- though, while pieces you carry are not on (in combat few of them go on) and
+        -- this is the set to go back to, or it failed with the Riding set on whole.
+        local name, _, _, _, numItems, numEquipped, _, numLost = C_EquipmentSet.GetEquipmentSetInfo(setID)
+        local owed = name and numEquipped + numLost < numItems
+            and (name == (request and request.fromRiding or ridingReturn)
+                or (not completed and ridingWorn ~= false and ridingID and RidingWhole()))
+        if not owed then
+            lastSetID = setID
+            -- Beside it only while there is a set to go back to that takes it off.
+            local back = request and request.fromRiding or ridingReturn
+            back = back and GetEquipmentSetIDByName(back)
+            if TakesRidingOff(setID) or not (back and TakesRidingOff(back)) then ridingWorn = false
+            elseif ridingWorn ~= false then ridingWorn = "beside" end
+            -- The set to go back to, should the Riding set go on again in this ride.
+            if ridingOn and (not ridingReturn or TakesRidingOff(setID)) then ridingReturn = name end
+            -- A set from before the ride that still waits gives way to it. Where the
+            -- Riding set is still to come off, the way back is asked about anew.
+            if request and request.swapBack and not request.verifying then
+                DropRequest(request)
+                if ridingOn and not IsMounted() then OnMountChanged() end
+            end
+        end
+    end
+    if not (request and request.verifying) then return end
     -- Any finished swap settles this, even another set's that took over.
     request.swapFinished = true
-    request.swapResult = result and (setID == nil or setID == request.setID) or false
+    request.swapResult = completed and (setID == nil or setID == request.setID) or false
     ScheduleRequest(request, true)
 end
 
@@ -3061,7 +3231,7 @@ end
 local function OnTalentCatalog(event, configID)
     if event == "TRAIT_CONFIG_LIST_UPDATED" or event == "TRAIT_CONFIG_CREATED" then Switch.Relink() end
     if event == "TRAIT_CONFIG_UPDATED" then Runes.OnFolioUpdate(configID) end
-    QueueLoadoutSettle()
+    Switch.QueueLoadoutSettle()
     if Switch.landing and event == "TRAIT_CONFIG_LIST_UPDATED" then Switch.landing.listLoaded = true end
     Switch.WakeLanding()
     Switch.NoteTalentEvent()
@@ -3124,11 +3294,12 @@ UpdateRequestEvents = function()
     local here = not IS_FOREVER and AutomationLive() and GetCurrentInstanceContext()
     SetEventState("ENCOUNTER_END", here and here.inInstance and here.instanceType == "raid" and RB.IsSeasonRaid(here.instanceID) or false)
     SetEventState("PLAYER_MOUNT_DISPLAY_CHANGED", RidingWatchWanted())
+    SetEventState("PLAYER_LOGOUT", ridingOn or (gear and gear.fromRiding))
     local follow = Runes.FollowLive()
     -- When the watch turns on, the active loadout is the baseline and
     -- not a change to follow.
     if follow and not Runes.followOn then
-        NoteActiveLoadout()
+        Switch.NoteActiveLoadout()
         if Runes.Live() then Runes.NoteCurrent() end
     end
     Runes.followOn = follow
@@ -3140,9 +3311,10 @@ UpdateRequestEvents = function()
         SetEventState(event, talent or pageShown or follow or landing
             or (migrating and event == "TRAIT_CONFIG_LIST_UPDATED") or (FOREVER_GROUP_EVENTS[event] and specWatch))
     end
-    -- Gear: while a swap is verified, or waits on the catalog or availability.
+    -- Gear: while a swap is verified, or waits on the catalog or availability. A
+    -- finished set swap is also heard while riding, for one you make by hand.
     local gearWait = gear and (gear.verifying or gear.waitReason == "catalog" or gear.waitReason == "availability")
-    SetEventState("EQUIPMENT_SWAP_FINISHED", gear and gear.verifying)
+    SetEventState("EQUIPMENT_SWAP_FINISHED", ridingOn or (gear and (gear.verifying or gear.swapBack)))
     SetEventState("BAG_UPDATE_DELAYED", gearWait)
     SetEventState("PLAYER_EQUIPMENT_CHANGED", gearWait)
     -- Talents: while a load is in flight.
@@ -3589,14 +3761,14 @@ function API.SwitchToLoadout(id)
 end
 function API.SetRunesFollowTalents(value)
     SetGen("runesFollowTalents", value and true or false)
-    NoteActiveLoadout()
+    Switch.NoteActiveLoadout()
     if Runes.Live() then Runes.NoteCurrent() end
     UpdateRequestEvents()
     RequestRefresh()
 end
 function API.SetGearFollowsTalents(value)
     SetGen("gearFollowsTalents", value and true or false)
-    NoteActiveLoadout()
+    Switch.NoteActiveLoadout()
     UpdateRequestEvents()
     RequestRefresh()
 end
@@ -3615,11 +3787,12 @@ function API.SetEnabled(value)
         API._MigrateSaved(true)
     else
         Switch.pending, Switch.landing, Switch.migrating = nil, nil, nil
+        ridingOn, ridingReturn = nil, nil
         HideSpecChangeWarning()
     end
     if API._OnEnabled then API._OnEnabled() end
     NoteCurrentPlace()
-    NoteActiveLoadout()
+    Switch.NoteActiveLoadout()
     UpdateRequestEvents()
     RequestRefresh()
 end
@@ -3643,6 +3816,7 @@ function API.SetSwapMode(mode)
     -- does that. Leaving Ask closes an open prompt without swapping, and the
     -- next swap runs on its own.
     for _, kind in ipairs(REQUEST_KINDS) do RequestIsCurrent(requests[kind]) end
+    if not m[1] then ridingOn, ridingReturn = nil, nil end
     if not m[3] then CloseSwapPrompt() end
     if not wasLive and AutomationLive() then NoteCurrentPlace() end
     UpdateRequestEvents()
@@ -3683,6 +3857,7 @@ end
 function API.ResetAll()
     CancelRequests()
     Switch.pending, Switch.landing, Switch.migrating = nil, nil, nil
+    ridingOn, ridingReturn = nil, nil
     EllesmereUIDB.loadoutManager = nil
     if API._OnEnabled then API._OnEnabled() end
     local guid = EllesmereUI.CharGUID()
@@ -3769,7 +3944,7 @@ local function Init()
     if not Gen("enabled") then return end
     API._MigrateSaved()
     if API._OnEnabled then API._OnEnabled() end
-    NoteActiveLoadout()
+    Switch.NoteActiveLoadout()
     UpdateRequestEvents()
 end
 EVENT_HANDLERS.PLAYER_LOGIN = function()

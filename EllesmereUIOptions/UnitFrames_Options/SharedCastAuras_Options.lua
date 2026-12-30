@@ -71,7 +71,8 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
     -- Player-only hint: this is the compact mini cast bar under the player frame;
     -- the full-size one belongs to Resource & Cast Bars, deep-linked here. The page
     -- fully rebuilds on unit change, so gating on selectedUnit re-evaluates per unit.
-    if optState.selectedUnit == "player" then
+    -- A standalone has no Resource & Cast Bars to link to, so no hint.
+    if optState.selectedUnit == "player" and not EllesmereUI._IS_STANDALONE then
         local ar, ag, ab = EllesmereUI.GetAccentColor()
         ar, ag, ab = ar or 12/255, ag or 210/255, ab or 157/255
         local accentHex = EllesmereUI.HexColor(ar, ag, ab)
@@ -340,6 +341,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                     return c.r, c.g, c.b, 1
                 end,
                 function(r, g, b)
+                    EllesmereUI._PickerKeys(UNIT_DB_MAP[optState.selectedUnit](), nil, colorKey)
                     SSetSupported(colorKey, { r = r, g = g, b = b })
                     ReloadAndUpdate(); UpdatePreview()
                 end, false, EllesmereUI.INLINE_SWATCH_SIZE)
@@ -695,6 +697,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             return 0, 0, 0
         end
         local bgSwSet = function(r, g, b)
+            EllesmereUI._PickerKeys(UNIT_DB_MAP[optState.selectedUnit](), nil, "castBgColor")
             UNIT_DB_MAP[optState.selectedUnit]().castBgColor = { r=r, g=g, b=b }
             ReloadAndUpdate(); UpdatePreview()
         end
@@ -1345,7 +1348,10 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Buffs: Location | Icon Size + inline directions cog (X/Y)
     local sharedAddRow2
     sharedAddRow2, h = W:DualRow(parent, y,
+        -- undoDeep: a pick can move the debuffs or leave their merged stack. The
+        -- frame's own settings only: the repaint may seed the aura bar filters.
         { type="dropdown", text="Buff Display", values=buffDispValues, order=buffDispOrder,
+          undoDeep=SDB, undoCogShallow=true, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
           -- Needs debuffs at a spot of their own (not None, not Anchor to Buffs).
           itemDisabled=function(v)
               return v == "anchor_debuffs" and not DebuffsPlaced()
@@ -1394,30 +1400,48 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Sync icon: Buffs Location (left)
     if not EllesmereUI._prebuilding then
         local rgn = sharedAddRow2._leftRegion
+        -- The location a unit's Buff Display reads, Anchor to Debuffs included.
+        local function BuffsLocation(key)
+            local s = UNIT_DB_MAP[key]()
+            if ns.UF_AuraMergeLead(key, s) == "buffs" then return "anchor_debuffs" end
+            if s.showBuffs == false then return "none" end
+            return s.buffAnchor or "topleft"
+        end
+        -- A unit with no Debuff Display has no stack to join: Anchor to Debuffs
+        -- is not applied to it, and its buffs stay as they are.
+        local function CanTakeLocation(key, loc)
+            return loc ~= "anchor_debuffs" or (UNIT_DB_MAP[key]().debuffAnchor or "none") ~= "none"
+        end
+        local function ApplyBuffsLocation(keys)
+            local loc = BuffsLocation(optState.selectedUnit)
+            for _, key in ipairs(keys) do
+                local s = UNIT_DB_MAP[key]()
+                if loc == "anchor_debuffs" then
+                    if CanTakeLocation(key, loc) then
+                        s.debuffAnchorBuffs = true
+                        s.showBuffs = false
+                        s.buffAnchorDebuffs = nil
+                    end
+                else
+                    s.showBuffs = loc ~= "none"
+                    if loc ~= "none" then
+                        -- Buffs never land on the unit's debuffs (as in the
+                        -- dropdown).
+                        SwapAuraSlot(s, "buffAnchor", loc)
+                    end
+                    s.debuffAnchorBuffs = nil
+                end
+            end
+            ReloadAndUpdate(); EllesmereUI:RefreshPage()
+        end
         EllesmereUI.BuildSyncIcon({
             region  = rgn,
             tooltip = "Apply Buffs Location to all Frames",
-            onClick = function()
-                local s = UNIT_DB_MAP[optState.selectedUnit]()
-                local showV = s.showBuffs
-                if showV == nil then showV = true end
-                local anchorV = s.buffAnchor or "topleft"
-                for _, key in ipairs(GROUP_UNIT_ORDER) do
-                    UNIT_DB_MAP[key]().showBuffs = showV
-                    if showV then UNIT_DB_MAP[key]().buffAnchor = anchorV end
-                end
-                ReloadAndUpdate(); EllesmereUI:RefreshPage()
-            end,
+            onClick = function() ApplyBuffsLocation(GROUP_UNIT_ORDER) end,
             isSynced = function()
-                local s = UNIT_DB_MAP[optState.selectedUnit]()
-                local showV = s.showBuffs
-                if showV == nil then showV = true end
-                local anchorV = s.buffAnchor or "topleft"
+                local loc = BuffsLocation(optState.selectedUnit)
                 for _, key in ipairs(GROUP_UNIT_ORDER) do
-                    local os = UNIT_DB_MAP[key]()
-                    local ov = os.showBuffs; if ov == nil then ov = true end
-                    if ov ~= showV then return false end
-                    if showV and (os.buffAnchor or "topleft") ~= anchorV then return false end
+                    if BuffsLocation(key) ~= loc and CanTakeLocation(key, loc) then return false end
                 end
                 return true
             end,
@@ -1426,17 +1450,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                 elementKeys   = GROUP_UNIT_ORDER,
                 elementLabels = SHORT_LABELS,
                 getCurrentKey = function() return optState.selectedUnit end,
-                onApply       = function(checkedKeys)
-                    local s = UNIT_DB_MAP[optState.selectedUnit]()
-                    local showV = s.showBuffs
-                    if showV == nil then showV = true end
-                    local anchorV = s.buffAnchor or "topleft"
-                    for _, key in ipairs(checkedKeys) do
-                        UNIT_DB_MAP[key]().showBuffs = showV
-                        if showV then UNIT_DB_MAP[key]().buffAnchor = anchorV end
-                    end
-                    ReloadAndUpdate(); EllesmereUI:RefreshPage()
-                end,
+                onApply       = ApplyBuffsLocation,
             },
         })
     end
@@ -1563,7 +1577,9 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Debuffs: Location | Icon Size + inline directions cog (X/Y)
     local sharedAddRow3
     sharedAddRow3, h = W:DualRow(parent, y,
+        -- undoDeep: a pick can move the buffs or leave their merged stack.
         { type="dropdown", text="Debuff Display", values=debuffDispValues, order=debuffDispOrder,
+          undoDeep=SDB, undoCogShallow=true, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
           -- Needs buffs at a spot of their own (not None, not Anchor to Debuffs).
           itemDisabled=function(v)
               return v == "anchor_buffs" and not BuffsPlaced(UNIT_DB_MAP[optState.selectedUnit]())
@@ -1877,9 +1893,9 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                 and optState.selectedUnit or nil
             buffFilterItems = {}
             if buffTrackUnit then
-                buffFilterItems[#buffFilterItems + 1] = { isTopAction = true, label = "Edit Tracked Auras",
-                    onClick = function()
-                        if ns.UFOpt_ShowBuffTrackedAuras then ns.UFOpt_ShowBuffTrackedAuras(buffTrackUnit) end
+                buffFilterItems[#buffFilterItems + 1] = { isTopAction = true, label = "Edit Tracked Auras", undo = false,
+                    onClick = function(ddBtn)
+                        if ns.UFOpt_ShowBuffTrackedAuras then ns.UFOpt_ShowBuffTrackedAuras(buffTrackUnit, ddBtn) end
                     end }
             end
             -- AND-modifier (engine: ChainFor), not a class: never locks a lane.
@@ -1987,26 +2003,19 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                             { isTopAction = true, label = "Edit Filters", onClick = function()
                                 if ns.PABMP_ShowFilterEditor then
                                     ns.PABMP_ShowFilterEditor(FiltersEditorClosed)
-                                    -- Filter edits change the resolved spell
-                                    -- sets; refresh the frame when the modal
-                                    -- closes (the editor is our own frame).
-                                    local ed = ns._pabFilterEditor
-                                    if ed and not ed._ufReloadHook then
-                                        ed._ufReloadHook = true
-                                        ed:HookScript("OnHide", function() ReloadAndUpdate() end)
-                                    end
                                 end
                             end },
                             -- Blacklist editing only matters while broad
                             -- content is on (All Buffs / Has Duration).
-                            { isTopAction = true, label = "Edit Blacklist",
+                            { isTopAction = true, label = "Edit Blacklist", undo = false,
                               lockedFn = function()
                                   return ps.buffShowAll == false and ps.buffHasDuration ~= true
                               end,
                               lockedTooltip = function() return EllesmereUI.DisabledTooltip("All Buffs or Has Duration", "enabled") end,
-                              onClick = function()
+                              onClick = function(ddBtn)
                                   EllesmereUI.ShowSpellBlacklistPopup({
                                       title = "Buff Blacklist",
+                                      undoFrame = ddBtn,
                                       get = function() return ps.buffBlacklist end,
                                       add = function(id)
                                           ps.buffBlacklist = ps.buffBlacklist or {}
@@ -2446,14 +2455,16 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         end
         -- Palette edits: the overlay and border copies (DispelRefresh), and
         -- with Use Dispel Colors on also the player debuff rings and the
-        -- pet's (while it copies the player frame's aura look), whose
+        -- mini frames' (while they copy the player frame's aura look), whose
         -- restyle is fingerprint-gated on the palette.
         local function PaletteRefresh()
             DispelRefresh()
             if db.profile.player.debuffDispelUsePalette == true then
                 if frames.player then ns.UF_ReloadAuraContainers(frames.player, "player") end
-                if frames.pet and ns.UF_MiniAuraSourceKey("pet") == "player" then
-                    ns.UF_ReloadAuraContainers(frames.pet, "pet")
+                for unit in pairs(ns.UF_MINI_OWNER) do
+                    if frames[unit] and ns.UF_MiniAuraSourceKey(unit) == "player" then
+                        ns.UF_ReloadAuraContainers(frames[unit], unit)
+                    end
                 end
             end
         end
