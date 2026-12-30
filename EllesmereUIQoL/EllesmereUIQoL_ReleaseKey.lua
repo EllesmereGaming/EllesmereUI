@@ -7,7 +7,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  A plate of our own lies on the button and takes the clicks; with the key
 --  held it lets the mouse through to Blizzard's button. That button is never
 --  disabled, written or clicked by us, so releasing runs exactly as it does
---  without this. The popup's other buttons are left alone.
+--  without this. The popup's other buttons (Soulstone, Ankh, the recap) are
+--  left alone. The plate wears the popup buttons' look: their border, corners,
+--  font and colors.
 --
 --  Cost: nothing is built until the first enable. The hook (installed once)
 --  returns at once while off, and the key is watched only while the death
@@ -15,13 +17,47 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local HELD = { SHIFT = IsShiftKeyDown, CTRL = IsControlKeyDown, ALT = IsAltKeyDown }
 
+local BUTTON_RADIUS = 4  -- the popup skin's own (POPUP_BUTTON_RADIUS)
+local DEFAULT_FILL = { r = 0.1, g = 0.1, b = 0.1, a = 0.8 }
+
 local plate, hints
 
 local function AppliesHere()
     local _, where = IsInInstance()
     if where == "raid" then return EllesmereUIDB.releaseKeyRaid ~= false end
     if where == "party" then return EllesmereUIDB.releaseKeyDungeon ~= false end
+    -- Never in arenas and battlegrounds: nobody waits for a resurrection there.
+    if where == "arena" or where == "pvp" then return false end
     return EllesmereUIDB.releaseKeyElsewhere == true
+end
+
+-- The plate's color: the player's, else the popup buttons'.
+function EllesmereUI._releaseKeyColor()
+    local c = EllesmereUIDB.releaseKeyColor
+    if c then return c.r, c.g, c.b, 1 end
+    c = EllesmereUIDB.popupMenuButtonBackgroundColor or DEFAULT_FILL
+    return c.r, c.g, c.b, c.a or 0.8
+end
+
+local function Dress(button)
+    -- The popup's own background lies under the fill, so Blizzard's label never
+    -- shows through and a see-through color looks as it does on the other buttons.
+    local under, RS = EllesmereUIDB.popupMenuBackgroundColor, EllesmereUI.RESKIN
+    if under then
+        plate.under:SetColorTexture(under.r, under.g, under.b, 1)
+    else
+        plate.under:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, 1)
+    end
+    plate.fill:SetColorTexture(EllesmereUI._releaseKeyColor())
+    local applyBorder = EllesmereUI._applyBlizzardConfiguredBorder  -- nil without Blizzard Skins
+    if applyBorder and EllesmereUIDB.reskinPopupsMenus ~= false then
+        applyBorder(plate, "popupMenuButton", 1)
+        EllesmereUI._roundBlizzardConfiguredBorder(plate, "popupMenuButton", plate.body,
+            EllesmereUIDB.roundedButtons == false and 0 or BUTTON_RADIUS, true)
+    end
+    local label = button:GetFontString()
+    plate.text:SetFont(label:GetFont())
+    plate.text:SetTextColor(label:GetTextColor())
 end
 
 local function OnKey(self)
@@ -39,12 +75,13 @@ local function BuildPlate()
     plate = CreateFrame("Button")
     plate:Hide()
     plate:RegisterForClicks("AnyUp")
-    local bg = plate:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.06, 0.08, 0.10, 0.95)
+    plate.under = plate:CreateTexture(nil, "BACKGROUND", nil, -7)
+    plate.under:SetAllPoints()
+    plate.fill = plate:CreateTexture(nil, "BACKGROUND", nil, -6)
+    plate.fill:SetAllPoints()
+    plate.body = { plate.under, plate.fill }
     plate.text = plate:CreateFontString(nil, "OVERLAY")
     plate.text:SetPoint("CENTER")
-    plate.text:SetTextColor(1, 1, 1, 0.8)
     plate:SetScript("OnEvent", OnKey)
     -- The popup closed: Blizzard uses the same frame for its other popups.
     plate:SetScript("OnHide", function(self)
@@ -65,7 +102,7 @@ local function Sync()
     plate:SetParent(button)
     plate:SetAllPoints(button)
     plate:SetFrameLevel(button:GetFrameLevel() + 10)
-    plate.text:SetFont(EllesmereUI.GetFontPath("extras"), 12, EllesmereUI.GetFontOutlineFlag("extras"))
+    Dress(button)
     plate.text:SetText(hints[key])
     plate:RegisterEvent("MODIFIER_STATE_CHANGED")
     plate:Show()

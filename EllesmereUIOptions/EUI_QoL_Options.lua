@@ -2078,8 +2078,8 @@ initFrame:SetScript("OnEvent", function(self)
             releaseRow, h = W:DualRow(parent, y, ownRow and releaseCfg or resCfg,
                 ownRow and EllesmereUI.BlankRowCfg() or releaseCfg);  y = y - h
             if not ownRow then BuildResCog(releaseRow._leftRegion) end
-            local function Where(label, key, default)
-                return { type="toggle", label=label,
+            local function Where(label, key, default, tooltip)
+                return { type="toggle", label=label, tooltip=tooltip,
                     get=function()
                         local v = EllesmereUIDB and EllesmereUIDB[key]
                         if v == nil then return default end
@@ -2091,17 +2091,29 @@ initFrame:SetScript("OnEvent", function(self)
                         ApplyReleaseKey()
                     end }
             end
-            EllesmereUI.BuildInlineCog(ownRow and releaseRow._leftRegion or releaseRow._rightRegion, {
+            local releaseRgn = ownRow and releaseRow._leftRegion or releaseRow._rightRegion
+            local function releaseOff() return not (EllesmereUIDB and EllesmereUIDB.releaseKey) end
+            EllesmereUI.BuildInlineCog(releaseRgn, {
                 title = "Release Spirit Key",
                 rows = {
                     Where("In Raids", "releaseKeyRaid", true),
                     Where("In Dungeons", "releaseKeyDungeon", true),
-                    Where("Everywhere Else", "releaseKeyElsewhere", false),
+                    Where("Everywhere Else", "releaseKeyElsewhere", false, "Never in arenas and battlegrounds."),
                 },
                 gap = 9,
-                disabled = function() return not (EllesmereUIDB and EllesmereUIDB.releaseKey) end,
+                disabled = releaseOff,
                 disabledTooltip = "Release Spirit Key",
             })
+            EllesmereUI.BuildInlineSwatches(releaseRgn, { {
+                tooltip = "Button Color",
+                disabled = releaseOff,
+                disabledTooltip = "Release Spirit Key",
+                getValue = function() return EllesmereUI._releaseKeyColor() end,
+                setValue = function(r, g, b)
+                    EllesmereUIDB.releaseKeyColor = { r = r, g = g, b = b }
+                    ApplyReleaseKey()
+                end,
+            } })
         end
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
@@ -2969,6 +2981,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.releaseKeyRaid = nil
                 EllesmereUIDB.releaseKeyDungeon = nil
                 EllesmereUIDB.releaseKeyElsewhere = nil
+                EllesmereUIDB.releaseKeyColor = nil
                 EllesmereUIDB.skipCinematics = false
                 EllesmereUIDB.skipCinematicsAuto = false
                 EllesmereUIDB.autoFillDelete = false
