@@ -184,15 +184,7 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
                     p.castBar[key] = v; RefreshCast()
                 end }
         end
-        EllesmereUI.BuildInlineCog(rgn, {
-            disabled = function()
-                local p = DB(); return p and (not p.castBar.enabled or p.castBar.showIcon == false)
-            end,
-            disabledTooltip = function()
-                local p = DB(); return (p and not p.castBar.enabled) and "Player Cast Bar" or "Show Spell Icon"
-            end,
-            title = "Spell Icon Settings",
-            rows = {
+        local iconRows = {
                 { type = "toggle", label = "Embed in Player Portrait",
                   disabled = PlayerPortraitOff,
                   disabledTooltip = function()
@@ -258,7 +250,19 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
                     "0 matches the bar height. Any other size or offset detaches the icon."),
                 IconSlider("iconOffsetX", "Offset X", -100, 100),
                 IconSlider("iconOffsetY", "Offset Y", -100, 100),
-            },
+        }
+        -- A standalone has no Unit Frames portrait to take the icon: it offers
+        -- no Embed row (a saved pick stays and draws nothing).
+        if EllesmereUI._IS_STANDALONE then table.remove(iconRows, 1) end
+        EllesmereUI.BuildInlineCog(rgn, {
+            disabled = function()
+                local p = DB(); return p and (not p.castBar.enabled or p.castBar.showIcon == false)
+            end,
+            disabledTooltip = function()
+                local p = DB(); return (p and not p.castBar.enabled) and "Player Cast Bar" or "Show Spell Icon"
+            end,
+            title = "Spell Icon Settings",
+            rows = iconRows,
         })
     end
 
@@ -681,20 +685,23 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
          end })
 
     -- Inline color swatch on Background (right region)
+    local bgColorGet = function()
+        local p = DB()
+        return (p and p.castBar.bgR or 0), (p and p.castBar.bgG or 0), (p and p.castBar.bgB or 0)
+    end
+    local bgColorSet = function(r, g, b)
+        local p = DB(); if not p then return end
+        p.castBar.bgR, p.castBar.bgG, p.castBar.bgB = r, g, b
+        RefreshCast()
+    end
+    EllesmereUI.PrebuildSwatchCapture(castColorRow._rightRegion, bgColorGet, bgColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = castColorRow._rightRegion
         local ctrl = rgn._control
         local bgSwatch, bgUpdateSwatch = EllesmereUI.BuildColorSwatch(
             rgn, castColorRow:GetFrameLevel() + 3,
-            function()
-                local p = DB()
-                return (p and p.castBar.bgR or 0), (p and p.castBar.bgG or 0), (p and p.castBar.bgB or 0)
-            end,
-            function(r, g, b)
-                local p = DB(); if not p then return end
-                p.castBar.bgR, p.castBar.bgG, p.castBar.bgB = r, g, b
-                RefreshCast()
-            end,
+            bgColorGet,
+            bgColorSet,
             nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(bgSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
         local function UpdateBgSwatch()
@@ -806,27 +813,25 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
     -- Spell Text color (RGBA; white = the untinted text), left of the
     -- Spell Text Settings cog above. Dimmed and blocked while the cast bar
     -- is off or Spell Text is None.
-    if not EllesmereUI._prebuilding then
-        EllesmereUI.BuildInlineSwatches(textRow._rightRegion, {
-            { tooltip = "Spell Text Color", hasAlpha = true,
-              disabled = function()
-                  local p = DB()
-                  return not (p and p.castBar.enabled and p.castBar.showSpellText)
-              end,
-              disabledTooltip = function() return castOff() and "Player Cast Bar" or "Spell Text" end,
-              getValue = function()
-                  local p = DB(); if not p then return 1, 1, 1, 1 end
-                  local c = p.castBar
-                  return c.spellTextR or 1, c.spellTextG or 1, c.spellTextB or 1, c.spellTextA or 1
-              end,
-              setValue = function(r, g, b, a)
-                  local p = DB(); if not p then return end
-                  local c = p.castBar
-                  c.spellTextR, c.spellTextG, c.spellTextB, c.spellTextA = r, g, b, a
-                  RefreshCast(); EllesmereUI:RefreshPage()
-              end },
-        })
-    end
+    EllesmereUI.BuildInlineSwatches(textRow._rightRegion, {
+        { tooltip = "Spell Text Color", hasAlpha = true,
+          disabled = function()
+              local p = DB()
+              return not (p and p.castBar.enabled and p.castBar.showSpellText)
+          end,
+          disabledTooltip = function() return castOff() and "Player Cast Bar" or "Spell Text" end,
+          getValue = function()
+              local p = DB(); if not p then return 1, 1, 1, 1 end
+              local c = p.castBar
+              return c.spellTextR or 1, c.spellTextG or 1, c.spellTextB or 1, c.spellTextA or 1
+          end,
+          setValue = function(r, g, b, a)
+              local p = DB(); if not p then return end
+              local c = p.castBar
+              c.spellTextR, c.spellTextG, c.spellTextB, c.spellTextA = r, g, b, a
+              RefreshCast(); EllesmereUI:RefreshPage()
+          end },
+    })
     -- Row 4: Duration Text (cog RESIZE: timer size + x/y) | Show Total Duration
     local timerRow
     timerRow, h = W:DualRow(parent, y,
@@ -894,27 +899,25 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
     -- Duration Text color (RGBA; white = the untinted text), left of the
     -- Timer Settings cog above. Dimmed and blocked while the cast bar is off
     -- or Duration Text is None.
-    if not EllesmereUI._prebuilding then
-        EllesmereUI.BuildInlineSwatches(timerRow._leftRegion, {
-            { tooltip = "Duration Text Color", hasAlpha = true,
-              disabled = function()
-                  local p = DB()
-                  return not (p and p.castBar.enabled and p.castBar.showTimer)
-              end,
-              disabledTooltip = function() return castOff() and "Player Cast Bar" or "Duration Text" end,
-              getValue = function()
-                  local p = DB(); if not p then return 1, 1, 1, 1 end
-                  local c = p.castBar
-                  return c.timerR or 1, c.timerG or 1, c.timerB or 1, c.timerA or 1
-              end,
-              setValue = function(r, g, b, a)
-                  local p = DB(); if not p then return end
-                  local c = p.castBar
-                  c.timerR, c.timerG, c.timerB, c.timerA = r, g, b, a
-                  RefreshCast(); EllesmereUI:RefreshPage()
-              end },
-        })
-    end
+    EllesmereUI.BuildInlineSwatches(timerRow._leftRegion, {
+        { tooltip = "Duration Text Color", hasAlpha = true,
+          disabled = function()
+              local p = DB()
+              return not (p and p.castBar.enabled and p.castBar.showTimer)
+          end,
+          disabledTooltip = function() return castOff() and "Player Cast Bar" or "Duration Text" end,
+          getValue = function()
+              local p = DB(); if not p then return 1, 1, 1, 1 end
+              local c = p.castBar
+              return c.timerR or 1, c.timerG or 1, c.timerB or 1, c.timerA or 1
+          end,
+          setValue = function(r, g, b, a)
+              local p = DB(); if not p then return end
+              local c = p.castBar
+              c.timerR, c.timerG, c.timerB, c.timerA = r, g, b, a
+              RefreshCast(); EllesmereUI:RefreshPage()
+          end },
+    })
 
 
     -- Row 5: Craft Batches, plus Show Spell Rank (spell ranks exist only on WoW Forever)
@@ -960,7 +963,10 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
 
     -- Helper: attach an inline color swatch to a region with disabled overlay
     local function AttachInlineSwatch(rgn, getFunc, setFunc, disabledFunc, disabledTooltip)
-        if EllesmereUI._prebuilding then return end
+        if EllesmereUI._prebuilding then
+            EllesmereUI.PrebuildSwatchCapture(rgn, getFunc, setFunc, true)
+            return
+        end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, getFunc, setFunc, true, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._control, "LEFT", -12, 0)
 

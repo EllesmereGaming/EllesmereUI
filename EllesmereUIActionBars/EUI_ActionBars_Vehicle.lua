@@ -26,9 +26,8 @@ local IsSurfacedToPlace = I.IsSurfacedToPlace
 
 -------------------------------------------------------------------------------
 --  Vehicle Exit Button: reparent to UIParent so it stays visible when
---  ActionBarParent is hidden. Position and visibility are fully
---  Blizzard-owned (no unlock mode, no SetPoint hook). ActionBarController is
---  disabled above, so Blizzard's transition system won't reposition it.
+--  the stock bars are hidden. Position and visibility are fully
+--  Blizzard-owned (no unlock mode, no SetPoint hook).
 -------------------------------------------------------------------------------
 do
     local btn = MainMenuBarVehicleLeaveButton
@@ -428,8 +427,36 @@ local function OnGridChange()
     -- equipment changes, bag sorts, etc. which should not affect mouseover.
 end
 
+-- Show During Drag (per-bar opt-in, s.dragShow): surface bars saved as Never so
+-- the drag can be dropped onto them. Surgical -- every other visibility mode
+-- already shows during a drag (mouseover forcing, conditional drivers). Reuses
+-- the runtime _visOverride slot (never persisted) and skips bars the toggle
+-- keybind already overrides. Secure driver swaps are combat-blocked, so combat
+-- drags leave Never bars hidden. A spell drag surfaces them at once
+-- (CURSOR_CHANGED); anything else a bar takes (an item, a flyout, an equipment
+-- set) with the settled grid, which a bag sort's pickups never reach.
+function EAB._ShowDragNeverBars()
+    if InCombatLockdown() or _gridState._dragNeverForced then return end
+    local forced
+    for _, info in ipairs(BAR_CONFIG) do
+        local s = EAB.db.profile.bars[info.key]
+        if s and s.dragShow and s.enabled ~= false
+           and EAB.VisibilityCompat.IsNever(s)
+           and not (EAB._visOverride and EAB._visOverride[info.key]) then
+            EAB._visOverride = EAB._visOverride or {}
+            EAB._visOverride[info.key] = "always"
+            forced = forced or {}
+            forced[info.key] = true
+        end
+    end
+    if forced then
+        _gridState._dragNeverForced = forced
+        EAB:RefreshRuntimeVisibility()
+    end
+end
+
 -- Show All During Drag: restore bars saved as Never that were surfaced for a
--- cursor drag (CURSOR_CHANGED handler). Idempotent, safe from every drag-end
+-- cursor drag (EAB._ShowDragNeverBars). Idempotent, safe from every drag-end
 -- path. Clears only the overrides the drag itself planted, so a
 -- toggle-keybind override the user set stays intact. If the drag ends in
 -- combat the driver swap is deferred: RefreshRuntimeVisibility skips secure
@@ -464,7 +491,8 @@ local function ReleaseMouseoverBars(held, still)
 end
 
 -- Show When Spellbook Is Open (per-bar opt-in, s.spellbookShow, ANY
--- visibility mode): while the spellbook (PlayerSpellsFrame) or macro panel
+-- visibility mode): while the spellbook (PlayerSpellsFrame, or on WoW Forever
+-- the Classic Spellbook that opens in its place) or macro panel
 -- (MacroFrame) is open, opted-in bars force-show the same way a cursor drag
 -- surfaces them by default:
 --   * non-always modes (Never, conditional drivers), Hide rows alone (Hide: Out
@@ -488,6 +516,7 @@ end
 function EAB._UpdateSpellbookNeverBars(resync)
     local open = (PlayerSpellsFrame and PlayerSpellsFrame:IsShown())
         or (MacroFrame and MacroFrame:IsShown())
+        or (EUI_ClassicSpellbook and EUI_ClassicSpellbook:IsShown())
     if resync == true or not open then
         local forced = _gridState._sbNeverForced
         if forced then
@@ -586,6 +615,8 @@ do
         f:HookScript("OnHide", OnPanelToggle)
         return true
     end
+    -- Forever Essentials' Classic Spellbook calls this as it is built.
+    function EllesmereUI._BarsSpellbookAdopt(name) TryHook(name) end
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("PLAYER_LOGIN")
     ev:SetScript("OnEvent", function(self, event, addon)

@@ -63,7 +63,6 @@ local ADDON_DB_MAP = {
     -- about the module's keys on the profile root (SKINS_ROOT_KEYS below).
     { folder = "EllesmereUIDragonRiding",      display = "Blizzard Skins+",     svName = "EllesmereUIDragonRidingDB",      suffix = "DragonRiding",     hostAddon = "EllesmereUIBlizzardSkin" },
     { folder = "EllesmereUIBags",              display = "Bags",                svName = "EllesmereUIBagsDB",              suffix = "Bags"              },
-    { folder = "EllesmereUIFriends",           display = "Friends List",        svName = "EllesmereUIFriendsDB",           suffix = "Friends"           },
     { folder = "EllesmereUIMythicTimer",       display = "Mythic+ Tools",       svName = "EllesmereUIMythicTimerDB",       suffix = "MythicTimer"       },
     { folder = "EllesmereUIQuestTracker",      display = "Quest Tracker",       svName = "EllesmereUIQuestTrackerDB",      suffix = "QuestTracker"      },
     { folder = "EllesmereUIMinimap",           display = "Minimap",             svName = "EllesmereUIMinimapDB",           suffix = "Minimap"           },
@@ -152,6 +151,10 @@ for _, entry in ipairs(ADDON_DB_MAP) do
     CANON_TO_FOLDER[canon] = entry.folder
     FOLDER_HOST[entry.folder] = entry.hostAddon or entry.folder
 end
+-- Group Finder has no row in the lists above; its data travels under its suite
+-- name all the same.
+FOLDER_TO_CANON["EllesmereUIGroupFinder"] = EUI_CANON_PREFIX .. "GroupFinder"
+CANON_TO_FOLDER[EUI_CANON_PREFIX .. "GroupFinder"] = "EllesmereUIGroupFinder"
 
 -- Re-key an addons table from this build's local db.folder keys to canonical
 -- keys (used on export). Unknown keys pass through unchanged.
@@ -175,6 +178,61 @@ local function CanonToLocal(addons)
     return out
 end
 
+-- Spec and Conditional Overrides name their module too: in every setting key
+-- (folder, "\31", path; EllesmereUI_SpecOverrides.lua) and in an entry's module.
+-- A standalone build re-keys them in place, on a copy, wherever the addons table
+-- is re-keyed: (root, true) to the suite's folder names, (root) to its own. Keys
+-- already in the wanted form stay. Nil in the suite, whose names are the suite's.
+local RekeyOverrides
+if EllesmereUI._IS_STANDALONE then
+    local CORE, OWN = "EllesmereUI", "EUIStandalone"
+    local ownSuffix = (...):sub(#OWN + 1)
+    local function ToCanon(folder)
+        if folder:sub(1, #OWN) == OWN then return EUI_CANON_PREFIX .. folder:sub(#OWN + 1) end
+        if folder:sub(1, #CORE) == CORE then return EUI_CANON_PREFIX .. folder:sub(#CORE + 1) end
+        return folder
+    end
+    local function ToLocal(folder)
+        if folder:sub(1, #EUI_CANON_PREFIX) ~= EUI_CANON_PREFIX then return folder end
+        local suffix = folder:sub(#EUI_CANON_PREFIX + 1)
+        return (suffix == ownSuffix and OWN or CORE) .. suffix
+    end
+    local function RekeyMap(t, conv)
+        if type(t) ~= "table" then return end
+        local moved
+        for k, v in pairs(t) do
+            local folder, rest = nil, ""
+            if type(k) == "string" then
+                folder, rest = k:match("^([^\31]+)(\31.*)$")
+                if not folder then folder, rest = k, "" end
+            end
+            local new = folder and conv(folder)
+            if new and new ~= folder then
+                moved = moved or {}
+                moved[k] = { new .. rest, v }
+            end
+        end
+        for k in pairs(moved or {}) do t[k] = nil end
+        for _, m in pairs(moved or {}) do t[m[1]] = m[2] end
+    end
+    function RekeyOverrides(root, toCanon)
+        if type(root) ~= "table" then return end
+        local conv = toCanon and ToCanon or ToLocal
+        for _, field in ipairs({ "specOverrides", "condOverrides" }) do
+            for _, entry in pairs(type(root[field]) == "table" and root[field] or {}) do
+                if type(entry) == "table" then
+                    if type(entry.module) == "string" then entry.module = conv(entry.module) end
+                    RekeyMap(entry.tables, conv)
+                    for _, map in pairs(type(entry.values) == "table" and entry.values or {}) do
+                        RekeyMap(map, conv)
+                    end
+                end
+            end
+        end
+        RekeyMap(root._ovRebank, conv)
+    end
+end
+
 -------------------------------------------------------------------------------
 --  Account data that must never travel in a profile string
 --
@@ -195,6 +253,8 @@ local PRIVATE_ADDON_KEYS = {
     ["EllesmereUIDataBars"] = { "characters" },  -- gold record -> EllesmereUIDB.goldLedger
     ["EllesmereUIQoL"]      = { "chars" },       -- upgrade calc -> EllesmereUIDB.chars[guid].upgradeCalc
 }
+-- Read-only; Compare Profiles leaves these keys out of its counts.
+EllesmereUI._PrivateAddonKeys = PRIVATE_ADDON_KEYS
 
 -- Settings a shared string never carries, though the player's own backups
 -- keep them (BackupExport): switches that act on the importer's items. A
@@ -905,6 +965,8 @@ local function SnapshotUnlockLayout()
     end
     return snap
 end
+-- Read-only; Compare Profiles counts the active profile's live links with it.
+EllesmereUI._SnapshotUnlockLayout = SnapshotUnlockLayout
 
 --- The default links of a new install, where none is set: each unit frame cast bar
 --- under its frame, at the frame's width. Given the anchor and the width match table.
@@ -1701,15 +1763,8 @@ local REFRESH_ADDON_STEPS = {
         end
         if _G.EUI_Bags and _G.EUI_Bags.OnProfileApplied then _G.EUI_Bags:OnProfileApplied() end
     end,
-    -- Friends List + Mythic Timer
-    function()
-        if _G._EFR_ApplyFriends then _G._EFR_ApplyFriends() end
-        -- An open friends list repaints its decoration with the new profile:
-        -- the legacy list's row pass, then the 12.1 cards and stock rows.
-        if _G._EFR_ProcessFriendButtons then _G._EFR_ProcessFriendButtons() end
-        if _G._EFR_RedecorateTiles then _G._EFR_RedecorateTiles() end
-        if _G._EMT_Apply then _G._EMT_Apply() end
-    end,
+    -- Mythic Timer
+    function() if _G._EMT_Apply then _G._EMT_Apply() end end,
     -- Damage Meters
     function() if _G._EDM_Apply then _G._EDM_Apply() end end,
     -- DataBars (bar set + blocks + layout + positions are all per-profile)
@@ -2022,7 +2077,8 @@ function EllesmereUI.OnProfileDeleted(profileName)
 end
 
 --- Returns true if applying profileData would change the global font or outline mode,
---- or the ones a loaded module draws with (its own override, else the global pair).
+--- the ones a loaded module draws with (its own override, else the global pair), or
+--- what Apply to All Game Text and Game Text Scale make of the game's own texts.
 --- Used to decide whether to show a reload popup after a profile switch.
 -- The font name and outline mode a fonts table gives one module folder: its
 -- moduleFonts entry over the global pair (no folder = the global pair alone).
@@ -2057,7 +2113,11 @@ function EllesmereUI.ProfileChangesFont(profileData)
             if curFont ~= newFont or curOutline ~= newOutline then return true end
         end
     end
-    return false
+    -- Apply to All Game Text and Game Text Scale reach the game's own texts once per
+    -- login, so the incoming ones are compared with what that login gave them.
+    local gameFont, gameScale = EllesmereUI._GameTextLookOf(new)
+    return EllesmereUI._gameTextScale ~= nil
+        and (gameFont ~= EllesmereUI._gameTextFont or gameScale ~= EllesmereUI._gameTextScale)
 end
 
 --- Returns true if switching to profileData would cross the per-profile
@@ -2131,7 +2191,6 @@ local STYLE_FLAGS = {
       forever = "useForeverStyle", foreverActive = "DMForever", extra = "DMFvBorderChanged" },
     { folder = "EllesmereUIQuestTracker",    key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "questTracker", active = "QT_Style",
       extra = "QT_CustomChanged" },
-    { folder = "EllesmereUIFriends",         key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "friends", active = "FR_Style" },
     { folder = "EllesmereUIChat",            key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "chat",    active = "ChatStyle",
       forever = "useForeverStyle", foreverActive = "ChatForeverFlag", extra = "ChatFvBorderChanged" },
     { folder = "EllesmereUIRaidFrames",      key = "useBlizzardStyle",     classic = "useClassicStyle",     active = "RF_Style", extra = "RF_PartyKitChanged" },
@@ -2522,7 +2581,11 @@ do
         "reskinQueueButton", "queueButtonSize", "queueButtonIconSize",
         "queueButtonBorderSize", "queueButtonCornerRadius", "queueButtonPulse",
         "queueButtonBgColor", "queueButtonBorderColor",
-        "reskinWidgetBars", "widgetBarMinSize", "reskinExtraActionButton",
+        "reskinLossOfControl", "locHideBg", "locHideGlow", "locHideSeconds",
+        "locCroppedIcon", "locLayout", "locSpacing", "locTimerOnIcon",
+        "reskinGhostFrame", "reskinCaptureBars",
+        "reskinWidgetBars", "widgetBarMinSize", "widgetBarRounded",
+        "reskinExtraActionButton",
         "reskinTimerBars", "timerBarsTexture", "timerBarsFillMode",
         "timerBarsFillColor", "timerBarsFillOpacity", "timerBarsBgColor",
         "timerBarsBgOpacity", "timerBarsTypeColors", "timerBarsBreathColor",
@@ -2530,7 +2593,7 @@ do
         "timerBarsTextSize", "timerBarsTextColor", "timerBarsTextX",
         "timerBarsTextY", "timerBarsWidth", "timerBarsHeight",
         "timerBarsCornerRadius", "timerBarsCornerMask",
-        "popupMenuButtonBackgroundColor", "popupMenuButtonTextColorMode",
+        "popupMenuBackgroundColor", "popupMenuButtonBackgroundColor", "popupMenuButtonTextColorMode",
         "popupMenuButtonTextColor",
         -- Rounded Buttons (unset = on): the window skins' and Blizzard popups' buttons
         "roundedButtons",
@@ -2579,7 +2642,7 @@ do
         "gossipQuestTextScale", "questBlizzardStyling", "mapQuestLogBlizzardStyling",
         "reskinDelves", "reskinSocialUI",
         "reskinQueueStatus", "reskinDelvePicker", "reskinPlayerChoice",
-        "reskinTrade", "reskinFlagCarriers", "reskinItemText", "reskinFlightMap",
+        "reskinTrade", "reskinFlagCarriers", "reskinPVPScoreboard", "reskinItemText", "reskinFlightMap",
         -- The per-look window slots ride with the enables they describe.
         "windowSkinStyleSlots",
         "blizzWindowSkinStyles", "blizzWindowModernDefault", "blizzWindowBackground",
@@ -2619,7 +2682,7 @@ do
         -- Profession Crafting card
         "professionTabs", "professionUnlearnedSort", "professionTitleTabs",
         "professionRowIcons", "professionRowChance",
-        -- Friends List card (WoW Forever: the friend tiles and auto-accept)
+        -- Friends List card
         "friendsListCard",
     })
 end
@@ -2635,6 +2698,9 @@ local function SnapshotBlizzSkinGlobals()
         local v = EllesmereUIDB[k]
         if v ~= nil then out[k] = DeepCopy(v) end
     end
+    -- Unset reads as off in a standalone build and as on in the suite: the
+    -- importer gets what the exporter had.
+    if EllesmereUI._IS_STANDALONE then out.showSpellID = EllesmereUI.SpellIDOn() end
     return out
 end
 
@@ -2905,6 +2971,7 @@ function EllesmereUI.ExportProfile(profileName, includedFolders, includeLayout, 
     -- Normalize local db.folder keys -> canonical (suite) keys so the string
     -- imports correctly into any build. No-op in the suite (canon == folder).
     exportData.addons = AddonsToCanon(exportData.addons)
+    if RekeyOverrides then RekeyOverrides(exportData, true) end
     local payload = { version = EllesmereUI.LayoutExportVersion(exportData), type = "full", data = exportData }
     EllesmereUI.StampPayloadClient(payload)
     -- The screen it was made on (payload root, never stored: ScreenStamp).
@@ -3209,6 +3276,9 @@ local FULL_EXPORT_EXCLUDED = {
     questTrackerDev       = true,
     -- Appearance opened once: the sidebar's NEW badge stays for the importer
     appearanceNewSeen     = true,
+    -- The Friends List's move into Blizzard Skins+ (EllesmereUI_FriendsMove.lua)
+    friendsListMoved      = true,
+    friendsListOnly       = true,
     -- The Gamepad style's bag notice: the importer gets their own
     bagPadNoticeShown     = true,
     -- Where the player dragged Click to Edit Anything's banner (this screen's)
@@ -3356,6 +3426,7 @@ do
         "shifterBattlegroundHideOverlays",
     })
     add(QOL_FALLBACK_KEYS)
+    add(RESTED_FALLBACK_KEYS)
     -- Party Mode (not partyMode itself: whether it runs right now)
     add({
         "partyModeKey", "partyModeMPlusDuration", "partyModeBrightness", "partyModeDimLights",
@@ -3513,7 +3584,16 @@ end
 function EllesmereUI.ExportFullAccountData()
     if not EllesmereUIDB then return nil end
     if not LibDeflate then return nil end
-    return EncodeFullAccountPayload(BuildFullAccountPayload())
+    local payload = BuildFullAccountPayload()
+    -- A standalone's string names the modules as the suite does, as its profile
+    -- strings do (its own backups keep its names).
+    if RekeyOverrides then
+        for _, prof in pairs(payload.data.profiles) do
+            prof.addons = AddonsToCanon(prof.addons)
+            RekeyOverrides(prof, true)
+        end
+    end
+    return EncodeFullAccountPayload(payload)
 end
 
 --- True for a decoded payload produced by ExportFullAccountData. The import
@@ -3559,8 +3639,17 @@ function EllesmereUI.ImportFullAccountData(payload, ownBackup)
     -- A backup made on the other client (a copied WTF folder) says nothing
     -- about this client's own settings.
     if ownBackup and not otherClient then ClearSettingsBackupLacks(data) end
+    -- A standalone build: its own module names first, which the migrations look for.
+    if RekeyOverrides then
+        for _, prof in pairs(type(data.profiles) == "table" and data.profiles or {}) do
+            if type(prof) == "table" then
+                prof.addons = CanonToLocal(prof.addons)
+                RekeyOverrides(prof)
+            end
+        end
+    end
     -- From another client or an older version: its data in the current format first.
-    EllesmereUI.MigrateImportedAccount(data)
+    EllesmereUI.MigrateImportedAccount(data, ownBackup)
     local own = {}
     for k in pairs(FULL_IMPORT_MERGE) do own[k] = EllesmereUIDB[k] end
     for k, v in pairs(data) do
@@ -4236,6 +4325,7 @@ do
         StripPrivateAddonData(out.addons)
         FillAccountFallbacks(out.addons, data)
         out.addons = AddonsToCanon(out.addons)
+        if RekeyOverrides then RekeyOverrides(out, true) end
         local p = { version = EllesmereUI.LayoutExportVersion(out), type = "full", data = out, bagFiled = BagFiled(data) }
         EllesmereUI.StampPayloadClient(p)
         return p
@@ -4466,6 +4556,7 @@ function EllesmereUI.ExportCurrentProfile(includeLayout, includeCDM, cdmSpecs)
     profileData.unlockLayoutMeta = layoutMeta
     -- Normalize local db.folder keys -> canonical (suite) keys (no-op in suite).
     profileData.addons = AddonsToCanon(profileData.addons)
+    if RekeyOverrides then RekeyOverrides(profileData, true) end
     local payload = { version = EllesmereUI.LayoutExportVersion(profileData), type = "full", data = profileData,
         meta = EllesmereUI.ScreenStamp(true) }
     EllesmereUI.StampPayloadClient(payload)
@@ -4961,6 +5052,7 @@ function EllesmereUI.ImportProfile(importStr, profileName, ownBackup)
     if payload.data and payload.data.addons then
         payload.data.addons = CanonToLocal(payload.data.addons)
     end
+    if RekeyOverrides then RekeyOverrides(payload.data) end
 
     -- Reconcile media references against locally installed SharedMedia before
     -- the payload is merged or stored (see Imported media reconciliation above).
@@ -5031,9 +5123,12 @@ function EllesmereUI.ImportProfile(importStr, profileName, ownBackup)
             local stamps = cur and cur._migrations
             if type(payload.data._migrations) ~= "table" then
                 payload.data._migrations = stamps and stamps._new and { _new = true } or nil
+                -- A standalone's own backup without stamps is from before it kept any:
+                -- marked as its live data was, and what came later still runs on it.
+                if ownBackup and EllesmereUI._IS_STANDALONE then payload.data._migrations = {} end
             end
             if payload.data._migrations then
-                EllesmereUI.MigrateImportedProfile(payload.data, profileName)
+                EllesmereUI.MigrateImportedProfile(payload.data, profileName, ownBackup)
             end
         end
         local bringsSkins = BringsSkins(payload)

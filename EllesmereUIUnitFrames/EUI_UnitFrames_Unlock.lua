@@ -40,30 +40,45 @@ end
 --  combat lockdown re-engaged, leaving anchored unit frames unpositionable
 --  until combat dropped.
 -------------------------------------------------------------------------------
+local UNIT_LABELS = {
+    player = "Player", target = "Target", focus = "Focus",
+    pet = "Pet", targettarget = "Target of Target",
+    focustarget = "Focus Target", boss = "Boss Frames",
+    classPower = "Class Resource",
+    playerCastbar = "Player Frame Mini Cast Bar",
+    targetCastbar = "Target Cast Bar",
+    focusCastbar = "Focus Cast Bar",
+    petCastbar = "Pet Cast Bar",
+}
+
+-- Which frame's Visibility governs each mover: the minis follow their owner
+-- (ns.UF_MINI_OWNER), and so does a class resource bar unlocked from the
+-- player frame.
+local function MoverVisKey(key)
+    return ns.UF_MINI_OWNER[key] or (key == "classPower" and "player") or key
+end
+
+-- Visibility "never" keeps the frame built but never on screen, so there is
+-- nothing to drag. Re-read on each unlock-mode open, so lifting it (a spec
+-- override, the dropdown) needs no /reload. The minis and an unlocked class
+-- resource bar have no Visibility of their own and ride the frame they
+-- follow; Always Show Pet opts out.
+local function NoMover(key)
+    -- No EllesmereUI frame (Blizzard's or Hidden): no mover, as at
+    -- registration (Compare Profiles reads the other profile).
+    if ns.GetUnitFrameSource(key == "classPower" and "player" or key) ~= "eui" then return true end
+    if key == "pet" and ns.UF_PetAlwaysShown() then return false end
+    return ns.VisEffective(db.profile[MoverVisKey(key)]) == "never"
+end
+
 local function RegisterUFUnlockElements()
     if EllesmereUI and EllesmereUI.RegisterUnlockElements then
         local MK = EllesmereUI.MakeUnlockElement
-        local UNIT_LABELS = {
-            player = "Player", target = "Target", focus = "Focus",
-            pet = "Pet", targettarget = "Target of Target",
-            focustarget = "Focus Target", boss = "Boss Frames",
-            classPower = "Class Resource",
-            playerCastbar = "Player Frame Mini Cast Bar",
-            targetCastbar = "Target Cast Bar",
-            focusCastbar = "Focus Cast Bar",
-            petCastbar = "Pet Cast Bar",
-        }
         local elements = {}
         local orderBase = 100
 
         local SIZE_FIELDS = { "frameWidth", "healthHeight" }
 
-        -- Which frame's Visibility governs each mover: the minis follow their
-        -- owner (ns.UF_MINI_OWNER), and so does a class resource bar unlocked
-        -- from the player frame.
-        local function MoverVisKey(key)
-            return ns.UF_MINI_OWNER[key] or (key == "classPower" and "player") or key
-        end
         local function MakeUFElement(key, order)
             return MK({
                 key = key,
@@ -78,15 +93,7 @@ local function RegisterUFUnlockElements()
                 -- following the visible art meanwhile), and spec layouts never
                 -- bank the look's size as the frame's own.
                 sizeFixedByLook = (ns.UF_Blizz() and key ~= "classPower") or nil,
-                -- Visibility "never" keeps the frame built but never on screen, so
-                -- there is nothing to drag. Re-read on each unlock-mode open, so
-                -- lifting it (a spec override, the dropdown) needs no /reload. The
-                -- minis and an unlocked class resource bar have no Visibility of
-                -- their own and ride the frame they follow; Always Show Pet opts out.
-                isHidden = function()
-                    if key == "pet" and ns.UF_PetAlwaysShown() then return false end
-                    return ns.VisEffective(db.profile[MoverVisKey(key)]) == "never"
-                end,
+                isHidden = function() return NoMover(key) end,
                 getFrame = function(k)
                     if k == "boss" then return frames["boss1"] end
                     if k == "classPower" then return frames._classPowerBar end
@@ -415,6 +422,7 @@ local function RegisterUFUnlockElements()
                     -- (player defaults off; target/focus default on). The mover is
                     -- gated on each unlock-mode open, so toggling the setting takes
                     -- effect without a /reload.
+                    if ns.GetUnitFrameSource(unitKey) ~= "eui" then return true end
                     local s = GetCBSettings()
                     if not s then return true end
                     if ns.VisEffective(s) == "never" then return true end
@@ -575,3 +583,47 @@ local function RegisterUFUnlockElements()
 end
 
 I.RegisterUFUnlockElements = RegisterUFUnlockElements
+
+-- Compare Profiles (EUI_Profiles_Compare.lua), Blizzard Style: the profile's
+-- Frame Scale, the visible art of the stock frame at it, and the box's padding
+-- round that art (left, right, top, bottom).
+local function CompareScale(unit)
+    local s = GetSettingsForUnit(unit)
+    return math.max(0.5, math.min(2, s and s.blizzScale or 1))
+end
+local function CompareBox(unit)
+    if not ns.UF_Blizz() then return GetFrameDimensions(unit) end
+    local G, mirror = ns.UF_BlizzResolve({}, unit)
+    local v = G.vis or { l = 0, r = 0, t = 0, b = 0 }
+    local k = CompareScale(unit)
+    return (G.w - v.l - v.r) * k, (G.h - v.t - v.b) * k,
+        { (mirror and v.r or v.l) * k, (mirror and v.l or v.r) * k, v.t * k, v.b * k }
+end
+-- The frames on the EllesmereUI frame in the profile in use, as plain geometry
+-- in UIParent units, read only, so a frame only the other profile has gets a
+-- ghost where it has no mover, and one it does not have is told (off). The cast
+-- bars and the class resource ride their frame: of them only the scale.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIUnitFrames = function()
+    local out = {}
+    local p = db and db.profile
+    if not p then return out end
+    local positions = p.positions or {}
+    for _, u in ipairs({ "player", "target", "focus", "pet", "targettarget", "focustarget", "boss" }) do
+        local pos = positions[u]
+        if ns.GetUnitFrameSource(u) ~= "eui" then
+            out[#out + 1] = { key = u, off = true }
+        elseif pos and pos.point and not NoMover(u) then
+            local ok, w, h, ins = pcall(CompareBox, u == "boss" and "boss1" or u)
+            if ok then
+                out[#out + 1] = { key = u, label = UNIT_LABELS[u] or u, w = w, h = h, ins = ins,
+                    point = pos.point, relPoint = pos.relPoint or pos.point, x = pos.x or 0, y = pos.y or 0 }
+            end
+        end
+        -- A cast bar is its frame's child, scaled with it.
+        if ns.UF_Blizz() and (u == "player" or u == "target" or u == "focus" or u == "pet") then
+            out[#out + 1] = { key = u .. "Castbar", scale = CompareScale(u) }
+        end
+    end
+    return out
+end

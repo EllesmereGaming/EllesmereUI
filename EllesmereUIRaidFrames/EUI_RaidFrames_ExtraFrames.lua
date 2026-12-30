@@ -675,6 +675,7 @@ do
     ev:RegisterEvent("PLAYER_LOGIN")
     ev:RegisterEvent("GROUP_ROSTER_UPDATE")
     ev:RegisterEvent("PLAYER_ROLES_ASSIGNED")
+    ev:RegisterUnitEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
     ev:RegisterEvent("PLAYER_REGEN_ENABLED")
     -- No PLAYER_TARGET_CHANGED / RAID_TARGET_UPDATE here: the duplicates ride
     -- the central broadcast closures via ns._xfUnitToButton.
@@ -691,8 +692,9 @@ do
         if event == "PLAYER_REGEN_ENABLED" then
             if XF.applyDirty then XF.applyDirty = nil; ns.XF_Apply() end
             if XF.anchorDirty then XF.anchorDirty = nil; FB.Anchor(XF) end
-        else -- GROUP_ROSTER_UPDATE / PLAYER_ROLES_ASSIGNED
-            -- Raid indices and the tank set both shift with the roster
+        else -- GROUP_ROSTER_UPDATE / PLAYER_ROLES_ASSIGNED / your own spec
+            -- Raid indices and the tank set both shift with the roster; your
+            -- own role comes from your spec
             if XF.ShouldBeActive() or XF.built then ns.XF_Apply() end
         end
     end)

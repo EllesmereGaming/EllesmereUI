@@ -43,7 +43,6 @@ local wipe                   = wipe
 local pcall                  = pcall
 local type                   = type
 local tonumber               = tonumber
-local RAID_CLASS_COLORS      = RAID_CLASS_COLORS
 local C_Container            = C_Container
 local GetInventoryItemCooldown = GetInventoryItemCooldown
 local GetPlayerAuraBySpellID = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
@@ -301,7 +300,7 @@ ResolveSwipeColor = function(ss)
     if ss and ss.activeSwipeClassColor then
         local _, ct = UnitClass("player")
         if ct then
-            local cc = RAID_CLASS_COLORS[ct]
+            local cc = EllesmereUI.GetOwnClassColor(ct)
             if cc then cr, cg, cb = cc.r, cc.g, cc.b end
         end
     end
@@ -1230,6 +1229,11 @@ end
 -- tail guard, and comparing a secret raises a Lua error inside the poll ticker.
 local function ReadItemCD(itemID)
     local start, dur
+    -- WoW Forever's bandages wait on a debuff (EUI_CDM_ForeverBandage.lua).
+    if ns.CdmItemWait then
+        start, dur = ns.CdmItemWait(itemID)
+        if start then return start, dur end
+    end
     if C_Container and C_Container.GetItemCooldown then start, dur = C_Container.GetItemCooldown(itemID) end
     if issecretvalue and (issecretvalue(start) or issecretvalue(dur)) then start, dur = nil, nil end
     if not (start and dur and dur > 1.5) and C_Item and C_Item.GetItemCooldown then

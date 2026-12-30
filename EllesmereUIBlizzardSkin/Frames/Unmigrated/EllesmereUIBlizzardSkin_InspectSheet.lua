@@ -872,14 +872,6 @@ local function SkinInspectSheet()
         frame.TopTileStreaks:SetAlpha(0)
     end
 
-    -- Hide InspectModelScene ControlFrame (similar to CharacterModelScene in CharacterSheet)
-    if InspectModelScene then
-        if InspectModelScene.ControlFrame then
-            InspectModelScene.ControlFrame:SetAlpha(0)
-            InspectModelScene.ControlFrame:EnableMouse(false)
-        end
-    end
-
     -- Hide individual control buttons and textures
     local controlButtons = {
         "InspectModelFrameControlFrameZoomInButton",

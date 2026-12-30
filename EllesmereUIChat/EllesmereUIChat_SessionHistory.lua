@@ -37,6 +37,7 @@ local restoreToken = 0
 local restoredFrames = {}
 local sessionEpochTime = nil
 local captureSeq = 0
+local ownSince = nil -- server time of the first line saved in this session
 
 local eventFrame = CreateFrame("Frame")
 local deferFrame = CreateFrame("Frame")
@@ -99,10 +100,6 @@ local function MaxLines()
     if maxN < 10 then maxN = 10 end
     if maxN > 500 then maxN = 500 end
     return maxN
-end
-
-local function MarkSessionEpoch()
-    sessionEpochTime = GetTime()
 end
 
 local function IsCombatLogChatFrame(cf)
@@ -406,8 +403,10 @@ end
 -- the token, and a restore must know the two for the same line, also once the
 -- friend is gone from the list.
 local savedTokens = {} -- escaped token -> BattleTag, this session
-local function ResolveBNetTokens(text)
-    if not text:find("|K", 1, true) then return text end
+
+-- Every friend's token (escaped for gsub) and BattleTag as they are now; nil
+-- when none can be read. Copy Chat names its lines by it too.
+function ECHAT.BNetTokenTags()
     local map
     local numFriends = BNGetNumFriends and BNGetNumFriends()
     if numFriends and C_BattleNet and C_BattleNet.GetFriendAccountInfo then
@@ -420,13 +419,18 @@ local function ResolveBNetTokens(text)
                and tag ~= nil and not (issecretvalue and issecretvalue(tag))
                and type(tag) == "string" and tag ~= "" then
                 map = map or {}
-                map[tokenName] = tag
+                map[(tokenName:gsub("(%W)", "%%%1"))] = tag
             end
         end
     end
+    return map
+end
+
+local function ResolveBNetTokens(text)
+    if not text:find("|K", 1, true) then return text end
+    local map = ECHAT.BNetTokenTags()
     if map then
-        for token, tag in pairs(map) do
-            local pattern = token:gsub("(%W)", "%%%1")
+        for pattern, tag in pairs(map) do
             local n
             text, n = text:gsub(pattern, tag)
             if n > 0 then savedTokens[pattern] = tag end
@@ -451,6 +455,8 @@ local function OnBridgeLine(cf, msg, r, g, b, chatTypeID, event, eventArgs)
     if not body then return end
 
     captureSeq = captureSeq + 1
+    local serverTime = GetServerTime()
+    ownSince = ownSince or serverTime
     AppendLogEntry({
         event = event,
         -- The sender's GUID (nil when secret): a report names the player by it.
@@ -461,15 +467,21 @@ local function OnBridgeLine(cf, msg, r, g, b, chatTypeID, event, eventArgs)
         b = (type(b) == "number" and b) or 1,
         id = (type(chatTypeID) == "number" and chatTypeID) or 1,
         timestamp = GetTime(),
-        serverTime = GetServerTime(),
+        serverTime = serverTime,
         captureSeq = captureSeq,
         windows = 2 ^ (cf:GetID() - 1), -- the windows that showed it, a bit each
     })
 end
 
+-- Our own view let lines of this session go (a lower Max Lines to Keep, the
+-- rebuild after a report): from here on a missing one was not taken out on
+-- purpose (WindowTakesLine), and the next loading screen brings it back.
+function ECHAT.HistoryLinesShed() ownSince = nil end
+
 -- Blizzard removes a reported player's lines from its windows by GUID; the
 -- saved log drops the same lines, or the next restore would bring them back.
 local function DropReportedSender(guid)
+    ECHAT.HistoryLinesShed()
     local log = GetSV().sessionLog
     for i = #log, 1, -1 do
         if log[i].guid == guid then table.remove(log, i) end
@@ -487,7 +499,6 @@ end
 local function UninstallCapture()
     if not observerInstalled then return end
     observerInstalled = false
-    eventFrame:UnregisterEvent("PLAYER_REPORT_SUBMITTED")
     if ECHAT.EngineSetTailObserver then
         ECHAT.EngineSetTailObserver(nil)
     end
@@ -497,8 +508,8 @@ local function ClearSavedSessionHistory()
     restoreToken = restoreToken + 1
     wipe(restoredFrames)
     captureSeq = 0
-    sessionEpochTime = nil
     UnarmDeferredRestore()
+    eventFrame:UnregisterEvent("PLAYER_REPORT_SUBMITTED")
     GetSV().sessionLog = {}
 end
 
@@ -568,12 +579,16 @@ local function ListeningWindows(entry, open)
 end
 
 -- A saved line goes back to the windows that showed it, to the first window
--- when none of them is open any more.
+-- when none of them is open any more. A line of this session stood in its
+-- windows: where it is missing now it was taken out (its conversation moved to
+-- a whisper window, the chat cleared), and a loading screen leaves it out.
 local function WindowTakesLine(cf, entry, open)
     if not entry.windows then return false end
+    local own = 2 ^ (cf:GetID() - 1)
+    if ownSince and entry.serverTime >= ownSince and bit.band(entry.windows, own) ~= 0 then return false end
     local mine = bit.band(entry.windows, open)
     if mine == 0 then mine = 1 end
-    return bit.band(mine, 2 ^ (cf:GetID() - 1)) ~= 0
+    return bit.band(mine, own) ~= 0
 end
 
 local function RestoreWindow(cf, frameName, lines, open)
@@ -701,8 +716,12 @@ function ECHAT.OnSessionHistoryToggled(enabled)
     end
 end
 
-local function ScheduleSessionEpochAfterLogin()
-    C_Timer.After(RESTORE_DELAY_SEC + SESSION_EPOCH_DELAY_SEC, MarkSessionEpoch)
+-- A profile switch, a spec or a conditional override: records from now on, or
+-- no more. The saved lines stay here for the profile that keeps them (a report
+-- still drops its sender's); a loading screen or logout with the option off
+-- clears them.
+function ECHAT.SyncSessionHistory()
+    if PersistEnabled() then InstallCapture() else UninstallCapture() end
 end
 
 function ECHAT.InitChatSessionHistory()
@@ -745,12 +764,10 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
             end
             return
         end
-        sessionEpochTime = nil
+        -- Noted with the option off too: it can be turned on later.
+        sessionEpochTime = GetTime() + RESTORE_DELAY_SEC + SESSION_EPOCH_DELAY_SEC
         captureSeq = 0
         ECHAT.InitChatSessionHistory()
-        if PersistEnabled() then
-            ECHAT.RestoreChatSessionHistory()
-            ScheduleSessionEpochAfterLogin()
-        end
+        if PersistEnabled() then ECHAT.RestoreChatSessionHistory() end
     end
 end)

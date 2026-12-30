@@ -666,7 +666,7 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
     raidIcon:SetTexture(MARKER_PATH)
 
     -- Target arrows packed into a table to reduce upvalue count
-    local ARROW_PATH = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\Arrows\\"
+    local ARROW_PATH = ns.TARGET_ARROW_DIR
     local arrows = {}
     arrows.left = pf:CreateTexture(nil, "OVERLAY")
     arrows.left:SetTexture(ARROW_PATH .. "arrow_left.png")
@@ -982,20 +982,6 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
         MAX_POSSIBLE = 10,
         FILL_FRAC = 0.70,
         DEFAULT_COLOR = { 1.00, 0.84, 0.30 },
-        CLASS_COLORS = {
-            ROGUE       = { 1.00, 0.96, 0.41 },
-            DRUID       = { 1.00, 0.49, 0.04 },
-            PALADIN     = { 0.96, 0.55, 0.73 },
-            MONK        = { 0.00, 1.00, 0.60 },
-            WARLOCK     = { 0.58, 0.51, 0.79 },
-            MAGE        = { 0.25, 0.78, 0.92 },
-            EVOKER      = { 0.20, 0.58, 0.50 },
-            DEMONHUNTER = { 0.34, 0.06, 0.46 },
-            SHAMAN      = { 0.00, 0.44, 0.87 },
-            HUNTER      = { 0.67, 0.83, 0.45 },
-            WARRIOR     = { 0.78, 0.61, 0.43 },
-            DEATHKNIGHT = { 0.77, 0.12, 0.23 },
-        },
         CLASS_MAP = {
             ROGUE   = { Enum.PowerType.ComboPoints,   5 },
             DRUID   = { Enum.PowerType.ComboPoints,   5 },
@@ -3219,7 +3205,7 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
             if useClassColors == nil then useClassColors = defaults.classPowerClassColors end
             local cpColor = CP.DEFAULT_COLOR
             if useClassColors then
-                cpColor = CP.CLASS_COLORS[playerClass] or CP.DEFAULT_COLOR
+                cpColor = { ns.NP_ClassPipColor() }
             else
                 local cc = (DB() and DB().classPowerCustomColor) or defaults.classPowerCustomColor
                 cpColor = { cc.r, cc.g, cc.b }

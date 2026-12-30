@@ -52,7 +52,7 @@ function EAB:ApplyBordersForBar(barKey)
     if s.borderClassColor then
         local _, classToken = UnitClass("player")
         if classToken then
-            local cc = RAID_CLASS_COLORS[classToken]
+            local cc = EllesmereUI.GetOwnClassColor(classToken)
             if cc then cr, cg, cb = cc.r, cc.g, cc.b end
         end
     end
@@ -110,7 +110,7 @@ function EAB:ApplyShapesForBar(barKey, artOnly)
     local brdR, brdG, brdB, brdA = brdColor.r, brdColor.g, brdColor.b, brdColor.a or 1
     if s.borderClassColor then
         local _, ct = UnitClass("player")
-        if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then brdR, brdG, brdB = cc.r, cc.g, cc.b end end
+        if ct then local cc = EllesmereUI.GetOwnClassColor(ct); if cc then brdR, brdG, brdB = cc.r, cc.g, cc.b end end
     end
     local buttons = barButtons[barKey]
     if not buttons then return end
@@ -649,7 +649,7 @@ end
 -- at 0) on one bar's buttons, or every bar's with no key, so an options change
 -- applies on click instead of waiting for the next count event. Alpha only --
 -- the count TEXT stays whatever its owners last wrote. Cold path: options
--- clicks only.
+-- clicks and a bar's page change.
 function EAB:RefreshCountVisibility(barKey)
     if not (C_ActionBar and C_ActionBar.GetActionDisplayCount) then return end
     for _, info in ipairs(BAR_CONFIG) do
@@ -675,6 +675,17 @@ end
 
 function EAB:RefreshAllCounts()
     self:RefreshCountVisibility()
+end
+
+-- A bar's page edge (the state-page hook in EUI_ActionBars_Bars.lua): the alpha
+-- goes by the action a button shows now, and ACTIONBAR_PAGE_CHANGED's pass runs
+-- on the old page's. With none of the settings on every count shows already.
+ns._eabCountPageEdge = function(barKey)
+    local p = EAB.db.profile
+    local s = p.bars[barKey]
+    if p.hideZeroCount or (s and (s.hideChargeCount or s.hideStackCount or s.hideItemCount)) then
+        EAB:RefreshCountVisibility(barKey)
+    end
 end
 
 -- Re-apply "Alpha on Cooldown" across every action button: on setting change (immediate

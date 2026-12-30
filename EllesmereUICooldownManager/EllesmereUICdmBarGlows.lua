@@ -60,6 +60,26 @@ end
 --  Data Access
 -------------------------------------------------------------------------------
 
+-- Live migration: colorMode replaced classColor + "glowColor set" nil check.
+-- Also run by Compare Profiles on its throwaway copy of the other profile.
+function ns.BarGlowMigrateColors(bg)
+    if bg._colorModeMigrated then return end
+    bg._colorModeMigrated = true
+    for _, buffList in pairs(bg.assignments) do
+        for _, entry in ipairs(buffList) do
+            if not entry.colorMode then
+                if entry.classColor then
+                    entry.colorMode = "class"
+                elseif entry.glowColor then
+                    entry.colorMode = "custom"
+                else
+                    entry.colorMode = "default"
+                end
+            end
+        end
+    end
+end
+
 --- Get barGlows data from SavedVariables (with lazy init)
 function ns.GetBarGlows()
     local specKey = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
@@ -77,23 +97,7 @@ function ns.GetBarGlows()
             assignments = {},
         }
     end
-    -- Live migration: colorMode replaced classColor + "glowColor set" nil check
-    if not prof.barGlows._colorModeMigrated then
-        prof.barGlows._colorModeMigrated = true
-        for _, buffList in pairs(prof.barGlows.assignments) do
-            for _, entry in ipairs(buffList) do
-                if not entry.colorMode then
-                    if entry.classColor then
-                        entry.colorMode = "class"
-                    elseif entry.glowColor then
-                        entry.colorMode = "custom"
-                    else
-                        entry.colorMode = "default"
-                    end
-                end
-            end
-        end
-    end
+    ns.BarGlowMigrateColors(prof.barGlows)
     return prof.barGlows
 end
 
@@ -785,6 +789,7 @@ local function MigrateAbilityKeys(bg)
         if #src == 0 then bg.assignments[old] = nil end
     end
 end
+ns.BarGlowMigrateKeys = MigrateAbilityKeys   -- Compare Profiles: its copy of the other profile
 
 -- The action buttons currently showing each ability: base spellID -> { {btn, tag}, ... }.
 -- Every table is reused by the next scan (it runs on each form shift or bar change):
@@ -929,13 +934,17 @@ local function BindOverlays(bg)
                         end
                         if entry.onlyInCombat == true then combatBound[key] = overlay end
                         local sid = entry.stackEnabled and entry.spellID
+                        local counts = false
                         if sid and sid > 0 then
                             stackSids = stackSids or {}
                             stackSids[sid] = true
                             -- At Stacks counts in the glow-while-active mode alone.
                             local m = entry.mode
-                            if m == nil or m == "ACTIVE" then stackWants[#stackWants + 1] = entry end
+                            counts = m == nil or m == "ACTIVE"
+                            if counts then stackWants[#stackWants + 1] = entry end
                         end
+                        -- No At Stacks at this key now: left open, as the health gate above.
+                        if not counts and stackGates[key] then OpenStackGate(stackGates[key]) end
                     end
                 end
             end
@@ -1088,6 +1097,8 @@ local function SetupOverlays()
     -- A gated spell whose buff is already up has no count until the buff
     -- tick's next full pass: ask for one (no data keeps an At Stacks glow off).
     if stackSids then ns._acGen = (ns._acGen or 0) + 1 end
+    -- And one as the game stops hiding counts (EllesmereUICdmHooks.lua).
+    if stackSids then ns.StackCountLift() end
     -- A hero-talent-gated glow exists: talent changes re-run the glow pass.
     ns._barGlowAnyHero = anyHero
     -- A Glow When Usable entry exists: its own cooldown / usability edges listen.

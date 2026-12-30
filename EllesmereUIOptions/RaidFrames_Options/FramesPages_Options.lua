@@ -23,8 +23,25 @@ local PoolKept = EllesmereUI._Pool.Kept
 --      opts.readRoles()   -> { role, role, role }  (read-only)
 --      opts.writeRoles(t) -- persist role order + trigger reload/preview
 --      opts.reload()      -- the writes' reload/preview alone (after undo / redo)
+--  A hidden build makes no frames: only what Compare Profiles reads and imports.
 ---------------------------------------------------------------------------
+local ROLE_LABELS = { TANK = "Tank", HEALER = "Healer", DAMAGER = "DPS" }
+local function SortRoles(opts)
+    local roles = opts.readRoles()
+    if type(roles) ~= "table" or #roles < 3 then roles = { "TANK", "HEALER", "DAMAGER" } end
+    return roles
+end
 local function BuildSortByControl(rgn, opts)
+    EllesmereUI.CompareSetting(rgn, { type = "multi", text = "Sort By", accessors = {
+        { type = "dropdown", text = "Sort By", values = { INDEX = "Group", ROLE = "Role", FRAMESORT = "FrameSort" },
+          order = { "INDEX", "ROLE", "FRAMESORT" }, getValue = opts.readMode, setValue = opts.writeMode },
+        { type = "order", cmpOrder = true, cmpPre = "Sort By", text = "Order",
+          getValue = function() return SortRoles(opts), ROLE_LABELS end,
+          setValue = function(roles) opts.writeRoles({ unpack(roles) }) end,
+          -- the menu's role rows are laid out by a page build
+          cmpClosed = function() EllesmereUI:RefreshPage(true) end },
+    } })
+    if EllesmereUI._prebuilding then return end
     local env = ns._RFO_OptEnv
     local PP = env.PP
     if rgn._control then rgn._control:Hide() end
@@ -163,6 +180,11 @@ local function BuildSortByControl(rgn, opts)
         radioRows[#radioRows + 1] = rr
         mY = mY - MH
     end
+    -- An import writes the mode from outside the menu.
+    EllesmereUI.RegisterWidgetRefresh(function()
+        UpdateSortLabel()
+        for _, r2 in ipairs(radioRows) do r2._updateRadio() end
+    end)
 
     local dv = CreateFrame("Frame", nil, menuFrame)
     dv:SetHeight(DH)
@@ -187,14 +209,9 @@ local function BuildSortByControl(rgn, opts)
     mY = mY - 18
 
     -- Draggable role rows
-    local roleLabels = { TANK = "Tank", HEALER = "Healer", DAMAGER = "DPS" }
     local roleItems = {}
-    local roleOrder = opts.readRoles()
-    if type(roleOrder) ~= "table" or #roleOrder < 3 then
-        roleOrder = { "TANK", "HEALER", "DAMAGER" }
-    end
-    for i, rk in ipairs(roleOrder) do
-        roleItems[i] = { key = rk, label = roleLabels[rk] or rk }
+    for i, rk in ipairs(SortRoles(opts)) do
+        roleItems[i] = { key = rk, label = ROLE_LABELS[rk] or rk }
     end
 
     local cbBaseY = mY
@@ -285,6 +302,20 @@ local function BuildSortByControl(rgn, opts)
             self:SetPoint("TOPRIGHT", menuFrame, "TOPRIGHT", -1, cY - mT)
         end)
 
+        -- A row hidden while held gets no OnMouseUp: cancel its press or drag,
+        -- so the next open starts with the row in its place.
+        row:SetScript("OnHide", function(self)
+            if dragRow ~= self then return end
+            dsY, dragRow = nil, nil
+            if not isDragging then return end
+            isDragging = false; insLine:Hide()
+            rl:SetTextColor(0.75, 0.75, 0.75, 1); rHL:SetColorTexture(1, 1, 1, 0)
+            self:SetFrameLevel(menuFrame:GetFrameLevel() + 2); self:SetAlpha(1)
+            self:ClearAllPoints()
+            self:SetPoint("TOPLEFT", menuFrame, "TOPLEFT", 1, self._baseY)
+            self:SetPoint("TOPRIGHT", menuFrame, "TOPRIGHT", -1, self._baseY)
+        end)
+
         row:SetScript("OnMouseUp", function(self, b)
             if b ~= "LeftButton" then return end
             if dragRow ~= self then return end
@@ -343,6 +374,8 @@ local function BuildSortByControl(rgn, opts)
     sortBtn:SetScript("OnClick", function()
         if menuFrame:IsShown() then menuFrame:Hide() else menuFrame:Show() end
     end)
+    -- The menu is a child of UIParent: it closes with its button (the window, a page switch).
+    sortBtn:SetScript("OnHide", function() menuFrame:Hide() end)
 
     rgn._control = sortBtn
     rgn._lastInline = nil
@@ -988,26 +1021,48 @@ local function BuildMainPage(pageName, parent, yOffset)
                 { type="label", text="" },
                 autoResizeSlot);  y = y - h
         end
+        -- Compare Profiles: the sizes only the other profile has. One this profile
+        -- has is compared by its own rows above.
+        if #availableTiers > 0 and EllesmereUI.CompareItems then
+            EllesmereUI.CompareItems(autoResizeRow._leftRegion, "Add Custom Raid Size", function()
+                local out = {}
+                for _, tier in ipairs(availableTiers) do
+                    local ov = ns._RFAddedSize(db.profile.raidSizeOverrides, tier)
+                    if ov then
+                        out[#out + 1] = { key = tier, text = TIER_LABELS[tier], value = true, copy = ov,
+                            chip = (ov.width or SVal("frameWidth", 72)) .. " x " .. (ov.height or SVal("frameHeight", 46)) }
+                    end
+                end
+                return out
+            end, function(tier, ov)
+                if ov then ns._EnsureRaidSizeOverrides()[tier] = ov
+                elseif db.profile.raidSizeOverrides then db.profile.raidSizeOverrides[tier] = nil end
+                ReloadAndUpdate()
+            end)
+        end
         -- Overlay the checkbox dropdown onto the right region, mirroring the "Hover Borders" conversion pattern.
+        local arKeyMap = { indicators = "autoResizeIndicators", trackedBuffs = "autoResizeTrackedBuffs" }
+        local arItems = {
+            { key = "indicators",   label = "Indicators & Auras" },
+            { key = "trackedBuffs", label = "Tracked Buffs" },
+        }
+        local function ARGet(k)
+            -- Tracked Buffs defaults on, Indicators & Auras off.
+            if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
+            return SVal(arKeyMap[k], false)
+        end
+        EllesmereUI.CompareCheckItems(autoResizeRow._rightRegion, "Auto Resize Icons", arItems, ARGet)
         if not EllesmereUI._prebuilding then
             local rightRgn = autoResizeRow._rightRegion
             if rightRgn._control then rightRgn._control:Hide() end
-            local arKeyMap = { indicators = "autoResizeIndicators", trackedBuffs = "autoResizeTrackedBuffs" }
-            local arItems = {
-                { key = "indicators",   label = "Indicators & Auras" },
-                { key = "trackedBuffs", label = "Tracked Buffs" },
-            }
-            local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rightRgn, 170, rightRgn:GetFrameLevel() + 2,
-                arItems,
-                function(k)
-                    -- Tracked Buffs defaults on, Indicators & Auras off.
-                    if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
-                    return SVal(arKeyMap[k], false)
-                end,
+                arItems, ARGet,
                 function(k, v) SSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
             rightRgn._control = cbDD
+            -- the summary follows a write from outside the menu (undo, a Compare import)
+            if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
         end
     end
 
@@ -1234,17 +1289,21 @@ local function BuildMainPage(pageName, parent, yOffset)
         local rightRgn = hoverBordersRow._rightRegion
         local UpdateHBSwatchVis  -- forward declare; assigned after swatches
         local cbDD
+        local hbItems = {
+            { key = "hover",  label = "Hover Border" },
+            { key = "target", label = "Target Border" },
+        }
+        local hbKeyMap = { hover = "hoverBorderEnabled", target = "targetBorderEnabled" }
+        local function HBGet(k) return SVal(hbKeyMap[k], true) end
+        -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+        EllesmereUI.CompareCheckItems(rightRgn, "Hover Borders", hbItems, HBGet)
         if not EllesmereUI._prebuilding then
             if rightRgn._control then rightRgn._control:Hide() end
-            local hbItems = {
-                { key = "hover",  label = "Hover Border" },
-                { key = "target", label = "Target Border" },
-            }
-            local hbKeyMap = { hover = "hoverBorderEnabled", target = "targetBorderEnabled" }
-            cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+            local cbDDRefresh
+            cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rightRgn, 170, rightRgn:GetFrameLevel() + 2,
                 hbItems,
-                function(k) return SVal(hbKeyMap[k], true) end,
+                HBGet,
                 function(k, v)
                     SSet(hbKeyMap[k], v)
                     if UpdateHBSwatchVis then UpdateHBSwatchVis() end
@@ -1252,6 +1311,8 @@ local function BuildMainPage(pageName, parent, yOffset)
             PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
             rightRgn._control = cbDD
             rightRgn._lastInline = nil
+            -- the summary follows a write from outside the menu (undo, a Compare import)
+            if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
         end
 
         -- Highlight thickness when borderless or compact; a drawn individual border is recolored.
@@ -1292,37 +1353,45 @@ local function BuildMainPage(pageName, parent, yOffset)
             },
         })
 
+        local hoverBorderColorGet = function()
+            local c = SGet("hoverBorderColor") or { r = 1, g = 1, b = 1 }
+            return c.r, c.g, c.b, SVal("hoverBorderAlpha", 1)
+        end
+        local hoverBorderColorSet = function(r, g, b, a)
+            SWrite("hoverBorderColor", { r=r, g=g, b=b }); SWrite("hoverBorderAlpha", a); ReloadAndUpdate()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rightRgn, hoverBorderColorGet, hoverBorderColorSet, true, "Hover")
+        local targetBorderColorGet = function()
+            local c = SGet("targetBorderColor") or { r = 1, g = 1, b = 1 }
+            return c.r, c.g, c.b, SVal("targetBorderAlpha", 1)
+        end
+        local targetBorderColorSet = function(r, g, b, a)
+            SWrite("targetBorderColor", { r=r, g=g, b=b }); SWrite("targetBorderAlpha", a); ReloadAndUpdate()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rightRgn, targetBorderColorGet, targetBorderColorSet, true, "Target")
         if not EllesmereUI._prebuilding then
             -- Hover sits nearest the cog (the dropdown while the cog is hidden),
             -- Target to its left.
             local lvl = hoverBordersRow:GetFrameLevel() + 3
             local hoverSwatch, updHover = EllesmereUI.BuildColorSwatch(
                 rightRgn, lvl,
-                function()
-                    local c = SGet("hoverBorderColor") or { r = 1, g = 1, b = 1 }
-                    return c.r, c.g, c.b, SVal("hoverBorderAlpha", 1)
-                end,
-                function(r, g, b, a)
-                    SWrite("hoverBorderColor", { r=r, g=g, b=b }); SWrite("hoverBorderAlpha", a); ReloadAndUpdate()
-                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                hoverBorderColorGet,
+                hoverBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             hoverSwatch:SetPoint("RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
             local hoverAnchor = rightRgn._lastInline or rightRgn._control  -- memo: what Hover hangs from
             rightRgn._lastInline = hoverSwatch
             hoverSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(hoverSwatch, "Hover") end)
+            EllesmereUI.NameCaptureAccessor(rightRgn, hoverBorderColorGet, "Hover")
             hoverSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
 
             local targetSwatch, updTarget = EllesmereUI.BuildColorSwatch(
                 rightRgn, lvl,
-                function()
-                    local c = SGet("targetBorderColor") or { r = 1, g = 1, b = 1 }
-                    return c.r, c.g, c.b, SVal("targetBorderAlpha", 1)
-                end,
-                function(r, g, b, a)
-                    SWrite("targetBorderColor", { r=r, g=g, b=b }); SWrite("targetBorderAlpha", a); ReloadAndUpdate()
-                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                targetBorderColorGet,
+                targetBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             targetSwatch:SetPoint("RIGHT", rightRgn._lastInline, "LEFT", -8, 0)
             rightRgn._lastInline = targetSwatch
             targetSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(targetSwatch, "Target") end)
+            EllesmereUI.NameCaptureAccessor(rightRgn, targetBorderColorGet, "Target")
             targetSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
             -- Stock styles: the stock selection ring carries its own color.
             local targetBlocked = EllesmereUI.BlizzStyle
@@ -1460,7 +1529,6 @@ local function BuildMainPage(pageName, parent, yOffset)
               end });  y = y - h
 
         -- Swap the placeholder dropdown for the shared Sort By control, wired to the raid keys.
-        if not EllesmereUI._prebuilding then
         BuildSortByControl(sortRow._leftRegion, {
             readMode   = function() return SVal("sortMode", "INDEX") end,
             writeMode  = function(v) SSet("sortMode", v) end,
@@ -1468,7 +1536,6 @@ local function BuildMainPage(pageName, parent, yOffset)
             writeRoles = function(ro) db.profile.roleOrder = ro; ReloadAndUpdate() end,
             reload     = ReloadAndUpdate,
         })
-        end
 
         -- Cog next to Sort By: Prioritize Class toggle plus a drag-to-reorder
         -- Class Order list the toggle disables (the party cog, on the raid keys).
@@ -1576,6 +1643,13 @@ local function BuildMainPage(pageName, parent, yOffset)
             ReloadAndUpdate()
         end
 
+        -- Compare Profiles reads the boxes, frameless pass included, and the
+        -- group order where it applies (custom order, not merged).
+        EllesmereUI.CompareCheckItems(rgn, "Show Groups", groupItems, GroupVisible, function()
+            local p = db.profile
+            if not p.customGroupOrder or p.mergeGroups then return nil end
+            return ns._RFValidatedGroupOrder(p.groupOrder) or { 1, 2, 3, 4, 5, 6, 7, 8 }
+        end)
         if not EllesmereUI._prebuilding then
             local cbDD, cbDDRefresh
             if useCustomOrder then
@@ -1650,14 +1724,17 @@ end
 ---------------------------------------------------------------------------
 -- Party reuses BuildPreviewModeRow (same previewMode key + pvModeDropdowns).
 
-local function PartyReloadAndUpdate()
+local function PartyReload(done)
     -- ReloadPartyFrames handles container sizing internally.
-    if ns.ReloadPartyFrames then
+    if ns.ReloadPartyFrames and not done then
         ns.ReloadPartyFrames()
     end
     if ns.partyPvActive and ns.partyPvActive() and ns.ShowPartyPreview then
         ns.ShowPartyPreview()
     end
+end
+local function PartyReloadAndUpdate()
+    if not (ns.RF_HoldReload and ns.RF_HoldReload(PartyReload)) then PartyReload() end
 end
 
 -- The settings that together put the party buffs above a frame at a custom scale, each with
@@ -1900,82 +1977,91 @@ local function BuildPartyPage(pageName, parent, yOffset)
     end
 
     -- Left dropdown becomes a per-section sync checkbox dropdown.
+    -- Checked = synced (using raid settings); default: all synced.
+    local function Synced(k)
+        local ss = db.profile.partySyncSections
+        if not ss then return true end
+        return ss[k] ~= false
+    end
+    -- changes: { [section] = synced }, one box (a click) or several (an import
+    -- of Compare Profiles): asked about once, written together.
+    local syncDD  -- forward declared for the setter closure
+    -- The sections of changes that lose custom party values, in list order.
+    local function CustomSections(changes)
+        local has, out = {}, {}
+        for key, section in pairs(ns._PARTY_KEY_SECTION) do
+            if changes[section] and rawget(db.profile, "party_" .. key) ~= nil then has[section] = true end
+        end
+        for _, it in ipairs(syncItems) do
+            if has[it.key] then out[#out + 1] = it.label end
+        end
+        return out, has
+    end
+    local function SetSync(changes)
+        local function ApplySync()
+            if not db.profile.partySyncSections then
+                db.profile.partySyncSections = {}
+            end
+            for k, v in pairs(changes) do db.profile.partySyncSections[k] = v and true or false end
+            if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
+            -- Toggle the overlay directly; no page rebuild needed.
+            for k, v in pairs(changes) do
+                local ov = ns._syncOverlays and ns._syncOverlays[k]
+                if ov then
+                    if v then ov:Show() else ov:Hide() end
+                end
+            end
+            -- The proxy now reads different values.
+            if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
+            if ns.partyPvActive and ns.partyPvActive() and ns.ShowPartyPreview then
+                ns.ShowPartyPreview()
+            end
+            if ns._syncDDRefresh then ns._syncDDRefresh() end
+        end
+
+        -- Re-syncing discards custom party values; warn if any exist.
+        local names, custom = CustomSections(changes)
+        if #names == 0 then ApplySync(); return end
+        -- Close the menu before the popup.
+        if syncDD and syncDD._ddMenu then syncDD._ddMenu:Hide() end
+        EllesmereUI:ShowConfirmPopup({
+            title = EllesmereUI.Lf("Re-sync %1$s?", table.concat(names, ", ")),
+            message = "This will discard your custom party settings for this section and use raid settings instead.",
+            confirmText = "Sync",
+            cancelText = "Cancel",
+            -- The confirm drops the sections' party values: one undo step over
+            -- the profile (the click itself wrote nothing, so the prompt
+            -- leaves no barrier).
+            undoOwnStep = true,
+            onConfirm = function()
+                local u = syncDD and EllesmereUI._UndoInputBegin(nil, syncDD, nil, function()
+                    if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
+                    if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
+                    if ns._syncDDRefresh then ns._syncDDRefresh() end
+                end, "diff", nil, true)
+                for key, section in pairs(ns._PARTY_KEY_SECTION) do
+                    if custom[section] then
+                        db.profile["party_" .. key] = nil
+                    end
+                end
+                ApplySync()
+                if u then EllesmereUI._UndoInputEnd(u) end
+                if EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end
+            end,
+        })
+    end
+    -- Compare Profiles reads the boxes, frameless pass included.
+    EllesmereUI.CompareCheckItems(syncRow._leftRegion, "Use Raid Settings For", syncItems, Synced, nil, nil,
+        { set = SetSync, asks = function(changes) return #CustomSections(changes) > 0 end })
     if not EllesmereUI._prebuilding then
         local rgn = syncRow._leftRegion
         if rgn._control then rgn._control:Hide() end
 
-        local syncDD  -- forward declared for the setter closure
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2,
             syncItems,
-            function(k)
-                -- Checked = synced (using raid settings).
-                local ss = db.profile.partySyncSections
-                if not ss then return true end  -- default: all synced
-                return ss[k] ~= false
-            end,
-            function(k, v)
-                local function ApplySync()
-                    if not db.profile.partySyncSections then
-                        db.profile.partySyncSections = {}
-                    end
-                    db.profile.partySyncSections[k] = v and true or false
-                    if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
-                    -- Toggle the overlay directly; no page rebuild needed.
-                    local ov = ns._syncOverlays and ns._syncOverlays[k]
-                    if ov then
-                        if v then ov:Show() else ov:Hide() end
-                    end
-                    -- The proxy now reads different values.
-                    if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
-                    if ns.partyPvActive and ns.partyPvActive() and ns.ShowPartyPreview then
-                        ns.ShowPartyPreview()
-                    end
-                    if ns._syncDDRefresh then ns._syncDDRefresh() end
-                end
-
-                -- Re-syncing discards custom party values; warn if any exist.
-                if v then
-                    local hasCustom = false
-                    for key, section in pairs(ns._PARTY_KEY_SECTION) do
-                        if section == k and rawget(db.profile, "party_" .. key) ~= nil then
-                            hasCustom = true
-                            break
-                        end
-                    end
-                    if hasCustom then
-                        -- Close the menu before the popup.
-                        if syncDD and syncDD._ddMenu then syncDD._ddMenu:Hide() end
-                        EllesmereUI:ShowConfirmPopup({
-                            title = EllesmereUI.Lf("Re-sync %1$s?", SECTION_LABELS[k] or k),
-                            message = "This will discard your custom party settings for this section and use raid settings instead.",
-                            confirmText = "Sync",
-                            cancelText = "Cancel",
-                            -- The confirm drops the section's party values: one
-                            -- undo step over the profile (the click itself wrote
-                            -- nothing, so the prompt leaves no barrier).
-                            undoOwnStep = true,
-                            onConfirm = function()
-                                local u = syncDD and EllesmereUI._UndoInputBegin(nil, syncDD, nil, function()
-                                    if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
-                                    if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
-                                    if ns._syncDDRefresh then ns._syncDDRefresh() end
-                                end, "diff", nil, true)
-                                for key, section in pairs(ns._PARTY_KEY_SECTION) do
-                                    if section == k then
-                                        db.profile["party_" .. key] = nil
-                                    end
-                                end
-                                ApplySync()
-                                if u then EllesmereUI._UndoInputEnd(u) end
-                            end,
-                        })
-                        return
-                    end
-                end
-
-                ApplySync()
-            end, nil, nil, nil, nil, nil, { undo = true })
+            Synced,
+            function(k, v) SetSync({ [k] = v }) end, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -2020,7 +2106,6 @@ local function BuildPartyPage(pageName, parent, yOffset)
           getValue=function() return "__placeholder" end,
           setValue=function() end });  y = y - h
 
-    if not EllesmereUI._prebuilding then
     BuildSortByControl(pSortRow._rightRegion, {
         readMode   = function() return SVal("partySortMode", "ROLE") end,
         writeMode  = function(v) PSSet("partySortMode", v) end,
@@ -2028,7 +2113,6 @@ local function BuildPartyPage(pageName, parent, yOffset)
         writeRoles = function(ro) db.profile.partyRoleOrder = ro; PartyReloadAndUpdate() end,
         reload     = PartyReloadAndUpdate,
     })
-    end
 
     -- Cog next to Sort By (party only): Prioritize Class toggle plus a drag-to-reorder Class Order list the toggle disables.
     do
@@ -2144,27 +2228,30 @@ local function BuildPartyPage(pageName, parent, yOffset)
               end,
               disabled=PartyCompactBlocked, disabledTooltip=PARTY_COMPACT_TIP },
         } })
+        local arKeyMap = { indicators = "partyAutoResizeIndicators", trackedBuffs = "partyAutoResizeTrackedBuffs" }
+        local arItems = {
+            { key = "indicators",   label = "Indicators & Auras" },
+            { key = "trackedBuffs", label = "Tracked Buffs" },
+        }
+        local function ARGet(k)
+            -- Tracked Buffs defaults on, Indicators & Auras off.
+            if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
+            return SVal(arKeyMap[k], false)
+        end
+        EllesmereUI.CompareCheckItems(partyAutoResizeRow._leftRegion, "Auto Resize Icons", arItems, ARGet)
         if not EllesmereUI._prebuilding then
             local leftRgn = partyAutoResizeRow._leftRegion
             if leftRgn._control then leftRgn._control:Hide() end
-            local arKeyMap = { indicators = "partyAutoResizeIndicators", trackedBuffs = "partyAutoResizeTrackedBuffs" }
-            local arItems = {
-                { key = "indicators",   label = "Indicators & Auras" },
-                { key = "trackedBuffs", label = "Tracked Buffs" },
-            }
-            local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 leftRgn, 170, leftRgn:GetFrameLevel() + 2,
-                arItems,
-                function(k)
-                    -- Tracked Buffs defaults on, Indicators & Auras off.
-                    if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
-                    return SVal(arKeyMap[k], false)
-                end,
+                arItems, ARGet,
                 function(k, v) PSSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil,
                 -- Custom Icon Scale replaces both checkboxes on the party frames.
                 { undo = true, disabled = function() return db.profile.partyCustomIconScale == true end,
                   disabledTooltip = "Custom Icon Scale", requireState = "disabled" })
             PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
+            -- the summary follows a write from outside the menu (undo, a Compare import)
+            if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
             leftRgn._control = cbDD
         end
         local function PartyCustomScaleOff()

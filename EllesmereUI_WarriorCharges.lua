@@ -723,7 +723,8 @@ end
 -------------------------------------------------------------------------------
 --  Threshold strips (proxy-side, engine-driven): threshold/band coloring with
 --  ZERO Lua count reads. A static color strip spans [start-1, cap] of the
---  row; a mask anchored to the ENGINE fill texture's rect clips it to the
+--  row ("Up to" ones end at their last count, where the plain fill takes
+--  over); a mask anchored to the ENGINE fill texture's rect clips it to the
 --  filled region, so the visible part is exactly [start-1, cur] -- the fill
 --  edge performs the comparison C-side. Everything lives on sepHost (outside
 --  the slot subtree): creation, recolor and retire stay legal at any time in
@@ -731,7 +732,6 @@ end
 --  NOTE: the legacy pips flipped the WHOLE fill to the topmost reached band
 --  color; a continuous bar renders bands as RANGES instead, matching the
 --  Ignore Pain bar's range coloring -- the continuous-bar convention.
---  "Up to" (reverse) modes have no engine expression and render nothing.
 -------------------------------------------------------------------------------
 
 -- On Sync: the stepped Gradient follows the row's stack count and size.
@@ -770,32 +770,34 @@ local function StyleThresholds(H, frame, sp, n)
         local len = (vertical and frame:GetHeight() or frame:GetWidth()) or 0
         local used = 0
         for k = 1, #spec do
-            local band = spec[k]
+            local band, stop = spec[k], spec[k].stop
             if band.start and band.start >= 1 and band.start <= n
-               and used < #strips then
+               and not (stop and stop < band.start) and used < #strips then
                 used = used + 1
                 local t = strips[used]
                 t:SetColorTexture(band.r, band.g, band.b, band.a)
                 -- Strip origin measured from the FILL ORIGIN (left; top for
                 -- reversed vertical; bottom for VERTICAL_UP), the separator
-                -- ticks' fractions.
+                -- ticks' fractions. It ends with the row, or at its stop: the
+                -- plain fill shows from there on.
                 local off = len * (band.start - 1) / n
+                local cut = stop and stop < n and len * (n - stop) / n or 0
                 t:ClearAllPoints()
                 if vertical then
                     t:SetPoint("LEFT", st.bar, "LEFT", 0, 0)
                     t:SetPoint("RIGHT", st.bar, "RIGHT", 0, 0)
                     if ori == "VERTICAL_UP" then
                         t:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, off)
-                        t:SetPoint("TOP", st.bar, "TOP", 0, 0)
+                        t:SetPoint("TOP", st.bar, "TOP", 0, -cut)
                     else
                         t:SetPoint("TOP", st.bar, "TOP", 0, -off)
-                        t:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, 0)
+                        t:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, cut)
                     end
                 else
                     t:SetPoint("TOP", st.bar, "TOP", 0, 0)
                     t:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, 0)
                     t:SetPoint("LEFT", st.bar, "LEFT", off, 0)
-                    t:SetPoint("RIGHT", st.bar, "RIGHT", 0, 0)
+                    t:SetPoint("RIGHT", st.bar, "RIGHT", -cut, 0)
                 end
                 t:Show()
             end
@@ -816,18 +818,15 @@ local function HostThresholds(H, powerKey, mode, count, r, g, b, a,
     if H.armed ~= powerKey then return end
     local st = H.ph[powerKey]
     local n = (st and st.regMax) or 0
-    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: Soul Fragments take a threshold as
-    -- "From" whatever its direction and "From" bands too, as their pips do.
-    local souls = EllesmereUI.IS_122 == true and powerKey == "SOUL_FRAGMENTS_VENGEANCE"
-    -- v1: "Up to" modes render nothing (no engine expression).
-    if reverse and not souls then count = nil end
-    if bandReverse and not souls then bandOn = false end
+    -- A warrior's bars take every threshold as "From": the settings lock and
+    -- show it so there, whatever a card shared with another class says.
+    reverse = reverse and S.class ~= "WARRIOR" or false
     local inp = H.thIn
     if not inp then inp = { bands = {} }; H.thIn = inp end
     local bn = (bandOn and bands and #bands) or 0
     local changed = inp.mode ~= mode or inp.count ~= count or inp.n ~= n
         or inp.r ~= r or inp.g ~= g or inp.b ~= b or inp.a ~= a or inp.bn ~= bn
-        or (souls and inp.rev ~= bandReverse)
+        or inp.rev ~= reverse or inp.bandRev ~= bandReverse
     if not changed and bn > 0 then
         for k = 1, bn do
             local sb, b2 = inp.bands[k], bands[k]
@@ -841,7 +840,7 @@ local function HostThresholds(H, powerKey, mode, count, r, g, b, a,
     if not changed then return end
     inp.mode, inp.count, inp.n = mode, count, n
     inp.r, inp.g, inp.b, inp.a, inp.bn = r, g, b, a, bn
-    if souls then inp.rev = bandReverse end
+    inp.rev, inp.bandRev = reverse, bandReverse
     local spec = H.thSpecStore
     if not spec then spec = {}; H.thSpecStore = spec end
     local used = 0
@@ -855,8 +854,11 @@ local function HostThresholds(H, powerKey, mode, count, r, g, b, a,
             used = used + 1
             local e = spec[used]
             if not e then e = {}; spec[used] = e end
-            e.start = prev + 1
-            if souls and bandReverse then e.start = math.max(b2.to or 1, 1) end
+            -- "From" bands start at their own count, "Up to" ones after the last.
+            e.start = bandReverse and math.max(b2.to or 1, 1) or prev + 1
+            -- Above the last "Up to" band the fill keeps its own color. The
+            -- strips lie over one another, so every one of them ends there.
+            e.stop = not bandReverse and bands[bn].to or nil
             e.r, e.g, e.b = b2.r or 1, b2.g or 1, b2.b or 1
             e.a = b2.a or a or 1
             prev = b2.to or prev
@@ -866,11 +868,12 @@ local function HostThresholds(H, powerKey, mode, count, r, g, b, a,
         -- mode arrives nil and a percent fallback turned "6 stacks" into
         -- start=1). The value|percent mode split belongs to the value
         -- bars, never these two powers.
-        local start = count
         used = 1
         local e = spec[1]
         if not e then e = {}; spec[1] = e end
-        e.start, e.r, e.g, e.b, e.a = start, r or 1, g or 1, b or 1, a or 1
+        -- "Up to": from the first stack to the count, as one "Up to" band.
+        e.start, e.stop = reverse and 1 or count, reverse and count or nil
+        e.r, e.g, e.b, e.a = r or 1, g or 1, b or 1, a or 1
     end
     for i = used + 1, #spec do spec[i] = nil end
     H.thSpec = (used > 0) and spec or nil

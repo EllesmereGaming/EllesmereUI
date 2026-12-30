@@ -169,6 +169,9 @@ local function GetMinimapButtonLabel(btn)
     local name = btn:GetName() or ""
     local suite = SUITE_UNGROUPED[name]
     if suite then return EllesmereUI.L(suite) end
+    -- A standalone build's own button: its frame name keeps the internal form (saved
+    -- entries are keyed by it), the list reads the addon's name.
+    if EllesmereUI._IS_STANDALONE and name == "EllesmereUIMinimapButton" then return "EllesmereUI" end
     return name:gsub("^LibDBIcon10_", ""):gsub("^Lib_GPI_Minimap_", ""):gsub("_MinimapButton$", ""):gsub("MinimapButton$", "")
 end
 ns.MinimapButtonLabel = GetMinimapButtonLabel

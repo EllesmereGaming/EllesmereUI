@@ -1000,13 +1000,12 @@ function NameplateFrame:AurasWait(unit)
 end
 
 -- Binds the aura bundles a waiting plate skipped, once its unit no longer waits. Asked by its
--- combat, target and classification signals: UNIT_FLAGS (registered while it waits),
--- UNIT_THREAT_LIST_UPDATE, UNIT_CLASSIFICATION_CHANGED and ApplyTarget.
+-- combat, target and classification signals: UNIT_FLAGS, UNIT_THREAT_LIST_UPDATE,
+-- UNIT_CLASSIFICATION_CHANGED and ApplyTarget.
 function NameplateFrame:CheckWaitingAuras()
     local unit = self.unit
     if not unit or self:AurasWait(unit) then return end
     self._aurasWait = nil
-    if ns._oocAlpha >= 1 then self:UnregisterEvent("UNIT_FLAGS") end
     if ns.NPC_AttachPlate then ns.NPC_AttachPlate(self, unit) end
     if ns.DebuffColors_Attach then ns.DebuffColors_Attach(self, unit) end
 end
@@ -1055,20 +1054,19 @@ function NameplateFrame:SetUnit(unit, nameplate)
     -- Elite/rare badge: Blizzard's own plates repaint it on this event.
     self:RegisterUnitEvent("UNIT_CLASSIFICATION_CHANGED", unit)
     self:RegisterUnitEvent("UNIT_THREAT_LIST_UPDATE", unit)
+    self:RegisterUnitEvent("UNIT_FLAGS", unit)
     -- Target of Target text: its event only while a slot shows it.
     self:SyncToT(unit)
     -- Attach a pooled aura-container bundle for this unit; a waiting minor enemy binds
     -- at its combat start (UNIT_FLAGS) or targeting instead.
     if not rerun and self:AurasWait(unit) then
         self._aurasWait = true
-        self:RegisterUnitEvent("UNIT_FLAGS", unit)
     else
         self._aurasWait = nil
         if ns.NPC_AttachPlate then ns.NPC_AttachPlate(self, unit) end
         if ns.DebuffColors_Attach then ns.DebuffColors_Attach(self, unit) end
     end
     -- Non-Target and Out of Combat Opacity (zero cost while off: numeric compares).
-    if ns._oocAlpha < 1 then self:RegisterUnitEvent("UNIT_FLAGS", unit) end
     if ns._ntAlpha < 1 or ns._oocAlpha < 1 then ns.NT_Apply(self) end
     -- Minor / Non-Elite Enemy Scale: the type base for the spawn pass's ApplyScale.
     if ns._typeScaleOn then self:UpdateTypeScale() end
@@ -1102,7 +1100,7 @@ function NameplateFrame:SetUnit(unit, nameplate)
                 end
                 self._stackBounds = sb
                 sb:ClearAllPoints()
-                sb:SetPoint("CENTER", np, "CENTER", 0, GetNameplateYOffset())
+                sb:SetPoint("CENTER", np, "CENTER", 0, GetNameplateYOffset() + GetHitboxYShift())
                 sb:SetSize(GetHealthBarWidth(), ns.NP_StackHeight())
                 sb:Show()
                 np:SetStackingBoundsFrame(sb)

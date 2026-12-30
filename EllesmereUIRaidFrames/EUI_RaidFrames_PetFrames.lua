@@ -917,10 +917,11 @@ end
 --  party hider (ns._partyHider): beside the self button, or with Hide Self in
 --  your frame's empty slot after the last party frame. The Show Self in Raid
 --  button carries no pet.
---  The same snippet carries the party target frames' Include Own Target gate:
---  with it off (pt-noself), the frame holding you drops its target frame's
---  unit (the restricted environment has no UnitIsUnit, so your raid token is
---  compared as pt-me). The pet part runs only while the pets are up (pf-on).
+--  The same snippet writes the party target frames' units ("party1target"),
+--  and carries their Include Own Target gate: with it off (pt-noself), the
+--  frame holding you drops its target frame's unit (the restricted
+--  environment has no UnitIsUnit, so your raid token is compared as pt-me).
+--  The pet part runs only while the pets are up (pf-on).
 --  Limitation: pt-me is written out of combat. A raid index shift in combat
 --  (arena, Small Raid: a lower-index member leaves) leaves it stale until the
 --  combat-end reseed (ns._ptSelfDirty -> ns._PT_SyncSelf): your own target
@@ -946,8 +947,11 @@ PF.OWNER_SNIPPET = [[
     end
     local pt = self:GetFrameRef("ptframe")
     if pt then
-        local show = not (pt:GetAttribute("pt-noself") and u and (u == "player" or u == pt:GetAttribute("pt-me")))
-        if pt:GetAttribute("useparent-unit") ~= show then pt:SetAttribute("useparent-unit", show) end
+        local tu
+        if u and not (pt:GetAttribute("pt-noself") and (u == "player" or u == pt:GetAttribute("pt-me"))) then
+            tu = u .. "target"
+        end
+        if pt:GetAttribute("unit") ~= tu then pt:SetAttribute("unit", tu) end
     end
 ]]
 
@@ -982,11 +986,11 @@ PF.EnsureOwnerBuilt = function()
 end
 
 -- The party frames' one unit snippet, installed while the Beside Owner pets or the party target
--- frames' Include Own Target gate (ns._ptNoSelf) need it, with the pet part switched by pf-on.
+-- frames (ns._ptEnabled) need it, with the pet part switched by pf-on.
 -- Only changed attributes are written. OOC only.
 PF.SyncUnitSnippet = function()
     local pets = PF.ownerActive and true or nil
-    local code = (pets or ns._ptNoSelf) and PF.OWNER_SNIPPET or nil
+    local code = (pets or ns._ptEnabled) and PF.OWNER_SNIPPET or nil
     local raidSelf = ns._partyRaidSelfButton
     for _, o in ipairs(ns._partyAllButtons) do
         if o ~= ns._partySelfButton and o ~= raidSelf then

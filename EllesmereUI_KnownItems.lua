@@ -7,7 +7,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  Zero cost while disabled: no events are registered and _IsItemKnown
 --  returns false on its first line until _SetKnownItemsActive(true) is called.
---  Also the characters chosen in Hide Unusable Item Tint (end of the file).
+--  Also which items are not collected yet, for the Bags rules (_IsUncollected,
+--  with a watch of its own), and the characters chosen in Hide Unusable Item
+--  Tint (end of the file).
 --  Every name here is internal (underscore): Quality of Life, Bags and Blizzard
 --  Skins+ list the ones they call in their stale-parent guards.
 -------------------------------------------------------------------------------
@@ -64,9 +66,12 @@ local color = {
 EllesmereUI._KNOWN_ITEM_COLOR = color
 
 local active = false
+local collectionWatch    -- _WatchCollections' function; nil: no rule asks
 local eventFrame
+local eventsOn = false
 local pendingNotify = false
 local knownCache = {}    -- itemID -> true/false (wiped on collection/skill change or disable)
+local uncollected = {}   -- link or itemID -> true/false, the same way (_IsUncollected)
 local nonKnowable = {}   -- itemID -> true (class/cosmetic never changes)
 local changeListeners = {}
 
@@ -108,27 +113,30 @@ function EllesmereUI._NotifyKnownItemsColorChanged()
     if active then notifyChanged(true) end
 end
 
+local function tellChanged()
+    pendingNotify = false
+    if active then notifyChanged(false) end
+    if collectionWatch then collectionWatch() end
+end
+
 local function onCollectionEvent(_, event)
     wipe(knownCache)
+    wipe(uncollected)
     if event == "SKILL_LINES_CHANGED" then return end
     if C_Timer and C_Timer.After then
         if pendingNotify then return end
         pendingNotify = true
-        C_Timer.After(0, function()
-            pendingNotify = false
-            if active then notifyChanged(false) end
-        end)
+        C_Timer.After(0, tellChanged)
     else
-        notifyChanged(false)
+        tellChanged()
     end
 end
 
-function EllesmereUI._SetKnownItemsActive(on)
-    on = on == true
-    EllesmereUI._SyncKnownItemsColor()
-    if on == active then return end
-    active = on
-    pendingNotify = false
+-- The collection events are listened to while the tint is on or a rule asks
+local function syncEvents()
+    local on = active or collectionWatch ~= nil
+    if on == eventsOn then return end
+    eventsOn = on
     if on then
         if not eventFrame then
             eventFrame = CreateFrame("Frame")
@@ -140,9 +148,18 @@ function EllesmereUI._SetKnownItemsActive(on)
             if IsEventValid and IsEventValid(e) then eventFrame:RegisterEvent(e) end
         end
     else
-        if eventFrame then eventFrame:UnregisterAllEvents() end
-        wipe(knownCache)
+        eventFrame:UnregisterAllEvents()
+        wipe(uncollected)
     end
+end
+
+function EllesmereUI._SetKnownItemsActive(on)
+    on = on == true
+    EllesmereUI._SyncKnownItemsColor()
+    if on == active then return end
+    active = on
+    syncEvents()
+    if not on then wipe(knownCache) end
     notifyChanged(false)
 end
 
@@ -249,6 +266,72 @@ function EllesmereUI._IsItemKnown(itemID, itemLink, guildBankSlot)
         knownCache[itemID] = known
     end
     return known
+end
+
+-------------------------------------------------------------------------------
+--  Not collected yet (the Bags rules): apart from the tint, which can be off
+-------------------------------------------------------------------------------
+local ITEM_ARMOR = Enum and Enum.ItemClass and Enum.ItemClass.Armor
+local ITEM_WEAPON = Enum and Enum.ItemClass and Enum.ItemClass.Weapon
+
+-- A piece of gear's look (retail): true while this item has not given it, false
+-- without one or for one this character cannot collect; nil: no data yet
+local function lookMissing(link)
+    local T = C_TransmogCollection
+    if EllesmereUI.IS_FOREVER or not (T and T.GetItemInfo and T.PlayerCanCollectSource) then return false end
+    local look, source = T.GetItemInfo(link)
+    if not (look and source) then return false end
+    if T.PlayerHasTransmogItemModifiedAppearance(source) then return false end
+    local ready, can = T.PlayerCanCollectSource(source)
+    if not ready then return nil end
+    return can == true
+end
+
+local function notCollected(itemID, link, classID)
+    if C_ToyBox and C_ToyBox.GetToyInfo and C_ToyBox.GetToyInfo(itemID) then
+        return not (PlayerHasToy and PlayerHasToy(itemID))
+    end
+    local mount = C_MountJournal and C_MountJournal.GetMountFromItem and C_MountJournal.GetMountFromItem(itemID)
+    if mount then return select(11, C_MountJournal.GetMountInfoByID(mount)) ~= true end
+    local species = C_PetJournal and C_PetJournal.GetPetInfoByItemID and select(13, C_PetJournal.GetPetInfoByItemID(itemID))
+    if species then return not petCollected(species) end
+    local cosmetic = isCosmeticItem and isCosmeticItem(link) or false
+    if not cosmetic and (classID == ITEM_ARMOR or classID == ITEM_WEAPON) then return lookMissing(link) end
+    -- The rest says it in its tooltip: known already, or what it teaches
+    if not (cosmetic or KNOWN_CLASSES[classID]) or not getHyperlink then return false end
+    local tip = getHyperlink(link, nil, nil, true)
+    local lines = tip and tip.lines
+    if not lines then return nil end
+    if EllesmereUI._IsKnownItemTooltip(lines) then return false end
+    return cosmetic or TeachesLineAfter(lines, 0)
+end
+
+-- True for an item that can be collected (a toy, mount, pet, recipe or look) and
+-- is not yet, false for any other; nil while its data has not loaded. Each link's
+-- answer is kept while _WatchCollections or the tint listens for changes.
+function EllesmereUI._IsUncollected(itemID, link)
+    if not itemID then return false end
+    local key = link or itemID
+    local v = uncollected[key]
+    if v ~= nil then return v end
+    local kind, linkID = parseLink(link)
+    if kind == "battlepet" then
+        v = (linkID or 0) > 0 and getNumCollected ~= nil and not petCollected(linkID)
+    else
+        local item = link or ("item:" .. itemID)
+        local name, _, _, _, _, _, _, _, _, _, _, classID = C_Item.GetItemInfo(item)
+        if not name then return nil end
+        v = notCollected(itemID, item, classID)
+        if v == nil then return nil end
+    end
+    if eventsOn then uncollected[key] = v end
+    return v
+end
+
+-- fn: called once a frame after something was collected; nil: no rule asks any more
+function EllesmereUI._WatchCollections(fn)
+    collectionWatch = fn
+    syncEvents()
 end
 
 -------------------------------------------------------------------------------

@@ -617,8 +617,8 @@ local function MMOpenWhisper(charName, bnetName)
         return
     end
     if bnetName and bnetName ~= "" then
-        local sendBN = (ChatFrameUtil and ChatFrameUtil.SendBNetTell) or ChatFrame_SendBNetTell
-        if sendBN then sendBN(bnetName, DEFAULT_CHAT_FRAME); return end
+        local sendBN = ChatFrameUtil and ChatFrameUtil.SendBNetTell
+        if sendBN then sendBN(bnetName); return end
     end
     if charName and charName ~= "" then
         local sendTell = (ChatFrameUtil and ChatFrameUtil.SendTell) or ChatFrame_SendTell

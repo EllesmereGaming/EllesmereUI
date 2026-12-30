@@ -897,11 +897,12 @@ local function DecorateHeader(btn, categoryInfo, node)
     HeaderSign(btn, node.IsCollapsed and node:IsCollapsed())
 end
 
-local function OnRowInit(_, btn, node)
+local function OnRowInit(_, btn, node, again)
     local data = node and node.GetData and node:GetData()
     if not data then return end
     if data.recipeInfo then
-        DecorateRow(btn, data.recipeInfo)
+        -- A row painted again without a new list: its info is as old as the list.
+        DecorateRow(btn, again and C_TradeSkillUI.GetRecipeInfo(data.recipeInfo.recipeID) or data.recipeInfo)
     elseif data.categoryInfo then
         DecorateHeader(btn, data.categoryInfo, node)
     end
@@ -911,7 +912,7 @@ local RepaintUnlearned   -- the unlearned list's rows, below
 
 repaintSoon = WSkin.Debounce(function()
     if listBox and listBox:IsVisible() then
-        listBox:ForEachFrame(function(btn, node) OnRowInit(nil, btn, node) end)
+        listBox:ForEachFrame(function(btn, node) OnRowInit(nil, btn, node, true) end)
     end
     RepaintUnlearned()
 end)
@@ -1146,6 +1147,7 @@ local function EnsureStrip(form)
     Font(sh, 10, MUTED[1], MUTED[2], MUTED[3])
     sh:SetPoint("LEFT", strip, "LEFT", 12, 0)
     sh:SetText(EllesmereUI.L("SKILL UP"))
+    strip.head = sh
     local sv = strip:CreateFontString(nil, "OVERLAY")
     Font(sv, 11)
     sv:SetPoint("RIGHT", strip, "RIGHT", -12, 0)
@@ -1238,6 +1240,11 @@ local function ContentBottom(form, from, to, off)
     if form.reagentSlotPool and form.reagentSlotPool.EnumerateActive then
         for slot in form.reagentSlotPool:EnumerateActive() do Take(slot) end
     end
+    -- The recraft, salvage and enchant target slots stand outside that pool.
+    local extra = form.extraSlotFrames
+    if extra then
+        for i = 1, #extra do Take(extra[i]) end
+    end
     if form.Details then TakeInk(form.Details) end
     if form.AllocateBestQualityCheckbox then Take(form.AllocateBestQualityCheckbox) end
     Others(form)
@@ -1253,8 +1260,20 @@ end
 -- crafting details box, at that box's width. Failing all of that the strip,
 -- and nothing where there is no room for that either.
 local SIDE_GAP, SIDE_Y = 2, 4   -- the panel keeps twice the gap
+local LOW_GAP, LOW_Y = 4, 1    -- the low place: just over the Create button's row
+local LOW_MIN_W = 160
 local fitForm, fitWanted
 local drawYellow, drawGrey, drawSkill
+
+-- The two edges late recipe data moves: the description's bottom, which the
+-- slots hang from, and the crafting details box's (false while there is none).
+-- One table, with the two Fit last placed by: this file is near Lua's 200 locals.
+local placed = {}
+function placed.Edges(form)
+    local text, box = form.Description, form.Details
+    return text and not text:IsForbidden() and text:GetBottom() or false,
+        box and not box:IsForbidden() and box:IsVisible() and box:GetBottom() or false
+end
 
 local function Place(form, compact, x, y, w)
     local s = panel.skill
@@ -1279,6 +1298,8 @@ local function PlaceStrip(form, x, y, w, h)
     strip:ClearAllPoints()
     strip:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", x, y)
     strip:SetSize(w, h or STRIP_H)
+    -- The heading only where it fits beside the chance.
+    strip.head:SetShown(TextWidth(strip.head) + TextWidth(strip.skill) + 8 <= w - 24)
     strip:Show()
 end
 
@@ -1288,6 +1309,7 @@ local function Fit()
     strip:Hide()
     local form = fitForm
     if not (form and fitWanted and drawGrey) then return end
+    placed.text, placed.box = placed.Edges(form)
     local fw = form:GetWidth()
     if not fw or fw <= 0 then return end
     local low, edge = ContentBottom(form)
@@ -1295,6 +1317,24 @@ local function Fit()
     if room >= COMPACT_H then
         Place(form, room < PANEL_H, PANEL_X, PANEL_Y, fw - PANEL_X * 2)
         return
+    end
+    -- WoW Forever: under a long recipe, left of the Track Recipe checkbox.
+    if EllesmereUI.IS_FOREVER then
+        local l, track = form:GetLeft(), form.TrackRecipeCheckbox
+        local r = track and not track:IsForbidden() and Rect(track, form:GetEffectiveScale())
+        local w = l and r and (r - 8 - l - PANEL_X) or 0
+        if w >= LOW_MIN_W then
+            local lowU, edgeU = ContentBottom(form, l + PANEL_X, l + PANEL_X + w, LOW_Y)
+            local roomU = lowU and (lowU - LOW_GAP - edgeU) or COMPACT_H
+            if roomU >= COMPACT_H then
+                Place(form, true, PANEL_X, LOW_Y, w)
+                return
+            end
+            if room < STRIP_H and roomU >= STRIP_MIN then
+                PlaceStrip(form, PANEL_X, LOW_Y, w, min(STRIP_H, floor(roomU)))
+                return
+            end
+        end
     end
     local d = form.Details
     if d and not d:IsForbidden() and d:IsVisible() then
@@ -1318,29 +1358,34 @@ end
 -- Again a frame later: other addons place their own lines after the recipe shows.
 local fitSoon = WSkin.Debounce(Fit)
 
--- Blizzard runs the form's Init on every list update: the panel is redone
--- only for another recipe, or the same one at another skill.
-local shownInfo, shownRecipe, shownSkill, shownLearned, shownCan, shownWidth
+-- Blizzard runs the form's Init on every bag update: the panel is redone only
+-- for another recipe, or the same one at another skill or difficulty.
+local shown = {}
 local function ShowPanel(form, recipeInfo)
     local p, st = EnsurePanel(form), EnsureStrip(form)
+    -- Blizzard hands the form the info it had when the recipe was picked, however
+    -- often it runs Init: the difficulty in it stays the one of that moment.
+    if recipeInfo then recipeInfo = C_TradeSkillUI.GetRecipeInfo(recipeInfo.recipeID) or recipeInfo end
     local id = recipeInfo and recipeInfo.recipeID
     local skill = CurrentSkill()
     local learned = recipeInfo and recipeInfo.learned
     local can = recipeInfo and recipeInfo.canSkillUp
+    local diff = recipeInfo and recipeInfo.relativeDifficulty
     local w = form:GetWidth()
-    shownInfo = recipeInfo
-    if form == fitForm and id == shownRecipe and skill == shownSkill and learned == shownLearned
-        and can == shownCan and w == shownWidth then
+    shown.info = recipeInfo
+    if form == fitForm and id == shown.recipe and skill == shown.skill and learned == shown.learned
+        and can == shown.can and diff == shown.diff and w == shown.width then
         return
     end
-    shownRecipe, shownSkill, shownLearned, shownCan, shownWidth = id, skill, learned, can, w
+    shown.recipe, shown.skill, shown.learned = id, skill, learned
+    shown.can, shown.diff, shown.width = can, diff, w
     fitForm, fitWanted = form, false
     p:Hide()
     st:Hide()
     local pct, yellow, grey, used, points = Chance(recipeInfo)
     if not (pct and grey) then return end
     if not w or w <= 0 then
-        shownRecipe = nil
+        shown.recipe = nil
         return
     end
     skill = used
@@ -1957,8 +2002,11 @@ local dropSoon   -- set at install
 
 -- Rebuilt rows are dressed as the list hands them out: nothing to repaint here.
 local function OnListChanged()
+    local was = skillNow
     skillNow = nil
-    if shownInfo and fitForm then ShowPanel(fitForm, shownInfo) end
+    -- A skill point with no new list behind it: the rows on show take the new chance.
+    if was ~= nil and (CurrentSkill() or false) ~= was then repaintSoon() end
+    if shown.info and fitForm then ShowPanel(fitForm, shown.info) end
     if profitOpen then refillSoon() end
     if unlearnedOpen then refillUnlearnedSoon() end
 end
@@ -2051,6 +2099,16 @@ local function Setup()
 
     local form = cp and cp.SchematicForm
     if form and form.Init then hooksecurefunc(form, "Init", ShowPanel) end
+    -- Late recipe data moves the slots after Init; Blizzard ends that with this
+    -- call, and every Init with it too: measured again only where an edge the
+    -- panel was placed by has moved.
+    if form and form.UpdateOutputItem then
+        hooksecurefunc(form, "UpdateOutputItem", function()
+            if not fitWanted then return end
+            local text, box = placed.Edges(form)
+            if text ~= placed.text or box ~= placed.box then fitSoon() end
+        end)
+    end
 
     -- Kept profits go when the prices do, and an open Most profitable list
     -- takes the new prices.

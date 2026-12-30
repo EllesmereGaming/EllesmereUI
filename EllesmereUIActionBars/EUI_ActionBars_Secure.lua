@@ -260,10 +260,8 @@ local function HideBlizzardBars()
         end
     end
     -- ActionBarController retains all events so Blizzard's vehicle/override
-    -- transition (ValidateActionBarTransition) works. MainMenuBarPageNumber is
-    -- a legacy global absent on current clients; the live pager is
+    -- transition (ValidateActionBarTransition) works. The pager is
     -- MainActionBar's ActionBarPageNumber child, neutralised by KillPagerMouse.
-    if MainMenuBarPageNumber then MainMenuBarPageNumber:Hide() end
 
     -- Replace ActionBar_PageUp/Down with versions that compute the target page
     -- and pass it to SetActionBarPage explicitly: stock versions derive it
@@ -318,7 +316,7 @@ local function HideBlizzardBars()
             ns._eabBlizzDataBarsDropped = true
         end
     end
-    -- ActionBarParent is hidden at file load; OverrideActionBar visibility is fully
+    -- OverrideActionBar visibility is fully
     -- owned by Blizzard's ValidateActionBarTransition(). No RegisterAttributeDriver on
     -- Blizzard-owned frames -- risks tainting protected state OverrideActionBar buttons
     -- inherit. Force all Blizzard action bars "enabled" via CVars so buttons work.

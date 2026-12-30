@@ -5,7 +5,6 @@ if EllesmereUI.IS_FOREVER then return end -- one spec per class on WoW Forever, 
 
 local ADDON_NAME, ns = ...
 local L = ns.L
-local MEDIA = ns.MEDIA
 local K = ns.BlockKit
 
 -- Upvalues
@@ -71,26 +70,10 @@ ns.BlockFactories.spec = function(blockCfg, slot, content, barCtx)
                     -- Refresh runs in combat too (our frames only); regen is a cheap catch-up for anything a combat path missed.
                     "PLAYER_REGEN_ENABLED" }
 
-    local SPEC_MEDIA = MEDIA .. "spec\\"
+    local SPEC_MEDIA = "Interface\\AddOns\\EllesmereUI\\media\\icons\\spec\\"
     local _specFitBuf1 = { "" }
     local _specFitBuf2 = { "" }
-    -- One PNG per spec in media\spec\, named <class>-<spec>.png, listed here in SPEC
-    -- INDEX order per class (GetSpecializationInfo order is fixed) -- no spec-ID table; new specs just append.
-    local SPEC_ICON_FILES = {
-        WARRIOR     = { "warrior-arms", "warrior-fury", "warrior-prot" },
-        PALADIN     = { "paladin-holy", "paladin-prot", "paladin-ret" },
-        HUNTER      = { "hunter-beastmaster", "hunter-marksman", "hunter-survival" },
-        ROGUE       = { "rogue-assasin", "rogue-outlaw", "rogue-sub" },
-        PRIEST      = { "priest-disc", "priest-holy", "priest-shadow" },
-        DEATHKNIGHT = { "dk-blood", "dk-frost", "dk-unholy" },
-        SHAMAN      = { "shaman-ele", "shaman-enhance", "shaman-resto" },
-        MAGE        = { "mage-arcane", "mage-fire", "mage-frost" },
-        WARLOCK     = { "warlock-aff", "warlock-demo", "warlock-destro" },
-        MONK        = { "monk-brew", "monk-mw", "monk-ww" },
-        DRUID       = { "druid-balance", "druid-feral", "druid-bear", "druid-resto" },
-        DEMONHUNTER = { "dh-havoc", "dh-vengeance", "dh-devourer" },
-        EVOKER      = { "evoker-dev", "evoker-pres", "evoker-aug" },
-    }
+    local SPEC_ICON_FILES = EllesmereUI.SPEC_ICON_FILES
     local POPUP_FONT_SIZE = 12
     local POPUP_PAD = 8
 

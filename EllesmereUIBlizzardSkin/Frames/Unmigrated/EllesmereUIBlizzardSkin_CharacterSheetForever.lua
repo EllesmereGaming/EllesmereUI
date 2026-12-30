@@ -345,12 +345,7 @@ end
 
 local function ItemQualityColor(quality)
     if quality and not (issecretvalue and issecretvalue(quality)) then
-        local r, g, b
-        if C_Item and C_Item.GetItemQualityColor then
-            r, g, b = C_Item.GetItemQualityColor(quality)
-        elseif GetItemQualityColor then
-            r, g, b = GetItemQualityColor(quality)
-        end
+        local r, g, b = C_Item.GetItemQualityColor(quality)
         if r then return r, g, b end
     end
 end
@@ -1017,7 +1012,7 @@ local function SuppressSlotChrome(slot)
     VisitSlotChrome(slot, HideSlotTexture)
 end
 
-local ACTION_BAR_MEDIA = "Interface\\AddOns\\EllesmereUIActionBars\\Media\\"
+local ACTION_BAR_MEDIA = "Interface\\AddOns\\EllesmereUIBlizzardSkin\\Media\\"  -- our own copies of the action bars' slot art
 local GLOW_GOLD = { r = 1, g = 0.75, b = 0.24 }
 local function BuildSlotHover(slot, bounds)
     local glow = slot:CreateTexture(nil, "HIGHLIGHT")

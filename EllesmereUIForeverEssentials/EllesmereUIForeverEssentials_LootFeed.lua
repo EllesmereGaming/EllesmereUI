@@ -330,8 +330,8 @@ local function StyleCoins(c, size)
         c.icon[i]:SetSize(c.iconW, size)
     end
     for d = 0, 9 do
-        cell = math.max(cell, c.num[3]:GetUnboundedStringWidthForText(d .. d .. mark[2]),
-            c.num[3]:GetUnboundedStringWidthForText(d .. d .. mark[3]))
+        cell = math.max(cell, c.num[3]:GetUnboundedStringWidthForText(d .. d .. mark[3]))
+        if blind then cell = math.max(cell, c.num[3]:GetUnboundedStringWidthForText(d .. d .. mark[2])) end
     end
     c.size, c.cell = size, math.ceil(cell)
     c.num[2]:SetWidth(c.cell)

@@ -200,7 +200,7 @@ if EllesmereUI.IS_FOREVER == true then
     local function Options(list)
         local cbs = {}
         for i, e in ipairs(list) do
-            cbs[i] = { key = "opt" .. i, label = e[2], items = type(e[1]) == "table" and e[1] or { e[1] }, nameItem = e[3] }
+            cbs[i] = { key = "opt" .. i, label = e[2], items = type(e[1]) == "table" and e[1] or { e[1] }, nameItem = e[3], off = e.off }
         end
         return cbs
     end
@@ -257,6 +257,10 @@ if EllesmereUI.IS_FOREVER == true then
             checkboxes = Options({
                 {13446, "Major Healing Potion"}, {3928, "Superior Healing Potion"}, {1710, "Greater Healing Potion"},
                 {929, "Healing Potion"}, {858, "Lesser Healing Potion"}, {118, "Minor Healing Potion"},
+                -- They leave a damage effect behind, so they start unticked.
+                {241650, "Major Discolored Healing Potion", off = true}, {247242, "Superior Discolored Healing Potion", off = true},
+                {247241, "Greater Discolored Healing Potion", off = true}, {247240, "Discolored Healing Potion", off = true},
+                {247239, "Lesser Discolored Healing Potion", off = true}, {4596, "Minor Discolored Healing Potion", off = true},
             }),
         },
         {
@@ -353,6 +357,14 @@ local function GetMacroDB(macroName)
     return EllesmereUIDB.macroFactory[macroName]
 end
 
+-- Whether an option is ticked: the saved tick, else on, or off for an option that starts
+-- unticked (off).
+local function OptionOn(cb, db)
+    local v = db[cb.key]
+    if v == nil then return not cb.off end
+    return v ~= false
+end
+
 -- Priority order for a checkbox macro. Keeps a saved db.order and appends any option
 -- added since it was saved (so a new option never wipes a user's custom order); builds
 -- the default 1..n order when none is saved. A saved order already n long is returned as is.
@@ -382,7 +394,7 @@ local function GetFirstAvailableItemID(def, db)
     local order = EnsureOrder(db, #cbs)
     for _, idx in ipairs(order) do
         local cb = cbs[idx]
-        if cb and db[cb.key] ~= false then
+        if cb and OptionOn(cb, db) then
             for _, itemID in ipairs(cb.items) do
                 if (C_Item.GetItemCount(itemID, false) or 0) > 0 then
                     return itemID
@@ -409,7 +421,7 @@ local function GetUsableItemIDs(def, db)
     local cbs = def.checkboxes
     for _, idx in ipairs(EnsureOrder(db, #cbs)) do
         local cb = cbs[idx]
-        if cb and db[cb.key] ~= false then
+        if cb and OptionOn(cb, db) then
             for _, itemID in ipairs(cb.items) do
                 firstEnabled = firstEnabled or itemID
                 if IsItemUsable(itemID) then usable[#usable + 1] = itemID end
@@ -497,7 +509,7 @@ local function BuildMacroBody(def, db)
         local firstItemID
         for _, idx in ipairs(order) do
             local cb = cbs[idx]
-            if cb and db[cb.key] ~= false then
+            if cb and OptionOn(cb, db) then
                 for _, itemID in ipairs(cb.items) do
                     if not firstItemID then firstItemID = itemID end
                     availItems[#availItems + 1] = itemID
@@ -666,6 +678,14 @@ itemUpkeep:SetScript("OnEvent", function(self, event, arg1)
 end)
 itemUpkeep:RegisterEvent("PLAYER_ENTERING_WORLD")
 itemUpkeep:RegisterEvent("UPDATE_MACROS")
+
+-- Whether another account macro fits; says so in chat when none does.
+local function HasFreeMacroSlot()
+    if GetNumMacros() < Constants.MacroConsts.MAX_ACCOUNT_MACROS then return true end
+    EllesmereUI.Print(EllesmereUI.COLOR_CODES.BRAND .. "EllesmereUI:|r "
+        .. EllesmereUI.L("All account macro slots are in use. Delete one to create the macro."))
+    return false
+end
 
 function EllesmereUI.BuildMacroFactory(parent, startY, PP)
     -- The options frame pool: this file is resident, and the options addon
@@ -1190,7 +1210,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                     local order = EnsureOrder(db, #cbs)
                     for _, idx in ipairs(order) do
                         local cb = cbs[idx]
-                        if cb and db[cb.key] ~= false and cb.items and cb.items[1] then
+                        if cb and OptionOn(cb, db) and cb.items and cb.items[1] then
                             icon = C_Item.GetItemIconByID(cb.items[1])
                             if icon then break end
                         end
@@ -1268,6 +1288,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                         local db = GetDB()
                         local body = BuildMacroBody(def, db)
                         if body == nil then return end -- spell data not cached yet
+                        if not HasFreeMacroSlot() then return end
                         CreateMacro(def.name, ResolveMacroIcon(def), body, nil)
                         lastAvailableItems[def.name] = GetMacroInventoryKey(def, db)
                         if def.checkboxes then ArmItemUpkeep() end
@@ -1492,9 +1513,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                         local rHL = row:CreateTexture(nil, "ARTWORK"); rHL:SetAllPoints(); rHL:SetColorTexture(1, 1, 1, 0)
 
                         local function UC()
-                            local db = GetDB()
-                            local key = row._cb.key
-                            if db[key] ~= false then rCk:Show(); rBrd:SetColor(EG.r, EG.g, EG.b, 0.8)
+                            if OptionOn(row._cb, GetDB()) then rCk:Show(); rBrd:SetColor(EG.r, EG.g, EG.b, 0.8)
                             else rCk:Hide(); rBrd:SetColor(0.4, 0.4, 0.4, 0.6) end
                         end
                         UC(); row._updateCheck = UC; row._lbl = rl
@@ -1510,9 +1529,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                         row:SetScript("OnClick", function()
                             if isDragging then return end
                             local db = GetDB()
-                            local key = row._cb.key
-                            if db[key] ~= false then db[key] = false
-                            else db[key] = true end
+                            db[row._cb.key] = not OptionOn(row._cb, db)
                             UC()
                             UpdateMacro(def, db)
                             RefreshIcon()
@@ -1656,6 +1673,8 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                 menuFrame:Show(); btn._cogPopup = menuFrame
                 if keep then MF.openMenu = menuFrame end
             end
+            -- The menu is a child of UIParent: it closes with its icon (the window, a page switch).
+            btn:SetScript("OnHide", function() if menuFrame then menuFrame:Hide() end end)
 
             btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             btn:SetScript("OnEnter", function(self)
@@ -1678,6 +1697,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                 local db = GetDB()
                 local body = BuildMacroBody(def, db)
                 if body == nil then return end -- spell data not cached yet
+                if not HasFreeMacroSlot() then return end
                 CreateMacro(def.name, ResolveMacroIcon(def), body, nil)
                 lastAvailableItems[def.name] = GetMacroInventoryKey(def, db)
                 if def.checkboxes then ArmItemUpkeep() end

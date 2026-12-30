@@ -288,7 +288,7 @@ _quickKeybindState.art.ApplyButtonHighlight = function(btn)
     if useCC then
         local _, ct = UnitClass("player")
         if ct then
-            local cc = RAID_CLASS_COLORS[ct]
+            local cc = EllesmereUI.GetOwnClassColor(ct)
             if cc then
                 cr, cg, cb = cc.r, cc.g, cc.b
             end
@@ -443,24 +443,12 @@ local function MakeButtonSquare(btn)
             -- every render frame while shown); our script-free spinner clone replaces
             -- it. UpdateState (the caller we hook behind) re-Shows it every call and
             -- this hook runs right after, synchronously, so it never renders.
-            if rtf then
-                if rtf:IsShown() then rtf:Hide() end
-                local spin = ns.EnsureAssistSpinner(self, rtf)
-                local p2 = EAB.db and EAB.db.profile
-                local enabled = not p2 or p2.obaIconEnabled ~= false
+            -- A button whose ring came with a drop has no Blizzard frame yet.
+            if rtf and rtf:IsShown() then rtf:Hide() end
+            local sfd = ns._eabFD[self]
+            if rtf or (sfd and sfd.assistSpin) then
                 local action = self.GetAttribute and self:GetAttribute("action") or self.action
-                local isAssist = action and C_ActionBar and C_ActionBar.IsAssistedCombatAction
-                    and C_ActionBar.IsAssistedCombatAction(action) or false
-                spin:SetShown(enabled and isAssist)
-                -- Suggested-spell icon updates ride the assist ticker, armed
-                -- here on the only signal that identifies an assist button (see
-                -- ns._ArmAssistTicker for cost discipline). When the assist
-                -- action leaves, stop the ticker if no assist button remains.
-                if isAssist then
-                    if ns._ArmAssistTicker then ns._ArmAssistTicker() end
-                elseif ns._assistTicker and ns._assistTicker.IsPlaying() then
-                    if ns.RepaintAssistIcons() == 0 then ns._assistTicker.Stop() end
-                end
+                ns.AB_SyncAssistRing(self, action and C_ActionBar.IsAssistedCombatAction(action))
             end
         end)
         fd.rotHooked = true
@@ -630,7 +618,7 @@ function ns.AB_PaintBorderGradient(btn, s, solid)
     local r, g, b = c and c.r or 0, c and c.g or 0, c and c.b or 0
     if s.borderClassColor then
         local _, ct = UnitClass("player")
-        local cc = ct and RAID_CLASS_COLORS[ct]
+        local cc = ct and EllesmereUI.GetOwnClassColor(ct)
         if cc then r, g, b = cc.r, cc.g, cc.b end
     end
     local gc = s.borderGradientColor
@@ -1182,7 +1170,7 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
         if p then
             if p.cooldownEdgeUseClassColor then
                 local _, cls = UnitClass("player")
-                local cc = RAID_CLASS_COLORS[cls]
+                local cc = EllesmereUI.GetOwnClassColor(cls)
                 if cc then cr, cg, cb = cc.r, cc.g, cc.b end
                 ca = (p.cooldownEdgeColor and p.cooldownEdgeColor.a) or 1
             elseif p.cooldownEdgeColor then

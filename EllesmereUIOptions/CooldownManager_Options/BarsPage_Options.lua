@@ -540,7 +540,12 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     --  CONTENT HEADER  (dropdown + live preview)
     -------------------------------------------------------------------
     EllesmereUI:ClearContentHeader()
-    optState._cdmPreview = nil
+    -- A Compare Profiles hidden build (EllesmereUI._comparePrebuild) keeps the
+    -- live preview and header builder: the page on screen and a later cache
+    -- restore use them.
+    local keepLive = EllesmereUI._comparePrebuild
+    local liveHeader = optState._cdmHeaderBuilder
+    if not keepLive then optState._cdmPreview = nil end
 
     optState._cdmHeaderBuilder = function(hdr, hdrW)
         local PAD = EllesmereUI.CONTENT_PAD or 10
@@ -956,6 +961,21 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     end)
                 end
 
+                -- Compare Profiles: the bar's differing rows (or "only in")
+                -- as a pill left of the inline buttons.
+                local cmpNote = EllesmereUI.CompareMenuNote
+                    and EllesmereUI.CompareMenuNote("EllesmereUICooldownManager", "CDM Bars", b.key)
+                if cmpNote then
+                    local pill = EllesmereUI.DropdownNotePill(item, cmpNote, EllesmereUI.CompareMenuTip
+                        and EllesmereUI.CompareMenuTip("EllesmereUICooldownManager", "CDM Bars", b.key))
+                    pill:SetPoint("RIGHT", editBtn or item, editBtn and "LEFT" or "RIGHT", editBtn and -4 or -8, 0)
+                    iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+                end
+                -- A bar only in the active profile: struck through (red, faded).
+                local cmpStrike = EllesmereUI.CompareMenuStrike
+                    and EllesmereUI.CompareMenuStrike("EllesmereUICooldownManager", "CDM Bars", b.key)
+                if cmpStrike then EllesmereUI.SetStrike(iLbl, true) end
+
                 item:SetScript("OnEnter", function()
                     iLbl:SetTextColor(1, 1, 1, 1)
                     iHl:SetAlpha(hlA)
@@ -966,6 +986,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     if delBtn and delBtn:IsMouseOver() then return end
                     if editBtn and editBtn:IsMouseOver() then return end
                     iLbl:SetTextColor(tDimR, tDimG, tDimB, tDimA)
+                    if cmpStrike then EllesmereUI.SetStrike(iLbl, true) end
                     iHl:SetAlpha(idx == optState.selectedCDMBarIndex and selA or 0)
                     if delBtn then delBtn:SetAlpha(0.75) end
                     if editBtn then editBtn:SetAlpha(0.75) end
@@ -981,6 +1002,51 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 mH = mH + ITEM_H
             end -- else (not ghost bar)
             end -- for displayList
+
+            -- Compare Profiles: B's bars missing in A (CompareExtraRow): a click
+            -- shows B's settings of the bar (read only), Import on hover opens
+            -- the import dialog for it.
+            local cmpExtras = EllesmereUI.CompareMenuExtras
+                and EllesmereUI.CompareMenuExtras("EllesmereUICooldownManager", "CDM Bars")
+            for _, e in ipairs(cmpExtras or {}) do
+                local row = CreateFrame("Frame", nil, menu)
+                row:SetHeight(ITEM_H)
+                row:SetPoint("TOPLEFT", menu, "TOPLEFT", 1, -mH)
+                row:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -1, -mH)
+                row:SetFrameLevel(menu:GetFrameLevel() + 2)
+                local lbl = row:CreateFontString(nil, "OVERLAY")
+                lbl:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+                lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA * 0.4)
+                lbl:SetJustifyH("LEFT")
+                lbl:SetWordWrap(false); lbl:SetMaxLines(1)
+                lbl:SetPoint("LEFT", row, "LEFT", 10, 0)
+                lbl:SetText(e.text)
+                -- beside reorderable bars: a dimmed grip, not draggable
+                if reorderable then
+                    local grip = row:CreateFontString(nil, "OVERLAY")
+                    grip:SetFont(FONT_PATH, 10, GetCDMOptOutline())
+                    grip:SetPoint("CENTER", row, "LEFT", 12, 0)
+                    grip:SetText("=")
+                    grip:SetTextColor(1, 1, 1, 0.1)
+                    lbl:SetPoint("LEFT", row, "LEFT", 24, 0)
+                end
+                if e.style then
+                    local imp, why
+                    if EllesmereUI.CompareImportEntry then imp, why = EllesmereUI.CompareImportEntry(e.key, true) end
+                    local onImport = imp and function()
+                        menu:Hide()
+                        EllesmereUI.CompareImportEntry(e.key)
+                    end or nil
+                    row:EnableMouse(true)
+                    row:SetScript("OnMouseUp", function(_, button)
+                        if button ~= "LeftButton" then return end
+                        menu:Hide()
+                        EllesmereUI.ComparePreviewEntry(e.key, e.text, onImport)
+                    end)
+                    e.style(row, lbl, onImport, why)
+                end
+                mH = mH + ITEM_H
+            end
 
             -- Divider before add-bar options
             local div = menu:CreateTexture(nil, "ARTWORK")
@@ -1074,12 +1140,18 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             if ddMenu and ddMenu:IsShown() then ddMenu:Hide() else BuildDDMenu() end
         end)
         ddBtn:HookScript("OnHide", function() if ddMenu then ddMenu:Hide() end end)
+        -- Compare Profiles closes the menu when its notes go stale (built on every open).
+        ddBtn._invalidateMenu = function() if ddMenu then ddMenu:Hide() end end
+        ddBtn._compareMenuOpen = function() return ddMenu ~= nil and ddMenu:IsShown() end
+        if EllesmereUI.CompareTrackMenu then EllesmereUI.CompareTrackMenu(ddBtn, "EllesmereUICooldownManager", "CDM Bars") end
 
         PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
         fy = fy - DD_H - PV_PAD
 
-        -- Live CDM bar preview
-        local previewH = BuildCDMLivePreview(hdr, fy)
+        -- Live CDM bar preview (none while Compare Profiles peeks at a bar
+        -- only the active profile has)
+        local gone = EllesmereUI.ComparePeekGone and EllesmereUI.ComparePeekGone()
+        local previewH = gone and 0 or BuildCDMLivePreview(hdr, fy)
         fy = fy - previewH - PV_PAD
 
         optState._cdmHeaderFixedH = 20 + DD_H + PV_PAD + PV_PAD
@@ -1087,6 +1159,8 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         return math.abs(fy)
     end
     EllesmereUI:SetContentHeader(optState._cdmHeaderBuilder)
+    if keepLive then optState._cdmHeaderBuilder = liveHeader end
+    if EllesmereUI.ComparePeekNote and EllesmereUI.ComparePeekNote(parent, y - 40) then return math.abs(y) + 80 end
 
     -- Refresh preview icons on mount/dismount (mountLive above): listening while this page
     -- shows, from now on and whenever it shows again. Skipped during a hidden search
@@ -1128,8 +1202,10 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
 
     if not isFocusKick then
     hdr, h = W:SectionHeader(parent, "BAR LAYOUT", y);  y = y - h
-    -- The selected bar's mover (the key is read at the click).
-    EllesmereUI.BuildSectionUnlockJump(hdr, { key = function() return "CDM_" .. BD().key end })
+    -- The selected bar's mover (the key is read at the click); a bar on the cursor has none.
+    EllesmereUI.BuildSectionUnlockJump(hdr, { key = function() return "CDM_" .. BD().key end,
+        disabled = function() return BD().anchorTo == "mouse" end,
+        disabledTooltip = "Anchor to Cursor", requireState = "disabled" })
 
     -- Row 1: (Sync) Visibility. Mouseover stays structurally absent for CDM bars
     -- (noMouseover), matching the old VIS_VALUES_CDM list.
@@ -1384,6 +1460,11 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                   disabledTooltip=function()
                       if rowsNotTwo() then return "This option requires exactly 2 rows" end
                       return "Custom Base Row Count"
+                  end,
+                  -- without a saved count half the bar's spells: nothing to compare
+                  cmpUsed=function()
+                      local bd = BD()
+                      return bd.customTopRowEnabled and (bd.topRowCount or 0) > 0
                   end,
                   get=function()
                       local bd = BD()
@@ -2038,12 +2119,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         local function ApplyBorder()
             ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
         end
-        local function ClassRGB()
-            local _, classFile = UnitClass("player")
-            local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-            if cc then return cc.r, cc.g, cc.b end
-            return 1, 1, 1
-        end
+        local function ClassRGB() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end
         local function Blizz() return EllesmereUI.BlizzStyle.Get("cdmicons") end
         local function IsNone() return (BD().borderThickness or "thin") == "none" or Blizz() end
         EllesmereUI.BuildInlineSwatches(rgn, {
@@ -2169,6 +2245,12 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                   end),
             },
         })
+    end
+
+    -- After undo or redo restored a shape pick (undoDeep on both shape rows:
+    -- the pick also writes the zoom, the border and the active state).
+    local function ShapeUndone()
+        ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreviewAndResize()
     end
 
     -- Shape dropdown values
@@ -2304,6 +2386,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                       return "This option requires the Border Style to be set to Solid"
                   end
               end,
+              undoDeep=BD, undoCogShallow=true, undoAfter=ShapeUndone,
               getValue=function() return BD().iconShape or "none" end,
               setValue=function(v)
                   -- The shape and its side writes: ns.CDMO_PickIconShape.
@@ -2568,6 +2651,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                         b.borderBehind = bh
                         b.borderR = br; b.borderG = bg; b.borderB = bb; b.borderA = ba
                         b.borderClassColor = cc
+                        CopyGradientKeys(bd, b, "border")
                     end)
                     ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview(); EllesmereUI:RefreshPage()
                 end,
@@ -2855,6 +2939,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     b.borderBehind = bh
                     b.borderR = br; b.borderG = bg; b.borderB = bb; b.borderA = ba
                     b.borderClassColor = cc
+                    CopyGradientKeys(bd, b, "border")
                 end)
                 ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview(); EllesmereUI:RefreshPage()
             end,
@@ -2951,6 +3036,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     return "This option requires the Border Style to be set to Solid"
                 end
             end,
+            undoDeep=BD, undoCogShallow=true, undoAfter=ShapeUndone,
             getValue=function() return BD().iconShape or "none" end,
             setValue=function(v)
                 -- The shape and its side writes: ns.CDMO_PickIconShape.
@@ -3084,15 +3170,18 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             },
         })
 
+        local cooldownTextColorGet = function() return BD().cooldownTextR or 1, BD().cooldownTextG or 1, BD().cooldownTextB or 1 end
+        local cooldownTextColorSet = function(r, g, b)
+            EllesmereUI._PickerKeys(BD(), nil, "cooldownTextR", "cooldownTextG", "cooldownTextB")
+            BD().cooldownTextR = r; BD().cooldownTextG = g; BD().cooldownTextB = b
+            ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
+        end
+        EllesmereUI.PrebuildSwatchCapture(leftRgn, cooldownTextColorGet, cooldownTextColorSet)
         if not EllesmereUI._prebuilding then
             local durSwatch, updateDurSwatch = EllesmereUI.BuildColorSwatch(
                 leftRgn, durationRow:GetFrameLevel() + 3,
-                function() return BD().cooldownTextR or 1, BD().cooldownTextG or 1, BD().cooldownTextB or 1 end,
-                function(r, g, b)
-                    EllesmereUI._PickerKeys(BD(), nil, "cooldownTextR", "cooldownTextG", "cooldownTextB")
-                    BD().cooldownTextR = r; BD().cooldownTextG = g; BD().cooldownTextB = b
-                    ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
-                end,
+                cooldownTextColorGet,
+                cooldownTextColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(durSwatch, "RIGHT", leftRgn._lastInline or ctrl, "LEFT", -8, 0)
             leftRgn._lastInline = durSwatch
@@ -3186,15 +3275,18 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         if not isBuffGlowBar then table.remove(scPopupSpec.rows, 3) end
         EllesmereUI.BuildInlineCog(rightRgn, scPopupSpec)
 
+        local stackCountColorGet = function() return BD().stackCountR or 1, BD().stackCountG or 1, BD().stackCountB or 1 end
+        local stackCountColorSet = function(r, g, b)
+            EllesmereUI._PickerKeys(BD(), nil, "stackCountR", "stackCountG", "stackCountB")
+            BD().stackCountR = r; BD().stackCountG = g; BD().stackCountB = b
+            ns.RefreshCDMIconAppearance(BD().key); ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rightRgn, stackCountColorGet, stackCountColorSet)
         if not EllesmereUI._prebuilding then
             local scSwatch, updateScSwatch = EllesmereUI.BuildColorSwatch(
                 rightRgn, durationRow:GetFrameLevel() + 3,
-                function() return BD().stackCountR or 1, BD().stackCountG or 1, BD().stackCountB or 1 end,
-                function(r, g, b)
-                    EllesmereUI._PickerKeys(BD(), nil, "stackCountR", "stackCountG", "stackCountB")
-                    BD().stackCountR = r; BD().stackCountG = g; BD().stackCountB = b
-                    ns.RefreshCDMIconAppearance(BD().key); ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
-                end,
+                stackCountColorGet,
+                stackCountColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(scSwatch, "RIGHT", rightRgn._lastInline or ctrl, "LEFT", -8, 0)
             rightRgn._lastInline = scSwatch
@@ -3427,7 +3519,9 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 EllesmereUI.BuildSyncIcon({
                     region = panGlowRow._leftRegion,
                     undoBarrier = true,   -- also writes Nameplates and other bars' stores
-                    tooltip = "Apply this pandemic glow to Nameplates, all CDM bars, and tracking bars. A surface that can't show a style uses its closest match.",
+                    tooltip = EllesmereUI._IS_STANDALONE
+                        and "Apply this pandemic glow to all CDM bars and tracking bars. A surface that can't show a style uses its closest match."
+                        or "Apply this pandemic glow to Nameplates, all CDM bars, and tracking bars. A surface that can't show a style uses its closest match.",
                     isSynced = function()
                         return EllesmereUI.IsPandemicGlowSyncedToAll(EllesmereUI.PandemicPayloadFromCdmBar(BD()), { skipCdmKey = barKey })
                     end,
@@ -3452,7 +3546,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     if not EllesmereUI.IS_FOREVER then
     _, h = W:DualRow(parent, y,
         trinketCfg,
-        { type="toggle", text="Show Rotation Helper",
+        { cmpShared=true, type="toggle", text="Show Rotation Helper",
           tooltip = "Highlights Blizzard's next recommended ability. It never casts for you.",
           disabled=function() return not ns.RotationAssistAvailable() end,
           disabledTooltip="This option requires Blizzard's Assisted Highlight to be enabled",
@@ -3503,7 +3597,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     if not ns._CDM_RotationHelperOff() then
     local rotStyleRow
     rotStyleRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Rotation Assist Style",
+        { cmpShared=true, type="dropdown", text="Rotation Assist Style",
           values={
               blizzard="Blizzard Default", solid="Solid Border",
               pixel="Pixel Glow", shape="Shape Glow",
@@ -3591,7 +3685,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 type = "multi", text = "Rotation Assist Color",
                 accessors = {
                     {
-                        type = "dropdown", text = "Rotation Assist Color Mode",
+                        type = "dropdown", text = "Rotation Assist Color Mode", cmpShared = true,
                         values = { default = "Default", custom = "Custom", class = "Class Color" },
                         order = { "default", "custom", "class" },
                         getValue = function()
@@ -3606,6 +3700,11 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     },
                     {
                         type = "colorpicker", text = "Rotation Assist Custom Color",
+                        -- Compare Profiles: it counts where Custom is the mode
+                        cmpSwatch = { onClick = function() end, refreshAlpha = function()
+                            local c = RotationBars()
+                            return c and c.rotationAssistColorMode == "custom" and 1 or 0.3
+                        end },
                         getValue = function()
                             local c = RotationBars()
                             return (c and c.rotationAssistColorR) or 1,
@@ -3631,7 +3730,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     -- RotRowsKey). Outset alone takes the left slot with a blank right slot.
     local rotRows = RotRowsKey()
     if rotRows > 0 then
-        local thicknessCfg = { type="slider", text="Rotation Assist Thickness", min=1, max=8, step=1, trackWidth=120,
+        local thicknessCfg = { cmpShared=true, type="slider", text="Rotation Assist Thickness", min=1, max=8, step=1, trackWidth=120,
           tooltip="Applies to Solid Border and Pixel Glow only.",
           getValue=function()
               local c = RotationBars(); return (c and c.rotationAssistThickness) or 3
@@ -3641,7 +3740,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
               if c then c.rotationAssistThickness = v end
               if ns.UpdateRotationHighlights then ns.UpdateRotationHighlights() end
           end }
-        local outsetCfg = { type="slider", text="Rotation Assist Outset", min=0, max=12, step=1, trackWidth=120,
+        local outsetCfg = { cmpShared=true, type="slider", text="Rotation Assist Outset", min=0, max=12, step=1, trackWidth=120,
           getValue=function()
               local c = RotationBars(); return (c and c.rotationAssistOutset) or 1
           end,
@@ -3717,7 +3816,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     -- Global, not per-bar: one gate for every glow the Cooldown Manager
     -- draws, hence the label. Beside Bar Strata on buff-family bars; on
     -- cooldown/utility bars it leads the row under the cooldown edge row.
-    local glowCombatCfg = { type="toggle", text="Show Glows Only in Combat (global)",
+    local glowCombatCfg = { cmpShared=true, type="toggle", text="Show Glows Only in Combat (global)",
           getValue=function()
               local p = DB()
               return (p and p.cdmBars and p.cdmBars.glowsOnlyInCombat) == true
@@ -3744,6 +3843,27 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
               EllesmereUI:RefreshPage()
           end }
 
+    -- Type /cd to open Blizzard CDM (global): the suite's row for this
+    -- account-wide key is on the Quality of Life page, which a standalone
+    -- does not have. It closes the section. The command is registered as the
+    -- addon loads, so a change reloads.
+    local slashCfg = EllesmereUI._IS_STANDALONE and { type="toggle", text="Type /cd to open Blizzard CDM (global)",
+          undoReload=true, noCapture=true,
+          getValue=function()
+              return EllesmereUIDB and EllesmereUIDB.blizzCDMSlash == true
+          end,
+          setValue=function(v)
+              if not EllesmereUIDB then return end
+              EllesmereUIDB.blizzCDMSlash = v and true or nil
+              EllesmereUI:ShowConfirmPopup({
+                  title       = "Reload Required",
+                  message     = "The /cd change applies after a UI reload.",
+                  confirmText = "Reload Now",
+                  cancelText  = "Later",
+                  reload      = true,
+              })
+          end } or nil
+
     -- Cooldown/utility bars only: buff bars have no cooldown edge. Bar Strata
     -- takes the first slot here and every later toggle moves up one; WoW
     -- Forever closes with Show Non-On Use Trinkets (retail places it beside
@@ -3759,13 +3879,18 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     _, h = W:DualRow(parent, y, strataCfg, edgeCfg);  y = y - h
     if EllesmereUI.IS_FOREVER then
         _, h = W:DualRow(parent, y, glowCombatCfg, trinketCfg);  y = y - h
+        if slashCfg then
+            _, h = W:DualRow(parent, y, slashCfg, EllesmereUI.BlankRowCfg());  y = y - h
+        end
     else
-        _, h = W:DualRow(parent, y, glowCombatCfg, EllesmereUI.BlankRowCfg());  y = y - h
+        _, h = W:DualRow(parent, y, glowCombatCfg, slashCfg or EllesmereUI.BlankRowCfg());  y = y - h
     end
     else
     _, h = W:DualRow(parent, y, strataCfg, glowCombatCfg);  y = y - h
     if EllesmereUI.IS_FOREVER then
-        _, h = W:DualRow(parent, y, trinketCfg, EllesmereUI.BlankRowCfg());  y = y - h
+        _, h = W:DualRow(parent, y, trinketCfg, slashCfg or EllesmereUI.BlankRowCfg());  y = y - h
+    elseif slashCfg then
+        _, h = W:DualRow(parent, y, slashCfg, EllesmereUI.BlankRowCfg());  y = y - h
     end
     end
 

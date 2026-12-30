@@ -92,8 +92,8 @@ local function AnySecret()
         if info then
             if not Readable(info) then return true end
             for k = 1, info.numMembers or 0 do
-                local name, class, _, _, ilvl, _, tank, healer, damage, role, _, score, pvpIlvl, _, _, specID = C_LFGList.GetApplicantMemberInfo(id, k)
-                if Secret(name) or Secret(class) or Secret(ilvl) or Secret(tank) or Secret(healer)
+                local name, class, localClass, _, ilvl, _, tank, healer, damage, role, _, score, pvpIlvl, _, _, specID = C_LFGList.GetApplicantMemberInfo(id, k)
+                if Secret(name) or Secret(class) or Secret(localClass) or Secret(ilvl) or Secret(tank) or Secret(healer)
                     or Secret(damage) or Secret(role) or Secret(score) or Secret(pvpIlvl) or Secret(specID) then return true end
             end
         end
@@ -267,7 +267,7 @@ local function LineMenu(line)
               C_FriendList.AddIgnore(name)
               C_LFGList.DeclineApplicant(id)
           end },
-    })
+    }, { closeWith = frame })
 end
 
 -- a hidden field also leaves the tooltip (Class Names, Rating and Key raider.io's
@@ -451,11 +451,13 @@ local function TipHidesAny()
 end
 
 -- blizzard's own applicant tooltip unless something's hidden
+local tipLine  -- the line it was built for last
 local function LineEnter(line)
     if line:GetParent().preview then return PvTip(line) end
     local id = line:GetParent().applicantID
     -- values can go secret between repaints, the next one hands over to blizzard's list
     if not (id and LFGListApplicantMember_OnEnter) or AnySecret() then return end
+    tipLine = line
     if TipHidesAny() then
         PrivateTooltip(line, id)
     else
@@ -775,7 +777,6 @@ end
 
 -- row k of a group of n: the Group Marker's branch lines or bracket (style nil:
 -- none), and with icon the group icon and size, placed after the name by FillLine
-local LINE_PX = 2
 local function PaintGroupMark(l, style, icon, k, n)
     local lines = style == "branch" and k > 1 or style == "bracket"
     if lines and not l.markV then
@@ -807,18 +808,18 @@ local function PaintGroupMark(l, style, icon, k, n)
         l.groupCount:SetTextColor(r, g, b)
     end
     if not lines then return end
-    local v, h = l.markV, l.markH
+    local v, h, thick = l.markV, l.markH, EUI.PP.Scale(2)
     v:SetColorTexture(r, g, b, 1)
     h:SetColorTexture(r, g, b, 1)
-    v:SetWidth(LINE_PX)
+    v:SetWidth(thick)
     v:ClearAllPoints()
     h:ClearAllPoints()
     if style == "branch" then
         -- down from the row above, across at the row's middle, on to the next member
         v:SetPoint("TOPLEFT", l, "TOPLEFT", 9, 0)
-        v:SetHeight(k < n and rowH or rowH / 2 + LINE_PX / 2)
+        v:SetHeight(k < n and rowH or rowH / 2 + thick / 2)
         h:SetPoint("LEFT", l, "LEFT", 9, 0)
-        h:SetSize(7, LINE_PX)
+        h:SetSize(7, thick)
         return
     end
     -- the bracket starts and ends short of the group's edges
@@ -826,7 +827,7 @@ local function PaintGroupMark(l, style, icon, k, n)
     v:SetPoint("TOPLEFT", l, "TOPLEFT", 3, -top)
     v:SetHeight(rowH - top - bottom)
     h:SetPoint(k == 1 and "TOPLEFT" or "BOTTOMLEFT", v)
-    h:SetSize(5, LINE_PX)
+    h:SetSize(5, thick)
 end
 
 local function FillLine(l, id, k, n, grey, noTouch)
@@ -891,11 +892,10 @@ local function FillLine(l, id, k, n, grey, noTouch)
         local room = math.max(0, (body:GetWidth() or 200) - btnRoom + nameEnd - x)
         local textW, y = math.min(math.ceil(l.name:GetUnboundedStringWidth()), room), 0
         if groupIcon then
-            -- centered on the row, so clear of the region line too
-            y = -nameY
-            if tag then
-                textW = math.max(textW, math.ceil(l.region:GetStringWidth()) + (flag and 4 + l.regionFlag:GetWidth() or 0))
-            end
+            -- centered on the row, past the region line; level with the name where
+            -- that line leaves no room
+            local regionW = tag and math.ceil(l.region:GetStringWidth()) + (flag and 4 + l.regionFlag:GetWidth() or 0) or 0
+            if regionW <= room then y, textW = -nameY, math.max(textW, regionW) end
             l.groupIcon:ClearAllPoints()
             l.groupIcon:SetPoint("LEFT", l.name, "LEFT", textW + 3 + (marksAfter and marksW + 2 or 0), y)
         end
@@ -1271,6 +1271,10 @@ local function Paint()
     empty:SetShown(#list == 0)
     painting = false
     Position()
+    -- rows are reused in place: the line under a resting cursor may hold another applicant, with no new OnEnter
+    if tipLine and GameTooltip:IsShown() and GameTooltip:IsOwned(tipLine) then
+        if tipLine:IsVisible() then LineEnter(tipLine) else LineLeave() end
+    end
 end
 
 local function HoldHidden(f, a)

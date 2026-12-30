@@ -343,7 +343,7 @@ function EAB:ApplyPushedTextures()
     local cr, cg, cb = customC.r, customC.g, customC.b
     if useCC then
         local _, ct = UnitClass("player")
-        if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
+        if ct then local cc = EllesmereUI.GetOwnClassColor(ct); if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
     end
 
     -- Match Bar Border (pushed): eligible bars trade the flat edges for the
@@ -400,6 +400,8 @@ function EAB:ApplyPushedTextures()
                             SetSquareTexture(btn.PushedTexture, HIGHLIGHT_TEXTURES[pType] or HIGHLIGHT_TEXTURES[2])
                             btn.PushedTexture:SetVertexColor(cr, cg, cb, 1)
                         elseif pType == 4 then
+                            -- SetColorTexture keeps the tint another look left.
+                            btn.PushedTexture:SetVertexColor(1, 1, 1, 1)
                             btn.PushedTexture:SetColorTexture(cr, cg, cb, 0.35)
                         end
                     end
@@ -532,7 +534,7 @@ function EAB:ApplyHighlightTextures()
     local cr, cg, cb = customC.r, customC.g, customC.b
     if useCC then
         local _, ct = UnitClass("player")
-        if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
+        if ct then local cc = EllesmereUI.GetOwnClassColor(ct); if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
     end
 
     -- Match Bar Border (hover), plus the tint the spell-cast copy shares with
@@ -610,6 +612,7 @@ function EAB:ApplyHighlightTextures()
                             SetSquareTexture(btn.HighlightTexture, HIGHLIGHT_TEXTURES[hType] or HIGHLIGHT_TEXTURES[1])
                             btn.HighlightTexture:SetVertexColor(cr, cg, cb, 1)
                         elseif hType == 4 then
+                            btn.HighlightTexture:SetVertexColor(1, 1, 1, 1)
                             btn.HighlightTexture:SetColorTexture(cr, cg, cb, 0.35)
                         end
                     end
@@ -630,4 +633,17 @@ function EAB:ApplyHighlightTextures()
     -- Keep their QuickKeybind highlight aligned with the EUI button art too.
     _quickKeybindState.art.ForEachSpecialButton(_quickKeybindState.art.InitializeButton)
 end
+
+-- Class Colored Bar Interactions and cooldown edge follow a new class color (the
+-- button borders re-apply from ApplyColorsToOUF itself).
+EllesmereUI.OnClassColorChanged(function()
+    local p = EAB.db and EAB.db.profile
+    if not p then return end
+    if p.pushedUseClassColor then
+        EAB:ApplyPushedTextures()
+        EAB:ApplyMiscTextures()
+    end
+    if p.highlightUseClassColor then EAB:ApplyHighlightTextures() end
+    if p.cooldownEdgeUseClassColor then EAB:ApplyCooldownEdge() end
+end)
 

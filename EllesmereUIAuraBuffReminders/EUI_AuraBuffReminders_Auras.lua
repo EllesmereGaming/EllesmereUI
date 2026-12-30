@@ -100,7 +100,11 @@ function _AC.ensureNames()
     if EllesmereUI.AuraKit and EllesmereUI.AuraKit.AurasRestricted() then return end
     for i = 1, AURA_SCAN_LIMIT do
         local aura = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
-        if not aura then break end
+        if not aura then
+            -- An empty list hides nothing: its icons count as read.
+            if i == 1 then _AC.sawIcon = true end
+            break
+        end
         local aName = aura.name
         if aName and not isSecret(aName) then
             _AC.byName[aName] = true

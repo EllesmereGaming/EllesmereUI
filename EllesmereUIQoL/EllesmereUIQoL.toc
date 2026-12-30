@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: Lightweight quality of life tools and enhancements.
 ## Author: Ellesmere
-## Version: 10.2.5
+## Version: 10.2.8
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIQoLDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -12,6 +12,7 @@
 # Main Luas
 EllesmereUIQoL_ForeverStats.lua
 EllesmereUIQoL.lua
+EllesmereUIQoL_GearFlyout.lua
 EllesmereUIQoL_Cursor.lua
 EllesmereUIQoL_BattleRes.lua
 EllesmereUIQoL_LootRolls.lua

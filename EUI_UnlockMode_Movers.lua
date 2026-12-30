@@ -129,7 +129,10 @@ function UM.WouldCloseAnchorCircle(childKey, targetKey)
         if key == childKey then return true end
         if not seen[key] then
             seen[key] = true
-            local info = GetAnchorInfo(key)
+            -- A bar its group places (Tracking Bars) stands on the group's link, its own sleeps.
+            local by = EllesmereUI._TBBPlacedBy and EllesmereUI._TBBPlacedBy(key)
+            if by then stack[#stack + 1] = by end
+            local info = not by and GetAnchorInfo(key)
             if info and info.target then stack[#stack + 1] = info.target end
             if info and info.fallback and info.fallback.target then
                 stack[#stack + 1] = info.fallback.target
@@ -142,6 +145,7 @@ function UM.WouldCloseAnchorCircle(childKey, targetKey)
     end
     return false
 end
+EllesmereUI._WouldCloseAnchorCircle = UM.WouldCloseAnchorCircle
 
 -------------------------------------------------------------------------------
 --  Menu pools. A menu keeps the rows, edit-box rows, titles and dividers it has
@@ -4284,6 +4288,7 @@ local function CreateMover(barKey)
                             if ownScreen then
                                 ownScreen.setScreenPoint(barKey,
                                     ScreenPointWith(ownScreen.getScreenPoint(barKey), e.key, not checked))
+                                UM.hasChanges = true
                             elseif not e.key then
                                 ClearScreenAnchor()
                             elseif checked then

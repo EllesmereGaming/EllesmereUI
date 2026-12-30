@@ -45,7 +45,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
 local EQD = EllesmereUI.Lite.NewAddon(ADDON_NAME)
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.ShowIconPicker and EllesmereUI.SpellKnownHere and EllesmereUI.MacroUsableHere) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (Hide Unavailable Actions tests spells and macros through the parent's SpellKnownHere and MacroUsableHere, taken at load)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.ShowIconPicker and EllesmereUI.SpellKnownHere and EllesmereUI.GetOwnClassColor and EllesmereUI.MacroUsableHere) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (Hide Unavailable Actions tests spells and macros through the parent's SpellKnownHere and MacroUsableHere, taken at load; the class colored selection reads GetOwnClassColor)
 EllesmereUI._ModuleNS[ADDON_NAME] = select(2, ...)  -- LOD options files read this module ns via the registry
 
 -- The live palette's frame. CreateLiveView fills it in, and this is the one
@@ -478,7 +478,8 @@ end
 -- and can simply test the destination for emptiness, while a live destination
 -- always holds the whole defaults table and would never read as empty.
 local function HasPalettes(blob)
-    local palettes = type(blob) == "table" and blob.palettes
+    -- rings: the menus' first name (MigrateNames), asked for in a standalone alone.
+    local palettes = type(blob) == "table" and (blob.palettes or EllesmereUI._IS_STANDALONE and blob.rings)
     if type(palettes) ~= "table" then return false end
     for _, palette in pairs(palettes) do
         if type(palette) == "table" and type(palette.slots) == "table"
@@ -500,7 +501,9 @@ end
 -- profile that is active right now: the blob is poured INTO it rather than the
 -- key repointed, because a swap would strand db.profile and every other holder
 -- of that reference on the table they were handed.
-local LEGACY_ADDON_KEYS = { "EllesmereUIActionPalette", "EllesmereUIRadialWheel" }
+-- Written in two parts: a standalone build renames the whole product name in
+-- every string, and a suite profile string holds the keys as they stand here.
+local LEGACY_ADDON_KEYS = { "Ellesmere" .. "UIActionPalette", "Ellesmere" .. "UIRadialWheel" }
 
 local function MigrateLegacyProfile(prof, live)
     local addons = type(prof) == "table" and prof.addons
@@ -519,7 +522,10 @@ local function MigrateLegacyProfile(prof, live)
                 end
             else
                 local dest = addons.EllesmereUIQuickdraw
-                if type(dest) ~= "table" or next(dest) == nil then
+                if type(dest) ~= "table" or next(dest) == nil
+                    -- A standalone's profile always holds something (it starts
+                    -- switched on): only menus of its own keep the old ones out.
+                    or (EllesmereUI._IS_STANDALONE and HasPalettes(legacy) and not HasPalettes(dest)) then
                     addons.EllesmereUIQuickdraw = legacy
                 end
             end
@@ -917,7 +923,7 @@ end
 local function SelectColor(p)
     p = p or P()
     if p and p.useClassColor then
-        local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[select(2, UnitClass("player"))]
+        local c = EllesmereUI.GetOwnClassColor(select(2, UnitClass("player")))
         if c then return c.r, c.g, c.b end
     end
     -- Accent unless a custom color has been chosen: the suite accent is the

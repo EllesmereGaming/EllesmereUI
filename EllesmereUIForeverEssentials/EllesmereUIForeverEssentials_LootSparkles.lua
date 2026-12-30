@@ -410,6 +410,14 @@ local function BuildMarker()
     end)
 end
 
+-- How far the game's icon hangs below its usual spot over the nameplate's top:
+-- Nameplates makes the shared frame taller for its friendly health bars and
+-- leaves what Blizzard draws where it was.
+local function TopGrowth()
+    local np = EllesmereUI._ModuleNS.EllesmereUINameplates
+    return np and np._npFrameShift and -2 * np._npFrameShift or 0
+end
+
 -- Spreads the stars over the object of that kind for the camera's distance
 -- now (read when the target changes: no event tells a zoom).
 local laidOut
@@ -417,14 +425,15 @@ local function Layout(plate, kind)
     local z = tonumber(GetCameraZoom()) or FAR
     local k = (FAR + NEAR) / (math.max(z, 0) + NEAR)
     k = math.floor(math.min(math.max(k, 0.8), 4) * 10 + 0.5) / 10
-    local key = kind .. k
+    local grown = TopGrowth()
+    local key = kind .. k .. "|" .. grown
     if key == laidOut and host:GetParent() == plate then return end
     laidOut = key
     local shape = SHAPES[kind]
     local spread = shape[2] * k
     host:SetParent(plate)
     host:ClearAllPoints()
-    host:SetPoint("CENTER", plate, "TOP", 0, ICON_Y - (GAP + shape[1] * k))
+    host:SetPoint("CENTER", plate, "TOP", 0, ICON_Y - grown - (GAP + shape[1] * k))
     -- The stars grow with the camera as much as their spread: the object
     -- looks the same from near and far.
     for i, p in ipairs(STARS) do
@@ -520,6 +529,35 @@ local function Yield(name)
     off[name] = true
 end
 
+-- True while the game's Interact key option, switched off under Sparkles, keeps the
+-- soft kinds from showing (the options page warns on it).
+local INTERACT = SOFT_CVARS[1][1]
+local function InteractOff()
+    local off = EllesmereUIDB and EllesmereUIDB.lootSparklesSoftOff
+    return (off and off[INTERACT] and SoftOn()
+        and (tonumber(C_CVar.GetCVar(INTERACT)) or 3) < 2) == true  -- 2, 3: on for mouse and keyboard
+end
+
+local function InteractOffText()
+    return EllesmereUI.Lf("Sparkles requires %s to be on (Options > Controls).", ENABLE_INTERACT_TEXT)
+end
+
+-- In chat when the option goes off, never at login: off since an earlier session is
+-- the player's choice, and the options page still warns on it.
+local told
+local function TellInteractOff()
+    if not InteractOff() then
+        told = nil
+    elseif not told then
+        if InCombatLockdown() then  -- Print drops lines in some fights
+            EllesmereUI.CombatQueue.Defer("LootSparklesTell", TellInteractOff)
+            return
+        end
+        told = true
+        EllesmereUI.PrintError(InteractOffText())
+    end
+end
+
 -- One frame after the change: the Gamepad interface style reads right only
 -- then, and its own writes (Blizzard_Gamepad's temporary values) are not the
 -- player's. A held CVar still at the value held was not changed.
@@ -532,6 +570,10 @@ local function Verdict()
         if held == nil or C_CVar.GetCVar(name) ~= held then Yield(name) end
     end
     HoldSoft()
+    if names[INTERACT] then
+        TellInteractOff()
+        EllesmereUI:RefreshPage()  -- the options page's warning
+    end
 end
 
 -- Holds the soft interact CVars wanted now, and puts back the others it
@@ -740,6 +782,7 @@ end
 local function Apply()
     ApplyQuest()
     ApplySoft()
+    if not InteractOff() then told = nil end  -- held on again: the next switch-off is told
 end
 
 -- Uninstall EUI: the recorder puts the CVars back; the kept values go too.
@@ -787,9 +830,12 @@ EllesmereUI._LootSparkles = {
     KindColor = KindColor,
     Recolor = Recolor,
     QuestHeld = QuestHeld,
+    InteractOff = InteractOff,
+    InteractOffText = InteractOffText,
 }
 
 F.Start(function()
     Migrate()
     Apply()
+    told = InteractOff()
 end)

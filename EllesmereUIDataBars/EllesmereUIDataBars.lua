@@ -62,7 +62,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --       preview strip re-solves from the block measurements that pass settled.
 
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI._Pool and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.SetFontFamily and EllesmereUI.Chars and EllesmereUI.CharData and EllesmereUI.CharFieldMap and EllesmereUI.CharGUID and EllesmereUI.ClearCharField and EllesmereUI.ForgetCharField and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI.Gradient and EllesmereUI.RoundCorners and EllesmereUI.MakeTooltipLook and EllesmereUI.PaintTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.ShowContextMenu and EllesmereUI.ContextMenuOwner and EllesmereUI.CloseContextMenu and EllesmereUI.WithSurname and EllesmereUI.InvalidateMouseoverTarget and EllesmereUI.UnlockAnchorPlaces and EllesmereUI.FavoriteHearthPool and EllesmereUI.ForeverSpecGroupTalents) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Time Played block asks /played through RequestTimePlayed and formats through FormatDuration; the tooltip rows take font families through SetFontFamily; its per-character data is in the parent's roster: Chars, CharData, CharFieldMap, CharGUID, ClearCharField, ForgetCharField; the WoW Forever Dual Spec block reads both spec groups through ForeverSpecGroupTalents; Relaxed Animations eases the XP / Reputation and Profession bars through its Motion; the Modern background and the block backgrounds paint their gradients through its Gradient; a bar's and a block background's Corner Radius round through its RoundCorners; the Travel block's random hearthstone takes the Toy Box favorites first through FavoriteHearthPool; the Group Role and Loot Method blocks open their menus through ShowContextMenu, ContextMenuOwner and CloseContextMenu, and the Loot Method tooltip names the master looter through WithSurname; a bar whose hover eligibility changes drops the hover scan's kept answer through InvalidateMouseoverTarget; a linked bar resized in Unlock Mode asks UnlockAnchorPlaces whether its link gives it its place)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI._Pool and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.SetFontFamily and EllesmereUI.Chars and EllesmereUI.CharData and EllesmereUI.CharFieldMap and EllesmereUI.CharGUID and EllesmereUI.ClearCharField and EllesmereUI.ForgetCharField and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI.Gradient and EllesmereUI.RoundCorners and EllesmereUI.MakeTooltipLook and EllesmereUI.PaintTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.ShowContextMenu and EllesmereUI.ContextMenuOwner and EllesmereUI.CloseContextMenu and EllesmereUI.WithSurname and EllesmereUI.InvalidateMouseoverTarget and EllesmereUI.UnlockAnchorPlaces and EllesmereUI.GetOwnClassColor and EllesmereUI.OnClassColorChanged and EllesmereUI.Utf8Prefix and EllesmereUI.SPEC_ICON_FILES and EllesmereUI.FavoriteHearthPool and EllesmereUI.ForeverSpecGroupTalents) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Time Played block asks /played through RequestTimePlayed and formats through FormatDuration; the tooltip rows take font families through SetFontFamily; its per-character data is in the parent's roster: Chars, CharData, CharFieldMap, CharGUID, ClearCharField, ForgetCharField; the WoW Forever Dual Spec block reads both spec groups through ForeverSpecGroupTalents; Relaxed Animations eases the XP / Reputation and Profession bars through its Motion; the Modern background and the block backgrounds paint their gradients through its Gradient; a bar's and a block background's Corner Radius round through its RoundCorners; the Travel block's random hearthstone takes the Toy Box favorites first through FavoriteHearthPool; the Group Role and Loot Method blocks open their menus through ShowContextMenu, ContextMenuOwner and CloseContextMenu, and the Loot Method tooltip names the master looter through WithSurname; a bar whose hover eligibility changes drops the hover scan's kept answer through InvalidateMouseoverTarget; a linked bar resized in Unlock Mode asks UnlockAnchorPlaces whether its link gives it its place; Class Colored elements read GetOwnClassColor and repaint through OnClassColorChanged; the XP / Reputation block cuts a faction name by whole letters through Utf8Prefix; the Spec block draws the art SPEC_ICON_FILES lists)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 -- Relaxed Animations (EllesmereUI_Motion.lua): the engine's table on ns._motion,
 -- nil while the feature is off; the XP / Reputation and Profession blocks test it.
@@ -2226,23 +2226,15 @@ local function PointXY(point, w, h)
     return w / 2, h / 2
 end
 
-local function ApplyBarPosition(id)
-    local rec = live[id]
-    local cfg = ns.GetBar(id)
-    if not (rec and rec.bar and cfg) then return end
-    local bar = rec.bar
-    -- Implicitly protected bar (secure children): reposition is blocked in
-    -- combat; keep current position and re-apply once on regen.
-    if InCombatLockdown() and bar:IsProtected() then
-        ns.DeferUntilOOC("pos:" .. id, function() ApplyBarPosition(id) end)
-        return
-    end
+-- A bar's edge (one that fits its orientation) and, for a full-length or
+-- snapped bar, its final centre from UIParent's BOTTOMLEFT at size bw x bh,
+-- computed ANALYTICALLY (never GetCenter: a size or orientation change earlier
+-- in the same apply leaves a stale rect). Along-axis: screen-centred when
+-- full, else the saved position; cross-axis: flush to the edge, else saved.
+-- Also read by Compare Profiles for a bar of the other profile (no frame).
+local function BarPlacement(cfg, bw, bh)
     local vertical = cfg.orientation == "V"
     local full = cfg.lengthMode == "full"
-    local sp = cfg.savedPos
-
-    -- Edge snap, ignoring an edge that does not match the orientation
-    -- (the options page keeps the setting valid; defense for stale data).
     local edge = cfg.snapEdge
     if edge == "none" then edge = nil end
     if edge then
@@ -2252,29 +2244,9 @@ local function ApplyBarPosition(id)
             if edge ~= "bottom" and edge ~= "top" then edge = nil end
         end
     end
-
-    bar:ClearAllPoints()
-    if not (full or edge) then
-        -- Plain saved position: keep the stored anchor semantics as-is.
-        if sp and sp.point then
-            bar:SetPoint(sp.point, UIParent, sp.relPoint or sp.point, sp.x or 0, sp.y or 0)
-        else
-            bar:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-        end
-        return
-    end
-
-    -- Full-screen length: pin BOTH ends to UIParent so the bar stays exactly
-    -- full through resolution/UI-scale changes (a computed-width snapshot
-    -- goes stale if taken before final screen metrics land). Only cross-axis
-    -- is computed below; ApplyBar's SetSize is a fallback if anchors strip.
-    -- Compute the final center ANALYTICALLY, once. Never GetCenter -- if
-    -- size/orientation changed earlier this apply, it returns the stale
-    -- rect (GetSize is trustworthy since SetSize just ran). Along-axis:
-    -- screen-centered when full, else saved position. Cross-axis: flush to
-    -- the snapped edge, else saved position.
+    if not (full or edge) then return vertical, full, nil end
+    local sp = cfg.savedPos
     local uw, uh = UIParent:GetWidth(), UIParent:GetHeight()
-    local bw, bh = bar:GetSize()
     local cx, cy = uw / 2, uh / 2
     if sp and sp.point then
         local rx, ry = PointXY(sp.relPoint or sp.point, uw, uh)
@@ -2296,6 +2268,37 @@ local function ApplyBarPosition(id)
         elseif edge == "top" then
             cy = uh - bh / 2
         end
+    end
+    return vertical, full, edge, cx, cy
+end
+
+local function ApplyBarPosition(id)
+    local rec = live[id]
+    local cfg = ns.GetBar(id)
+    if not (rec and rec.bar and cfg) then return end
+    local bar = rec.bar
+    -- Implicitly protected bar (secure children): reposition is blocked in
+    -- combat; keep current position and re-apply once on regen.
+    if InCombatLockdown() and bar:IsProtected() then
+        ns.DeferUntilOOC("pos:" .. id, function() ApplyBarPosition(id) end)
+        return
+    end
+    -- Full-screen length: pin BOTH ends to UIParent so the bar stays exactly
+    -- full through resolution/UI-scale changes (a computed-width snapshot
+    -- goes stale if taken before final screen metrics land). Only cross-axis
+    -- is computed; ApplyBar's SetSize is a fallback if anchors strip.
+    -- clear first: with full-length anchors GetSize reads the anchored span
+    bar:ClearAllPoints()
+    local vertical, full, _, cx, cy = BarPlacement(cfg, bar:GetSize())
+    if not cx then
+        -- Plain saved position: keep the stored anchor semantics as-is.
+        local sp = cfg.savedPos
+        if sp and sp.point then
+            bar:SetPoint(sp.point, UIParent, sp.relPoint or sp.point, sp.x or 0, sp.y or 0)
+        else
+            bar:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        end
+        return
     end
     if full then
         if vertical then
@@ -2540,11 +2543,14 @@ ApplyLayout = function(id)
             end
             -- EVERY block renders INTO its assigned share (sizing is purely
             -- share-based); re-render whenever the assignment changes, e.g.
-            -- on a bar resize, so content re-fits its new slot.
+            -- on a bar resize, so content re-fits its new slot. A vertical
+            -- bar's content wraps in the slot's width too.
             local prev = rec.assigned[seg.block.id]
             local room = seg.room or px
-            if prev == nil or abs(prev - room) > 0.5 then
+            local wrapW = vertical and sw or 0
+            if prev == nil or abs(prev - room) > 0.5 or abs(slot._edbWrapW - wrapW) > 0.5 then
                 rec.assigned[seg.block.id] = room
+                slot._edbWrapW = wrapW
                 if inst and inst.Refresh then inst:Refresh() end
             end
         end
@@ -3362,9 +3368,13 @@ function ns.RegisterAllUnlockElements()
     for i = 1, #profile.bars do
         local barId = profile.bars[i].id
         elements[#elements + 1] = MakeBarElement(barId, i)
-        -- Cog deep-link: unlock cog on this element opens the DataBars page.
+        -- Cog deep-link: unlock cog on this element opens the DataBars page on this bar.
         EllesmereUI._ELEMENT_SETTINGS_MAP = EllesmereUI._ELEMENT_SETTINGS_MAP or {}
-        EllesmereUI._ELEMENT_SETTINGS_MAP["EDB_" .. barId] = { module = "EllesmereUIDataBars", page = "DataBars" }
+        EllesmereUI._ELEMENT_SETTINGS_MAP["EDB_" .. barId] = { module = "EllesmereUIDataBars", page = "DataBars",
+            preSelectFn = function()
+                local p = ns.GetProfile()
+                if p then p.selectedBarId = barId end
+            end }
     end
     if #elements > 0 then
         EllesmereUI:RegisterUnlockElements(elements, "EllesmereUIDataBars")
@@ -3377,6 +3387,43 @@ function ns.RegisterAllUnlockElements()
         end
     end
     ns._edbUnlockRegistered = true
+end
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): every bar of the profile in
+-- use as plain geometry in UIParent units, read only, so a bar of the other
+-- profile gets a ghost where it has no mover.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIDataBars = function()
+    local profile = ns.GetProfile()
+    local out = {}
+    for i = 1, #((profile and profile.bars) or {}) do
+        local cfg = profile.bars[i]
+        local thickness = cfg.thickness or 30
+        local length = cfg.length or 400
+        local vertical = cfg.orientation == "V"
+        if cfg.lengthMode == "full" then
+            length = vertical and UIParent:GetHeight() or UIParent:GetWidth()
+        end
+        local w, h = length, thickness
+        if vertical then w, h = thickness, length end
+        local _, _, _, cx, cy = BarPlacement(cfg, w, h)
+        local sp = cfg.savedPos
+        local e = { key = "EDB_" .. cfg.id, label = cfg.name or EllesmereUI.Lf("DataBar %1$s", tostring(cfg.id)), w = w, h = h }
+        if cx then
+            e.point, e.relPoint, e.x, e.y = "CENTER", "BOTTOMLEFT", cx, cy
+            -- an Unlock layout's position for the bar, moved to its edge too
+            e.place = function(pos)
+                local _, _, _, x, y = BarPlacement(setmetatable({ savedPos = pos }, { __index = cfg }), w, h)
+                return { point = "CENTER", relPoint = "BOTTOMLEFT", x = x, y = y }
+            end
+        elseif sp and sp.point then
+            e.point, e.relPoint, e.x, e.y = sp.point, sp.relPoint or sp.point, sp.x or 0, sp.y or 0
+        else
+            e.point, e.relPoint, e.x, e.y = "CENTER", "CENTER", 0, 0
+        end
+        out[#out + 1] = e
+    end
+    return out
 end
 
 -------------------------------------------------------------------------------
@@ -3844,6 +3891,22 @@ _G._EDB_Apply = function()
     ns.RegisterAllUnlockElements()
     AfterBarStateChange()
 end
+
+-- Class colored block texts and icons follow a new class color (a Spec block's icon
+-- is class colored by default).
+EllesmereUI.OnClassColorChanged(function()
+    for _, rec in pairs(live) do
+        if rec.enabled then
+            for _, inst in pairs(rec.insts) do
+                local b = inst.cfg
+                if b and (b.useClassColor or b.useIconClassColor or b.type == "spec" or b.type == "dualspec")
+                    and inst.Refresh then
+                    inst:Refresh()
+                end
+            end
+        end
+    end
+end)
 
 _G._EDB_RegisterUnlock = function()
     ns.RegisterAllUnlockElements()

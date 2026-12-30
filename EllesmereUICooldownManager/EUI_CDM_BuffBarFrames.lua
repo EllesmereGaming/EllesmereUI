@@ -1423,26 +1423,31 @@ function ns.ResizeTBBBar(bar, cfg, dim, value)
     end
 end
 
--- The accent changed: only the enabled bars whose border is Accent Colored,
--- or whose border Gradient ends on the accent, are restyled, and their engine
--- twins repainted (the twin draws the bar's border too), once per new accent:
--- an accent the bars already drew (the parent's login pass after a build, a
--- profile apply) does nothing.
-RestyleAccentBars = function(r, g, b)
-    if r ~= nil and r == drawnR and g == drawnG and b == drawnB then return end
+-- The accent or the class color (mode) changed: only the enabled bars whose
+-- border is colored by it, or whose border Gradient ends on it, are restyled,
+-- and their engine twins repainted (the twin draws the bar's border too).
+local function RestyleBorderMode(mode)
+    local frames = I.tbbFrames
+    if not next(frames) then return end
     local tbb = ns.GetTrackedBuffBars()
     local bars = tbb and tbb.bars
     if not bars then return end
-    local frames = I.tbbFrames
     for i = 1, #bars do
         local cfg, bar = bars[i], frames[i]
-        if bar and cfg.enabled ~= false and (cfg.borderColorMode == "accent"
-            or (cfg.borderGradientEnabled and cfg.borderGradientEndMode == "accent")) then
+        if bar and cfg.enabled ~= false and (cfg.borderColorMode == mode
+            or (cfg.borderGradientEnabled and cfg.borderGradientEndMode == mode)) then
             ApplyTrackedBuffBarSettings(bar, cfg)
             ns.TBBTwin_Restyle(bar)
         end
     end
 end
+-- Once per new accent: an accent the bars already drew (the parent's login
+-- pass after a build, a profile apply) does nothing.
+RestyleAccentBars = function(r, g, b)
+    if r ~= nil and r == drawnR and g == drawnG and b == drawnB then return end
+    RestyleBorderMode("accent")
+end
+EllesmereUI.OnClassColorChanged(function() RestyleBorderMode("class") end)
 
 -- The width and height a tracking bar's textured border draws OUTSIDE the bar,
 -- in bar units, for its unlock element's getMatchPad: exactly the arguments

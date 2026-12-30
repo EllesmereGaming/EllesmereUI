@@ -258,26 +258,12 @@ local function CatcherOnClick(self)
     if self.owner and self:IsMouseOver() then CatcherOnEnter(self) end
 end
 
-local function BuildCatcher()
-    catcher = CreateFrame("Button", nil, UIParent)
-    catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    -- Above the bag window: at the slot's own strata the slot keeps the mouse.
-    catcher:SetFrameStrata("TOOLTIP")
-    local hl = catcher:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetAllPoints()
-    hl:SetColorTexture(1, 1, 1, 0.15)
-    catcher:SetScript("OnEnter", CatcherOnEnter)
-    catcher:SetScript("OnLeave", CatcherOnLeave)
-    catcher:SetScript("OnClick", CatcherOnClick)
-    catcher:Hide()
-end
-
 local function Place(btn)
     if not (active and slots[btn]) or InCombatLockdown() then
         if catcher and catcher.owner == btn then HideCatcher() end
         return
     end
-    if not catcher then BuildCatcher() end
+    if not catcher then catcher = ns.NewSlotCatcher(CatcherOnEnter, CatcherOnLeave, CatcherOnClick) end
     if catcher.owner ~= btn then
         catcher:ClearAllPoints()
         catcher:SetAllPoints(btn)
@@ -473,28 +459,7 @@ function SetActive(on)
 end
 
 local function BuildIcon()
-    local b = CreateFrame("Button", nil, EUI_Bags._bagsBtn:GetParent())
-    b:SetSize(22, 22)
-    b:SetAlpha(0.9)
-    -- The Protect Icon's medallion (EllesmereUIBags_Protect.lua): the anchor on
-    -- a dark disc inside the bag slots' gold rim (bag-border), centred on the
-    -- ring, which sits 1 px up and left of its art's centre.
-    local disc = b:CreateTexture(nil, "BACKGROUND")
-    disc:SetColorTexture(0.26, 0.23, 0.2)
-    disc:SetSize(18, 18)
-    disc:SetPoint("CENTER", -1, 1)
-    local mask = b:CreateMaskTexture()
-    mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    mask:SetAllPoints(disc)
-    disc:AddMaskTexture(mask)
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetTexture(ICON)
-    b.icon:SetSize(14, 14)
-    b.icon:SetPoint("CENTER", -1, 1)
-    local rim = b:CreateTexture(nil, "OVERLAY")
-    rim:SetAtlas("bag-border")
-    rim:SetSize(24, 24)
-    rim:SetPoint("CENTER")
+    local b = ns.NewHeaderMedallion(ICON, 16)
     b:SetScript("OnEnter", function(self)
         self:SetAlpha(1)
         EUI.ShowWidgetTooltip(self, active and EllesmereUI.L("Leave Lock Item Positions.")

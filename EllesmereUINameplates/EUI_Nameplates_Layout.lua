@@ -1133,11 +1133,10 @@ do
     end
 end
 
--- Y offset for plate content relative to the nameplate frame. Always 0: the Blizzard nameplate
--- frame grows from its CENTER, not its base, so a taller SetNamePlateSize enlarges the hitbox
--- evenly above AND below the unit; anchoring content at the frame center needs no compensation.
+-- Y offset for what hangs from the nameplate frame's centre: 0, or what puts it back in place
+-- while the frame is taller for friendly health bars (ns.RefreshHitboxSize).
 local function GetHitboxYShift()
-    return 0
+    return ns._npFrameShift or 0
 end
 ns.GetHitboxYShift = GetHitboxYShift
 -- Slot-based size/offset getters. Key strings memoized per posKey (closed set of six literals,

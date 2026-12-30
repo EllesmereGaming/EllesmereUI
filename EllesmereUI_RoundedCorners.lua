@@ -1887,6 +1887,15 @@ local function FitNewLayers()
     end
 end
 
+-- Seats them at once, for a page built and shown in one frame (Compare
+-- Profiles' Hold to Peek). They stay queued: a seat that is right moves nothing.
+function EllesmereUI.SeatNewLayers()
+    for i = 1, #newLayers do
+        local L = newLayers[i]
+        if layers[L._frame] == L and L._frame:IsVisible() then FitLayer(L) end
+    end
+end
+
 function EllesmereUI.MakePixelLayer(parent, fit)
     local layer = POOL.CreateFrame("Frame", nil, parent)
     layer:SetIgnoreParentScale(true)

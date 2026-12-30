@@ -2108,7 +2108,7 @@ ShowPicker = function(anchor)
         items[1] = { text = EllesmereUI.L("No runs recorded yet"), isDisabled = function() return true end }
     end
     -- Hung below the picker, at least its width: a dropdown, not a cursor menu.
-    EUI.ShowContextMenu(anchor, items, { below = true, minWidth = PICKER_W })
+    EUI.ShowContextMenu(anchor, items, { below = true, minWidth = PICKER_W, closeWith = win })
 end
 
 -- Opens the n-th most recent run (1 = newest).

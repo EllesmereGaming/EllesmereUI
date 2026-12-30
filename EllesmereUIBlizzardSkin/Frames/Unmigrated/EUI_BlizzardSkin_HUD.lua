@@ -3,8 +3,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EUI_BlizzardSkin_HUD.lua
 --
 --  Tooltip progress and status bars, UI widget status bars, the extra action
---  button, the mirror timers, the vehicle leave button and the queue status
---  button.
+--  button, the mirror timers, the Loss of Control alert, the vehicle leave
+--  button and the queue status button.
 --  Reads EUI_BlizzardSkin_Core.lua through ns._internals.
 -------------------------------------------------------------------------------
 local _, ns = ...
@@ -296,6 +296,8 @@ local GetFFD = I.GetFFD
         -- Minimum on-screen height for plate-hosted covers, cached from the
         -- setting (0 = off). Seeded at login, re-read only when the cog writes it.
         minPx = 0,
+        -- Rounded Corners on the cog: the Window Skins radius, 0 = square.
+        radius = 0,
     }
 
     local NAMED_CONTAINERS = {
@@ -456,6 +458,23 @@ local GetFFD = I.GetFFD
         return v
     end
 
+    local function ReadRadius()
+        local db = EllesmereUIDB
+        return db and db.widgetBarRounded == true and tonumber(db.blizzWinCornerRadius) or 0
+    end
+
+    -- Rounds a bar of ours; the 1px edge is for square bars.
+    local function RoundBar(bar, radius)
+        EllesmereUI.RoundCorners(bar, radius)
+        local edges = GetFFD(bar).thinEdges
+        for i = 1, #edges do edges[i]:SetShown(radius <= 0) end
+    end
+
+    local function RoundCover(c)
+        c.euiRadius = HUD.radius
+        RoundBar(c, HUD.radius)
+    end
+
     -- Scale factor that lifts a plate cover to the floor; 1 = leave it alone
     -- (floor off, panel bar, or plate at readable scale).
     local function CoverScale(bar, c)
@@ -535,6 +554,9 @@ local GetFFD = I.GetFFD
         c:SetMinMaxValues(0, 1)
         c:SetValue(1)
         c:SetValue(0)
+        -- The right bar of a double bar (a score) fills from its right edge.
+        local okR, reverse = SafeRead(bar, "GetReverseFill")
+        if okR and reverse then c:SetReverseFill(true) end
         -- OPAQUE trough, not the usual 0.85: this one has to hide Blizzard's
         -- bar and border underneath rather than merely sit behind our own fill.
         -- Spans the whole cover, so there is no dark margin anywhere.
@@ -552,6 +574,7 @@ local GetFFD = I.GetFFD
         -- call was about the THEMED accent border, which is heavy on a 15px
         -- bar; a 1px black edge is what actually defines it.
         ThinBorder(c)
+        if HUD.radius > 0 then RoundCover(c) end
 
         return c
     end
@@ -587,11 +610,20 @@ local GetFFD = I.GetFFD
     -- not in scope for code written above it -- the reference would resolve to
     -- a nil global and the pcall around it would swallow the failure silently.
     local function BarKids(f) return { f:GetChildren() } end
+    -- Blizzard's own fill and background. A square cover hides them; past a
+    -- round corner they would show.
+    local function HideBarFill(bar)
+        local okF, fill = SafeRead(bar, "GetStatusBarTexture")
+        if okF and fill then pcall(fill.SetAlpha, fill, 0) end
+        local okB, back = pcall(HUDGet, bar, "BG")
+        if okB and back then pcall(back.SetAlpha, back, 0) end
+    end
     local function HideBarArt(bar)
         for i = 1, #ART do
             local okT, t = pcall(HUDGet, bar, ART[i])
             if okT and t then pcall(t.SetAlpha, t, 0) end
         end
+        if HUD.radius > 0 then HideBarFill(bar) end
         local okP, parent = SafeRead(bar, "GetParent")
         if okP and parent then
             for i = 1, #PARENT_ART do
@@ -658,7 +690,13 @@ local GetFFD = I.GetFFD
         -- when its widget updates -- which is exactly when a value or label
         -- moves -- so a change IS the re-texture signal. Adopt() also hides at
         -- creation, so a bar is never left showing its own art.
-        if changed then HideBarArt(bar) end
+        if changed then
+            HideBarArt(bar)
+        elseif HUD.radius > 0 then
+            -- Blizzard lights its fill again on every update (DisplayBarValue),
+            -- also one that moves nothing here: the other side of a score.
+            HideBarFill(bar)
+        end
 
         -- Follow the bar if it is re-parented (these frames are POOLED, so a
         -- reused bar can land under a different option).
@@ -705,6 +743,10 @@ local GetFFD = I.GetFFD
             c.euiPad = pad
             c.euiES = es
             AnchorCover(c, bar, pad)
+        end
+        if (c.euiRadius or 0) ~= HUD.radius then
+            RoundCover(c)
+            HideBarArt(bar)
         end
 
         if not c:IsShown() then c:Show() end
@@ -997,6 +1039,120 @@ local GetFFD = I.GetFFD
         Refresh()
     end
 
+    ---------------------------------------------------------------------------
+    --  Battleground capture bars. Opt-in (reskinCaptureBars == true),
+    --  independent of Reskin Widget Bars; off, nothing is hooked.
+    --
+    --  Not StatusBars: the game lays out plain textures (each side's zone, the
+    --  neutral zone, a spark at the current value). Ours are anchored to those,
+    --  so they follow without any value being read. On theirs only alpha is
+    --  written, and the three glows are hidden: their pulse drives alpha. Which
+    --  glow the game showed says whose zone the spark is in.
+    --
+    --  Driven by the template's own Setup, its one update. Battlegrounds only:
+    --  there the sides are always Alliance left, Horde right. The game's
+    --  direction arrows stay.
+    ---------------------------------------------------------------------------
+    local CAPTURE_ART = { "LeftBar", "LeftBarShadow", "RightBar", "RightBarShadow", "Bar", "NeutralBar",
+                          "BarBackground", "LeftLine", "RightLine", "Divider", "Spark", "SparkNeutral" }
+    local captureCovers = setmetatable({}, { __mode = "k" })
+
+    local function CaptureArtAlpha(widget, alpha)
+        for i = 1, #CAPTURE_ART do
+            local t = widget[CAPTURE_ART[i]]
+            if t then t:SetAlpha(alpha) end
+        end
+    end
+
+    -- The Blizzard skin's Corner Radius.
+    local function RoundCaptureBar(c)
+        local radius = EllesmereUIDB and tonumber(EllesmereUIDB.blizzWinCornerRadius) or 0
+        if c.radius == radius then return end
+        c.radius = radius
+        RoundBar(c.bar, radius)
+    end
+
+    local function BuildCaptureCover(widget)
+        local c = CreateFrame("Frame", nil, widget)
+        c:SetSize(124, 14)
+        c:SetPoint("CENTER", widget, "CENTER", 0, 0)
+        c:EnableMouse(false)
+        local bar = CreateFrame("Frame", nil, c)
+        bar:SetAllPoints(c)
+        bar:EnableMouse(false)
+        c.bar = bar
+        -- The crests and the marker, outside the part that is rounded.
+        local over = CreateFrame("Frame", nil, c)
+        over:SetAllPoints(c)
+        over:EnableMouse(false)
+        c.over = over
+        local trough = bar:CreateTexture(nil, "BACKGROUND", nil, -1)
+        trough:SetColorTexture(0.10, 0.10, 0.10, 1)
+        trough:SetAllPoints(bar)
+        local function Zone(theirs, r, g, b)
+            local t = bar:CreateTexture(nil, "ARTWORK")
+            t:SetColorTexture(r, g, b, 1)
+            t:SetPoint("LEFT", theirs, "LEFT", 0, 0)
+            t:SetPoint("RIGHT", theirs, "RIGHT", 0, 0)
+            t:SetHeight(14)
+            return t
+        end
+        c.left = Zone(widget.LeftBar, 0.12, 0.42, 0.82)
+        c.right = Zone(widget.RightBar, 0.78, 0.16, 0.12)
+        local function Crest(faction, point, relPoint, x)
+            local t = over:CreateTexture(nil, "ARTWORK")
+            EllesmereUI.FitFactionArt(t, 22)
+            EllesmereUI.SetFactionArt(t, "pvp", faction)
+            t:SetPoint(point, c, relPoint, x, 0)
+        end
+        ThinBorder(bar)
+        Crest("Alliance", "RIGHT", "LEFT", -5)
+        Crest("Horde", "LEFT", "RIGHT", 5)
+        local edge = over:CreateTexture(nil, "ARTWORK", nil, 1)
+        edge:SetColorTexture(0, 0, 0, 1)
+        edge:SetSize(4, 20)
+        edge:SetPoint("CENTER", widget.Spark, "CENTER", 0, 0)
+        local mark = over:CreateTexture(nil, "ARTWORK", nil, 2)
+        mark:SetColorTexture(1, 1, 1, 1)
+        mark:SetSize(2, 18)
+        mark:SetPoint("CENTER", edge, "CENTER", 0, 0)
+        return c
+    end
+
+    local function OnCaptureBarSetup(widget)
+        local c = captureCovers[widget]
+        local _, zone = IsInInstance()
+        if zone ~= "pvp" or widget:IsForbidden() then
+            -- A pooled bar that comes back elsewhere gets its own art back.
+            if c and c:IsShown() then
+                c:Hide()
+                CaptureArtAlpha(widget, 1)
+            end
+            return
+        end
+        if not c then
+            c = BuildCaptureCover(widget)
+            captureCovers[widget] = c
+            HUD.owned[c] = true  -- the widget bar sweep never walks into it
+        end
+        RoundCaptureBar(c)
+        -- Not above the widget: its arrows draw over the bar.
+        local level = widget:GetFrameLevel()
+        c.bar:SetFrameLevel(math.max(0, level - 1))
+        c.over:SetFrameLevel(level)
+        CaptureArtAlpha(widget, 0)
+        local okL, inLeft = SafeRead(widget.Glow1, "IsShown")
+        local okR, inRight = SafeRead(widget.Glow2, "IsShown")
+        -- The side the spark is on is bright; unread, both are.
+        local known = okL and okR
+        c.left:SetAlpha((not known or inLeft) and 1 or 0.55)
+        c.right:SetAlpha((not known or inRight) and 1 or 0.55)
+        widget.Glow1:Hide()
+        widget.Glow2:Hide()
+        widget.Glow3:Hide()
+        c:Show()
+    end
+
     -- ONE frame, and at load it listens for PLAYER_LOGIN and nothing else.
     --
     -- The setting is not safe to read while this file is executing.
@@ -1017,6 +1173,24 @@ local GetFFD = I.GetFFD
     hudEv:RegisterEvent("PLAYER_LOGIN")
     hudEv:SetScript("OnEvent", function(self, event, unit)
         if event == "PLAYER_LOGIN" then
+            -- A widget copies the template's methods when it is made.
+            if EllesmereUIDB and EllesmereUIDB.reskinCaptureBars == true then
+                hooksecurefunc(UIWidgetTemplateCaptureBarMixin, "Setup", OnCaptureBarSetup)
+                -- A bar already up as this UI loaded (a /reload at a base) copied the
+                -- plain method, and its frame goes back into Blizzard's pool.
+                for i = 1, #NAMED_CONTAINERS do
+                    local f = _G[NAMED_CONTAINERS[i]]
+                    local up = f and f.widgetFrames
+                    if up then
+                        for _, w in pairs(up) do
+                            if w.widgetType == Enum.UIWidgetVisualizationType.CaptureBar then
+                                hooksecurefunc(w, "Setup", OnCaptureBarSetup)
+                                OnCaptureBarSetup(w)
+                            end
+                        end
+                    end
+                end
+            end
             if not CoverEnabled() then
                 -- Inert from here on: nothing left to fire, nothing to skip.
                 self:UnregisterAllEvents()
@@ -1045,6 +1219,15 @@ local GetFFD = I.GetFFD
                 HUD.minPx = ReadMinPx()
                 Refresh()
             end
+            HUD.radius = ReadRadius()
+            local function OnRadiusChanged()
+                local radius = ReadRadius()
+                if radius == HUD.radius then return end
+                HUD.radius = radius
+                Refresh()
+            end
+            EllesmereUI._HUDWidgetRoundChanged = OnRadiusChanged
+            WS().OnStylesChanged(OnRadiusChanged)
             -- Looks redundant next to PLAYER_ENTERING_WORLD, which follows
             -- login and does the same two calls. Kept because it makes the
             -- install complete on its own: if the event order ever surprises
@@ -1526,6 +1709,148 @@ local GetFFD = I.GetFFD
         self:SetScript("OnEvent", nil)
         if EllesmereUIDB and EllesmereUIDB.reskinTimerBars == true then InstallTimerBars() end
     end)
+
+    ---------------------------------------------------------------------------
+    --  Loss of Control (LossOfControlFrame, both clients). Opt-in
+    --  (reskinLossOfControl == true); off, one login frame that drops itself.
+    --  Visual only, on the frame's own regions. Its texts and their widths can
+    --  be secret, so nothing is read back: the parts hang on each other. Place
+    --  and size stay Edit Mode's.
+    ---------------------------------------------------------------------------
+    local LOC_DEFAULTS = {
+        locHideBg = true, locHideGlow = true, locHideSeconds = true,
+        locCroppedIcon = false, locLayout = "LEFT", locSpacing = 6, locTimerOnIcon = false,
+    }
+    -- Blizzard's own sizes: the text pop of a new alert ends on these two.
+    local LOC_ICON, LOC_NAME, LOC_TIMER = 48, 22, 20
+    local LOC_HEIGHT = 58  -- the frame's, and its background's
+    local LOC_LINE = 23    -- from the name's center down to the timer's
+    -- "seconds" on the timer's line, by the edge the texts share: past the
+    -- number, centered together with it, at the edge.
+    local LOC_SECONDS_X = { LEFT = 36, CENTER = 17, RIGHT = 0 }
+    local locHost
+
+    function ns.LossOfControlLook(key)
+        local v = EllesmereUIDB and EllesmereUIDB[key]
+        if v == nil then return LOC_DEFAULTS[key] end
+        return v
+    end
+
+    local function LOC_IconHeight()
+        return ns.LossOfControlLook("locCroppedIcon") and EllesmereUI.CropHeight(LOC_ICON) or LOC_ICON
+    end
+
+    -- The icon and the texts as one group around the frame's center.
+    local function LOC_Place(f)
+        local icon, name = f.Icon, f.AbilityName
+        local number, seconds = f.TimeLeft.NumberText, f.TimeLeft.SecondsText
+        local side, gap = ns.LossOfControlLook("locLayout"), ns.LossOfControlLook("locSpacing")
+        local onIcon = ns.LossOfControlLook("locTimerOnIcon")
+        local up = onIcon and 0 or 11  -- the name's center over the texts' center
+        local align, grow = side, 0
+        icon:ClearAllPoints()
+        name:ClearAllPoints()
+        number:ClearAllPoints()
+        seconds:ClearAllPoints()
+
+        if side == "LEFT" or side == "RIGHT" then
+            local dir = side == "LEFT" and 1 or -1
+            name:SetPoint("CENTER", f, "CENTER", dir * (LOC_ICON + gap) / 2, up)
+            icon:SetPoint(side == "LEFT" and "RIGHT" or "LEFT", name, side, -dir * gap, -up)
+        else
+            local dir = side == "TOP" and 1 or -1
+            local iconH, textH = LOC_IconHeight(), onIcon and LOC_NAME or 2 * LOC_NAME
+            align = "CENTER"
+            icon:SetPoint("CENTER", f, "CENTER", 0, dir * (textH + gap) / 2)
+            name:SetPoint("CENTER", f, "CENTER", 0, up - dir * (iconH + gap) / 2)
+            grow = math.max(0, (iconH + gap + textH + 10 - LOC_HEIGHT) / 2)
+        end
+
+        seconds:SetPoint(align, name, align, LOC_SECONDS_X[align], -LOC_LINE)
+        if onIcon then
+            number:SetPoint("CENTER", icon, "CENTER")
+        elseif align ~= "LEFT" and not ns.LossOfControlLook("locHideSeconds") then
+            number:SetPoint("RIGHT", seconds, "LEFT", -6, 0)
+        else
+            number:SetPoint(align, name, align, 0, -LOC_LINE)
+        end
+
+        -- Blizzard's background and red lines around a taller group.
+        f.blackBg:SetHeight(LOC_HEIGHT + 2 * grow)
+        f.blackBg:SetPoint("BOTTOM", f, "BOTTOM", 0, -grow)
+        f.RedLineTop:SetPoint("BOTTOM", f, "TOP", 0, grow)
+        f.RedLineBottom:SetPoint("TOP", f, "BOTTOM", 0, -grow)
+    end
+
+    local function LOC_Font(fs, size, onIcon)
+        fs:SetHeight(0)  -- the XML's fixed 20 cuts larger text
+        if onIcon then
+            EllesmereUI.ApplyIconTextFont(fs, EllesmereUI.GetFontPath("blizzardSkin"), size, "blizzardSkin")
+        else
+            EllesmereUI.ApplyModuleFont(fs, nil, size, "blizzardSkin")
+        end
+        fs:SetTextHeight(size)
+        fs:SetTextColor(1, 1, 1)
+    end
+
+    local function LOC_Dress(f)
+        local onIcon = ns.LossOfControlLook("locTimerOnIcon")
+        local glow = not ns.LossOfControlLook("locHideGlow")
+        f.blackBg:SetShown(not ns.LossOfControlLook("locHideBg"))
+        f.RedLineTop:SetShown(glow)
+        f.RedLineBottom:SetShown(glow)
+        f.TimeLeft.SecondsText:SetShown(not (onIcon or ns.LossOfControlLook("locHideSeconds")))
+
+        LOC_Font(f.AbilityName, LOC_NAME)
+        LOC_Font(f.TimeLeft.NumberText, LOC_TIMER, onIcon)
+        LOC_Font(f.TimeLeft.SecondsText, LOC_TIMER)
+
+        f.Icon:SetSize(LOC_ICON, LOC_IconHeight())
+        if ns.LossOfControlLook("locCroppedIcon") then
+            f.Icon:SetTexCoord(EllesmereUI.CropTexCoords(0.07))
+        else
+            f.Icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        end
+        LOC_Place(f)
+    end
+
+    -- Blizzard places the name and the icon on every alert, then plays an intro
+    -- that scales the icon art without the border and hides the swipe meanwhile.
+    local function LOC_OnSetUp(f)
+        LOC_Place(f)
+        f.Anim:Stop()
+        f.Cooldown:Show()
+    end
+
+    -- Login, the options toggle and every setting of its cog. Turning it on
+    -- works live; off needs a reload.
+    function ns.ApplyLossOfControl()
+        local f = _G.LossOfControlFrame
+        if not (f and EllesmereUIDB and EllesmereUIDB.reskinLossOfControl == true) then return end
+        if not locHost then
+            locHost = CreateFrame("Frame", nil, f)
+            locHost:SetAllPoints(f.Icon)
+            locHost:SetFrameLevel(f.Cooldown:GetFrameLevel() + 1)
+            f.TimeLeft:SetFrameLevel(locHost:GetFrameLevel() + 5)
+            EllesmereUI.PP.CreateBorder(locHost, 0, 0, 0, 1, 1)
+            hooksecurefunc(f, "SetUpDisplay", LOC_OnSetUp)
+            -- Edit Mode's Size only rescales the frame: the border stays one pixel.
+            hooksecurefunc(f, "UpdateSystemSettingSize", function()
+                EllesmereUI.PP.SetBorderSize(locHost, 1)
+            end)
+            WS().OnLooksChanged(ns.ApplyLossOfControl)
+        end
+        LOC_Dress(f)
+    end
+
+    local locEv = CreateFrame("Frame")
+    locEv:RegisterEvent("PLAYER_LOGIN")
+    locEv:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        self:SetScript("OnEvent", nil)
+        ns.ApplyLossOfControl()
+    end)
+
     ---------------------------------------------------------------------------
     --  Vehicle leave button (MainMenuBarVehicleLeaveButton, both clients).
     --  Opt-in (reskinVehicleLeaveButton == true); off, one login frame that

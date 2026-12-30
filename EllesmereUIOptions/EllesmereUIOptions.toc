@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: EllesmereUI settings panel. Loads on demand when you open EllesmereUI options.
 ## Author: Ellesmere
-## Version: 10.2.5
+## Version: 10.2.8
 ## Dependencies: EllesmereUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -31,6 +31,14 @@ EllesmereUI_GlowOptions.lua
 EllesmereUI_TalentConditionsPopup.lua
 EUI_Colors_Options.lua
 EUI_Profiles_Options.lua
+EUI_Profiles_Compare.lua
+EUI_Profiles_Compare_Marks.lua
+EUI_Profiles_Compare_Rows.lua
+EUI_Profiles_Compare_Spells.lua
+EUI_Profiles_Compare_Import.lua
+EUI_Profiles_Compare_Map.lua
+EUI_Profiles_Compare_Session.lua
+EUI_Profiles_Compare_Tour.lua
 EUI_WhatsNew_Options.lua
 EUI_ResetUninstall_Options.lua
 EUI__General_Options.lua
@@ -81,7 +89,6 @@ EUI_ForeverEssentials_Threat_Options.lua
 EUI_ForeverEssentials_Loot_Options.lua
 EUI_ForeverEssentials_MacroModel_Options.lua
 EUI_ForeverEssentials_Macros_Options.lua
-EUI_Friends_Options.lua
 EUI_GroupFinder_Options.lua
 EUI_SimpleLootCouncil_Options.lua
 EUI_Minimap_Options.lua
@@ -113,6 +120,7 @@ EUI_QoL_LootRolls_Options.lua
 EUI_UpgradeCalc_Options.lua
 EUI_QuestTracker_Options.lua
 EUI_Quickdraw_Options.lua
+EUI_RaidFrames_BuffManagerCompare.lua
 EUI_RaidFrames_ManagerPages.lua
 RaidFrames_Options\FramesPages_Options.lua
 RaidFrames_Options\VisualBars_Options.lua

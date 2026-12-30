@@ -54,6 +54,10 @@ local GRADIENT_DIR_ORDER = { "HORIZONTAL", "HORIZONTAL_REV", "VERTICAL", "VERTIC
 local IS_FOREVER = EllesmereUI.IS_FOREVER == true
 local FOREVER_POWERS = { MANA = true, RAGE = true, FOCUS = true, ENERGY = true }
 local FOREVER_RESOURCES = { ComboPoints = true, BuffStacks = true }
+-- A standalone build shows the palettes its module draws from, and the
+-- darkening it reads where it has no Dark Mode (whose cog holds it elsewhere).
+local HAS_POWER, HAS_RESOURCE = EllesmereUI._Offers("power"), EllesmereUI._Offers("resource")
+local DARKEN = EllesmereUI._IS_STANDALONE and EllesmereUI._Offers("darken")
 local function ClassShown(token)
     return not IS_FOREVER or EllesmereUI.FOREVER_CLASS_SPEC[token] ~= nil
 end
@@ -106,13 +110,18 @@ local function BuildColorsPreview(host)
         return t
     end
     -- The player's power: a bar two thirds full.
-    local g = Group(EllesmereUI.L("Power Colors"), PV_BAR_W, PV_BAR_H)
-    Swatch(g.frame, PV_BAR_W, PV_BAR_H, 0, top, "BACKGROUND"):SetColorTexture(0, 0, 0, 0.5)
-    pvColors.fill = Swatch(g.frame, math.floor(PV_BAR_W * 0.64), PV_BAR_H, 0, top)
+    local g
+    if HAS_POWER then
+        g = Group(EllesmereUI.L("Power Colors"), PV_BAR_W, PV_BAR_H)
+        Swatch(g.frame, PV_BAR_W, PV_BAR_H, 0, top, "BACKGROUND"):SetColorTexture(0, 0, 0, 0.5)
+        pvColors.fill = Swatch(g.frame, math.floor(PV_BAR_W * 0.64), PV_BAR_H, 0, top)
+    end
     -- The player's class resource: five pips, three lit.
-    g = Group(EllesmereUI.L("Class Resource Colors"), 5 * (PV_PIP_W + PV_PIP_GAP) - PV_PIP_GAP, PV_PIP_H)
+    if HAS_RESOURCE then
+        g = Group(EllesmereUI.L("Class Resource Colors"), 5 * (PV_PIP_W + PV_PIP_GAP) - PV_PIP_GAP, PV_PIP_H)
+    end
     pvColors.pips = {}
-    for i = 1, 5 do pvColors.pips[i] = Swatch(g.frame, PV_PIP_W, PV_PIP_H, (i - 1) * (PV_PIP_W + PV_PIP_GAP), top) end
+    for i = 1, HAS_RESOURCE and 5 or 0 do pvColors.pips[i] = Swatch(g.frame, PV_PIP_W, PV_PIP_H, (i - 1) * (PV_PIP_W + PV_PIP_GAP), top) end
     -- The accent: a switch, an active tab and a button. The switch is the
     -- settings toggle's own pill and knob (on), on a pixel layer
     -- (EllesmereUI.TogglePillFit); the button's outline is rounded as theirs.
@@ -168,7 +177,7 @@ local function PaintColorsPreview(host)
     local key = table.concat(p, "|")
     local w = host:GetWidth()
     if key == pvColors.key and w == pvColors.laidW then return end
-    pvColors.fill:SetColorTexture(PreviewPowerColor(powerToken))
+    if HAS_POWER then pvColors.fill:SetColorTexture(PreviewPowerColor(powerToken)) end
     for i, pip in ipairs(pvColors.pips) do
         pip:SetColorTexture(res.r, res.g, res.b, i <= 3 and 1 or 0.22)
     end
@@ -279,28 +288,29 @@ function EllesmereUI._BuildAccentThemeRow(parent, y)
     )
 
     -- Inline color swatch on EUI Options Theme (right region)
+    local tcGet = function()
+        local db = EllesmereUIDB
+        local sa = db and db.accentColor
+        if sa then return sa.r, sa.g, sa.b, 1 end
+        return EllesmereUI.GetAccentColor()
+    end
+    local tcUnset = function() EllesmereUI._applyBgTint(EllesmereUI.ResolveThemeColor("Custom Color")) end
+    local tcSet = function(r, g, b)
+        if not EllesmereUIDB then EllesmereUIDB = {} end
+        EllesmereUI._PickerKeys(EllesmereUIDB, tcUnset, "accentColor")
+        EllesmereUIDB.accentColor = { r = r, g = g, b = b }
+        -- Only update the window background, not the accent color
+        if EllesmereUI._applyBgTint then
+            EllesmereUI._applyBgTint(r, g, b)
+        end
+    end
+    EllesmereUI.PrebuildSwatchCapture(themeRow._rightRegion, tcGet, tcSet)
     if not EllesmereUI._prebuilding then
         local rightRgn = themeRow._rightRegion
         local function isCustomColorOff()
             return EllesmereUI.GetActiveTheme() ~= "Custom Color"
         end
 
-        local tcGet = function()
-            local db = EllesmereUIDB
-            local sa = db and db.accentColor
-            if sa then return sa.r, sa.g, sa.b, 1 end
-            return EllesmereUI.GetAccentColor()
-        end
-        local tcUnset = function() EllesmereUI._applyBgTint(EllesmereUI.ResolveThemeColor("Custom Color")) end
-        local tcSet = function(r, g, b)
-            if not EllesmereUIDB then EllesmereUIDB = {} end
-            EllesmereUI._PickerKeys(EllesmereUIDB, tcUnset, "accentColor")
-            EllesmereUIDB.accentColor = { r = r, g = g, b = b }
-            -- Only update the window background, not the accent color
-            if EllesmereUI._applyBgTint then
-                EllesmereUI._applyBgTint(r, g, b)
-            end
-        end
         local tcSwatch, tcUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, tcGet, tcSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(tcSwatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
         rightRgn._lastInline = tcSwatch
@@ -373,6 +383,7 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
     --  click-blocking overlay.
     -------------------------------------------------------------------
     local PAL_HEADER = "CLASS, POWER AND RESOURCE COLORS"
+    if not HAS_RESOURCE then PAL_HEADER = HAS_POWER and "CLASS AND POWER COLORS" or "CLASS COLORS" end
     _, h = W:SectionHeader(parent, PAL_HEADER, y);  y = y - h
     local profileOrder = select(1, EllesmereUI.GetProfileList()) or {}
     local pullValues = {}
@@ -582,12 +593,12 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
       end
     end
 
-    BuildPalette("power", "Power Colors", EllesmereUI.L("Power Colors"), powerItems)
+    if HAS_POWER then BuildPalette("power", "Power Colors", EllesmereUI.L("Power Colors"), powerItems) end
 
     -- Class resource colors: saved under the "classResource" custom-colors
     -- category, the source the resource bar's "Class Resource Color" fill
     -- mode reads.
-    do
+    if HAS_RESOURCE then
         -- Order + labels only; defaults live in the shared DEFAULT_CLASS_RESOURCE_COLORS, the source the resource bar's "Class Resource
         -- Color" fill mode reads.
         local items = {
@@ -641,9 +652,30 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
         BuildPalette("classResource", "Class Resource Colors", EllesmereUI.L("Class Resource Colors"), resourceItems)
     end
 
+    -- A standalone build with no Dark Mode: its Color Darkening amounts (the
+    -- rows of the Bars tab's Dark Mode cog, the same keys).
+    if DARKEN then
+        local rows = {}
+        local function Darken(what, key, label, tip)
+            if not EllesmereUI._Offers("darken", what) then return end
+            rows[#rows + 1] = { type = "slider", text = label, tooltip = tip, min = 0, max = 100, step = 5,
+                getValue = function() return EllesmereUI._Looks.PreviewKit.DarkPalette()[key] or 0 end,
+                setValue = function(v)
+                    EllesmereUI.GetDarkModeDB()[key] = v
+                    EllesmereUI.RefreshDarkMode()
+                end }
+        end
+        Darken("class", "classDarken", "Darken Class Colors", "Darkens class colors wherever they are drawn.")
+        Darken("resource", "resourceDarken", "Darken Resource Colors", "Darkens class resource colors wherever they are drawn.")
+        Darken("power", "powerDarken", "Darken Power Colors", "Darkens power colors wherever they are drawn.")
+        for i = 1, #rows, 2 do
+            _, h = W:DualRow(parent, y, rows[i], rows[i + 1] or EllesmereUI.BlankRowCfg());  y = y - h
+        end
+    end
+
     -- Used by: the loaded modules the palettes reach (a line to read: no
-    -- search entry).
-    do
+    -- search entry). Not in a standalone build, which has one module.
+    if not EllesmereUI._IS_STANDALONE then
         local names = {}
         for _, m in ipairs(USED_BY) do
             if EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[m[1]] then names[#names + 1] = EllesmereUI.L(m[2]) end
@@ -690,7 +722,9 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
         EllesmereUI.RegisterWidgetRefresh(UpdateColorGate)
     end
 
-    y = EllesmereUI.BuildNoteRow(parent, y, EllesmereUI.L("Colors are not part of a theme: switching themes leaves them as they are."))
+    if EllesmereUI._Offers("theme") then
+        y = EllesmereUI.BuildNoteRow(parent, y, EllesmereUI.L("Colors are not part of a theme: switching themes leaves them as they are."))
+    end
 
     return math.abs(y)
 end

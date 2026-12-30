@@ -12,7 +12,8 @@ local I = ns._internals
 if not I or I.last ~= "Dialogs" then return end
 
 -------------------------------------------------------------------------------
---  UberTooltips CVar enforcement (only if user has manually set it in EUI)
+--  UberTooltips CVar enforcement (only if user has manually set it in EUI).
+--  Never picked: on in the suite, the game's own setting in a standalone build.
 -------------------------------------------------------------------------------
 do
     local f = CreateFrame("Frame")
@@ -22,7 +23,7 @@ do
         if not EllesmereUIDB then EllesmereUIDB = {} end
         if EllesmereUIDB.uberTooltipsManual then
             EllesmereUI.SetCVar("UberTooltips", EllesmereUIDB.uberTooltips and "1" or "0", "EllesmereUIBlizzardSkin")
-        else
+        elseif not EllesmereUI._IS_STANDALONE then
             EllesmereUI.SetCVar("UberTooltips", "1", "EllesmereUIBlizzardSkin")
         end
     end)
@@ -231,20 +232,9 @@ do
         return anchorFrame
     end
 
-    -- One-time per-profile seed: store where Blizzard's Edit Mode container puts
-    -- the tooltip RIGHT NOW, so the takeover changes nothing visually until the
-    -- user drags the mover. READ only, container never modified. Retries
-    -- harmlessly until the container has a real rect (Edit Mode layouts land
-    -- after login); a stored position (seeded or dragged) is never overwritten, so this runs at most once per profile.
-    local function EnsureSeeded()
-        local prof = ActiveProfile()
-        if not prof or prof.tooltipFixedPos then return end
-        -- Adopt a position left under the old account-global key.
-        if EllesmereUIDB and EllesmereUIDB.tooltipFixedPos then
-            prof.tooltipFixedPos = EllesmereUIDB.tooltipFixedPos
-            EllesmereUIDB.tooltipFixedPos = nil
-            return
-        end
+    -- Where Blizzard's Edit Mode container puts the tooltip RIGHT NOW. READ only,
+    -- container never modified; nil until it has a real rect.
+    local function BlizzardSpot()
         local c = _G.GameTooltipDefaultContainer
         if not c or not c.GetLeft then return end
         local l, b = c:GetLeft(), c:GetBottom()
@@ -262,10 +252,26 @@ do
         local ccy = (b + ch / 2) * r - uh / 2
         local px = (ccx < 0) and (l * r) or ((l + w) * r)
         local py = (ccy < 0) and (b * r) or ((b + ch) * r)
-        prof.tooltipFixedPos = {
+        return {
             centerX = px + ((ccx < 0) and (FIXED_W / 2) or (-FIXED_W / 2)) - uw / 2,
             centerY = py + ((ccy < 0) and (FIXED_H / 2) or (-FIXED_H / 2)) - uh / 2,
         }
+    end
+
+    -- One-time per-profile seed with that spot, so the takeover changes nothing
+    -- visually until the user drags the mover. Retries harmlessly until there is
+    -- one (Edit Mode layouts land after login); a stored position (seeded or
+    -- dragged) is never overwritten, so this runs at most once per profile.
+    local function EnsureSeeded()
+        local prof = ActiveProfile()
+        if not prof or prof.tooltipFixedPos then return end
+        -- Adopt a position left under the old account-global key.
+        if EllesmereUIDB and EllesmereUIDB.tooltipFixedPos then
+            prof.tooltipFixedPos = EllesmereUIDB.tooltipFixedPos
+            EllesmereUIDB.tooltipFixedPos = nil
+            return
+        end
+        prof.tooltipFixedPos = BlizzardSpot()
     end
 
     -- Park the anchor frame at the ACTIVE profile's position (center offsets from UIParent
@@ -380,6 +386,18 @@ do
     -- Reposition (and seed if needed) now: login, world entry, reset paths.
     EllesmereUI._applyTooltipFixedAnchor = function()
         PositionFromSaved()
+    end
+
+    -- Compare Profiles (EUI_Profiles_Compare.lua): the box of the profile in
+    -- use, read only. A profile without a spot shows the one it would be seeded with.
+    EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+    EllesmereUI._compareUnlockElements.TooltipAnchor = function()
+        if not WantFixed() then return { { key = "EUI_TooltipAnchor", off = true } } end
+        local prof = EllesmereUI.CompareProfileRoot()
+        local pos = prof and (prof.tooltipFixedPos or EllesmereUIDB.tooltipFixedPos or BlizzardSpot())
+        local placed = pos and pos.centerX and pos.centerY
+        return { { key = "EUI_TooltipAnchor", label = "Tooltip", own = true, w = FIXED_W, h = FIXED_H,
+            point = placed and "CENTER" or nil, x = placed and pos.centerX, y = placed and pos.centerY } }
     end
 
     -- Unlock Mode element: a real draggable mover for the tooltip position. Writes ONLY

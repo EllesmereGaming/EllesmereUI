@@ -201,7 +201,7 @@ local FOLDER_BLACKLIST = {
     EllesmereUIDamageMeters      = true,
     EllesmereUIMythicTimer       = true,
     EllesmereUIQuestTracker      = true,
-    EllesmereUIFriends           = true,
+    EllesmereUIFriends           = true,  -- a card of Blizzard Skins+ now; older strings still name it
     EllesmereUIBags              = true,
     EllesmereUIQoL               = true,
     EllesmereUIAuraBuffReminders = true,
@@ -232,7 +232,6 @@ local REFRESH_FNS = {
     EllesmereUINameplates        = { "_ENP_RefreshAllSettings" },
     EllesmereUIQuestTracker      = { "_EQT_RefreshAll" },
     EllesmereUIChat              = { "_ECHAT_RefreshAll" },
-    EllesmereUIFriends           = { "_EFR_ApplyFriends", "_EFR_ProcessFriendButtons", "_EFR_RedecorateTiles" },
     EllesmereUIMythicTimer       = { "_EMT_Apply" },
     EllesmereUIDamageMeters      = { "_EDM_Apply" },
     EllesmereUIDataBars          = { "_EDB_Apply" },
@@ -849,6 +848,7 @@ local function WriteInto(t, fkey, v)
     t[k] = v
     return true
 end
+EllesmereUI.SpecOverrides_WriteInto = WriteInto   -- Compare Profiles: a throwaway copy of another profile
 
 -- The captured settings' live values as the login left them, kept only while its own apply
 -- has to wait (KeepLoginValues, Harvest.lua). What the overrides themselves write in that

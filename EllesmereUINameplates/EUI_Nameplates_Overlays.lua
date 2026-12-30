@@ -367,7 +367,7 @@ end
 -- Target arrow tint: the player's class color when targetArrowClassColor is on, else the custom targetArrowColor (default white).
 function ns.GetTargetArrowColor(prof)
     if prof and prof.targetArrowClassColor then
-        local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[PLAYER_CLASS]
+        local cc = EllesmereUI.GetOwnClassColor(PLAYER_CLASS)
         if cc then return cc.r, cc.g, cc.b end
         return 1, 1, 1
     end
@@ -375,6 +375,19 @@ function ns.GetTargetArrowColor(prof)
     if c then return c.r, c.g, c.b end
     return 1, 1, 1
 end
+
+-- Class Color target arrows on plates that have them follow a new class color.
+function ns.NP_RetintClassArrows(plates, prof)
+    if not (prof and prof.showTargetArrows and prof.targetArrowClassColor) then return end
+    local r, g, b = ns.GetTargetArrowColor(prof)
+    for _, plate in pairs(plates) do
+        if plate.leftArrow then
+            plate.leftArrow:SetVertexColor(r, g, b)
+            plate.rightArrow:SetVertexColor(r, g, b)
+        end
+    end
+end
+EllesmereUI.OnClassColorChanged(function() ns.NP_RetintClassArrows(ns.plates, p) end)
 
 local function EnsureArrows(plate)
     if plate.leftArrow then return end

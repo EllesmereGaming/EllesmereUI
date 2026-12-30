@@ -120,6 +120,11 @@ local function GetClassPipColor(classFile, powerKey)
     end
     return CP_DEFAULT_COLOR
 end
+-- What Class Color draws the current resource in, for its options swatch and preview.
+function ns.NP_ClassPipColor()
+    local c = GetClassPipColor(PLAYER_CLASS, type(classPowerType) == "string" and classPowerType or nil)
+    return c[1], c[2], c[3], 1
+end
 
 -- Map class { powerType, maxPips (fallback) }; entries can be simple { type, max } or spec-keyed { [specID] = { type, max } }.
 local CLASS_POWER_MAP = {

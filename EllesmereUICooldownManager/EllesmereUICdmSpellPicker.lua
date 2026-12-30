@@ -775,7 +775,7 @@ function ns.AddSpellToBar(barKey, spellID)
     -- FocusKick arms its proxies on bar CONTENT; nothing else re-runs that when
     -- content changes here, so an add must explicitly re-evaluate.
     if barKey == ns.FOCUSKICK_BAR_KEY and ns.RefreshFocusKickProxies then
-        ns.RefreshFocusKickProxies("spell-added")
+        ns.RefreshFocusKickProxies()
     end
     return true
 end
@@ -836,7 +836,7 @@ function ns.RemoveSpellFromBar(barKey, spellID)
     -- Same as AddSpellToBar: emptying the kick bar must re-evaluate proxies
     -- (cast sound survives an empty bar if an explicit interrupt is set).
     if barKey == ns.FOCUSKICK_BAR_KEY and ns.RefreshFocusKickProxies then
-        ns.RefreshFocusKickProxies("spell-removed")
+        ns.RefreshFocusKickProxies()
     end
     -- Aura-tracked customs: re-sync the bar's engine strip so a removed
     -- custom stops rendering immediately (the strip's include filter is
@@ -2465,6 +2465,25 @@ function ns.AddBuffToCDUtilBar(barKey, spellID)
     return true
 end
 
+--- One buff stands in for one cooldown: every entry of `store` but `mine` lets
+--- go of the named buff. stays: another profile's store (Compare & Import); an
+--- entry that has the buff there too keeps it.
+function ns.ReleaseBuffReplacement(store, mine, buffSID, buffCdID, stays)
+    local function Holds(e)
+        if type(e) ~= "table" then return false end
+        local oSid, oCd = rawget(e, "replaceBuffID"), rawget(e, "replaceBuffCdID")
+        return (buffCdID and oCd == buffCdID)
+            or (not buffCdID and not oCd and oSid and IsVariantOf(oSid, buffSID))
+    end
+    for key, other in pairs(store) do
+        if other ~= mine and Holds(other) and not (stays and Holds(stays[key])) then
+            other.replaceBuffID = nil
+            other.replaceBuffCdID = nil
+            if next(other) == nil then store[key] = nil end
+        end
+    end
+end
+
 --- "Replace with Buff": name a tracked buff whose viewer frame takes this
 --- cooldown's slot while the aura is active (nil buffSID clears it). Per-spell
 --- only, in the cooldown family store, so it rides the spec/override capture
@@ -2477,22 +2496,8 @@ function ns.SetCooldownBuffReplacement(barKey, targetSID, buffSID, buffCdID)
     if buffSID ~= nil and (type(buffSID) ~= "number" or buffSID <= 0) then return false end
     local store = ns.GetSpellSettingsStore(barKey, true)
     if not store then return false end
-    if buffSID then
-        for key, other in pairs(store) do
-            if key ~= targetSID and type(other) == "table" then
-                local oSid = rawget(other, "replaceBuffID")
-                local oCd = rawget(other, "replaceBuffCdID")
-                local same = (buffCdID and oCd == buffCdID)
-                    or (not buffCdID and not oCd and oSid and IsVariantOf(oSid, buffSID))
-                if same then
-                    other.replaceBuffID = nil
-                    other.replaceBuffCdID = nil
-                    if next(other) == nil then store[key] = nil end
-                end
-            end
-        end
-    end
     local ss = store[targetSID]
+    if buffSID then ns.ReleaseBuffReplacement(store, ss, buffSID, buffCdID) end
     if not ss then
         if not buffSID then return true end
         ss = {}
@@ -2644,21 +2649,63 @@ function ns.ReplaceTrackedSpell(barKey, idx, newID)
     return true
 end
 
+--- How many more custom bars fit.
+function ns.CustomBarRoom()
+    local n = 0
+    for _, b in ipairs(ECME.db.profile.cdmBars.bars) do
+        if b.key ~= "cooldowns" and b.key ~= "utility" and b.key ~= "buffs" and not b.isGhostBar then n = n + 1 end
+    end
+    return ns.MAX_CUSTOM_BARS - n
+end
+
+--- Links of an element no bar holds now (a deleted bar's): its own anchor and
+--- size matches go before a new bar takes its key. Links onto it stay: they
+--- follow whatever bar holds that key in each spec (EUI_CDM_BuffBarStore.lua).
+function ns.ClearBarLinks(key)
+    local db = EllesmereUIDB
+    if type(db) ~= "table" then return end
+    for _, s in ipairs({ "unlockAnchors", "unlockWidthMatch", "unlockHeightMatch", "unlockWidthMatchExtra", "unlockHeightMatchExtra" }) do
+        if type(db[s]) == "table" then db[s][key] = nil end
+    end
+end
+
+--- Adds bar data that keeps its own key (another profile's bar), at pos on
+--- screen (nil: the default place). Returns its spell data, with an empty list.
+function ns.AddCDMBarCopy(nb, pos)
+    local p, key, DC = ECME.db.profile, nb.key, EllesmereUI.Lite.DeepCopy
+    -- a list left from a bar of this key the profile once had goes first
+    local okA, spA = pcall(ns.GetActiveSpecProfiles)
+    for _, prof in pairs(okA and type(spA) == "table" and spA or {}) do
+        if type(prof) == "table" and type(prof.barSpells) == "table" then prof.barSpells[key] = nil end
+    end
+    ns._cdmStoreMemo = nil
+    ns.ClearBarLinks("CDM_" .. key)
+    p.cdmBars.bars[#p.cdmBars.bars + 1] = nb
+    p.cdmBarPositions = type(p.cdmBarPositions) == "table" and p.cdmBarPositions or {}
+    p.cdmBarPositions[key] = pos and DC(pos) or nil
+    -- Unlock layouts per spec or condition: one that does not know the bar
+    -- reads the base layout (ApplyLayer)
+    local root = EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData()
+    local base = type(root) == "table" and type(root.specUnlockOverrides) == "table" and root.specUnlockOverrides.baselineLayout
+    if type(base) == "table" and type(base.cdmPos) == "table" then
+        base.cdmPos[key] = pos and DC(pos) or nil
+        base.cdmGrow = type(base.cdmGrow) == "table" and base.cdmGrow or {}
+        base.cdmGrow[key] = nb.growDirection
+    end
+    local sd = ns.GetBarSpellData(key)
+    if sd then sd.assignedSpells = {} end
+    ns.BuildAllCDMBars()
+    return sd
+end
+
 function ns.AddCDMBar(barType, name, numRows)
     local BuildAllCDMBars = ns.BuildAllCDMBars
     local LayoutCDMBar = ns.LayoutCDMBar
     local RegisterCDMUnlockElements = ns.RegisterCDMUnlockElements
-    local MAX_CUSTOM_BARS = ns.MAX_CUSTOM_BARS
 
     local p = ECME.db.profile
     local bars = p.cdmBars.bars
-    local customCount = 0
-    for _, b in ipairs(bars) do
-        if b.key ~= "cooldowns" and b.key ~= "utility" and b.key ~= "buffs" and not b.isGhostBar then
-            customCount = customCount + 1
-        end
-    end
-    if customCount >= MAX_CUSTOM_BARS then return nil end
+    if ns.CustomBarRoom() < 1 then return nil end
     barType = barType or "cooldowns"
     local typeLabel = barType == "cooldowns" and "Cooldowns"
                    or barType == "utility" and "Utility"

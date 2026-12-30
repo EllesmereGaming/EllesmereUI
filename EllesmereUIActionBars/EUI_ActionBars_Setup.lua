@@ -178,7 +178,7 @@ function EAB:FinishSetup()
             RestoreBarPositions()
         else
             -- Combat reload: non-protected setup only; secure handler does the rest.
-            -- Stock bar disposal (including ActionBarParent) already happened at
+            -- Stock bar disposal already happened at
             -- file load time. OverrideActionBar is fully Blizzard-owned.
             EllesmereUI.SetCVar("SHOW_MULTI_ACTIONBAR_1", "1", "EllesmereUIActionBars")
             EllesmereUI.SetCVar("SHOW_MULTI_ACTIONBAR_2", "1", "EllesmereUIActionBars")
@@ -443,6 +443,8 @@ function EAB:FinishSetup()
         -- Cancel any pending restore (swap case: drop + immediate pickup)
         _gridRestorePending = false
         if not InCombatLockdown() then
+            -- First: it writes every bar's driver and may build a bar's buttons.
+            if GetCursorInfo() then EAB._ShowDragNeverBars() end
             for btn in pairs(_controllerButtons) do
                 SetShowGridInsecure(btn, true, SHOWGRID.GAME_EVENT)
             end
@@ -566,23 +568,23 @@ function EAB:FinishSetup()
     -- Mode's Always Show Buttons bit, by InitShowGridMonitor above.
 
     -- Suppress action bar tooltips per-bar when the setting is enabled.
-    -- Hooks GameTooltip:SetAction/SetPetAction which Blizzard action
-    -- buttons call on hover. Zero per-frame cost.
+    -- Hooks the GameTooltip calls the action, pet and stance buttons make on
+    -- hover. Zero per-frame cost.
+    local HideDisabledTooltip
     if GameTooltip then
-        local function ShouldHideTooltip(tip)
+        HideDisabledTooltip = function(tip)
             local owner = tip:GetOwner()
-            if not owner then return false end
-            local info = buttonToBar[owner]
-            if not info then return false end
-            local s = EAB.db and EAB.db.profile.bars[info.barKey]
-            return s and s.disableTooltips
+            if not owner then return end
+            -- Blizzard's own pet and stance buttons are not in buttonToBar:
+            -- the bar the layout stamped on them.
+            local info = buttonToBar[owner] or ns._eabFD[owner]
+            local key = info and info.barKey
+            local s = key and EAB.db and EAB.db.profile.bars[key]
+            if s and s.disableTooltips then tip:Hide() end
         end
-        hooksecurefunc(GameTooltip, "SetAction", function(self)
-            if ShouldHideTooltip(self) then self:Hide() end
-        end)
-        hooksecurefunc(GameTooltip, "SetPetAction", function(self)
-            if ShouldHideTooltip(self) then self:Hide() end
-        end)
+        hooksecurefunc(GameTooltip, "SetAction", HideDisabledTooltip)
+        hooksecurefunc(GameTooltip, "SetPetAction", HideDisabledTooltip)
+        hooksecurefunc(GameTooltip, "SetShapeshift", HideDisabledTooltip)
     end
 
     -- Attach hover hooks for mouseover -- DEFERRED one tick: ~290 HookScript
@@ -593,6 +595,15 @@ function EAB:FinishSetup()
     C_Timer_After(0, function()
         for _, info in ipairs(BAR_CONFIG) do
             AttachHoverHooks(info.key)
+        end
+        -- With Detailed Tooltips off a pet button writes its ability's name as
+        -- plain text, through none of the calls above.
+        if HideDisabledTooltip then
+            local function PetEnter() HideDisabledTooltip(GameTooltip) end
+            for i = 1, NUM_PET_ACTION_SLOTS or 10 do
+                local btn = _G["PetActionButton" .. i]
+                if btn then btn:HookScript("OnEnter", PetEnter) end
+            end
         end
     end)
 
@@ -789,31 +800,10 @@ function EAB:FinishSetup()
                         end
                     end
                 end
-                -- Show During Drag (per-bar opt-in, s.dragShow): surface bars saved as
-                -- Never so the drag can be dropped onto them. Surgical -- every other
-                -- visibility mode already shows during a drag (mouseover forcing
-                -- above, conditional drivers). Reuses the runtime _visOverride slot
-                -- (never persisted) and skips bars the toggle keybind already
-                -- overrides. Secure driver swaps are combat-blocked, so combat drags
-                -- leave Never bars hidden.
-                if not InCombatLockdown() and not _gridState._dragNeverForced then
-                    local forced
-                    for _, info in ipairs(BAR_CONFIG) do
-                        local s = EAB.db.profile.bars[info.key]
-                        if s and s.dragShow and s.enabled ~= false
-                           and EAB.VisibilityCompat.IsNever(s)
-                           and not (EAB._visOverride and EAB._visOverride[info.key]) then
-                            EAB._visOverride = EAB._visOverride or {}
-                            EAB._visOverride[info.key] = "always"
-                            forced = forced or {}
-                            forced[info.key] = true
-                        end
-                    end
-                    if forced then
-                        _gridState._dragNeverForced = forced
-                        EAB:RefreshRuntimeVisibility()
-                    end
-                end
+                EAB._ShowDragNeverBars()
+            elseif _gridState.shown then
+                -- A swap on a bar leaves the grid up: its next item keeps the bars.
+                EAB._ShowDragNeverBars()
             end
         else
             SetDragVisible(false)
@@ -1423,6 +1413,7 @@ function EAB:FinishSetup()
                         end
                     end
                 end
+                ns._eabPetRangeSync()
                 return
             end
             -- Full update path: only safe out of combat.
@@ -1443,6 +1434,7 @@ function EAB:FinishSetup()
                         end
                     end
                 end
+                ns._eabPetRangeSync()
                 return
             end
             -- Blizzard's bar update paints the pet buttons, and with no pet bar
@@ -1475,6 +1467,8 @@ function EAB:FinishSetup()
                     end
                 end
             end
+            -- The icons have their own color again: the range color goes over it.
+            ns._eabPetRangeSync()
             -- Layout only when the populated-slot SHAPE changed (summon,
             -- dismiss, swap): re-laying the whole bar per aura/usable event
             -- was the pet handler's dominant cost. Every other writer of the

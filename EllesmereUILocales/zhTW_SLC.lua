@@ -1233,6 +1233,11 @@ L["|cff478cebSimpleLootCouncil|r loaded.  |cff73716C/slc|r for options."] = "|cf
 -- == Autoroll and response-button notices, from the Simple Loot Council standalone translations ==
 L["A player who picks this response gets a roll on the council table automatically."] = "選擇此回應的玩家會自動在議會表中獲得一次擲骰。"
 L["Autoroll"] = "自動擲骰"
+L["%s (note required)"] = "%s（需要備註）"
+L["'%s' needs a note. Whisper your answer again with a note after the keyword."] = "'%s' 需要備註。請在關鍵字後加上備註，重新密語回覆。"
+L["A note is required for this response button"] = "此回應按鈕需要備註"
+L["A player cannot pick this response for an item until they have entered a note for it."] = "玩家必須先為該物品填寫備註，才能選擇此回應。"
+L["Require Note"] = "需要備註"
 L["Response buttons locked while loot session is active"] = "分裝進行期間，回應按鈕已鎖定"
 L["Your untouched response buttons now read in your language. Buttons you renamed, recoloured or added were kept."] = "未修改的回應按鈕現已顯示為你的語言。你重新命名、重新著色或新增的按鈕已保留。"
 

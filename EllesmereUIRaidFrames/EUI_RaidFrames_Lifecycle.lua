@@ -546,6 +546,8 @@ function ERF:OnEnable()
             end
         end
         -- Same cadence as the registrations (roster/roles/settings changes).
+        ns.UpdateCombatEventRegistration()
+        ns.UpdatePhasePartyEventRegistration()
         if ns.HM_Rebuild then ns.HM_Rebuild() end
     end
     ns.UpdatePowerEventRegistration = UpdatePowerEventRegistration

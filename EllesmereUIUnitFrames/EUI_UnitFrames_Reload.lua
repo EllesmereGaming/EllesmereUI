@@ -196,14 +196,11 @@ ReloadFramesBody = function()
                 local tsC = settings.castSpellTargetColor or { r=1, g=1, b=1 }
                 frame.Castbar.Target:SetTextColor(tsC.r, tsC.g, tsC.b)
                 frame.Castbar._showTarget = settings.showCastTarget ~= false
-                frame.Castbar._nameSide = settings.castSpellNameSide or "left"
-                frame.Castbar._tgtSide  = settings.castSpellTargetSide or "right"
-                frame.Castbar._durSide  = settings.castDurationSide or "right"
                 if not frame.Castbar._showTarget then
                     frame.Castbar.Target:Hide()
                 end
-                if frame.Castbar._layoutTextZones then
-                    frame.Castbar:_layoutTextZones()
+                if frame.Castbar._syncOffsetsAndLayout then
+                    frame.Castbar:_syncOffsetsAndLayout(settings)
                 end
             end
         end

@@ -1233,6 +1233,11 @@ L["|cff478cebSimpleLootCouncil|r loaded.  |cff73716C/slc|r for options."] = "|cf
 -- == Autoroll and response-button notices, from the Simple Loot Council standalone translations ==
 L["A player who picks this response gets a roll on the council table automatically."] = "Un giocatore che sceglie questa risposta ottiene automaticamente un tiro nella tabella del consiglio."
 L["Autoroll"] = "Tiro automatico"
+L["%s (note required)"] = "%s (nota obbligatoria)"
+L["'%s' needs a note. Whisper your answer again with a note after the keyword."] = "'%s' richiede una nota. Sussurra di nuovo la tua risposta con una nota dopo la parola chiave."
+L["A note is required for this response button"] = "Per questo pulsante di risposta è richiesta una nota"
+L["A player cannot pick this response for an item until they have entered a note for it."] = "Un giocatore non può scegliere questa risposta per un oggetto finché non ha inserito una nota."
+L["Require Note"] = "Richiedi nota"
 L["Response buttons locked while loot session is active"] = "Pulsanti di risposta bloccati mentre una sessione di bottino è attiva"
 L["Your untouched response buttons now read in your language. Buttons you renamed, recoloured or added were kept."] = "I tuoi pulsanti di risposta non modificati ora sono nella tua lingua. I pulsanti che hai rinominato, ricolorato o aggiunto sono stati mantenuti."
 

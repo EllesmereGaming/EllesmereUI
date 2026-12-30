@@ -797,7 +797,7 @@ local function ResolveGlowColor(ss)
     if ss.glowColor == "class" then
         local _, ct = UnitClass("player")
         if ct then
-            local cc = RAID_CLASS_COLORS[ct]
+            local cc = EllesmereUI.GetOwnClassColor(ct)
             if cc then return cc.r, cc.g, cc.b end
         end
     elseif ss.glowColor == "custom" and ss.glowColorR ~= nil then
@@ -858,7 +858,7 @@ local function ShowProcGlow(icon, cr, cg, cb)
             elseif ss.procGlowClassColor then
                 local _, ct = UnitClass("player")
                 if ct then
-                    local cc = RAID_CLASS_COLORS[ct]
+                    local cc = EllesmereUI.GetOwnClassColor(ct)
                     if cc then cr, cg, cb = cc.r, cc.g, cc.b end
                 end
             elseif ss.procGlowR ~= nil then

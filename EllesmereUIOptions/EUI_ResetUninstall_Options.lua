@@ -357,7 +357,9 @@ function _G._EUI_BuildResetSettingsPage(pageName, parent, yOffset)
         art      = IconArt(ICONS .. "sync.png", 34, WARN),
         eyebrow  = EllesmereUI.L("RESET SETTINGS"),
         title    = EllesmereUI.L("Start Fresh"),
-        desc     = EllesmereUI.L("Reset everything at once, or click a module below to reset only that one. Every reset asks you to confirm first, then reloads the UI."),
+        desc     = EllesmereUI._IS_STANDALONE
+            and EllesmereUI.L("Reset everything at once, or click a part below to reset only that one. Every reset asks you to confirm first, then reloads the UI.")
+            or EllesmereUI.L("Reset everything at once, or click a module below to reset only that one. Every reset asks you to confirm first, then reloads the UI."),
         button   = "Reset ALL Settings",
         onClick  = ConfirmResetAll,
         footnote = EllesmereUI.L("Every profile on this account is deleted. Export any profile you want to keep first."),
@@ -399,7 +401,9 @@ function _G._EUI_BuildUninstallPage(pageName, parent, yOffset)
         art     = UninstallArt,
         eyebrow = EllesmereUI.L("UNINSTALL"),
         title   = EllesmereUI.L("Uninstall EllesmereUI"),
-        desc    = EllesmereUI.L("Turn EUI off cleanly, without leaving its changes behind in your game settings."),
+        desc    = EllesmereUI._IS_STANDALONE
+            and EllesmereUI.L("Use this before you delete the addon. Deleting it alone leaves the game settings it changed as they are.")
+            or EllesmereUI.L("Turn EUI off cleanly, without leaving its changes behind in your game settings."),
         bullets = {
             { text = EllesmereUI.L("Puts back the game settings EUI changed"), color = BLUE },
             { text = EllesmereUI.L("Turns EUI off for every character, then reloads the UI"), color = WARN },

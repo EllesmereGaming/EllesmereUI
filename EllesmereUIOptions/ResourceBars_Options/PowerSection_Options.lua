@@ -26,7 +26,11 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
     local hdr
     hdr, h = W:SectionHeader(parent, "POWER BAR", y);  y = y - h
     -- Move in Unlock Mode on the title; handed back so the page's preview eye sits after it.
-    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_Power", disabled = powerOff, disabledTooltip = powerDisTip })
+    -- A bar on the cursor has no mover.
+    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_Power",
+        disabled = function() return powerOff() or cfg().anchorTo == "mouse" end,
+        disabledTooltip = function() return powerOff() and powerDisTip or "Anchor to Cursor" end,
+        requireState = function() return powerOff() and "enabled" or "disabled" end })
 
     local _advTop = y  -- content top; also used by the Simple override overlay
     -- Row 1: Show Power Bar | Orientation
@@ -56,7 +60,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
               c.orientation = v; Refresh()
           end }
     );  y = y - h
-    if not EllesmereUI._prebuilding then
+    if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then
     AddFormBarBtn(powerEnableRow._leftRegion, cfg, RebuildPower)
     end
 
@@ -819,9 +823,10 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                   end },
             },
         })
-        if not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshPower) end
+        if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshPower) end
     end
     local powerSettingsBtn
+    ns.ERB_ThresholdCompare(powerColorRow._rightRegion, cfg, "thresholdPct")
     if not EllesmereUI._prebuilding then
     powerSettingsBtn = BuildThresholdSettingsButton({
         parentRgn = powerColorRow._rightRegion,

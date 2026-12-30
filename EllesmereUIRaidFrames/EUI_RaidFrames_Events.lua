@@ -781,6 +781,10 @@ local function OnEvent(self, event, arg1, ...)
                 ns._LayoutPartyFrames()
             end
             if ns._UpdateRoleIcons then ns._UpdateRoleIcons() end
+            -- The power events your role wants, with the Healer Mana Display
+            -- rows that ride them, then the bar itself.
+            if ns.UpdatePowerEventRegistration then ns.UpdatePowerEventRegistration() end
+            ns._RefreshOwnRole()
         end
     elseif event == "PLAYER_DIFFICULTY_CHANGED" then
         -- Hide Groups 5-8 in Mythic Raid (heard only while on): a switch inside

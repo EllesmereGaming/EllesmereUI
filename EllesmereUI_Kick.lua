@@ -318,6 +318,14 @@ function EllesmereUI.AttachSecureUnitMenu(frame)
     return proxy
 end
 
+-- The interrupt lookup below serves the modules that draw enemy cast bars; a
+-- standalone build of another one has only the click and menu helpers above.
+do
+    local host = ...
+    if type(host) == "string" and host:find("Standalone") and host ~= "EllesmereUINameplates"
+       and host ~= "EllesmereUIUnitFrames" and host ~= "EllesmereUIMythicTimer" then return end
+end
+
 local kickFrame = CreateFrame("Frame")
 kickFrame:RegisterEvent("PLAYER_LOGIN")
 kickFrame:RegisterEvent("SPELLS_CHANGED")

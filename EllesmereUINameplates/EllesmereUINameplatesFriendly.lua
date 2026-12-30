@@ -77,6 +77,18 @@ local function IsFriendlyEnabled()
     return not ns.FriendlyNameOnlyNow(fp)
 end
 
+-- Whether friendly health bars of ours can be on screen: in instances Blizzard draws the
+-- friendly nameplates, so the nameplate frame keeps its size there.
+function ns.NP_FriendlyBarsShown()
+    return friendlyEnabled and not ns.InFriendlyInstance()
+end
+
+-- The friendly health bar's centre above the nameplate frame's centre.
+function ns.NP_FriendlyBarY()
+    local fp = FP()
+    return ((fp and fp.friendlyPlateYOffset) or 0) + ns.FRIENDLY_Y_BASE + FRIENDLY_PLATE_Y_OFFSET
+end
+
 local function IsNameOnlyMode()
     if IsInFollowerDungeon() then return false end
     local fp = FP()
@@ -637,13 +649,15 @@ local function SetOverlayTitle(overlay, unit)
     overlay.title:Hide()
 end
 
--- UNIT_NAME_UPDATE: the server sent the name after the plate came up.
+-- UNIT_NAME_UPDATE: the server sent the name after the plate came up, and the
+-- subtitle with it.
 -- UNIT_FLAGS / UNIT_FACTION: the unit changed side, so its color did.
 local function OnOverlayEvent(self, event)
     local unit = self.unit
     if not unit then return end
     if event == "UNIT_NAME_UPDATE" then
         PaintOverlayName(self, unit)
+        SetOverlayTitle(self, unit)
     elseif event == "UNIT_FLAGS" or event == "UNIT_FACTION" then
         ApplyOverlayStyle(self, unit)
     end
@@ -680,7 +694,7 @@ local function ShowNPCOverlay(nameplate, unit)
     if overlay:GetParent() ~= nameplate then
         overlay:SetParent(nameplate)
         overlay:ClearAllPoints()
-        overlay:SetPoint("CENTER", nameplate, "CENTER", 0, -NPC_OVERLAY_Y_OFFSET)
+        overlay:SetPoint("CENTER", nameplate, "CENTER", 0, ns.GetHitboxYShift() - NPC_OVERLAY_Y_OFFSET)
         overlay:SetFrameLevel(nameplate:GetFrameLevel() + 5)
     end
     overlay:Show()
@@ -2386,7 +2400,7 @@ function FriendlyFrame:SetUnit(unit, nameplate)
     -- Single center anchor to prevent pixel shimmer when nameplate bounces.
     -- Distance rides the shared friendly baseline lift so full plates and
     -- name-only names sit at the same height (see ns.FRIENDLY_Y_BASE).
-    local yOff = ((FP() and FP().friendlyPlateYOffset) or 0) + (ns.FRIENDLY_Y_BASE or 0)
+    local yOff = ((FP() and FP().friendlyPlateYOffset) or 0) + (ns.FRIENDLY_Y_BASE or 0) + ns.GetHitboxYShift()
     self:SetPoint("CENTER", nameplate, "CENTER", 0, yOff)
     self:SetSize(1, 1)
     self:SetFrameLevel(nameplate:GetFrameLevel() + 1)
@@ -2401,6 +2415,8 @@ function FriendlyFrame:SetUnit(unit, nameplate)
     -- Suppress Blizzard UF via reparenting (immediate, no OnUpdate needed)
     SuppressBlizzardUF(unit, nameplate)
     ns.NP_DropNameOnlyMarker(nameplate)
+    -- After Blizzard's own hit-test points, on the tick the unit is assigned.
+    ns.NP_ApplyHitBounds(nameplate, false, unit)
 
     self:RegisterUnitEvent("UNIT_HEALTH", unit)
     self:RegisterUnitEvent("UNIT_NAME_UPDATE", unit)
@@ -2862,13 +2878,24 @@ end)
 --  Live refresh of friendly plate Y offset
 -------------------------------------------------------------------------------
 function ns.RefreshFriendlyPlateYOffset()
+    -- The click area first: the frame can grow with the offset.
+    if ns._npFriendlyBoxes then ns.RefreshHitboxSize() end
+    ns.NP_PlaceFriendlyPlates()
+end
+
+-- Seat the live friendly plates, and the name-only overlays, on their nameplates.
+function ns.NP_PlaceFriendlyPlates()
+    local shift = ns.GetHitboxYShift()
     -- Same baseline lift as the spawn path (see ns.FRIENDLY_Y_BASE).
-    local yOff = ((FP() and FP().friendlyPlateYOffset) or 0) + (ns.FRIENDLY_Y_BASE or 0)
+    local yOff = ((FP() and FP().friendlyPlateYOffset) or 0) + (ns.FRIENDLY_Y_BASE or 0) + shift
     for _, plate in pairs(friendlyPlates) do
         if plate.nameplate then
             plate:ClearAllPoints()
             plate:SetPoint("CENTER", plate.nameplate, "CENTER", 0, yOff)
         end
+    end
+    for nameplate, overlay in pairs(npcOverlays) do
+        overlay:SetPoint("CENTER", nameplate, "CENTER", 0, shift - NPC_OVERLAY_Y_OFFSET)
     end
 end
 
@@ -2894,6 +2921,7 @@ function ns.RefreshFriendlyPlateSize()
             ns.NP_ApplyForeverLevelBox(plate, h)
         end
     end
+    if ns._npFriendlyBoxes then ns.RefreshHitboxSize() end
 end
 
 -- WoW Forever's Show Level Box flipped (ns.RefreshAllSettings): each shown
@@ -2925,7 +2953,7 @@ end
 -- Repaints every live full plate's bar and name (color settings, the class
 -- palette, profile switches), the same way the spawn path paints them.
 -- paletteChanged: the class palette moved, so a Class Colored guild line
--- (either friendly mode) is repainted too.
+-- (either friendly mode) and Class Color target arrows are repainted too.
 function ns.RefreshFriendlyColors(paletteChanged)
     -- Class Colored Health Bar decides whether the group tint can show
     ns.NP_FriendlyGroupWatch()
@@ -2936,6 +2964,7 @@ function ns.RefreshFriendlyColors(paletteChanged)
     if paletteChanged and fp and fp.friendlyBelowNameClassColor then
         ns.RefreshFriendlyBelowName()
     end
+    if paletteChanged then ns.NP_RetintClassArrows(friendlyPlates, fp) end
 end
 
 -- Re-apply the full-plate friendly name text size to all live plates so the
@@ -3631,6 +3660,8 @@ function ns.UpdateFriendlyNameplateSystem()
     end
     if partyOnly or partyOnlyWas then ns.NP_SweepPartyOnlyPlates() end
 
+    -- Friendly health bars came or went (a style or zone change): the click area follows.
+    if ns.NP_FriendlyBarsShown() ~= (ns._npFriendlyBoxes == true) then ns.RefreshHitboxSize() end
     -- Apply friendly click-through (independent of player/NPC plate mode).
     ApplyFriendlyClickThrough()
     -- Markers In Front of Nameplates follows a style switch: Name Only plates get

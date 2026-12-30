@@ -124,51 +124,57 @@ function _G._EUI_BuildGamepadPage(pageName, parent, yOffset)
     ---------------------------------------------------------------------------
     --  ACTION BARS
     ---------------------------------------------------------------------------
-    _, h = W:SectionHeader(parent, "ACTION BARS", y);  y = y - h
+    -- A standalone build shows its own module's part of the page alone.
+    local Offers = EllesmereUI._Offers
+    if Offers("gamepad", "actionBars") then
+        _, h = W:SectionHeader(parent, "ACTION BARS", y);  y = y - h
 
-    local abNS = ABNS()
-    -- The checklist replaces this placeholder dropdown (DualRow only builds
-    -- plain widgets); the placeholder keeps the label, its tooltip and the
-    -- disabled state while Action Bars is not loaded.
-    local barRow
-    barRow, h = W:DualRow(parent, y,
-        { type = "dropdown", text = "Hide Action Bars",
-          tooltip = FV and "Checked bars hide while WoW's gamepad interface is on."
-              or "Checked bars hide while a controller is connected and gamepad mode is on.",
-          values = { __placeholder = "..." }, order = { "__placeholder" },
-          getValue = function() return "__placeholder" end,
-          setValue = function() end,
-          disabled = function() return not ABNS() end,
-          disabledTooltip = "Action Bars" },
-        BLANK());  y = y - h
+        local abNS = ABNS()
+        -- The checklist replaces this placeholder dropdown (DualRow only builds
+        -- plain widgets); the placeholder keeps the label, its tooltip and the
+        -- disabled state while Action Bars is not loaded.
+        local barRow
+        barRow, h = W:DualRow(parent, y,
+            { type = "dropdown", text = "Hide Action Bars",
+              tooltip = FV and "Checked bars hide while WoW's gamepad interface is on."
+                  or "Checked bars hide while a controller is connected and gamepad mode is on.",
+              values = { __placeholder = "..." }, order = { "__placeholder" },
+              getValue = function() return "__placeholder" end,
+              setValue = function() end,
+              disabled = function() return not ABNS() end,
+              disabledTooltip = "Action Bars" },
+            BLANK());  y = y - h
 
-    if abNS and not EllesmereUI._prebuilding then
-        local rgn = barRow._leftRegion
-        if rgn._control then rgn._control:Hide() end
-        local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-            rgn, 210, rgn:GetFrameLevel() + 2,
-            BarItems(abNS), BarHidden, SetBarHidden, nil, nil, nil, nil, nil, { undo = true })
-        PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
-        rgn._control = cbDD
-        rgn._lastInline = nil
-        EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+        if abNS and not EllesmereUI._prebuilding then
+            local rgn = barRow._leftRegion
+            if rgn._control then rgn._control:Hide() end
+            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
+                rgn, 210, rgn:GetFrameLevel() + 2,
+                BarItems(abNS), BarHidden, SetBarHidden, nil, nil, nil, nil, nil, { undo = true })
+            PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+            rgn._control = cbDD
+            rgn._lastInline = nil
+            EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
 
-        -- Chrome only (no search entry), so the index pass skips it too.
-        y = EllesmereUI.BuildNoteRow(parent, y, "Hidden bars still show in Quick Keybind mode so you can bind them.")
-    elseif abNS then
-        -- The index pass still steps past the note (BuildNoteRow's 34px row)
-        -- so the rows below index at their live positions.
-        y = y - 34
+            -- Chrome only (no search entry), so the index pass skips it too.
+            y = EllesmereUI.BuildNoteRow(parent, y, "Hidden bars still show in Quick Keybind mode so you can bind them.")
+        elseif abNS then
+            -- The index pass still steps past the note (BuildNoteRow's 34px row)
+            -- so the rows below index at their live positions.
+            y = y - 34
+        end
+
+        _, h = W:Spacer(parent, y, 20);  y = y - h
     end
-
-    _, h = W:Spacer(parent, y, 20);  y = y - h
 
     ---------------------------------------------------------------------------
     --  CAST BARS
     ---------------------------------------------------------------------------
+    local ufCfg, rbCfg = Offers("gamepad", "unitFrames"), Offers("gamepad", "resourceBars")
+    if not (ufCfg or rbCfg) then return math.abs(y) end
     _, h = W:SectionHeader(parent, "CAST BARS", y);  y = y - h
 
-    _, h = W:DualRow(parent, y,
+    ufCfg = ufCfg and
         { type = "toggle", text = "Hide Unit Frames Cast Bar",
           tooltip = FV and "Blizzard's gamepad interface shows its own cast bar."
               or "Blizzard's gamepad interface shows its own cast bar.",
@@ -192,7 +198,8 @@ function _G._EUI_BuildGamepadPage(pageName, parent, yOffset)
           disabledTooltip = function()
               if not UFPlayer() then return "Unit Frames" end
               return "This option requires the Unit Frames player frame and its cast bar to be enabled"
-          end },
+          end }
+    rbCfg = rbCfg and
         { type = "toggle", text = "Hide Resource Bars Cast Bar",
           tooltip = FV and "Blizzard's gamepad interface shows its own cast bar."
               or "Blizzard's gamepad interface shows its own cast bar.",
@@ -213,7 +220,8 @@ function _G._EUI_BuildGamepadPage(pageName, parent, yOffset)
           disabledTooltip = function()
               if not RBCast() then return "Resource & Cast Bars" end
               return "This option requires the cast bar in Resource & Cast Bars to be enabled"
-          end });  y = y - h
+          end }
+    _, h = W:DualRow(parent, y, ufCfg or rbCfg, ufCfg and rbCfg or BLANK());  y = y - h
 
     -- Framework contract: return the positive total content height.
     return math.abs(y)

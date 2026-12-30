@@ -121,6 +121,40 @@ function EllesmereUI.SetAuraBuffGrowDir(v)
     LayoutIcons()
 end
 
+-- The row's size for the icons it shows now.
+local function RowSize()
+    local p = db.profile.display
+    local baseScale = p.scale or 1.0
+    local sz = floor(ICON_SIZE * baseScale + 0.5)
+    local iconH = sz
+    if p.iconShape and p.iconShape ~= "none" then sz, iconH = ns.IconDimensions(sz, p) end
+    local spacing = p.iconSpacing or 8
+    -- Fits all active icons (same set LayoutIcons places: reminders + merged beacon icons unless cursor-routed); falls back to a 2-wide grabbable box when empty so the mover overlay stays draggable.
+    local count = #activeIcons
+    local beaconsOnCursor = CursorAttachActive(p) and cursorAnchor
+    if _B.icons and not beaconsOnCursor then
+        for _, id in ipairs(_B.ALL or {}) do
+            if _B.iconState and _B.iconState[id] and _B.icons[id] then count = count + 1 end
+        end
+    end
+    if count < 1 then count = 2 end
+    local w = count * sz + (count - 1) * spacing
+    local textH = 0
+    if p.showText then
+        textH = (p.textSize or 11) + abs(p.textYOffset or -2)
+    end
+    local h = iconH + textH
+    return w, h
+end
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): the row by the settings of the
+-- profile in use, read only (getSize below also resizes the row on screen).
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIAuraBuffReminders = function()
+    local w, h = RowSize()
+    return { { key = "EABR_Reminders", label = "AuraBuff Reminders", w = w, h = h } }
+end
+
 local function RegisterUnlockElements()
     if not EllesmereUI or not EllesmereUI.RegisterUnlockElements then return end
     local MK = EllesmereUI.MakeUnlockElement
@@ -135,27 +169,7 @@ local function RegisterUnlockElements()
             noResize = true,
             getFrame = function() return iconAnchor end,
             getSize = function()
-                local p = db.profile.display
-                local baseScale = p.scale or 1.0
-                local sz = floor(ICON_SIZE * baseScale + 0.5)
-                local iconH = sz
-                if p.iconShape and p.iconShape ~= "none" then sz, iconH = ns.IconDimensions(sz, p) end
-                local spacing = p.iconSpacing or 8
-                -- Fits all active icons (same set LayoutIcons places: reminders + merged beacon icons unless cursor-routed); falls back to a 2-wide grabbable box when empty so the mover overlay stays draggable.
-                local count = #activeIcons
-                local beaconsOnCursor = CursorAttachActive(p) and cursorAnchor
-                if _B.icons and not beaconsOnCursor then
-                    for _, id in ipairs(_B.ALL or {}) do
-                        if _B.iconState and _B.iconState[id] and _B.icons[id] then count = count + 1 end
-                    end
-                end
-                if count < 1 then count = 2 end
-                local w = count * sz + (count - 1) * spacing
-                local textH = 0
-                if p.showText then
-                    textH = (p.textSize or 11) + abs(p.textYOffset or -2)
-                end
-                local h = iconH + textH
+                local w, h = RowSize()
                 -- Resizes the anchor for the overlay
                 if iconAnchor then ResizeAnchorCentered(w, h) end
                 return w, h
@@ -179,7 +193,7 @@ local function RegisterUnlockElements()
             loadPos = function()
                 local pos = db.profile.unlockPos
                 -- A stored grow edge (LEFT/RIGHT of UIParent's CENTER) reports the row's CENTER, the form unlock mode works in.
-                -- That CENTER follows the live width, so a Discard after the icon count changed moves the edge by half the change.
+                -- That CENTER follows the live width, so a Discard puts the stored table back instead (loadRawPos / saveRawPos).
                 if not pos or (pos.point ~= "LEFT" and pos.point ~= "RIGHT") or pos.relPoint ~= "CENTER" then
                     return pos
                 end

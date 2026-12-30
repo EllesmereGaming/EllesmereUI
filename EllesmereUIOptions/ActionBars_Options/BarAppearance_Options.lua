@@ -256,6 +256,10 @@ local function BuildBarAppearance(parent, y, ctx)
     -- undoDeep/undoAfter: the click's undo over that root (a setter that
     -- writes more than its key); without, each click is a step of its key.
     local function BuildChecklist(rgn, items, get, set, onMenuClosed, undoDeep, undoAfter)
+        -- Compare Profiles reads the boxes here (the stand-in's label names
+        -- them); the dropdown lends its setter.
+        local cc = rawget(rgn, "_captureCfg")
+        EllesmereUI.CompareCheckItems(rgn, type(cc) == "table" and cc.text or "", items, get)
         if EllesmereUI._prebuilding then return end
         if rgn._control then rgn._control:Hide() end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
@@ -513,6 +517,7 @@ local function BuildBarAppearance(parent, y, ctx)
                     EAB.db.profile.bars[key].borderAboveEffects = ba
                     if bc then EAB.db.profile.bars[key].borderColor = { r=bc.r, g=bc.g, b=bc.b, a=bc.a } end
                     EAB.db.profile.bars[key].borderClassColor = bcc
+                    CopyGradientKeys(SB(), EAB.db.profile.bars[key], "border")
                     EAB:ApplyBordersForBar(key)
                 end
                 EllesmereUI:RefreshPage()
@@ -561,6 +566,7 @@ local function BuildBarAppearance(parent, y, ctx)
                         EAB.db.profile.bars[key].borderAboveEffects = ba
                         if bc then EAB.db.profile.bars[key].borderColor = { r=bc.r, g=bc.g, b=bc.b, a=bc.a } end
                         EAB.db.profile.bars[key].borderClassColor = bcc
+                        CopyGradientKeys(SB(), EAB.db.profile.bars[key], "border")
                         EAB:ApplyBordersForBar(key)
                     end
                     EllesmereUI:RefreshPage()
@@ -652,11 +658,7 @@ local function BuildBarAppearance(parent, y, ctx)
                     SUpdatePreview()
                 end, {
                 start = function()
-                    if SGet("borderClassColor") then
-                        local _, ct = UnitClass("player")
-                        local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-                        if cc then return cc.r, cc.g, cc.b, 1 end
-                    end
+                    if SGet("borderClassColor") then return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end
                     local c = SGet("borderColor")
                     if c then return c.r or 0, c.g or 0, c.b or 0, 1 end
                     return 0, 0, 0, 1
@@ -684,12 +686,7 @@ local function BuildBarAppearance(parent, y, ctx)
                           SB().borderClassColor = true
                           BorderRestyle()
                       end,
-                      color = function()
-                          local _, ct = UnitClass("player")
-                          local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-                          if cc then return cc.r, cc.g, cc.b end
-                          return 1, 1, 1
-                      end,
+                      color = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
                       follows = "Follows your class color" },
                 },
                 startCustom = function()
@@ -742,12 +739,7 @@ local function BuildBarAppearance(parent, y, ctx)
               end,
               refreshAlpha = function() return (SGet("borderClassColor") or BorderNone()) and 0.3 or 1 end },
             { tooltip = "Class Colored", hasAlpha = false,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-                  if cc then return cc.r, cc.g, cc.b end
-                  return 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
               setValue = function() end,
               onClick = function()
                   PickColor({ mode = "class" })
@@ -863,6 +855,7 @@ local function BuildBarAppearance(parent, y, ctx)
         })
     end
 
+    -- undoDeep on the shape: the pick also writes the zoom, the border and the text sizes and offsets.
     local classColorBorderRow
     classColorBorderRow, h = W:DualRow(parent, y,
         EllesmereUI.BlizzStyle.Gate("actionbars", { type="dropdown", text="Custom Button Shape",
@@ -880,6 +873,17 @@ local function BuildBarAppearance(parent, y, ctx)
           getValue=function()
               local v = SGet("buttonShape")
               return v or "none"
+          end,
+          undoDeep=SB, undoCogShallow=true,
+          undoAfter=function()
+              local k = SelectedKey()
+              EAB:ApplyShapesForBar(k)
+              EAB:ApplyPaddingForBar(k)
+              EAB:ApplyBordersForBar(k)
+              EAB:ApplyFontsForBar(k)
+              EAB:ApplyIconBackgroundForBar(k)
+              EAB:RefreshProcGlows()
+              SUpdatePreview()
           end,
           setValue=function(v)
               -- The shape, its icon zoom, border thickness and text sizes and
@@ -1036,7 +1040,7 @@ local function BuildBarAppearance(parent, y, ctx)
     -- Icon Background | Blizzard Icon Background
     local slotBgRow
     slotBgRow, h = W:DualRow(parent, y,
-        EllesmereUI.BlizzStyle.Gate("actionbars", { type="slider", text="Icon Background", min=0, max=100, step=1,
+        EllesmereUI.BlizzStyle.Gate("actionbars", { cmpShared=true, type="slider", text="Icon Background", min=0, max=100, step=1,
           disabled=BlizzStyleOn, disabledTooltip=EllesmereUI.BlizzStyle.Label("actionbars"), requireState="disabled",
           getValue=function()
               local v = EAB.db.profile.slotBgOpacity
@@ -1047,7 +1051,7 @@ local function BuildBarAppearance(parent, y, ctx)
               EAB.db.profile.slotBgOpacity = v
               EAB:ApplySlotBackgroundColor()
           end }),
-        { type="toggle", text="Blizzard Icon Background",
+        { cmpShared=true, type="toggle", text="Blizzard Icon Background",
           getValue=function() return EAB.db.profile.showBlizzIconBg or false end,
           setValue=function(v)
               EAB.db.profile.showBlizzIconBg = v
@@ -1802,7 +1806,7 @@ local function BuildBarAppearance(parent, y, ctx)
     -- Desaturate on Cooldown | Alpha on Cooldown
     RowSearch("Alpha on Cooldown", { "Alpha when on CD" })
     _, h = W:DualRow(parent, y,
-        { type="toggle", text="Desaturate on Cooldown",
+        { cmpShared=true, type="toggle", text="Desaturate on Cooldown",
           -- setValue runs a one-shot catch-up sweep: cooldown repaints happen on edges only, so an icon grey at uncheck time would stay grey.
           tooltip="Grays out icons on cooldown, except the global cooldown.",
           getValue=function() return EAB.db.profile.desaturateOnCooldown or false end,
@@ -1814,7 +1818,7 @@ local function BuildBarAppearance(parent, y, ctx)
                   EAB._DesatSettingChanged(v and true or false)
               end
           end },
-        { type="slider", text="Alpha on Cooldown", min=0, max=100, step=5,
+        { cmpShared=true, type="slider", text="Alpha on Cooldown", min=0, max=100, step=5,
           getValue=function() return EAB.db.profile.alphaWhenOnCD or 100 end,
           setValue=function(v)
               EAB.db.profile.alphaWhenOnCD = v
@@ -1823,9 +1827,13 @@ local function BuildBarAppearance(parent, y, ctx)
 
     -- Out of Range Coloring | Cooldown Swipe Opacity
     RowSearch("Cooldown Swipe Opacity", { "CD Swipe Opacity" })
+    -- Stances have no range: off limits on their bar.
+    local function RangeStance() return SelectedKey() == "StanceBar" end
+    local STANCE_TIP = "Stances have no range."
     local rangeSwipeRow
     rangeSwipeRow, h = W:DualRow(parent, y,
         { type="toggle", text="Out of Range Coloring",
+          disabled=RangeStance, disabledTooltip=STANCE_TIP, rawTooltip=true,
           getValue=function()
               return SGet("outOfRangeColoring") or false
           end,
@@ -1833,7 +1841,7 @@ local function BuildBarAppearance(parent, y, ctx)
               SSet("outOfRangeColoring", v, function() EAB:ApplyRangeColoring() end)
               EllesmereUI:RefreshPage()
           end },
-        { type="slider", text="Cooldown Swipe Opacity", min=0, max=100, step=5, trackWidth=120,
+        { cmpShared=true, type="slider", text="Cooldown Swipe Opacity", min=0, max=100, step=5, trackWidth=120,
           getValue=function() return EAB.db.profile.cdSwipeAlpha or 80 end,
           setValue=function(v)
               EAB.db.profile.cdSwipeAlpha = v
@@ -1854,6 +1862,7 @@ local function BuildBarAppearance(parent, y, ctx)
                 EAB:ApplyRangeColoring(); EllesmereUI:RefreshPage()
             end,
             isSynced = function()
+                if RangeStance() then return true end  -- nothing to pass on from there
                 local v = SB().outOfRangeColoring or false
                 for _, key in ipairs(GROUP_BAR_ORDER) do
                     if (EAB.db.profile.bars[key].outOfRangeColoring or false) ~= v then return false end
@@ -1892,7 +1901,7 @@ local function BuildBarAppearance(parent, y, ctx)
         leftRgn._lastInline = rangeSwatch
 
         local function RangeDisabled()
-            return not SGet("outOfRangeColoring")
+            return RangeStance() or not SGet("outOfRangeColoring")
         end
 
         EllesmereUI.RegisterWidgetRefresh(function()
@@ -1902,18 +1911,22 @@ local function BuildBarAppearance(parent, y, ctx)
         end)
         rangeSwatch:SetAlpha(RangeDisabled() and 0.3 or 1)
 
-        local rangeBlock = CreateFrame("Frame", nil, rangeSwatch)
-        rangeBlock:SetAllPoints()
-        rangeBlock:SetFrameLevel(rangeSwatch:GetFrameLevel() + 10)
-        rangeBlock:EnableMouse(true)
-        rangeBlock:SetScript("OnEnter", function()
-            EllesmereUI.ShowWidgetTooltip(rangeSwatch, EllesmereUI.DisabledTooltip("Out of Range Coloring"))
-        end)
-        rangeBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        EllesmereUI.RegisterWidgetRefresh(function()
+        -- A hidden build hands back a stand-in swatch: no frame to block.
+        if not EllesmereUI._prebuilding then
+            local rangeBlock = CreateFrame("Frame", nil, rangeSwatch)
+            rangeBlock:SetAllPoints()
+            rangeBlock:SetFrameLevel(rangeSwatch:GetFrameLevel() + 10)
+            rangeBlock:EnableMouse(true)
+            rangeBlock:SetScript("OnEnter", function()
+                EllesmereUI.ShowWidgetTooltip(rangeSwatch, RangeStance() and EllesmereUI.L(STANCE_TIP)
+                    or EllesmereUI.DisabledTooltip("Out of Range Coloring"))
+            end)
+            rangeBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+            EllesmereUI.RegisterWidgetRefresh(function()
+                rangeBlock:SetShown(RangeDisabled())
+            end)
             rangeBlock:SetShown(RangeDisabled())
-        end)
-        rangeBlock:SetShown(RangeDisabled())
+        end
     end
     -- Inline swatch for Cooldown Swipe Opacity (right): color-only (hasAlpha=false), since alpha lives on the slider.
     do
@@ -1936,21 +1949,24 @@ local function BuildBarAppearance(parent, y, ctx)
         local function SwipeDisabled()
             return (EAB.db.profile.cdSwipeAlpha or 80) == 0
         end
-        local block = CreateFrame("Frame", nil, swatch)
-        block:SetAllPoints(); block:SetFrameLevel(swatch:GetFrameLevel() + 10); block:EnableMouse(true)
-        block:SetScript("OnEnter", function()
-            EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("Set Cooldown Swipe Opacity above 0"))
-        end)
-        block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        EllesmereUI.RegisterWidgetRefresh(function()
-            updateSwatch()
-            local off = SwipeDisabled()
-            swatch:SetAlpha(off and 0.3 or 1)
-            block:SetShown(off)
-        end)
-        local off0 = SwipeDisabled()
-        swatch:SetAlpha(off0 and 0.3 or 1)
-        block:SetShown(off0)
+        -- A hidden build hands back a stand-in swatch: no frame to block.
+        if not EllesmereUI._prebuilding then
+            local block = CreateFrame("Frame", nil, swatch)
+            block:SetAllPoints(); block:SetFrameLevel(swatch:GetFrameLevel() + 10); block:EnableMouse(true)
+            block:SetScript("OnEnter", function()
+                EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("Set Cooldown Swipe Opacity above 0"))
+            end)
+            block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+            EllesmereUI.RegisterWidgetRefresh(function()
+                updateSwatch()
+                local off = SwipeDisabled()
+                swatch:SetAlpha(off and 0.3 or 1)
+                block:SetShown(off)
+            end)
+            local off0 = SwipeDisabled()
+            swatch:SetAlpha(off0 and 0.3 or 1)
+            block:SetShown(off0)
+        end
     end
 
     -- Hide Charge Count at 0 | Item Information: Item Rank (this bar's) and
@@ -1963,7 +1979,7 @@ local function BuildBarAppearance(parent, y, ctx)
             "Show Item Rank", "Show Equipped Item Color" })
         local itemRow
         itemRow, h = W:DualRow(parent, y,
-            { type="toggle", text="Hide Charge Count at 0",
+            { cmpShared=true, type="toggle", text="Hide Charge Count at 0",
               getValue=function() return EAB.db.profile.hideZeroCount or false end,
               setValue=function(v)
                   EAB.db.profile.hideZeroCount = v or nil
@@ -1976,7 +1992,7 @@ local function BuildBarAppearance(parent, y, ctx)
         BuildChecklist(itemRow._rightRegion, {
             { key = "rank", label = "Item Rank",
               tooltip = "Shows the quality diamond on consumables." },
-            { key = "equipped", label = "Equipped Item Color",
+            { key = "equipped", label = "Equipped Item Color", cmpShared = true,
               lockedFn = BlizzStyleOn,
               lockedTooltip = function()
                   return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("actionbars"), "disabled")
@@ -2036,7 +2052,7 @@ local function BuildBarAppearance(parent, y, ctx)
     -- One Button Assist Icon | blank
     local obaRow
     obaRow, h = W:DualRow(parent, y,
-        { type="toggle", text="One Button Assist Icon",
+        { cmpShared=true, type="toggle", text="One Button Assist Icon",
           getValue=function() return EAB.db.profile.obaIconEnabled ~= false end,
           setValue=function(v)
               EAB.db.profile.obaIconEnabled = v
@@ -2483,7 +2499,7 @@ local function BuildBarAppearance(parent, y, ctx)
             disabled = TextOff.cooldown,
             disabledTooltip = "Cooldown Numbers",
             rows = {
-                { type="toggle", label="Charge Recharge Numbers",
+                { cmpShared=true, type="toggle", label="Charge Recharge Numbers",
                   tooltip="Also shows the recharge timer while a charge is banked.",
                   get=function() return EAB.db.profile.showChargeRechargeNumbers ~= false end,
                   set=function(v)

@@ -1269,6 +1269,14 @@ local function MigrateLegacySV()
     for _, prof in pairs(profiles) do MigrateLegacyProfile(prof) end
 end
 
+-- Standalone builds only: a player who installs this one addon wants it on, so
+-- a brand-new account starts with it switched on. Stored in the profile, never
+-- a default: a profile that comes in from the suite keeps what it says. With no
+-- key bound it still draws nothing.
+if EllesmereUI._IS_STANDALONE then
+    EllesmereUI.OnFreshStandalone(function(Module) Module("EllesmereUIQuickdraw").enabled = true end)
+end
+
 function EQD:OnInitialize()
     MigrateLegacySV()
     SetDB(EllesmereUI.Lite.NewDB("EllesmereUIQuickdrawDB", DB_DEFAULTS))

@@ -315,7 +315,7 @@ local function BuildSelfCombatTextSection(parent, y)
     end
     -- A category toggle's color, locked while the feature or that category is off
     local function sctSwatch(rgn, key, colorKey, label)
-        if EllesmereUI._prebuilding then return end
+        if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
         EllesmereUI.BuildInlineSwatches(rgn, { {
             disabled = function() return sctOff() or not SCTGet(key) end,
             disabledTooltip = function() return sctOff() and "Self Combat Text" or label end,
@@ -1050,7 +1050,9 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Level Up Toast (EllesmereUIQoL_LevelUp.lua): ticking it plays a
         -- preview. On WoW Forever it takes the /cd row's right half, which the
-        -- AH filter leaves empty there; on retail it opens a row of its own.
+        -- AH filter leaves empty there; on retail it opens a row of its own. A
+        -- standalone has no /cd slot (nothing there reads the switch): it follows
+        -- the AH filter on retail and stands alone on WoW Forever.
         local levelUpCfg = { type="toggle", text="Level Up Toast",
             tooltip="Replaces Blizzard's level-up banner.",
             -- On by default: unset reads on, only Off is saved (false).
@@ -1067,6 +1069,19 @@ initFrame:SetScript("OnEvent", function(self)
         -- Type /cd to open Blizzard CDM | AH Current Expansion Only (retail) or
         -- the Level Up Toast (WoW Forever, where the AH filter's runtime block
         -- does not exist).
+        local ahFilterCfg = not EllesmereUI.IS_FOREVER and
+            { type="toggle", text="AH Current Expansion Only",
+              getValue=function()
+                  return EllesmereUIDB and EllesmereUIDB.ahCurrentExpansion or false
+              end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.ahCurrentExpansion = v
+              end }
+        if EllesmereUI._IS_STANDALONE then
+            _, h = W:DualRow(parent, y, ahFilterCfg or levelUpCfg,
+                ahFilterCfg and levelUpCfg or EllesmereUI.BlankRowCfg());  y = y - h
+        else
         _, h = W:DualRow(parent, y,
             -- Cooldown Manager registers /cd at load from this key, so a change reloads
             { type="toggle", text="Type /cd to open Blizzard CDM", undoReload=true,
@@ -1086,20 +1101,13 @@ initFrame:SetScript("OnEvent", function(self)
                       reload      = true,
                   })
               end },
-            EllesmereUI.IS_FOREVER and levelUpCfg or
-            { type="toggle", text="AH Current Expansion Only",
-              getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.ahCurrentExpansion or false
-              end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.ahCurrentExpansion = v
-              end }
+            ahFilterCfg or levelUpCfg
         );  y = y - h
 
         if not EllesmereUI.IS_FOREVER then
             _, h = W:DualRow(parent, y, levelUpCfg, EllesmereUI.BlankRowCfg());  y = y - h
         end
+        end -- not _IS_STANDALONE
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -1376,6 +1384,8 @@ initFrame:SetScript("OnEvent", function(self)
                       end,
                       set=function(v)
                         EllesmereUI.QoLExtrasSet("durWarnThreshold", v)
+                        -- The preview stays up while it shows: its end checks the gear.
+                        if not EllesmereUI._durWarnPreviewShown() then EllesmereUI._syncDurWarnEvents() end
                       end },
                     EllesmereUI.IS_FOREVER and { type="toggle", label="Ignore Thrown Weapons",
                       tooltip="Thrown weapons lose durability with every throw.",
@@ -1390,17 +1400,18 @@ initFrame:SetScript("OnEvent", function(self)
                 gap = 9, disabled = durOff, disabledTooltip = "Low Durability Warning",
             })
 
+            local durSwGet = function()
+                local c = EllesmereUI.QoLExtrasGet("durWarnColor")
+                if c then return c.r, c.g, c.b end
+                return 1, 0.27, 0.27
+            end
+            local durSwSet = function(r, g, b)
+                EllesmereUI.QoLExtrasSet("durWarnColor", { r = r, g = g, b = b })
+                if EllesmereUI._applyDurWarn then EllesmereUI._applyDurWarn() end
+            end
+            EllesmereUI.PrebuildSwatchCapture(leftRgn, durSwGet, durSwSet)
             if not EllesmereUI._prebuilding then
                 -- Color swatch (left of the cog)
-                local durSwGet = function()
-                    local c = EllesmereUI.QoLExtrasGet("durWarnColor")
-                    if c then return c.r, c.g, c.b end
-                    return 1, 0.27, 0.27
-                end
-                local durSwSet = function(r, g, b)
-                    EllesmereUI.QoLExtrasSet("durWarnColor", { r = r, g = g, b = b })
-                    if EllesmereUI._applyDurWarn then EllesmereUI._applyDurWarn() end
-                end
                 local durSwatch, durUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, durSwGet, durSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(durSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
                 leftRgn._lastInline = durSwatch
@@ -1662,6 +1673,7 @@ initFrame:SetScript("OnEvent", function(self)
                       end },
                     { type = "reordercheck", label = "Stats to Show",
                       items = StatItems,
+                      cmpOrder = function() return {} end,  -- Compare Profiles: StatItems is in the saved order
                       -- A click replaces the hidden set, a drop the order:
                       -- one step over the profile.
                       undoDeep = true,
@@ -1807,11 +1819,46 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
+        -- Auto-Accept Resurrection: right of Row 6, or its own row on WoW Forever, or in Row 4
+        -- in a standalone.
+        local resCfg = { type="toggle", text="Auto-Accept Resurrection",
+            tooltip="Only from players out of combat. The cog adds combat resurrections.",
+            getValue=function()
+                return EllesmereUIDB and EllesmereUIDB.autoAcceptRes or false
+            end,
+            setValue=function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.autoAcceptRes = v
+                if EllesmereUI._applyAutoAcceptRes then EllesmereUI._applyAutoAcceptRes() end
+                EllesmereUI:RefreshPage()
+            end }
+        local function BuildResCog(rgn)
+            EllesmereUI.BuildInlineCog(rgn, {
+                title = "Auto-Accept Resurrection",
+                rows = {
+                    { type="toggle", label="Accept Combat Resurrections",
+                      get=function()
+                          return EllesmereUIDB and EllesmereUIDB.autoAcceptResCombat or false
+                      end,
+                      set=function(v)
+                          if not EllesmereUIDB then EllesmereUIDB = {} end
+                          EllesmereUIDB.autoAcceptResCombat = v
+                      end },
+                },
+                gap = 9,
+                disabled = function() return not (EllesmereUIDB and EllesmereUIDB.autoAcceptRes) end,
+                disabledTooltip = "Auto-Accept Resurrection",
+            })
+        end
+
         -- Row 4: Rested Indicator (left; mirrored in the Unit Frames player
-        -- EXTRAS, EllesmereUI.RestedIndicatorCfg) |
+        -- EXTRAS, EllesmereUI.RestedIndicatorCfg) | Target Distance. The indicator is
+        -- drawn by Unit Frames, which a standalone does not have: the section's last
+        -- slot, Auto-Accept Resurrection, stands there instead.
+        local restedShown = not EllesmereUI._IS_STANDALONE
         local restedRow
         restedRow, h = W:DualRow(parent, y,
-            EllesmereUI.RestedIndicatorCfg(),
+            restedShown and EllesmereUI.RestedIndicatorCfg() or resCfg,
             { type="toggle", text="Target Distance (Range) Text",
               getValue=function()
                   return EllesmereUI.QoLExtrasGet("targetDistanceEnabled") or false
@@ -1824,7 +1871,8 @@ initFrame:SetScript("OnEvent", function(self)
         );  y = y - h
 
         -- Inline cog on Rested Indicator (left region): Anchor, Animated, Size, X/Y offsets
-        EllesmereUI.BuildRestedIndicatorCog(restedRow._leftRegion)
+        if restedShown then EllesmereUI.BuildRestedIndicatorCog(restedRow._leftRegion)
+        else BuildResCog(restedRow._leftRegion) end
 
         -- Target Distance settings cog (right slot of the Rested row)
         do
@@ -1952,36 +2000,6 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI.RegisterWidgetRefresh(refresh)
         end
 
-        -- Auto-Accept Resurrection: right of Row 6, or its own row on WoW Forever.
-        local resCfg = { type="toggle", text="Auto-Accept Resurrection",
-            tooltip="Only from players out of combat. The cog adds combat resurrections.",
-            getValue=function()
-                return EllesmereUIDB and EllesmereUIDB.autoAcceptRes or false
-            end,
-            setValue=function(v)
-                if not EllesmereUIDB then EllesmereUIDB = {} end
-                EllesmereUIDB.autoAcceptRes = v
-                if EllesmereUI._applyAutoAcceptRes then EllesmereUI._applyAutoAcceptRes() end
-                EllesmereUI:RefreshPage()
-            end }
-        local function BuildResCog(rgn)
-            EllesmereUI.BuildInlineCog(rgn, {
-                title = "Auto-Accept Resurrection",
-                rows = {
-                    { type="toggle", label="Accept Combat Resurrections",
-                      get=function()
-                          return EllesmereUIDB and EllesmereUIDB.autoAcceptResCombat or false
-                      end,
-                      set=function(v)
-                          if not EllesmereUIDB then EllesmereUIDB = {} end
-                          EllesmereUIDB.autoAcceptResCombat = v
-                      end },
-                },
-                gap = 9,
-                disabled = function() return not (EllesmereUIDB and EllesmereUIDB.autoAcceptRes) end,
-                disabledTooltip = "Auto-Accept Resurrection",
-            })
-        end
 
         -- Row 6: Transparent World Map Sidebars (left) | Auto-Accept Resurrection. Not offered
         -- on WoW Forever: Forever Essentials has its own map background option there.
@@ -1998,9 +2016,9 @@ initFrame:SetScript("OnEvent", function(self)
                       if EllesmereUI._applyMapSidebars then EllesmereUI._applyMapSidebars() end
                       EllesmereUI:RefreshPage()
                   end },
-                resCfg
+                restedShown and resCfg or EllesmereUI.BlankRowCfg()
             );  y = y - h
-            BuildResCog(sidebarsRow._rightRegion)
+            if restedShown then BuildResCog(sidebarsRow._rightRegion) end
             -- Cog on Transparent World Map Sidebars (left region)
             do
                 local function sidebarsOff()
@@ -2036,7 +2054,7 @@ initFrame:SetScript("OnEvent", function(self)
                     gap = 9, disabled = sidebarsOff, disabledTooltip = "Transparent World Map Sidebars",
                 })
             end
-        else
+        elseif restedShown then
             local resRow
             resRow, h = W:DualRow(parent, y, resCfg, EllesmereUI.BlankRowCfg());  y = y - h
             BuildResCog(resRow._leftRegion)
@@ -2148,11 +2166,25 @@ initFrame:SetScript("OnEvent", function(self)
         --   always | combat | instances | instances_combat
         -- "Always" is the base state. Picking it
         -- clears the others; clearing both reverts to it.
+        local function curVis() return cget("crosshairVisibility") or "always" end
+        -- Compare Profiles: the one stored value, not three boxes that depend
+        -- on each other (hidden build included).
+        if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then
+            rawset(crosshairRow._rightRegion, "_cmpCfg", function() return { type = "dropdown", text = "Visibility",
+                values = { always = "Always", combat = "Combat", instances = "Instances",
+                    instances_combat = EllesmereUI.L("Instances") .. " + " .. EllesmereUI.L("Combat") },
+                order = { "always", "combat", "instances", "instances_combat" },
+                getValue = curVis,
+                setValue = function(v)
+                    cset("crosshairVisibility", v)
+                    if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
+                    EllesmereUI:RefreshPage()
+                end } end)
+        end
         if not EllesmereUI._prebuilding then
             local visRgn = crosshairRow._rightRegion
             if visRgn._control then visRgn._control:Hide() end
 
-            local function curVis() return cget("crosshairVisibility") or "always" end
             local visItems = {
                 { key = "always",    label = "Always" },
                 { key = "combat",    label = "Combat",
@@ -2299,18 +2331,19 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         -- Inline color swatch on the crosshair dropdown (left region)
+        local chSwGet = function()
+            local c = cget("crosshairColor")
+            if c then return c.r, c.g, c.b, c.a end
+            return 1, 1, 1, 0.75
+        end
+        local chSwSet = function(r, g, b, a)
+            cset("crosshairColor", { r = r, g = g, b = b, a = a or 1 })
+            if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
+        end
+        EllesmereUI.PrebuildSwatchCapture(crosshairRow._leftRegion, chSwGet, chSwSet, true)
         if not EllesmereUI._prebuilding then
             local leftRgn = crosshairRow._leftRegion
 
-            local chSwGet = function()
-                local c = cget("crosshairColor")
-                if c then return c.r, c.g, c.b, c.a end
-                return 1, 1, 1, 0.75
-            end
-            local chSwSet = function(r, g, b, a)
-                cset("crosshairColor", { r = r, g = g, b = b, a = a or 1 })
-                if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
-            end
             local chSwatch, chUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, chSwGet, chSwSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(chSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             leftRgn._lastInline = chSwatch
@@ -2364,19 +2397,20 @@ initFrame:SetScript("OnEvent", function(self)
             { type="label", text="" }
         );  y = y - h
         -- Inline color swatch (disabled when toggle is off or crosshair is None)
+        local mcGet = function()
+            local c = cget("crosshairMeleeColor")
+            if c then return c.r, c.g, c.b, c.a end
+            return 1, 0, 0, 1
+        end
+        local mcSet = function(r, g, b, a)
+            cset("crosshairMeleeColor", { r = r, g = g, b = b, a = a or 1 })
+            if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
+        end
+        EllesmereUI.PrebuildSwatchCapture(meleeRow._leftRegion, mcGet, mcSet, true)
         if not EllesmereUI._prebuilding then
             local leftRgn = meleeRow._leftRegion
             local function meleeOff()
                 return crosshairOff() or cget("crosshairMeleeColorEnabled") ~= true
-            end
-            local mcGet = function()
-                local c = cget("crosshairMeleeColor")
-                if c then return c.r, c.g, c.b, c.a end
-                return 1, 0, 0, 1
-            end
-            local mcSet = function(r, g, b, a)
-                cset("crosshairMeleeColor", { r = r, g = g, b = b, a = a or 1 })
-                if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
             end
             local mcSwatch, mcUpdate = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, mcGet, mcSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(mcSwatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
@@ -2641,7 +2675,8 @@ initFrame:SetScript("OnEvent", function(self)
         -- character (the parent's roster, as the Mail Alt List's Shown
         -- Characters: a header per realm, this one first). A checked
         -- character's bags and bank draw no red tint on items it cannot use
-        -- (EllesmereUI_KnownItems.lua; Bags asks it). Greyed without Bags.
+        -- (EllesmereUI_KnownItems.lua; Bags asks it). Greyed without Bags; a
+        -- standalone of this module has no Bags, so the slot is not built there.
         local function bagsOff()
             return not (EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIBags)
         end
@@ -2744,14 +2779,18 @@ initFrame:SetScript("OnEvent", function(self)
             })
             EllesmereUI.BuildInlineSwatches(bonusRollRow._rightRegion, knownItemsSwatch)
         end
-        local hideTintRow
-        hideTintRow, h = W:DualRow(parent, y, hideTintCfg, EllesmereUI.BlankRowCfg());  y = y - h
-        buildHideTintDropdown(hideTintRow._leftRegion)
+        if not EllesmereUI._IS_STANDALONE then
+            local hideTintRow
+            hideTintRow, h = W:DualRow(parent, y, hideTintCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            buildHideTintDropdown(hideTintRow._leftRegion)
+        end
         else
+            local hideTint = not EllesmereUI._IS_STANDALONE
             local knownItemsRow
-            knownItemsRow, h = W:DualRow(parent, y, knownItemsCfg, hideTintCfg);  y = y - h
+            knownItemsRow, h = W:DualRow(parent, y, knownItemsCfg,
+                hideTint and hideTintCfg or EllesmereUI.BlankRowCfg());  y = y - h
             EllesmereUI.BuildInlineSwatches(knownItemsRow._leftRegion, knownItemsSwatch)
-            buildHideTintDropdown(knownItemsRow._rightRegion)
+            if hideTint then buildHideTintDropdown(knownItemsRow._rightRegion) end
         end -- not IS_FOREVER
 
         -- Keys, Logs & Brez sections live at the bottom of this page (the
@@ -2787,8 +2826,21 @@ initFrame:SetScript("OnEvent", function(self)
         -- Transmog rolls are retail only.
         searchTerms[#searchTerms + 1] = "transmog"
     end
+    -- The two terms of Hide Unusable Item Tint, a slot of the suite's page alone.
+    if EllesmereUI._IS_STANDALONE then
+        for i = #searchTerms, 1, -1 do
+            if searchTerms[i] == "red tint" or searchTerms[i] == "unusable" then table.remove(searchTerms, i) end
+        end
+    end
     for _, term in ipairs({ "loot", "loot roll", "roll", "need", "greed", "item level", "item quality", "timer", "bop", "boe", "pass", "winner", "roll count" }) do
         searchTerms[#searchTerms + 1] = term
+    end
+    -- Compare Profiles' peek repaints the Loot Rolls header sample under the
+    -- other profile (it skips itself while hidden). Never the on-screen samples.
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIQoL = function()
+        local lr = EllesmereUI._LootRolls
+        if lr and lr.RefreshPreview then lr.RefreshPreview() end
     end
     EllesmereUI:RegisterModule("EllesmereUIQoL", {
         title       = "Quality of Life",

@@ -362,6 +362,8 @@ local function LayoutBar(key)
             ShouldQuickKeybindSurfaceBar(s) and "1" or "0",
             (EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(key)) and "1" or "0",
             tostring(s.flyoutDirection), ResolveFlyoutDirection(frame, s), fillS,
+            -- Item Rank: a settings apply reaches the rank scan through this pass.
+            tostring(s.showRankIcon),
         }, "|")
         local st = ns._eabLayoutStamp
         if not st then st = {}; ns._eabLayoutStamp = st end

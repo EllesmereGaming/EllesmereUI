@@ -74,6 +74,7 @@ initFrame:SetScript("OnEvent", function(self)
     -- Which palette the ACTION MENU SETUP section is editing. Transient: the editor
     -- is a panel-session concept, not a saved setting.
     local editPalette = 1
+    local peekedPalette   -- the one edited before a Compare peek shortened it
 
     local function PaletteCount()
         return math.min(MAX_PALETTES, math.max(1, Cfg("paletteCount") or 1))
@@ -2879,7 +2880,7 @@ initFrame:SetScript("OnEvent", function(self)
                         newName = strtrim(newName or "")
                         -- The hub caption sits inside a small arc; longer
                         -- names run under the entries either side of it.
-                        if #newName > 24 then newName = newName:sub(1, 24) end
+                        newName = EllesmereUI.Utf8Prefix(newName, 24)
                         if newName == "" then newName = AutoName(idx) end
                         if newName == pal3.name then return end
                         pal3.name = newName
@@ -2947,6 +2948,8 @@ initFrame:SetScript("OnEvent", function(self)
             RebuildMenuRows()
             m:Show()
         end)
+        -- The list is a child of UIParent: it closes with this button (the window, a page switch).
+        btn:SetScript("OnHide", function() if mmMenu then mmMenu:Hide() end end)
         rgn._lastInline = btn
         return btn
     end
@@ -3602,7 +3605,13 @@ initFrame:SetScript("OnEvent", function(self)
         -- ns.EnsurePalette, which would CREATE the out-of-range palette and
         -- bank that junk in the profile the user has just moved to.
         local paletteCount = PaletteCount()
-        if editPalette > paletteCount then editPalette = paletteCount end
+        -- Hold to Peek builds with the other profile's count: kept for after it.
+        local peek = EllesmereUI.ComparePeeking and EllesmereUI.ComparePeeking()
+        if peekedPalette and not peek then editPalette, peekedPalette = peekedPalette, nil end
+        if editPalette > paletteCount then
+            if peek then peekedPalette = peekedPalette or editPalette end
+            editPalette = paletteCount
+        end
 
         -- The rows edit the selected action menu: undo selects a step's menu again.
         -- A menu is kept as its table, not its number (a delete moves the menus after it).
@@ -4155,12 +4164,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- live like the accent. Its click chooses the mode; there is no
                 -- picker behind it, the class decides the color.
                 { tooltip = "Class Color", hasAlpha = false,
-                  getValue = function()
-                      local c = RAID_CLASS_COLORS
-                          and RAID_CLASS_COLORS[select(2, UnitClass("player"))]
-                      if c then return c.r, c.g, c.b end
-                      return 1, 1, 1
-                  end,
+                  getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
                   setValue = function()
                       ASet("useClassColor", true)
                       Refresh()
@@ -4246,6 +4250,23 @@ initFrame:SetScript("OnEvent", function(self)
             },
         })
 
+        -- Standalone builds only: the parent's account-wide switch behind every
+        -- random hearthstone pick (EllesmereUI.FavoriteHearthPool), whose rows
+        -- are the Minimap's and the Data Bars' in the suite. The next open reads it.
+        if EllesmereUI._IS_STANDALONE then
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Prioritize Favorite Hearthstones", noCapture=true,
+                  disabled=Disabled, disabledTooltip="the module",
+                  tooltip="Random hearthstone picks use your Toy Box favorites.",
+                  getValue=function() return EllesmereUIDB and EllesmereUIDB.prioritizeFavoriteHearthstones or false end,
+                  setValue=function(v)
+                      if not EllesmereUIDB then return end
+                      EllesmereUIDB.prioritizeFavoriteHearthstones = v or nil
+                  end },
+                EllesmereUI.BlankRowCfg())
+            y = y - h
+        end
+
         _, h = W:Spacer(parent, y, 10); y = y - h
 
         return math.abs(y)
@@ -4285,6 +4306,12 @@ initFrame:SetScript("OnEvent", function(self)
             local target = _G._EQD_AceDB
             if target and target.profile and ns.DB_DEFAULTS then
                 EllesmereUI.Lite.DeepMergeDefaults(target.profile, ns.DB_DEFAULTS.profile)
+                -- A standalone goes back to how a new install starts: switched
+                -- on, and the switch that has its only row on this page off.
+                if EllesmereUI._IS_STANDALONE then
+                    target.profile.enabled = true
+                    EllesmereUIDB.prioritizeFavoriteHearthstones = nil
+                end
             end
             if _G._EQD_Apply then _G._EQD_Apply() end
             -- The reset leaves one palette, so the editor cannot stay pointed

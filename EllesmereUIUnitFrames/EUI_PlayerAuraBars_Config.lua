@@ -291,6 +291,7 @@ local function EnsureDebuffFilterV2(s)
         end
     end
 end
+ns.PAB_EnsureDebuffFilterV2 = EnsureDebuffFilterV2
 
 -- One-shot lane split (per profile): the filter dropdowns became two-lane (show/hide),
 -- so the single mode-dependent selection splits into cfg.filters/classFilters (SHOW)

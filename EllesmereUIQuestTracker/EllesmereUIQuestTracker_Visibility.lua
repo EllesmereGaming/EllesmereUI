@@ -23,6 +23,8 @@ local _eqtSuppressed      = false
 -- Forward-declared so the auto-hide path can toggle BG visibility. The BG
 -- is actually created further down (EnsureBG / InitVisibility).
 local _bgFrame
+-- Whether Blizzard's tracker lists anything (defined with GetLowestContentFrame).
+local TrackerHasContent
 
 local function GetTracker() return _G.ObjectiveTrackerFrame end
 
@@ -217,7 +219,9 @@ local function UpdateVisibility()
     local hoverRevealed = TrackerIsVisible(otf)
         and (_bgFrame and _bgFrame:IsShown() and _bgFrame or otf):IsMouseOver()
 
-    if not otf:IsShown() then
+    -- Blizzard hides its tracker while it has nothing to list and shows it with
+    -- the next thing it lists: an empty one stays hidden.
+    if not otf:IsShown() and TrackerHasContent(otf) then
         -- Show() is protected in combat like Hide() (see HardHide). Skip;
         -- the dispatcher's PLAYER_REGEN_ENABLED pass re-runs us and the
         -- real Show() lands then.
@@ -374,6 +378,17 @@ local function GetLowestContentFrame()
         end
     end
     return lowestModule
+end
+
+-- A module with nothing to list is hidden. A folded tracker hides them all, and
+-- the widget module is not asked above: there the modules' last layout tells (a
+-- plain field, no call on the widget module).
+function TrackerHasContent(otf)
+    if GetLowestContentFrame() then return true end
+    for _, module in ipairs(otf.modules) do
+        if module.hasTriedBlocks then return true end
+    end
+    return false
 end
 
 -- Event-driven resize with a debounce. Every QueueResize call coalesces into a single
@@ -541,8 +556,9 @@ function EQT.InitVisibility()
         elseif event == "ENCOUNTER_END" then
             _inEncounter = false
         elseif event == "PLAYER_ENTERING_WORLD" then
-            -- Clear stale encounter state from a missed ENCOUNTER_END.
-            _inEncounter = false
+            -- The game's own answer: a fight under way at a reload or a loading
+            -- screen sends no second start, and an end can have been missed.
+            _inEncounter = C_InstanceEncounter.IsEncounterInProgress()
         end
         -- Refresh the cached instance type on every edge here (zone changes
         -- carry it; the encounter events ride along harmlessly).

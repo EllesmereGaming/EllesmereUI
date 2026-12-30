@@ -52,22 +52,24 @@ local function BuildGeneralPage(pageName, parent, yOffset)
           end });  y = y - h
 
     -- Replace the placeholder dropdown with a multi-select checkbox dropdown; Enemy and Friendly stacking are independent toggles over the Midnight stacking bitfield. Friendly locks out while EUI isn't managing friendly plates (Blizzard owns that bit then).
+    local stackItems = {
+        { key = "enemy",    label = "Enemy Nameplates" },
+        { key = "friendly", label = "Friendly Nameplates",
+          lockedFn = function() return DBVal("showFriendlyPlayers") == false end },
+    }
+    local function StackGet(k)
+        if k == "enemy" then return DBVal("stackingEnabled") ~= false end
+        if k == "friendly" then return DBVal("stackingFriendly") == true end
+        return false
+    end
+    -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+    EllesmereUI.CompareCheckItems(stackingRow._leftRegion, "Stacking Nameplates", stackItems, StackGet)
     if not EllesmereUI._prebuilding then
         local leftRgn = stackingRow._leftRegion
         if leftRgn._control then leftRgn._control:Hide() end
-        local stackItems = {
-            { key = "enemy",    label = "Enemy Nameplates" },
-            { key = "friendly", label = "Friendly Nameplates",
-              lockedFn = function() return DBVal("showFriendlyPlayers") == false end },
-        }
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             leftRgn, 170, leftRgn:GetFrameLevel() + 2,
-            stackItems,
-            function(k)
-                if k == "enemy" then return DBVal("stackingEnabled") ~= false end
-                if k == "friendly" then return DBVal("stackingFriendly") == true end
-                return false
-            end,
+            stackItems, StackGet,
             function(k, v)
                 if k == "enemy" then DB().stackingEnabled = v
                 elseif k == "friendly" then DB().stackingFriendly = v end
@@ -370,6 +372,8 @@ local function BuildGeneralPage(pageName, parent, yOffset)
           getValue=function() return DBVal("castScale") or defaults.castScale end,
           setValue=function(v)
             DB().castScale = v
+            -- A plate that is casting right now takes the new size at once
+            for _, plate in pairs(ns.plates) do plate:ApplyScale() end
           end },
         { type="toggle", text="Hide Enemy Name While Casting",
           getValue=function() return DBVal("hideEnemyNameWhileCasting") == true end,
@@ -461,6 +465,7 @@ local function BuildGeneralPage(pageName, parent, yOffset)
           order={ "disabled", "auto", "custom" },
           tooltip="Custom uses the range set in the cog beside this option.",
           getValue=function() return DBVal("outOfRangeMode") or defaults.outOfRangeMode end,
+          cmpAsks=function(v) return (DBVal("outOfRangeMode") or defaults.outOfRangeMode) == "disabled" and v ~= "disabled" end,
           setValue=function(v)
             local prev = DBVal("outOfRangeMode") or defaults.outOfRangeMode
             local function ApplyMode(mode)
@@ -542,7 +547,7 @@ local function BuildGeneralPage(pageName, parent, yOffset)
     if not EllesmereUI.IS_FOREVER then
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Execute Pulse Glow",
-              tooltip="Pulses a red glow below 30% health.",
+              tooltip="Pulses a red glow at low health, if your spec has an execute.",
               getValue=function() return DBVal("lowHpGlow") == true end,
               setValue=function(v)
                 DB().lowHpGlow = v

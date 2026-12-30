@@ -58,6 +58,7 @@ local function PickValue(p, now)
 end
 local function PickKey(e)
     if e.kind == "page" then return "\2" .. e.module .. "\1" .. e.page end
+    if e.key then return e.key end
     local key = e.module .. "\1" .. e.page .. "\1" .. e.label
     if e.host or e.cogTitle then key = key .. "\1" .. (e.host or "") .. "\1" .. (e.cogTitle or "") end
     if e.cogSection then key = key .. "\1" .. e.cogSection end
@@ -151,11 +152,26 @@ function EllesmereUI._RegisterSearchEntry(label, labelLoc, tooltip, moduleFolder
     -- emptiness check so those don't register as inert, unmatchable junk entries.
     if label then label = label:match("^%s*(.-)%s*$") end
     if not label or label == "" or not moduleFolder or not page then return end
+    -- A Window Skins card starts with no section: the page's still names the last
+    -- one of the card above, until the card makes one of its own.
+    if isSection then
+        EllesmereUI._searchNotSection = nil
+    elseif sectionName == EllesmereUI._searchNotSection then
+        sectionName = nil
+    end
     -- Cog rows repeat their labels ("Size") across a page: keyed by host and popup too.
     local key = moduleFolder .. "\1" .. page .. "\1" .. label
     if host or cogTitle then key = key .. "\1" .. (host or "") .. "\1" .. (cogTitle or "") end
     if cogSection then key = key .. "\1" .. cogSection end
     local seen = _seenKeys[key]
+    -- A row of the same name in another section of the page (the target's and the
+    -- focus cast bar's Width) is a setting of its own: its key takes the section,
+    -- the first one's stays plain.
+    local first
+    if seen and sectionName and not isSection and seen.section and seen.section ~= sectionName then
+        first, key = seen, key .. "\3" .. sectionName
+        seen = _seenKeys[key]
+    end
     if seen then
         NoteLiveRow(seen, selectorKey, sectionName)
         return seen
@@ -198,6 +214,11 @@ function EllesmereUI._RegisterSearchEntry(label, labelLoc, tooltip, moduleFolder
     if card then entry.card = card end
     if host or cogTitle then entry.host, entry.cogTitle = host, cogTitle end
     if cogSection then entry.cogSection = cogSection end
+    -- same: how many sections hold the name; nth: which of them this row is in.
+    if first then
+        first.same = (first.same or 1) + 1
+        entry.key, entry.nth = key, first.same
+    end
     -- The "Show Less Common" section the row sits in, expanded by a jump to it.
     if EllesmereUI._searchLessCommon then entry.lessCommon = EllesmereUI._searchLessCommon end
     _searchIndex[#_searchIndex + 1] = entry
@@ -363,7 +384,8 @@ local function SortResults(a, b)
     end
     if ea.order and eb.order and ea.order ~= eb.order then return ea.order < eb.order end
     if ea.page ~= eb.page then return ea.page < eb.page end
-    return ea.label < eb.label
+    if ea.label ~= eb.label then return ea.label < eb.label end
+    return (ea.nth or 1) < (eb.nth or 1)
 end
 
 -------------------------------------------------------------------------------
@@ -886,6 +908,85 @@ local _CONTENT_HEADER_METHODS = {
 local _absSection = nil
 local _absWrapper = nil
 local _absorberMeta
+
+-- Compare Profiles (EllesmereUI.WalkPageRows below): while a pass of it runs a
+-- page, every stand-in region gets the capture cfg its live slot would carry
+-- (DualRow BuildHalf / TripleRow BuildThird rules, W:Toggle and W:Slider's own
+-- cfg) and is handed to _rowSink; the inline extras the row helpers add on the
+-- live page join it through EllesmereUI._PrebuildCapture. Off (nil) during the
+-- index pass, which then sees no change.
+local _rowSink = nil
+-- The regions handed to _rowSink so far, in build order (the stand-in rows
+-- are no children of the wrapper; EllesmereUI.CompareGateRows reads these).
+local _rowList = nil
+function EllesmereUI._PrebuildRows() return _rowSink and _rowList or nil end
+-- A Compare-only slot that is no factory row (a list's add link, its own
+-- frame on the wrapper) joins the pass's regions as the live walk sees it.
+function EllesmereUI._PrebuildSink(rgn)
+    if _rowSink and type(rgn) == "table" then _rowSink(rgn) end
+end
+
+local function HalfCfg(cfg)
+    if type(cfg) ~= "table" or cfg.noCapture then return nil end
+    if cfg.getValue and cfg.setValue then return cfg end
+    if cfg.type == "multiSwatch" and type(cfg.swatches) == "table" then
+        local accs = {}
+        for i = 1, #cfg.swatches do
+            local sc = cfg.swatches[i]
+            if type(sc) == "table" and sc.getValue and sc.setValue then
+                -- A gradient swatch's end colour carries its gate, as the live
+                -- slot's entry gets it (EllesmereUI_Widgets_Gradient.lua).
+                local gp = sc.gradientPicker
+                accs[#accs + 1] = { type = "colorpicker", text = sc.tooltip or cfg.text, cmpSwatch = sc,
+                    hasAlpha = sc.hasAlpha, getValue = sc.getValue, setValue = sc.setValue,
+                    cmpGate = type(gp) == "table" and gp.enabled or nil }
+            end
+        end
+        -- The gradient's other settings, as BuildGradientSwatch adds them.
+        for i = 1, #cfg.swatches do
+            local sc = cfg.swatches[i]
+            if type(sc) == "table" and sc.gradientPicker and EllesmereUI._GradientCaptureAccessors then
+                for _, acc in ipairs(EllesmereUI._GradientCaptureAccessors(sc)) do
+                    if acc.getValue ~= sc.getValue then accs[#accs + 1] = acc end
+                end
+            end
+        end
+        if #accs > 0 then return { type = "multi", text = cfg.text, accessors = accs } end
+    end
+    return nil
+end
+
+-- Every region is handed over, a cfg-less one too: a builder may give it a
+-- Compare-only cfg (_cmpCfg) after the row returns (a text slot's "+ Add").
+local function SinkRegion(rgn, cc, noCapture)
+    rawset(rgn, "_noCapture", noCapture and true or false)
+    rawset(rgn, "_captureCfg", cc or false)
+    _rowSink(rgn)
+end
+
+-- AddCaptureAccessor's rules (EllesmereUI_Widgets_Rows.lua) on a stand-in
+-- region: dedupe by getter, a single cfg promoted to a group (a new table, so
+-- a page's own cfg is never grown across passes). replace: acc becomes the
+-- slot's cfg (a row whose factory cfg is a placeholder).
+function EllesmereUI._PrebuildCapture(region, acc, replace)
+    if not (_rowSink and type(region) == "table" and type(acc) == "table" and acc.getValue and acc.setValue) then return end
+    if rawget(region, "_noCapture") == true then return end
+    local cc = rawget(region, "_captureCfg")
+    if replace or not cc then
+        rawset(region, "_captureCfg", replace and acc or { type = "multi", text = acc.text, accessors = { acc } })
+    else
+        if cc.getValue == acc.getValue then return end
+        local accs = {}
+        for _, a in ipairs(cc.accessors or { cc }) do
+            if a.getValue == acc.getValue then return end
+            accs[#accs + 1] = a
+        end
+        accs[#accs + 1] = acc
+        rawset(region, "_captureCfg", { type = "multi", text = cc.text, accessors = accs })
+    end
+    _rowSink(region)
+end
+
 _absorberMeta = {
     __index = function(_, k)
         -- Numeric keys read as ABSENT so ipairs()/#/array probes terminate.
@@ -968,11 +1069,17 @@ function AbsorberW:SectionHeader(parent, text, yOffset, tooltip, searchAs)
 end
 function AbsorberW:Toggle(parent, text, yOffset, getValue, setValue, tooltip)
     AbsorberRegister(text, tooltip)
-    return AbsorberLabeled(text), 40
+    local obj = AbsorberLabeled(text)
+    if _rowSink then SinkRegion(obj, HalfCfg({ type = "toggle", text = text, getValue = getValue, setValue = setValue })) end
+    return obj, 40
 end
 function AbsorberW:Slider(parent, text, yOffset, minVal, maxVal, step, getValue, setValue, tooltip, pixel)
     AbsorberRegister(text, tooltip)
-    return AbsorberLabeled(text), 40
+    local obj = AbsorberLabeled(text)
+    if _rowSink then
+        SinkRegion(obj, HalfCfg({ type = "slider", text = text, min = minVal, max = maxVal, step = step, getValue = getValue, setValue = setValue }))
+    end
+    return obj, 40
 end
 function AbsorberW:Dropdown(parent, text, yOffset, values, getValue, setValue, order, tooltip)
     AbsorberRegister(text, tooltip)
@@ -1001,6 +1108,14 @@ function AbsorberW:DualRow(parent, yOffset, leftCfg, rightCfg)
     AbsorberRegister(leftCfg and leftCfg.text, leftCfg and leftCfg.tooltip)
     AbsorberRegister(rightCfg and rightCfg.text, rightCfg and rightCfg.tooltip)
     local row = AbsorberRow(leftCfg, rightCfg)
+    if _rowSink then
+        SinkRegion(rawget(row, "_leftRegion"), HalfCfg(leftCfg), leftCfg and leftCfg.noCapture)
+        SinkRegion(rawget(row, "_rightRegion"), HalfCfg(rightCfg), rightCfg and rightCfg.noCapture)
+        -- a multiSwatch half's chosen swatch (read only in the pass)
+        for key, c in pairs({ _leftRegion = leftCfg or false, _rightRegion = rightCfg or false }) do
+            if c and c.type == "multiSwatch" and not c.noCapture then EllesmereUI.CompareSwatchChoice(rawget(row, key), c.swatches) end
+        end
+    end
     -- A multiSwatch half's gradient swatch (the live half registers it as it builds).
     if leftCfg and leftCfg.swatches then EllesmereUI._RegisterGradientSearch(rawget(row, "_leftRegion"), leftCfg.swatches) end
     if rightCfg and rightCfg.swatches then EllesmereUI._RegisterGradientSearch(rawget(row, "_rightRegion"), rightCfg.swatches) end
@@ -1010,11 +1125,23 @@ function AbsorberW:TripleRow(parent, yOffset, leftCfg, midCfg, rightCfg, splits)
     AbsorberRegister(leftCfg and leftCfg.text, leftCfg and leftCfg.tooltip)
     AbsorberRegister(midCfg and midCfg.text, midCfg and midCfg.tooltip)
     AbsorberRegister(rightCfg and rightCfg.text, rightCfg and rightCfg.tooltip)
-    return AbsorberRow(leftCfg, rightCfg, midCfg), 40
+    local row = AbsorberRow(leftCfg, rightCfg, midCfg)
+    -- BuildThird takes only cfgs with their own getter and setter.
+    if _rowSink then
+        for key, c in pairs({ _leftRegion = leftCfg or false, _midRegion = midCfg or false, _rightRegion = rightCfg or false }) do
+            local cc = c and not c.noCapture and c.getValue and c.setValue and c or nil
+            SinkRegion(rawget(row, key), cc, c and c.noCapture)
+        end
+    end
+    return row, 40
 end
 function AbsorberW:MultiSwatchRow(parent, yOffset, cfg)
     AbsorberRegister(cfg and cfg.text, nil)
-    return AbsorberLabeled(cfg and cfg.text), 40
+    local obj = AbsorberLabeled(cfg and cfg.text)
+    if _rowSink and cfg and type(cfg.swatches) == "table" then
+        SinkRegion(obj, HalfCfg({ type = "multiSwatch", text = cfg.text, swatches = cfg.swatches, noCapture = cfg.noCapture }), cfg.noCapture)
+    end
+    return obj, 40
 end
 function AbsorberW:DropdownWithOffsets(parent, yOffset, dropdownCfg, xSliderCfg, ySliderCfg)
     AbsorberRegister(dropdownCfg and dropdownCfg.text, dropdownCfg and dropdownCfg.tooltip)
@@ -1237,7 +1364,16 @@ local function PrebuildOnce(config, folder, page, selectorSetter, selectorKey)
     _absSection = nil
     local realWidgets = EllesmereUI.Widgets
     EllesmereUI.Widgets = AbsorberW
-    local ok, err = pcall(config.buildPage, page, wrapper, -6)
+    -- A Compare build keeps the stack of a throwing builder for its report.
+    local trace = EllesmereUI._comparePrebuild and function(e)
+        return tostring(e) .. "\n" .. (debugstack and debugstack(2, 12, 0) or "")
+    end
+    local ok, err
+    if trace then
+        ok, err = xpcall(config.buildPage, trace, page, wrapper, -6)
+    else
+        ok, err = pcall(config.buildPage, page, wrapper, -6)
+    end
     EllesmereUI.Widgets = realWidgets
     if not ok and EllesmereUI.IsDevModeActive() then
         print("|cffff6060EUI GlobalSearch:|r prebuild failed for "
@@ -1261,6 +1397,7 @@ local function PrebuildOnce(config, folder, page, selectorSetter, selectorKey)
     EllesmereUI._buildingPage = nil
     EllesmereUI._buildingSelector = nil
     EllesmereUI._prebuilding = nil
+    return ok, err
 end
 
 -- A cached live page has indexed its own rows, except those of a "Show Less
@@ -1284,16 +1421,36 @@ local function PrebuildJob(job)
     -- restore still runs: the live visit happened at whatever selection the player made
     -- themselves, but an EARLIER variant job may have left the module's selector moved.
     local cacheKey = job.folder .. "::" .. job.page
-    if not IndexedLive(cacheKey) then
+    -- rebuildCached: Compare Profiles builds another selection of a cached
+    -- page (WalkPageRows, comparePrebuildCached modules only).
+    if job.rebuildCached or not IndexedLive(cacheKey) then
         local savedMethods = {}
         for _, name in ipairs(_CONTENT_HEADER_METHODS) do
             savedMethods[name] = EllesmereUI[name]
             EllesmereUI[name] = function() end
         end
-        PrebuildOnce(config, job.folder, job.page, job.selectorSetter, job.selectorKey)
+        _rowSink, _rowList = job.sink, job.rows   -- nil for the index pass
+        -- pcall: a throwing selector setter must not leave the header methods
+        -- stubbed, the row sink set or the pass stopped; its rows are not read
+        local built, ran, rerr = pcall(PrebuildOnce, config, job.folder, job.page, job.selectorSetter, job.selectorKey)
+        _rowSink, _rowList = nil, nil
         for _, name in ipairs(_CONTENT_HEADER_METHODS) do
             EllesmereUI[name] = savedMethods[name]
         end
+        if not built then geterrorhandler()(ran) end
+        -- A Compare job whose builder threw counts only the rows built before
+        -- the error: reported in dev mode, as the index pass prints it
+        if built and not ran and job.sink and EllesmereUI.IsDevModeActive and EllesmereUI.IsDevModeActive() then
+            geterrorhandler()(tostring(job.folder) .. "::" .. tostring(job.page) .. ": " .. tostring(rerr))
+        end
+        -- Before the selector restore below: getters read the selection when called.
+        if built and job.onBuilt then
+            local ok, err = pcall(job.onBuilt)
+            if not ok then geterrorhandler()(err) end
+        end
+    elseif job.onCached then
+        local ok, err = pcall(job.onCached, ns.pageCache[cacheKey].wrapper)
+        if not ok then geterrorhandler()(err) end
     end
     -- Set on the LAST variant job of a page: restore whatever the player actually had
     -- selected so a later live visit isn't left showing the last-built variant.
@@ -1424,6 +1581,195 @@ local function RunPrebuildPass(onComplete)
 end
 
 -------------------------------------------------------------------------------
+--  WalkPageRows(onPage, onDone[, onlyFolder]) -> cancel, for Compare Profiles:
+--  the index pass's frameless builds of every page and variant not locked.
+--  onPage(folder, page, key, cfgs) runs while the variant is selected; a
+--  cached page passes (folder, page, key, nil, wrapper), never its cache entry.
+-------------------------------------------------------------------------------
+-- Public functions below walk the private module registry: a replaced global
+-- iterator must not be handed it.
+local pairs, ipairs = pairs, ipairs
+-- A page's selector for Compare Profiles: getPrebuildVariants(page, true)
+-- read now (setter, keys, currentKey, optional restore and identity), or nil.
+local function PageVariants(config, page)
+    if not (config and config.getPrebuildVariants) then return nil end
+    local ok, v = pcall(config.getPrebuildVariants, page, true)
+    if ok and type(v) == "table" and v.setter and type(v.keys) == "table" then return v end
+    return nil
+end
+function EllesmereUI.PageVariants(folder, page)
+    return PageVariants(ns.modules and ns.modules[folder], page)
+end
+-- config.accountWide: true, or { [page] = true }: every setting there is
+-- account-wide, nothing two profiles could differ in (Compare Profiles locks it).
+function EllesmereUI.ModuleAccountWide(folder)
+    local config = ns.modules and ns.modules[folder]
+    return config and config.accountWide or nil
+end
+-- The module has a selector on some page (it may list no entry right now).
+function EllesmereUI.HasPageVariants(folder)
+    local config = ns.modules and ns.modules[folder]
+    return (config and config.getPrebuildVariants) and true or false
+end
+-- Runs fn in the read context of a page its module set only while building
+-- it (config.compareReadPage(page, fn), e.g. Raid Frames' party keys), so a
+-- page read after its hidden build, or cached off screen, reads its own keys.
+function EllesmereUI.ComparePageContext(folder, page, fn)
+    local config = ns.modules and ns.modules[folder]
+    local ctx = config and config.compareReadPage
+    if ctx then return ctx(page, fn) end
+    return fn()
+end
+
+-- CompareRebind(fn): a page builder that keeps a profile table in an upvalue
+-- for its getters passes fn, which points that upvalue at the current table
+-- again; Compare runs every fn while db.profile shows the other profile and
+-- once more after it is back (same shape as Nameplates' profileSetters). Live
+-- builds keep fn in the widget refresh list, so it is cached with the page;
+-- a pass build hands it to its job; the search index pass keeps none.
+local Rebinds = { live = setmetatable({}, { __mode = "k" }) }
+function EllesmereUI.CompareRebind(fn)
+    if EllesmereUI._prebuilding then
+        local sink = Rebinds.sink
+        if sink then sink[#sink + 1] = fn end
+        return
+    end
+    Rebinds.live[fn] = true
+    EllesmereUI.RegisterWidgetRefresh(function() pcall(fn) end)
+end
+-- Returns the live fns it ran (nil: none). A caller that swaps the profile
+-- keeps that list until it has swapped back: a rebuilt page's fn, held only
+-- weakly, could be collected in between, and what still uses its getters (an
+-- undo step) would stay on the other profile.
+function EllesmereUI.RunCompareRebinds()
+    local sink, held = Rebinds.sink, nil
+    if sink then for i = 1, #sink do pcall(sink[i]) end end
+    for fn in pairs(Rebinds.live) do
+        held = held or {}
+        held[#held + 1] = fn
+    end
+    if held then for i = 1, #held do pcall(held[i]) end end
+    return held
+end
+
+function EllesmereUI.WalkPageRows(onPage, onDone, onlyFolder)
+    local jobs = {}
+    -- A variant job moves the selector only for its own synchronous build:
+    -- the player's selection is read when the job runs and put back right
+    -- after, so a page opened during the pass never sees a moved selector.
+    local function Add(folder, page, config, setter, key, rebuildCached)
+        local regions, seen = {}, {}
+        jobs[#jobs + 1] = {
+            folder = folder, page = page, config = config,
+            selectorSetter = setter, selectorKey = key, rebuildCached = rebuildCached,
+            rows = regions,
+            sink = function(rgn)
+                if not seen[rgn] then seen[rgn] = true; regions[#regions + 1] = rgn end
+            end,
+            -- Each region's cfg as the build left it (extras joined after the row);
+            -- a Compare-only cfg first, as on the live page. rawget: absorbers
+            -- answer every other key.
+            onBuilt = function()
+                local cfgs = {}
+                for i = 1, #regions do
+                    -- (EUI_Profiles_Compare.lua: the job runs for a Compare pass only)
+                    local cc = EllesmereUI.CompareSlotCfg(regions[i])
+                    if cc then cfgs[#cfgs + 1] = cc end
+                end
+                onPage(folder, page, key, cfgs)
+            end,
+            -- The cached page's live frames show the current selection only;
+            -- a page left while filtered still has the filter's rows hidden.
+            onCached = function(wrapper)
+                local v = PageVariants(config, page)
+                local entry = ns.pageCache[folder .. "::" .. page]
+                onPage(folder, page, v and v.currentKey, nil, wrapper, entry and entry._searchFiltered)
+            end,
+        }
+    end
+    for folder, config in pairs(ns.modules or {}) do
+        -- Plugins that opt out of hidden builds (searchPrebuild = false) are
+        -- read from their cached pages only.
+        if config.pages and config.buildPage and config._searchPrebuild ~= false
+           and (not onlyFolder or folder == onlyFolder) then
+            for _, page in ipairs(config.pages) do
+                if not (config.pageLinks and config.pageLinks[page])
+                   and not (EllesmereUI.CompareLocked(folder) or EllesmereUI.CompareLocked(folder, page)) then
+                    local entry = ns.pageCache and ns.pageCache[folder .. "::" .. page]
+                    local cached = entry and not entry.stale
+                    -- allInstances: one variant per instance, not per shape
+                    -- (a difference can sit on any one of them).
+                    local variants = PageVariants(config, page)
+                    -- compareRootPages: a page drawn outside its wrapper
+                    -- (Player Aura Bars) has no live rows to read, so
+                    -- every selection is built hidden, cached or not.
+                    local root = config.compareRootPages and config.compareRootPages[page]
+                    if variants and #variants.keys > 0 and (root or not cached) then
+                        for _, key in ipairs(variants.keys) do
+                            Add(folder, page, config, variants.setter, key, root)
+                        end
+                    elseif variants and #variants.keys > 0 then
+                        -- A cached page: its live frames count the current
+                        -- selection. The others are built hidden only where
+                        -- the module allows it (comparePrebuildCached: such a
+                        -- build reassigns none of the closures a later cache
+                        -- restore would pick up, see RunPrebuildPass);
+                        -- elsewhere they stay uncounted until selected.
+                        Add(folder, page, config)
+                        if config.comparePrebuildCached then
+                            for _, key in ipairs(variants.keys) do
+                                if key ~= variants.currentKey then
+                                    Add(folder, page, config, variants.setter, key, true)
+                                end
+                            end
+                        end
+                    else
+                        Add(folder, page, config)
+                    end
+                end
+            end
+        end
+    end
+    local function RunJob(job)
+        local v = job.selectorSetter and PageVariants(job.config, job.page)
+        -- Pages read this flag to build what the index pass leaves out
+        -- (Action Bars' Bar Display) and to keep their live state.
+        EllesmereUI._comparePrebuild = true
+        Rebinds.sink = {}
+        PrebuildJob(job)
+        Rebinds.sink = nil
+        EllesmereUI._comparePrebuild = nil
+        -- The player's selection back: restore() where the module stores it
+        -- in the profile (the stored value, nil included), else the setter.
+        if v then
+            if v.restore then pcall(v.restore)
+            elseif v.currentKey ~= nil then pcall(v.setter, v.currentKey) end
+        end
+    end
+    local i, cancelled = 0, false
+    local function Step()
+        if cancelled then return end
+        if InCombatLockdown() then
+            EllesmereUI.CombatQueue.Defer(Step, function() C_Timer.After(0.05, Step) end)
+            return
+        end
+        local t0 = debugprofilestop()
+        repeat
+            i = i + 1
+            local job = jobs[i]
+            if not job then
+                if onDone then onDone() end
+                return
+            end
+            RunJob(job)
+        until cancelled or debugprofilestop() - t0 > PREBUILD_BUDGET_MS
+        if not cancelled then C_Timer.After(0, Step) end
+    end
+    C_Timer.After(0, Step)
+    return function() cancelled = true end
+end
+
+-------------------------------------------------------------------------------
 --  Persistent search entry point + results popup.
 --
 --  Reuses the existing always-visible sidebar search box (placeholder
@@ -1470,14 +1816,24 @@ end
 local function TitleCaseSection(s)
     -- Only ALL-CAPS names need the conversion. Already mixed-case section
     -- labels (window-skin card titles like "LFG Menu") pass through
-    -- untouched -- lowering them first would mangle acronyms ("Lfg Menu").
-    if s ~= s:upper() then return s end
+    -- untouched -- lowering them first would mangle acronyms ("Lfg Menu"). So
+    -- does a name with accented letters: only its plain ones would change.
+    if s:find("[\128-\255]") or s ~= s:upper() then return s end
     return (s:lower():gsub("(%a)([%w']*)", function(first, rest)
         return first:upper() .. rest
     end))
 end
 
-local function JumpToResult(entry, sidebarSearchBox)
+-- A section named beside a result, in the client's language.
+local function SectionText(section)
+    return section and TitleCaseSection(EllesmereUI.L(section))
+end
+
+local JumpToResult
+JumpToResult = function(entry, sidebarSearchBox)
+    -- a page Compare Profiles locks: it asks to close the comparison first
+    local Ask = EllesmereUI.CompareAskLeave
+    if Ask and Ask(entry.module, entry.page, function() JumpToResult(entry, sidebarSearchBox) end) then return end
     RecordPick(entry)
     -- Coarse (whole-page) results have no single option to highlight -- just land on
     -- the page. Fine-grained option/section results scroll to and glow the specific
@@ -1491,7 +1847,7 @@ local function JumpToResult(entry, sidebarSearchBox)
     -- never hides anything, so a row it can't currently find (same bar-type case)
     -- just means no scroll/glow happens -- the page is left exactly as the player
     -- already had it, not blanked out.
-    if entry.kind == "page" or not entry.section then
+    if entry.kind == "page" then
         EllesmereUI:SelectModule(entry.module)
         -- A locked module (override editing session) does not open: the page stays.
         if EllesmereUI:GetActiveModule() == entry.module then EllesmereUI:SelectPage(entry.page) end
@@ -1659,8 +2015,9 @@ local function EnsureSearchUI()
         local cogHost = entry.host ~= "" and entry.host or entry.cogTitle
         return entry.labelLoc and (entry.label .. "  (" .. entry.labelLoc .. ")") or entry.label,
             JoinBreadcrumb(GetModuleDisplayName(entry.module), PageLabel(entry.module, entry.page),
-                entry.card and EllesmereUI.L(entry.card), cogHost and EllesmereUI.L(cogHost),
-                entry.cogSection and EllesmereUI.L(entry.cogSection))
+                entry.card and EllesmereUI.L(entry.card),
+                (entry.same or entry.nth) and SectionText(entry.section),
+                cogHost and EllesmereUI.L(cogHost), entry.cogSection and EllesmereUI.L(entry.cogSection))
     end
 
     -- A merged row's sub-line names what tells its members apart: the first
@@ -1674,7 +2031,7 @@ local function EnsureSearchUI()
             return h and EllesmereUI.L(h)
         end,
         function(e) return e.cogSection and EllesmereUI.L(e.cogSection) end,
-        function(e) return e.section and TitleCaseSection(e.section) end,
+        function(e) return SectionText(e.section) end,
     }
     local function GroupPlaces(g)
         local names
@@ -1783,7 +2140,8 @@ local function EnsureSearchUI()
         -- box collapses them back to their session state (transitions rebuild -- see
         -- SetLessCommonSearchActive in EllesmereUI_Widgets.lua).
         if EllesmereUI.SetLessCommonSearchActive then
-            EllesmereUI.SetLessCommonSearchActive(query ~= "")
+            -- Compare Profiles holds them expanded (EllesmereUI.SetCompareExpand).
+            EllesmereUI.SetLessCommonSearchActive(query ~= "" or ns._compareExpand or false)
         end
         if query ~= "" then StartPrebuild() end
         results, expanded = SearchIndex(query, MAX_RESULTS), nil

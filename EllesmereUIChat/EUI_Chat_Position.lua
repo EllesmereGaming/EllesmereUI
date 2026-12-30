@@ -546,19 +546,21 @@ ns._EMChatSizeDelta = EMChatSizeDelta
 -- Unlock Mode's Relative to Screen for chat (the cog): the point of the
 -- screen chat's saved spot is measured from. Unset, it is the point the saved
 -- spot uses. A pick only names it: the next apply (in a session, its close)
--- re-expresses the spot from it, where chat already stands.
+-- re-expresses the spot from it, where chat already stands. The second return
+-- is the pick itself, nil while unset.
 function ns.GetChatScreenPoint()
     local cfg = ECHAT.DB()
     local p = ChatScreenChoice(cfg)
-    if p then return p end
+    if p then return p, p end
     local pos = cfg and cfg.chatPosition
     local rel = pos and (pos.relPoint or pos.point)
     return (rel and POINT_FRAC[rel]) and rel or "BOTTOMLEFT"
 end
 
+-- nil: no pick (Unlock Mode's discard, back to a chat that had none).
 function ns.SetChatScreenPoint(point)
     local cfg = ECHAT.DB()
-    if not (cfg and POINT_FRAC[point]) then return end
+    if not cfg or (point and not POINT_FRAC[point]) then return end
     cfg.chatScreenPoint = point
     if not EllesmereUI._unlockActive then ApplyChatPosition() end
 end

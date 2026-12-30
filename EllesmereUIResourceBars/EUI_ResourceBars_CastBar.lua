@@ -2014,8 +2014,18 @@ function ns.RB_ApplyGamepadCastbar(padOn)
         OnCastStop()
         return
     end
-    -- Back on, mid-cast included: re-derive the live cast (the starts refuse
-    -- a disabled bar), else settle into the idle state.
+    -- Back on, mid-cast included: re-derive the live cast, else settle into
+    -- the idle state.
+    if not ns.RB_ShowRunningCast() then ns.ShowIdleCastBar() end
+end
+
+-- Shows the cast, channel or empower already running while the bar shows none:
+-- its start event came while the bar stood down, or before a /reload (the
+-- starts refuse a disabled bar). True while the bar shows one. On ns.
+function ns.RB_ShowRunningCast()
+    local f = castBarFrame
+    if not f then return end
+    if f._casting or f._channeling or f._empowering then return true end
     if UnitCastingInfo("player") then
         OnCastStart()
     else
@@ -2024,10 +2034,9 @@ function ns.RB_ApplyGamepadCastbar(padOn)
             if empowering then OnEmpowerStart() else OnChannelStart() end
         end
     end
-    if castBarFrame._casting or castBarFrame._channeling or castBarFrame._empowering then
+    if f._casting or f._channeling or f._empowering then
         ns.StartCastTick()
-    else
-        ns.ShowIdleCastBar()
+        return true
     end
 end
 

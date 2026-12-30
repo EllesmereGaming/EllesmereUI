@@ -4,6 +4,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  subpage). It registers nothing: the Global Settings module
 --  (EUI__General_Options.lua) dispatches its builder.
 -------------------------------------------------------------------------------
+local _, ns = ...
 local PP = EllesmereUI.PanelPP
 
 -- Options page pool (EllesmereUI_FramePool.lua): frames made here on a pool
@@ -14,6 +15,28 @@ local CreateFrame = EllesmereUI._Pool.CreateFrame
 local PoolKept, PoolBegin, PoolManaged = EllesmereUI._Pool.Kept, EllesmereUI._Pool.Begin, EllesmereUI._Pool.Managed
 local PoolGen, PoolIsIdle = EllesmereUI._Pool.Gen, EllesmereUI._Pool.IsIdle
 local PROFILES_ROOT = {}
+
+-- A standalone build's lists hold its own module, and on import the ones the
+-- string carries (included, by canonical folder).
+local IS_STANDALONE = EllesmereUI._IS_STANDALONE
+local function OwnRows(map, included)
+    if not IS_STANDALONE then return map end
+    local own = {}
+    for _, entry in ipairs(map) do
+        if EllesmereUI.IsModuleAddonLoaded(entry.folder) or included and included[entry.canon or entry.folder] then
+            own[#own + 1] = entry
+        end
+    end
+    return own
+end
+-- Its Include menus leave out what its module never has (no movers, no overrides).
+local function OwnIncludes(rowDefs)
+    for i = IS_STANDALONE and #rowDefs or 0, 1, -1 do
+        local label = rowDefs[i].label
+        if label == "Overrides" and not EllesmereUI._Offers("overrides")
+            or label == "Unlock Mode Layout" and not EllesmereUI._Offers("movers") then table.remove(rowDefs, i) end
+    end
+end
 
 -- A deferred callback's frame is still in the dress it had when the callback
 -- was scheduled (gen = PoolGen(obj) then): a rebuild dresses the same pooled
@@ -858,6 +881,8 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             end)
         end)
         menuFrame:SetScript("OnHide", function(self) self:SetScript("OnUpdate", nil) end)
+        -- A child of UIParent: it closes with its button (the window, a page switch).
+        anchor:HookScript("OnHide", function() menuFrame:Hide() end)
         return menuFrame
     end
 
@@ -1027,7 +1052,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
         local hasUIScale = payload and payload.data
             and type(payload.data.uiScale) == "number"
 
-        local ADDON_DB_MAP_LOCAL = EllesmereUI.VisibleProfileAddons(EllesmereUI._ADDON_DB_MAP)
+        local ADDON_DB_MAP_LOCAL = OwnRows(EllesmereUI.VisibleProfileAddons(EllesmereUI._ADDON_DB_MAP), includedAddons)
         local PAD        = EllesmereUI.CONTENT_PAD
         local totalW     = importPage:GetWidth() - PAD * 2
         local HDR_H      = 72
@@ -1047,7 +1072,6 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             EllesmereUIQoL               = "Lightweight quality of life tools and enhancements.",
             EllesmereUIDragonRiding      = SKINS_ROW_DESC,
             EllesmereUIBlizzardSkin       = "Clean and beautiful visual refreshes for Blizzard UI elements.",
-            EllesmereUIFriends           = "A modern friends list with built-in organization tools.",
             EllesmereUIMythicTimer       = "Mythic+ timer, targeted spell bars, and standalone cast bars.",
             EllesmereUIQuestTracker      = "A clean, updated reskin of Blizzard's Quest Tracker.",
             EllesmereUIMinimap           = "A new age minimap with clean styling and square layout options.",
@@ -1530,6 +1554,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                       })
                   end },
             }
+            OwnIncludes(rowDefs)
 
             local function Summary()
                 local parts, total = {}, 0
@@ -2020,6 +2045,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             EllesmereUIActionBars   = true,
             EllesmereUIDamageMeters = true,
             EllesmereUIQuestTracker = true,
+            EllesmereUIBlizzardSkin = IS_STANDALONE,   -- the tooltip CVar its standalone build sets
         }
         local restoreRun
         -- The profile picker of one backup, or nil for the list.
@@ -2384,7 +2410,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     for k, it in ipairs(def.menu) do
                         items[k] = { text = it[1], noLoc = true, onClick = it[2], tooltip = it[3] }
                     end
-                    EllesmereUI.ShowContextMenu(btn, items, { below = true, minWidth = btn:GetWidth(), scaleToAnchor = true })
+                    EllesmereUI.ShowContextMenu(btn, items, { below = true, minWidth = btn:GetWidth(), scaleToAnchor = true, closeWith = btn })
                 end or def[2])
                 if def.tip then
                     btn:HookScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, def.tip, def.tipFooter and { footer = def.tipFooter }) end)
@@ -2491,7 +2517,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 cancelText  = EllesmereUI.L("Cancel"),
                 onConfirm   = function(newName)
                     newName = newName and strtrim(newName) or ""
-                    entry.label = newName ~= "" and newName:sub(1, 60) or nil
+                    entry.label = newName ~= "" and EllesmereUI.Utf8Prefix(newName, 60) or nil
                     Refresh()
                 end,
             })
@@ -2824,7 +2850,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
 
 
     -------------------------------------------------------------------
-    --  TOP SECTION: Import | Popular Presets | Backups (3 action cards)
+    --  TOP SECTION: Import | Popular Presets | Backups | Compare (4 action cards)
     --  Exporting lives solely in the per-addon "Export Profile" section below -- all modules checked is the full export.
     -------------------------------------------------------------------
     _, h = W:Spacer(parent, y, 10);  y = y - h
@@ -2833,7 +2859,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
     -- EllesmereUI website. The card opens the announcement-style popup with
     -- the copyable link (same one the Presets tab shows).
     local actionCards
-    y, actionCards = EllesmereUI.BuildActionCardRow(parent, y, {
+    local cardSpecs = {
         { icon = MEDIA .. "icons\\import.png",
           title = EllesmereUI.L("Import Profile"), desc = EllesmereUI.L("Import a profile from string."),
           onClick = function() ShowPastePage() end },
@@ -2846,10 +2872,25 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
           title = EllesmereUI.L("Profile Backups"), desc = EllesmereUI.L("Create or restore backups."),
           pulse = true,
           onClick = function() ShowBackupsPage() end },
-    })
+    }
+    -- The presets are the full suite's profiles.
+    if IS_STANDALONE then table.remove(cardSpecs, 2) end
+    local backupsAt = #cardSpecs
+    -- Compare Profiles (EUI_Profiles_Compare.lua): picks the other profile, then
+    -- marks differing rows on the real pages. The standalone Friends List has
+    -- account-wide settings alone, so nothing to compare.
+    if not EllesmereUI._FRIENDS_ONLY then
+        cardSpecs[#cardSpecs + 1] = { icon = MEDIA .. "icons\\eui-compare.png",
+            title = EllesmereUI.L("Compare & Import"), desc = EllesmereUI.L("Pick settings from another profile."),
+            onClick = function()
+                local PC = ns._profileCompare
+                if PC then PC.OpenPicker() end
+            end }
+    end
+    y, actionCards = EllesmereUI.BuildActionCardRow(parent, y, cardSpecs, { tight = true })
     -- Global Settings > General > BACKUPS' "Go to Backups" lands here: the
     -- Backups card flashes once (one fade of the card's pulse outline).
-    local backupsCard = actionCards and actionCards[3]
+    local backupsCard = actionCards and actionCards[backupsAt]
     EllesmereUI._ProfilesFlashBackups = function()
         if not (backupsCard and backupsCard.SetPulse and backupsCard:IsVisible()) then return end
         backupsCard:SetPulse(true)
@@ -3193,7 +3234,6 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
         ddBtn:SetScript("OnLeave", function()
             if not menu:IsShown() then ActiveApplyNormal() end
         end)
-        ddBtn:HookScript("OnHide", function() menu:Hide() end)
         menu:HookScript("OnShow", function()
             ActiveApplyHover()
         end)
@@ -3317,8 +3357,12 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
     -------------------------------------------------------------------
     _, h = W:Spacer(parent, y, 18);  y = y - h
 
-    do
-        local ADDON_DB_MAP_LOCAL = EllesmereUI.VisibleProfileAddons(EllesmereUI._ADDON_DB_MAP)
+    if not EllesmereUI._Offers("export") then
+        -- This module keeps its settings for the whole account.
+        y = EllesmereUI.BuildLinkRow(parent, y, "This addon's settings are account-wide: Full Export carries them.",
+            "_EUIProfiles", "Full Export")
+    else
+        local ADDON_DB_MAP_LOCAL = OwnRows(EllesmereUI.VisibleProfileAddons(EllesmereUI._ADDON_DB_MAP))
         local PAD        = EllesmereUI.CONTENT_PAD
         local totalW     = parent:GetWidth() - PAD * 2
         local HDR_H      = 72
@@ -3338,7 +3382,6 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             EllesmereUIQoL               = "Lightweight quality of life tools and enhancements.",
             EllesmereUIDragonRiding      = SKINS_ROW_DESC,
             EllesmereUIBlizzardSkin       = "Clean and beautiful visual refreshes for Blizzard UI elements.",
-            EllesmereUIFriends           = "A modern friends list with built-in organization tools.",
             EllesmereUIMythicTimer       = "Mythic+ timer, targeted spell bars, and standalone cast bars.",
             EllesmereUIQuestTracker      = "A clean, updated reskin of Blizzard's Quest Tracker.",
             EllesmereUIMinimap           = "A new age minimap with clean styling and square layout options.",
@@ -3373,7 +3416,8 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
         local hdrDesc = EllesmereUI.MakeFont(hdrFrame, 11, nil, 1, 1, 1, 0.35)
         PP.Point(hdrDesc, "TOPLEFT", hdrTitle, "BOTTOMLEFT", 0, -9)
         PP.Point(hdrDesc, "RIGHT", hdrFrame, "RIGHT", -(160 + SIDE_PAD), 0)
-        hdrDesc:SetText(EllesmereUI.L("Choose which addons to include in your exported profile. Check everything for a full profile export."))
+        hdrDesc:SetText(IS_STANDALONE and EllesmereUI.L("Copy your active profile as a string, to share it or keep it safe.")
+            or EllesmereUI.L("Choose which addons to include in your exported profile. Check everything for a full profile export."))
         hdrDesc:SetJustifyH("LEFT")
         hdrDesc:SetWordWrap(true)
 
@@ -3649,8 +3693,10 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             local function Summary()
                 local parts = {}
                 local total = hasBlizzSkinRow and 4 or 3
-                if EffectiveIncludeOverrides() then parts[#parts + 1] = EllesmereUI.L("Overrides") end
-                if includeLayoutExport then parts[#parts + 1] = EllesmereUI.L("Layout") end
+                local hasOverrides, hasLayout = EllesmereUI._Offers("overrides"), EllesmereUI._Offers("movers")
+                total = total - (hasOverrides and 0 or 1) - (hasLayout and 0 or 1)
+                if hasOverrides and EffectiveIncludeOverrides() then parts[#parts + 1] = EllesmereUI.L("Overrides") end
+                if hasLayout and includeLayoutExport then parts[#parts + 1] = EllesmereUI.L("Layout") end
                 if includeGlobalsExport then parts[#parts + 1] = EllesmereUI.L("Globals") end
                 if hasBlizzSkinRow and includeWindowSkinsExport then parts[#parts + 1] = EllesmereUI.L("Window Skins") end
                 if #parts == 0 then return EllesmereUI.L("Nothing Extra") end
@@ -3680,6 +3726,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     get   = function() return includeWindowSkinsExport end,
                     set   = function() includeWindowSkinsExport = not includeWindowSkinsExport end }
             end
+            OwnIncludes(rowDefs)
             local menu = MakeDropdownMenu(ddBtn, 240)
             menu:SetSize(240, #rowDefs * 26 + 8)
             local marks = {}

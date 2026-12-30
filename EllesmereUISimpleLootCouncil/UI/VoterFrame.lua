@@ -120,6 +120,27 @@ end
 
 
 
+local function GateButtons(e)
+    if not e.stripCount then return end
+    local note = e.noteEdit:GetText()
+    for i = 1, e.stripCount do
+        local b = e.buttons[i]
+        local reason = e.lockReason
+        local noteMissing = not e.locked and addon.Config:NoteMissing(b.response or nil, note)
+        if noteMissing then reason = S.RequiresSentence(T["A note is required for this response button"]) end
+        b:SetDisabledReason(reason)
+        b:SetEnabled(not e.locked and not noteMissing)
+    end
+end
+
+
+
+local function KeepsNote(e)
+    return addon.Config:NoteMissing(e.response, e.noteEdit:GetText())
+end
+
+
+
 
 
 
@@ -240,6 +261,11 @@ local function CreateEntry(parent, index)
 
         if not e.noteSessions or e.auto then return end
         local note = e.noteEdit:GetText() or ""
+
+        if KeepsNote(e) then
+            if send or not e.openedNote then return end
+            note = e.openedNote
+        end
         for _, session in ipairs(e.noteSessions) do
             addon.Session:SetNote(session, note, send)
         end
@@ -247,7 +273,7 @@ local function CreateEntry(parent, index)
 
     local function FlushNote()
         local note = e.noteEdit:GetText() or ""
-        if not e.noteSessions or note == e.sentNote then return end
+        if not e.noteSessions or note == e.sentNote or KeepsNote(e) then return end
         e.noteGeneration = (e.noteGeneration or 0) + 1
         e.sentNote = note
         SaveNote(true)
@@ -257,6 +283,7 @@ local function CreateEntry(parent, index)
     local function SyncHint(self)
         hint:SetShown((self:GetText() or "") == "")
         UpdateNoteButton(e)
+        GateButtons(e)
         if e.suppressNoteUpdate or not e.noteSessions then return end
         SaveNote(false)
         e.noteGeneration = (e.noteGeneration or 0) + 1
@@ -277,6 +304,8 @@ local function CreateEntry(parent, index)
     end)
 
     local function CloseComposer()
+
+        if KeepsNote(e) and e.openedNote then e.noteEdit:SetText(e.openedNote) end
         FlushNote()
         e.noteComposer:Hide()
         e.buttonRow:Show()
@@ -328,6 +357,7 @@ local function EnsureNoteButton(e)
         width = NOTE_BUTTON_WIDTH, height = RESPONSE_BUTTON_H, glyph = "chat",
     })
     e.noteButton:SetScript("OnClick", function()
+        e.openedNote = e.noteEdit:GetText()
         e.buttonRow:Hide()
         e.noteComposer:Show()
         e.noteEdit:SetFocus()
@@ -363,6 +393,8 @@ local function Respond(e, response)
     e.flushNote()
     local note = e.noteEdit:GetText()
     if note == "" then note = nil end
+
+    if addon.Config:NoteMissing(response, note) then return end
     for _, session in ipairs(e.noteSessions or {}) do
         addon.Session:Respond(session, response, note)
     end
@@ -453,6 +485,7 @@ local function LayoutButtons(e, group)
     e.noteButton:SetDisabledReason(autoReason)
     e.noteButton:SetEnabled(not group.auto)
     e.auto = group.auto
+    e.response = group.response
     if group.auto and e.noteComposer:IsShown() then
         e.noteComposer:Hide()
         e.buttonRow:Show()
@@ -529,10 +562,9 @@ local function LayoutButtons(e, group)
         and (addon.Restrictions:GetBlockReason()
             or S.RequiresSentence(T["Requires comms to be available."]))
         or nil
-    for i = 1, needed do
-        e.buttons[i]:SetDisabledReason(autoReason or blockReason)
-        e.buttons[i]:SetEnabled(not blocked and not group.auto)
-    end
+    e.stripCount, e.lockReason = needed, autoReason or blockReason
+    e.locked = blocked or group.auto ~= nil
+    GateButtons(e)
     if blocked then
         e.hint:SetText(addon.Restrictions:GetBlockReason() or T["unavailable"])
     else

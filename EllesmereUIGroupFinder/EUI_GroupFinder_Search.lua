@@ -10,8 +10,8 @@ local FOLDER = ADDON_NAME
 local CM = EllesmereUI
 
 local DUNGEONS = GROUP_FINDER_CATEGORY_ID_DUNGEONS or 2
-local DELVES   = GROUP_FINDER_CATEGORY_ID_DELVES or 121
-local RAIDS    = GROUP_FINDER_CATEGORY_ID_RAIDS or 3
+local DELVES   = 121
+local RAIDS    = 3
 local GOLD_R, GOLD_G, GOLD_B = 1, 0.82, 0
 local MEDIA    = "Interface\\AddOns\\EllesmereUI\\media\\icons\\"
 local COG_TEX  = EllesmereUI.COGS_ICON  -- the inline cogs' icon
@@ -477,6 +477,19 @@ local function ToggleDungeon(gid)
         if at then table.remove(acts, at) else acts[#acts + 1] = gid end
         if #acts == 0 or DungeonsDefault(f) then f.activities = AllDungeonGroups() end
     end
+    Apply(f)
+end
+
+-- drop one dungeon and keep the rest; dropping the last goes back to all
+function XF.RemoveDungeon(gid)
+    local f = XF.GetFilter()
+    local def, acts = DungeonsDefault(f), {}
+    if not def and not Contains(f.activities, gid) then return end
+    for _, d in ipairs(dungeons or XF.EMPTY) do
+        local id = d.groupID
+        if id ~= gid and (def or Contains(f.activities, id)) then acts[#acts + 1] = id end
+    end
+    f.activities = #acts > 0 and acts or AllDungeonGroups()
     Apply(f)
 end
 
@@ -1055,6 +1068,15 @@ function XF.IsDeclinedResult(id, info)
     return (declines and guid and not IsSecret(guid) and declines[guid]) and true or false
 end
 
+-- blizzard remembers a party that declined you by its GUID: a listing of it you have no application to
+-- (a new search, a relist) is still declined. one that only delisted counts as fresh when it relists
+function ns.GFPartyDecline(info)
+    local declines = LFGListFrame and LFGListFrame.declines
+    local guid = declines and info and info.partyGUID
+    local was = guid and not IsSecret(guid) and declines[guid]
+    return was ~= "declined_delisted" and was or nil
+end
+
 -- your party's roles, nil while one reads secret
 function XF.PartyNeeds(need)
     need.TANK, need.HEALER, need.DAMAGER = 0, 0, 0
@@ -1153,6 +1175,7 @@ function XF.Pass()
     return P
 end
 function XF.NewPass() XF.pass.at = nil end
+ns.NewFilterPass = XF.NewPass
 
 -- do these dungeon picks leave any group out?
 function XF.PicksRestrict(p)
@@ -1305,7 +1328,8 @@ local function Opt(key)
     return v and true or false
 end
 
-local seenResults, prevResults = {}, nil  -- latest / previous search's result IDs
+-- the result IDs this search brought (nil until it is answered) and the ones it is compared with
+local seenResults, prevResults
 local prevCategory
 
 -- spec icons by class + spec name (the search API only gives names).
@@ -1314,15 +1338,19 @@ local function SpecIcon(classFile, specName)
     if not specName then return nil end
     if not specIcon then
         specIcon, specIconAny = {}, {}
+        XF.specArt = {}
         for c = 1, (GetNumClasses and GetNumClasses() or 0) do
             local _, file, classID = GetClassInfo(c)
             if file and classID then
                 specIcon[file] = {}
+                XF.specArt[file] = {}
+                local art = EllesmereUI.SPEC_ICON_FILES[file]
                 for sx = 1, 5 do
                     local id, name, _, icon = GetSpecializationInfoForClassID(classID, sx)
                     if not id then break end
                     if name then
                         specIcon[file][name] = icon
+                        XF.specArt[file][name] = art and art[sx]
                         specIconAny[name] = specIconAny[name] or icon
                     end
                 end
@@ -1635,7 +1663,7 @@ function XF.ShouldCancelOldest(resultID)
     local _, status, pendingStatus = C_LFGList.GetApplicationInfo(resultID)
     if status ~= "none" or pendingStatus then return false end
     local info = ResultInfo(resultID)
-    return info ~= nil and not IsSecret(info.isDelisted) and not info.isDelisted
+    return info ~= nil and not IsSecret(info.isDelisted) and not info.isDelisted and not ns.GFPartyDecline(info)
 end
 
 -- same for our rows
@@ -1686,10 +1714,12 @@ local function DecorateEntry(entry)
     if IsSecret(delisted) or IsSecret(censored) then XF.ClearIcons(entry) return end
     if Cfg().nameColors == true and entry.Name and not delisted and not censored then
         local _, appStatus = C_LFGList.GetApplicationInfo(resultID)
+        local noApp = appStatus == "none" or appStatus == nil
         local declined = appStatus == "declined" or appStatus == "declined_full" or appStatus == "declined_delisted"
+            or noApp and ns.GFPartyDecline(info)
         if declined or LockedOut(ai, resultID) then
             entry.Name:SetTextColor(1, 0.25, 0.25)
-        elseif prevResults and not prevResults[resultID] and (appStatus == "none" or appStatus == nil) then
+        elseif prevResults and not prevResults[resultID] and noApp then
             entry.Name:SetTextColor(0.3, 1, 0.3)
         end
     end
@@ -1743,9 +1773,11 @@ function ns.GFNameColor(resultID, info, ai)
     if IsSecret(delisted) or IsSecret(censored) or delisted or censored then return nil end
     local _, appStatus = C_LFGList.GetApplicationInfo(resultID)
     if IsSecret(appStatus) then return nil end
+    local noApp = appStatus == "none" or appStatus == nil
     local declined = appStatus == "declined" or appStatus == "declined_full" or appStatus == "declined_delisted"
+        or noApp and ns.GFPartyDecline(info)
     if declined or LockedOut(ai, resultID) then return 1, 0.25, 0.25 end
-    if prevResults and not prevResults[resultID] and (appStatus == "none" or appStatus == nil) then return 0.3, 1, 0.3 end
+    if prevResults and not prevResults[resultID] and noApp then return 0.3, 1, 0.3 end
     return nil
 end
 
@@ -1794,8 +1826,93 @@ local function AddClassesByRole(tooltip, resultID)
     XF.AddMembers(tooltip, players, DT and (ai.displayType == DT.RoleEnumerate or ai.displayType == DT.ClassEnumerate))
 end
 
+-- a member's spec or class icon as text; no spec known: the class icon
+function XF.MemberIcon(p, style)
+    local cls = p.classFilename
+    if style == "spec" or style == "specEUI" then
+        local spec = p.specName and not IsSecret(p.specName) and p.specName
+        local icon = SpecIcon(cls, spec)
+        local art = style == "specEUI" and spec and XF.specArt[cls] and XF.specArt[cls][spec]
+        if art then
+            local c = RAID_CLASS_COLORS[cls] or NORMAL_FONT_COLOR
+            return ("|TInterface\\AddOns\\EllesmereUI\\media\\icons\\spec\\%s.png:14:14:0:0:64:64:0:64:0:64:%d:%d:%d|t"):format(
+                art, c.r * 255, c.g * 255, c.b * 255)
+        end
+        if icon then return ("|T%s:14:14:0:0:64:64:5:59:5:59|t"):format(icon) end
+        style = "blizzard"
+    end
+    local c = style ~= "blizzard" and EllesmereUI.CLASS_ICON_SPRITE_COORDS[cls]
+    if c then
+        return ("|T%s:14:14:0:0:1024:1024:%d:%d:%d:%d|t"):format(EllesmereUI.FriendsKit.ClassIconSprite(style),
+            c[1] * 1024, c[2] * 1024, c[3] * 1024, c[4] * 1024)
+    end
+    return CreateAtlasMarkup("classicon-" .. cls:lower(), 14, 14)
+end
+
+-- a member's whole line: role, class and spec (text or icon), name, crown,
+-- leaver mark. No name: the class and spec stay text, so no icon stands alone
+function XF.MemberText(p, style)
+    local name = p.name and not IsSecret(p.name) and p.name
+    local what
+    if style == "text" or not name then
+        local className = (not IsSecret(p.className) and p.className)
+            or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[p.classFilename]) or p.classFilename
+        local spec = p.specName and not IsSecret(p.specName) and p.specName
+        what = spec and LFG_LIST_TOOLTIP_CLASS_ROLE:format(className, spec) or className
+        if name then what = what .. "  " .. name end
+    else
+        what = XF.MemberIcon(p, style) .. " " .. name
+    end
+    local crown = p.isLeader and (" " .. CreateAtlasMarkup("groupfinder-icon-leader", 14, 9)) or ""
+    local leaver = p.isLeaver and (" " .. CreateAtlasMarkup("groupfinder-icon-leaver", 12, 12)) or ""
+    return CreateAtlasMarkup(ROLE_ICON[p.assignedRole], 13, 13) .. " " .. what .. crown .. leaver
+end
+
+-- rewrites the text and color of blizzard's own member lines (under "Members:",
+-- in member order) to list tanks, healers, then dps. False with nothing touched
+-- when they are not the lines we expect
+function XF.RewriteMembers(tooltip, players, style)
+    local tn = tooltip:GetName()
+    if not (tn and MEMBERS_COLON) then return false end
+    local function Line(i)
+        local fs = _G[tn .. "TextLeft" .. i]
+        local text = fs and fs:GetText()
+        if text and not IsSecret(text) then return text, fs end
+    end
+    local head
+    for i = tooltip:NumLines() - #players, 1, -1 do
+        if Line(i) == MEMBERS_COLON then head = i; break end
+    end
+    if not head then return false end
+    for i, p in ipairs(players) do
+        local text = Line(head + i)
+        if not (text and p) or IsSecret(p.assignedRole) or IsSecret(p.classFilename) or IsSecret(p.className)
+            or not (ROLE_ICON[p.assignedRole or ""] and p.classFilename and p.className)
+            or not text:find(p.className, 1, true) then return false end
+    end
+    local at = head
+    for _, role in ipairs(XF.ROLE_ORDER) do
+        for _, p in ipairs(players) do
+            if p.assignedRole == role then
+                at = at + 1
+                local _, fs = Line(at)
+                local col = RAID_CLASS_COLORS[p.classFilename] or NORMAL_FONT_COLOR
+                fs:SetText(XF.MemberText(p, style))
+                fs:SetTextColor(col.r, col.g, col.b)
+            end
+        end
+    end
+    return true
+end
+
 -- the member lines from player info tables (the settings preview hands its own)
 function XF.AddMembers(tooltip, players, enumerate)
+    local style = Cfg().memberStyle
+    if style == "below" then style = nil end
+    if enumerate and style and XF.RewriteMembers(tooltip, players, style) then
+        tooltip:Show()
+        return
+    end
     local byRole = { TANK = {}, HEALER = {}, DAMAGER = {} }
     for _, p in ipairs(players) do
         local role, class = p and p.assignedRole, p and p.classFilename
@@ -1827,14 +1944,18 @@ function XF.AddMembers(tooltip, players, enumerate)
         for _, p in ipairs(byRole[role]) do
             if not added then tooltip:AddLine(" "); added = true end
             local col = RAID_CLASS_COLORS[p.classFilename] or NORMAL_FONT_COLOR
-            local className = (not IsSecret(p.className) and p.className)
-                or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[p.classFilename]) or p.classFilename
-            local spec = p.specName and not IsSecret(p.specName) and p.specName
-            local icon = CreateAtlasMarkup and CreateAtlasMarkup(ROLE_ICON[role], 12, 12) or ""
-            local crown = (p.isLeader and CreateAtlasMarkup) and (" " .. CreateAtlasMarkup("groupfinder-icon-leader", 12, 8)) or ""
-            local left = icon .. " " .. (spec and (spec .. " ") or "") .. className .. crown
-            local name = p.name and not IsSecret(p.name) and p.name or ""
-            tooltip:AddDoubleLine(left, name, col.r, col.g, col.b, col.r, col.g, col.b)
+            if style then
+                tooltip:AddLine(XF.MemberText(p, style), col.r, col.g, col.b)
+            else
+                local className = (not IsSecret(p.className) and p.className)
+                    or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[p.classFilename]) or p.classFilename
+                local spec = p.specName and not IsSecret(p.specName) and p.specName
+                local icon = CreateAtlasMarkup and CreateAtlasMarkup(ROLE_ICON[role], 12, 12) or ""
+                local crown = (p.isLeader and CreateAtlasMarkup) and (" " .. CreateAtlasMarkup("groupfinder-icon-leader", 12, 8)) or ""
+                local left = icon .. " " .. (spec and (spec .. " ") or "") .. className .. crown
+                local name = p.name and not IsSecret(p.name) and p.name or ""
+                tooltip:AddDoubleLine(left, name, col.r, col.g, col.b, col.r, col.g, col.b)
+            end
         end
     end
     if added then tooltip:Show() end
@@ -2672,7 +2793,7 @@ ns.Redecorate = XF.Redecorate  -- for the settings page
 local function SquareEnter(self)
     local d = self.dungeon
     if not d then return end
-    XF.Tip(self, d.name or "?", EllesmereUI.L("Click to toggle"))
+    XF.Tip(self, d.name or "?", EllesmereUI.L("Click to toggle"), EllesmereUI.L("Right-click to remove"))
 end
 
 -- dungeon square: a skinned button with the icon inset 1px.
@@ -2697,8 +2818,12 @@ local function MakeSquare(parent)
     b.icon = b.Icon
     b:SetScript("OnEnter", SquareEnter)
     b:SetScript("OnLeave", XF.Untip)
-    b:SetScript("OnClick", function(self)
-        if self.dungeon then ToggleDungeon(self.dungeon.groupID) end
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:SetScript("OnClick", function(self, button)
+        local d = self.dungeon
+        if d then
+            if button == "RightButton" then XF.RemoveDungeon(d.groupID) else ToggleDungeon(d.groupID) end
+        end
         if XF.tipOwner == self then SquareEnter(self) end
     end)
     return b
@@ -2897,6 +3022,7 @@ end
 local function MakeBossSquare(parent)
     local b = MakeSquare(parent)
     b.icon:SetTexCoord(0.25, 0.75, 0, 1)
+    b:RegisterForClicks("LeftButtonUp")
     b:SetScript("OnEnter", BossEnter)
     b:SetScript("OnClick", function(self)
         if self.boss then OpenBossPick(self) end
@@ -4284,6 +4410,9 @@ local function Init()
     hooksecurefunc("LFGListSearchPanel_UpdateResultList", function()
         local res = SP.results
         if SP.searching or type(res) ~= "table" or not SP:IsVisible() then return end
+        -- a refused search with nothing to show is no answer to compare the next one with
+        if SP.searchFailed and #res == 0 then return end
+        seenResults = seenResults or {}
         for i = 1, #res do
             local id = res[i]
             if not IsSecret(id) then seenResults[id] = true end
@@ -4296,10 +4425,11 @@ local function Init()
     if LFGListSearchEntry_Update then hooksecurefunc("LFGListSearchEntry_Update", DecorateEntry) end
     -- every search clears the changed hint and starts the sweep
     hooksecurefunc("LFGListSearchPanel_DoSearch", function()
-        -- previous search, same category only.
-        prevResults = (prevCategory == SP.categoryID) and seenResults or nil
+        -- the last results shown, same category only: a search that brought none keeps them
+        if prevCategory ~= SP.categoryID then prevResults = nil
+        elseif seenResults then prevResults = seenResults end
         prevCategory = SP.categoryID
-        seenResults = {}
+        seenResults = nil
         if XF.filterRestored then XF.Remember(C_LFGList.GetAdvancedFilter()) end
         pending = false
         StartCooldown(CD_SEARCH)

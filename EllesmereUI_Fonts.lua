@@ -271,11 +271,15 @@ local function ResolveFontName(fontName)
     -- Blizzard Default: the client's own standard UI font. Handled before the
     -- glyph-restriction branch because STANDARD_TEXT_FONT is already
     -- locale-aware (the engine picks the right face per client language).
+    -- An English client shown in a language of another script (EUI Options Language):
+    -- its own faces lack those letters, so the glyph font stands in. Its chat face has
+    -- the Cyrillic ones.
+    local foreign = EllesmereUI._FONT_CLIENT_OWN == "roman" and EllesmereUI.LOCALE_FONT_FALLBACK or nil
     if fontName == EllesmereUI.BLIZZARD_FONT_KEY then
-        return EllesmereUI.GetBlizzardFontPath()
+        return foreign or EllesmereUI.GetBlizzardFontPath()
     end
     if fontName == EllesmereUI.BLIZZARD_CHAT_FONT_KEY then
-        return EllesmereUI.GetBlizzardChatFontPath()
+        return EllesmereUI.LOCALE_SCRIPT ~= "cyrillic" and foreign or EllesmereUI.GetBlizzardChatFontPath()
     end
     -- Explicit Expressway override: bypasses the glyph-restriction mapping below.
     if fontName == EllesmereUI.EXPRESSWAY_FORCED_KEY then
@@ -367,7 +371,6 @@ EllesmereUI._addonKeyToFolder = {
     auraBuff     = "EllesmereUIAuraBuffReminders",
     extras       = "EllesmereUIQoL",
     essentials   = "EllesmereUIForeverEssentials",
-    friends      = "EllesmereUIFriends",
     minimap      = "EllesmereUIMinimap",
     chat         = "EllesmereUIChat",
     questTracker = "EllesmereUIQuestTracker",
@@ -675,7 +678,8 @@ end
 -- A path that loads goes into the families that fell back, member by member, so
 -- their texts update in place. Nothing exists until a path fails; the timed
 -- retests run on a hidden frame shown only for that window. A file that never
--- loads costs those windows, then one test per loading screen.
+-- loads costs those windows, then one test per loading screen and, while texts
+-- ask for it, one a second at most (_FontRetestPending).
 EllesmereUI._fontPathPending = {}
 EllesmereUI._fontFamPending = {}
 EllesmereUI._FONT_RETRY_WINDOW = 30
@@ -743,6 +747,17 @@ function EllesmereUI._FontRetryArm(path)
         if now >= self._retryUntil then self:Hide() end
     end)
     if new and IsLoggedIn() then EllesmereUI._FontRetryWindow(f) end
+end
+
+-- A path still pending once its window is over (the client can take longer to read
+-- the file) is tested again when a text of its family is next set or shown, at most
+-- once a second, so a missing file stays cheap.
+EllesmereUI._fontRetestAt = {}
+function EllesmereUI._FontRetestPending(path)
+    local now, at = GetTime(), EllesmereUI._fontRetestAt
+    if now < (at[path] or 0) then return end
+    at[path] = now + 1
+    EllesmereUI._FontPathLoads(path)
 end
 
 -- The families built while `path` failed get it now, on the members that take it,
@@ -845,7 +860,10 @@ function EllesmereUI.GetFontFamily(path, size, flags, shadow)
     t = t and t[size]
     t = t and t[flags]
     local fam = t and t[shadow]
-    if fam then return fam end
+    if fam then
+        if EllesmereUI._fontPathPending[path] then EllesmereUI._FontRetestPending(path) end
+        return fam
+    end
     if fam == false then return nil end
     return EllesmereUI._BuildFontFamily(path, size, flags, shadow)
 end
@@ -1054,18 +1072,25 @@ function EllesmereUI._KeepFontObjectFace(obj, scale, done)
         if ok and member then ours[member], done[member] = true, true end
     end
 end
+-- What the pass below makes of a fonts table: the font name the game's own texts
+-- take (nil: they keep theirs) and their size in percent.
+function EllesmereUI._GameTextLookOf(fonts)
+    local scale = tonumber(fonts.gameTextScale) or 100
+    if scale < 75 then scale = 75 elseif scale > 125 then scale = 125 end
+    return fonts.applyToAllGameText and (fonts.global or "Expressway") or nil, scale
+end
 function EllesmereUI.ApplyGlobalFontToGameText()
     local db = EllesmereUI.GetFontsDB()
-    -- Zero cost while fully off: both settings absent (scale 100 stores nil)
-    -- means two table reads and out -- nothing computed, nothing enumerated.
-    if not db.applyToAllGameText and not db.gameTextScale then return end
-    local scale = tonumber(db.gameTextScale) or 100
-    if scale < 75 then scale = 75 elseif scale > 125 then scale = 125 end
+    local font, scale = EllesmereUI._GameTextLookOf(db)
+    -- What the game's texts show until the next reload (EllesmereUI.ProfileChangesFont).
+    EllesmereUI._gameTextFont, EllesmereUI._gameTextScale = font, scale
+    -- Zero cost while fully off: a few table reads and out -- nothing enumerated.
+    if not font and scale == 100 then return end
     scale = scale / 100
-    local swap = db.applyToAllGameText and true or false
+    local swap = font ~= nil
     local path
     if swap then
-        path = ResolveFontName(db.global or "Expressway")
+        path = ResolveFontName(font)
         if not path then swap = false end
     end
     if not swap and scale == 1 then return end
@@ -1187,7 +1212,7 @@ function EllesmereUI.ApplyModuleFontFailsafe()
     end
 
     -- Tooltips (Blizz UI Enhanced): only when customTooltips is on. _ttFonts styles each visible line (size + outline + scale) on show; these only backstop what it misses.
-    if IsLoaded("EllesmereUIBlizzardSkin") and (not EllesmereUIDB or EllesmereUIDB.customTooltips ~= false) then
+    if IsLoaded("EllesmereUIBlizzardSkin") and not EllesmereUI._FRIENDS_ONLY and (not EllesmereUIDB or EllesmereUIDB.customTooltips ~= false) then
         local p = GetPath("blizzardSkin")
         local po = GetOutline and GetOutline("blizzardSkin")
         swap(_G.GameTooltipText, p, po)

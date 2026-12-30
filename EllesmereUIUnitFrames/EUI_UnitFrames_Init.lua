@@ -1299,11 +1299,11 @@ local function InitializeFrames()
             if not (uf and uf._leaderIndicator and s) then return end
             local tex = uf._leaderIndicator
             if s.leaderIndicatorEnabled == false then tex:Hide(); return end
-            -- The oUF unit token can still be unassigned when the setup-time
-            -- refresh runs (login/reload timing), and the API rejects a nil
-            -- unit outright. Hide and stand down: the leader/roster/target
-            -- events below re-run this refresh once the unit exists.
-            local unit = uf._euiUnit
+            -- The frame's base unit, not its live token: the player frame swaps
+            -- to "vehicle" on a ride, but the icon (like Blizzard's crown) is
+            -- about the player. The API rejects a nil unit outright: hide and
+            -- stand down, the events below re-run this refresh.
+            local unit = uf._euiBaseUnit
             if not unit or (issecretvalue and issecretvalue(unit)) then tex:Hide(); return end
             local isLeader = UnitIsGroupLeader(unit)
             local isAssist = UnitIsGroupAssistant(unit)
@@ -1875,9 +1875,10 @@ local function InitializeFrames()
         focustarget = ftFrameSource == "hidden" }
 
     -- Profiles (ProfileChangesStyle's `extra`, handed the incoming Unit Frames
-    -- profile): true when it needs another frame than the ones built above, so the
-    -- switch asks for a reload. A mini goes between EllesmereUI and hidden live (the
-    -- late spawn, ToggleFrame). A stored profile keeps no default values, so an
+    -- profile): true when it needs another frame than the ones this login built, so
+    -- the switch asks for a reload. A mini goes between EllesmereUI and hidden live
+    -- (the late spawn, ToggleFrame), and our boss frames are hidden live
+    -- (ns.UF_SetBossFramesActive). A stored profile keeps no default values, so an
     -- unset Enable flag reads its default (Focus Target: off).
     local builtSource = { player = playerFrameSource, target = targetFrameSource, focus = focusFrameSource,
         pet = petFrameSource, targettarget = totFrameSource, focustarget = ftFrameSource }
@@ -1887,7 +1888,8 @@ local function InitializeFrames()
         for unit, built in pairs(builtSource) do
             local want = ns.GetUnitFrameSource(unit, incoming)
             if (flags and flags[unit]) == nil and not I.defaults.profile.enabledFrames[unit] then want = "hidden" end
-            if want ~= built and (want == "blizzard" or built == "blizzard" or not ns.UF_MINI_OWNER[unit]) then
+            if want ~= built and (want == "blizzard" or built == "blizzard"
+                    or not (ns.UF_MINI_OWNER[unit] or unit == "boss")) then
                 return true
             end
         end
@@ -1897,6 +1899,8 @@ local function InitializeFrames()
     local bossFrameSource = ns.GetUnitFrameSource("boss")
     -- Read by ns.UF_AskBossFramesReload: boss frames are built only here.
     ns.UF_BossOffAtLogin = bossFrameSource == "hidden"
+    -- Off at login they stay out of the profile check: that function asks for them.
+    if not ns.UF_BossOffAtLogin then builtSource.boss = bossFrameSource end
     if bossFrameSource == "eui" then
     local bossPos = db.profile.positions.boss
 

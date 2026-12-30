@@ -22,7 +22,8 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  Every action but the gear swaps is a real key press or click on a secure
 --  button, bound out of combat only. A session starts with a cast and ends on moving, combat
 --  or a load; the CVars it changes go through EllesmereUI.HoldCVar, their
---  values from before saved and put back at the next login after a reload.
+--  values from before saved and put back at the next login after a reload. One
+--  the player changes during the session stays as they set it.
 -------------------------------------------------------------------------------
 local _, module = ...
 local BUTTON_NAME = "EllesmereUIFishingCastButton"
@@ -252,8 +253,16 @@ local function Release(set)
     local held = F.Read().held
     local was = held and held[set]
     if not was then return end
+    -- Under the Gamepad interface style the reel CVars read the game's own temporary values.
+    local readable = set ~= "reel" or not EllesmereUI.PadGamepadUI()
     for name, value in pairs(was) do
-        module.OwnCVarWrite(EllesmereUI.ReleaseCVar, name, value, "EllesmereUIForeverEssentials")
+        local ours = EllesmereUI.CVarLastSet(name, "EllesmereUIForeverEssentials")
+        if readable and ours and C_CVar.GetCVar(name) ~= ours then
+            -- Changed by the player since: it stays theirs.
+            EllesmereUI.DropHold(name, "EllesmereUIForeverEssentials")
+        else
+            module.OwnCVarWrite(EllesmereUI.ReleaseCVar, name, value, "EllesmereUIForeverEssentials")
+        end
     end
     held[set] = nil
     -- Sparkles leaves the soft interact CVars a session holds alone: its holds
@@ -517,8 +526,9 @@ local function BuildButton()
             state.paused, paused = nil, false
             if not gear.Restore(state, IsFishingItem, ReportRestore) then
                 FishError(EllesmereUI.L("No gear saved to put back."))
-            elseif gear.Casting() then
-                -- The gear waits for the line: this press takes it in.
+            elseif type((UnitChannelInfo("player"))) ~= "nil" then
+                -- The gear waits for the line: this press takes it in. A cast with
+                -- a cast time (a mount, a Hearthstone) goes on, the gear after it.
                 self:SetAttribute("type", "macro")
                 self:SetAttribute("macrotext", "/stopcasting")
             end
@@ -619,6 +629,8 @@ end
 ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
     if event == "PLAYER_EQUIPMENT_CHANGED" then
         TrackSoon()
+    elseif event == "EQUIPMENT_SETS_CHANGED" then
+        gear.FollowSet(GearState())
     elseif event == "PLAYER_SOFT_INTERACT_CHANGED" then
         UpdateReel(arg2)
     elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
@@ -749,6 +761,11 @@ local function Apply()
         SetOverrideBindingClick(restoreButton, true, toggleKey, "EllesmereUIFishingRestoreButton")
         ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
         TrackSoon()
+        local state = GearState()
+        if state and state.fishingSet then
+            ev:RegisterEvent("EQUIPMENT_SETS_CHANGED")
+            gear.FollowSet(state)
+        end
     end
     ResolveFishing()
     if IndicatorOn() then BuildIndicator() end  -- placed in Unlock Mode before the first cast

@@ -181,7 +181,7 @@ local function BlockColorOf(b)
     end
     if b.useClassColor then
         local _, classFile = UnitClass("player")
-        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+        local cc = classFile and EllesmereUI.GetOwnClassColor(classFile)
         if cc then return cc.r, cc.g, cc.b end
     elseif b.useAccentColor then
         return ns.GetAccent()
@@ -323,7 +323,7 @@ function ns.BlockIconDefault(bType, settings)
     if settings and settings.iconStyle == "wow" and bType ~= "durability" and ns.BlockHasIconStyle(bType) then return 1, 1, 1 end
     if bType == "spec" then
         local _, classFile = UnitClass("player")
-        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+        local cc = classFile and EllesmereUI.GetOwnClassColor(classFile)
         if cc then return cc.r, cc.g, cc.b end
         return 1, 1, 1
     end
@@ -379,7 +379,7 @@ local function IconColorOf(b)
     end
     if b.useIconClassColor then
         local _, classFile = UnitClass("player")
-        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+        local cc = classFile and EllesmereUI.GetOwnClassColor(classFile)
         if cc then return cc.r, cc.g, cc.b end
     elseif b.useIconAccentColor then
         return ns.GetAccent()

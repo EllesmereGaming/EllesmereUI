@@ -156,9 +156,8 @@ local FormatTime        -- forward declaration (shared by the debuff text and th
 local function _resolveBorderColor()
     if EP("borderUseClass") then
         local _, ct = UnitClass("player")
-        if ct and RAID_CLASS_COLORS[ct] then
-            return RAID_CLASS_COLORS[ct].r, RAID_CLASS_COLORS[ct].g, RAID_CLASS_COLORS[ct].b, 1
-        end
+        local cc = ct and EllesmereUI.GetOwnClassColor(ct)
+        if cc then return cc.r, cc.g, cc.b, 1 end
     end
     local c = EP_borderColor()
     if c then return c.r or 0, c.g or 0, c.b or 0, c.a or 1 end
@@ -1007,6 +1006,14 @@ local function Apply()
     UpdateVisibility()
 end
 _G._EUI_Bloodlust_Apply = Apply
+
+-- As on the Battle Res icon, for the border settings this icon draws with.
+EllesmereUI.OnClassColorChanged(function()
+    if EP("borderUseClass") or (EP("borderGradientEnabled") and EP("borderGradientEndMode") == "class") then
+        ApplyShape()
+        _applyBuffShape()
+    end
+end)
 
 -- Called at the end of the Battle Res Apply: repaints the look keys that read
 -- through to Battle Res. Look only, so a lust edge in flight is not baselined

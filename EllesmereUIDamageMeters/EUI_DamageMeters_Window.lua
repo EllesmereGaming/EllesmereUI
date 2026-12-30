@@ -21,7 +21,7 @@ local ICON_ALPHA, ICON_HOVER_ALPHA = I.ICON_ALPHA, I.ICON_HOVER_ALPHA
 local MAX_WINDOWS, MEDIA, MIN_H, MIN_W = I.MAX_WINDOWS, I.MEDIA, I.MIN_H, I.MIN_W
 local PEAK_BUDGET, RANK_STRINGS, RESIZE_ICON = I.PEAK_BUDGET, I.RANK_STRINGS, I.RESIZE_ICON
 local SESSION_TYPE_NAMES, SESSION_TYPES = I.SESSION_TYPE_NAMES, I.SESSION_TYPES
-local _feignDeathGUIDs, _windows = I._feignDeathGUIDs, I._windows
+local _feignRecaps, _windows = I._feignRecaps, I._windows
 local ApplyHeaderButtonsHoverVisibility = I.ApplyHeaderButtonsHoverVisibility
 local CleanupFeignCache, GetBookmarks = I.CleanupFeignCache, I.GetBookmarks
 local GetCurrentViewDuration = I.GetCurrentViewDuration
@@ -567,8 +567,8 @@ local function CreateDMWindow(winIdx)
             bar._hl:Show()
             -- Threat rows (WoW Forever) and Test Bars rows have no breakdown to show.
             if W.curDMType == "threat" or ns._dmPreview then return end
-            -- Deaths without recap: show "no recap available" tooltip
-            if W.curDMType == Enum.DamageMeterType.Deaths and bar._src then
+            -- Deaths without recap: show "no recap available" tooltip (Show Breakdown on Hover on)
+            if W.curDMType == Enum.DamageMeterType.Deaths and bar._src and DB().showHoverTooltip ~= false then
                 local rid = bar._src.deathRecapID
                 local hasRecap = rid and not (issecretvalue and issecretvalue(rid)) and rid > 0
                 if hasRecap and C_DeathRecap and C_DeathRecap.GetRecapEvents then
@@ -873,11 +873,13 @@ local function CreateDMWindow(winIdx)
             for _, w in ipairs(_windows) do w.UpdateVisibility() end
             C_Timer.After(0, EUI.RequestVisibilityUpdate)
         end
-        -- A window with no saved spot sits at ApplyWinPosition's default, which is worked out from
-        -- its size: a typed size saves the spot it stands at, as the resize grip does. An
+        -- A typed size keeps the top left corner. A window with no saved spot sits at
+        -- ApplyWinPosition's default, which is worked out from its size, and one saved by unlock
+        -- mode hangs from another point: both save the corner, as the resize grip does. An
         -- unlock-anchored window keeps its anchor.
-        local function KeepDefaultSpot()
-            if wdb.position or (EUI.IsUnlockAnchored and EUI.IsUnlockAnchored("EDM_Win" .. W.idx)) then return end
+        local function KeepCorner()
+            local pos = wdb.position
+            if (pos and not pos.point) or (EUI.IsUnlockAnchored and EUI.IsUnlockAnchored("EDM_Win" .. W.idx)) then return end
             local left, top = frame:GetLeft(), frame:GetTop()
             if left and top then wdb.position = { x = left, y = top } end
         end
@@ -910,7 +912,7 @@ local function CreateDMWindow(winIdx)
                   frame:SetSize(math.max(MIN_W, v), frame:GetHeight())
                   if left and top then frame:ClearAllPoints(); frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top) end
                   wdb.width = math.floor(frame:GetWidth() + 0.5)
-                  KeepDefaultSpot()
+                  KeepCorner()
               end,
               min = MIN_W },
             { text = L("Height"), isInput = true,
@@ -920,7 +922,7 @@ local function CreateDMWindow(winIdx)
                   frame:SetSize(frame:GetWidth(), math.max(MIN_H, v))
                   if left and top then frame:ClearAllPoints(); frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top) end
                   wdb.height = math.floor(frame:GetHeight() + 0.5)
-                  KeepDefaultSpot()
+                  KeepCorner()
                   ns.DMWindowSetChanged()
               end,
               min = MIN_H },
@@ -1016,7 +1018,8 @@ local function CreateDMWindow(winIdx)
     end
 
     W.modeBtn = MakeHeaderBtn("dm_arrow.png", -(btnSize * 2 + btnPad * 3 + 2), "Switch Meter Type", function()
-        local function sel(dmType) return function() W.SetDMType(dmType) end end
+        -- The pick leaves the home page, as a click on its card does.
+        local function sel(dmType) return function() W.HideHome(); W.SetDMType(dmType) end end
         local function entry(label, dmType) return { text = label, onClick = sel(dmType), isActive = (dmType == W.curDMType) } end
         local cur = W.curDMType
         local dmActive = (cur == Enum.DamageMeterType.DamageDone or cur == Enum.DamageMeterType.DamageTaken or cur == Enum.DamageMeterType.AvoidableDamageTaken or cur == Enum.DamageMeterType.EnemyDamageTaken)
@@ -1852,8 +1855,7 @@ local function CreateDMWindow(winIdx)
         end
         if isDeaths then
             local isOverall = (not W.curSessionID and W.curSession == Enum.DamageMeterSessionType.Overall)
-            bar.amount:SetText(isOverall and "" or ns._DeathTimeText(src,
-                not W.curSessionID and W.curSession == Enum.DamageMeterSessionType.Current))
+            bar.amount:SetText(isOverall and "" or ns._DeathTimeText(src))
         elseif isCount then
             bar.amount:SetText(AbbrevNumber(src.totalAmount))
         else
@@ -1871,13 +1873,11 @@ local function CreateDMWindow(winIdx)
 
     end
 
-    -- A death row that is shown: a real recap, and no Feign Death in the cache.
-    -- _feignDeathGUIDs[secret] throws ("cannot be indexed with secret keys"), so only a
-    -- plain-string GUID consults the cache; a secret-GUID row falls back to the recap test.
+    -- A death row that is shown: a real recap, and no entry known to be a Feign Death's (the Test
+    -- Bars' sample rows carry made-up recap IDs).
     local function IsDisplayableDeath(source)
-        local rid, guid = source.deathRecapID, source.sourceGUID
-        return not IsSecret(rid) and rid and rid > 0
-            and not (guid and not IsSecret(guid) and _feignDeathGUIDs[guid])
+        local rid = source.deathRecapID
+        return not IsSecret(rid) and rid and rid > 0 and (ns._dmPreview or not _feignRecaps[rid])
     end
 
     RefreshUI = function(session, feignCacheCleaned)
@@ -1908,15 +1908,24 @@ local function CreateDMWindow(winIdx)
             -- Relaxed Animations (ns._motion): this paint's number, nil while off.
             local mPaint = ns._motion and ns.DMMotionPaint(W, isThreat)
             -- Deaths: reverse to chronological (API returns most recent first) and filter feign
-            -- deaths; CleanupFeignCache runs first so real deaths after Feign Death aren't hidden by the cached spell 5384 GUID
+            -- deaths; CleanupFeignCache runs first, it marks their entries
             if isDeaths then
                 if not feignCacheCleaned then CleanupFeignCache() end
                 local rev = {}
-                for ri = #sources, 1, -1 do
+                local live = not W.curSessionID and W.curSession == Enum.DamageMeterSessionType.Current
+                    and not ns._dmPreview
+                for ri = 1, #sources do
                     local s = sources[ri]
                     if IsDisplayableDeath(s) then
+                        if live then ns._DMNoteDeath(s) end
                         rev[#rev + 1] = s
+                        -- More deaths than rows: the newest keep theirs.
+                        if #rev == BAR_POOL_SIZE then break end
                     end
+                end
+                local n = #rev
+                for ri = 1, math.floor(n / 2) do
+                    rev[ri], rev[n + 1 - ri] = rev[n + 1 - ri], rev[ri]
                 end
                 sources = rev
             end
@@ -2074,8 +2083,7 @@ local function CreateDMWindow(winIdx)
                             fmtVal = src.threatText
                         elseif isDeaths then
                             local isOverall = (not W.curSessionID and W.curSession == Enum.DamageMeterSessionType.Overall)
-                            fmtVal = isOverall and "" or ns._DeathTimeText(src,
-                                not W.curSessionID and W.curSession == Enum.DamageMeterSessionType.Current)
+                            fmtVal = isOverall and "" or ns._DeathTimeText(src)
                         elseif isCount then
                             fmtVal = AbbrevNumber(src.totalAmount)
                         else
@@ -2719,13 +2727,12 @@ local function CreateDMWindow(winIdx)
         -- Hide all existing cards
         for _, c in ipairs(homeCards) do c:Hide() end
 
-        -- Layout bookmarks in 2-column grid. Cards go by display position (shown);
-        -- idx stays the bookmark's place in the saved list, for removal.
+        -- Layout bookmarks in 2-column grid. Cards go by display position (shown).
         local row, col = 0, 0
         local startY = -CARD_PAD_TOP
         local shown = 0
 
-        for idx, dmType in ns.DMHomeTypes(bookmarks) do
+        for _, dmType in ns.DMHomeTypes(bookmarks) do
             shown = shown + 1
             local card = homeCards[shown]
             if not card then
@@ -2796,7 +2803,11 @@ local function CreateDMWindow(winIdx)
             end)
             card:SetScript("OnClick", function(_, button)
                 if button == "MiddleButton" then
-                    table.remove(bookmarks, idx)
+                    -- By its type: the windows share the list, and another one may have
+                    -- changed it since this card was laid out.
+                    for i, b in ipairs(bookmarks) do
+                        if b == dmType then table.remove(bookmarks, i); break end
+                    end
                     RefreshHome()
                 elseif button == "LeftButton" then
                     W.HideHome()
