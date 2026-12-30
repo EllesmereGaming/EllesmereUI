@@ -243,13 +243,13 @@ EllesmereUI._LEGENDS.staff = {
     -- ties to the latest merge, as the website's contributors page orders them.
     { group = "Major Code Contributors", members = {
         "Glyalith", "Svart", "JuJu", "Barbiero", "Derek",
-        "Stoley", "suhteevah", "lkshrk", "Nnoggie", "Laxxzz",
+        "Stoley", "suhteevah", "lkshrk", "Laxxzz", "Nnoggie",
         "Jetro974", "Filpet96", "PapaPixels", "Caedis", "Tzahal",
         "delasteve", "Snsei987", "RedAces", "Cawfee", "DNL",
-        "Nialoshaar", "Kneeul", "Absol3m", "Stormspren", "SamJin98",
-        "ericellb", "Kiri", "JensBaumannDev", "uNBEx", "Stanzilla",
-        "andybergon", "Delwing", "liamcooper", "friberg1991", "tekert",
-        "occulmm", "defnotjec", "natty", "Zankyo", "kk-on-gh",
+        "Nialoshaar", "Kneeul", "Absol3m", "occulmm", "Stormspren",
+        "SamJin98", "ericellb", "Kiri", "JensBaumannDev", "uNBEx",
+        "Stanzilla", "andybergon", "Delwing", "liamcooper", "friberg1991",
+        "tekert", "defnotjec", "natty", "Zankyo", "kk-on-gh",
         "grant-shoemaker", "Ricoder92", "0x963D", "derpyburp", "shawnsquire",
         "takiguru", "Lyrex", "tester617", "nizar-zouaoui", "mariusch",
         "RoakStatic", "zanthor", "tidewarden", "denis-makula", "Aelexe",
@@ -328,6 +328,88 @@ end
 -------------------------------------------------------------------------------
 -- BEGIN SUITE NOTES (a standalone build is made without this block)
 EllesmereUI._WHATSNEW_PATCHES = {
+    {
+        version = "10.2.8",
+        thanks = true,
+        heroes = {},
+        features = {
+            {
+                -- PvP Scoreboard card on Window Skins; Reskin Queue Popup and Reskin Capture Bars on Tooltips & Menus (both clients; PRs #4177 #4178 #4181).
+                module = "Blizzard Skins+",
+                title  = "A New Look for PvP",
+                desc   = "The PvP scoreboard, queue popup and base capture bars can match your other windows, and the popup counts down the time left to accept",
+                nav    = { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" },
+            },
+            {
+                -- With a cog, on Tooltips & Menus (both clients; PR #4136).
+                module = "Blizzard Skins+",
+                title  = "Reskin Loss of Control",
+                desc   = "A clean look for the alert you get while stunned, silenced or feared, with a choice of layouts",
+                nav    = { module = "EllesmereUIBlizzardSkin", page = "Tooltips, Menus & Popups", section = "BLIZZARD BARS, POPUPS & BUTTONS", highlight = "Reskin Loss of Control" },
+            },
+            {
+                -- On Tooltips & Menus (both clients; PR #4151).
+                module = "Blizzard Skins+",
+                title  = "Reskin Return to Graveyard",
+                desc   = "The button you get as a ghost can match your popups",
+                nav    = { module = "EllesmereUIBlizzardSkin", page = "Tooltips, Menus & Popups", section = "BLIZZARD BARS, POPUPS & BUTTONS", highlight = "Reskin Return to Graveyard" },
+            },
+            {
+                -- On Tooltips & Menus (both clients; PR #4188).
+                module = "Blizzard Skins+",
+                title  = "Popup Background",
+                desc   = "Pick the background color and opacity of Blizzard's popups",
+                nav    = { module = "EllesmereUIBlizzardSkin", page = "Tooltips, Menus & Popups", section = "BLIZZARD POPUPS & MENUS", highlight = "Popup Background" },
+            },
+            {
+                -- In the Reskin Widget Bars cog, on Tooltips & Menus (both clients; PR #4179).
+                module = "Blizzard Skins+",
+                title  = "Rounded Widget Bars",
+                desc   = "Battleground scores, event bars and nameplate bars can have rounded corners",
+                nav    = { module = "EllesmereUIBlizzardSkin", page = "Tooltips, Menus & Popups", section = "BLIZZARD BARS, POPUPS & BUTTONS", highlight = "Reskin Widget Bars" },
+            },
+            {
+                -- Under the LFG Menu card on Window Skins (retail; PR #4182).
+                module = "Blizzard Skins+",
+                retail = true,
+                title  = "PvP Tab",
+                desc   = "The LFG Menu skin now covers the inside of the PvP tab too",
+                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" } or nil,
+            },
+            {
+                -- The Buffs bar's preview on CDM Bars (both clients).
+                module = "Cooldown Manager",
+                title  = "Sort Buffs Before You Learn Them",
+                desc   = "The Buffs bar's preview also shows buffs you haven't learned yet, so you can sort them ahead of time",
+                nav    = { module = "EllesmereUICooldownManager", page = "CDM Bars" },
+            },
+            {
+                -- The Potions & Healthstone submenu of a bar's spell menu on CDM Bars (WoW Forever).
+                module = "Cooldown Manager",
+                forever = true,
+                title  = "Bandages as an Icon",
+                desc   = "Add Bandage from the Potions & Healthstone menu to see how many you have left and when you can bandage again",
+                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUICooldownManager", page = "CDM Bars" } or nil,
+            },
+            {
+                -- A column of the response buttons on Loot Council (both clients, the module ships off; PR #4210).
+                module = "Simple Loot Council",
+                enable = true,
+                title  = "Require a Note",
+                desc   = "Raiders have to write a note before they can pick the responses you choose",
+                nav    = { module = "EllesmereUISimpleLootCouncil", page = "Loot Council" },
+            },
+        },
+        fixes = {
+            { module = "Chat", text = "Letters like g, j, p and y show in full on the bottom chat line." },
+            { module = "Cooldown Manager", text = "Overflow To also works on a bar with spells that hide outside a form or stance." },
+            { module = "General", forever = true, text = "The Heal Potion macro can use Discolored Healing Potions: tick the ranks you want in its menu." },
+            { module = "Nameplates", text = "The click area of friendly players' nameplates matches their health bar." },
+            { module = "Nameplates", retail = true, text = "Buff icons show their full style after an arena match." },
+            { module = "Simple Loot Council", text = "The Upgrade tooltip opens beside its cell, like the Votes and Note tooltips." },
+            { module = "Localization", text = "Updated the Brazilian Portuguese, Spanish, Korean, Simplified Chinese and Traditional Chinese translations." },
+        },
+    },
     {
         -- A mini patch: no hero cards and no thank-you line.
         version = "10.2.7",
@@ -1293,52 +1375,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Raid & Party Frames", text = "The status icon now also marks group members who are in another phase." },
             { module = "Resource Bars", text = "The Active Totem Bar shows totems in Blizzard's order (Earth, Fire, Water, Air for Shamans) instead of the order they were first put down." },
             { module = "Localization", text = "Korean and Simplified Chinese translations updated." },
-        },
-    },
-    {
-        version = "10.1.6",
-        thanks = true,
-        heroes = {
-            {
-                -- The Profession Crafting card on the Window Skins page (both clients; PR #3934, #3967).
-                module = "Blizzard Skins+",
-                title  = "Profession Tabs",
-                desc   = "Tabs for every profession sit in the profession window's title row, and recipes show their quality color and chance of a skill point. Skill-up and materials filters sit under the search, with a breakdown below the recipe.",
-                nav    = { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" },
-            },
-        },
-        features = {
-            {
-                -- The Quest Icons row of QUEST LIST on the EUI Quest Tracker page (owner 2026-12-15: retail; PR #3977).
-                module = "Quest Tracker",
-                retail = true,
-                title  = "Quest Type Icons",
-                desc   = "Quest icons show campaign, important, daily and other quest types, and world quest badges",
-                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIQuestTracker", page = "EUI Quest Tracker", section = "QUEST LIST", highlight = "Quest Icons" } or nil,
-            },
-            {
-                -- A cooldown bar's spell picker on the CDM Bars page (WoW Forever Shamans).
-                module = "Cooldown Manager",
-                forever = true,
-                title  = "Shaman Lightning Bolt",
-                desc   = "Add Lightning Bolt from the spell picker, its icon showing your Maelstrom Weapon stacks",
-                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUICooldownManager", page = "CDM Bars" } or nil,
-            },
-        },
-        fixes = {
-            { module = "AuraBuff Reminders", retail = true, text = "Click to Request Buff now names the buff as a spell link, so groupmates can read it in their own language." },
-            { module = "Cooldown Manager", text = "An icon hidden by a Shift Icons mode no longer shows its tooltip over the icon that took its place." },
-            { module = "Cooldown Manager", text = "Turning Vertical Orientation on or off keeps a centered bar centered and in place, instead of switching it to Grow Down or Grow Right." },
-            { module = "Cooldown Manager", forever = true, text = "A Shaman's Fire Nova no longer looks ready while no Fire totem is down." },
-            { module = "Damage Meters", text = "Undo after picking a window, bar or icon Border Style also restores the border's size, color and offsets." },
-            { module = "Minimap", text = "With Visibility set to Mouseover, the minimap no longer hides when the cursor moves onto its buttons, so they can be clicked." },
-            { module = "Nameplates", retail = true, text = "Automatic Target Arrows under Independent Element Positions now move out past the Kick Tracker's icons, as they do under Slot Based." },
-            { module = "Quest Tracker", retail = true, text = "The EUI Quest Tracker shows the group finder button on quests you can find a group for, as Blizzard's tracker does." },
-            { module = "Quest Tracker", text = "Buttons other addons add to the quest tracker's Professions header, such as an auction house search button, now show on the EUI Quest Tracker's Professions header." },
-            { module = "Raid & Party Frames", text = "The Healer Mana Display keeps a Druid's mana while they are in Cat or Bear Form instead of showing 0." },
-            { module = "Unit Frames", text = "The Player Frame Dragon now also shows under Blizzard Style, Classic WoW UI and WoW Forever Style." },
-            { module = "Unit Frames", text = "Target of Target, Focus Target and Pet frames now follow a Spec Override or profile that turns them on or off, without a /reload." },
-            { module = "Localization", text = "Brazilian Portuguese, Spanish and Traditional Chinese translations updated." },
         },
     },
 }

@@ -609,6 +609,10 @@ if EllesmereUI.IS_FOREVER then
 
     -- Best rank first. The first ID is the key saved on bars, so it must not change.
     for _, e in ipairs({
+        -- The second line works in one battleground only, so any other bandage held is shown first.
+        -- Its cooldown is the Recently Bandaged debuff (EUI_CDM_ForeverBandage.lua).
+        { "bandage", "Bandage", 232433, 23684, 14530, 14529, 8545, 8544, 6451, 6450, 3531, 3530, 2581, 1251,
+          19307, 19066, 20066, 20234, 20243, 272058, 19067, 20065, 20232, 20237, 272057, 19068, 20067, 20235, 20244, 272056 },
         { "healing_potion", "Healing Potion", 13446, 23579, 3928, 288896, 1710, 287977, 929, 268883, 858, 287967, 268882, 118, 287966, 268881 },
         { "mana_potion", "Mana Potion", 13444, 23578, 13443, 288897, 6149, 3827, 3385, 287969, 2455, 287968 },
         { "spellblasting", "Spellblasting Potion", 250937, 250936, 250935, 250934, 250933, 250932 },

@@ -1229,6 +1229,11 @@ end
 -- tail guard, and comparing a secret raises a Lua error inside the poll ticker.
 local function ReadItemCD(itemID)
     local start, dur
+    -- WoW Forever's bandages wait on a debuff (EUI_CDM_ForeverBandage.lua).
+    if ns.CdmItemWait then
+        start, dur = ns.CdmItemWait(itemID)
+        if start then return start, dur end
+    end
     if C_Container and C_Container.GetItemCooldown then start, dur = C_Container.GetItemCooldown(itemID) end
     if issecretvalue and (issecretvalue(start) or issecretvalue(dur)) then start, dur = nil, nil end
     if not (start and dur and dur > 1.5) and C_Item and C_Item.GetItemCooldown then
