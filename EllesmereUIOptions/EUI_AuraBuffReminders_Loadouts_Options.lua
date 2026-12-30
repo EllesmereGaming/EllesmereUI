@@ -372,6 +372,14 @@ local function SpecIcon(specID)
     return specID and GetSpecializationInfoByID and select(4, GetSpecializationInfoByID(specID)) or nil
 end
 
+-- A dropdown's icon option, for icons by menu key. The table can be refilled.
+function ns.MenuIcons(icons)
+    return function(key)
+        local icon = icons[key]
+        if icon then return icon, 0.08, 0.92, 0.08, 0.92 end
+    end
+end
+
 ns.CardPulse, ns.CardGlyph, ns.CardRow, ns.CardClassTitle = CardPulse, CardGlyph, CardRow, CardClassTitle
 ns.CardText, ns.SpecIcon = CardText, SpecIcon
 
@@ -1309,10 +1317,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
 
         local gearValues, gearOrder, gearUpdate, gearAttach = LivePicker(
             DIM .. EllesmereUI.L("No Gear Set") .. "|r", GearEntries,
-            { icon = function(key)
-                  local icon = gearIcons[key]
-                  if icon then return icon, 0.08, 0.92, 0.08, 0.92 end
-              end })
+            { icon = ns.MenuIcons(gearIcons) })
         local talentValues, talentOrder, talentUpdate, talentAttach = LivePicker(
             DIM .. EllesmereUI.L("No Talent Loadout") .. "|r", TalentEntries)
         EllesmereUI.RegisterWidgetRefresh(gearUpdate)

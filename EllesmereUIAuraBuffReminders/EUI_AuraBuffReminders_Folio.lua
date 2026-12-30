@@ -86,14 +86,26 @@ local function EntryText(configID, entryID)
     return name, icon or FALLBACK_ICON
 end
 
+-- Every loadout row describes its runes on a repaint, so the Folio is read once
+-- per frame for them.
+local shown = {}
+local function ShownNodes(configID)
+    local now = GetTime()
+    if shown.at ~= now or shown.configID ~= configID then
+        shown.at, shown.configID = now, configID
+        shown.nodes = Folio.ReadNodes(configID)
+        shown.rows = ns.LoadoutRules.RuneRows(shown.nodes)
+    end
+    return shown.nodes, shown.rows
+end
+
 -- Saved runes for display, in Folio row order. Each has row, nodeID,
 -- entryID, name, icon, differs and currentName.
 function Folio.Describe(saved)
     local list = {}
     if type(saved) ~= "table" then return list end
     local configID = Folio.ConfigID()
-    local nodes = Folio.ReadNodes(configID)
-    local rows = ns.LoadoutRules.RuneRows(nodes)
+    local nodes, rows = ShownNodes(configID)
     for nodeID, entryID in pairs(saved) do
         local name, icon = EntryText(configID, entryID)
         local node = nodes[nodeID]
@@ -121,6 +133,7 @@ function Folio.Apply(saved)
     for _, c in ipairs(changes) do
         if Call(C_Traits.SetSelection, configID, c.nodeID, c.entryID) then selected = selected + 1 end
     end
+    shown.at = nil
     -- The commit's event can come inside the call, so we watch from
     -- before it.
     Folio.applying = true

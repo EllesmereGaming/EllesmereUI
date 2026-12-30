@@ -61,11 +61,12 @@ local function TalentPick()
     return state.talent ~= NONE and d.talentInfo[state.talent] or nil
 end
 
-local function DefaultName()
+-- The name a loadout gets when the box is empty, or nil when the picks don't
+-- give one.
+local function PickedName()
     local t = TalentPick()
     if t then return t.name end
     if state.gear ~= NEW and state.gear ~= NONE then return state.gear end
-    return EllesmereUI.L("Loadout")
 end
 
 local function SetError(why)
@@ -161,7 +162,7 @@ end
 --  Layout: the rows top down (the Runes row only while the Folio is open)
 -------------------------------------------------------------------------------
 local function PaintPlaceholder()
-    d.placeholder:SetText(DefaultName())
+    d.placeholder:SetText(PickedName() or EllesmereUI.L("Loadout"))
     d.placeholder:SetShown((d.editBox:GetText() or "") == "")
 end
 
@@ -245,14 +246,7 @@ local function Save()
     end
 
     local text = strtrim(d.editBox:GetText() or "")
-    local name = text ~= "" and text or nil
-    if not name then
-        if talent then
-            name = talent.name
-        elseif gear ~= NEW and gear ~= NONE then
-            name = gear
-        end
-    end
+    local name = text ~= "" and text or PickedName()
 
     -- The row is hidden while the Folio is locked.
     local runes = FolioUnlocked() and state.runes or (editing and "keep" or "none")
@@ -346,10 +340,7 @@ local function Build()
     local level = popup:GetFrameLevel() + 4
     d.talentRow = Row(CTRL_H)
     Label(d.talentRow, "Talents")
-    d.talentValues._menuOpts = { parent = popup, icon = function(key)
-        local icon = d.talentIcons[key]
-        if icon then return icon, 0.08, 0.92, 0.08, 0.92 end
-    end }
+    d.talentValues._menuOpts = { parent = popup, icon = ns.MenuIcons(d.talentIcons) }
     d.talentDD, d.talentLbl = EllesmereUI.BuildDropdownControl(d.talentRow, CTRL_W, level, d.talentValues, d.talentOrder,
         function() return state.talent end,
         function(v)
@@ -407,10 +398,7 @@ local function Build()
 
     d.gearRow = Row(CTRL_H + 18)
     Label(d.gearRow, "Gear Set")
-    d.gearValues._menuOpts = { parent = popup, icon = function(key)
-        local icon = d.gearIcons[key]
-        if icon then return icon, 0.08, 0.92, 0.08, 0.92 end
-    end }
+    d.gearValues._menuOpts = { parent = popup, icon = ns.MenuIcons(d.gearIcons) }
     d.gearDD, d.gearLbl = EllesmereUI.BuildDropdownControl(d.gearRow, CTRL_W, level, d.gearValues, d.gearOrder,
         function() return state.gear end,
         function(v)

@@ -103,10 +103,13 @@ local function PlaceRow(parent, y, act, label, opts)
         end
     end
 
+    local function DefaultName()
+        local d = SL.Get(SL.PlaceFor(defKey))
+        return d and d.name or EllesmereUI.L("None")
+    end
     local values, order, icons = { _noLoc = true }, {}, {}
     if defKey then
-        local d = SL.Get(SL.PlaceFor(defKey))
-        values[DEFAULT] = EllesmereUI.Lf("Default (%s)", d and d.name or EllesmereUI.L("None"))
+        values[DEFAULT] = EllesmereUI.Lf("Default (%s)", DefaultName())
         order[1] = DEFAULT
     else
         values[NONE] = EllesmereUI.L("None")
@@ -133,10 +136,7 @@ local function PlaceRow(parent, y, act, label, opts)
         end)
     end }
     order[#order + 1] = NEW
-    values._menuOpts = { icon = function(key)
-        local icon = icons[key]
-        if icon then return icon, 0.08, 0.92, 0.08, 0.92 end
-    end }
+    values._menuOpts = { icon = ns.MenuIcons(icons) }
 
     local function Cur()
         local id = SL.PlaceFor(act)
@@ -181,8 +181,7 @@ local function PlaceRow(parent, y, act, label, opts)
         if own then
             ddLbl:SetText(tostring(own.name))
         elseif defKey then
-            local d = SL.Get(SL.PlaceFor(defKey))
-            ddLbl:SetText(DIM .. EllesmereUI.Lf("Default: %s", d and d.name or EllesmereUI.L("None")) .. "|r")
+            ddLbl:SetText(DIM .. EllesmereUI.Lf("Default: %s", DefaultName()) .. "|r")
         else
             ddLbl:SetText(DIM .. EllesmereUI.L("None") .. "|r")
         end
@@ -227,10 +226,7 @@ local function BuildControls(parent, y)
         order[#order + 1] = s.id
     end
     if not values[pageFilter] then pageFilter = "all" end
-    values._menuOpts = { icon = function(key)
-        local icon = icons[key]
-        if icon then return icon, 0.08, 0.92, 0.08, 0.92 end
-    end }
+    values._menuOpts = { icon = ns.MenuIcons(icons) }
 
     local showFS = Text(row, 13, 1, 1, 1, 0.9)
     showFS:SetPoint("LEFT", row, "LEFT", SIDE_PAD, 0)
@@ -340,10 +336,8 @@ function ns._BuildLoadoutCategory(parent, y)
         for _, raid in ipairs(Rules.MainRaidFirst(raids, counts)) do
             local bosses = bossesOf[raid.id]
             local open = RaidHeader(raid)
-            if #bosses == 0 then
-                if open then Note(EllesmereUI.L("The bosses have not loaded yet.")) end
-            end
             if open then
+                if #bosses == 0 then Note(EllesmereUI.L("The bosses have not loaded yet.")) end
                 for _, b in ipairs(bosses) do Row(b.name, LM.BossAct(raid.id, b.encounterID), false, true) end
             end
         end

@@ -91,10 +91,7 @@ local function Link(parent, label, onClick, minW)
 end
 
 local HELP_W = 22
-local function ReplayTour()
-    local tour = ns.LoadoutTour
-    if tour and tour.Start then tour.Start(true) end
-end
+local function ReplayTour() StartTour() end
 
 local function SetHidden(v)
     if EllesmereUIDB then EllesmereUIDB.loadoutChecklistHidden = v or nil end
@@ -156,12 +153,8 @@ function ns._BuildLoadoutChecklist(parent, y)
     local total, done = #steps, Count(steps)
     local allDone = done == total
     local hidden = EllesmereUIDB and EllesmereUIDB.loadoutChecklistHidden and true or false
-    local full
-    if allDone then
-        full = expandedDone
-    else
-        full = not hidden
-    end
+    local full = not hidden
+    if allDone then full = expandedDone end
     local pad = EllesmereUI.CONTENT_PAD
     local cardW = parent:GetWidth() - pad * 2
 

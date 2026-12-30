@@ -25,32 +25,47 @@ end
 -------------------------------------------------------------------------------
 --  Season raids, from the Encounter Journal
 -------------------------------------------------------------------------------
+local function JournalReady()
+    return EJ_GetNumTiers and EJ_SelectTier and EJ_GetCurrentTier and EJ_GetInstanceByIndex and EJ_GetInstanceInfo
+end
+
+-- Calls visit with the journal ID of each raid, from one tier down to
+-- another, until it returns true. The journal window shares the selected
+-- tier, so we put it back.
+local function WalkRaids(fromTier, toTier, visit)
+    local saved = EJ_GetCurrentTier()
+    local done
+    for tier = fromTier, toTier, -1 do
+        EJ_SelectTier(tier)
+        local i = 1
+        while not done do
+            local journalID = EJ_GetInstanceByIndex(i, true)
+            if not journalID then break end
+            done = visit(journalID)
+            i = i + 1
+        end
+        if done then break end
+    end
+    if saved and saved ~= EJ_GetCurrentTier() then EJ_SelectTier(saved) end
+end
+
 -- The Current Season tier sits one past the last expansion's, and is missing
--- between seasons. The journal window shares the selected tier, so we put it
--- back.
+-- between seasons.
 local function ReadSeasonRaids()
     local list = {}
-    if not (EJ_GetNumTiers and EJ_SelectTier and EJ_GetCurrentTier and EJ_GetInstanceByIndex
-            and EJ_GetInstanceInfo and LE_EXPANSION_LEVEL_CURRENT) then return list end
+    if not (JournalReady() and LE_EXPANSION_LEVEL_CURRENT) then return list end
     local tier = LE_EXPANSION_LEVEL_CURRENT + 2
     if EJ_GetNumTiers() < tier then return list end
     -- World bosses have an entry too, but you fight them in the open world,
     -- where we can't tell which boss to prompt for. Only its name gives the
     -- entry away, because it is the expansion's.
     local worldBosses = EJ_GetTierInfo and EJ_GetTierInfo(tier - 1)
-    local saved = EJ_GetCurrentTier()
-    EJ_SelectTier(tier)
-    local i = 1
-    while true do
-        local journalID = EJ_GetInstanceByIndex(i, true)
-        if not journalID then break end
+    WalkRaids(tier, tier, function(journalID)
         local name, _, _, _, _, _, _, _, showsDifficulty, instanceID = EJ_GetInstanceInfo(journalID)
         if name and name ~= worldBosses and showsDifficulty and instanceID and instanceID ~= 0 then
             list[#list + 1] = { id = instanceID, name = name }
         end
-        i = i + 1
-    end
-    if saved and saved ~= EJ_GetCurrentTier() then EJ_SelectTier(saved) end
+    end)
     return list
 end
 
@@ -91,29 +106,16 @@ end
 local journalOf = {} -- map instance ID to journal instance ID
 local bossesOf = {} -- map instance ID to its bosses in journal order
 
--- Newest tier first. The journal window shares the selected tier, so we put
--- it back.
+-- Newest tier first.
 local function JournalInstance(instanceID)
     if journalOf[instanceID] then return journalOf[instanceID] end
-    if not (EJ_GetNumTiers and EJ_SelectTier and EJ_GetCurrentTier and EJ_GetInstanceByIndex and EJ_GetInstanceInfo) then
-        return nil
-    end
-    local saved = EJ_GetCurrentTier()
-    local found
-    for tier = EJ_GetNumTiers(), 1, -1 do
-        EJ_SelectTier(tier)
-        local i = 1
-        while not found do
-            local journalID = EJ_GetInstanceByIndex(i, true)
-            if not journalID then break end
-            if select(10, EJ_GetInstanceInfo(journalID)) == instanceID then found = journalID end
-            i = i + 1
-        end
-        if found then break end
-    end
-    if saved and saved ~= EJ_GetCurrentTier() then EJ_SelectTier(saved) end
-    journalOf[instanceID] = found
-    return found
+    if not JournalReady() then return nil end
+    WalkRaids(EJ_GetNumTiers(), 1, function(journalID)
+        if select(10, EJ_GetInstanceInfo(journalID)) ~= instanceID then return false end
+        journalOf[instanceID] = journalID
+        return true
+    end)
+    return journalOf[instanceID]
 end
 
 -- In journal order. encounterID is the DungeonEncounterID that ENCOUNTER_END

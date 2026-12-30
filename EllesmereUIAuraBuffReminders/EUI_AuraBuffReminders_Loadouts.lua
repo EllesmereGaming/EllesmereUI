@@ -297,7 +297,6 @@ local function GetCurrentSpecID()
     return nil
 end
 
-
 -- -----------------------------------------------------------------------------
 -- Specializations and buckets
 -- A loadout belongs to the spec it was added on: its bucket is the spec ID on
@@ -548,10 +547,6 @@ local function ListEquipmentSetsDetailed()
     end
     table.sort(sets, ByNameAsc)
     return sets
-end
-
-local function SetExists(setName)
-    return GetEquipmentSetIDByName(setName) ~= nil
 end
 
 -- All of the Riding set that you carry is on, and something of it went on since the
@@ -907,19 +902,7 @@ local function ListTalentLoadouts()
         return loadouts
     end
 
-    local ok, configIDs = pcall(C_ClassTalents.GetConfigIDsBySpecID, specID)
-    if not ok or type(configIDs) ~= "table" then return loadouts end
-
-    for _, configID in ipairs(configIDs) do
-        local okInfo, info = pcall(C_Traits.GetConfigInfo, configID)
-        local name = okInfo and info and info.name
-        if configID and name then
-            table.insert(loadouts, { configID = configID, name = name, specID = specID })
-        end
-    end
-
-    table.sort(loadouts, ByNameLowerAsc)
-    return loadouts
+    return API.ListTalentLoadoutsForSpec(specID)
 end
 
 local function GetTalentLoadoutInfoByID(configID)
@@ -1044,23 +1027,28 @@ function API.FollowLoadout(by, configID)
     return id and SL.Get(id) or nil, #ids
 end
 
--- False when no spec of the class has it, nil while the lists can't be read
--- or are all still empty, as at login.
-local function ConfigSpec(configID)
-    local unknown, any = false, false
+-- The spec of every talent loadout by config ID, and whether that is all of
+-- them. It isn't while a list can't be read or all are still empty, as at
+-- login.
+function Switch.ConfigSpecs()
+    local specOf, readAll = {}, true
     for _, spec in ipairs(GetSpecList()) do
         local ok, ids = pcall(C_ClassTalents.GetConfigIDsBySpecID, spec.id)
-        if not ok or type(ids) ~= "table" then
-            unknown = true
+        if ok and type(ids) == "table" then
+            for i = 1, #ids do specOf[ids[i]] = spec.id end
         else
-            for i = 1, #ids do
-                if ids[i] == configID then return spec.id end
-                any = true
-            end
+            readAll = false
         end
     end
-    if unknown or not any then return nil end
-    return false
+    return specOf, readAll and next(specOf) ~= nil
+end
+
+-- False when no spec of the class has it, nil while we can't tell.
+local function ConfigSpec(configID)
+    local specOf, complete = Switch.ConfigSpecs()
+    if specOf[configID] then return specOf[configID] end
+    if complete then return false end
+    return nil
 end
 
 local function ConfigName(configID)
@@ -1236,6 +1224,12 @@ local function CommitCastRunning()
     return spellID == Constants.TraitConsts.COMMIT_COMBAT_TRAIT_CONFIG_CHANGES_SPELL_ID
 end
 
+-- The saved loadout the game has selected for a spec, or nil.
+function Switch.Selected(specID)
+    local ok, configID = pcall(C_ClassTalents.GetLastSelectedSavedConfigID, specID)
+    return ok and configID or nil
+end
+
 local function GetTalentSelection(configID)
     if not configID then return nil end
     -- Compare purchased ranks and choices, not serialized export strings or
@@ -1332,7 +1326,7 @@ CheckTalentCompletion = function(request, final)
     if matches == true then
         CompleteTalentRequest(request)
     elseif matches == nil and request.commitCastSucceeded and request.commitSignal
-        and (request.direct or C_ClassTalents.GetLastSelectedSavedConfigID(request.specID) == request.configID) then
+        and (request.direct or Switch.Selected(request.specID) == request.configID) then
         CompleteTalentRequest(request)
     elseif matches == false and request.commitCastSucceeded and request.updatedAfterCast then
         -- The commit went through and the active build updated since, yet it
@@ -1433,6 +1427,14 @@ local function HoldTalentRequest(request, blocker, quiet)
     end
 end
 
+function Switch.AnnounceLoad(request)
+    if request.reason then
+        Announce(EllesmereUI.Lf("Loading talent loadout %1$s (%2$s).", Hi(request.loadoutName), request.reason))
+    else
+        Announce(EllesmereUI.Lf("Loading talent loadout %s.", Hi(request.loadoutName)))
+    end
+end
+
 -- WoW Forever: switch to the assigned spec group (see "WoW Forever: dual spec").
 local function TryActivateSpecGroup(request)
     local blocker = TalentLoadBlocker()
@@ -1483,11 +1485,7 @@ local function TryActivateSpecGroup(request)
         return
     end
     if request.casting then ShowSpecChangeWarning("talents", TalentDisplayName(request.value)) end
-    if request.reason then
-        Announce(EllesmereUI.Lf("Loading talent loadout %1$s (%2$s).", Hi(loadout.name), request.reason))
-    else
-        Announce(EllesmereUI.Lf("Loading talent loadout %s.", Hi(loadout.name)))
-    end
+    Switch.AnnounceLoad(request)
     ScheduleRequest(request, true)
 end
 
@@ -1595,9 +1593,7 @@ end
 -- A direct load leaves the talent panel's selected loadout alone, so we move
 -- it once the talents are on.
 function Switch.Select(request)
-    if not request.direct then return end
-    local ok, selected = pcall(C_ClassTalents.GetLastSelectedSavedConfigID, request.specID)
-    if ok and selected == request.configID then return end
+    if not request.direct or Switch.Selected(request.specID) == request.configID then return end
     pcall(C_ClassTalents.UpdateLastSelectedSavedConfigID, request.specID, request.configID)
 end
 -- A panel with nothing selected yet reads the selected loadout when it opens.
@@ -1617,8 +1613,7 @@ function Switch.UndoSelect(request)
     if not from then return end
     request.movedFrom = nil
     -- Something else selected since then stays.
-    local ok, selected = pcall(C_ClassTalents.GetLastSelectedSavedConfigID, request.specID)
-    if ok and selected == request.configID then
+    if Switch.Selected(request.specID) == request.configID then
         pcall(C_ClassTalents.UpdateLastSelectedSavedConfigID, request.specID, from.configID)
     end
 end
@@ -1698,7 +1693,7 @@ TryLoadTalentLoadout = function(request)
         return
     end
     request.configID, request.specID, request.loadoutName = loadout.configID, loadout.specID, loadout.name
-    local selected = C_ClassTalents.GetLastSelectedSavedConfigID(loadout.specID) == loadout.configID
+    local selected = Switch.Selected(loadout.specID) == loadout.configID
     if Switch.tracing then
         Switch.Trace(request, ("try: found %s, blocker %s, selected %s, commit running %s, staged %s"):format(
             tostring(loadout.name), tostring(blocker), tostring(selected), tostring(CommitCastRunning()),
@@ -1787,11 +1782,7 @@ TryLoadTalentLoadout = function(request)
     end
     -- An accepted load proves nothing. Only the game's events and the
     -- applied nodes confirm it.
-    if request.reason then
-        Announce(EllesmereUI.Lf("Loading talent loadout %1$s (%2$s).", Hi(loadout.name), request.reason))
-    else
-        Announce(EllesmereUI.Lf("Loading talent loadout %s.", Hi(loadout.name)))
-    end
+    Switch.AnnounceLoad(request)
     ScheduleRequest(request, true)
 end
 
@@ -1841,7 +1832,7 @@ local function TalentNeedsSwap(stored)
         return group == nil or group ~= ActiveSpecGroup()
     end
     if TalentLoadBlocker() then
-        return C_ClassTalents.GetLastSelectedSavedConfigID(loadout.specID) ~= loadout.configID
+        return Switch.Selected(loadout.specID) ~= loadout.configID
     end
     local activeID = C_ClassTalents.GetActiveConfigID()
     if HasStagedTalentChanges(activeID) ~= false then return true end
@@ -1970,8 +1961,7 @@ function Runes.ApplyFor(specID, configID, saved, name)
     if not Runes.Any(saved) or not Runes.Live() or KeystoneRunning() then return end
     if InCombatLockdown() then
         CombatQueue.Defer("folioRunes", function()
-            local ok, now = pcall(C_ClassTalents.GetLastSelectedSavedConfigID, specID)
-            if ok and now == configID and GetCurrentSpecID() == specID then Runes.ApplyFor(specID, configID, saved, name) end
+            if Switch.Selected(specID) == configID and GetCurrentSpecID() == specID then Runes.ApplyFor(specID, configID, saved, name) end
         end)
         return
     end
@@ -2083,8 +2073,8 @@ function Switch.NoteActiveLoadout()
     if IS_FOREVER then return end
     local spec = GetCurrentSpecID()
     if not spec then return end
-    local ok, configID = pcall(C_ClassTalents.GetLastSelectedSavedConfigID, spec)
-    if ok and configID then Switch.lastActiveBySpec[spec] = configID end
+    local configID = Switch.Selected(spec)
+    if configID then Switch.lastActiveBySpec[spec] = configID end
     Switch.settleSpecID = spec
 end
 
@@ -2098,8 +2088,8 @@ function Switch.SettleLoadout()
     local talent = requests.talent
     if (talent and talent.inFlight) or CommitCastRunning() then return end
     if HasStagedTalentChanges(C_ClassTalents.GetActiveConfigID()) == true then return end
-    local okSel, configID = pcall(C_ClassTalents.GetLastSelectedSavedConfigID, spec)
-    if not okSel or not configID then return end
+    local configID = Switch.Selected(spec)
+    if not configID then return end
     local specChanged = Switch.settleSpecID ~= nil and Switch.settleSpecID ~= spec
     if not specChanged and not Rules.IsRealChange(Switch.lastActiveBySpec, spec, configID) then
         Switch.lastActiveBySpec[spec] = configID
@@ -2346,8 +2336,12 @@ end
 -- A talent loadout deleted and made again has a new ID. The saved loadouts on
 -- it find it by its name, unless two in that spec share the name.
 function Switch.Relink()
+    if IS_FOREVER then return end
+    local specOf, complete = Switch.ConfigSpecs()
+    if not complete then return end
     local changed = API.Saved.Relink(function(lo)
-        if not (lo.specID and lo.talentName) or not Switch.TalentMissing(lo.configID) then return nil end
+        local configID = tonumber(lo.configID)
+        if not (lo.specID and lo.talentName and configID) or specOf[configID] then return nil end
         local wanted, found = tostring(lo.talentName):lower(), nil
         for _, talents in ipairs(API.ListTalentLoadoutsForSpec(lo.specID)) do
             if talents.name:lower() == wanted then
@@ -2704,14 +2698,6 @@ local function DeleteLoadouts(key, index)
     return true
 end
 
--- A saved gear set the Equipment Manager no longer has; nil while its sets
--- are still loading.
-local function GearMissing(name)
-    if not name then return false end
-    if not EquipmentCacheReady(true) then return nil end
-    return not SetExists(name)
-end
-
 -- Whether a stored loadout names a spec group you don't have (WoW Forever).
 local function TalentMissing(stored)
     stored = NormalizeTalentStored(stored)
@@ -2999,8 +2985,7 @@ local function OnSpecChanged()
         CancelRequests()
         -- The spec already has the pick selected, so there is no
         -- load to wait for.
-        local okSel, selNow = pcall(C_ClassTalents.GetLastSelectedSavedConfigID, picked.specID)
-        if Rules.PickAlreadySelected({ selectedConfigID = okSel and selNow or nil, targetConfigID = picked.configID }) then
+        if Rules.PickAlreadySelected({ selectedConfigID = Switch.Selected(picked.specID), targetConfigID = picked.configID }) then
             Switch.Applied(picked)
             UpdateRequestEvents()
             RequestRefresh()
@@ -3562,7 +3547,7 @@ function API.HolderOf(act, talentKey)
     local id = tonumber(talentKey)
     return HeldIn(act == "riding" and SHARED_BUCKET or (id and id < 0 and id) or BucketKey(), act)
 end
-function API.GearMissing(name) return GearMissing(name) end
+function API.GearMissing(name) return Switch.GearMissing(name) end
 function API.TalentMissing(stored) return TalentMissing(stored) end
 
 -- This season's Mythic+ dungeons, { id = instance ID, name } in name order,
@@ -3671,7 +3656,7 @@ function API.ListTalentLoadoutsForSpec(specID)
     if not ok or type(ids) ~= "table" then return list end
     for _, configID in ipairs(ids) do
         local name = ConfigName(configID)
-        if name then list[#list + 1] = { configID = configID, name = name } end
+        if name then list[#list + 1] = { configID = configID, name = name, specID = specID } end
     end
     table.sort(list, ByNameLowerAsc)
     return list
@@ -3682,8 +3667,7 @@ function API.ActiveTalentConfig(specID)
     if IS_FOREVER or not specID then return nil end
     local loading = requests.talent
     if loading and loading.movedFrom and loading.specID == specID then return loading.movedFrom.configID end
-    local ok, configID = pcall(C_ClassTalents.GetLastSelectedSavedConfigID, specID)
-    return ok and configID or nil
+    return Switch.Selected(specID)
 end
 function API.ConfigName(configID) return ConfigName(configID) end
 -- A gear-only loadout is never active.
@@ -3694,7 +3678,17 @@ function API.LoadoutActive(id)
 end
 function API.Relink() Switch.Relink() end
 -- Both are false while the game's lists are still loading.
-function API.SavedTalentMissing(configID) return not IS_FOREVER and Switch.TalentMissing(configID) or false end
+-- Every row asks on each repaint, so the lists are read once per frame.
+function API.SavedTalentMissing(configID)
+    configID = tonumber(configID)
+    if IS_FOREVER or not configID then return false end
+    local now = GetTime()
+    if Switch.shownAt ~= now then
+        Switch.shownAt = now
+        Switch.shownSpecs, Switch.shownAll = Switch.ConfigSpecs()
+    end
+    return Switch.shownAll and not Switch.shownSpecs[configID]
+end
 function API.SavedGearMissing(setName) return not IS_FOREVER and Switch.GearMissing(setName) or false end
 -- Omnium Folio runes (retail).
 function API.FolioUnlocked() return ns.Folio.ConfigID() ~= nil end
