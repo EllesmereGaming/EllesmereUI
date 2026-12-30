@@ -3418,7 +3418,7 @@ do
         "mapSidebarsClear", "mapSidebarsOpacity", "mapSidebarsClickThrough",
         "autoAcceptRes", "autoAcceptResCombat",
         "releaseKey", "releaseKeyRaid", "releaseKeyDungeon", "releaseKeyElsewhere",
-        "releaseKeyColor", "hideTransforms", "hideTransformItems",
+        "releaseKeyColor", "autoReleaseBG", "hideTransforms", "hideTransformItems",
         "keystonePopup", "teleportPrompt", "waypointCmd", "pasteCommands", "autoLogging",
         "hideErrorMessages", "hideTutorials", "hideLootHistory", "lootHistoryMode", "lootHistoryDelay",
         "hideBanners", "hideAlertToasts", "hideAlertToastsLoot", "hideAlertToastsAchievements",

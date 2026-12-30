@@ -14,7 +14,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Cost: nothing is built until the first enable. The hook (installed once)
 --  returns at once while off, and the key is watched only while the death
 --  popup is open.
+--
+--  Auto Release in Battlegrounds, at the end of the file: its event is
+--  registered only while it is on.
 -------------------------------------------------------------------------------
+local _, ns = ...
+
 local HELD = { SHIFT = IsShiftKeyDown, CTRL = IsControlKeyDown, ALT = IsAltKeyDown }
 
 local BUTTON_RADIUS = 4  -- the popup skin's own (POPUP_BUTTON_RADIUS)
@@ -118,4 +123,27 @@ function EllesmereUI._applyReleaseKey()
         end)
     end
     Sync()
+end
+
+-------------------------------------------------------------------------------
+--  Auto Release in Battlegrounds: releases on death, except while the player
+--  can resurrect themselves (Soulstone, Reincarnation).
+-------------------------------------------------------------------------------
+local deathWatch
+
+function EllesmereUI._applyAutoRelease()
+    local on = EllesmereUIDB.autoReleaseBG
+    if on and not deathWatch then
+        deathWatch = CreateFrame("Frame")
+        deathWatch:SetScript("OnEvent", function()
+            local _, where = IsInInstance()
+            if where == "pvp" and not ns.HasUsableSelfRes() then RepopMe() end
+        end)
+    end
+    if not deathWatch then return end
+    if on then
+        deathWatch:RegisterEvent("PLAYER_DEAD")
+    else
+        deathWatch:UnregisterEvent("PLAYER_DEAD")
+    end
 end

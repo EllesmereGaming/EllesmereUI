@@ -2056,8 +2056,9 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
-        -- Release Spirit Key (EllesmereUIQoL_ReleaseKey.lua): a row of its own,
-        -- after Auto-Accept Resurrection on WoW Forever.
+        -- Release Spirit Key | Auto Release in Battlegrounds (EllesmereUIQoL_ReleaseKey.lua).
+        -- On WoW Forever the key stands right of Auto-Accept Resurrection, and
+        -- Auto Release on a row of its own.
         do
             local function ApplyReleaseKey()
                 if EllesmereUI._applyReleaseKey then EllesmereUI._applyReleaseKey() end
@@ -2073,11 +2074,22 @@ initFrame:SetScript("OnEvent", function(self)
                     ApplyReleaseKey()
                     EllesmereUI:RefreshPage()
                 end }
+            local autoCfg = { type="toggle", text="Auto Release in Battlegrounds",
+                tooltip="Not while you can resurrect yourself, such as with a Soulstone.",
+                getValue=function() return EllesmereUIDB and EllesmereUIDB.autoReleaseBG or false end,
+                setValue=function(v)
+                    if not EllesmereUIDB then EllesmereUIDB = {} end
+                    EllesmereUIDB.autoReleaseBG = v
+                    if EllesmereUI._applyAutoRelease then EllesmereUI._applyAutoRelease() end
+                end }
             local ownRow = not (EllesmereUI.IS_FOREVER and restedShown)
             local releaseRow
             releaseRow, h = W:DualRow(parent, y, ownRow and releaseCfg or resCfg,
-                ownRow and EllesmereUI.BlankRowCfg() or releaseCfg);  y = y - h
-            if not ownRow then BuildResCog(releaseRow._leftRegion) end
+                ownRow and autoCfg or releaseCfg);  y = y - h
+            if not ownRow then
+                BuildResCog(releaseRow._leftRegion)
+                _, h = W:DualRow(parent, y, autoCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            end
             local function Where(label, key, default, tooltip)
                 return { type="toggle", label=label, tooltip=tooltip,
                     get=function()
@@ -2982,6 +2994,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.releaseKeyDungeon = nil
                 EllesmereUIDB.releaseKeyElsewhere = nil
                 EllesmereUIDB.releaseKeyColor = nil
+                EllesmereUIDB.autoReleaseBG = nil
                 EllesmereUIDB.skipCinematics = false
                 EllesmereUIDB.skipCinematicsAuto = false
                 EllesmereUIDB.autoFillDelete = false
@@ -3199,6 +3212,7 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._applyAutoGossip then EllesmereUI._applyAutoGossip() end
             if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
             if EllesmereUI._applyReleaseKey then EllesmereUI._applyReleaseKey() end
+            if EllesmereUI._applyAutoRelease then EllesmereUI._applyAutoRelease() end
             if EllesmereUI._applyInstanceResetAnnounce then EllesmereUI._applyInstanceResetAnnounce() end
             if EllesmereUI._applyKeystoneGroupButtons then EllesmereUI._applyKeystoneGroupButtons() end
             if EllesmereUI._applyAutoOpenContainers then EllesmereUI._applyAutoOpenContainers() end
