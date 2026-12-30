@@ -495,8 +495,9 @@ local function SetupAuraCVars()
             else
                 ns.NP_ReclaimBlizzardFrame(np.UnitFrame)
             end
+            if ns._npFrameShift then ns.NP_SeatBlizzardFrame(np, 0) end
             -- After Blizzard's own hit-test points, on the tick the unit is assigned.
-            ns.NP_ApplyHitBounds(np, enemy)
+            ns.NP_ApplyHitBounds(np, enemy, addedUnit)
         end)
     end
     ns.ApplyNamePlateClickArea = ApplyNamePlateClickArea
