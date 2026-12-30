@@ -574,8 +574,11 @@ do
 
     function PP.ArmPendingSnap(container, frame)
         if container._pendingSnap then return end
-        container._pendingSnap = frame
-        container:SetScript("OnShow", PP._pendingSnapOnShow)
+        -- The game refuses scripts on a border inside an aura button that has shown a
+        -- secret aura, also after the match. The two nets above re-snap that one.
+        if pcall(container.SetScript, container, "OnShow", PP._pendingSnapOnShow) then
+            container._pendingSnap = frame
+        end
     end
 
     ---------------------------------------------------------------------------
