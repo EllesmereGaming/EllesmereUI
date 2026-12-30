@@ -2054,10 +2054,54 @@ initFrame:SetScript("OnEvent", function(self)
                     gap = 9, disabled = sidebarsOff, disabledTooltip = "Transparent World Map Sidebars",
                 })
             end
-        elseif restedShown then
-            local resRow
-            resRow, h = W:DualRow(parent, y, resCfg, EllesmereUI.BlankRowCfg());  y = y - h
-            BuildResCog(resRow._leftRegion)
+        end
+
+        -- Release Spirit Key (EllesmereUIQoL_ReleaseKey.lua): a row of its own,
+        -- after Auto-Accept Resurrection on WoW Forever.
+        do
+            local function ApplyReleaseKey()
+                if EllesmereUI._applyReleaseKey then EllesmereUI._applyReleaseKey() end
+            end
+            local releaseCfg = { type="dropdown", text="Release Spirit Key",
+                tooltip="Release Spirit can only be clicked while you hold this key.",
+                values={ NONE = "None", SHIFT = "Shift", CTRL = "Ctrl", ALT = "Alt" },
+                order={ "NONE", "SHIFT", "CTRL", "ALT" },
+                getValue=function() return EllesmereUIDB and EllesmereUIDB.releaseKey or "NONE" end,
+                setValue=function(v)
+                    if not EllesmereUIDB then EllesmereUIDB = {} end
+                    EllesmereUIDB.releaseKey = v ~= "NONE" and v or nil
+                    ApplyReleaseKey()
+                    EllesmereUI:RefreshPage()
+                end }
+            local ownRow = not (EllesmereUI.IS_FOREVER and restedShown)
+            local releaseRow
+            releaseRow, h = W:DualRow(parent, y, ownRow and releaseCfg or resCfg,
+                ownRow and EllesmereUI.BlankRowCfg() or releaseCfg);  y = y - h
+            if not ownRow then BuildResCog(releaseRow._leftRegion) end
+            local function Where(label, key, default)
+                return { type="toggle", label=label,
+                    get=function()
+                        local v = EllesmereUIDB and EllesmereUIDB[key]
+                        if v == nil then return default end
+                        return v
+                    end,
+                    set=function(v)
+                        if not EllesmereUIDB then EllesmereUIDB = {} end
+                        EllesmereUIDB[key] = v
+                        ApplyReleaseKey()
+                    end }
+            end
+            EllesmereUI.BuildInlineCog(ownRow and releaseRow._leftRegion or releaseRow._rightRegion, {
+                title = "Release Spirit Key",
+                rows = {
+                    Where("In Raids", "releaseKeyRaid", true),
+                    Where("In Dungeons", "releaseKeyDungeon", true),
+                    Where("Everywhere Else", "releaseKeyElsewhere", false),
+                },
+                gap = 9,
+                disabled = function() return not (EllesmereUIDB and EllesmereUIDB.releaseKey) end,
+                disabledTooltip = "Release Spirit Key",
+            })
         end
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
@@ -2921,6 +2965,10 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.dialogKeysPopupTypes = nil
                 EllesmereUIDB.dialogKeysDeathPopups = nil
                 EllesmereUIDB.dialogKeysCraft = nil
+                EllesmereUIDB.releaseKey = nil
+                EllesmereUIDB.releaseKeyRaid = nil
+                EllesmereUIDB.releaseKeyDungeon = nil
+                EllesmereUIDB.releaseKeyElsewhere = nil
                 EllesmereUIDB.skipCinematics = false
                 EllesmereUIDB.skipCinematicsAuto = false
                 EllesmereUIDB.autoFillDelete = false
@@ -3137,6 +3185,7 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._applyQuickLoot then EllesmereUI._applyQuickLoot() end
             if EllesmereUI._applyAutoGossip then EllesmereUI._applyAutoGossip() end
             if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+            if EllesmereUI._applyReleaseKey then EllesmereUI._applyReleaseKey() end
             if EllesmereUI._applyInstanceResetAnnounce then EllesmereUI._applyInstanceResetAnnounce() end
             if EllesmereUI._applyKeystoneGroupButtons then EllesmereUI._applyKeystoneGroupButtons() end
             if EllesmereUI._applyAutoOpenContainers then EllesmereUI._applyAutoOpenContainers() end

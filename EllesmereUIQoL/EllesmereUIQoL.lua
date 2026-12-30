@@ -120,6 +120,8 @@ qolFrame:SetScript("OnEvent", function(self)
     if EllesmereUI._applyUpgradeTooltips then EllesmereUI._applyUpgradeTooltips() end
     -- Dialog Keys (EllesmereUIQoL_DialogKeys.lua): nothing is built while off.
     if EllesmereUIDB.dialogKeys and EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+    -- Release Spirit Key (EllesmereUIQoL_ReleaseKey.lua): nothing is built while off.
+    if EllesmereUIDB.releaseKey then EllesmereUI._applyReleaseKey() end
     -- Tint Known Items (EllesmereUIQoL_KnownItems.lua): nothing is built while off.
     if EllesmereUIDB.tintKnownItems and EllesmereUI._applyTintKnownItems then EllesmereUI._applyTintKnownItems() end
 
