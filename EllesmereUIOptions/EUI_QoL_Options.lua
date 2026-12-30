@@ -1822,7 +1822,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Auto-Accept Resurrection: right of Row 6, or its own row on WoW Forever, or in Row 4
         -- in a standalone.
         local resCfg = { type="toggle", text="Auto-Accept Resurrection",
-            tooltip="Only from players out of combat. The cog adds combat resurrections.",
+            tooltip="Only from players out of combat. The cog adds combat resurrections and auto release in battlegrounds.",
             getValue=function()
                 return EllesmereUIDB and EllesmereUIDB.autoAcceptRes or false
             end,
@@ -1832,11 +1832,14 @@ initFrame:SetScript("OnEvent", function(self)
                 if EllesmereUI._applyAutoAcceptRes then EllesmereUI._applyAutoAcceptRes() end
                 EllesmereUI:RefreshPage()
             end }
+        -- The cog opens with the toggle off: Auto Release works on its own.
         local function BuildResCog(rgn)
             EllesmereUI.BuildInlineCog(rgn, {
                 title = "Auto-Accept Resurrection",
                 rows = {
                     { type="toggle", label="Accept Combat Resurrections",
+                      disabled=function() return not (EllesmereUIDB and EllesmereUIDB.autoAcceptRes) end,
+                      disabledTooltip="Auto-Accept Resurrection",
                       get=function()
                           return EllesmereUIDB and EllesmereUIDB.autoAcceptResCombat or false
                       end,
@@ -1844,10 +1847,18 @@ initFrame:SetScript("OnEvent", function(self)
                           if not EllesmereUIDB then EllesmereUIDB = {} end
                           EllesmereUIDB.autoAcceptResCombat = v
                       end },
+                    { type="toggle", label="Auto Release in Battlegrounds",
+                      tooltip="Not while you can resurrect yourself, such as with a Soulstone.",
+                      get=function()
+                          return EllesmereUIDB and EllesmereUIDB.autoReleaseBG or false
+                      end,
+                      set=function(v)
+                          if not EllesmereUIDB then EllesmereUIDB = {} end
+                          EllesmereUIDB.autoReleaseBG = v
+                          if EllesmereUI._applyAutoRelease then EllesmereUI._applyAutoRelease() end
+                      end },
                 },
                 gap = 9,
-                disabled = function() return not (EllesmereUIDB and EllesmereUIDB.autoAcceptRes) end,
-                disabledTooltip = "Auto-Accept Resurrection",
             })
         end
 
@@ -3087,6 +3098,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.mapSidebarsClickThrough = nil
                 EllesmereUIDB.autoAcceptRes = nil
                 EllesmereUIDB.autoAcceptResCombat = nil
+                EllesmereUIDB.autoReleaseBG = nil
                 if EllesmereUIDB.unlockAnchors then
                     EllesmereUIDB.unlockAnchors.EUI_TargetDistance = nil
                     EllesmereUIDB.unlockAnchors.EUI_CombatAlert = nil

@@ -3416,7 +3416,7 @@ do
         "fpsToggleKey", "envPingKey", "disableRightClickTarget", "disableRightClickTargetAllyCombat",
         "guildChatPrivacy", "mapCoords", "mapCoordsTextSize",
         "mapSidebarsClear", "mapSidebarsOpacity", "mapSidebarsClickThrough",
-        "autoAcceptRes", "autoAcceptResCombat", "hideTransforms", "hideTransformItems",
+        "autoAcceptRes", "autoAcceptResCombat", "autoReleaseBG", "hideTransforms", "hideTransformItems",
         "keystonePopup", "teleportPrompt", "waypointCmd", "pasteCommands", "autoLogging",
         "hideErrorMessages", "hideTutorials", "hideLootHistory", "lootHistoryMode", "lootHistoryDelay",
         "hideBanners", "hideAlertToasts", "hideAlertToastsLoot", "hideAlertToastsAchievements",
